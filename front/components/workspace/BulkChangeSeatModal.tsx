@@ -17,10 +17,16 @@ import type {
   SeatTypeInfo,
 } from "@app/lib/api/credits/seat_plan";
 import { useAuth } from "@app/lib/auth/AuthContext";
+import { getActiveLocale } from "@app/lib/i18n/active_locale";
+import { formatDate, formatNumber } from "@app/lib/i18n/format";
 import type { BulkSeatChangePreviewBody } from "@app/lib/swr/memberships";
 import type { MembershipSeatType, PaidSeatType } from "@app/types/memberships";
 import { isMembershipSeatType, isPaidSeatType } from "@app/types/memberships";
 import { isSubscriptionCancellationScheduled } from "@app/types/plan";
+import { assertNeverAndIgnore } from "@app/types/shared/utils/assert_never";
+import type { MessageDescriptor } from "@lingui/core";
+import { msg, plural } from "@lingui/core/macro";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   ArrowRight,
   Avatar,
@@ -28,14 +34,14 @@ import {
   Dialog,
   DialogContainer,
   DialogContent,
+  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
   Icon,
+  Spinner,
 } from "@uday-tt/sparkle";
-import { Fragment, useState } from "react";
-
-const MAX_HEADER_AVATARS = 3;
+import { Fragment, useEffect, useRef, useState } from "react";
 
 interface BulkChangeSeatModalProps {
   isOpen: boolean;
@@ -50,9 +56,14 @@ interface BulkChangeSeatModalProps {
   ) => Promise<BulkSeatChangePreviewBody | null>;
   onValidate: (args: {
     seatType: PaidSeatType;
-    seatName: string;
     hasDeferredChanges: boolean;
   }) => Promise<boolean>;
+  // When set, the seat is fixed by the caller: the pick step is skipped and the
+  // review loads straight away for this seat. Used to reuse this modal as a
+  // scoped review (e.g. mapping a group to a seat).
+  presetSeatType?: PaidSeatType;
+  // Optional header title override (defaults to "Change seat for N members").
+  title?: string;
 }
 
 export function BulkChangeSeatModal({
@@ -63,6 +74,8 @@ export function BulkChangeSeatModal({
   seatPlans,
   onFetchPreview,
   onValidate,
+  presetSeatType,
+  title,
 }: BulkChangeSeatModalProps) {
   return (
     <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
@@ -78,6 +91,8 @@ export function BulkChangeSeatModal({
             seatPlans={seatPlans}
             onFetchPreview={onFetchPreview}
             onValidate={onValidate}
+            presetSeatType={presetSeatType}
+            title={title}
           />
         )}
       </DialogContent>
@@ -95,17 +110,11 @@ interface BulkChangeSeatFormProps {
   ) => Promise<BulkSeatChangePreviewBody | null>;
   onValidate: (args: {
     seatType: PaidSeatType;
-    seatName: string;
     hasDeferredChanges: boolean;
   }) => Promise<boolean>;
+  presetSeatType?: PaidSeatType;
+  title?: string;
 }
-
-const FREQUENCY_LABELS: Record<SeatBillingFrequency, string> = {
-  weekly: "weekly",
-  monthly: "monthly",
-  quarterly: "quarterly",
-  annual: "yearly",
-};
 
 // Compact seat label for the move rows: base tier name without the "Seat" /
 // yearly suffixes, plus the billing cadence for paid seats — e.g.
@@ -113,17 +122,33 @@ const FREQUENCY_LABELS: Record<SeatBillingFrequency, string> = {
 function seatMoveLabel(
   seatType: MembershipSeatType,
   name: string | null,
-  seatPlans: SeatPlanResponseBody
+  seatPlans: SeatPlanResponseBody,
+  t: (descriptor: MessageDescriptor) => string
 ): string {
   if (seatType === "none") {
-    return "No seat";
+    return t(msg`No seat`);
   }
   const baseName = stripYearlySuffix(name ?? seatType).replace(/\s+Seat$/, "");
   if (!isPaidSeatType(seatType)) {
     return baseName;
   }
   const frequency = seatPlans[seatType]?.billingFrequency;
-  return frequency ? `${baseName} (${FREQUENCY_LABELS[frequency]})` : baseName;
+  if (!frequency) {
+    return baseName;
+  }
+  switch (frequency) {
+    case "weekly":
+      return t(msg`${baseName} (weekly)`);
+    case "monthly":
+      return t(msg`${baseName} (monthly)`);
+    case "quarterly":
+      return t(msg`${baseName} (quarterly)`);
+    case "annual":
+      return t(msg`${baseName} (yearly)`);
+    default:
+      assertNeverAndIgnore(frequency);
+      return baseName;
+  }
 }
 
 interface SeatMoveSectionProps {
@@ -149,9 +174,15 @@ function SeatMoveSection({
   preview,
   seatPlans,
 }: SeatMoveSectionProps) {
+  const { t } = useLingui();
   const { targetSeatType, targetSeatName } = preview;
   const targetSeatInfo = seatPlans[targetSeatType];
-  const targetLabel = seatMoveLabel(targetSeatType, targetSeatName, seatPlans);
+  const targetLabel = seatMoveLabel(
+    targetSeatType,
+    targetSeatName,
+    seatPlans,
+    t
+  );
   const moveCount = moves.reduce((sum, move) => sum + move.count, 0);
   // Conservative: if any member in this section is coming off an annual
   // seat, that seat's already-paid commitment isn't refunded, so treat the
@@ -176,7 +207,12 @@ function SeatMoveSection({
                 className={getSeatIconColorClass(move.fromSeatType)}
               />
               <span>
-                {seatMoveLabel(move.fromSeatType, move.fromSeatName, seatPlans)}
+                {seatMoveLabel(
+                  move.fromSeatType,
+                  move.fromSeatName,
+                  seatPlans,
+                  t
+                )}
               </span>
             </div>
             <Icon
@@ -193,7 +229,7 @@ function SeatMoveSection({
               <span>{targetLabel}</span>
             </div>
             <span className="font-medium text-muted-foreground">
-              ×{move.count.toLocaleString("en-US")}
+              ×{formatNumber(move.count)}
             </span>
           </Fragment>
         ))}
@@ -223,19 +259,28 @@ function SeatSummarySection({
   seatTotals,
   seatPlans,
 }: SeatSummarySectionProps) {
+  const { t } = useLingui();
   const headerClasses =
     "justify-self-end text-xs font-medium text-muted-foreground";
   const valueClasses = "justify-self-end font-medium text-muted-foreground";
   return (
     <div className="flex flex-col gap-2">
-      <p className="text-sm font-semibold text-foreground">Summary</p>
+      <p className="text-sm font-semibold text-foreground">
+        <Trans>Summary</Trans>
+      </p>
       <div className="grid grid-cols-[1fr_max-content_max-content_max-content] items-center gap-x-4 gap-y-1.5 text-sm text-foreground">
         <span className="text-xs font-medium text-muted-foreground">
-          Seat type
+          <Trans>Seat type</Trans>
         </span>
-        <span className={headerClasses}>Committed</span>
-        <span className={headerClasses}>Before</span>
-        <span className={headerClasses}>After</span>
+        <span className={headerClasses}>
+          <Trans>Committed</Trans>
+        </span>
+        <span className={headerClasses}>
+          <Trans>Before</Trans>
+        </span>
+        <span className={headerClasses}>
+          <Trans>After</Trans>
+        </span>
         {seatTotals.map((total) => (
           <Fragment key={total.seatType}>
             <div className="flex items-center gap-1.5">
@@ -245,19 +290,19 @@ function SeatSummarySection({
                 className={getSeatIconColorClass(total.seatType)}
               />
               <span>
-                {seatMoveLabel(total.seatType, total.seatName, seatPlans)}
+                {seatMoveLabel(total.seatType, total.seatName, seatPlans, t)}
               </span>
             </div>
             <span className={valueClasses}>
               {total.committedSeats > 0
-                ? total.committedSeats.toLocaleString("en-US")
+                ? formatNumber(total.committedSeats)
                 : "—"}
             </span>
             <span className={valueClasses}>
-              {total.assignedBefore.toLocaleString("en-US")}
+              {formatNumber(total.assignedBefore)}
             </span>
             <span className="justify-self-end font-medium text-foreground">
-              {total.assignedAfter.toLocaleString("en-US")}
+              {formatNumber(total.assignedAfter)}
             </span>
           </Fragment>
         ))}
@@ -267,77 +312,42 @@ function SeatSummarySection({
 }
 
 function formatBillingPeriodDate(iso: string): string {
-  return new Date(iso).toLocaleDateString("en-US", {
-    month: "short",
-    day: "numeric",
-    year: "numeric",
-  });
+  return formatDate(
+    new Date(iso),
+    {
+      month: "short",
+      day: "numeric",
+      year: "numeric",
+    },
+    getActiveLocale()
+  );
 }
 
 // Price badge of a seat card in the pick step; annual seats show the
 // monthly-equivalent price.
-function getBadge(info: SeatTypeInfo): React.ReactNode {
+function getBadge(
+  info: SeatTypeInfo,
+  t: (descriptor: MessageDescriptor) => string
+): React.ReactNode {
+  const monthlyPrice = formatPriceCents(
+    info.priceCents / 12,
+    info.currency,
+    "monthly",
+    t
+  );
   return (
     <span className="text-xs text-foreground">
       {info.billingFrequency === "annual" ? (
-        <>
-          {formatPriceCents(info.priceCents / 12, info.currency, "monthly")} ·
-          billed annually
-        </>
+        <Trans>{monthlyPrice} · billed annually</Trans>
       ) : (
-        formatPriceCents(info.priceCents, info.currency, info.billingFrequency)
+        formatPriceCents(
+          info.priceCents,
+          info.currency,
+          info.billingFrequency,
+          t
+        )
       )}
     </span>
-  );
-}
-
-interface BulkChangeSeatModalHeaderProps {
-  // Selected members visible on the current page, for the avatar row.
-  selectedMembers: MemberUsageType[];
-  memberCount: number;
-  step: BulkChangeSeatStep;
-}
-
-function BulkChangeSeatModalHeader({
-  selectedMembers,
-  memberCount,
-  step,
-}: BulkChangeSeatModalHeaderProps) {
-  return (
-    <DialogHeader>
-      <div className="flex flex-col gap-2">
-        {selectedMembers.length > 0 && (
-          <div className="flex flex-row items-center gap-2">
-            <Avatar.Stack
-              avatars={selectedMembers
-                .slice(0, MAX_HEADER_AVATARS)
-                .map((member) => ({
-                  name: member.name,
-                  visual: member.image ?? undefined,
-                  isRounded: true,
-                }))}
-              nbVisibleItems={MAX_HEADER_AVATARS}
-              size="md"
-            />
-            {memberCount > MAX_HEADER_AVATARS && (
-              <span className="flex h-8 min-w-8 items-center justify-center rounded-full bg-highlight-100 px-2 text-sm font-medium text-highlight-600">
-                {memberCount}
-              </span>
-            )}
-          </div>
-        )}
-        <div className="flex flex-col gap-1">
-          <DialogTitle>
-            Change seat for {memberCount.toLocaleString("en-US")} members
-          </DialogTitle>
-          <p className="text-sm text-muted-foreground">
-            {step === "pick"
-              ? "Choose a new seat to continue"
-              : "Review the changes before applying"}
-          </p>
-        </div>
-      </div>
-    </DialogHeader>
   );
 }
 
@@ -353,6 +363,7 @@ function BulkChangeSeatModalPickSeatDialogContent({
   selectedSeat,
   onSelectSeat,
 }: BulkChangeSeatModalPickSeatDialogContentProps) {
+  const { t } = useLingui();
   // "free" seats are one-shot starter seats and can never be assigned from
   // this modal; "none" (seat removal) has its own dedicated action.
   const seatTypes = sortSeatTypes(
@@ -395,7 +406,7 @@ function BulkChangeSeatModalPickSeatDialogContent({
             seatType={seatType}
             info={info}
             isSelected={selectedSeat === seatType}
-            badge={getBadge(info)}
+            badge={getBadge(info, t)}
             onClick={() => onSelectSeat(seatType)}
           />
         );
@@ -415,6 +426,7 @@ function BulkChangeSeatModalPreviewDialogContent({
   preview,
   seatPlans,
 }: BulkChangeSeatModalPreviewDialogContentProps) {
+  const { t } = useLingui();
   const immediateMoves = preview.moves.filter((m) => m.kind === "immediate");
   const deferredMoves = preview.moves.filter((m) => m.kind === "deferred");
   const unchangedCount = preview.moves
@@ -422,12 +434,34 @@ function BulkChangeSeatModalPreviewDialogContent({
     .reduce((sum, m) => sum + m.count, 0);
   const seatTotals = preview.seatTotals ?? [];
   const hasAnyChange = immediateMoves.length > 0 || deferredMoves.length > 0;
+  const blockedByCapCount = preview.blockedByCapCount ?? 0;
+  const targetMaxSeats = preview.targetMaxSeats ?? null;
+  const targetLabel = seatMoveLabel(
+    preview.targetSeatType,
+    preview.targetSeatName,
+    seatPlans,
+    t
+  );
+  const nextBillingPeriodDate = preview.nextBillingPeriodAt
+    ? formatBillingPeriodDate(preview.nextBillingPeriodAt)
+    : null;
 
   return (
     <div className="flex flex-col gap-4">
+      {blockedByCapCount > 0 && targetMaxSeats !== null && (
+        <p className="text-sm text-warning-600">
+          {t`${plural(blockedByCapCount, {
+            one: "# member can't",
+            other: "# members can't",
+          })} be assigned — ${targetLabel} is at its cap of ${plural(
+            targetMaxSeats,
+            { one: "# seat", other: "# seats" }
+          )}.`}
+        </p>
+      )}
       {immediateMoves.length > 0 && (
         <SeatMoveSection
-          title="Immediate changes"
+          title={t`Immediate changes`}
           moves={immediateMoves}
           deltaMonthlyCents={preview.immediateDeltaMonthlyCents}
           isDeferred={false}
@@ -438,9 +472,9 @@ function BulkChangeSeatModalPreviewDialogContent({
       {deferredMoves.length > 0 && (
         <SeatMoveSection
           title={
-            preview.nextBillingPeriodAt
-              ? `Changes on next billing period (${formatBillingPeriodDate(preview.nextBillingPeriodAt)})`
-              : "Changes on next billing period"
+            nextBillingPeriodDate
+              ? t`Changes on next billing period (${nextBillingPeriodDate})`
+              : t`Changes on next billing period`
           }
           moves={deferredMoves}
           deltaMonthlyCents={preview.deferredDeltaMonthlyCents}
@@ -451,14 +485,10 @@ function BulkChangeSeatModalPreviewDialogContent({
       )}
       {unchangedCount > 0 && (
         <p className="text-sm text-muted-foreground">
-          {unchangedCount.toLocaleString("en-US")}{" "}
-          {unchangedCount === 1 ? "member is" : "members are"} already on{" "}
-          {seatMoveLabel(
-            preview.targetSeatType,
-            preview.targetSeatName,
-            seatPlans
-          )}{" "}
-          and won&apos;t change.
+          {t`${plural(unchangedCount, {
+            one: "# member is",
+            other: "# members are",
+          })} already on ${targetLabel} and won't change.`}
         </p>
       )}
       {seatTotals.length > 0 && hasAnyChange && (
@@ -477,7 +507,10 @@ function BulkChangeSeatForm({
   seatPlans,
   onFetchPreview,
   onValidate,
+  presetSeatType,
+  title,
 }: BulkChangeSeatFormProps) {
+  const { t } = useLingui();
   const { subscription } = useAuth();
   // A cancelled subscription already has its end date scheduled with
   // Metronome; scheduling a seat change on top of it can land past that end
@@ -485,14 +518,20 @@ function BulkChangeSeatForm({
   // reactivated or has fully ended.
   const isSubscriptionCancelled =
     isSubscriptionCancellationScheduled(subscription);
-  const [selectedSeat, setSelectedSeat] = useState<PaidSeatType | null>(null);
+  const hasPresetSeat = presetSeatType != null;
+  const [selectedSeat, setSelectedSeat] = useState<PaidSeatType | null>(
+    presetSeatType ?? null
+  );
   const [preview, setPreview] = useState<BulkSeatChangePreviewBody | null>(
     null
   );
   const [isLoadingPreview, setIsLoadingPreview] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
 
-  const step: BulkChangeSeatStep = preview === null ? "pick" : "confirm";
+  // With a preset seat the pick step is skipped, so the form is always on the
+  // review; while its preview loads there is nothing to pick.
+  const step: BulkChangeSeatStep =
+    preview === null && !hasPresetSeat ? "pick" : "confirm";
 
   async function handleNext() {
     if (!selectedSeat) {
@@ -509,6 +548,32 @@ function BulkChangeSeatForm({
     }
   }
 
+  // Preset-seat flow: skip the pick step and load the review once when the modal
+  // mounts. The ref guard makes the fetch fire exactly once; it reads the preset
+  // seat straight from props, so there is no stale-closure risk and no dependency
+  // change can re-trigger it.
+  const autoFetchedRef = useRef(false);
+  useEffect(() => {
+    if (
+      autoFetchedRef.current ||
+      presetSeatType == null ||
+      isSubscriptionCancelled
+    ) {
+      return;
+    }
+    autoFetchedRef.current = true;
+    setIsLoadingPreview(true);
+    void onFetchPreview(presetSeatType)
+      .then((fetched) => {
+        if (fetched) {
+          setPreview(fetched);
+        }
+      })
+      .finally(() => {
+        setIsLoadingPreview(false);
+      });
+  }, [presetSeatType, isSubscriptionCancelled, onFetchPreview]);
+
   async function handleValidate() {
     if (!selectedSeat || !preview) {
       return;
@@ -517,7 +582,6 @@ function BulkChangeSeatForm({
     try {
       const ok = await onValidate({
         seatType: selectedSeat,
-        seatName: stripYearlySuffix(preview.targetSeatName),
         hasDeferredChanges: preview.moves.some((m) => m.kind === "deferred"),
       });
       if (ok) {
@@ -528,18 +592,45 @@ function BulkChangeSeatForm({
     }
   }
 
+  const subtitle =
+    step === "pick"
+      ? t`Choose a new seat to continue`
+      : t`Review the changes before applying`;
+  const displayedMemberCount = preview?.memberCount ?? memberCount;
+
   return (
     <>
-      <BulkChangeSeatModalHeader
-        selectedMembers={selectedMembers}
-        memberCount={preview?.memberCount ?? memberCount}
-        step={step}
-      />
+      <DialogHeader>
+        <div className="flex flex-col gap-2">
+          {selectedMembers.length > 0 && (
+            <Avatar.Stack
+              avatars={selectedMembers.map((member) => ({
+                name: member.name,
+                visual: member.image ?? undefined,
+                isRounded: true,
+              }))}
+              size="md"
+            />
+          )}
+          <div className="flex flex-col gap-1">
+            <DialogTitle>
+              {title ??
+                t`Change seat for ${plural(displayedMemberCount, {
+                  one: "# member",
+                  other: "# members",
+                })}`}
+            </DialogTitle>
+            <DialogDescription>{subtitle}</DialogDescription>
+          </div>
+        </div>
+      </DialogHeader>
       <DialogContainer>
         {isSubscriptionCancelled && (
           <p className="mb-3 text-xs text-warning-600">
-            Your subscription is scheduled to end and seats can&apos;t be
-            changed until it&apos;s reactivated.
+            <Trans>
+              Your subscription is scheduled to end and seats can&apos;t be
+              changed until it&apos;s reactivated.
+            </Trans>
           </p>
         )}
         {step === "pick" ? (
@@ -548,13 +639,16 @@ function BulkChangeSeatForm({
             selectedSeat={selectedSeat}
             onSelectSeat={setSelectedSeat}
           />
+        ) : preview ? (
+          <BulkChangeSeatModalPreviewDialogContent
+            preview={preview}
+            seatPlans={seatPlans}
+          />
         ) : (
-          preview && (
-            <BulkChangeSeatModalPreviewDialogContent
-              preview={preview}
-              seatPlans={seatPlans}
-            />
-          )
+          // Preset-seat flow, preview still loading.
+          <div className="flex justify-center py-6">
+            <Spinner />
+          </div>
         )}
       </DialogContainer>
       {/* Plain buttons instead of DialogFooter's button props: those are
@@ -562,14 +656,18 @@ function BulkChangeSeatForm({
           "Back" instead of switching steps. */}
       <DialogFooter>
         <Button
-          label={step === "pick" ? "Cancel" : "Back"}
+          // With a preset seat there is no pick step to go back to, so the left
+          // button always cancels.
+          label={step === "pick" || hasPresetSeat ? t`Cancel` : t`Back`}
           variant="outline"
-          onClick={step === "pick" ? onClose : () => setPreview(null)}
+          onClick={
+            step === "pick" || hasPresetSeat ? onClose : () => setPreview(null)
+          }
           disabled={isSaving}
         />
         {step === "pick" ? (
           <Button
-            label="Review"
+            label={t`Review`}
             variant="primary"
             disabled={
               !selectedSeat || isLoadingPreview || isSubscriptionCancelled
@@ -579,10 +677,15 @@ function BulkChangeSeatForm({
           />
         ) : (
           <Button
-            label="Validate"
+            label={t`Validate`}
             variant="primary"
-            disabled={isSaving || isSubscriptionCancelled}
-            isLoading={isSaving}
+            disabled={
+              !preview ||
+              isLoadingPreview ||
+              isSaving ||
+              isSubscriptionCancelled
+            }
+            isLoading={isLoadingPreview || isSaving}
             onClick={handleValidate}
           />
         )}

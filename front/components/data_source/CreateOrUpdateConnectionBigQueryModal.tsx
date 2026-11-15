@@ -1,9 +1,13 @@
 // Okay to use public API types because it's front/connectors communication.
 
 import { useTheme } from "@app/components/sparkle/ThemeContext";
+import { useFormatErrorDescription } from "@app/hooks/useFormatErrorDescription";
+import { useSendApiErrorNotification } from "@app/hooks/useNotification";
 import type { ConnectorProviderConfiguration } from "@app/lib/connector_providers";
 import { CONNECTOR_UI_CONFIGURATIONS } from "@app/lib/connector_providers_ui";
 import { clientFetch } from "@app/lib/egress/client";
+import { getActiveLocale } from "@app/lib/i18n/active_locale";
+import { formatList } from "@app/lib/i18n/format";
 import { useBigQueryLocations } from "@app/lib/swr/bigquery";
 import type { PostCredentialsBody } from "@app/types/api/oauth";
 import type {
@@ -17,7 +21,8 @@ import type {
 } from "@app/types/oauth/lib";
 import { CheckBigQueryCredentialsSchema } from "@app/types/oauth/lib";
 import type { WorkspaceType } from "@app/types/user";
-// biome-ignore lint/plugin/enforceClientTypesInPublicApi: existing usage
+import { Plural, Trans, useLingui } from "@lingui/react/macro";
+// oxlint-disable-next-line uday/enforceClientTypesInPublicApi -- existing usage
 import { isConnectorsAPIError } from "@uday-tt/client";
 import {
   BookOpen01,
@@ -39,7 +44,6 @@ import {
   Tooltip,
 } from "@uday-tt/sparkle";
 import { useEffect, useMemo, useState } from "react";
-import { fromError } from "zod-validation-error";
 
 type CreateOrUpdateConnectionBigQueryModalProps = {
   owner: WorkspaceType;
@@ -66,9 +70,11 @@ export function CreateOrUpdateConnectionBigQueryModal({
   onSuccess: _onSuccess,
   dataSourceToUpdate,
 }: CreateOrUpdateConnectionBigQueryModalProps) {
+  const { t } = useLingui();
+  const sendApiErrorNotification = useSendApiErrorNotification();
+  const formatErrorDescription = useFormatErrorDescription();
   const { isDark } = useTheme();
   const [isLoading, setIsLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const [credentials, setCredentials] = useState<string>("");
 
   const credentialsState = useMemo(() => {
@@ -92,26 +98,36 @@ export function CreateOrUpdateConnectionBigQueryModal({
           credentials: credentialsObject,
           valid: allFieldsHaveValue,
           errorMessage: !allFieldsHaveValue
-            ? "All fields must have a value"
+            ? t`All fields must have a value`
             : null,
         };
       } else {
+        const paths = new Set(
+          r.error.issues
+            .map((issue) => issue.path.join("."))
+            .filter((path) => path.length > 0)
+        );
+        const fields = formatList(
+          [...paths],
+          { type: "conjunction" },
+          getActiveLocale()
+        );
         return {
           credentials: credentialsObject,
           valid: false,
-          errorMessage: fromError(r.error).toString(),
+          errorMessage: fields
+            ? t`Missing or invalid fields: ${fields}.`
+            : t`The service account JSON must be an object.`,
         };
       }
-      // eslint-disable-next-line @typescript-eslint/no-unused-vars
-      // biome-ignore lint/correctness/noUnusedVariables: ignored using `--suppress`
-    } catch (error) {
+    } catch {
       return {
         credentials: null,
         valid: false,
-        errorMessage: "Invalid JSON",
+        errorMessage: t`Invalid JSON`,
       };
     }
-  }, [credentials]);
+  }, [credentials, t]);
 
   // Region picking
   const [selectedLocation, setSelectedLocation] = useState<string>();
@@ -132,22 +148,16 @@ export function CreateOrUpdateConnectionBigQueryModal({
     if (locations && Object.keys(locations).length === 1) {
       setSelectedLocation(Object.keys(locations)[0]);
     }
-    if (
-      locations &&
-      !locationsError &&
-      Object.keys(locations ?? {}).length === 0
-    ) {
-      setError(
-        "No locations found - make sure you follow the instructions in the guide."
-      );
-    }
-  }, [locations, locationsError]);
+  }, [locations]);
 
-  useEffect(() => {
-    const errorMessage =
-      credentialsState.errorMessage ?? locationsError?.message;
-    setError(errorMessage);
-  }, [credentialsState.errorMessage, locationsError]);
+  // Checks re-run as the credentials are typed, so they stay inline instead of being toasted.
+  let credentialsError: string | null = credentialsState.errorMessage;
+  if (!credentialsError && locationsError) {
+    credentialsError = formatErrorDescription(locationsError);
+  }
+  if (!credentialsError && locations && Object.keys(locations).length === 0) {
+    credentialsError = t`No locations found - make sure you follow the instructions in the guide.`;
+  }
 
   if (connectorProviderConfiguration.connectorProvider !== "bigquery") {
     // Should never happen.
@@ -159,10 +169,11 @@ export function CreateOrUpdateConnectionBigQueryModal({
       connectorProviderConfiguration.connectorProvider
     ];
 
+  const providerName = connectorProviderConfiguration.name;
+
   function onSuccess(ds: DataSourceType) {
     setCredentials("");
     _onSuccess(ds);
-    setError(null);
   }
 
   const createBigQueryConnection = async (): Promise<boolean> => {
@@ -192,7 +203,10 @@ export function CreateOrUpdateConnectionBigQueryModal({
     );
 
     if (!createCredentialsRes.ok) {
-      setError("Failed to create connection: cannot verify those credentials.");
+      sendApiErrorNotification({
+        title: t`Failed to create BigQuery connection`,
+        error: await createCredentialsRes.json(),
+      });
       setIsLoading(false);
       return false;
     }
@@ -209,16 +223,15 @@ export function CreateOrUpdateConnectionBigQueryModal({
       const err = await createDataSourceRes.json();
       const maybeConnectorsError = "error" in err && err.error.connectors_error;
 
-      if (
-        isConnectorsAPIError(maybeConnectorsError) &&
-        maybeConnectorsError.type === "invalid_request_error"
-      ) {
-        setError(
-          `Failed to create BigQuery connection: ${maybeConnectorsError.message}`
-        );
-      } else {
-        setError(`Failed to create BigQuery connection: ${err.error.message}`);
-      }
+      sendApiErrorNotification({
+        title: t`Failed to create BigQuery connection`,
+        // A rejected configuration is explained by the connectors error, not the front one.
+        error:
+          isConnectorsAPIError(maybeConnectorsError) &&
+          maybeConnectorsError.type === "invalid_request_error"
+            ? maybeConnectorsError
+            : err,
+      });
 
       setIsLoading(false);
       return false;
@@ -266,7 +279,10 @@ export function CreateOrUpdateConnectionBigQueryModal({
     );
 
     if (!credentialsRes.ok) {
-      setError("Failed to update connection: cannot verify those credentials.");
+      sendApiErrorNotification({
+        title: t`Failed to update BigQuery connection`,
+        error: await credentialsRes.json(),
+      });
       setIsLoading(false);
       return false;
     }
@@ -292,16 +308,15 @@ export function CreateOrUpdateConnectionBigQueryModal({
       const err = await updateConnectorRes.json();
       const maybeConnectorsError = "error" in err && err.error.connectors_error;
 
-      if (
-        isConnectorsAPIError(maybeConnectorsError) &&
-        maybeConnectorsError.type === "invalid_request_error"
-      ) {
-        setError(
-          `Failed to update BigQuery connection: ${maybeConnectorsError.message}`
-        );
-      } else {
-        setError(`Failed to update BigQuery connection: ${err.error.message}`);
-      }
+      sendApiErrorNotification({
+        title: t`Failed to update BigQuery connection`,
+        // A rejected configuration is explained by the connectors error, not the front one.
+        error:
+          isConnectorsAPIError(maybeConnectorsError) &&
+          maybeConnectorsError.type === "invalid_request_error"
+            ? maybeConnectorsError
+            : err,
+      });
 
       return false;
     }
@@ -320,14 +335,14 @@ export function CreateOrUpdateConnectionBigQueryModal({
                 visual={connectorUIConfiguration.getLogoComponent(isDark)}
               />
             </span>
-            Connecting {connectorProviderConfiguration.name}
+            <Trans>Connecting {providerName}</Trans>
           </SheetTitle>
         </SheetHeader>
         <SheetContainer>
           <div className="flex flex-col gap-6">
             <div className="flex flex-col gap-4">
               <Button
-                label="Read our guide"
+                label={t`Read our guide`}
                 size="sm"
                 href={connectorUIConfiguration.guideLink ?? ""}
                 variant="outline"
@@ -339,65 +354,77 @@ export function CreateOrUpdateConnectionBigQueryModal({
               {connectorUIConfiguration.limitations && (
                 <ContentMessage
                   variant="primary"
-                  title="Limitations"
+                  title={t`Limitations`}
                   className="border-none"
                 >
-                  {connectorUIConfiguration.limitations}
+                  {t(connectorUIConfiguration.limitations)}
                 </ContentMessage>
               )}
             </div>
 
-            {error && (
-              <ContentMessage variant="warning" title="Connection Error">
-                {error}
+            {credentialsError && (
+              <ContentMessage variant="warning" title={t`Connection error`}>
+                {credentialsError}
               </ContentMessage>
             )}
 
-            <Page.SectionHeader title="BigQuery Credentials" />
+            <Page.SectionHeader title={t`BigQuery credentials`} />
             <TextArea
               className="min-h-[300px] font-mono text-[13px]"
               name="service_account_json"
               value={credentials}
-              placeholder="Paste service account JSON here"
+              placeholder={t`Paste service account JSON here`}
               onChange={(e) => setCredentials(e.target.value)}
             />
 
             {needToSelectLocation && (
               <div className="flex flex-col gap-4">
-                <Page.SectionHeader title="Select Location" />
+                <Page.SectionHeader title={t`Select location`} />
                 <RadioGroup
                   value={selectedLocation}
                   onValueChange={setSelectedLocation}
                 >
-                  {Object.entries(locations ?? {}).map(([location, tables]) => (
-                    <RadioGroupCustomItem
-                      key={location}
-                      id={location}
-                      value={location}
-                      customItem={
-                        <Tooltip
-                          label={
-                            <>
-                              This location contains {tables.length} tables that
-                              can be connected :{" "}
-                              <span className="text-xs text-muted-foreground">
-                                {tables.join(", ")}
-                              </span>
-                            </>
-                          }
-                          trigger={
-                            <Label
-                              htmlFor={location}
-                              className="flex cursor-pointer items-center gap-1"
-                            >
-                              <span className="font-semibold">{location}</span>{" "}
-                              - {tables.length} tables <InfoCircle />
-                            </Label>
-                          }
-                        />
-                      }
-                    />
-                  ))}
+                  {Object.entries(locations ?? {}).map(([location, tables]) => {
+                    const tableExamples = tables.join(", ");
+                    const tableCount = tables.length;
+                    return (
+                      <RadioGroupCustomItem
+                        key={location}
+                        id={location}
+                        value={location}
+                        customItem={
+                          <Tooltip
+                            label={
+                              <Trans>
+                                This location contains connectable tables, for
+                                example:{" "}
+                                <span className="text-xs text-muted-foreground">
+                                  {tableExamples}
+                                </span>
+                              </Trans>
+                            }
+                            trigger={
+                              <Label
+                                htmlFor={location}
+                                className="flex cursor-pointer items-center gap-1"
+                              >
+                                <span className="font-semibold">
+                                  {location}
+                                </span>{" "}
+                                -{" "}
+                                <Plural
+                                  value={tableCount}
+                                  one="# table"
+                                  other="# tables"
+                                />{" "}
+                                <InfoCircle />
+                              </Label>
+                            }
+                          />
+                        }
+                      />
+                    );
+                  })}
                 </RadioGroup>
               </div>
             )}
@@ -405,11 +432,11 @@ export function CreateOrUpdateConnectionBigQueryModal({
         </SheetContainer>
         <SheetFooter
           leftButtonProps={{
-            label: "Cancel",
+            label: t`Cancel`,
             variant: "outline",
           }}
           rightButtonProps={{
-            label: isLoading ? "Saving..." : "Save",
+            label: isLoading ? t`Saving...` : t`Save`,
             onClick: async (e: React.MouseEvent<HTMLButtonElement>) => {
               e.preventDefault();
               e.stopPropagation();

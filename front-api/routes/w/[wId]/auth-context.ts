@@ -1,8 +1,12 @@
+import { getWorkspaceCellRedirect } from "@app/lib/api/cells/lookup";
 import config from "@app/lib/api/config";
-import { getWorkspaceRegionRedirect } from "@app/lib/api/regions/lookup";
 import { Authenticator, getFeatureFlags } from "@app/lib/auth";
 import { isWorkspaceEligibleForTrial } from "@app/lib/plans/trial";
-import type { GetWorkspaceAuthContextResponseType } from "@app/types/api/auth_context";
+import { listGroupsWithVerb } from "@app/lib/resources/group_management_access";
+import type {
+  GetWorkspaceAuthContextResponseType,
+  GroupManagementAccess,
+} from "@app/types/api/auth_context";
 import { sessionApp } from "@front-api/middlewares/ctx";
 import { apiError, type HandlerResult } from "@front-api/middlewares/utils";
 import { validate } from "@front-api/middlewares/validator";
@@ -35,14 +39,14 @@ app.get(
 
     // If workspace not found locally, lookup in other region.
     if (!workspace || !subscription) {
-      const redirect = await getWorkspaceRegionRedirect(wId);
+      const redirect = await getWorkspaceCellRedirect(wId);
 
       if (redirect) {
         return ctx.json(
           {
             error: {
-              type: "workspace_in_different_region",
-              message: "Workspace is located in a different region",
+              type: "workspace_in_different_cell",
+              message: "Workspace is located in a different cell",
               redirect,
             },
           },
@@ -68,8 +72,35 @@ app.get(
       : false;
 
     const featureFlags = await getFeatureFlags(auth);
+    const collabUrl = config.getCollabPublicUrl();
+    const locale = await user.getLocale(workspace.locale);
 
     const workspacePermissions = await auth.getWorkspacePermissions();
+    let groupManagement: GroupManagementAccess;
+    if (auth.isManager() || auth.isAdmin()) {
+      groupManagement = {
+        write: { kind: "all" },
+        read_usage: { kind: "all" },
+        set_usage_limits: { kind: "all" },
+      };
+    } else {
+      const [write, readUsage, setUsageLimits] = await Promise.all([
+        listGroupsWithVerb(auth, "write"),
+        listGroupsWithVerb(auth, "read_usage"),
+        listGroupsWithVerb(auth, "set_usage_limits"),
+      ]);
+      groupManagement = {
+        write: { kind: "ids", groupIds: write.map((group) => group.sId) },
+        read_usage: {
+          kind: "ids",
+          groupIds: readUsage.map((group) => group.sId),
+        },
+        set_usage_limits: {
+          kind: "ids",
+          groupIds: setUsageLimits.map((group) => group.sId),
+        },
+      };
+    }
 
     return ctx.json({
       user: user.toJSON(),
@@ -80,8 +111,11 @@ app.get(
       featureFlags,
       ...(isEligibleForTrial !== undefined && { isEligibleForTrial }),
       vizUrl: config.getVizPublicUrl(),
+      ...(collabUrl && { collabUrl }),
       providersHealth: auth.providersHealth(),
       workspacePermissions,
+      groupManagement,
+      locale,
     });
   }
 );

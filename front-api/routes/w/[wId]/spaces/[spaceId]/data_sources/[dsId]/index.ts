@@ -36,23 +36,23 @@ app.patch(
     const space = ctx.get("space");
     const dataSource = ctx.get("dataSource");
 
-    if (space.isSystem() && !space.canAdministrate(auth)) {
+    if (space.isSystem() && !auth.can("admin", space)) {
       return apiError(ctx, {
         status_code: 400,
         api_error: {
-          type: "invalid_request_error",
+          type: "data_source_auth_error",
           message:
             "Only the users that are `admins` for the current workspace can update a data source.",
         },
       });
     }
-    if (space.isGlobal() && !space.canWrite(auth)) {
+    if (space.isGlobal() && !auth.can("write", space)) {
       return apiError(ctx, {
         status_code: 403,
         api_error: {
           type: "data_source_auth_error",
           message:
-            "Only the users that are `builders` for the current workspace can update a data source.",
+            "You need write access to this space to update a data source.",
         },
       });
     }
@@ -62,7 +62,7 @@ app.patch(
       return apiError(ctx, {
         status_code: 400,
         api_error: {
-          type: "invalid_request_error",
+          type: "managed_data_source_not_editable",
           message: "Managed data sources cannot be updated.",
         },
       });
@@ -98,32 +98,32 @@ app.delete(
     const space = ctx.get("space");
     const dataSource = ctx.get("dataSource");
 
-    if (space.isSystem() && !space.canAdministrate(auth)) {
+    if (space.isSystem() && !auth.can("admin", space)) {
       return apiError(ctx, {
         status_code: 400,
         api_error: {
-          type: "invalid_request_error",
+          type: "data_source_auth_error",
           message:
             "Only the users that are `admins` for the current workspace can update a data source.",
         },
       });
     }
-    if (space.isGlobal() && !space.canWrite(auth)) {
+    if (space.isGlobal() && !auth.can("write", space)) {
       return apiError(ctx, {
         status_code: 403,
         api_error: {
           type: "data_source_auth_error",
           message:
-            "Only the users that are `builders` for the current workspace can update a data source.",
+            "You need write access to this space to delete a data source.",
         },
       });
     }
 
     const isAuthorized =
-      space.canWrite(auth) ||
+      auth.can("write", space) ||
       // Remote database connectors can also be deleted by system-space admins.
       (space.isSystem() &&
-        space.canAdministrate(auth) &&
+        auth.can("admin", space) &&
         isRemoteDatabase(dataSource));
     if (!isAuthorized) {
       return apiError(ctx, {
@@ -144,7 +144,7 @@ app.delete(
       return apiError(ctx, {
         status_code: 400,
         api_error: {
-          type: "invalid_request_error",
+          type: "data_source_not_deletable",
           message: "Managed data sources cannot be deleted.",
         },
       });

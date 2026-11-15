@@ -6,12 +6,9 @@
  */
 
 import {
-  CP_ENTERPRISE_BASIS,
-  CP_MAX_SEAT_COST_MONTHLY,
-  CP_MAX_SEAT_COST_YEARLY,
-  CP_PRO_SEAT_COST_MONTHLY,
-  CP_PRO_SEAT_COST_YEARLY,
-} from "@app/lib/client/subscription";
+  TOOL_COST_CATEGORIES,
+  TOOL_COST_CATEGORY_AWU_WEIGHTS,
+} from "@app/lib/credits/agent_message_billing";
 import {
   AWU_PRIORITY_SEAT_ALLOCATION,
   CREDIT_TYPE_EUR_ID,
@@ -25,7 +22,16 @@ import {
   USAGE_TYPE_PROGRAMMATIC,
   USAGE_TYPE_USER,
 } from "@app/lib/metronome/constants";
-import { TOOL_COST_CATEGORIES } from "@app/lib/metronome/events";
+import type {
+  MetricDef,
+  PackageDef,
+  PackageOverrideDef,
+  PackageSubscription,
+  RateCardDef,
+  RateDef,
+  RecurringCreditDef,
+  SeatSubscriptionPair,
+} from "@app/lib/metronome/setup_common";
 import {
   BILLING_CYCLE_CONFIG,
   BILLING_CYCLE_CONFIG_FIRST_OF_MONTH,
@@ -35,18 +41,10 @@ import {
   getOverageAwuRate,
   MAX_SEAT_CREDIT_NAME,
   MAX_SEAT_PRODUCT_NAME,
-  type MetricDef,
   makeSeatSubscription,
   makeSeatSubscriptions,
-  type PackageDef,
-  type PackageOverrideDef,
-  type PackageSubscription,
   PRO_SEAT_CREDIT_NAME,
   PRO_SEAT_PRODUCT_NAME,
-  type RateCardDef,
-  type RateDef,
-  type RecurringCreditDef,
-  type SeatSubscriptionPair,
   USAGE_TAG,
   WORKSPACE_SEAT_PRODUCT_NAME,
 } from "@app/lib/metronome/setup_common";
@@ -56,6 +54,13 @@ import {
   BUSINESS_USD_PACKAGE_ALIAS,
   DEFAULT_AWU_EXCESS_RECURRING_AMOUNT,
 } from "@app/lib/metronome/types";
+import {
+  CP_ENTERPRISE_BASIS,
+  CP_MAX_SEAT_COST_MONTHLY,
+  CP_MAX_SEAT_COST_YEARLY,
+  CP_PRO_SEAT_COST_MONTHLY,
+  CP_PRO_SEAT_COST_YEARLY,
+} from "@app/lib/plans/pricing";
 
 export const NEW_METRICS: MetricDef[] = [
   // Tool invocation metric — counts tool uses, group keys cover both user and
@@ -147,10 +152,10 @@ export const NEW_METRICS: MetricDef[] = [
   // grouping unrelated to any single user/key, so it needs its own compound
   // key rather than piggybacking on the user_id/api_key_name ones. Bare
   // `[api_key_name(, tool_category)]` (no usage_type) is also kept so
-  // per_api_key_usage.ts's existing query — which still targets whichever
-  // metric ID `getMetricToolInvocationsId()`/`getMetricLlmProviderCostAwuId()`
-  // resolve to per environment (the live billing metrics in prod today, v2
-  // only once repointed) — keeps working unchanged against either shape.
+  // per_api_key_usage.ts's existing query — which targets whichever metric ID
+  // `getMetricLlmProviderCostAwuId()` resolves to per environment (the live
+  // billing metric in prod today, v2 only once repointed) — keeps working
+  // unchanged against either shape.
   // `[agent_id, usage_type(, tool_category)]` is reserved now, unused today,
   // for a possible future agent_id-filtered spend alert (same compound-key
   // requirement as the api_key_name alert above). Once v2 goes live in prod
@@ -207,15 +212,6 @@ export const NEW_METRICS: MetricDef[] = [
   },
 ];
 
-// Per-tier AWU price for Tool Usage rates. Shared across all AWU-priced rate cards
-const TOOL_COST_CATEGORY_PRICES_AWU: Record<
-  (typeof TOOL_COST_CATEGORIES)[number],
-  number
-> = {
-  basic: 1,
-  advanced: 3,
-};
-
 // usage_type splits each AWU usage rate: "user" and "programmatic" use the
 // nominal price, "free" is priced at 0 (covers free-tagged events, replacing
 // the prior recurring-credit mechanism).
@@ -229,7 +225,7 @@ function buildAwuToolUsageRates(): RateDef[] {
         starting_at: "2026-04-01T00:00:00.000Z",
         entitled: true,
         rate_type: "FLAT",
-        price: TOOL_COST_CATEGORY_PRICES_AWU[category],
+        price: TOOL_COST_CATEGORY_AWU_WEIGHTS[category],
         credit_type_id: getCreditTypeAwuId(),
         pricing_group_values: {
           tool_category: category,

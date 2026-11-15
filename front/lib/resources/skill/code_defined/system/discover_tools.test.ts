@@ -1,6 +1,8 @@
 import type { MCPServerViewResource } from "@app/lib/resources/mcp_server_view_resource";
-import { buildDiscoverToolsInstructions } from "@app/lib/resources/skill/code_defined/system/discover_tools";
-import { GroupSpaceFactory } from "@app/tests/utils/GroupSpaceFactory";
+import {
+  buildDiscoverToolsInstructions,
+  discoverToolsSkill,
+} from "@app/lib/resources/skill/code_defined/system/discover_tools";
 import { createResourceTest } from "@app/tests/utils/generic_resource_tests";
 import { MCPServerViewFactory } from "@app/tests/utils/MCPServerViewFactory";
 import { RemoteMCPServerFactory } from "@app/tests/utils/RemoteMCPServerFactory";
@@ -19,7 +21,7 @@ describe("buildDiscoverToolsInstructions", () => {
     description: string
   ): Promise<MCPServerViewResource> {
     const space = await SpaceFactory.regular(testContext.workspace);
-    await GroupSpaceFactory.associate(space, testContext.globalGroup);
+    await SpaceFactory.attachGroup(space, testContext.globalGroup);
 
     const server = await RemoteMCPServerFactory.create(testContext.workspace, {
       name,
@@ -43,9 +45,9 @@ describe("buildDiscoverToolsInstructions", () => {
 
       const result = buildDiscoverToolsInstructions(toolsets);
 
-      const alphaIndex = result.indexOf("Alpha Tool");
-      const middleIndex = result.indexOf("Middle Tool");
-      const zebraIndex = result.indexOf("Zebra Tool");
+      const alphaIndex = result.indexOf("Alpha tool");
+      const middleIndex = result.indexOf("Middle tool");
+      const zebraIndex = result.indexOf("Zebra tool");
 
       expect(alphaIndex).toBeLessThan(middleIndex);
       expect(middleIndex).toBeLessThan(zebraIndex);
@@ -135,9 +137,22 @@ describe("buildDiscoverToolsInstructions", () => {
 
       const result = buildDiscoverToolsInstructions([toolset]);
 
-      expect(result).toContain("**Test Tool**");
+      expect(result).toContain("**Test tool**");
       expect(result).toContain(`(toolsetId: \`${toolset.sId}\`)`);
       expect(result).toContain("A test description");
+    });
+
+    it("should list toolsets fetched without remote server heavy attributes", async () => {
+      const toolset = await createToolset("Light Tool", "A light description");
+
+      const result = await discoverToolsSkill.fetchInstructions(
+        testContext.authenticator,
+        { spaceIds: [toolset.space.sId] }
+      );
+
+      expect(result).toContain("**Light tool**");
+      expect(result).toContain(`(toolsetId: \`${toolset.sId}\`)`);
+      expect(result).toContain("A light description");
     });
 
     it("should include available_toolsets XML tags", async () => {

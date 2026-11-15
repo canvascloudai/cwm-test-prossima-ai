@@ -7,11 +7,12 @@ import {
   getConversationFilesServer,
   getConversationMCPServers,
 } from "@app/lib/api/assistant/jit/conversation";
+import { getDocumentsServer } from "@app/lib/api/assistant/jit/documents";
 import { getFilesServer } from "@app/lib/api/assistant/jit/files";
 import { getFolderSearchServers } from "@app/lib/api/assistant/jit/folder";
 import { getQueryTablesServer } from "@app/lib/api/assistant/jit/query_tables_v2";
-import { getSchedulesManagementServer } from "@app/lib/api/assistant/jit/schedules_management";
 import { getSkillManagementServer } from "@app/lib/api/assistant/jit/skills";
+import { getTriggersManagementServer } from "@app/lib/api/assistant/jit/triggers_management";
 import { isSearchableFolder } from "@app/lib/api/assistant/jit_utils";
 import type { Authenticator } from "@app/lib/auth";
 import { MCPServerViewResource } from "@app/lib/resources/mcp_server_view_resource";
@@ -23,10 +24,43 @@ import { removeNulls } from "@app/types/shared/utils/general";
 const ALWAYS_PREFETCHED_MCP_SERVERS: AutoInternalMCPServerNameType[] = [
   "ask_user_question",
   "common_utilities",
+  "documents",
   "files",
-  "schedules_management",
+  "triggers_management",
   "skill_management",
 ];
+
+type ConditionalMCPServerContext = {
+  attachments: ConversationAttachmentType[];
+};
+
+const CONDITIONAL_MCP_SERVER_NAMES = [
+  "conversation_files",
+  "query_tables_v2",
+  "search",
+] as const;
+
+type ConditionalMCPServerName = (typeof CONDITIONAL_MCP_SERVER_NAMES)[number];
+
+/**
+ * Eligibility for attachment-dependent JIT servers. Decided once in getJITServers;
+ * getConditionalJITServers only materializes servers whose views were prefetched.
+ */
+const CONDITIONAL_MCP_SERVERS: Record<
+  ConditionalMCPServerName,
+  (ctx: ConditionalMCPServerContext) => boolean
+> = {
+  // Note there is an additional filtering on the tools (see: front/lib/api/actions/servers/conversation_files/index.ts)
+  conversation_files: ({ attachments }) => attachments.length > 0,
+  // `isQueryable` already accounts for Computer availability and for the file explorer, so file
+  // attachments only reach here in legacy conversations without the sandbox.
+  query_tables_v2: ({ attachments }) => attachments.some((a) => a.isQueryable),
+  // Folder search is distinct from attachment.isSearchable (conversation semantic search).
+  search: ({ attachments }) =>
+    attachments.some(
+      (a) => isContentNodeAttachmentType(a) && isSearchableFolder(a)
+    ),
+};
 
 /**
  * Servers whose tool specifications are mostly always added or never added.
@@ -56,8 +90,7 @@ async function getUnconditionalJITServers(
   );
   servers.push(commonUtilitiesServer);
 
-  const skillManagementServer = await getSkillManagementServer(
-    auth,
+  const skillManagementServer = getSkillManagementServer(
     agentConfiguration,
     conversation,
     autoInternalViews
@@ -71,6 +104,9 @@ async function getUnconditionalJITServers(
   );
   servers.push(filesServer);
 
+  const documentsServer = getDocumentsServer(conversation, autoInternalViews);
+  servers.push(documentsServer);
+
   const askUserQuestionServer = getAskUserQuestionServer(
     agentConfiguration,
     conversation,
@@ -83,6 +119,7 @@ async function getUnconditionalJITServers(
 
 /**
  * Servers whose presence depends heavily on the conversation state and may change mid-conversation.
+ * Prefetch via CONDITIONAL_MCP_SERVERS is the source of truth for which of these to build.
  */
 async function getConditionalJITServers(
   auth: Authenticator,
@@ -111,42 +148,35 @@ async function getConditionalJITServers(
   );
   servers.push(...conversationServers);
 
-  // Add the schedules_management server, only applies to the onboarding conversation.
-  const schedulesManagementServer = await getSchedulesManagementServer(
+  // Add the triggers_management server, only applies to the onboarding conversation.
+  const triggersManagementServer = await getTriggersManagementServer(
     auth,
     agentConfiguration,
     conversation,
     autoInternalViews
   );
-  servers.push(schedulesManagementServer);
+  servers.push(triggersManagementServer);
 
-  // Add tools to manipulate conversation files, if any.
-
-  if (attachments.length === 0) {
-    return removeNulls(servers);
+  if (autoInternalViews.has("conversation_files")) {
+    servers.push(await getConversationFilesServer(auth, autoInternalViews));
   }
 
-  const conversationFilesServer = await getConversationFilesServer(
-    auth,
-    attachments,
-    autoInternalViews
-  );
-  servers.push(conversationFilesServer);
+  if (autoInternalViews.has("query_tables_v2")) {
+    servers.push(
+      await getQueryTablesServer(
+        auth,
+        conversation,
+        attachments,
+        autoInternalViews
+      )
+    );
+  }
 
-  const queryTablesServer = await getQueryTablesServer(
-    auth,
-    conversation,
-    attachments,
-    autoInternalViews
-  );
-  servers.push(queryTablesServer);
-
-  const folderSearchServers = await getFolderSearchServers(
-    auth,
-    attachments,
-    autoInternalViews
-  );
-  servers.push(...folderSearchServers);
+  if (autoInternalViews.has("search")) {
+    servers.push(
+      ...(await getFolderSearchServers(auth, attachments, autoInternalViews))
+    );
+  }
 
   return removeNulls(servers);
 }
@@ -167,17 +197,12 @@ export async function getJITServers(
     ALWAYS_PREFETCHED_MCP_SERVERS
   );
 
-  if (attachments.length > 0) {
-    mcpServersToFetch.add("conversation_files");
-    if (attachments.some((a) => a.isQueryable)) {
-      mcpServersToFetch.add("query_tables_v2");
-    }
-    if (
-      attachments.some(
-        (a) => isContentNodeAttachmentType(a) && isSearchableFolder(a)
-      )
-    ) {
-      mcpServersToFetch.add("search");
+  const conditionalContext: ConditionalMCPServerContext = {
+    attachments,
+  };
+  for (const name of CONDITIONAL_MCP_SERVER_NAMES) {
+    if (CONDITIONAL_MCP_SERVERS[name](conditionalContext)) {
+      mcpServersToFetch.add(name);
     }
   }
 

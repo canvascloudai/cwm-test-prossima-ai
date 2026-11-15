@@ -1,9 +1,15 @@
-import { useSendNotification } from "@app/hooks/useNotification";
+import {
+  useSendApiErrorNotification,
+  useSendNotification,
+} from "@app/hooks/useNotification";
 import type {
   CursorPaginationParams,
   SortingParams,
 } from "@app/lib/api/pagination";
-import type { PatchSpaceMembersRequestBodyType } from "@app/lib/api/spaces/members";
+import type {
+  PatchSpaceMembersRequestBodyType,
+  PostSpaceMembersRequestBodyType,
+} from "@app/lib/api/spaces/members";
 import { getDisplayNameForDataSource } from "@app/lib/data_sources";
 import { clientFetch } from "@app/lib/egress/client";
 import { getSpaceName } from "@app/lib/spaces";
@@ -11,7 +17,6 @@ import {
   emptyArray,
   getErrorFromResponse,
   useFetcher,
-  useSWRInfiniteWithDefaults,
   useSWRWithDefaults,
 } from "@app/lib/swr/swr";
 import type {
@@ -19,6 +24,7 @@ import type {
   GetSpaceDataSourceViewsResponseBody,
 } from "@app/types/api/data_source_view";
 import type { PostSpaceDataSourceResponseBody } from "@app/types/api/data_sources";
+import type { GetKeyScopableSpacesResponseBody } from "@app/types/api/keys";
 import type { SpacesLookupResponseBody } from "@app/types/api/projects/list";
 import type { DataSourceViewCategoryWithoutApps } from "@app/types/api/public/spaces";
 import type {
@@ -27,18 +33,27 @@ import type {
 } from "@app/types/api/search";
 import type {
   GetSpaceResponseBody,
+  GetSpacesAccessCheckResponseBody,
   GetSpacesResponseBody,
   PatchSpaceResponseBody,
   PostSpaceRequestBodyType,
   PostSpacesResponseBody,
+  SpaceUsersWithoutAccess,
 } from "@app/types/api/spaces";
 import type { ContentNodesViewType } from "@app/types/connectors/content_nodes";
 import type { SearchWarningCode } from "@app/types/core/core_api";
 import { MIN_SEARCH_QUERY_SIZE } from "@app/types/core/utils";
 import type { DataSourceViewType } from "@app/types/data_source_view";
-import type { PodType, SpaceKind, SpaceType } from "@app/types/space";
+import type {
+  EnrichedSpaceType,
+  PodType,
+  SpaceKind,
+  SpaceType,
+} from "@app/types/space";
 import type { LightWorkspaceType, SpaceUserType } from "@app/types/user";
-import { useCallback, useMemo } from "react";
+import { select } from "@lingui/core/macro";
+import { useLingui } from "@lingui/react/macro";
+import { useMemo } from "react";
 import type { Fetcher, KeyedMutator, SWRConfiguration } from "swr";
 
 export function useSpaces({
@@ -68,11 +83,10 @@ export function useSpaces({
     { ...swrOptions, disabled }
   );
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: ignored using `--suppress`
   const spaces = useMemo(() => {
     return (
       data?.spaces?.filter((s) => kinds === "all" || kinds.includes(s.kind)) ??
-      emptyArray<SpaceType | PodType>()
+      emptyArray<EnrichedSpaceType | PodType>()
     );
     // Serialize the kinds array to a string to avoid unnecessary re-renders
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -113,7 +127,7 @@ export function useSpaceProjectsLookup({
 
   const spaces = useMemo(() => {
     if (!data?.spaces) {
-      return emptyArray<SpaceType>();
+      return emptyArray<PodType>();
     }
     return data.spaces;
   }, [data?.spaces]);
@@ -126,20 +140,75 @@ export function useSpaceProjectsLookup({
   };
 }
 
-// Note that this hook only returns spaces of kind "global", "regular" and "system" (backend enforced).
-// The other kinds are left aside as they are not relevant for the admins point of view.
-export function useSpacesAsAdmin({
+/**
+ * For each of `spaceIds`, which of `userIds` are not members of it — i.e. cannot
+ * read what the space holds. The endpoint errors out on any space the current
+ * user cannot read, so callers should only pass spaces they already display.
+ */
+export function useSpacesAccessCheck({
   workspaceId,
+  spaceIds,
+  userIds,
   disabled,
 }: {
   workspaceId: string;
+  spaceIds: string[];
+  userIds: string[];
   disabled?: boolean;
 }) {
   const { fetcher } = useFetcher();
+  const accessCheckFetcher: Fetcher<GetSpacesAccessCheckResponseBody> = fetcher;
+
+  const isEmpty = spaceIds.length === 0 || userIds.length === 0;
+  const params = new URLSearchParams();
+  // Sorted so that the same sets always produce the same key, whatever the caller's order.
+  for (const spaceId of [...spaceIds].sort()) {
+    params.append("spaceIds", spaceId);
+  }
+  for (const userId of [...userIds].sort()) {
+    params.append("userIds", userId);
+  }
+
+  const { data, error } = useSWRWithDefaults(
+    `/api/w/${workspaceId}/spaces/access-check?${params.toString()}`,
+    accessCheckFetcher,
+    { disabled: disabled || isEmpty }
+  );
+
+  return {
+    spacesAccess: data?.spacesAccess ?? emptyArray<SpaceUsersWithoutAccess>(),
+    isSpacesAccessLoading: !error && !data && !disabled && !isEmpty,
+    isSpacesAccessError: !!error,
+  };
+}
+
+// The space kinds an agent or skill can be restricted to, and so the ones an admin may join.
+export const REQUESTABLE_SPACE_KINDS: SpaceKind[] = ["regular", "project"];
+
+type UseSpacesAsAdminParams = {
+  workspaceId: string;
+  // Filters the returned kinds. Pods are only listed when `"project"` is requested.
+  kinds?: SpaceKind[];
+  disabled?: boolean;
+};
+
+// Without `kinds`, this hook only returns spaces of kind "global", "regular" and "system" (backend
+// enforced).
+
+export function useSpacesAsAdmin({
+  workspaceId,
+  kinds,
+  disabled,
+}: UseSpacesAsAdminParams) {
+  const { fetcher } = useFetcher();
   const spacesFetcher: Fetcher<GetSpacesResponseBody> = fetcher;
+  const kindsQuery = (kinds ?? [])
+    .toSorted()
+    .map((kind) => `&kind=${encodeURIComponent(kind)}`)
+    .join("");
 
   const { data, error, mutate } = useSWRWithDefaults(
-    `/api/w/${workspaceId}/spaces?role=admin`,
+    `/api/w/${workspaceId}/spaces?role=admin${kindsQuery}`,
     spacesFetcher,
     { disabled }
   );
@@ -149,6 +218,31 @@ export function useSpacesAsAdmin({
     isSpacesLoading: !error && !data && !disabled,
     isSpacesError: error,
     mutate,
+  };
+}
+
+// The spaces a new API key may be scoped to: the workspace's restricted spaces and pods. Admin
+// only — the endpoint that serves it is behind `ensureIsAdmin()`.
+export function useKeyScopableSpaces({
+  owner,
+  disabled,
+}: {
+  owner: LightWorkspaceType;
+  disabled?: boolean;
+}) {
+  const { fetcher } = useFetcher();
+  const spacesFetcher: Fetcher<GetKeyScopableSpacesResponseBody> = fetcher;
+
+  const { data, error } = useSWRWithDefaults(
+    `/api/w/${owner.sId}/keys/spaces`,
+    spacesFetcher,
+    { disabled }
+  );
+
+  return {
+    spaces: data?.spaces ?? emptyArray(),
+    isSpacesLoading: !error && !data && !disabled,
+    isSpacesError: !!error,
   };
 }
 
@@ -215,16 +309,27 @@ export function useSpaceDataSourceView({
 
   const { data, error, mutate, mutateRegardlessOfQueryParams } =
     useSWRWithDefaults(
-      `/api/w/${owner.sId}/spaces/${spaceId}/data_source_views/${dataSourceViewId}`,
+      `/api/w/${owner.sId}/spaces/${encodeURIComponent(spaceId ?? "")}/data_source_views/${encodeURIComponent(dataSourceViewId ?? "")}`,
       dataSourceViewsFetcher,
       { disabled }
     );
 
+  // Returned `dataSourceView` fields must matched the requested values
+  // Callers build further request URLs from the returned view.
+  const isMatchingView =
+    !!data &&
+    data.dataSourceView?.sId === dataSourceViewId &&
+    data.dataSourceView?.spaceId === spaceId;
+  const mismatchError =
+    data && !isMatchingView
+      ? new Error("Unexpected data source view in response.")
+      : undefined;
+
   return {
-    dataSourceView: data?.dataSourceView,
-    connector: data?.connector ?? null,
+    dataSourceView: isMatchingView ? data.dataSourceView : undefined,
+    connector: isMatchingView ? (data.connector ?? null) : null,
     isDataSourceViewLoading: !disabled && !error && !data,
-    isDataSourceViewError: error,
+    isDataSourceViewError: error ?? mismatchError,
     mutate,
     mutateRegardlessOfQueryParams,
   };
@@ -313,6 +418,8 @@ export function useCreateFolder({
   owner: LightWorkspaceType;
   spaceId: string;
 }) {
+  const { t } = useLingui();
+  const sendApiErrorNotification = useSendApiErrorNotification();
   const sendNotification = useSendNotification();
   const { mutateRegardlessOfQueryParams: mutateSpaceDataSourceViews } =
     useSpaceDataSourceViews({
@@ -346,17 +453,16 @@ export function useCreateFolder({
       const { dataSourceView } = response;
       sendNotification({
         type: "success",
-        title: "Successfully created folder",
-        description: "Folder was successfully created.",
+        title: t`Successfully created folder`,
+        description: t`Folder was successfully created.`,
       });
       return dataSourceView;
     } else {
       const errorData = await getErrorFromResponse(res);
 
-      sendNotification({
-        type: "error",
-        title: "Error creating Folder",
-        description: `Error: ${errorData.message}`,
+      sendApiErrorNotification({
+        title: t`Error creating folder`,
+        error: errorData,
       });
       return null;
     }
@@ -372,6 +478,8 @@ export function useUpdateFolder({
   owner: LightWorkspaceType;
   spaceId: string;
 }) {
+  const { t } = useLingui();
+  const sendApiErrorNotification = useSendApiErrorNotification();
   const sendNotification = useSendNotification();
   const doUpdate = async (
     dataSourceView: DataSourceViewType | null,
@@ -381,7 +489,7 @@ export function useUpdateFolder({
       return false;
     }
     const res = await clientFetch(
-      `/api/w/${owner.sId}/spaces/${spaceId}/data_sources/${dataSourceView.dataSource.sId}`,
+      `/api/w/${owner.sId}/spaces/${encodeURIComponent(spaceId)}/data_sources/${encodeURIComponent(dataSourceView.dataSource.sId)}`,
       {
         method: "PATCH",
         headers: {
@@ -395,16 +503,15 @@ export function useUpdateFolder({
     if (res.ok) {
       sendNotification({
         type: "success",
-        title: "Successfully updated folder",
-        description: "Folder was successfully updated.",
+        title: t`Successfully updated folder`,
+        description: t`Folder was successfully updated.`,
       });
     } else {
       const errorData = await getErrorFromResponse(res);
 
-      sendNotification({
-        type: "error",
-        title: "Error updating Folder",
-        description: `Error: ${errorData.message}`,
+      sendApiErrorNotification({
+        title: t`Error updating folder`,
+        error: errorData,
       });
     }
     return res.ok;
@@ -422,6 +529,8 @@ export function useDeleteFolderOrWebsite({
   spaceId: string;
   category: DataSourceViewCategoryWithoutApps;
 }) {
+  const { t } = useLingui();
+  const sendApiErrorNotification = useSendApiErrorNotification();
   const sendNotification = useSendNotification();
   const { mutateRegardlessOfQueryParams: mutateSpaceDataSourceViews } =
     useSpaceDataSourceViews({
@@ -436,25 +545,35 @@ export function useDeleteFolderOrWebsite({
       return false;
     }
     const res = await clientFetch(
-      `/api/w/${owner.sId}/spaces/${spaceId}/data_sources/${dataSourceView.dataSource.sId}`,
+      `/api/w/${owner.sId}/spaces/${encodeURIComponent(spaceId)}/data_sources/${encodeURIComponent(dataSourceView.dataSource.sId)}`,
       { method: "DELETE" }
     );
 
     if (res.ok) {
       await mutateSpaceDataSourceViews();
 
+      const dataSourceName = getDisplayNameForDataSource(
+        dataSourceView.dataSource
+      );
       sendNotification({
         type: "success",
-        title: `Successfully deleted ${category}`,
-        description: `${getDisplayNameForDataSource(dataSourceView.dataSource)} was successfully deleted.`,
+        title: t`${select(category, {
+          folder: "Successfully deleted folder",
+          website: "Successfully deleted website",
+          other: "Successfully deleted data source",
+        })}`,
+        description: t`${dataSourceName} was successfully deleted.`,
       });
     } else {
       const errorData = await getErrorFromResponse(res);
 
-      sendNotification({
-        type: "error",
-        title: `Error deleting ${category}`,
-        description: `Error: ${errorData.message}`,
+      sendApiErrorNotification({
+        title: t`${select(category, {
+          folder: "Error deleting folder",
+          website: "Error deleting website",
+          other: "Error deleting data source",
+        })}`,
+        error: errorData,
       });
     }
     return res.ok;
@@ -464,6 +583,8 @@ export function useDeleteFolderOrWebsite({
 }
 
 export function useCreateSpace({ owner }: { owner: LightWorkspaceType }) {
+  const { t } = useLingui();
+  const sendApiErrorNotification = useSendApiErrorNotification();
   const sendNotification = useSendNotification();
   const { mutate: mutateSpaces } = useSpaces({
     workspaceId: owner.sId,
@@ -479,78 +600,38 @@ export function useCreateSpace({ owner }: { owner: LightWorkspaceType }) {
     params: PostSpaceRequestBodyType,
     notification?: { title: string; description: string }
   ) => {
-    const { name, managementMode, isRestricted, spaceKind } = params;
+    const { name, memberIds, groupIds, isRestricted, spaceKind } = params;
 
     if (!name) {
       return null;
     }
 
-    const url = `/api/w/${owner.sId}/spaces`;
-    let res;
-    let body: PostSpaceRequestBodyType;
-
-    if (managementMode === "manual") {
-      const { memberIds } = params;
-
-      // Must have memberIds for manual management mode, except for projects
-      // where the backend handles adding the creator to the editor group
-      if (
-        spaceKind !== "project" &&
-        isRestricted &&
-        (!memberIds || memberIds.length < 1)
-      ) {
-        return null;
-      }
-
-      body = {
-        name,
-        memberIds,
-        managementMode,
-        isRestricted,
-        spaceKind,
-      };
-
-      res = await clientFetch(url, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify(body),
-      });
-    } else if (managementMode === "group") {
-      const { groupIds } = params;
-
-      // Must have groupIds for group management mode
-      if (isRestricted && (!groupIds || groupIds.length < 1)) {
-        return null;
-      }
-
-      body = {
-        name,
-        groupIds,
-        managementMode,
-        isRestricted,
-        spaceKind,
-      };
-
-      res = await clientFetch(url, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify(body),
-      });
-    } else {
+    // A restricted space needs someone in it — a member or a group. Projects are the exception:
+    // the backend adds the creator to the editor group.
+    if (
+      spaceKind !== "project" &&
+      isRestricted &&
+      !memberIds?.length &&
+      !groupIds?.length
+    ) {
       return null;
     }
+
+    const url = `/api/w/${owner.sId}/spaces`;
+    const res = await clientFetch(url, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(params satisfies PostSpaceRequestBodyType),
+    });
 
     if (!res.ok) {
       const errorData = await getErrorFromResponse(res);
 
-      sendNotification({
-        type: "error",
-        title: "Error creating space",
-        description: `Error: ${errorData.message}`,
+      sendApiErrorNotification({
+        title: t`Error creating space`,
+        error: errorData,
       });
       return null;
     } else {
@@ -559,9 +640,9 @@ export function useCreateSpace({ owner }: { owner: LightWorkspaceType }) {
 
       sendNotification({
         type: "success",
-        title: notification?.title ?? "Successfully created space",
+        title: notification?.title ?? t`Successfully created space`,
         description:
-          notification?.description ?? "Space was successfully created.",
+          notification?.description ?? t`Space was successfully created.`,
       });
 
       const response: PostSpacesResponseBody = await res.json();
@@ -573,6 +654,8 @@ export function useCreateSpace({ owner }: { owner: LightWorkspaceType }) {
 }
 
 export function useUpdateSpace({ owner }: { owner: LightWorkspaceType }) {
+  const { t } = useLingui();
+  const sendApiErrorNotification = useSendApiErrorNotification();
   const sendNotification = useSendNotification();
   const { mutate: mutateSpaces } = useSpaces({
     workspaceId: owner.sId,
@@ -589,7 +672,7 @@ export function useUpdateSpace({ owner }: { owner: LightWorkspaceType }) {
     params: PatchSpaceMembersRequestBodyType,
     notification?: { title: string; description: string }
   ) => {
-    const { name: newName, managementMode, isRestricted } = params;
+    const { name: newName, isRestricted } = params;
 
     const updatePromises: Promise<Response>[] = [];
 
@@ -611,43 +694,22 @@ export function useUpdateSpace({ owner }: { owner: LightWorkspaceType }) {
 
     const spaceMembersUrl = `/api/w/${owner.sId}/spaces/${space.sId}/members`;
 
-    if (managementMode === "manual") {
-      updatePromises.push(
-        clientFetch(spaceMembersUrl, {
-          method: "PATCH",
-          headers: {
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify({
-            name: newName,
-            isRestricted,
-            managementMode,
-            memberIds: params.memberIds,
-            editorIds: params.editorIds,
-          } satisfies PatchSpaceMembersRequestBodyType),
-        })
-      );
-    } else if (managementMode === "group") {
-      updatePromises.push(
-        clientFetch(spaceMembersUrl, {
-          method: "PATCH",
-          headers: {
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify({
-            name: newName,
-            isRestricted,
-            managementMode,
-            groupIds: params.groupIds,
-            editorGroupIds: params.editorGroupIds,
-          } satisfies PatchSpaceMembersRequestBodyType),
-        })
-      );
-    }
-
-    if (updatePromises.length === 0) {
-      return null;
-    }
+    // The request describes the space's whole membership: a dimension the caller leaves out is
+    // emptied server-side, not kept. The Pod tabs carry members and editors only, which says a
+    // Pod has no groups — true while Pods are managed manually.
+    updatePromises.push(
+      clientFetch(spaceMembersUrl, {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          ...params,
+          name: newName,
+          isRestricted,
+        } satisfies PatchSpaceMembersRequestBodyType),
+      })
+    );
 
     const results = await Promise.all(updatePromises);
 
@@ -655,10 +717,9 @@ export function useUpdateSpace({ owner }: { owner: LightWorkspaceType }) {
       if (!res.ok) {
         const errorData = await getErrorFromResponse(res);
 
-        sendNotification({
-          type: "error",
-          title: "Error updating space",
-          description: `Error: ${errorData.message}`,
+        sendApiErrorNotification({
+          title: t`Error updating space`,
+          error: errorData,
         });
         return null;
       }
@@ -668,15 +729,72 @@ export function useUpdateSpace({ owner }: { owner: LightWorkspaceType }) {
 
     sendNotification({
       type: "success",
-      title: notification?.title ?? "Successfully updated space",
+      title: notification?.title ?? t`Successfully updated space`,
       description:
-        notification?.description ?? "Space was successfully updated.",
+        notification?.description ?? t`Space was successfully updated.`,
     });
 
     const spaceResponse: PatchSpaceResponseBody = await results[0].json();
     return spaceResponse.space;
   };
   return doUpdate;
+}
+
+// Adds members to a manually managed space without replacing its member list.
+export function useAddSpaceMembers({ owner }: { owner: LightWorkspaceType }) {
+  const { t } = useLingui();
+  const sendApiErrorNotification = useSendApiErrorNotification();
+  const sendNotification = useSendNotification();
+  const { mutate: mutateSpaces } = useSpaces({
+    workspaceId: owner.sId,
+    kinds: "all",
+    disabled: true, // Needed just to mutate
+  });
+  const { mutate: mutateSpacesAsAdmin } = useSpacesAsAdmin({
+    workspaceId: owner.sId,
+    disabled: true, // Needed just to mutate
+  });
+
+  const doAdd = async (
+    space: SpaceType,
+    memberIds: string[],
+    notification?: { title: string; description: string }
+  ): Promise<boolean> => {
+    const res = await clientFetch(
+      `/api/w/${owner.sId}/spaces/${space.sId}/members`,
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          memberIds,
+        } satisfies PostSpaceMembersRequestBodyType),
+      }
+    );
+
+    const spaceName = getSpaceName(space);
+    if (!res.ok) {
+      const errorData = await getErrorFromResponse(res);
+      sendApiErrorNotification({
+        title: t`Failed to add members to ${spaceName}`,
+        error: errorData,
+      });
+      return false;
+    }
+
+    void mutateSpaces();
+    void mutateSpacesAsAdmin();
+
+    sendNotification({
+      type: "success",
+      title: notification?.title ?? t`Successfully added members`,
+      description:
+        notification?.description ?? t`Members were added to ${spaceName}.`,
+    });
+    return true;
+  };
+  return doAdd;
 }
 
 export function useDeleteSpace({
@@ -686,6 +804,8 @@ export function useDeleteSpace({
   owner: LightWorkspaceType;
   force?: boolean;
 }) {
+  const { t } = useLingui();
+  const sendApiErrorNotification = useSendApiErrorNotification();
   const sendNotification = useSendNotification();
   const { mutate: mutateSpaces } = useSpaces({
     workspaceId: owner.sId,
@@ -706,22 +826,22 @@ export function useDeleteSpace({
       method: "DELETE",
     });
 
+    const spaceName = getSpaceName(space);
     if (res.ok) {
       void mutateSpaces();
       void mutateSpacesAsAdmin();
 
       sendNotification({
         type: "success",
-        title: `Successfully deleted ${getSpaceName(space)}`,
-        description: `${getSpaceName(space)} was successfully deleted.`,
+        title: t`Successfully deleted ${spaceName}`,
+        description: t`${spaceName} was successfully deleted.`,
       });
     } else {
       const errorData = await getErrorFromResponse(res);
 
-      sendNotification({
-        type: "error",
-        title: `Error deleting ${getSpaceName(space)}`,
-        description: `Error: ${errorData.message}`,
+      sendApiErrorNotification({
+        title: t`Error deleting ${spaceName}`,
+        error: errorData,
       });
     }
     return res.ok;
@@ -866,93 +986,7 @@ export function useSpacesSearch({
     mutate,
     isSearchValidating: isValidating,
     warningCode: data?.warningCode,
-    // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
     nextPageCursor: data?.nextPageCursor || null,
-    // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
     resultsCount: data?.resultsCount || null,
-  };
-}
-
-export function useSpacesSearchWithInfiniteScroll({
-  disabled = false,
-  includeDataSources = false,
-  nodeIds,
-  owner,
-  search,
-  spaceIds,
-  viewType,
-  pageSize = 25,
-  allowAdminSearch = false,
-  parentId,
-}: SpacesSearchParams & { pageSize?: number }): {
-  isSearchLoading: boolean;
-  isSearchError: boolean;
-  isSearchValidating: boolean;
-  searchResultNodes: DataSourceContentNode[];
-  nextPage: () => Promise<void>;
-  hasMore: boolean;
-} {
-  const { fetcherWithBody } = useFetcher();
-  const body = {
-    query: search,
-    viewType,
-    nodeIds,
-    spaceIds,
-    includeDataSources,
-    limit: pageSize,
-    allowAdminSearch,
-    parentId,
-  };
-
-  // Only perform a query if we have a valid search
-  const url =
-    (search && search.length >= 1) || nodeIds
-      ? `/api/w/${owner.sId}/search`
-      : null;
-
-  const { data, error, setSize, size, isValidating, isLoading } =
-    useSWRInfiniteWithDefaults(
-      (_, previousPageData) => {
-        if (!url || disabled) {
-          return null;
-        }
-
-        const params = new URLSearchParams();
-
-        params.append("limit", pageSize.toString());
-
-        if (previousPageData?.nextPageCursor) {
-          params.append("cursor", previousPageData.nextPageCursor);
-        }
-
-        return JSON.stringify([url + "?" + params.toString(), body]);
-      },
-      async (fetchKey: string) => {
-        if (!fetchKey) {
-          return null;
-        }
-
-        const [urlWithParams, bodyWithCursor] = JSON.parse(fetchKey);
-        return fetcherWithBody([urlWithParams, bodyWithCursor, "POST"]);
-      },
-      {
-        revalidateOnFocus: false,
-        revalidateOnReconnect: false,
-        revalidateFirstPage: false,
-      }
-    );
-
-  return {
-    searchResultNodes: useMemo(
-      () => (data ? data.flatMap((d) => (d ? d.nodes : [])) : []),
-      [data]
-    ),
-    isSearchLoading: isLoading,
-    isSearchError: error,
-    isSearchValidating: isValidating,
-    hasMore: data?.[size - 1] ? data[size - 1]?.nextPageCursor !== null : false, // check the last page of the array to see if there is a next page or not
-    nextPage: useCallback(async () => {
-      await setSize((size) => size + 1);
-    }, [setSize]),
   };
 }

@@ -1,8 +1,9 @@
-import { useFeatureFlags } from "@app/lib/auth/AuthContext";
+import { formatNumber } from "@app/lib/i18n/format";
 import {
   useUpdateUsageNotifications,
   useUsageNotifications,
 } from "@app/lib/swr/usage_settings";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   InputWithSave,
   Page,
@@ -13,15 +14,12 @@ import { useState } from "react";
 
 interface UsageNotificationsCardProps {
   workspaceId: string;
-  readOnly: boolean;
 }
 
 export function UsageNotificationsCard({
   workspaceId,
-  readOnly,
 }: UsageNotificationsCardProps) {
-  const { hasFeature } = useFeatureFlags();
-  const isAdminGovernanceEnabled = hasFeature("admin_governance");
+  const { t } = useLingui();
   const { usageNotifications, isUsageNotificationsLoading } =
     useUsageNotifications({ workspaceId });
   const { doUpdateUsageNotifications } = useUpdateUsageNotifications({
@@ -65,62 +63,57 @@ export function UsageNotificationsCard({
 
   return (
     <Page.Vertical gap="sm" align="stretch">
-      <div className="flex flex-col gap-0.5">
-        <span className="heading-base text-foreground">Notifications</span>
-        <Page.P variant="secondary">
-          Customize when and how you receive usage based notification
-        </Page.P>
-      </div>
-      <SettingsList>
+      <SettingsList
+        title={<Trans>Notifications</Trans>}
+        description={
+          <Trans>
+            Customize when and how you receive usage-based notifications.
+          </Trans>
+        }
+      >
         <SettingsList.Row
-          title="Workspace credit pool threshold alert"
+          title={t`Workspace credit pool threshold alert`}
           description={
-            <>
+            <Trans>
               Email all workspace admins when your remaining workspace credit
               pool balance drops below this amount.{" "}
               <strong>Set to 0 to disable.</strong>
-            </>
+            </Trans>
           }
           action={
             <div className="w-52">
               <InputWithSave
                 inputMode="numeric"
                 pattern="[0-9]*"
-                placeholder="Disabled"
+                placeholder={t`Disabled`}
                 value={
-                  currentThreshold === 0
-                    ? ""
-                    : currentThreshold.toLocaleString()
+                  currentThreshold === 0 ? "" : formatNumber(currentThreshold)
                 }
                 unit={
                   currentThreshold === 0 && !isEditingThreshold
                     ? undefined
-                    : "credits"
+                    : t`credits`
                 }
                 normalizeValue={(value) => value.replace(/[^\d]/g, "")}
                 formatValue={(value) =>
-                  value ? Number(value).toLocaleString() : value
+                  value ? formatNumber(Number(value)) : value
                 }
                 onSave={handleSaveBalanceThreshold}
                 onFocus={() => setIsEditingThreshold(true)}
                 onBlur={() => setIsEditingThreshold(false)}
-                disabled={readOnly || isUsageNotificationsLoading}
+                disabled={isUsageNotificationsLoading}
               />
             </div>
           }
         />
         <SettingsList.Row
-          title="Upgrade request emails"
-          description={`Email all workspace ${
-            isAdminGovernanceEnabled ? "admins and managers" : "admins"
-          } when a member requests a spend-limit upgrade.`}
+          title={t`Upgrade request emails`}
+          description={t`Email all workspace admins and managers when a member requests a spend-limit upgrade.`}
           action={
             <SliderToggle
               selected={usageNotifications.upgradeRequestEmail}
               disabled={
-                readOnly ||
-                isSavingUpgradeRequestEmail ||
-                isUsageNotificationsLoading
+                isSavingUpgradeRequestEmail || isUsageNotificationsLoading
               }
               onClick={() => void handleToggleUpgradeRequestEmail()}
             />

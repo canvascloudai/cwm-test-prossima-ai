@@ -14,6 +14,20 @@ const localLogger = logger.child({ module: "hubspot_client" });
 const HUBSPOT_API_BASE = "https://api.hubapi.com";
 
 /**
+ * @cc [owner:spolu,label:error-handling] hubspot-not-found-error-shapes
+ * Not-found detection MUST accept numeric `code: 404` on SDK errors and plain provider payloads.
+ * Other values, including string codes, MUST NOT trigger the not-found fallback.
+ */
+function isHubspotNotFoundError(error: unknown): boolean {
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    "code" in error &&
+    error.code === 404
+  );
+}
+
+/**
  * Shared helper for raw HubSpot REST API calls (for endpoints not covered by the SDK).
  */
 async function hubspotApiFetch<T>({
@@ -32,7 +46,6 @@ async function hubspotApiFetch<T>({
     }
   }
 
-  // eslint-disable-next-line no-restricted-globals
   const response = await fetch(url.toString(), {
     method: "GET",
     headers: {
@@ -55,10 +68,6 @@ export const MAX_COUNT_LIMIT = 10000; // This is the Hubspot API limit for total
 
 export const SIMPLE_OBJECTS = ["contacts", "companies", "deals"] as const;
 type SimpleObjectType = (typeof SIMPLE_OBJECTS)[number];
-
-const SPECIAL_OBJECTS = ["owners"] as const;
-
-export const ALL_OBJECTS = [...SIMPLE_OBJECTS, ...SPECIAL_OBJECTS] as const;
 
 interface HubspotFilter {
   propertyName: string;
@@ -398,15 +407,11 @@ export const searchOwners = async (
   const query = searchQuery.toLowerCase();
 
   const filteredOwners = allOwners.filter((owner) => {
-    // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
     const emailMatch = owner.email?.toLowerCase().includes(query) || false;
     const firstNameMatch =
-      // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
       owner.firstName?.toLowerCase().includes(query) || false;
     const lastNameMatch =
-      // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
       owner.lastName?.toLowerCase().includes(query) || false;
-    // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
     const fullNameMatch = `${owner.firstName || ""} ${owner.lastName || ""}`
       .toLowerCase()
       .includes(query);
@@ -503,7 +508,6 @@ const getAssociationTypeId = async (
   fromObjectType: string,
   toObjectType: string
 ): Promise<number> => {
-  // eslint-disable-next-line no-restricted-globals
   const response = await fetch(
     `https://api.hubapi.com/crm/v4/associations/${fromObjectType}/${toObjectType}/labels`,
     {
@@ -745,7 +749,6 @@ export const createNote = async ({
   }
 
   // Use Unix milliseconds for hs_timestamp to ensure proper timeline placement.
-  // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
   if (!propertiesForApi.hs_timestamp) {
     propertiesForApi.hs_timestamp = Date.now().toString();
   } else {
@@ -1063,8 +1066,8 @@ export const getMeeting = async (
         : defaultProperties
     );
     return meeting;
-  } catch (error: any) {
-    if (error.code === 404) {
+  } catch (error) {
+    if (isHubspotNotFoundError(error)) {
       return null;
     }
     localLogger.error(
@@ -1106,8 +1109,8 @@ export const getFilePublicUrl = async (
     } else {
       return null;
     }
-  } catch (error: any) {
-    if (error.code === 404) {
+  } catch (error) {
+    if (isHubspotNotFoundError(error)) {
       localLogger.warn({ fileId }, `File ${fileId} not found.`);
       return null;
     }
@@ -1155,8 +1158,8 @@ export const getAssociatedMeetings = async (
       }
     }
     return associatedMeetingDetails;
-  } catch (error: any) {
-    if (error.code === 404) {
+  } catch (error) {
+    if (isHubspotNotFoundError(error)) {
       localLogger.warn(
         { fromObjectType, fromObjectId },
         `Error 404 when fetching associated meetings for ${fromObjectType}/${fromObjectId} to ${toObjectType}. This might mean the object does not exist or no such associations exist.`
@@ -1329,8 +1332,8 @@ export const searchCrmObjects = async ({
       results: searchResponse.results,
       paging: searchResponse.paging,
     };
-  } catch (error: any) {
-    if (error.code === 404) {
+  } catch (error) {
+    if (isHubspotNotFoundError(error)) {
       localLogger.warn(
         { objectType, filters, query },
         `Error 404 when searching ${objectType}. Returning empty results.`
@@ -1420,9 +1423,7 @@ export const getUserActivity = async ({
             if (result?.results && result.results.length > 0) {
               break;
             }
-            // eslint-disable-next-line @typescript-eslint/no-unused-vars
-            // biome-ignore lint/correctness/noUnusedVariables: ignored using `--suppress`
-          } catch (propertyError) {
+          } catch {
             continue;
           }
         }
@@ -1744,7 +1745,6 @@ export const updateCustomObject = async ({
 
 export const getUserDetails = async (accessToken: string) => {
   try {
-    // eslint-disable-next-line no-restricted-globals
     const response = await fetch(
       `https://api.hubapi.com/oauth/v1/access-tokens/${accessToken}`,
       {
@@ -1887,9 +1887,7 @@ export const listAssociations = async ({
                 associations: result.results,
               });
             }
-            // eslint-disable-next-line @typescript-eslint/no-unused-vars
-            // biome-ignore lint/correctness/noUnusedVariables: ignored using `--suppress`
-          } catch (error) {
+          } catch {
             continue;
           }
         }

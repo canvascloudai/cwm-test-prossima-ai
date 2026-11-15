@@ -1,6 +1,12 @@
-import { getAgentConfigurationsForView } from "@app/lib/api/assistant/configuration/views";
-import { getAgentsRecentAuthors } from "@app/lib/api/assistant/recent_authors";
-import { normalizeAgentView } from "@app/lib/api/v1/backward_compatibility";
+import { listAgentsForView } from "@app/lib/api/assistant/agent_views";
+import {
+  addLegacyLightAgentConfigurationFields,
+  normalizeAgentView,
+} from "@app/lib/api/v1/backward_compatibility";
+import {
+  enrichWithRecentAuthors,
+  toAgentConfigurationsWithSkills,
+} from "@app/lib/resources/agent_resource_serialization";
 import { publicApiApp } from "@front-api/middlewares/ctx";
 import { apiError, type HandlerResult } from "@front-api/middlewares/utils";
 import { validate } from "@front-api/middlewares/validator";
@@ -13,7 +19,15 @@ import search from "./agent_configurations/search";
 
 const GetAgentConfigurationsQuerySchema = z.object({
   view: z
-    .enum(["all", "list", "workspace", "published", "global", "favorites"])
+    .enum([
+      "all",
+      "all_unrestricted",
+      "list",
+      "workspace",
+      "published",
+      "global",
+      "favorites",
+    ])
     .optional(),
   withAuthors: z.enum(["true", "false"]).optional(),
 });
@@ -46,9 +60,10 @@ const viewRequiresUser = (view?: string): boolean =>
  *           - published: Retrieves all agents with published scope
  *           - global: Retrieves all global agents
  *           - favorites: Retrieves all agents marked as favorites by the user (only available to authenticated users)
+ *           - all_unrestricted: Retrieves every active agent of the workspace, including unpublished agents the caller does not edit and agents requesting spaces the caller cannot access. Requires an admin key.
  *         schema:
  *           type: string
- *           enum: [all, list, workspace, published, global, favorites]
+ *           enum: [all, all_unrestricted, list, workspace, published, global, favorites]
  *       - in: query
  *         name: withAuthors
  *         required: false
@@ -75,6 +90,8 @@ const viewRequiresUser = (view?: string): boolean =>
  *         description: Bad Request. Missing or invalid parameters.
  *       401:
  *         description: Unauthorized. Invalid or missing authentication token, or attempting to access restricted views without authentication.
+ *       403:
+ *         description: Forbidden. The all_unrestricted view requires a workspace admin.
  *       404:
  *         description: Workspace not found.
  *       500:
@@ -106,33 +123,40 @@ app.get(
       });
     }
 
+    if (view === "all_unrestricted" && !auth.isAdmin()) {
+      return apiError(ctx, {
+        status_code: 403,
+        api_error: {
+          type: "app_auth_error",
+          message: "Only admins can list all agents of the workspace.",
+        },
+      });
+    }
+
     const defaultAgentGetView = auth.user() ? "list" : "all";
     const agentsGetView = view ?? defaultAgentGetView;
     const withAuthors = withAuthorsParam === "true";
 
-    let agentConfigurations = await getAgentConfigurationsForView({
-      auth,
-      agentsGetView: normalizeAgentView(agentsGetView),
-      variant: "light",
-    });
+    // `admin_internal` lists every agent the admin can fetch (all of them), unpublished ones and
+    // ones built on spaces they cannot read included.
+    const isUnrestricted = agentsGetView === "all_unrestricted";
 
-    if (withAuthors) {
-      const recentAuthors = await getAgentsRecentAuthors({
-        auth,
-        agents: agentConfigurations,
-      });
-      agentConfigurations = agentConfigurations.map(
-        (agentConfiguration, index) => {
-          return {
-            ...agentConfiguration,
-            lastAuthors: recentAuthors[index],
-          };
-        }
-      );
-    }
+    const agents = await listAgentsForView(
+      auth,
+      isUnrestricted ? "admin_internal" : normalizeAgentView(agentsGetView)
+    );
+    const [agentConfigurations, recentAuthors] = await Promise.all([
+      toAgentConfigurationsWithSkills(auth, agents),
+      withAuthors ? enrichWithRecentAuthors(auth, agents) : null,
+    ]);
 
     return ctx.json({
-      agentConfigurations,
+      agentConfigurations: agentConfigurations.map((agentConfiguration) =>
+        addLegacyLightAgentConfigurationFields({
+          ...agentConfiguration,
+          ...recentAuthors?.get(agentConfiguration.sId),
+        })
+      ),
     });
   }
 );

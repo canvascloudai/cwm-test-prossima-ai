@@ -1,7 +1,5 @@
 import { cn } from "@uday-tt/sparkle";
 import { AlertCircle, CheckCircle, Clock, XCircle } from "lucide-react";
-// biome-ignore lint/correctness/noUnusedImports: ignored using `--suppress`
-import React from "react";
 
 interface PluginRunStatusChipProps {
   status: string;
@@ -30,7 +28,7 @@ export function getStatusIcon(status: string, size: "sm" | "md" | "lg" = "sm") {
   }
 }
 
-export function getStatusColorClasses(
+function getStatusColorClasses(
   status: string,
   variant: "default" | "border" = "default"
 ) {

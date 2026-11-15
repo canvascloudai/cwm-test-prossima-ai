@@ -1,5 +1,6 @@
 import type { LLMErrorInfo } from "@app/lib/api/llm/types/errors";
 import type { LLMClientMetadata } from "@app/lib/api/llm/types/options";
+import type { ServiceTier } from "@app/lib/model_constructors/types/input/configuration";
 import type {
   AgentMessagePhase,
   AgentProviderPassthroughContentType,
@@ -21,10 +22,24 @@ export interface CacheMissReason {
   cacheMissedInputTokens?: number;
 }
 
+// Preserved-thinking diagnostics: an edit the provider applied to our input
+// before the model read it (e.g. a thinking block dropped or flagged because the
+// content before it changed). `path` points into the request, e.g.
+// `messages.1.content.0`.
+export interface InputTransformation {
+  type: string;
+  path: string;
+  reason: string;
+}
+
 // Provider response identification event
 export interface ResponseIdEvent {
   type: "interaction_id";
-  content: { modelInteractionId: string; cacheMissReason?: CacheMissReason };
+  content: {
+    modelInteractionId: string;
+    cacheMissReason?: CacheMissReason;
+    inputTransformations?: InputTransformation[];
+  };
   metadata: LLMClientMetadata;
 }
 
@@ -120,6 +135,8 @@ export interface TokenUsage {
   // Raw input tokens after the last cache breakpoint (not from cache).
   // This is the raw `input_tokens` value from providers that support caching.
   uncachedInputTokens?: number;
+  // Processing tier the provider reports having billed this response at.
+  serviceTier?: ServiceTier;
 }
 
 export interface TokenUsageEvent {
@@ -134,6 +151,9 @@ export interface SuccessCompletionEvent {
   textGenerated?: TextGeneratedEvent;
   reasoningGenerated?: ReasoningGeneratedEvent;
   toolCalls?: ToolCallEvent[];
+  // Raw provider stop/finish reason, verbatim and unmapped: why the turn ended.
+  // Diagnostics only.
+  stopReason?: string;
   metadata: LLMClientMetadata;
 }
 

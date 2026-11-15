@@ -5,10 +5,8 @@ import { replaceStandaloneAttachmentIds } from "@app/lib/api/assistant/conversat
 import { getConversation } from "@app/lib/api/assistant/conversation/fetch";
 import { renderConversationAsText } from "@app/lib/api/assistant/conversation/render_as_text";
 import { PREVIOUS_INTERACTIONS_TO_PRESERVE } from "@app/lib/api/assistant/conversation_rendering";
-import { isProviderWhitelistedForAuth } from "@app/lib/api/assistant/models";
+import { isModelWhitelistedForAuth } from "@app/lib/api/assistant/models";
 import { publishConversationEvent } from "@app/lib/api/assistant/streaming/events";
-import type { UdayFileSystemError } from "@app/lib/api/file_system/types";
-import { conversationScopedPath } from "@app/lib/api/file_system/types";
 import { UdayFileSystem } from "@app/lib/api/file_system/uday_file_system";
 import type { Authenticator } from "@app/lib/auth";
 import { ConversationResource } from "@app/lib/resources/conversation_resource";
@@ -22,6 +20,8 @@ import type {
 import { isCompactionMessageType } from "@app/types/assistant/conversation";
 import type { ModelConversationTypeMultiActions } from "@app/types/assistant/generation";
 import type { SupportedModel } from "@app/types/assistant/models/types";
+import type { UdayFileSystemError } from "@app/types/file_system";
+import { conversationScopedPath } from "@app/types/file_system";
 import type { Result } from "@app/types/shared/result";
 import { Err, Ok } from "@app/types/shared/result";
 
@@ -199,12 +199,11 @@ export async function failCompactionMessage(
 ): Promise<void> {
   const owner = auth.getNonNullableWorkspace();
 
-  // biome-ignore lint/plugin/noExpensiveConversationFetch: intentional full conversation load
+  // oxlint-disable-next-line uday/noExpensiveConversationFetch -- intentional full conversation load
   const targetConversationRes = await getConversation(
     auth,
     conversationId,
     false,
-    null,
     PREVIOUS_INTERACTIONS_TO_PRESERVE + 1
   );
   if (targetConversationRes.isErr()) {
@@ -294,12 +293,11 @@ export async function runCompaction(
 ): Promise<Result<void, Error>> {
   const owner = auth.getNonNullableWorkspace();
 
-  // biome-ignore lint/plugin/noExpensiveConversationFetch: intentional full conversation load
+  // oxlint-disable-next-line uday/noExpensiveConversationFetch -- intentional full conversation load
   const targetConversationRes = await getConversation(
     auth,
     conversationId,
     false,
-    null,
     PREVIOUS_INTERACTIONS_TO_PRESERVE + 1 // X previous + the last one
   );
   if (targetConversationRes.isErr()) {
@@ -317,7 +315,7 @@ export async function runCompaction(
     return new Err(new Error("Compaction message not found"));
   }
 
-  if (!isProviderWhitelistedForAuth(auth, model.providerId)) {
+  if (!isModelWhitelistedForAuth(auth, model)) {
     return new Err(
       new Error(
         `The model provider ${model.providerId} has been disabled by your workspace admin.`
@@ -330,12 +328,11 @@ export async function runCompaction(
     sourceConversation &&
     sourceConversation.conversationId !== conversationId
   ) {
-    // biome-ignore lint/plugin/noExpensiveConversationFetch: intentional full conversation load
+    // oxlint-disable-next-line uday/noExpensiveConversationFetch -- intentional full conversation load
     const sourceConversationRes = await getConversation(
       auth,
       sourceConversation.conversationId,
       false,
-      null,
       PREVIOUS_INTERACTIONS_TO_PRESERVE + 1
     );
     if (sourceConversationRes.isErr()) {
@@ -393,7 +390,7 @@ export async function runCompaction(
           sourceConversationId: sourceConversation?.conversationId,
           compactionMessageId,
           historyFilePath: historyFileRes.value.path,
-          status,
+          generationStatus: status,
         },
         "Compaction generation succeeded"
       );

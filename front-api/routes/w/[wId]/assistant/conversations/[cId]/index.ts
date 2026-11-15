@@ -15,6 +15,7 @@ import type {
   GetConversationResponseBody,
   PatchConversationResponseBody,
 } from "@app/types/api/assistant/conversation/types";
+import { PatchConversationsRequestBodySchema } from "@app/types/api/assistant/conversation/types";
 import { ConversationError } from "@app/types/assistant/conversation";
 import { assertNever } from "@app/types/shared/utils/assert_never";
 import { apiErrorForConversation } from "@front-api/lib/api/assistant/conversation/helper";
@@ -29,6 +30,7 @@ import attachments from "./attachments";
 import branches from "./branches";
 import cancel from "./cancel";
 import compactions from "./compactions";
+import consumption from "./consumption";
 import contentFragment from "./content_fragment";
 import contextUsage from "./context-usage";
 import events from "./events";
@@ -51,16 +53,6 @@ import wakeups from "./wakeups";
 const ParamsSchema = z.object({
   cId: z.string(),
 });
-
-const PatchConversationsRequestBodySchema = z.union([
-  z.object({ title: z.string() }),
-  z.object({ read: z.boolean() }),
-  z.object({ spaceId: z.string() }),
-  z.object({
-    accessMode: z.enum(["participants_only", "workspace_members"]),
-  }),
-  z.object({ removeFromProject: z.literal(true) }),
-]);
 
 // Mounted under /api/w/:wId/assistant/conversations/:cId. The bare `/`
 // handles GET, DELETE, and PATCH on the conversation resource itself.
@@ -158,6 +150,7 @@ const app = workspaceApp();
  *                 properties:
  *                   title:
  *                     type: string
+ *                     maxLength: 512
  *               - type: object
  *                 required:
  *                   - read
@@ -200,22 +193,23 @@ app.get(
     const auth = ctx.get("auth");
     const { cId } = ctx.req.valid("param");
 
-    const conversationRes =
-      await ConversationResource.fetchConversationWithoutContent(auth, cId, {
-        includeForkingData: true,
-      });
+    // Read state must be hydrated: without it the serialized conversation always
+    // reports `unread: true` / `lastReadMs: null`.
+    const conversation = await ConversationResource.fetchByIdWithReadState(
+      auth,
+      cId,
+      { includeForkingData: true }
+    );
 
-    if (conversationRes.isErr()) {
+    if (!conversation) {
       // Distinguish between "not found" and "access restricted" for the UI.
       const canAccess = await ConversationResource.canAccess(auth, cId);
       const error =
         canAccess === "conversation_access_restricted"
           ? new ConversationError("conversation_access_restricted")
-          : conversationRes.error;
+          : new ConversationError("conversation_not_found");
       return apiErrorForConversation(ctx, error);
     }
-
-    const conversation = conversationRes.value;
 
     void emitAuditLogEvent({
       auth,
@@ -262,7 +256,11 @@ app.patch(
     const { cId } = ctx.req.valid("param");
 
     const conversationRes =
-      await ConversationResource.fetchConversationWithoutContent(auth, cId);
+      // oxlint-disable-next-line uday/noExpensiveConversationFetch -- need unread + actionRequired
+      await ConversationResource.fetchConversationWithParticipantState(
+        auth,
+        cId
+      );
     if (conversationRes.isErr()) {
       return apiErrorForConversation(ctx, conversationRes.error);
     }
@@ -285,9 +283,14 @@ app.patch(
 
     if ("read" in data) {
       if (data.read) {
-        await ConversationResource.markAsReadForAuthUser(auth, {
-          conversation,
-        });
+        // Clients re-send this on many triggers: skip the write when the conversation is
+        // already read up to its latest activity. This also preserves future-dated
+        // `lastReadAt` stamps (see markAsReadForAuthUser) instead of clobbering them.
+        if (conversation.unread) {
+          await ConversationResource.markAsReadForAuthUser(auth, {
+            conversation,
+          });
+        }
 
         // A stale `actionRequired` flag (e.g. left behind by a manual tool approval whose
         // message got interrupted before blocked actions were resolved on termination) would
@@ -349,6 +352,15 @@ app.patch(
               message: r.error.message,
             },
           });
+        // The only `invalid_request_error` is a Pod using the database-backed filesystem.
+        case "invalid_request_error":
+          return apiError(ctx, {
+            status_code: 400,
+            api_error: {
+              type: "conversation_move_not_supported",
+              message: r.error.message,
+            },
+          });
         default:
           assertNever(r.error.code);
       }
@@ -398,6 +410,15 @@ app.patch(
               message: "Internal server error",
             },
           });
+        // The only `invalid_request_error` is a Pod using the database-backed filesystem.
+        case "invalid_request_error":
+          return apiError(ctx, {
+            status_code: 400,
+            api_error: {
+              type: "conversation_move_not_supported",
+              message: r.error.message,
+            },
+          });
         default:
           assertNever(r.error.code);
       }
@@ -419,6 +440,7 @@ app.route("/branches", branches);
 app.route("/cancel", cancel);
 app.route("/compactions", compactions);
 app.route("/content_fragment", contentFragment);
+app.route("/consumption", consumption);
 app.route("/context-usage", contextUsage);
 app.route("/events", events);
 app.route("/feedbacks", feedbacks);

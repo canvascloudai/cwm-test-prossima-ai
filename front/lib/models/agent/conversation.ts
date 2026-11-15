@@ -1,6 +1,5 @@
 import type { AgentMessageFeedbackDirection } from "@app/lib/api/assistant/conversation/feedbacks";
 import type { AgentStepContentModel } from "@app/lib/models/agent/agent_step_content";
-import type { ConversationBranchModel } from "@app/lib/models/agent/conversation_branch";
 import type { ConversationForkModel } from "@app/lib/models/agent/conversation_fork";
 import { TriggerModel } from "@app/lib/models/agent/triggers/triggers";
 import { frontSequelize } from "@app/lib/resources/storage";
@@ -15,12 +14,12 @@ import { KeyModel } from "@app/lib/resources/storage/models/keys";
 import { SpaceModel } from "@app/lib/resources/storage/models/spaces";
 import { UserModel } from "@app/lib/resources/storage/models/user";
 import { WorkspaceAwareModel } from "@app/lib/resources/storage/wrappers/workspace_models";
-import { makeSId } from "@app/lib/resources/string_ids";
 import type {
   AgentMessageStatus,
   CompactionMessageStatus,
   ConversationMetadata,
   ConversationVisibility,
+  CreditSpendCheckpointStatus,
   MessageVisibility,
   ParticipantActionType,
   UserMessageOrigin,
@@ -42,6 +41,9 @@ export class ConversationModel extends WorkspaceAwareModel<ConversationModel> {
   declare triggerId: ForeignKey<TriggerModel["id"]> | null;
   declare hasError: CreationOptional<boolean>;
   declare metadata: CreationOptional<ConversationMetadata>;
+  declare memoryFilePath: CreationOptional<string | null>;
+  // The dfs folder holding the conversation's files, created on first use.
+  declare dfsObjectId: CreationOptional<string | null>;
 
   declare requestedSpaceIds: number[];
 
@@ -101,6 +103,14 @@ ConversationModel.init(
       allowNull: false,
       defaultValue: {},
     },
+    memoryFilePath: {
+      type: DataTypes.STRING,
+      allowNull: true,
+    },
+    dfsObjectId: {
+      type: DataTypes.STRING,
+      allowNull: true,
+    },
   },
   {
     modelName: "conversation",
@@ -116,6 +126,12 @@ ConversationModel.init(
         fields: ["workspaceId", "spaceId"],
       },
       { fields: ["spaceId"], concurrently: true },
+      {
+        name: "conversations_trigger_id",
+        fields: ["triggerId"],
+        where: { triggerId: { [Op.ne]: null } },
+        concurrently: true,
+      },
       {
         fields: ["workspaceId", "createdAt"],
         name: "conversations_workspace_id_created_at_idx",
@@ -205,6 +221,11 @@ ConversationParticipantModel.init(
       {
         fields: ["conversationId"],
         name: "conversation_participants_conversation_id",
+        concurrently: true,
+      },
+      {
+        fields: ["workspaceId", "conversationId", "actionRequired"],
+        name: "conversation_participants_workspace_conversation_action_idx",
         concurrently: true,
       },
     ],
@@ -490,6 +511,12 @@ export class AgentMessageModel extends WorkspaceAwareModel<AgentMessageModel> {
   declare completedAt: Date | null;
   declare prunedContext: boolean | null;
   declare costCredits: number | null;
+  declare sharedUsageLimitGroupModelId: ModelId | null;
+
+  // "paused": loop stopped after crossing the spend checkpoint, waiting on the user.
+  // "acknowledged": user confirmed continuing, kept for the rest of the message's lifetime.
+  // "stopped": user declined; the message status also becomes "cancelled".
+  declare creditSpendCheckpointStatus: CreditSpendCheckpointStatus | null;
 
   // The concrete provider/model/effort triplet used by the message when
   // running the agent. Legacy: null when the message runs the agent's configured model.
@@ -586,8 +613,17 @@ AgentMessageModel.init(
       allowNull: true,
       defaultValue: false,
     },
+    creditSpendCheckpointStatus: {
+      type: DataTypes.STRING,
+      allowNull: true,
+    },
     costCredits: {
       type: DataTypes.INTEGER,
+      allowNull: true,
+      defaultValue: null,
+    },
+    sharedUsageLimitGroupModelId: {
+      type: DataTypes.BIGINT,
       allowNull: true,
       defaultValue: null,
     },
@@ -820,7 +856,6 @@ export class MessageModel extends WorkspaceAwareModel<MessageModel> {
   declare visibility: CreationOptional<MessageVisibility>;
 
   declare conversationId: ForeignKey<ConversationModel["id"]>;
-  declare branchId: ForeignKey<ConversationBranchModel["id"]> | null;
 
   declare parentId: ForeignKey<MessageModel["id"]> | null;
   declare userMessageId: ForeignKey<UserMessageModel["id"]> | null;
@@ -835,16 +870,6 @@ export class MessageModel extends WorkspaceAwareModel<MessageModel> {
   declare reactions?: NonAttribute<MessageReactionModel[]>;
 
   declare conversation?: NonAttribute<ConversationModel>;
-  declare branch?: NonAttribute<ConversationBranchModel>;
-
-  getBranchId(): string | null {
-    return this.branchId
-      ? makeSId("conversation_branch", {
-          id: this.branchId,
-          workspaceId: this.workspaceId,
-        })
-      : null;
-  }
 }
 
 MessageModel.init(
@@ -877,11 +902,6 @@ MessageModel.init(
       type: DataTypes.INTEGER,
       allowNull: false,
     },
-    branchId: {
-      type: DataTypes.BIGINT,
-      allowNull: true,
-      defaultValue: null,
-    },
   },
   {
     modelName: "message",
@@ -891,45 +911,11 @@ MessageModel.init(
         unique: true,
         fields: ["sId"],
       },
-      // Index when the branchId criteria is not set in queries.
-      // No uniqueness constraint as uniqueness is enforced by the branchId null/not null indexes below.
-      {
-        fields: ["workspaceId", "conversationId", "rank", "version"],
-        name: "messages_workspace_id_conversation_id_rank_version",
-        concurrently: true,
-      },
-      // We need two separate indexes for the different cases of branchId being null or not.
-      // Because a null value is not considered distinct in an unique index.
+      // Unique index for rank and version.
       {
         unique: true,
         fields: ["workspaceId", "conversationId", "rank", "version"],
-        where: {
-          branchId: {
-            [Op.is]: null,
-          },
-        },
-        name: "messages_workspace_id_conversation_id_rank_version_branch_null",
-        concurrently: true,
-      },
-      {
-        unique: true,
-        fields: [
-          "workspaceId",
-          "conversationId",
-          "rank",
-          "version",
-          "branchId",
-        ],
-        where: {
-          branchId: {
-            [Op.ne]: null,
-          },
-        },
-        name: "messages_workspace_id_conversation_id_rank_version_branch_id",
-        concurrently: true,
-      },
-      {
-        fields: ["branchId"],
+        name: "messages_workspace_id_conversation_id_rank_version_unique",
         concurrently: true,
       },
       {

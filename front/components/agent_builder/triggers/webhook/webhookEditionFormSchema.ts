@@ -1,39 +1,50 @@
 import type {
   AgentBuilderTriggerType,
   AgentBuilderWebhookTriggerType,
-} from "@app/components/agent_builder/AgentBuilderFormContext";
-import { triggerStatusSchema } from "@app/components/agent_builder/AgentBuilderFormContext";
-import { DEFAULT_SINGLE_TRIGGER_EXECUTION_PER_DAY_LIMIT } from "@app/types/assistant/triggers";
+} from "@app/components/agent_builder/agentBuilderFormSchema";
+import { triggerStatusSchema } from "@app/components/agent_builder/agentBuilderFormSchema";
+import {
+  DEFAULT_SINGLE_TRIGGER_EXECUTION_PER_DAY_LIMIT,
+  TRIGGER_EXECUTION_MODES,
+} from "@app/types/assistant/triggers";
 import { asDisplayName } from "@app/types/shared/utils/string_utils";
 import type { WebhookSourceViewType } from "@app/types/triggers/webhooks";
 import type { UserType } from "@app/types/user";
+import type { MessageDescriptor } from "@lingui/core";
+import { msg } from "@lingui/core/macro";
 import { z } from "zod";
 
-export const WebhookFormSchema = z.object({
-  name: z
-    .string()
-    .min(1, "Name is required")
-    .max(255, "Name should be less than 255 characters"),
-  status: triggerStatusSchema.default("enabled"),
-  customPrompt: z.string(),
-  webhookSourceViewId: z.string().min(1, "Select a webhook source"),
-  event: z.string().optional(),
-  filter: z.string().optional(),
-  includePayload: z.boolean().default(false),
-  naturalDescription: z.string().optional(),
-  executionPerDayLimitOverride: z.number(),
-  executionMode: z.enum(["fair_use", "programmatic"]).default("fair_use"),
-  spaceId: z.string().nullable(),
-});
+export function getWebhookFormSchema(
+  t: (descriptor: MessageDescriptor) => string
+) {
+  return z.object({
+    name: z
+      .string()
+      .min(1, t(msg`Name is required`))
+      .max(255, t(msg`Name should be less than 255 characters`)),
+    status: triggerStatusSchema.default("enabled"),
+    customPrompt: z.string(),
+    webhookSourceViewId: z.string().min(1, t(msg`Select a webhook source`)),
+    event: z.string().optional(),
+    filter: z.string().optional(),
+    includePayload: z.boolean().default(false),
+    naturalDescription: z.string().optional(),
+    executionPerDayLimitOverride: z.number(),
+    executionMode: z.enum(TRIGGER_EXECUTION_MODES).default("user_pool"),
+    spaceId: z.string().nullable(),
+  });
+}
 
-export type WebhookFormValues = z.infer<typeof WebhookFormSchema>;
+type WebhookFormValues = z.infer<ReturnType<typeof getWebhookFormSchema>>;
 
 export function getWebhookFormDefaultValues({
   trigger,
   webhookSourceView,
+  t,
 }: {
   trigger: AgentBuilderWebhookTriggerType | null;
   webhookSourceView: WebhookSourceViewType | null;
+  t: (descriptor: MessageDescriptor) => string;
 }): WebhookFormValues {
   return {
     name:
@@ -43,7 +54,7 @@ export function getWebhookFormDefaultValues({
           (webhookSourceView?.provider
             ? ` - ${asDisplayName(webhookSourceView?.provider)}`
             : "")
-        : "Webhook Trigger"),
+        : t(msg`Webhook trigger`)),
     status: trigger?.status ?? "enabled",
     customPrompt: trigger?.customPrompt ?? "",
     webhookSourceViewId: webhookSourceView?.sId ?? "",
@@ -54,7 +65,7 @@ export function getWebhookFormDefaultValues({
     executionPerDayLimitOverride:
       trigger?.executionPerDayLimitOverride ??
       DEFAULT_SINGLE_TRIGGER_EXECUTION_PER_DAY_LIMIT,
-    executionMode: trigger?.executionMode ?? "fair_use",
+    executionMode: trigger?.executionMode ?? "user_pool",
     spaceId: trigger?.spaceId ?? null,
   };
 }

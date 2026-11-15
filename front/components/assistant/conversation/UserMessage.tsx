@@ -1,4 +1,5 @@
 import type { WorkspaceLimit } from "@app/components/app/ReachedLimitPopup";
+import { useConversationSidePanelContext } from "@app/components/assistant/conversation/ConversationSidePanelContext";
 import { DeletedMessage } from "@app/components/assistant/conversation/DeletedMessage";
 import { ToolBarContent } from "@app/components/assistant/conversation/input_bar/toolbar/ToolbarContent";
 import { MessageEmojiPicker } from "@app/components/assistant/conversation/MessageEmojiPicker";
@@ -11,6 +12,8 @@ import {
 import { UserHandle } from "@app/components/assistant/conversation/UserHandle";
 import { UserMessageMarkdown } from "@app/components/assistant/UserMessageMarkdown";
 import { ConfirmContext } from "@app/components/Confirm";
+import { EditorContent } from "@app/components/editor/EditorContent";
+import { EditorSelectionToolbar } from "@app/components/editor/EditorSelectionToolbar";
 import type { EditorService } from "@app/components/editor/input_bar/useCustomEditor";
 import useCustomEditor from "@app/components/editor/input_bar/useCustomEditor";
 import { useDeleteMessage } from "@app/hooks/useDeleteMessage";
@@ -18,6 +21,8 @@ import { useEditUserMessage } from "@app/hooks/useEditUserMessage";
 import { useHover } from "@app/hooks/useHover";
 import { useSendNotification } from "@app/hooks/useNotification";
 import config from "@app/lib/api/config";
+import { formatDate } from "@app/lib/i18n/format";
+import { getFileNameFromScopedPath } from "@app/lib/markdown/file_preview";
 import { AGENT_MENTION_REGEX } from "@app/lib/mentions/format";
 import { useIsMobile } from "@app/lib/swr/useIsMobile";
 import { getConversationRoute } from "@app/lib/utils/router";
@@ -26,18 +31,21 @@ import type {
   UserMessageType,
   UserMessageTypeWithContentFragments,
 } from "@app/types/assistant/conversation";
+import type { DocumentComment } from "@app/types/assistant/document_comment";
+import { documentCommentOf } from "@app/types/assistant/document_comment";
 import {
   isAgentMention,
   isRichAgentMention,
 } from "@app/types/assistant/mentions";
-import { pluralize } from "@app/types/shared/utils/string_utils";
 import type { WorkspaceType } from "@app/types/user";
+import { isAdmin } from "@app/types/user";
+import { plural } from "@lingui/core/macro";
+import { Trans, useLingui } from "@lingui/react/macro";
 import type { Editor } from "@tiptap/react";
-import { EditorContent } from "@tiptap/react";
-import { BubbleMenu } from "@tiptap/react/menus";
 import {
   Avatar,
   Button,
+  Chip,
   Clock,
   ConversationMessageContainer,
   ConversationMessageContent,
@@ -51,6 +59,7 @@ import {
   Edit04,
   Icon,
   Link01,
+  MessageCircle01,
   Toolbar,
   Tooltip,
   Trash01,
@@ -76,6 +85,7 @@ function UserMessageEditor({
   isSaving,
   onSave,
 }: UserMessageEditorProps) {
+  const { t } = useLingui();
   const isMobile = useIsMobile();
 
   if (!editor) {
@@ -98,26 +108,26 @@ function UserMessageEditor({
         className="inline-block max-h-[40vh] min-h-14 w-full overflow-y-auto whitespace-pre-wrap scrollbar-hide"
       />
 
-      <BubbleMenu editor={editor} className={cn("flex", isMobile && "hidden")}>
+      <EditorSelectionToolbar editor={editor} disabled={isMobile}>
         {editor && (
-          <Toolbar className={cn("inline-flex", isMobile && "hidden")}>
+          <Toolbar className="inline-flex">
             <ToolBarContent editor={editor} />
           </Toolbar>
         )}
-      </BubbleMenu>
+      </EditorSelectionToolbar>
 
       <div className="flex justify-end gap-2">
         <Button
           variant="ghost-secondary"
           size="xs"
           onClick={() => setShouldShowEditor(false)}
-          label="Cancel"
+          label={t`Cancel`}
         />
         <Button
           variant="highlight"
           size="xs"
           onClick={onSave}
-          label="Save"
+          label={t`Save`}
           isLoading={isSaving}
         />
       </div>
@@ -134,6 +144,7 @@ interface UserMessageProps {
   message: UserMessageTypeWithContentFragments;
   owner: WorkspaceType;
   onReactionToggle: (emoji: string) => void;
+  disableReactions?: boolean;
   isProjectArchived?: boolean;
   setLimitReachedCode?: (code: WorkspaceLimit) => void;
 }
@@ -147,13 +158,15 @@ export function UserMessage({
   message,
   owner,
   onReactionToggle,
+  disableReactions = false,
   isProjectArchived = false,
   setLimitReachedCode,
 }: UserMessageProps) {
+  const { t } = useLingui();
   const [shouldShowEditor, setShouldShowEditor] = useState(false);
   const { ref: userMessageHoveredRef, isHovering: isUserMessageHovered } =
     useHover();
-  const isAdmin = owner.role === "admin";
+  const isWorkspaceAdmin = isAdmin(owner);
   const { deleteMessage, isDeleting } = useDeleteMessage({
     owner,
     conversationId,
@@ -234,6 +247,7 @@ export function UserMessage({
   const methods = useVirtuosoMethods<VirtuosoMessage>();
 
   const isDeleted = message.visibility === "deleted";
+  const documentComment = documentCommentOf(message);
   const isPending = message.visibility === "pending";
   const pendingMessageCount = methods.data
     .get()
@@ -244,7 +258,7 @@ export function UserMessage({
   const shouldHideMessageContent =
     isEmpty && hasCitations && !isDeleted && !isPending;
   const canDelete =
-    (isCurrentUser || isAdmin) && !isDeleted && !isProjectArchived;
+    (isCurrentUser || isWorkspaceAdmin) && !isDeleted && !isProjectArchived;
   const canEdit = isCurrentUser && !isDeleted && !isProjectArchived;
 
   const handleDeleteMessage = useCallback(async () => {
@@ -254,16 +268,21 @@ export function UserMessage({
 
     // Only mention the agent reply when the message actually triggered one.
     const hasAgentReply = message.richMentions.some(isRichAgentMention);
-    const replyNote = hasAgentReply
-      ? " The agent's reply will also be removed."
-      : "";
+    let confirmMessage: string;
+    if (isCurrentUser) {
+      confirmMessage = hasAgentReply
+        ? t`Are you sure you want to delete this message? The agent's reply will also be removed. This action cannot be undone.`
+        : t`Are you sure you want to delete this message? This action cannot be undone.`;
+    } else {
+      confirmMessage = hasAgentReply
+        ? t`Are you sure you want to delete this user's message? The agent's reply will also be removed. This will be reflected for all participants.`
+        : t`Are you sure you want to delete this user's message? This will be reflected for all participants.`;
+    }
 
     const confirmed = await confirm({
-      title: isCurrentUser ? "Delete your message" : "Delete user message",
-      message: isCurrentUser
-        ? `Are you sure you want to delete this message?${replyNote} This action cannot be undone.`
-        : `Are you sure you want to delete this user's message?${replyNote} This will be reflected for all participants.`,
-      validateLabel: "Delete",
+      title: isCurrentUser ? t`Delete your message` : t`Delete user message`,
+      message: confirmMessage,
+      validateLabel: t`Delete`,
       validateVariant: "warning",
     });
 
@@ -289,6 +308,7 @@ export function UserMessage({
     message.sId,
     message.richMentions,
     methods,
+    t,
   ]);
 
   const handleEditMessage = () => {
@@ -301,8 +321,7 @@ export function UserMessage({
   const hasReactions = (message.reactions ?? []).length > 0;
   // On mobile or when there are reactions, show the action menu below the message.
   // Otherwise, show it to the side of the message.
-  const showBottomActionMenu = !isDeleted && (hasReactions || isMobile);
-  const showSideActionMenu = !isDeleted && !hasReactions && !isMobile;
+  const showBottomActionMenu = hasReactions || isMobile;
 
   const displayChip =
     message.version > 0 || isTriggeredOrigin(message.context.origin);
@@ -350,7 +369,9 @@ export function UserMessage({
                         </span>
                       )}
                       {message.version > 0 && !isDeleted && (
-                        <span className="text-xs text-faint">(edited)</span>
+                        <span className="text-xs text-faint">
+                          <Trans>(edited)</Trans>
+                        </span>
                       )}
                     </>
                   ) : undefined
@@ -373,13 +394,25 @@ export function UserMessage({
                         </span>
                       )}
                       {message.version > 0 && !isDeleted && (
-                        <span className="text-xs text-faint">(edited)</span>
+                        <span className="text-xs text-faint">
+                          <Trans>(edited)</Trans>
+                        </span>
                       )}
                     </>
                   ) : undefined
                 }
                 renderName={() => null}
               />
+            </div>
+          )}
+          {documentComment && !isDeleted && (
+            <div
+              className={cn(
+                "flex",
+                isCurrentUser ? "justify-end" : "mb-1 justify-start"
+              )}
+            >
+              <DocumentCommentChip documentComment={documentComment} />
             </div>
           )}
           <ConversationMessageContainer
@@ -415,7 +448,9 @@ export function UserMessage({
                   {isDeleted ? (
                     <DeletedMessage />
                   ) : isEmpty ? (
-                    <div className="text-faint text-sm">(no message)</div>
+                    <div className="text-faint text-sm">
+                      <Trans>(no message)</Trans>
+                    </div>
                   ) : (
                     <div
                       className={cn(
@@ -432,15 +467,16 @@ export function UserMessage({
                   )}
                 </div>
               </ConversationMessageContent>
-              {showBottomActionMenu && (
+              {!isDeleted && (
                 <ActionMenu
-                  mode="bottom"
+                  mode={showBottomActionMenu ? "bottom" : "side"}
                   isCurrentUser={isCurrentUser}
                   isDeleted={isDeleted}
                   showActions={showActions}
                   isUserMessageHovered={isUserMessageHovered}
                   message={message}
                   onReactionToggle={onReactionToggle}
+                  disableReactions={disableReactions}
                   handleEditMessage={handleEditMessage}
                   handleDeleteMessage={handleDeleteMessage}
                   canDelete={canDelete}
@@ -450,23 +486,6 @@ export function UserMessage({
                 />
               )}
             </div>
-            {showSideActionMenu && (
-              <ActionMenu
-                mode="side"
-                isCurrentUser={isCurrentUser}
-                isDeleted={isDeleted}
-                showActions={showActions}
-                isUserMessageHovered={isUserMessageHovered}
-                message={message}
-                onReactionToggle={onReactionToggle}
-                handleEditMessage={handleEditMessage}
-                handleDeleteMessage={handleDeleteMessage}
-                canDelete={canDelete}
-                canEdit={canEdit}
-                conversationId={conversationId}
-                owner={owner}
-              />
-            )}
           </ConversationMessageContainer>
         </div>
       )}
@@ -478,7 +497,10 @@ export function UserMessage({
           )}
         >
           <Icon visual={Clock} size="xs" />
-          {`Message${pluralize(pendingMessageCount)} queued`}
+          {t`${plural(pendingMessageCount, {
+            one: "Message queued",
+            other: "Messages queued",
+          })}`}
         </div>
       )}
     </>
@@ -486,7 +508,7 @@ export function UserMessage({
 }
 
 function getChipDateFormat(date: Date) {
-  return date.toLocaleDateString(undefined, {
+  return formatDate(date, {
     year: "numeric",
     month: "short",
     day: "numeric",
@@ -498,25 +520,39 @@ function getChipDateFormat(date: Date) {
 
 function Label({ message }: { message?: UserMessageType }) {
   if (message?.context.lastTriggerRunAt) {
+    const currentExecutionDate = message?.created
+      ? getChipDateFormat(new Date(message?.created))
+      : null;
+    const previousRunDate = getChipDateFormat(
+      new Date(message?.context.lastTriggerRunAt)
+    );
     return (
       <div className="flex flex-col gap-1 text-sm">
-        <span className="font-bold">Scheduled and sent automatically</span>
-        {message?.created && (
+        <span className="font-bold">
+          <Trans>Scheduled and sent automatically</Trans>
+        </span>
+        {currentExecutionDate && (
           <span>
-            <span className="font-semibold">Current execution</span>:{" "}
-            {getChipDateFormat(new Date(message?.created))}
+            <Trans>
+              <span className="font-semibold">Current execution</span>:{" "}
+              {currentExecutionDate}
+            </Trans>
           </span>
         )}
-        {message?.context.lastTriggerRunAt && (
-          <span>
+        <span>
+          <Trans>
             <span className="font-semibold">Previous run</span>:{" "}
-            {getChipDateFormat(new Date(message?.context.lastTriggerRunAt))}
-          </span>
-        )}
+            {previousRunDate}
+          </Trans>
+        </span>
       </div>
     );
   } else {
-    return <span className="font-bold">Triggered and sent automatically</span>;
+    return (
+      <span className="font-bold">
+        <Trans>Triggered and sent automatically</Trans>
+      </span>
+    );
   }
 }
 
@@ -529,12 +565,37 @@ function TriggerChip({ message }: { message?: UserMessageType }) {
   );
 }
 
+interface DocumentCommentChipProps {
+  documentComment: DocumentComment;
+}
+
+function DocumentCommentChip({ documentComment }: DocumentCommentChipProps) {
+  const { t } = useLingui();
+  const { openPanel } = useConversationSidePanelContext();
+  const fileName = getFileNameFromScopedPath(documentComment.documentPath);
+  return (
+    <Chip
+      size="mini"
+      icon={MessageCircle01}
+      label={t`Comment on ${fileName}`}
+      onClick={() =>
+        openPanel({
+          type: "file_preview",
+          kind: "path",
+          filePath: documentComment.documentPath,
+        })
+      }
+    />
+  );
+}
+
 // When the conversation container is narrow, the action menu sits below the message bubble.
 // When the conversation container is wider, it floats to the left (current user) or right (other user).
 const actionMenuContainerVariants = cva("flex items-center gap-1", {
   variants: {
     mode: {
-      side: "absolute left-0 bottom-0",
+      // Narrow containers have no room beside the bubble: side mode sits below it.
+      side: "@sm-conversation:absolute @sm-conversation:left-0 @sm-conversation:bottom-0",
       bottom: "",
     },
     isCurrentUser: {
@@ -546,12 +607,13 @@ const actionMenuContainerVariants = cva("flex items-center gap-1", {
     {
       mode: "side",
       isCurrentUser: true,
-      className: "-translate-x-full pr-2",
+      className: "@sm-conversation:-translate-x-full @sm-conversation:pr-2",
     },
     {
       mode: "side",
       isCurrentUser: false,
-      className: "left-auto right-0 translate-x-full pl-2",
+      className:
+        "@sm-conversation:left-auto @sm-conversation:right-0 @sm-conversation:translate-x-full @sm-conversation:pl-2",
     },
   ],
 });
@@ -567,6 +629,7 @@ interface ActionMenuProps {
   handleDeleteMessage: () => void;
   message: UserMessageTypeWithContentFragments;
   onReactionToggle: (emoji: string) => void;
+  disableReactions: boolean;
   isUserMessageHovered: boolean;
   conversationId: string;
   owner: WorkspaceType;
@@ -583,10 +646,12 @@ function ActionMenu({
   handleDeleteMessage,
   message,
   onReactionToggle,
+  disableReactions,
   isUserMessageHovered,
   conversationId,
   owner,
 }: ActionMenuProps) {
+  const { t } = useLingui();
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [isEmojiPickerOpen, setIsEmojiPickerOpen] = useState(false);
   const sendNotification = useSendNotification();
@@ -611,7 +676,7 @@ function ActionMenu({
     void navigator.clipboard.writeText(messageUrl);
     sendNotification({
       type: "success",
-      title: "Message link copied to clipboard",
+      title: t`Message link copied to clipboard`,
     });
   };
 
@@ -619,14 +684,14 @@ function ActionMenu({
     ? [
         {
           icon: Link01,
-          label: "Copy message link",
+          label: t`Copy message link`,
           onClick: handleCopyMessageLink,
         },
         ...(canEdit
           ? [
               {
                 icon: Edit04,
-                label: "Edit message",
+                label: t`Edit message`,
                 onClick: handleEditMessage,
               },
             ]
@@ -635,7 +700,7 @@ function ActionMenu({
           ? [
               {
                 icon: Trash01,
-                label: "Delete message",
+                label: t`Delete message`,
                 onClick: handleDeleteMessage,
               },
             ]
@@ -663,11 +728,13 @@ function ActionMenu({
       )}
       {!isDeleted && (
         <div className={cn("flex items-center gap-1", sideItemVisibilityClass)}>
-          <MessageEmojiPicker
-            key="emoji-picker"
-            onEmojiSelect={onReactionToggle}
-            onOpenChange={setIsEmojiPickerOpen}
-          />
+          {!disableReactions && (
+            <MessageEmojiPicker
+              key="emoji-picker"
+              onEmojiSelect={onReactionToggle}
+              onOpenChange={setIsEmojiPickerOpen}
+            />
+          )}
           {actions.length > 0 && (
             <DropdownMenu
               open={isMenuOpen}
@@ -678,7 +745,7 @@ function ActionMenu({
                   icon={DotsHorizontal}
                   size="icon-xs"
                   variant="outline"
-                  aria-label="Message actions"
+                  aria-label={t`Message actions`}
                 />
               </DropdownMenuTrigger>
               <DropdownMenuContent>

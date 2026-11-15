@@ -1,7 +1,7 @@
 import {
-  AWAITING_TOOL_APPROVAL_LABEL,
   getActionDoneLabel,
   getActionRunningLabel,
+  getAwaitingToolApprovalLabel,
   getRunAgentNotificationOutput,
 } from "@connectors/connectors/slack/chat/action_utils";
 import {
@@ -14,12 +14,16 @@ import {
   makeToolValidationBlock,
   makeUserQuestionBlock,
   type SlackMessageUpdate,
-  // biome-ignore lint/suspicious/noImportCycles: ignored using `--suppress`
+  // oxlint-disable-next-line import/no-cycle -- ignored using `--suppress`
 } from "@connectors/connectors/slack/chat/blocks";
-// biome-ignore lint/suspicious/noImportCycles: ignored using `--suppress`
+// oxlint-disable-next-line import/no-cycle -- ignored using `--suppress`
 import { PlanMessageHandler } from "@connectors/connectors/slack/chat/plan_message_handler";
 import type { SlackStreamHandler } from "@connectors/connectors/slack/chat/slack_stream_handler";
-import { isSlackWebAPIPlatformError } from "@connectors/connectors/slack/lib/errors";
+import { makeContinueOnUdaySuffix } from "@connectors/connectors/slack/lib/continue_on_uday";
+import {
+  isSlackUnknownUserGroupError,
+  isSlackWebAPIPlatformError,
+} from "@connectors/connectors/slack/lib/errors";
 import { formatAgentMarkdownForSlack } from "@connectors/connectors/slack/lib/format_agent_markdown_for_slack";
 import type { SlackUserInfo } from "@connectors/connectors/slack/lib/slack_client";
 import { RATE_LIMITS } from "@connectors/connectors/slack/ratelimits";
@@ -34,6 +38,7 @@ import { throttleWithRedis } from "@connectors/lib/throttle";
 import logger from "@connectors/logger/logger";
 import type { ConnectorResource } from "@connectors/resources/connector_resource";
 import { redisClient } from "@connectors/types/shared/redis_client";
+import type { I18n } from "@lingui/core";
 import type { WebClient } from "@slack/web-api";
 import type {
   ActionGeneratedFileType,
@@ -92,6 +97,7 @@ export function getAuthResponseUrlRedisKey(
  * Ephemerals can only be modified via response_url, not chat.delete.
  */
 async function cleanupAuthEphemeral(
+  i18n: I18n,
   pendingAuthEphemeral: { redisKey: string; serverName: string },
   slackClient: WebClient,
   slackChannelId: string,
@@ -110,15 +116,19 @@ async function cleanupAuthEphemeral(
     body: JSON.stringify({ delete_original: true }),
   });
   await redis.del(pendingAuthEphemeral.redisKey);
+  const { serverName } = pendingAuthEphemeral;
   await slackClient.chat.postEphemeral({
     channel: slackChannelId,
     user: slackUserId,
-    text: `Authentication for \`${pendingAuthEphemeral.serverName}\` successful ✅`,
+    text: i18n._("Authentication for `{serverName}` successful ✅", {
+      serverName,
+    }),
     thread_ts: slackMessageTs,
   });
 }
 
 interface StreamConversationToSlackParams {
+  i18n: I18n;
   assistantName: string;
   connector: ConnectorResource;
   conversation: ConversationPublicType;
@@ -164,6 +174,7 @@ export async function streamConversationToSlack(
   conversationData: StreamConversationToSlackParams
 ): Promise<Result<undefined, Error>> {
   const {
+    i18n,
     assistantName,
     agentConfigurations,
     streamHandler,
@@ -193,6 +204,7 @@ export async function streamConversationToSlack(
   );
 
   const planHandler = new PlanMessageHandler({
+    i18n,
     udayAPI,
     slackClient,
     slackChannelId,
@@ -239,37 +251,72 @@ export const SLACK_USER_ACTION_IDLE_TIMEOUT_MS = 4 * 60 * 1000 + 30 * 1000; // 4
 
 type SlackUserActionEvent = Extract<AgentEvent, { type: SlackUserActionType }>;
 
-function getUserActionLabel(actionType: SlackUserActionType): string {
+function getUserActionTimeoutText(
+  i18n: I18n,
+  actionType: SlackUserActionType
+): string {
   switch (actionType) {
     case "tool_approve_execution":
-      return "tool execution approval";
+      return i18n._(
+        "Streaming was interrupted after 5 mins waiting on a tool execution approval."
+      );
     case "tool_file_auth_required":
-      return "file access authorization";
+      return i18n._(
+        "Streaming was interrupted after 5 mins waiting on a file access authorization."
+      );
     case "tool_personal_auth_required":
-      return "tool authentication";
+      return i18n._(
+        "Streaming was interrupted after 5 mins waiting on a tool authentication."
+      );
     case "tool_ask_user_question":
-      return "response to a question";
+      return i18n._(
+        "Streaming was interrupted after 5 mins waiting on a response to a question."
+      );
     default:
       assertNever(actionType);
   }
 }
 
-function getContinueOnUdaySuffix(conversationUrl: string | null): string {
-  return conversationUrl ? ` <${conversationUrl}|Continue on Uday>.` : "";
+function getUserActionPostFailureText(
+  i18n: I18n,
+  actionType: SlackUserActionType
+): string {
+  switch (actionType) {
+    case "tool_approve_execution":
+      return i18n._(
+        "Uday could not display the Slack controls for a tool execution approval."
+      );
+    case "tool_file_auth_required":
+      return i18n._(
+        "Uday could not display the Slack controls for a file access authorization."
+      );
+    case "tool_personal_auth_required":
+      return i18n._(
+        "Uday could not display the Slack controls for a tool authentication."
+      );
+    case "tool_ask_user_question":
+      return i18n._(
+        "Uday could not display the Slack controls for a response to a question."
+      );
+    default:
+      assertNever(actionType);
+  }
 }
 
 function getUserActionFallbackMessage(
+  i18n: I18n,
   actionType: SlackUserActionType,
   conversationUrl: string | null
 ): string {
-  return `:hourglass_flowing_sand: _Streaming was interrupted after 5 mins waiting on a ${getUserActionLabel(actionType)}.${getContinueOnUdaySuffix(conversationUrl)}_`;
+  return `:hourglass_flowing_sand: _${getUserActionTimeoutText(i18n, actionType)}${makeContinueOnUdaySuffix(i18n, conversationUrl)}_`;
 }
 
 function getUserActionPostFailureFallbackMessage(
+  i18n: I18n,
   actionType: SlackUserActionType,
   conversationUrl: string | null
 ): string {
-  return `:warning: _Uday could not display the Slack controls for a ${getUserActionLabel(actionType)}.${getContinueOnUdaySuffix(conversationUrl)}_`;
+  return `:warning: _${getUserActionPostFailureText(i18n, actionType)}${makeContinueOnUdaySuffix(i18n, conversationUrl)}_`;
 }
 
 async function streamAgentAnswerToSlack(
@@ -278,6 +325,7 @@ async function streamAgentAnswerToSlack(
   planHandler: PlanMessageHandler
 ) {
   const {
+    i18n,
     assistantName,
     conversation,
     userMessage,
@@ -440,6 +488,7 @@ async function streamAgentAnswerToSlack(
       event.conversationId
     );
     const fallbackText = getUserActionPostFailureFallbackMessage(
+      i18n,
       event.type,
       conversationUrl
     );
@@ -501,7 +550,7 @@ async function streamAgentAnswerToSlack(
         }
 
         // For all other tools, rotate a single default task card.
-        const thinkingAction = getActionRunningLabel(event.action);
+        const thinkingAction = getActionRunningLabel(i18n, event.action);
 
         planHandler.setDefaultTask(thinkingAction, "in_progress", event.action);
         await planHandler.upsertPlanMessage(thinkingAction);
@@ -536,12 +585,14 @@ async function streamAgentAnswerToSlack(
         });
 
         planHandler.setTaskAwaitingToolApproval();
-        await planHandler.upsertPlanMessage(AWAITING_TOOL_APPROVAL_LABEL);
-        await streamHandler.setThinking(AWAITING_TOOL_APPROVAL_LABEL);
+        const awaitingToolApprovalLabel = getAwaitingToolApprovalLabel(i18n);
+        await planHandler.upsertPlanMessage(awaitingToolApprovalLabel);
+        await streamHandler.setThinking(awaitingToolApprovalLabel);
 
         const postResult = await postUserActionEphemeral({
-          text: "Approve tool execution",
+          text: i18n._("Approve tool execution"),
           blocks: makeToolValidationBlock({
+            i18n,
             toolName: event.metadata.toolName,
             id: JSON.stringify(blockId),
           }),
@@ -562,8 +613,9 @@ async function streamAgentAnswerToSlack(
 
         if (slackUserId && !slackUserInfo.is_bot && conversationUrl) {
           const postResult = await postUserActionEphemeral({
-            text: "Personal authentication required",
+            text: i18n._("Personal authentication required"),
             blocks: makeToolAuthenticationBlock({
+              i18n,
               serverName: event.metadata.mcpServerDisplayName,
               conversationUrl,
               value: JSON.stringify({
@@ -585,8 +637,11 @@ async function streamAgentAnswerToSlack(
           };
         }
 
-        planHandler.setDefaultTask("Waiting for authentication…", "pending");
-        await planHandler.upsertPlanMessage("Waiting for authentication…");
+        const waitingForAuthenticationLabel = i18n._(
+          "Waiting for authentication…"
+        );
+        planHandler.setDefaultTask(waitingForAuthenticationLabel, "pending");
+        await planHandler.upsertPlanMessage(waitingForAuthenticationLabel);
         break;
       }
 
@@ -600,8 +655,9 @@ async function streamAgentAnswerToSlack(
 
         if (slackUserId && !slackUserInfo.is_bot && conversationUrl) {
           const postResult = await postUserActionEphemeral({
-            text: "File authorization required",
+            text: i18n._("File authorization required"),
             blocks: makeToolFileAuthorizationBlock({
+              i18n,
               fileName: event.fileAuthError.fileName,
               conversationUrl,
               value: JSON.stringify({
@@ -615,7 +671,9 @@ async function streamAgentAnswerToSlack(
           }
         }
 
-        await streamHandler.setThinking("Waiting for file authorization...");
+        await streamHandler.setThinking(
+          i18n._("Waiting for file authorization...")
+        );
         break;
       }
 
@@ -655,6 +713,7 @@ async function streamAgentAnswerToSlack(
 
         if (pendingPersonalAuth && slackUserId && !slackUserInfo.is_bot) {
           await cleanupAuthEphemeral(
+            i18n,
             pendingPersonalAuth,
             slackClient,
             slackChannelId,
@@ -666,7 +725,7 @@ async function streamAgentAnswerToSlack(
 
         // Mark default task complete (for non-run_agent tools).
         if (event.action.internalMCPServerName !== "run_agent") {
-          const doneLabel = getActionDoneLabel(event.action);
+          const doneLabel = getActionDoneLabel(i18n, event.action);
           planHandler.setDefaultTask(doneLabel, "complete", event.action);
           await planHandler.upsertPlanMessage(doneLabel);
         }
@@ -715,7 +774,7 @@ async function streamAgentAnswerToSlack(
         const { formattedContent, footnotes } = annotateCitations(
           // Do not log unsupported directives: `answer` may still be mid-generation
           // when we stop only because the Slack length cap was hit.
-          formatAgentMarkdownForSlack(answer, slackAgentMarkdownOptions),
+          formatAgentMarkdownForSlack(i18n, answer, slackAgentMarkdownOptions),
           actions
         );
 
@@ -753,7 +812,7 @@ async function streamAgentAnswerToSlack(
         const actions = event.message.actions;
         const messageId = event.message.sId; // Get the message ID
         const { formattedContent, footnotes } = annotateCitations(
-          formatAgentMarkdownForSlack(finalAnswer, {
+          formatAgentMarkdownForSlack(i18n, finalAnswer, {
             ...slackAgentMarkdownOptions,
             // Terminal agent payload from the API — safe to detect unknown directives.
             logUnsupportedDirectives: true,
@@ -800,13 +859,15 @@ async function streamAgentAnswerToSlack(
 
           if (shouldSplitMessage) {
             const splitMessages = splitContentForSlack(formattedContent);
+            let shouldPostFollowUpMessages = true;
 
             if (filesUploaded.length > 0) {
-              await deleteAndRepostMessageWithFiles({
-                messageUpdate: { ...messageUpdate, text: splitMessages[0] },
-                ...conversationData,
-                uploadedFiles: filesUploaded,
-              });
+              shouldPostFollowUpMessages =
+                await deleteAndRepostMessageWithFiles({
+                  messageUpdate: { ...messageUpdate, text: splitMessages[0] },
+                  ...conversationData,
+                  uploadedFiles: filesUploaded,
+                });
             } else {
               await postSlackMessageUpdate({
                 messageUpdate: { ...messageUpdate, text: splitMessages[0] },
@@ -820,7 +881,7 @@ async function streamAgentAnswerToSlack(
               });
             }
 
-            if (splitMessages.length > 1) {
+            if (shouldPostFollowUpMessages && splitMessages.length > 1) {
               await postThreadFollowUpMessages(
                 splitMessages.slice(1),
                 conversationData
@@ -869,6 +930,7 @@ async function streamAgentAnswerToSlack(
               : undefined;
 
           const selectionBlocks = makeAssistantSelectionBlock(
+            i18n,
             agentConfigurations,
             JSON.stringify(blockId),
             feedbackParams
@@ -878,14 +940,14 @@ async function streamAgentAnswerToSlack(
             await slackClient.chat.postEphemeral({
               channel: slackChannelId,
               user: slackUserId,
-              text: "Feedback and agent selection",
+              text: i18n._("Feedback and agent selection"),
               blocks: selectionBlocks,
               thread_ts: slackMessageTs,
             });
           } else {
             await slackClient.chat.postMessage({
               channel: slackChannelId,
-              text: "Feedback and agent selection",
+              text: i18n._("Feedback and agent selection"),
               blocks: selectionBlocks,
               thread_ts: slackMessageTs,
             });
@@ -902,13 +964,14 @@ async function streamAgentAnswerToSlack(
         await planHandler.deletePlanMessage();
         await streamHandler.stop();
 
-        const cancelledMessage = "_Message generation was cancelled._";
+        const cancelledMessage = `_${i18n._("Message generation was canceled.")}_`;
         const {
           formattedContent: cancelledContent,
           footnotes: cancelledFootnotes,
         } = annotateCitations(
           // Do not log: `answer` is streaming buffer and may end mid-directive on cancel.
           formatAgentMarkdownForSlack(
+            i18n,
             answer || cancelledMessage,
             slackAgentMarkdownOptions
           ),
@@ -947,6 +1010,7 @@ async function streamAgentAnswerToSlack(
         const postResult = await postUserActionEphemeral({
           text: event.question.question,
           blocks: makeUserQuestionBlock({
+            i18n,
             question: event.question,
             value: questionValue,
           }),
@@ -976,6 +1040,7 @@ async function streamAgentAnswerToSlack(
       conversation.sId
     );
     const fallbackText = getUserActionFallbackMessage(
+      i18n,
       timedOutUserActionType,
       conversationUrl
     );
@@ -1005,6 +1070,7 @@ async function streamAgentAnswerToSlack(
 }
 
 async function deleteAndRepostMessageWithFiles({
+  i18n,
   messageUpdate,
   slack,
   connector,
@@ -1012,6 +1078,7 @@ async function deleteAndRepostMessageWithFiles({
   streamHandler,
   uploadedFiles,
 }: {
+  i18n: I18n;
   messageUpdate: SlackMessageUpdate;
   slack: {
     slackChannelId: string;
@@ -1024,7 +1091,7 @@ async function deleteAndRepostMessageWithFiles({
   conversation: ConversationPublicType;
   streamHandler: SlackStreamHandler;
   uploadedFiles: { file: Buffer; filename: string }[];
-}): Promise<void> {
+}): Promise<boolean> {
   const { slackChannelId, slackClient, slackMessageTs } = slack;
   const conversationUrl = makeConversationUrl(
     connector.workspaceId,
@@ -1034,28 +1101,59 @@ async function deleteAndRepostMessageWithFiles({
   const deleteTs = streamHandler.messageTs;
 
   // First post a new message with files
-  const response = await slackClient.filesUploadV2({
-    ...makeMessageUpdateBlocksAndText(
-      conversationUrl,
-      connector.workspaceId,
-      messageUpdate,
-      { isUpload: true }
-    ),
-    channel_id: slackChannelId,
-    file_uploads: uploadedFiles,
-    thread_ts: slackMessageTs,
-  });
+  try {
+    const response = await slackClient.filesUploadV2({
+      ...makeMessageUpdateBlocksAndText(
+        i18n,
+        conversationUrl,
+        connector.workspaceId,
+        messageUpdate,
+        { isUpload: true }
+      ),
+      channel_id: slackChannelId,
+      file_uploads: uploadedFiles,
+      thread_ts: slackMessageTs,
+    });
 
-  if (response?.error) {
-    logger.error(
+    if (response && typeof response === "object" && response.error) {
+      logger.error(
+        {
+          provider: "slack",
+          connectorId: connector.id,
+          conversationId: conversation.sId,
+          err: response.error,
+        },
+        "Failed to repost Slack message with files."
+      );
+    }
+  } catch (error) {
+    if (
+      !isSlackWebAPIPlatformError(error) ||
+      error.data.error !== "internal_error"
+    ) {
+      throw error;
+    }
+
+    logger.warn(
       {
         provider: "slack",
         connectorId: connector.id,
         conversationId: conversation.sId,
-        err: response.error,
+        err: error,
+        uploadedFileCount: uploadedFiles.length,
       },
-      "Failed to repost Slack message with files."
+      "Slack returned internal_error while uploading generated files."
     );
+
+    await slackClient.chat.postMessage({
+      channel: slackChannelId,
+      text: `:warning: ${i18n._(
+        "Slack couldn't upload the generated files, so they aren't attached."
+      )}`,
+      thread_ts: slackMessageTs,
+    });
+
+    return false;
   }
 
   // Then, delete the original message
@@ -1077,9 +1175,21 @@ async function deleteAndRepostMessageWithFiles({
       );
     }
   }
+
+  return true;
 }
 
+// Slack user group mention: `<!subteam^S123>` or `<!subteam^S123|@group>`.
+const USER_GROUP_MENTION_REGEX = /<!subteam\^([A-Z0-9]+)(?:\|([^>]+))?>/g;
+
+/**
+ * @cc [owner:philipperolet,label:product;error-handling] unknown-user-group-fallback
+ * When Slack rejects the update because a user group mention points to a group Slack cannot find,
+ * the update MUST be retried once with every user group mention in the text replaced by plain text
+ * (the mention label, or `@<group id>` when there is no label), rather than failing the answer.
+ */
 async function postSlackMessageUpdate({
+  i18n,
   messageUpdate,
   slack,
   connector,
@@ -1088,6 +1198,7 @@ async function postSlackMessageUpdate({
   canBeIgnored,
   extraLogs,
 }: {
+  i18n: I18n;
   messageUpdate: SlackMessageUpdate;
   slack: {
     slackChannelId: string;
@@ -1113,22 +1224,26 @@ async function postSlackMessageUpdate({
     conversation.sId
   );
 
+  const updateMessage = (update: SlackMessageUpdate) =>
+    slackClient.chat.update({
+      ...makeMessageUpdateBlocksAndText(
+        i18n,
+        conversationUrl,
+        connector.workspaceId,
+        update
+      ),
+      channel: slackChannelId,
+      ts: targetTs,
+      // Note: file_ids is not supported by chat.update API, so we need to delete and repost the message
+    });
+
   const response = await throttleWithRedis(
     RATE_LIMITS["chat.update"],
     `${connector.id}-chat-update`,
     { canBeIgnored },
     async () => {
       try {
-        return await slackClient.chat.update({
-          ...makeMessageUpdateBlocksAndText(
-            conversationUrl,
-            connector.workspaceId,
-            messageUpdate
-          ),
-          channel: slackChannelId,
-          ts: targetTs,
-          // Note: file_ids is not supported by chat.update API, so we need to delete and repost the message
-        });
+        return await updateMessage(messageUpdate);
       } catch (error) {
         if (
           isSlackWebAPIPlatformError(error) &&
@@ -1136,7 +1251,27 @@ async function postSlackMessageUpdate({
         ) {
           return undefined;
         }
-        throw error;
+        if (!isSlackUnknownUserGroupError(error) || !messageUpdate.text) {
+          throw error;
+        }
+        logger.warn(
+          {
+            provider: "slack",
+            connectorId: connector.id,
+            conversationId: conversation.sId,
+            err: error,
+          },
+          "Slack rejected a user group mention, retrying with group mentions as plain text."
+        );
+        const textWithPlainGroupMentions = messageUpdate.text.replace(
+          USER_GROUP_MENTION_REGEX,
+          (_mention: string, groupId: string, label?: string) =>
+            label ?? `@${groupId}`
+        );
+        return await updateMessage({
+          ...messageUpdate,
+          text: textWithPlainGroupMentions,
+        });
       }
     },
     extraLogs

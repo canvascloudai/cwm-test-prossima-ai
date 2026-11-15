@@ -173,25 +173,27 @@ external workspace is archived.
 |---------|-------------|
 | `spawn [NAME] [--no-open] [--no-attach] [--warm] [--wait]` | Create new environment |
 | `adopt NAME --path PATH` | Register an existing Git worktree as an environment |
-| `warm [NAME...] [--no-forward] [--force-ports]` | Start docker + all services |
+| `warm [NAME...] [--no-forward] [--force-ports]` | Start docker + autostart services (see `autostart`) |
 | `cool [NAME...]` | Pause services + docker, keep SDK (fast restart) |
 | `start [NAME...]` | Resume stopped environments |
 | `stop [NAME] [SERVICE]` | Full stop + remove docker containers, or stop one service |
 | `destroy [NAME] [--force]` | Remove environment completely (multi-select if NAME omitted) |
 | `unregister [NAME] [--force]` | Remove Hive resources while keeping the worktree and branch |
-| `restart [NAME] SERVICE` | Restart a single service |
+| `restart [NAME] SERVICE` | Restart a single service (`front` restarts all front-* services and collab) |
 | `open [NAME]` | Open zellij terminal session |
 | `reload [NAME]` | Kill and reopen zellij session |
 | `list` | Show all environments |
 | `status [NAME]` | Show service health |
 | `logs [NAME] [SERVICE] [-f]` | View service logs |
 | `url [NAME]` | Print front URL |
+| `kibana [NAME]` | Start Kibana for a warm environment and open it in the default browser |
 
 ### Utilities
 
 | Command | Description |
 |---------|-------------|
 | `setup [-y]` | Check prerequisites and guide initial setup (run this first!) |
+| `autostart [-l] [--reset]` | Choose which services `warm` starts automatically |
 | `doctor` | Check prerequisites (non-interactive) |
 | `cache` | Show binary cache status |
 | `forward [NAME\|status\|stop]` | Manage OAuth port forwarding |
@@ -212,8 +214,8 @@ When you source the shell completion script, it also defines shorthand commands:
 | `dhw` | `uday-hive warm` |
 | `dhc` | `uday-hive cool` |
 | `dhx` | `uday-hive spawn -C -c "codex"` |
-| `dhb <query>` | Open the matched environment app URL in your browser |
-| `dhdb <query> [database] [psql-args...]` | Open `psql` on the matched environment database. Defaults to `uday_front`; `front`, `connectors`, and `core` complete to `uday_front`, `uday_connectors`, and `uday_api`. |
+| `dhb [query]` | Open the matched environment app URL in your browser. Defaults to the current hive when run from its worktree. |
+| `dhdb [query] [database] [psql-args...]` | Open `psql` on the matched environment database. Defaults to the current hive when run from its worktree and to `uday_front`; `front`, `connectors`, and `core` complete to `uday_front`, `uday_connectors`, and `uday_api`. |
 | `dhcd` | Change directory into the environment worktree |
 
 > **Tip**: When `NAME` is omitted, you'll get an interactive picker to select an environment.
@@ -257,6 +259,10 @@ OAuth providers (WorkOS, Google, GitHub, etc.) are configured to redirect to `ht
 | 3001 | core | base + 1 |
 | 3002 | connectors | base + 2 |
 | 3006 | oauth | base + 6 |
+| 3007 | viz | base + 7 |
+| 3010 | front-spa-poke | base + 10 |
+| 3011 | front-spa-app | base + 11 |
+| 6006 | storybook (sparkle) | base + 8 |
 
 **Automatic**: When you run `uday-hive warm`, these ports are automatically forwarded to that environment.
 The forwarder listens on `127.0.0.1` by default; set `UDAY_HIVE_FORWARD_LISTEN_HOST=0.0.0.0` to expose it to your LAN.
@@ -311,6 +317,7 @@ You can customize the behavior of `uday-hive` by editing `~/.uday-hive/settings.
 * **multiplexer**: Terminal multiplexer to use (`"zellij"` or `"tmux"`, default: `"zellij"`)
 * **branchPrefix**: Prefix to add to branch names (e.g., `"tom-"` creates branches like `"tom-myenv"`)
 * **useGitSpice**: Use git-spice to manage stacks (requires git-spice installed and configured)
+* **autoStartServices**: Per-service overrides of the services `warm` starts (e.g. `{"viz": true, "marketing": false}`). Manage it with `uday-hive autostart` (interactive), `uday-hive autostart --list` or `uday-hive autostart --reset`. `sdk`, `sparkle` and `proxy` always start.
 
 ## Terminal Sessions (zellij/tmux)
 
@@ -510,6 +517,6 @@ bun run check
 
 # Individual checks
 bun run typecheck    # TypeScript
-bun run lint         # Biome linter
+bun run lint         # oxlint + oxfmt check
 bun run test         # Unit tests
 ```

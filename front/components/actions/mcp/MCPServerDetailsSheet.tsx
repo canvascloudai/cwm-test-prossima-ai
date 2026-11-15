@@ -1,22 +1,23 @@
 import type { MCPServerFormValues } from "@app/components/actions/mcp/forms/mcpServerFormSchema";
-import { MCPServerDetailsInfo } from "@app/components/actions/mcp/MCPServerDetailsInfo";
-import { MCPServerDetailsSharing } from "@app/components/actions/mcp/MCPServerDetailsSharing";
+import { MCPServerDetailsAvailability } from "@app/components/actions/mcp/MCPServerDetailsAvailability";
+import { MCPServerDetailsGeneral } from "@app/components/actions/mcp/MCPServerDetailsGeneral";
+import {
+  MCPServerDetailsTools,
+  MCPServerDetailsToolsBulkBar,
+  useToolsAndStakesController,
+} from "@app/components/actions/mcp/MCPServerDetailsTools";
 import { ConfirmContext } from "@app/components/Confirm";
 import type { SensitivityLabelsController } from "@app/components/shared/labels/types";
-import {
-  getMcpServerDisplayName,
-  getMcpServerViewDescription,
-  getMcpServerViewDisplayName,
-} from "@app/lib/actions/mcp_helper";
+import { getMcpServerViewDisplayName } from "@app/lib/actions/mcp_helper";
 import { getAvatar } from "@app/lib/actions/mcp_icons";
 import type { MCPServerViewType } from "@app/lib/api/mcp";
 import { useDeleteMCPServer } from "@app/lib/swr/mcp_servers";
+import { getMcpServerViewDisplayDescription } from "@app/lib/uday_provided_descriptions";
 import type { SpaceType } from "@app/types/space";
 import type { WorkspaceType } from "@app/types/user";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Button,
-  InfoCircle,
-  Lock01,
   Sheet,
   SheetContainer,
   SheetContent,
@@ -32,9 +33,8 @@ import {
 import { useContext, useEffect, useMemo, useState } from "react";
 import { useFormContext } from "react-hook-form";
 
-// eslint-disable-next-line @typescript-eslint/no-unused-vars
-const DETAILS_TABS = ["info", "sharing"] as const;
-export type TabType = (typeof DETAILS_TABS)[number];
+const DETAILS_TABS = ["general", "tools", "availability"] as const;
+type TabType = (typeof DETAILS_TABS)[number];
 
 interface MCPServerDetailsSheetProps {
   owner: WorkspaceType;
@@ -46,6 +46,9 @@ interface MCPServerDetailsSheetProps {
   spaces: SpaceType[];
   readOnly?: boolean;
   sensitivityLabelsController?: SensitivityLabelsController;
+  confirmSkillsRestrictionChange: (
+    isRestrictedToSkills: boolean
+  ) => Promise<boolean>;
 }
 
 export function MCPServerDetailsSheet({
@@ -58,8 +61,10 @@ export function MCPServerDetailsSheet({
   spaces,
   readOnly = false,
   sensitivityLabelsController,
+  confirmSkillsRestrictionChange,
 }: MCPServerDetailsSheetProps) {
-  const [selectedTab, setSelectedTab] = useState<TabType>("info");
+  const { t } = useLingui();
+  const [selectedTab, setSelectedTab] = useState<TabType>("general");
   const [prevIsOpen, setPrevIsOpen] = useState(isOpen);
   const [isSaving, setIsSaving] = useState(false);
 
@@ -67,18 +72,14 @@ export function MCPServerDetailsSheet({
   const { deleteServer, isDeleting } = useDeleteMCPServer(owner);
 
   const form = useFormContext<MCPServerFormValues>();
+  const toolsController = useToolsAndStakesController(mcpServerView);
 
   useEffect(() => {
-    // Only reset to info tab when modal transitions from closed to open.
     if (isOpen && !prevIsOpen) {
-      setSelectedTab("info");
+      setSelectedTab("general");
     }
     setPrevIsOpen(isOpen);
   }, [isOpen, prevIsOpen]);
-
-  const changeTab = async (next: TabType) => {
-    setSelectedTab(next);
-  };
 
   const header = useMemo(() => {
     if (!mcpServerView) {
@@ -89,15 +90,15 @@ export function MCPServerDetailsSheet({
         <div className="flex items-center gap-2">
           {getAvatar(mcpServerView.server, "md")}
         </div>
-        <div>
+        <div className="min-w-0">
           <SheetTitle>{getMcpServerViewDisplayName(mcpServerView)}</SheetTitle>
-          <SheetDescription>
-            {getMcpServerViewDescription(mcpServerView)}
+          <SheetDescription className="line-clamp-2 break-words">
+            {getMcpServerViewDisplayDescription(t, mcpServerView)}
           </SheetDescription>
         </div>
       </div>
     );
-  }, [mcpServerView]);
+  }, [mcpServerView, t]);
 
   const handleOpenChange = async (open: boolean) => {
     if (open) {
@@ -113,10 +114,9 @@ export function MCPServerDetailsSheet({
 
     if (hasUnsavedChanges) {
       const confirmed = await confirm({
-        title: "Unsaved changes will be lost",
-        message:
-          "All unsaved changes will be lost. Are you sure you want to close?",
-        validateLabel: "Close without saving",
+        title: t`Unsaved changes will be lost`,
+        message: t`All unsaved changes will be lost. Are you sure you want to close?`,
+        validateLabel: t`Close without saving`,
         validateVariant: "warning",
       });
       if (!confirmed) {
@@ -128,6 +128,37 @@ export function MCPServerDetailsSheet({
     onClose();
   };
 
+  const handleRemove = async () => {
+    if (!mcpServerView) {
+      return;
+    }
+    const server = mcpServerView.server;
+    const serverName = getMcpServerViewDisplayName(mcpServerView);
+    const confirmed = await confirm({
+      title: t`Confirm removal`,
+      message: (
+        <div>
+          <Trans>
+            Are you sure you want to remove{" "}
+            <span className="font-semibold">{serverName}</span>?
+          </Trans>
+          <div className="mt-2 font-semibold">
+            <Trans>This action cannot be undone.</Trans>
+          </div>
+        </div>
+      ),
+      validateLabel: t`Remove`,
+      validateVariant: "warning",
+    });
+    if (!confirmed) {
+      return;
+    }
+    const deleted = await deleteServer(server);
+    if (deleted) {
+      onClose();
+    }
+  };
+
   return (
     <Sheet open={isOpen} onOpenChange={(open) => void handleOpenChange(open)}>
       <SheetContent size="lg">
@@ -137,7 +168,7 @@ export function MCPServerDetailsSheet({
         <SheetContainer>
           {readOnly ? (
             mcpServerView && (
-              <MCPServerDetailsInfo
+              <MCPServerDetailsGeneral
                 mcpServerView={mcpServerView}
                 owner={owner}
                 readOnly
@@ -146,13 +177,12 @@ export function MCPServerDetailsSheet({
           ) : (
             <Tabs
               value={selectedTab}
-              onValueChange={(v) => void changeTab(v as TabType)}
+              onValueChange={(v) => setSelectedTab(v as TabType)}
             >
               <TabsList>
-                <TabsTrigger value="info" label="Info" icon={InfoCircle} />
-                {mcpServerView?.server.availability === "manual" && (
-                  <TabsTrigger value="sharing" label="Sharing" icon={Lock01} />
-                )}
+                <TabsTrigger value="general" label={t`General`} />
+                <TabsTrigger value="tools" label={t`Tools & stakes`} />
+                <TabsTrigger value="availability" label={t`Availability`} />
                 {mcpServerView?.server.availability === "manual" && (
                   <>
                     <div className="grow" />
@@ -160,49 +190,20 @@ export function MCPServerDetailsSheet({
                       <Button
                         icon={Trash01}
                         variant="warning"
-                        label={isDeleting ? "Removing..." : "Remove"}
-                        size="xs"
+                        label={isDeleting ? t`Removing...` : t`Remove`}
+                        size="sm"
                         disabled={isDeleting}
-                        onClick={async () => {
-                          if (!mcpServerView) {
-                            return;
-                          }
-                          const server = mcpServerView.server;
-                          const confirmed = await confirm({
-                            title: "Confirm Removal",
-                            message: (
-                              <div>
-                                Are you sure you want to remove {""}
-                                <span className="font-semibold">
-                                  {getMcpServerDisplayName(server)}
-                                </span>
-                                ?
-                                <div className="mt-2 font-semibold">
-                                  This action cannot be undone.
-                                </div>
-                              </div>
-                            ),
-                            validateLabel: "Remove",
-                            validateVariant: "warning",
-                          });
-                          if (!confirmed) {
-                            return;
-                          }
-                          const deleted = await deleteServer(server);
-                          if (deleted) {
-                            onClose();
-                          }
-                        }}
+                        onClick={() => void handleRemove()}
                       />
                     </div>
                   </>
                 )}
               </TabsList>
               <div className="mt-4">
-                <TabsContent value="info">
+                <TabsContent value="general">
                   {mcpServerView && (
                     <div className="flex flex-col gap-4">
-                      <MCPServerDetailsInfo
+                      <MCPServerDetailsGeneral
                         mcpServerView={mcpServerView}
                         owner={owner}
                         sensitivityLabelsController={
@@ -212,22 +213,37 @@ export function MCPServerDetailsSheet({
                     </div>
                   )}
                 </TabsContent>
-                <TabsContent value="sharing">
-                  <MCPServerDetailsSharing
-                    mcpServer={mcpServerView?.server}
-                    owner={owner}
+                <TabsContent value="tools">
+                  {mcpServerView && (
+                    <MCPServerDetailsTools
+                      mcpServerView={mcpServerView}
+                      controller={toolsController}
+                    />
+                  )}
+                </TabsContent>
+                <TabsContent value="availability">
+                  <MCPServerDetailsAvailability
+                    mcpServerView={mcpServerView}
                     spaces={spaces}
+                    confirmSkillsRestrictionChange={
+                      confirmSkillsRestrictionChange
+                    }
                   />
                 </TabsContent>
               </div>
             </Tabs>
           )}
         </SheetContainer>
+        {!readOnly && selectedTab === "tools" && (
+          <div className="px-5">
+            <MCPServerDetailsToolsBulkBar controller={toolsController} />
+          </div>
+        )}
         {!readOnly && (
           <div className="mt-2">
             <div className="flex flex-row gap-2 border-t border-border px-3 py-3">
               <Button
-                label="Cancel"
+                label={t`Cancel`}
                 variant="outline"
                 disabled={isSaving || form.formState.isSubmitting}
                 onClick={() => handleOpenChange(false)}
@@ -235,7 +251,9 @@ export function MCPServerDetailsSheet({
               <div className="flex-grow" />
               <Button
                 label={
-                  isSaving || form.formState.isSubmitting ? "Saving..." : "Save"
+                  isSaving || form.formState.isSubmitting
+                    ? t`Saving...`
+                    : t`Save`
                 }
                 variant="primary"
                 disabled={

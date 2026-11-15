@@ -1,5 +1,4 @@
 import { ModelTierPickerDropdown } from "@app/components/workspace/ModelTierPickerDropdown";
-import type { ModelsTierName } from "@app/lib/api/assistant/token_pricing/tiers";
 import {
   getGroupModelTierOptions,
   NO_GROUP_MODEL_TIER,
@@ -8,19 +7,23 @@ import {
   useGroupAllowedModelTierMutations,
   useGroupAllowedModelTiers,
 } from "@app/lib/swr/model_tiers";
+import type { ModelsTierName } from "@app/types/assistant/models/model_tiers";
 import type { LightWorkspaceType } from "@app/types/user";
+import { useLingui } from "@lingui/react/macro";
+import type { ButtonVariantType } from "@uday-tt/sparkle";
 
 interface GroupModelTierPickerDropdownProps {
   owner: LightWorkspaceType;
   groupId: string;
-  readOnly?: boolean;
+  variant?: ButtonVariantType;
 }
 
 export function GroupModelTierPickerDropdown({
   owner,
   groupId,
-  readOnly = false,
+  variant,
 }: GroupModelTierPickerDropdownProps) {
+  const { t } = useLingui();
   const { groups: groupAllowedModelTiers, isGroupAllowedModelTiersLoading } =
     useGroupAllowedModelTiers({ owner });
   const {
@@ -36,7 +39,7 @@ export function GroupModelTierPickerDropdown({
   return (
     <ModelTierPickerDropdown
       selectedValue={selectedValue}
-      options={getGroupModelTierOptions()}
+      options={getGroupModelTierOptions(t)}
       onSelect={async (value) => {
         if (value === NO_GROUP_MODEL_TIER) {
           await clearGroupAllowedModelTier({ groupId });
@@ -48,9 +51,9 @@ export function GroupModelTierPickerDropdown({
           tierName: value as ModelsTierName,
         });
       }}
-      readOnly={readOnly}
       isLoading={isGroupAllowedModelTiersLoading}
       isMutating={isGroupAllowedModelTierMutating}
+      variant={variant}
     />
   );
 }

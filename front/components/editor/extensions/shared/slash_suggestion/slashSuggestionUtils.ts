@@ -31,22 +31,19 @@ export function isAllowedSlashQuery(state: EditorState, range: Range) {
   return !text.slice(1).startsWith(" ");
 }
 
-export function shouldInsertSlashBoundarySpace(state: EditorState) {
-  const textBefore = state.selection.$from.nodeBefore?.isText
-    ? state.selection.$from.nodeBefore.text
-    : null;
-
-  return !!textBefore && !textBefore.endsWith(" ");
-}
-
 /** Keeps slash dropdown height stable so Radix placement does not jump with few items. */
 export const SLASH_COMMAND_DROPDOWN_LIST_CLASS_NAME = "min-h-48 max-h-96";
 
-export const SLASH_COMMAND_DEFAULT_LOADING_MESSAGE = "Loading…";
+/**
+ * Text to insert at the cursor to open the slash dropdown programmatically. The
+ * suggestion plugin only activates a "/" preceded by a space or at the start of
+ * a text block, so a leading space is added when needed.
+ */
+export function getSlashTriggerText(state: EditorState): string {
+  const { nodeBefore } = state.selection.$from;
+  const needsLeadingSpace =
+    nodeBefore !== null &&
+    (!nodeBefore.isText || !(nodeBefore.text ?? "").endsWith(" "));
 
-export const SLASH_COMMAND_CAPABILITIES_LOADING_MESSAGE =
-  "Loading capabilities…";
-
-export function getAttachContextSlashMenuLoadingMessage(includeFiles: boolean) {
-  return includeFiles ? "Searching…" : "Searching knowledge…";
+  return needsLeadingSpace ? " /" : "/";
 }

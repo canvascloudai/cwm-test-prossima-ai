@@ -1,19 +1,19 @@
 import { getAuditLogContext } from "@app/lib/api/audit/workos_audit";
 import {
   getUserSpendLimit,
-  MAX_USER_SPEND_LIMIT_AWU_CREDITS,
-  MIN_USER_SPEND_LIMIT_AWU_CREDITS,
   setUserSpendLimit,
   type UserSpendLimitError,
 } from "@app/lib/api/users/spend_limit";
-import type {
-  GetUserSpendLimitResponseBody,
-  PutUserSpendLimitResponseBody,
+import {
+  type GetUserSpendLimitResponseBody,
+  MAX_USER_SPEND_LIMIT_AWU_CREDITS,
+  MIN_USER_SPEND_LIMIT_AWU_CREDITS,
+  type PutUserSpendLimitResponseBody,
 } from "@app/types/api/users/spend_limit";
 import type { APIErrorWithContentfulStatusCode } from "@app/types/error";
 import { assertNever } from "@app/types/shared/utils/assert_never";
 import { workspaceApp } from "@front-api/middlewares/ctx";
-import { ensureIsManager } from "@front-api/middlewares/ensure_role";
+import { ensureHasAnyGroupPermission } from "@front-api/middlewares/ensure_role";
 import { apiError, type HandlerResult } from "@front-api/middlewares/utils";
 import { validate } from "@front-api/middlewares/validator";
 import { z } from "zod";
@@ -27,6 +27,7 @@ const UpdateUserSpendLimitBodySchema = z.discriminatedUnion("kind", [
       .int()
       .min(MIN_USER_SPEND_LIMIT_AWU_CREDITS)
       .max(MAX_USER_SPEND_LIMIT_AWU_CREDITS),
+    resetAtNextBillingCycle: z.boolean().optional(),
   }),
 ]);
 
@@ -46,11 +47,27 @@ function spendLimitErrorToApiError(
           message: error.message,
         },
       };
+    case "unauthorized":
+      return {
+        status_code: 403,
+        api_error: {
+          type: "workspace_auth_error",
+          message: error.message,
+        },
+      };
     case "workspace_not_metronome_billed":
       return {
         status_code: 403,
         api_error: {
           type: "plan_limit_error",
+          message: error.message,
+        },
+      };
+    case "billing_period_unavailable":
+      return {
+        status_code: 400,
+        api_error: {
+          type: "billing_period_unavailable",
           message: error.message,
         },
       };
@@ -74,10 +91,12 @@ const app = workspaceApp();
 app.get(
   "/",
   validate("param", ParamsSchema),
-  ensureIsManager(),
+  ensureHasAnyGroupPermission(
+    "read_usage",
+    "Only workspace managers and group managers can view member limits."
+  ),
   async (ctx): HandlerResult<GetUserSpendLimitResponseBody> => {
     const auth = ctx.get("auth");
-
     if (!auth.getNonNullableSubscriptionResource().isMetronomeOnlyBilled) {
       return apiError(ctx, {
         status_code: 403,
@@ -102,11 +121,13 @@ app.get(
 app.put(
   "/",
   validate("param", ParamsSchema),
-  ensureIsManager(),
   validate("json", UpdateUserSpendLimitBodySchema),
+  ensureHasAnyGroupPermission(
+    "set_usage_limits",
+    "Only workspace managers and group managers can change member limits."
+  ),
   async (ctx): HandlerResult<PutUserSpendLimitResponseBody> => {
     const auth = ctx.get("auth");
-
     if (!auth.getNonNullableSubscriptionResource().isMetronomeOnlyBilled) {
       return apiError(ctx, {
         status_code: 403,
@@ -121,9 +142,17 @@ app.put(
     const { uId } = ctx.req.valid("param");
 
     const auditContext = getAuditLogContext(auth);
+    const body = ctx.req.valid("json");
     const result = await setUserSpendLimit(auth, {
       userId: uId,
-      limit: ctx.req.valid("json"),
+      limit:
+        body.kind === "unlimited"
+          ? { kind: "unlimited" }
+          : { kind: "limited", awuCredits: body.awuCredits },
+      resetAtNextBillingCycle:
+        body.kind === "limited"
+          ? (body.resetAtNextBillingCycle ?? false)
+          : false,
       auditContext,
     });
     if (result.isErr()) {

@@ -1,22 +1,28 @@
+import { remoteMCPServerNameToSId } from "@app/lib/actions/mcp_helper";
+import { getToolsUsage } from "@app/lib/api/agent_actions";
+import {
+  getDataSourceUsage,
+  getDataSourceViewsUsageByModelIds,
+  getDataSourceViewUsage,
+} from "@app/lib/api/agent_data_sources";
+import { getWebhookSourcesUsage } from "@app/lib/api/agent_triggers";
 import { hardDeleteApp } from "@app/lib/api/apps";
-import { updateAgentRequirements } from "@app/lib/api/assistant/configuration/agent_requirements";
 import { createDataSourceAndConnectorForProject } from "@app/lib/api/projects/connector";
 import { deleteOwnerPolicy } from "@app/lib/api/sandbox/egress_policy";
 import { getWorkspaceAdministrationVersionLock } from "@app/lib/api/workspace";
 import type { Authenticator } from "@app/lib/auth";
 import { UdayError } from "@app/lib/error";
-import { AgentConfigurationModel } from "@app/lib/models/agent/agent";
+import { listActiveConfigurationsRequestingSpace } from "@app/lib/resources/agent_configuration_rows";
+import { updateAgentRequestedSpaceIdsInPlace } from "@app/lib/resources/agent_requested_spaces";
 import { AppResource } from "@app/lib/resources/app_resource";
 import { ConversationSelectedSpaceResource } from "@app/lib/resources/conversation_selected_space_resource";
 import { DataSourceResource } from "@app/lib/resources/data_source_resource";
 import { DataSourceViewResource } from "@app/lib/resources/data_source_view_resource";
 import { GroupResource } from "@app/lib/resources/group_resource";
-import { GroupSpaceMemberResource } from "@app/lib/resources/group_space_member_resource";
 import { MCPServerViewResource } from "@app/lib/resources/mcp_server_view_resource";
 import { ProjectMetadataResource } from "@app/lib/resources/project_metadata_resource";
 import { SkillResource } from "@app/lib/resources/skill/skill_resource";
 import { SpaceResource } from "@app/lib/resources/space_resource";
-import { GroupSpaceModel } from "@app/lib/resources/storage/models/group_spaces";
 import { TriggerResource } from "@app/lib/resources/trigger_resource";
 import { UserResource } from "@app/lib/resources/user_resource";
 import { WebhookSourcesViewResource } from "@app/lib/resources/webhook_sources_view_resource";
@@ -25,22 +31,138 @@ import { concurrentExecutor } from "@app/lib/utils/async_utils";
 import { withTransaction } from "@app/lib/utils/sql_utils";
 import logger from "@app/logger/logger";
 import { launchScrubSpaceWorkflow } from "@app/poke/temporal/client";
+import { DATA_SOURCE_VIEW_CATEGORIES } from "@app/types/api/public/spaces";
+import type { SpaceCategoryInfo } from "@app/types/api/spaces";
+import { SKILL_STATUSES } from "@app/types/assistant/skill_configuration";
 import {
-  launchOrSignalProjectTodoWorkflow,
-  stopProjectTodoWorkflow,
-} from "@app/temporal/project_task/client";
-import type { AgentsUsageType } from "@app/types/data_source";
-import {
+  isManageableGroupKind,
   PROJECT_EDITOR_GROUP_PREFIX,
   PROJECT_GROUP_PREFIX,
   SPACE_GROUP_PREFIX,
 } from "@app/types/groups";
 import type { Result } from "@app/types/shared/result";
 import { Err, Ok } from "@app/types/shared/result";
-import { assertNever } from "@app/types/shared/utils/assert_never";
+import type { SpaceMembershipUpdate } from "@app/types/space";
 import assert from "assert";
 import uniq from "lodash/uniq";
-import { Op, UniqueConstraintError } from "sequelize";
+import uniqBy from "lodash/uniqBy";
+import { UniqueConstraintError } from "sequelize";
+
+/**
+ * Summarizes a Space's contents by category (Connected Data, Folders, Websites, Tools,
+ * Triggers, Apps) with a count and agent+skill usage per category. Space landing page read model.
+ *
+ * Apps are legacy (`legacy_uday_apps`) and left zeroed out — not worth computing.
+ *
+ * Perf: Tools/Triggers usage comes from `getToolsUsage`/`getWebhookSourcesUsage`, which are
+ * workspace-wide, not space-scoped; this function narrows after the fact. Fine at
+ * small-to-medium scale, but repeats the full-workspace query on every space visited. If it
+ * becomes hot, add view-id-scoped variants mirroring `getDataSourceViewsUsageByModelIds`.
+ *
+ * Known gap: `getToolsUsage` groups by MCP server, not by view, so a manually-added tool with
+ * views in two regular spaces will leak combined usage into both. Same fix as above resolves it.
+ */
+export async function getSpaceCategoriesWithUsage(
+  auth: Authenticator,
+  space: SpaceResource
+): Promise<Record<string, SpaceCategoryInfo>> {
+  // These three listings are mutually independent — fetch together rather than one at a time.
+  const [dataSourceViewsList, actions, webhookViews] = await Promise.all([
+    DataSourceViewResource.listBySpace(auth, space),
+    MCPServerViewResource.listBySpace(auth, space),
+    WebhookSourcesViewResource.listBySpace(auth, space),
+  ]);
+  // "auto" tools (e.g. Pods, Computer) get a view auto-provisioned into every space —
+  // they aren't meaningfully "this space's tools," so both the count and the usage below
+  // are scoped to manually-added tools only, matching `getSpaceIdToActionsMap`'s convention.
+  const manualActions = actions.filter(
+    (a) => a.getServerDisplayMetadata().availability === "manual"
+  );
+  const actionsCount = manualActions.length;
+
+  // Same here: each usage computation only needs one of the lists above, not each other's
+  // output, so they can all run together too.
+  const [usages, webhookUsages, toolsUsage] = await Promise.all([
+    getDataSourceViewsUsageByModelIds({
+      auth,
+      dataSourceViewModelIds: dataSourceViewsList.map((dsv) => dsv.id),
+    }),
+    getWebhookSourcesUsage({ auth }),
+    getToolsUsage(auth),
+  ]);
+
+  const categories: Record<string, SpaceCategoryInfo> = {};
+  for (const category of DATA_SOURCE_VIEW_CATEGORIES) {
+    const dataSourceViewsInCategory = dataSourceViewsList.filter(
+      (view) => view.toJSON().category === category
+    );
+
+    const agents = uniqBy(
+      dataSourceViewsInCategory.flatMap(
+        (view) => usages[view.id]?.agents ?? []
+      ),
+      "sId"
+    );
+    const skills = uniqBy(
+      dataSourceViewsInCategory.flatMap(
+        (view) => usages[view.id]?.skills ?? []
+      ),
+      "sId"
+    );
+
+    categories[category] = {
+      count: dataSourceViewsInCategory.length,
+      usage: { count: agents.length + skills.length, agents, skills },
+    };
+  }
+
+  categories["actions"].count = actionsCount;
+  // Triggers aren't `DataSourceView`s, so the loop above leaves this at 0; patch it here.
+  categories["triggers"].count = webhookViews.length;
+
+  // Tools and Triggers aren't `DataSourceView`s, so the loop above never computes real usage
+  // for them. Reuse the same batched usage functions their own admin pages already rely on,
+  // narrowed down to this space's own tools/webhook sources.
+  //
+  // Skills never have triggers, so this stays agents-only.
+  const triggerAgents = uniqBy(
+    webhookViews.flatMap(
+      (view) => webhookUsages[view.webhookSourceId]?.agents ?? []
+    ),
+    "sId"
+  );
+  categories["triggers"].usage = {
+    count: triggerAgents.length,
+    agents: triggerAgents,
+    skills: [],
+  };
+
+  const getToolUsageKey = (view: MCPServerViewResource) =>
+    view.internalMCPServerId ??
+    remoteMCPServerNameToSId({
+      remoteMCPServerId: view.remoteMCPServerId!,
+      workspaceId: auth.getNonNullableWorkspace().id,
+    });
+  const toolAgents = uniqBy(
+    manualActions.flatMap(
+      (view) => toolsUsage[getToolUsageKey(view)]?.agents ?? []
+    ),
+    "sId"
+  );
+  const toolSkills = uniqBy(
+    manualActions.flatMap(
+      (view) => toolsUsage[getToolUsageKey(view)]?.skills ?? []
+    ),
+    "sId"
+  );
+  categories["actions"].usage = {
+    count: toolAgents.length + toolSkills.length,
+    agents: toolAgents,
+    skills: toolSkills,
+  };
+
+  return categories;
+}
 
 export async function softDeleteSpaceAndLaunchScrubWorkflow(
   auth: Authenticator,
@@ -52,51 +174,65 @@ export async function softDeleteSpaceAndLaunchScrubWorkflow(
     "Cannot delete spaces that are not regular or project."
   );
   assert(
-    space.canAdministrate(auth),
+    auth.can("admin", space),
     "Only project editors or workspace admins can delete project spaces."
   );
 
-  const usages: AgentsUsageType[] = [];
-
+  // Fetched unconditionally: the delete transaction below reuses these lists either way.
   const dataSourceViews = await DataSourceViewResource.listBySpace(auth, space);
-  for (const view of dataSourceViews) {
-    const usage = await view.getUsagesByAgents(auth);
-    if (usage.isErr()) {
-      throw usage.error;
-    } else if (usage.value.count > 0) {
-      usages.push(usage.value);
-    }
-  }
-
   const dataSources = await DataSourceResource.listBySpace(auth, space);
-  for (const ds of dataSources) {
-    const usage = await ds.getUsagesByAgents(auth);
-    if (usage.isErr()) {
-      throw usage.error;
-    } else if (usage.value.count > 0) {
-      usages.push(usage.value);
-    }
-  }
-
   const apps = await AppResource.listBySpace(auth, space);
-  for (const app of apps) {
-    const usage = await app.getUsagesByAgents(auth);
-    if (usage.isErr()) {
-      throw usage.error;
-    } else if (usage.value.count > 0) {
-      usages.push(usage.value);
-    }
-  }
 
-  if (!force && usages.length > 0) {
-    const agentNames = uniq(
-      usages.flatMap((u) => u.agents).map((agent) => agent.name)
-    );
-    return new Err(
-      new Error(
-        `Cannot delete space with data source or app in use by agent(s): ${agentNames.join(", ")}. If you'd like to continue set the force query parameter to true.`
-      )
-    );
+  if (!force) {
+    let blockedByUsage = false;
+    const agentNames: string[] = [];
+    const skillNames: string[] = [];
+
+    for (const view of dataSourceViews) {
+      const usage = await getDataSourceViewUsage({
+        auth,
+        dataSourceView: view,
+      });
+      if (usage.isErr()) {
+        throw usage.error;
+      } else if (usage.value.count > 0) {
+        blockedByUsage = true;
+        agentNames.push(...usage.value.agents.map((agent) => agent.name));
+        skillNames.push(...usage.value.skills.map((skill) => skill.name));
+      }
+    }
+
+    for (const ds of dataSources) {
+      const usage = await getDataSourceUsage({ auth, dataSource: ds });
+      if (usage.isErr()) {
+        throw usage.error;
+      } else if (usage.value.count > 0) {
+        blockedByUsage = true;
+        agentNames.push(...usage.value.agents.map((agent) => agent.name));
+        skillNames.push(...usage.value.skills.map((skill) => skill.name));
+      }
+    }
+
+    for (const app of apps) {
+      const usage = await app.getUsagesByAgents(auth);
+      if (usage.isErr()) {
+        throw usage.error;
+      } else if (usage.value.count > 0) {
+        blockedByUsage = true;
+        agentNames.push(...usage.value.agents.map((agent) => agent.name));
+      }
+    }
+
+    if (blockedByUsage) {
+      // Apps are always agents-only (skills never reference them); data sources/views can be
+      // blocked by either, so the message names whichever actually uses the resource.
+      const names = uniq([...agentNames, ...skillNames]);
+      return new Err(
+        new Error(
+          `Cannot delete space with data source or app in use by: ${names.join(", ")}. If you'd like to continue set the force query parameter to true.`
+        )
+      );
+    }
   }
 
   const workspaceId = auth.getNonNullableWorkspace().sId;
@@ -155,6 +291,36 @@ export async function softDeleteSpaceAndLaunchScrubWorkflow(
         { concurrency: 4 }
       );
 
+      const webhookSourceViews = await WebhookSourcesViewResource.listBySpace(
+        auth,
+        space
+      );
+      for (const webhookSourceView of webhookSourceViews) {
+        // Delete triggers referencing this webhook source view first.
+        const triggers = await TriggerResource.listByWebhookSourceViewId(
+          auth,
+          webhookSourceView.id
+        );
+        await concurrentExecutor(
+          triggers,
+          async (trigger) => {
+            const res = await trigger.delete(auth, { transaction: t });
+            if (res.isErr()) {
+              throw res.error;
+            }
+          },
+          { concurrency: 4 }
+        );
+
+        const res = await webhookSourceView.delete(auth, {
+          hardDelete: false,
+          transaction: t,
+        });
+        if (res.isErr()) {
+          throw res.error;
+        }
+      }
+
       // Get MCP server views and data source views from the space being deleted.
       const mcpServerViews = await MCPServerViewResource.listBySpace(
         auth,
@@ -168,9 +334,18 @@ export async function softDeleteSpaceAndLaunchScrubWorkflow(
       // (a skill can request a space without holding a live view in it).
       const [skillsWithMCPViews, skillsWithDataSourceViews, skillsWithSpace] =
         await Promise.all([
-          SkillResource.listByMCPServerViewIds(auth, mcpServerViewIds),
-          SkillResource.listByDataSourceViewIds(auth, dataSourceViewIds),
-          SkillResource.listByRequestedSpaceId(auth, space.id),
+          // Every status, not just active: an archived skill keeps its references, and leaving a
+          // deleted space in `requestedSpaceIds` makes the skill unfetchable — so it can never be
+          // restored, or even seen again.
+          SkillResource.listByMCPServerViewIds(auth, mcpServerViewIds, {
+            status: [...SKILL_STATUSES],
+          }),
+          SkillResource.listByDataSourceViewIds(auth, dataSourceViewIds, {
+            status: [...SKILL_STATUSES],
+          }),
+          SkillResource.listByRequestedSpaceId(auth, space.id, {
+            status: [...SKILL_STATUSES],
+          }),
         ]);
 
       // Merge and deduplicate skills.
@@ -202,42 +377,29 @@ export async function softDeleteSpaceAndLaunchScrubWorkflow(
           (k) => !dataSourceViewIdSet.has(k.dataSourceView.id)
         );
 
-        const previousComputedRequestedSpaceIds =
-          await SkillResource.computeRequestedSpaceIds(auth, {
-            mcpServerViews: skill.mcpServerViews,
-            attachedKnowledge,
-          });
-        const previousComputedRequestedSpaceIdSet = new Set(
-          previousComputedRequestedSpaceIds
-        );
-        const additionalRequestedSpaceIds = skill.requestedSpaceIds.filter(
-          (spaceId) =>
-            spaceId !== space.id &&
-            !previousComputedRequestedSpaceIdSet.has(spaceId)
-        );
-
-        // Compute the new requestedSpaceIds from the filtered tools and knowledge.
-        const computedRequestedSpaceIds =
-          await SkillResource.computeRequestedSpaceIds(auth, {
-            mcpServerViews: filteredMCPServerViews,
-            attachedKnowledge: filteredAttachedKnowledge,
-          });
-        const requestedSpaceIds = uniq([
-          ...computedRequestedSpaceIds,
-          ...additionalRequestedSpaceIds,
-        ]);
-
-        // Log an error if the deleted space is still in requestedSpaceIds.
-        if (requestedSpaceIds.includes(space.id)) {
-          logger.error(
-            {
-              skillId: skill.sId,
-              spaceId: space.sId,
-              workspaceId: auth.getNonNullableWorkspace().sId,
-            },
-            "Deleted space still present in skill requestedSpaceIds after filtering"
+        // A deleted space cannot stay a manual choice: nothing can grant access to it any more,
+        // and an id pointing at a missing space would hide the skill from everyone.
+        const manuallyRequestedSpaceIds =
+          skill.manuallyRequestedSpaceIds.filter(
+            (spaceId) => spaceId !== space.id
           );
-        }
+
+        // Rebuilt the same way a save does it, from inputs the deleted space has been stripped
+        // from.
+        const rebuiltRequestedSpaceIds =
+          await SkillResource.computeRequestedSpaceIds(auth, {
+            attachedKnowledge: filteredAttachedKnowledge,
+            excludedSkillId: skill.sId,
+            instructions: skill.instructions,
+            manuallyRequestedSpaceIds,
+            mcpServerViews: filteredMCPServerViews,
+          });
+
+        // A nested skill may still request the space — cleanup order across skills is not
+        // guaranteed — so drop it rather than let it come back through a reference.
+        const requestedSpaceIds = rebuiltRequestedSpaceIds.filter(
+          (spaceId) => spaceId !== space.id
+        );
 
         await skill.updateSkill(auth, {
           name: skill.name,
@@ -247,6 +409,7 @@ export async function softDeleteSpaceAndLaunchScrubWorkflow(
           icon: skill.icon,
           mcpServerViews: filteredMCPServerViews,
           attachedKnowledge: filteredAttachedKnowledge,
+          manuallyRequestedSpaceIds,
           requestedSpaceIds,
         });
       }
@@ -258,15 +421,11 @@ export async function softDeleteSpaceAndLaunchScrubWorkflow(
       // requestedSpaceIds of every agent using it, so the set of agents still
       // referencing this space can change during the loop. This catches both
       // direct references and skill-driven references left over after the loop.
-      const agentsToClean = await AgentConfigurationModel.findAll({
-        attributes: ["id", "requestedSpaceIds"],
-        where: {
-          workspaceId: auth.getNonNullableWorkspace().id,
-          status: "active",
-          requestedSpaceIds: { [Op.contains]: [space.id] },
-        },
-        transaction: t,
-      });
+      const agentsToClean = await listActiveConfigurationsRequestingSpace(
+        auth,
+        space.id,
+        { transaction: t }
+      );
 
       logger.info(
         { ...logContext, agentCount: agentsToClean.length },
@@ -279,9 +438,12 @@ export async function softDeleteSpaceAndLaunchScrubWorkflow(
           const newSpaceIds = agent.requestedSpaceIds.filter(
             (id) => id !== space.id
           );
-          const res = await updateAgentRequirements(
+          const res = await updateAgentRequestedSpaceIdsInPlace(
             auth,
-            { agentModelId: agent.id, newSpaceIds },
+            {
+              agentConfigurationModelId: agent.agentConfigurationModelId,
+              newSpaceIds,
+            },
             { transaction: t }
           );
 
@@ -317,14 +479,6 @@ export async function softDeleteSpaceAndLaunchScrubWorkflow(
   await launchScrubSpaceWorkflow(auth, space);
 
   logger.info(logContext, "softDeleteSpace: scrub workflow launched");
-
-  if (space.isProject()) {
-    void stopProjectTodoWorkflow({
-      workspaceId: auth.getNonNullableWorkspace().sId,
-      spaceId: space.sId,
-      stopReason: "project deleted",
-    });
-  }
 
   return new Ok(undefined);
 }
@@ -368,23 +522,16 @@ export async function hardDeleteSpace(
     space,
     { includeDeleted: true }
   );
-  for (const webhookSourceView of webhookSourceViews) {
-    // Delete triggers referencing this webhook source view first.
-    const triggers = await TriggerResource.listByWebhookSourceViewId(
-      auth,
-      webhookSourceView.id
-    );
-    await concurrentExecutor(
-      triggers,
-      async (trigger) => {
-        const triggerRes = await trigger.delete(auth);
-        if (triggerRes.isErr()) {
-          throw triggerRes.error;
-        }
-      },
-      { concurrency: 4 }
-    );
+  const triggers = await TriggerResource.listByWebhookSourceViewIds(
+    auth,
+    webhookSourceViews.map((view) => view.id)
+  );
+  const triggersRes = await TriggerResource.deleteMany(auth, triggers);
+  if (triggersRes.isErr()) {
+    return triggersRes;
+  }
 
+  for (const webhookSourceView of webhookSourceViews) {
     const res = await webhookSourceView.hardDelete(auth);
     if (res.isErr()) {
       return res;
@@ -403,14 +550,9 @@ export async function hardDeleteSpace(
   }
 
   await withTransaction(async (t) => {
-    // Delete all spaces groups.
-    const groupReferences = space.groups.filter(
-      (group) => !space.isRegular() || !group.isGlobal()
-    );
-    const groups = await space.fetchGroupResources(auth, {
-      groupReferences,
-      transaction: t,
-    });
+    // Delete only the space's own auto-created (regular_auto) groups. The workspace global group and
+    // provisioned (IdP-owned) groups are shared and must never be deleted with a space.
+    const groups = await space.fetchRegularAutoGroups(auth, t);
     for (const group of groups) {
       const res = await group.delete(auth, { transaction: t });
       if (res.isErr()) {
@@ -429,14 +571,6 @@ export async function hardDeleteSpace(
     }
   });
 
-  if (space.isProject()) {
-    void stopProjectTodoWorkflow({
-      workspaceId: auth.getNonNullableWorkspace().sId,
-      spaceId: space.sId,
-      stopReason: "project hard deleted",
-    });
-  }
-
   return new Ok(undefined);
 }
 
@@ -446,10 +580,7 @@ export async function createSpaceAndGroup(
     name: string;
     isRestricted: boolean;
     spaceKind: "regular" | "project";
-  } & (
-    | { memberIds: string[]; managementMode: "manual" }
-    | { groupIds: string[]; managementMode: "group" }
-  ),
+  } & Pick<SpaceMembershipUpdate, "memberIds" | "groupIds">,
   {
     ignoreWorkspaceLimit = false,
   }: {
@@ -462,6 +593,7 @@ export async function createSpaceAndGroup(
       | "limit_reached"
       | "space_already_exists"
       | "internal_error"
+      | "invalid_group_kind"
       | "unauthorized"
     >
   >
@@ -479,7 +611,9 @@ export async function createSpaceAndGroup(
   }
   const owner = auth.getNonNullableWorkspace();
   const plan = auth.getNonNullablePlan();
-  const { name: rawName, isRestricted, spaceKind, managementMode } = params;
+  const { name: rawName, isRestricted, spaceKind } = params;
+  const name = rawName.trim();
+  const { memberIds = [], groupIds = [] } = params;
 
   const result = await withTransaction(async (t) => {
     await getWorkspaceAdministrationVersionLock(owner, t);
@@ -496,16 +630,6 @@ export async function createSpaceAndGroup(
           "limit_reached",
           "The maximum number of spaces has been reached."
         )
-      );
-    }
-
-    // Trim the name to prevent issues with leading/trailing whitespace
-    const name = rawName.trim();
-
-    if (spaceKind === "regular" && !isRestricted) {
-      assert(
-        managementMode === "manual",
-        "Unrestricted regular spaces must use manual management mode."
       );
     }
 
@@ -561,7 +685,7 @@ export async function createSpaceAndGroup(
         {
           name: `${PROJECT_EDITOR_GROUP_PREFIX} ${name}`,
           workspaceId: owner.id,
-          kind: "space_editors",
+          kind: "regular_auto",
         },
         { transaction: t, memberIds: [creator.id] }
       );
@@ -569,105 +693,96 @@ export async function createSpaceAndGroup(
     }
 
     const space = await SpaceResource.makeNew(
+      auth,
       {
         name,
         kind: spaceKind,
-        managementMode,
         workspaceId: owner.id,
       },
       { members: [membersGroup], editors: editorGroups },
       t
     );
 
+    // The space's member groups, accumulated as associations are added. Passed (alongside
+    // `editorGroups`) to `writeGroupPermissions` below so it does not rely on `this.groups`. The
+    // project viewer group (the global group) goes here, since only editors need to be told apart.
+    const memberGroups: GroupResource[] = [membersGroup];
+
     if (!isRestricted) {
-      // Set the global group as viewer for non-restricted project spaces
+      // Include the global group so the space's grants mark it as open (viewer for projects,
+      // member for regular spaces); the grant is written by `writeGroupPermissions` below.
       assert(globalGroup, "Global group must exist");
-      await GroupSpaceModel.create(
-        {
-          kind: space.isProject() ? "project_viewer" : "member",
-          groupId: globalGroup.id,
-          groupKind: globalGroup.kind,
-          vaultId: space.id,
-          workspaceId: owner.id,
-        },
-        {
-          transaction: t,
-        }
-      );
+      memberGroups.push(globalGroup);
     }
 
-    // Handle member-based space creation
-    switch (managementMode) {
-      case "manual":
-        if (spaceKind === "project") {
-          assert(
-            params.memberIds.length === 0,
-            "Cannot add members to Pods on creation."
-          );
-          break;
-        }
-
-        // Add members to the member group in regular spaces
-        const users = (await UserResource.fetchByIds(params.memberIds)).map(
-          (user) => user.toJSON()
+    // Seed the space's manual members, and attach the selected groups. Both are optional and
+    // independent: a space can be created with a member list, with groups, or with both.
+    if (memberIds.length > 0 || groupIds.length > 0) {
+      // Seeding a space's members or attaching groups requires administering it. The member group
+      // is a regular_auto group whose permissions are not checked directly, so gate on the space.
+      if (!auth.can("admin", space)) {
+        return new Err(
+          new UdayError("unauthorized", "Only admins can change group members")
         );
-        if (!membersGroup.canWrite(auth)) {
-          return new Err(
-            new UdayError(
-              "unauthorized",
-              "Only admins can change group members"
-            )
-          );
-        }
-        const groupsResult = await membersGroup.dangerouslyAddMembers(auth, {
-          users,
-          transaction: t,
-        });
-        if (groupsResult.isErr()) {
-          logger.error(
-            {
-              error: groupsResult.error,
-            },
-            "Failed to add members to the member group"
-          );
-          return new Err(
-            new UdayError("internal_error", "The space cannot be created.")
-          );
-        }
-        break;
+      }
+    }
 
-      // Handle group-based space creation
-      case "group":
-        // For group-based spaces, we need to associate the selected groups with the space
-        if (params.groupIds.length > 0) {
-          const selectedGroupsResult = await GroupResource.fetchByIds(
-            auth,
-            params.groupIds
-          );
-          if (selectedGroupsResult.isErr()) {
-            logger.error(
-              {
-                error: selectedGroupsResult.error,
-              },
-              "The space cannot be created - failed to fetch groups"
-            );
-            return new Err(
-              new UdayError("internal_error", "The space cannot be created.")
-            );
-          }
+    if (memberIds.length > 0) {
+      assert(
+        spaceKind !== "project",
+        "Cannot add members to Pods on creation."
+      );
 
-          const selectedGroups = selectedGroupsResult.value;
-          for (const selectedGroup of selectedGroups) {
-            await GroupSpaceMemberResource.makeNew(auth, {
-              group: selectedGroup,
-              space,
-              transaction: t,
-            });
-          }
-        }
-        break;
-      default:
-        assertNever(managementMode);
+      const users = (await UserResource.fetchByIds(memberIds)).map((user) =>
+        user.toJSON()
+      );
+      const groupsResult = await membersGroup.dangerouslyAddMembers(auth, {
+        users,
+        transaction: t,
+      });
+      if (groupsResult.isErr()) {
+        logger.error(
+          {
+            error: groupsResult.error,
+          },
+          "Failed to add members to the member group"
+        );
+        return new Err(
+          new UdayError("internal_error", "The space cannot be created.")
+        );
+      }
+    }
+
+    if (groupIds.length > 0) {
+      const selectedGroupsResult = await GroupResource.fetchByIds(
+        auth,
+        groupIds
+      );
+      if (selectedGroupsResult.isErr()) {
+        logger.error(
+          {
+            error: selectedGroupsResult.error,
+          },
+          "The space cannot be created - failed to fetch groups"
+        );
+        return new Err(
+          new UdayError("internal_error", "The space cannot be created.")
+        );
+      }
+
+      const selectedGroups = selectedGroupsResult.value;
+      // `fetchByIds` only checks that the caller can read the groups, not what they are. Keep
+      // internal groups (global, system, another space's regular_auto, agent/skill editors) out
+      // of a space's group-managed access.
+      if (selectedGroups.some((g) => !isManageableGroupKind(g.kind))) {
+        return new Err(
+          new UdayError(
+            "invalid_group_kind",
+            "Only provisioned and manual groups can be given access to a space."
+          )
+        );
+      }
+      memberGroups.push(...selectedGroups);
     }
 
     // Create empty project metadata for project spaces
@@ -680,10 +795,26 @@ export async function createSpaceAndGroup(
       );
     }
 
+    // Write group_permissions once all group associations are in place (#9478). `makeNew` already
+    // wrote the initial member/editor groups; this captures any added afterwards (global viewer,
+    // group-mode selections).
+    await space.writeGroupPermissions(auth, {
+      members: memberGroups,
+      editors: editorGroups,
+      transaction: t,
+    });
+
     return new Ok(space);
   });
 
   if (result.isOk()) {
+    // Creating the space wrote `group_permissions` and, for projects, added the creator to the new
+    // editor group, so the group set and grants `auth` resolved at construction are now stale.
+    // Refresh the caller's snapshot now that the write has committed (no transaction, so the re-read
+    // sees the committed rows and the `afterCommit`-invalidated cache), so later permission checks in
+    // this request see the new access instead of a pre-creation view.
+    await auth.refresh();
+
     const space = result.value;
     if (space.kind === "project") {
       // If this is a project space, create the uday_project connector
@@ -705,11 +836,6 @@ export async function createSpaceAndGroup(
         // Don't fail space creation if connector creation fails
         // The connector can be created later if needed
       }
-
-      void launchOrSignalProjectTodoWorkflow({
-        workspaceId: owner.sId,
-        spaceId: space.sId,
-      });
     }
   }
   return result;

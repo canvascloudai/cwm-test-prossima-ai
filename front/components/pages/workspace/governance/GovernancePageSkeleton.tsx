@@ -25,7 +25,7 @@ function SkeletonSection({ labelWidth, rows }: SkeletonSectionProps) {
         <LoadingBlock className="h-5 w-5 rounded-md" />
         <LoadingBlock className={cn("h-6", labelWidth)} />
       </div>
-      <div className="w-full divide-y divide-border rounded-xl border border-border">
+      <div className="w-full divide-y divide-border rounded-2xl border border-border">
         {Array.from({ length: rows }).map((_, i) => (
           <SkeletonRow key={i} />
         ))}
@@ -43,9 +43,6 @@ export function GovernancePageSkeleton() {
           <LoadingBlock className="h-5 w-56" />
         </div>
         <LoadingBlock className="h-9 w-20 rounded-lg" />
-      </div>
-      <div className="w-full rounded-xl bg-muted-background px-4 py-3">
-        <LoadingBlock className="h-4 w-96" />
       </div>
       <div className="flex w-full flex-col gap-8">
         <SkeletonSection labelWidth="w-20" rows={2} />

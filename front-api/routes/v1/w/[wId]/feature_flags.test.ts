@@ -32,7 +32,7 @@ describe("GET /api/v1/w/:wId/feature_flags", () => {
     });
 
     await FeatureFlagFactory.basic(auth, "deepseek_feature");
-    await FeatureFlagFactory.basic(auth, "xai_feature");
+    await FeatureFlagFactory.basic(auth, "dummy_feature_for_flag_testing");
 
     const response = await getFeatureFlags(workspace, key);
 
@@ -40,7 +40,7 @@ describe("GET /api/v1/w/:wId/feature_flags", () => {
     expect(await response.json()).toEqual({
       feature_flags: expect.arrayContaining([
         "deepseek_feature",
-        "xai_feature",
+        "dummy_feature_for_flag_testing",
       ]),
     });
   });
@@ -62,17 +62,17 @@ describe("GET /api/v1/w/:wId/feature_flags", () => {
     });
 
     const otherWorkspace = await WorkspaceFactory.basic();
-    await FeatureFlagFactory.basic(auth, "xai_feature");
+    await FeatureFlagFactory.basic(auth, "deepseek_feature");
     await FeatureFlagFactory.basic(
       await Authenticator.internalAdminForWorkspace(otherWorkspace.sId),
-      "labs_transcripts"
+      "dummy_feature_for_flag_testing"
     );
 
     const response = await getFeatureFlags(workspace, key);
 
     expect(response.status).toBe(200);
     const { feature_flags } = await response.json();
-    expect(feature_flags).toEqual(expect.arrayContaining(["xai_feature"]));
-    expect(feature_flags).not.toContain("labs_transcripts");
+    expect(feature_flags).toEqual(expect.arrayContaining(["deepseek_feature"]));
+    expect(feature_flags).not.toContain("dummy_feature_for_flag_testing");
   });
 });

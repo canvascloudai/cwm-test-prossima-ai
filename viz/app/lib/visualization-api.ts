@@ -1,7 +1,18 @@
 import type {
+  UserIdentityState,
+  WriteFileParams,
+  WriteFileResult,
+} from "@viz/app/types";
+import type {
   SupportedEventType,
   SupportedMessage,
 } from "@viz/app/types/messages";
+
+export interface FrameFile {
+  file: File;
+  revision: string | null;
+  canWrite: boolean;
+}
 
 /**
  * Data API - handles data fetching operations.
@@ -14,9 +25,16 @@ export interface VisualizationDataAPI {
   callFunction(functionId: string, input?: unknown): Promise<unknown>;
 
   /**
-   * Fetch a file by ID.
+   * Return the user authenticated in the workspace owning this Frame.
    */
-  fetchFile(fileId: string): Promise<File | null>;
+  getUserIdentity(): Promise<UserIdentityState>;
+
+  /**
+   * Fetch a file and its revision, or null if unavailable.
+   */
+  fetchFile(fileId: string): Promise<FrameFile | null>;
+
+  writeFile(params: WriteFileParams): Promise<WriteFileResult>;
 
   /**
    * Fetch visualization code.
@@ -57,6 +75,8 @@ export interface VisualizationConfig {
   identifier: string;
   allowedOrigins: string[];
   isEditable?: boolean;
+  /** Frames v2 Edit session: click-to-edit + FLUSH_EDITABLES for batch Save. */
+  stagedEdits?: boolean;
   isFullHeight?: boolean;
   isPdfMode?: boolean;
   dataAPI: VisualizationDataAPI;

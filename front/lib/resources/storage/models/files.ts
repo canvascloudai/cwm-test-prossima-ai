@@ -1,11 +1,13 @@
 import { frontSequelize } from "@app/lib/resources/storage";
+import type {
+  CreationOptional,
+  ForeignKey,
+  NonAttribute,
+} from "@app/lib/resources/storage/data_types";
 import {
-  type CreationOptional,
   DANGEROUSLY_UNBOUNDED_TEXT,
   DataTypes,
-  type ForeignKey,
   literal,
-  type NonAttribute,
   Op,
 } from "@app/lib/resources/storage/data_types";
 import { UserModel } from "@app/lib/resources/storage/models/user";
@@ -18,6 +20,7 @@ import type {
   FileUseCase,
   FileUseCaseMetadata,
 } from "@app/types/files";
+import { frameV2ContentType } from "@app/types/files";
 
 export class FileModel extends WorkspaceAwareModel<FileModel> {
   declare createdAt: CreationOptional<Date>;
@@ -32,6 +35,8 @@ export class FileModel extends WorkspaceAwareModel<FileModel> {
   declare useCase: FileUseCase;
   declare useCaseMetadata: FileUseCaseMetadata | null;
   declare mountFilePath: string | null;
+  // The file's dfs object, once it is written to dfs.
+  declare dfsObjectId: CreationOptional<string | null>;
 
   declare userId: ForeignKey<UserModel["id"]> | null;
 
@@ -89,6 +94,10 @@ FileModel.init(
       allowNull: true,
       defaultValue: null,
     },
+    dfsObjectId: {
+      type: DataTypes.STRING,
+      allowNull: true,
+    },
   },
   {
     modelName: "files",
@@ -109,6 +118,15 @@ FileModel.init(
         fields: ["workspaceId", "mountFilePath"],
         unique: true,
         where: { mountFilePath: { [Op.ne]: null } },
+      },
+      {
+        // Poke's workspace Frames list orders by updatedAt within a workspace. Partial so the
+        // index stays small: Frames are a tiny fraction of the files table. Plain ascending —
+        // Postgres scans a btree backwards at the same cost, so this serves ORDER BY DESC.
+        name: "files_workspace_id_frame_v2_updated_at",
+        fields: ["workspaceId", "updatedAt"],
+        concurrently: true,
+        where: { contentType: frameV2ContentType },
       },
     ],
   }
@@ -201,14 +219,19 @@ ShareableFileModel.belongsTo(UserModel, {
 });
 
 /**
- * Sharing grants: email-level ACL for restricted sharing.
+ * Sharing grants: email or domain access rules for restricted sharing.
  */
-
+/**
+ * @cc [owner:flvndvd,label:backend] active-domain-grant-uniqueness
+ * A workspace and shareable file MUST have at most one non-revoked grant per domain.
+ * Revoked grants MUST NOT prevent granting the same domain again.
+ */
 export class SharingGrantModel extends WorkspaceAwareModel<SharingGrantModel> {
   declare createdAt: CreationOptional<Date>;
   declare updatedAt: CreationOptional<Date>;
 
-  declare email: string;
+  declare email: string | null;
+  declare domain: string | null;
   declare grantedAt: Date;
   declare expiresAt: Date | null;
   declare revokedAt: Date | null;
@@ -235,7 +258,14 @@ SharingGrantModel.init(
     },
     email: {
       type: DataTypes.STRING(255),
-      allowNull: false,
+      allowNull: true,
+      defaultValue: null,
+    },
+    domain: {
+      // DNS names allow 253 ASCII characters without the trailing dot.
+      type: DataTypes.STRING(253),
+      allowNull: true,
+      defaultValue: null,
     },
     grantedAt: {
       type: DataTypes.DATE,
@@ -262,6 +292,12 @@ SharingGrantModel.init(
     modelName: "sharing_grants",
     sequelize: frontSequelize,
     indexes: [
+      {
+        fields: ["workspaceId", "shareableFileId", "domain"],
+        unique: true,
+        concurrently: true,
+        where: { revokedAt: null, domain: { [Op.ne]: null } },
+      },
       {
         fields: ["workspaceId", "shareableFileId"],
         where: { revokedAt: null },

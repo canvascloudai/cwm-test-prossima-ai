@@ -4,6 +4,7 @@ import type {
 } from "@app/components/agent_builder/settings/avatar_picker/types";
 import { makeUrlForEmojiAndBackground } from "@app/components/agent_builder/settings/avatar_picker/utils";
 import { TAILWIND_BACKGROUND_COLORS } from "@app/types/assistant/avatar";
+import { useLingui } from "@lingui/react/macro";
 import {
   Avatar,
   avatarUtils,
@@ -33,6 +34,7 @@ const AgentBuilderEmojiPicker = React.forwardRef<
   { avatarUrl, onChange }: AgentBuilderEmojiPickerProps,
   ref
 ) {
+  const { t } = useLingui();
   const emojiButtonRef = useRef<HTMLDivElement>(null);
   const colorButtonRef = useRef<HTMLDivElement>(null);
 
@@ -81,7 +83,11 @@ const AgentBuilderEmojiPicker = React.forwardRef<
       <div className="flex flex-row gap-2">
         <PopoverRoot>
           <PopoverTrigger asChild>
-            <Button variant="outline" icon={FaceSmile} label="Pick an Emoji" />
+            <Button
+              variant="outline"
+              icon={FaceSmile}
+              label={t`Pick an emoji`}
+            />
           </PopoverTrigger>
           <PopoverContent fullWidth>
             <EmojiPicker
@@ -102,7 +108,7 @@ const AgentBuilderEmojiPicker = React.forwardRef<
 
         <PopoverRoot>
           <PopoverTrigger asChild>
-            <Button variant="outline" icon={Paint} label="Pick a color" />
+            <Button variant="outline" icon={Paint} label={t`Pick a color`} />
           </PopoverTrigger>
           <PopoverContent mountPortal={false} className="w-fit">
             <ColorPicker

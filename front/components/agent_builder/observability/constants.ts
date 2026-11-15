@@ -1,15 +1,12 @@
-import {
-  type AnalyticsVisibleOrigin,
-  SOURCE_ORIGIN_LABELS,
-} from "@app/lib/api/analytics/source_labels";
+import type { AnalyticsVisibleOrigin } from "@app/lib/api/analytics/source_labels";
+import { SOURCE_ORIGIN_LABELS } from "@app/lib/api/analytics/source_labels";
 
+export type { ObservabilityTimeRangeType } from "@app/lib/api/analytics/observability_constants";
+export {
+  DEFAULT_PERIOD_DAYS,
+  OBSERVABILITY_TIME_RANGE,
+} from "@app/lib/api/analytics/observability_constants";
 export type { AnalyticsVisibleOrigin };
-
-export const OBSERVABILITY_TIME_RANGE = [7, 14, 30, 90] as const;
-export type ObservabilityTimeRangeType =
-  (typeof OBSERVABILITY_TIME_RANGE)[number];
-
-export const DEFAULT_PERIOD_DAYS = 30;
 
 export const USAGE_METRICS_PALETTE = {
   messages: "text-golden-500",
@@ -17,52 +14,16 @@ export const USAGE_METRICS_PALETTE = {
   activeUsers: "text-violet-500",
 } as const;
 
-export const USAGE_METRICS_LEGEND = [
-  { key: "messages", label: "Messages" },
-  { key: "conversations", label: "Conversations" },
-  { key: "activeUsers", label: "Active users" },
-] as const;
-
 export const ACTIVE_USERS_PALETTE = {
   dau: "text-blue-500",
   wau: "text-violet-500",
   mau: "text-golden-500",
 } as const;
 
-export const ACTIVE_USERS_LEGEND = [
-  { key: "dau", label: "DAU" },
-  { key: "wau", label: "WAU" },
-  { key: "mau", label: "MAU" },
-] as const;
-
-export const LATENCY_PALETTE = {
-  average: "text-blue-500",
-  median: "text-violet-500",
-} as const;
-
-export const LATENCY_LEGEND = [
-  { key: "average", label: "Average" },
-  { key: "median", label: "Median" },
-] as const;
-
-export const TOOL_EXECUTION_TIME_PALETTE = {
-  avgLatencyMs: "text-blue-500",
-  p50LatencyMs: "text-violet-500",
-  p95LatencyMs: "text-orange-500",
-} as const;
-
-export const TOOL_EXECUTION_TIME_LEGEND = [
-  { key: "avgLatencyMs", label: "Average" },
-  { key: "p50LatencyMs", label: "P50" },
-  { key: "p95LatencyMs", label: "P95" },
-] as const;
-
 export const COST_PALETTE = {
   costMicroUsd: "text-blue-400",
   totalCredits: "text-orange-400",
 } as const;
-
-export const CHART_HEIGHT = 260;
 
 export const INDEXED_BASE_COLORS = [
   "orange",
@@ -77,8 +38,6 @@ export const INDEXED_BASE_COLORS = [
   "red",
 ] as const;
 
-export type IndexedBaseColor = (typeof INDEXED_BASE_COLORS)[number];
-
 export function buildColorClass(baseColor: string, shade: number): string {
   return `text-${baseColor}-${shade}`;
 }
@@ -90,10 +49,6 @@ export const INDEXED_SHADES = [
 export const INDEXED_COLORS = INDEXED_SHADES.flatMap((shade) =>
   INDEXED_BASE_COLORS.map((color) => buildColorClass(color, shade))
 );
-
-export const CONVERSATION_FILES_AGGREGATE_KEY = "__conversation_files__";
-
-export const MAX_TOOLS_DISPLAYED = 5;
 
 export const OTHER_LABEL = {
   key: "others",
@@ -146,6 +101,10 @@ export const USER_MESSAGE_ORIGIN_LABELS: Record<
   gsheet: {
     label: SOURCE_ORIGIN_LABELS.gsheet,
     color: buildColorClass("emerald", 500),
+  },
+  document_comment: {
+    label: SOURCE_ORIGIN_LABELS.document_comment,
+    color: buildColorClass("pink", 300),
   },
   email: {
     label: SOURCE_ORIGIN_LABELS.email,
@@ -207,6 +166,10 @@ export const USER_MESSAGE_ORIGIN_LABELS: Record<
   agent_sidekick: {
     label: SOURCE_ORIGIN_LABELS.agent_sidekick,
     color: buildColorClass("emerald", 300),
+  },
+  analytics_panel: {
+    label: SOURCE_ORIGIN_LABELS.analytics_panel,
+    color: buildColorClass("green", 300),
   },
   project_kickoff: {
     label: SOURCE_ORIGIN_LABELS.project_kickoff,

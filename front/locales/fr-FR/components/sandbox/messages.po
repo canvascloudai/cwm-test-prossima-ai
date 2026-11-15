@@ -1,0 +1,508 @@
+msgid ""
+msgstr ""
+"POT-Creation-Date: 2026-10-07 11:57+0200\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=utf-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"X-Generator: @lingui/cli\n"
+"Language: fr-FR\n"
+"Project-Id-Version: \n"
+"Report-Msgid-Bugs-To: \n"
+"PO-Revision-Date: \n"
+"Last-Translator: \n"
+"Language-Team: \n"
+"Plural-Forms: \n"
+
+#: front/components/sandbox/AgentRequestedDomainsSetting.tsx
+msgid "Allow agents to request additional domains?"
+msgstr "Autoriser les agents à demander des domaines supplémentaires ?"
+
+#: front/components/sandbox/AgentRequestedDomainsSetting.tsx
+msgid "When enabled, any agent running in the Computer can ask the user to allow additional domains during the conversation. Each request is approval-gated, but a non-admin user in this workspace can grant network access to a domain you have not pre-approved. Domains added this way last only for the current Computer."
+msgstr "Une fois cette option activée, tout agent exécuté dans le Computer peut demander à l’utilisateur d’autoriser des domaines supplémentaires pendant la conversation. Chaque demande doit être approuvée, mais un utilisateur non administrateur de ce workspace peut accorder un accès réseau à un domaine que vous n’avez pas préapprouvé. Les domaines ajoutés de cette façon ne valent que pour le Computer en cours."
+
+#: front/components/sandbox/AgentRequestedDomainsSetting.tsx
+#: front/components/sandbox/MultiPodNetworkSection.tsx
+#: front/components/sandbox/SandboxEnvVarsSection.tsx
+msgid "Cancel"
+msgstr "Annuler"
+
+#: front/components/sandbox/AgentRequestedDomainsSetting.tsx
+msgid "Enable"
+msgstr "Activer"
+
+#: front/components/sandbox/AgentRequestedDomainsSetting.tsx
+msgid "Agent-requested domains"
+msgstr "Domaines demandés par les agents"
+
+#: front/components/sandbox/AgentRequestedDomainsSetting.tsx
+msgid "Applies to every Computer in this workspace, across all Pods. Allow agents to ask for additional domains, one approval per domain, during the conversation. When disabled, agents cannot request new domains and rely only on the allowed domains configured per scope below."
+msgstr "S’applique à chaque Computer de ce workspace, dans tous les Pods. Autorisez les agents à demander des domaines supplémentaires pendant la conversation, avec une approbation par domaine. Lorsque cette option est désactivée, les agents ne peuvent pas demander de nouveaux domaines et s’appuient uniquement sur les domaines autorisés configurés par périmètre ci-dessous."
+
+#: front/components/sandbox/ComputerNetworkSection.tsx
+msgid "Network"
+msgstr "Réseau"
+
+#: front/components/sandbox/ComputerNetworkSection.tsx
+msgid "Select the Workspace or one or more Pods to view and edit network access."
+msgstr "Sélectionnez le workspace ou un ou plusieurs Pods pour afficher et modifier l’accès réseau."
+
+#: front/components/sandbox/DomainInputForm.tsx
+msgid "Use an exact domain such as api.openai.com or a wildcard such as *.mistral.ai."
+msgstr "Utilisez un domaine exact comme api.openai.com ou un caractère générique comme *.mistral.ai."
+
+#: front/components/sandbox/DomainInputForm.tsx
+msgid "Domain"
+msgstr "Domaine"
+
+#: front/components/sandbox/DomainInputForm.tsx
+msgid "e.g. api.openai.com or *.mistral.ai"
+msgstr "ex. api.openai.com ou *.mistral.ai"
+
+#: front/components/sandbox/EgressDomainListEditor.tsx
+msgid "Request domain"
+msgstr "Demander le domaine"
+
+#: front/components/sandbox/EgressDomainListEditor.tsx
+#: front/components/sandbox/MultiPodNetworkSection.tsx
+msgid "Add domain"
+msgstr "Ajouter un domaine"
+
+#: front/components/sandbox/EgressDomainListEditor.tsx
+msgid "This domain is already allowed."
+msgstr "Ce domaine est déjà autorisé."
+
+#: front/components/sandbox/EgressDomainListEditor.tsx
+msgid "This domain has already been requested."
+msgstr "Ce domaine a déjà été demandé."
+
+#: front/components/sandbox/EgressDomainListEditor.tsx
+msgid "Will be requested as {domain}."
+msgstr "Sera demandé sous la forme {domain}."
+
+#: front/components/sandbox/EgressDomainListEditor.tsx
+msgid "Will be saved as {domain}."
+msgstr "Sera enregistré sous la forme {domain}."
+
+#: front/components/sandbox/EgressDomainListEditor.tsx
+#: front/components/sandbox/MultiPodNetworkSection.tsx
+msgid "Pending approval"
+msgstr "En attente d’approbation"
+
+#: front/components/sandbox/EgressDomainListEditor.tsx
+#: front/components/sandbox/MultiPodNetworkSection.tsx
+msgid "Approve"
+msgstr "Approuver"
+
+#: front/components/sandbox/EgressDomainListEditor.tsx
+msgid "Add {domain} to the allowlist"
+msgstr "Ajouter {domain} à la liste des domaines autorisés"
+
+#: front/components/sandbox/EgressDomainListEditor.tsx
+msgid "Reject {domain}"
+msgstr "Refuser {domain}"
+
+#: front/components/sandbox/EgressDomainListEditor.tsx
+#: front/components/sandbox/MultiPodNetworkSection.tsx
+msgid "Remove {domain}"
+msgstr "Retirer {domain}"
+
+#: front/components/sandbox/MultiPodNetworkSection.tsx
+msgid "Will be added to the Workspace, inherited by all Pods, as {domain}."
+msgstr "Sera ajouté au workspace, hérité par tous les Pods, sous la forme {domain}."
+
+#: front/components/sandbox/MultiPodNetworkSection.tsx
+msgid "Will be added to the {podCount, plural, one {# selected Pod} other {# selected Pods}} as {domain}."
+msgstr "Sera ajouté {podCount, plural, one {au # Pod sélectionné} other {aux # Pods sélectionnés}} sous la forme {domain}."
+
+#: front/components/sandbox/MultiPodNetworkSection.tsx
+msgid "Add {domain} to the Workspace"
+msgstr "Ajouter {domain} au workspace"
+
+#: front/components/sandbox/MultiPodNetworkSection.tsx
+msgid "Add {domain} to {podName}"
+msgstr "Ajouter {domain} à {podName}"
+
+#: front/components/sandbox/MultiPodNetworkSection.tsx
+msgid "Reject {domain} for the Workspace"
+msgstr "Refuser {domain} pour le workspace"
+
+#: front/components/sandbox/MultiPodNetworkSection.tsx
+msgid "Reject {domain} for {podName}"
+msgstr "Refuser {domain} pour {podName}"
+
+#: front/components/sandbox/MultiPodNetworkSection.tsx
+msgid "Inherited from the Workspace — select the Workspace to remove it."
+msgstr "Hérité du workspace — sélectionnez le workspace pour le retirer."
+
+#: front/components/sandbox/MultiPodNetworkSection.tsx
+#: front/components/sandbox/SandboxEnvVarsSection.tsx
+msgid "Failed to load"
+msgstr "Échec du chargement"
+
+#: front/components/sandbox/MultiPodNetworkSection.tsx
+msgid "Network settings could not be loaded."
+msgstr "Impossible de charger les paramètres réseau."
+
+#: front/components/sandbox/MultiPodNetworkSection.tsx
+msgid "No domains are currently allowed in the selected scopes."
+msgstr "Aucun domaine n’est actuellement autorisé dans les périmètres sélectionnés."
+
+#: front/components/sandbox/MultiPodNetworkSection.tsx
+#: front/components/sandbox/SandboxScopeSelector.tsx
+msgid "Workspace"
+msgstr "Workspace"
+
+#: front/components/sandbox/MultiPodNetworkSection.tsx
+msgid "Remove Workspace domain"
+msgstr "Retirer le domaine du workspace"
+
+#: front/components/sandbox/MultiPodNetworkSection.tsx
+msgid "{removeTargetDomain} is a Workspace domain, inherited by every Pod and running Computer. Removing it here drops it from the Workspace and from {removeTargetPodNames}. This cannot be undone."
+msgstr "{removeTargetDomain} est un domaine du workspace, hérité par chaque Pod et chaque Computer en cours d’exécution. Le retirer ici le supprime du workspace et de {removeTargetPodNames}. Cette action est irréversible."
+
+#: front/components/sandbox/MultiPodNetworkSection.tsx
+msgid "{removeTargetDomain} is a Workspace domain, inherited by every Pod and running Computer. Removing it here drops it from the Workspace. This cannot be undone."
+msgstr "{removeTargetDomain} est un domaine du workspace, hérité par chaque Pod et chaque Computer en cours d’exécution. Le retirer ici le supprime du workspace. Cette action est irréversible."
+
+#: front/components/sandbox/MultiPodNetworkSection.tsx
+msgid "Remove"
+msgstr "Retirer"
+
+#: front/components/sandbox/MultiPodNetworkSection.tsx
+#: front/components/sandbox/SandboxEnvVarsSection.tsx
+msgid "Allowed domains"
+msgstr "Domaines autorisés"
+
+#: front/components/sandbox/MultiPodNetworkSection.tsx
+msgid "Domains allowed across the selected scopes. Adding writes to the Workspace when it is selected (inherited by all Pods), otherwise to each selected Pod."
+msgstr "Domaines autorisés dans les périmètres sélectionnés. Un ajout s’applique au workspace lorsqu’il est sélectionné (hérité par tous les Pods), sinon à chaque Pod sélectionné."
+
+#: front/components/sandbox/MultiPodNetworkSection.tsx
+msgid "This domain is already allowed workspace-wide."
+msgstr "Ce domaine est déjà autorisé dans tout le workspace."
+
+#: front/components/sandbox/MultiPodNetworkSection.tsx
+msgid "This domain is already allowed in every selected Pod."
+msgstr "Ce domaine est déjà autorisé dans chaque Pod sélectionné."
+
+#: front/components/sandbox/SandboxEnvVarsSection.tsx
+msgid "Uppercase letters, digits and underscores. Up to 64 characters after the prefix."
+msgstr "Lettres majuscules, chiffres et tirets bas. Jusqu’à 64 caractères après le préfixe."
+
+#: front/components/sandbox/SandboxEnvVarsSection.tsx
+msgid "Suffix must start with A-Z and then use only A-Z, 0-9, or underscore, up to 64 characters."
+msgstr "Le suffixe doit commencer par A-Z, puis n’utiliser que A-Z, 0-9 ou le tiret bas, jusqu’à 64 caractères."
+
+#: front/components/sandbox/SandboxEnvVarsSection.tsx
+msgid "Value is required."
+msgstr "La valeur est obligatoire."
+
+#: front/components/sandbox/SandboxEnvVarsSection.tsx
+msgid "Values cannot contain NUL bytes."
+msgstr "Les valeurs ne peuvent pas contenir d’octets NUL."
+
+#: front/components/sandbox/SandboxEnvVarsSection.tsx
+msgid "Values cannot exceed 32 KiB."
+msgstr "Les valeurs ne peuvent pas dépasser 32 Kio."
+
+#: front/components/sandbox/SandboxEnvVarsSection.tsx
+msgid "HTTPS secret values cannot contain ASCII control bytes."
+msgstr "Les valeurs des secrets HTTPS ne peuvent pas contenir d’octets de contrôle ASCII."
+
+#: front/components/sandbox/SandboxEnvVarsSection.tsx
+msgid "HTTPS secret values cannot exceed {maxKiB} KiB."
+msgstr "Les valeurs des secrets HTTPS ne peuvent pas dépasser {maxKiB} Kio."
+
+#: front/components/sandbox/SandboxEnvVarsSection.tsx
+msgid "HTTPS secrets require at least one allowed domain."
+msgstr "Les secrets HTTPS nécessitent au moins un domaine autorisé."
+
+#: front/components/sandbox/SandboxEnvVarsSection.tsx
+msgid "Environment variables for every Computer in this workspace. Values cannot be viewed after saving. Changes apply to new Computers."
+msgstr "Variables d’environnement pour chaque Computer de ce workspace. Les valeurs ne peuvent pas être consultées après l’enregistrement. Les modifications s’appliquent aux nouveaux Computers."
+
+#: front/components/sandbox/SandboxEnvVarsSection.tsx
+msgid "Environment variables for every Computer in this Pod. Workspace variables are inherited — a Pod variable with the same name takes precedence. Values cannot be viewed after saving. Changes apply to new Computers."
+msgstr "Variables d’environnement pour chaque Computer de ce Pod. Les variables du workspace sont héritées ; une variable du Pod du même nom a la priorité. Les valeurs ne peuvent pas être consultées après l’enregistrement. Les modifications s’appliquent aux nouveaux Computers."
+
+#: front/components/sandbox/SandboxEnvVarsSection.tsx
+msgid "Environment variables for every Computer in this Pod. Workspace variables are inherited — a Pod variable with the same name takes precedence. Values cannot be viewed after saving. Changes apply to new Computers. Workspace admins manage these variables."
+msgstr "Variables d’environnement pour chaque Computer de ce Pod. Les variables du workspace sont héritées ; une variable du Pod du même nom a la priorité. Les valeurs ne peuvent pas être consultées après l’enregistrement. Les modifications s’appliquent aux nouveaux Computers. Les administrateurs du workspace gèrent ces variables."
+
+#: front/components/sandbox/SandboxEnvVarsSection.tsx
+msgid "Encrypted; injected only into outbound HTTPS requests to allowlisted domains."
+msgstr "Chiffrés ; injectés uniquement dans les requêtes HTTPS sortantes vers les domaines autorisés."
+
+#: front/components/sandbox/SandboxEnvVarsSection.tsx
+msgid "Plain, non-sensitive environment variables."
+msgstr "Variables d’environnement en clair, non sensibles."
+
+#: front/components/sandbox/SandboxEnvVarsSection.tsx
+msgid "Use exact domains such as api.openai.com or wildcards such as *.mistral.ai."
+msgstr "Utilisez des domaines exacts comme api.openai.com ou des caractères génériques comme *.mistral.ai."
+
+#: front/components/sandbox/SandboxEnvVarsSection.tsx
+msgid "Will be saved as {domains}."
+msgstr "Sera enregistré sous la forme {domains}."
+
+#: front/components/sandbox/SandboxEnvVarsSection.tsx
+msgid "A variable with this suffix already exists as {existingName}."
+msgstr "Une variable avec ce suffixe existe déjà sous le nom {existingName}."
+
+#: front/components/sandbox/SandboxEnvVarsSection.tsx
+msgid "A variable with this name already exists. Saving will replace its value."
+msgstr "Une variable portant ce nom existe déjà. L’enregistrement remplacera sa valeur."
+
+#: front/components/sandbox/SandboxEnvVarsSection.tsx
+msgid "This name can be saved."
+msgstr "Ce nom peut être enregistré."
+
+#: front/components/sandbox/SandboxEnvVarsSection.tsx
+msgid "{valueBytes} / {maxBytes} bytes. ASCII control bytes are not allowed."
+msgstr "{valueBytes} / {maxBytes} octets. Les octets de contrôle ASCII ne sont pas autorisés."
+
+#: front/components/sandbox/SandboxEnvVarsSection.tsx
+msgid "{valueBytes} / {maxBytes} bytes. Multiline values are allowed."
+msgstr "{valueBytes} / {maxBytes} octets. Les valeurs sur plusieurs lignes sont autorisées."
+
+#: front/components/sandbox/SandboxEnvVarsSection.tsx
+msgid "The Computer environment variables could not be loaded."
+msgstr "Impossible de charger les variables d’environnement du Computer."
+
+#: front/components/sandbox/SandboxEnvVarsSection.tsx
+msgid "Unknown"
+msgstr "Inconnu"
+
+#: front/components/sandbox/SandboxEnvVarsSection.tsx
+msgid "Updated {updatedAgo} by {updatedBy}"
+msgstr "Mis à jour {updatedAgo} par {updatedBy}"
+
+#: front/components/sandbox/SandboxEnvVarsSection.tsx
+msgid "Promote {envVarName} to HTTPS secret"
+msgstr "Convertir {envVarName} en secret HTTPS"
+
+#: front/components/sandbox/SandboxEnvVarsSection.tsx
+msgid "Edit allowed domains for {envVarName}"
+msgstr "Modifier les domaines autorisés pour {envVarName}"
+
+#: front/components/sandbox/SandboxEnvVarsSection.tsx
+msgid "Replace value of {envVarName}"
+msgstr "Remplacer la valeur de {envVarName}"
+
+#: front/components/sandbox/SandboxEnvVarsSection.tsx
+msgid "Delete {envVarName}"
+msgstr "Supprimer {envVarName}"
+
+#: front/components/sandbox/SandboxEnvVarsSection.tsx
+msgid "HTTPS secrets ({httpsSecretPrefix})"
+msgstr "Secrets HTTPS ({httpsSecretPrefix})"
+
+#: front/components/sandbox/SandboxEnvVarsSection.tsx
+msgid "Add secret"
+msgstr "Ajouter un secret"
+
+#: front/components/sandbox/SandboxEnvVarsSection.tsx
+msgid "No HTTPS secrets yet."
+msgstr "Aucun secret HTTPS pour le moment."
+
+#: front/components/sandbox/SandboxEnvVarsSection.tsx
+msgid "Config ({configPrefix})"
+msgstr "Config ({configPrefix})"
+
+#: front/components/sandbox/SandboxEnvVarsSection.tsx
+msgid "Add variable"
+msgstr "Ajouter une variable"
+
+#: front/components/sandbox/SandboxEnvVarsSection.tsx
+msgid "No config variables yet."
+msgstr "Aucune variable de config pour le moment."
+
+#: front/components/sandbox/SandboxEnvVarsSection.tsx
+msgid "Replace variable"
+msgstr "Remplacer la variable"
+
+#: front/components/sandbox/SandboxEnvVarsSection.tsx
+msgid "Name"
+msgstr "Nom"
+
+#: front/components/sandbox/SandboxEnvVarsSection.tsx
+msgid "The {namePrefix} prefix is reserved and cannot be removed."
+msgstr "Le préfixe {namePrefix} est réservé et ne peut pas être retiré."
+
+#: front/components/sandbox/SandboxEnvVarsSection.tsx
+msgid "e.g. api.openai.com, *.mistral.ai"
+msgstr "ex. api.openai.com, *.mistral.ai"
+
+#: front/components/sandbox/SandboxEnvVarsSection.tsx
+msgid "Value"
+msgstr "Valeur"
+
+#: front/components/sandbox/SandboxEnvVarsSection.tsx
+msgid "Paste the secret value"
+msgstr "Collez la valeur du secret"
+
+#: front/components/sandbox/SandboxEnvVarsSection.tsx
+msgid "Replace"
+msgstr "Remplacer"
+
+#: front/components/sandbox/SandboxEnvVarsSection.tsx
+msgid "Save"
+msgstr "Enregistrer"
+
+#: front/components/sandbox/SandboxEnvVarsSection.tsx
+msgid "Promote {configureDomainsEnvVarName}"
+msgstr "Convertir {configureDomainsEnvVarName}"
+
+#: front/components/sandbox/SandboxEnvVarsSection.tsx
+msgid "Allowed domains for {configureDomainsEnvVarName}"
+msgstr "Domaines autorisés pour {configureDomainsEnvVarName}"
+
+#: front/components/sandbox/SandboxEnvVarsSection.tsx
+msgid "Promotion only takes effect on next wake"
+msgstr "La conversion ne prend effet qu’au prochain réveil"
+
+#: front/components/sandbox/SandboxEnvVarsSection.tsx
+msgid "Running Computers keep the previous {SANDBOX_ENV_VAR_PREFIX}-prefixed value in their env until they are restarted. New Computers will receive the promoted secret only via egress-time substitution to the allowed domains."
+msgstr "Les Computers en cours d’exécution conservent l’ancienne valeur préfixée par {SANDBOX_ENV_VAR_PREFIX} dans leur environnement jusqu’à leur redémarrage. Les nouveaux Computers ne recevront le secret converti que par substitution lors des requêtes sortantes vers les domaines autorisés."
+
+#: front/components/sandbox/SandboxEnvVarsSection.tsx
+msgid "Promote"
+msgstr "Convertir"
+
+#: front/components/sandbox/SandboxEnvVarsSection.tsx
+msgid "Delete {envVarToDeleteName}"
+msgstr "Supprimer {envVarToDeleteName}"
+
+#: front/components/sandbox/SandboxEnvVarsSection.tsx
+msgid "Are you sure you want to delete <0>{envVarToDeleteName}</0>?"
+msgstr "Voulez-vous vraiment supprimer <0>{envVarToDeleteName}</0> ?"
+
+#: front/components/sandbox/SandboxEnvVarsSection.tsx
+msgid "Delete"
+msgstr "Supprimer"
+
+#: front/components/sandbox/SandboxScopeSelector.tsx
+msgid "All scopes"
+msgstr "Tous les périmètres"
+
+#: front/components/sandbox/SandboxScopeSelector.tsx
+msgid "Select scope"
+msgstr "Sélectionner un périmètre"
+
+#: front/components/sandbox/SandboxScopeSelector.tsx
+msgid "Workspace + {podName}"
+msgstr "Workspace + {podName}"
+
+#: front/components/sandbox/SandboxScopeSelector.tsx
+msgid "Workspace + {podCount, plural, one {# Pod} other {# Pods}}"
+msgstr "Workspace + {podCount, plural, one {# Pod} other {# Pods}}"
+
+#: front/components/sandbox/SandboxScopeSelector.tsx
+msgid "All Pods"
+msgstr "Tous les Pods"
+
+#: front/components/sandbox/SandboxScopeSelector.tsx
+msgid "{podCount, plural, one {# Pod} other {# Pods}}"
+msgstr "{podCount, plural, one {# Pod} other {# Pods}}"
+
+#: front/components/sandbox/SandboxScopeSelector.tsx
+msgid "Loading"
+msgstr "Chargement"
+
+#: front/components/sandbox/SandboxScopeSelector.tsx
+msgid "Failed to load Pods"
+msgstr "Impossible de charger les Pods"
+
+#: front/components/sandbox/SandboxScopeSelector.tsx
+msgid "No Pods with their own policy"
+msgstr "Aucun Pod avec sa propre politique"
+
+#: front/components/sandbox/SandboxScopeSelector.tsx
+msgid "No matching Pods"
+msgstr "Aucun Pod correspondant"
+
+#: front/components/sandbox/SandboxScopeSelector.tsx
+msgid "Pods"
+msgstr "Pods"
+
+#: front/components/sandbox/SandboxScopeSelector.tsx
+msgid "Search Pods"
+msgstr "Rechercher des Pods"
+
+#: front/components/sandbox/SandboxScopeSelector.tsx
+msgctxt "clear the selection"
+msgid "Clear all"
+msgstr "Tout désélectionner"
+
+#: front/components/sandbox/SandboxScopeSelector.tsx
+msgid "Select all"
+msgstr "Tout sélectionner"
+
+#: front/components/sandbox/SandboxScopeSelector.tsx
+msgid "Reset"
+msgstr "Réinitialiser"
+
+#: front/components/sandbox/egress_policy_domain_error.ts
+msgid "Domain cannot be empty."
+msgstr "Le domaine ne peut pas être vide."
+
+#: front/components/sandbox/egress_policy_domain_error.ts
+msgid "{domain}: Domain cannot be empty."
+msgstr "{domain} : Le domaine ne peut pas être vide."
+
+#: front/components/sandbox/egress_policy_domain_error.ts
+msgid "Domain must be {maxLength} characters or less."
+msgstr "Le domaine ne doit pas dépasser {maxLength} caractères."
+
+#: front/components/sandbox/egress_policy_domain_error.ts
+msgid "{domain}: Domain must be {maxLength} characters or less."
+msgstr "{domain} : Le domaine ne doit pas dépasser {maxLength} caractères."
+
+#: front/components/sandbox/egress_policy_domain_error.ts
+msgid "IP addresses are not supported."
+msgstr "Les adresses IP ne sont pas prises en charge."
+
+#: front/components/sandbox/egress_policy_domain_error.ts
+msgid "{domain}: IP addresses are not supported."
+msgstr "{domain} : Les adresses IP ne sont pas prises en charge."
+
+#: front/components/sandbox/egress_policy_domain_error.ts
+msgid "Use an exact domain such as api.github.com or a wildcard such as *.github.com."
+msgstr "Utilisez un domaine exact comme api.github.com ou un caractère générique comme *.github.com."
+
+#: front/components/sandbox/egress_policy_domain_error.ts
+msgid "{domain}: Use an exact domain such as api.github.com or a wildcard such as *.github.com."
+msgstr "{domain} : Utilisez un domaine exact comme api.github.com ou un caractère générique comme *.github.com."
+
+#: front/components/sandbox/egress_policy_domain_error.ts
+msgid "Domain must have a top-level label containing a letter."
+msgstr "Le domaine de premier niveau doit contenir une lettre."
+
+#: front/components/sandbox/egress_policy_domain_error.ts
+msgid "{domain}: Domain must have a top-level label containing a letter."
+msgstr "{domain} : Le domaine de premier niveau doit contenir une lettre."
+
+#: front/components/sandbox/egress_policy_domain_error.ts
+msgid "Wildcard domains must include a suffix."
+msgstr "Les domaines avec caractère générique doivent inclure un suffixe."
+
+#: front/components/sandbox/egress_policy_domain_error.ts
+msgid "{domain}: Wildcard domains must include a suffix."
+msgstr "{domain} : Les domaines avec caractère générique doivent inclure un suffixe."
+
+#: front/components/sandbox/egress_policy_domain_error.ts
+msgid "Wildcards must use the form *.example.com."
+msgstr "Les caractères génériques doivent être de la forme *.example.com."
+
+#: front/components/sandbox/egress_policy_domain_error.ts
+msgid "{domain}: Wildcards must use the form *.example.com."
+msgstr "{domain} : Les caractères génériques doivent être de la forme *.example.com."
+
+#: front/components/sandbox/egress_policy_domain_error.ts
+msgid "HTTPS secret domains need at least two DNS labels separated by a dot, such as github.com or api.github.com."
+msgstr "Les domaines des secrets HTTPS doivent comporter au moins deux libellés DNS séparés par un point, comme github.com ou api.github.com."
+
+#: front/components/sandbox/egress_policy_domain_error.ts
+msgid "{domain}: HTTPS secret domains need at least two DNS labels separated by a dot, such as github.com or api.github.com."
+msgstr "{domain} : Les domaines des secrets HTTPS doivent comporter au moins deux libellés DNS séparés par un point, comme github.com ou api.github.com."

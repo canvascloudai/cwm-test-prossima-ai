@@ -1,11 +1,12 @@
 import { useAgentBuilderContext } from "@app/components/agent_builder/AgentBuilderContext";
 import { useCreateConversationWithMessage } from "@app/hooks/useCreateConversationWithMessage";
-import { useSendNotification } from "@app/hooks/useNotification";
+import { useSendApiErrorNotification } from "@app/hooks/useNotification";
 import { useSidekickFirstMessage } from "@app/hooks/useSidekickFirstMessage";
 import { useAuth } from "@app/lib/auth/AuthContext";
 import { GLOBAL_AGENTS_SID } from "@app/types/assistant/assistant";
 import type { ConversationType } from "@app/types/assistant/conversation";
 import type { TemplateInfo } from "@app/types/assistant/templates";
+import { useLingui } from "@lingui/react/macro";
 import type { ReactNode } from "react";
 import {
   createContext,
@@ -64,9 +65,10 @@ export const SidekickPanelProvider = ({
   conversationId,
   suppressAutoStart = false,
 }: SidekickPanelProviderProps) => {
+  const { t } = useLingui();
   const { owner } = useAgentBuilderContext();
   const { user } = useAuth();
-  const sendNotification = useSendNotification();
+  const sendApiErrorNotification = useSendApiErrorNotification();
 
   const [conversation, setConversation] = useState<ConversationType | null>(
     null
@@ -106,10 +108,9 @@ export const SidekickPanelProvider = ({
     if (firstMessageResult.isErr()) {
       setCreationFailed(true);
       setIsCreatingConversation(false);
-      sendNotification({
-        title: "Sidekick error",
-        description: firstMessageResult.error.message,
-        type: "error",
+      sendApiErrorNotification({
+        title: t`Sidekick error`,
+        error: firstMessageResult.error,
       });
       return;
     }
@@ -141,10 +142,9 @@ export const SidekickPanelProvider = ({
       setConversation(result.value);
     } else {
       setCreationFailed(true);
-      sendNotification({
+      sendApiErrorNotification({
         title: result.error.title,
-        description: result.error.message,
-        type: "error",
+        error: result.error.error,
       });
     }
 
@@ -153,10 +153,11 @@ export const SidekickPanelProvider = ({
     createConversationWithMessage,
     getFirstMessage,
     useCase,
-    sendNotification,
+    sendApiErrorNotification,
     suppressAutoStart,
     targetAgentConfigurationId,
     targetAgentConfigurationVersion,
+    t,
   ]);
 
   const resetConversation = useCallback(() => {

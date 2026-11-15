@@ -1,16 +1,18 @@
+// @ts-nocheck - Legacy migration kept for reference; it uses removed agent editor group APIs.
 import { matchesInternalMCPServerName } from "@app/lib/actions/mcp_internal_actions/constants";
 import { Authenticator } from "@app/lib/auth";
+import { getMarkdownPipeline } from "@app/lib/editor/server_markdown_pipeline";
+import { convertMarkdownToBlockHtml } from "@app/lib/editor/skill_instructions_html";
 import { AgentMCPServerConfigurationModel } from "@app/lib/models/agent/actions/mcp";
 import { MCPServerViewModel } from "@app/lib/models/agent/actions/mcp_server_view";
 import { AgentConfigurationModel } from "@app/lib/models/agent/agent";
 import { AgentSkillModel } from "@app/lib/models/agent/agent_skill";
 import { GroupAgentModel } from "@app/lib/models/agent/group_agent";
 import { SkillConfigurationModel } from "@app/lib/models/skill";
-import { GroupSkillModel } from "@app/lib/models/skill/group_skill";
-import { convertMarkdownToBlockHtml } from "@app/lib/reinforcement/skill_instructions_html";
 import { GroupResource } from "@app/lib/resources/group_resource";
 import { MembershipResource } from "@app/lib/resources/membership_resource";
 import { SkillResource } from "@app/lib/resources/skill/skill_resource";
+import { SpaceResource } from "@app/lib/resources/space_resource";
 import { UserResource } from "@app/lib/resources/user_resource";
 import type { Logger } from "@app/logger/logger";
 import { makeScript } from "@app/scripts/helpers";
@@ -277,6 +279,7 @@ async function fetchActiveProductboardSkill(
 async function createProductboardSkill(
   auth: Authenticator
 ): Promise<SkillResource> {
+  const globalSpace = await SpaceResource.fetchWorkspaceGlobalSpace(auth);
   return SkillResource.makeNew(
     auth,
     {
@@ -285,13 +288,14 @@ async function createProductboardSkill(
       icon: PRODUCTBOARD_SKILL_ICON,
       instructions: PRODUCTBOARD_SKILL_INSTRUCTIONS,
       instructionsHtml: convertMarkdownToBlockHtml(
-        PRODUCTBOARD_SKILL_INSTRUCTIONS
+        PRODUCTBOARD_SKILL_INSTRUCTIONS,
+        getMarkdownPipeline("skill")
       ),
       availability: DEFAULT_SKILL_AVAILABILITY,
       name: PRODUCTBOARD_SKILL_NAME,
       reinforcement: "on",
       // The MCP server views are all on the global space in practice.
-      requestedSpaceIds: [],
+      requestedSpaceIds: [globalSpace.id],
       source: null,
       sourceMetadata: null,
       status: "active",
@@ -341,34 +345,10 @@ async function addAgentEditorsToSkill(
     return;
   }
 
-  const skillEditorLink = await GroupSkillModel.findOne({
-    where: {
-      workspaceId: owner.id,
-      skillConfigurationId: skill.id,
-    },
-  });
-
-  if (!skillEditorLink) {
-    throw new Error(
-      `Could not find editor group for skill "${PRODUCTBOARD_SKILL_NAME}" in workspace ${owner.sId}.`
-    );
-  }
-
-  const groups = await GroupResource.fetchByModelIds(auth, [
-    skillEditorLink.groupId,
-    ...agentEditorGroupModelIds,
-  ]);
-  const groupByModelId = new Map(groups.map((group) => [group.id, group]));
-
-  const skillEditorGroup = groupByModelId.get(skillEditorLink.groupId);
-  if (!skillEditorGroup) {
-    throw new Error(
-      `Could not fetch editor group for skill "${PRODUCTBOARD_SKILL_NAME}" in workspace ${owner.sId}.`
-    );
-  }
-  const agentEditorGroups = agentEditorGroupModelIds
-    .map((groupModelId) => groupByModelId.get(groupModelId) ?? null)
-    .filter((group): group is GroupResource => group !== null);
+  const agentEditorGroups = await GroupResource.dangerouslyFetchByModelIds(
+    auth,
+    agentEditorGroupModelIds
+  );
 
   const activeAgentEditorMemberships =
     await GroupResource.getActiveMembershipsForGroups(auth, agentEditorGroups);
@@ -395,7 +375,7 @@ async function addAgentEditorsToSkill(
       .map((membership) => membership.userId)
   );
 
-  const existingSkillEditors = await skillEditorGroup.getActiveMembers(auth);
+  const existingSkillEditors = (await skill.listEditors(auth)) ?? [];
   const existingSkillEditorModelIds = new Set(
     existingSkillEditors.map((user) => user.id)
   );
@@ -418,9 +398,8 @@ async function addAgentEditorsToSkill(
     return;
   }
 
-  const result = await skillEditorGroup.dangerouslyAddMembers(auth, {
-    users: usersToAdd.map((user) => user.toJSON()),
-  });
+  // Editors are per-user `editor` grants on the skill, so go through the resource.
+  const result = await skill.addEditors(auth, usersToAdd);
   if (result.isErr()) {
     throw result.error;
   }

@@ -1,6 +1,8 @@
 import { AgentDetailsSheet } from "@app/components/assistant/details/AgentDetailsSheet";
+import { SkillDetailsSheet } from "@app/components/skills/SkillDetailsSheet";
 import { ACTION_BUTTONS_CONTAINER_ID } from "@app/components/spaces/SpacePageHeaders";
 import { SpaceSearchContext } from "@app/components/spaces/search/SpaceSearchContext";
+import { CATEGORY_LABELS } from "@app/components/spaces/spaceCategoryLabels";
 import { UsedByButton } from "@app/components/spaces/UsedByButton";
 import { useActionButtonsPortal } from "@app/hooks/useActionButtonsPortal";
 import { MCP_SPECIFICATION } from "@app/lib/actions/utils_ui";
@@ -9,10 +11,13 @@ import { CATEGORY_DETAILS } from "@app/lib/spaces";
 import { useWorkspacePermissions } from "@app/lib/swr/permissions";
 import { useSpaceInfo } from "@app/lib/swr/spaces";
 import { DATA_SOURCE_VIEW_CATEGORIES } from "@app/types/api/public/spaces";
-import type { AgentsUsageType } from "@app/types/data_source";
+import type { AgentsAndSkillsUsageType } from "@app/types/data_source";
 import { removeNulls } from "@app/types/shared/utils/general";
 import type { SpaceType } from "@app/types/space";
 import type { WorkspaceType } from "@app/types/user";
+import type { MessageDescriptor } from "@lingui/core";
+import { msg } from "@lingui/core/macro";
+import { useLingui } from "@lingui/react/macro";
 import type { CellContext } from "@tanstack/react-table";
 import {
   Button,
@@ -37,17 +42,21 @@ type RowData = {
   category: string;
   name: string;
   icon: ComponentType;
-  usage: AgentsUsageType;
+  usage: AgentsAndSkillsUsageType;
   count: number;
   onClick?: () => void;
 };
 
 type Info = CellContext<RowData, unknown>;
 
-const getTableColumns = (onAgentClick: (agentId: string) => void) => {
+const getTableColumns = (
+  t: (descriptor: MessageDescriptor) => string,
+  onAgentClick: (agentId: string | null) => void,
+  onSkillClick: (skillId: string | null) => void
+) => {
   return [
     {
-      header: "Name",
+      header: t(msg`Name`),
       accessorKey: "name",
       cell: (info: Info) => (
         <DataTable.CellContent
@@ -59,16 +68,17 @@ const getTableColumns = (onAgentClick: (agentId: string) => void) => {
       ),
     },
     {
-      header: "Used by",
+      header: t(msg`Used by`),
       accessorFn: (row: RowData) => row.usage.count,
       meta: {
-        className: "w-24",
+        className: "w-28",
       },
       cell: (info: Info) => (
         <DataTable.CellContent>
           <UsedByButton
             usage={info.row.original.usage}
             onItemClick={onAgentClick}
+            onSkillClick={onSkillClick}
           />
         </DataTable.CellContent>
       ),
@@ -93,6 +103,7 @@ export const SpaceCategoriesList = ({
   owner,
   space,
 }: SpaceCategoriesListProps) => {
+  const { t } = useLingui();
   const { spaceInfo, isSpaceInfoLoading } = useSpaceInfo({
     workspaceId: owner.sId,
     spaceId: space.sId,
@@ -104,7 +115,8 @@ export const SpaceCategoriesList = ({
   const canAdministrateApps = hasPermission("admin", "uday_app");
   const { setIsSearchDisabled } = React.useContext(SpaceSearchContext);
 
-  const [assistantId, setAssistantId] = React.useState<string | null>(null);
+  const [agentId, setAgentId] = React.useState<string | null>(null);
+  const [skillId, setSkillId] = React.useState<string | null>(null);
 
   const rows: RowData[] = spaceInfo
     ? removeNulls(
@@ -115,7 +127,7 @@ export const SpaceCategoriesList = ({
             ? {
                 category,
                 ...spaceInfo.categories[category],
-                name: CATEGORY_DETAILS[category].label,
+                name: t(CATEGORY_LABELS[category]),
                 icon: CATEGORY_DETAILS[category].icon,
                 onClick: () => onSelect(category),
               }
@@ -146,50 +158,52 @@ export const SpaceCategoriesList = ({
 
   const actionButtons = (
     <>
-      {isAdmin && onButtonClick && space.kind === "regular" && (
-        <Button
-          label="Space settings"
-          icon={Settings01}
-          onClick={onButtonClick}
-          variant="outline"
-        />
-      )}
+      {isAdmin &&
+        onButtonClick &&
+        (space.kind === "regular" || space.kind === "global") && (
+          <Button
+            label={t`Space settings`}
+            icon={Settings01}
+            onClick={onButtonClick}
+            variant="outline"
+          />
+        )}
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <Button label="Add data" icon={Plus} />
+          <Button label={t`Add data`} icon={Plus} />
         </DropdownMenuTrigger>
         <DropdownMenuContent>
           <DropdownMenuItem
             disabled={!isAdmin && !canWriteInSpace}
             href={`/w/${owner.sId}/spaces/${space.sId}/categories/managed?modal=managed`}
             icon={CloudArrowLeftRight}
-            label="Connected Data"
+            label={t`Connected data`}
           />
           <DropdownMenuItem
             disabled={!canWriteInSpace}
             href={`/w/${owner.sId}/spaces/${space.sId}/categories/folder`}
             icon={Upload01}
-            label="Upload Data"
+            label={t`Upload data`}
           />
           <DropdownMenuItem
             disabled={!canWriteInSpace}
             href={`/w/${owner.sId}/spaces/${space.sId}/categories/website?modal=website`}
             icon={Globe01}
-            label="Scrape a website"
+            label={t`Scrape a website`}
           />
           {hasFeature("legacy_uday_apps") && (
             <DropdownMenuItem
               disabled={!canAdministrateApps || !canWriteInSpace}
               href={`/w/${owner.sId}/spaces/${space.sId}/categories/apps?modal=apps`}
               icon={Terminal}
-              label="Create a Uday App"
+              label={t`Create a Uday App`}
             />
           )}
           <DropdownMenuItem
             disabled={!isAdmin}
             href={`/w/${owner.sId}/spaces/${space.sId}/categories/actions?modal=tools`}
             icon={MCP_SPECIFICATION.cardIcon}
-            label="Tools"
+            label={t`Tools`}
           />
         </DropdownMenuContent>
       </DropdownMenu>
@@ -203,8 +217,14 @@ export const SpaceCategoriesList = ({
       <AgentDetailsSheet
         owner={owner}
         user={user}
-        agentId={assistantId}
-        onClose={() => setAssistantId(null)}
+        agentId={agentId}
+        onClose={() => setAgentId(null)}
+      />
+      <SkillDetailsSheet
+        owner={owner}
+        user={user}
+        skillId={skillId}
+        onClose={() => setSkillId(null)}
       />
       {isEmpty && (
         <div
@@ -220,7 +240,7 @@ export const SpaceCategoriesList = ({
       {rows.length > 0 && (
         <DataTable
           data={rows}
-          columns={getTableColumns(setAssistantId)}
+          columns={getTableColumns(t, setAgentId, setSkillId)}
           className="pb-4"
           columnsBreakpoints={{
             usage: "md",

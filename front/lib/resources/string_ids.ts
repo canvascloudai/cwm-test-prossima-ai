@@ -19,6 +19,7 @@ const LEGACY_SHARD_BIT = 1;
 
 export const RESOURCES_PREFIX = {
   file: "fil",
+  sharing_grant: "shg",
   group: "grp",
   // TODO(2024-10-31 flav) Add new prefix for space.
   space: "vlt",
@@ -67,6 +68,9 @@ export const RESOURCES_PREFIX = {
   // Skill suggestions.
   skill_suggestion: "ssu",
 
+  // Batches of agent and skill suggestions.
+  batch_suggestion: "bsu",
+
   // Workspace verification.
   workspace_verification_attempt: "wva",
 
@@ -96,8 +100,7 @@ export const RESOURCES_PREFIX = {
   // Takeaways.
   takeaways: "tka",
 
-  // Conversation branches.
-  conversation_branch: "cbr",
+  // Conversation forks.
   conversation_fork: "cfk",
 
   // Provider credentials (BYOK).
@@ -109,11 +112,11 @@ export const RESOURCES_PREFIX = {
   // Activation recommendations.
   activation_recommendation: "arc",
 
-  // Activation nudges.
-  activation_nudge: "anu",
-
   // Activation pods.
   activation_pod: "apo",
+
+  // Activation work areas.
+  activation_work_area: "awa",
 } as const;
 
 export const CROSS_WORKSPACE_RESOURCES_WORKSPACE_ID: ModelId = 0;
@@ -218,7 +221,10 @@ export function getIdsFromSId(sId: string): Result<
     return new Err(new Error("Invalid resource prefix in string Id"));
   }
 
-  if (sIdWithoutPrefix.length < RESOURCE_S_ID_MIN_LENGTH) {
+  if (
+    sIdWithoutPrefix === undefined ||
+    sIdWithoutPrefix.length < RESOURCE_S_ID_MIN_LENGTH
+  ) {
     return new Err(new Error("Invalid string Id length"));
   }
 

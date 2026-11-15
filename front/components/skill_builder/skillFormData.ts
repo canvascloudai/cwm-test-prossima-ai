@@ -1,11 +1,10 @@
-import { getDefaultMCPAction } from "@app/components/agent_builder/types";
-import type { SkillBuilderFormData } from "@app/components/skill_builder/SkillBuilderFormContext";
+import { getDefaultMCPAction } from "@app/components/shared/tools_picker/formDefaults";
+import type { SkillBuilderFormData } from "@app/components/skill_builder/skillBuilderFormSchema";
 import type {
   SkillRelations,
   SkillType,
 } from "@app/types/assistant/skill_configuration";
-import { getDefaultSkillAvailability } from "@app/types/assistant/skill_configuration";
-import type { WhitelistableFeature } from "@app/types/shared/feature_flags";
+import { DEFAULT_SKILL_AVAILABILITY } from "@app/types/assistant/skill_configuration";
 import type { UserType } from "@app/types/user";
 
 /**
@@ -27,7 +26,7 @@ export function transformSkillTypeToFormData(
     icon: skill.icon ?? null,
     availability: skill.availability,
     reinforcement: skill.reinforcement,
-    additionalSpaces: [],
+    additionalSpaces: skill.manuallyRequestedSpaceIds ?? [],
     referencedSkills:
       skill.relations?.childSkills.map((childSkill) => ({
         id: childSkill.sId,
@@ -43,10 +42,8 @@ export function transformSkillTypeToFormData(
  */
 export function getDefaultSkillFormData({
   user,
-  featureFlags,
 }: {
   user: UserType;
-  featureFlags: WhitelistableFeature[];
 }): SkillBuilderFormData {
   return {
     name: "",
@@ -58,7 +55,7 @@ export function getDefaultSkillFormData({
     tools: [],
     fileAttachments: [],
     icon: null,
-    availability: getDefaultSkillAvailability(featureFlags),
+    availability: DEFAULT_SKILL_AVAILABILITY,
     reinforcement: "on",
     additionalSpaces: [],
     referencedSkills: [],

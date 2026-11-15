@@ -1,3 +1,4 @@
+import type { CellInfo } from "@app/types/cell";
 import type { Result } from "@app/types/shared/result";
 import { Err, Ok } from "@app/types/shared/result";
 import { FRONT_EXTENSION_URL, UDAY_US_URL } from "@extension/shared/lib/config";
@@ -6,10 +7,10 @@ import type { StoredTokens } from "@extension/shared/services/auth";
 import {
   AuthError,
   AuthService,
-  getRegionInfoFromClaims,
+  postWorkOSAuthenticate,
+  revokeWorkOSSession,
 } from "@extension/shared/services/auth";
 import type { StorageService } from "@extension/shared/services/storage";
-import { jwtDecode } from "jwt-decode";
 
 const POPUP_CONFIG = {
   WIDTH: 600,
@@ -63,8 +64,8 @@ const openAndWaitForPopup = async <T>(
 };
 
 export class FrontAuthService extends AuthService {
-  constructor(storage: StorageService) {
-    super(storage);
+  constructor(storage: StorageService, cells?: CellInfo[]) {
+    super(storage, cells);
   }
 
   private async openAuthPopup(
@@ -104,6 +105,10 @@ export class FrontAuthService extends AuthService {
     forcedConnection?: string;
     organizationId?: string;
   }) {
+    if (!this.cells) {
+      return new Err(new AuthError("not_authenticated", "No cells found."));
+    }
+
     const { codeVerifier, codeChallenge } = await generatePKCE();
 
     // Store code verifier for later use
@@ -129,49 +134,23 @@ export class FrontAuthService extends AuthService {
         );
       }
 
-      const tokenParams = new URLSearchParams({
-        code_verifier: storedCodeVerifier,
+      const tokensRes = await postWorkOSAuthenticate(UDAY_US_URL, {
         code: result.code,
+        code_verifier: storedCodeVerifier,
       });
-      const response = await fetch(`${UDAY_US_URL}/api/workos/authenticate`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/x-www-form-urlencoded",
-          Origin: FRONT_EXTENSION_URL,
-        },
-        credentials: "include",
-        body: tokenParams,
-      });
-
-      if (!response.ok) {
-        const errorText = await response.text();
+      if (tokensRes.isErr()) {
         return new Err(
           new AuthError(
             "invalid_oauth_token_error",
-            `Token exchange failed: ${response.status} ${response.statusText}. Error: ${errorText}`
+            `Token exchange failed: ${tokensRes.error.message}`
           )
         );
       }
 
-      const data = await response.json();
-
       await this.storage.delete("code_verifier");
 
-      // Store tokens
-      const tokens = await this.saveTokens({
-        success: true,
-        accessToken: data.accessToken,
-        refreshToken: data.refreshToken || "",
-        expirationDate: data.expirationDate,
-      });
-
-      const claims = jwtDecode<Record<string, string>>(data.accessToken);
-
-      const regionInfo = getRegionInfoFromClaims(claims);
-
-      await this.storage.set("regionInfo", regionInfo);
-
-      return new Ok({ tokens, regionInfo });
+      const loginResult = await this.saveLogin(tokensRes.value, this.cells);
+      return new Ok(loginResult);
     } catch (error) {
       return new Err(new AuthError("not_authenticated", error?.toString()));
     }
@@ -183,32 +162,14 @@ export class FrontAuthService extends AuthService {
       return true;
     }
 
-    const decodedPayload = jwtDecode<Record<string, string>>(accessToken);
-    const sessionId = decodedPayload?.sid;
-    if (!sessionId) {
+    const cellInfo = await this.getCellInfoFromStorage();
+    if (!cellInfo) {
       return true;
     }
 
-    const regionInfo = await this.getRegionInfoFromStorage();
-    if (!regionInfo) {
-      return true;
-    }
-
-    const response = await fetch(
-      `${regionInfo.url}/api/workos/revoke-session`,
-      {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${accessToken}`,
-        },
-        credentials: "omit",
-        body: JSON.stringify({ session_id: sessionId }),
-      }
-    );
-
-    if (!response.ok) {
-      throw new Error(`Revoke session failed: ${response.status}`);
+    const revokeRes = await revokeWorkOSSession(cellInfo.url, accessToken);
+    if (revokeRes.isErr()) {
+      throw revokeRes.error;
     }
 
     return true;
@@ -242,41 +203,22 @@ export class FrontAuthService extends AuthService {
         return new Err(new AuthError("not_authenticated", "No tokens found."));
       }
 
-      const tokenParams: Record<string, string> = {
+      const cellInfo = await this.getCellInfoFromStorage();
+      if (!cellInfo) {
+        return new Err(
+          new AuthError("invalid_oauth_token_error", "No cell info found")
+        );
+      }
+
+      const tokensRes = await postWorkOSAuthenticate(cellInfo.url, {
         grant_type: "refresh_token",
         refresh_token: tokens.refreshToken ?? "",
-      };
-
-      const regionInfo = await this.getRegionInfoFromStorage();
-      if (!regionInfo) {
-        return new Err(
-          new AuthError("invalid_oauth_token_error", "No region info found")
-        );
-      }
-
-      const response = await fetch(
-        `${regionInfo.url}/api/workos/authenticate`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/x-www-form-urlencoded" },
-          body: new URLSearchParams(tokenParams),
-        }
-      );
-
-      if (!response.ok) {
-        const data = await response.json();
-        throw new Error(
-          `Token refresh failed: ${data.error} - ${data.error_description}`
-        );
-      }
-
-      const data = await response.json();
-      const storedTokens = await this.saveTokens({
-        success: true,
-        accessToken: data.accessToken,
-        refreshToken: data.refreshToken || "",
-        expirationDate: data.expirationDate,
       });
+      if (tokensRes.isErr()) {
+        throw new Error(`Token refresh failed: ${tokensRes.error.message}`);
+      }
+
+      const storedTokens = await this.saveTokens(tokensRes.value);
       return new Ok(storedTokens);
     } catch (error) {
       return new Err(

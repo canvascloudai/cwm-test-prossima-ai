@@ -1,6 +1,6 @@
 [Unit]
-Description=Uday egress nftables rules for agent-proxied
-After=network.target
+Description=Uday egress nftables rules for sandbox-controlled accounts
+After=network.target systemd-resolved.service uday-egress-resolver.service
 
 [Service]
 Type=oneshot

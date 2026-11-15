@@ -2,6 +2,7 @@ import { normalizePodTaskSearchNeedle } from "@app/components/assistant/conversa
 import { usePodTasksPanel } from "@app/components/pod/tasks/PodTasksPanelContext";
 import { PodTaskUserSection } from "@app/components/pod/tasks/PodTaskUserSection";
 import { POD_TASK_UNASSIGNED_GROUP_KEY } from "@app/types/project_task";
+import { Trans } from "@lingui/react/macro";
 import { Spinner } from "@uday-tt/sparkle";
 
 export function PodTasksPanelMain() {
@@ -20,7 +21,7 @@ export function PodTasksPanelMain() {
     normalizePodTaskSearchNeedle(debouncedTaskSearchQuery) !== "";
 
   return (
-    <div className="flex flex-col gap-3">
+    <div className="flex flex-col gap-6 mt-4">
       {isTasksLoading || frozenLastReadAt === undefined ? (
         <div className="flex justify-center py-4">
           <Spinner size="sm" />
@@ -39,11 +40,13 @@ export function PodTasksPanelMain() {
 
           {filteredTasks.length === 0 && (
             <p className="text-base italic text-faint">
-              {hasActiveLocalSearch && assigneeScopedTasks.length > 0
-                ? "No tasks match your filter."
-                : isTasksError
-                  ? "Error loading tasks."
-                  : "You're all caught up!"}
+              {hasActiveLocalSearch && assigneeScopedTasks.length > 0 ? (
+                <Trans>No tasks match your filter.</Trans>
+              ) : isTasksError ? (
+                <Trans>Error loading tasks.</Trans>
+              ) : (
+                <Trans>You're all caught up!</Trans>
+              )}
             </p>
           )}
         </>

@@ -1,11 +1,11 @@
+import { PostHogServerSideTracking } from "@app/lib/api/posthog";
+import { countActiveSeatsForWorkspace } from "@app/lib/api/workspace_seats";
 import { FREE_TEST_PLAN_CODE } from "@app/lib/plans/plan_codes";
-import { MembershipResource } from "@app/lib/resources/membership_resource";
+import type { AgentResource } from "@app/lib/resources/agent_resource";
 import { SubscriptionResource } from "@app/lib/resources/subscription_resource";
 import { CustomerioServerSideTracking } from "@app/lib/tracking/customerio/server";
-import { PostHogServerSideTracking } from "@app/lib/tracking/posthog/server";
 import type { UTMParams } from "@app/lib/utils/utm";
 import logger from "@app/logger/logger";
-import type { AgentConfigurationType } from "@app/types/assistant/agent";
 import type {
   AgentMessageType,
   UserMessageType,
@@ -34,14 +34,16 @@ export class ServerSideTracking {
     anonymousId?: string;
     userCreated?: boolean;
   }) {
-    try {
-      CustomerioServerSideTracking.trackSignup({ user, anonymousId });
-    } catch (err) {
-      logger.error(
-        { userId: user.sId, err },
-        "Failed to track signup on Customer.io"
-      );
-    }
+    // Fire and forget: the returned promise must be caught here, a synchronous
+    // try/catch would not catch its rejection.
+    void CustomerioServerSideTracking.trackSignup({ user, anonymousId }).catch(
+      (err) => {
+        logger.error(
+          { userId: user.sId, err },
+          "Failed to track signup on Customer.io"
+        );
+      }
+    );
 
     try {
       PostHogServerSideTracking.trackSignup({
@@ -68,9 +70,7 @@ export class ServerSideTracking {
       const seatsByWorkspaceId = keyBy(
         await Promise.all(
           user.workspaces.map(async (workspace) => {
-            const seats = await MembershipResource.countActiveSeatsInWorkspace(
-              workspace.sId
-            );
+            const seats = await countActiveSeatsForWorkspace(workspace.sId);
             return { sId: workspace.sId, seats };
           })
         ),
@@ -156,7 +156,7 @@ export class ServerSideTracking {
   static trackAssistantCreated(_: {
     user?: UserResource;
     workspace?: WorkspaceType;
-    assistant: AgentConfigurationType;
+    assistant: AgentResource;
   }) {
     // Do nothing for now
   }

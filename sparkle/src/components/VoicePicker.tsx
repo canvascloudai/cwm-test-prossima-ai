@@ -1,3 +1,5 @@
+import { msg } from "@lingui/core/macro";
+import { useLingui } from "@lingui/react/macro";
 import type {
   ButtonProps,
   RegularButtonSize,
@@ -5,6 +7,8 @@ import type {
 import { Button } from "@sparkle/components/Button";
 import { useTranscribingProgress } from "@sparkle/hooks/useTranscribingProgress";
 import { Microphone01, Square } from "@sparkle/icons/v2-stroke";
+import { formatNumber, useFormatLocale } from "@sparkle/lib/i18n/format";
+import type { SparkleFormatLocale } from "@sparkle/lib/i18n/locales";
 import { cn } from "@sparkle/lib/utils";
 import * as React from "react";
 
@@ -22,22 +26,42 @@ export type VoicePickerStatus =
 type VoicePickerInteractionMode = "hold" | "click";
 
 export interface VoicePickerProps {
+  /** Current lifecycle state, owned by the caller: "idle" | "authorizing_microphone" | "recording" | "transcribing". */
   status: VoicePickerStatus;
+  /** Live audio input level (0-1) driving the waveform display while recording. */
   level: number;
+  /** Elapsed recording time, displayed as m:ss while recording. */
   elapsedSeconds: number;
+  /** Called when a recording should start (press-and-hold begins, or a click while idle). */
   onRecordStart: () => void | Promise<void>;
+  /** Called when the recording should stop (release, stop click, or pointer leaving in hold mode). */
   onRecordStop: () => void | Promise<void>;
+  /** Button size: "xs" | "sm" | "md" (defaults to "xs"). */
   size?: Exclude<RegularButtonSize, "xmini" | "mini">;
   disabled?: boolean;
+  /** Shows a "Stop" label on the button while recording in click-to-toggle mode. */
   showStopLabel?: boolean;
+  /** Tightens the horizontal padding around the timer and waveform. */
   compact?: boolean;
+  /** How long a press must be held (ms) before it counts as hold-to-record rather than a click toggle (defaults to 150). */
   pressDelayMs?: number;
+  /** Extra props forwarded to the underlying Button. */
   buttonProps?: Omit<
     ButtonProps,
     "icon" | "label" | "variant" | "isLoading" | "disabled" | "size"
   >;
 }
 
+/**
+ * A push-to-talk button for capturing voice and transcribing it to text. It is a
+ * controlled component: own the recording lifecycle yourself, keeping `status`, `level`,
+ * and `elapsedSeconds` in state and updating them from your capture logic, with
+ * `onRecordStart` / `onRecordStop` fired by both hold-to-record and click-to-toggle
+ * interactions. Use it to let users dictate input by voice, such as recording a message
+ * before sending.
+ *
+ * @summary Push-to-talk voice recording button.
+ */
 export function VoicePicker({
   status,
   level,
@@ -51,6 +75,8 @@ export function VoicePicker({
   pressDelayMs = DEFAULT_PRESS_DELAY_MS,
   buttonProps,
 }: VoicePickerProps): React.ReactElement {
+  const { t } = useLingui();
+  const formatLocale = useFormatLocale();
   const [interactionMode, setInteractionMode] =
     React.useState<VoicePickerInteractionMode>("hold");
   const interactionModeRef = React.useRef<VoicePickerInteractionMode>("hold");
@@ -225,25 +251,67 @@ export function VoicePicker({
     }
   }
 
+  // Keyboard equivalent of the short-press/click flow: handlePointerDown/Up
+  // only fire for pointer input, so Tab+Enter/Space would otherwise be
+  // unable to start or stop a recording at all.
+  async function handleKeyDown(
+    event: React.KeyboardEvent<HTMLButtonElement>
+  ): Promise<void> {
+    buttonProps?.onKeyDown?.(event);
+    if (event.defaultPrevented) {
+      return;
+    }
+
+    if ((event.key !== "Enter" && event.key !== " ") || event.repeat) {
+      return;
+    }
+
+    stopEvent(event);
+
+    if (disabled) {
+      return;
+    }
+
+    setMode("click");
+    // The native click that follows this key press would otherwise re-run
+    // handleClick's stop logic a second time.
+    suppressNextClickRef.current = true;
+
+    if (status === "idle") {
+      await onRecordStart();
+      markRecordingStarted();
+      return;
+    }
+
+    if (status === "recording") {
+      await onRecordStop();
+    }
+  }
+
   const icon = shouldShowStop ? Square : Microphone01;
-  const variant = shouldShowStop ? "highlight" : "ghost-secondary";
+  const variant = shouldShowStop || isLoading ? "highlight" : "ghost-secondary";
+  const progress = transcribingProgress ?? 0;
   const label = isTranscribing
-    ? `${transcribingProgress ?? 0}%`
+    ? formatNumber(progress / 100, { style: "percent" }, formatLocale)
     : shouldShowStop && showStopLabel
-      ? "Stop"
+      ? t({ message: "Stop", context: "verb, stop recording" })
       : undefined;
-  const tooltip = computeTooltip(interactionMode, isRecording, isTranscribing);
+  const tooltip = t(
+    computeTooltip(interactionMode, isRecording, isTranscribing)
+  );
 
   return (
     <div className="flex items-center">
       <div
         className={cn(
-          "duration-600 flex items-center justify-end gap-2 overflow-hidden transition-all ease-in-out",
+          "flex items-center justify-end gap-2 overflow-hidden",
           compact ? "px-1" : "px-2",
           isRecording ? "opacity-100" : "hidden"
         )}
       >
-        <div className="heading-xs font-mono">{formatTime(elapsedSeconds)}</div>
+        <div className="heading-xs font-mono">
+          {formatTime(elapsedSeconds, formatLocale)}
+        </div>
         <VoiceLevelDisplay level={level} />
       </div>
       <Button
@@ -259,6 +327,7 @@ export function VoicePicker({
         onPointerUp={handlePointerUp}
         onPointerLeave={handlePointerLeave}
         onClick={handleClick}
+        onKeyDown={handleKeyDown}
       />
     </div>
   );
@@ -295,8 +364,8 @@ function VoiceLevelDisplay({
       {heights.map((height, index) => (
         <div
           key={index}
-          className="min-h-1 w-0.5 rounded-full bg-muted-foreground transition-all duration-150 ease-out"
-          style={{ height: `${height}%` }}
+          className="h-full w-0.5 origin-bottom rounded-full bg-muted-foreground transition-transform duration-150 ease-out motion-reduce:transition-none"
+          style={{ transform: `scaleY(${Math.max(height, 20) / 100})` }}
         />
       ))}
     </div>
@@ -307,21 +376,28 @@ function computeTooltip(
   mode: VoicePickerInteractionMode,
   isRecording: boolean,
   isTranscribing: boolean
-): string {
+) {
   if (isTranscribing) {
-    return "Transcribing...";
+    return msg`Transcribing…`;
   }
   if (mode === "hold" && isRecording) {
-    return "Release to stop";
+    return msg`Release to stop`;
   }
   if (isRecording) {
-    return "Stop recording";
+    return msg`Stop recording`;
   }
-  return "Click, or Press & Hold to record";
+  return msg`Click, or press and hold to record`;
 }
 
-function formatTime(seconds: number): string {
+function formatTime(
+  seconds: number,
+  locale: SparkleFormatLocale | undefined
+): string {
   const minutes = Math.floor(seconds / 60);
   const remainingSeconds = seconds % 60;
-  return `${minutes}:${remainingSeconds.toString().padStart(2, "0")}`;
+  return `${formatNumber(minutes, undefined, locale)}:${formatNumber(
+    remainingSeconds,
+    { minimumIntegerDigits: 2 },
+    locale
+  )}`;
 }

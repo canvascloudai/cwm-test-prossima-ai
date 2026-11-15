@@ -10,11 +10,10 @@ import * as contentFragmentModule from "@app/lib/api/assistant/conversation/cont
 import { getConversation } from "@app/lib/api/assistant/conversation/fetch";
 import { createConversationFork } from "@app/lib/api/assistant/conversation/forks";
 import { listAttachments } from "@app/lib/api/assistant/jit_utils";
-import * as dataSourcesModule from "@app/lib/api/data_sources";
-import * as fileUpsertModule from "@app/lib/api/files/upsert";
 import * as fileUtilsModule from "@app/lib/api/files/utils";
 import * as uploadFrameContentModule from "@app/lib/api/viz/upload_frame_content";
 import { Authenticator } from "@app/lib/auth";
+import { USAGE_TYPE_USER } from "@app/lib/metronome/constants";
 import { AgentStepContentToolExecutionModel } from "@app/lib/models/agent/actions/agent_step_content_tool_execution";
 import {
   AgentMCPActionModel,
@@ -28,7 +27,6 @@ import {
   UserMessageModel,
 } from "@app/lib/models/agent/conversation";
 import { ConversationForkModel } from "@app/lib/models/agent/conversation_fork";
-import { ConversationBranchResource } from "@app/lib/resources/conversation_branch_resource";
 import { ConversationResource } from "@app/lib/resources/conversation_resource";
 import { FileResource } from "@app/lib/resources/file_resource";
 import { RunResource } from "@app/lib/resources/run_resource";
@@ -73,12 +71,10 @@ async function createUserMessage(
     conversation,
     rank,
     content,
-    branchId = null,
   }: {
     conversation: ConversationWithoutContentType | ConversationResource;
     rank: number;
     content: string;
-    branchId?: ModelId | null;
   }
 ): Promise<MessageModel> {
   const workspace = auth.getNonNullableWorkspace();
@@ -103,7 +99,6 @@ async function createUserMessage(
     sId: generateRandomModelSId(),
     rank,
     conversationId: conversation.id,
-    branchId,
     parentId: null,
     userMessageId: userMessage.id,
   });
@@ -117,14 +112,12 @@ async function createAgentMessage(
     parentId,
     status,
     generatedFileId = null,
-    branchId = null,
   }: {
     conversation: ConversationWithoutContentType | ConversationResource;
     rank: number;
     parentId: ModelId;
     status: "created" | "succeeded";
     generatedFileId?: ModelId | null;
-    branchId?: ModelId | null;
   }
 ): Promise<MessageModel> {
   const workspace = auth.getNonNullableWorkspace();
@@ -144,7 +137,6 @@ async function createAgentMessage(
     sId: generateRandomModelSId(),
     rank,
     conversationId: conversation.id,
-    branchId,
     parentId,
     agentMessageId: agentMessage.id,
   });
@@ -288,7 +280,12 @@ async function attachRunToAgentMessage(
       totalOutputTokens: 20,
       totalTokens: promptTokens + 20,
     },
-    model.modelId
+    model.modelId,
+    {
+      region: null,
+      usageType: USAGE_TYPE_USER,
+      useWorkspaceCredentials: false,
+    }
   );
 
   const [updatedCount] = await AgentMessageModel.update(
@@ -313,13 +310,11 @@ async function createToolOutputFile(
     fileName,
     snippet = null,
     hideFromUser = false,
-    skipDataSourceIndexing = false,
   }: {
     conversationId: string;
     fileName: string;
     snippet?: string | null;
     hideFromUser?: boolean;
-    skipDataSourceIndexing?: boolean;
   }
 ): Promise<FileResource> {
   return FileFactory.create(auth, auth.getNonNullableUser(), {
@@ -331,7 +326,6 @@ async function createToolOutputFile(
     useCaseMetadata: {
       conversationId,
       ...(hideFromUser ? { hideFromUser: true } : {}),
-      ...(skipDataSourceIndexing ? { skipDataSourceIndexing: true } : {}),
     },
     snippet,
   });
@@ -410,24 +404,6 @@ function mockCopyToConversation({
     });
 }
 
-function mockDatasourceSeeding(
-  dataSource = {} as Awaited<
-    ReturnType<typeof DataSourceViewFactory.folder>
-  >["dataSource"]
-) {
-  const getOrCreateConversationDataSourceFromFileSpy = vi
-    .spyOn(dataSourcesModule, "getOrCreateConversationDataSourceFromFile")
-    .mockResolvedValue(new Ok(dataSource));
-  const processAndUpsertToDataSourceSpy = vi
-    .spyOn(fileUpsertModule, "processAndUpsertToDataSource")
-    .mockImplementation(async (_auth, _dataSource, { file }) => new Ok(file));
-
-  return {
-    getOrCreateConversationDataSourceFromFileSpy,
-    processAndUpsertToDataSourceSpy,
-  };
-}
-
 function mockFileContentStorage() {
   const fileContents = new Map<string, string>();
   const getFileContentSpy = vi
@@ -484,12 +460,13 @@ function mockContentNodeAttachments(nodeDataSourceViewId: number) {
 
 describe("createConversationFork", () => {
   it("creates the child conversation, sole participant, and lineage row", async () => {
-    const { auth, globalSpace, user } = await createPrivateApiMockRequest();
+    const { auth, user } = await createPrivateApiMockRequest();
 
     const parentConversation = await createConversation(auth, {
       title: "Parent conversation",
       visibility: "unlisted",
-      spaceId: globalSpace.id,
+      depth: 1,
+      spaceId: null,
     });
 
     const userMessage = await createUserMessage(auth, {
@@ -520,10 +497,9 @@ describe("createConversationFork", () => {
     );
 
     expect(childConversation.title).toBeNull();
-    expect(childConversation.spaceId).toBe(globalSpace.sId);
-    // Forks keep the parent's depth: depth > 0 marks run_agent sub-conversations,
-    // which are hidden from space conversation lists.
-    expect(childConversation.depth).toBe(parentConversation.depth);
+    expect(childConversation.spaceId).toBe(null);
+    // Forks are root conversations even when created from a sub-agent conversation.
+    expect(childConversation.depth).toBe(0);
     expect(childConversation.forkingData).toEqual({
       forkedFrom: {
         parentConversationId: parentConversation.sId,
@@ -682,27 +658,6 @@ describe("createConversationFork", () => {
       status: "created",
     });
 
-    const branch = await ConversationBranchResource.makeNew(auth, {
-      state: "open",
-      previousMessageId: firstAgentMessage.id,
-      conversationId: parentConversation.id,
-      userId: auth.getNonNullableUser().id,
-    });
-
-    const branchUserMessage = await createUserMessage(auth, {
-      conversation: parentConversation,
-      rank: 10,
-      content: "Branch turn",
-      branchId: branch.id,
-    });
-    await createAgentMessage(auth, {
-      conversation: parentConversation,
-      rank: 11,
-      parentId: branchUserMessage.id,
-      status: "succeeded",
-      branchId: branch.id,
-    });
-
     const result = await createConversationFork(auth, {
       conversationId: parentConversation.sId,
     });
@@ -722,7 +677,7 @@ describe("createConversationFork", () => {
     );
   });
 
-  it("returns invalid_request_error when the source message is not forkable", async () => {
+  it("returns fork_source_message_not_found when the source message is not forkable", async () => {
     const { auth } = await createPrivateApiMockRequest();
 
     const parentConversation = await createConversation(auth, {
@@ -750,7 +705,7 @@ describe("createConversationFork", () => {
 
     expect(result.isErr()).toBe(true);
     expect(result.isErr() ? result.error.code : "").toBe(
-      "invalid_request_error"
+      "fork_source_message_not_found"
     );
   });
 
@@ -761,7 +716,7 @@ describe("createConversationFork", () => {
     const parentConversation = await createConversation(auth, {
       title: "Parent conversation",
       visibility: "unlisted",
-      spaceId: globalSpace.id,
+      spaceId: null,
     });
 
     const enabledRemoteServer = await RemoteMCPServerFactory.create(workspace);
@@ -840,12 +795,12 @@ describe("createConversationFork", () => {
   });
 
   it("copies enabled conversation skills into the child conversation", async () => {
-    const { auth, globalSpace } = await createPrivateApiMockRequest();
+    const { auth } = await createPrivateApiMockRequest();
 
     const parentConversation = await createConversation(auth, {
       title: "Parent conversation",
       visibility: "unlisted",
-      spaceId: globalSpace.id,
+      spaceId: null,
     });
 
     const enabledSkill = await SkillFactory.create(auth, {
@@ -900,10 +855,6 @@ describe("createConversationFork", () => {
   it("copies direct conversation file attachments into the child conversation", async () => {
     const { auth } = await createPrivateApiMockRequest();
     const copyToConversationSpy = mockCopyToConversation();
-    const {
-      getOrCreateConversationDataSourceFromFileSpy,
-      processAndUpsertToDataSourceSpy,
-    } = mockDatasourceSeeding();
 
     const parentConversation = await createConversation(auth, {
       title: "Parent conversation",
@@ -984,13 +935,6 @@ describe("createConversationFork", () => {
       childConversation.sId
     );
     expect(copiedFiles[0]?.snippet).toBe(sourceFile.snippet);
-    expect(getOrCreateConversationDataSourceFromFileSpy).toHaveBeenCalledTimes(
-      1
-    );
-    expect(processAndUpsertToDataSourceSpy).toHaveBeenCalledTimes(1);
-    expect(processAndUpsertToDataSourceSpy.mock.calls[0]?.[2].file.sId).toBe(
-      copiedFiles[0]?.sId
-    );
     expect(vi.mocked(launchCompactionWorkflow)).toHaveBeenCalledWith(
       expect.objectContaining({
         auth,
@@ -1006,8 +950,6 @@ describe("createConversationFork", () => {
     );
 
     copyToConversationSpy.mockRestore();
-    getOrCreateConversationDataSourceFromFileSpy.mockRestore();
-    processAndUpsertToDataSourceSpy.mockRestore();
   }, 15_000);
 
   it("rewrites copied frame file ids to the child attachment ids", async () => {
@@ -1015,10 +957,6 @@ describe("createConversationFork", () => {
     const copyToConversationSpy = mockCopyToConversation({ copyContent: true });
     const { getFileContentSpy, uploadContentSpy } = mockFileContentStorage();
     const uploadFrameContentSpy = mockUploadFrameContent();
-    const {
-      getOrCreateConversationDataSourceFromFileSpy,
-      processAndUpsertToDataSourceSpy,
-    } = mockDatasourceSeeding();
 
     const parentConversation = await createConversation(auth, {
       title: "Parent conversation",
@@ -1153,32 +1091,16 @@ const untouched = "prefix${referencedFile.sId}suffix";`
         }),
       })
     );
-    expect(getOrCreateConversationDataSourceFromFileSpy).toHaveBeenCalledTimes(
-      1
-    );
-    expect(processAndUpsertToDataSourceSpy).toHaveBeenCalledTimes(1);
 
     copyToConversationSpy.mockRestore();
     getFileContentSpy.mockRestore();
-    getOrCreateConversationDataSourceFromFileSpy.mockRestore();
-    processAndUpsertToDataSourceSpy.mockRestore();
     uploadContentSpy.mockRestore();
     uploadFrameContentSpy.mockRestore();
   }, 15_000);
 
   it("only copies attachments that existed at the selected source message", async () => {
-    const { auth, workspace, globalSpace } =
-      await createPrivateApiMockRequest();
+    const { auth } = await createPrivateApiMockRequest();
     const copyToConversationSpy = mockCopyToConversation();
-    const dataSourceView = await DataSourceViewFactory.folder(
-      workspace,
-      globalSpace,
-      auth.user() ?? null
-    );
-    const {
-      getOrCreateConversationDataSourceFromFileSpy,
-      processAndUpsertToDataSourceSpy,
-    } = mockDatasourceSeeding(dataSourceView.dataSource);
 
     const parentConversation = await createConversation(auth, {
       title: "Parent conversation",
@@ -1267,23 +1189,11 @@ const untouched = "prefix${referencedFile.sId}suffix";`
     expect(childFileAttachments[0]?.title).toBe("first.txt");
 
     copyToConversationSpy.mockRestore();
-    getOrCreateConversationDataSourceFromFileSpy.mockRestore();
-    processAndUpsertToDataSourceSpy.mockRestore();
   }, 15_000);
 
   it("carries over tool output attachments from the selected source message", async () => {
-    const { auth, workspace, globalSpace } =
-      await createPrivateApiMockRequest();
+    const { auth } = await createPrivateApiMockRequest();
     const copyToConversationSpy = mockCopyToConversation();
-    const dataSourceView = await DataSourceViewFactory.folder(
-      workspace,
-      globalSpace,
-      auth.user() ?? null
-    );
-    const {
-      getOrCreateConversationDataSourceFromFileSpy,
-      processAndUpsertToDataSourceSpy,
-    } = mockDatasourceSeeding(dataSourceView.dataSource);
 
     const parentConversation = await createConversation(auth, {
       title: "Parent conversation",
@@ -1360,13 +1270,6 @@ const untouched = "prefix${referencedFile.sId}suffix";`
       childConversation.sId
     );
     expect(copiedFiles[0]?.snippet).toBe(sourceToolOutput.snippet);
-    expect(getOrCreateConversationDataSourceFromFileSpy).toHaveBeenCalledTimes(
-      1
-    );
-    expect(processAndUpsertToDataSourceSpy).toHaveBeenCalledTimes(1);
-    expect(processAndUpsertToDataSourceSpy.mock.calls[0]?.[2].file.sId).toBe(
-      copiedFiles[0]?.sId
-    );
     expect(vi.mocked(launchCompactionWorkflow)).toHaveBeenCalledWith(
       expect.objectContaining({
         auth,
@@ -1382,91 +1285,11 @@ const untouched = "prefix${referencedFile.sId}suffix";`
     );
 
     copyToConversationSpy.mockRestore();
-    getOrCreateConversationDataSourceFromFileSpy.mockRestore();
-    processAndUpsertToDataSourceSpy.mockRestore();
-  }, 15_000);
-
-  it("does not seed the child conversation datasource for skipped tool outputs", async () => {
-    const { auth, workspace, globalSpace } =
-      await createPrivateApiMockRequest();
-    const copyToConversationSpy = mockCopyToConversation();
-    const dataSourceView = await DataSourceViewFactory.folder(
-      workspace,
-      globalSpace,
-      auth.user() ?? null
-    );
-    const {
-      getOrCreateConversationDataSourceFromFileSpy,
-      processAndUpsertToDataSourceSpy,
-    } = mockDatasourceSeeding(dataSourceView.dataSource);
-
-    const parentConversation = await createConversation(auth, {
-      title: "Parent conversation",
-      visibility: "unlisted",
-      spaceId: null,
-    });
-
-    const skippedToolOutput = await createToolOutputFile(auth, {
-      conversationId: parentConversation.sId,
-      fileName: "offloaded-output.txt",
-      skipDataSourceIndexing: true,
-    });
-
-    const userMessage = await createUserMessage(auth, {
-      conversation: parentConversation,
-      rank: 1,
-      content: "Fork from the next answer.",
-    });
-    const sourceMessage = await createAgentMessage(auth, {
-      conversation: parentConversation,
-      rank: 2,
-      parentId: userMessage.id,
-      status: "succeeded",
-      generatedFileId: skippedToolOutput.id,
-    });
-
-    const result = await createConversationFork(auth, {
-      conversationId: parentConversation.sId,
-      sourceMessageId: sourceMessage.sId,
-    });
-
-    expect(result.isErr()).toBe(false);
-    if (result.isErr()) {
-      throw result.error;
-    }
-
-    const childConversation = await fetchConversationOrThrow(
-      auth,
-      result.value.conversationId
-    );
-
-    const childAttachments = await listAttachments(auth, {
-      conversation: childConversation,
-    });
-    const childFileAttachments = childAttachments.filter(isFileAttachmentType);
-
-    expect(childFileAttachments).toHaveLength(1);
-    expect(getOrCreateConversationDataSourceFromFileSpy).not.toHaveBeenCalled();
-    expect(processAndUpsertToDataSourceSpy).not.toHaveBeenCalled();
-
-    copyToConversationSpy.mockRestore();
-    getOrCreateConversationDataSourceFromFileSpy.mockRestore();
-    processAndUpsertToDataSourceSpy.mockRestore();
   }, 15_000);
 
   it("preserves hidden tool output attachments in the forked conversation", async () => {
-    const { auth, workspace, globalSpace } =
-      await createPrivateApiMockRequest();
+    const { auth } = await createPrivateApiMockRequest();
     const copyToConversationSpy = mockCopyToConversation();
-    const dataSourceView = await DataSourceViewFactory.folder(
-      workspace,
-      globalSpace,
-      auth.user() ?? null
-    );
-    const {
-      getOrCreateConversationDataSourceFromFileSpy,
-      processAndUpsertToDataSourceSpy,
-    } = mockDatasourceSeeding(dataSourceView.dataSource);
 
     const parentConversation = await createConversation(auth, {
       title: "Parent conversation",
@@ -1523,8 +1346,6 @@ const untouched = "prefix${referencedFile.sId}suffix";`
     expect(copiedFiles[0]?.useCaseMetadata?.hideFromUser).toBe(true);
 
     copyToConversationSpy.mockRestore();
-    getOrCreateConversationDataSourceFromFileSpy.mockRestore();
-    processAndUpsertToDataSourceSpy.mockRestore();
   }, 15_000);
 
   it("reattaches content node attachments that existed at the selected source message", async () => {
@@ -1799,7 +1620,7 @@ const untouched = "prefix${referencedFile.sId}suffix";`
     const parentConversation = await createConversation(auth, {
       title: "Parent conversation",
       visibility: "unlisted",
-      spaceId: globalSpace.id,
+      spaceId: null,
     });
     await ConversationModel.update(
       { requestedSpaceIds: [globalSpace.id, restrictedSpace.id] },

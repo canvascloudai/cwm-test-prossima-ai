@@ -11,22 +11,12 @@ import {
   isWhitelistedBusinessPlan,
 } from "@app/lib/plans/plan_codes";
 import { TRACKING_AREAS, withTracking } from "@app/lib/tracking";
-import { classNames } from "@app/lib/utils";
 import type { BillingPeriod, PlanType } from "@app/types/plan";
 import type { WorkspaceType } from "@app/types/user";
-import {
-  Button,
-  Hoverable,
-  PriceTable,
-  Rocket02,
-  Tabs,
-  TabsContent,
-  TabsList,
-  TabsTrigger,
-} from "@uday-tt/sparkle";
+import { Trans, useLingui } from "@lingui/react/macro";
+import { Button, Hoverable, PriceTable, Rocket02 } from "@uday-tt/sparkle";
 import type { ReactNode } from "react";
-// biome-ignore lint/correctness/noUnusedImports: ignored using `--suppress`
-import React, { useState } from "react";
+import { useState } from "react";
 
 export type PriceTableDisplay = "landing" | "subscribe";
 
@@ -35,64 +25,6 @@ type PriceTableItem = {
   variant: "check" | "dash" | "xmark";
   display: PriceTableDisplay[];
 };
-
-const ENTERPRISE_PLAN_ITEMS: PriceTableItem[] = [
-  {
-    label: "Everything in Pro, plus:",
-    variant: "check",
-    display: ["landing", "subscribe"],
-  },
-  {
-    label: "Advanced security and controls",
-    variant: "check",
-    display: ["landing", "subscribe"],
-  },
-  {
-    label: "Larger storage and file size limits",
-    variant: "check",
-    display: ["landing", "subscribe"],
-  },
-  {
-    label: "Custom price on programmatic usage (API, GSheet, Zapier)",
-    variant: "check",
-    display: ["landing", "subscribe"],
-  },
-  {
-    label: "Single Sign-On (SSO) (Okta, Entra ID, Jumpcloud)",
-    variant: "check",
-    display: ["landing", "subscribe"],
-  },
-  {
-    label: "Flexible payment options (SEPA, Credit Card)",
-    variant: "check",
-    display: ["landing", "subscribe"],
-  },
-  {
-    label: "Priority support & dedicated account management",
-    variant: "check",
-    display: ["landing", "subscribe"],
-  },
-  {
-    label: "Priority access to new features",
-    variant: "check",
-    display: ["landing", "subscribe"],
-  },
-  {
-    label: "US / EU data hosting",
-    variant: "check",
-    display: ["landing"],
-  },
-  {
-    label: "User provisioning (SCIM)",
-    variant: "check",
-    display: ["landing"],
-  },
-  {
-    label: "Salesforce Tool",
-    variant: "check",
-    display: ["landing"],
-  },
-];
 
 type SeatBasedPlan = "pro" | "business";
 
@@ -106,62 +38,68 @@ function getSeatBasedPlanItems(
 ): PriceTableItem[] {
   const allItems: SeatBasedPlanItem[] = [
     {
-      label: "From 1 user",
+      label: <Trans>From 1 user</Trans>,
       variant: "check",
       display: ["landing", "subscribe"],
       plans: ["pro", "business"],
     },
     {
-      label: "Multiple private spaces",
+      label: <Trans>Multiple private spaces</Trans>,
       variant: "check",
       display: ["landing"],
       plans: ["business"],
     },
     {
-      label: "Flexible payment options (SEPA, Credit Card)",
+      label: <Trans>Flexible payment options (SEPA, credit card)</Trans>,
       variant: "check",
       display: ["landing", "subscribe"],
       plans: ["business"],
     },
     {
-      label: "US / EU data hosting",
+      label: <Trans>US / EU data hosting</Trans>,
       variant: "check",
       display: ["landing"],
       plans: ["business"],
     },
     {
-      label: "Advanced models (GPT-5, Claude, Gemini, Mistral…)",
+      label: <Trans>Advanced models (GPT-5, Claude, Gemini, Mistral…)</Trans>,
       variant: "check",
       display: ["landing", "subscribe"],
       plans: ["pro", "business"],
     },
     {
-      label: "Custom agents which can execute actions",
+      label: <Trans>Custom agents which can execute actions</Trans>,
       variant: "check",
       display: ["landing", "subscribe"],
       plans: ["pro", "business"],
     },
     {
-      label: "Connections (GitHub, Google Drive, Notion, Slack, ...)",
+      label: (
+        <Trans>Connections (GitHub, Google Drive, Notion, Slack, ...)</Trans>
+      ),
       variant: "check",
       display: ["landing", "subscribe"],
       plans: ["pro", "business"],
     },
     {
-      label: "Native integrations (Zendesk, Slack, Chrome Extension)",
+      label: (
+        <Trans>Native integrations (Zendesk, Slack, Chrome extension)</Trans>
+      ),
       variant: "check",
       display: ["landing", "subscribe"],
       plans: ["pro", "business"],
     },
     {
-      label: "Privacy and Data Security (SOC2, Zero Data Retention)",
+      label: (
+        <Trans>Privacy and data security (SOC2, Zero Data Retention)</Trans>
+      ),
       variant: "check",
       display: ["landing"],
       plans: ["pro", "business"],
     },
     {
       label: (
-        <>
+        <Trans>
           Unlimited messages (
           <Hoverable
             className="cursor-pointer text-muted-foreground underline hover:text-muted-foreground"
@@ -170,7 +108,7 @@ function getSeatBasedPlanItems(
             Fair use limits apply*
           </Hoverable>
           )
-        </>
+        </Trans>
       ),
       variant: "check",
       display: ["landing", "subscribe"],
@@ -178,7 +116,7 @@ function getSeatBasedPlanItems(
     },
     {
       label: (
-        <>
+        <Trans>
           Free credits for programmatic usage (API, GSheet, Zapier,...) (
           <Hoverable
             className="cursor-pointer text-muted-foreground underline hover:text-muted-foreground"
@@ -188,26 +126,26 @@ function getSeatBasedPlanItems(
             Learn more
           </Hoverable>
           )
-        </>
+        </Trans>
       ),
       variant: "check",
       display: ["landing", "subscribe"],
       plans: ["pro"],
     },
     {
-      label: "Fixed price on additional programmatic usage",
+      label: <Trans>Fixed price on additional programmatic usage</Trans>,
       variant: "dash",
       display: ["landing", "subscribe"],
       plans: ["pro"],
     },
     {
-      label: "Up to 1GB/user of data sources",
+      label: <Trans>Up to 1GB/user of data sources</Trans>,
       variant: "dash",
       display: ["landing", "subscribe"],
       plans: ["pro", "business"],
     },
     {
-      label: "One private space",
+      label: <Trans>One private space</Trans>,
       variant: "dash",
       display: ["landing"],
       plans: ["pro"],
@@ -240,6 +178,7 @@ function SeatBasedPriceTable({
   onClick,
   size,
 }: SeatBasedPriceTableProps) {
+  const { t } = useLingui();
   const [isFairUseModalOpened, setIsFairUseModalOpened] = useState(false);
   const biggerButtonSize = size === "xs" ? "sm" : "md";
   const items = getSeatBasedPlanItems(plan, () =>
@@ -256,7 +195,7 @@ function SeatBasedPriceTable({
         title={title}
         price={price}
         color={color}
-        priceLabel="/ month / user, excl. tax."
+        priceLabel={t`/ month / user, excl. tax.`}
         size={size}
         magnified={false}
       >
@@ -266,7 +205,9 @@ function SeatBasedPriceTable({
               variant="highlight"
               size={biggerButtonSize}
               label={
-                display === "landing" ? "Start now, 14 days free" : "Start now"
+                display === "landing"
+                  ? t`Start now, 14 days free`
+                  : t`Start now`
               }
               icon={Rocket02}
               disabled={isProcessing}
@@ -349,11 +290,12 @@ export function BusinessPriceTable({
   plan,
   size,
 }: PriceTableProps) {
+  const { t } = useLingui();
   const price = usePriceWithCurrency(BUSINESS_PLAN_COST_MONTHLY);
   return (
     <SeatBasedPriceTable
       plan="business"
-      title="Enterprise (Seat-based)"
+      title={t`Enterprise (seat-based)`}
       color="blue"
       price={price}
       showButton={!plan || !isProPlan(plan)}
@@ -362,114 +304,5 @@ export function BusinessPriceTable({
       onClick={onClick}
       size={size}
     />
-  );
-}
-
-function EnterprisePriceTable({
-  size,
-  isProcessing,
-}: {
-  size: "sm" | "xs";
-  isProcessing?: boolean;
-}) {
-  const biggerButtonSize = size === "xs" ? "sm" : "md";
-  return (
-    <PriceTable
-      title="Enterprise"
-      price="Custom"
-      size={size}
-      priceLabel=" based on active users"
-      magnified={false}
-    >
-      <PriceTable.ActionContainer position="top">
-        <Button
-          href="/home/contact"
-          variant="highlight"
-          size={biggerButtonSize}
-          disabled={isProcessing}
-          label="Contact Sales"
-          onClick={withTracking(
-            TRACKING_AREAS.PRICING,
-            "plan_enterprise_contact"
-          )}
-        />
-      </PriceTable.ActionContainer>
-      {ENTERPRISE_PLAN_ITEMS.map((item, index) => (
-        <PriceTable.Item
-          key={index}
-          label={item.label}
-          variant={item.variant}
-        />
-      ))}
-    </PriceTable>
-  );
-}
-
-interface PricePlanProps {
-  owner?: WorkspaceType;
-  plan?: PlanType;
-  onClickProPlan?: () => void;
-  isProcessing?: boolean;
-  flexCSS?: string;
-  display: PriceTableDisplay;
-}
-
-export function PricePlans({
-  owner,
-  flexCSS = "mx-4 flex flex-row w-full md:-mx-12 md:gap-4 lg:gap-6 xl:mx-0 xl:gap-8 2xl:gap-10",
-  plan,
-  onClickProPlan,
-  isProcessing,
-  display,
-}: PricePlanProps) {
-  return (
-    <>
-      {/* Tabs view for smaller screens (hidden on lg and above) */}
-      <div
-        className={classNames(
-          "mx-0 sm:mx-24 lg:hidden",
-          "w-full max-w-md px-2 sm:px-0"
-        )}
-      >
-        <Tabs defaultValue="pro">
-          <TabsList>
-            <TabsTrigger value="pro" label="Pro" variant="outline" />
-            <TabsTrigger
-              value="enterprise"
-              label="Enterprise"
-              variant="outline"
-            />
-          </TabsList>
-          <div className="mt-8">
-            <TabsContent value="pro">
-              <ProPriceTable
-                owner={owner}
-                display={display}
-                size="xs"
-                plan={plan}
-                isProcessing={isProcessing}
-                onClick={onClickProPlan}
-              />
-            </TabsContent>
-            <TabsContent value="enterprise">
-              <EnterprisePriceTable size="xs" isProcessing={isProcessing} />
-            </TabsContent>
-          </div>
-        </Tabs>
-      </div>
-
-      {/* Cards view for larger screens (hidden below lg) */}
-      <div className={classNames(flexCSS, "hidden lg:flex")}>
-        <ProPriceTable
-          owner={owner}
-          size="sm"
-          plan={plan}
-          isProcessing={isProcessing}
-          onClick={onClickProPlan}
-          display={display}
-        />
-        <EnterprisePriceTable size="sm" isProcessing={isProcessing} />
-      </div>
-    </>
   );
 }

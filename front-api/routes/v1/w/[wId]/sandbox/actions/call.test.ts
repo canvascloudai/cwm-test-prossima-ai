@@ -2,7 +2,10 @@ import { InternalMCPServerInMemoryResource } from "@app/lib/resources/internal_m
 import { SandboxFunctionMCPActionResource } from "@app/lib/resources/sandbox_function_mcp_action_resource";
 import { MCPServerViewFactory } from "@app/tests/utils/MCPServerViewFactory";
 import { RemoteMCPServerFactory } from "@app/tests/utils/RemoteMCPServerFactory";
-import { createPersistedSandboxFunctionInvocationTokenTestContext } from "@app/tests/utils/SandboxTokenFactory";
+import {
+  createPersistedFrameFunctionInvocationTokenTestContext,
+  createPersistedSandboxFunctionInvocationTokenTestContext,
+} from "@app/tests/utils/SandboxTokenFactory";
 import { SpaceFactory } from "@app/tests/utils/SpaceFactory";
 import { Ok } from "@app/types/shared/result";
 import { honoApp } from "@front-api/app";
@@ -48,9 +51,9 @@ function callSandboxTool(
   });
 }
 
-async function setupWithView() {
+async function setupWithView({ noTools = false }: { noTools?: boolean } = {}) {
   const context =
-    await createPersistedSandboxFunctionInvocationTokenTestContext();
+    await createPersistedSandboxFunctionInvocationTokenTestContext({ noTools });
   const commonUtilities = await InternalMCPServerInMemoryResource.makeNew(
     context.auth,
     { name: "common_utilities", useCase: null }
@@ -59,6 +62,26 @@ async function setupWithView() {
     context.workspace,
     commonUtilities.id,
     context.globalSpace
+  );
+  return { ...context, view };
+}
+
+async function setupFrameWithView({
+  noTools = false,
+}: {
+  noTools?: boolean;
+} = {}) {
+  const context = await createPersistedFrameFunctionInvocationTokenTestContext({
+    noTools,
+  });
+  const commonUtilities = await InternalMCPServerInMemoryResource.makeNew(
+    context.auth,
+    { name: "common_utilities", useCase: null }
+  );
+  const view = await MCPServerViewFactory.create(
+    context.workspace,
+    commonUtilities.id,
+    context.runtimeSpace
   );
   return { ...context, view };
 }
@@ -99,6 +122,48 @@ describe("POST /api/v1/w/[wId]/sandbox/actions/call (function invocation)", () =
     expect(
       vi.mocked(publishSandboxFunctionInvocationEvent)
     ).not.toHaveBeenCalled();
+  });
+
+  it("refuses a tool call from a function published as fast", async () => {
+    const { token, workspace, view } = await setupWithView({ noTools: true });
+
+    const response = await callSandboxTool(workspace, token, {
+      serverViewId: view.sId,
+      toolName: "generate_random_number",
+      arguments: { max: 10 },
+    });
+
+    expect(response.status).toBe(403);
+    const body = await response.json();
+    expect(body.error.type).toBe("fast_function_called_tools");
+    expect(vi.mocked(launchSandboxFunctionToolWorkflow)).not.toHaveBeenCalled();
+  });
+
+  it("creates a running action for a Frame function invocation", async () => {
+    const { auth, token, workspace, invocation, view, sandboxFunction } =
+      await setupFrameWithView();
+
+    const response = await callSandboxTool(workspace, token, {
+      serverViewId: view.sId,
+      toolName: "generate_random_number",
+      arguments: { max: 10 },
+    });
+
+    expect(response.status).toBe(202);
+    const body = await response.json();
+    expect(body.status).toBe("pending");
+    expect(body.actionId).toMatch(/^sfa_/);
+
+    const action = await SandboxFunctionMCPActionResource.fetchById(
+      auth,
+      body.actionId
+    );
+    expect(sandboxFunction.frame).not.toBeNull();
+    expect(action).toMatchObject({
+      sandboxFunctionInvocationId: invocation.id,
+      status: "running",
+      toolName: "generate_random_number",
+    });
   });
 
   it("returns 404 for an unknown server view", async () => {

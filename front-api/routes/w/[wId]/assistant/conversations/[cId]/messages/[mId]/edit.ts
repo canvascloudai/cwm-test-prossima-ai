@@ -130,14 +130,12 @@ app.post(
       return apiError(ctx, {
         status_code: 400,
         api_error: {
-          type: "invalid_request_error",
+          type: "message_type_not_supported",
           message:
             "The message you're trying to edit does not exist or is not an user message.",
         },
       });
     }
-
-    const branchId = messageModel.getBranchId() ?? null;
 
     const renderRes = await batchRenderMessages(
       auth,
@@ -160,7 +158,7 @@ app.post(
       return apiError(ctx, {
         status_code: 400,
         api_error: {
-          type: "invalid_request_error",
+          type: "message_type_not_supported",
           message:
             "The message you're trying to edit does not exist or is not an user message.",
         },
@@ -171,7 +169,6 @@ app.post(
 
     const editedMessageRes = await editUserMessage(auth, {
       conversationResource,
-      branchId,
       message,
       content,
       mentions,

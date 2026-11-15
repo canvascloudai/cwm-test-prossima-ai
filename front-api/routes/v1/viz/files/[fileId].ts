@@ -1,13 +1,11 @@
-/* eslint-disable uday/enforce-client-types-in-public-api */
-
 import { extractAndVerifyVizAccessTokenFromHeader } from "@app/lib/api/viz/access_tokens";
 import { assertVizFileAuthorized } from "@app/lib/api/viz/authorized_file_access";
 import { FileResource } from "@app/lib/resources/file_resource";
 import { WorkspaceResource } from "@app/lib/resources/workspace_resource";
 import { renderLightWorkspaceType } from "@app/lib/workspace";
 import logger from "@app/logger/logger";
-import { isInteractiveContentType } from "@app/types/files";
 import { readableToReadableStream } from "@app/types/shared/utils/streams";
+import { isContentTypeSafeToDisplay } from "@front-api/lib/file_serving";
 import { unauthedApp } from "@front-api/middlewares/ctx";
 import { apiError } from "@front-api/middlewares/utils";
 import { validate } from "@front-api/middlewares/validator";
@@ -86,10 +84,7 @@ app.get("/:fileId", validate("param", ParamsSchema), async (ctx) => {
     });
   }
 
-  if (
-    !frameFile.isInteractiveContent ||
-    !isInteractiveContentType(frameFile.contentType)
-  ) {
+  if (!frameFile.isShareableFrame) {
     return apiError(ctx, {
       status_code: 400,
       api_error: {
@@ -140,11 +135,22 @@ app.get("/:fileId", validate("param", ParamsSchema), async (ctx) => {
     requestedRef: fileId,
     owner,
     frameContent,
+    packageRoot: null,
   });
   if (authorizationMode === "denied") {
     return apiError(ctx, {
       status_code: 404,
       api_error: { type: "file_not_found", message: "File not found." },
+    });
+  }
+
+  if (!isContentTypeSafeToDisplay(targetFile.contentType)) {
+    return apiError(ctx, {
+      status_code: 400,
+      api_error: {
+        type: "invalid_request_error",
+        message: "File is not safe for public display.",
+      },
     });
   }
 

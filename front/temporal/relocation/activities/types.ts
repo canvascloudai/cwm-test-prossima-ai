@@ -1,15 +1,22 @@
+import type { CellType } from "@app/types/cell";
 import type { CoreAPIContentNode } from "@app/types/core/content_node";
 import type { CoreAPIDataset } from "@app/types/core/core_api";
 import type {
   CoreAPIDocumentBlob,
   CoreAPITableBlob,
 } from "@app/types/core/data_source";
-import type { RegionType } from "@app/types/region";
 import type { ModelId } from "@app/types/shared/model_id";
 import isPlainObject from "lodash/isPlainObject";
 
+export interface RelocationStatement {
+  sql: string;
+  params: any[];
+  /** Absent when a previous source worker produces the blob during a rolling deployment. */
+  columns?: string[];
+}
+
 export interface RelocationBlob<T extends string = string> {
-  statements: Record<T, { sql: string; params: any[] }[]>;
+  statements: Record<T, RelocationStatement[]>;
 }
 
 export type CoreEntitiesRelocationBlob = RelocationBlob<
@@ -17,20 +24,18 @@ export type CoreEntitiesRelocationBlob = RelocationBlob<
 >;
 
 export interface ReadTableChunkParams {
-  destRegion: RegionType;
+  destCell: CellType;
   lastId?: ModelId;
   limit: number;
-  sourceRegion: RegionType;
+  sourceCell: CellType;
   tableName: string;
   workspaceId: string;
   fileName?: string;
-  userIdColumns?: string[];
-  userIdMappingPath?: string | null;
 }
 
 export const CORE_API_CONCURRENCY_LIMIT = 48;
 export const CORE_API_LIST_NODES_BATCH_SIZE = 64;
-export const CORE_API_LIST_TABLES_BATCH_SIZE = 8;
+export const CORE_API_LIST_TABLES_BATCH_SIZE = 64;
 
 // Core.
 

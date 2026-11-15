@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
 describe("getAuthForWorkspace", () => {
   it("returns an auth that can edit skills", async () => {
     const { workspace, authenticator } = await createResourceTest({
-      role: "builder",
+      role: "user",
     });
     const skill = await SkillFactory.create(authenticator);
 
@@ -15,6 +15,6 @@ describe("getAuthForWorkspace", () => {
 
     const fetchedSkill = await SkillResource.fetchById(auth, skill.sId);
     expect(fetchedSkill).not.toBeNull();
-    expect(fetchedSkill?.canWrite(auth)).toBe(true);
+    expect(auth.can("write", fetchedSkill!)).toBe(true);
   });
 });

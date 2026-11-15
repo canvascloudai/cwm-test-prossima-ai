@@ -9,7 +9,6 @@ import {
   getWorkOSOrganizationSSOConnections,
 } from "@app/lib/api/workos/organization";
 import type { GetWorkspaceResponseBody } from "@app/lib/api/workspace";
-import { hasFeatureFlag } from "@app/lib/auth";
 import { WorkspaceResource } from "@app/lib/resources/workspace_resource";
 import type { WorkOSConnectionSyncStatus } from "@app/lib/types/workos";
 import { WorkOSPortalIntent } from "@app/lib/types/workos";
@@ -34,7 +33,7 @@ const app = workspaceApp();
 async function checkAccess(ctx: Context) {
   const auth = ctx.get("auth");
 
-  if (!(await auth.hasWorkspacePermission("admin", "security"))) {
+  if (!auth.hasWorkspacePermission("admin", "security")) {
     return apiError(ctx, {
       status_code: 403,
       api_error: {
@@ -56,8 +55,7 @@ async function checkAccess(ctx: Context) {
   }
 
   const plan = auth.getNonNullablePlan();
-  const hasSSOFeatureFlag = await hasFeatureFlag(auth, "allow_sso");
-  if (!plan.limits.users.isSSOAllowed && !hasSSOFeatureFlag) {
+  if (!plan.limits.users.isSSOAllowed) {
     return apiError(ctx, {
       status_code: 403,
       api_error: {
@@ -128,6 +126,14 @@ app.get("/", async (ctx): HandlerResult<WorkOSConnectionSyncStatus> => {
   });
 });
 
+/**
+ * @cc [owner:fabiencelier,label:security;product] delete-connection-disables-enforcement
+ * Once the SSO connection is deleted, the workspace's `ssoEnforced` flag MUST be set to `false`
+ * (with a `workspace.sso_enforcement_updated` audit event when it was `true`). Enforcing SSO
+ * without a connection locks every member out, admins included, since the enforcement toggle is
+ * only shown while a connection is configured. If the WorkOS deletion fails, `ssoEnforced` MUST
+ * be left unchanged.
+ */
 app.delete("/", async (ctx) => {
   const result = await checkAccess(ctx);
   if (result instanceof Response) {
@@ -156,6 +162,23 @@ app.delete("/", async (ctx) => {
       connection_type: activeConnection.type,
     },
   });
+
+  const workspaceResource = await WorkspaceResource.fetchByModelId(
+    workspace.id
+  );
+  if (workspaceResource?.ssoEnforced) {
+    await workspaceResource.updateWorkspaceSettings({ ssoEnforced: false });
+
+    void emitAuditLogEvent({
+      auth,
+      action: "workspace.sso_enforcement_updated",
+      targets: [buildAuditLogTarget("workspace", workspace)],
+      context: getAuditLogContext(auth),
+      metadata: {
+        enabled: "false",
+      },
+    });
+  }
 
   return ctx.body(null, 204);
 });

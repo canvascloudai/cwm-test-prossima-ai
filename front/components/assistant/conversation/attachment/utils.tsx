@@ -28,6 +28,8 @@ import {
 import type { ContentNodeType } from "@app/types/core/content_node";
 import type { ConnectorProvider } from "@app/types/data_source";
 import { assertNever } from "@app/types/shared/utils/assert_never";
+import type { MessageDescriptor } from "@lingui/core";
+import { msg } from "@lingui/core/macro";
 import {
   DoubleIcon,
   DoubleQuotes,
@@ -40,23 +42,10 @@ import {
   VolumeMax,
 } from "@uday-tt/sparkle";
 import type { ReactNode } from "react";
-// biome-ignore lint/correctness/noUnusedImports: ignored using `--suppress`
-import React from "react";
 
-export const isTextualContentType = (
-  attachmentCitation: AttachmentCitation
-) => {
-  if (attachmentCitation.type === "node") {
-    return false;
-  }
-  const ct = attachmentCitation.contentType;
-  return (
-    ct.startsWith("text/") ||
-    ct === "application/json" ||
-    ct === "application/xml" ||
-    ct === "application/vnd.uday.section.json"
-  );
-};
+type Translate = (descriptor: MessageDescriptor) => string;
+
+export type AttachmentCitationIconSize = "sm" | "md" | "lg";
 
 export const isAudioContentType = (attachmentCitation: AttachmentCitation) => {
   if (attachmentCitation.type === "node") {
@@ -82,7 +71,7 @@ export const IconForAttachmentCitation = ({
   iconName?: string;
   /** Improves icons for some MIME types (e.g. extension → frame). */
   fileName?: string;
-  size?: "md" | "sm" | "lg";
+  size?: AttachmentCitationIconSize;
 }): ReactNode => {
   const { isDark } = useTheme();
 
@@ -95,13 +84,18 @@ export const IconForAttachmentCitation = ({
   }
 
   if (provider && provider in CONNECTOR_CONFIGURATIONS) {
+    const mainIcon =
+      nodeType === "table" ? Table : nodeType === "folder" ? Folder : File02;
+
+    // Pod files are Uday's own content: no provider logo to overlay.
+    if (provider === "uday_project") {
+      return <Icon visual={mainIcon} size={size} />;
+    }
+
     const providerLogo = getConnectorProviderLogoWithFallback({
       provider: provider as ConnectorProvider,
       isDark,
     });
-
-    const mainIcon =
-      nodeType === "table" ? Table : nodeType === "folder" ? Folder : File02;
     return (
       <DoubleIcon
         mainIcon={mainIcon}
@@ -147,14 +141,16 @@ export const IconForAttachmentCitation = ({
 };
 
 export function contentFragmentToAttachmentCitation(
-  contentFragment: ContentFragmentType
+  contentFragment: ContentFragmentType,
+  t: Translate
 ): FileAttachmentCitation | NodeAttachmentCitation {
   // Handle expired content fragments
   if (contentFragment.expiredReason) {
+    const fragmentTitle = contentFragment.title;
     return {
       type: "file",
       id: contentFragment.sId,
-      title: `${contentFragment.title} (no longer available)`,
+      title: t(msg`${fragmentTitle} (no longer available)`),
       visual: (
         <IconForAttachmentCitation
           contentType={contentFragment.contentType}
@@ -169,6 +165,7 @@ export function contentFragmentToAttachmentCitation(
       attachmentCitationType: "fragment",
       sourceUrl: contentFragment.sourceUrl,
       description: null,
+      uploadProgress: null,
     };
   }
 
@@ -199,7 +196,7 @@ export function contentFragmentToAttachmentCitation(
     // Compute custom title/description for pasted files
     const isPasted = isPastedFile(contentFragment.contentType);
     const title = isPasted
-      ? getDisplayNameFromPastedFileId(contentFragment.title)
+      ? getDisplayNameFromPastedFileId(contentFragment.title, t)
       : contentFragment.title;
     const description = isPasted
       ? getDisplayDateFromPastedFileId(contentFragment.title)
@@ -222,6 +219,7 @@ export function contentFragmentToAttachmentCitation(
       contentType: contentFragment.contentType,
       attachmentCitationType: "fragment",
       provider: contentFragment.sourceProvider ?? undefined,
+      uploadProgress: null,
     };
   }
 
@@ -229,7 +227,8 @@ export function contentFragmentToAttachmentCitation(
 }
 
 export function attachmentToAttachmentCitation(
-  attachment: Attachment
+  attachment: Attachment,
+  { iconSize }: { iconSize?: AttachmentCitationIconSize } = {}
 ): FileAttachmentCitation | NodeAttachmentCitation {
   if (attachment.type === "file") {
     return {
@@ -238,12 +237,14 @@ export function attachmentToAttachmentCitation(
       title: attachment.title,
       sourceUrl: attachment.sourceUrl ?? null,
       isUploading: attachment.isUploading,
+      uploadProgress: attachment.uploadProgress,
       size: attachment.size,
       visual: (
         <IconForAttachmentCitation
           contentType={attachment.contentType}
           fileName={attachment.title}
           iconName={attachment.iconName}
+          size={iconSize}
         />
       ),
       description: attachment.description ?? null,

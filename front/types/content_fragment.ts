@@ -1,7 +1,5 @@
-/* eslint-disable uday/enforce-client-types-in-public-api */
-
 import type { ConnectorProvider } from "@app/types/data_source";
-// biome-ignore lint/plugin/enforceClientTypesInPublicApi: existing usage
+// oxlint-disable-next-line uday/enforceClientTypesInPublicApi -- existing usage
 import type { UdayMimeType } from "@uday-tt/client";
 
 import type {
@@ -48,7 +46,6 @@ export type BaseContentFragmentType = {
   visibility: MessageVisibility;
   version: number;
   rank: number;
-  branchId: string | null;
   sourceUrl: string | null;
   title: string;
   contentType: SupportedContentFragmentType;
@@ -80,7 +77,7 @@ export type ContentNodeContentFragmentType = BaseContentFragmentType & {
 export type FileContentFragmentType = BaseContentFragmentType & {
   contentFragmentType: "file";
   path?: string | null;
-  skipDataSourceIndexing?: boolean;
+  processedPath?: string | null;
   skipFileProcessing?: boolean;
 } & (
     | {

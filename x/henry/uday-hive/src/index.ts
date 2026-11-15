@@ -2,6 +2,7 @@
 
 import { cac } from "cac";
 import { adoptCommand } from "./commands/adopt";
+import { autostartCommand } from "./commands/autostart";
 import { cacheCommand } from "./commands/cache";
 import { cdCommand } from "./commands/cd";
 import { coolCommand } from "./commands/cool";
@@ -12,6 +13,7 @@ import { envGetCommand, envListCommand, envSetCommand, envUnsetCommand } from ".
 import { feedCommand } from "./commands/feed";
 import { flagCommand } from "./commands/flag";
 import { forwardCommand, forwardStatusCommand, forwardStopCommand } from "./commands/forward";
+import { kibanaCommand } from "./commands/kibana";
 import { listCommand } from "./commands/list";
 import { logsCommand } from "./commands/logs";
 import { openCommand } from "./commands/open";
@@ -29,6 +31,7 @@ import { unregisterCommand } from "./commands/unregister";
 import { upCommand } from "./commands/up";
 import { urlCommand } from "./commands/url";
 import { warmCommand } from "./commands/warm";
+import { expandNegatedShortFlags } from "./lib/cli-args";
 import { ensureDirectories } from "./lib/config";
 import { logger } from "./lib/logger";
 import type { Result } from "./lib/result";
@@ -313,6 +316,12 @@ cli.command("url [name]", "Print front URL").action(async (name: string | undefi
 });
 
 cli
+  .command("kibana [name]", "Open Kibana for a warm environment")
+  .action(async (name: string | undefined) => {
+    await prepareAndRun(kibanaCommand(name));
+  });
+
+cli
   .command("cd [name]", "Print worktree path (use with: cd $(uday-hive cd <env>))")
   .action(async (name: string | undefined) => {
     await prepareAndRun(cdCommand(name));
@@ -332,6 +341,14 @@ cli.command("doctor", "Check prerequisites (non-interactive)").action(async () =
 cli.command("cache", "Show binary cache status").action(async () => {
   await prepareAndRun(cacheCommand());
 });
+
+cli
+  .command("autostart", "Choose which services warm starts automatically")
+  .option("-l, --list", "Print the current autostart configuration")
+  .option("--reset", "Restore the default autostart services")
+  .action(async (options: { list?: boolean; reset?: boolean }) => {
+    await prepareAndRun(autostartCommand(options));
+  });
 
 cli
   .command("refresh [name]", "Restore node_modules links in worktree")
@@ -421,15 +438,15 @@ cli
   );
 
 cli
-  .command("flag [name] [flagName]", "Toggle a feature flag on the workspace")
-  .option("-d, --disable", "Disable the flag (default is enable)")
+  .command("flag [name] [...flagNames]", "Toggle feature flags on the workspace")
+  .option("-d, --disable", "Disable the flags (default is enable)")
   .action(
     async (
       name: string | undefined,
-      flagName: string | undefined,
+      flagNames: string[] | undefined,
       options: { disable?: boolean }
     ) => {
-      await prepareAndRun(flagCommand(name, flagName, { disable: Boolean(options.disable) }));
+      await prepareAndRun(flagCommand(name, flagNames, { disable: Boolean(options.disable) }));
     }
   );
 
@@ -447,4 +464,4 @@ if (process.argv.length <= 2) {
   process.exit(0);
 }
 
-cli.parse();
+cli.parse(expandNegatedShortFlags(process.argv));

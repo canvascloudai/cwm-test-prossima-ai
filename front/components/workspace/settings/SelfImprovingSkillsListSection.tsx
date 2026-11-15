@@ -1,24 +1,21 @@
 import {
-  capUnitLabel,
   normalizeCapInput,
-} from "@app/components/workspace/settings/SelfImprovingSkillsSettingsSection";
+  useCapUnitLabel,
+} from "@app/components/workspace/settings/selfImprovingSkillsCapUtils";
 import { formatCredits } from "@app/lib/client/credits";
+import { compareStrings, formatNumber } from "@app/lib/i18n/format";
 import type { ReinforcementBillingUnit } from "@app/lib/reinforcement/enforcement";
 import { getSkillAvatarIcon } from "@app/lib/skill";
-import {
-  useSkillsWithRelations,
-  useUpdateSkillReinforcement,
-} from "@app/lib/swr/skill_configurations";
+import { useUpdateSkillReinforcement } from "@app/lib/swr/skill_configurations";
 import {
   useReinforcementBillingUnit,
+  useSkillsReinforcementSettings,
   useSkillsSelfImprovingSpend,
 } from "@app/lib/swr/useSelfImprovingSkillsSettings";
 import { UDAY_AVATAR_URL } from "@app/types/assistant/avatar";
-import type {
-  SkillReinforcementMode,
-  SkillWithoutInstructionsAndToolsWithRelationsType,
-} from "@app/types/assistant/skill_configuration";
+import type { SkillReinforcementMode } from "@app/types/assistant/skill_configuration";
 import type { LightWorkspaceType, UserType } from "@app/types/user";
+import { Trans, useLingui } from "@lingui/react/macro";
 import type {
   CellContext,
   ColumnDef,
@@ -72,23 +69,20 @@ function isReinforcementEnabled(
 }
 
 function getColumns(
-  unit: ReinforcementBillingUnit
+  unit: ReinforcementBillingUnit,
+  capUnit: string,
+  headers: {
+    name: string;
+    editors: string;
+    enabled: string;
+    currentSpend: string;
+    cap: string;
+    lockState: string;
+  }
 ): ColumnDef<RowData, unknown>[] {
-  // "(credits)" goes on its own line: the single-line header is too wide and
-  // overlaps the neighboring columns.
-  const headerWithUnit = (label: string) =>
-    unit === "awu_credits"
-      ? () => (
-          <>
-            {label}
-            <br />
-            (credits)
-          </>
-        )
-      : `${label} ($)`;
   return [
     {
-      header: "Name",
+      header: headers.name,
       accessorKey: "name",
       cell: (info: CellContext<RowData, unknown>) => {
         const SkillAvatar = getSkillAvatarIcon(info.row.original);
@@ -103,10 +97,10 @@ function getColumns(
           </DataTable.CellContent>
         );
       },
-      meta: { className: "w-40 @lg:w-full" },
+      meta: { className: "w-36 @lg:w-full" },
     },
     {
-      header: "Editors",
+      header: headers.editors,
       accessorKey: "editors",
       cell: (info: CellContext<RowData, unknown>) => {
         const editors = info.row.original.editors;
@@ -121,10 +115,10 @@ function getColumns(
           <DataTable.CellContent avatarStack={{ items, nbVisibleItems: 4 }} />
         );
       },
-      meta: { className: "w-32" },
+      meta: { className: "w-28" },
     },
     {
-      header: "Enabled",
+      header: headers.enabled,
       accessorKey: "enabled",
       cell: (info: CellContext<RowData, unknown>) => {
         const {
@@ -138,7 +132,7 @@ function getColumns(
         const selected = pendingEnabled ?? enabled;
         const isLocked = pendingLock ?? lock;
         return (
-          <DataTable.CellContent>
+          <DataTable.CellContent className="justify-center">
             <SliderToggle
               selected={selected}
               disabled={isEnabledUpdating || isLocked}
@@ -147,20 +141,20 @@ function getColumns(
           </DataTable.CellContent>
         );
       },
-      meta: { className: "w-24" },
+      meta: { headerAlign: "center", className: "w-24" },
     },
     {
-      header: headerWithUnit("Currently Spent"),
+      header: headers.currentSpend,
       accessorKey: "currentSpent",
       cell: (info: CellContext<RowData, unknown>) => (
         <DataTable.BasicCellContent
           label={info.row.original.currentSpentFormatted}
         />
       ),
-      meta: { className: "w-32" },
+      meta: { type: "numeric", className: "w-60" },
     },
     {
-      header: headerWithUnit("Cap"),
+      header: headers.cap,
       accessorKey: "savedCapValue",
       cell: (info: CellContext<RowData, unknown>) => {
         const { sId, savedCapValue, capPlaceholder, onCapSave } =
@@ -172,24 +166,24 @@ function getColumns(
               inputMode={unit === "awu_credits" ? "numeric" : "decimal"}
               value={savedCapValue}
               placeholder={capPlaceholder}
-              unit={capUnitLabel(unit)}
+              unit={capUnit}
               normalizeValue={(value) => normalizeCapInput(value, unit)}
               onSave={onCapSave}
             />
           </DataTable.CellContent>
         );
       },
-      meta: { className: unit === "awu_credits" ? "w-48" : "w-40" },
+      meta: { className: unit === "awu_credits" ? "w-60 pl-8" : "w-48 pl-8" },
     },
     {
-      header: "Lock State",
+      header: headers.lockState,
       accessorKey: "lock",
       cell: (info: CellContext<RowData, unknown>) => {
         const { lock, pendingLock, isLockUpdating, onToggleLock } =
           info.row.original;
         const selected = pendingLock ?? lock;
         return (
-          <DataTable.CellContent>
+          <DataTable.CellContent className="justify-center">
             <SliderToggle
               selected={selected}
               disabled={isLockUpdating}
@@ -198,7 +192,7 @@ function getColumns(
           </DataTable.CellContent>
         );
       },
-      meta: { className: "w-24" },
+      meta: { headerAlign: "center", className: "w-32" },
     },
   ];
 }
@@ -212,7 +206,9 @@ function formatDollars(value: number): string {
 }
 
 function formatSpend(value: number, unit: ReinforcementBillingUnit): string {
-  return unit === "awu_credits" ? formatCredits(value) : formatDollars(value);
+  return unit === "awu_credits"
+    ? formatCredits(value)
+    : formatNumber(value, { maximumFractionDigits: 2 });
 }
 
 // Plain (unformatted) value for cap inputs: thousands separators would not
@@ -245,15 +241,13 @@ export function SelfImprovingSkillsListSection({
   owner,
   defaultCapPerSkill,
 }: SelfImprovingSkillsListSectionProps) {
+  const { t } = useLingui();
   const unit = useReinforcementBillingUnit({ owner });
-  const { skillsWithRelations, isSkillsWithRelationsLoading } =
-    useSkillsWithRelations({ owner, status: "active", onlyCustom: true });
+  const capUnit = useCapUnitLabel(unit);
+  const { skills, isSkillsLoading } = useSkillsReinforcementSettings({ owner });
   const { spentMicroUsdBySkillId, spentAwuCreditsBySkillId } =
     useSkillsSelfImprovingSpend({ owner });
-  const { updateSkillReinforcement } = useUpdateSkillReinforcement({
-    owner,
-    onlyCustom: true,
-  });
+  const { updateSkillReinforcement } = useUpdateSkillReinforcement({ owner });
 
   // Spend per skill in the display unit.
   const spentBySkillId = useMemo(
@@ -382,65 +376,80 @@ export function SelfImprovingSkillsListSection({
 
   const sortedSkills = useMemo(
     () =>
-      [...skillsWithRelations].sort((a, b) => {
+      [...skills].sort((a, b) => {
         const spentA = spentBySkillId[a.sId] ?? 0;
         const spentB = spentBySkillId[b.sId] ?? 0;
         // Sort by currently spent descending, then by name ascending as tiebreaker.
         if (spentB !== spentA) {
           return spentB - spentA;
         }
-        return a.name.localeCompare(b.name);
+        return compareStrings(a.name, b.name);
       }),
-    [skillsWithRelations, spentBySkillId]
+    [skills, spentBySkillId]
   );
 
-  const columns = useMemo(() => getColumns(unit), [unit]);
+  const columns = useMemo(
+    () =>
+      getColumns(unit, capUnit, {
+        name: t`Name`,
+        editors: t`Editors`,
+        enabled: t`Enabled`,
+        currentSpend:
+          unit === "awu_credits"
+            ? t`Current spend (credits)`
+            : t`Current spend ($)`,
+        cap: t`Cap`,
+        lockState: t`Lock state`,
+      }),
+    [t, unit, capUnit]
+  );
 
-  const defaultCapPlaceholder = `${capInputValueFromSaved(defaultCapPerSkill, unit)} (default)`;
+  const defaultCapValue = formatNumber(defaultCapPerSkill, {
+    maximumFractionDigits: 2,
+  });
+  const defaultCapPlaceholder = t`${defaultCapValue} (default)`;
 
   const rows: RowData[] = useMemo(
     () =>
-      sortedSkills.map(
-        (skill: SkillWithoutInstructionsAndToolsWithRelationsType) => {
-          const enabled = isReinforcementEnabled(skill.reinforcement);
-          const lock = skill.selfImprovementLock;
-          // Saved cap in the display unit.
-          const savedCap =
-            unit === "awu_credits"
-              ? skill.selfImprovementCostsCapAwuCredits
-              : skill.selfImprovementCostsCapMicroUsd !== null
-                ? microUsdToDollars(skill.selfImprovementCostsCapMicroUsd)
-                : null;
-          const currentSpent = spentBySkillId[skill.sId] ?? 0;
+      sortedSkills.map((skill) => {
+        const enabled = isReinforcementEnabled(skill.reinforcement);
+        const lock = skill.selfImprovementLock;
+        // Saved cap in the display unit.
+        const savedCap =
+          unit === "awu_credits"
+            ? skill.selfImprovementCostsCapAwuCredits
+            : skill.selfImprovementCostsCapMicroUsd !== null
+              ? microUsdToDollars(skill.selfImprovementCostsCapMicroUsd)
+              : null;
+        const currentSpent = spentBySkillId[skill.sId] ?? 0;
 
-          return {
-            sId: skill.sId,
-            name: skill.name,
-            icon: skill.icon,
-            editedBy: skill.editedBy,
-            editors: skill.relations.editors,
-            enabled,
-            pendingEnabled: pendingEnabledBySkillId[skill.sId] ?? null,
-            isEnabledUpdating: enabledUpdatingBySkillId[skill.sId] ?? false,
-            lock,
-            pendingLock: pendingLockBySkillId[skill.sId] ?? null,
-            isLockUpdating: lockUpdatingBySkillId[skill.sId] ?? false,
-            currentSpent,
-            currentSpentFormatted: formatSpend(currentSpent, unit),
-            savedCapValue:
-              savedCap !== null ? capInputValueFromSaved(savedCap, unit) : "",
-            capPlaceholder: defaultCapPlaceholder,
-            onToggleEnabled: () => {
-              void handleToggleEnabled(skill.sId, enabled);
-            },
-            onToggleLock: () => {
-              void handleToggleLock(skill.sId, lock);
-            },
-            onCapSave: (value: string) =>
-              handleCapSave(skill.sId, savedCap, value),
-          };
-        }
-      ),
+        return {
+          sId: skill.sId,
+          name: skill.name,
+          icon: skill.icon,
+          editedBy: skill.editedBy,
+          editors: skill.editors,
+          enabled,
+          pendingEnabled: pendingEnabledBySkillId[skill.sId] ?? null,
+          isEnabledUpdating: enabledUpdatingBySkillId[skill.sId] ?? false,
+          lock,
+          pendingLock: pendingLockBySkillId[skill.sId] ?? null,
+          isLockUpdating: lockUpdatingBySkillId[skill.sId] ?? false,
+          currentSpent,
+          currentSpentFormatted: formatSpend(currentSpent, unit),
+          savedCapValue:
+            savedCap !== null ? capInputValueFromSaved(savedCap, unit) : "",
+          capPlaceholder: defaultCapPlaceholder,
+          onToggleEnabled: () => {
+            void handleToggleEnabled(skill.sId, enabled);
+          },
+          onToggleLock: () => {
+            void handleToggleLock(skill.sId, lock);
+          },
+          onCapSave: (value: string) =>
+            handleCapSave(skill.sId, savedCap, value),
+        };
+      }),
     [
       sortedSkills,
       defaultCapPlaceholder,
@@ -458,19 +467,21 @@ export function SelfImprovingSkillsListSection({
 
   return (
     <Page.Vertical align="stretch" gap="md">
-      <Page.SectionHeader title="Skills" />
+      <Page.SectionHeader title={t`Skills`} />
       <SearchInput
         name="skill-search"
-        placeholder="Search skills..."
+        placeholder={t`Search skills...`}
         value={filter}
         onChange={setFilter}
       />
-      {isSkillsWithRelationsLoading ? (
+      {isSkillsLoading ? (
         <div className="flex justify-center py-8">
           <Spinner />
         </div>
       ) : rows.length === 0 ? (
-        <div className="text-sm text-muted-foreground">No active skills.</div>
+        <div className="text-sm text-muted-foreground">
+          <Trans>No active skills.</Trans>
+        </div>
       ) : (
         <DataTable
           data={rows}

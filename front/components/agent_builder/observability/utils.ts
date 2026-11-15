@@ -8,24 +8,15 @@ import {
   USER_MESSAGE_ORIGIN_LABELS,
 } from "@app/components/agent_builder/observability/constants";
 import type { ObservabilityMode } from "@app/components/agent_builder/observability/ObservabilityContext";
-import type { SourceChartDatum } from "@app/components/agent_builder/observability/types";
+
+export { isUserMessageOrigin } from "@app/lib/api/analytics/source_labels";
+
 import type { AgentVersionMarker } from "@app/lib/api/assistant/observability/version_markers";
 import { formatShortDate } from "@app/lib/utils/timestamps";
-import moment from "moment-timezone";
+import { tz } from "@date-fns/tz";
+import { addDays, startOfDay, subDays } from "date-fns";
 
-export type VersionMarker = { version: string; timestamp: number };
-
-export type ValuesPayload = {
-  values: Record<string, { count: number; percent: number } | undefined>;
-};
-
-export type SourceBucket = { origin: string; count: number };
-
-export function isUserMessageOrigin(
-  origin?: string | null
-): origin is AnalyticsVisibleOrigin {
-  return !!origin && origin in USER_MESSAGE_ORIGIN_LABELS;
-}
+type VersionMarker = { version: string; timestamp: number };
 
 export function getSourceColor(source: AnalyticsVisibleOrigin) {
   return USER_MESSAGE_ORIGIN_LABELS[source].color;
@@ -60,81 +51,6 @@ export function getIndexedBaseColor(
 ): string {
   const idx = allLabels.indexOf(label);
   return INDEXED_BASE_COLORS[(idx >= 0 ? idx : 0) % INDEXED_BASE_COLORS.length];
-}
-
-export function buildSourceChartData(
-  buckets: SourceBucket[],
-  total: number
-): SourceChartDatum[] {
-  // Aggregate by label so origins sharing the same display name are merged.
-  const aggregatedByLabel = new Map<
-    string,
-    { origin: AnalyticsVisibleOrigin; count: number }
-  >();
-
-  for (const b of buckets) {
-    if (!isUserMessageOrigin(b.origin)) {
-      continue;
-    }
-
-    const label = USER_MESSAGE_ORIGIN_LABELS[b.origin].label;
-    const existing = aggregatedByLabel.get(label);
-    if (existing) {
-      existing.count += b.count;
-    } else {
-      aggregatedByLabel.set(label, { origin: b.origin, count: b.count });
-    }
-  }
-
-  return Array.from(aggregatedByLabel.entries()).map(
-    ([label, { origin, count }]) => ({
-      origin,
-      label,
-      count,
-      percent: total > 0 ? Math.round((count / total) * 100) : 0,
-    })
-  );
-}
-
-// Returns the top N tools from a pre-aggregated count map
-export function selectTopTools(
-  toolCounts: Map<string, number>,
-  maxTools: number
-): string[] {
-  return Array.from(toolCounts.entries())
-    .sort((a, b) => {
-      const countDiff = b[1] - a[1];
-      return countDiff !== 0 ? countDiff : a[0].localeCompare(b[0]);
-    })
-    .slice(0, maxTools)
-    .map(([toolName]) => toolName);
-}
-
-// Finds the version marker that is active for the given date.
-// Returns the marker whose timestamp is <= date and whose next marker's timestamp > date.
-// If date is before all markers, returns null.
-// If date is after all markers, returns the last marker.
-export function findVersionMarkerForDate(
-  date: string | Date,
-  versionMarkers: VersionMarker[]
-): VersionMarker | null {
-  if (!versionMarkers.length) {
-    return null;
-  }
-
-  const targetTime = new Date(date).getTime();
-
-  // Binary search could be used here for better performance with many markers,
-  // but linear search is simple and sufficient for typical use cases
-  for (let i = versionMarkers.length - 1; i >= 0; i--) {
-    const markerTime = new Date(versionMarkers[i].timestamp).getTime();
-    if (targetTime >= markerTime) {
-      return versionMarkers[i];
-    }
-  }
-
-  // Date is before all markers
-  return null;
 }
 
 function truncateToMidnightUTC(timestamp: number): number {
@@ -186,17 +102,20 @@ export function filterTimeSeriesByVersionWindow<
 }
 
 // Generates an array of midnight timestamps for each day in the range,
-// stepping via moment to respect DST transitions.
+// stepping in the timezone's local calendar to respect DST transitions.
 export function getDayTimestamps(
   periodDays: number,
   timezone: string
 ): number[] {
-  const startOfTomorrow = moment.tz(timezone).add(1, "day").startOf("day");
-  const cursor = startOfTomorrow.clone().subtract(periodDays, "days");
+  const startOfTomorrow = startOfDay(
+    addDays(new Date(), 1, { in: tz(timezone) })
+  );
+
   const timestamps: number[] = [];
-  while (cursor.isBefore(startOfTomorrow)) {
-    timestamps.push(cursor.valueOf());
-    cursor.add(1, "day");
+  let cursor = subDays(startOfTomorrow, periodDays);
+  while (cursor.getTime() < startOfTomorrow.getTime()) {
+    timestamps.push(cursor.getTime());
+    cursor = addDays(cursor, 1);
   }
   return timestamps;
 }

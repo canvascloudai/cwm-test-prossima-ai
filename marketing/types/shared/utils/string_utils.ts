@@ -22,7 +22,6 @@ export function safeSubstring(
   while (isTrailingLoneSurrogate(str.charCodeAt(start))) {
     start++;
   }
-  // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
   if (end === undefined) {
     end = str.length;
   }
@@ -148,10 +147,6 @@ export function asDisplayToolName(name?: string | null) {
 
   if (name === "image_generation") {
     return "Create Images";
-  }
-
-  if (name === "file_generation") {
-    return "Create Files";
   }
 
   // Override the name to avoid having "Query Tables V2" show up in the UI. Ideally, we would

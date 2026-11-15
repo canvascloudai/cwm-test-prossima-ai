@@ -1,12 +1,14 @@
-import type { ModelsTierName } from "@app/lib/api/assistant/token_pricing/tiers";
+import type { ModelsTierDefinition } from "@app/lib/model_tiers/allowed_tiers";
 import { resolveAllowedModelTiers } from "@app/lib/model_tiers/resolve_allowed";
 import { expandTiersUpTo } from "@app/lib/model_tiers/tier_order";
-import type { ModelsTierDefinition } from "@app/lib/resources/models_tier_resource";
-import { formatAsDisplayName } from "@app/types/shared/utils/string_utils";
+import type { ModelsTierName } from "@app/types/assistant/models/model_tiers";
+import { getModelsTierDisplayName } from "@app/types/assistant/models/model_tiers";
+import type { MessageDescriptor } from "@lingui/core";
+import { msg } from "@lingui/core/macro";
 
-export type ResolvedModelTiersForUser = ReturnType<
-  typeof resolveAllowedModelTiers
->;
+type Translate = (descriptor: MessageDescriptor) => string;
+
+type ResolvedModelTiersForUser = ReturnType<typeof resolveAllowedModelTiers>;
 
 export function resolveModelTiersForUser({
   userId,
@@ -47,13 +49,15 @@ export function expandMaxTierName(
 }
 
 export function formatModelTiersSummary(
-  maxTierName: ModelsTierName | null | undefined
+  maxTierName: ModelsTierName | null | undefined,
+  t: Translate
 ): string {
   if (!maxTierName) {
     return "--";
   }
 
-  return `Up to ${formatAsDisplayName(maxTierName)}`;
+  const tierName = getModelsTierDisplayName(maxTierName);
+  return t(msg`Up to ${tierName}`);
 }
 
 export function formatUserModelTierInheritLabel({
@@ -61,11 +65,13 @@ export function formatUserModelTierInheritLabel({
   groupNameToId,
   groupTierNamesByGroupId,
   workspaceAllowedTierNames,
+  t,
 }: {
   groupNames: string[];
   groupNameToId: Map<string, string>;
   groupTierNamesByGroupId: Record<string, ModelsTierName[]>;
   workspaceAllowedTierNames: ModelsTierName[];
+  t: Translate;
 }): string {
   const resolved = resolveModelTiersForUser({
     userId: "",
@@ -77,8 +83,8 @@ export function formatUserModelTierInheritLabel({
   });
 
   return resolved.source === "groups"
-    ? "Inherited from groups"
-    : "Inherited from workspace";
+    ? t(msg`Inherited from groups`)
+    : t(msg`Inherited from workspace`);
 }
 
 export function buildModelTierDefinitionByName(

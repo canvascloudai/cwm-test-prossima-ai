@@ -1,4 +1,5 @@
 import { useTheme } from "@app/components/sparkle/ThemeContext";
+import { useLingui } from "@lingui/react/macro";
 import {
   Button,
   cn,
@@ -8,8 +9,6 @@ import {
   PopoverRoot,
   PopoverTrigger,
 } from "@uday-tt/sparkle";
-// biome-ignore lint/correctness/noUnusedImports: ignored using `--suppress`
-import React from "react";
 
 interface MessageEmojiPickerProps {
   onEmojiSelect: (emoji: string) => void;
@@ -22,6 +21,7 @@ export function MessageEmojiPicker({
   onOpenChange,
   className,
 }: MessageEmojiPickerProps) {
+  const { t } = useLingui();
   const handleSelect = (emoji: string) => {
     onEmojiSelect(emoji);
   };
@@ -32,7 +32,7 @@ export function MessageEmojiPicker({
       <PopoverTrigger asChild>
         <Button
           key="emoji-picker-button"
-          tooltip="Add reaction"
+          tooltip={t`Add reaction`}
           variant="outline"
           size="xmini"
           icon={FaceSmile}

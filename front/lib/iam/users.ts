@@ -1,12 +1,9 @@
 import { revokeAndTrackMembership } from "@app/lib/api/membership";
 import type { Authenticator } from "@app/lib/auth";
 import type { ExternalUser, SessionWithUser } from "@app/lib/iam/provider";
-import {
-  AgentConfigurationModel,
-  AgentUserRelationModel,
-} from "@app/lib/models/agent/agent";
 import { UserMessageModel } from "@app/lib/models/agent/conversation";
 import { UdayAppSecretModel } from "@app/lib/models/uday_app_secret";
+import { AgentResource } from "@app/lib/resources/agent_resource";
 import { ConversationResource } from "@app/lib/resources/conversation_resource";
 import { GroupResource } from "@app/lib/resources/group_resource";
 import { MembershipResource } from "@app/lib/resources/membership_resource";
@@ -15,6 +12,7 @@ import { ContentFragmentModel } from "@app/lib/resources/storage/models/content_
 import { FileModel } from "@app/lib/resources/storage/models/files";
 import { KeyModel } from "@app/lib/resources/storage/models/keys";
 import { generateRandomModelSId } from "@app/lib/resources/string_ids_server";
+import { TriggerResource } from "@app/lib/resources/trigger_resource";
 import { UserResource } from "@app/lib/resources/user_resource";
 import { guessFirstAndLastNameFromFullName } from "@app/lib/user";
 import logger from "@app/logger/logger";
@@ -133,7 +131,6 @@ export async function createOrUpdateUser({
           externalUser.name
         );
         updateArgs.firstName = softHtmlEscape(firstName);
-        // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
         updateArgs.lastName = softHtmlEscape(lastName || "");
       }
     }
@@ -184,9 +181,7 @@ export async function createOrUpdateUser({
       externalUser.name
     );
 
-    // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
     firstName = softHtmlEscape(externalUser.given_name || firstName);
-    // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
     lastName = externalUser.family_name || lastName;
     if (lastName) {
       lastName = softHtmlEscape(lastName);
@@ -237,6 +232,25 @@ export async function createOrUpdateUser({
   return { user: resultUser, created };
 }
 
+// Number of each asset transferred from the secondary user to the primary user during an identity
+// merge. Surfaced by the "merge user identities" poke plugin so support can confirm, in real time,
+// that the secondary user's data moved onto the primary user without waiting for a data warehouse
+// refresh. Counts reflect rows actually re-pointed to the primary user (duplicates that the primary
+// already owned are discarded, not transferred).
+export interface UserIdentityMergeTransferCounts {
+  agentConfigurations: number;
+  conversations: number;
+  userMessages: number;
+  contentFragments: number;
+  files: number;
+  udayAppSecrets: number;
+  agentMemories: number;
+  groupMemberships: number;
+  agentUserRelations: number;
+  keys: number;
+  triggers: number;
+}
+
 export async function mergeUserIdentities({
   auth,
   primaryUserId,
@@ -250,7 +264,14 @@ export async function mergeUserIdentities({
   enforceEmailMatch?: boolean;
   revokeSecondaryUser?: boolean;
 }): Promise<
-  Result<{ primaryUser: UserResource; secondaryUser: UserResource }, Error>
+  Result<
+    {
+      primaryUser: UserResource;
+      secondaryUser: UserResource;
+      transferCounts: UserIdentityMergeTransferCounts;
+    },
+    Error
+  >
 > {
   if (primaryUserId === secondaryUserId) {
     return new Err(new Error("Primary and secondary user IDs are the same."));
@@ -290,19 +311,6 @@ export async function mergeUserIdentities({
     );
   }
 
-  // Migrate authorship of agent configurations from the secondary user to the primary user.
-  await AgentConfigurationModel.update(
-    {
-      authorId: primaryUser.id,
-    },
-    {
-      where: {
-        authorId: secondaryUser.id,
-        workspaceId,
-      },
-    }
-  );
-
   const userIdValues = {
     userId: primaryUser.id,
   };
@@ -314,46 +322,65 @@ export async function mergeUserIdentities({
   };
 
   // Merge conversation participations from secondary user to primary user.
-  await ConversationResource.mergeUserParticipations(workspaceId, {
-    primaryUserId: primaryUser.id,
-    secondaryUserId: secondaryUser.id,
-  });
+  const conversationsCount = await ConversationResource.mergeUserParticipations(
+    workspaceId,
+    {
+      primaryUserId: primaryUser.id,
+      secondaryUserId: secondaryUser.id,
+    }
+  );
   // Migrate authorship of user messages from the secondary user to the primary user.
-  await UserMessageModel.update(userIdValues, userIdOptions);
+  const [userMessagesCount] = await UserMessageModel.update(
+    userIdValues,
+    userIdOptions
+  );
   // Migrate authorship of content fragments from the secondary user to the primary user.
-  await ContentFragmentModel.update(userIdValues, userIdOptions);
+  const [contentFragmentsCount] = await ContentFragmentModel.update(
+    userIdValues,
+    userIdOptions
+  );
   // Migrate authorship of files from the secondary user to the primary user.
-  await FileModel.update(userIdValues, userIdOptions);
-  await UdayAppSecretModel.update(userIdValues, userIdOptions);
+  const [filesCount] = await FileModel.update(userIdValues, userIdOptions);
+  const [udayAppSecretsCount] = await UdayAppSecretModel.update(
+    userIdValues,
+    userIdOptions
+  );
   // Migrate authorship of agent memories from the secondary user to the primary user.
-  await AgentMemoryModel.update(userIdValues, userIdOptions);
+  const [agentMemoriesCount] = await AgentMemoryModel.update(
+    userIdValues,
+    userIdOptions
+  );
 
   // Migrate group memberships from secondary user to primary user
-  await GroupResource.migrateUserMemberships(auth, {
-    primaryUser,
-    secondaryUser,
-  });
+  const groupMembershipsCount = await GroupResource.migrateUserMemberships(
+    auth,
+    {
+      primaryUser,
+      secondaryUser,
+    }
+  );
 
-  // Delete all agent-user relations for the secondary user that already have a relation.
-  const agentConfigurations = await AgentUserRelationModel.findAll({
-    where: {
-      userId: primaryUser.id,
-      workspaceId,
-    },
-    attributes: ["agentConfiguration"],
-  });
-  await AgentUserRelationModel.destroy({
-    where: {
-      userId: secondaryUser.id,
-      agentConfiguration: agentConfigurations.map((p) => p.agentConfiguration),
-      workspaceId,
-    },
-  });
-  // Migrate agent-user relations from the secondary user to the primary user.
-  await AgentUserRelationModel.update(userIdValues, userIdOptions);
+  // Runs after the group membership migration, which moves the secondary user's agent editor
+  // grants: the agents it reindexes must see the final editors.
+  const { agentConfigurationsCount, agentUserRelationsCount } =
+    await AgentResource.mergeUsers(auth, {
+      primaryUserModelId: primaryUser.id,
+      secondaryUserModelId: secondaryUser.id,
+    });
 
   // Migrate authorship of keys from the secondary user to the primary user.
-  await KeyModel.update(userIdValues, userIdOptions);
+  const [keysCount] = await KeyModel.update(userIdValues, userIdOptions);
+
+  // Migrate trigger editorship from the secondary user to the primary user. Must run before the
+  // revocation below, which deletes every trigger still owned by the secondary user.
+  const triggerTransferResult = await TriggerResource.transferEditor(auth, {
+    fromUser: secondaryUser,
+    toUser: primaryUser,
+  });
+  if (triggerTransferResult.isErr()) {
+    return new Err(triggerTransferResult.error);
+  }
+  const triggersCount = triggerTransferResult.value;
 
   if (
     primaryUser.email === secondaryUser.email &&
@@ -372,5 +399,18 @@ export async function mergeUserIdentities({
   return new Ok({
     primaryUser,
     secondaryUser,
+    transferCounts: {
+      agentConfigurations: agentConfigurationsCount,
+      conversations: conversationsCount,
+      userMessages: userMessagesCount,
+      contentFragments: contentFragmentsCount,
+      files: filesCount,
+      udayAppSecrets: udayAppSecretsCount,
+      agentMemories: agentMemoriesCount,
+      groupMemberships: groupMembershipsCount,
+      agentUserRelations: agentUserRelationsCount,
+      keys: keysCount,
+      triggers: triggersCount,
+    },
   });
 }

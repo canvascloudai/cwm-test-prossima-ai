@@ -18,31 +18,30 @@ const COMMIT_HASH = process.env.NEXT_PUBLIC_COMMIT_HASH;
 
 const CONSOLE_MESSAGE_SHOWN_KEY = "uday_console_message_shown";
 
-// PostHogTracker calls useRouter at the top level, which throws during static
-// prerendering. Load it client-side only.
-const PostHogTracker = dynamic(
+// Client-only: as a wrapper this would strip the page tree from the SSR output.
+const PostHogTrackerEffects = dynamic(
   () =>
     import("@marketing/components/app/PostHogTracker").then(
-      (m) => m.PostHogTracker
+      (m) => m.PostHogTrackerEffects
     ),
   { ssr: false }
 );
+import { SparkleContext } from "@uday-tt/sparkle";
 import { RegionSelectionModal } from "@marketing/components/RegionSelectionModal";
 import { NextLinkWrapper } from "@marketing/components/platform/NextLinkWrapper";
 import { FetcherProvider } from "@marketing/components/swr/FetcherContext";
 import { SignUpModalProvider } from "@marketing/hooks/useSignUpModal";
 import { fetcher, fetcherWithBody } from "@marketing/lib/swr/fetcher";
 import { initDatadogLogs } from "@marketing/logger/datadogLogger";
-import { SparkleContext } from "@uday-tt/sparkle";
+import posthog from "posthog-js";
+import { PostHogProvider } from "posthog-js/react";
 import { useMemo } from "react";
 
 if (DATADOG_CLIENT_TOKEN) {
   initDatadogLogs({
     clientToken: DATADOG_CLIENT_TOKEN,
     env: NODE_ENV === "production" ? "prod" : "dev",
-    // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
     service: `${DATADOG_SERVICE || "front"}-browser`,
-    // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
     version: COMMIT_HASH || "",
   });
 }
@@ -92,9 +91,7 @@ if (
           "color: #54B47D; font-size: 16px; font-weight: bold; text-decoration: underline;"
         );
       }
-      // eslint-disable-next-line @typescript-eslint/no-unused-vars
-      // biome-ignore lint/correctness/noUnusedVariables: ignored using `--suppress`
-    } catch (e) {
+    } catch {
       // Silently fail if localStorage is not available or throws an error.
       // This can happen in private browsing mode or when cookies are disabled.
     }
@@ -112,7 +109,7 @@ type AppPropsWithLayout = AppProps & {
   Component: NextPageWithLayout;
 };
 
-// biome-ignore lint/plugin/nextjsPageComponentNaming: pre-existing
+// oxlint-disable-next-line uday/nextjsPageComponentNaming -- pre-existing
 export default function App({ Component, pageProps }: AppPropsWithLayout) {
   // Use the layout defined at the page level, if available.
   const getLayout = Component.getLayout ?? ((page) => page);
@@ -123,14 +120,15 @@ export default function App({ Component, pageProps }: AppPropsWithLayout) {
 
   return (
     <FetcherProvider fetcher={fetcher} fetcherWithBody={fetcherWithBody}>
-      <PostHogTracker>
+      <PostHogProvider client={posthog}>
+        <PostHogTrackerEffects />
         <SparkleContext.Provider value={sparkleContextValue}>
           <SignUpModalProvider>
             {getLayout(<Component {...pageProps} />, pageProps)}
             <RegionSelectionModal />
           </SignUpModalProvider>
         </SparkleContext.Provider>
-      </PostHogTracker>
+      </PostHogProvider>
     </FetcherProvider>
   );
 }

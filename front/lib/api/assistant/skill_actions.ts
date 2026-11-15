@@ -10,10 +10,8 @@ import type { Authenticator } from "@app/lib/auth";
 import { isRemoteDatabase } from "@app/lib/data_sources";
 import { DataSourceViewResource } from "@app/lib/resources/data_source_view_resource";
 import { MCPServerViewResource } from "@app/lib/resources/mcp_server_view_resource";
-import {
-  type SkillMCPServerConfiguration,
-  SkillResource,
-} from "@app/lib/resources/skill/skill_resource";
+import type { SkillMCPServerConfiguration } from "@app/lib/resources/skill/skill_resource";
+import { SkillResource } from "@app/lib/resources/skill/skill_resource";
 import type { AgentConfigurationType } from "@app/types/assistant/agent";
 import type { ConversationWithoutContentType } from "@app/types/assistant/conversation";
 import { removeNulls } from "@app/types/shared/utils/general";
@@ -131,9 +129,13 @@ export async function getSkillServers(
     namesToFetch.length > 0
       ? await MCPServerViewResource.getMCPServerViewsForAutoInternalToolsAsMap(
           auth,
-          namesToFetch
+          namesToFetch,
+          { mode: "configuration" }
         )
-      : new Map<AutoInternalMCPServerNameType, MCPServerViewResource>();
+      : new Map<
+          AutoInternalMCPServerNameType,
+          MCPServerViewResource<"configuration">
+        >();
 
   const fileSystemServer = createSkillKnowledgeFileSystemServer({
     dataSourceConfigurations: documentDataSourceConfigurations,
@@ -268,7 +270,7 @@ function createSkillKnowledgeFileSystemServer({
   mcpServerView,
 }: {
   dataSourceConfigurations: DataSourceConfiguration[];
-  mcpServerView: MCPServerViewResource | null;
+  mcpServerView: MCPServerViewResource<"configuration"> | null;
 }): MCPServerConfigurationType | null {
   if (dataSourceConfigurations.length === 0 || !mcpServerView) {
     return null;
@@ -286,7 +288,7 @@ function createSkillKnowledgeDataWarehouseServer({
   mcpServerView,
 }: {
   dataSourceConfigurations: DataSourceConfiguration[];
-  mcpServerView: MCPServerViewResource | null;
+  mcpServerView: MCPServerViewResource<"configuration"> | null;
 }): MCPServerConfigurationType | null {
   if (dataSourceConfigurations.length === 0 || !mcpServerView) {
     return null;

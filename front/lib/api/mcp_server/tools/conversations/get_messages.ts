@@ -31,12 +31,11 @@ export function registerConversationsGetMessagesTool(server: McpServer) {
       inputSchema,
     },
     async (auth, { conversationId, lastValue }) => {
-      // biome-ignore lint/plugin/noExpensiveConversationFetch: intentional full conversation load
+      // oxlint-disable-next-line uday/noExpensiveConversationFetch -- intentional full conversation load
       const conversationRes = await getLightConversation(
         auth,
         conversationId,
         false,
-        null,
         null,
         {
           limit: GET_CONVERSATION_MESSAGES_PAGE_SIZE,

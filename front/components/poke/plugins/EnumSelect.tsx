@@ -62,7 +62,7 @@ export function EnumSelect({
             variant="outline"
             role="combobox"
             className={cn(
-              "w-auto justify-between border-border-dark bg-background " + "",
+              "w-auto justify-between border-border-dark bg-background ",
               !values?.length && "text-muted-foreground"
             )}
           >
@@ -98,7 +98,9 @@ export function EnumSelect({
                 return (
                   <PokeCommandItem
                     value={option.label}
+                    keywords={[option.value.replaceAll("_", " ")]}
                     key={option.value}
+                    disabled={option.disabled}
                     onSelect={() => {
                       onValuesChange([option.value]);
                       if (!multiple) {

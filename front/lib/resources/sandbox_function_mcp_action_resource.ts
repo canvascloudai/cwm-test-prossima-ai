@@ -1,17 +1,18 @@
 import type { LightMCPToolConfigurationType } from "@app/lib/actions/mcp";
 import type { ToolExecutionBaseStatus } from "@app/lib/actions/statuses";
 import type { ToolOutputItemType } from "@app/lib/actions/types";
+import type { PokeSandboxFunctionMCPAction } from "@app/lib/api/poke/sandbox_functions";
 import type { Authenticator } from "@app/lib/auth";
 import { getPrivateUploadBucket } from "@app/lib/file_storage";
 import {
   deleteContentsFromGcs,
   MCP_OUTPUT_ITEMS_PREFIX,
+  readStagedSandboxFunctionActionOutput,
+  stageSandboxFunctionActionOutput,
 } from "@app/lib/resources/agent_mcp_action/output_storage";
 import { BaseResource } from "@app/lib/resources/base_resource";
 import type { MCPServerViewResource } from "@app/lib/resources/mcp_server_view_resource";
 import type { SandboxFunctionInvocationResource } from "@app/lib/resources/sandbox_function_invocation_resource";
-import type { SandboxFunctionResource } from "@app/lib/resources/sandbox_function_resource";
-import { SandboxFunctionInvocationModel } from "@app/lib/resources/storage/models/sandbox_function";
 import { SandboxFunctionMCPActionModel } from "@app/lib/resources/storage/models/sandbox_function_mcp_action";
 import type { ReadonlyAttributesType } from "@app/lib/resources/storage/types";
 import type { ModelStaticWorkspaceAware } from "@app/lib/resources/storage/wrappers/workspace_models";
@@ -25,9 +26,10 @@ import { withRetry } from "@app/lib/utils/async_utils";
 import logger from "@app/logger/logger";
 import type { SandboxFunctionMCPActionType } from "@app/types/api/sandbox_functions";
 import type { ModelId } from "@app/types/shared/model_id";
-import { Err, Ok, type Result } from "@app/types/shared/result";
+import type { Result } from "@app/types/shared/result";
+import { Err, Ok } from "@app/types/shared/result";
 import { normalizeError } from "@app/types/shared/utils/error_utils";
-import { removeNulls } from "@app/types/shared/utils/general";
+import { isRecord, removeNulls } from "@app/types/shared/utils/general";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import assert from "assert";
 import type { Attributes, Transaction } from "sequelize";
@@ -37,11 +39,55 @@ import { Op } from "sequelize";
 // transfers the objects), but with one object per action holding the full content array — dsbx
 // consumes the output exactly once as a whole, there is no per-block rendering.
 
-// eslint-disable-next-line @typescript-eslint/no-unsafe-declaration-merging
+// The output object is either a bare content array (version 1, still the format when the tool
+// result carries no structuredContent so readers of older deploys keep working) or a versioned
+// envelope `{version: 2, content, structuredContent}`. `readOutput` reads both.
+const OUTPUT_ENVELOPE_VERSION = 2;
+
+export type SandboxFunctionMCPActionOutput = {
+  content: CallToolResult["content"];
+  structuredContent?: CallToolResult["structuredContent"];
+};
+
+function parseOutputObject(
+  parsed: unknown
+): Result<SandboxFunctionMCPActionOutput, Error> {
+  // Version 1: a bare content array.
+  if (Array.isArray(parsed)) {
+    return new Ok({ content: parsed });
+  }
+  // Version 2 envelope. The object is written by `createOutputItems` below, so shape validation
+  // stays a light guard (matching the trust level of the version-1 read path). The version is
+  // checked so a future format bump fails loudly here instead of being silently misparsed.
+  if (
+    parsed !== null &&
+    typeof parsed === "object" &&
+    "version" in parsed &&
+    parsed.version === OUTPUT_ENVELOPE_VERSION &&
+    "content" in parsed &&
+    Array.isArray(parsed.content)
+  ) {
+    const structuredContent =
+      "structuredContent" in parsed &&
+      parsed.structuredContent !== null &&
+      typeof parsed.structuredContent === "object" &&
+      isRecord(parsed.structuredContent)
+        ? parsed.structuredContent
+        : undefined;
+
+    return new Ok({
+      content: parsed.content,
+      ...(structuredContent !== undefined ? { structuredContent } : {}),
+    });
+  }
+  return new Err(
+    new Error("Unrecognized sandbox function MCP action output format.")
+  );
+}
+
 export interface SandboxFunctionMCPActionResource
   extends ReadonlyAttributesType<SandboxFunctionMCPActionModel> {}
 
-// eslint-disable-next-line @typescript-eslint/no-unsafe-declaration-merging
 export class SandboxFunctionMCPActionResource extends BaseResource<SandboxFunctionMCPActionModel> {
   static model: ModelStaticWorkspaceAware<SandboxFunctionMCPActionModel> =
     SandboxFunctionMCPActionModel;
@@ -158,6 +204,48 @@ export class SandboxFunctionMCPActionResource extends BaseResource<SandboxFuncti
     return action ?? null;
   }
 
+  // Oldest-first: the actions of a single invocation, in the order the function called them.
+  static async listByInvocation(
+    auth: Authenticator,
+    invocation: SandboxFunctionInvocationResource
+  ): Promise<SandboxFunctionMCPActionResource[]> {
+    return this.baseFetch(auth, {
+      where: { sandboxFunctionInvocationId: invocation.id },
+      order: [
+        ["createdAt", "ASC"],
+        ["id", "ASC"],
+      ],
+    });
+  }
+
+  // Counts the actions of each invocation, keyed by invocation model id. Counting the fetched ids
+  // in memory rather than grouping in SQL keeps the result typed; the row count is bounded by the
+  // caller's page of invocations times their tool calls.
+  static async countByInvocationModelIds(
+    auth: Authenticator,
+    invocationModelIds: ModelId[]
+  ): Promise<Map<ModelId, number>> {
+    const counts = new Map<ModelId, number>();
+    if (invocationModelIds.length === 0) {
+      return counts;
+    }
+
+    const actions = await this.model.findAll({
+      attributes: ["sandboxFunctionInvocationId"],
+      where: {
+        workspaceId: auth.getNonNullableWorkspace().id,
+        sandboxFunctionInvocationId: invocationModelIds,
+      },
+    });
+
+    for (const action of actions) {
+      const invocationModelId = action.sandboxFunctionInvocationId;
+      counts.set(invocationModelId, (counts.get(invocationModelId) ?? 0) + 1);
+    }
+
+    return counts;
+  }
+
   static async fetchByModelIdWithAuth(
     auth: Authenticator,
     id: ModelId
@@ -223,19 +311,86 @@ export class SandboxFunctionMCPActionResource extends BaseResource<SandboxFuncti
     return `w/${auth.getNonNullableWorkspace().sId}/${MCP_OUTPUT_ITEMS_PREFIX}/${this.sId}/output.json`;
   }
 
-  // Writes the full content array to a single GCS object and records its path on the row. Written
-  // exactly once, at tool completion. Returns the stored contents in the generic tool output item
-  // shape shared with AgentMCPActionResource.createOutputItems.
+  // Writes the full content array to a single GCS object and records its path on the row.
+  // Stages the output in Redis first so poll can return before GCS finishes when
+  // `deferDurablePersist` is set — await {@link awaitDeferredOutputPersist} before the
+  // activity ends. Returns the stored contents in the generic tool output item shape shared
+  // with AgentMCPActionResource.createOutputItems.
+  // When the tool result carries a structuredContent payload, the object is a versioned envelope
+  // instead of a bare array; see `parseOutputObject`.
   async createOutputItems(
     auth: Authenticator,
     contents: Array<{
       content: CallToolResult["content"][number];
       fileId?: ModelId;
-    }>
+    }>,
+    options?: {
+      structuredContent?: CallToolResult["structuredContent"];
+      deferDurablePersist?: boolean;
+    }
   ): Promise<Result<ToolOutputItemType[], Error>> {
+    const content = contents.map((c) => c.content);
+    const outputObject =
+      options?.structuredContent !== undefined
+        ? {
+            version: OUTPUT_ENVELOPE_VERSION,
+            content,
+            structuredContent: options.structuredContent,
+          }
+        : content;
+
+    let staged = false;
+    try {
+      await stageSandboxFunctionActionOutput(auth, this.sId, outputObject);
+      staged = true;
+    } catch (err) {
+      logger.warn(
+        { err: normalizeError(err), actionId: this.sId },
+        "Failed to stage sandbox function MCP action output in Redis"
+      );
+    }
+
+    const durablePersist = this.persistOutputToGcs(auth, outputObject);
+
+    if (options?.deferDurablePersist && staged) {
+      // Poll can read the stage; GCS finishes after markAsSucceeded.
+      this.deferredOutputPersist = durablePersist;
+    } else {
+      // No reliable stage (or caller wants sync durability): await GCS before return.
+      const persistResult = await durablePersist;
+      if (persistResult.isErr()) {
+        return new Err(persistResult.error);
+      }
+    }
+
+    return new Ok(
+      contents.map((c) => ({
+        content: c.content,
+        fileId: c.fileId ?? null,
+        file: null,
+        workspaceId: this.workspaceId,
+      }))
+    );
+  }
+
+  private deferredOutputPersist: Promise<Result<void, Error>> | undefined;
+
+  async awaitDeferredOutputPersist(): Promise<Result<void, Error>> {
+    const pending = this.deferredOutputPersist;
+    this.deferredOutputPersist = undefined;
+    if (!pending) {
+      return new Ok(undefined);
+    }
+    return pending;
+  }
+
+  private async persistOutputToGcs(
+    auth: Authenticator,
+    outputObject: unknown
+  ): Promise<Result<void, Error>> {
     const gcsPath = this.outputGcsPathFor(auth);
     const file = getPrivateUploadBucket().file(gcsPath);
-    const json = JSON.stringify(contents.map((c) => c.content));
+    const json = JSON.stringify(outputObject);
 
     const writeResult = await withRetry(() =>
       file.save(Buffer.from(json, "utf-8"), {
@@ -276,18 +431,25 @@ export class SandboxFunctionMCPActionResource extends BaseResource<SandboxFuncti
       return new Err(normalizeError(err));
     }
 
-    return new Ok(
-      contents.map((c) => ({
-        content: c.content,
-        fileId: c.fileId ?? null,
-        file: null,
-        workspaceId: this.workspaceId,
-      }))
-    );
+    return new Ok(undefined);
   }
 
-  async readOutput(): Promise<Result<CallToolResult["content"] | null, Error>> {
+  async readOutput(): Promise<
+    Result<SandboxFunctionMCPActionOutput | null, Error>
+  > {
+    // Before the GCS path is recorded, serve the Redis stage (write-behind window).
     if (!this.outputGcsPath) {
+      try {
+        const staged = await readStagedSandboxFunctionActionOutput(this.sId);
+        if (staged !== null) {
+          return parseOutputObject(staged);
+        }
+      } catch (err) {
+        logger.warn(
+          { err: normalizeError(err), actionId: this.sId },
+          "Failed to read staged sandbox function MCP action output"
+        );
+      }
       return new Ok(null);
     }
 
@@ -301,12 +463,15 @@ export class SandboxFunctionMCPActionResource extends BaseResource<SandboxFuncti
       return new Err(downloadResult.error);
     }
 
+    let parsed: unknown;
     try {
       const [buffer] = downloadResult.value;
-      return new Ok(JSON.parse(buffer.toString("utf-8")));
+      parsed = JSON.parse(buffer.toString("utf-8"));
     } catch (err) {
       return new Err(normalizeError(err));
     }
+
+    return parseOutputObject(parsed);
   }
 
   // GCS objects are deleted best-effort AFTER the rows (post-commit when a transaction is
@@ -376,29 +541,24 @@ export class SandboxFunctionMCPActionResource extends BaseResource<SandboxFuncti
     );
   }
 
-  static async deleteAllForSandboxFunction(
-    sandboxFunction: SandboxFunctionResource,
+  static async deleteAllForInvocationModelIds(
+    {
+      workspaceModelId,
+      invocationModelIds,
+    }: {
+      workspaceModelId: ModelId;
+      invocationModelIds: ModelId[];
+    },
     { transaction }: { transaction?: Transaction } = {}
   ): Promise<number> {
-    const invocationIds = (
-      await SandboxFunctionInvocationModel.findAll({
-        attributes: ["id"],
-        where: {
-          sandboxFunctionId: sandboxFunction.id,
-          workspaceId: sandboxFunction.workspaceId,
-        },
-        transaction,
-      })
-    ).map((invocation) => invocation.id);
-
-    if (invocationIds.length === 0) {
+    if (invocationModelIds.length === 0) {
       return 0;
     }
 
     return this.deleteAllWithOutputs(
       {
-        workspaceId: sandboxFunction.workspaceId,
-        sandboxFunctionInvocationId: invocationIds,
+        workspaceId: workspaceModelId,
+        sandboxFunctionInvocationId: invocationModelIds,
       },
       { transaction }
     );
@@ -449,6 +609,21 @@ export class SandboxFunctionMCPActionResource extends BaseResource<SandboxFuncti
       inputs: this.inputs,
       status: this.status,
       executionDurationMs: this.executionDurationMs,
+    };
+  }
+
+  // `mcpServerView` names the tool's server and links to it; it is null when the view has since
+  // been deleted. The output itself stays behind `readOutput`, poke fetches it on demand.
+  toPokeJSON(
+    mcpServerView: MCPServerViewResource | null
+  ): PokeSandboxFunctionMCPAction {
+    return {
+      ...this.toJSON(),
+      mcpServerViewId: mcpServerView?.sId ?? null,
+      mcpServerName: mcpServerView
+        ? mcpServerView.getServerDisplayMetadata().name
+        : null,
+      hasOutput: this.outputGcsPath !== null,
     };
   }
 }

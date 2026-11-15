@@ -1,7 +1,3 @@
-import type {
-  CustomResourceIconType,
-  InternalAllowedIconType,
-} from "@app/components/resources/resources_icon_names";
 import type { MCPToolStakeLevelType } from "@app/lib/actions/constants";
 import type {
   LightMCPToolConfigurationType,
@@ -17,13 +13,17 @@ import {
   isLightServerSideMCPToolConfiguration,
   isServerSideMCPToolConfiguration,
 } from "@app/lib/actions/types/guards";
-import type { MCPServersUsageByAgent } from "@app/lib/api/agent_actions";
+import type { MCPServersUsage } from "@app/lib/api/agent_actions";
 import type {
   PatchMCPServerBodySchema,
   PostRequestActionsAccessBodySchema,
-  UpdateMCPToolSettingsBodySchema,
+  UpdateMCPToolsSettingsBodySchema,
 } from "@app/lib/api/mcp_schemas";
 import type { MCPOAuthUseCase } from "@app/types/oauth/lib";
+import type {
+  CustomResourceIconType,
+  InternalAllowedIconType,
+} from "@app/types/resources_icon_names";
 import type { ModelId } from "@app/types/shared/model_id";
 import type { EditedByUser } from "@app/types/user";
 import type { JSONSchema7 as JSONSchema } from "json-schema";
@@ -37,6 +37,46 @@ export type MCPToolRetryPolicyType =
 // Default to never_retryable if the retry policy is not defined.
 export const DEFAULT_MCP_TOOL_RETRY_POLICY =
   "no_retry" as const satisfies MCPToolRetryPolicyType;
+
+export type MCPServerViewNameConflictDetails = {
+  // Effective (display) name of the existing tool/connection the new server
+  // collides with.
+  conflictingServerName: string;
+  // Model-facing tool name that both servers resolve to once the server-name
+  // prefix is truncated to fit the tool-name length budget. Undefined when the
+  // collision is a plain display-name match rather than a cropped tool name.
+  conflictingToolName?: string;
+};
+
+export type MCPServerViewNameConflict = {
+  nameConflict: string;
+  conflictDetails?: MCPServerViewNameConflictDetails;
+};
+
+export function isMCPServerViewNameConflict(
+  input: Error | MCPServerViewNameConflict
+): input is MCPServerViewNameConflict {
+  return !(input instanceof Error) && typeof input.nameConflict === "string";
+}
+
+// Build the user-facing message for a name conflict. When the collision comes
+// from a cropped tool name, name the existing connection and the shared
+// model-facing tool name so the cause is diagnosable without diffing every
+// other connection's tool list.
+export function getMCPServerViewNameConflictMessage({
+  nameConflict,
+  conflictDetails,
+}: MCPServerViewNameConflict): string {
+  if (conflictDetails?.conflictingToolName) {
+    return (
+      `The name "${nameConflict}" produces the tool ` +
+      `"${conflictDetails.conflictingToolName}", which already exists on the ` +
+      `connection "${conflictDetails.conflictingServerName}". Enter a ` +
+      `different name.`
+    );
+  }
+  return `An existing Tool is already using the name "${nameConflict}".`;
+}
 
 export function getRetryPolicyFromToolConfiguration(
   toolConfiguration: MCPToolConfigurationType | LightMCPToolConfigurationType
@@ -73,6 +113,7 @@ export type MCPToolType = {
   // being deferred behind tool search. Absent for remote/client-side tools, which
   // therefore default to deferred.
   eager?: boolean;
+  editableArguments?: readonly string[];
 };
 
 export type MCPServerType = {
@@ -110,6 +151,7 @@ export interface MCPServerViewType {
   server: MCPServerType;
   oAuthUseCase: MCPOAuthUseCase | null;
   editedByUser: EditedByUser | null;
+  isRestrictedToSkills: boolean;
   toolsMetadata?: {
     toolName: string;
     permission: MCPToolStakeLevelType;
@@ -117,9 +159,8 @@ export interface MCPServerViewType {
   }[];
 }
 
-// Light variants for list surfaces that only render names, descriptions and icons (conversation
-// capabilities picker, slash menu). Served by GET /mcp/views/jit; full types are structurally
-// assignable to them.
+// Light variants for list surfaces (admin tools, conversation capabilities picker, slash menu).
+// Full types are structurally assignable to them.
 export type MCPToolLightType = Pick<MCPToolType, "name" | "description">;
 
 export type MCPServerLightType = Pick<
@@ -131,7 +172,7 @@ export type MCPServerLightType = Pick<
 
 export type MCPServerViewLightType = Pick<
   MCPServerViewType,
-  "sId" | "name" | "description"
+  "sId" | "name" | "description" | "spaceId" | "oAuthUseCase" | "editedByUser"
 > & {
   server: MCPServerLightType;
 };
@@ -186,8 +227,10 @@ export type InternalMCPServerDefinitionType = Omit<
   displayedAs?: "agent" | "server";
 };
 
-export type MCPServerTypeWithViews = MCPServerType & {
-  views: MCPServerViewType[];
+export type MCPServerTypeWithViews<
+  V extends MCPServerViewLightType = MCPServerViewType,
+> = MCPServerType & {
+  views: V[];
 };
 
 export type DeveloperSecretSelectionType = "required" | "optional";
@@ -199,7 +242,7 @@ export type GetMCPServerViewsNotActivatedResponseBody = {
 
 export type GetMCPServersResponseBody = {
   success: true;
-  servers: MCPServerTypeWithViews[];
+  servers: MCPServerTypeWithViews<MCPServerViewLightType>[];
 };
 
 export type CreateMCPServerResponseBody = {
@@ -227,7 +270,7 @@ export type DeleteMCPServerResponseBody = {
 };
 
 export type GetMCPServersUsageResponseBody = {
-  usage: MCPServersUsageByAgent;
+  usage: MCPServersUsage;
 };
 
 export type SyncMCPServerResponseBody = {
@@ -244,6 +287,6 @@ export type PatchMCPServerToolsPermissionsResponseBody = {
   success: boolean;
 };
 
-export type UpdateMCPToolSettingsBodyType = z.infer<
-  typeof UpdateMCPToolSettingsBodySchema
+export type UpdateMCPToolsSettingsBodyType = z.infer<
+  typeof UpdateMCPToolsSettingsBodySchema
 >;

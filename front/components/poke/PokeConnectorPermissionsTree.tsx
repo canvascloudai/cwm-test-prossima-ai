@@ -1,19 +1,17 @@
 import { ContentNodeTree } from "@app/components/ContentNodeTree";
+import { timeAgoFrom } from "@app/lib/client/relative_time";
 import { usePokeConnectorPermissions } from "@app/lib/swr/poke";
-import { timeAgoFrom } from "@app/lib/utils";
 import type { ConnectorPermission } from "@app/types/connectors/connectors_api";
 import type { DataSourceType } from "@app/types/data_source";
 import type { WorkspaceType } from "@app/types/user";
 import {
   Button,
   DatadogLogo,
-  IconButton,
   InfoCircle,
   LinkExternal01,
   Popover,
 } from "@uday-tt/sparkle";
-// biome-ignore lint/correctness/noUnusedImports: ignored using `--suppress`
-import React, { useCallback } from "react";
+import { useCallback } from "react";
 
 const getUseResourceHook =
   (
@@ -110,7 +108,12 @@ export function PokePermissionTree({
             }
             className="max-w-md"
             trigger={
-              <IconButton size="xs" icon={InfoCircle} variant="outline" />
+              <Button
+                tooltip="Show node details"
+                size="xs"
+                icon={InfoCircle}
+                variant="ghost-secondary"
+              />
             }
           />
         )}

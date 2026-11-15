@@ -1,10 +1,14 @@
-import { useSendNotification } from "@app/hooks/useNotification";
+import {
+  useSendApiErrorNotification,
+  useSendNotification,
+} from "@app/hooks/useNotification";
 import type { MicrosoftAllowedLabel } from "@app/lib/models/workspace_sensitivity_label_config";
 import {
   saveDataClassificationLabels,
   useDataClassificationLabels,
 } from "@app/lib/swr/data_classification_labels";
 import type { LightWorkspaceType } from "@app/types/user";
+import { useLingui } from "@lingui/react/macro";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type {
   SensitivityLabelSource,
@@ -24,6 +28,8 @@ export function useSensitivityLabelsController({
   source: SensitivityLabelSource;
   disabled?: boolean;
 }): SensitivityLabelsController {
+  const { t } = useLingui();
+  const sendApiErrorNotification = useSendApiErrorNotification();
   const sendNotification = useSendNotification();
   const {
     dataClassificationLabels,
@@ -37,6 +43,7 @@ export function useSensitivityLabelsController({
     dataClassificationLabels?.allowedLabels ?? [];
   const savedAllowedLabelsKey = useMemo(
     () => labelsKey(savedAllowedLabels),
+    // oxlint-disable-next-line react/exhaustive-deps -- not reported by the previous linter; deps kept as-is
     [savedAllowedLabels]
   );
   const stableSavedAllowedLabels = useMemo(
@@ -85,18 +92,19 @@ export function useSensitivityLabelsController({
         return true;
       }
 
-      sendNotification({
-        type: "error",
-        title: "Failed to update labels setting",
-        description: result.error,
+      sendApiErrorNotification({
+        title: t`Failed to update labels setting`,
+        error: result.error,
       });
       return false;
     } catch (error) {
       sendNotification({
         type: "error",
-        title: "Failed to update sensitivity labels setting",
+        title: t`Failed to update sensitivity labels setting`,
         description:
-          error instanceof Error ? error.message : "An unknown error occurred.",
+          error instanceof Error
+            ? error.message
+            : t`An unknown error occurred.`,
       });
       return false;
     } finally {
@@ -109,7 +117,9 @@ export function useSensitivityLabelsController({
     owner,
     pendingAllowedLabels,
     sendNotification,
+    sendApiErrorNotification,
     source,
+    t,
   ]);
 
   return {

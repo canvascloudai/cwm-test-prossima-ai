@@ -36,17 +36,18 @@ front/
 ```
 
 API handlers are **not** here — they live in `front-api/routes/`, one file per URL. See
-`front-api/CODING_RULES.md` before adding or changing an endpoint.
+`front-api/CONTRACTS` before adding or changing an endpoint.
 
 # Development setup
 
 - Use `npx tsgo --noEmit` to type-check the front project.
-- Use `npm run format:changed` (from the repo root) to format and lint changed files.
-- For changes related to Temporal, LLM, MCP servers, Elasticsearch, audit events, and webhook sources, and for testing, use the corresponding skills.
+- Use `npm run lint:fix` then `npm run format` (from the repo root) to lint and format the codebase.
+- For changes related to Temporal, LLM, MCP servers, Elasticsearch, audit events, webhook sources, and PostHog event tracking, and for testing, use the corresponding skills.
+- For user-visible UI text, use the `uday-i18n` skill; to translate catalogs, use the `uday-translate` skill.
 
 # Running tests
-- Use `npm run test -- filetotest
+- Use `npm run test -- filetotest` directly, it will automatically use a test environment (db, redis..)
 
-@CODING_RULES.md
+@../CODE-CONTRACTS.md
 
 @AGENTS.local.md

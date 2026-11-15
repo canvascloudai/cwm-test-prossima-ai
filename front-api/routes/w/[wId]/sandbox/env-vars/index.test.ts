@@ -1,6 +1,6 @@
-import { WorkspaceSandboxEnvVarResource } from "@app/lib/resources/workspace_sandbox_env_var_resource";
-import { FeatureFlagFactory } from "@app/tests/utils/FeatureFlagFactory";
+import { SandboxEnvVarResource } from "@app/lib/resources/sandbox_env_var_resource";
 import { createPrivateApiMockRequest } from "@app/tests/utils/generic_private_api_tests";
+import { grantWorkspacePermission } from "@app/tests/utils/permissions";
 import type { MembershipRoleType } from "@app/types/memberships";
 import { honoApp } from "@front-api/app";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -21,18 +21,12 @@ vi.mock("@app/lib/api/audit/workos_audit", async (importOriginal) => {
 
 async function setupTest({
   role = "admin",
-  disableComputerFeature = false,
 }: {
   role?: MembershipRoleType;
-  disableComputerFeature?: boolean;
 } = {}) {
   const { workspace, auth, ...rest } = await createPrivateApiMockRequest({
     role,
   });
-
-  if (disableComputerFeature) {
-    await FeatureFlagFactory.basic(auth, "disable_computer_feature");
-  }
 
   return { workspace, auth, ...rest };
 }
@@ -54,25 +48,30 @@ describe("GET/POST /api/w/:wId/sandbox/env-vars", () => {
     vi.clearAllMocks();
   });
 
-  it("returns 403 for non-admin users", async () => {
+  it("lets a member with the admin:security permission list env vars", async () => {
+    const { workspace, user } = await setupTest({ role: "user" });
+    await grantWorkspacePermission(workspace, user, {
+      grantType: "admin",
+      resourceType: "security",
+    });
+
+    const response = await listEnvVars(workspace.sId);
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ envVars: [] });
+  });
+
+  it("returns 403 for a member without the admin:security permission", async () => {
     const { workspace } = await setupTest({ role: "user" });
 
     const response = await listEnvVars(workspace.sId);
 
     expect(response.status).toBe(403);
-    expect(await response.json()).toMatchObject({
-      error: { type: "workspace_auth_error" },
-    });
-  });
-
-  it("returns 403 when Computer is disabled", async () => {
-    const { workspace } = await setupTest({ disableComputerFeature: true });
-
-    const response = await listEnvVars(workspace.sId);
-
-    expect(response.status).toBe(403);
-    expect(await response.json()).toMatchObject({
-      error: { type: "feature_flag_not_found" },
+    expect(await response.json()).toEqual({
+      error: {
+        type: "workspace_auth_error",
+        message: "You are not authorized to manage the sandbox.",
+      },
     });
   });
 
@@ -102,17 +101,24 @@ describe("GET/POST /api/w/:wId/sandbox/env-vars", () => {
     expect(data.envVar.name).toBe("DST_API_TOKEN");
     expect(data.envVar.kind).toBe("config");
 
-    const envResult = await WorkspaceSandboxEnvVarResource.loadEnv(auth);
+    const envResult = await SandboxEnvVarResource.loadEnv(auth, {
+      kind: "workspace",
+      workspace: auth.getNonNullableWorkspace(),
+    });
     expect(envResult.isOk()).toBe(true);
   });
 
   it("returns 200 when overwriting an existing env var", async () => {
     const { workspace, auth } = await setupTest();
 
-    await WorkspaceSandboxEnvVarResource.upsert(auth, {
-      name: "API_TOKEN",
-      value: "initial-value",
-    });
+    await SandboxEnvVarResource.upsert(
+      auth,
+      { kind: "workspace", workspace: auth.getNonNullableWorkspace() },
+      {
+        name: "API_TOKEN",
+        value: "initial-value",
+      }
+    );
 
     const response = await postEnvVar(workspace.sId, {
       name: "DST_API_TOKEN",
@@ -122,6 +128,32 @@ describe("GET/POST /api/w/:wId/sandbox/env-vars", () => {
     expect(response.status).toBe(200);
     const data = (await response.json()) as { created: boolean };
     expect(data.created).toBe(false);
+  });
+
+  it("rejects an HTTPS secret whose allowed domain has a single label", async () => {
+    const { workspace, auth } = await setupTest();
+
+    const response = await postEnvVar(workspace.sId, {
+      name: "DSEC_API_TOKEN",
+      value: "super-secret-token",
+      kind: "https_secret",
+      allowedDomains: ["localhost"],
+    });
+
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({
+      error: {
+        type: "egress_domain_invalid",
+        message: expect.stringContaining("at least two DNS labels"),
+      },
+    });
+    expect(
+      await SandboxEnvVarResource.fetchByName(
+        auth,
+        { kind: "workspace", workspace: auth.getNonNullableWorkspace() },
+        "API_TOKEN"
+      )
+    ).toBeNull();
   });
 
   it("rejects invalid POST body via zod", async () => {

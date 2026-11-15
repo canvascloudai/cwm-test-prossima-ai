@@ -1,12 +1,16 @@
 import { TRIGGER_BUTTONS_CONTAINER_ID } from "@app/components/spaces/SpacePageHeaders";
 import { UsedByButton } from "@app/components/spaces/UsedByButton";
-import { AddTriggerMenu } from "@app/components/triggers/AddTriggerMenu";
+import {
+  AddTriggerButton,
+  AddTriggerDialog,
+} from "@app/components/triggers/AddTriggerDialog";
 import type { WebhookSourceSheetMode } from "@app/components/triggers/WebhookSourceSheet";
 import { WebhookSourceSheet } from "@app/components/triggers/WebhookSourceSheet";
 import { WebhookSourceViewIcon } from "@app/components/triggers/WebhookSourceViewIcon";
 import { useActionButtonsPortal } from "@app/hooks/useActionButtonsPortal";
+import { formatTimestampToFriendlyDate } from "@app/lib/client/friendly_date";
+import { compareStrings } from "@app/lib/i18n/format";
 import { useSpacesAsAdmin } from "@app/lib/swr/spaces";
-import { formatTimestampToFriendlyDate } from "@app/lib/utils";
 import { filterWebhookSource } from "@app/lib/webhook_source";
 import type { SpaceType } from "@app/types/space";
 import type {
@@ -14,7 +18,7 @@ import type {
   WebhookSourceWithSystemViewAndUsageType,
 } from "@app/types/triggers/webhooks";
 import type { LightWorkspaceType } from "@app/types/user";
-import { ANONYMOUS_USER_IMAGE_URL } from "@app/types/user";
+import { useLingui } from "@lingui/react/macro";
 import type { CellContext, ColumnDef } from "@tanstack/react-table";
 import { cn, DataTable, EmptyCTA, Spinner } from "@uday-tt/sparkle";
 import { useMemo, useState } from "react";
@@ -67,9 +71,11 @@ export const AdminTriggersList = ({
   filter,
   setAgentId,
 }: AdminTriggersListProps) => {
+  const { t } = useLingui();
   const [sheetMode, setSheetMode] = useState<WebhookSourceSheetMode | null>(
     null
   );
+  const [isAddTriggerOpen, setIsAddTriggerOpen] = useState(false);
   const { spaces } = useSpacesAsAdmin({
     workspaceId: owner.sId,
     disabled: false,
@@ -109,38 +115,46 @@ export const AdminTriggersList = ({
       {
         id: "name",
         accessorKey: "name",
-        header: "Name",
+        header: t`Name`,
         cell: (info: CellContext<RowData, string>) => (
           <NameCell row={info.row.original} />
         ),
         filterFn: (row, _id, filterValue) =>
           filterWebhookSource(row.original.webhookSource, filterValue),
         sortingFn: (rowA, rowB) => {
-          return rowA.original.webhookSource.name.localeCompare(
+          return compareStrings(
+            rowA.original.webhookSource.name,
             rowB.original.webhookSource.name
           );
         },
       },
       {
-        header: "Provider",
+        header: t`Provider`,
         accessorKey: "webhookSource.provider",
-        cell: (info) => (
-          <DataTable.BasicCellContent
-            className="capitalize"
-            label={info.row.original.webhookSource.provider ?? "custom"}
-          />
-        ),
-        sortingFn: (rowA, rowB) => {
+        cell: (info) => {
+          const { provider } = info.row.original.webhookSource;
           return (
-            rowA.original.webhookSource.provider ?? "custom"
-          ).localeCompare(rowB.original.webhookSource.provider ?? "custom");
+            <DataTable.BasicCellContent
+              className={provider ? "capitalize" : undefined}
+              label={
+                provider ??
+                t({ message: "Custom", context: "webhook source provider" })
+              }
+            />
+          );
+        },
+        sortingFn: (rowA, rowB) => {
+          return compareStrings(
+            rowA.original.webhookSource.provider ?? "custom",
+            rowB.original.webhookSource.provider ?? "custom"
+          );
         },
         meta: {
           className: "w-32",
         },
       },
       {
-        header: "Used by",
+        header: t`Used by`,
         accessorFn: (row) => row.webhookSource.usage?.count ?? 0,
         cell: (info) => (
           <DataTable.CellContent>
@@ -160,11 +174,11 @@ export const AdminTriggersList = ({
       {
         id: "access",
         accessorKey: "spaces",
-        header: "Access",
+        header: t`Access`,
         cell: (info: CellContext<RowData, SpaceType[]>) => {
           const globalSpace = info.getValue().find((s) => s.kind === "global");
           const accessibleTo = globalSpace
-            ? "Workspace"
+            ? t`Workspace`
             : info
                 .getValue()
                 .filter((s) => s.kind === "regular")
@@ -178,7 +192,8 @@ export const AdminTriggersList = ({
           );
         },
         sortingFn: (rowA, rowB) => {
-          return rowA.original.webhookSource.name.localeCompare(
+          return compareStrings(
+            rowA.original.webhookSource.name,
             rowB.original.webhookSource.name
           );
         },
@@ -189,27 +204,31 @@ export const AdminTriggersList = ({
       {
         id: "by",
         accessorKey: "webhookSourceView.editedByUser",
-        header: "By",
+        header: t({
+          message: "By",
+          context: "table header, user who last edited",
+        }),
+        enableSorting: false,
         cell: (info) => {
           const editedByUser =
             info.row.original.webhookSource.systemView?.editedByUser;
 
           return (
             <DataTable.CellContent
-              avatarUrl={editedByUser?.imageUrl ?? ANONYMOUS_USER_IMAGE_URL}
-              avatarTooltipLabel={editedByUser?.fullName ?? undefined}
+              avatarName={editedByUser?.fullName ?? undefined}
+              avatarUrl={editedByUser?.imageUrl ?? undefined}
               roundedAvatar
             />
           );
         },
         meta: {
-          className: "w-10",
+          className: "w-14",
         },
       },
       {
         id: "lastUpdated",
         accessorKey: "webhookSourceView.editedByUser.editedAt",
-        header: "Last updated",
+        header: t`Last updated`,
         cell: (info: CellContext<RowData, number>) => (
           <DataTable.BasicCellContent
             label={formatTimestampToFriendlyDate(
@@ -231,7 +250,7 @@ export const AdminTriggersList = ({
     );
 
     return columns;
-  }, [setAgentId]);
+  }, [setAgentId, t]);
 
   const createWebhook = (provider: WebhookProvider | null) => {
     setSheetMode({ type: "create", provider });
@@ -247,6 +266,11 @@ export const AdminTriggersList = ({
 
   return (
     <>
+      <AddTriggerDialog
+        isOpen={isAddTriggerOpen}
+        setIsOpen={setIsAddTriggerOpen}
+        createWebhook={createWebhook}
+      />
       <WebhookSourceSheet
         mode={sheetMode}
         onClose={() => {
@@ -256,15 +280,18 @@ export const AdminTriggersList = ({
       />
       {rows.length === 0 ? (
         <EmptyCTA
-          message="You don’t have any triggers yet."
+          message={t`You don’t have any triggers yet.`}
           action={
-            <AddTriggerMenu owner={owner} createWebhook={createWebhook} />
+            <AddTriggerButton
+              variant="outline"
+              onClick={() => setIsAddTriggerOpen(true)}
+            />
           }
         />
       ) : (
         <>
           {portalToHeader(
-            <AddTriggerMenu owner={owner} createWebhook={createWebhook} />
+            <AddTriggerButton onClick={() => setIsAddTriggerOpen(true)} />
           )}
           <DataTable
             data={rows}

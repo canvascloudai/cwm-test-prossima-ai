@@ -20,12 +20,14 @@ import {
   TRACKING_AREAS,
   trackEvent,
 } from "@app/lib/tracking";
+import { getMCPServerDisplayDescription } from "@app/lib/uday_provided_descriptions";
 import { GLOBAL_SPACE_NAME } from "@app/types/groups";
 import { asDisplayToolName } from "@app/types/shared/utils/string_utils";
 import type { WorkspaceType } from "@app/types/user";
+import { isAdmin } from "@app/types/user";
+import { useLingui } from "@lingui/react/macro";
 import { Button, ContentMessage } from "@uday-tt/sparkle";
-// biome-ignore lint/correctness/noUnusedImports: ignored using `--suppress`
-import React, { useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 
 interface ToolSetupCardProps {
   toolName: string;
@@ -40,20 +42,21 @@ export function ToolSetupCard({
   owner,
   onSetupComplete,
 }: ToolSetupCardProps) {
+  const { t } = useLingui();
   const [isActivating, setIsActivating] = useState(false);
   const [isSetupSheetOpen, setIsSetupSheetOpen] = useState(false);
-  const isAdmin = owner.role === "admin";
+  const isWorkspaceAdmin = isAdmin(owner);
 
   const { spaces: spacesAsUser } = useSpaces({
     workspaceId: owner.sId,
     kinds: ["global", "regular"],
-    disabled: isAdmin,
+    disabled: isWorkspaceAdmin,
   });
   const { spaces: spacesAsAdmin } = useSpacesAsAdmin({
     workspaceId: owner.sId,
-    disabled: !isAdmin,
+    disabled: !isWorkspaceAdmin,
   });
-  const spaces = isAdmin ? spacesAsAdmin : spacesAsUser;
+  const spaces = isWorkspaceAdmin ? spacesAsAdmin : spacesAsUser;
   const { addToSpace } = useAddMCPServerToSpace(owner);
 
   const globalSpace = useMemo(() => {
@@ -117,19 +120,19 @@ export function ToolSetupCard({
   }
 
   const getButtonLabel = () => {
-    if (!isAdmin) {
-      return "Only admins can configure tools";
+    if (!isWorkspaceAdmin) {
+      return t`Only admins can configure tools`;
     }
     if (isActivating) {
-      return "Configuring...";
+      return t`Configuring...`;
     }
     if (isToolActivatedInGlobalSpace) {
-      return "Configured";
+      return t`Configured`;
     }
     if (isToolActivatedInSystemSpace) {
-      return `Add to ${GLOBAL_SPACE_NAME}`;
+      return t`Add to ${GLOBAL_SPACE_NAME}`;
     }
-    return "Configure";
+    return t`Configure`;
   };
 
   const getButtonClickHandler = () => {
@@ -170,17 +173,19 @@ export function ToolSetupCard({
     onSetupComplete?.(toolId);
   };
 
+  const toolDisplayName = asDisplayToolName(toolId) || toolName;
+
   return (
-    <div className="mb-2 mr-2 inline-block w-72 align-top">
+    <div className="mb-2 mr-2 inline-block w-72 align-top font-sans">
       <ContentMessage
-        title={`${asDisplayToolName(toolId) || toolName} Tool`}
+        title={t`${toolDisplayName} tool`}
         icon={getIcon(matchingMCPServer.icon)}
         variant="primary"
         size="sm"
       >
         <div className="flex flex-col gap-3">
           <span className="text-sm text-muted-foreground">
-            {matchingMCPServer.description}
+            {getMCPServerDisplayDescription(t, matchingMCPServer)}
           </span>
           <div className="flex justify-between gap-2">
             <div>
@@ -188,7 +193,7 @@ export function ToolSetupCard({
                 <Button
                   variant="outline"
                   size="sm"
-                  label="About"
+                  label={t`About`}
                   href={matchingMCPServer.documentationUrl}
                   target="_blank"
                 />
@@ -200,7 +205,9 @@ export function ToolSetupCard({
               label={getButtonLabel()}
               onClick={getButtonClickHandler()}
               disabled={
-                !isAdmin || isToolActivatedInGlobalSpace || isActivating
+                !isWorkspaceAdmin ||
+                isToolActivatedInGlobalSpace ||
+                isActivating
               }
             />
           </div>

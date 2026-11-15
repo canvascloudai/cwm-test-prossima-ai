@@ -1,4 +1,5 @@
 import type { Authenticator } from "@app/lib/auth";
+import { isWithAccessControl } from "@app/types/resource_permissions";
 import type { ModelId } from "@app/types/shared/model_id";
 import type { Result } from "@app/types/shared/result";
 import type {
@@ -7,7 +8,9 @@ import type {
   ModelStatic,
   Transaction,
   WhereAttributeHashValue,
+  WhereOptions,
 } from "sequelize";
+import { Op } from "sequelize";
 
 interface BaseResourceConstructor<
   T extends BaseResource<M>,
@@ -20,6 +23,12 @@ interface BaseResourceConstructor<
 export interface ResourceWithId {
   id: ModelId;
 }
+
+// Resource string identifiers are immutable after creation.
+export type ResourceUpdateBlob<M extends Model> = Omit<
+  Partial<Attributes<M>>,
+  "sId"
+> & { sId?: never };
 
 export type ResourceLogValue = string | number | null;
 export type ResourceLogJSON = Record<string, ResourceLogValue>;
@@ -68,9 +77,28 @@ export abstract class BaseResource<M extends Model & ResourceWithId> {
     return new this(this.model, blob.get());
   }
 
+  /**
+   * @cc [owner:tdraier,label:security] access-controlled-fetch
+   * Superusers may fetch any resource. Otherwise, when the resource implements `WithAccessControl`,
+   * the caller MUST hold at least one verb on it (`getAllowedVerbs(auth)` is non-empty); a resource
+   * that is not access-controlled is fetchable.
+   */
+  canFetch(auth: Authenticator): boolean {
+    if (auth.isUdaySuperUser()) {
+      return true;
+    }
+
+    if (isWithAccessControl(this)) {
+      return this.getAllowedVerbs(auth).size > 0;
+    }
+
+    return true;
+  }
+
   protected async update(
     blob: Partial<Attributes<M>>,
-    transaction?: Transaction
+    transaction?: Transaction,
+    where?: WhereOptions<Attributes<M>>
   ): Promise<[affectedCount: number]> {
     const [affectedCount, affectedRows] = await this.model.update(blob, {
       where: {
@@ -81,6 +109,7 @@ export abstract class BaseResource<M extends Model & ResourceWithId> {
         id: this.id as WhereAttributeHashValue<
           Attributes<M>[keyof Attributes<M>]
         >,
+        ...(where && { [Op.and]: where }),
       },
       transaction,
       returning: true,

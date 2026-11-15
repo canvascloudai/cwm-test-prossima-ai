@@ -1,15 +1,20 @@
 import { ConfirmContext } from "@app/components/Confirm";
 import {
-  getRoleDescription,
-  getRoleProvisioningGroupsLabel,
+  GROUP_ROLE_MANAGED_MESSAGE,
+  ROLE_DESCRIPTIONS,
 } from "@app/components/members/Roles";
 import { RoleDropDown } from "@app/components/members/RolesDropDown";
-import { useSendNotification } from "@app/hooks/useNotification";
-import { useFeatureFlags } from "@app/lib/auth/AuthContext";
+import {
+  useSendApiErrorNotification,
+  useSendNotification,
+} from "@app/hooks/useNotification";
+import { formatDate } from "@app/lib/i18n/format";
 import { sendInvitations, updateInvitation } from "@app/lib/invitations";
-import { useProvisioningStatus } from "@app/lib/swr/workos";
+import { useWorkspaceGrantedRoles } from "@app/lib/swr/groups";
 import type { MembershipInvitationType } from "@app/types/membership_invitation";
 import type { ActiveRoleType, WorkspaceType } from "@app/types/user";
+import { isAdmin } from "@app/types/user";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Button,
   Mail01,
@@ -24,27 +29,6 @@ import {
 } from "@uday-tt/sparkle";
 import { useContext, useEffect, useState } from "react";
 
-function getInvitationRoleMessage({
-  isRoleManagedByProvisioning,
-  isAdminGovernanceEnabled,
-  role,
-}: {
-  isRoleManagedByProvisioning: boolean;
-  isAdminGovernanceEnabled: boolean;
-  role: ActiveRoleType;
-}): string {
-  if (isRoleManagedByProvisioning) {
-    return `This invitation's role is managed by your identity provider through group provisioning (${getRoleProvisioningGroupsLabel(
-      isAdminGovernanceEnabled
-    )}). Role changes must be made in your identity provider.`;
-  }
-
-  return `The role defines the rights of a member for the workspace. ${getRoleDescription(
-    role,
-    isAdminGovernanceEnabled
-  )}`;
-}
-
 export function EditInvitationModal({
   owner,
   invitation,
@@ -54,35 +38,39 @@ export function EditInvitationModal({
   invitation: MembershipInvitationType | null;
   onClose: () => void;
 }) {
+  const { t } = useLingui();
   const [selectedRole, setSelectedRole] = useState<ActiveRoleType | undefined>(
     invitation?.initialRole
   );
 
   const sendNotification = useSendNotification();
+  const sendApiErrorNotification = useSendApiErrorNotification();
   const confirm = useContext(ConfirmContext);
-  const { hasFeature } = useFeatureFlags();
 
-  const isAdminGovernanceEnabled = hasFeature("admin_governance");
+  // Managers cannot revoke or resend invitations targeting the admin role
+  // (matches the server-side escalation guard); only admins can.
+  const canManageAdminInvitation =
+    invitation?.initialRole !== "admin" || isAdmin(owner);
 
-  const { roleProvisioningStatus } = useProvisioningStatus({
+  const { grantedRoles } = useWorkspaceGrantedRoles({
     workspaceId: owner.sId,
   });
 
-  // Check if this invitation's role would be managed by provisioning groups
-  const isRoleManagedByProvisioning =
-    (roleProvisioningStatus.hasAdminGroup && selectedRole === "admin") ||
-    (isAdminGovernanceEnabled &&
-      roleProvisioningStatus.hasManagerGroup &&
-      selectedRole === "manager") ||
-    (roleProvisioningStatus.hasBuilderGroup && selectedRole === "builder");
+  // Check if this invitation's role would be managed by a role-granting group.
+  const isRoleManagedByGroup =
+    selectedRole !== undefined && grantedRoles.some((r) => r === selectedRole);
 
-  const roleMessage = invitation
-    ? getInvitationRoleMessage({
-        isRoleManagedByProvisioning,
-        isAdminGovernanceEnabled,
-        role: invitation.initialRole,
-      })
-    : "";
+  const roleDescription = invitation
+    ? t(ROLE_DESCRIPTIONS[invitation.initialRole])
+    : null;
+  let roleMessage = "";
+  if (roleDescription !== null) {
+    roleMessage = isRoleManagedByGroup
+      ? t(GROUP_ROLE_MANAGED_MESSAGE)
+      : t`The role defines the rights of a member for the workspace. ${roleDescription}`;
+  }
+
+  const sentDate = invitation ? formatDate(invitation.createdAt) : "";
 
   useEffect(() => {
     if (invitation) {
@@ -97,6 +85,7 @@ export function EditInvitationModal({
         invitation,
         newRole: selectedRole,
         sendNotification,
+        sendApiErrorNotification,
         confirm,
       });
     }
@@ -116,7 +105,9 @@ export function EditInvitationModal({
     >
       <SheetContent>
         <SheetHeader>
-          <SheetTitle>Edit invitation</SheetTitle>
+          <SheetTitle>
+            <Trans>Edit invitation</Trans>
+          </SheetTitle>
         </SheetHeader>
         <SheetContainer>
           {invitation && selectedRole && (
@@ -124,66 +115,72 @@ export function EditInvitationModal({
               <div className="flex flex-col gap-2">
                 <Page.H variant="h6">{invitation.inviteEmail}</Page.H>
                 <div className="text-muted-foreground">
-                  Invitation sent on{" "}
-                  {new Date(invitation.createdAt).toLocaleDateString()}
+                  <Trans>Invitation sent on {sentDate}</Trans>
                   {invitation.isExpired && (
-                    <span className="ml-2 text-red-500">(expired)</span>
+                    <span className="ml-2 text-red-500">
+                      <Trans>(expired)</Trans>
+                    </span>
                   )}
                 </div>
               </div>
 
               <div className="flex flex-col gap-2">
                 <div className="flex items-center gap-2">
-                  <div className="heading-base text-foreground">Role:</div>
+                  <div className="heading-base text-foreground">
+                    <Trans>Role:</Trans>
+                  </div>
                   <RoleDropDown
                     selectedRole={selectedRole}
                     onChange={setSelectedRole}
-                    disabled={isRoleManagedByProvisioning}
+                    disabled={isRoleManagedByGroup}
                   />
                 </div>
                 <div className="text-muted-foreground">{roleMessage}</div>
               </div>
 
-              <div className="flex items-center gap-2">
-                <Button
-                  variant="primary"
-                  label="Send invitation again"
-                  icon={Mail01}
-                  onClick={async () => {
-                    await sendInvitations({
-                      owner,
-                      emails: [invitation.inviteEmail],
-                      invitationRole: selectedRole,
-                      sendNotification,
-                      isNewInvitation: false,
-                    });
-                  }}
-                />
-                <Button
-                  variant="warning"
-                  label="Revoke invitation"
-                  icon={XClose}
-                  disabled={owner.ssoEnforced}
-                  onClick={async () => {
-                    await updateInvitation({
-                      invitation,
-                      owner,
-                      sendNotification,
-                      confirm,
-                    });
-                  }}
-                />
-              </div>
+              {canManageAdminInvitation && (
+                <div className="flex items-center gap-2">
+                  <Button
+                    variant="primary"
+                    label={t`Send invitation again`}
+                    icon={Mail01}
+                    onClick={async () => {
+                      await sendInvitations({
+                        owner,
+                        emails: [invitation.inviteEmail],
+                        invitationRole: selectedRole,
+                        sendNotification,
+                        sendApiErrorNotification,
+                        isNewInvitation: false,
+                      });
+                    }}
+                  />
+                  <Button
+                    variant="warning"
+                    label={t`Revoke invitation`}
+                    icon={XClose}
+                    disabled={owner.ssoEnforced}
+                    onClick={async () => {
+                      await updateInvitation({
+                        invitation,
+                        owner,
+                        sendNotification,
+                        sendApiErrorNotification,
+                        confirm,
+                      });
+                    }}
+                  />
+                </div>
+              )}
             </div>
           )}
         </SheetContainer>
         <SheetFooter
           rightButtonProps={{
-            label: "Update role",
+            label: t`Update role`,
             onClick: handleSave,
             disabled:
-              selectedRole === invitation?.initialRole ||
-              isRoleManagedByProvisioning,
+              selectedRole === invitation?.initialRole || isRoleManagedByGroup,
           }}
         />
       </SheetContent>

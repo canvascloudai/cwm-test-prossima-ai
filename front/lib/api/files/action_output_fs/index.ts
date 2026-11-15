@@ -1,36 +1,39 @@
 import { FILE_OFFLOAD_TEXT_SIZE_BYTES } from "@app/lib/actions/action_output_limits";
 import { isResourceContentWithText } from "@app/lib/actions/mcp_internal_actions/output_schemas";
 import type { ToolRunContext } from "@app/lib/actions/types";
-import {
-  conversationScopedPath,
-  podScopedPath,
-} from "@app/lib/api/file_system/types";
 import { UdayFileSystem } from "@app/lib/api/file_system/uday_file_system";
 import { makeFileName } from "@app/lib/api/files/action_output_fs/naming";
 import {
   resolveResourceOutput,
   shouldOffloadTextBlock,
 } from "@app/lib/api/files/action_output_fs/registry";
-import { TOOL_OUTPUTS_FOLDER_NAME } from "@app/lib/api/files/mount_path";
 import type { Authenticator } from "@app/lib/auth";
 import type { SpaceResource } from "@app/lib/resources/space_resource";
+import logger from "@app/logger/logger";
 import type { ConversationWithoutContentType } from "@app/types/assistant/conversation";
+import { conversationScopedPath, podScopedPath } from "@app/types/file_system";
 import type { AllSupportedFileContentType } from "@app/types/files";
-import { Err, Ok, type Result } from "@app/types/shared/result";
+import { TOOL_OUTPUTS_FOLDER_NAME } from "@app/types/mount_path";
+import type { Result } from "@app/types/shared/result";
+import { Err, Ok } from "@app/types/shared/result";
 import { assertNever } from "@app/types/shared/utils/assert_never";
 import { slugify } from "@app/types/shared/utils/string_utils";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
+import assert from "assert";
 
 export interface PersistedToolOutput {
   contentType: AllSupportedFileContentType;
   fileName: string;
   scopedPath: string;
+  // Byte size of the persisted content, surfaced in the offload descriptor attached to the
+  // replacement snippet block.
+  totalBytes: number;
 }
 
 /**
  * Builds the UdayFileSystem associated with a tool run context: the conversation file system when
- * running in an agent loop, the pod (project space) file system when running in a sandbox
- * function invocation.
+ * running in an agent loop, the file system of the Pod the Frame runs in when running in a
+ * sandbox function invocation.
  */
 async function getUdayFileSystemForRunContext(
   auth: Authenticator,
@@ -40,10 +43,14 @@ async function getUdayFileSystemForRunContext(
     case "agent_loop":
       return UdayFileSystem.forConversation(auth, runContext.conversation);
     case "sandbox_function":
-      return UdayFileSystem.forPod(
-        auth,
-        runContext.invocation.sandboxFunction.space
-      );
+      if (!runContext.pod) {
+        return new Err(
+          new Error(
+            "This Frame does not run in a Pod, so its tools have nowhere to write files."
+          )
+        );
+      }
+      return UdayFileSystem.forPod(auth, runContext.pod);
     default:
       return assertNever(runContext);
   }
@@ -64,8 +71,12 @@ function getToolOutputsScopedPath(
       // flat folder would mix outputs across functions. The slug is preferred over the
       // invocation sId as it is shorter and less error-prone for the model to reference. The
       // folder is visible in-sandbox at /files/pod-{pId}/.tool_outputs/{slug}/.
+      assert(
+        runContext.pod,
+        "This Frame does not run in a Pod, so its tools have no output folder."
+      );
       return podScopedPath(
-        runContext.invocation.sandboxFunction.space.sId,
+        runContext.pod.sId,
         `${TOOL_OUTPUTS_FOLDER_NAME}/${runContext.invocation.sandboxFunction.slug}/${fileName}`
       );
     default:
@@ -192,6 +203,10 @@ export async function writeToToolOutputsFolder(
  * Attempts to persist a tool output block to the run context's .tool_outputs folder via
  * UdayFileSystem. Returns null if the block does not qualify for persistence.
  *
+ * Sandbox function invocations never offload here: Frame sandboxes do not mount
+ * `/files/pod-*`, so dsbx cannot rehydrate an archive written to the pod FS. Large outputs
+ * stay inline on the action output / poll path instead.
+ *
  * Call this as a side effect from processToolResults.
  */
 export async function persistToolOutput(
@@ -200,6 +215,20 @@ export async function persistToolOutput(
   block: CallToolResult["content"][number],
   { toolName, serverName }: { toolName: string; serverName: string }
 ): Promise<Result<PersistedToolOutput | null, Error>> {
+  if (runContext.contextType === "sandbox_function") {
+    logger.info(
+      {
+        actionId: runContext.action.sId,
+        invocationId: runContext.invocation.sId,
+        toolName,
+        serverName,
+        hasPod: runContext.pod != null,
+      },
+      "Sandbox function tool output kept inline; Frame sandboxes cannot rehydrate pod offloads."
+    );
+    return new Ok(null);
+  }
+
   // Resource blocks (registered mimeTypes).
   const resolved = resolveResourceOutput(block);
   if (resolved) {
@@ -220,6 +249,7 @@ export async function persistToolOutput(
       fileName,
       scopedPath: result.value,
       contentType: storageContentType,
+      totalBytes: Buffer.byteLength(content, "utf8"),
     });
   }
 
@@ -239,7 +269,12 @@ export async function persistToolOutput(
       return result;
     }
 
-    return new Ok({ fileName, scopedPath: result.value, contentType });
+    return new Ok({
+      fileName,
+      scopedPath: result.value,
+      contentType,
+      totalBytes: Buffer.byteLength(block.text, "utf8"),
+    });
   }
 
   // Resource blocks whose text exceeds the offload threshold.
@@ -260,7 +295,12 @@ export async function persistToolOutput(
       return result;
     }
 
-    return new Ok({ fileName, scopedPath: result.value, contentType });
+    return new Ok({
+      fileName,
+      scopedPath: result.value,
+      contentType,
+      totalBytes: Buffer.byteLength(text, "utf8"),
+    });
   }
 
   return new Ok(null);

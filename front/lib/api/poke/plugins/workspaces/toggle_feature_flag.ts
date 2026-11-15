@@ -1,9 +1,14 @@
 import { createPlugin } from "@app/lib/api/poke/types";
-import { invalidateFeatureFlagsCache } from "@app/lib/auth";
+import {
+  isFriendsAndFamilyPlan,
+  isUdayCompanyPlan,
+} from "@app/lib/plans/plan_codes";
+import { formatGlobalRollout } from "@app/lib/poke/feature_flags";
 import { FeatureFlagResource } from "@app/lib/resources/feature_flag_resource";
 import { GlobalFeatureFlagResource } from "@app/lib/resources/global_feature_flag_resource";
 import { MCPServerViewResource } from "@app/lib/resources/mcp_server_view_resource";
 import logger from "@app/logger/logger";
+import { isDevelopment } from "@app/types/shared/env";
 import type { WhitelistableFeature } from "@app/types/shared/feature_flags";
 import {
   FEATURE_FLAG_STAGE_LABELS,
@@ -11,7 +16,8 @@ import {
   WHITELISTABLE_FEATURES,
   WHITELISTABLE_FEATURES_CONFIG,
 } from "@app/types/shared/feature_flags";
-import { Ok } from "@app/types/shared/result";
+import { Err, Ok } from "@app/types/shared/result";
+import { pluralize } from "@app/types/shared/utils/string_utils";
 
 export const toggleFeatureFlagPlugin = createPlugin({
   manifest: {
@@ -41,9 +47,7 @@ export const toggleFeatureFlagPlugin = createPlugin({
     ]);
 
     const enabledFlagNames = new Set(enabledFlags.map((flag) => flag.name));
-    const globalFlagMap = new Map(
-      globalFlags.map((f) => [f.name, f.rolloutPercentage])
-    );
+    const globalFlagMap = new Map(globalFlags.map((f) => [f.name, f]));
 
     const sortedFeatures = [...WHITELISTABLE_FEATURES].sort((a, b) => {
       const configA = WHITELISTABLE_FEATURES_CONFIG[a];
@@ -57,11 +61,12 @@ export const toggleFeatureFlagPlugin = createPlugin({
     return new Ok({
       features: sortedFeatures.map((feature) => {
         const config = WHITELISTABLE_FEATURES_CONFIG[feature];
-        const globalPct = globalFlagMap.get(feature);
-        const globalLabel =
-          globalPct !== undefined ? ` [Global: ${globalPct}%]` : "";
+        const globalFlag = globalFlagMap.get(feature);
+        const globalLabel = globalFlag
+          ? ` [Global: ${formatGlobalRollout(globalFlag.rolloutPercentage, globalFlag.condition)}]`
+          : "";
         return {
-          label: `[${FEATURE_FLAG_STAGE_LABELS[config.stage]}] ${feature}${globalLabel}`,
+          label: `[${FEATURE_FLAG_STAGE_LABELS[config.stage]}] ${feature} (@${config.owner})${globalLabel}`,
           value: feature,
           checked: enabledFlagNames.has(feature),
         };
@@ -83,18 +88,30 @@ export const toggleFeatureFlagPlugin = createPlugin({
       .filter((flag) => !featureFlags.includes(flag.name))
       .map((flag) => flag.name);
 
+    const planCode = auth.plan()?.code;
+    const udayOnlyFeatures = toAdd.filter(
+      (feature) => WHITELISTABLE_FEATURES_CONFIG[feature].stage === "uday_only"
+    );
+    // On local environments, Uday-only flags can be enabled freely.
+    if (
+      !isDevelopment() &&
+      udayOnlyFeatures.length > 0 &&
+      (!planCode ||
+        (!isUdayCompanyPlan(planCode) && !isFriendsAndFamilyPlan(planCode)))
+    ) {
+      return new Err(
+        new Error(
+          "Uday-only feature flags can only be enabled on Uday or Friends & Family plans. " +
+            `Invalid flags: ${udayOnlyFeatures.join(", ")}.`
+        )
+      );
+    }
+
     if (toAdd.length > 0) {
       await FeatureFlagResource.enableMany(workspace, toAdd);
     }
     if (toRemove.length > 0) {
       await FeatureFlagResource.disableMany(workspace, toRemove);
-    }
-
-    // Bust the server-side memoizer cache on this pod so subsequent SSR
-    // requests hitting it immediately reflect the updated flags. Other pods
-    // will pick up the change once their 3s memoizer TTL expires.
-    if (toAdd.length > 0 || toRemove.length > 0) {
-      invalidateFeatureFlagsCache(auth);
     }
 
     const actions: string[] = [];
@@ -126,9 +143,8 @@ export const toggleFeatureFlagPlugin = createPlugin({
         "Ensured MCP server views after enabling feature flags."
       );
 
-      const viewLabel = createdViewsCount === 1 ? "view" : "views";
       actions.push(
-        `MCP server views ensured for all enabled auto tools (created ${createdViewsCount} ${viewLabel}).`
+        `MCP server views ensured for all enabled auto tools (created ${createdViewsCount} view${pluralize(createdViewsCount)}).`
       );
     }
 

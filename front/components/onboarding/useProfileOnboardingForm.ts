@@ -6,6 +6,7 @@ import {
   getInitialSelectedPlatforms,
   validateProfileForm,
 } from "@app/components/onboarding/ProfileOnboardingSteps";
+import { useUserLocale } from "@app/hooks/useUserLocale";
 import { useAuth } from "@app/lib/auth/AuthContext";
 import { useSubmitFunction } from "@app/lib/client/utils";
 import { useCompleteUserOnboarding, usePatchUser } from "@app/lib/swr/user";
@@ -13,6 +14,7 @@ import { useWelcomeData } from "@app/lib/swr/workspaces";
 import { TRACKING_AREAS, withTracking } from "@app/lib/tracking";
 import { getStoredUTMParams } from "@app/lib/utils/utm";
 import type { FavoritePlatform } from "@app/types/favorite_platforms";
+import type { SupportedLocale } from "@app/types/locale";
 import { useEffect, useMemo, useState } from "react";
 
 interface UseProfileOnboardingFormProps {
@@ -31,6 +33,10 @@ export function useProfileOnboardingForm({
   const { workspace, user } = useAuth();
   const { patchUser } = usePatchUser();
   const { completeUserOnboarding } = useCompleteUserOnboarding();
+  // The language the UI is currently in. By default it's their workspace locale
+  const { userLocale: defaultLocale, mutateAuthContext } = useUserLocale({
+    owner: workspace,
+  });
 
   const { welcomeData, isFirstAdmin, emailProvider, isWelcomeDataLoading } =
     useWelcomeData({ workspaceId: workspace.sId });
@@ -41,11 +47,13 @@ export function useProfileOnboardingForm({
   const [formData, setFormData] = useState<ProfileFormData>({
     firstName: user.firstName,
     lastName: user.lastName ?? "",
+    pronouns: "",
     jobType: null,
   });
   const [selectedPlatforms, setSelectedPlatforms] = useState<
     Set<FavoritePlatform>
   >(new Set());
+  const [locale, setLocale] = useState<SupportedLocale>(defaultLocale);
   const [showErrors, setShowErrors] = useState(false);
   const [platformsInitialized, setPlatformsInitialized] = useState(false);
 
@@ -65,20 +73,28 @@ export function useProfileOnboardingForm({
   }, [formData, showErrors]);
 
   const { submit, isSubmitting } = useSubmitFunction(async () => {
-    await patchUser(
-      formData.firstName.trim(),
-      formData.lastName.trim(),
-      false,
-      formData.jobType ?? undefined,
-      undefined,
-      showFavoritePlatformsStep ? Array.from(selectedPlatforms) : undefined,
+    await patchUser({
+      firstName: formData.firstName.trim(),
+      lastName: formData.lastName.trim(),
+      notifySuccess: false,
+      jobType: formData.jobType ?? undefined,
+      // Left unset when blank so onboarding never clears pronouns set elsewhere.
+      pronouns: formData.pronouns.trim() || undefined,
+      favoritePlatforms: showFavoritePlatformsStep
+        ? Array.from(selectedPlatforms)
+        : undefined,
       emailProvider,
-      workspace.sId
-    );
+      workspaceId: workspace.sId,
+    });
 
     // Clear the pending profile onboarding marker from the user metadata
-    // (set at the user's first login).
-    await completeUserOnboarding();
+    // (set at the user's first login). The locale is saved even when left to the default.
+    const completed = await completeUserOnboarding({ locale });
+
+    if (completed && locale !== defaultLocale) {
+      // Switches the UI to the saved locale.
+      await mutateAuthContext();
+    }
 
     if (typeof window !== "undefined") {
       window.dataLayer = window.dataLayer ?? [];
@@ -135,6 +151,8 @@ export function useProfileOnboardingForm({
     isFirstAdmin,
     formData,
     setFormData,
+    locale,
+    setLocale,
     formErrors,
     showErrors,
     selectedPlatforms,

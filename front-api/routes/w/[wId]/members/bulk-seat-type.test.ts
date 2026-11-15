@@ -57,6 +57,8 @@ const PREVIEW: BulkSeatChangePreview = {
   immediateDeltaMonthlyCents: 4000,
   deferredDeltaMonthlyCents: 0,
   nextBillingPeriodAt: null,
+  blockedByCapCount: 0,
+  targetMaxSeats: null,
   seatTotals: [
     {
       seatType: "max",
@@ -163,7 +165,7 @@ describe("POST /api/w/[wId]/members/bulk-seat-type", () => {
     });
 
     expect(response.status).toBe(400);
-    expect((await response.json()).error.type).toBe("invalid_request_error");
+    expect((await response.json()).error.type).toBe("no_matching_members");
     expect(bulkClient.runBulkChangeSeatTypeWorkflow).not.toHaveBeenCalled();
   });
 });

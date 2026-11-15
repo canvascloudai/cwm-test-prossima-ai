@@ -6,9 +6,9 @@ import {
   mockConversation,
   mockUserMessage,
 } from "@app/tests/utils/conversation_test_factories";
-import type { SkillSuggestionType } from "@app/types/suggestions/skill_suggestion";
+import type { ReinforcementSkillSuggestionType } from "@app/types/suggestions/skill_suggestion";
 
-export interface MockMcpToolInput {
+interface MockMcpToolInput {
   name: string;
   type: string;
   description?: string;
@@ -67,7 +67,7 @@ export function mockTool(
   };
 }
 
-export interface MockFeedback {
+interface MockFeedback {
   direction: AgentMessageFeedbackDirection;
   comment?: string;
 }
@@ -80,7 +80,7 @@ export interface MockAction {
   output?: string | null;
 }
 
-export interface MockConversationMessage {
+interface MockConversationMessage {
   role: "user" | "agent";
   content: string;
   feedback?: MockFeedback;
@@ -93,7 +93,7 @@ export interface MockConversationMessage {
  */
 export function buildConversationText(
   messages: MockConversationMessage[],
-  _agentConfigSId: string = "skill-under-test"
+  _agentConfigId: string = "skill-under-test"
 ): string {
   return renderConversationAsText(
     mockConversation(
@@ -143,10 +143,10 @@ export interface AnalysisTestCase extends BaseTestCase {
 export interface AggregationTestCase extends BaseTestCase {
   type: "aggregation";
   skillConfig: MockSkillConfig;
-  syntheticSuggestions: SkillSuggestionType[];
+  syntheticSuggestions: ReinforcementSkillSuggestionType[];
   existingSuggestions?: {
-    pending: SkillSuggestionType[];
-    rejected: SkillSuggestionType[];
+    pending: ReinforcementSkillSuggestionType[];
+    rejected: ReinforcementSkillSuggestionType[];
   };
 }
 

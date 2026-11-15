@@ -2,6 +2,7 @@ import { AgentDetailsSheet } from "@app/components/assistant/details/AgentDetail
 import { ConnectorPermissionsModal } from "@app/components/data_source/ConnectorPermissionsModal";
 import ConnectorSyncingChip from "@app/components/data_source/DataSourceSyncChip";
 import { DeleteStaticDataSourceDialog } from "@app/components/data_source/DeleteStaticDataSourceDialog";
+import { SkillDetailsSheet } from "@app/components/skills/SkillDetailsSheet";
 import type { DataSourceIntegration } from "@app/components/spaces/AddConnectionMenu";
 import { AddConnectionMenu } from "@app/components/spaces/AddConnectionMenu";
 import { EditSpaceManagedDataSourcesViews } from "@app/components/spaces/EditSpaceManagedDatasourcesViews";
@@ -18,7 +19,10 @@ import {
   getConnectorProviderLogoWithFallback,
   isConnectorPermissionsEditable,
 } from "@app/lib/connector_providers_ui";
-import { getDataSourceNameFromView } from "@app/lib/data_sources";
+import {
+  getDataSourceNameFromView,
+  isUdayProjectDataSource,
+} from "@app/lib/data_sources";
 import { useAppRouter } from "@app/lib/platform";
 import {
   useDeleteFolderOrWebsite,
@@ -36,8 +40,11 @@ import type { PlanType } from "@app/types/plan";
 import { isString } from "@app/types/shared/utils/general";
 import type { SpaceType } from "@app/types/space";
 import type { UserType, WorkspaceType } from "@app/types/user";
-import { ANONYMOUS_USER_IMAGE_URL } from "@app/types/user";
+import type { MessageDescriptor } from "@lingui/core";
+import { msg } from "@lingui/core/macro";
+import { useLingui } from "@lingui/react/macro";
 import type { ColumnDef, SortingState } from "@tanstack/react-table";
+import type { MenuItem } from "@uday-tt/sparkle";
 import {
   Button,
   Chip,
@@ -46,7 +53,6 @@ import {
   cn,
   DataTable,
   Edit04,
-  type MenuItem,
   Settings01,
   Spinner,
   Trash01,
@@ -88,7 +94,9 @@ const hasConfigureSlackConnectionQuery = (
   query.configureConnection === "slack";
 
 function getTableColumns(
-  setAssistantSId: (a: string | null) => void,
+  t: (descriptor: MessageDescriptor) => string,
+  onAgentClick: (id: string | null) => void,
+  onSkillClick: (id: string | null) => void,
   isManaged: boolean,
   isWebsite: boolean,
   space: SpaceType,
@@ -97,6 +105,7 @@ function getTableColumns(
   const isGlobalOrSystemSpace = ["global", "system"].includes(space.kind);
   const nameColumn: ColumnDef<RowData, string> = {
     id: "name",
+    header: t(msg`Name`),
     meta: {
       className: "w-96",
     },
@@ -111,13 +120,7 @@ function getTableColumns(
   };
   const managedByColumn: ColumnDef<RowData, string | undefined> = {
     id: "managedBy",
-    header: "Managed by",
-    accessorFn: (row) =>
-      isGlobalOrSystemSpace
-        ? (row.dataSourceView.dataSource.editedByUser?.imageUrl ??
-          ANONYMOUS_USER_IMAGE_URL)
-        : (row.dataSourceView.editedByUser?.imageUrl ??
-          ANONYMOUS_USER_IMAGE_URL),
+    header: t(msg`Managed by`),
     cell: (ctx) => {
       const { dataSourceView } = ctx.row.original;
       const editedByUser = isGlobalOrSystemSpace
@@ -125,8 +128,8 @@ function getTableColumns(
         : dataSourceView.editedByUser;
       return (
         <DataTable.CellContent
-          avatarUrl={ctx.getValue()}
-          avatarTooltipLabel={editedByUser?.fullName ?? undefined}
+          avatarName={editedByUser?.fullName ?? undefined}
+          avatarUrl={editedByUser?.imageUrl ?? undefined}
           roundedAvatar
         />
       );
@@ -134,14 +137,15 @@ function getTableColumns(
   };
   const usedByColumn: ColumnDef<RowData, number> = {
     id: "usedBy",
-    header: "Used by",
+    header: t(msg`Used by`),
     // Return a numeric count to allow numeric sorts if we want
     accessorFn: (row) => row.dataSourceView.usage?.count ?? 0,
     cell: (info) => (
       <DataTable.CellContent>
         <UsedByButton
           usage={info.row.original.dataSourceView.usage}
-          onItemClick={setAssistantSId}
+          onItemClick={onAgentClick}
+          onSkillClick={onSkillClick}
         />
       </DataTable.CellContent>
     ),
@@ -149,7 +153,7 @@ function getTableColumns(
   // For lastSynced, we store a number or undefined in accessorFn
   const lastSyncedColumn: ColumnDef<RowData, number | undefined> = {
     id: "lastSync",
-    header: "Last sync",
+    header: t(msg`Last sync`),
     meta: {
       className: "w-64",
     },
@@ -160,10 +164,12 @@ function getTableColumns(
       return (
         <DataTable.CellContent className="pr-2">
           {!ds.connector && !ds.fetchConnectorError && (
-            <Chip color="info">Never</Chip>
+            <Chip color="info">
+              {t(msg({ message: "Never", context: "last sync status" }))}
+            </Chip>
           )}
           {ds.fetchConnectorError && (
-            <Chip color="warning">Retry in a few minutes</Chip>
+            <Chip color="warning">{t(msg`Retry in a few minutes`)}</Chip>
           )}
           {ds.connector && info.row.original.workspaceId && ds.name && (
             <ConnectorSyncingChip
@@ -182,7 +188,6 @@ function getTableColumns(
     cell: (ctx) => {
       const { dataSourceView, isLoading, isAdmin, buttonOnClick } =
         ctx.row.original;
-      // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
       const disabled = isLoading || !isAdmin;
       const connector = dataSourceView.dataSource.connector;
       if (!connector) {
@@ -194,7 +199,7 @@ function getTableColumns(
               icon={CloudArrowLeftRight}
               disabled={disabled}
               onClick={buttonOnClick}
-              label={isLoading ? "Connecting..." : "Connect"}
+              label={isLoading ? t(msg`Connecting...`) : t(msg`Connect`)}
             />
           </DataTable.CellContent>
         );
@@ -206,7 +211,16 @@ function getTableColumns(
             icon={Settings01}
             disabled={disabled}
             onClick={buttonOnClick}
-            label={isAdmin ? "Manage" : "View"}
+            label={
+              isAdmin
+                ? t(msg`Manage`)
+                : t(
+                    msg({
+                      message: "View",
+                      context: "button label, view a connection",
+                    })
+                  )
+            }
             size="xs"
           />
         </DataTable.CellContent>
@@ -275,8 +289,10 @@ export const SpaceResourcesList = ({
   user,
   activeSeats,
 }: SpaceResourcesListProps) => {
+  const { t } = useLingui();
   const { isDark } = useTheme();
-  const [assistantSId, setAssistantSId] = useState<string | null>(null);
+  const [agentId, setAgentId] = useState<string | null>(null);
+  const [skillId, setSkillId] = useState<string | null>(null);
   const [showConnectorPermissionsModal, setShowConnectorPermissionsModal] =
     useState(false);
   const [selectedDataSourceView, setSelectedDataSourceView] =
@@ -357,7 +373,6 @@ export const SpaceResourcesList = ({
   const { setIsSearchDisabled, setTargetDataSourceViews } =
     useContext(SpaceSearchContext);
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: ignored using `--suppress`
   const rows: RowData[] = useMemo(() => {
     if (!spaceDataSourceViews) {
       return [];
@@ -371,9 +386,12 @@ export const SpaceResourcesList = ({
             ]
           : null;
 
-        // Some connectors, such as Slack/Discord bots, are not meant to be displayed in the list.
+        // Some connectors, such as Slack bots, are not meant to be displayed in the list.
         // These are managed separately in the Admin workspace settings page.
-        return !connectorConfig?.isHiddenAsDataSource;
+        return (
+          !connectorConfig?.isHiddenAsDataSource &&
+          !isUdayProjectDataSource(dataSourceView.dataSource)
+        );
       })
       .map((dataSourceView) => {
         const provider = dataSourceView.dataSource.connectorProvider;
@@ -381,7 +399,10 @@ export const SpaceResourcesList = ({
         const menuItems: MenuItem[] = [];
         if (isWebsiteOrFolder && canWriteInSpace) {
           menuItems.push({
-            label: "Edit",
+            label: t({
+              message: "Edit",
+              context: "menu item, edit a folder or website",
+            }),
             kind: "item",
             icon: Edit04,
             onClick: (e) => {
@@ -392,7 +413,7 @@ export const SpaceResourcesList = ({
           });
           if (isFolder) {
             menuItems.push({
-              label: "Use from API",
+              label: t`Use from API`,
               kind: "item",
               icon: Cube01,
               onClick: (e) => {
@@ -403,7 +424,7 @@ export const SpaceResourcesList = ({
             });
           }
           menuItems.push({
-            label: "Delete",
+            label: t`Delete`,
             icon: Trash01,
             kind: "item",
             variant: "warning",
@@ -441,6 +462,7 @@ export const SpaceResourcesList = ({
     canWriteInSpace,
     isFolder,
     isDark,
+    t,
   ]);
 
   // Capture configureConnection=slack query param and store intent to open modal.
@@ -604,8 +626,14 @@ export const SpaceResourcesList = ({
       <AgentDetailsSheet
         owner={owner}
         user={user}
-        agentId={assistantSId}
-        onClose={() => setAssistantSId(null)}
+        agentId={agentId}
+        onClose={() => setAgentId(null)}
+      />
+      <SkillDetailsSheet
+        owner={owner}
+        user={user}
+        skillId={skillId}
+        onClose={() => setSkillId(null)}
       />
 
       {isEmpty && (
@@ -627,7 +655,9 @@ export const SpaceResourcesList = ({
           className="dd-privacy-mask"
           data={rows}
           columns={getTableColumns(
-            setAssistantSId,
+            t,
+            setAgentId,
+            setSkillId,
             isManagedCategory,
             isWebsite,
             space,

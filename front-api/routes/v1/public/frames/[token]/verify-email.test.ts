@@ -2,21 +2,26 @@ import type { Authenticator } from "@app/lib/auth";
 import type { UserResource } from "@app/lib/resources/user_resource";
 import { FileFactory } from "@app/tests/utils/FileFactory";
 import { createResourceTest } from "@app/tests/utils/generic_resource_tests";
+import { SharingGrantFactory } from "@app/tests/utils/SharingGrantFactory";
 import type { FileShareScope } from "@app/types/files";
 import { frameContentType } from "@app/types/files";
 import { honoApp } from "@front-api/app";
 import assert from "assert";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("@app/lib/api/email", async (importOriginal) => {
-  const mod = await importOriginal<typeof import("@app/lib/api/email")>();
-  return {
-    ...mod,
-    sendEmailWithTemplate: vi.fn().mockResolvedValue({ isOk: () => true }),
-  };
-});
+vi.mock(
+  import("@app/lib/notifications/triggers/frame-sharing"),
+  async (importOriginal) => {
+    const { Ok } = await import("@app/types/shared/result");
+    return {
+      ...(await importOriginal()),
+      notifyFrameLoginCode: vi.fn().mockResolvedValue(new Ok(undefined)),
+      notifyFrameShared: vi.fn().mockResolvedValue(new Ok(undefined)),
+    };
+  }
+);
 
-import { sendEmailWithTemplate } from "@app/lib/api/email";
+import { notifyFrameLoginCode } from "@app/lib/notifications/triggers/frame-sharing";
 
 async function createFrameWithScope(
   auth: Authenticator,
@@ -45,7 +50,7 @@ describe("verify-email endpoint", () => {
   let auth: Authenticator;
 
   beforeEach(async () => {
-    vi.mocked(sendEmailWithTemplate).mockClear();
+    vi.mocked(notifyFrameLoginCode).mockClear();
 
     const resources = await createResourceTest({ role: "admin" });
     user = resources.user;
@@ -59,6 +64,34 @@ describe("verify-email endpoint", () => {
       body: JSON.stringify(body),
     });
 
+  it("sends OTP to individual domain addresses without admitting subdomains", async () => {
+    const { file, token } = await createFrameWithScope(
+      auth,
+      user,
+      "emails_only"
+    );
+    await SharingGrantFactory.create(auth, file, {
+      kind: "domain",
+      value: "example.com",
+    });
+    expect(notifyFrameLoginCode).not.toHaveBeenCalled();
+    expect(
+      (await postVerifyEmail(token, { email: "ALICE@EXAMPLE.COM" })).status
+    ).toBe(200);
+    expect(notifyFrameLoginCode).toHaveBeenCalledOnce();
+    expect(notifyFrameLoginCode).toHaveBeenCalledWith(
+      expect.objectContaining({ email: "alice@example.com" }),
+      expect.objectContaining({
+        workspaceId: auth.getNonNullableWorkspace().sId,
+      })
+    );
+    vi.mocked(notifyFrameLoginCode).mockClear();
+    expect(
+      (await postVerifyEmail(token, { email: "alice@sub.example.com" })).status
+    ).toBe(200);
+    expect(notifyFrameLoginCode).not.toHaveBeenCalled();
+  });
+
   it("returns 200 and sends email for valid email with active grant", async () => {
     const { file, token } = await createFrameWithScope(
       auth,
@@ -66,10 +99,10 @@ describe("verify-email endpoint", () => {
       "emails_only"
     );
 
-    await file.addSharingGrants(auth, { emails: ["test@example.com"] });
-
-    // Clear mock after grant creation (which fires a share notification email).
-    vi.mocked(sendEmailWithTemplate).mockClear();
+    await SharingGrantFactory.create(auth, file, {
+      kind: "email",
+      value: "test@example.com",
+    });
 
     const response = await postVerifyEmail(token, {
       email: "test@example.com",
@@ -77,7 +110,7 @@ describe("verify-email endpoint", () => {
 
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ success: true });
-    expect(vi.mocked(sendEmailWithTemplate)).toHaveBeenCalledOnce();
+    expect(vi.mocked(notifyFrameLoginCode)).toHaveBeenCalledOnce();
   });
 
   it("returns 200 but does NOT send email for email without active grant", async () => {
@@ -89,7 +122,7 @@ describe("verify-email endpoint", () => {
 
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ success: true });
-    expect(vi.mocked(sendEmailWithTemplate)).not.toHaveBeenCalled();
+    expect(vi.mocked(notifyFrameLoginCode)).not.toHaveBeenCalled();
   });
 
   it("returns 200 for invalid/unknown share token (anti-enumeration)", async () => {
@@ -100,7 +133,7 @@ describe("verify-email endpoint", () => {
 
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ success: true });
-    expect(vi.mocked(sendEmailWithTemplate)).not.toHaveBeenCalled();
+    expect(vi.mocked(notifyFrameLoginCode)).not.toHaveBeenCalled();
   });
 
   it("returns 200 for scope that does not require email verification (anti-enumeration)", async () => {
@@ -111,7 +144,7 @@ describe("verify-email endpoint", () => {
     });
 
     expect(response.status).toBe(200);
-    expect(vi.mocked(sendEmailWithTemplate)).not.toHaveBeenCalled();
+    expect(vi.mocked(notifyFrameLoginCode)).not.toHaveBeenCalled();
   });
 
   it("returns 400 for missing email in request body", async () => {
@@ -143,16 +176,16 @@ describe("verify-email endpoint", () => {
       "emails_only"
     );
 
-    await file.addSharingGrants(auth, { emails: ["test@example.com"] });
-
-    // Clear mock after grant creation (which fires a share notification email).
-    vi.mocked(sendEmailWithTemplate).mockClear();
+    await SharingGrantFactory.create(auth, file, {
+      kind: "email",
+      value: "test@example.com",
+    });
 
     const response = await postVerifyEmail(token, {
       email: "Test@Example.COM",
     });
 
     expect(response.status).toBe(200);
-    expect(vi.mocked(sendEmailWithTemplate)).toHaveBeenCalledOnce();
+    expect(vi.mocked(notifyFrameLoginCode)).toHaveBeenCalledOnce();
   });
 });

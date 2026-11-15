@@ -1,5 +1,5 @@
 /*
-import type { Logger } from "pino";
+import type { Logger } from "@app/logger/logger";
 import { Op, QueryTypes } from "sequelize";
 
 import { readFrameFileContent } from "@app/lib/api/viz/authorized_file_access";
@@ -128,7 +128,7 @@ async function resolveAuthorAuthFromConversation(
     return null;
   }
 
-  const internalAuth = await Authenticator.internalBuilderForWorkspace(
+  const internalAuth = await Authenticator.internalUserForWorkspace(
     workspace.sId
   );
   const conversation = await ConversationResource.fetchById(
@@ -188,7 +188,7 @@ async function conversationExistsForFrame(
     return true;
   }
 
-  const auth = await Authenticator.internalBuilderForWorkspace(workspace.sId);
+  const auth = await Authenticator.internalUserForWorkspace(workspace.sId);
   const conversation = await ConversationResource.fetchById(
     auth,
     conversationId,

@@ -1,20 +1,55 @@
+import {
+  type CollabSessionWriteError,
+  isCollabSessionWriteError,
+} from "@app/lib/api/collab/write_through_session";
 import config from "@app/lib/api/config";
-import type { UdayFileSystemError } from "@app/lib/api/file_system/types";
+import {
+  type DfmCommentSignatureError,
+  validateMarkdownCommentsForWrite,
+} from "@app/lib/api/documents/comment_signatures";
+import { writeFileContentThroughCollabSession } from "@app/lib/api/documents/file_api_write";
 import { UdayFileSystem } from "@app/lib/api/file_system/uday_file_system";
 import {
   convertCanonicalFileToPdf,
   deleteCanonicalFile,
   fetchLinkedFileResource,
   moveCanonicalFile,
+  readCanonicalFileContent,
   renameCanonicalFile,
   streamThumbnail,
   WRITE_CANONICAL_FILE_CONTENT_MAX_BYTES,
   WriteCanonicalFileContentError,
   writeCanonicalFileContent,
 } from "@app/lib/api/files/file_system_ops";
-import { UDAY_FILE_ID_HEADER } from "@app/types/files";
+import {
+  type FolderArchivePlanError,
+  isFolderArchiveError,
+  planFolderArchive,
+  streamFolderArchive,
+} from "@app/lib/api/files/folder_archive";
+import {
+  extractArchiveToFolder,
+  type FolderExtractError,
+  isFolderExtractError,
+  MAX_ARCHIVE_UPLOAD_SIZE_BYTES,
+} from "@app/lib/api/files/folder_extract";
+import { requestUdayProjectIncrementalSyncForScopedPath } from "@app/lib/api/projects/request_incremental_sync";
+import type { PostExtractArchiveResponseBody } from "@app/types/api/file_system/types";
+import type { APIErrorWithContentfulStatusCode } from "@app/types/error";
+import type { UdayFileSystemError } from "@app/types/file_system";
+import {
+  FileRevisionSchema,
+  UDAY_FILE_CAN_WRITE_HEADER,
+  UDAY_FILE_CONTENT_TYPE_HEADER,
+  UDAY_FILE_ID_HEADER,
+  UDAY_FILE_REVISION_HEADER,
+} from "@app/types/files";
 import { assertNever } from "@app/types/shared/utils/assert_never";
 import { readableToReadableStream } from "@app/types/shared/utils/streams";
+import {
+  contentDispositionAttachment,
+  isContentTypeSafeToDisplay,
+} from "@front-api/lib/file_serving";
 import type { WorkspaceAwareCtx } from "@front-api/middlewares/ctx";
 import { workspaceApp } from "@front-api/middlewares/ctx";
 import { apiError } from "@front-api/middlewares/utils";
@@ -24,6 +59,10 @@ import { bodyLimit as honoBodyLimit } from "hono/body-limit";
 import path from "path";
 import { z } from "zod";
 import { fromError } from "zod-validation-error";
+
+const RevisionHeaderSchema = z.object({
+  "x-uday-if-revision-match": FileRevisionSchema.optional(),
+});
 
 const ParamsSchema = z.object({
   canonicalPath: z.string(),
@@ -38,8 +77,19 @@ const ParamsSchema = z.object({
  *   HEAD   /api/w/:wId/files/path/{...canonicalPath}                    metadata only
  *   PATCH  /api/w/:wId/files/path/{...canonicalPath}  { action:"rename", fileName }
  *   PATCH  /api/w/:wId/files/path/{...canonicalPath}  { action:"move",   dest }
- *   PUT    /api/w/:wId/files/path/{...canonicalPath}                    replace text content
+ *   POST   /api/w/:wId/files/path/{...canonicalPath}?action=extract    expand a ZIP into the folder
+ *   PUT    /api/w/:wId/files/path/{...canonicalPath}                    replace text or JSON content, optional X-Uday-If-Revision-Match
  *   DELETE /api/w/:wId/files/path/{...canonicalPath}
+ *
+ * Raw GCS reads return X-Uday-File-Revision for exactly the streamed bytes. PUT accepts
+ * that revision in X-Uday-If-Revision-Match and returns 412 on a revision mismatch.
+ * Successful GCS writes return their new X-Uday-File-Revision. Revisions are unquoted
+ * positive generation strings, independent of HTTP ETags. Backends without revision
+ * support reject conditional writes.
+ * GET and HEAD expose current mount write permission in X-Uday-File-Can-Write.
+ * A PUT of a Markdown file bringing a comment the server did not sign for the caller is refused.
+ * While a live session holds a Markdown file, a PUT goes through the session instead of the file
+ * and returns no revision; one with X-Uday-If-Revision-Match returns 412.
  */
 const app = workspaceApp();
 
@@ -70,7 +120,7 @@ function putContentTooLargeError(ctx: Context) {
   return apiError(ctx, {
     status_code: 413,
     api_error: {
-      type: "invalid_request_error",
+      type: "file_too_large",
       message: `Content exceeds the ${WRITE_CANONICAL_FILE_CONTENT_MAX_BYTES / 1024} KB limit.`,
     },
   });
@@ -84,9 +134,10 @@ const putBodyLimit = honoBodyLimit({
 /** Resolve and validate the canonical path from the URL, returning an error response if invalid. */
 async function resolveFs(
   ctx: Context<WorkspaceAwareCtx>,
-  canonicalPath: string
+  canonicalPath: string,
+  { allowMountRoot = false }: { allowMountRoot?: boolean } = {}
 ) {
-  if (!canonicalPath || !canonicalPath.includes("/")) {
+  if (!canonicalPath || (!allowMountRoot && !canonicalPath.includes("/"))) {
     return {
       fs: null,
       err: apiError(ctx, {
@@ -108,6 +159,84 @@ async function resolveFs(
   }
 
   return { fs: fsResult.value, err: null };
+}
+
+function mapFolderArchiveError(
+  error: FolderArchivePlanError
+): APIErrorWithContentfulStatusCode {
+  if (!isFolderArchiveError(error)) {
+    return mapUdayFsError(error);
+  }
+
+  const { code } = error;
+  switch (code) {
+    case "not_found":
+      return {
+        status_code: 404,
+        api_error: { type: "file_not_found", message: error.message },
+      };
+
+    case "not_directory":
+      return {
+        status_code: 400,
+        api_error: { type: "folder_required", message: error.message },
+      };
+
+    case "too_many_entries":
+    case "too_large":
+      return {
+        status_code: 413,
+        api_error: {
+          type: "folder_too_large_to_download",
+          message: error.message,
+        },
+      };
+
+    case "internal":
+      return {
+        status_code: 500,
+        api_error: { type: "internal_server_error", message: error.message },
+      };
+
+    default:
+      return assertNever(code);
+  }
+}
+
+async function handleFolderArchiveRequest(
+  ctx: Context<WorkspaceAwareCtx>,
+  canonicalPath: string,
+  { headOnly }: { headOnly: boolean }
+) {
+  const { fs: udayFs, err } = await resolveFs(ctx, canonicalPath, {
+    allowMountRoot: true,
+  });
+  if (err) {
+    return err;
+  }
+
+  const planResult = await planFolderArchive(udayFs, canonicalPath);
+  if (planResult.isErr()) {
+    return apiError(ctx, mapFolderArchiveError(planResult.error));
+  }
+
+  const headers = {
+    "Content-Type": "application/zip",
+    "Content-Disposition": contentDispositionAttachment(
+      planResult.value.archiveFileName
+    ),
+    "Cache-Control": "private, no-store",
+    "X-Content-Type-Options": "nosniff",
+  };
+
+  if (headOnly) {
+    return new Response(null, { status: 200, headers });
+  }
+
+  return new Response(streamFolderArchive(udayFs, planResult.value), {
+    status: 200,
+    headers,
+  });
 }
 
 async function handleHeadRequest(
@@ -139,9 +268,14 @@ async function handleHeadRequest(
   const headers: Record<string, string> = {
     "Content-Type": statResult.value.contentType,
     "Content-Length": String(statResult.value.sizeBytes),
+    [UDAY_FILE_CAN_WRITE_HEADER]: String(
+      udayFs.checkWriteAccess(canonicalPath).isOk()
+    ),
+    "X-Content-Type-Options": "nosniff",
   };
   if (linkedFileResource) {
     headers[UDAY_FILE_ID_HEADER] = linkedFileResource.sId;
+    headers[UDAY_FILE_CONTENT_TYPE_HEADER] = linkedFileResource.contentType;
   }
 
   return new Response(null, {
@@ -153,8 +287,15 @@ async function handleHeadRequest(
 /** @ignoreswagger */
 app.get("/:canonicalPath{.+}", validate("param", ParamsSchema), async (ctx) => {
   const { canonicalPath } = ctx.req.valid("param");
+  const archive = ctx.req.query("archive");
 
   // Hono dispatches HEAD requests through the matching GET route.
+  if (archive === "zip") {
+    return handleFolderArchiveRequest(ctx, canonicalPath, {
+      headOnly: ctx.req.method === "HEAD",
+    });
+  }
+
   if (ctx.req.method === "HEAD") {
     return handleHeadRequest(ctx, canonicalPath);
   }
@@ -200,13 +341,13 @@ app.get("/:canonicalPath{.+}", validate("param", ParamsSchema), async (ctx) => {
         case "too_large":
           return apiError(ctx, {
             status_code: 413,
-            api_error: { type: "invalid_request_error", message: e.message },
+            api_error: { type: "file_too_large", message: e.message },
           });
 
         case "unsupported_type":
           return apiError(ctx, {
             status_code: 400,
-            api_error: { type: "invalid_request_error", message: e.message },
+            api_error: { type: "file_type_not_supported", message: e.message },
           });
 
         case "conversion_failed":
@@ -233,6 +374,7 @@ app.get("/:canonicalPath{.+}", validate("param", ParamsSchema), async (ctx) => {
         "Content-Disposition": `inline; filename="${asciiFallback}"; filename*=UTF-8''${encodedName}`,
         "Content-Length": String(pdfBuffer.length),
         "Cache-Control": "private, max-age=3600",
+        "X-Content-Type-Options": "nosniff",
       },
     });
   }
@@ -251,7 +393,7 @@ app.get("/:canonicalPath{.+}", validate("param", ParamsSchema), async (ctx) => {
         case "not_image":
           return apiError(ctx, {
             status_code: 400,
-            api_error: { type: "invalid_request_error", message: e.message },
+            api_error: { type: "file_type_not_supported", message: e.message },
           });
         case "internal":
           return apiError(ctx, {
@@ -264,30 +406,24 @@ app.get("/:canonicalPath{.+}", validate("param", ParamsSchema), async (ctx) => {
     }
 
     const { stream, contentType } = thumbResult.value;
+    const thumbHeaders: Record<string, string> = {
+      "Content-Type": contentType,
+      "Cache-Control": "private, max-age=3600",
+      "X-Content-Type-Options": "nosniff",
+    };
+    if (!isContentTypeSafeToDisplay(contentType)) {
+      const fileName = path.posix.basename(canonicalPath);
+      thumbHeaders["Content-Disposition"] =
+        contentDispositionAttachment(fileName);
+    }
     return new Response(readableToReadableStream(stream), {
       status: 200,
-      headers: {
-        "Content-Type": contentType,
-        "Cache-Control": "private, max-age=3600",
-      },
+      headers: thumbHeaders,
     });
   }
 
   // Normal inline or attachment stream.
-  const statResult = await udayFs.stat(canonicalPath);
-  if (statResult.isErr()) {
-    return apiError(ctx, mapUdayFsError(statResult.error));
-  }
-  if (!statResult.value) {
-    return apiError(ctx, {
-      status_code: 404,
-      api_error: { type: "file_not_found", message: "File not found." },
-    });
-  }
-
-  const { contentType } = statResult.value;
-
-  const readResult = await udayFs.read(canonicalPath);
+  const readResult = await readCanonicalFileContent(udayFs, canonicalPath);
   if (readResult.isErr()) {
     return apiError(ctx, mapUdayFsError(readResult.error));
   }
@@ -297,19 +433,30 @@ app.get("/:canonicalPath{.+}", validate("param", ParamsSchema), async (ctx) => {
       api_error: { type: "file_not_found", message: "File not found." },
     });
   }
+  const { contentType, stream, revision } = readResult.value;
 
-  const headers: Record<string, string> = { "Content-Type": contentType };
-
-  // ?download=1 sets Content-Disposition: attachment.
-  if (download && download !== "0") {
-    const fileName = path.posix.basename(canonicalPath);
-    headers["Content-Disposition"] =
-      `attachment; filename="${encodeURIComponent(fileName)}"`;
+  const headers: Record<string, string> = {
+    "Content-Type": contentType,
+    "X-Content-Type-Options": "nosniff",
+    [UDAY_FILE_CAN_WRITE_HEADER]: String(
+      udayFs.checkWriteAccess(canonicalPath).isOk()
+    ),
+  };
+  if (revision !== undefined) {
+    headers[UDAY_FILE_REVISION_HEADER] = revision;
+    headers["Cache-Control"] = "private, no-cache";
   }
 
-  const nodeStream = readResult.value;
+  // Unsafe content types and ?download=1 must always be served as attachments.
+  if (
+    !isContentTypeSafeToDisplay(contentType) ||
+    (download && download !== "0")
+  ) {
+    const fileName = path.posix.basename(canonicalPath);
+    headers["Content-Disposition"] = contentDispositionAttachment(fileName);
+  }
 
-  return new Response(readableToReadableStream(nodeStream), {
+  return new Response(readableToReadableStream(stream), {
     status: 200,
     headers,
   });
@@ -390,11 +537,215 @@ app.patch(
   }
 );
 
+function archiveTooLargeError(ctx: Context) {
+  return apiError(ctx, {
+    status_code: 413,
+    api_error: {
+      type: "archive_too_large",
+      message: `Archive exceeds the ${MAX_ARCHIVE_UPLOAD_SIZE_BYTES / (1024 * 1024)} MB upload limit.`,
+    },
+  });
+}
+
+const extractBodyLimit = honoBodyLimit({
+  maxSize: MAX_ARCHIVE_UPLOAD_SIZE_BYTES,
+  onError: archiveTooLargeError,
+});
+
+function mapFolderExtractError(
+  error: FolderExtractError
+): APIErrorWithContentfulStatusCode {
+  const { code } = error;
+  switch (code) {
+    case "invalid_archive":
+    case "unsafe_entry_path":
+      return {
+        status_code: 400,
+        api_error: { type: "archive_invalid", message: error.message },
+      };
+
+    case "too_many_entries":
+    case "too_large":
+      return {
+        status_code: 413,
+        api_error: { type: "archive_too_large", message: error.message },
+      };
+
+    default:
+      return assertNever(code);
+  }
+}
+
+function mapMarkdownCheckError(
+  error: DfmCommentSignatureError
+): APIErrorWithContentfulStatusCode {
+  const { code } = error;
+  switch (code) {
+    case "unreadable_file":
+      return {
+        status_code: 500,
+        api_error: { type: "internal_server_error", message: error.message },
+      };
+
+    case "file_too_large":
+      return {
+        status_code: 413,
+        api_error: { type: "file_too_large", message: error.message },
+      };
+
+    case "unsupported_content_type":
+      return {
+        status_code: 400,
+        api_error: { type: "file_type_not_supported", message: error.message },
+      };
+
+    case "not_available":
+      return {
+        status_code: 400,
+        api_error: { type: "feature_not_enabled", message: error.message },
+      };
+
+    case "unavailable_file":
+      return {
+        status_code: 400,
+        api_error: { type: "file_not_found", message: error.message },
+      };
+
+    case "invalid_position":
+      return {
+        status_code: 400,
+        api_error: { type: "invalid_request_error", message: error.message },
+      };
+
+    case "unwritable_message":
+      return {
+        status_code: 400,
+        api_error: { type: "comment_unwritable", message: error.message },
+      };
+
+    case "foreign_message":
+    case "unsigned_message":
+    case "altered_message":
+    case "moved_message":
+      return {
+        status_code: 400,
+        api_error: { type: "file_comments_changed", message: error.message },
+      };
+
+    default:
+      return assertNever(code);
+  }
+}
+
+function mapCollabWriteError(
+  error: CollabSessionWriteError
+): APIErrorWithContentfulStatusCode {
+  const { code } = error;
+  switch (code) {
+    case "read_only":
+      return {
+        status_code: 403,
+        api_error: { type: "file_read_only", message: error.message },
+      };
+
+    case "refused":
+      return {
+        status_code: 400,
+        api_error: {
+          type: "collab_session_write_refused",
+          message: error.message,
+        },
+      };
+
+    case "conflict":
+      return {
+        status_code: 412,
+        api_error: { type: "collab_session_conflict", message: error.message },
+      };
+
+    case "unavailable":
+      return {
+        status_code: 503,
+        api_error: { type: "service_unavailable", message: error.message },
+      };
+
+    default:
+      return assertNever(code);
+  }
+}
+
+/** @ignoreswagger */
+app.post(
+  "/:canonicalPath{.+}",
+  extractBodyLimit,
+  validate("param", ParamsSchema),
+  async (ctx) => {
+    const auth = ctx.get("auth");
+    const { canonicalPath } = ctx.req.valid("param");
+
+    if (ctx.req.query("action") !== "extract") {
+      return apiError(ctx, {
+        status_code: 400,
+        api_error: {
+          type: "invalid_request_error",
+          message: "Unsupported action: expected `?action=extract`.",
+        },
+      });
+    }
+
+    // The destination is a folder, so a bare mount root is a valid target.
+    const { fs: udayFs, err } = await resolveFs(ctx, canonicalPath, {
+      allowMountRoot: true,
+    });
+    if (err) {
+      return err;
+    }
+
+    let archiveBuffer: ArrayBuffer;
+    try {
+      archiveBuffer = await ctx.req.arrayBuffer();
+    } catch (err) {
+      if (isBodyLimitError(err)) {
+        return archiveTooLargeError(ctx);
+      }
+      return apiError(ctx, {
+        status_code: 400,
+        api_error: {
+          type: "invalid_request_error",
+          message: "Failed to read request body.",
+        },
+      });
+    }
+
+    const extractResult = await extractArchiveToFolder(
+      udayFs,
+      canonicalPath,
+      Buffer.from(archiveBuffer)
+    );
+    if (extractResult.isErr()) {
+      const error = extractResult.error;
+      return apiError(
+        ctx,
+        isFolderExtractError(error)
+          ? mapFolderExtractError(error)
+          : mapUdayFsError(error)
+      );
+    }
+
+    requestUdayProjectIncrementalSyncForScopedPath(auth, canonicalPath);
+
+    const body: PostExtractArchiveResponseBody = extractResult.value;
+
+    return ctx.json(body);
+  }
+);
+
 /** @ignoreswagger */
 app.put(
   "/:canonicalPath{.+}",
   putBodyLimit,
   validate("param", ParamsSchema),
+  validate("header", RevisionHeaderSchema),
   async (ctx) => {
     const auth = ctx.get("auth");
     const { canonicalPath } = ctx.req.valid("param");
@@ -434,12 +785,53 @@ app.put(
       return putContentTooLargeError(ctx);
     }
 
+    const content = new Uint8Array(contentBuffer);
+    const ifRevisionMatch = ctx.req.valid("header")["x-uday-if-revision-match"];
+
+    const live = await writeFileContentThroughCollabSession(
+      auth,
+      udayFs,
+      canonicalPath,
+      {
+        content,
+        requestContentType: ctx.req.header("content-type") ?? undefined,
+        ifRevisionMatch,
+      }
+    );
+    if (live.isErr()) {
+      return apiError(
+        ctx,
+        isCollabSessionWriteError(live.error)
+          ? mapCollabWriteError(live.error)
+          : mapMarkdownCheckError(live.error)
+      );
+    }
+    if (live.value.kind === "written") {
+      return new Response(null, { status: 200 });
+    }
+
+    // Only Markdown in a co_edition workspace has its comments checked; any other write possibly
+    // gets a revision binding it to what was checked.
+    const markdownCheck = await validateMarkdownCommentsForWrite(
+      auth,
+      udayFs,
+      canonicalPath,
+      content,
+      ctx.req.header("content-type") ?? undefined
+    );
+    if (markdownCheck.isErr()) {
+      return apiError(ctx, mapMarkdownCheckError(markdownCheck.error));
+    }
+    const { revision: checkedRevision } = markdownCheck.value;
+
+    // A Markdown write is conditional on the revision its comments were validated against.
     const writeResult = await writeCanonicalFileContent(
       auth,
       udayFs,
       canonicalPath,
-      new Uint8Array(contentBuffer),
-      ctx.req.header("content-type") ?? undefined
+      content,
+      ctx.req.header("content-type") ?? undefined,
+      ifRevisionMatch ?? checkedRevision
     );
 
     if (writeResult.isErr()) {
@@ -451,7 +843,23 @@ app.put(
             return apiError(ctx, {
               status_code: 413,
               api_error: {
-                type: "invalid_request_error",
+                type: "file_too_large",
+                message: error.message,
+              },
+            });
+          case "revision_conflict":
+            return apiError(ctx, {
+              status_code: 412,
+              api_error: {
+                type: "file_revision_conflict",
+                message: error.message,
+              },
+            });
+          case "revision_not_supported":
+            return apiError(ctx, {
+              status_code: 400,
+              api_error: {
+                type: "file_revision_not_supported",
                 message: error.message,
               },
             });
@@ -459,7 +867,7 @@ app.put(
             return apiError(ctx, {
               status_code: 400,
               api_error: {
-                type: "invalid_request_error",
+                type: "file_type_not_supported",
                 message: error.message,
               },
             });
@@ -472,6 +880,10 @@ app.put(
 
     return new Response(null, {
       status: writeResult.value.created ? 201 : 200,
+      headers:
+        writeResult.value.revision !== undefined
+          ? { [UDAY_FILE_REVISION_HEADER]: writeResult.value.revision }
+          : undefined,
     });
   }
 );
@@ -492,46 +904,56 @@ app.delete(
       return apiError(ctx, mapUdayFsError(deleteResult.error));
     }
 
+    requestUdayProjectIncrementalSyncForScopedPath(auth, canonicalPath);
+
     return new Response(null, { status: 204 });
   }
 );
 
-function mapUdayFsError(err: UdayFileSystemError) {
+function mapUdayFsError(
+  err: UdayFileSystemError
+): APIErrorWithContentfulStatusCode {
   switch (err.code) {
     case "not_found":
       return {
         status_code: 404,
         api_error: { type: "file_not_found", message: err.message },
-      } as const;
+      };
 
     case "unauthorized":
       return {
         status_code: 403,
         api_error: { type: "workspace_auth_error", message: err.message },
-      } as const;
+      };
 
     case "invalid_path":
     case "legacy_path":
       return {
         status_code: 400,
         api_error: { type: "invalid_request_error", message: err.message },
-      } as const;
+      };
 
     case "already_exists":
       return {
         status_code: 409,
-        api_error: { type: "invalid_request_error", message: err.message },
-      } as const;
+        api_error: { type: "file_already_exists", message: err.message },
+      };
+
+    case "frame_manifest_move":
+      return {
+        status_code: 400,
+        api_error: { type: "frame_manifest_not_movable", message: err.message },
+      };
 
     case "too_many_mounts":
     case "internal":
       return {
         status_code: 500,
         api_error: { type: "internal_server_error", message: err.message },
-      } as const;
+      };
 
     default:
-      assertNever(err.code);
+      return assertNever(err.code);
   }
 }
 

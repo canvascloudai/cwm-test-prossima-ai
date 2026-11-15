@@ -22,12 +22,15 @@ import {
 } from "@app/temporal/triggers/wakeup_client";
 import type { AgentLoopExecutionData } from "@app/types/assistant/agent_run";
 import type { ConversationWithoutContentType } from "@app/types/assistant/conversation";
+import type {
+  UserWakeUpType,
+  WakeUpScheduleConfig,
+  WakeUpStatus,
+  WakeUpType,
+} from "@app/types/assistant/wakeups";
 import {
   ACTIVE_WAKE_UP_STATUSES,
   isActiveWakeUp,
-  type WakeUpScheduleConfig,
-  type WakeUpStatus,
-  type WakeUpType,
 } from "@app/types/assistant/wakeups";
 import type { APIErrorWithContentfulStatusCode } from "@app/types/error";
 import type { ModelId } from "@app/types/shared/model_id";
@@ -75,10 +78,8 @@ function isWakeUpCronTooFrequent(cron: string): boolean {
   return true;
 }
 
-// eslint-disable-next-line @typescript-eslint/no-unsafe-declaration-merging
 export interface WakeUpResource extends ReadonlyAttributesType<WakeUpModel> {}
 
-// eslint-disable-next-line @typescript-eslint/no-unsafe-declaration-merging
 export class WakeUpResource extends BaseResource<WakeUpModel> {
   static model: ModelStaticWorkspaceAware<WakeUpModel> = WakeUpModel;
   user: UserResource;
@@ -338,6 +339,28 @@ export class WakeUpResource extends BaseResource<WakeUpModel> {
     });
   }
 
+  /**
+   * @cc [owner:fabiencelier,label:backend] user-owned-wake-ups-only
+   * The returned wake-ups MUST only be the ones owned by `user` in the current workspace and, when
+   * `status` is given, in one of those statuses.
+   */
+  static async listByUser(
+    auth: Authenticator,
+    user: UserResource | UserType,
+    { status }: { status?: WakeUpStatus | WakeUpStatus[] } = {}
+  ): Promise<WakeUpResource[]> {
+    return this.baseFetch(auth, {
+      where: {
+        userId: user.id,
+        ...(status !== undefined ? { status } : {}),
+      },
+      order: [
+        ["createdAt", "DESC"],
+        ["id", "DESC"],
+      ],
+    });
+  }
+
   static async listByAgentConfigurationId(
     auth: Authenticator,
     agentConfigurationId: string,
@@ -355,11 +378,37 @@ export class WakeUpResource extends BaseResource<WakeUpModel> {
     });
   }
 
+  static async listByAgentConfigurationIds(
+    auth: Authenticator,
+    agentConfigurationIds: string[],
+    { status }: { status?: WakeUpStatus | WakeUpStatus[] } = {}
+  ): Promise<WakeUpResource[]> {
+    if (agentConfigurationIds.length === 0) {
+      return [];
+    }
+
+    return this.baseFetch(auth, {
+      where: {
+        agentConfigurationId: agentConfigurationIds,
+        ...(status !== undefined ? { status } : {}),
+      },
+      order: [
+        ["createdAt", "ASC"],
+        ["id", "ASC"],
+      ],
+    });
+  }
+
   /**
-   * Checks whether the caller can post or edit user messages in a conversation that has active
+   * Checks whether the caller can add or edit user content in a conversation that has active
    * wake-ups. Rejects when any active (scheduled) wake-up is owned by a user other than the current
-   * one (his keeps the agent running under the owner's auth from being steered by another user
+   * one (this keeps the agent running under the owner's auth from being steered by another user
    * before the wake-up fires).
+   */
+  /**
+   * @cc [owner:avervaet,label:security] guards-messages-and-content-fragments
+   * Posting or editing a user message, and posting a content fragment, in a conversation MUST
+   * pass this check before the message or fragment is created.
    */
   static async canUserInteract(
     auth: Authenticator,
@@ -379,11 +428,11 @@ export class WakeUpResource extends BaseResource<WakeUpModel> {
     return new Err({
       status_code: 409,
       api_error: {
-        type: "invalid_request_error",
+        type: "conversation_locked",
         message:
           "This conversation has an active wake-up owned by another user. " +
-          "Only the wake-up owner can post or edit messages until the " +
-          "wake-up fires or is cancelled.",
+          "Only the wake-up owner can post messages, edit them or attach " +
+          "content until the wake-up fires or is cancelled.",
       },
     });
   }
@@ -399,7 +448,7 @@ export class WakeUpResource extends BaseResource<WakeUpModel> {
     workspaceId: string;
     wakeUpId: string;
   }): Promise<Result<{ auth: Authenticator; wakeUp: WakeUpResource }, Error>> {
-    let auth = await Authenticator.internalBuilderForWorkspace(workspaceId);
+    let auth = await Authenticator.internalUserForWorkspace(workspaceId);
     const wakeUp = await WakeUpResource.fetchById(auth, wakeUpId);
 
     if (!wakeUp) {
@@ -791,6 +840,39 @@ export class WakeUpResource extends BaseResource<WakeUpModel> {
       fireCount: this.fireCount,
       maxFires: this.maxFires(),
       user: this.user.toJSON(),
+    };
+  }
+
+  /**
+   * @cc [owner:fabiencelier,label:security] no-model-ids-for-owner
+   * The returned object MUST NOT carry any numeric database identifier, neither the wake-up's own
+   * `id` nor one nested in a serialized user: it is served to browser clients, which address
+   * wake-ups by `sId` only.
+   */
+  toUserListJSON(): UserWakeUpType {
+    // Listing a user their own wake-ups: `user` would repeat the caller on every row, and `id` is
+    // a ModelId that must not leave the server. Fields are picked explicitly so adding one to
+    // `WakeUpType` is a deliberate decision here too.
+    const {
+      sId,
+      createdAt,
+      agentConfigurationId,
+      scheduleConfig,
+      reason,
+      status,
+      fireCount,
+      maxFires,
+    } = this.toJSON();
+
+    return {
+      sId,
+      createdAt,
+      agentConfigurationId,
+      scheduleConfig,
+      reason,
+      status,
+      fireCount,
+      maxFires,
     };
   }
 

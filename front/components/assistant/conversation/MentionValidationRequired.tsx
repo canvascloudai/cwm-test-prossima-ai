@@ -5,26 +5,24 @@ import { useAuth } from "@app/lib/auth/AuthContext";
 import { useMentionValidation } from "@app/lib/swr/mentions";
 import type {
   ConversationWithoutContentType,
-  RichMentionWithStatus,
+  RichMentionRequiringValidation,
 } from "@app/types/assistant/conversation";
+import { assertNever } from "@app/types/shared/utils/assert_never";
 import type { LightWorkspaceType, UserType } from "@app/types/user";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   ActionCardBlock,
   Avatar,
   Button,
   MessageChatSquare,
 } from "@uday-tt/sparkle";
+import type { ReactNode } from "react";
 import { useMemo, useState } from "react";
 
 interface MentionValidationRequiredProps {
   triggeringUser: UserType | null;
   owner: LightWorkspaceType;
-  mention: Extract<
-    RichMentionWithStatus,
-    {
-      status: "pending_conversation_access" | "pending_project_membership";
-    }
-  >;
+  mention: RichMentionRequiringValidation;
   conversation: ConversationWithoutContentType;
   message: VirtuosoMessage;
 }
@@ -36,15 +34,15 @@ export function MentionValidationRequired({
   conversation,
   message,
 }: MentionValidationRequiredProps) {
+  const { t } = useLingui();
   const { user } = useAuth();
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const isProjectMembership = mention.status === "pending_project_membership";
 
   const { validateMention } = useMentionValidation({
     workspaceId: owner.sId,
     conversationId: conversation.sId,
     messageId: message.sId,
-    isProjectConversation: isProjectMembership,
+    isProjectConversation: mention.status === "pending_project_membership",
   });
 
   const canCurrentUserRespond = useMemo(
@@ -74,47 +72,112 @@ export function MentionValidationRequired({
     }
   };
 
-  if (!canCurrentUserRespond) {
+  if (!canCurrentUserRespond || mention.dismissed) {
     return null;
   }
 
-  const title = isProjectMembership
-    ? `Add ${mention.label} to this Pod?`
-    : `Invite ${mention.label} to this conversation?`;
+  const { status } = mention;
+  const mentionLabel = mention.label;
 
-  const description = isAgentMessageWithStreaming(message) ? (
-    <>
-      <span className="font-semibold">@{message.configuration.name}</span>{" "}
-      mentioned <span className="font-semibold">{mention.label}</span>.
-      {isProjectMembership
-        ? " Do you want to add them to this Pod?"
-        : " Do you want to invite them? They'll see the full history and be able to reply."}
-    </>
-  ) : isProjectMembership ? (
-    "They'll have access to all Pod conversations."
-  ) : (
-    "They'll see the full history and be able to reply."
-  );
+  let title: string;
+  switch (status) {
+    case "agent_restricted_by_space_usage":
+      title = t`Run ${mentionLabel} in this Pod conversation?`;
+      break;
+    case "pending_project_membership":
+      title = t`Add ${mentionLabel} to this Pod?`;
+      break;
+    case "pending_conversation_access":
+      title = t`Invite ${mentionLabel} to this conversation?`;
+      break;
+    default:
+      assertNever(status);
+  }
+
+  let description: ReactNode;
+  switch (status) {
+    case "agent_restricted_by_space_usage":
+      description = (
+        <Trans>
+          <span className="font-semibold">{mentionLabel}</span> uses at least
+          one private space. If you run it here, its outputs will be visible to
+          Pod members who may not have access to those spaces.
+        </Trans>
+      );
+      break;
+    case "pending_project_membership":
+      if (isAgentMessageWithStreaming(message)) {
+        const agentName = message.configuration.name;
+        description = (
+          <Trans>
+            <span className="font-semibold">{agentName}</span> mentioned{" "}
+            <span className="font-semibold">{mentionLabel}</span>. Do you want
+            to add them to this Pod?
+          </Trans>
+        );
+      } else {
+        description = t`They'll have access to all Pod conversations.`;
+      }
+      break;
+    case "pending_conversation_access":
+      if (isAgentMessageWithStreaming(message)) {
+        const agentName = message.configuration.name;
+        description = (
+          <Trans>
+            <span className="font-semibold">{agentName}</span> mentioned{" "}
+            <span className="font-semibold">{mentionLabel}</span>. Do you want
+            to invite them? They'll see the full history and be able to reply.
+          </Trans>
+        );
+      } else {
+        description = t`They'll see the full history and be able to reply.`;
+      }
+      break;
+    default:
+      assertNever(status);
+  }
+
+  let approveLabel: string;
+  switch (status) {
+    case "agent_restricted_by_space_usage":
+      approveLabel = t`Run agent`;
+      break;
+    case "pending_project_membership":
+      approveLabel = t`Add to Pod`;
+      break;
+    case "pending_conversation_access":
+      approveLabel = t({ message: "Invite", context: "button label" });
+      break;
+    default:
+      assertNever(status);
+  }
+
+  const visual =
+    mention.type === "agent" ? (
+      <Avatar visual={mention.pictureUrl} size="sm" />
+    ) : (
+      <Avatar icon={MessageChatSquare} size="sm" />
+    );
 
   return (
     <div className="my-3">
       <ActionCardBlock
         title={title}
-        visual={<Avatar icon={MessageChatSquare} size="sm" />}
+        visual={visual}
         description={description}
         actions={
           <div className="flex flex-wrap justify-end gap-2">
             <Button
               variant="outline"
               size="sm"
-              label="Decline"
+              label={t`Decline`}
               disabled={isSubmitting}
               onClick={handleReject}
             />
             <Button
               variant="highlight"
               size="sm"
-              label={isProjectMembership ? "Add to Pod" : "Invite"}
+              label={approveLabel}
               disabled={isSubmitting}
               isLoading={isSubmitting}
               onClick={handleApprove}

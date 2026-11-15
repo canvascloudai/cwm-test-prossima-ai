@@ -1,15 +1,20 @@
 import { InputBarSlashSuggestionDropdown } from "@app/components/editor/extensions/input_bar/InputBarSlashSuggestionDropdown";
-import type { InputBarSlashCommand } from "@app/components/editor/extensions/input_bar/InputBarSlashSuggestionTypes";
+import type { InputBarSlashMenuRefs } from "@app/components/editor/extensions/input_bar/InputBarSlashSuggestionTypes";
 import type { SlashCommand } from "@app/components/editor/extensions/shared/slash_suggestion/SlashCommandDropdown";
 import { createSlashSuggestionExtension } from "@app/components/editor/extensions/shared/slash_suggestion/SlashSuggestionExtension";
 import {
   clearSlashSubMenuStack,
   createSlashMenuNavigationStorage,
+  getActiveSlashSubMenuFrame,
   handleSlashSubMenuCommand,
+  SLASH_MENU_QUERY_PLACEHOLDER,
+  SLASH_MENU_QUERY_PLACEHOLDER_CLASS_NAME,
+  SLASH_MENU_TRIGGER_CLASS_NAME,
 } from "@app/components/editor/extensions/shared/slash_suggestion/slashMenuNavigation";
 import { isAllowedSlashQuery } from "@app/components/editor/extensions/shared/slash_suggestion/slashSuggestionUtils";
-import type { DataSourceViewContentNode } from "@app/types/data_source_view";
+import { i18n } from "@app/lib/i18n/i18n";
 import type { WorkspaceType } from "@app/types/user";
+import type { MessageDescriptor } from "@lingui/core";
 import { PluginKey } from "@tiptap/pm/state";
 import type { RefObject } from "react";
 
@@ -23,22 +28,12 @@ interface InputBarSlashSuggestionStorage {
   menuStack: ReturnType<typeof createSlashMenuNavigationStorage>["menuStack"];
 }
 
-export interface InputBarSlashSuggestionExtensionOptions {
-  attachedNodesRef: RefObject<DataSourceViewContentNode[]>;
-  conversationIdRef?: RefObject<string | null>;
+type InputBarSlashSuggestionExtensionOptions = InputBarSlashMenuRefs & {
   enabledRef: RefObject<boolean>;
-  includeAttachKnowledgeRef: RefObject<boolean>;
   onActiveChangeRef?: RefObject<((active: boolean) => void) | undefined>;
-  onDetailsRef?: RefObject<((item: SlashCommand) => void) | undefined>;
-  onNodeSelectRef: RefObject<
-    ((node: DataSourceViewContentNode) => void) | undefined
-  >;
-  onSelectRef: RefObject<((item: SlashCommand) => void) | undefined>;
   owner?: WorkspaceType;
-  selectedMCPServerViewIdsRef: RefObject<Set<string>>;
-  slashCommandsRef: RefObject<InputBarSlashCommand[]>;
-  spaceIdRef: RefObject<string | null | undefined>;
-}
+  t: (descriptor: MessageDescriptor) => string;
+};
 
 export const InputBarSlashSuggestionExtension = createSlashSuggestionExtension<
   InputBarSlashSuggestionExtensionOptions,
@@ -56,17 +51,20 @@ export const InputBarSlashSuggestionExtension = createSlashSuggestionExtension<
     ...createSlashMenuNavigationStorage(),
   }),
   defaultOptions: {
-    attachedNodesRef: { current: [] },
     owner: undefined,
     conversationIdRef: { current: null },
     enabledRef: { current: false },
     includeAttachKnowledgeRef: { current: false },
+    includePickModelRef: { current: false },
+    includeSelectSpacesRef: { current: false },
+    onModelSelectRef: { current: undefined },
     onNodeSelectRef: { current: undefined },
     onSelectRef: { current: undefined },
     onDetailsRef: { current: undefined },
-    selectedMCPServerViewIdsRef: { current: new Set<string>() },
     slashCommandsRef: { current: [] },
+    slashMenuModeRef: { current: "commands" },
     spaceIdRef: { current: null },
+    t: (descriptor) => i18n._(descriptor),
   },
   allow: ({ editor, state, range, isActive, options, storage }) =>
     Boolean(options.owner) &&
@@ -74,7 +72,11 @@ export const InputBarSlashSuggestionExtension = createSlashSuggestionExtension<
     storage.hasBeenFocused &&
     (editor.isFocused || isActive) &&
     storage.dismissedTriggerStart !== range.from &&
-    isAllowedSlashQuery(state, range),
+    // Inside a sub-menu, or when the menu is only the browser, the text after "/" is a search
+    // query, so a leading space is allowed.
+    (getActiveSlashSubMenuFrame(storage) !== null ||
+      options.slashMenuModeRef.current === "attach-only" ||
+      isAllowedSlashQuery(state, range)),
   shouldShow: ({ transaction }) =>
     !transaction.getMeta("paste") && transaction.getMeta("uiEvent") !== "paste",
   items: () => [],
@@ -98,14 +100,16 @@ export const InputBarSlashSuggestionExtension = createSlashSuggestionExtension<
   shouldMountDropdown: ({ props, options }) =>
     Boolean(options.owner) && Boolean(props.clientRect),
   mapDropdownProps: ({ options }) => ({
-    attachedNodesRef: options.attachedNodesRef,
     conversationIdRef: options.conversationIdRef,
+    includeAttachKnowledgeRef: options.includeAttachKnowledgeRef,
+    includePickModelRef: options.includePickModelRef,
+    includeSelectSpacesRef: options.includeSelectSpacesRef,
     onDetailsRef: options.onDetailsRef,
+    onModelSelectRef: options.onModelSelectRef,
     onNodeSelectRef: options.onNodeSelectRef,
     owner: options.owner,
-    selectedMCPServerViewIdsRef: options.selectedMCPServerViewIdsRef,
     slashCommandsRef: options.slashCommandsRef,
-    includeAttachKnowledgeRef: options.includeAttachKnowledgeRef,
+    slashMenuModeRef: options.slashMenuModeRef,
     spaceIdRef: options.spaceIdRef,
   }),
   notifyActiveChange: (active, options) => {
@@ -117,5 +121,12 @@ export const InputBarSlashSuggestionExtension = createSlashSuggestionExtension<
       storage.dismissedTriggerStart = triggerStart;
     }
   },
+  // A new "/" always starts at the root, however the previous session ended.
+  onDropdownExit: ({ storage }) => {
+    clearSlashSubMenuStack(storage);
+  },
+  queryPlaceholder: (options) => options.t(SLASH_MENU_QUERY_PLACEHOLDER),
+  queryPlaceholderClassName: SLASH_MENU_QUERY_PLACEHOLDER_CLASS_NAME,
+  triggerClassName: SLASH_MENU_TRIGGER_CLASS_NAME,
   preventEscapeDefault: true,
 });

@@ -1,3 +1,4 @@
+import type { CellInfo } from "@app/types/cell";
 import type { LightWorkspaceType } from "@app/types/user";
 import type { AuthService } from "@extension/shared/services/auth";
 import type { CaptureService } from "@extension/shared/services/capture";
@@ -27,7 +28,7 @@ export type UseCaptureActionsHook = (
   savePageToPodActions?: SavePageToPodActions | null
 ) => CaptureActions | undefined;
 
-const PLATFORM_TYPES = ["chrome", "front", "firefox"] as const;
+const PLATFORM_TYPES = ["chrome", "front", "firefox", "excel"] as const;
 export type PlatformType = (typeof PLATFORM_TYPES)[number];
 
 export interface BrowserMessagingService {
@@ -48,34 +49,31 @@ export abstract class PlatformService {
   readonly platform: PlatformType;
   readonly storage: StorageService;
   readonly mcp?: McpService;
+  readonly cells?: CellInfo[];
   useCaptureActions: UseCaptureActionsHook = () => undefined;
 
   constructor(
     platform: PlatformType,
-    authCls: new (storage: StorageService) => AuthService,
+    authCls: new (storage: StorageService, cells?: CellInfo[]) => AuthService,
     storage: StorageService,
+    cells?: CellInfo[],
     capture?: CaptureService,
     browserMessaging?: BrowserMessagingService,
     mcp?: McpService
   ) {
     this.platform = platform;
-    this.auth = new authCls(storage);
+    this.auth = new authCls(storage, cells);
     this.storage = storage;
     this.messaging = browserMessaging;
     this.capture = capture;
     this.mcp = mcp;
+    this.cells = cells;
   }
 
   abstract captureVisibleTab(): Promise<string>;
 
   async clearStoredData(): Promise<void> {
-    await Promise.all([
-      this.storage.delete("accessToken"),
-      this.storage.delete("expiresAt"),
-      this.storage.delete("refreshToken"),
-      this.storage.delete("regionInfo"),
-      this.storage.delete("selectedWorkspace"),
-    ]);
+    await this.auth.clearStoredData();
   }
 }
 

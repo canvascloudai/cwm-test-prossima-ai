@@ -1,12 +1,12 @@
-import type { SkillBuilderFormData } from "@app/components/skill_builder/SkillBuilderFormContext";
 import { SkillBuilderInstructionsEditor } from "@app/components/skill_builder/SkillBuilderInstructionsEditor";
 import { useSkillVersionComparisonContext } from "@app/components/skill_builder/SkillBuilderVersionContext";
-import { SKILL_INSTRUCTIONS_LABEL } from "@app/lib/skills/labels";
+import type { SkillBuilderFormData } from "@app/components/skill_builder/skillBuilderFormSchema";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
-  BookOpen01,
   Button,
   ContentMessage,
   InfoCircle,
+  Plus,
   ReverseLeft,
 } from "@uday-tt/sparkle";
 import { useState } from "react";
@@ -18,10 +18,13 @@ const INSTRUCTIONS_FIELD_NAME = "instructions";
 const INSTRUCTIONS_HTML_FIELD_NAME = "instructionsHtml";
 
 export function SkillBuilderInstructionsSection() {
+  const { t } = useLingui();
   const { setValue, watch } = useFormContext<SkillBuilderFormData>();
   const { disabled: isReadOnly } = useFormState<SkillBuilderFormData>();
   const { compareVersion, exitDiffMode } = useSkillVersionComparisonContext();
-  const [addKnowledge, setAddKnowledge] = useState<(() => void) | null>(null);
+  const [openInsertMenu, setOpenInsertMenu] = useState<(() => void) | null>(
+    null
+  );
 
   const currentInstructions = watch(INSTRUCTIONS_FIELD_NAME);
   const instructionsDiffer =
@@ -49,11 +52,13 @@ export function SkillBuilderInstructionsSection() {
       <div className="flex flex-col items-start justify-between gap-2 sm:flex-row">
         <div className="space-y-1">
           <h3 className="heading-lg font-semibold text-foreground">
-            {SKILL_INSTRUCTIONS_LABEL}
+            <Trans>Instructions</Trans>
           </h3>
           <p className="text-sm text-muted-foreground">
-            Provide the guidelines the skill should follow when it runs. Type
-            "/" to attach knowledge, tools, or another skill.
+            <Trans>
+              Provide the guidelines the skill should follow when it runs. Type
+              "/" to attach knowledge, tools, or another skill.
+            </Trans>
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -63,17 +68,20 @@ export function SkillBuilderInstructionsSection() {
               size="sm"
               icon={ReverseLeft}
               onClick={restoreInstructions}
-              label="Restore instructions"
+              label={t`Restore instructions`}
               disabled={isReadOnly}
             />
           )}
           {!compareVersion && (
             <Button
               variant="outline"
-              label="Attach knowledge"
-              icon={BookOpen01}
-              onClick={addKnowledge ?? undefined}
-              disabled={isReadOnly || !addKnowledge}
+              label={t({
+                message: "Insert",
+                context: "button, insert content in the instructions",
+              })}
+              icon={Plus}
+              onClick={openInsertMenu ?? undefined}
+              disabled={isReadOnly || !openInsertMenu}
             />
           )}
         </div>
@@ -84,14 +92,16 @@ export function SkillBuilderInstructionsSection() {
           variant="info"
           icon={InfoCircle}
           size="lg"
-          title="This skill is noticeably large"
+          title={t`This skill is noticeably large`}
         >
-          Large skills consume a significant part of the context window on each
-          use. Consider keeping your guidelines concise.
+          <Trans>
+            Large skills consume a significant part of the context window on
+            each use. Consider keeping your guidelines concise.
+          </Trans>
         </ContentMessage>
       )}
       <SkillBuilderInstructionsEditor
-        onAddKnowledge={(fn) => setAddKnowledge(() => fn)}
+        onOpenInsertMenu={(fn) => setOpenInsertMenu(() => fn)}
       />
     </section>
   );

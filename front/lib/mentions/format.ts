@@ -7,13 +7,22 @@
  * - Plain text with @ symbols
  */
 
-import { type SkillReference, serializeSkillTag } from "@app/lib/skills/format";
+import {
+  getFirstKnowledgeItem,
+  isFullKnowledgeItem,
+  serializeKnowledgeTag,
+} from "@app/components/editor/extensions/skill_builder/KnowledgeNodeTypes";
+import type { SkillReference } from "@app/lib/skills/format";
+import { serializeSkillTag } from "@app/lib/skills/format";
+import type { ToolReference } from "@app/lib/tools/format";
+import { serializeToolTag } from "@app/lib/tools/format";
 import type {
   AgentMention,
   MentionType,
   RichMention,
   UserMention,
 } from "@app/types/assistant/mentions";
+import type { DataSourceViewContentNode } from "@app/types/data_source_view";
 import { assertNever } from "@app/types/shared/utils/assert_never";
 import { isString } from "@app/types/shared/utils/general";
 import type { JSONContent } from "@tiptap/react";
@@ -37,10 +46,6 @@ export const USER_MENTION_REGEX_BEGINNING = new RegExp(
   "^" + USER_MENTION_REGEX.source,
   USER_MENTION_REGEX.flags.replace("g", "")
 );
-
-export function startsWithUserMention(markdown: string): boolean {
-  return USER_MENTION_REGEX_BEGINNING.test(markdown.trimStart());
-}
 
 /**
  * Extracts mentions from content.
@@ -116,13 +121,17 @@ export function extractFromEditorJSON(node?: JSONContent): {
   text: string;
   mentions: RichMention[];
   skills: SkillReference[];
+  tools: ToolReference[];
+  knowledge: DataSourceViewContentNode[];
 } {
   let textContent = "";
   let mentions: RichMention[] = [];
   let skills: SkillReference[] = [];
+  let tools: ToolReference[] = [];
+  let knowledge: DataSourceViewContentNode[] = [];
 
   if (!node) {
-    return { text: textContent, mentions, skills };
+    return { text: textContent, mentions, skills, tools, knowledge };
   }
 
   // Check if the node is of type 'text' and concatenate its text.
@@ -165,6 +174,35 @@ export function extractFromEditorJSON(node?: JSONContent): {
     }
   }
 
+  if (node.type === "toolNode") {
+    const mcpServerViewId = node.attrs?.mcpServerViewId;
+    const toolIcon = node.attrs?.toolIcon;
+    const toolName = node.attrs?.toolName;
+
+    if (isString(mcpServerViewId) && isString(toolName)) {
+      tools.push({
+        id: mcpServerViewId,
+        icon: isString(toolIcon) ? toolIcon : null,
+        name: toolName,
+      });
+      textContent += serializeToolTag({
+        id: mcpServerViewId,
+        icon: isString(toolIcon) ? toolIcon : null,
+        name: toolName,
+      });
+    }
+  }
+
+  if (node.type === "knowledgeNode") {
+    const item = getFirstKnowledgeItem(node.attrs ?? {});
+    if (item) {
+      if (isFullKnowledgeItem(item)) {
+        knowledge.push(item.node);
+      }
+      textContent += serializeKnowledgeTag(item);
+    }
+  }
+
   // If the node is a 'hardBreak' or a 'paragraph', add a newline character.
   if (node.type && ["hardBreak", "paragraph"].includes(node.type)) {
     textContent += "\n";
@@ -183,8 +221,10 @@ export function extractFromEditorJSON(node?: JSONContent): {
       textContent += childResult.text;
       mentions = mentions.concat(childResult.mentions);
       skills = skills.concat(childResult.skills);
+      tools = tools.concat(childResult.tools);
+      knowledge = knowledge.concat(childResult.knowledge);
     });
   }
 
-  return { text: textContent, mentions, skills };
+  return { text: textContent, mentions, skills, tools, knowledge };
 }

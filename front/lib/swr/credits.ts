@@ -5,9 +5,14 @@ import type { GetAwuPurchaseInfoResponseBody } from "@app/lib/credits/awu_purcha
 import type { GetAwuPurchaseStatusResponseBody } from "@app/lib/credits/awu_purchase_status";
 import { clientFetch } from "@app/lib/egress/client";
 import { emptyArray, useFetcher, useSWRWithDefaults } from "@app/lib/swr/swr";
-import type { AwuPoolSummaryResponseBody } from "@app/types/api/credits/awu_pool_summary";
+import type {
+  AwuPoolCurrentCycleResponseBody,
+  AwuPoolCycleBreakdown,
+  AwuPoolCycleHistoryOverflow,
+  AwuPoolCycleHistoryResponseBody,
+  AwuPoolSummaryResponseBody,
+} from "@app/types/api/credits/awu_pool_summary";
 import type { GetMembersSeatsResponseBody } from "@app/types/api/credits/members_seats";
-import type { GetMyTopConversationsResponseBody } from "@app/types/api/credits/my_top_conversations";
 import type { GetAwuTopUpsHistoryResponseBody } from "@app/types/api/credits/top_ups_history";
 import type {
   GetCreditsResponseBody,
@@ -18,6 +23,10 @@ import type { Fetcher } from "swr";
 
 // Global state for tracking purchase loading status per workspace
 const purchaseLoadingState = new Map<string, boolean>();
+
+const EMPTY_HAS_MORE_CYCLE_HISTORY: AwuPoolCycleHistoryOverflow = Object.freeze(
+  { cycleBreakdown: false, excessCycleBreakdown: false }
+);
 const purchaseLoadingListeners = new Set<() => void>();
 
 function setPurchaseLoading(workspaceId: string, loading: boolean) {
@@ -88,6 +97,7 @@ export function useCredits({
   return {
     credits: data?.credits ?? emptyArray(),
     pendingCredits,
+    freeCreditRenewalDateMs: data?.freeCreditRenewalDateMs ?? null,
     isCreditsLoading: !error && !data && !disabled,
     isCreditsValidating: isValidating,
     isCreditsError: error,
@@ -95,10 +105,11 @@ export function useCredits({
   };
 }
 
-export type PurchaseResult =
+type PurchaseResult =
   | { status: "success" }
   | { status: "redirect"; paymentUrl: string }
-  | { status: "error"; message: string };
+  // Formatted by the caller with `formatError`.
+  | { status: "error"; error: unknown };
 
 export function usePurchaseCredits({ workspaceId }: { workspaceId: string }) {
   const isLoading = useSyncExternalStore(
@@ -115,7 +126,10 @@ export function usePurchaseCredits({ workspaceId }: { workspaceId: string }) {
   const purchaseCredits = useCallback(
     async (amountDollars: number): Promise<PurchaseResult> => {
       if (getPurchaseLoading(workspaceId)) {
-        return { status: "error", message: "Purchase already in progress" };
+        return {
+          status: "error",
+          error: new Error("Purchase already in progress"),
+        };
       }
 
       setPurchaseLoading(workspaceId, true);
@@ -133,12 +147,8 @@ export function usePurchaseCredits({ workspaceId }: { workspaceId: string }) {
         );
 
         if (!response.ok) {
-          const errorData = await response.json();
-          const errorMessage =
-            // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
-            errorData.error?.message || "Failed to purchase credits";
-
-          return { status: "error", message: errorMessage };
+          const errorData: unknown = await response.json();
+          return { status: "error", error: errorData };
         }
 
         const responseData = await response.json();
@@ -152,10 +162,7 @@ export function usePurchaseCredits({ workspaceId }: { workspaceId: string }) {
 
         return { status: "success" };
       } catch (err) {
-        const errorMessage =
-          err instanceof Error ? err.message : "Failed to purchase credits";
-
-        return { status: "error", message: errorMessage };
+        return { status: "error", error: err };
       } finally {
         setPurchaseLoading(workspaceId, false);
       }
@@ -201,26 +208,6 @@ export function useCreditPurchaseInfo({
   };
 }
 
-const awuPostPurchaseRefreshState = new Map<string, number>();
-const awuPostPurchaseRefreshListeners = new Set<() => void>();
-
-function getAwuPostPurchaseRefreshCount(workspaceId: string): number {
-  return awuPostPurchaseRefreshState.get(workspaceId) ?? Infinity;
-}
-
-function incrementAwuPostPurchaseRefreshCount(workspaceId: string): void {
-  const current = awuPostPurchaseRefreshState.get(workspaceId) ?? Infinity;
-  if (current < 5) {
-    awuPostPurchaseRefreshState.set(workspaceId, current + 1);
-    awuPostPurchaseRefreshListeners.forEach((listener) => listener());
-  }
-}
-
-export function resetAwuPostPurchaseRefreshCount(workspaceId: string): void {
-  awuPostPurchaseRefreshState.set(workspaceId, 0);
-  awuPostPurchaseRefreshListeners.forEach((listener) => listener());
-}
-
 export function useAwuPoolSummary({
   workspaceId,
   disabled,
@@ -234,17 +221,7 @@ export function useAwuPoolSummary({
   const { data, error, isValidating, mutate } = useSWRWithDefaults(
     `/api/w/${workspaceId}/credits/awu-pool-summary`,
     awuFetcher,
-    {
-      disabled,
-      refreshInterval: () => {
-        const count = getAwuPostPurchaseRefreshCount(workspaceId);
-        if (count < 5) {
-          incrementAwuPostPurchaseRefreshCount(workspaceId);
-          return 5000;
-        }
-        return 0;
-      },
-    }
+    { disabled }
   );
 
   return {
@@ -257,6 +234,73 @@ export function useAwuPoolSummary({
     isAwuPoolSummaryError: error,
     isAwuPoolSummaryValidating: isValidating,
     mutateAwuPoolSummary: mutate,
+  };
+}
+
+export function useAwuPoolCurrentCycle({
+  workspaceId,
+  disabled,
+}: {
+  workspaceId: string;
+  disabled?: boolean;
+}) {
+  const { fetcher } = useFetcher();
+  const awuFetcher: Fetcher<AwuPoolCurrentCycleResponseBody> = fetcher;
+
+  const { data, error, isValidating, mutate } = useSWRWithDefaults(
+    `/api/w/${workspaceId}/credits/awu-pool-current-cycle`,
+    awuFetcher,
+    { disabled }
+  );
+
+  return {
+    awuPoolCurrentCycle: data ?? null,
+    isAwuPoolCurrentCycleLoading: !error && !data && !disabled,
+    isAwuPoolCurrentCycleError: error,
+    isAwuPoolCurrentCycleValidating: isValidating,
+    mutateAwuPoolCurrentCycle: mutate,
+  };
+}
+
+export function useAwuPoolCycleHistory({
+  workspaceId,
+  cycleHistoryLimit,
+  disabled,
+}: {
+  workspaceId: string;
+  cycleHistoryLimit?: number;
+  disabled?: boolean;
+}) {
+  const { fetcher } = useFetcher();
+  const awuFetcher: Fetcher<AwuPoolCycleHistoryResponseBody> = fetcher;
+
+  const { data, error, isValidating, mutateRegardlessOfQueryParams } =
+    useSWRWithDefaults(
+      `/api/w/${workspaceId}/credits/awu-pool-cycle-history${
+        cycleHistoryLimit ? `?cycleHistoryLimit=${cycleHistoryLimit}` : ""
+      }`,
+      awuFetcher,
+      // Keep rows on screen while a larger limit is fetched so "Load more"
+      // appends instead of swapping the table for a spinner.
+      { disabled, keepPreviousData: true }
+    );
+
+  const isUsable = !error && !disabled;
+
+  return {
+    cycleBreakdown: isUsable
+      ? (data?.cycleBreakdown ?? emptyArray<AwuPoolCycleBreakdown>())
+      : emptyArray<AwuPoolCycleBreakdown>(),
+    excessCycleBreakdown: isUsable
+      ? (data?.excessCycleBreakdown ?? emptyArray<AwuPoolCycleBreakdown>())
+      : emptyArray<AwuPoolCycleBreakdown>(),
+    hasMoreCycleHistoryByBreakdown: isUsable
+      ? (data?.hasMoreCycleHistoryByBreakdown ?? EMPTY_HAS_MORE_CYCLE_HISTORY)
+      : EMPTY_HAS_MORE_CYCLE_HISTORY,
+    isAwuPoolCycleHistoryLoading: !error && !data && !disabled,
+    isAwuPoolCycleHistoryError: error,
+    isAwuPoolCycleHistoryValidating: isValidating,
+    mutateAwuPoolCycleHistory: mutateRegardlessOfQueryParams,
   };
 }
 
@@ -346,9 +390,10 @@ export function useAwuPurchaseInfo({
   };
 }
 
-export type RedeemPoolTopupCouponOutcome =
+type RedeemPoolTopupCouponOutcome =
   | { status: "success" }
-  | { status: "error"; message: string };
+  // Formatted by the caller with `formatError`.
+  | { status: "error"; error: unknown };
 
 // Redeems a "credits" coupon (the "Use coupon" Top-Up tab). Grants free AWU
 // credits synchronously — no payment involved. Refreshes the pool summary on
@@ -376,20 +421,15 @@ export function useRedeemPoolTopupCoupon({
         );
 
         if (!response.ok) {
-          const errorData = await response.json().catch(() => null);
-          const message =
-            errorData?.error?.message ?? "Failed to redeem coupon.";
-          return { status: "error", message };
+          const errorData: unknown = await response.json().catch(() => null);
+          return { status: "error", error: errorData };
         }
 
-        resetAwuPostPurchaseRefreshCount(workspaceId);
         void mutateAwuPoolSummary();
 
         return { status: "success" };
       } catch (err) {
-        const message =
-          err instanceof Error ? err.message : "Failed to redeem coupon.";
-        return { status: "error", message };
+        return { status: "error", error: err };
       }
     },
     [workspaceId, mutateAwuPoolSummary]
@@ -411,38 +451,21 @@ export function useMyUsage({
   const { data, error } = useSWRWithDefaults(
     `/api/w/${workspaceId}/credits/my-usage`,
     myUsageFetcher,
-    { disabled }
+    {
+      revalidateOnFocus: false,
+      revalidateOnReconnect: false,
+      dedupingInterval: 60_000,
+      disabled,
+    }
   );
 
   return {
     myUsage: data?.member ?? null,
+    premiumModelUsage: data?.premiumModelUsage ?? null,
+    creditUsageStatus: data?.creditUsageStatus ?? null,
     nextCreditResetAt: data?.member?.nextCreditResetAt ?? null,
     isMyUsageLoading: !error && !data && !disabled,
     isMyUsageError: error,
-  };
-}
-
-export function useMyTopConversations({
-  workspaceId,
-  disabled,
-}: {
-  workspaceId: string;
-  disabled?: boolean;
-}) {
-  const { fetcher } = useFetcher();
-  const myTopConversationsFetcher: Fetcher<GetMyTopConversationsResponseBody> =
-    fetcher;
-
-  const { data, error } = useSWRWithDefaults(
-    `/api/w/${workspaceId}/credits/my-top-conversations`,
-    myTopConversationsFetcher,
-    { disabled }
-  );
-
-  return {
-    topConversations: data?.conversations ?? emptyArray(),
-    isTopConversationsLoading: !error && !data && !disabled,
-    isTopConversationsError: error,
   };
 }
 

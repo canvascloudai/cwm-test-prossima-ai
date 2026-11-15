@@ -36,7 +36,7 @@ export function resetMCPStaticIpProxyFreshnessCache(): void {
   MCP_STATIC_IP_PROXY_LAST_CHECKED_MS.clear();
 }
 
-export async function syncMCPStaticIpProxyMetadata(
+async function syncMCPStaticIpProxyMetadata(
   auth: Authenticator,
   {
     connectionId,
@@ -62,7 +62,10 @@ export async function syncMCPStaticIpProxyMetadata(
   }
 
   const metadata = metadataRes.value.connection.metadata;
-  const desired = await shouldUseStaticIpProxy(auth, metadata.token_endpoint);
+  const desired = await shouldUseStaticIpProxy(auth, {
+    url: metadata.token_endpoint,
+    relatedMcpServerUrl: metadata.resource,
+  });
   const stored = metadata.use_static_ip_proxy === "true";
 
   if (stored === desired) {

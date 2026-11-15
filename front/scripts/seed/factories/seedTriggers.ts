@@ -1,7 +1,8 @@
+import { AgentResource } from "@app/lib/resources/agent_resource";
 import { TriggerResource } from "@app/lib/resources/trigger_resource";
 
 import type { CreatedWebhookSourceView } from "./seedWebhookSources";
-import type { CreatedAgent, SeedContext } from "./types";
+import type { CreatedAgent, CreatedTrigger, SeedContext } from "./types";
 
 export interface ScheduleTriggerAsset {
   name: string;
@@ -31,7 +32,7 @@ export interface WebhookTriggerAsset {
 
 export type TriggerAsset = ScheduleTriggerAsset | WebhookTriggerAsset;
 
-export interface SeedTriggersOptions {
+interface SeedTriggersOptions {
   webhookSources?: Map<string, CreatedWebhookSourceView>;
 }
 
@@ -40,11 +41,12 @@ export async function seedTriggers(
   triggerAssets: TriggerAsset[],
   agents: Map<string, CreatedAgent>,
   options: SeedTriggersOptions = {}
-): Promise<void> {
+): Promise<Map<string, CreatedTrigger>> {
   const { auth, execute, logger } = ctx;
   const workspace = auth.getNonNullableWorkspace();
   const user = auth.getNonNullableUser();
   const { webhookSources } = options;
+  const createdTriggers = new Map<string, CreatedTrigger>();
 
   for (const asset of triggerAssets) {
     const agent = agents.get(asset.agentName);
@@ -80,6 +82,10 @@ export async function seedTriggers(
     );
     const existingTrigger = existing.find((t) => t.name === asset.name);
     if (existingTrigger) {
+      createdTriggers.set(asset.name, {
+        sId: existingTrigger.sId,
+        name: asset.name,
+      });
       logger.info(
         { name: asset.name, agentName: asset.agentName },
         "Trigger already exists, skipping"
@@ -88,11 +94,19 @@ export async function seedTriggers(
     }
 
     if (execute) {
+      const agentResource = await AgentResource.fetchById(auth, agent.sId);
+      if (!agentResource) {
+        logger.warn(
+          { agentName: asset.agentName },
+          "Agent not found for trigger, skipping"
+        );
+        continue;
+      }
       const result = await TriggerResource.makeNew(auth, {
         workspaceId: workspace.id,
         name: asset.name,
         kind: asset.kind,
-        agentConfigurationId: agent.sId,
+        agent: agentResource,
         editor: user.id,
         customPrompt: asset.customPrompt,
         status: asset.status,
@@ -105,6 +119,11 @@ export async function seedTriggers(
         throw result.error;
       }
 
+      createdTriggers.set(asset.name, {
+        sId: result.value.sId,
+        name: asset.name,
+      });
+
       logger.info(
         { name: asset.name, kind: asset.kind, agentName: asset.agentName },
         "Trigger created"
@@ -116,4 +135,6 @@ export async function seedTriggers(
       );
     }
   }
+
+  return createdTriggers;
 }

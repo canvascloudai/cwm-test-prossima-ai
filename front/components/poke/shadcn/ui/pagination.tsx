@@ -1,5 +1,5 @@
 import type { Table } from "@tanstack/react-table";
-import { ArrowLeft, ArrowRight, IconButton } from "@uday-tt/sparkle";
+import { ArrowLeft, ArrowRight, Button } from "@uday-tt/sparkle";
 
 interface DataTablePaginationProps<TData> {
   table: Table<TData>;
@@ -23,17 +23,21 @@ export function PokeDataTablePagination<TData>({
           {table.getPageCount()}
         </div>
         <div className="flex items-center space-x-2">
-          <IconButton
+          <Button
+            tooltip="Previous page"
             icon={ArrowLeft}
             className="h-8 w-8 p-0"
             onClick={() => table.previousPage()}
             disabled={!table.getCanPreviousPage()}
+            variant="ghost-secondary"
           />
-          <IconButton
+          <Button
+            tooltip="Next page"
             icon={ArrowRight}
             className="h-8 w-8 p-0"
             onClick={() => table.nextPage()}
             disabled={!table.getCanNextPage()}
+            variant="ghost-secondary"
           />
         </div>
       </div>

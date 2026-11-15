@@ -1,13 +1,20 @@
+import { describeScheduleConfig } from "@app/components/agent_builder/triggers/schedule/describeScheduleConfig";
+import { TriggerStatusChip } from "@app/components/triggers/TriggerStatusChip";
 import { useSendNotification } from "@app/hooks/useNotification";
 import {
   useAgentTriggers,
   useDeleteTrigger,
 } from "@app/lib/swr/agent_triggers";
-import { describeScheduleConfig } from "@app/lib/utils/schedule_description";
 import type { LightAgentConfigurationType } from "@app/types/assistant/agent";
 import type { TriggerType } from "@app/types/assistant/triggers";
-import { assertNever } from "@app/types/shared/utils/assert_never";
+import {
+  assertNever,
+  assertNeverAndIgnore,
+} from "@app/types/shared/utils/assert_never";
 import type { WorkspaceType } from "@app/types/user";
+import type { MessageDescriptor } from "@lingui/core";
+import { msg } from "@lingui/core/macro";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   ActionCard,
   Bell01,
@@ -26,23 +33,6 @@ import {
 } from "@uday-tt/sparkle";
 import { useMemo, useState } from "react";
 
-function getTriggerDescription(trigger: TriggerType): string {
-  switch (trigger.kind) {
-    case "schedule":
-      try {
-        return `Runs ${describeScheduleConfig(trigger.configuration)}.`;
-      } catch {
-        return "";
-      }
-    case "webhook":
-      return trigger.configuration.event
-        ? `Triggered by ${trigger.configuration.event} events.`
-        : "Triggered by webhook events.";
-    default:
-      assertNever(trigger);
-  }
-}
-
 function getTriggerIcon(trigger: TriggerType) {
   switch (trigger.kind) {
     case "schedule":
@@ -51,6 +41,25 @@ function getTriggerIcon(trigger: TriggerType) {
       return Bell01;
     default:
       assertNever(trigger);
+  }
+}
+
+function getTriggerDescription(
+  trigger: TriggerType,
+  t: (descriptor: MessageDescriptor) => string
+): string {
+  switch (trigger.kind) {
+    case "schedule":
+      return describeScheduleConfig(trigger.configuration, t);
+    case "webhook": {
+      const event = trigger.configuration.event;
+      return event
+        ? t(msg`Triggered by ${event} events.`)
+        : t(msg`Triggered by webhook events.`);
+    }
+    default:
+      assertNeverAndIgnore(trigger);
+      return "";
   }
 }
 
@@ -67,6 +76,7 @@ export function AgentTriggersTab({
   onEditTrigger,
   onAddTrigger,
 }: AgentTriggersTabProps) {
+  const { t } = useLingui();
   const { triggers, isTriggersLoading } = useAgentTriggers({
     workspaceId: owner.sId,
     agentConfigurationId: agentConfiguration.sId,
@@ -92,17 +102,18 @@ export function AgentTriggersTab({
     setIsDeleting(false);
     setTriggerToDelete(null);
 
+    const triggerName = triggerToDelete.name;
     if (success) {
       sendNotification({
         type: "success",
-        title: "Trigger deleted",
-        description: `The trigger "${triggerToDelete.name}" has been deleted.`,
+        title: t`Trigger deleted`,
+        description: t`The trigger "${triggerName}" has been deleted.`,
       });
     } else {
       sendNotification({
         type: "error",
-        title: "Failed to delete trigger",
-        description: "An error occurred while deleting the trigger.",
+        title: t`Failed to delete trigger`,
+        description: t`An error occurred while deleting the trigger.`,
       });
     }
   };
@@ -111,16 +122,20 @@ export function AgentTriggersTab({
   // We might reconsider it, and display a "My triggers" section,
   // and a "How others automate this" section in the future.
   const filteredTriggers = useMemo(
-    () => triggers.filter((t) => t.isEditor),
+    () => triggers.filter((trigger) => trigger.isEditor),
     [triggers]
   );
 
+  const triggerToDeleteName = triggerToDelete?.name;
+
   return (
     <>
-      <div className="flex items-center justify-between">
-        <h3 className="text-sm font-semibold">My triggers</h3>
+      <div className="flex items-center justify-between mb-2">
+        <h3 className="text-sm font-semibold">
+          <Trans>My triggers</Trans>
+        </h3>
         <Button
-          label="Add trigger"
+          label={t`Add trigger`}
           icon={Plus}
           variant="outline"
           size="sm"
@@ -134,7 +149,7 @@ export function AgentTriggersTab({
         </div>
       ) : filteredTriggers.length === 0 ? (
         <div className="text-muted-foreground text-sm">
-          You have no triggers set up for this agent yet.
+          <Trans>You have no triggers set up for this agent yet.</Trans>
         </div>
       ) : (
         <CardGrid>
@@ -143,7 +158,18 @@ export function AgentTriggersTab({
               key={trigger.sId}
               icon={getTriggerIcon(trigger)}
               label={trigger.name}
-              description={getTriggerDescription(trigger)}
+              description={
+                trigger.status === "enabled" ? (
+                  getTriggerDescription(trigger, t)
+                ) : (
+                  <div className="flex flex-col items-start gap-1">
+                    <span>{getTriggerDescription(trigger, t)}</span>
+                    <TriggerStatusChip status={trigger.status} />
+                  </div>
+                )
+              }
+              // The chip counts as a clamped line: leave room for it.
+              descriptionLineClamp={6}
               canAdd={false}
               disabled={trigger.status !== "enabled"}
               onClick={() => onEditTrigger(trigger)}
@@ -160,10 +186,14 @@ export function AgentTriggersTab({
       >
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Delete trigger</DialogTitle>
+            <DialogTitle>
+              <Trans>Delete trigger</Trans>
+            </DialogTitle>
             <DialogDescription>
-              Are you sure you want to delete the trigger "
-              {triggerToDelete?.name}"?
+              <Trans>
+                Are you sure you want to delete the trigger "
+                {triggerToDeleteName}"?
+              </Trans>
             </DialogDescription>
           </DialogHeader>
           {isDeleting ? (
@@ -173,15 +203,17 @@ export function AgentTriggersTab({
           ) : (
             <>
               <DialogContainer>
-                <b>This action cannot be undone.</b>
+                <b>
+                  <Trans>This action cannot be undone.</Trans>
+                </b>
               </DialogContainer>
               <DialogFooter
                 leftButtonProps={{
-                  label: "Cancel",
+                  label: t`Cancel`,
                   variant: "outline",
                 }}
                 rightButtonProps={{
-                  label: "Delete",
+                  label: t`Delete`,
                   variant: "warning",
                   onClick: handleDeleteTrigger,
                 }}

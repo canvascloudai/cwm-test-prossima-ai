@@ -1,5 +1,6 @@
 import type {
-  ConversationType,
+  ConversationWithoutContentType,
+  UserMessageContext,
   UserMessageType,
 } from "@app/types/assistant/conversation";
 import { isReinforcedSkillNotificationMetadata } from "@app/types/assistant/conversation";
@@ -19,8 +20,10 @@ export function getStaticReplyForUserMessage({
   conversation,
   userMessage,
 }: {
-  conversation: ConversationType;
-  userMessage: UserMessageType;
+  conversation: ConversationWithoutContentType;
+  userMessage: Pick<UserMessageType, "content"> & {
+    context: Pick<UserMessageContext, "origin">;
+  };
 }): string | undefined {
   if (
     isReinforcedSkillNotificationMetadata(

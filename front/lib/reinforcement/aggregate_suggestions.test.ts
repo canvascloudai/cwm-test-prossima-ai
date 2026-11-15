@@ -1,11 +1,10 @@
 import { buildSkillAggregationPrompt } from "@app/lib/reinforcement/aggregate_suggestions";
 import type { SkillType } from "@app/types/assistant/skill_configuration";
-import type { SkillSuggestionType } from "@app/types/suggestions/skill_suggestion";
+import type { ReinforcementSkillSuggestionType } from "@app/types/suggestions/skill_suggestion";
 import { describe, expect, it } from "vitest";
 
 function makeSkill(overrides: Partial<SkillType> = {}): SkillType {
   return {
-    id: 1,
     sId: "skl_abc123",
     createdAt: Date.now(),
     updatedAt: Date.now(),
@@ -26,6 +25,7 @@ function makeSkill(overrides: Partial<SkillType> = {}): SkillType {
     requestedSpaceIds: [],
     tools: [],
     fileAttachments: [],
+    canRead: true,
     canAdministrate: true,
     canWrite: true,
     isDefault: false,
@@ -35,8 +35,8 @@ function makeSkill(overrides: Partial<SkillType> = {}): SkillType {
 }
 
 function makeInstructionSuggestion(
-  overrides: Partial<SkillSuggestionType> = {}
-): SkillSuggestionType {
+  overrides: Partial<ReinforcementSkillSuggestionType> = {}
+): ReinforcementSkillSuggestionType {
   return {
     sId: "sug-1",
     createdAt: Date.now(),
@@ -58,12 +58,12 @@ function makeInstructionSuggestion(
       ],
     },
     ...overrides,
-  } as SkillSuggestionType;
+  } as ReinforcementSkillSuggestionType;
 }
 
 function makeAgentFacingDescriptionSuggestion(
-  overrides: Partial<SkillSuggestionType> = {}
-): SkillSuggestionType {
+  overrides: Partial<ReinforcementSkillSuggestionType> = {}
+): ReinforcementSkillSuggestionType {
   return {
     sId: "sug-3",
     createdAt: Date.now(),
@@ -81,7 +81,7 @@ function makeAgentFacingDescriptionSuggestion(
       },
     },
     ...overrides,
-  } as SkillSuggestionType;
+  } as ReinforcementSkillSuggestionType;
 }
 
 describe("buildSkillAggregationPrompt", () => {
@@ -107,7 +107,7 @@ describe("buildSkillAggregationPrompt", () => {
           },
         ],
       },
-    } as Partial<SkillSuggestionType>);
+    } as Partial<ReinforcementSkillSuggestionType>);
     const { userMessage } = buildSkillAggregationPrompt(
       makeSkill(),
       [suggestion],

@@ -14,6 +14,8 @@ export type FileAttachment = {
   title: string;
   contentType: AllSupportedFileContentType;
   isUploading: boolean;
+  // Percentage of the file's bytes already sent, `null` before the transfer starts. See `FileBlob`.
+  uploadProgress: number | null;
   size?: number;
   onRemove?: () => void;
   description?: string;
@@ -31,7 +33,7 @@ export type NodeAttachment = {
   title: string;
   spaceName: string;
   spaceIcon: React.ComponentType;
-  visual: React.ReactNode;
+  visual: React.ReactElement;
   path: string;
   onRemove?: () => void;
   url: string | null;
@@ -44,7 +46,7 @@ interface BaseAttachmentCitation {
   attachmentCitationType: "fragment" | "inputBar" | "mcp";
   title: string;
   sourceUrl: string | null;
-  visual: React.ReactNode;
+  visual: React.ReactElement;
   provider?: string;
   onRemove?: () => void;
 }
@@ -56,6 +58,8 @@ export interface FileAttachmentCitation extends BaseAttachmentCitation {
   fileId: string | null;
   filePath?: string;
   isUploading?: boolean;
+  // Percentage of the file's bytes already sent, `null` when no upload is in flight.
+  uploadProgress: number | null;
   size?: number;
 }
 

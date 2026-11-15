@@ -8,12 +8,6 @@ import { replaceStandaloneAttachmentIds } from "@app/lib/api/assistant/conversat
 import { getConversation } from "@app/lib/api/assistant/conversation/fetch";
 import { listAttachments } from "@app/lib/api/assistant/jit_utils";
 import { getSmallWhitelistedModel } from "@app/lib/api/assistant/models";
-import { getOrCreateConversationDataSourceFromFile } from "@app/lib/api/data_sources";
-import { isSandboxRawDelimitedConversationFile } from "@app/lib/api/files/sandbox_raw";
-import {
-  isFileTypeUpsertableForUseCase,
-  processAndUpsertToDataSource,
-} from "@app/lib/api/files/upsert";
 import { getFileContent } from "@app/lib/api/files/utils";
 import { uploadFrameContent } from "@app/lib/api/viz/upload_frame_content";
 import type { Authenticator } from "@app/lib/auth";
@@ -37,10 +31,7 @@ import type {
   FileAttachmentType,
 } from "@app/types/api/assistant/conversation/attachments";
 import type { CompactionAttachmentIdReplacements } from "@app/types/assistant/compaction";
-import type {
-  ConversationType,
-  ConversationWithoutContentType,
-} from "@app/types/assistant/conversation";
+import type { ConversationWithoutContentType } from "@app/types/assistant/conversation";
 import type { SupportedModel } from "@app/types/assistant/models/types";
 import type { ContentFragmentType } from "@app/types/content_fragment";
 import { isFileContentFragment } from "@app/types/content_fragment";
@@ -50,11 +41,11 @@ import { Err, Ok } from "@app/types/shared/result";
 import { assertNever } from "@app/types/shared/utils/assert_never";
 import type { Transaction } from "sequelize";
 
-export type CreateConversationForkErrorCode =
+type CreateConversationForkErrorCode =
   | "conversation_not_found"
   | "failed_to_copy_files"
+  | "fork_source_message_not_found"
   | "internal_error"
-  | "invalid_request_error"
   | "unauthorized";
 
 type CarriedAttachment = {
@@ -74,19 +65,6 @@ type CarriedAttachmentResult = {
 
 const ATTACHMENT_CARRY_OVER_CONCURRENCY = 4;
 const INTERACTIVE_CONTENT_REWRITE_CONCURRENCY = 4;
-
-function filterConversationContentUpToRank(
-  conversation: ConversationType,
-  maxRank: number
-): ConversationType {
-  return {
-    ...conversation,
-    content: conversation.content.filter((versions) => {
-      const latestVersion = versions[versions.length - 1];
-      return latestVersion ? latestVersion.rank <= maxRank : false;
-    }),
-  };
-}
 
 async function getForkCompactionModel(
   auth: Authenticator,
@@ -290,62 +268,6 @@ function carryOverContentNode(
   };
 }
 
-async function addFileToConversationDatasource(
-  auth: Authenticator,
-  {
-    parentConversationId,
-    childConversationId,
-    carriedFile,
-  }: {
-    parentConversationId: string;
-    childConversationId: string;
-    carriedFile: FileResource;
-  }
-): Promise<void> {
-  if (isSandboxRawDelimitedConversationFile(carriedFile)) {
-    return;
-  }
-
-  const childDataSourceRes = await getOrCreateConversationDataSourceFromFile(
-    auth,
-    carriedFile
-  );
-
-  if (childDataSourceRes.isErr()) {
-    logger.error(
-      {
-        workspaceId: auth.getNonNullableWorkspace().sId,
-        parentConversationId,
-        childConversationId,
-        copiedFileId: carriedFile.sId,
-        error: childDataSourceRes.error,
-      },
-      "Failed to get or create child conversation datasource for forked file."
-    );
-
-    return;
-  }
-
-  const upsertRes = await processAndUpsertToDataSource(
-    auth,
-    childDataSourceRes.value,
-    { file: carriedFile }
-  );
-
-  if (upsertRes.isErr()) {
-    logger.error(
-      {
-        workspaceId: auth.getNonNullableWorkspace().sId,
-        parentConversationId,
-        childConversationId,
-        copiedFileId: carriedFile.sId,
-        error: upsertRes.error,
-      },
-      "Failed to seed child conversation datasource for forked file."
-    );
-  }
-}
-
 async function rewriteCopiedInteractiveContentAttachmentIds(
   auth: Authenticator,
   {
@@ -421,17 +343,14 @@ async function carryOverConversationAttachments(
     childConversation,
     sourceMessageRank,
   }: {
-    parentConversation: ConversationType;
-    childConversation: ConversationType;
+    parentConversation: ConversationWithoutContentType;
+    childConversation: ConversationWithoutContentType;
     sourceMessageRank: number;
   }
 ): Promise<CompactionAttachmentIdReplacements> {
-  const parentConversationAtSource = filterConversationContentUpToRank(
-    parentConversation,
-    sourceMessageRank
-  );
   const attachments = await listAttachments(auth, {
-    conversation: parentConversationAtSource,
+    conversation: parentConversation,
+    upToRank: sourceMessageRank,
   });
   // We carry over direct conversation attachments and agent-generated tool outputs that were
   // attached before the fork point. Project-context files remain accessible via the shared
@@ -497,20 +416,6 @@ async function carryOverConversationAttachments(
         );
 
         return null;
-      }
-
-      const shouldCopyFileToDatasource =
-        carriedFile !== null &&
-        !carriedFile.useCaseMetadata?.skipDataSourceIndexing &&
-        !isSandboxRawDelimitedConversationFile(carriedFile) &&
-        isFileTypeUpsertableForUseCase(carriedFile);
-
-      if (shouldCopyFileToDatasource) {
-        await addFileToConversationDatasource(auth, {
-          parentConversationId: parentConversation.sId,
-          childConversationId: childConversation.sId,
-          carriedFile,
-        });
       }
 
       return {
@@ -604,7 +509,10 @@ export async function createConversationFork(
 
     if (sourceMessage.isErr()) {
       return new Err(
-        new UdayError("invalid_request_error", sourceMessage.error.message)
+        new UdayError(
+          "fork_source_message_not_found",
+          sourceMessage.error.message
+        )
       );
     }
 
@@ -628,10 +536,10 @@ export async function createConversationFork(
         sId: generateRandomModelSId(),
         title: null,
         visibility: parentConversation.visibility,
-        // Forks are user-facing conversations, not run_agent sub-conversations:
-        // they must keep the parent's depth so depth-based behaviors (space
-        // listing, notifications, action limits) treat them as such.
-        depth: parentConversation.depth,
+        // Forking is an explicit user operation, so users expect to find the
+        // conversation they created alongside their other root conversations.
+        // Forks are not run_agent sub-conversations, even when their source is.
+        depth: 0,
         triggerId: null,
         spaceId: parentConversation.space?.id ?? null,
         requestedSpaceIds: [...parentConversation.requestedSpaceIds],
@@ -725,7 +633,7 @@ export async function createConversationFork(
     );
   }
 
-  // biome-ignore lint/plugin/noExpensiveConversationFetch: intentional full conversation load
+  // oxlint-disable-next-line uday/noExpensiveConversationFetch -- intentional full conversation load
   const childConversation = await getConversation(
     auth,
     childConversationId.value.childConversationId
@@ -748,7 +656,7 @@ export async function createConversationFork(
     });
   }
 
-  // biome-ignore lint/plugin/noExpensiveConversationFetch: intentional full conversation load
+  // oxlint-disable-next-line uday/noExpensiveConversationFetch -- intentional full conversation load
   const parentConversationWithContent = await getConversation(
     auth,
     conversationId

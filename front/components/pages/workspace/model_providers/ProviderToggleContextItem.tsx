@@ -1,14 +1,12 @@
-import { getModelProviderLogo } from "@app/components/providers/types";
+import { getModelMakerLogo } from "@app/components/providers/types";
 import { useTheme } from "@app/components/sparkle/ThemeContext";
-import type { ModelProviderIdType } from "@app/types/assistant/models/types";
-import {
-  PRETTIFIED_PROVIDER_NAMES,
-  type ProvidersSelection,
-} from "@app/types/provider_selection";
-import { ContextItem, Icon, SliderToggle } from "@uday-tt/sparkle";
+import { getModelMakerDisplayName } from "@app/types/assistant/models/providers";
+import type { WhitelistableModelMakerIdType } from "@app/types/assistant/models/types";
+import type { ProvidersSelection } from "@app/types/provider_selection";
+import { Icon, SettingsList, SliderToggle } from "@uday-tt/sparkle";
 
 interface ProviderToggleContextItemProps {
-  providerId: ModelProviderIdType;
+  providerId: WhitelistableModelMakerIdType;
   description: string;
   providersSelection: ProvidersSelection;
   handleToggleChange: () => void;
@@ -22,13 +20,13 @@ export function ProviderToggleContextItem({
   disabled,
 }: ProviderToggleContextItemProps) {
   const { isDark } = useTheme();
-  const LogoComponent = getModelProviderLogo(providerId, isDark);
+  const LogoComponent = getModelMakerLogo(providerId, isDark);
 
   return (
-    <ContextItem
-      key={providerId}
-      title={PRETTIFIED_PROVIDER_NAMES[providerId]}
-      visual={<Icon visual={LogoComponent} size="lg" />}
+    <SettingsList.Row
+      icon={<Icon visual={LogoComponent} size="lg" />}
+      title={getModelMakerDisplayName(providerId)}
+      description={<div className="truncate text-xs">{description}</div>}
       action={
         <SliderToggle
           selected={providersSelection[providerId]}
@@ -36,10 +34,6 @@ export function ProviderToggleContextItem({
           disabled={disabled}
         />
       }
-    >
-      <ContextItem.Description>
-        <span className="text-sm text-muted-foreground">{description}</span>
-      </ContextItem.Description>
-    </ContextItem>
+    />
   );
 }

@@ -6,7 +6,7 @@ import logger from "@app/logger/logger";
 import { CoreAPI } from "@app/types/core/core_api";
 import { assertNever } from "@app/types/shared/utils/assert_never";
 import { publicApiApp } from "@front-api/middlewares/ctx";
-import { ensureIsBuilder } from "@front-api/middlewares/ensure_role";
+import { ensureIsManager } from "@front-api/middlewares/ensure_role";
 import type { HandlerResult } from "@front-api/middlewares/utils";
 import { apiError } from "@front-api/middlewares/utils";
 import { validate } from "@front-api/middlewares/validator";
@@ -134,7 +134,7 @@ app.get(
     if (
       !dataSource ||
       dataSource.space.sId !== spaceId ||
-      !dataSource.canRead(auth)
+      !auth.can("read", dataSource)
     ) {
       return apiError(ctx, {
         status_code: 404,
@@ -209,7 +209,7 @@ app.get(
 
 app.delete(
   "/",
-  ensureIsBuilder(),
+  ensureIsManager(),
   validate("param", ParamsSchema),
   async (ctx) => {
     const auth = ctx.get("auth");
@@ -233,7 +233,7 @@ app.delete(
     if (
       !dataSource ||
       dataSource.space.sId !== spaceId ||
-      !dataSource.canRead(auth)
+      !auth.can("read", dataSource)
     ) {
       return apiError(ctx, {
         status_code: 404,
@@ -254,8 +254,8 @@ app.delete(
       });
     }
 
-    // To write we must have canWrite or be a systemAPIKey
-    if (!(dataSource.canWrite(auth) || auth.isSystemKey())) {
+    // To write we must have the write verb or be a system API key
+    if (!(auth.can("write", dataSource) || auth.isSystemKey())) {
       return apiError(ctx, {
         status_code: 403,
         api_error: {

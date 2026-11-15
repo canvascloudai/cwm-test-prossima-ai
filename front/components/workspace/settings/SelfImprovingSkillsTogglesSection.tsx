@@ -1,0 +1,62 @@
+import { AdminSectionAnchor } from "@app/components/layouts/AdminSectionAnchor";
+import { ADMIN_SECTION_IDS } from "@app/lib/admin/adminSectionIds";
+import {
+  useSelfImprovingBatchModeToggle,
+  useSelfImprovingToggle,
+} from "@app/lib/swr/useSelfImprovingSkillsSettings";
+import type { LightWorkspaceType } from "@app/types/user";
+import { Trans, useLingui } from "@lingui/react/macro";
+import { SettingsList, SliderToggle } from "@uday-tt/sparkle";
+
+interface SelfImprovingSkillsTogglesSectionProps {
+  owner: LightWorkspaceType;
+}
+
+export function SelfImprovingSkillsTogglesSection({
+  owner,
+}: SelfImprovingSkillsTogglesSectionProps) {
+  const { t } = useLingui();
+  const { isEnabled, isChanging, doToggleReinforcement } =
+    useSelfImprovingToggle({ owner });
+
+  const {
+    isEnabled: isBatchModeEnabled,
+    isChanging: isBatchModeChanging,
+    doToggleBatchMode,
+  } = useSelfImprovingBatchModeToggle({ owner });
+
+  // ContextItem.List validates child *element types* (and nested types inside
+  // wrappers). Fragments whose nested children include custom components
+  // (e.g. SelfImprovingBatchModeToggle) fail that check even when those
+  // components eventually render a ContextItem. Keep list children flat.
+  return (
+    <AdminSectionAnchor
+      sectionId={ADMIN_SECTION_IDS.selfImprovingSkills.settings}
+    >
+      <SettingsList title={<Trans>Self-improving skills</Trans>}>
+        <SettingsList.Row
+          title={t`Allow self-improving skills`}
+          description={t`Allow Uday to analyze conversations to improve your workspace's skills. Uday does not use conversations to train models.`}
+          action={
+            <SliderToggle
+              selected={isEnabled}
+              disabled={isChanging}
+              onClick={doToggleReinforcement}
+            />
+          }
+        />
+        <SettingsList.Row
+          title={t`Enable batch processing`}
+          description={t`Conversations are sent in batches to reduce costs. Data may remain on LLM provider servers for up to several hours before processing. Disable to ensure immediate data deletion (ZDR-compatible). This will increase your plan's pricing.`}
+          action={
+            <SliderToggle
+              selected={isBatchModeEnabled}
+              disabled={isBatchModeChanging}
+              onClick={doToggleBatchMode}
+            />
+          }
+        />
+      </SettingsList>
+    </AdminSectionAnchor>
+  );
+}

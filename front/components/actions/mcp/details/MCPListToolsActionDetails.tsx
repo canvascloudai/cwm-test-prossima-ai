@@ -5,6 +5,7 @@ import { getMcpServerViewDisplayName } from "@app/lib/actions/mcp_helper";
 import { isToolsetsResultResourceType } from "@app/lib/actions/mcp_internal_actions/output_schemas";
 import { useMCPServerViews } from "@app/lib/swr/mcp_servers";
 import { useSpaces } from "@app/lib/swr/spaces";
+import { useLingui } from "@lingui/react/macro";
 import { Chip, Zap } from "@uday-tt/sparkle";
 
 export function MCPListToolsActionDetails({
@@ -12,6 +13,7 @@ export function MCPListToolsActionDetails({
   toolOutput,
   displayContext,
 }: ToolExecutionDetailsProps) {
+  const { t } = useLingui();
   const { spaces } = useSpaces({
     kinds: ["global"],
     workspaceId: owner.sId,
@@ -29,7 +31,7 @@ export function MCPListToolsActionDetails({
     <ActionDetailsWrapper
       displayContext={displayContext}
       actionName={
-        displayContext === "conversation" ? `Listing tools` : `List tools`
+        displayContext === "conversation" ? t`Listing tools` : t`List tools`
       }
       visual={Zap}
     >

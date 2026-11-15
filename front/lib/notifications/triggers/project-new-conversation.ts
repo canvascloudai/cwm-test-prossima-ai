@@ -1,31 +1,24 @@
 import type { Authenticator } from "@app/lib/auth";
 import { UdayError } from "@app/lib/error";
-import { getNovuClient } from "@app/lib/notifications";
-import { triggerActivationNewConversationEmail } from "@app/lib/notifications/workflows/activation-new-conversation";
+import {
+  filterUsersByNotifyCondition,
+  getNovuClient,
+} from "@app/lib/notifications";
+import { fireAndForgetNotification } from "@app/lib/notifications/fire_and_forget";
 import { ActivationPodResource } from "@app/lib/resources/activation_pod_resource";
 import { ConversationResource } from "@app/lib/resources/conversation_resource";
+import { MembershipResource } from "@app/lib/resources/membership_resource";
 import { SpaceResource } from "@app/lib/resources/space_resource";
-import { UserMetadataModel } from "@app/lib/resources/storage/models/user";
-import { UserProjectPreferencesResource } from "@app/lib/resources/user_project_preferences_resource";
-import type { UserResource } from "@app/lib/resources/user_resource";
-import { concurrentExecutor } from "@app/lib/utils/async_utils";
-import logger from "@app/logger/logger";
+import { UserResource } from "@app/lib/resources/user_resource";
+import { setTimeoutAsync } from "@app/lib/utils/async_utils";
 import type { ConversationWithoutContentType } from "@app/types/assistant/conversation";
 import { isPodConversation } from "@app/types/assistant/conversation";
-import {
-  CONVERSATION_NOTIFICATION_METADATA_KEYS,
-  CONVERSATION_UNREAD_TRIGGER_ID,
-  DEFAULT_NOTIFICATION_CONDITION,
-  isNotificationCondition,
-  type NotificationCondition,
-} from "@app/types/notification_preferences";
+import { CONVERSATION_UNREAD_TRIGGER_ID } from "@app/types/notification_preferences";
 import type { ModelId } from "@app/types/shared/model_id";
 import type { Result } from "@app/types/shared/result";
 import { Err, Ok } from "@app/types/shared/result";
 import { assertNever } from "@app/types/shared/utils/assert_never";
 import { normalizeError } from "@app/types/shared/utils/error_utils";
-import uniqBy from "lodash/uniqBy";
-import { Op } from "sequelize";
 
 const NOTIFICATION_DELAY_MS = 15_000; // 15 seconds
 
@@ -33,49 +26,23 @@ export const filterMembersByNotifyCondition = async (
   auth: Authenticator,
   members: UserResource[],
   spaceModelId: ModelId
-): Promise<UserResource[]> => {
-  const userModelIds = members.map((p) => p.id);
-
-  // Bulk query for general and project-level preferences.
-  const generalPreferences = await UserMetadataModel.findAll({
-    where: {
-      userId: { [Op.in]: userModelIds },
-      key: CONVERSATION_NOTIFICATION_METADATA_KEYS.notifyCondition,
+): Promise<UserResource[]> =>
+  filterUsersByNotifyCondition(auth, {
+    users: members,
+    spaceModelId,
+    shouldNotify: (_member, notifyCondition) => {
+      switch (notifyCondition) {
+        case "all_messages":
+          return true;
+        case "only_mentions":
+          return false;
+        case "never":
+          return false;
+        default:
+          assertNever(notifyCondition);
+      }
     },
-    attributes: ["userId", "value"],
   });
-
-  const projectPreferenceMap =
-    await UserProjectPreferencesResource.fetchNotificationPreferenceMap(auth, {
-      spaceModelId,
-      userModelIds,
-    });
-
-  const generalPreferenceMap = new Map<number, NotificationCondition>();
-  for (const pref of generalPreferences) {
-    if (isNotificationCondition(pref.value)) {
-      generalPreferenceMap.set(pref.userId, pref.value);
-    }
-  }
-
-  return members.filter((member) => {
-    // Project-level preference overrides the general one if present.
-    const notifyCondition =
-      projectPreferenceMap.get(member.id) ??
-      generalPreferenceMap.get(member.id) ??
-      DEFAULT_NOTIFICATION_CONDITION;
-    switch (notifyCondition) {
-      case "all_messages":
-        return true;
-      case "only_mentions":
-        return false;
-      case "never":
-        return false;
-      default:
-        assertNever(notifyCondition);
-    }
-  });
-};
 
 /**
  * Trigger notifications for users added to a project.
@@ -107,7 +74,7 @@ const triggerProjectNewConversationNotifications = async (
 
   // Wait before triggering the notification. This is useful to ensure that
   // the conversation has a title and its participants are fully created.
-  await new Promise((resolve) => setTimeout(resolve, NOTIFICATION_DELAY_MS));
+  await setTimeoutAsync(NOTIFICATION_DELAY_MS);
 
   const conversationResource = await ConversationResource.fetchById(
     auth,
@@ -129,28 +96,28 @@ const triggerProjectNewConversationNotifications = async (
     return new Err(new UdayError("space_not_found", "Space not found"));
   }
 
-  // Activation pods send a dedicated email to the target user after the agent has replied.
+  // Activation pods are nudged by the scheduler, not announced as a new project conversation.
   const activationPod = await ActivationPodResource.fetchBySpace(auth, space);
   if (activationPod !== null) {
     return new Ok(undefined);
   }
 
-  const { groupsToProcess } = await space.fetchManualGroupsMemberships(auth);
+  const { allGroupMemberships } =
+    await space.fetchManualGroupsMemberships(auth);
 
-  const projectMembers = uniqBy(
-    (
-      await concurrentExecutor(
-        groupsToProcess,
-        async (group) => {
-          return group.getActiveMembers(auth);
-        },
-        { concurrency: 8 }
-      )
-    ).flat(),
-    "sId"
-  );
+  const memberModelIds = [
+    ...new Set(allGroupMemberships.map((membership) => membership.userId)),
+  ];
+  if (memberModelIds.length === 0) {
+    return new Ok(undefined);
+  }
 
-  const otherProjectMembers = projectMembers.filter(
+  const activeProjectMembers = await MembershipResource.filterActiveMembers({
+    users: await UserResource.fetchByModelIds(memberModelIds),
+    workspace: auth.getNonNullableWorkspace(),
+  });
+
+  const otherProjectMembers = activeProjectMembers.filter(
     (member) => member.sId !== userThatCreatedConversation.sId
   );
 
@@ -222,77 +189,11 @@ export function notifyNewProjectConversation(
     conversation: ConversationWithoutContentType;
   }
 ): void {
-  void triggerProjectNewConversationNotifications(auth, {
-    conversation,
-  }).then((notifRes) => {
-    if (notifRes.isErr()) {
-      logger.error(
-        { error: notifRes.error, conversationId: conversation.sId },
-        "Failed to trigger project new conversation notification"
-      );
+  fireAndForgetNotification(
+    triggerProjectNewConversationNotifications(auth, { conversation }),
+    {
+      message: "Failed to trigger project new conversation notification",
+      context: { conversationId: conversation.sId },
     }
-  });
-}
-
-/**
- * Send the dedicated activation email once the agent has replied in an
- * activation-pod conversation. Called from the agent-loop completion path so
- * the notification (and its per-user delay) starts only after the reply exists.
- *
- * Runs only if the conversation belongs to an activation pod and was started
- * by the activation nudge workflow. Respects the target user's notification
- * settings.
- */
-export async function notifyActivationConversationAgentReplied(
-  auth: Authenticator,
-  { conversationId }: { conversationId: string }
-): Promise<void> {
-  const conversationResource = await ConversationResource.fetchById(
-    auth,
-    conversationId,
-    { excludeTest: true }
   );
-  if (!conversationResource) {
-    return;
-  }
-
-  const conversation = conversationResource.toJSON();
-  if (!isPodConversation(conversation)) {
-    return;
-  }
-
-  const space = await SpaceResource.fetchById(auth, conversation.spaceId);
-  if (!space) {
-    return;
-  }
-
-  const activationPod = await ActivationPodResource.fetchBySpace(auth, space);
-  if (activationPod === null) {
-    return;
-  }
-
-  const userToNotify = auth.user();
-  if (!userToNotify) {
-    return;
-  }
-
-  const [allowedUser] = await filterMembersByNotifyCondition(
-    auth,
-    [userToNotify],
-    space.id
-  );
-  if (!allowedUser) {
-    return;
-  }
-
-  const res = await triggerActivationNewConversationEmail(auth, {
-    conversation,
-    userToNotify: allowedUser,
-  });
-  if (res.isErr()) {
-    logger.error(
-      { error: res.error, conversationId },
-      "Failed to trigger activation new conversation email"
-    );
-  }
 }

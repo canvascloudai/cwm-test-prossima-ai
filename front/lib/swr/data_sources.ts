@@ -16,7 +16,7 @@ export function useDataSourceUsage({
   const { fetcher } = useFetcher();
   const usageFetcher: Fetcher<GetDataSourceUsageResponseBody> = fetcher;
   const { data, error, mutate } = useSWRWithDefaults(
-    `/api/w/${owner.sId}/data_sources/${dataSource.sId}/usage`,
+    `/api/w/${owner.sId}/data_sources/${encodeURIComponent(dataSource.sId)}/usage`,
     usageFetcher
   );
 
@@ -73,7 +73,6 @@ export function useBotDataSources({
   return {
     slackBotDataSource: data?.slackBotDataSource ?? null,
     microsoftBotDataSource: data?.microsoftBotDataSource ?? null,
-    discordBotDataSource: data?.discordBotDataSource ?? null,
     isBotDataSourcesLoading: !error && !data && !disabled,
     isBotDataSourcesError: error,
   };

@@ -1,33 +1,25 @@
 import { BotToggle } from "@app/components/workspace/settings/BotToggle";
-import { useFeatureFlags } from "@app/lib/auth/AuthContext";
+import { MESSAGING_APP_METADATA } from "@app/components/workspace/settings/settings_metadata";
 import { useBotDataSources } from "@app/lib/swr/data_sources";
 import { useSystemSpace } from "@app/lib/swr/spaces";
 import type { WorkspaceType } from "@app/types/user";
-import {
-  DiscordLogo,
-  MicrosoftLogo,
-  SlackLogo,
-  Spinner,
-} from "@uday-tt/sparkle";
+import { useLingui } from "@lingui/react/macro";
+import { Spinner } from "@uday-tt/sparkle";
 
 interface MessagingAppTogglesProps {
   owner: WorkspaceType;
 }
 
 export function MessagingAppToggles({ owner }: MessagingAppTogglesProps) {
-  const { hasFeature } = useFeatureFlags();
+  const { t } = useLingui();
   const { systemSpace, isSystemSpaceLoading } = useSystemSpace({
     workspaceId: owner.sId,
   });
   const {
     slackBotDataSource,
     microsoftBotDataSource,
-    discordBotDataSource,
     isBotDataSourcesLoading,
   } = useBotDataSources({ workspaceId: owner.sId });
-
-  const isDiscordBotAvailable = hasFeature("discord_bot");
-  const hasAdminGovernanceFeature = hasFeature("admin_governance");
 
   if (isSystemSpaceLoading || isBotDataSourcesLoading || !systemSpace) {
     return (
@@ -45,14 +37,9 @@ export function MessagingAppToggles({ owner }: MessagingAppTogglesProps) {
         systemSpace={systemSpace}
         oauth={{ provider: "slack", useCase: "bot", extraConfig: {} }}
         connectorProvider="slack_bot"
-        name="Slack Bot"
-        description={
-          hasAdminGovernanceFeature
-            ? "Control whether the Uday Bot can be used in Slack."
-            : "Use Uday Agents in Slack with the Uday Slack app"
-        }
-        visual={<SlackLogo className="h-6 w-6" />}
-        documentationUrl="https://uday.prossimatech.com/docs/slack"
+        name={t`Slack bot`}
+        description={t`Whether the Uday bot can be used in Slack`}
+        documentationUrl={MESSAGING_APP_METADATA.slack_bot.documentationUrl}
       />
       <BotToggle
         owner={owner}
@@ -64,35 +51,10 @@ export function MessagingAppToggles({ owner }: MessagingAppTogglesProps) {
           extraConfig: {},
         }}
         connectorProvider="microsoft_bot"
-        name="Microsoft Teams Bot"
-        description={
-          hasAdminGovernanceFeature
-            ? "Control whether the Uday Bot can be used in Microsoft Teams."
-            : "Use Uday Agents in Teams with the Uday Microsoft Teams Bot"
-        }
-        visual={<MicrosoftLogo className="h-6 w-6" />}
-        documentationUrl="https://uday.prossimatech.com/docs/uday-in-teams"
+        name={t`Microsoft Teams bot`}
+        description={t`Whether the Uday bot can be used in Microsoft Teams`}
+        documentationUrl={MESSAGING_APP_METADATA.microsoft_bot.documentationUrl}
       />
-      {isDiscordBotAvailable && (
-        <BotToggle
-          owner={owner}
-          botDataSource={discordBotDataSource}
-          systemSpace={systemSpace}
-          oauth={{
-            provider: "discord",
-            useCase: "bot",
-            extraConfig: {},
-          }}
-          connectorProvider="discord_bot"
-          name="Discord Bot"
-          description={
-            hasAdminGovernanceFeature
-              ? "Control whether the Uday Bot can be used in Discord."
-              : "Use Uday Agents in Discord with the Uday Discord app"
-          }
-          visual={<DiscordLogo className="h-6 w-6" />}
-        />
-      )}
     </>
   );
 }

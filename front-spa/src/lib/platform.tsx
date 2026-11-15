@@ -16,7 +16,6 @@ import {
   useBlocker,
   useLocation,
   useNavigate,
-  useOutletContext,
   useParams as useRouterParams,
   useSearchParams as useRouterSearchParams,
 } from "react-router-dom";
@@ -27,7 +26,7 @@ import {
  */
 function useSafeNavigate() {
   try {
-    // biome-ignore lint/correctness/useHookAtTopLevel: Intentional try/catch wrapper for Router context safety.
+    // oxlint-disable-next-line react/rules-of-hooks -- Intentional try/catch wrapper for Router context safety.
     return useNavigate();
   } catch {
     return null;
@@ -40,7 +39,7 @@ function useSafeNavigate() {
  */
 function useSafeLocation() {
   try {
-    // biome-ignore lint/correctness/useHookAtTopLevel: Intentional try/catch wrapper for Router context safety.
+    // oxlint-disable-next-line react/rules-of-hooks -- Intentional try/catch wrapper for Router context safety.
     return useLocation();
   } catch {
     return null;
@@ -53,7 +52,7 @@ function useSafeLocation() {
  */
 function useSafeSearchParams() {
   try {
-    // biome-ignore lint/correctness/useHookAtTopLevel: Intentional try/catch wrapper for Router context safety.
+    // oxlint-disable-next-line react/rules-of-hooks -- Intentional try/catch wrapper for Router context safety.
     return useRouterSearchParams();
   } catch {
     return [new URLSearchParams(window.location.search), () => {}] as const;
@@ -236,25 +235,12 @@ export function useAppRouter(): AppRouter {
 export const LinkWrapper = ReactRouterLinkWrapper;
 
 /**
- * Hook to get page context (auth data) in SPA
- * Uses React Router's outlet context
- */
-export function usePageContext<T>(): T | null {
-  try {
-    // biome-ignore lint/correctness/useHookAtTopLevel: Intentional try/catch wrapper for Router context safety.
-    return useOutletContext<T>();
-  } catch {
-    return null;
-  }
-}
-
-/**
  * Hook to get route params in SPA
  * Returns route parameters from the URL (e.g., :wId, :aId)
  */
 export function usePathParams(): Record<string, string | undefined> {
   try {
-    // biome-ignore lint/correctness/useHookAtTopLevel: Intentional try/catch wrapper for Router context safety.
+    // oxlint-disable-next-line react/rules-of-hooks -- Intentional try/catch wrapper for Router context safety.
     return useRouterParams();
   } catch {
     return {};

@@ -7,6 +7,127 @@
  *       scheme: bearer
  *       description: Your UDAY API key is a Bearer token.
  *   schemas:
+ *     ConversationConsumption:
+ *       type: object
+ *       required:
+ *         - billedCredits
+ *         - details
+ *       properties:
+ *         billedCredits:
+ *           type: number
+ *           description: Stable billed Uday credits for terminal agent messages in the conversation and its accessible run-agent descendants, including superseded message versions.
+ *         details:
+ *           type: object
+ *           nullable: true
+ *           allOf:
+ *             - $ref: '#/components/schemas/ConversationConsumptionDetails'
+ *           description: Null when no messages have positive billed credits or any billed message lacks complete attribution.
+ *     ConversationConsumptionDetails:
+ *       type: object
+ *       description: Attribution reconciled to the bill through model input rows. Agent work plus tool attributed credits partition the bill; models and agents are alternative groupings, not additional charges.
+ *       required:
+ *         - agentWorkCredits
+ *         - tools
+ *         - models
+ *         - agents
+ *       properties:
+ *         agentWorkCredits:
+ *           type: number
+ *           description: Credits attributed to agent work rather than visible tools.
+ *         tools:
+ *           type: array
+ *           items:
+ *             $ref: '#/components/schemas/ConversationConsumptionToolDetails'
+ *         models:
+ *           type: array
+ *           items:
+ *             $ref: '#/components/schemas/ConversationConsumptionModelDetails'
+ *         agents:
+ *           type: array
+ *           items:
+ *             $ref: '#/components/schemas/ConversationConsumptionAgentDetails'
+ *     ConversationConsumptionToolDetails:
+ *       type: object
+ *       required:
+ *         - label
+ *         - internalMCPServerName
+ *         - toolName
+ *         - callCount
+ *         - attributedCredits
+ *         - directCredits
+ *         - pending
+ *       properties:
+ *         label:
+ *           type: string
+ *           description: Display label of the tool.
+ *         internalMCPServerName:
+ *           type: string
+ *           nullable: true
+ *           description: Internal MCP server name, or null for an external server.
+ *         toolName:
+ *           type: string
+ *         callCount:
+ *           type: integer
+ *           description: Number of attributed calls grouped under this tool.
+ *         attributedCredits:
+ *           type: number
+ *           description: Share of billed credits attributed to the tool, including model work and direct charges.
+ *         directCredits:
+ *           type: number
+ *           description: Direct tool charges already included in attributedCredits, not an additional charge.
+ *         pending:
+ *           type: boolean
+ *           description: Whether any grouped tool attribution is pending.
+ *     ConversationConsumptionModelDetails:
+ *       type: object
+ *       required:
+ *         - providerId
+ *         - modelId
+ *         - displayName
+ *         - attributedCredits
+ *       properties:
+ *         providerId:
+ *           type: string
+ *         modelId:
+ *           type: string
+ *           description: Provider model identifier, not an internal database identifier.
+ *         displayName:
+ *           type: string
+ *         attributedCredits:
+ *           type: number
+ *           description: Reconciled credits grouped by model, including tool attribution linked to its runs. Overlaps agent work and tool totals.
+ *     ConversationConsumptionAgentDetails:
+ *       type: object
+ *       required:
+ *         - agentId
+ *         - name
+ *         - pictureUrl
+ *         - billedCredits
+ *         - agentWorkCredits
+ *         - tools
+ *         - models
+ *       properties:
+ *         agentId:
+ *           type: string
+ *           description: String identifier of the agent.
+ *         name:
+ *           type: string
+ *         pictureUrl:
+ *           type: string
+ *           nullable: true
+ *         billedCredits:
+ *           type: number
+ *           description: Stable billed credits grouped under this agent. Hidden helpers are folded into their parent agent.
+ *         agentWorkCredits:
+ *           type: number
+ *         tools:
+ *           type: array
+ *           items:
+ *             $ref: '#/components/schemas/ConversationConsumptionToolDetails'
+ *         models:
+ *           type: array
+ *           items:
+ *             $ref: '#/components/schemas/ConversationConsumptionModelDetails'
  *     User:
  *       type: object
  *       properties:
@@ -48,6 +169,11 @@
  *           type: string
  *           description: URL of the user's profile image
  *           example: "https://example.com/profile/johndoe.jpg"
+ *         pronouns:
+ *           type: string
+ *           nullable: true
+ *           description: User's pronouns, as entered by the user
+ *           example: "they/them"
  *     Workspace:
  *       type: object
  *       required:
@@ -66,6 +192,7 @@
  *           example: "My Awesome Workspace"
  *         role:
  *           type: string
+ *           enum: [admin, manager, user, none]
  *           description: User's role in the workspace
  *           example: "admin"
  *         segmentation:
@@ -90,13 +217,18 @@
  *           type: array
  *           items:
  *             type: string
- *             description: List of allowed authentication providers
- *           example: ["google", "github"]
+ *             description: Whitelisted model lab (maker) IDs
+ *           example: ["openai", "zai"]
  *         defaultEmbeddingProvider:
  *           type: string
  *           nullable: true
  *           description: Default provider for embeddings in the workspace
  *           example: "openai"
+ *         locale:
+ *           type: string
+ *           enum: [en-US, en-GB, fr-FR]
+ *           description: Default language of the product UI for the workspace members
+ *           example: "en-US"
  *     Context:
  *       type: object
  *       required:
@@ -146,6 +278,11 @@
  *         id:
  *           type: integer
  *           example: 12345
+ *         agentModelId:
+ *           type: integer
+ *           nullable: true
+ *           description: Stable identifier of the agent across versions; null for global agents
+ *           example: 6789
  *         sId:
  *           type: string
  *           description: Unique string identifier for the agent configuration
@@ -209,6 +346,35 @@
  *         actions:
  *           type: array
  *           example: []
+ *         skills:
+ *           type: array
+ *           description: >-
+ *             Skills attached to the agent. Returned by the agent GET endpoints (list and
+ *             single-agent) whatever the requested variant. Empty both for an agent with no skill
+ *             and for an agent whose details were redacted for the caller (canRead false).
+ *           items:
+ *             $ref: '#/components/schemas/AgentSkill'
+ *         tags:
+ *           type: array
+ *           description: Tags attached to the agent
+ *           items:
+ *             type: object
+ *             properties:
+ *               sId:
+ *                 type: string
+ *                 example: "3f9d1c7a5b"
+ *               name:
+ *                 type: string
+ *                 example: "Support"
+ *               kind:
+ *                 type: string
+ *                 enum: [standard, protected]
+ *         requestedSpaceIds:
+ *           type: array
+ *           description: Identifiers of the spaces the agent needs access to
+ *           items:
+ *             type: string
+ *           example: ["vlt_a1b2c3d4e5"]
  *         maxStepsPerRun:
  *           type: integer
  *           example: 10
@@ -217,6 +383,26 @@
  *           nullable: true
  *           description: ID of the template used for this configuration
  *           example: "b4e2f1a9c7"
+ *         ignoreCreditSpendThresholdAlert:
+ *           type: boolean
+ *           description: Whether the agent keeps running past the workspace credit spend threshold alert
+ *           example: false
+ *         canViewContent:
+ *           type: boolean
+ *           description: Whether the caller can view the agent's private fields (instructions, skills, tools); they are redacted when false
+ *           example: false
+ *     AgentSkill:
+ *       type: object
+ *       description: A skill attached to an agent configuration.
+ *       properties:
+ *         sId:
+ *           type: string
+ *           description: Unique string identifier for the skill
+ *           example: "skill_abc123"
+ *         name:
+ *           type: string
+ *           description: Name of the skill
+ *           example: "Customer Support"
  *     Conversation:
  *       type: object
  *       properties:
@@ -417,9 +603,10 @@
  *       description: |
  *         Optional per-message model and reasoning-effort override applied to the
  *         mentioned agent(s). When omitted, each agent runs its configured model.
- *         If the requested model is not available to the workspace, the agent's
- *         configured model is used instead. An unknown provider, model, or
- *         reasoning effort results in a 400.
+ *         A provider/model pair that is not authorized for the workspace is
+ *         rejected with a 400 (`model_disabled`), it does not fall back to the
+ *         agent's configured model. A malformed object, or an unknown reasoning
+ *         effort, also results in a 400.
  *       required:
  *         - providerId
  *         - modelId
@@ -434,8 +621,8 @@
  *           example: "claude-sonnet-4-20250514"
  *         reasoningEffort:
  *           type: string
- *           enum: [none, light, medium, high]
- *           description: Optional reasoning effort. Honored only if the resolved model supports it.
+ *           enum: [none, minimal, low, medium, high, xhigh, maximal, light]
+ *           description: Optional reasoning effort. Honored only if the resolved model supports it. `light` is a deprecated alias of `low`.
  *           example: "medium"
  *     ContentFragment:
  *       type: object
@@ -467,9 +654,11 @@
  *           nullable: true
  *           description: Path of this file inside the sandbox conversation mount.
  *           example: conversation/report.csv
- *         skipDataSourceIndexing:
- *           type: boolean
- *           description: Whether data source indexing was skipped for this file.
+ *         processedPath:
+ *           type: string
+ *           nullable: true
+ *           description: Path of the plain-text sibling of this file inside the sandbox conversation mount (e.g. an audio transcript), when it has one.
+ *           example: conversation/voice.processed.txt
  *         skipFileProcessing:
  *           type: boolean
  *           description: Whether upload-time file processing was skipped.
@@ -501,6 +690,9 @@
  *           items:
  *             type: string
  *           description: List of group IDs that have access to the space
+ *         isRestricted:
+ *           type: boolean
+ *           description: Whether the space is restricted to specific groups
  *     Datasource:
  *       type: object
  *       properties:
@@ -684,6 +876,7 @@
  *           example: "active"
  *         name:
  *           type: string
+ *           maxLength: 256
  *           description: Name of the skill
  *           example: "Customer Support"
  *         agentFacingDescription:
@@ -722,6 +915,13 @@
  *           items:
  *             type: string
  *           description: Space identifiers the skill needs access to
+ *         manuallyRequestedSpaceIds:
+ *           type: array
+ *           items:
+ *             type: string
+ *           description: >
+ *             Subset of requestedSpaceIds that was selected by hand rather than derived from the
+ *             skill's tools, knowledge or nested skills
  *         fileAttachments:
  *           type: array
  *           items:
@@ -733,6 +933,9 @@
  *               fileName:
  *                 type: string
  *                 description: Name of the attached file
+ *         canRead:
+ *           type: boolean
+ *           description: Whether the authenticated actor can read the skill's instructions, tools and files. False when they were redacted for a workspace admin who is not a member of every space the skill requires.
  *         canWrite:
  *           type: boolean
  *           description: Whether the authenticated actor can edit the skill
@@ -878,6 +1081,8 @@
  *           example: 150
  *     MCPServerView:
  *       type: object
+ *       required:
+ *         - isRestrictedToSkills
  *       properties:
  *         id:
  *           type: integer
@@ -992,6 +1197,10 @@
  *           enum: ["platform_actions", "personal_actions"]
  *           description: OAuth use case for the MCP server view
  *           example: "platform_actions"
+ *         isRestrictedToSkills:
+ *           type: boolean
+ *           description: Whether the MCP server view can only be used through skills
+ *           example: false
  *         editedByUser:
  *           type: object
  *           nullable: true
@@ -1012,4 +1221,65 @@
  *               nullable: true
  *               description: Profile image URL of the editor
  *               example: "https://example.com/profile/johndoe.jpg"
+ *     Trigger:
+ *       type: object
+ *       required:
+ *         - id
+ *         - sId
+ *         - name
+ *         - agentConfigurationId
+ *         - kind
+ *         - status
+ *         - createdAt
+ *         - executionMode
+ *         - configuration
+ *       properties:
+ *         id:
+ *           type: integer
+ *           example: 12345
+ *         sId:
+ *           type: string
+ *           description: Unique string identifier for the trigger
+ *           example: "0ec9852c2f"
+ *         name:
+ *           type: string
+ *           example: "Daily summary"
+ *         agentConfigurationId:
+ *           type: string
+ *           description: sId of the agent this trigger runs
+ *           example: "8f3a1c2d9e"
+ *         kind:
+ *           type: string
+ *           enum: [schedule, webhook]
+ *         status:
+ *           type: string
+ *           enum: [enabled, disabled, disabled_by_manager, relocating, downgraded]
+ *         createdAt:
+ *           type: integer
+ *           example: 1625097600
+ *         customPrompt:
+ *           type: string
+ *           nullable: true
+ *         naturalLanguageDescription:
+ *           type: string
+ *           nullable: true
+ *         executionMode:
+ *           type: string
+ *           enum: [user_pool, workspace_pool]
+ *         configuration:
+ *           type: object
+ *           description: |
+ *             For `kind: schedule`, either a cron config (`cron`, `timezone`) or an interval
+ *             config (`intervalDays`, `dayOfWeek`, `hour`, `minute`, `timezone`). For
+ *             `kind: webhook`, `{ includePayload, event?, filter? }`.
+ *         webhookSource:
+ *           type: object
+ *           nullable: true
+ *           description: "Present only for `kind: webhook` triggers"
+ *           properties:
+ *             name:
+ *               type: string
+ *             provider:
+ *               type: string
+ *               example: "github"
  */

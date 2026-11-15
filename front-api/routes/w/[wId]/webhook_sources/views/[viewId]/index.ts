@@ -58,7 +58,7 @@ app.get(
         },
       });
     }
-    if (!webhookSourceView.canRead(auth)) {
+    if (!auth.can("read", webhookSourceView)) {
       return apiError(ctx, {
         status_code: 403,
         api_error: {
@@ -113,7 +113,7 @@ app.patch(
       return apiError(ctx, {
         status_code: 400,
         api_error: {
-          type: "invalid_request_error",
+          type: "system_view_required",
           message: "Updates can only be performed on system views.",
         },
       });

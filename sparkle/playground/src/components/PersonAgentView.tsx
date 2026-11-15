@@ -1,10 +1,7 @@
 import {
   Avatar,
-  Button,
-  ConversationListItem,
   ListGroup,
   ListItemSection,
-  Edit04,
   ReplySection,
   SearchInput,
   Sheet,
@@ -16,7 +13,9 @@ import {
 import { useMemo, useState } from "react";
 
 import type { Agent, Conversation, User } from "../data/types";
+import { formatRowTime } from "../data/time";
 import { getUserById } from "../data/users";
+import { ConversationListItem } from "./ConversationListItem";
 import { InputBar } from "./InputBar";
 
 interface PersonAgentViewProps {
@@ -25,6 +24,8 @@ interface PersonAgentViewProps {
   conversations: Conversation[];
   users: User[];
   agents: Agent[];
+  aboutOpen?: boolean;
+  onAboutOpenChange?: (open: boolean) => void;
   onConversationClick?: (conversation: Conversation) => void;
 }
 
@@ -112,10 +113,11 @@ export function PersonAgentView({
   collaborator,
   user,
   conversations,
+  aboutOpen = false,
+  onAboutOpenChange,
   onConversationClick,
 }: PersonAgentViewProps) {
   const [searchText, setSearchText] = useState("");
-  const [isSheetOpen, setIsSheetOpen] = useState(false);
 
   // Get collaborator name for placeholder
   const collaboratorName =
@@ -226,31 +228,6 @@ export function PersonAgentView({
             !hasHistory ? "h-full justify-center py-8" : "py-8"
           }`}
         >
-          <div className="flex w-full items-center justify-between gap-3">
-            <div className="flex items-center gap-3">
-              <Avatar {...collaboratorAvatar} size="sm" />
-              <h2 className="heading-2xl text-foreground">
-                {collaboratorName}
-              </h2>
-            </div>
-            <div className="flex items-center gap-2">
-              <Button
-                label="About"
-                size="sm"
-                variant="outline"
-                onClick={() => setIsSheetOpen(true)}
-              />
-              {collaborator.type === "agent" && (
-                <Button
-                  label={`Edit`}
-                  size="sm"
-                  variant="outline"
-                  icon={Edit04}
-                  onClick={() => setIsSheetOpen(true)}
-                />
-              )}
-            </div>
-          </div>
           <InputBar
             placeholder={`Start a conversation with ${collaboratorName}`}
           />
@@ -281,14 +258,7 @@ export function PersonAgentView({
                         <ListItemSection>{bucketKey}</ListItemSection>
                         <ListGroup>
                           {bucketConversations.map((conversation) => {
-                            // Format time from updatedAt
-                            const time = conversation.updatedAt
-                              .toLocaleTimeString("en-US", {
-                                hour: "2-digit",
-                                minute: "2-digit",
-                                hour12: false,
-                              })
-                              .replace("24:", "00:");
+                            const time = formatRowTime(conversation.updatedAt);
 
                             // Generate random message count (1-3)
                             const messageCount = Math.floor(
@@ -338,6 +308,7 @@ export function PersonAgentView({
                                     : collaboratorAvatar
                                 }
                                 time={time}
+                                unread={bucketKey === "Today"}
                                 replySection={
                                   <ReplySection
                                     replyCount={replyCount}
@@ -373,7 +344,7 @@ export function PersonAgentView({
           </div>
         </div>
       </div>
-      <Sheet open={isSheetOpen} onOpenChange={setIsSheetOpen}>
+      <Sheet open={aboutOpen} onOpenChange={onAboutOpenChange}>
         <SheetContent>
           <SheetHeader>
             <SheetTitle>About {collaboratorName}</SheetTitle>

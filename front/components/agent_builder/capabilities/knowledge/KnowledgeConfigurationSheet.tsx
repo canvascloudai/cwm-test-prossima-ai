@@ -4,12 +4,11 @@ import {
   CAPABILITY_CONFIGS,
   getInitialPageId,
   getKnowledgeDefaultValues,
-  getKnowledgeLookupMethodLabel,
+  getKnowledgeLookupMethodName,
 } from "@app/components/agent_builder/capabilities/knowledge/utils";
 import {
   generateUniqueActionName,
   nameToDisplayFormat,
-  nameToStorageFormat,
 } from "@app/components/agent_builder/capabilities/mcp/utils/actionNameUtils";
 import { isValidPage } from "@app/components/agent_builder/capabilities/mcp/utils/sheetUtils";
 import { DescriptionSection } from "@app/components/agent_builder/capabilities/shared/DescriptionSection";
@@ -25,7 +24,7 @@ import { useDataSourceViewsContext } from "@app/components/agent_builder/DataSou
 import type { CapabilityFormData } from "@app/components/agent_builder/types";
 import {
   CONFIGURATION_SHEET_PAGE_IDS,
-  capabilityFormSchema,
+  getCapabilityFormSchema,
 } from "@app/components/agent_builder/types";
 import { ConfirmContext } from "@app/components/Confirm";
 import { DataSourceBuilderProvider } from "@app/components/data_source_view/context/DataSourceBuilderContext";
@@ -34,6 +33,7 @@ import {
   useKnowledgePageContext,
 } from "@app/components/data_source_view/context/PageContext";
 import type { BuilderAction } from "@app/components/shared/tools_picker/types";
+import { nameToStorageFormat } from "@app/lib/actions/default_mcp_action";
 import { getMcpServerViewDisplayName } from "@app/lib/actions/mcp_helper";
 import {
   ADVANCED_SEARCH_SWITCH,
@@ -43,6 +43,7 @@ import { getMCPServerRequirements } from "@app/lib/actions/mcp_internal_actions/
 import type { MCPServerViewType } from "@app/lib/api/mcp";
 import type { TemplateActionPreset } from "@app/types/assistant/templates";
 import { zodResolver } from "@hookform/resolvers/zod";
+import { useLingui } from "@lingui/react/macro";
 import type { MultiPageSheetPage, RegularButtonProps } from "@uday-tt/sparkle";
 import {
   Avatar,
@@ -76,6 +77,7 @@ export function KnowledgeConfigurationSheet({
   action,
   ...props
 }: KnowledgeConfigurationSheetProps) {
+  const { t } = useLingui();
   const confirm = useContext(ConfirmContext);
   const open = action !== null;
   const [isDirty, setIsDirty] = useState(false);
@@ -98,10 +100,9 @@ export function KnowledgeConfigurationSheet({
   const handlePageChange = async () => {
     if (isDirty) {
       const confirmed = await confirm({
-        title: "Unsaved changes",
-        message:
-          "You have unsaved changes. Are you sure you want to close without saving?",
-        validateLabel: "Discard changes",
+        title: t`Unsaved changes`,
+        message: t`You have unsaved changes. Are you sure you want to close without saving?`,
+        validateLabel: t`Discard changes`,
         validateVariant: "warning",
       });
 
@@ -145,6 +146,7 @@ function KnowledgeConfigurationSheetForm({
   setIsDirty,
   initialRequestedSpaceIds,
 }: KnowledgeConfigurationSheetFormProps) {
+  const { t } = useLingui();
   const { supportedDataSourceViews } = useDataSourceViewsContext();
 
   const handleSave = (formData: CapabilityFormData) => {
@@ -207,6 +209,7 @@ function KnowledgeConfigurationSheetForm({
     });
   }, [action, mcpServerViews, isEditing, presetActionData]);
 
+  const capabilityFormSchema = useMemo(() => getCapabilityFormSchema(t), [t]);
   const form = useForm<CapabilityFormData>({
     resolver: zodResolver(capabilityFormSchema),
     defaultValues,
@@ -251,6 +254,7 @@ function KnowledgeConfigurationSheetContent({
   isEditing,
   initialRequestedSpaceIds,
 }: KnowledgeConfigurationSheetContentProps) {
+  const { t } = useLingui();
   const { currentPageId, setSheetPageId } = useKnowledgePageContext();
   const { setValue, getValues, setFocus } =
     useFormContext<CapabilityFormData>();
@@ -284,18 +288,17 @@ function KnowledgeConfigurationSheetContent({
   // Focus NameSection input when navigating to CONFIGURATION page
   useEffect(() => {
     if (currentPageId === CONFIGURATION_SHEET_PAGE_IDS.CONFIGURATION) {
-      const t = setTimeout(() => {
+      const timeout = setTimeout(() => {
         setFocus(NAME_FIELD_NAME);
       }, 250);
-      return () => clearTimeout(t);
+      return () => clearTimeout(timeout);
     }
   }, [currentPageId, setFocus]);
 
   // Prefill name field and set defaults when mcpServerView.id changes
-  // biome-ignore lint/correctness/useExhaustiveDependencies: ignored using `--suppress`
   useEffect(() => {
     if (mcpServerView && !isEditing) {
-      const processingMethodName = getKnowledgeLookupMethodLabel(
+      const processingMethodName = getKnowledgeLookupMethodName(
         mcpServerView.server.name,
         getMcpServerViewDisplayName(mcpServerView)
       );
@@ -349,7 +352,7 @@ function KnowledgeConfigurationSheetContent({
 
     return {
       leftButton: {
-        label: "Cancel",
+        label: t`Cancel`,
         variant: "outline",
         onClick: async () => {
           if (isManageSelectionMode && isEditing) {
@@ -360,7 +363,9 @@ function KnowledgeConfigurationSheetContent({
         },
       },
       rightButton: {
-        label: isDataSourcePage ? "Next" : "Save",
+        label: isDataSourcePage
+          ? t({ message: "Next", context: "button, go to the next step" })
+          : t`Save`,
         variant: "primary",
         disabled: isDataSourcePage ? !hasSourceSelection : false,
         onClick: () => {
@@ -379,17 +384,24 @@ function KnowledgeConfigurationSheetContent({
     onCancel,
     onSave,
     setSheetPageId,
+    t,
   ]);
+
+  const configPageDescription = !config
+    ? t`Select knowledge type and configure settings`
+    : config.configPageDescription
+      ? t(config.configPageDescription)
+      : "";
 
   const pages: MultiPageSheetPage[] = [
     {
       id: CONFIGURATION_SHEET_PAGE_IDS.DATA_SOURCE_SELECTION,
       title: requirements.requiresTableConfiguration
-        ? "Select Tables"
-        : "Select Data Sources",
+        ? t`Select tables`
+        : t`Select data sources`,
       description: requirements.requiresTableConfiguration
-        ? "Choose the tables to query for your processing method"
-        : "Choose the data sources to include in your knowledge base",
+        ? t`Choose the tables to query for your processing method`
+        : t`Choose the data sources to include in your knowledge base`,
       icon: undefined,
       noScroll: true,
       content: (
@@ -402,10 +414,8 @@ function KnowledgeConfigurationSheetContent({
     },
     {
       id: CONFIGURATION_SHEET_PAGE_IDS.CONFIGURATION,
-      title: config?.configPageTitle ?? "Configure Knowledge",
-      description:
-        config?.configPageDescription ??
-        "Select knowledge type and configure settings",
+      title: config ? t(config.configPageTitle) : t`Configure knowledge`,
+      description: configPageDescription,
       icon: config
         ? () => <Avatar icon={config.icon} size="md" className="mr-2" />
         : undefined,
@@ -414,8 +424,8 @@ function KnowledgeConfigurationSheetContent({
           <ProcessingMethodSection />
 
           <NameSection
-            title="Name"
-            placeholder="Name ..."
+            title={t`Name`}
+            placeholder={t`Name ...`}
             triggerValidationOnChange={true}
           />
 
@@ -429,7 +439,10 @@ function KnowledgeConfigurationSheetContent({
 
           {config && (
             <DescriptionSection
-              {...config?.descriptionConfig}
+              title={t(config.descriptionConfig.title)}
+              description={t(config.descriptionConfig.description)}
+              placeholder={t(config.descriptionConfig.placeholder)}
+              maxLength={config.descriptionConfig.maxLength}
               triggerValidationOnChange={true}
             />
           )}

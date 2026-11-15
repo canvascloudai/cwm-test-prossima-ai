@@ -132,6 +132,11 @@ const _webhookSlackInteractionsAPIHandler = async (
 ) => {
   res.status(200).end();
 
+  if (typeof req.body.payload !== "string") {
+    logger.error("Missing or non-string payload in slack interactions");
+    return;
+  }
+
   const rawPayload = JSON.parse(req.body.payload);
   const bodyValidation = SlackInteractionPayloadSchema.decode(rawPayload);
   if (isLeft(bodyValidation)) {
@@ -265,11 +270,7 @@ const _webhookSlackInteractionsAPIHandler = async (
           return;
         }
 
-        const { status: approved, agentName, toolName } = valueValidation.right;
-
-        const text = `Agent \`@${agentName}\`'s request to use tool \`${toolName}\` was ${
-          approved === "approved" ? "✅ approved" : "❌ rejected"
-        }`;
+        const { status: approved, toolName } = valueValidation.right;
 
         const validationRes = await botValidateToolExecution(
           {
@@ -278,7 +279,7 @@ const _webhookSlackInteractionsAPIHandler = async (
             conversationId,
             messageId,
             slackChatBotMessageId,
-            text,
+            toolName,
           },
           {
             responseUrl,

@@ -1,5 +1,9 @@
-import { searchAgentConfigurationsByName } from "@app/lib/api/assistant/configuration/agent";
-import { addBackwardCompatibleAgentConfigurationFields } from "@app/lib/api/v1/backward_compatibility";
+import { listAgentsForView } from "@app/lib/api/assistant/agent_views";
+import {
+  addBackwardCompatibleAgentConfigurationFields,
+  addLegacyLightAgentConfigurationFields,
+} from "@app/lib/api/v1/backward_compatibility";
+import { toAgentConfigurationsWithSkills } from "@app/lib/resources/agent_resource_serialization";
 import { publicApiApp } from "@front-api/middlewares/ctx";
 import type { HandlerResult } from "@front-api/middlewares/utils";
 import { validate } from "@front-api/middlewares/validator";
@@ -16,6 +20,8 @@ const SearchQuerySchema = z.object({
  *   get:
  *     summary: Search agents by name
  *     description: Search for agent configurations by name in the workspace identified by {wId}.
+ *       Returns the global agents and the published agents the caller can access whose name
+ *       contains the query, case-insensitively.
  *     tags:
  *       - Agents
  *     parameters:
@@ -56,6 +62,11 @@ const SearchQuerySchema = z.object({
  */
 
 // Mounted at /api/v1/w/:wId/assistant/agent_configurations/search.
+/**
+ * @cc [owner:avervaet,label:security;product] search-matches-all-view
+ * The search MUST return exactly the agents of the `all` view whose name contains `q`,
+ * case-insensitively: global agents included, and no agent the caller cannot `read`.
+ */
 const app = publicApiApp();
 
 app.get(
@@ -65,10 +76,17 @@ app.get(
     const auth = ctx.get("auth");
     const { q } = ctx.req.valid("query");
 
-    const agentConfigurations = await searchAgentConfigurationsByName(auth, q);
+    const lowerCaseQuery = q.toLowerCase();
+    const agents = (await listAgentsForView(auth, "all")).filter((agent) =>
+      agent.name.toLowerCase().includes(lowerCaseQuery)
+    );
+    const serialized = await toAgentConfigurationsWithSkills(auth, agents);
+
     return ctx.json({
-      agentConfigurations: agentConfigurations.map((agentConfiguration) =>
-        addBackwardCompatibleAgentConfigurationFields(agentConfiguration)
+      agentConfigurations: serialized.map((agentConfiguration) =>
+        addBackwardCompatibleAgentConfigurationFields(
+          addLegacyLightAgentConfigurationFields(agentConfiguration)
+        )
       ),
     });
   }

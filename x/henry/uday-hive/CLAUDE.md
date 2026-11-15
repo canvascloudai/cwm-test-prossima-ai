@@ -1,12 +1,10 @@
 # uday-hive Development Context
 
-Follow all rules in **CODING_RULES.md** before making changes.
-
 ## Development Workflow
 
 **CRITICAL**: Always run `bun run check` before committing. This runs typecheck, lint, and tests. Never commit code that fails these checks.
 
-**IMPORTANT**: Always use `bun run` commands from within the `x/henry/uday-hive` directory. Do NOT run `tsc`, `biome`, or other tools directly - use the npm scripts which ensure correct configuration.
+**IMPORTANT**: Always use `bun run` commands from within the `x/henry/uday-hive` directory. Do NOT run `tsc`, `oxlint`, `oxfmt`, or other tools directly - use the npm scripts which ensure correct configuration.
 
 ```bash
 # Before committing - run ALL checks (MANDATORY)
@@ -14,16 +12,16 @@ bun run check        # Runs: typecheck → lint → test
 
 # Individual checks (use these, not direct tool invocations)
 bun run typecheck    # tsc --noEmit
-bun run lint         # biome check . (includes formatting + import sorting)
-bun run lint:fix     # biome check --write . (auto-fix issues)
-bun run format       # biome format --write .
+bun run lint         # oxlint . && oxfmt --check . (lint + formatting + import sorting)
+bun run lint:fix     # oxlint --fix . && oxfmt . (auto-fix issues)
+bun run format       # oxfmt .
 bun run test         # bun test
 ```
 
 **Why use `bun run` instead of direct commands?**
-- `bun run lint` runs `biome check` which enforces formatting, import sorting, AND linting
-- Running `biome lint` directly misses formatting and import organization errors
-- The scripts ensure you're using the project's biome/typescript config
+- `bun run lint` runs `oxlint` and `oxfmt --check`, which enforce linting, formatting AND import sorting
+- Running `oxlint` directly misses formatting and import organization errors
+- The scripts ensure you're using the project's oxlint/oxfmt/typescript config
 
 **Always fix lint/type errors immediately** - don't accumulate them.
 
@@ -31,7 +29,7 @@ bun run test         # bun test
 
 - **Runtime**: Bun
 - **Language**: TypeScript (strict mode)
-- **Linting/Formatting**: Biome (strict rules)
+- **Linting/Formatting**: oxlint + oxfmt (strict rules)
 - **Testing**: Bun test
 - **Terminal UI**: Zellij or tmux (viewer only, configurable via settings)
 - **Process Management**: CLI-managed daemons with PID files
@@ -55,6 +53,7 @@ src/
 ├── index.ts           # CLI entry point
 ├── forward-daemon.ts  # TCP forwarder daemon (ports 3000,3001,3002,3006 → env)
 ├── commands/          # Command implementations (all MVP commands complete)
+│   ├── autostart.ts   # Choose which services warm starts
 │   ├── cache.ts       # Cache management (show cache status)
 │   ├── cool.ts        # Pause services + docker, keep SDK
 │   ├── destroy.ts     # Remove environment
@@ -154,7 +153,7 @@ tests/
 | Command | Description |
 |---------|-------------|
 | `spawn` | Create environment (worktree + symlinks + SDK watch); supports --warm, --no-attach, --wait |
-| `warm` | Start docker + all services (auto-forwards port 3000, supports --no-forward/--force-ports) |
+| `warm` | Start docker + autostart services (auto-forwards port 3000, supports --no-forward/--force-ports) |
 | `cool` | Pause services + docker, keep SDK (fast restart) |
 | `start [NAME]` | Resume stopped env (start SDK watch) |
 | `stop [NAME]` | Full stop + remove docker containers |
@@ -169,6 +168,7 @@ tests/
 | `setup` | Check prerequisites and guide initial setup |
 | `doctor` | Check prerequisites (non-interactive) |
 | `cache` | Show binary cache status |
+| `autostart [-l] [--reset]` | Choose which services `warm` starts (stored in `~/.uday-hive/settings.json`) |
 | `forward` | Manage OAuth port forwarding (ports 3000,3001,3002,3006 → env) |
 | `sync` | Pull latest main, rebuild binaries, refresh deps |
 | `seed-config` | Extract user data from existing DB for seeding new environments |
@@ -225,3 +225,5 @@ curl -sf http://localhost:10001/             # core
 # Run from project root
 bun run src/index.ts <command>
 ```
+
+@../../../CODE-CONTRACTS.md

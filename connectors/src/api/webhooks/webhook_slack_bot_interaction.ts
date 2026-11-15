@@ -2,23 +2,25 @@ import {
   botAnswerUserQuestion,
   botReplaceMention,
   botValidateToolExecution,
-  // biome-ignore lint/suspicious/noImportCycles: ignored using `--suppress`
+  // oxlint-disable-next-line import/no-cycle -- ignored using `--suppress`
 } from "@connectors/connectors/slack/bot";
 import {
   getAuthResponseUrlRedisKey,
   SlackBlockIdStaticAgentConfigSchema,
   SlackBlockIdToolValidationSchema,
   SlackUserQuestionActionValueSchema,
-  // biome-ignore lint/suspicious/noImportCycles: ignored using `--suppress`
+  // oxlint-disable-next-line import/no-cycle -- ignored using `--suppress`
 } from "@connectors/connectors/slack/chat/stream_conversation_handler";
-// biome-ignore lint/suspicious/noImportCycles: ignored using `--suppress`
+// oxlint-disable-next-line import/no-cycle -- ignored using `--suppress`
 import { submitFeedbackToAPI } from "@connectors/connectors/slack/feedback_api";
 import {
-  getSlackClientForTeam,
+  getSlackConnectorForTeam,
   openFeedbackModal,
 } from "@connectors/connectors/slack/feedback_modal";
+import { getBotI18nForWorkspace } from "@connectors/lib/bot/workspace_locale";
 import logger from "@connectors/logger/logger";
 import { withLogging } from "@connectors/logger/withlogging";
+import { SlackConfigurationResource } from "@connectors/resources/slack_configuration_resource";
 import { redisClient } from "@connectors/types/shared/redis_client";
 import type { Request, Response } from "express";
 import { isLeft } from "fp-ts/lib/Either";
@@ -249,6 +251,11 @@ const _webhookSlackBotInteractionsAPIHandler = async (
 ) => {
   res.status(200).end();
 
+  if (typeof req.body.payload !== "string") {
+    logger.error("Missing or non-string payload in slack interactions");
+    return;
+  }
+
   const rawPayload = JSON.parse(req.body.payload);
   const bodyValidation = SlackInteractionPayloadSchema.decode(rawPayload);
   if (isLeft(bodyValidation)) {
@@ -266,6 +273,17 @@ const _webhookSlackBotInteractionsAPIHandler = async (
   }
 
   const payload = bodyValidation.right;
+
+  // See the same check in the Slack bot events webhook.
+  if (
+    await SlackConfigurationResource.isActiveBotTokenRevoked(payload.team.id)
+  ) {
+    logger.info(
+      { slackTeamId: payload.team.id },
+      "Ignoring Slack interaction: the bot's Slack token is revoked"
+    );
+    return;
+  }
 
   // Handle view submissions (modal submits)
   if (payload.type === "view_submission") {
@@ -390,10 +408,6 @@ const _webhookSlackBotInteractionsAPIHandler = async (
 
         const { status: approved, toolName } = valueValidation.right;
 
-        const text = `The agent's request to use tool \`${toolName}\` was ${
-          approved === "approved" ? "✅ approved" : "❌ rejected"
-        }`;
-
         const validationRes = await botValidateToolExecution(
           {
             actionId,
@@ -401,7 +415,7 @@ const _webhookSlackBotInteractionsAPIHandler = async (
             conversationId,
             messageId,
             slackChatBotMessageId,
-            text,
+            toolName,
           },
           {
             responseUrl,
@@ -448,31 +462,46 @@ const _webhookSlackBotInteractionsAPIHandler = async (
           buttonData;
 
         if (payload.trigger_id) {
-          try {
-            // Open the feedback modal
-            await openFeedbackModal({
-              slackClient: await getSlackClientForTeam(payload.team.id),
-              triggerId: payload.trigger_id,
-              conversationId,
-              messageId,
-              workspaceId,
-              slackUserId: payload.user.id,
-              preselectedThumb,
-              slackChannelId: payload.container.channel_id,
-              slackMessageTs: payload.container.message_ts,
-              slackThreadTs: payload.container.thread_ts,
-              responseUrl,
-            });
-          } catch (error) {
+          const connectorRes = await getSlackConnectorForTeam(payload.team.id);
+          if (connectorRes.isErr()) {
             logger.error(
               {
-                error,
+                error: connectorRes.error,
                 conversationId,
                 messageId,
                 workspaceId,
               },
-              "Failed to open feedback modal"
+              "Failed to find the Slack connector to open the feedback modal"
             );
+          } else {
+            const { connector, slackClient } = connectorRes.value;
+            try {
+              // Open the feedback modal
+              await openFeedbackModal({
+                i18n: await getBotI18nForWorkspace(connector),
+                slackClient,
+                triggerId: payload.trigger_id,
+                conversationId,
+                messageId,
+                workspaceId,
+                slackUserId: payload.user.id,
+                preselectedThumb,
+                slackChannelId: payload.container.channel_id,
+                slackMessageTs: payload.container.message_ts,
+                slackThreadTs: payload.container.thread_ts,
+                responseUrl,
+              });
+            } catch (error) {
+              logger.error(
+                {
+                  error,
+                  conversationId,
+                  messageId,
+                  workspaceId,
+                },
+                "Failed to open feedback modal"
+              );
+            }
           }
         } else {
           logger.warn("No trigger_id available for feedback modal");
@@ -543,6 +572,7 @@ const _webhookSlackBotInteractionsAPIHandler = async (
           slackTeamId: payload.team.id,
           slackChannel: payload.channel.id,
           slackThreadTs: payload.container.thread_ts,
+          slackUserId: payload.user.id,
         });
 
         if (answerRes.isErr()) {

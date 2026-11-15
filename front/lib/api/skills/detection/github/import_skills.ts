@@ -9,32 +9,30 @@ import {
 } from "@app/lib/api/skills/detection/github/github_api";
 import { getWorkspaceLevelGitHubAccessToken } from "@app/lib/api/skills/detection/github/github_auth";
 import type {
+  GitHubDetectedSkill,
   GitHubDetectedSkillAttachment,
   GitHubSkillDetectionError,
 } from "@app/lib/api/skills/detection/github/types";
 import { suggestMCPServersForDetectedSkill } from "@app/lib/api/skills/detection/suggest_mcp_servers";
 import { validateSkillsForImport } from "@app/lib/api/skills/detection/validate_skills";
 import { getSkillIconSuggestion } from "@app/lib/api/skills/icon_suggestion";
+import { SkillNameSchema } from "@app/lib/api/skills/schemas";
 import type { Authenticator } from "@app/lib/auth";
-import { getFeatureFlags } from "@app/lib/auth";
-import { convertMarkdownToBlockHtml } from "@app/lib/reinforcement/skill_instructions_html";
+import { getMarkdownPipeline } from "@app/lib/editor/server_markdown_pipeline";
+import { convertMarkdownToBlockHtml } from "@app/lib/editor/skill_instructions_html";
 import { FileResource } from "@app/lib/resources/file_resource";
 import { SkillResource } from "@app/lib/resources/skill/skill_resource";
+import { SpaceResource } from "@app/lib/resources/space_resource";
 import { concurrentExecutor } from "@app/lib/utils/async_utils";
 import logger from "@app/logger/logger";
-import type { SkillType } from "@app/types/assistant/skill_configuration";
-import { getDefaultSkillAvailability } from "@app/types/assistant/skill_configuration";
+import { DEFAULT_SKILL_AVAILABILITY } from "@app/types/assistant/skill_configuration";
 import type { Result } from "@app/types/shared/result";
 import { Err, Ok } from "@app/types/shared/result";
 import { removeNulls } from "@app/types/shared/utils/general";
 import type { Octokit } from "@octokit/core";
+import groupBy from "lodash/groupBy";
 import path from "path";
-
-export type ImportSkillsResponseBody = {
-  imported: SkillType[];
-  updated: SkillType[];
-  skipped: { name: string; message: string }[];
-};
+import { fromError } from "zod-validation-error";
 
 const FILE_IMPORT_CONCURRENCY = 4;
 
@@ -46,13 +44,36 @@ type ImportSkillsResult = {
 
 // Wider than GitHubSkillDetectionError (shared with the read-only detect endpoint, which never
 // produces this variant): only the actual import/creation path checks the create/skill capability.
-export type ImportSkillsFromGitHubError =
+type ImportSkillsFromGitHubError =
   | GitHubSkillDetectionError
   | { type: "unauthorized"; message: string };
+
+// The message listing every name shared by several selected SKILL.md files, with their paths, or
+// null when all selected names are distinct.
+function getDuplicateNamesError(skills: GitHubDetectedSkill[]): string | null {
+  const skillsByName = groupBy(skills, (skill) => skill.name);
+  const duplicates = Object.entries(skillsByName)
+    .filter(([, sameNameSkills]) => sameNameSkills.length > 1)
+    .map(
+      ([name, sameNameSkills]) =>
+        `"${name}" (${sameNameSkills.map((skill) => skill.skillMdPath).join(", ")})`
+    );
+  if (duplicates.length === 0) {
+    return null;
+  }
+
+  return `Several skills in the repository share the same name: ${duplicates.join("; ")}. Rename them so each name is unique, then import again.`;
+}
 
 /**
  * Imports skills from a GitHub repository. Detects skills, fetches their
  * attachments, and creates or updates SkillResource objects.
+ */
+/**
+ * @cc [owner:davidebbo,label:product] reject-duplicate-names
+ * If several selected SKILL.md files share a `name`, the import MUST fail with a
+ * `validation_error` naming each duplicated name and its SKILL.md paths, before any skill is
+ * created or updated, whatever `onConflict` is.
  */
 export async function importSkillsFromGitHub(
   auth: Authenticator,
@@ -66,7 +87,7 @@ export async function importSkillsFromGitHub(
     onConflict?: "error" | "skip";
   }
 ): Promise<Result<ImportSkillsResult, ImportSkillsFromGitHubError>> {
-  if (!(await auth.hasWorkspacePermission("create", "skill"))) {
+  if (!auth.hasWorkspacePermission("create", "skill")) {
     return new Err({
       type: "unauthorized",
       message: "Creating skills is restricted.",
@@ -93,6 +114,24 @@ export async function importSkillsFromGitHub(
       requestedNames.has(skill.name) && skill.name && skill.instructions.trim()
   );
 
+  const duplicateNamesError = getDuplicateNamesError(selectedSkills);
+  if (duplicateNamesError) {
+    return new Err({
+      type: "validation_error",
+      message: duplicateNamesError,
+    });
+  }
+
+  const nameValidation = SkillNameSchema.array().safeParse(
+    selectedSkills.map((skill) => skill.name)
+  );
+  if (!nameValidation.success) {
+    return new Err({
+      type: "validation_error",
+      message: fromError(nameValidation.error).toString(),
+    });
+  }
+
   const uniqueNames = [...new Set(selectedSkills.map((s) => s.name))];
   const existingSkills = await SkillResource.fetchByNames(auth, uniqueNames);
 
@@ -118,11 +157,10 @@ export async function importSkillsFromGitHub(
     });
   }
 
-  const featureFlags = await getFeatureFlags(auth);
-
   const existingSkillsMap = new Map(existingSkills.map((s) => [s.name, s]));
 
   const user = auth.getNonNullableUser();
+  const globalSpace = await SpaceResource.fetchWorkspaceGlobalSpace(auth);
   const imported: SkillResource[] = [];
   const updated: SkillResource[] = [];
   const skipped: { name: string; message: string }[] = [];
@@ -165,6 +203,7 @@ export async function importSkillsFromGitHub(
         icon: existing.icon,
         mcpServerViews: existing.mcpServerViews,
         attachedKnowledge,
+        manuallyRequestedSpaceIds: existing.manuallyRequestedSpaceIds,
         requestedSpaceIds: existing.requestedSpaceIds,
         fileAttachments,
         source: "github",
@@ -208,16 +247,19 @@ export async function importSkillsFromGitHub(
           agentFacingDescription: skill.description,
           userFacingDescription: skill.description,
           instructions: skill.instructions,
-          instructionsHtml: convertMarkdownToBlockHtml(skill.instructions),
+          instructionsHtml: convertMarkdownToBlockHtml(
+            skill.instructions,
+            getMarkdownPipeline("skill")
+          ),
           editedBy: user.id,
-          requestedSpaceIds: [],
+          requestedSpaceIds: [globalSpace.id],
           icon,
           source: "github",
           sourceMetadata: {
             repoUrl,
             filePath: skill.skillMdPath,
           },
-          availability: getDefaultSkillAvailability(featureFlags),
+          availability: DEFAULT_SKILL_AVAILABILITY,
         },
         {
           mcpServerViews: detectedMCPServerViews,

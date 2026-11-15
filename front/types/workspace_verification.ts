@@ -2,41 +2,22 @@
 export const VERIFICATION_STATUSES = ["pending", "verified"] as const;
 export type VerificationStatus = (typeof VERIFICATION_STATUSES)[number];
 
-// API request/response types.
-export type StartVerificationRequest = {
-  phoneNumber: string;
-  captchaToken: string;
-};
-
 export type StartVerificationResponse =
   | { status: "code_sent"; message: string }
   | { status: "already_verified" };
-
-export type VerifyCodeRequest = {
-  phoneNumber: string;
-  code: string;
-};
 
 export type VerifyCodeResponse = {
   success: true;
   verified: true;
 };
 
-// Error response.
+// Error types returned by the verification endpoints, all registered in `API_ERROR_TYPES`.
 export type VerificationErrorType =
   | "rate_limit_error"
-  | "invalid_request_error"
+  | "phone_number_not_accepted"
   | "verification_error"
   | "phone_already_used_error"
   | "invalid_captcha";
-
-export type VerificationErrorResponse = {
-  error: {
-    type: VerificationErrorType;
-    message: string;
-    retryAfterSeconds?: number; // Unix timestamp (seconds).
-  };
-};
 
 // Persona Phone Risk Report types.
 export const LINE_TYPES = [

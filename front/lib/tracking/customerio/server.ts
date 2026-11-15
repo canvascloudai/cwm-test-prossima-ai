@@ -1,4 +1,5 @@
 import config from "@app/lib/api/config";
+import { countActiveSeatsForWorkspace } from "@app/lib/api/workspace_seats";
 import { MembershipResource } from "@app/lib/resources/membership_resource";
 import { SubscriptionResource } from "@app/lib/resources/subscription_resource";
 import { UserResource } from "@app/lib/resources/user_resource";
@@ -8,11 +9,17 @@ import { renderLightWorkspaceType } from "@app/lib/workspace";
 import logger from "@app/logger/logger";
 import type { JobType } from "@app/types/job_type";
 import type { MembershipRoleType } from "@app/types/memberships";
+import type { Result } from "@app/types/shared/result";
+import { Err, Ok } from "@app/types/shared/result";
 import type { LightWorkspaceType, UserType } from "@app/types/user";
 import chunk from "lodash/chunk";
 import keyBy from "lodash/keyBy";
 
 const CUSTOMERIO_HOST = "https://track-eu.customer.io/api";
+
+export type CustomerioUserToDelete = {
+  email: string;
+};
 
 export class CustomerioServerSideTracking {
   static trackSignup({
@@ -232,8 +239,7 @@ export class CustomerioServerSideTracking {
 
     const planCode = workspace.planCode ?? subscription.getPlan().code;
     const seats =
-      workspace.seats ??
-      (await MembershipResource.countActiveSeatsInWorkspace(workspace.sId));
+      workspace.seats ?? (await countActiveSeatsForWorkspace(workspace.sId));
 
     // Unless the info changes, we only identify a given workspace once per day.
     const rateLimiterKey = `customerio_workspace:${workspace.sId}:${workspace.name}:${planCode}:${seats}`;
@@ -265,7 +271,6 @@ export class CustomerioServerSideTracking {
         : null;
     }
 
-    // eslint-disable-next-line no-restricted-globals
     const r = await fetch(`${CUSTOMERIO_HOST}/v2/entity`, {
       method: "POST",
       headers: CustomerioServerSideTracking._headers(),
@@ -353,7 +358,6 @@ export class CustomerioServerSideTracking {
       });
     }
 
-    // eslint-disable-next-line no-restricted-globals
     const r = await fetch(`${CUSTOMERIO_HOST}/v2/entity`, {
       method: "POST",
       headers: CustomerioServerSideTracking._headers(),
@@ -366,18 +370,19 @@ export class CustomerioServerSideTracking {
     }
   }
 
-  static async deleteUser({ user }: { user: UserType }) {
+  static async deleteUser({
+    email,
+  }: CustomerioUserToDelete): Promise<Result<undefined, Error>> {
     if (!config.getCustomerIoEnabled()) {
-      return;
+      return new Ok(undefined);
     }
 
-    // eslint-disable-next-line no-restricted-globals
     const r = await fetch(`${CUSTOMERIO_HOST}/v2/entity`, {
       method: "POST",
       headers: CustomerioServerSideTracking._headers(),
       body: JSON.stringify({
         identifiers: {
-          email: user.email,
+          email,
         },
         type: "person",
         action: "delete",
@@ -386,8 +391,10 @@ export class CustomerioServerSideTracking {
 
     if (!r.ok) {
       const json = await r.json();
-      throw new Error(`Failed to delete user ${user.email}: ${json}`);
+      return new Err(new Error(`Failed to delete user ${email}: ${json}`));
     }
+
+    return new Ok(undefined);
   }
 
   static async deleteWorkspace({
@@ -399,7 +406,6 @@ export class CustomerioServerSideTracking {
       return;
     }
 
-    // eslint-disable-next-line no-restricted-globals
     const r = await fetch(`${CUSTOMERIO_HOST}/v2/entity`, {
       method: "POST",
       headers: CustomerioServerSideTracking._headers(),
@@ -442,10 +448,9 @@ export class CustomerioServerSideTracking {
 
     const body: Record<string, any> = {
       name: eventName,
-      data: eventAttributes,
+      data: eventData,
     };
 
-    // eslint-disable-next-line no-restricted-globals
     const r = await fetch(
       `${CUSTOMERIO_HOST}/v1/customers/${encodeURIComponent(
         user.email

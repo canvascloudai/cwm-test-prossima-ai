@@ -1,3 +1,6 @@
+import { useLingui } from "@lingui/react/macro";
+import { SlideshowGrid } from "@viz/components/uday/slideshow/SlideshowGrid";
+import { SlideThumbnail } from "@viz/components/uday/slideshow/SlideThumbnail";
 import { SlideshowNavigation } from "@viz/components/uday/slideshow/v1/navigation";
 import {
   Sidebar,
@@ -5,7 +8,6 @@ import {
   SidebarGroup,
   SidebarGroupContent,
   SidebarHeader,
-  SidebarInset,
   SidebarMenu,
   SidebarMenuButton,
   SidebarMenuItem,
@@ -24,18 +26,7 @@ interface SlideMiniatureProps {
 
 export function SlideMiniature({ slide }: SlideMiniatureProps) {
   return (
-    <div className="absolute inset-0 overflow-hidden">
-      <div
-        className="origin-top-left pointer-events-none"
-        style={{
-          width: "1920px",
-          height: "1080px",
-          transform: "scale(0.11)",
-        }}
-      >
-        {React.cloneElement(slide, { isPreview: false })}
-      </div>
-    </div>
+    <SlideThumbnail slide={React.cloneElement(slide, { isPreview: false })} />
   );
 }
 
@@ -326,7 +317,9 @@ type SlideshowProps = PropsWithChildren<{
 }>;
 
 function SlideshowRoot({ children, className }: SlideshowProps) {
+  const { t } = useLingui();
   const slides = validateSlideChildren(children);
+  const slideshowRef = React.useRef<HTMLElement>(null);
 
   const [activeIndex, setActiveIndex] = React.useState(0);
   const [isNavigationVisible, setIsNavigationVisible] = React.useState(true);
@@ -376,43 +369,45 @@ function SlideshowRoot({ children, className }: SlideshowProps) {
   if (slides.length === 0) {
     return (
       <div className="@container h-full w-full flex items-center justify-center">
-        <div className="text-muted-foreground">No slides available</div>
+        <div className="text-muted-foreground">{t`No slides available`}</div>
       </div>
     );
   }
 
+  const slideNumber = activeIndex + 1;
+  const total = slides.length;
+
   return (
     <div
-      className={cn("@container h-full w-full", className)}
+      className={cn("@container h-screen w-full", className)}
       role="region"
-      aria-label="Slideshow"
+      aria-label={t`Slideshow`}
       onMouseMove={resetHideTimer}
       onClick={resetHideTimer}
     >
-      <SidebarProvider>
-        <div className="hidden @xl:block">
-          <SlideshowPreviewSidebar
+      <SidebarProvider className="h-full min-h-0">
+        <main
+          ref={slideshowRef}
+          className="relative flex h-full w-full items-center justify-center overflow-hidden bg-background [&:fullscreen]:h-screen [&:fullscreen]:w-screen [&:fullscreen]:bg-background"
+          aria-live="polite"
+          aria-label={t`Slide ${slideNumber} of ${total}`}
+        >
+          {slides[activeIndex]}
+          <SlideshowGrid
             slides={slides}
             activeIndex={activeIndex}
             onSlideSelect={goToSlide}
+            slideshowRef={slideshowRef}
           />
-        </div>
-        <SidebarInset>
-          <main
-            className="flex flex-1 items-center justify-center relative"
-            aria-live="polite"
-            aria-label={`Slide ${activeIndex + 1} of ${slides.length}`}
-          >
-            {slides[activeIndex]}
-            <SlideshowNavigation
-              index={activeIndex}
-              isVisible={isNavigationVisible}
-              total={slides.length}
-              prev={prevSlide}
-              next={nextSlide}
-            />
-          </main>
-        </SidebarInset>
+          <SlideshowNavigation
+            slideshowRef={slideshowRef}
+            index={activeIndex}
+            isVisible={isNavigationVisible}
+            total={slides.length}
+            prev={prevSlide}
+            next={nextSlide}
+          />
+        </main>
       </SidebarProvider>
     </div>
   );

@@ -1,46 +1,20 @@
-const GREETINGS = [
-  "Hey [Name]! 👋",
-  "Good to see you, [Name]! 😊",
-  "What's up, [Name]? 🙌",
-  "How's it going, [Name]? 🚀",
-  "Hiya, [Name]! 🌟",
-  "Yo [Name]! 😎",
-  "Welcome, [Name]! 🎉",
-  "Howdy, [Name]! 🤠",
-  "Greetings, [Name]! 🌈",
-  "Salutations, [Name]! 🎩",
-  "What’s new, [Name]? 💌",
-  "How are you, [Name]? 🤗",
-  "Ahoy, [Name]! ⚓",
-  "Bonjour, [Name]! 🥖",
-  "Hola, [Name]! 🌮",
-  "Ciao, [Name]! 🍕",
-  "Namaste, [Name]! 🪷",
-  "Konnichiwa, [Name]! 🎌",
-  "Aloha, [Name]! 🌺",
-  "Hey there, [Name]! 💡",
-  "Good day, [Name]! 🌞",
-  "Welcome back, [Name]! 🔄",
-  "Long time no see, [Name]! ⏰",
-  "Great to meet you, [Name]! 🤝",
-  "Pleased to see you, [Name]! 😁",
-  "Cheers, [Name]! 🥂",
-  "Happy to chat, [Name]! 💬",
-  "What’s happening, [Name]? 🎈",
-  "Missed you, [Name]! 💛",
-  "Glad you’re here, [Name]! 📍",
-  "Smile, [Name]! 😄",
-  "Lookin’ good, [Name]! 👍",
-  "What’s cooking, [Name]? 🍳",
-  "Stay cool, [Name]! ❄️",
-  "Keep shining, [Name]! 💎",
-  "You’re a star, [Name]! ⭐",
-  "Rise and shine, [Name]! 🌅",
-  "Keep it up, [Name]! 💪",
-  "Rock on, [Name]! 🤘",
+import type { MessageDescriptor } from "@lingui/core";
+import { msg } from "@lingui/core/macro";
+
+const GREETINGS: ((name: string) => MessageDescriptor)[] = [
+  (name) => msg`What’s next, ${name}?`,
+  (name) => msg`What are we working on, ${name}?`,
+  (name) => msg`What’s on your mind, ${name}?`,
+  (name) => msg`What are we building, ${name}?`,
+  (name) => msg`Where do we start, ${name}?`,
+  (name) => msg`What’s the plan, ${name}?`,
+  (name) => msg`What can I help with, ${name}?`,
+  (name) => msg`What should we start with, ${name}?`,
+  (name) => msg`What’s cooking, ${name}?`,
+  (name) => msg`Ready when you are, ${name}.`,
 ];
 
-export function getRandomGreetingForName(firstName: string) {
+export function getRandomGreetingForName(firstName: string): MessageDescriptor {
   const randomIndex = Math.floor(Math.random() * GREETINGS.length);
-  return GREETINGS[randomIndex].replace("[Name]", firstName);
+  return GREETINGS[randomIndex](firstName);
 }

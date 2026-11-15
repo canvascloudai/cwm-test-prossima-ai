@@ -1,4 +1,4 @@
-// biome-ignore-all lint/plugin/noRawSql: test file uses raw SQL for setup and verification
+/* oxlint-disable uday/noRawSql -- test file uses raw SQL for setup and verification */
 import { Authenticator } from "@app/lib/auth";
 import { ConversationModel } from "@app/lib/models/agent/conversation";
 import { frontSequelize } from "@app/lib/resources/storage";
@@ -13,7 +13,7 @@ import { describe, expect, it } from "vitest";
 
 function getConversations(
   workspace: { sId: string },
-  spaceSId: string,
+  spaceId: string,
   key: { secret: string },
   query?: Record<string, string>
 ) {
@@ -24,7 +24,7 @@ function getConversations(
         .join("&")
     : "";
   return honoApp.request(
-    `/api/v1/w/${workspace.sId}/spaces/${spaceSId}/conversations${qs}`,
+    `/api/v1/w/${workspace.sId}/spaces/${spaceId}/conversations${qs}`,
     {
       headers: { authorization: `Bearer ${key.secret}` },
     }
@@ -146,6 +146,53 @@ describe("GET /api/v1/w/[wId]/spaces/[spaceId]/conversations", () => {
     expect(firstConvo.sId).toBe(convo1.sId);
     expect(firstConvo.url).toBeDefined();
     expect(firstConvo.url).toContain(convo1.sId);
+  });
+
+  it("should exclude sub-conversations (depth > 0)", async () => {
+    const { workspace, key } = await createPublicApiMockRequest({
+      systemKey: true,
+    });
+
+    const space = await SpaceFactory.regular(workspace);
+    const user = await UserFactory.basic();
+    await MembershipFactory.associate(workspace, user, { role: "admin" });
+    const adminAuth = await Authenticator.fromUserIdAndWorkspaceId(
+      user.sId,
+      workspace.sId
+    );
+
+    const addMembersRes = await space.addMembers(adminAuth, {
+      userIds: [user.sId],
+    });
+    if (!addMembersRes.isOk()) {
+      throw new Error("Failed to add user to space");
+    }
+
+    const agent = await AgentConfigurationFactory.createTestAgent(adminAuth, {
+      name: "Test Agent",
+    });
+
+    const rootConvo = await ConversationFactory.create(adminAuth, {
+      agentConfigurationId: agent.sId,
+      requestedSpaceIds: [space.id],
+      spaceId: space.id,
+      messagesCreatedAt: [new Date()],
+    });
+    const subConvo = await ConversationFactory.create(adminAuth, {
+      agentConfigurationId: agent.sId,
+      requestedSpaceIds: [space.id],
+      spaceId: space.id,
+      messagesCreatedAt: [new Date()],
+      depth: 1,
+    });
+
+    const response = await getConversations(workspace, space.sId, key);
+
+    expect(response.status).toBe(200);
+    const data = await response.json();
+    const conversationIds = data.conversations.map((c: any) => c.sId);
+    expect(conversationIds).toContain(rootConvo.sId);
+    expect(conversationIds).not.toContain(subConvo.sId);
   });
 
   it("should include deleted conversations", async () => {

@@ -6,9 +6,11 @@ import {
 } from "@app/components/file_explorer/utils";
 import { useConversationSandboxFiles } from "@app/hooks/conversations/useConversationSandboxFiles";
 import { useDebounce } from "@app/hooks/useDebounce";
+import { formatRelativeTime } from "@app/lib/client/relative_time";
 import { getFileTypeIcon } from "@app/lib/file_icon_utils";
 import type { FileSystemFileEntry } from "@app/types/api/file_system/types";
 import type { LightWorkspaceType } from "@app/types/user";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Card,
   CardGrid,
@@ -18,7 +20,6 @@ import {
   Spinner,
   Tooltip,
 } from "@uday-tt/sparkle";
-import moment from "moment";
 import { useMemo } from "react";
 
 interface SandboxImageCardProps {
@@ -63,7 +64,9 @@ function SandboxImageCard({ entry, onClick }: SandboxImageCardProps) {
           }
         />
         <div className="text-xs text-white/70">
-          {entry.lastModifiedMs ? moment(entry.lastModifiedMs).fromNow() : null}
+          {entry.lastModifiedMs
+            ? formatRelativeTime(entry.lastModifiedMs)
+            : null}
         </div>
       </div>
     </Card>
@@ -83,6 +86,7 @@ export function SandboxTab({
   owner,
   onFileClick,
 }: SandboxTabProps) {
+  const { t } = useLingui();
   const { sandboxFiles, isSandboxFilesLoading } = useConversationSandboxFiles({
     conversationId,
     owner,
@@ -137,7 +141,7 @@ export function SandboxTab({
   if (files.length === 0) {
     return (
       <div className="p-4 text-sm text-muted-foreground">
-        No files in the Computer yet.
+        <Trans>No files in the Computer yet.</Trans>
       </div>
     );
   }
@@ -148,7 +152,7 @@ export function SandboxTab({
         <div className="shrink-0 px-4 pt-4">
           <SearchInput
             name="sandbox-search"
-            placeholder="Search files..."
+            placeholder={t`Search files...`}
             value={search}
             onChange={setSearch}
           />
@@ -163,7 +167,9 @@ export function SandboxTab({
             }
             return (
               <div key={value}>
-                <div className="heading-sm pb-2 text-foreground">{plural}</div>
+                <div className="heading-sm pb-2 text-foreground">
+                  {t(plural)}
+                </div>
                 <CardGrid>
                   {categoryFiles.map((entry) => {
                     if (value === "image") {
@@ -206,7 +212,7 @@ export function SandboxTab({
                           </div>
                           <div className="text-xs text-muted-foreground">
                             {entry.lastModifiedMs
-                              ? moment(entry.lastModifiedMs).fromNow()
+                              ? formatRelativeTime(entry.lastModifiedMs)
                               : null}
                           </div>
                         </div>

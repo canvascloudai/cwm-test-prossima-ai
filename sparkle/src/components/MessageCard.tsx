@@ -1,26 +1,42 @@
+import { useLingui } from "@lingui/react/macro";
 import { Button } from "@sparkle/components/Button";
+import { CARD_SHADOW } from "@sparkle/components/Card";
 import { cn } from "@sparkle/lib/utils";
 import React from "react";
 
 export interface MessageCardProps {
   className?: string;
+  /** Whether to show an image section at the top of the card. */
   haveImage?: boolean;
+  /** URL of the image displayed in the top section (requires `haveImage`). */
   imageSrc?: string;
+  /** Title shown above the announcement message. Defaults to "New on Uday". */
   announcementTitle?: string;
+  /** The main announcement message. */
   announcementMessage: string;
+  /** URL opened in a new tab by the "Learn more" button when `onLearnMore` is not provided. */
   learnMoreHref?: string;
+  /** Called when the "Learn more" button is clicked; takes precedence over `learnMoreHref`. */
   onLearnMore?: () => void;
+  /** Called when the dismiss button is clicked; the button only renders when provided. */
   onDismiss?: () => void;
+  /** Whether the card can be dismissed. */
   dismissible?: boolean;
 }
 
+/**
+ * A dismissible message card designed for sidebar usage, featuring an optional
+ * image section and a feature-announcement section with a "Learn more" action.
+ * Use it to surface product announcements in a sidebar.
+ * @summary Dismissible sidebar announcement card.
+ */
 export const MessageCard = React.forwardRef<HTMLDivElement, MessageCardProps>(
   (
     {
       className,
       haveImage = false,
       imageSrc,
-      announcementTitle = "New on Uday",
+      announcementTitle,
       announcementMessage,
       learnMoreHref,
       onLearnMore,
@@ -30,6 +46,7 @@ export const MessageCard = React.forwardRef<HTMLDivElement, MessageCardProps>(
     },
     ref
   ) => {
+    const { t } = useLingui();
     const handleLearnMore = () => {
       if (onLearnMore) {
         onLearnMore();
@@ -44,8 +61,8 @@ export const MessageCard = React.forwardRef<HTMLDivElement, MessageCardProps>(
         className={cn(
           "flex flex-col overflow-hidden",
           "bg-background",
-          "rounded-2xl shadow-md",
-          "border border-transparent",
+          "rounded-2xl border border-border",
+          CARD_SHADOW,
           className
         )}
         {...props}
@@ -59,7 +76,7 @@ export const MessageCard = React.forwardRef<HTMLDivElement, MessageCardProps>(
 
         <div className="p-4">
           <div className="mb-2 text-sm font-medium text-primary">
-            {announcementTitle}
+            {announcementTitle ?? t`New on Uday`}
           </div>
           <h4 className="mb-4 text-lg font-medium leading-tight text-foreground">
             {announcementMessage}
@@ -69,14 +86,14 @@ export const MessageCard = React.forwardRef<HTMLDivElement, MessageCardProps>(
               variant="highlight"
               size="sm"
               onClick={handleLearnMore}
-              label="Learn more"
+              label={t`Learn more`}
             />
             {dismissible && onDismiss && (
               <Button
                 variant="ghost"
                 size="sm"
                 onClick={onDismiss}
-                label="Dismiss"
+                label={t`Dismiss`}
               />
             )}
           </div>

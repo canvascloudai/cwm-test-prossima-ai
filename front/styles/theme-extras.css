@@ -14,10 +14,32 @@
 @utility h-panel {
   height: var(--panel-height); /* defined in global.css */
 }
+@utility min-h-panel {
+  min-height: var(--panel-height);
+}
 
-/* Map the border-darker token (defined in global.css :root/.dark). */
+/* The expanded input bar paints its own surface color rather than one of the
+   shared background tokens (see InputBar.tsx). Defined here, in the one entry
+   every app's Tailwind pass imports, so the value lives in a single place and
+   anything that has to match the input bar — a glyph knocked out of it, say —
+   can reach it as `bg-`/`text-input-bar-background`. */
+:root {
+  --color-input-bar-background: oklch(98.8% 0 89.876);
+  --color-input-bar-background-secondary: oklch(96.8% 0.002 89.876);
+}
+.dark {
+  --color-input-bar-background: oklch(29.4% 0.008 84.593);
+  --color-input-bar-background-secondary: oklch(34% 0.008 84.593);
+}
+
+/* Map the border-darker token (defined in global.css :root/.dark) and the
+   input bar surfaces above. */
 @theme inline {
   --color-border-darker: var(--color-border-darker);
+  --color-input-bar-background: var(--color-input-bar-background);
+  --color-input-bar-background-secondary: var(
+    --color-input-bar-background-secondary
+  );
 }
 
 @theme {
@@ -28,6 +50,9 @@
   --animate-shake: shake 0.5s ease-in-out both;
   --animate-reload: reload 1000ms ease-out;
   --animate-fadeout: fadeout 500ms ease-out;
+  /* The text of an agent's edit in a live document (AgentEdits.ts). */
+  --animate-agent-edit-settle: agent-edit-settle 3000ms var(--ease-in-out-quad)
+    both;
   --animate-marquee: marquee 25s linear infinite;
   --animate-fade-in-up: fade-in-up 0.5s ease-in-out;
   --animate-input-bar-compact-in: input-bar-compact-in 480ms
@@ -37,6 +62,18 @@
   --animate-input-bar-compact-nav-in: input-bar-compact-nav-in 420ms
     cubic-bezier(0.34, 1.56, 0.64, 1) 160ms both;
   --animate-saved-pulse: saved-pulse 2s ease-out;
+  --animate-credit-label-reveal: credit-label-reveal 150ms var(--ease-enter);
+}
+
+@keyframes credit-label-reveal {
+  from {
+    clip-path: inset(0 calc(100% - var(--credit-label-collapsed-width)) 0 0);
+    z-index: 0;
+  }
+  to {
+    clip-path: inset(0);
+    z-index: 0;
+  }
 }
 
 @keyframes appear {
@@ -66,6 +103,22 @@
   }
   100% {
     opacity: 0;
+  }
+}
+/* `--agent-edit-highlight` is set once on the text, in the agent's color: it rises as the text
+   appears, holds a moment so the eye finds it, then fades. Only the color animates. */
+@keyframes agent-edit-settle {
+  0% {
+    background-color: transparent;
+    /* `--ease-out-cubic`: variables are not read inside keyframes. */
+    animation-timing-function: cubic-bezier(0.215, 0.61, 0.355, 1);
+  }
+  10%,
+  35% {
+    background-color: var(--agent-edit-highlight);
+  }
+  100% {
+    background-color: transparent;
   }
 }
 @keyframes reload {
@@ -109,6 +162,13 @@
   to {
     opacity: 1;
     transform: translateY(0);
+  }
+}
+@keyframes fade-rise-blur-in {
+  from {
+    opacity: 0;
+    transform: translateY(var(--hero-entrance-y));
+    filter: blur(var(--hero-entrance-blur));
   }
 }
 @keyframes input-bar-compact-in {

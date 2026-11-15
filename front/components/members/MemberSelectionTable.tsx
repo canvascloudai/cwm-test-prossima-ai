@@ -5,6 +5,7 @@ import type {
   LightWorkspaceType,
   UserTypeWithWorkspace,
 } from "@app/types/user";
+import { Trans, useLingui } from "@lingui/react/macro";
 import type {
   CellContext,
   ColumnDef,
@@ -15,6 +16,7 @@ import {
   Avatar,
   createSelectionColumn,
   DataTable,
+  EmptyCTA,
   SearchInput,
 } from "@uday-tt/sparkle";
 import { useMemo, useRef, useState } from "react";
@@ -32,12 +34,6 @@ export function isFullUserType(
   user: SearchMemberType
 ): user is UserTypeWithWorkspace {
   return "lastLoginAt" in user;
-}
-
-export function hasWorkspaceInfo(
-  user: SearchMemberType
-): user is LightUserTypeWithWorkspace | UserTypeWithWorkspace {
-  return "workspace" in user;
 }
 
 export interface MemberRowData {
@@ -62,8 +58,8 @@ interface MemberSelectionTableProps {
   selectedMemberIds: Set<string>;
   onSelectionChange: (ids: Set<string>, users: SearchMemberType[]) => void;
   extraColumns?: ColumnDef<MemberRowData>[];
-  buildersOnly?: boolean;
   initialMembers?: SearchMemberType[];
+  disabled?: boolean;
 }
 
 export function MemberSelectionTable({
@@ -71,9 +67,10 @@ export function MemberSelectionTable({
   selectedMemberIds,
   onSelectionChange,
   extraColumns,
-  buildersOnly,
   initialMembers,
+  disabled = false,
 }: MemberSelectionTableProps) {
+  const { t } = useLingui();
   const [searchText, setSearchText] = useState("");
   const [pagination, setPagination] = useState<PaginationState>({
     pageIndex: 0,
@@ -90,7 +87,6 @@ export function MemberSelectionTable({
     searchTerm: searchText,
     pageIndex: pagination.pageIndex,
     pageSize: pagination.pageSize,
-    buildersOnly,
     disabled: !searchText,
   });
 
@@ -127,6 +123,9 @@ export function MemberSelectionTable({
   );
 
   const handleRowSelectionChange = (newSelection: RowSelectionState) => {
+    if (disabled) {
+      return;
+    }
     const newIds = new Set(
       Object.entries(newSelection)
         .filter(([, selected]) => selected)
@@ -151,7 +150,7 @@ export function MemberSelectionTable({
       }),
       {
         accessorKey: "fullName",
-        header: "Name",
+        header: t`Name`,
         id: "fullName",
         sortingFn: "text",
         meta: {
@@ -183,7 +182,7 @@ export function MemberSelectionTable({
       },
       ...(extraColumns ?? []),
     ];
-  }, [extraColumns, rows.length, searchText]);
+  }, [extraColumns, rows.length, searchText, t]);
 
   return (
     <>
@@ -191,15 +190,24 @@ export function MemberSelectionTable({
         name="member-search"
         value={searchText}
         onChange={handleSearchChange}
-        placeholder="Search users..."
+        placeholder={t`Search users...`}
+        className="mt-2"
       />
       <div className="flex min-h-0 flex-1 flex-col">
         {isLoading ? (
           <div className="flex items-center justify-center p-4">
             <span className="text-sm text-muted-foreground">
-              Loading users...
+              <Trans>Loading users...</Trans>
             </span>
           </div>
+        ) : initialMembers?.length === 0 &&
+          selectedMemberIds.size === 0 &&
+          searchText === "" ? (
+          <EmptyCTA
+            title={t`This group has no members`}
+            message={t`Add members to the group by searching for them above.`}
+            action={null}
+          />
         ) : (
           <DataTable
             data={rows}
@@ -209,7 +217,7 @@ export function MemberSelectionTable({
             totalRowCount={searchText ? totalMembersCount : rows.length}
             rowSelection={rowSelectionState}
             setRowSelection={handleRowSelectionChange}
-            enableRowSelection
+            enableRowSelection={!disabled}
             getRowId={(row) => row.sId}
           />
         )}

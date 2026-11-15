@@ -1,75 +1,42 @@
 import type { Authenticator } from "@app/lib/auth";
-import type { ActivationRecommendationStatus } from "@app/lib/models/activation/activation_recommendation";
-import { ActivationRecommendationResource } from "@app/lib/resources/activation_recommendation_resource";
+import type { ActivationPodKind } from "@app/lib/models/activation/activation_pod";
+import { ActivationPodResource } from "@app/lib/resources/activation_pod_resource";
 import { SpaceResource } from "@app/lib/resources/space_resource";
 
-const NEXT_STEPS_WINDOW_DAYS = 30;
-const NEXT_STEPS_LIMIT = 5;
-
-export interface ActivationRecommendationForUserType {
-  sId: string;
-  title: string;
-  content: string;
-  conversationId: string | null;
+export interface GetActivationPodResponseBody {
+  podId: string | null;
+  kind: ActivationPodKind | null;
 }
 
-export interface GetActivationRecommendationsResponseBody {
-  recommendations: ActivationRecommendationForUserType[];
-}
-
-export interface UpdateActivationRecommendationResponseBody {
-  success: true;
-}
-
-export async function listActivationRecommendationsForUser(
+export async function getActivationPodInfo(
   auth: Authenticator,
   { podId }: { podId?: string } = {}
-): Promise<ActivationRecommendationForUserType[]> {
-  let spaceModelId: number | undefined;
-  if (podId !== undefined) {
+): Promise<GetActivationPodResponseBody> {
+  if (podId) {
     const space = await SpaceResource.fetchById(auth, podId);
     if (!space) {
-      return [];
+      return { podId: null, kind: null };
     }
-    spaceModelId = space.id;
+    const activationPod = await ActivationPodResource.fetchBySpace(auth, space);
+    return {
+      podId: activationPod ? space.sId : null,
+      kind: activationPod?.kind ?? null,
+    };
   }
 
-  const recs = await ActivationRecommendationResource.listSuggestedByUser(
-    auth,
-    {
-      limit: NEXT_STEPS_LIMIT,
-      sinceDaysAgo: NEXT_STEPS_WINDOW_DAYS,
-      spaceModelId,
-    }
-  );
-
-  return recs.map(({ resource, conversationSId }) => ({
-    sId: resource.sId,
-    title: resource.title,
-    content: resource.content,
-    conversationId: conversationSId,
-  }));
-}
-
-export async function updateActivationRecommendationForUser(
-  auth: Authenticator,
-  {
-    recommendationId,
-    status,
-  }: {
-    recommendationId: string;
-    status?: Exclude<ActivationRecommendationStatus, "suggested">;
+  const allPods = await ActivationPodResource.listByUser(auth);
+  const learningPod = allPods.find((p) => p.kind === "learning") ?? null;
+  if (!learningPod) {
+    return { podId: null, kind: null };
   }
-): Promise<"not_found" | "ok"> {
-  const rec = await ActivationRecommendationResource.fetchById(
-    auth,
-    recommendationId
-  );
-  if (!rec) {
-    return "not_found";
+  const [pod] = await SpaceResource.fetchByModelIds(auth, [
+    learningPod.spaceId,
+  ]);
+  if (!pod) {
+    return { podId: null, kind: null };
   }
-
-  await rec.updateFields({ status });
-
-  return "ok";
+  return {
+    podId: pod.sId,
+    kind: "learning",
+  };
 }

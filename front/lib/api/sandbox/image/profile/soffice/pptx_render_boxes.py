@@ -69,11 +69,11 @@ def _contrast_text(color):
 # text from background regardless of contrast polarity or gradient. Returns each
 # detected line's vertical centre (px): the input for marker alignment.
 #
-# Per-row colour and contrast were tried here and dropped: legible white-on-brand
-# text over the template's gradient measures only ~1.4-3.0 (no threshold
-# separates intended low-contrast from broken), and the per-strip ink colour is
-# too noisy to judge colour uniformity. The deterministic `--compare` slot audit
-# catches the colour-mismatch defect at its source instead.
+# Contrast is NOT measured here. Sampling it per detected row was tried and
+# dropped - a row strip mixes glyphs with whatever the box sits on, so legible
+# white-on-brand text scored as low as broken dark-on-dark. `pptx_contrast`
+# measures it per rendered WORD box instead, where the ink is a solid fraction of
+# the pixels, and that separates the two cleanly (1.1-1.6 broken, 2.4+ legible).
 TEXTROW_EDGE_DELTA = 60  # adjacent-sample manhattan diff that marks a glyph edge
 TEXTROW_X_STEP = 2  # sample every Nth column (speed; detection is robust to it)
 
@@ -240,34 +240,13 @@ def _load_font(size: int):
     return None
 
 
-def _add_readback_band(img, code: str):
-    """Stamp a proof-of-readback band across the top of the diagnostic render.
-
-    The code lives ONLY in the pixels (it is never printed in the tool's text
-    output), so quoting it back is the one thing that proves the render was
-    actually opened with files__cat. The band is added ABOVE the slide rather
-    than drawn over it, so the stamp never hides content QA has to judge."""
-    from PIL import Image, ImageDraw
-
-    w, h = img.size
-    band = max(40, h // 18)
-    out = Image.new("RGB", (w, h + band), (17, 17, 17))
-    out.paste(img, (0, band))
-    draw = ImageDraw.Draw(out)
-    fsize = max(18, int(band * 0.55))
-    font = _load_font(fsize)
-    text = f"READBACK CODE: {code}   (quote this to prove you opened this render)"
-    draw.text((12, max(0, (band - fsize) // 2)), text, fill=(255, 214, 10), font=font)
-    return out
-
-
 def _annotate_boxes(
     image_path: Path,
     slide: Slide,
     slide_w_emu: int,
     slide_h_emu: int,
     effective_boxes: Optional[Dict[int, BoxEmu]] = None,
-    readback_code: Optional[str] = None,
+    draw_boxes: bool = True,
 ):
     """Overlay each top-level shape's bounding box on the slide image and
     compute pixel metrics. Box positions are read from the file (exact even
@@ -276,15 +255,18 @@ def _annotate_boxes(
     just OUTSIDE each box (detail goes to stdout, not onto the image), a tint on
     text boxes, and a red wash over peer-overlap regions.
 
+    `draw_boxes=False` computes the same findings but draws only the collision
+    wash. That is the QA default: the per-shape tint and outlines answer "which
+    box is #id" at the cost of the question QA actually asks - is this copy
+    legible on this background, is this margin even - because a 16%-alpha wash
+    over every text box and a 3px saturated outline around it change exactly the
+    pixels being judged.
+
     `effective_boxes` maps a shape_id to a box (EMU) grown to wrap copy that
     overflows its declared box; when present the overlay draws and tests that
     box, so an overflowing text box visibly wraps its text and a spill onto a
     neighbour is caught (a containment that appears only after a box grows is
     spillover, not a designed fg/bg overlay, so it is surfaced not suppressed).
-
-    `readback_code`, when given, is stamped into a band above the slide (only in
-    the pixels, never in the tool's text) so quoting it proves the render was
-    opened - the proof-of-readback for the QA gate.
 
     Returns (out_path, findings) where findings has keys: "overlaps" (a list of
     _overlap_finding dicts - which shape spilled onto which, the kind, axis,
@@ -363,7 +345,14 @@ def _annotate_boxes(
             ix0, iy0 = max(ax0, bx0), max(ay0, by0)
             ix1, iy1 = min(ax1, bx1), min(ay1, by1)
             if ix1 > ix0 and iy1 > iy0:
-                draw.rectangle([ix0, iy0, ix1, iy1], fill=(255, 0, 0, 130))
+                # Wash only on the --boxes diagnostic view. On the plain QA
+                # render it is a lie of omission: the pdf-word check downstream
+                # clears most of these pairs (a designed overlay, two boxes whose
+                # text sits in opposite halves), so a red block appears over
+                # perfectly good copy with no finding to explain it, and the
+                # render stops being a faithful picture of the slide.
+                if draw_boxes:
+                    draw.rectangle([ix0, iy0, ix1, iy1], fill=(255, 0, 0, 130))
                 findings["overlaps"].append(
                     _overlap_finding(
                         a, b, ea, eb, pen, kind, has_text(a), has_text(b)
@@ -389,6 +378,14 @@ def _annotate_boxes(
             nearest = min(abs(yc - my) for yc in rows)
             if nearest / ppi > MARKER_ALIGN_TOL_IN:
                 findings["markers"].append((m.shape_id, nearest / ppi))
+
+    if not draw_boxes:
+        out_path = image_path.with_name(image_path.stem + "-qa.png")
+        try:
+            Image.alpha_composite(base, overlay).convert("RGB").save(out_path)
+        except (OSError, ValueError):
+            return None
+        return out_path, findings
 
     for i, shape in enumerate(shapes):
         x0, y0, x1, y1 = to_px(shape)
@@ -431,10 +428,7 @@ def _annotate_boxes(
 
     out_path = image_path.with_name(image_path.stem + "-boxes.png")
     try:
-        flat = Image.alpha_composite(base, overlay).convert("RGB")
-        if readback_code:
-            flat = _add_readback_band(flat, readback_code)
-        flat.save(out_path)
+        Image.alpha_composite(base, overlay).convert("RGB").save(out_path)
     except (OSError, ValueError):
         return None
     return out_path, findings

@@ -41,7 +41,7 @@ const app = workspaceApp();
 app.patch(
   "/",
   validate("param", ParamsSchema),
-  withSpace({ requireCanRead: true }),
+  withSpace({ requireCanWrite: true }),
   validate("json", PatchProjectTaskBodySchema),
   async (ctx): HandlerResult<PatchProjectTaskResponseBody> => {
     const auth = ctx.get("auth");
@@ -52,7 +52,7 @@ app.patch(
       return apiError(ctx, {
         status_code: 400,
         api_error: {
-          type: "invalid_request_error",
+          type: "project_space_required",
           message: "Tasks are only available for project spaces.",
         },
       });
@@ -117,7 +117,7 @@ app.patch(
           return apiError(ctx, {
             status_code: 400,
             api_error: {
-              type: "invalid_request_error",
+              type: "user_not_found",
               message: "Assignee user not found.",
             },
           });
@@ -126,7 +126,7 @@ app.patch(
           return apiError(ctx, {
             status_code: 400,
             api_error: {
-              type: "invalid_request_error",
+              type: "assignee_not_pod_member",
               message: "Assignee must be a member of this project.",
             },
           });
@@ -153,7 +153,7 @@ app.patch(
 app.delete(
   "/",
   validate("param", ParamsSchema),
-  withSpace({ requireCanRead: true }),
+  withSpace({ requireCanWrite: true }),
   async (ctx) => {
     const auth = ctx.get("auth");
     const space = ctx.get("space");
@@ -163,7 +163,7 @@ app.delete(
       return apiError(ctx, {
         status_code: 400,
         api_error: {
-          type: "invalid_request_error",
+          type: "project_space_required",
           message: "Tasks are only available for project spaces.",
         },
       });

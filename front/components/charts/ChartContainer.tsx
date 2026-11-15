@@ -1,8 +1,13 @@
-import { CHART_HEIGHT } from "@app/components/agent_builder/observability/constants";
-import type { LegendItem } from "@app/components/charts/ChartLegend";
+import type {
+  ChartLegendAlignment,
+  LegendItem,
+} from "@app/components/charts/ChartLegend";
 import { ChartLegend } from "@app/components/charts/ChartLegend";
+import { CHART_HEIGHT } from "@app/components/charts/constants";
+import { useLingui } from "@lingui/react/macro";
 import {
   Button,
+  cn,
   Maximize01,
   Sheet,
   SheetContainer,
@@ -16,7 +21,7 @@ import { useState } from "react";
 import { ResponsiveContainer } from "recharts";
 
 interface ChartContainerProps {
-  title: ReactNode;
+  title?: ReactNode;
   isLoading: boolean;
   errorMessage?: string;
   emptyMessage?: string;
@@ -27,7 +32,9 @@ interface ChartContainerProps {
   height?: number;
   description?: string;
   legendItems?: LegendItem[];
+  legendAlignment?: ChartLegendAlignment;
   isAllowFullScreen?: boolean;
+  showHeaderDivider?: boolean;
 }
 
 export function ChartContainer({
@@ -42,16 +49,26 @@ export function ChartContainer({
   height,
   description,
   legendItems,
+  legendAlignment,
   isAllowFullScreen,
+  showHeaderDivider,
 }: ChartContainerProps) {
+  const { t } = useLingui();
   const message = isLoading ? null : (errorMessage ?? emptyMessage);
   const [isFullscreen, setIsFullscreen] = useState(false);
   return (
     <>
       <div className="observability-chart-container rounded-lg border border-border bg-background p-4">
-        <div className="flex items-center justify-between">
+        <div
+          className={cn(
+            "flex items-center justify-between",
+            showHeaderDivider && "border-b border-border pb-3"
+          )}
+        >
           <div className="flex shrink-0 items-center justify-between gap-2">
-            <h3 className="text-base font-medium text-foreground">{title}</h3>
+            {title && (
+              <h3 className="text-base font-medium text-foreground">{title}</h3>
+            )}
             {statusChip}
           </div>
           <div className="flex items-center gap-3">
@@ -62,7 +79,7 @@ export function ChartContainer({
                 variant="ghost"
                 size="xs"
                 onClick={() => setIsFullscreen(true)}
-                tooltip="View fullscreen"
+                tooltip={t`View fullscreen`}
               />
             )}
           </div>
@@ -74,8 +91,11 @@ export function ChartContainer({
         )}
         {isLoading || message ? (
           <div
-            className="flex items-center justify-center"
-            style={{ height: CHART_HEIGHT }}
+            className={cn(
+              "flex items-center justify-center",
+              showHeaderDivider && "mt-3"
+            )}
+            style={{ height: height ?? CHART_HEIGHT }}
           >
             {isLoading ? (
               <Spinner size="lg" />
@@ -85,11 +105,17 @@ export function ChartContainer({
           </div>
         ) : (
           <>
-            <ResponsiveContainer width="100%" height={height}>
+            <ResponsiveContainer
+              className={cn(showHeaderDivider && "mt-3")}
+              width="100%"
+              height={height}
+            >
               {children}
             </ResponsiveContainer>
             {bottomControls}
-            {legendItems && <ChartLegend items={legendItems} />}
+            {legendItems && (
+              <ChartLegend items={legendItems} alignment={legendAlignment} />
+            )}
           </>
         )}
       </div>
@@ -119,7 +145,12 @@ export function ChartContainer({
                     {children}
                   </ResponsiveContainer>
                   {bottomControls}
-                  {legendItems && <ChartLegend items={legendItems} />}
+                  {legendItems && (
+                    <ChartLegend
+                      items={legendItems}
+                      alignment={legendAlignment}
+                    />
+                  )}
                 </div>
               </div>
             </SheetContainer>

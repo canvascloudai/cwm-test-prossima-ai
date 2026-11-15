@@ -1,10 +1,10 @@
+import type { MCPToolStakeLevelType } from "@app/lib/actions/constants";
 import {
   DEFAULT_MCP_ACTION_DESCRIPTION,
   DEFAULT_MCP_ACTION_NAME,
   DEFAULT_MCP_ACTION_VERSION,
   DEFAULT_MCP_SERVER_ICON,
   MCP_TOOL_STAKE_LEVELS,
-  type MCPToolStakeLevelType,
 } from "@app/lib/actions/constants";
 import {
   getConnectionForMCPServer,
@@ -34,11 +34,14 @@ import {
 } from "@app/lib/actions/mcp_oauth_provider";
 import type { ToolContext } from "@app/lib/actions/types";
 import { ClientSideRedisMCPTransport } from "@app/lib/api/actions/mcp_client_side";
+import { internalAgent } from "@app/lib/api/internal_fetch";
 import type {
   MCPServerType,
   MCPToolType,
   ToolDisplayLabels,
 } from "@app/lib/api/mcp";
+import { isInClusterMCPUrlAllowed } from "@app/lib/api/mcp/in_cluster";
+import { isStaticIpForcedRemoteMcpUrl } from "@app/lib/api/mcp/static_ip_forced_urls";
 import { invalidateOAuthConnectionAccessTokenCache } from "@app/lib/api/oauth_access_token";
 import { isHostUnderVerifiedDomain } from "@app/lib/api/workspace_has_domains";
 import type { Authenticator } from "@app/lib/auth";
@@ -65,9 +68,14 @@ import type { StreamableHTTPClientTransportOptions } from "@modelcontextprotocol
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import type { AuthInfo } from "@modelcontextprotocol/sdk/server/auth/types.js";
 import type { OAuthTokens } from "@modelcontextprotocol/sdk/shared/auth.js";
-import type { FetchLike } from "@modelcontextprotocol/sdk/shared/transport.js";
-import { McpError, type Tool } from "@modelcontextprotocol/sdk/types.js";
+import type {
+  FetchLike,
+  Transport,
+} from "@modelcontextprotocol/sdk/shared/transport.js";
+import type { Tool } from "@modelcontextprotocol/sdk/types.js";
+import { ErrorCode, McpError } from "@modelcontextprotocol/sdk/types.js";
 import type { JSONSchema7 as JSONSchema } from "json-schema";
+import type { Dispatcher } from "undici";
 import { z } from "zod";
 
 const DEFAULT_MCP_CLIENT_CONNECT_TIMEOUT_MS = 25_000;
@@ -79,12 +87,22 @@ const JsonRpcErrorSchema = z.object({
   }),
 });
 
+// Max length to inspect before giving up — bounds worst-case processing cost.
+const MAX_MCP_ERROR_MESSAGE_LENGTH = 4096;
+
 function extractMCPErrorMessage(errorMessage: string): string {
-  const jsonMatch = errorMessage.match(/\{[\s\S]*"jsonrpc"[\s\S]*\}/);
-  if (!jsonMatch) {
+  // Cap length first to prevent quadratic backtracking on adversarial input.
+  const capped = errorMessage.slice(0, MAX_MCP_ERROR_MESSAGE_LENGTH);
+  const jsonrpcIdx = capped.indexOf('"jsonrpc"');
+  if (jsonrpcIdx === -1) {
     return errorMessage;
   }
-  const parseResult = safeParseJSON(jsonMatch[0]);
+  // Find the '{' that opens the JSON-RPC object (closest '{' before "jsonrpc").
+  const openBrace = capped.lastIndexOf("{", jsonrpcIdx);
+  if (openBrace === -1) {
+    return errorMessage;
+  }
+  const parseResult = safeParseJSON(capped.slice(openBrace));
   if (parseResult.isErr()) {
     return errorMessage;
   }
@@ -100,9 +118,13 @@ function extractMCPErrorMessage(errorMessage: string): string {
 // disconnected and waiting further won't help.
 const CLIENT_SIDE_CONNECT_TIMEOUT_MS = 5_000;
 
-type MCPProxyKind = "static_ip_proxy" | "untrusted_egress_proxy" | "direct";
+type MCPProxyKind =
+  | "static_ip_proxy"
+  | "untrusted_egress_proxy"
+  | "in_cluster"
+  | "direct";
 type MCPProxyConfig = {
-  dispatcher?: ReturnType<typeof getUntrustedEgressAgent>;
+  dispatcher?: Dispatcher;
   fetch?: FetchLike;
   proxyKind: MCPProxyKind;
 };
@@ -114,6 +136,10 @@ interface ConnectViaMCPServerId {
   // Admin-configured scope restriction stored on the MCP server view. When set,
   // this overrides the hardcoded metadata scope for personal connection prompts.
   oauthScope?: string | null;
+  // URL of the remote server this view points at, read off the already-fetched view so that
+  // resolving preset tool stakes does not re-query the server. Null for internal servers, and
+  // for callers that only connect and never build tool configurations.
+  remoteMCPServerUrl: string | null;
 }
 
 export function isConnectViaMCPServerId(
@@ -163,15 +189,26 @@ export type MCPConnectionParams =
  */
 async function createMCPProxyConfig(
   auth: Authenticator,
-  host: string
+  url: URL
 ): Promise<MCPProxyConfig> {
   const workspace = auth.getNonNullableWorkspace();
+  const host = url.hostname;
+
+  if (await isInClusterMCPUrlAllowed(auth, url)) {
+    return {
+      dispatcher: internalAgent,
+      fetch: createProxyFetch(internalAgent),
+      proxyKind: "in_cluster" as const,
+    };
+  }
 
   // Check if workspace should use static IP:
   // 1. Legacy hardcoded check for specific workspaces
-  // 2. Domain-based check: host is under any verified domain for this workspace
+  // 2. Hardcoded official remote MCP URLs (e.g. Google BigQuery MCP)
+  // 3. Domain-based check: host is under any verified domain for this workspace
   const useStaticIP =
     isWorkspaceUsingStaticIP(workspace) ||
+    isStaticIpForcedRemoteMcpUrl(url) ||
     (await isHostUnderVerifiedDomain(auth, host));
 
   if (useStaticIP) {
@@ -592,17 +629,18 @@ export async function connectToMCPServer(
             dispatcher,
             fetch: proxyFetch,
             proxyKind,
-          } = await createMCPProxyConfig(auth, url.hostname);
+          } = await createMCPProxyConfig(auth, url);
 
           try {
+            const authProvider = new MCPOAuthProvider(token);
             const req = {
               requestInit: {
                 // Include stored custom headers
                 headers: customHeaders ?? {},
                 dispatcher,
               },
-              authProvider: new MCPOAuthProvider(token),
-              fetch: proxyFetch,
+              authProvider,
+              fetch: authProvider.wrapFetch(proxyFetch),
             };
 
             await connectToRemoteMCPServer(mcpClient, url, req);
@@ -681,7 +719,6 @@ export async function connectToMCPServer(
       let url: URL;
       try {
         url = new URL(params.remoteMCPServerUrl);
-        // eslint-disable-next-line @typescript-eslint/no-unused-vars
       } catch (_) {
         return new Err(
           new Error(
@@ -691,7 +728,7 @@ export async function connectToMCPServer(
       }
       const { dispatcher, fetch: proxyFetch } = await createMCPProxyConfig(
         auth,
-        url.hostname
+        url
       );
       const req = {
         requestInit: {
@@ -763,6 +800,44 @@ export async function connectToMCPServer(
   return new Ok(mcpClient);
 }
 
+/**
+ * @cc [owner:philipperolet,label:performance] bounded-connect
+ * The returned promise MUST settle within `DEFAULT_MCP_CLIENT_CONNECT_TIMEOUT_MS`, including the
+ * `notifications/initialized` message sent after `initialize`. On failure, including timeout, it
+ * MUST close `mcpClient` before rejecting, so that a pending request is aborted and the client can
+ * be reused by the SSE fallback.
+ */
+// Exported for tests.
+export async function connectWithTimeout(
+  mcpClient: Client,
+  transport: Transport
+): Promise<void> {
+  let timeoutId: NodeJS.Timeout | undefined;
+  // The SDK's connect `timeout` option only bounds the `initialize` request: a server that never
+  // answers the `notifications/initialized` POST stalls the connection until undici's 300s
+  // headers timeout, far beyond the agent loop activity heartbeat timeout.
+  const timeoutPromise = new Promise<never>((_, reject) => {
+    timeoutId = setTimeout(
+      () =>
+        reject(
+          new McpError(ErrorCode.RequestTimeout, "MCP connection timed out")
+        ),
+      DEFAULT_MCP_CLIENT_CONNECT_TIMEOUT_MS
+    );
+  });
+
+  try {
+    await Promise.race([mcpClient.connect(transport), timeoutPromise]);
+  } catch (error) {
+    // Aborts the request still pending on timeout. The SDK does not close the transport when it
+    // fails to start (e.g. an SSE stream that errored), so this also detaches it.
+    await mcpClient.close();
+    throw error;
+  } finally {
+    clearTimeout(timeoutId);
+  }
+}
+
 // Try to connect via streamableHttpTransport first, and if that fails, fall back to sseTransport.
 // If the URL path ends with /sse, skip HTTP streaming and use SSE directly.
 async function connectToRemoteMCPServer(
@@ -773,15 +848,12 @@ async function connectToRemoteMCPServer(
   // If the URL path ends with /sse, use SSE transport directly.
   if (url.pathname.endsWith("/sse")) {
     const sseTransport = new SSEClientTransport(url, req);
-    return mcpClient.connect(sseTransport);
+    return connectWithTimeout(mcpClient, sseTransport);
   }
 
   try {
     const streamableHttpTransport = new StreamableHTTPClientTransport(url, req);
-    await mcpClient.connect(streamableHttpTransport, {
-      // The default timeout is 60 seconds, which may exceed the heartbeat timeout.
-      timeout: DEFAULT_MCP_CLIENT_CONNECT_TIMEOUT_MS,
-    });
+    await connectWithTimeout(mcpClient, streamableHttpTransport);
   } catch (error) {
     // Check if the error message contains "HTTP 4xx" as suggested by the official doc.
     // Doc is here https://github.com/modelcontextprotocol/typescript-sdk?tab=readme-ov-file#client-side-compatibility.
@@ -798,17 +870,16 @@ async function connectToRemoteMCPServer(
         "Error establishing connection to remote MCP server via streamableHttpTransport, falling back to sseTransport."
       );
       const sseTransport = new SSEClientTransport(url, req);
-      return mcpClient.connect(sseTransport, {
-        timeout: DEFAULT_MCP_CLIENT_CONNECT_TIMEOUT_MS,
-      });
+      return connectWithTimeout(mcpClient, sseTransport);
     }
     throw error;
   }
 }
 
-export type UdayToolMeta = {
+type UdayToolMeta = {
   stake?: MCPToolStakeLevelType;
   displayLabels?: ToolDisplayLabels;
+  editableArguments?: readonly string[];
   argumentsRequiringApproval?: string[];
   timeoutMs?: number;
   eager?: boolean;
@@ -856,6 +927,9 @@ export function getUdayToolMeta(
   if (isValidDisplayLabels(uday.displayLabels)) {
     result.displayLabels = uday.displayLabels;
   }
+  if (isStringArray(uday.editableArguments)) {
+    result.editableArguments = uday.editableArguments;
+  }
   if (isStringArray(uday.argumentsRequiringApproval)) {
     result.argumentsRequiringApproval = uday.argumentsRequiringApproval;
   }
@@ -882,6 +956,9 @@ export function extractMetadataFromTools(tools: Tool[]): MCPToolType[] {
         ? { displayLabels: udayMeta.displayLabels }
         : {}),
       ...(udayMeta?.eager ? { eager: true } : {}),
+      ...(udayMeta?.editableArguments
+        ? { editableArguments: udayMeta.editableArguments }
+        : {}),
     };
   });
 }
@@ -917,6 +994,7 @@ export async function fetchRemoteServerMetaDataByServerId(
       type: "mcpServerId",
       mcpServerId: serverId,
       oAuthUseCase: "platform_actions",
+      remoteMCPServerUrl: null,
     },
   });
 

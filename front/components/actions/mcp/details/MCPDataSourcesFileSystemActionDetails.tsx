@@ -8,10 +8,12 @@ import {
   getDocumentIcon,
   getVisualForContentNodeType,
 } from "@app/lib/content_nodes";
+import { getSafeSourceUrl, openSourceUrl } from "@app/lib/utils/source_urls";
 import { formatDataSourceDisplayName } from "@app/types/core/utils";
+import { Trans, useLingui } from "@lingui/react/macro";
+import type { BreadcrumbsItem } from "@uday-tt/sparkle";
 import {
   Breadcrumbs,
-  type BreadcrumbsItem,
   Citation,
   CitationIcons,
   CitationTitle,
@@ -25,22 +27,21 @@ export function DataSourceNodeContentDetails({
   toolOutput,
   displayContext,
 }: ToolExecutionDetailsProps) {
+  const { t } = useLingui();
   const dataSourceNodeContent = toolOutput
     ?.filter(isDataSourceNodeContentType)
     .map((o) => o.resource)?.[0];
 
-  // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
   const { metadata, text } = dataSourceNodeContent || {};
-  // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
-  const { sourceUrl } = metadata || {};
+  const sourceUrl = getSafeSourceUrl(metadata?.sourceUrl);
 
   return (
     <ActionDetailsWrapper
       displayContext={displayContext}
       actionName={
         displayContext === "conversation"
-          ? "Retrieving file content"
-          : "Retrieve file content"
+          ? t`Retrieving file content`
+          : t`Retrieve file content`
       }
       visual={File02}
     >
@@ -48,10 +49,7 @@ export function DataSourceNodeContentDetails({
         <div>
           {metadata && (
             <Citation
-              onClick={
-                sourceUrl ? () => window.open(sourceUrl, "_blank") : undefined
-              }
-              // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
+              onClick={sourceUrl ? () => openSourceUrl(sourceUrl) : undefined}
               tooltip={`${metadata.parentTitle || metadata.path}${metadata.lastUpdatedAt ? ` • ${metadata.lastUpdatedAt}` : ""}`}
             >
               <CitationIcons>
@@ -62,7 +60,7 @@ export function DataSourceNodeContentDetails({
           )}
         </div>
 
-        {displayContext !== "conversation" && sourceUrl && text && (
+        {displayContext !== "conversation" && metadata?.sourceUrl && text && (
           <Markdown
             content={text}
             isStreaming={false}
@@ -79,11 +77,11 @@ export function FilesystemPathDetails({
   toolOutput,
   displayContext,
 }: ToolExecutionDetailsProps) {
+  const { t } = useLingui();
   const filesystemPath = toolOutput
     ?.filter(isFilesystemPathType)
     .map((o) => o.resource)?.[0];
 
-  // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
   const { path } = filesystemPath || { path: [] };
 
   const breadcrumbItems: BreadcrumbsItem[] = path?.map((item) =>
@@ -116,12 +114,14 @@ export function FilesystemPathDetails({
     <ActionDetailsWrapper
       displayContext={displayContext}
       actionName={
-        displayContext === "conversation" ? "Locating item" : "Locate item"
+        displayContext === "conversation" ? t`Locating item` : t`Locate item`
       }
       visual={MarkerPin01}
     >
       <div className="flex flex-col gap-4 pl-6 pt-4">
-        <span className="text-sm font-bold text-foreground">Location</span>
+        <span className="text-sm font-bold text-foreground">
+          <Trans>Location</Trans>
+        </span>
         <Breadcrumbs className="pl-2" items={breadcrumbItems} />
       </div>
     </ActionDetailsWrapper>

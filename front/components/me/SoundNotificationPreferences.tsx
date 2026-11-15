@@ -1,4 +1,5 @@
-import { useSendNotification } from "@app/hooks/useNotification";
+import { MODAL_SETTINGS_LIST_CLASSES } from "@app/components/me/modalSettingsList";
+import { useSendApiErrorNotification } from "@app/hooks/useNotification";
 import { useUserMetadata } from "@app/lib/swr/user";
 import { setUserMetadataFromClient } from "@app/lib/user";
 import {
@@ -8,6 +9,7 @@ import {
   SOUND_NOTIFICATION_OPTIONS,
 } from "@app/types/notification_preferences";
 import { zodResolver } from "@hookform/resolvers/zod";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Button,
   Check,
@@ -33,7 +35,8 @@ const SoundNotificationFormSchema = z.object({
 type SoundNotificationFormValues = z.infer<typeof SoundNotificationFormSchema>;
 
 export function useSoundNotificationPreferencesForm() {
-  const sendNotification = useSendNotification();
+  const { t } = useLingui();
+  const sendApiErrorNotification = useSendApiErrorNotification();
   const {
     metadata: enabledMetadata,
     mutateMetadata: mutateEnabled,
@@ -89,10 +92,9 @@ export function useSoundNotificationPreferencesForm() {
         form.reset(data);
         succeeded = true;
       } catch (error) {
-        sendNotification({
-          type: "error",
-          title: "Error updating sound notification preferences",
-          description: error instanceof Error ? error.message : String(error),
+        sendApiErrorNotification({
+          title: t`Error updating sound notification preferences`,
+          error,
         });
       }
     })();
@@ -116,6 +118,7 @@ export function SoundNotificationPreferences({
   control,
   disabled,
 }: SoundNotificationPreferencesProps) {
+  const { t } = useLingui();
   const { field: enabledField } = useController({ name: "enabled", control });
   const { field: soundField } = useController({ name: "sound", control });
 
@@ -131,10 +134,10 @@ export function SoundNotificationPreferences({
   };
 
   return (
-    <SettingsList>
+    <SettingsList className={MODAL_SETTINGS_LIST_CLASSES}>
       <SettingsList.Row
-        title="Agent waiting sound alert"
-        description="Play a sound when an agent needs your input to continue"
+        title={t`Agent waiting sound alert`}
+        description={t`Play a sound when an agent needs your input to continue`}
         action={
           <SliderToggle
             selected={enabledField.value}
@@ -157,12 +160,12 @@ export function SoundNotificationPreferences({
       <SettingsList.Row
         title={
           <span className={cn(!enabledField.value && "text-faint")}>
-            Notification sound
+            <Trans>Notification sound</Trans>
           </span>
         }
         description={
           <span className={cn(!enabledField.value && "text-faint")}>
-            Pick your alert sound
+            <Trans>Pick your alert sound</Trans>
           </span>
         }
         action={
@@ -199,7 +202,7 @@ export function SoundNotificationPreferences({
             <Button
               variant="ghost"
               size="sm"
-              label="Play"
+              label={t({ message: "Play", context: "verb, play a sound" })}
               className="text-highlight-500"
               onClick={handlePlay}
               disabled={disabled || !enabledField.value}

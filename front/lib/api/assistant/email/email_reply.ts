@@ -1,4 +1,3 @@
-import { getAgentConfiguration } from "@app/lib/api/assistant/configuration/agent";
 import type {
   EmailReplyContext,
   InboundEmail,
@@ -13,13 +12,16 @@ import {
 import config from "@app/lib/api/config";
 import type { Authenticator } from "@app/lib/auth";
 import { AgentMCPActionResource } from "@app/lib/resources/agent_mcp_action_resource";
+import { AgentResource } from "@app/lib/resources/agent_resource";
 import { ConversationResource } from "@app/lib/resources/conversation_resource";
 import { getConversationRoute } from "@app/lib/utils/router";
 import logger from "@app/logger/logger";
 import type { AgentLoopArgs } from "@app/types/assistant/agent_run";
-import { getAgentLoopDataWithAuth } from "@app/types/assistant/agent_run";
-import { marked } from "marked";
+import { getAgentLoopRuntimeDataWithAuth } from "@app/types/assistant/agent_run";
+import { Marked } from "marked";
 import sanitizeHtml from "sanitize-html";
+
+const emailMarked = new Marked();
 
 /**
  * Reconstructs a minimal InboundEmail from the stored context.
@@ -107,11 +109,11 @@ async function handleBlockedValidation(
     return false;
   }
 
-  const agentConfiguration = await getAgentConfiguration(auth, {
-    agentId: context.agentConfigurationId,
-    variant: "light",
-  });
-  if (!agentConfiguration) {
+  const agent = await AgentResource.fetchById(
+    auth,
+    context.agentConfigurationId
+  );
+  if (!agent) {
     logger.warn(
       {
         agentMessageId,
@@ -126,7 +128,7 @@ async function handleBlockedValidation(
 
   await sendToolValidationEmail({
     email,
-    agentConfiguration,
+    agent,
     blockedActions: validationRequiredActions,
     conversation: { sId: context.conversationId },
     workspace: auth.getNonNullableWorkspace(),
@@ -177,7 +179,7 @@ export async function sendEmailReplyOnCompletion(
   }
 
   // Get the completed agent message data.
-  const dataRes = await getAgentLoopDataWithAuth(auth, agentLoopArgs);
+  const dataRes = await getAgentLoopRuntimeDataWithAuth(auth, agentLoopArgs);
   if (dataRes.isErr()) {
     logger.warn(
       {
@@ -220,14 +222,14 @@ export async function sendEmailReplyOnCompletion(
   await deleteEmailReplyContext(workspaceId, agentLoopArgs.agentMessageId);
 
   // Get agent configuration for the reply sender name.
-  const agentConfiguration = await getAgentConfiguration(auth, {
-    agentId: context.agentConfigurationId,
-    variant: "light",
-  });
+  const agent = await AgentResource.fetchById(
+    auth,
+    context.agentConfigurationId
+  );
 
   // Render the agent message content as HTML.
   const htmlContent = sanitizeHtml(
-    await marked.parse(agentMessage.content ?? ""),
+    await emailMarked.parse(agentMessage.content ?? ""),
     {
       allowedTags: sanitizeHtml.defaults.allowedTags.concat(["img"]),
     }
@@ -240,8 +242,8 @@ export async function sendEmailReplyOnCompletion(
     undefined,
     config.getAppUrl()
   );
-  const agentName = agentConfiguration
-    ? sanitizeHtml(agentConfiguration.name, {
+  const agentName = agent
+    ? sanitizeHtml(agent.name, {
         allowedTags: [],
         allowedAttributes: {},
       })
@@ -258,7 +260,7 @@ export async function sendEmailReplyOnCompletion(
   const email = reconstructEmailFromContext(context);
   await replyToEmail({
     email,
-    agentConfiguration: agentConfiguration ?? undefined,
+    agent: agent ?? undefined,
     htmlContent: fullHtmlContent,
     recipient: context.fromEmail,
   });

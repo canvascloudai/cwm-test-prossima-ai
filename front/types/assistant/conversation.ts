@@ -1,15 +1,15 @@
 import type { InternalMCPServerNameType } from "@app/lib/actions/mcp_internal_actions/constants";
-import type { AgentLoopMCPApproveExecutionEvent } from "@app/lib/actions/mcp_internal_actions/events";
 import type { ActionGeneratedFileType } from "@app/lib/actions/types";
 import type { AgentMessageFeedbackDirection } from "@app/lib/api/assistant/conversation/feedbacks";
+import { formatDate } from "@app/lib/i18n/format";
 import type { AgentMCPActionWithOutputType } from "@app/types/actions";
 import type { AgentContentItemType } from "@app/types/assistant/agent_message_content";
-import moment from "moment";
+import { isSameDay } from "date-fns";
 import type { ContentFragmentType } from "../content_fragment";
 import type { AllSupportedWithUdaySpecificFileContentType } from "../files";
 import type { ModelId } from "../shared/model_id";
 import { assertNeverAndIgnore } from "../shared/utils/assert_never";
-import type { SpaceType } from "../space";
+import type { EnrichedSpaceType } from "../space";
 import type { UserType, WorkspaceType } from "../user";
 import type {
   AgentConfigurationStatus,
@@ -24,11 +24,6 @@ import type {
 } from "./models/types";
 
 export type MessageVisibility = "visible" | "deleted" | "pending";
-
-export type ConversationMessageReactions = {
-  messageId: string;
-  reactions: MessageReactionType[];
-}[];
 
 /**
  * @swaggerschema PrivateReaction (swagger_private_schemas.ts)
@@ -88,13 +83,19 @@ export type LightMessageType =
  *
  */
 
-// Origins set explicitly by front-end clients (web app, extension, etc.).
-export type ClientMessageOrigin =
-  | "web"
-  | "project_kickoff"
-  | "extension"
-  | "agent_sidekick"
-  | "reinforced_skill_notification";
+// Origins set explicitly by front-end clients (web app, extension, etc.). This
+// is the allow-list the internal message endpoints validate against (see
+// `types/api/assistant.ts`), so anything absent here cannot be claimed by a
+// client.
+export const CLIENT_MESSAGE_ORIGINS = [
+  "web",
+  "project_kickoff",
+  "extension",
+  "agent_sidekick",
+  "analytics_panel",
+] as const;
+
+export type ClientMessageOrigin = (typeof CLIENT_MESSAGE_ORIGINS)[number];
 
 export type UserMessageOrigin =
   // "api" is Custom API usage, while e.g. extension, gsheets and many other origins
@@ -103,6 +104,7 @@ export type UserMessageOrigin =
   | "api"
   | "cli"
   | "cli_programmatic"
+  | "document_comment"
   | "email"
   | "excel"
   | "gsheet"
@@ -119,21 +121,29 @@ export type UserMessageOrigin =
   | "wakeup"
   | "zapier"
   | "zendesk"
-  // TODO onboarding_conversation, agent_sidekick, and project_kickoff aren't message origins. They
-  // have been used as a hack but should be removed and most likely handled as message metadata
-  // (to be created).
+  // TODO onboarding_conversation, agent_sidekick, analytics_panel, and project_kickoff aren't
+  // message origins. They have been used as a hack but should be removed and most likely handled
+  // as message metadata (to be created).
   | "onboarding_conversation"
   // for internal use, for reinforced agent batch LLM operations
   | "reinforcement"
-  // Internal anchor user message inserted at the start of an empty conversation so
-  // a branch can be created before any user-visible message exists.
-  | "branch_anchor";
+  | "reinforced_skill_notification"
+  // Opening message of an Activation Pod nudge, authored by the system on the
+  // user's behalf. Server-only: it is not in `CLIENT_MESSAGE_ORIGINS` and
+  // `isUserMessageContextValid` rejects it on /v1/ for anything but a
+  // Uday-internal system key. It keeps nudges out of analytics and prices them
+  // as free usage (`FREE_ORIGINS`), which holds only because nothing else can
+  // ever carry it: the nudge has no author, so it can be neither edited nor
+  // retried, and user replies come back as `web`.
+  | "system_activation";
+
+export const ACTIVATION_NUDGE_ORIGIN = "system_activation" as const;
 
 export const HIDDEN_MESSAGE_ORIGINS: UserMessageOrigin[] = [
   "onboarding_conversation",
   "project_kickoff",
   "reinforced_skill_notification",
-  "branch_anchor",
+  "system_activation",
   "wakeup",
 ];
 
@@ -180,6 +190,26 @@ export type RichMentionWithStatus =
       status: "agent_restricted_by_space_usage";
     });
 
+export type RichMentionRequiringValidation = Extract<
+  RichMentionWithStatus,
+  {
+    status:
+      | "pending_conversation_access"
+      | "pending_project_membership"
+      | "agent_restricted_by_space_usage";
+  }
+>;
+
+export function isMentionRequiringValidation(
+  mention: RichMentionWithStatus
+): mention is RichMentionRequiringValidation {
+  return (
+    mention.status === "pending_conversation_access" ||
+    mention.status === "pending_project_membership" ||
+    mention.status === "agent_restricted_by_space_usage"
+  );
+}
+
 /**
  * @swaggerschema PrivateUserMessage (swagger_private_schemas.ts)
  */
@@ -191,7 +221,11 @@ export type UserMessageType = {
   visibility: MessageVisibility;
   version: number;
   rank: number;
-  branchId: string | null;
+  // Legacy: branches were removed, this is always null. The browser extension ships on its own
+  // release cycle and versions still in the wild compare `message.branchId` against `undefined`,
+  // treating every message as pending branch approval when the field is missing. Keep emitting it
+  // until those extension versions have cycled out.
+  branchId: null;
   user: UserType | null;
   mentions: MentionType[];
   richMentions: RichMentionWithStatus[];
@@ -224,6 +258,18 @@ export function isUserMessageTypeWithContentFragments(
   return arg.type === "user_message" && "contentFragments" in arg;
 }
 
+/**
+ * A user message with no author was posted by Uday on someone's behalf rather
+ * than written by them, which only server code can do (`postUserMessage`'s
+ * `doNotAssociateUser`). Such a message is nobody's to edit, its answer nobody's
+ * to retry, and it never runs on anyone's personal tool credentials.
+ */
+export function isUserMessageWithoutConcreteUser(
+  message: Pick<UserMessageType, "user">
+): boolean {
+  return message.user === null;
+}
+
 export function isHiddenMessageOrigin(origin: UserMessageOrigin): boolean {
   return HIDDEN_MESSAGE_ORIGINS.includes(origin);
 }
@@ -244,13 +290,18 @@ export function isVisibleMessage(m: LightMessageType): boolean {
 /**
  * Agent messages
  */
-export type AgentMessageStatus =
-  | "created"
-  | "succeeded"
-  | "failed"
-  | "cancelled"
-  | "interrupted"
-  | "gracefully_stopped";
+export const AGENT_MESSAGE_STATUSES = [
+  "created",
+  "succeeded",
+  "failed",
+  "cancelled",
+  "interrupted",
+  "gracefully_stopped",
+] as const;
+
+export type CreditSpendCheckpointStatus = "paused" | "acknowledged" | "stopped";
+
+export type AgentMessageStatus = (typeof AGENT_MESSAGE_STATUSES)[number];
 
 export const AGENT_MESSAGE_STATUSES_TO_TRACK: AgentMessageStatus[] = [
   // Message can be in "created" status when we stop the loop to ask for user permission for instance.
@@ -312,7 +363,8 @@ export type BaseAgentMessageType = {
   sId: string;
   version: number;
   rank: number;
-  branchId: string | null;
+  // Legacy: see the note on `UserMessageType.branchId`.
+  branchId: null;
   created: number;
   completedTs: number | null;
   parentMessageId: string;
@@ -326,12 +378,15 @@ export type BaseAgentMessageType = {
   completionDurationMs: number | null;
   reactions: MessageReactionType[];
   prunedContext?: boolean;
+  // Where the message stands with the credit spend checkpoint: null when never reached,
+  // "paused" while the loop waits for the user, then the recorded decision.
+  creditSpendCheckpointStatus?: CreditSpendCheckpointStatus | null;
   costCredits: number | null;
   // Aggregated credit cost of all sub-agents (run_agent / agent_handover) spawned
   // (recursively) by this message, separate from `costCredits` (this message's own
   // intelligence + tools). Computed lazily on single-message fetches only, so it is
   // `null` everywhere else (e.g. conversation list rendering). Optional during
-  // rollout. See [BACK12].
+  // rollout. See [api-backward-compatibility].
   subAgentCostCredits?: number | null;
 };
 
@@ -352,10 +407,6 @@ export type InlineActivityStep =
       toolName: string | null;
       step?: number;
     };
-
-export type ParsedContentItem =
-  | { kind: "reasoning"; content: string }
-  | { kind: "action"; action: AgentMCPActionWithOutputType };
 
 /**
  * @swaggerschema PrivateAgentMessage (swagger_private_schemas.ts)
@@ -454,7 +505,8 @@ export type CompactionMessageType = {
   visibility: MessageVisibility;
   version: number;
   rank: number;
-  branchId: string | null;
+  // Legacy: see the note on `UserMessageType.branchId`.
+  branchId: null;
   sourceConversationId?: string | null;
   status: CompactionMessageStatus; // Lifecycle: created → succeeded | failed.
   content: string | null; // null while status is "created".
@@ -492,15 +544,16 @@ export const CONVERSATION_URL_ACCESS_MODES = [
 export type ConversationUrlAccessMode =
   (typeof CONVERSATION_URL_ACCESS_MODES)[number];
 
-export const CONVERSATION_METADATA_URL_ACCESS_MODE_KEY = "urlAccessMode";
+const CONVERSATION_METADATA_URL_ACCESS_MODE_KEY = "urlAccessMode";
 
 export type ConversationMetadata = Record<string, unknown> & {
   urlAccessMode?: ConversationUrlAccessMode;
   projectTaskId?: string;
+  dfmDocumentPath?: string;
   useFileSystem?: boolean;
 };
 
-export function isConversationUrlAccessMode(
+function isConversationUrlAccessMode(
   value: unknown
 ): value is ConversationUrlAccessMode {
   return value === "participants_only" || value === "workspace_members";
@@ -551,6 +604,15 @@ export type ConversationForkedChildType = {
 };
 
 /**
+ * Minimal reference to a conversation: enough to name it and link to it. Used by listings of other
+ * resources that only need to point at their conversation.
+ */
+export type ConversationRefType = {
+  sId: string;
+  title: string | null;
+};
+
+/**
  * Fields needed to render a conversation row in the sidebar list. Served
  * directly from Elasticsearch. No DB hydration required.
  */
@@ -569,6 +631,7 @@ export type ConversationListItemType = {
   unread: boolean;
   updated: number;
   isRunningAgentLoop: boolean;
+  isParticipant: boolean;
 };
 
 /**
@@ -589,11 +652,10 @@ export type ConversationForkingDataType = {
 export type ConversationWithoutContentType = ConversationListItemType & {
   id: ModelId;
   depth: number;
-  branchId: string | null;
   forkingData?: ConversationForkingDataType;
 };
 
-export type SelectableConversationSpaceType = SpaceType & {
+export type SelectableConversationSpaceType = EnrichedSpaceType & {
   selected: boolean;
 };
 
@@ -624,9 +686,10 @@ export function getConversationDisplayTitle(
       : "Branched conversation";
   }
 
-  return moment(conversation.created).isSame(now, "day")
+  const createdDate = new Date(conversation.created);
+  return isSameDay(createdDate, now)
     ? "New Conversation"
-    : `Conversation from ${new Date(conversation.created).toLocaleDateString()}`;
+    : `Conversation from ${formatDate(createdDate)}`;
 }
 
 /**
@@ -708,7 +771,7 @@ export const CONVERSATION_ERROR_TYPES = [
   "user_already_participant",
   "message_not_found",
   "message_deletion_not_authorized",
-  "branch_not_found",
+  "message_outdated",
   "conversation_context_usage_not_found",
 ] as const;
 
@@ -731,10 +794,18 @@ export type SubmitMessageError = {
     | "plan_limit_reached_error"
     | "credits_exhausted_error"
     | "user_cap_reached_error"
+    | "group_shared_usage_limit_reached_error"
     | "no_seat_error"
     | "content_too_large";
   title: string;
-  message: string;
+  /**
+   * @cc [owner:Nils-Fedrigo,label:error-handling;react] submit-message-error-carries-original-error
+   * `error` MUST be the error the failure came from, as-is: the parsed error body when the server
+   * answered with one, the caught value otherwise, or an `APIError` built client-side when the
+   * failure happens before any request is sent. UI MUST show it through
+   * `sendApiErrorNotification({ title, error })`, never by reading a message out of it.
+   */
+  error: unknown;
 };
 
 /**
@@ -754,16 +825,6 @@ export type UserMessagePromotedEvent = {
   type: "user_message_promoted";
   created: number;
   messageId: string;
-};
-
-// Event sent when the user message is created.
-export type UserMessageErrorEvent = {
-  type: "user_message_error";
-  created: number;
-  error: {
-    code: string;
-    message: string;
-  };
 };
 
 // Event sent when a new message is created (empty) and the agent is about to be executed.
@@ -824,28 +885,12 @@ export type WakeUpUpdatedEvent = {
   userId: string;
 };
 
-export const ConversationMCPServerViewOrigins = [
-  "agent_enabled",
-  "conversation",
-] as const;
-
-export type ConversationMCPServerViewOrigin =
-  (typeof ConversationMCPServerViewOrigins)[number];
-
-export function isConversationMCPServerViewOrigin(
-  value: unknown
-): value is ConversationMCPServerViewOrigin {
-  return ConversationMCPServerViewOrigins.includes(
-    value as ConversationMCPServerViewOrigin
-  );
-}
-
 type BaseConversationMCPServerViewType = {
   id: ModelId;
   workspaceId: ModelId;
   conversationId: ModelId;
   mcpServerViewId: ModelId;
-  userId: ModelId;
+  userId: ModelId | null;
   enabled: boolean;
   createdAt: Date;
   updatedAt: Date;
@@ -857,7 +902,27 @@ export type ConversationMCPServerViewType = BaseConversationMCPServerViewType &
     | { source: "conversation"; agentConfigurationId: null }
   );
 
-export type MCPActionValidationRequest = Omit<
-  AgentLoopMCPApproveExecutionEvent,
-  "type" | "created" | "configurationId"
->;
+export function isMessageUnread(
+  message:
+    | UserMessageType
+    | AgentMessageType
+    | ContentFragmentType
+    | LightAgentMessageType
+    | UserMessageTypeWithContentFragments
+    | CompactionMessageType,
+  lastReadMs: number | null
+): boolean {
+  if (lastReadMs === null) {
+    return true;
+  }
+  if (message.created > lastReadMs) {
+    return true;
+  }
+  if (
+    message.type === "agent_message" &&
+    (message.completedTs ?? 0) > lastReadMs
+  ) {
+    return true;
+  }
+  return false;
+}

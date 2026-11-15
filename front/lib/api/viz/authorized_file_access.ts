@@ -1,26 +1,27 @@
 import { UdayFileSystem } from "@app/lib/api/file_system/uday_file_system";
-import { legacyScopedPathsMatch } from "@app/lib/api/files/mount_path";
 import {
   isAllowlistShareScopeStale,
   isAllowlistStale,
   isAuthorizedFileRef,
+  resolveAllowlistedCanonicalPath,
 } from "@app/lib/api/viz/authorized_file_access_policy";
 import { emitFrameAuthorizedFilesUpdatedAuditLog } from "@app/lib/api/viz/frame_authorized_files_audit";
 import { Authenticator } from "@app/lib/auth";
 import { FileResource } from "@app/lib/resources/file_resource";
 import { UserResource } from "@app/lib/resources/user_resource";
-import { streamToBuffer } from "@app/lib/utils/streams";
 import { renderLightWorkspaceType } from "@app/lib/workspace";
-import {
-  type AuthorizedFileAccessAllowlist,
-  type AuthorizedFileAccessShareError,
-  type AuthorizedFileRef,
-  type ComputedAuthorizedFileAccess,
-  type FileShareScope,
-  getAuthorizedFileRefLabel,
+import type {
+  AuthorizedFileAccessAllowlist,
+  AuthorizedFileAccessShareError,
+  AuthorizedFileRef,
+  ComputedAuthorizedFileAccess,
+  FileShareScope,
 } from "@app/types/files";
+import { getAuthorizedFileRefLabel } from "@app/types/files";
+import { legacyScopedPathsMatch } from "@app/types/mount_path";
 import type { Result } from "@app/types/shared/result";
 import { Err, Ok } from "@app/types/shared/result";
+import { assertNever } from "@app/types/shared/utils/assert_never";
 import type { LightWorkspaceType } from "@app/types/user";
 import type { Readable } from "stream";
 
@@ -31,7 +32,7 @@ function unverifiableFrameFileRefsShareError(
 ): AuthorizedFileAccessShareError {
   return {
     name: "uday_error",
-    code: "invalid_request_error",
+    code: "frame_files_unverifiable",
     message: `Frame references files that cannot be verified: ${unverifiableRefs.join(", ")}`,
     unverifiableRefs,
   };
@@ -101,17 +102,33 @@ export async function readFrameFileContent(
   const workspace = renderLightWorkspaceType({
     workspace: auth.getNonNullableWorkspace(),
   });
-  // Read what actually renders: a published frame's bundle (processed), else the source.
-  const readStream = frameFile.getSharedReadStream(
-    workspace,
-    frameFile.getRenderableVersion()
-  );
-  const bufferResult = await streamToBuffer(readStream);
-  if (bufferResult.isErr()) {
-    return null;
+  return frameFile.getRenderableContent(workspace);
+}
+
+export async function computeAuthorizedFileAccessForShare(
+  auth: Authenticator,
+  frameFile: FileResource,
+  { frameContent }: { frameContent: string }
+): Promise<
+  Result<ComputedAuthorizedFileAccess, AuthorizedFileAccessShareError>
+> {
+  const authorized = await frameFile.computeAuthorizedFileAccess(auth, {
+    frameContent,
+  });
+  if (authorized.isErr()) {
+    return authorized;
   }
 
-  return bufferResult.value.toString("utf-8") || null;
+  if (
+    authorized.value.unverifiableRefs &&
+    authorized.value.unverifiableRefs.length > 0
+  ) {
+    return new Err(
+      unverifiableFrameFileRefsShareError(authorized.value.unverifiableRefs)
+    );
+  }
+
+  return authorized;
 }
 
 /**
@@ -120,11 +137,13 @@ export async function readFrameFileContent(
  */
 export async function ensureAuthorizedFileAccessForShare(
   auth: Authenticator,
-  frameFile: FileResource
+  frameFile: FileResource,
+  { frameContent: suppliedFrameContent }: { frameContent?: string } = {}
 ): Promise<
   Result<ComputedAuthorizedFileAccess, AuthorizedFileAccessShareError>
 > {
-  const frameContent = await readFrameFileContent(auth, frameFile);
+  const frameContent =
+    suppliedFrameContent ?? (await readFrameFileContent(auth, frameFile));
   if (frameContent === null) {
     return new Err({
       name: "uday_error",
@@ -147,31 +166,32 @@ export async function ensureAuthorizedFileAccessForShare(
     return new Ok(active);
   }
 
-  const authorized = await frameFile.computeAuthorizedFileAccess(auth, {
-    frameContent,
-  });
-
-  if (authorized.unverifiableRefs && authorized.unverifiableRefs.length > 0) {
-    return new Err(
-      unverifiableFrameFileRefsShareError(authorized.unverifiableRefs)
-    );
+  const authorized = await computeAuthorizedFileAccessForShare(
+    auth,
+    frameFile,
+    {
+      frameContent,
+    }
+  );
+  if (authorized.isErr()) {
+    return authorized;
   }
 
-  await frameFile.persistAuthorizedFileAccess(authorized);
+  await frameFile.persistAuthorizedFileAccess(authorized.value);
 
   emitFrameAuthorizedFilesUpdatedAuditLog(
     auth,
     frameFile,
-    authorized,
+    authorized.value,
     currentShareScope
   );
 
-  return new Ok(authorized);
+  return authorized;
 }
 
-export type VizFileAuthorizationMode = "authorized" | "denied";
+type VizFileAuthorizationMode = "authorized" | "denied";
 
-export type AllowlistedScopedVizFile = {
+type AllowlistedScopedVizFile = {
   contentType: string;
   stream: Readable;
 };
@@ -235,11 +255,13 @@ export async function assertVizFileAuthorized({
   requestedRef,
   owner,
   frameContent,
+  packageRoot = null,
 }: {
   authorizedFileAccess: AuthorizedFileAccessAllowlist | null;
   requestedRef: string;
   owner: LightWorkspaceType;
   frameContent: string;
+  packageRoot?: string | null;
 }): Promise<VizFileAuthorizationMode> {
   if (!authorizedFileAccess || authorizedFileAccess.refs.length === 0) {
     return "denied";
@@ -256,7 +278,8 @@ export async function assertVizFileAuthorized({
   const hasAccess = await reverifyAuthorAccess(
     authorizedFileAccess,
     requestedRef,
-    owner
+    owner,
+    { packageRoot }
   );
   return hasAccess ? "authorized" : "denied";
 }
@@ -264,7 +287,8 @@ export async function assertVizFileAuthorized({
 export async function reverifyAuthorAccess(
   authorizedFileAccess: AuthorizedFileAccessAllowlist,
   requestedRef: string,
-  workspace: LightWorkspaceType
+  workspace: LightWorkspaceType,
+  { packageRoot }: { packageRoot: string | null } = { packageRoot: null }
 ): Promise<boolean> {
   if (!isAuthorizedFileRef(authorizedFileAccess, requestedRef)) {
     return false;
@@ -285,13 +309,18 @@ export async function reverifyAuthorAccess(
   );
 
   const matchingRef = authorizedFileAccess.refs.find((r) => {
-    if (r.kind === "file_id") {
-      return r.ref === requestedRef;
+    switch (r.kind) {
+      case "file_id":
+      case "frame_relative_path":
+        return r.ref === requestedRef;
+      case "canonical_path":
+        return (
+          r.ref === requestedRef ||
+          legacyScopedPathsMatch(r.legacyPath, requestedRef)
+        );
+      default:
+        return assertNever(r);
     }
-    return (
-      r.ref === requestedRef ||
-      legacyScopedPathsMatch(r.legacyPath, requestedRef)
-    );
   });
 
   if (!matchingRef) {
@@ -299,15 +328,27 @@ export async function reverifyAuthorAccess(
   }
 
   if (matchingRef.kind === "file_id") {
-    const file = await FileResource.fetchById(auth, matchingRef.ref);
-    return file !== null;
+    const verifyResult = await FileResource.verifyAuthorizedFileIdRef(auth, {
+      fileId: matchingRef.ref,
+    });
+    return verifyResult.verified;
   }
 
-  const fsResult = await UdayFileSystem.fromScopedPath(auth, matchingRef.ref);
+  const canonicalPath =
+    matchingRef.kind === "frame_relative_path"
+      ? resolveAllowlistedCanonicalPath(authorizedFileAccess, requestedRef, {
+          packageRoot,
+        })
+      : matchingRef.ref;
+  if (!canonicalPath) {
+    return false;
+  }
+
+  const fsResult = await UdayFileSystem.fromScopedPath(auth, canonicalPath);
   if (fsResult.isErr()) {
     return false;
   }
 
-  const statResult = await fsResult.value.stat(matchingRef.ref);
+  const statResult = await fsResult.value.stat(canonicalPath);
   return statResult.isOk() && statResult.value !== null;
 }

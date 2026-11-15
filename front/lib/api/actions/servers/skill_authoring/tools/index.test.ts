@@ -8,12 +8,12 @@ import {
 } from "@app/lib/api/actions/servers/skill_authoring/metadata";
 import { isSkillAuthoringResultOutput } from "@app/lib/api/actions/servers/skill_authoring/rendering";
 import { Authenticator } from "@app/lib/auth";
-import { GroupPermissionResource } from "@app/lib/resources/group_permission_resource";
 import { SkillResource } from "@app/lib/resources/skill/skill_resource";
-import { GroupFactory } from "@app/tests/utils/GroupFactory";
 import { createResourceTest } from "@app/tests/utils/generic_resource_tests";
 import { MembershipFactory } from "@app/tests/utils/MembershipFactory";
+import { grantWorkspacePermission } from "@app/tests/utils/permissions";
 import { SkillFactory } from "@app/tests/utils/SkillFactory";
+import { setupSkillInstructionsMarkdownPipeline } from "@app/tests/utils/skill_instructions_html";
 import { UserFactory } from "@app/tests/utils/UserFactory";
 import { Ok } from "@app/types/shared/result";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -36,6 +36,8 @@ import { getSimilarSkills } from "@app/lib/api/skills/existing_skill_checker";
 import { TOOLS } from "./index";
 
 const mockGetSimilarSkills = vi.mocked(getSimilarSkills);
+
+setupSkillInstructionsMarkdownPipeline();
 
 function getTool(name: string) {
   const tool = TOOLS.find((t) => t.name === name);
@@ -65,21 +67,12 @@ function makeExtra(auth: Authenticator) {
   return extra as ToolHandlerExtra;
 }
 
-// A "builder" role membership no longer grants create/skill by itself — it requires a group
-// grant. Drop-in replacement for createResourceTest({ role: "builder" }) for tests that create a
-// skill via the CREATE_SKILL_TOOL_NAME tool.
-async function createBuilderTestContext() {
-  const result = await createResourceTest({ role: "builder" });
-  const adminAuth = await Authenticator.internalAdminForWorkspace(
-    result.workspace.sId
-  );
-  const group = await GroupFactory.regularAuto(
-    result.workspace,
-    `skill-creator-${result.user.sId}`
-  );
-  await GroupFactory.withMembers(adminAuth, group, [result.user]);
-  await GroupPermissionResource.grantTypeWide(adminAuth, {
-    group,
+// A non-admin role membership does not grant create/skill by itself — it requires a group grant.
+// Drop-in replacement for createResourceTest({ role: "user" }) for tests that create a skill via
+// the CREATE_SKILL_TOOL_NAME tool.
+async function createSkillAuthorTestContext() {
+  const result = await createResourceTest({ role: "user" });
+  await grantWorkspacePermission(result.workspace, result.user, {
     grantType: "create",
     resourceType: "skill",
   });
@@ -101,11 +94,14 @@ async function seedSkill(
 describe("skill_authoring tools", () => {
   beforeEach(() => {
     mockGetSimilarSkills.mockReset();
-    mockGetSimilarSkills.mockResolvedValue(new Ok({ similar_skills: [] }));
+    mockGetSimilarSkills.mockResolvedValue(
+      new Ok({ similar_skills: [], skills: [] })
+    );
   });
 
   it("creates, lists, reads, and updates a skill", async () => {
-    const { authenticator, workspace } = await createBuilderTestContext();
+    const { authenticator, workspace, globalSpace } =
+      await createSkillAuthorTestContext();
 
     const createResult = await getTool(CREATE_SKILL_TOOL_NAME).handler(
       {
@@ -137,6 +133,7 @@ describe("skill_authoring tools", () => {
       output.resource.skillId
     );
     expect(createdSkill?.source).toBe("agent");
+    expect(createdSkill?.requestedSpaceIds).toEqual([globalSpace.id]);
     expect(createdSkill?.instructionsHtml).toContain(
       "Collect impact, timeline, root cause, and follow-ups."
     );
@@ -183,7 +180,7 @@ describe("skill_authoring tools", () => {
 
     const otherUser = await UserFactory.basic();
     const owner = authenticator.getNonNullableWorkspace();
-    await MembershipFactory.associate(owner, otherUser, { role: "builder" });
+    await MembershipFactory.associate(owner, otherUser, { role: "user" });
     const otherAuthenticator = await Authenticator.fromUserIdAndWorkspaceId(
       otherUser.sId,
       workspace.sId
@@ -252,7 +249,7 @@ describe("skill_authoring tools", () => {
   });
 
   it("returns an MCPError without an interactive user", async () => {
-    const { workspace } = await createBuilderTestContext();
+    const { workspace } = await createSkillAuthorTestContext();
     const auth = await Authenticator.internalAdminForWorkspace(workspace.sId);
 
     const result = await getTool(CREATE_SKILL_TOOL_NAME).handler(
@@ -296,7 +293,7 @@ describe("skill_authoring tools", () => {
   });
 
   it("ignores an invalid icon on create and falls back to a valid one", async () => {
-    const { authenticator } = await createBuilderTestContext();
+    const { authenticator } = await createSkillAuthorTestContext();
 
     const createResult = await getTool(CREATE_SKILL_TOOL_NAME).handler(
       {
@@ -328,7 +325,7 @@ describe("skill_authoring tools", () => {
   });
 
   it("rejects an invalid icon on update", async () => {
-    const { authenticator } = await createBuilderTestContext();
+    const { authenticator } = await createSkillAuthorTestContext();
 
     const createResult = await getTool(CREATE_SKILL_TOOL_NAME).handler(
       {
@@ -373,7 +370,7 @@ describe("skill_authoring tools", () => {
   });
 
   it("applies a targeted instructions edit with old_string/new_string", async () => {
-    const { authenticator } = await createBuilderTestContext();
+    const { authenticator } = await createSkillAuthorTestContext();
 
     const createResult = await getTool(CREATE_SKILL_TOOL_NAME).handler(
       {
@@ -415,7 +412,7 @@ describe("skill_authoring tools", () => {
   });
 
   it("rejects an edit when old_string is not found", async () => {
-    const { authenticator } = await createBuilderTestContext();
+    const { authenticator } = await createSkillAuthorTestContext();
 
     const createResult = await getTool(CREATE_SKILL_TOOL_NAME).handler(
       {
@@ -460,7 +457,7 @@ describe("skill_authoring tools", () => {
   });
 
   it("rejects an edit when the replacement count does not match", async () => {
-    const { authenticator } = await createBuilderTestContext();
+    const { authenticator } = await createSkillAuthorTestContext();
 
     const createResult = await getTool(CREATE_SKILL_TOOL_NAME).handler(
       {
@@ -516,7 +513,7 @@ describe("skill_authoring tools", () => {
   });
 
   it("rejects a full replace that drops a knowledge tag", async () => {
-    const { authenticator } = await createBuilderTestContext();
+    const { authenticator } = await createSkillAuthorTestContext();
     const originalInstructions =
       'Summarize the runbook. <knowledge id="data_xyz" title="Runbook" />';
     const skill = await seedSkill(authenticator, {
@@ -556,7 +553,7 @@ describe("skill_authoring tools", () => {
   });
 
   it("rejects a targeted edit that drops a knowledge tag", async () => {
-    const { authenticator } = await createBuilderTestContext();
+    const { authenticator } = await createSkillAuthorTestContext();
     const originalInstructions =
       'Summarize the runbook. <knowledge id="data_xyz" title="Runbook" />';
     const skill = await seedSkill(authenticator, {
@@ -584,7 +581,7 @@ describe("skill_authoring tools", () => {
   });
 
   it("rejects a targeted edit that drops a nested skill tag", async () => {
-    const { authenticator } = await createBuilderTestContext();
+    const { authenticator } = await createSkillAuthorTestContext();
 
     const childSkill = await SkillFactory.create(authenticator, {
       name: "Child Skill",
@@ -630,7 +627,7 @@ describe("skill_authoring tools", () => {
   });
 
   it("rejects a full replace that strips knowledge tag attributes", async () => {
-    const { authenticator } = await createBuilderTestContext();
+    const { authenticator } = await createSkillAuthorTestContext();
     const originalInstructions =
       'Use <knowledge id="n1" title="Runbook" space="sp1" dsv="dsv1" hasChildren="true" /> for context.';
     const skill = await seedSkill(authenticator, {
@@ -657,7 +654,7 @@ describe("skill_authoring tools", () => {
   });
 
   it("allows a full replace that reorders knowledge tag attributes", async () => {
-    const { authenticator } = await createBuilderTestContext();
+    const { authenticator } = await createSkillAuthorTestContext();
     const originalInstructions =
       'Use <knowledge id="n1" title="Runbook" space="sp1" dsv="dsv1" hasChildren="true" /> for context.';
     const reorderedInstructions =
@@ -681,7 +678,7 @@ describe("skill_authoring tools", () => {
   });
 
   it("rejects a full replace that strips tool tag attributes", async () => {
-    const { authenticator } = await createBuilderTestContext();
+    const { authenticator } = await createSkillAuthorTestContext();
     const originalInstructions =
       'Use <tool id="tool_1" name="Search" icon="ActionListIcon" /> for research.';
     const skill = await seedSkill(authenticator, {
@@ -708,7 +705,7 @@ describe("skill_authoring tools", () => {
   });
 
   it("keeps nested skill references in sync when editing instructions", async () => {
-    const { authenticator } = await createBuilderTestContext();
+    const { authenticator } = await createSkillAuthorTestContext();
 
     const childSkill = await SkillFactory.create(authenticator, {
       name: "Child Skill",
@@ -746,7 +743,7 @@ describe("skill_authoring tools", () => {
   });
 
   it("rejects creating a skill that embeds a knowledge tag", async () => {
-    const { authenticator } = await createBuilderTestContext();
+    const { authenticator } = await createSkillAuthorTestContext();
 
     const createResult = await getTool(CREATE_SKILL_TOOL_NAME).handler(
       {
@@ -769,7 +766,7 @@ describe("skill_authoring tools", () => {
   });
 
   it("rejects creating a skill that embeds a tool tag", async () => {
-    const { authenticator } = await createBuilderTestContext();
+    const { authenticator } = await createSkillAuthorTestContext();
 
     const createResult = await getTool(CREATE_SKILL_TOOL_NAME).handler(
       {
@@ -792,7 +789,7 @@ describe("skill_authoring tools", () => {
   });
 
   it("rejects creating a skill that embeds a nested skill reference", async () => {
-    const { authenticator } = await createBuilderTestContext();
+    const { authenticator } = await createSkillAuthorTestContext();
 
     const childSkill = await SkillFactory.create(authenticator, {
       name: "Child Skill",
@@ -820,7 +817,7 @@ describe("skill_authoring tools", () => {
   });
 
   it("rejects a full replace that adds a knowledge tag", async () => {
-    const { authenticator } = await createBuilderTestContext();
+    const { authenticator } = await createSkillAuthorTestContext();
     const originalInstructions =
       "Summarize the runbook in three bullet points.";
     const skill = await seedSkill(authenticator, {
@@ -848,7 +845,7 @@ describe("skill_authoring tools", () => {
   });
 
   it("rejects a targeted edit that adds a tool tag", async () => {
-    const { authenticator } = await createBuilderTestContext();
+    const { authenticator } = await createSkillAuthorTestContext();
     const originalInstructions = "Use the search step for research.";
     const skill = await seedSkill(authenticator, {
       name: "Plain Tool Skill",
@@ -875,7 +872,7 @@ describe("skill_authoring tools", () => {
   });
 
   it("rejects combining a full instructions replace with a targeted edit", async () => {
-    const { authenticator } = await createBuilderTestContext();
+    const { authenticator } = await createSkillAuthorTestContext();
 
     const createResult = await getTool(CREATE_SKILL_TOOL_NAME).handler(
       {

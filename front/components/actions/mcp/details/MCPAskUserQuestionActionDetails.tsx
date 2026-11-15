@@ -3,6 +3,7 @@ import type { ToolExecutionDetailsProps } from "@app/components/actions/mcp/deta
 import { isTextContent } from "@app/lib/actions/mcp_internal_actions/output_schemas";
 import { UserQuestionSchema } from "@app/lib/actions/types";
 import { parseUserQuestionAnswer } from "@app/lib/actions/user_question";
+import { Trans, useLingui } from "@lingui/react/macro";
 import { Check, Icon, MessageCircle01 } from "@uday-tt/sparkle";
 
 export function MCPAskUserQuestionActionDetails({
@@ -10,6 +11,7 @@ export function MCPAskUserQuestionActionDetails({
   toolParams,
   displayContext,
 }: ToolExecutionDetailsProps) {
+  const { t } = useLingui();
   const parsed = UserQuestionSchema.safeParse(toolParams);
   const userQuestion = parsed.success ? parsed.data : null;
 
@@ -24,8 +26,8 @@ export function MCPAskUserQuestionActionDetails({
       displayContext={displayContext}
       actionName={
         displayContext === "conversation"
-          ? "Asking a question"
-          : "Asked a question"
+          ? t`Asking a question`
+          : t`Asked a question`
       }
       visual={MessageCircle01}
     >
@@ -74,7 +76,7 @@ export function MCPAskUserQuestionActionDetails({
           </div>
           {isDeclined && (
             <div className="text-sm text-foreground">
-              User declined to answer
+              <Trans>User declined to answer</Trans>
             </div>
           )}
         </div>

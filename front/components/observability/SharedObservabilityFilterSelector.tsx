@@ -1,7 +1,12 @@
 import { OBSERVABILITY_TIME_RANGE } from "@app/components/agent_builder/observability/constants";
 import { useObservabilityContext } from "@app/components/agent_builder/observability/ObservabilityContext";
 import type { AgentVersionMarker } from "@app/lib/api/assistant/observability/version_markers";
+import { formatDateTime } from "@app/lib/i18n/format";
 import { useAgentVersionMarkers } from "@app/lib/swr/assistants";
+import type { MessageDescriptor } from "@lingui/core";
+import { msg, plural } from "@lingui/core/macro";
+import { useLingui } from "@lingui/react/macro";
+import type { ButtonSizeType } from "@uday-tt/sparkle";
 import {
   Button,
   ButtonsSwitch,
@@ -14,9 +19,12 @@ import {
 } from "@uday-tt/sparkle";
 import { useEffect } from "react";
 
-function getVersionValue(versionMarker: AgentVersionMarker) {
+function getVersionValue(
+  versionMarker: AgentVersionMarker,
+  t: (descriptor: MessageDescriptor) => string
+) {
   const date = new Date(versionMarker.timestamp);
-  const formattedTimeDisplay = date.toLocaleString(undefined, {
+  const formattedTimeDisplay = formatDateTime(date, {
     month: "short",
     day: "numeric",
     year: "numeric",
@@ -24,7 +32,8 @@ function getVersionValue(versionMarker: AgentVersionMarker) {
     minute: "2-digit",
   });
 
-  return `v${versionMarker.version}: ${formattedTimeDisplay}`;
+  const { version } = versionMarker;
+  return t(msg`v${version}: ${formattedTimeDisplay}`);
 }
 
 interface ObservabilityModeSelectorProps {
@@ -38,6 +47,7 @@ export function ObservabilityModeSelector({
   agentConfigurationId,
   isCustomAgent,
 }: ObservabilityModeSelectorProps) {
+  const { t } = useLingui();
   const { mode, setMode, period, selectedVersion, setSelectedVersion } =
     useObservabilityContext();
 
@@ -67,12 +77,12 @@ export function ObservabilityModeSelector({
     <ButtonsSwitchList defaultValue={mode} size="xs">
       <ButtonsSwitch
         value="timeRange"
-        label="By Timerange"
+        label={t`By time range`}
         onClick={() => setMode("timeRange")}
       />
       <ButtonsSwitch
         value="version"
-        label="By version"
+        label={t`By version`}
         onClick={() => setMode("version")}
       />
     </ButtonsSwitchList>
@@ -83,13 +93,16 @@ interface ObservabilityPeriodSelectorProps {
   workspaceId: string;
   agentConfigurationId: string;
   isCustomAgent: boolean;
+  size?: ButtonSizeType;
 }
 
 export function ObservabilityPeriodSelector({
   workspaceId,
   agentConfigurationId,
   isCustomAgent,
+  size = "xs",
 }: ObservabilityPeriodSelectorProps) {
+  const { t } = useLingui();
   const { mode, period, setPeriod, selectedVersion, setSelectedVersion } =
     useObservabilityContext();
 
@@ -107,23 +120,23 @@ export function ObservabilityPeriodSelector({
           <Button
             label={
               selectedVersion
-                ? getVersionValue(selectedVersion)
+                ? getVersionValue(selectedVersion, t)
                 : isVersionMarkersLoading
-                  ? "Loading"
-                  : "Not available"
+                  ? t`Loading`
+                  : t`Not available`
             }
-            size="xs"
+            size={size}
             variant="outline"
             isSelect
             disabled={versionMarkers.length === 0}
           />
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
-          <DropdownMenuLabel label="Last 30 days" />
+          <DropdownMenuLabel label={t`Last 30 days`} />
           {(versionMarkers ?? []).map((marker) => (
             <DropdownMenuItem
               key={marker.version}
-              label={getVersionValue(marker)}
+              label={getVersionValue(marker, t)}
               onClick={() => setSelectedVersion(marker)}
             />
           ))}
@@ -136,8 +149,8 @@ export function ObservabilityPeriodSelector({
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <Button
-          label={`Last ${period} days`}
-          size="xs"
+          label={t`Last ${plural(period, { one: "# day", other: "# days" })}`}
+          size={size}
           variant="outline"
           isSelect
         />
@@ -146,7 +159,7 @@ export function ObservabilityPeriodSelector({
         {OBSERVABILITY_TIME_RANGE.map((p) => (
           <DropdownMenuItem
             key={p}
-            label={`Last ${p} days`}
+            label={t`Last ${plural(p, { one: "# day", other: "# days" })}`}
             onClick={() => setPeriod(p)}
           />
         ))}

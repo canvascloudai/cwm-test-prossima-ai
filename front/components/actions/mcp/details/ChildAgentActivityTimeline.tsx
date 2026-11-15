@@ -3,6 +3,7 @@ import type { PendingToolCall } from "@app/components/assistant/conversation/typ
 import { getPendingToolCallKey } from "@app/components/assistant/conversation/types";
 import { getToolCallDisplayLabel } from "@app/lib/actions/tool_display_labels";
 import type { InlineActivityStep } from "@app/types/assistant/conversation";
+import { Trans, useLingui } from "@lingui/react/macro";
 import { AnimatedText, Check, XCircle } from "@uday-tt/sparkle";
 
 interface ChildAgentActivityTimelineProps {
@@ -20,6 +21,7 @@ export function ChildAgentActivityTimeline({
   isDone,
   isError,
 }: ChildAgentActivityTimelineProps) {
+  const { t } = useLingui();
   const hasContent =
     inlineActivitySteps.length > 0 ||
     pendingToolCalls.length > 0 ||
@@ -45,15 +47,18 @@ export function ChildAgentActivityTimeline({
       }
       activeCotContent={activeCotContent}
       isDone={isDone}
+      source="run_agent_details"
       headerLabel={
         isDone ? (
           isError ? (
-            "Error"
+            t`Error`
           ) : (
-            "Done"
+            t`Done`
           )
         ) : (
-          <AnimatedText>Thinking…</AnimatedText>
+          <AnimatedText>
+            <Trans>Thinking…</Trans>
+          </AnimatedText>
         )
       }
       showTrailingSpinner={
@@ -66,7 +71,7 @@ export function ChildAgentActivityTimeline({
         isDone && inlineActivitySteps.length > 0
           ? {
               icon: isError ? XCircle : Check,
-              label: isError ? "Error" : "Done",
+              label: isError ? t`Error` : t`Done`,
             }
           : undefined
       }

@@ -6,6 +6,7 @@ import {
   INTERACTIVE_CONTENT_SERVER_NAME,
   PUBLISH_INTERACTIVE_CONTENT_FILE_TOOL_NAME,
 } from "@app/lib/api/actions/servers/interactive_content/metadata";
+import { BYTE_OFFSET_SCHEMA } from "@app/lib/api/files/text_file_pagination";
 import { FILE_PREVIEW_DIRECTIVE_EXAMPLE } from "@app/lib/markdown/file_preview";
 import { frameContentType, frameSlideshowContentType } from "@app/types/files";
 import { z } from "zod";
@@ -21,7 +22,6 @@ export const FILES_DELETE_ACTION_NAME = "delete" as const;
 export const FILES_COPY_ACTION_NAME = "copy" as const;
 export const FILES_MOVE_ACTION_NAME = "move" as const;
 export const FILES_RESOLVE_ACTION_NAME = "resolve" as const;
-export const FILES_EXTRACT_TEXT_ACTION_NAME = "extract_text" as const;
 
 export const CAT_LINES_DEFAULT = 200;
 export const CAT_LINES_MAX = 500;
@@ -211,12 +211,13 @@ const FILES_TOOLS_COMMON_METADATA = [
     name: FILES_CAT_ACTION_NAME,
     description:
       "Read the content of a file. " +
-      "For text files, returns lines with their line numbers." +
+      "For text files, reads line by line, returning each line with its line number. " +
       "Use `offset` to start at a specific line and `limit` to control how many lines to return. " +
-      "When the output is truncated, a footer indicates the next offset to use. " +
+      "When more content remains, the footer provides the `byte_offset` to pass back (without `offset`) " +
+      "to continue from the exact position where the response stopped, even inside an oversized line. " +
       "For images (JPEG, PNG, GIF), returns a vision block the model can inspect directly. " +
-      "For binary documents (PDF, DOCX, PPTX, etc.), call " +
-      `\`${getPrefixedToolName(FILES_SERVER_NAME, FILES_EXTRACT_TEXT_ACTION_NAME)}\` first to extract their text content.`,
+      "For binary documents (PDF, DOCX, PPTX, etc.), use the corresponding document skill " +
+      "when the Computer is available, or an available text-extraction tool, then read the extracted text file.",
     schema: {
       path: z
         .string()
@@ -228,7 +229,10 @@ const FILES_TOOLS_COMMON_METADATA = [
         .int()
         .min(1)
         .optional()
-        .describe("Line number to start reading from (1-indexed, default 1)"),
+        .describe(
+          "Line number to start reading from (1-indexed, default 1). Use for direct jumps to a line; " +
+            "continuation footers provide `byte_offset` instead. Ignored when `byte_offset` is provided."
+        ),
       limit: z
         .number()
         .int()
@@ -238,6 +242,7 @@ const FILES_TOOLS_COMMON_METADATA = [
         .describe(
           `Maximum number of lines to return (default ${CAT_LINES_DEFAULT}, max ${CAT_LINES_MAX})`
         ),
+      byte_offset: BYTE_OFFSET_SCHEMA,
     },
     stake: "never_ask" as const,
     eager: true,
@@ -425,39 +430,27 @@ const EDIT_TOOL = {
   freeUsage: true,
 };
 
-const EXTRACT_TEXT_TOOL = {
-  description:
-    "Extract text from a binary document (PDF, DOCX, DOC, PPTX, PPT, XLSX, XLS) " +
-    "and save the result as a plain-text file next to the source. " +
-    "Returns the scoped path of the extracted file. " +
-    `Use this before \`${getPrefixedToolName(FILES_SERVER_NAME, FILES_CAT_ACTION_NAME)}\` or \`${getPrefixedToolName(FILES_SERVER_NAME, FILES_GREP_ACTION_NAME)}\` ` +
-    "on binary documents that cannot be read as text. " +
-    "Do NOT use on plain-text files (.txt, .md, .csv, etc.), read those directly.",
-  schema: {
-    path: z
-      .string()
-      .describe(
-        `Scoped path to the binary document (e.g. \`conversation-<id>/report.pdf\`)`
-      ),
-  },
-  stake: "never_ask" as const,
-  eager: true,
-  displayLabels: {
-    running: "Extracting text from document",
-    done: "Extracted text from document",
-  },
-  toolCostCategory: "basic" as const,
-  freeUsage: true,
-};
-
 export const FILES_TOOLS_METADATA = [
   { name: FILES_LIST_ACTION_NAME, ...LIST_TOOL },
   ...FILES_TOOLS_COMMON_METADATA,
   { name: FILES_EDIT_ACTION_NAME, ...EDIT_TOOL },
-  { name: FILES_EXTRACT_TEXT_ACTION_NAME, ...EXTRACT_TEXT_TOOL },
   { name: FILES_COPY_ACTION_NAME, ...COPY_TOOL },
   { name: FILES_MOVE_ACTION_NAME, ...MOVE_TOOL },
 ] as const;
+
+const FILES_WRITING_TOOL_NAMES: ReadonlySet<string> = new Set([
+  FILES_CREATE_ACTION_NAME,
+  FILES_EDIT_ACTION_NAME,
+  FILES_DELETE_ACTION_NAME,
+  FILES_COPY_ACTION_NAME,
+  FILES_MOVE_ACTION_NAME,
+  FILES_UPLOAD_FROM_URL_ACTION_NAME,
+]);
+
+/** Whether the tool changes a file on a mount, so a client showing it must refetch. */
+export function isFilesWritingTool(toolName: string): boolean {
+  return FILES_WRITING_TOOL_NAMES.has(toolName);
+}
 
 export const FILES_SERVER = {
   serverInfo: {

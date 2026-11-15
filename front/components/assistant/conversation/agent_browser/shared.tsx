@@ -1,15 +1,18 @@
 import { AgentDetailsDropdownMenu } from "@app/components/assistant/details/AgentDetailsButtonBar";
+import type { TrackingAction, TrackingExtra } from "@app/lib/tracking";
 import {
   TRACKING_ACTIONS,
   TRACKING_AREAS,
-  type TrackingAction,
-  type TrackingExtra,
   trackEvent,
 } from "@app/lib/tracking";
+import { getAgentDisplayDescription } from "@app/lib/uday_provided_descriptions";
 import type { LightAgentConfigurationType } from "@app/types/assistant/agent";
 import { isGlobalAgentId } from "@app/types/assistant/assistant";
 import type { TagType } from "@app/types/tag";
 import type { WorkspaceType } from "@app/types/user";
+import type { MessageDescriptor } from "@lingui/core";
+import { msg } from "@lingui/core/macro";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   AssistantCard,
   AssistantCardMore,
@@ -27,9 +30,9 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import { useInView } from "react-intersection-observer";
 
 export const AGENTS_TABS = [
-  { label: "Favorites", id: "favorites" },
-  { label: "All agents", id: "all" },
-  { label: "Editable by me", id: "editable_by_me" },
+  { label: msg`Favorites`, id: "favorites" },
+  { label: msg`All agents`, id: "all" },
+  { label: msg`Editable by me`, id: "editable_by_me" },
 ] as const;
 
 export type TabId = (typeof AGENTS_TABS)[number]["id"];
@@ -43,23 +46,36 @@ export type AgentsByTab = {
   most_popular: LightAgentConfigurationType[];
 };
 
-export const MOST_POPULAR_TAG: TagType = {
+interface PseudoTag {
+  sId: string;
+  name: MessageDescriptor;
+  kind: "protected";
+}
+
+export const MOST_POPULAR_TAG: PseudoTag = {
   sId: "--most_popular--",
-  name: "Most popular",
+  name: msg`Most popular`,
   kind: "protected",
 };
 
-export const ALL_TAG: TagType = {
+export const ALL_TAG: PseudoTag = {
   sId: "--all--",
-  name: "All",
+  name: msg({ message: "All", context: "agent tag filter" }),
   kind: "protected",
 };
 
-export const OTHERS_TAG: TagType = {
+export const OTHERS_TAG: PseudoTag = {
   sId: "--others--",
-  name: "Others",
+  name: msg({ message: "Others", context: "agent tag filter" }),
   kind: "protected",
 };
+
+export function toTranslatedTag(
+  tag: PseudoTag,
+  t: (descriptor: MessageDescriptor) => string
+): TagType {
+  return { ...tag, name: t(tag.name) };
+}
 
 export function isValidTab(tab: string, visibleTabs: TabId[]): tab is TabId {
   return visibleTabs.includes(tab as TabId);
@@ -97,7 +113,7 @@ type AgentGridProps = {
   canGetMore?: boolean;
 };
 
-export function trackAgentBrowserEvent({
+function trackAgentBrowserEvent({
   enabled,
   object,
   action = TRACKING_ACTIONS.CLICK,
@@ -142,6 +158,7 @@ export const AgentGrid = ({
   trackAgentBrowserEvents,
   canGetMore = true,
 }: AgentGridProps) => {
+  const { t } = useLingui();
   // Context menu state
   const [contextMenuAgent, setContextMenuAgent] =
     useState<LightAgentConfigurationType | null>(null);
@@ -158,7 +175,6 @@ export const AgentGrid = ({
 
   const [itemsPage, setItemsPage] = useState(0);
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: ignored using `--suppress`
   const nextPage = useCallback(() => {
     setItemsPage(itemsPage + 1);
   }, [setItemsPage, itemsPage]);
@@ -200,10 +216,11 @@ export const AgentGrid = ({
               // Force a re-render of the last item to trigger the intersection observer
               key={isLastItem ? `${agent.sId}-${itemsPage}` : agent.sId}
               ref={isLastItem ? ref : undefined}
+              variant="secondary"
               title={agent.name}
               pictureUrl={agent.pictureUrl}
               subtitle={agent.lastAuthors?.join(", ") ?? ""}
-              description={agent.description}
+              description={getAgentDisplayDescription(t, agent)}
               onClick={() => {
                 trackAgentBrowserEvent({
                   enabled: trackAgentBrowserEvents,
@@ -262,13 +279,13 @@ type SearchDropdownContentProps = {
   filteredTags: TagType[];
   filteredAgents: LightAgentConfigurationType[];
   isLoading: boolean;
-  onTagClick: (tagSId: string) => void;
+  onTagClick: (tagId: string) => void;
   onAgentClick: (agent: LightAgentConfigurationType) => void;
   onAgentMoreClick?: (agentId: string) => void;
   trackAgentBrowserEvents?: boolean;
 };
 
-export function SearchDropdownContent({
+function SearchDropdownContent({
   filteredTags,
   filteredAgents,
   isLoading,
@@ -277,20 +294,23 @@ export function SearchDropdownContent({
   onAgentMoreClick,
   trackAgentBrowserEvents,
 }: SearchDropdownContentProps) {
+  const { t } = useLingui();
   if (filteredTags.length === 0 && filteredAgents.length === 0) {
     return isLoading ? (
       <div className="flex justify-center py-8">
         <Spinner size="md" />
       </div>
     ) : (
-      <div className="p-2 text-sm text-muted-foreground">No results found</div>
+      <div className="p-2 text-sm text-muted-foreground">
+        <Trans>No results found</Trans>
+      </div>
     );
   }
   return (
     <>
       {filteredTags.length > 0 && (
         <>
-          <DropdownMenuLabel label="Tags" />
+          <DropdownMenuLabel label={t`Tags`} />
           <div className="flex flex-wrap gap-1 px-2 py-1">
             {filteredTags.map((tag) => (
               <Chip
@@ -304,7 +324,7 @@ export function SearchDropdownContent({
           </div>
         </>
       )}
-      {filteredAgents.length > 0 && <DropdownMenuLabel label="Agents" />}
+      {filteredAgents.length > 0 && <DropdownMenuLabel label={t`Agents`} />}
       {filteredAgents.map((agent) => (
         <DropdownMenuItem
           className="notranslate"
@@ -323,11 +343,12 @@ export function SearchDropdownContent({
           }}
           truncateText
           label={agent.name}
-          description={agent.description}
+          description={getAgentDisplayDescription(t, agent)}
           icon={() => <Avatar size="sm" visual={agent.pictureUrl} />}
           endComponent={
             onAgentMoreClick ? (
               <Button
+                tooltip={t`View agent details`}
                 variant="ghost"
                 size="xs"
                 icon={DotsHorizontal}
@@ -359,12 +380,12 @@ export function useTagClick(
   setSelectedTag: (tag: string) => void
 ) {
   return useCallback(
-    (tagSId: string) => {
+    (tagId: string) => {
       setSelectedTab("all");
       setAssistantSearch("");
-      setSelectedTag(tagSId);
+      setSelectedTag(tagId);
       setTimeout(() => {
-        const element = document.getElementById(`anchor-${tagSId}`);
+        const element = document.getElementById(`anchor-${tagId}`);
         if (element) {
           element.scrollIntoView({
             behavior: "smooth",
@@ -444,8 +465,7 @@ export function AllTabContent({
                       agentsByTab.most_popular.some(
                         (ap) => ap.sId === a.sId
                       )) ||
-                    (tag.sId === ALL_TAG.sId &&
-                      agentsByTab.all.some((ap) => ap.sId === a.sId))
+                    tag.sId === ALL_TAG.sId
                   );
                 })}
                 handleAssistantClick={handleAgentClick}
@@ -477,7 +497,7 @@ export function AgentBrowserSearchDropdown({
   filteredTags: TagType[];
   filteredAgents: LightAgentConfigurationType[];
   isLoading: boolean;
-  onTagClick: (tagSId: string) => void;
+  onTagClick: (tagId: string) => void;
   onAgentClick: (agent: LightAgentConfigurationType) => void;
   onAgentMoreClick?: (agentId: string) => void;
   trackAgentBrowserEvents?: boolean;

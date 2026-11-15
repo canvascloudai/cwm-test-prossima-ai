@@ -3,9 +3,16 @@ import { confirmPrivateNodesSync } from "@app/components/data_source/ConnectorPe
 import { RequestDataSourceModal } from "@app/components/data_source/RequestDataSourceModal";
 import SpaceManagedDatasourcesViewsModal from "@app/components/spaces/SpaceManagedDatasourcesViewsModal";
 import { useAwaitableDialog } from "@app/hooks/useAwaitableDialog";
-import { useSendNotification } from "@app/hooks/useNotification";
+import {
+  useSendApiErrorNotification,
+  useSendNotification,
+} from "@app/hooks/useNotification";
 import { CONNECTOR_UI_CONFIGURATIONS } from "@app/lib/connector_providers_ui";
-import { getDisplayNameForDataSource, isManaged } from "@app/lib/data_sources";
+import {
+  getDisplayNameForDataSource,
+  isManaged,
+  isUdayProjectDataSource,
+} from "@app/lib/data_sources";
 import { clientFetch } from "@app/lib/egress/client";
 import { useAppRouter } from "@app/lib/platform";
 import { useKillSwitches } from "@app/lib/swr/kill";
@@ -21,6 +28,8 @@ import type { APIError } from "@app/types/error";
 import { removeNulls } from "@app/types/shared/utils/general";
 import type { SpaceType } from "@app/types/space";
 import type { WorkspaceType } from "@app/types/user";
+import { plural } from "@lingui/core/macro";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Button,
   ContentMessage,
@@ -30,18 +39,12 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
+  Edit04,
   InfoCircle,
   Plus,
   Tooltip,
 } from "@uday-tt/sparkle";
-// biome-ignore lint/correctness/noUnusedImports: ignored using `--suppress`
-import React, {
-  useCallback,
-  useContext,
-  useEffect,
-  useMemo,
-  useState,
-} from "react";
+import { useCallback, useContext, useEffect, useMemo, useState } from "react";
 
 interface EditSpaceManagedDataSourcesViewsProps {
   dataSourceView?: DataSourceViewType;
@@ -68,6 +71,8 @@ export function EditSpaceManagedDataSourcesViews({
   shouldOpenModal,
   onOpenModalHandled,
 }: EditSpaceManagedDataSourcesViewsProps) {
+  const { t } = useLingui();
+  const sendApiErrorNotification = useSendApiErrorNotification();
   const sendNotification = useSendNotification();
   const confirm = useContext(ConfirmContext);
 
@@ -119,8 +124,12 @@ export function EditSpaceManagedDataSourcesViews({
     [systemSpaceDataSourceViews, dataSourceView]
   );
 
+  // Exclude uday_project: it is Pod-owned (files/conversations), not selectable in the
+  // connections modal, and must survive connected-data selection updates.
   const filteredDataSourceViews = spaceDataSourceViews.filter(
-    (dsv) => !dataSourceView || dsv.sId === dataSourceView.sId
+    (dsv) =>
+      (!dataSourceView || dsv.sId === dataSourceView.sId) &&
+      !isUdayProjectDataSource(dsv.dataSource)
   );
 
   const updateSpaceDataSourceViews = async (
@@ -130,6 +139,7 @@ export function EditSpaceManagedDataSourcesViews({
     // comparing the data source.  If so, delete it.
     const deletedViews = filteredDataSourceViews.filter(
       (dsv) =>
+        !isUdayProjectDataSource(dsv.dataSource) &&
         !Object.values(selectionConfigurations).find(
           (sc) => sc.dataSourceView.dataSource.sId === dsv.dataSource.sId
         )
@@ -140,9 +150,9 @@ export function EditSpaceManagedDataSourcesViews({
     );
     if (deletedViewsWithUsage.length > 0) {
       const confirmed = await showDialog({
-        title: "Data sources in use",
-        validateLabel: "Delete anyway",
-        cancelLabel: "Cancel",
+        title: t`Data sources in use`,
+        validateLabel: t`Delete anyway`,
+        cancelLabel: t`Cancel`,
         validateVariant: "warning",
         alertDialog: true,
         children: (
@@ -150,30 +160,34 @@ export function EditSpaceManagedDataSourcesViews({
             <ContentMessage
               size="md"
               variant="warning"
-              title="Warning"
+              title={t`Warning`}
               icon={InfoCircle}
             >
-              Deleting these data sources will affect the agents using them.
-              These agents will no longer have access to this data and may not
-              work as expected.
+              <Trans>
+                Deleting these data sources will affect the agents using them.
+                These agents will no longer have access to this data and may not
+                work as expected.
+              </Trans>
             </ContentMessage>
 
             <div>
-              The following data sources are currently in use:
+              <Trans>The following data sources are currently in use:</Trans>
               <ul className="ml-6 list-disc">
-                {deletedViewsWithUsage.map((view) => (
-                  <li key={view.sId} className="font-medium">
-                    {getDisplayNameForDataSource(view.dataSource)}{" "}
-                    <span className="italic text-muted-foreground">
-                      (used by {view.usage.count} agent
-                      {view.usage.count > 1 ? "s" : ""})
-                    </span>
-                  </li>
-                ))}
+                {deletedViewsWithUsage.map((view) => {
+                  const usageCount = view.usage.count;
+                  return (
+                    <li key={view.sId} className="font-medium">
+                      {getDisplayNameForDataSource(view.dataSource)}{" "}
+                      <span className="italic text-muted-foreground">
+                        {t`(used by ${plural(usageCount, { one: "# agent", other: "# agents" })})`}
+                      </span>
+                    </li>
+                  );
+                })}
               </ul>
             </div>
             <div className="font-semibold">
-              Are you sure you want to remove them?
+              <Trans>Are you sure you want to remove them?</Trans>
             </div>
           </div>
         ),
@@ -198,10 +212,10 @@ export function EditSpaceManagedDataSourcesViews({
           );
           if (!res.ok) {
             const rawError: { error: APIError } = await res.json();
-            return rawError.error.message;
+            return rawError;
           }
         } catch (e) {
-          return `${e}`;
+          return e;
         }
         return null;
       })
@@ -265,10 +279,10 @@ export function EditSpaceManagedDataSourcesViews({
 
             if (!res.ok) {
               const rawError: { error: APIError } = await res.json();
-              return rawError.error.message;
+              return rawError;
             }
           } catch (e) {
-            return `An Unknown error ${e} occurred while adding data to space.`;
+            return e;
           }
           return null;
         }
@@ -279,16 +293,15 @@ export function EditSpaceManagedDataSourcesViews({
       deletePromisesErrors.concat(upsertPromisesErors)
     );
     if (errors.length) {
-      sendNotification({
-        title: "Error Adding Data to Space",
-        type: "error",
-        description: errors[0],
+      sendApiErrorNotification({
+        title: t`Error adding data to space`,
+        error: errors[0],
       });
     } else {
       sendNotification({
-        title: "Data Successfully Updated",
+        title: t`Data successfully updated`,
         type: "success",
-        description: "All data sources were successfully updated in the Space.",
+        description: t`All data sources were successfully updated in the space.`,
       });
     }
 
@@ -337,15 +350,23 @@ export function EditSpaceManagedDataSourcesViews({
     );
   }
 
+  const hasExistingData = filteredDataSourceViews.length > 0;
+  const dataSourceName = dataSourceView
+    ? getDisplayNameForDataSource(dataSourceView.dataSource)
+    : "";
+  const label = dataSourceView
+    ? hasExistingData
+      ? t`Edit data from ${dataSourceName}`
+      : t`Add data from ${dataSourceName}`
+    : hasExistingData
+      ? t`Edit data from connections`
+      : t`Add data from connections`;
+
   const addToSpaceButton = (
     <Button
-      label={
-        dataSourceView
-          ? `Add data from ${getDisplayNameForDataSource(dataSourceView.dataSource)}`
-          : "Add data from connections"
-      }
+      label={label}
       variant="primary"
-      icon={Plus}
+      icon={hasExistingData ? Edit04 : Plus}
       size="sm"
       onClick={() => {
         openAddDataModal();
@@ -373,6 +394,7 @@ export function EditSpaceManagedDataSourcesViews({
           const syncConfirmed = await confirmPrivateNodesSync({
             selectedNodes,
             confirm,
+            t,
           });
 
           if (!syncConfirmed) {
@@ -390,17 +412,21 @@ export function EditSpaceManagedDataSourcesViews({
       >
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>No connection set up</DialogTitle>
+            <DialogTitle>
+              <Trans>No connection set up</Trans>
+            </DialogTitle>
           </DialogHeader>
-          <DialogContainer>You have no connection set up.</DialogContainer>
+          <DialogContainer>
+            <Trans>You have no connection set up.</Trans>
+          </DialogContainer>
           <DialogFooter
             leftButtonProps={{
-              label: "Close",
+              label: t`Close`,
               variant: "outline",
               onClick: handleCloseDataSourcesModal,
             }}
             rightButtonProps={{
-              label: "Go to connections management",
+              label: t`Go to connections management`,
               variant: "primary",
               onClick: handleGoToConnectionsManagement,
             }}
@@ -411,7 +437,7 @@ export function EditSpaceManagedDataSourcesViews({
       {isSavingDisabled ? (
         <Tooltip
           trigger={addToSpaceButton}
-          label="Editing spaces is temporarily disabled and will be re-enabled shortly."
+          label={t`Editing spaces is temporarily disabled and will be re-enabled shortly.`}
         />
       ) : (
         addToSpaceButton

@@ -1,8 +1,9 @@
+import { EditorContent } from "@app/components/editor/EditorContent";
 import { AgentInstructionDiffExtension } from "@app/components/editor/extensions/agent_builder/AgentInstructionDiffExtension";
+import type { SlashCommandSkillSuggestion } from "@app/components/editor/extensions/shared/SlashCommandCapabilitiesItems";
 import {
   isSkillSlashCommand,
   isToolSlashCommand,
-  type SlashCommandSkillSuggestion,
 } from "@app/components/editor/extensions/shared/SlashCommandCapabilitiesItems";
 import type { SlashCommand } from "@app/components/editor/extensions/shared/slash_suggestion/SlashCommandDropdown";
 import { KNOWLEDGE_NODE_TYPE } from "@app/components/editor/extensions/skill_builder/KnowledgeNode";
@@ -15,13 +16,18 @@ import {
 } from "@app/lib/editor/build_skill_instructions_extensions";
 import { preprocessMarkdownForEditor } from "@app/lib/editor/skill_instructions_preprocessing";
 import type { LightWorkspaceType } from "@app/types/user";
+import type { MessageDescriptor } from "@lingui/core";
+import { msg } from "@lingui/core/macro";
+import { useLingui } from "@lingui/react/macro";
 import type { Range } from "@tiptap/core";
 import { CharacterCount, Placeholder } from "@tiptap/extensions";
 import type { Transaction } from "@tiptap/pm/state";
 import type { Editor } from "@tiptap/react";
-import { EditorContent, useEditor } from "@tiptap/react";
+import { useEditor } from "@tiptap/react";
 import { cn } from "@uday-tt/sparkle";
 import { useEffect, useMemo, useRef, useState } from "react";
+
+type Translate = (descriptor: MessageDescriptor) => string;
 
 function useEditorService(editor: Editor | null) {
   return useMemo(() => {
@@ -106,6 +112,7 @@ interface SkillInstructionsSkillReferencesOptions {
 
 interface UseSkillInstructionsEditorProps {
   content: string;
+  enableSlashCommands?: boolean;
   htmlContent?: string;
   isReadOnly: boolean;
   skillReferences?: SkillInstructionsSkillReferencesOptions;
@@ -116,12 +123,15 @@ interface UseSkillInstructionsEditorProps {
 
 function buildSkillInstructionsEditableExtensions({
   currentSkillIdRef,
+  enableSlashCommands,
   onSelectRef,
   onSkillDetailsRef,
   onToolDetailsRef,
   owner,
+  t,
 }: {
   currentSkillIdRef: React.RefObject<string | null>;
+  enableSlashCommands: boolean;
   onSelectRef: React.RefObject<
     ((item: SlashCommand, editor: Editor, range: Range) => void) | undefined
   >;
@@ -132,18 +142,24 @@ function buildSkillInstructionsEditableExtensions({
     ((tool: MCPServerViewType) => void) | undefined
   >;
   owner?: LightWorkspaceType;
+  t: Translate;
 }) {
   return [
-    SlashCommandExtension.configure({
-      currentSkillIdRef,
-      onSelectRef,
-      onSkillDetailsRef,
-      onToolDetailsRef,
-      owner,
-    }),
+    ...(enableSlashCommands
+      ? [
+          SlashCommandExtension.configure({
+            currentSkillIdRef,
+            onSelectRef,
+            onSkillDetailsRef,
+            onToolDetailsRef,
+            owner,
+            t,
+          }),
+        ]
+      : []),
     AgentInstructionDiffExtension,
     Placeholder.configure({
-      placeholder: "What does this skill do? How should it behave?",
+      placeholder: t(msg`What does this skill do? How should it behave?`),
       emptyNodeClass:
         "first:before:text-muted-foreground first:before:italic first:before:content-[attr(data-placeholder)] first:before:pointer-events-none first:before:absolute",
     }),
@@ -155,6 +171,7 @@ function buildSkillInstructionsEditableExtensions({
 
 export function useSkillInstructionsEditor({
   content,
+  enableSlashCommands = true,
   htmlContent,
   isReadOnly,
   skillReferences,
@@ -169,6 +186,7 @@ export function useSkillInstructionsEditor({
   const onSkillNodeDetails = skillReferences?.onSkillNodeDetails;
   const onToolDetails = skillReferences?.onToolDetails;
   const owner = skillReferences?.owner;
+  const { t } = useLingui();
   const onSelectRef = useRef<
     ((item: SlashCommand, editor: Editor, range: Range) => void) | undefined
   >(undefined);
@@ -183,17 +201,19 @@ export function useSkillInstructionsEditor({
   onSkillDetailsRef.current = onSkillDetails;
   onToolDetailsRef.current = onToolDetails;
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: we want to re-run this memo when the skill references change
   const editableExtensions = useMemo(
     () =>
       buildSkillInstructionsEditableExtensions({
         currentSkillIdRef,
+        enableSlashCommands,
         onSelectRef,
         onSkillDetailsRef,
         onToolDetailsRef,
         owner,
+        t,
       }),
-    [currentSkillId, owner]
+    // oxlint-disable-next-line react/exhaustive-deps -- not reported by the previous linter; deps kept as-is
+    [currentSkillId, enableSlashCommands, owner, t]
   );
 
   const extensions = useMemo(

@@ -10,6 +10,7 @@ import {
 import {
   launchUdayProjectFullSyncWorkflow,
   launchUdayProjectIncrementalSyncWorkflow,
+  signalUdayProjectIncrementalSync,
   stopUdayProjectSyncWorkflow,
 } from "@connectors/connectors/uday_project/temporal/client";
 import logger from "@connectors/logger/logger";
@@ -86,7 +87,7 @@ export class UdayProjectConnectorManager extends BaseConnectorManager<null> {
     if (res.isErr()) {
       logger.error(
         { connectorId: this.connectorId, error: res.error },
-        "Failed to delete Discord bot connector"
+        "Failed to delete Uday project connector"
       );
       return res;
     }
@@ -154,12 +155,16 @@ export class UdayProjectConnectorManager extends BaseConnectorManager<null> {
   }: {
     fromTs: number | null;
   }): Promise<Result<string, Error>> {
-    // Launch full sync if fromTs is null, otherwise incremental sync
+    // Launch full sync if fromTs is null, otherwise (re)schedule hourly incremental cron
     if (fromTs === null) {
       return launchUdayProjectFullSyncWorkflow(this.connectorId);
     } else {
       return launchUdayProjectIncrementalSyncWorkflow(this.connectorId);
     }
+  }
+
+  async requestIncrementalSync(): Promise<Result<string, Error>> {
+    return signalUdayProjectIncrementalSync(this.connectorId);
   }
 
   async retrievePermissions({

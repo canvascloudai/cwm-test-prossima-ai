@@ -4,7 +4,7 @@ import { default as config } from "@app/lib/api/config";
 import { getDatasetHash, getDatasets } from "@app/lib/api/datasets";
 import type { Authenticator } from "@app/lib/auth";
 import { AppResource } from "@app/lib/resources/app_resource";
-import type { SpaceResource } from "@app/lib/resources/space_resource";
+import { SpaceResource } from "@app/lib/resources/space_resource";
 import { DatasetModel } from "@app/lib/resources/storage/models/apps";
 import { concurrentExecutor } from "@app/lib/utils/async_utils";
 import logger from "@app/logger/logger";
@@ -14,7 +14,7 @@ import { CoreAPI } from "@app/types/core/core_api";
 import type { DatasetType } from "@app/types/dataset";
 import type { Result } from "@app/types/shared/result";
 import { Err, Ok } from "@app/types/shared/result";
-// biome-ignore lint/plugin/enforceClientTypesInPublicApi: existing usage
+// oxlint-disable-next-line uday/enforceClientTypesInPublicApi -- existing usage
 import type { ApiAppImportType, ApiAppType } from "@uday-tt/client";
 import isEqual from "lodash/isEqual";
 import omit from "lodash/omit";
@@ -118,7 +118,6 @@ async function updateDatasets(
       const coreDataset = await coreAPI.createDataset({
         projectId: app.udayAPIProjectId,
         datasetId: datasetToImport.name,
-        // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
         data: datasetToImport.data || [],
       });
       if (coreDataset.isErr()) {
@@ -344,7 +343,7 @@ export async function importApps(
   return apps;
 }
 
-export const extractDatasetIdsAndHashes = (specification: string) => {
+const extractDatasetIdsAndHashes = (specification: string) => {
   const dataSetsToFetch: { datasetId: string; hash: string }[] = [];
   const dataBlockMatch = specification.match(
     /data [^\n]+\s*{\s*dataset_id:\s*([^\n]+)\s*hash:\s*([^\n]+)\s*}/
@@ -396,8 +395,15 @@ export async function exportApps(
 ): Promise<Result<ApiAppType[], Error>> {
   const apps = await AppResource.listBySpace(auth, space);
 
+  // All apps belong to `space`; load its grant-derived enrichment once so the exported app keeps the
+  // space's `groupIds`/`isRestricted` (part of the public app contract) without relying on the
+  // eagerly-loaded grants.
+  const [enrichedSpace] = await SpaceResource.enrichSpacesWithAccess(auth, [
+    space,
+  ]);
+
   const enhancedApps = await concurrentExecutor(
-    apps.filter((app) => app.canRead(auth)),
+    apps.filter((app) => auth.can("read", app)),
 
     async (app) => {
       const specsToFetch = await getSpecificationsHashesFromCore(
@@ -440,16 +446,18 @@ export async function exportApps(
         }
       }
 
-      return { ...app.toJSON(), datasets, coreSpecifications };
+      return {
+        ...app.enrichWithSpaceAccess(enrichedSpace),
+        datasets,
+        coreSpecifications,
+      };
     },
     { concurrency: 5 }
   );
   return new Ok(enhancedApps);
 }
 
-export async function getSpecificationsHashesFromCore(
-  udayAPIProjectId: string
-) {
+async function getSpecificationsHashesFromCore(udayAPIProjectId: string) {
   const coreAPI = new CoreAPI(config.getCoreAPIConfig(), logger);
 
   const coreSpec = await coreAPI.getSpecificationHashes({
@@ -463,7 +471,7 @@ export async function getSpecificationsHashesFromCore(
   return coreSpec.value.hashes;
 }
 
-export async function getSpecificationFromCore(
+async function getSpecificationFromCore(
   udayAPIProjectId: string,
   hash: string
 ) {

@@ -19,6 +19,8 @@ import type { ModelId } from "@app/types/shared/model_id";
 import type { Result } from "@app/types/shared/result";
 import { Err, Ok } from "@app/types/shared/result";
 import type { ActiveRoleType, LightWorkspaceType } from "@app/types/user";
+import { isActiveRoleType } from "@app/types/user";
+import assert from "assert";
 import { verify } from "jsonwebtoken";
 import type { Attributes, CreationAttributes, Transaction } from "sequelize";
 import { Op } from "sequelize";
@@ -28,10 +30,13 @@ import type { WorkspaceResource } from "./workspace_resource";
 
 // Attributes are marked as read-only to reflect the stateless nature of our Resource.
 // This design will be moved up to BaseResource once we transition away from Sequelize.
-// eslint-disable-next-line @typescript-eslint/no-unsafe-declaration-merging
 export interface MembershipInvitationResource
   extends ReadonlyAttributesType<MembershipInvitationModel> {}
-// eslint-disable-next-line @typescript-eslint/no-unsafe-declaration-merging
+/**
+ * @cc [owner:philipperolet,label:security;backend] supported-invitation-roles
+ * `MembershipInvitationResource` construction MUST throw when the persisted initial role is not an
+ * active workspace role.
+ */
 export class MembershipInvitationResource extends BaseResource<MembershipInvitationModel> {
   static model: ModelStaticWorkspaceAware<MembershipInvitationModel> =
     MembershipInvitationModel;
@@ -46,6 +51,10 @@ export class MembershipInvitationResource extends BaseResource<MembershipInvitat
     blob: Attributes<MembershipInvitationModel>,
     { workspace }: { workspace: WorkspaceModel }
   ) {
+    assert(
+      isActiveRoleType(blob.initialRole),
+      `Invalid membership invitation role: ${blob.initialRole}`
+    );
     super(MembershipInvitationModel, blob);
     this.workspace = workspace;
   }
@@ -157,7 +166,7 @@ export class MembershipInvitationResource extends BaseResource<MembershipInvitat
       order: [["createdAt", "DESC"]],
       include: [WorkspaceModel],
       // WORKSPACE_ISOLATION_BYPASS: Invitations can span multiple workspaces prior to login.
-      // biome-ignore lint/plugin/noUnverifiedWorkspaceBypass: WORKSPACE_ISOLATION_BYPASS verified
+      // oxlint-disable-next-line uday/noUnverifiedWorkspaceBypass -- WORKSPACE_ISOLATION_BYPASS verified
       dangerouslyBypassWorkspaceIsolationSecurity: true,
     });
 
@@ -303,6 +312,54 @@ export class MembershipInvitationResource extends BaseResource<MembershipInvitat
     });
   }
 
+  /**
+   * @cc [owner:frankaloia,label:security;backend] unrevoked-invitation-role
+   * Each invitation in the authenticated workspace MUST become pending with the requested
+   * `initialRole`. Invitations outside that workspace MUST remain unchanged.
+   */
+  static async bulkUnrevoke(
+    auth: Authenticator,
+    {
+      invitations,
+      transaction,
+    }: {
+      invitations: Array<{
+        invitationId: string;
+        role: ActiveRoleType;
+      }>;
+      transaction?: Transaction;
+    }
+  ): Promise<void> {
+    const workspace = auth.workspace();
+    if (!workspace || !auth.isManager()) {
+      throw new Error(
+        "Only users that can manage members for the current workspace can see membership invitations or modify them."
+      );
+    }
+
+    const invitationIdsByRole = new Map<ActiveRoleType, string[]>();
+    for (const { invitationId, role } of invitations) {
+      const invitationIds = invitationIdsByRole.get(role) ?? [];
+      invitationIds.push(invitationId);
+      invitationIdsByRole.set(role, invitationIds);
+    }
+
+    for (const [role, invitationIds] of invitationIdsByRole) {
+      // Keep the bounded role groups sequential because they share one transaction connection.
+      // react-doctor-disable-next-line react-doctor/async-await-in-loop
+      await this.model.update(
+        { status: "pending", initialRole: role },
+        {
+          where: {
+            sId: { [Op.in]: invitationIds },
+            workspaceId: workspace.id,
+          },
+          transaction,
+        }
+      );
+    }
+  }
+
   static async getPendingInvitationsCountForWorkspace({
     workspace,
     transaction,
@@ -310,10 +367,22 @@ export class MembershipInvitationResource extends BaseResource<MembershipInvitat
     workspace: LightWorkspaceType;
     transaction?: Transaction;
   }): Promise<number> {
+    // Only count invitations whose 7-day acceptance token has not expired yet, mirroring
+    // isExpired(): not expired if max(reminderSentAt, createdAt) is still within the window.
+    const notExpiredSinceMs = new Date(
+      Date.now() - INVITATION_EXPIRATION_TIME_MS
+    );
     return this.model.count({
       where: {
         workspaceId: workspace.id,
         status: "pending",
+        [Op.or]: [
+          { reminderSentAt: { [Op.gte]: notExpiredSinceMs } },
+          {
+            reminderSentAt: { [Op.eq]: null },
+            createdAt: { [Op.gte]: notExpiredSinceMs },
+          },
+        ],
       },
       transaction,
     });
@@ -387,7 +456,7 @@ export class MembershipInvitationResource extends BaseResource<MembershipInvitat
         },
         include: [WorkspaceModel],
         // WORKSPACE_ISOLATION_BYPASS: We don't know the workspace yet, the user is not authed
-        // biome-ignore lint/plugin/noUnverifiedWorkspaceBypass: WORKSPACE_ISOLATION_BYPASS verified
+        // oxlint-disable-next-line uday/noUnverifiedWorkspaceBypass -- WORKSPACE_ISOLATION_BYPASS verified
         dangerouslyBypassWorkspaceIsolationSecurity: true,
       });
       if (!membershipInvite) {
@@ -469,7 +538,7 @@ export class MembershipInvitationResource extends BaseResource<MembershipInvitat
       limit,
       include: [WorkspaceModel],
       // WORKSPACE_ISOLATION_BYPASS: Reminder job scans across all workspaces.
-      // biome-ignore lint/plugin/noUnverifiedWorkspaceBypass: WORKSPACE_ISOLATION_BYPASS verified
+      // oxlint-disable-next-line uday/noUnverifiedWorkspaceBypass -- WORKSPACE_ISOLATION_BYPASS verified
       dangerouslyBypassWorkspaceIsolationSecurity: true,
     });
 
@@ -516,9 +585,7 @@ export class MembershipInvitationResource extends BaseResource<MembershipInvitat
   }
 
   delete(
-    // eslint-disable-next-line @typescript-eslint/no-unused-vars
     auth: Authenticator,
-    // eslint-disable-next-line @typescript-eslint/no-unused-vars
     { transaction }: { transaction?: Transaction | undefined }
   ): Promise<Result<number | undefined, Error>> {
     throw new Error("Method not implemented.");

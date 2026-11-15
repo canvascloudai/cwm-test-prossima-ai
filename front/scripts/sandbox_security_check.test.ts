@@ -10,6 +10,7 @@ import {
   assertPodStateDirsSafe,
   assertRootInvokedHelpersSafe,
   assertRootPathSafe,
+  assertSshAndDnsHardening,
   assertStaticRootConsumedDirsSafe,
   assertSudoAbsent,
   assertSystemdUnitPathsSafe,
@@ -23,6 +24,40 @@ describe("sandbox security check assertions", () => {
     expect(buildBashCommand("echo 'ok'")).toBe(
       "/bin/bash -c 'echo '\\''ok'\\'''"
     );
+  });
+
+  test("requires system resolver IPC isolation evidence", () => {
+    const safeOutput = [
+      "SSH_PORT_22_LISTENING=0",
+      "PermitRootLogin no",
+      "PasswordAuthentication no",
+      "UsePAM no",
+      "AllowUsers agent",
+      "DenyUsers root agent-proxied",
+      "DNS_RESOLVER_ACTIVE=1",
+      "DNS_NFTABLES_ACTIVE=1",
+      "SYSTEM_RESOLVER_ACTIVE=1",
+      "SYSTEM_RESOLVER_VARLINK_PRIVATE=1",
+      "ROOT_RESOLVE1_DBUS_OK=1",
+      "ROOT_RESOLVE1_VARLINK_OK=1",
+      "RESOLV_CONF_LOCAL=1",
+      "ROOT_GCS_DNS_OK=1",
+      "ROOT_GCS_HTTPS_OK=1",
+      "udp dport 53 redirect",
+      "tcp dport 53 redirect",
+      "tcp dport 22 drop",
+      "meta l4proto",
+    ].join("\n");
+
+    expect(() => assertSshAndDnsHardening(safeOutput)).not.toThrow();
+    expect(() =>
+      assertSshAndDnsHardening(
+        safeOutput.replace(
+          "SYSTEM_RESOLVER_VARLINK_PRIVATE=1",
+          "SYSTEM_RESOLVER_VARLINK_PRIVATE=0"
+        )
+      )
+    ).toThrow("SYSTEM_RESOLVER_VARLINK_PRIVATE=1");
   });
 
   test("detects unrestricted passwordless sudo while ignoring comments", () => {
@@ -171,33 +206,33 @@ describe("sandbox security check assertions", () => {
 
   test("detects unsafe pod-state directory ownership or modes", () => {
     const safeOutput = [
-      "POD_STATE_DIR=/pod-state root:root 755 drwxr-xr-x",
-      "POD_STATE_DIR=/pod-state/databases uday-state:agent 2770 drwxrws---",
-      "POD_STATE_DIR=/pod-state/replica uday-state:uday-state 700 drwx------",
+      "POD_STATE_DIR=/sandbox-state root:root 755 drwxr-xr-x",
+      "POD_STATE_DIR=/sandbox-state/databases uday-state:agent 2770 drwxrws---",
+      "POD_STATE_DIR=/sandbox-state/replica uday-state:uday-state 700 drwx------",
     ].join("\n");
 
     expect(() => assertPodStateDirsSafe(safeOutput)).not.toThrow();
     expect(() =>
       assertPodStateDirsSafe(
         safeOutput.replace(
-          "/pod-state/replica uday-state:uday-state 700",
-          "/pod-state/replica uday-state:uday-state 755"
+          "/sandbox-state/replica uday-state:uday-state 700",
+          "/sandbox-state/replica uday-state:uday-state 755"
         )
       )
-    ).toThrow("pod-state directory /pod-state/replica");
+    ).toThrow("pod-state directory /sandbox-state/replica");
     expect(() =>
       assertPodStateDirsSafe(
         safeOutput.replace(
-          "/pod-state/databases uday-state:agent 2770",
-          "/pod-state/databases agent:agent 2770"
+          "/sandbox-state/databases uday-state:agent 2770",
+          "/sandbox-state/databases agent:agent 2770"
         )
       )
-    ).toThrow("pod-state directory /pod-state/databases");
+    ).toThrow("pod-state directory /sandbox-state/databases");
     expect(() =>
       assertPodStateDirsSafe(
-        "POD_STATE_DIR=/pod-state root:root 755 drwxr-xr-x"
+        "POD_STATE_DIR=/sandbox-state root:root 755 drwxr-xr-x"
       )
-    ).toThrow("missing pod-state directory audit for /pod-state/databases");
+    ).toThrow("missing pod-state directory audit for /sandbox-state/databases");
   });
 
   test("detects root PATH entries that can resolve agent-writable binaries", () => {

@@ -5,7 +5,7 @@ import { jwtDecode } from "jwt-decode";
 import fetch from "node-fetch";
 import { normalizeError } from "./errors.js";
 import TokenStorage from "./tokenStorage.js";
-// biome-ignore lint/suspicious/noImportCycles: I'm too lazy to refactor this right now
+// oxlint-disable-next-line import/no-cycle -- I'm too lazy to refactor this right now
 import { resetUdayClient } from "./udayClient.js";
 
 interface RefreshTokenResponse {

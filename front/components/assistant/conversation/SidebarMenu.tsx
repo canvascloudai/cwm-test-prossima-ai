@@ -1,3 +1,5 @@
+import { CreateAgentDropdownContent } from "@app/components/assistant/CreateAgentDropdown";
+import { useIsAgentLoopStreaming } from "@app/components/assistant/conversation/AgentLoopStreamContext";
 import {
   ConversationMenu,
   useConversationMenu,
@@ -8,11 +10,12 @@ import { StackedInAppBanners } from "@app/components/assistant/conversation/InAp
 import { InputBarContext } from "@app/components/assistant/conversation/input_bar/InputBarContext";
 import { renderPodsList } from "@app/components/assistant/conversation/sidebar/PodList";
 import { PodsBrowsePopover } from "@app/components/assistant/conversation/sidebar/PodsBrowsePopover";
-import { SidebarSearch } from "@app/components/assistant/conversation/sidebar/SidebarSearch";
+import { UnifiedSearchNav } from "@app/components/assistant/conversation/sidebar/UnifiedSearchNav";
 import {
-  filterTriggeredConversations,
+  filterReadTriggeredConversations,
   getGroupConversationsByDate,
   getGroupConversationsByUnreadAndActionRequired,
+  groupUnreadConversations,
 } from "@app/components/assistant/conversation/utils";
 import { InfiniteScroll } from "@app/components/InfiniteScroll";
 import { ImportSkillsDialog } from "@app/components/skills/import/ImportSkillsDialog";
@@ -20,11 +23,9 @@ import { SidebarContext } from "@app/components/sparkle/SidebarContext";
 import {
   useConversations,
   usePodConversationsSummary,
-  useSearchPodConversations,
-  useSearchPrivateConversations,
 } from "@app/hooks/conversations";
 import { useActiveConversationId } from "@app/hooks/useActiveConversationId";
-import { useActivePodId } from "@app/hooks/useActivePodId";
+import { useConversationsSectionCollapsed } from "@app/hooks/useConversationsSectionCollapsed";
 import { useDeleteConversation } from "@app/hooks/useDeleteConversation";
 import { useHideTriggeredConversations } from "@app/hooks/useHideTriggeredConversations";
 import { useMarkAllConversationsAsRead } from "@app/hooks/useMarkAllConversationsAsRead";
@@ -34,17 +35,17 @@ import {
 } from "@app/hooks/useMoveConversationToPod";
 import { useSendNotification } from "@app/hooks/useNotification";
 import { usePodsSectionCollapsed } from "@app/hooks/usePodsSectionCollapsed";
-import { useSearchPods } from "@app/hooks/useSearchPods";
 import { useStarredPodsSectionCollapsed } from "@app/hooks/useStarredPodsSectionCollapsed";
-import { useYAMLUpload } from "@app/hooks/useYAMLUpload";
 import { useAuth } from "@app/lib/auth/AuthContext";
+import { getActiveLocale } from "@app/lib/i18n/active_locale";
 import { CONVERSATIONS_UPDATED_EVENT } from "@app/lib/notifications/events";
 import { useAppRouter } from "@app/lib/platform";
 import { SKILL_ICON } from "@app/lib/skill";
+import { getCreateFromConversationRoute } from "@app/lib/skills/conversational_building";
 import { getSpaceIcon } from "@app/lib/spaces";
-import { useUnifiedAgentConfigurations } from "@app/lib/swr/assistants";
 import { useWorkspacePermissions } from "@app/lib/swr/permissions";
 import { TRACKING_AREAS, withTracking } from "@app/lib/tracking";
+import { setTimeoutAsync } from "@app/lib/utils/async_utils";
 import { getConversationDotStatus } from "@app/lib/utils/conversation_dot_status";
 import { hasHealthyProviders } from "@app/lib/utils/providersHealth";
 import {
@@ -53,22 +54,21 @@ import {
   getPodRoute,
   getSkillBuilderRoute,
 } from "@app/lib/utils/router";
+import type { RelativeDateBucket } from "@app/lib/utils/timestamps";
 import { formatWakeUpSidebarLabel } from "@app/lib/utils/wakeup_description";
-import type { ConversationWithoutContentType } from "@app/types/assistant/conversation";
-import {
-  type ConversationListItemType,
-  getConversationDisplayTitle,
-} from "@app/types/assistant/conversation";
-import type { PodType, SpaceType } from "@app/types/space";
+import type { ConversationListItemType } from "@app/types/assistant/conversation";
+import { getConversationDisplayTitle } from "@app/types/assistant/conversation";
+import { assertNever } from "@app/types/shared/utils/assert_never";
+import type { PodListItemType, PodType, SpaceType } from "@app/types/space";
 import type { WorkspaceType } from "@app/types/user";
+import type { MessageDescriptor } from "@lingui/core";
+import { msg, plural } from "@lingui/core/macro";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   ArrowRight,
-  Avatar,
-  Brackets,
   Button,
   Checkbox,
   CheckDone01,
-  Chip,
   Clock,
   cn,
   DotsHorizontal,
@@ -76,22 +76,16 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuLabel,
-  DropdownMenuPortal,
   DropdownMenuSearchbar,
   DropdownMenuSeparator,
-  DropdownMenuSub,
-  DropdownMenuSubContent,
-  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
-  Edit04,
-  File02,
   FolderOpen,
   Icon,
   Label,
-  MagicWand02,
-  MessagePlusCircle,
+  MessageChatCircle,
   NavigationList,
   NavigationListCollapsibleSection,
+  NavigationListCompactLabel,
   NavigationListItem,
   NavigationListItemAction,
   NavigationListLabel,
@@ -99,7 +93,6 @@ import {
   Robot,
   ScrollArea,
   Spinner,
-  Star01,
   Trash01,
   XClose,
   Zap,
@@ -117,298 +110,25 @@ import {
   useState,
 } from "react";
 
+// To avoid overwhelming the user with unread pod conversations, we hide them if there are too many.
+const HIDE_UNREAD_POD_CONVERSATIONS_TRESHOLD = 16;
+
+const RELATIVE_DATE_BUCKET_LABELS: Record<
+  RelativeDateBucket,
+  MessageDescriptor
+> = {
+  Today: msg`Today`,
+  Yesterday: msg`Yesterday`,
+  "Last Week": msg`Last week`,
+  "Last Month": msg`Last month`,
+  "Last 12 Months": msg`Last 12 months`,
+  Older: msg`Older`,
+};
+
 interface AgentSidebarMenuProps {
   owner: WorkspaceType;
   hideActions?: boolean;
   hideInAppBanner?: boolean;
-}
-
-type GroupLabel =
-  | "Today"
-  | "Yesterday"
-  | "Last Week"
-  | "Last Month"
-  | "Last 12 Months"
-  | "Older";
-
-interface SearchPodItemProps {
-  pod: PodType;
-  owner: WorkspaceType;
-  isMember: boolean;
-  activePodId: string | null;
-}
-
-function SearchPodItem({
-  pod,
-  owner,
-  isMember,
-  activePodId: activePodId,
-}: SearchPodItemProps) {
-  const router = useAppRouter();
-  const { setSidebarOpen } = useContext(SidebarContext);
-
-  const isArchived = !!pod.archivedAt;
-
-  return (
-    <NavigationListItem
-      selected={activePodId === pod.sId}
-      icon={getSpaceIcon(pod)}
-      label={pod.name}
-      className={cn(!isMember && "italic")}
-      onClick={async () => {
-        setSidebarOpen(false);
-        await router.push(getPodRoute(owner.sId, pod.sId));
-      }}
-      suffix={
-        isArchived ? (
-          <Chip size="mini" color="primary" label="Archived" />
-        ) : undefined
-      }
-    />
-  );
-}
-
-interface SearchResultsProps {
-  owner: WorkspaceType;
-  allPods: Array<PodType>;
-  isSearchingPods: boolean;
-  hasMorePods: boolean;
-  loadMorePods: () => void;
-  isLoadingMorePods: boolean;
-  podConversationResults: Array<
-    ConversationWithoutContentType & { spaceName: string }
-  >;
-  privateConversations: ConversationWithoutContentType[];
-  isSearchingPrivateConversations: boolean;
-  hasMorePrivateConversations: boolean;
-  loadMorePrivateConversations: () => void;
-  isLoadingMorePrivateConversations: boolean;
-  isSearchingPodConversations: boolean;
-  onCreatePod: () => void;
-  activeConversationId: string | null;
-  activeSpaceId: string | null;
-  hideTriggeredConversations: boolean;
-  setHideTriggeredConversations: (hide: boolean) => void;
-  isMultiSelect: boolean;
-  selectedConversations: ConversationListItemType[];
-  toggleConversationSelection: (c: ConversationListItemType) => void;
-}
-
-function SearchResults({
-  owner,
-  allPods,
-  isSearchingPods,
-  hasMorePods,
-  loadMorePods,
-  isLoadingMorePods,
-  podConversationResults,
-  privateConversations,
-  isSearchingPrivateConversations,
-  hasMorePrivateConversations,
-  loadMorePrivateConversations,
-  isLoadingMorePrivateConversations,
-  isSearchingPodConversations: isSearchingPodConversations,
-  onCreatePod,
-  activeConversationId,
-  activeSpaceId,
-  hideTriggeredConversations,
-  setHideTriggeredConversations,
-  isMultiSelect,
-  selectedConversations,
-  toggleConversationSelection,
-}: SearchResultsProps) {
-  const [podsSectionOpen, setPodsSectionOpen] = useState(true);
-
-  const allConversations = useMemo(() => {
-    const seen = new Set<string>();
-    const merged: Array<
-      ConversationWithoutContentType & { spaceName: string | null }
-    > = [];
-
-    // Local keyword results first (immediate)
-    for (const conv of privateConversations) {
-      if (!seen.has(conv.sId)) {
-        seen.add(conv.sId);
-        merged.push({ ...conv, spaceName: null });
-      }
-    }
-
-    // Semantic results second (when available)
-    for (const conv of podConversationResults) {
-      if (!seen.has(conv.sId)) {
-        seen.add(conv.sId);
-        merged.push(conv);
-      }
-    }
-
-    // Filter triggered conversations after merging
-    if (hideTriggeredConversations) {
-      return merged.filter((c) => c.triggerId === null);
-    }
-
-    return merged;
-  }, [
-    privateConversations,
-    podConversationResults,
-    hideTriggeredConversations,
-  ]);
-
-  const hasTriggeredConversations = useMemo(
-    () =>
-      privateConversations.some((c) => c.triggerId !== null) ||
-      podConversationResults.some((c) => c.triggerId !== null),
-    [privateConversations, podConversationResults]
-  );
-
-  const handleShowMorePods = useCallback(() => {
-    loadMorePods();
-  }, [loadMorePods]);
-
-  const handleShowMorePrivateConversations = useCallback(() => {
-    loadMorePrivateConversations();
-  }, [loadMorePrivateConversations]);
-
-  const showPodsLoading = isSearchingPods && !isLoadingMorePods;
-  const showConversationsLoading =
-    (isSearchingPrivateConversations && !isLoadingMorePrivateConversations) ||
-    isSearchingPodConversations;
-
-  return (
-    <div className="h-full overflow-y-auto">
-      <NavigationList className="mx-sidebar-side-spacing">
-        <NavigationListCollapsibleSection
-          label="Pods"
-          type="collapse"
-          open={podsSectionOpen}
-          onOpenChange={setPodsSectionOpen}
-          action={
-            <>
-              <Button
-                size="xs"
-                icon={Plus}
-                label="New"
-                variant="ghost-secondary"
-                onClick={(e) => {
-                  e.preventDefault();
-                  e.stopPropagation();
-                  onCreatePod();
-                }}
-              />
-              <PodsBrowsePopover owner={owner} />
-            </>
-          }
-        >
-          {showPodsLoading ? (
-            <div className="flex items-center justify-center py-4">
-              <Spinner size="sm" />
-            </div>
-          ) : allPods.length === 0 ? (
-            <div className="px-3 py-2 text-sm text-muted-foreground">
-              No results found
-            </div>
-          ) : (
-            <>
-              {allPods.map((pod) => (
-                <SearchPodItem
-                  key={pod.sId}
-                  pod={pod}
-                  owner={owner}
-                  isMember={pod.isMember}
-                  activePodId={activeSpaceId}
-                />
-              ))}
-              {hasMorePods && (
-                <div className="flex justify-center py-2">
-                  <Button
-                    variant="ghost-secondary"
-                    size="xs"
-                    label={isLoadingMorePods ? "Loading..." : "Show more"}
-                    onClick={handleShowMorePods}
-                    disabled={isLoadingMorePods}
-                  />
-                </div>
-              )}
-            </>
-          )}
-        </NavigationListCollapsibleSection>
-      </NavigationList>
-
-      <NavigationList className="mx-sidebar-side-spacing">
-        <NavigationListCollapsibleSection
-          label="Conversations"
-          action={
-            <>
-              <DropdownMenu modal={false}>
-                <DropdownMenuTrigger asChild>
-                  <Button
-                    size="xmini"
-                    icon={DotsHorizontal}
-                    variant="ghost"
-                    aria-label="Conversations options"
-                    onClick={(e) => {
-                      e.preventDefault();
-                      e.stopPropagation();
-                    }}
-                  />
-                </DropdownMenuTrigger>
-                <DropdownMenuContent onFocusOutside={(e) => e.preventDefault()}>
-                  <DropdownMenuLabel label="Conversations" />
-                  <DropdownMenuItem
-                    label={
-                      hideTriggeredConversations
-                        ? "Show triggered"
-                        : "Hide triggered"
-                    }
-                    icon={hideTriggeredConversations ? Zap : ZapOff}
-                    disabled={!hasTriggeredConversations}
-                    onClick={() =>
-                      setHideTriggeredConversations(!hideTriggeredConversations)
-                    }
-                  />
-                </DropdownMenuContent>
-              </DropdownMenu>
-            </>
-          }
-        >
-          {allConversations.length === 0 && !showConversationsLoading ? (
-            <div className="px-3 py-2 text-sm text-muted-foreground">
-              No results found
-            </div>
-          ) : (
-            allConversations.map((conv) => (
-              <ConversationListItem
-                key={conv.sId}
-                conversation={conv}
-                owner={owner}
-                isMultiSelect={isMultiSelect}
-                selectedConversations={selectedConversations}
-                toggleConversationSelection={toggleConversationSelection}
-                activeConversationId={activeConversationId}
-              />
-            ))
-          )}
-          {hasMorePrivateConversations && (
-            <div className="flex justify-center py-2">
-              <Button
-                variant="ghost-secondary"
-                size="xs"
-                label={
-                  isLoadingMorePrivateConversations ? "Loading..." : "Show more"
-                }
-                onClick={handleShowMorePrivateConversations}
-                disabled={isLoadingMorePrivateConversations}
-              />
-            </div>
-          )}
-          {showConversationsLoading && (
-            <div className="flex items-center justify-center py-4">
-              <Spinner size="sm" />
-            </div>
-          )}
-        </NavigationListCollapsibleSection>
-      </NavigationList>
-    </div>
-  );
 }
 
 export function AgentSidebarMenu({
@@ -416,9 +136,9 @@ export function AgentSidebarMenu({
   hideActions,
   hideInAppBanner,
 }: AgentSidebarMenuProps) {
+  const { t } = useLingui();
   const router = useAppRouter();
   const activeConversationId = useActiveConversationId();
-  const activePodId = useActivePodId();
   const { hasPermission } = useWorkspacePermissions();
   const moveConversationToPod = useMoveConversationToPod(owner);
   const bulkMoveConversationsToPod = useBulkMoveConversationsToPod(owner);
@@ -426,25 +146,7 @@ export function AgentSidebarMenu({
   const { providersHealth } = useAuth();
   const noHealthyProviders = !hasHealthyProviders(providersHealth);
 
-  const agentsSearchInputRef = useRef<HTMLInputElement>(null);
-  const [searchText, setSearchText] = useState("");
-  const { agentConfigurations } = useUnifiedAgentConfigurations({
-    workspaceId: owner.sId,
-  });
-  const editableAgents = useMemo(
-    () => agentConfigurations.filter((agent) => agent.canEdit),
-    [agentConfigurations]
-  );
-  const filteredAgents = useMemo(
-    () =>
-      editableAgents
-        .filter((agent) =>
-          agent.name.toLowerCase().includes(searchText.toLowerCase().trim())
-        )
-        .sort((a, b) => a.name.localeCompare(b.name)),
-    [editableAgents, searchText]
-  );
-
+  const [podSearchText, setPodSearchText] = useState("");
   const { setSidebarOpen } = useContext(SidebarContext);
 
   const {
@@ -497,10 +199,6 @@ export function AgentSidebarMenu({
     useStarredPodsSectionCollapsed();
 
   const canCreateAgent = hasPermission("create", "agent");
-  const canPublishAgent = hasPermission("publish", "agent");
-  // Users who can publish agents can reach the manage agents page to discover
-  // existing agents and edit the ones they can, even without create permission.
-  const canManageAgents = canCreateAgent || canPublishAgent;
   const canCreateSkill = hasPermission("create", "skill");
 
   const [showDeleteDialog, setShowDeleteDialog] = useState<
@@ -508,56 +206,17 @@ export function AgentSidebarMenu({
   >(null);
   const [isDeleting, setIsDeleting] = useState(false);
   const [isMoving, setIsMoving] = useState(false);
-  const [titleFilter, setTitleFilter] = useState<string>("");
   const [isCreatePodModalOpen, setIsCreatePodModalOpen] = useState(false);
   const [pendingMoveToNewPod, setPendingMoveToNewPod] = useState(false);
   const [isImportSkillDialogOpen, setIsImportSkillDialogOpen] = useState(false);
 
-  const {
-    pods,
-    isSearching: isSearchingPods,
-    hasMore: hasMorePods,
-    loadMore: loadMorePods,
-    isLoadingMore: isLoadingMorePods,
-  } = useSearchPods({
-    workspaceId: owner.sId,
-    query: titleFilter,
-    enabled: titleFilter.trim().length > 0,
-  });
-
-  const {
-    conversations: podConversationSearchResults,
-    isSearching: isSearchingPodConversations,
-  } = useSearchPodConversations({
-    workspaceId: owner.sId,
-    query: titleFilter,
-    enabled: titleFilter.trim().length > 0,
-  });
-
-  const {
-    conversations: privateConversationSearchResults,
-    isSearching: isSearchingPrivateConversations,
-    hasMore: hasMorePrivateConversations,
-    loadMore: loadMorePrivateConversations,
-    isLoadingMore: isLoadingMorePrivateConversations,
-  } = useSearchPrivateConversations({
-    workspaceId: owner.sId,
-    query: titleFilter,
-    enabled: titleFilter.trim().length > 0,
-  });
-
-  const { isUploading: isUploadingYAML, triggerYAMLUpload } = useYAMLUpload({
-    owner,
-  });
   const sendNotification = useSendNotification();
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: ignored using `--suppress`
   const toggleMultiSelect = useCallback(() => {
     setIsMultiSelect((prev) => !prev);
     setSelectedConversations([]);
   }, [setIsMultiSelect, setSelectedConversations]);
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: ignored using `--suppress`
   const toggleConversationSelection = useCallback(
     (c: ConversationListItemType) => {
       if (selectedConversations.includes(c)) {
@@ -590,27 +249,41 @@ export function AgentSidebarMenu({
     if (successCount === total) {
       sendNotification({
         type: "success",
-        title: "Conversations successfully deleted",
-        description: `${total} conversation${total > 1 ? "s" : ""} have been deleted.`,
+        title: t`Conversations successfully deleted`,
+        description: t`${plural(total, {
+          one: "# conversation has been deleted.",
+          other: "# conversations have been deleted.",
+        })}`,
       });
     } else if (successCount === 0) {
       sendNotification({
         type: "error",
-        title: "Failed to delete conversations",
-        description: `Could not delete the selected ${total > 1 ? "conversations" : "conversation"}.`,
+        title: t`Failed to delete conversations`,
+        description: t`${plural(total, {
+          one: "Could not delete the selected conversation.",
+          other: "Could not delete the selected conversations.",
+        })}`,
       });
     } else {
       sendNotification({
         type: "error",
-        title: "Some conversations couldn’t be deleted",
-        description: `Deleted ${successCount} of ${total} conversations.`,
+        title: t`Some conversations couldn’t be deleted`,
+        description: t`Deleted ${successCount} of ${plural(total, {
+          one: "# conversation",
+          other: "# conversations",
+        })}.`,
       });
     }
-  }, [doDelete, selectedConversations, sendNotification, toggleMultiSelect]);
+  }, [doDelete, selectedConversations, sendNotification, toggleMultiSelect, t]);
 
   const availablePods = useMemo(
-    () => summary.map(({ space }) => space),
-    [summary]
+    () =>
+      summary
+        .map(({ space }) => space)
+        .filter((space) =>
+          space.name.toLowerCase().includes(podSearchText.toLowerCase().trim())
+        ),
+    [summary, podSearchText]
   );
 
   const moveSelectionToPod = useCallback(
@@ -645,25 +318,31 @@ export function AgentSidebarMenu({
     if (successCount === total) {
       sendNotification({
         type: "success",
-        title: "Conversations successfully deleted",
-        description: `${total} conversation${total > 1 ? "s" : ""} have been deleted.`,
+        title: t`Conversations successfully deleted`,
+        description: t`${plural(total, {
+          one: "# conversation has been deleted.",
+          other: "# conversations have been deleted.",
+        })}`,
       });
     } else if (successCount === 0) {
       sendNotification({
         type: "error",
-        title: "Failed to delete conversations",
-        description: "Could not delete conversation history.",
+        title: t`Failed to delete conversations`,
+        description: t`Could not delete conversation history.`,
       });
     } else {
       sendNotification({
         type: "error",
-        title: "Some conversations couldn’t be deleted",
-        description: `Deleted ${successCount} of ${total} conversations.`,
+        title: t`Some conversations couldn’t be deleted`,
+        description: t`Deleted ${successCount} of ${plural(total, {
+          one: "# conversation",
+          other: "# conversations",
+        })}.`,
       });
     }
     setIsDeleting(false);
     setShowDeleteDialog(null);
-  }, [conversations, doDelete, sendNotification]);
+  }, [conversations, doDelete, sendNotification, t]);
 
   const { setShouldFocusInput } = useContext(InputBarContext);
 
@@ -680,22 +359,38 @@ export function AgentSidebarMenu({
     }
   }, [setSidebarOpen, router, activeConversationId, setShouldFocusInput]);
 
+  const { allConversations, spaces } = useMemo(() => {
+    const unreadPodConversations = summary
+      .map(({ unreadConversations }) => unreadConversations)
+      .flat();
+    if (
+      unreadPodConversations.length >= HIDE_UNREAD_POD_CONVERSATIONS_TRESHOLD
+    ) {
+      return {
+        allConversations: conversations,
+        spaces: summary.map(({ space }) => space).flat(),
+      };
+    }
+    return {
+      allConversations: [...conversations, ...unreadPodConversations],
+      spaces: summary.map(({ space }) => space).flat(),
+    };
+  }, [conversations, summary]);
+
   const hasTriggeredConversations = useMemo(
     () =>
-      conversations.some((c: ConversationListItemType) => c.triggerId !== null),
-    [conversations]
+      allConversations.some(
+        (c: ConversationListItemType) => c.triggerId !== null
+      ),
+    [allConversations]
   );
 
   const filteredConversations = useMemo(() => {
-    return filterTriggeredConversations(
-      conversations,
+    return filterReadTriggeredConversations(
+      allConversations,
       hideTriggeredConversations
     );
-  }, [conversations, hideTriggeredConversations]);
-
-  const isSearchActive = titleFilter.trim().length > 0;
-
-  const sidebarTitleFilter = titleFilter;
+  }, [allConversations, hideTriggeredConversations]);
 
   const starredSection = useMemo(() => {
     const starredSummary = summary.filter(({ space }) => space.isStarred);
@@ -704,9 +399,6 @@ export function AgentSidebarMenu({
     if (starredCountInSummary === 0) {
       return null;
     }
-
-    const showCount =
-      isStarredPodsSectionCollapsed && starredCountInSummary > 0;
 
     const VISIBLE_STARRED = 5;
     const hiddenStarredSummary = starredSummary.slice(VISIBLE_STARRED);
@@ -717,14 +409,13 @@ export function AgentSidebarMenu({
     const hiddenOverflowHasActivity = hiddenStarredSummary.some(
       (s) =>
         s.unreadConversations.length > 0 ||
-        s.nonParticipantUnreadConversations.length > 0
+        s.nonParticipantUnreadConversationIds.length > 0
     );
 
     return (
       <NavigationList className="mx-sidebar-side-spacing">
         <NavigationListCollapsibleSection
-          label={showCount ? `Starred (${starredCountInSummary})` : "Starred"}
-          icon={Star01}
+          label={t`Starred`}
           type="collapse"
           visibleItems={VISIBLE_STARRED}
           overflowCount={hiddenOverflowCount}
@@ -735,7 +426,6 @@ export function AgentSidebarMenu({
           {renderPodsList({
             owner,
             summary: starredSummary,
-            titleFilter: sidebarTitleFilter,
             moveConversationToPod: moveConversationToPod,
           })}
         </NavigationListCollapsibleSection>
@@ -744,17 +434,14 @@ export function AgentSidebarMenu({
   }, [
     summary,
     owner,
-    sidebarTitleFilter,
     moveConversationToPod,
     isStarredPodsSectionCollapsed,
     setStarredPodsSectionCollapsed,
+    t,
   ]);
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: ignored using `--suppress`
   const podsSection = useMemo(() => {
     const nonStarredSummary = summary.filter((pod) => !pod.space.isStarred);
-    const podCountInSummary = nonStarredSummary.length;
-    const showCount = isPodsSectionCollapsed && podCountInSummary > 0;
 
     const VISIBLE_PODS = 4;
     const hiddenSummary = nonStarredSummary.slice(VISIBLE_PODS);
@@ -765,13 +452,13 @@ export function AgentSidebarMenu({
     const hiddenOverflowHasActivity = hiddenSummary.some(
       (s) =>
         s.unreadConversations.length > 0 ||
-        s.nonParticipantUnreadConversations.length > 0
+        s.nonParticipantUnreadConversationIds.length > 0
     );
 
     return (
       <NavigationList className="mx-sidebar-side-spacing flex-shrink-0">
         <NavigationListCollapsibleSection
-          label={showCount ? `Pods (${podCountInSummary})` : "Pods"}
+          label={t`Pods`}
           type="collapse"
           visibleItems={VISIBLE_PODS}
           overflowCount={hiddenOverflowCount}
@@ -784,13 +471,18 @@ export function AgentSidebarMenu({
                 <Button
                   size="xs"
                   icon={Plus}
-                  label="New"
+                  label={t({ message: "New", context: "button label" })}
                   variant="ghost-secondary"
-                  onClick={(e) => {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    setIsCreatePodModalOpen(true);
-                  }}
+                  onClick={withTracking(
+                    TRACKING_AREAS.NAVIGATION,
+                    "new_pod",
+                    (e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      setIsCreatePodModalOpen(true);
+                    },
+                    { location: "pods_section" }
+                  )}
                 />
               )}
               <PodsBrowsePopover owner={owner} />
@@ -805,19 +497,24 @@ export function AgentSidebarMenu({
             renderPodsList({
               owner,
               summary: nonStarredSummary,
-              titleFilter: sidebarTitleFilter,
               moveConversationToPod: moveConversationToPod,
             })
           ) : (
             <NavigationListItem
-              label="Create a Pod"
+              label={t`Create a Pod`}
               icon={Plus}
-              onClick={() => setIsCreatePodModalOpen(true)}
+              onClick={withTracking(
+                TRACKING_AREAS.NAVIGATION,
+                "new_pod",
+                () => setIsCreatePodModalOpen(true),
+                { location: "pods_empty_state" }
+              )}
             />
           )}
         </NavigationListCollapsibleSection>
       </NavigationList>
     );
+    // oxlint-disable-next-line react/exhaustive-deps -- not reported by the previous linter; deps kept as-is
   }, [
     owner,
     summary,
@@ -825,20 +522,158 @@ export function AgentSidebarMenu({
     isPodsSectionCollapsed,
     setPodsSectionCollapsed,
     isSummaryLoading,
-    sidebarTitleFilter,
+    t,
   ]);
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: ignored using `--suppress`
+  const navItemsSection = !isMultiSelect && !hideActions && (
+    <NavigationList className="mx-sidebar-side-spacing pt-1">
+      <NavigationListItem
+        href={getAgentBuilderRoute(owner.sId, "manage")}
+        icon={Robot}
+        label={t`Agents`}
+        selected={router.asPath.startsWith(`/w/${owner.sId}/builder/agents`)}
+        data-gtm-label="assistantManagementButton"
+        data-gtm-location="sidebarMenu"
+        onClick={withTracking(TRACKING_AREAS.BUILDER, "manage_agents", () =>
+          setSidebarOpen(false)
+        )}
+        keepHoverOnMoreMenu
+        moreMenu={
+          canCreateAgent ? (
+            <div
+              className={cn(
+                "absolute right-2 top-1.5",
+                "transition-opacity",
+                "[@media(hover:hover)_and_(pointer:fine)]:opacity-0",
+                "group-focus-within/menu-item:opacity-100 group-hover/menu-item:opacity-100",
+                "has-[[data-state=open]]:opacity-100"
+              )}
+            >
+              <DropdownMenu modal={false}>
+                <DropdownMenuTrigger asChild>
+                  <Button
+                    size="xs"
+                    icon={Plus}
+                    label={t({ message: "New", context: "button label" })}
+                    variant="ghost-secondary"
+                    className="data-[state=open]:bg-hover"
+                    disabled={noHealthyProviders}
+                    onClick={withTracking(
+                      TRACKING_AREAS.NAVIGATION,
+                      "new_agent",
+                      (e) => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                      }
+                    )}
+                  />
+                </DropdownMenuTrigger>
+                <CreateAgentDropdownContent
+                  owner={owner}
+                  dataGtmLocation="sidebarMenu"
+                  onNavigate={() => setSidebarOpen(false)}
+                  side="bottom"
+                  align="center"
+                  onClick={(e) => e.stopPropagation()}
+                />
+              </DropdownMenu>
+            </div>
+          ) : undefined
+        }
+      />
+      <NavigationListItem
+        href={getSkillBuilderRoute(owner.sId, "manage")}
+        icon={SKILL_ICON}
+        label={t`Skills`}
+        selected={router.asPath.startsWith(`/w/${owner.sId}/builder/skills`)}
+        onClick={withTracking(TRACKING_AREAS.BUILDER, "manage_skills", () =>
+          setSidebarOpen(false)
+        )}
+        keepHoverOnMoreMenu
+        moreMenu={
+          canCreateSkill ? (
+            <div
+              className={cn(
+                "absolute right-2 top-1.5",
+                "transition-opacity",
+                "[@media(hover:hover)_and_(pointer:fine)]:opacity-0",
+                "group-focus-within/menu-item:opacity-100 group-hover/menu-item:opacity-100",
+                "has-[[data-state=open]]:opacity-100"
+              )}
+            >
+              <DropdownMenu modal={false}>
+                <DropdownMenuTrigger asChild>
+                  <Button
+                    size="xs"
+                    icon={Plus}
+                    label={t({ message: "New", context: "button label" })}
+                    variant="ghost-secondary"
+                    className="data-[state=open]:bg-hover"
+                    onClick={withTracking(
+                      TRACKING_AREAS.NAVIGATION,
+                      "new_skill",
+                      (e) => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                      }
+                    )}
+                  />
+                </DropdownMenuTrigger>
+                <DropdownMenuContent
+                  side="bottom"
+                  align="center"
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  <DropdownMenuLabel label={t`New skill`} />
+                  <DropdownMenuItem
+                    href={getCreateFromConversationRoute(owner.sId, "skill")}
+                    icon={MessageChatCircle}
+                    label={t`From conversation`}
+                    onClick={withTracking(
+                      TRACKING_AREAS.BUILDER,
+                      "create_skill_from_conversation",
+                      () => setSidebarOpen(false)
+                    )}
+                  />
+                  <DropdownMenuItem
+                    href={getSkillBuilderRoute(owner.sId, "new")}
+                    icon={SKILL_ICON}
+                    label={t`From scratch`}
+                    onClick={withTracking(
+                      TRACKING_AREAS.BUILDER,
+                      "create_skill",
+                      () => setSidebarOpen(false)
+                    )}
+                  />
+                  <DropdownMenuItem
+                    icon={FolderOpen}
+                    label={t`From existing`}
+                    onClick={withTracking(
+                      TRACKING_AREAS.BUILDER,
+                      "import_skill",
+                      () => setIsImportSkillDialogOpen(true)
+                    )}
+                  />
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </div>
+          ) : undefined
+        }
+      />
+    </NavigationList>
+  );
+
   const conversationsList = useMemo(() => {
     return (
       <NavigationListWithInbox
         conversations={filteredConversations}
-        titleFilter={sidebarTitleFilter}
+        pods={spaces}
         isMultiSelect={isMultiSelect}
         selectedConversations={selectedConversations}
         toggleConversationSelection={toggleConversationSelection}
         activeConversationId={activeConversationId}
         owner={owner}
+        topSection={navItemsSection}
         starredSection={starredSection}
         podsSection={podsSection}
         hasTriggeredConversations={hasTriggeredConversations}
@@ -852,14 +687,16 @@ export function AgentSidebarMenu({
         isLoadingMore={isLoadingMore}
       />
     );
+    // oxlint-disable-next-line react/exhaustive-deps -- not reported by the previous linter; deps kept as-is
   }, [
     filteredConversations,
-    sidebarTitleFilter,
     isMultiSelect,
     selectedConversations,
     toggleConversationSelection,
     activeConversationId,
     owner,
+    // oxlint-disable-next-line react/exhaustive-deps -- not reported by the previous linter; deps kept as-is
+    navItemsSection,
     starredSection,
     podsSection,
     hasTriggeredConversations,
@@ -880,7 +717,6 @@ export function AgentSidebarMenu({
         isDeleting={isDeleting}
         onClose={() => setShowDeleteDialog(null)}
         onDelete={showDeleteDialog === "all" ? deleteAll : deleteSelection}
-        // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
         type={showDeleteDialog || "all"}
         selectedCount={selectedConversations.length}
       />
@@ -911,12 +747,19 @@ export function AgentSidebarMenu({
           <div className="flex w-full flex-col">
             {isMultiSelect ? (
               <div className="z-50 flex justify-between gap-2 border-b border-border-dark/60 p-2 mb-4">
-                <div className="flex gap-2">
-                  <DropdownMenu modal={false}>
+                <div className="flex flex-wrap gap-2">
+                  <DropdownMenu
+                    modal={false}
+                    onOpenChange={(open) => {
+                      if (!open) {
+                        setPodSearchText("");
+                      }
+                    }}
+                  >
                     <DropdownMenuTrigger asChild>
                       <Button
                         variant="outline"
-                        label="Move to Pod"
+                        label={t`Move to Pod`}
                         icon={ArrowRight}
                         disabled={selectedConversations.length === 0}
                         isLoading={isMoving}
@@ -925,29 +768,46 @@ export function AgentSidebarMenu({
                     <DropdownMenuContent
                       className="max-w-60"
                       onFocusOutside={(e) => e.preventDefault()}
+                      dropdownHeaders={
+                        <DropdownMenuSearchbar
+                          name="pod-search"
+                          placeholder={t`Search Pods`}
+                          value={podSearchText}
+                          onChange={setPodSearchText}
+                          autoFocus
+                        />
+                      }
                     >
                       <DropdownMenuItem
                         icon={Plus}
-                        label="New Pod"
-                        onClick={() => {
-                          setPendingMoveToNewPod(true);
-                          setIsCreatePodModalOpen(true);
-                        }}
+                        label={t`New Pod`}
+                        onClick={withTracking(
+                          TRACKING_AREAS.NAVIGATION,
+                          "new_pod",
+                          () => {
+                            setPendingMoveToNewPod(true);
+                            setIsCreatePodModalOpen(true);
+                          },
+                          { location: "move_conversations" }
+                        )}
                       />
-                      {availablePods.length > 0 && (
-                        <>
-                          <DropdownMenuSeparator />
-                          <DropdownMenuLabel label="Pods" />
-                          {availablePods.map((pod) => (
-                            <DropdownMenuItem
-                              key={pod.sId}
-                              icon={getSpaceIcon(pod)}
-                              label={pod.name}
-                              truncateText
-                              onClick={() => moveSelectionToPod(pod)}
-                            />
-                          ))}
-                        </>
+                      <DropdownMenuSeparator />
+                      <DropdownMenuLabel label={t`Pods`} />
+                      {availablePods.length > 0 ? (
+                        availablePods.map((pod) => (
+                          <DropdownMenuItem
+                            key={pod.sId}
+                            icon={getSpaceIcon(pod)}
+                            label={pod.name}
+                            truncateText
+                            tooltip={pod.name}
+                            onClick={() => moveSelectionToPod(pod)}
+                          />
+                        ))
+                      ) : (
+                        <div className="px-3 py-4 text-center text-xs italic text-muted-foreground">
+                          {!!podSearchText ? t`No matches` : t`No Pods`}
+                        </div>
                       )}
                     </DropdownMenuContent>
                   </DropdownMenu>
@@ -955,251 +815,34 @@ export function AgentSidebarMenu({
                     variant={
                       selectedConversations.length === 0 ? "outline" : "warning"
                     }
-                    label="Delete"
+                    label={t`Delete`}
                     disabled={selectedConversations.length === 0}
                     onClick={() => setShowDeleteDialog("selection")}
                   />
                 </div>
                 <Button
+                  tooltip={t`Cancel selection`}
                   variant="ghost"
                   icon={XClose}
                   onClick={toggleMultiSelect}
                 />
               </div>
             ) : (
-              <div className="z-50 flex justify-end gap-2 p-sidebar-side-spacing">
-                <div className="flex-1">
-                  <SidebarSearch
-                    titleFilter={titleFilter}
-                    onTitleFilterChange={setTitleFilter}
-                  />
-                </div>
-                <div className="flex gap-2">
-                  <Button
-                    label="New"
-                    href={getConversationRoute(owner.sId)}
-                    icon={MessagePlusCircle}
-                    variant="highlight"
-                    className="shrink-0"
-                    tooltip="Create a new conversation"
-                    onClick={handleNewClick}
-                  />
-                  {!hideActions && (
-                    <DropdownMenu modal={false}>
-                      <DropdownMenuTrigger asChild>
-                        <Button
-                          size="sm"
-                          icon={DotsHorizontal}
-                          variant="outline"
-                        />
-                      </DropdownMenuTrigger>
-                      <DropdownMenuContent>
-                        {canManageAgents && (
-                          <>
-                            <DropdownMenuLabel>Agents</DropdownMenuLabel>
-                            {canCreateAgent && (
-                              <DropdownMenuSub>
-                                <DropdownMenuSubTrigger
-                                  icon={Plus}
-                                  label="New agent"
-                                  disabled={noHealthyProviders}
-                                />
-                                <DropdownMenuPortal>
-                                  <DropdownMenuSubContent className="pointer-events-auto">
-                                    <DropdownMenuItem
-                                      href={getAgentBuilderRoute(
-                                        owner.sId,
-                                        "new"
-                                      )}
-                                      icon={File02}
-                                      label="From scratch"
-                                      data-gtm-label="assistantCreationButton"
-                                      data-gtm-location="sidebarMenu"
-                                      onClick={withTracking(
-                                        TRACKING_AREAS.BUILDER,
-                                        "create_from_scratch"
-                                      )}
-                                    />
-                                    <DropdownMenuItem
-                                      href={getAgentBuilderRoute(
-                                        owner.sId,
-                                        "create"
-                                      )}
-                                      icon={MagicWand02}
-                                      label="From template"
-                                      data-gtm-label="assistantCreationButton"
-                                      data-gtm-location="sidebarMenu"
-                                      onClick={withTracking(
-                                        TRACKING_AREAS.BUILDER,
-                                        "create_from_template"
-                                      )}
-                                    />
-                                    <DropdownMenuItem
-                                      icon={
-                                        isUploadingYAML ? (
-                                          <Spinner size="xs" />
-                                        ) : (
-                                          Brackets
-                                        )
-                                      }
-                                      label={
-                                        isUploadingYAML
-                                          ? "Uploading..."
-                                          : "From YAML"
-                                      }
-                                      disabled={isUploadingYAML}
-                                      onClick={triggerYAMLUpload}
-                                      data-gtm-label="yamlUploadButton"
-                                      data-gtm-location="sidebarMenu"
-                                    />
-                                  </DropdownMenuSubContent>
-                                </DropdownMenuPortal>
-                              </DropdownMenuSub>
-                            )}
-                            {editableAgents.length > 0 && (
-                              <DropdownMenuSub>
-                                <DropdownMenuSubTrigger
-                                  icon={Edit04}
-                                  label="Edit agent"
-                                  disabled={noHealthyProviders}
-                                />
-                                <DropdownMenuPortal>
-                                  <DropdownMenuSubContent className="pointer-events-auto">
-                                    <DropdownMenuSearchbar
-                                      ref={agentsSearchInputRef}
-                                      name="search"
-                                      value={searchText}
-                                      onChange={setSearchText}
-                                      placeholder="Search"
-                                    />
-                                    <div className="max-h-150 overflow-y-auto">
-                                      {filteredAgents.map((agent) => (
-                                        <DropdownMenuItem
-                                          key={agent.sId}
-                                          href={getAgentBuilderRoute(
-                                            owner.sId,
-                                            agent.sId
-                                          )}
-                                          truncateText
-                                          label={agent.name}
-                                          icon={() => (
-                                            <Avatar
-                                              size="xs"
-                                              visual={agent.pictureUrl}
-                                            />
-                                          )}
-                                        />
-                                      ))}
-                                    </div>
-                                  </DropdownMenuSubContent>
-                                </DropdownMenuPortal>
-                              </DropdownMenuSub>
-                            )}
-                            <DropdownMenuItem
-                              href={getAgentBuilderRoute(owner.sId, "manage")}
-                              icon={Robot}
-                              label="Manage agents"
-                              data-gtm-label="assistantManagementButton"
-                              data-gtm-location="sidebarMenu"
-                              onClick={withTracking(
-                                TRACKING_AREAS.BUILDER,
-                                "manage_agents"
-                              )}
-                            />
-                          </>
-                        )}
-                        {canCreateSkill && (
-                          <>
-                            <DropdownMenuLabel>Skills</DropdownMenuLabel>
-                            <DropdownMenuSub>
-                              <DropdownMenuSubTrigger
-                                icon={Plus}
-                                label="New skill"
-                              />
-                              <DropdownMenuSubContent>
-                                <DropdownMenuItem
-                                  href={getSkillBuilderRoute(owner.sId, "new")}
-                                  icon={SKILL_ICON}
-                                  label="From scratch"
-                                />
-                                <DropdownMenuItem
-                                  icon={FolderOpen}
-                                  label="From existing"
-                                  onClick={() =>
-                                    setIsImportSkillDialogOpen(true)
-                                  }
-                                />
-                              </DropdownMenuSubContent>
-                            </DropdownMenuSub>
-                            <DropdownMenuItem
-                              href={getSkillBuilderRoute(owner.sId, "manage")}
-                              icon={SKILL_ICON}
-                              label="Manage skills"
-                            />
-                          </>
-                        )}
-                        <DropdownMenuLabel>Conversations</DropdownMenuLabel>
-                        <DropdownMenuItem
-                          label="Edit conversations"
-                          onClick={toggleMultiSelect}
-                          icon={CheckDone01}
-                          disabled={filteredConversations.length === 0}
-                        />
-                        <DropdownMenuItem
-                          label="Clear conversation history"
-                          onClick={() => setShowDeleteDialog("all")}
-                          icon={Trash01}
-                          disabled={filteredConversations.length === 0}
-                        />
-                      </DropdownMenuContent>
-                    </DropdownMenu>
-                  )}
-                </div>
-              </div>
-            )}
-            {isConversationsError && (
-              <Label className="px-3 py-4 text-xs font-medium text-muted-foreground">
-                Error loading conversations
-              </Label>
-            )}
-            {isSearchActive ? (
-              <SearchResults
+              <UnifiedSearchNav
                 owner={owner}
-                allPods={pods}
-                isSearchingPods={isSearchingPods}
-                hasMorePods={hasMorePods}
-                loadMorePods={loadMorePods}
-                isLoadingMorePods={isLoadingMorePods}
-                podConversationResults={podConversationSearchResults}
-                privateConversations={privateConversationSearchResults}
-                isSearchingPrivateConversations={
-                  isSearchingPrivateConversations
-                }
-                hasMorePrivateConversations={hasMorePrivateConversations}
-                loadMorePrivateConversations={loadMorePrivateConversations}
-                isLoadingMorePrivateConversations={
-                  isLoadingMorePrivateConversations
-                }
-                isSearchingPodConversations={isSearchingPodConversations}
-                onCreatePod={() => setIsCreatePodModalOpen(true)}
-                activeConversationId={activeConversationId}
-                activeSpaceId={activePodId}
-                hideTriggeredConversations={hideTriggeredConversations}
-                setHideTriggeredConversations={setHideTriggeredConversations}
-                isMultiSelect={isMultiSelect}
-                selectedConversations={selectedConversations}
-                toggleConversationSelection={toggleConversationSelection}
+                onNewConversationClick={handleNewClick}
               />
-            ) : (
-              conversationsList
             )}
+            <div className="min-h-0 flex-1 overflow-hidden">
+              {isConversationsError && (
+                <Label className="px-3 py-4 text-xs font-medium text-muted-foreground">
+                  <Trans>Error loading conversations</Trans>
+                </Label>
+              )}
+              {conversationsList}
+            </div>
 
-            {!hideInAppBanner && (
-              <StackedInAppBanners
-                owner={owner}
-                onCreatePod={() => setIsCreatePodModalOpen(true)}
-              />
-            )}
+            {!hideInAppBanner && <StackedInAppBanners owner={owner} />}
           </div>
         </div>
       </div>
@@ -1210,14 +853,13 @@ export function AgentSidebarMenu({
 interface UnreadConversationsSectionProps {
   label: string;
   conversations: ConversationListItemType[];
+  pods: PodListItemType[];
   isMultiSelect: boolean;
-  isMarkingAllAsRead: boolean;
-  onMarkAllAsRead: (conversationIds: string[]) => void;
+  onMarkAllAsRead: (conversationIds: string[]) => Promise<void>;
   selectedConversations: ConversationListItemType[];
   toggleConversationSelection: (c: ConversationListItemType) => void;
   activeConversationId: string | null;
   owner: WorkspaceType;
-  titleFilter: string;
 }
 
 interface ConversationListContainerProps {
@@ -1237,19 +879,45 @@ const GRID_STYLE = { display: "grid" } as const;
 function UnreadConversationsSection({
   label,
   conversations,
+  pods,
   isMultiSelect,
-  isMarkingAllAsRead,
-  titleFilter,
   onMarkAllAsRead,
   selectedConversations,
   toggleConversationSelection,
   activeConversationId,
   owner,
 }: UnreadConversationsSectionProps) {
+  const { t } = useLingui();
+  const conversationGroups = useMemo(
+    () => groupUnreadConversations(conversations, pods),
+    [conversations, pods]
+  );
+
+  // Which mark-as-read button is in flight ("all" or a pod's spaceId), so
+  // only the clicked button shows a spinner.
+  const [markingScope, setMarkingScope] = useState<string | null>(null);
+
+  const handleMarkAsRead = useCallback(
+    async (scope: string, conversationIds: string[]) => {
+      setMarkingScope(scope);
+      try {
+        await onMarkAllAsRead(conversationIds);
+      } finally {
+        // Only clear our own scope: another button may be in flight.
+        setMarkingScope((prev) => (prev === scope ? null : prev));
+      }
+    },
+    [onMarkAllAsRead]
+  );
+
+  const podById = useMemo(
+    () => new Map(pods.map((pod) => [pod.sId, pod])),
+    [pods]
+  );
+
   const totalCount = conversations.length;
 
-  const shouldShowMarkAllAsReadButton =
-    totalCount > 0 && titleFilter.length === 0 && !isMultiSelect;
+  const shouldShowMarkAllAsReadButton = totalCount > 0 && !isMultiSelect;
 
   return (
     <NavigationListCollapsibleSection
@@ -1261,9 +929,14 @@ function UnreadConversationsSection({
           <Button
             size="xmini"
             variant="ghost-secondary"
-            label="Mark as read"
-            onClick={() => onMarkAllAsRead(conversations.map((c) => c.sId))}
-            isLoading={isMarkingAllAsRead}
+            label={t`Mark all as read`}
+            onClick={() =>
+              void handleMarkAsRead(
+                "all",
+                conversations.map((c) => c.sId)
+              )
+            }
+            isLoading={markingScope === "all"}
             hasLighterFont
             className="hover:bg-hover active:bg-selected"
           />
@@ -1272,28 +945,112 @@ function UnreadConversationsSection({
       actionOnHover={false}
     >
       <AnimatePresence initial={false}>
-        {conversations.map((conversation) => (
-          <motion.div
-            key={conversation.sId}
-            style={GRID_STYLE}
-            animate={GRID_ANIMATE}
-            exit={GRID_EXIT}
-            transition={{ ease: "easeOut", duration: 0.1 }}
-          >
-            <div className="overflow-hidden">
-              <ConversationListItem
-                key={conversation.sId}
-                conversation={conversation}
-                isMultiSelect={isMultiSelect}
-                selectedConversations={selectedConversations}
-                toggleConversationSelection={toggleConversationSelection}
-                activeConversationId={activeConversationId}
-                owner={owner}
-                showStatusDot={false}
-              />
-            </div>
-          </motion.div>
-        ))}
+        {conversationGroups.flatMap((group) => {
+          switch (group.type) {
+            case "non_pod":
+              return group.conversations.map((conversation) => (
+                <motion.div
+                  key={conversation.sId}
+                  style={GRID_STYLE}
+                  animate={GRID_ANIMATE}
+                  exit={GRID_EXIT}
+                  transition={{ ease: "easeOut", duration: 0.1 }}
+                >
+                  <div className="overflow-hidden">
+                    <ConversationListItem
+                      conversation={conversation}
+                      isMultiSelect={isMultiSelect}
+                      selectedConversations={selectedConversations}
+                      toggleConversationSelection={toggleConversationSelection}
+                      activeConversationId={activeConversationId}
+                      owner={owner}
+                      showStatusDot={false}
+                    />
+                  </div>
+                </motion.div>
+              ));
+            case "pod": {
+              const pod = podById.get(group.spaceId);
+              return [
+                <motion.div
+                  key={`pod-group-${group.spaceId}`}
+                  style={GRID_STYLE}
+                  animate={GRID_ANIMATE}
+                  exit={GRID_EXIT}
+                  transition={{ ease: "easeOut", duration: 0.1 }}
+                >
+                  {/* Hovering the pod's "Mark as read" button highlights the
+                   * whole block (header + conversations) it would clear. */}
+                  <div
+                    className={cn(
+                      "flex flex-col gap-0.5 overflow-hidden rounded-lg",
+                      "transition-colors duration-150 motion-reduce:transition-none",
+                      "has-[[data-mark-read=pod]:hover]:bg-hover",
+                      "has-[[data-mark-read=pod]:focus-visible]:bg-hover"
+                    )}
+                  >
+                    <NavigationListLabel
+                      // Static group header: no text cursor, and bg-transparent
+                      // lets the hover block show through. mt-2/pt-2 splits the
+                      // label's pt-4 to keep half the spacing outside the block.
+                      className="bg-transparent cursor-default select-none mt-2 pt-2"
+                      label={group.podName}
+                      icon={pod ? getSpaceIcon(pod) : undefined}
+                      action={
+                        shouldShowMarkAllAsReadButton ? (
+                          <Button
+                            size="xmini"
+                            variant="ghost-secondary"
+                            label={t`Mark as read`}
+                            data-mark-read="pod"
+                            onClick={() =>
+                              void handleMarkAsRead(
+                                group.spaceId,
+                                group.conversations.map((c) => c.sId)
+                              )
+                            }
+                            isLoading={markingScope === group.spaceId}
+                            hasLighterFont
+                            className="hover:bg-hover active:bg-selected"
+                          />
+                        ) : null
+                      }
+                    />
+                    <AnimatePresence initial={false}>
+                      {group.conversations.map((conversation) => (
+                        <motion.div
+                          key={conversation.sId}
+                          style={GRID_STYLE}
+                          animate={GRID_ANIMATE}
+                          exit={GRID_EXIT}
+                          transition={{ ease: "easeOut", duration: 0.1 }}
+                        >
+                          {/* Indented under the pod header so the conversation
+                           * reads as nested inside the pod group. */}
+                          <div className="overflow-hidden pl-3">
+                            <ConversationListItem
+                              conversation={conversation}
+                              isMultiSelect={isMultiSelect}
+                              selectedConversations={selectedConversations}
+                              toggleConversationSelection={
+                                toggleConversationSelection
+                              }
+                              activeConversationId={activeConversationId}
+                              owner={owner}
+                              showStatusDot={false}
+                            />
+                          </div>
+                        </motion.div>
+                      ))}
+                    </AnimatePresence>
+                  </div>
+                </motion.div>,
+              ];
+            }
+            default:
+              assertNever(group);
+          }
+        })}
       </AnimatePresence>
     </NavigationListCollapsibleSection>
   );
@@ -1302,10 +1059,12 @@ function UnreadConversationsSection({
 const ConversationList = ({
   conversations,
   dateLabel,
+  isFirstGroup,
   ...props
 }: {
   conversations: ConversationListItemType[];
   dateLabel: string;
+  isFirstGroup: boolean;
   isMultiSelect: boolean;
   selectedConversations: ConversationListItemType[];
   toggleConversationSelection: (c: ConversationListItemType) => void;
@@ -1318,9 +1077,15 @@ const ConversationList = ({
 
   return (
     <ConversationListContainer>
-      {dateLabel !== "Today" && (
-        <NavigationListLabel label={dateLabel} isSticky />
-      )}
+      {/* Compact overline so date groups read as a level below the
+       * (semibold) section titles rather than competing with them. The top
+       * padding separates a group from the one above it, so the first group
+       * — which follows the section header — does without it. */}
+      <NavigationListCompactLabel
+        label={dateLabel}
+        isSticky
+        className={cn("bg-app-background", isFirstGroup && "pt-2")}
+      />
 
       {conversations.map((conversation) => (
         <ConversationListItem
@@ -1341,7 +1106,7 @@ function WakeUpSuffix({ nextWakeupAt }: WakeUpSuffixProps) {
   return (
     <span className="copy-xs flex items-center gap-1 text-muted-foreground">
       <Icon visual={Clock} size="xs" />
-      {formatWakeUpSidebarLabel(nextWakeupAt)}
+      {formatWakeUpSidebarLabel(nextWakeupAt, getActiveLocale())}
     </span>
   );
 }
@@ -1367,12 +1132,15 @@ const ConversationListItem = memo(
     const { sidebarOpen, setSidebarOpen } = useContext(SidebarContext);
     const {
       isMenuOpen,
+      isMenuOpenOrClosing,
       menuTriggerPosition,
       handleRightClick,
-      handleMenuOpenChange,
+      handleRightPointerDown,
+      handleMenuPhaseChange,
     } = useConversationMenu();
 
     const [showTypingAnimation, setShowTypingAnimation] = useState(false);
+    const isAgentLoopStreaming = useIsAgentLoopStreaming(conversation.sId);
     const titleRef = useRef<string | null>(conversation.title); // Used to detect when the title changes to show the typing animation.
 
     useLayoutEffect(() => {
@@ -1387,6 +1155,9 @@ const ConversationListItem = memo(
     }, []);
 
     const conversationLabel = getConversationDisplayTitle(conversation);
+    const dotStatus = showStatusDot
+      ? getConversationDotStatus(conversation)
+      : "idle";
 
     const handleDragStart = useCallback(
       (e: React.DragEvent) => {
@@ -1430,16 +1201,15 @@ const ConversationListItem = memo(
       <NavigationListItem
         key={conversation.sId}
         selected={activeConversationId === conversation.sId}
-        status={showStatusDot ? getConversationDotStatus(conversation) : "idle"}
-        label={conversationLabel}
-        labelAnimation={
-          showTypingAnimation
-            ? "typing"
-            : conversation.isRunningAgentLoop
-              ? "streaming"
-              : "none"
+        status={
+          dotStatus === "idle" && isAgentLoopStreaming
+            ? "generating"
+            : dotStatus
         }
+        label={conversationLabel}
+        labelAnimation={showTypingAnimation ? "typing" : "none"}
         onTypingAnimationComplete={handleTypingAnimationComplete}
+        scrollLabelOnHover
         href={getConversationRoute(owner.sId, conversation.sId)}
         shallow
         draggable={!conversation.spaceId}
@@ -1462,17 +1232,19 @@ const ConversationListItem = memo(
             trigger={() => <NavigationListItemAction />}
             isConversationDisplayed={activeConversationId === conversation.sId}
             isOpen={isMenuOpen}
-            onOpenChange={handleMenuOpenChange}
+            isOpenOrClosing={isMenuOpenOrClosing}
+            onPhaseChange={handleMenuPhaseChange}
             triggerPosition={menuTriggerPosition}
           />
         }
+        onPointerDownCapture={handleRightPointerDown}
         onContextMenu={handleRightClick}
         onClick={async () => {
           // Side bar is the floating sidebar that appears when the screen is small.
           if (sidebarOpen) {
             setSidebarOpen(false);
             // Wait a bit before moving to the new conversation to avoid the sidebar from flickering.
-            await new Promise((resolve) => setTimeout(resolve, 600));
+            await setTimeoutAsync(600);
           }
         }}
       />
@@ -1482,12 +1254,13 @@ const ConversationListItem = memo(
 
 interface NavigationListWithInboxProps {
   conversations: ConversationListItemType[];
-  titleFilter: string;
+  pods: PodListItemType[];
   isMultiSelect: boolean;
   selectedConversations: ConversationListItemType[];
   toggleConversationSelection: (conversation: ConversationListItemType) => void;
   activeConversationId: string | null;
   owner: WorkspaceType;
+  topSection?: React.ReactNode;
   starredSection?: React.ReactNode;
   podsSection?: React.ReactNode;
   hasTriggeredConversations: boolean;
@@ -1503,12 +1276,13 @@ interface NavigationListWithInboxProps {
 
 function NavigationListWithInbox({
   conversations,
-  titleFilter,
+  pods,
   isMultiSelect,
   selectedConversations,
   toggleConversationSelection,
   activeConversationId,
   owner,
+  topSection,
   starredSection,
   podsSection,
   hasTriggeredConversations,
@@ -1521,40 +1295,75 @@ function NavigationListWithInbox({
   loadMore,
   isLoadingMore,
 }: NavigationListWithInboxProps) {
+  const { t } = useLingui();
   // The Radix ScrollArea root never scrolls (overflow-hidden); the inner
   // viewport does. Keep it in state so InfiniteScroll re-binds once mounted.
   const [scrollViewport, setScrollViewport] = useState<HTMLDivElement | null>(
     null
   );
+  const [isScrolled, setIsScrolled] = useState(false);
+  const scrollTopSentinelRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const sentinel = scrollTopSentinelRef.current;
+    if (
+      !scrollViewport ||
+      !sentinel ||
+      typeof IntersectionObserver === "undefined"
+    ) {
+      return;
+    }
+
+    const observer = new IntersectionObserver(
+      ([entry]) => setIsScrolled(!entry.isIntersecting),
+      { root: scrollViewport }
+    );
+    observer.observe(sentinel);
+
+    return () => observer.disconnect();
+  }, [scrollViewport]);
+
+  const { isConversationsSectionCollapsed, setConversationsSectionCollapsed } =
+    useConversationsSectionCollapsed();
   const {
     readConversations,
     inboxConversations,
     skillSuggestionConversations,
+    triggeredConversations,
   } = useMemo(() => {
     return getGroupConversationsByUnreadAndActionRequired(
       conversations,
-      titleFilter
+      activeConversationId
     );
-  }, [conversations, titleFilter]);
+  }, [conversations, activeConversationId]);
 
-  const { markAllAsRead, isMarkingAllAsRead } = useMarkAllConversationsAsRead({
+  const { markAllAsRead } = useMarkAllConversationsAsRead({
     owner,
   });
 
   const conversationsByDate = readConversations?.length
     ? getGroupConversationsByDate({
         conversations: readConversations,
-        titleFilter,
       })
-    : ({} as Record<GroupLabel, ConversationListItemType[]>);
+    : ({} as Record<RelativeDateBucket, ConversationListItemType[]>);
+
+  // Empty groups render nothing, so the first non-empty one is the first the
+  // user actually sees — that's the one that skips the top padding.
+  const nonEmptyDateLabels = Object.keys(conversationsByDate).filter(
+    (dateLabel) =>
+      conversationsByDate[dateLabel as RelativeDateBucket].length > 0
+  );
 
   const conversationsContent = (
     <>
-      {Object.keys(conversationsByDate).map((dateLabel) => (
+      {nonEmptyDateLabels.map((dateLabel, index) => (
         <ConversationList
           key={dateLabel}
-          conversations={conversationsByDate[dateLabel as GroupLabel]}
-          dateLabel={dateLabel}
+          conversations={conversationsByDate[dateLabel as RelativeDateBucket]}
+          dateLabel={t(
+            RELATIVE_DATE_BUCKET_LABELS[dateLabel as RelativeDateBucket]
+          )}
+          isFirstGroup={index === 0}
           isMultiSelect={isMultiSelect}
           selectedConversations={selectedConversations}
           toggleConversationSelection={toggleConversationSelection}
@@ -1581,8 +1390,47 @@ function NavigationListWithInbox({
       viewportRef={setScrollViewport}
       className="dd-privacy-mask h-full w-full"
     >
+      <div ref={scrollTopSentinelRef} className="h-px" aria-hidden />
+      <div className="sticky top-0 z-30 h-0" aria-hidden>
+        <div
+          className={cn(
+            "pointer-events-none absolute inset-x-0 top-0 h-8 backdrop-blur-[4px]",
+            "bg-app-background/100",
+            "[mask-image:linear-gradient(to_bottom,black_0%,transparent_100%)]",
+            "transition-opacity duration-200",
+            isScrolled ? "opacity-100" : "opacity-0"
+          )}
+        />
+      </div>
       <div className="flex flex-col gap-4">
+        {topSection}
         <AnimatePresence initial={false}>
+          {triggeredConversations.length > 0 && (
+            <motion.div
+              key="triggered"
+              style={GRID_STYLE}
+              animate={GRID_ANIMATE}
+              exit={GRID_EXIT}
+              transition={{ duration: 0.2, ease: "easeOut" }}
+            >
+              <div className="overflow-hidden">
+                <UnreadConversationsSection
+                  label={t({
+                    message: "Auto",
+                    context: "sidebar section of triggered conversations",
+                  })}
+                  conversations={triggeredConversations}
+                  pods={pods}
+                  isMultiSelect={isMultiSelect}
+                  onMarkAllAsRead={markAllAsRead}
+                  selectedConversations={selectedConversations}
+                  toggleConversationSelection={toggleConversationSelection}
+                  activeConversationId={activeConversationId}
+                  owner={owner}
+                />
+              </div>
+            </motion.div>
+          )}
           {skillSuggestionConversations.length > 0 && (
             <motion.div
               key="skill-suggestions"
@@ -1593,11 +1441,10 @@ function NavigationListWithInbox({
             >
               <div className="overflow-hidden">
                 <UnreadConversationsSection
-                  label="Skill suggestions"
+                  label={t`Skill suggestions`}
                   conversations={skillSuggestionConversations}
+                  pods={pods}
                   isMultiSelect={isMultiSelect}
-                  isMarkingAllAsRead={isMarkingAllAsRead}
-                  titleFilter={titleFilter}
                   onMarkAllAsRead={markAllAsRead}
                   selectedConversations={selectedConversations}
                   toggleConversationSelection={toggleConversationSelection}
@@ -1617,11 +1464,10 @@ function NavigationListWithInbox({
             >
               <div className="overflow-hidden">
                 <UnreadConversationsSection
-                  label="Inbox"
+                  label={t`Inbox`}
                   conversations={inboxConversations}
+                  pods={pods}
                   isMultiSelect={isMultiSelect}
-                  isMarkingAllAsRead={isMarkingAllAsRead}
-                  titleFilter={titleFilter}
                   onMarkAllAsRead={markAllAsRead}
                   selectedConversations={selectedConversations}
                   toggleConversationSelection={toggleConversationSelection}
@@ -1636,7 +1482,10 @@ function NavigationListWithInbox({
         {podsSection}
         <NavigationList className="mx-sidebar-side-spacing">
           <NavigationListCollapsibleSection
-            label="Conversations"
+            label={t`Conversations`}
+            type="collapse"
+            open={!isConversationsSectionCollapsed}
+            onOpenChange={(open) => setConversationsSectionCollapsed(!open)}
             action={
               <>
                 <DropdownMenu modal={false}>
@@ -1645,7 +1494,7 @@ function NavigationListWithInbox({
                       size="xmini"
                       icon={DotsHorizontal}
                       variant="ghost"
-                      aria-label="Conversations options"
+                      aria-label={t`Conversations options`}
                       onClick={(e) => {
                         e.preventDefault();
                         e.stopPropagation();
@@ -1655,12 +1504,12 @@ function NavigationListWithInbox({
                   <DropdownMenuContent
                     onFocusOutside={(e) => e.preventDefault()}
                   >
-                    <DropdownMenuLabel label="Conversations" />
+                    <DropdownMenuLabel label={t`Conversations`} />
                     <DropdownMenuItem
                       label={
                         hideTriggeredConversations
-                          ? "Show triggered"
-                          : "Hide triggered"
+                          ? t`Show triggered`
+                          : t`Hide triggered`
                       }
                       icon={hideTriggeredConversations ? Zap : ZapOff}
                       disabled={!hasTriggeredConversations}
@@ -1671,13 +1520,13 @@ function NavigationListWithInbox({
                       }
                     />
                     <DropdownMenuItem
-                      label="Edit history"
+                      label={t`Edit history`}
                       icon={CheckDone01}
                       onClick={toggleMultiSelect}
                       disabled={conversations.length === 0}
                     />
                     <DropdownMenuItem
-                      label="Clear history"
+                      label={t`Clear history`}
                       variant="warning"
                       icon={Trash01}
                       onClick={() => setShowDeleteDialog("all")}

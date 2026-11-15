@@ -14,12 +14,14 @@ import {
 import type { Authenticator } from "@app/lib/auth";
 import { ActivationPodResource } from "@app/lib/resources/activation_pod_resource";
 import { ActivationRecommendationResource } from "@app/lib/resources/activation_recommendation_resource";
+import { ActivationWorkAreaResource } from "@app/lib/resources/activation_work_area_resource";
 import type { MCPServerConnectionConnectionType } from "@app/lib/resources/mcp_server_connection_resource";
 import { MCPServerConnectionResource } from "@app/lib/resources/mcp_server_connection_resource";
 import { MCPServerViewResource } from "@app/lib/resources/mcp_server_view_resource";
 import { SkillResource } from "@app/lib/resources/skill/skill_resource";
 import { SpaceResource } from "@app/lib/resources/space_resource";
 import { TriggerResource } from "@app/lib/resources/trigger_resource";
+import { concurrentExecutor } from "@app/lib/utils/async_utils";
 import type { MCPOAuthUseCase } from "@app/types/oauth/lib";
 import { Err, Ok } from "@app/types/shared/result";
 import { assertNever } from "@app/types/shared/utils/assert_never";
@@ -124,7 +126,10 @@ async function resolveToolExecutionMode(
 
 const handlers: ToolHandlers<typeof ACTIVATION_RECOMMENDATIONS_TOOLS_METADATA> =
   {
-    create_recommendation: async ({ title, content }, { auth, runContext }) => {
+    create_recommendation: async (
+      { title, content, body, steps, ctaLabel, sourceIcon, sourceLabel },
+      { auth, runContext }
+    ) => {
       const conversationId = isAgentLoopRunContext(runContext)
         ? runContext.conversation.id
         : null;
@@ -146,6 +151,11 @@ const handlers: ToolHandlers<typeof ACTIVATION_RECOMMENDATIONS_TOOLS_METADATA> =
         content,
         conversationId,
         activationPodId: activationPod?.id ?? null,
+        body: body ?? null,
+        steps: steps ?? null,
+        ctaLabel: ctaLabel ?? null,
+        sourceIcon: sourceIcon ?? null,
+        sourceLabel: sourceLabel ?? null,
       });
 
       return new Ok([
@@ -214,8 +224,20 @@ const handlers: ToolHandlers<typeof ACTIVATION_RECOMMENDATIONS_TOOLS_METADATA> =
       ]);
     },
 
-    list_recommendations: async (_params, { auth }) => {
-      const recs = await ActivationRecommendationResource.fetchByUser(auth);
+    list_recommendations: async (_params, { auth, runContext }) => {
+      const podSpaceId = isAgentLoopRunContext(runContext)
+        ? runContext.conversation.spaceId
+        : null;
+      const pod = podSpaceId
+        ? await SpaceResource.fetchById(auth, podSpaceId)
+        : null;
+      const activationPod = pod
+        ? await ActivationPodResource.fetchBySpace(auth, pod)
+        : null;
+
+      const recs = await ActivationRecommendationResource.fetchByUser(auth, {
+        activationPodModelId: activationPod?.id,
+      });
 
       if (recs.length === 0) {
         return new Ok([
@@ -244,6 +266,155 @@ const handlers: ToolHandlers<typeof ACTIVATION_RECOMMENDATIONS_TOOLS_METADATA> =
       ]);
     },
 
+    list_work_areas: async ({ podId, status }, { auth, runContext }) => {
+      const podSpaceId = isAgentLoopRunContext(runContext)
+        ? runContext.conversation.spaceId
+        : null;
+      const pod = podSpaceId
+        ? await SpaceResource.fetchById(auth, podSpaceId)
+        : null;
+      const activationPod = pod
+        ? await ActivationPodResource.fetchBySpace(auth, pod)
+        : null;
+
+      if (!pod || !activationPod) {
+        return new Err(
+          new MCPError(
+            "Work areas are only available inside an Activation Pod conversation."
+          )
+        );
+      }
+      if (pod.sId !== podId) {
+        return new Err(
+          new MCPError(
+            "podId must match the current Activation Pod conversation."
+          )
+        );
+      }
+      if (!auth.can("admin", pod)) {
+        return new Err(
+          new MCPError("Not authorized to manage work areas for this pod.")
+        );
+      }
+
+      const rows = await ActivationWorkAreaResource.listByActivationPods(auth, {
+        activationPods: [activationPod],
+        status,
+      });
+
+      if (rows.length === 0) {
+        return new Ok([
+          {
+            type: "text" as const,
+            text: "No work areas found.",
+          },
+        ]);
+      }
+
+      const lines = rows.map((r, i) => {
+        const workArea = r.toJSON();
+        return `${i + 1}. [${workArea.status}] ${workArea.sId} — "${workArea.title}": ${workArea.description}`;
+      });
+
+      return new Ok([
+        {
+          type: "text" as const,
+          text: `Work areas (${rows.length}):\n${lines.join("\n")}`,
+        },
+      ]);
+    },
+
+    create_work_areas: async ({ workAreas }, { auth, runContext }) => {
+      const podSpaceId = isAgentLoopRunContext(runContext)
+        ? runContext.conversation.spaceId
+        : null;
+      const pod = podSpaceId
+        ? await SpaceResource.fetchById(auth, podSpaceId)
+        : null;
+      const activationPod = pod
+        ? await ActivationPodResource.fetchBySpace(auth, pod)
+        : null;
+
+      if (!pod || !activationPod) {
+        return new Err(
+          new MCPError(
+            "Work areas can only be created inside an Activation Pod conversation."
+          )
+        );
+      }
+      if (!auth.can("admin", pod)) {
+        return new Err(
+          new MCPError("Not authorized to manage work areas for this pod.")
+        );
+      }
+
+      const created = await concurrentExecutor(
+        workAreas,
+        (item) =>
+          ActivationWorkAreaResource.makeNew(auth, {
+            title: item.title,
+            description: item.description,
+            podId: activationPod.id,
+          }),
+        { concurrency: 8 }
+      );
+
+      const lines = created.map(
+        (r) => `${r.sId} — "${r.title}" (status: suggested)`
+      );
+
+      return new Ok([
+        {
+          type: "text" as const,
+          text: `Created ${created.length} work areas:\n${lines.join("\n")}`,
+        },
+      ]);
+    },
+
+    update_work_area: async (
+      { workAreaId, status, title, description },
+      { auth }
+    ) => {
+      const row = await ActivationWorkAreaResource.fetchById(auth, workAreaId);
+
+      // fetchById only scopes to the workspace. Return the same not-found
+      // error for missing and unauthorized rows so we don't leak existence.
+      const [activationPod] = row
+        ? await ActivationPodResource.fetchByModelIds(auth, [row.podId])
+        : [];
+      const [space] = activationPod
+        ? await SpaceResource.fetchByModelIds(auth, [activationPod.spaceId])
+        : [];
+      if (!row || !space || !auth.can("admin", space)) {
+        return new Err(new MCPError("Work area not found."));
+      }
+
+      const updateRes = await row.updateFields({
+        status,
+        title,
+        description,
+      });
+
+      if (updateRes.isErr()) {
+        return new Err(
+          new MCPError(`Failed to update work area: ${updateRes.error.message}`)
+        );
+      }
+
+      const parts: string[] = [`Work area ${workAreaId} updated.`];
+      if (status) {
+        parts.push(`Status: ${status}.`);
+      }
+      if (title) {
+        parts.push(`Title updated.`);
+      }
+      if (description) {
+        parts.push(`Description updated.`);
+      }
+
+      return new Ok([{ type: "text" as const, text: parts.join(" ") }]);
+    },
+
     get_tool_execution_modes: async (
       { executionModes: executionModeFilter },
       { auth, runContext }
@@ -263,7 +434,7 @@ const handlers: ToolHandlers<typeof ACTIVATION_RECOMMENDATIONS_TOOLS_METADATA> =
         await MCPServerViewResource.listBySpaceIdsEnsuringAutoViews(
           auth,
           spaceIds,
-          { includeGlobalSpace: true, includeHeavyAttributes: ["cachedTools"] }
+          { mode: "configuration", includeGlobalSpace: true }
         );
 
       const connectedByType = await buildConnectedServerIdsByType(
@@ -277,7 +448,7 @@ const handlers: ToolHandlers<typeof ACTIVATION_RECOMMENDATIONS_TOOLS_METADATA> =
         const serverName = view.getDisplayName();
         const serverConnected = isServerConnected(view, connectedByType);
 
-        for (const toolMeta of view.getToolPermissions) {
+        for (const toolMeta of view.getToolPermissions()) {
           const executionMode = await resolveToolExecutionMode(auth, {
             view,
             toolName: toolMeta.toolName,

@@ -32,13 +32,13 @@ app.delete(
       return apiError(ctx, {
         status_code: 400,
         api_error: {
-          type: "invalid_request_error",
+          type: "project_space_required",
           message:
             "Only project spaces support project context knowledge removal.",
         },
       });
     }
-    if (!space.canWrite(auth)) {
+    if (!auth.can("write", space)) {
       return apiError(ctx, {
         status_code: 403,
         api_error: {

@@ -25,14 +25,13 @@ import {
   getInternalId,
 } from "@connectors/connectors/google_drive/temporal/utils";
 import { dataSourceConfigFromConnector } from "@connectors/lib/api/data_source_config";
-// biome-ignore lint/suspicious/noImportCycles: ignored using `--suppress`
+// oxlint-disable-next-line import/no-cycle -- ignored using `--suppress`
 import { throwOnError } from "@connectors/lib/cli";
 import {
   GoogleDriveConfigModel,
   GoogleDriveFilesModel,
   GoogleDriveFoldersModel,
 } from "@connectors/lib/models/google_drive";
-import { terminateWorkflow } from "@connectors/lib/temporal";
 import { default as topLogger } from "@connectors/logger/logger";
 import { ConnectorResource } from "@connectors/resources/connector_resource";
 import { ConnectorModel } from "@connectors/resources/storage/models/connector_model";
@@ -41,10 +40,7 @@ import type {
   CheckFileGenericResponseType,
   GoogleDriveCommandType,
 } from "@connectors/types";
-import {
-  FILE_ATTRIBUTES_TO_FETCH,
-  googleDriveIncrementalSyncWorkflowId,
-} from "@connectors/types";
+import { FILE_ATTRIBUTES_TO_FETCH } from "@connectors/types";
 import { isString } from "@connectors/types/shared/utils/general";
 import type { drive_v3 } from "googleapis";
 import type { GaxiosResponse } from "googleapis-common";
@@ -324,8 +320,6 @@ export const google_drive = async ({
         },
       });
       for (const connector of connectors) {
-        const workflowId = googleDriveIncrementalSyncWorkflowId(connector.id);
-        await terminateWorkflow(workflowId);
         await throwOnError(
           launchGoogleDriveIncrementalSyncWorkflow(connector.id)
         );
@@ -480,7 +474,7 @@ export const google_drive = async ({
 
           if (res.status !== 200 || !res.data.files) {
             logger.warn(
-              { folderId, status: res.status },
+              { folderId, statusCode: res.status },
               "Error listing files in folder"
             );
             break;

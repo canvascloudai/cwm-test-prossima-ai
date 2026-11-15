@@ -1,6 +1,7 @@
 import type { TriggerType } from "@app/types/assistant/triggers";
 import {
   FullTriggerSchema,
+  TRIGGER_EXECUTION_MODES,
   TriggerSchema,
 } from "@app/types/assistant/triggers";
 import { z } from "zod";
@@ -27,18 +28,25 @@ export type GetTriggersResponseBody = z.infer<
   typeof GetTriggersResponseBodySchema
 >;
 
-export const DeleteTriggersRequestBodySchema = z.object({
-  triggerIds: z.array(z.string()),
-});
-export type DeleteTriggersRequestBody = z.infer<
-  typeof DeleteTriggersRequestBodySchema
->;
-
 export const PatchTriggersRequestBodySchema = z.object({
   triggers: z.array(z.object({ sId: z.string() }).and(TriggerSchema)),
 });
 export type PatchTriggersRequestBody = z.infer<
   typeof PatchTriggersRequestBodySchema
+>;
+
+export const PatchTriggerStatusRequestBodySchema = z.object({
+  status: z.enum(["enabled", "disabled"]),
+});
+export type PatchTriggerStatusRequestBody = z.infer<
+  typeof PatchTriggerStatusRequestBodySchema
+>;
+
+export const PatchTriggerExecutionModeRequestBodySchema = z.object({
+  executionMode: z.enum(TRIGGER_EXECUTION_MODES),
+});
+export type PatchTriggerExecutionModeRequestBody = z.infer<
+  typeof PatchTriggerExecutionModeRequestBodySchema
 >;
 
 export const PostTriggersRequestBodySchema = z.object({

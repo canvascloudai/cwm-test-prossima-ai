@@ -1,13 +1,14 @@
 import { useSendNotification } from "@app/hooks/useNotification";
 import { clientFetch } from "@app/lib/egress/client";
-import { MODEL_PROVIDER_IDS } from "@app/types/assistant/models/providers";
-import type { ModelProviderIdType } from "@app/types/assistant/models/types";
+import { WHITELISTABLE_MODEL_MAKER_IDS } from "@app/types/assistant/models/providers";
+import type { WhitelistableModelMakerIdType } from "@app/types/assistant/models/types";
+import type { ProvidersSelection } from "@app/types/provider_selection";
 import {
   ALL_PROVIDERS_SELECTED,
   NO_PROVIDERS_SELECTED,
-  type ProvidersSelection,
 } from "@app/types/provider_selection";
 import type { LightWorkspaceType, WorkspaceType } from "@app/types/user";
+import { useLingui } from "@lingui/react/macro";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 export function useProvidersSelection(
@@ -15,12 +16,13 @@ export function useProvidersSelection(
   owner: LightWorkspaceType,
   mutateWorkspace: () => Promise<unknown>
 ) {
+  const { t } = useLingui();
   const [providersSelection, setProvidersSelection] =
     useState<ProvidersSelection>(ALL_PROVIDERS_SELECTED);
   const sendNotifications = useSendNotification();
 
-  const enabledProviders: Readonly<ModelProviderIdType[]> =
-    workspace?.whiteListedProviders ?? MODEL_PROVIDER_IDS;
+  const enabledProviders: Readonly<WhitelistableModelMakerIdType[]> =
+    workspace?.whiteListedProviders ?? WHITELISTABLE_MODEL_MAKER_IDS;
 
   const initialProvidersSelection = useMemo(
     () =>
@@ -46,7 +48,7 @@ export function useProvidersSelection(
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            whiteListedProviders: MODEL_PROVIDER_IDS.filter(
+            whiteListedProviders: WHITELISTABLE_MODEL_MAKER_IDS.filter(
               (key) => newSelection[key]
             ),
             defaultEmbeddingProvider:
@@ -60,8 +62,8 @@ export function useProvidersSelection(
 
         sendNotifications({
           type: "success",
-          title: "Providers Updated",
-          description: "The list of providers has been successfully updated.",
+          title: t`Providers updated`,
+          description: t`The list of providers has been successfully updated.`,
         });
 
         await mutateWorkspace();
@@ -69,8 +71,8 @@ export function useProvidersSelection(
         setProvidersSelection(previousSelection);
         sendNotifications({
           type: "error",
-          title: "Update Failed",
-          description: "An unexpected error occurred while updating providers.",
+          title: t`Update failed`,
+          description: t`An unexpected error occurred while updating providers.`,
         });
       }
     },
@@ -79,29 +81,32 @@ export function useProvidersSelection(
       workspace?.defaultEmbeddingProvider,
       mutateWorkspace,
       sendNotifications,
+      t,
     ]
   );
 
   const toggleProvider = useCallback(
-    async (provider: ModelProviderIdType) => {
+    async (provider: WhitelistableModelMakerIdType) => {
       const newSelection = {
         ...providersSelection,
         [provider]: !providersSelection[provider],
       };
 
-      if (MODEL_PROVIDER_IDS.filter((key) => newSelection[key]).length === 0) {
+      if (
+        WHITELISTABLE_MODEL_MAKER_IDS.filter((key) => newSelection[key])
+          .length === 0
+      ) {
         sendNotifications({
           type: "error",
-          title: "One provider required",
-          description:
-            "Please select at least one provider to continue with the update.",
+          title: t`One provider required`,
+          description: t`Select at least one provider to continue with the update.`,
         });
         return;
       }
 
       await saveProviders(newSelection, providersSelection);
     },
-    [providersSelection, saveProviders, sendNotifications]
+    [providersSelection, saveProviders, sendNotifications, t]
   );
 
   const selectAllProviders = useCallback(async () => {

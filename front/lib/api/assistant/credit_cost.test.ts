@@ -1,13 +1,55 @@
-import { computeAgentMessageCredits } from "@app/lib/api/assistant/credit_cost";
 import {
-  awuFromMicroUsd,
+  computeAgentMessageCredits,
+  computeAndStoreAgentMessageCredits,
+} from "@app/lib/api/assistant/credit_cost";
+import { recordProgrammaticSpendLimitUsage } from "@app/lib/api/credits/programmatic_usage_limit";
+import { recordGroupSharedUsage } from "@app/lib/api/groups/group_shared_usage_limit";
+import {
+  recordFreeSeatLifetimeUsage,
+  recordUserSpendLimitUsage,
+} from "@app/lib/api/users/spend_limit";
+import { Authenticator } from "@app/lib/auth";
+import { awuFromMicroUsd } from "@app/lib/metronome/constants";
+import {
   intelligenceAwuFromRunUsages,
   intelligenceAwuFromRunUsagesGroupedByRunKey,
   toolAwuFromActions,
 } from "@app/lib/metronome/events";
+import { ConversationResource } from "@app/lib/resources/conversation_resource";
 import type { RunUsageType } from "@app/lib/resources/run_resource";
+import { AgentConfigurationFactory } from "@app/tests/utils/AgentConfigurationFactory";
+import { ConversationFactory } from "@app/tests/utils/ConversationFactory";
+import { createResourceTest } from "@app/tests/utils/generic_resource_tests";
+import { MembershipFactory } from "@app/tests/utils/MembershipFactory";
+import { RunFactory } from "@app/tests/utils/RunFactory";
+import { UserFactory } from "@app/tests/utils/UserFactory";
 import type { UserMessageOrigin } from "@app/types/assistant/conversation";
-import { describe, expect, it } from "vitest";
+import type { MembershipSeatType } from "@app/types/memberships";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("@app/lib/api/users/spend_limit", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@app/lib/api/users/spend_limit")>()),
+  recordFreeSeatLifetimeUsage: vi.fn(),
+  recordUserSpendLimitUsage: vi.fn(),
+}));
+
+vi.mock(
+  "@app/lib/api/credits/programmatic_usage_limit",
+  async (importOriginal) => ({
+    ...(await importOriginal<
+      typeof import("@app/lib/api/credits/programmatic_usage_limit")
+    >()),
+    recordProgrammaticSpendLimitUsage: vi.fn(),
+  })
+);
+
+vi.mock("@app/lib/api/groups/group_shared_usage_limit", () => ({
+  recordGroupSharedUsage: vi.fn(),
+}));
+
+vi.mock("@app/lib/api/credits/auto_seat_upgrade", () => ({
+  maybeProactivelyAutoUpgradeSeatOnCapReached: vi.fn(),
+}));
 
 const TEST_CONTEXT_ORIGIN: UserMessageOrigin = "api";
 
@@ -16,6 +58,7 @@ function usage(
 ): RunUsageType & { runKey: string | null } {
   return {
     completionTokens: 0,
+    reasoningTokens: null,
     promptTokens: 0,
     cachedTokens: 0,
     cacheCreationTokens: 0,
@@ -124,8 +167,13 @@ describe("toolAwuFromActions", () => {
           {
             toolName: "websearch",
             internalMCPServerName: "web_search_&_browse",
+            status: "succeeded",
           }, // basic = 1
-          { toolName: "semantic_search", internalMCPServerName: "search" }, // advanced = 3
+          {
+            toolName: "semantic_search",
+            internalMCPServerName: "search",
+            status: "succeeded",
+          }, // advanced = 3
         ],
         TEST_CONTEXT_ORIGIN
       )
@@ -135,7 +183,13 @@ describe("toolAwuFromActions", () => {
   it("treats unknown / external servers as advanced (3)", () => {
     expect(
       toolAwuFromActions(
-        [{ toolName: "custom_tool", internalMCPServerName: null }],
+        [
+          {
+            toolName: "custom_tool",
+            internalMCPServerName: null,
+            status: "succeeded",
+          },
+        ],
         TEST_CONTEXT_ORIGIN
       )
     ).toBe(3);
@@ -145,13 +199,70 @@ describe("toolAwuFromActions", () => {
     // agent_memory has toolCategory "basic" + freeUsage true — contributes 0.
     expect(
       toolAwuFromActions(
-        [{ toolName: "retrieve", internalMCPServerName: "agent_memory" }],
+        [
+          {
+            toolName: "retrieve",
+            internalMCPServerName: "agent_memory",
+            status: "succeeded",
+          },
+        ],
         TEST_CONTEXT_ORIGIN
       )
     ).toBe(0);
     expect(
       toolAwuFromActions(
-        [{ toolName: "record_entries", internalMCPServerName: "agent_memory" }],
+        [
+          {
+            toolName: "record_entries",
+            internalMCPServerName: "agent_memory",
+            status: "succeeded",
+          },
+        ],
+        TEST_CONTEXT_ORIGIN
+      )
+    ).toBe(0);
+  });
+
+  it("charges for a tool that ran and failed on its own terms", () => {
+    expect(
+      toolAwuFromActions(
+        [
+          {
+            toolName: "semantic_search",
+            internalMCPServerName: "search",
+            status: "errored",
+          },
+        ],
+        TEST_CONTEXT_ORIGIN
+      )
+    ).toBe(3);
+  });
+
+  it("does not charge for a denied tool, which never reached the tool", () => {
+    expect(
+      toolAwuFromActions(
+        [
+          {
+            toolName: "semantic_search",
+            internalMCPServerName: "search",
+            status: "denied",
+          },
+        ],
+        TEST_CONTEXT_ORIGIN
+      )
+    ).toBe(0);
+  });
+
+  it("does not charge for a tool still awaiting approval", () => {
+    expect(
+      toolAwuFromActions(
+        [
+          {
+            toolName: "semantic_search",
+            internalMCPServerName: "search",
+            status: "blocked_validation_required",
+          },
+        ],
         TEST_CONTEXT_ORIGIN
       )
     ).toBe(0);
@@ -174,7 +285,7 @@ describe("computeAgentMessageCredits", () => {
     expect(credits).toBe(4);
   });
 
-  it("ignores non-final actions", () => {
+  it("ignores actions that have not run yet", () => {
     const credits = computeAgentMessageCredits({
       runUsages: [],
       actions: [
@@ -187,6 +298,36 @@ describe("computeAgentMessageCredits", () => {
       contextOrigin: TEST_CONTEXT_ORIGIN,
     });
     expect(credits).toBeNull();
+  });
+
+  it("ignores denied actions, which the user rejected before they ran", () => {
+    const credits = computeAgentMessageCredits({
+      runUsages: [],
+      actions: [
+        {
+          toolName: "semantic_search",
+          internalMCPServerName: "search",
+          status: "denied",
+        },
+      ],
+      contextOrigin: TEST_CONTEXT_ORIGIN,
+    });
+    expect(credits).toBeNull();
+  });
+
+  it("bills the intelligence spent emitting a call the user then denied", () => {
+    const credits = computeAgentMessageCredits({
+      runUsages: [usage({ costMicroUsd: 8500 })], // 1 intelligence credit
+      actions: [
+        {
+          toolName: "semantic_search",
+          internalMCPServerName: "search",
+          status: "denied",
+        },
+      ], // no tool credits
+      contextOrigin: TEST_CONTEXT_ORIGIN,
+    });
+    expect(credits).toBe(1);
   });
 
   it("returns null when there is no billable usage", () => {
@@ -222,5 +363,167 @@ describe("computeAgentMessageCredits", () => {
         contextOrigin: "agent_sidekick",
       })
     ).toBeNull();
+  });
+
+  it("costs 0 for the Activation Pod nudge, LLM and tools alike", () => {
+    const credits = computeAgentMessageCredits({
+      runUsages: [usage({ costMicroUsd: 8500 })], // would be 1 intelligence credit
+      actions: [
+        {
+          toolName: "semantic_search",
+          internalMCPServerName: "search",
+          status: "succeeded",
+        },
+      ], // would be 3 tool credits
+      contextOrigin: "system_activation",
+    });
+    expect(credits).toBe(0);
+  });
+});
+
+describe("computeAndStoreAgentMessageCredits", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  async function finalizeMessage({
+    origin,
+    authorless = false,
+    authMethod = null,
+  }: {
+    origin: UserMessageOrigin;
+    authorless?: boolean;
+    authMethod?: string | null;
+  }) {
+    const { authenticator: auth, workspace } = await createResourceTest({});
+    const agentConfig = await AgentConfigurationFactory.createTestAgent(auth);
+    const createdConversation = await ConversationFactory.create(auth, {
+      agentConfigurationId: agentConfig.sId,
+      messagesCreatedAt: [],
+    });
+    const conversation = await ConversationResource.fetchById(
+      auth,
+      createdConversation.sId
+    );
+    if (!conversation) {
+      throw new Error("Just-created conversation not found.");
+    }
+    const { messageRow: userMessageRow } =
+      await ConversationFactory.createUserMessage({
+        auth,
+        workspace,
+        conversation,
+        content: "Hello",
+        origin,
+        authorless,
+        authMethod,
+      });
+    const { run } = await RunFactory.createWithUsage(auth);
+    const { agentMessage } = await ConversationFactory.createAgentMessage(
+      auth,
+      {
+        workspace,
+        conversation,
+        agentConfig,
+        parentMessageModelId: userMessageRow.id,
+        rank: 1,
+        runIds: [run.udayRunId],
+      }
+    );
+    await ConversationFactory.setAgentMessageStatus({
+      workspace,
+      agentMessageModelId: agentMessage.agentMessageId,
+      status: "succeeded",
+    });
+
+    const costCredits = await computeAndStoreAgentMessageCredits(auth, {
+      agentMessageId: agentMessage.sId,
+    });
+    expect(costCredits).toBeGreaterThan(0);
+  }
+
+  it("records a member's Slack workflow usage against the programmatic counter only", async () => {
+    await finalizeMessage({ origin: "slack_workflow" });
+
+    expect(recordProgrammaticSpendLimitUsage).toHaveBeenCalledTimes(1);
+    expect(recordUserSpendLimitUsage).not.toHaveBeenCalled();
+    expect(recordFreeSeatLifetimeUsage).not.toHaveBeenCalled();
+  });
+
+  it("records a member's Slack usage against their own counter only", async () => {
+    await finalizeMessage({ origin: "slack" });
+
+    expect(recordUserSpendLimitUsage).toHaveBeenCalledTimes(1);
+    expect(recordProgrammaticSpendLimitUsage).not.toHaveBeenCalled();
+  });
+
+  it("records Slack usage the connector couldn't attribute to a member against the programmatic counter", async () => {
+    await finalizeMessage({
+      origin: "slack",
+      authorless: true,
+      authMethod: "system_api_key",
+    });
+
+    expect(recordProgrammaticSpendLimitUsage).toHaveBeenCalledTimes(1);
+    expect(recordUserSpendLimitUsage).not.toHaveBeenCalled();
+  });
+});
+
+async function finalizeMessageOfMember(seatType: MembershipSeatType) {
+  const { authenticator: adminAuth, workspace } = await createResourceTest({
+    role: "admin",
+    plan: "creditPriced",
+  });
+  const member = await UserFactory.basic();
+  await MembershipFactory.associate(workspace, member, {
+    role: "user",
+    seatType,
+  });
+  const auth = await Authenticator.fromUserIdAndWorkspaceId(
+    member.sId,
+    workspace.sId
+  );
+
+  const agentConfig = await AgentConfigurationFactory.createTestAgent(
+    adminAuth,
+    { name: "Test Agent", description: "Test Agent" }
+  );
+  const conversation = await ConversationFactory.create(auth, {
+    agentConfigurationId: agentConfig.sId,
+    messagesCreatedAt: [],
+  });
+  const { run } = await RunFactory.createWithUsage(auth);
+  const { agentMessage } = await ConversationFactory.createAgentMessage(auth, {
+    workspace,
+    conversation,
+    agentConfig,
+    runIds: [run.udayRunId],
+  });
+
+  const costCredits = await computeAndStoreAgentMessageCredits(auth, {
+    agentMessageId: agentMessage.sId,
+  });
+  return { member, agentMessageId: agentMessage.sId, costCredits };
+}
+
+describe("computeAndStoreAgentMessageCredits shared usage limit recording", () => {
+  it("records a paid seat's usage to its shared usage limit group", async () => {
+    const { member, agentMessageId, costCredits } =
+      await finalizeMessageOfMember("workspace");
+
+    expect(costCredits).toBeGreaterThan(0);
+    expect(recordGroupSharedUsage).toHaveBeenCalledWith(expect.anything(), {
+      user: expect.objectContaining({ sId: member.sId }),
+      agentMessageId,
+      incrementBy: costCredits,
+    });
+  });
+
+  it("does not record a free seat's usage to any group", async () => {
+    const { costCredits } = await finalizeMessageOfMember("free");
+
+    expect(costCredits).toBeGreaterThan(0);
+    expect(recordFreeSeatLifetimeUsage).toHaveBeenCalled();
+    expect(recordGroupSharedUsage).not.toHaveBeenCalled();
   });
 });

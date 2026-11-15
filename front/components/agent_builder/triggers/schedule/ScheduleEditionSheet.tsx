@@ -1,18 +1,18 @@
-import type { AgentBuilderScheduleTriggerType } from "@app/components/agent_builder/AgentBuilderFormContext";
+import type { AgentBuilderScheduleTriggerType } from "@app/components/agent_builder/agentBuilderFormSchema";
 import { ScheduleEditionScheduler } from "@app/components/agent_builder/triggers/schedule/ScheduleEditionScheduler";
 import { TriggerPodSelector } from "@app/components/agent_builder/triggers/TriggerPodSelector";
+import { TriggerPoolSelector } from "@app/components/agent_builder/triggers/TriggerPoolSelector";
+import { TriggerStatusToggle } from "@app/components/agent_builder/triggers/TriggerStatusToggle";
 import type { TriggerViewsSheetFormValues } from "@app/components/agent_builder/triggers/triggerViewsSheetFormSchema";
 import type { LightWorkspaceType } from "@app/types/user";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   ContentMessage,
   Input,
   Label,
   Separator,
-  SliderToggle,
   TextArea,
 } from "@uday-tt/sparkle";
-// biome-ignore lint/correctness/noUnusedImports: ignored using `--suppress`
-import React from "react";
 import { useController, useFormContext } from "react-hook-form";
 
 interface ScheduleEditionNameInputProps {
@@ -20,6 +20,7 @@ interface ScheduleEditionNameInputProps {
 }
 
 function ScheduleEditionNameInput({ isEditor }: ScheduleEditionNameInputProps) {
+  const { t } = useLingui();
   const { control } = useFormContext<TriggerViewsSheetFormValues>();
   const {
     field,
@@ -28,45 +29,18 @@ function ScheduleEditionNameInput({ isEditor }: ScheduleEditionNameInputProps) {
 
   return (
     <div className="flex-1 space-y-1">
-      <Label htmlFor="trigger-name">Name</Label>
+      <Label htmlFor="trigger-name">
+        <Trans>Name</Trans>
+      </Label>
       <Input
         id="trigger-name"
-        placeholder="Enter trigger name"
+        placeholder={t`Enter trigger name`}
         disabled={!isEditor}
         {...field}
         isError={!!error}
         message={error?.message}
         messageStatus="error"
       />
-    </div>
-  );
-}
-
-interface ScheduleEditionStatusToggleProps {
-  isEditor: boolean;
-}
-
-function ScheduleEditionStatusToggle({
-  isEditor,
-}: ScheduleEditionStatusToggleProps) {
-  const { control } = useFormContext<TriggerViewsSheetFormValues>();
-  const {
-    field: { value: status, onChange: setStatus },
-  } = useController({ control, name: "schedule.status" });
-
-  const isEnabled = status === "enabled";
-
-  return (
-    <div className="space-y-1">
-      <Label>Status</Label>
-      <div className="flex flex-row items-center gap-2">
-        <span className="w-16">{isEnabled ? "Enabled" : "Disabled"}</span>
-        <SliderToggle
-          disabled={!isEditor}
-          selected={isEnabled}
-          onClick={() => setStatus(isEnabled ? "disabled" : "enabled")}
-        />
-      </div>
     </div>
   );
 }
@@ -83,9 +57,11 @@ function ScheduleEditionMessageInput({
 
   return (
     <div className="space-y-1">
-      <Label htmlFor="schedule-custom-prompt">Message (optional)</Label>
+      <Label htmlFor="schedule-custom-prompt">
+        <Trans>Message (optional)</Trans>
+      </Label>
       <p className="text-sm text-muted-foreground">
-        Message for the agent when the trigger runs.
+        <Trans>Message for the agent when the trigger runs.</Trans>
       </p>
       <TextArea
         id="schedule-custom-prompt"
@@ -111,9 +87,11 @@ function ScheduleEditionPodSelector({
 
   return (
     <div className="space-y-1">
-      <Label>Where to create this conversation? (optional) </Label>
+      <Label>
+        <Trans>Where to create this conversation? (optional)</Trans>
+      </Label>
       <p className="text-sm text-muted-foreground">
-        Run this trigger's conversation inside a Pod instead.
+        <Trans>Run this trigger's conversation inside a Pod instead.</Trans>
       </p>
       <TriggerPodSelector
         owner={owner}
@@ -136,26 +114,33 @@ export function ScheduleEditionSheetContent({
   trigger,
   isEditor,
 }: ScheduleEditionSheetContentProps) {
+  const { t } = useLingui();
+  const editorName = trigger?.editorName ?? t`another user`;
+
   return (
     <>
       {trigger && !isEditor && (
         <ContentMessage variant="info">
-          You cannot edit this schedule. It is managed by{" "}
-          <span className="font-semibold">
-            {trigger.editorName ?? "another user"}
-          </span>
-          .
+          <Trans>
+            You cannot edit this schedule. It is managed by{" "}
+            <span className="font-semibold">{editorName}</span>.
+          </Trans>
         </ContentMessage>
       )}
       <div className="space-y-8">
         {" "}
         <div className="flex flex-row items-center justify-between gap-4">
           <ScheduleEditionNameInput isEditor={isEditor} />
-          <ScheduleEditionStatusToggle isEditor={isEditor} />
+          <TriggerStatusToggle name="schedule.status" isEditor={isEditor} />
         </div>
         <ScheduleEditionScheduler isEditor={isEditor} owner={owner} />
         <Separator />
         <ScheduleEditionMessageInput isEditor={isEditor} />
+        <TriggerPoolSelector
+          name="schedule.executionMode"
+          currentExecutionMode={trigger?.executionMode ?? null}
+          isEditor={isEditor}
+        />
         <Separator />
         <ScheduleEditionPodSelector isEditor={isEditor} owner={owner} />
       </div>

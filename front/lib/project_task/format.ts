@@ -1,18 +1,13 @@
 /**
  * Serialization and parsing for pod task references in plain text / markdown.
  *
- * Canonical format: `:pod_task[label]{sId=projectTaskSid}`
+ * Canonical format: `:pod_task[label]{sId=projectTaskId}`
  * Legacy `:project_task[...]` and `:todo[...]` are still parsed for backwards
  * compatibility with existing content.
  */
 
 export const PROJECT_TASK_DIRECTIVE_REGEX =
   /(?::pod_task|:project_task|:todo)\[([^\]]+)]\{sId=([^}]+?)}/g;
-
-export const PROJECT_TASK_DIRECTIVE_REGEX_BEGINNING = new RegExp(
-  "^" + PROJECT_TASK_DIRECTIVE_REGEX.source,
-  PROJECT_TASK_DIRECTIVE_REGEX.flags
-);
 
 export function serializeProjectTaskDirective(mention: {
   label: string;

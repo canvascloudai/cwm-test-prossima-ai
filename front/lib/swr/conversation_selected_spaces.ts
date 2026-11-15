@@ -1,4 +1,4 @@
-import { useSendNotification } from "@app/hooks/useNotification";
+import { useSendApiErrorNotification } from "@app/hooks/useNotification";
 import { clientFetch } from "@app/lib/egress/client";
 import {
   emptyArray,
@@ -12,6 +12,7 @@ import type {
 } from "@app/types/assistant/conversation";
 import { SPACE_KINDS } from "@app/types/space";
 import type { LightWorkspaceType } from "@app/types/user";
+import { useLingui } from "@lingui/react/macro";
 import { useCallback, useMemo } from "react";
 import type { Fetcher } from "swr";
 import { z } from "zod";
@@ -27,7 +28,6 @@ const ConversationSelectedSpacesResponseSchema = z.object({
       groupIds: z.array(z.string()),
       isRestricted: z.boolean(),
       kind: z.enum(SPACE_KINDS),
-      managementMode: z.enum(["manual", "group"]),
       name: z.string(),
       sId: z.string(),
       selected: z.boolean(),
@@ -85,7 +85,8 @@ export function useAddConversationSelectedSpaces({
   conversationId: string | null;
   owner: LightWorkspaceType;
 }) {
-  const sendNotification = useSendNotification();
+  const { t } = useLingui();
+  const sendApiErrorNotification = useSendApiErrorNotification();
 
   return useCallback(
     async (
@@ -108,10 +109,9 @@ export function useAddConversationSelectedSpaces({
 
       if (!response.ok) {
         const errorData = await getErrorFromResponse(response);
-        sendNotification({
-          type: "error",
-          title: "Could not select Spaces",
-          description: errorData.message,
+        sendApiErrorNotification({
+          title: t`Could not select spaces`,
+          error: errorData,
         });
         return null;
       }
@@ -120,6 +120,6 @@ export function useAddConversationSelectedSpaces({
         await response.json()
       );
     },
-    [conversationId, owner.sId, sendNotification]
+    [conversationId, owner.sId, sendApiErrorNotification, t]
   );
 }

@@ -4,14 +4,17 @@ import { getCompletionDuration } from "@app/lib/api/assistant/messages";
 import { resolvedModelFromAgentMessageRow } from "@app/lib/api/assistant/models";
 import { publishConversationRelatedEvent } from "@app/lib/api/assistant/streaming/events";
 import type { AgentMessageEvents } from "@app/lib/api/assistant/streaming/types";
-import { TERMINAL_AGENT_MESSAGE_EVENT_TYPES } from "@app/lib/api/assistant/streaming/types";
+import { finalizeAgentMessagesWithoutWorkflow } from "@app/lib/api/cancel";
 import type { Authenticator, AuthenticatorType } from "@app/lib/auth";
 import { Authenticator as AuthenticatorClass } from "@app/lib/auth";
+import { CREDIT_SPEND_CHECKPOINT_THRESHOLD_AWU_CREDITS } from "@app/lib/constants/credits";
 import {
   AgentMessageContentParser,
   getDelimitersConfiguration,
 } from "@app/lib/llms/agent_message_content_parser";
+import type { UserBlockedReason } from "@app/lib/metronome/user_block";
 import { AgentMessageModel } from "@app/lib/models/agent/conversation";
+import { notifyManualActionRequired } from "@app/lib/notifications/triggers/manual-action-required";
 import { AgentStepContentResource } from "@app/lib/resources/agent_step_content_resource";
 import { ConversationResource } from "@app/lib/resources/conversation_resource";
 import logger from "@app/logger/logger";
@@ -20,12 +23,15 @@ import {
   globalCoalescer,
 } from "@app/temporal/agent_loop/lib/event_coalescer";
 import type {
+  GenericErrorContent,
   LightAgentConfigurationType,
   ToolErrorEvent,
 } from "@app/types/assistant/agent";
+import { TERMINAL_AGENT_MESSAGE_EVENT_TYPES } from "@app/types/assistant/agent_message_events";
 import type { AgentLoopArgs } from "@app/types/assistant/agent_run";
 import {
-  getAgentLoopData,
+  getAgentLoopRuntimeData,
+  isAgentLoopConfigNotFoundError,
   isAgentLoopDataSoftDeleteError,
 } from "@app/types/assistant/agent_run";
 import type {
@@ -33,14 +39,11 @@ import type {
   AgentMessageType,
   ConversationWithoutContentType,
 } from "@app/types/assistant/conversation";
+import type { ModelId } from "@app/types/shared/model_id";
 import { assertNever } from "@app/types/shared/utils/assert_never";
 import maxBy from "lodash/maxBy";
-import {
-  fn,
-  type InferAttributes,
-  literal,
-  type WhereOptions,
-} from "sequelize";
+import type { InferAttributes, WhereOptions } from "sequelize";
+import { fn, literal } from "sequelize";
 
 const SUB_AGENT_FLUSH_INTERVAL_MS = 2 * DEFAULT_EVENT_FLUSH_INTERVAL_MS;
 // Conversations that are more than one level deep will seldom be viewed in real-time.
@@ -77,12 +80,9 @@ export async function updateAgentMessageDBAndMemory(
         agentMessage: AgentMessageType;
         update:
           | {
-              type: "runIds";
-              runIds: string[];
-            }
-          | {
-              type: "modelInteractionDurationMs";
-              modelInteractionDurationMs: number;
+              type: "usageMetadata";
+              runIds?: string[];
+              modelInteractionDurationMs?: number;
             }
           | {
               type: "prunedContext";
@@ -136,43 +136,44 @@ export async function updateAgentMessageDBAndMemory(
   // Non-terminal metadata updates — no lock needed.
   const { update } = args;
   switch (update.type) {
-    case "modelInteractionDurationMs":
+    case "usageMetadata":
       {
-        const roundedModelInteractionDurationMs = Math.round(
-          update.modelInteractionDurationMs
-        );
-        // Note: we update the modelInteractionDurationMs directly in the database using a function to ensure
-        // an atomic update.
-        await AgentMessageModel.update(
-          {
-            modelInteractionDurationMs: literal(
-              `COALESCE("modelInteractionDurationMs", 0) + ${roundedModelInteractionDurationMs}`
-            ),
-          },
-          { where }
-        );
+        const roundedModelInteractionDurationMs =
+          update.modelInteractionDurationMs !== undefined
+            ? Math.round(update.modelInteractionDurationMs)
+            : null;
 
-        agentMessage.modelInteractionDurationMs =
-          (agentMessage.modelInteractionDurationMs ?? 0) +
-          roundedModelInteractionDurationMs;
-      }
-      break;
+        // Note: both fields are updated directly in the database using functions to ensure
+        // atomic updates, and in a single statement to avoid one commit per field.
+        const values = {
+          ...(roundedModelInteractionDurationMs !== null
+            ? {
+                modelInteractionDurationMs: literal(
+                  `COALESCE("modelInteractionDurationMs", 0) + ${roundedModelInteractionDurationMs}`
+                ),
+              }
+            : {}),
+          ...(update.runIds && update.runIds.length > 0
+            ? {
+                runIds: fn(
+                  "ARRAY",
+                  literal(
+                    `SELECT DISTINCT unnest(COALESCE("runIds", '{}') || ARRAY['${update.runIds.join("','")}']::text[])`
+                  )
+                ),
+              }
+            : {}),
+        };
 
-    case "runIds":
-      {
-        // Note: we update the runIds directly in the database using a function to ensure
-        // an atomic update.
-        await AgentMessageModel.update(
-          {
-            runIds: fn(
-              "ARRAY",
-              literal(
-                `SELECT DISTINCT unnest(COALESCE("runIds", '{}') || ARRAY['${update.runIds.join("','")}']::text[])`
-              )
-            ),
-          },
-          { where }
-        );
+        if (Object.keys(values).length > 0) {
+          await AgentMessageModel.update(values, { where });
+        }
+
+        if (roundedModelInteractionDurationMs !== null) {
+          agentMessage.modelInteractionDurationMs =
+            (agentMessage.modelInteractionDurationMs ?? 0) +
+            roundedModelInteractionDurationMs;
+        }
       }
       break;
 
@@ -237,25 +238,19 @@ export async function processEventForDatabase(
     modelInteractionDurationMs?: number;
   }
 ): Promise<boolean> {
-  // If we have a model interaction duration, store it.
-  if (modelInteractionDurationMs) {
+  // Store the model interaction duration and merge runIds from events that include them, in a
+  // single update. This ensures runIds are persisted incrementally as events are published.
+  const eventRunIds =
+    "runIds" in event && event.runIds && event.runIds.length > 0
+      ? event.runIds
+      : undefined;
+  if (modelInteractionDurationMs || eventRunIds) {
     await updateAgentMessageDBAndMemory(auth, {
       agentMessage,
       update: {
-        type: "modelInteractionDurationMs",
-        modelInteractionDurationMs,
-      },
-    });
-  }
-
-  // Merge runIds from events that include them. This ensures runIds are persisted
-  // incrementally as events are published.
-  if ("runIds" in event && event.runIds && event.runIds.length > 0) {
-    await updateAgentMessageDBAndMemory(auth, {
-      agentMessage,
-      update: {
-        type: "runIds",
-        runIds: event.runIds,
+        type: "usageMetadata",
+        modelInteractionDurationMs: modelInteractionDurationMs || undefined,
+        runIds: eventRunIds,
       },
     });
   }
@@ -501,7 +496,6 @@ async function withContentView(
     auth,
     {
       agentMessageIds: [agentMessage.agentMessageId],
-      latestVersionsOnly: true,
     }
   );
   const contents = stepContents.map((sc) => ({
@@ -522,6 +516,62 @@ async function withContentView(
 const DEFAULT_WORKFLOW_ERROR_MESSAGE =
   "An unexpected error occurred while generating the agent response. Please try again.";
 
+/**
+ * @cc [owner:philipperolet,label:backend] finalize-unavailable-loop
+ * Call only after the loop's conversation or message becomes unavailable; cancel its unfinished
+ * message before exiting, without publishing terminal events or starting another run.
+ */
+export async function finalizeUnavailableAgentLoop(
+  authType: AuthenticatorType,
+  agentLoopArgs: Pick<
+    AgentLoopArgs,
+    "conversationId" | "agentMessageId" | "agentMessageVersion"
+  >
+): Promise<void> {
+  const auth = await AuthenticatorClass.fromJsonWithRefrehedGroups(authType);
+  await ConversationResource.cancelUnavailableAgentMessage(auth, agentLoopArgs);
+}
+
+/**
+ * Stops the loop's agent message without its agent configuration or model, which can no longer be
+ * loaded (see `isAgentLoopConfigNotFoundError`): retrying would fail forever. Pending tokens are
+ * not flushed, as that requires the configuration.
+ */
+async function stopWithoutAgentConfiguration(
+  authType: AuthenticatorType,
+  agentLoopArgs: AgentLoopArgs,
+  status: "cancelled" | "interrupted"
+): Promise<void> {
+  const { conversationId, agentMessageId } = agentLoopArgs;
+  const auth = await AuthenticatorClass.fromJsonWithRefrehedGroups(authType);
+  const conversation = await ConversationResource.fetchById(
+    auth,
+    conversationId
+  );
+  if (!conversation) {
+    await finalizeUnavailableAgentLoop(authType, agentLoopArgs);
+    return;
+  }
+
+  await finalizeAgentMessagesWithoutWorkflow(auth, {
+    conversation,
+    messageIds: [agentMessageId],
+    status,
+  });
+  // As the regular cancelled event does (`processEventForDatabase`). An interrupt keeps the flag:
+  // promoted messages start a new loop.
+  if (status === "cancelled") {
+    await ConversationResource.setIsRunningAgentLoop(auth, {
+      conversation: conversation.toJSON(),
+      isRunningAgentLoop: false,
+    });
+  }
+  logger.info(
+    { conversationId, agentMessageId, messageStatus: status },
+    "Agent configuration or model unavailable, agent message stopped without them"
+  );
+}
+
 function toUserFriendlyMessage(error: {
   message: string;
   name: string;
@@ -538,20 +588,49 @@ function toUserFriendlyMessage(error: {
   return error.message;
 }
 
+// Returns the errored agent message's model id (already resolved here) so the caller can
+// attribute the failure without refetching the conversation, or null when the conversation is
+// gone.
 export async function notifyWorkflowError(
   authType: AuthenticatorType,
-  { conversationId, agentMessageId, agentMessageVersion }: AgentLoopArgs,
+  agentLoopArgs: AgentLoopArgs,
   error: { message: string; name: string }
-): Promise<void> {
+): Promise<ModelId | null> {
+  return notifyAgentMessageError(authType, agentLoopArgs, {
+    error: {
+      code: "workflow_error",
+      message: toUserFriendlyMessage(error),
+      metadata: {
+        category: "critical_failure",
+        errorTitle: "Agent response generation failed",
+        // Ensure errorName is a string (not an Error object or undefined)
+        errorName: error.name || "UnknownError",
+      },
+    },
+    step: 0, // Workflow-level error, not tied to a specific step
+  });
+}
+
+// Fails the agent message with `error`, stored at `step`, without loading its agent configuration.
+// Returns the agent message's model id, or null when the conversation is gone.
+export async function notifyAgentMessageError(
+  authType: AuthenticatorType,
+  { conversationId, agentMessageId, agentMessageVersion }: AgentLoopArgs,
+  { error, step }: { error: GenericErrorContent; step: number }
+): Promise<ModelId | null> {
   const auth = await AuthenticatorClass.fromJsonWithRefrehedGroups(authType);
 
-  // Use lighter fetchConversationWithoutContent
   const conversation = await ConversationResource.fetchById(
     auth,
     conversationId
   );
   if (!conversation) {
-    return;
+    await finalizeUnavailableAgentLoop(authType, {
+      conversationId,
+      agentMessageId,
+      agentMessageVersion,
+    });
+    return null;
   }
 
   // Fetch the agent message using the proper API function
@@ -576,17 +655,8 @@ export async function notifyWorkflowError(
     created: Date.now(),
     configurationId: messageRow.agentMessage.agentConfigurationId || "",
     messageId: agentMessageId,
-    error: {
-      code: "workflow_error",
-      message: toUserFriendlyMessage(error),
-      metadata: {
-        category: "critical_failure",
-        errorTitle: "Agent response generation failed",
-        // Ensure errorName is a string (not an Error object or undefined)
-        errorName: error.name || "UnknownError",
-      },
-    },
-    // Workflow errors occur outside of LLM execution, so use existing runIds from DB
+    error,
+    // These errors occur outside of LLM execution, so use existing runIds from DB
     runIds: messageRow.agentMessage.runIds ?? [],
   };
 
@@ -597,9 +667,9 @@ export async function notifyWorkflowError(
     completedTs: messageRow.agentMessage.completedAt?.getTime() ?? null,
     sId: messageRow.sId,
     type: "agent_message",
-    branchId: messageRow.getBranchId(),
     visibility: messageRow.visibility,
     version: messageRow.version,
+    branchId: null,
 
     status: messageRow.agentMessage.status,
     actions: [],
@@ -632,20 +702,32 @@ export async function notifyWorkflowError(
     event: errorEvent,
     agentMessage,
     conversation: conversation.toJSON(),
-    step: 0, // Workflow-level error, not tied to a specific step
+    step,
   });
+
+  return messageRow.agentMessage.id;
 }
 
 /**
  * Activity executed after a cancel signal
  */
+/**
+ * @cc [owner:philipperolet,label:error-handling;backend] cancel-without-agent-configuration
+ * When the loop's agent configuration or its model cannot be loaded
+ * (`isAgentLoopConfigNotFoundError`), `finalizeCancellation` MUST mark the agent message
+ * `cancelled` and return without throwing, as its activity retries without limit.
+ */
 export async function finalizeCancellation(
   authType: AuthenticatorType,
   agentLoopArgs: AgentLoopArgs
 ): Promise<void> {
-  const runAgentDataRes = await getAgentLoopData(authType, agentLoopArgs);
+  const runAgentDataRes = await getAgentLoopRuntimeData(
+    authType,
+    agentLoopArgs
+  );
   if (runAgentDataRes.isErr()) {
     if (isAgentLoopDataSoftDeleteError(runAgentDataRes.error)) {
+      await finalizeUnavailableAgentLoop(authType, agentLoopArgs);
       logger.info(
         {
           conversationId: agentLoopArgs.conversationId,
@@ -653,6 +735,10 @@ export async function finalizeCancellation(
         },
         "Message or conversation was deleted, exiting"
       );
+      return;
+    }
+    if (isAgentLoopConfigNotFoundError(runAgentDataRes.error)) {
+      await stopWithoutAgentConfiguration(authType, agentLoopArgs, "cancelled");
       return;
     }
     throw new Error(
@@ -706,19 +792,37 @@ export async function finalizeCancellation(
  * immediately. Unlike cancellation, pending queued messages are promoted and a new agent message
  * is created to continue processing them.
  */
+/**
+ * @cc [owner:philipperolet,label:error-handling;backend] interrupt-without-agent-configuration
+ * When the loop's agent configuration or its model cannot be loaded
+ * (`isAgentLoopConfigNotFoundError`), `finalizeInterruption` MUST mark the agent message
+ * `interrupted` and return without throwing, as its activity retries without limit.
+ */
 export async function finalizeInterruption(
   authType: AuthenticatorType,
   agentLoopArgs: AgentLoopArgs
 ): Promise<void> {
-  const runAgentDataRes = await getAgentLoopData(authType, agentLoopArgs);
+  const runAgentDataRes = await getAgentLoopRuntimeData(
+    authType,
+    agentLoopArgs
+  );
   if (runAgentDataRes.isErr()) {
     if (isAgentLoopDataSoftDeleteError(runAgentDataRes.error)) {
+      await finalizeUnavailableAgentLoop(authType, agentLoopArgs);
       logger.info(
         {
           conversationId: agentLoopArgs.conversationId,
           agentMessageId: agentLoopArgs.agentMessageId,
         },
         "Message or conversation was deleted, exiting"
+      );
+      return;
+    }
+    if (isAgentLoopConfigNotFoundError(runAgentDataRes.error)) {
+      await stopWithoutAgentConfiguration(
+        authType,
+        agentLoopArgs,
+        "interrupted"
       );
       return;
     }
@@ -738,7 +842,7 @@ export async function finalizeInterruption(
       {
         agentMessageId: agentMessage.sId,
         conversationId: conversation.sId,
-        status: agentMessage.status,
+        messageStatus: agentMessage.status,
       },
       "finalizeInterruption: message already finalized, skipping"
     );
@@ -794,9 +898,13 @@ export async function finalizeGracefulStop(
   authType: AuthenticatorType,
   agentLoopArgs: AgentLoopArgs
 ): Promise<void> {
-  const runAgentDataRes = await getAgentLoopData(authType, agentLoopArgs);
+  const runAgentDataRes = await getAgentLoopRuntimeData(
+    authType,
+    agentLoopArgs
+  );
   if (runAgentDataRes.isErr()) {
     if (isAgentLoopDataSoftDeleteError(runAgentDataRes.error)) {
+      await finalizeUnavailableAgentLoop(authType, agentLoopArgs);
       logger.info(
         {
           conversationId: agentLoopArgs.conversationId,
@@ -837,27 +945,58 @@ export async function finalizeGracefulStop(
   );
 }
 
-const CREDITS_EXHAUSTED_ERROR_TITLE = "Workspace out of credits";
+const CREDIT_STOP_ERROR_TITLES: Record<UserBlockedReason, string> = {
+  credits_exhausted: "Workspace out of credits",
+  user_cap_reached: "Personal usage cap reached",
+  group_shared_usage_limit_reached: "Shared usage limit reached",
+  no_seat: "No seat assigned",
+};
 
-export function creditsExhaustedMessage(auth: Authenticator): string {
-  return auth.isAdmin()
-    ? "Your workspace has run out of credits. Please purchase more credits to continue using Uday."
-    : "Your workspace has run out of credits. Please contact your administrator to purchase more credits.";
+export function creditStopMessage(
+  auth: Authenticator,
+  reason: UserBlockedReason
+): string {
+  const isAdmin = auth.isAdmin();
+  switch (reason) {
+    case "credits_exhausted":
+      return isAdmin
+        ? "Your workspace has run out of credits. Please purchase more credits to continue using Uday."
+        : "Your workspace has run out of credits. Please contact your administrator to purchase more credits.";
+    case "user_cap_reached":
+      return isAdmin
+        ? "You have reached your personal usage cap. You can adjust user caps on the usage page."
+        : "You have reached your personal usage cap. Please contact your administrator to increase it.";
+    case "group_shared_usage_limit_reached":
+      return isAdmin
+        ? "Your group has reached its shared usage limit. You can adjust shared usage limits on the usage page."
+        : "Your group has reached its shared usage limit. Please contact your group managers or administrator to increase it.";
+    case "no_seat":
+      return isAdmin
+        ? "You don't have a seat assigned in this workspace. Go to the usage page to assign yourself one."
+        : "You don't have a seat assigned in this workspace. Please contact your administrator to assign you one.";
+    default:
+      assertNever(reason);
+  }
 }
 
 /**
- * Credit stop: publishes the retryable `credits_exhausted` agent error
+ * Credit stop: publishes the retryable `credits_exhausted` agent error, titled after the block reason
  *
  * TODO (Issue #8715): We will iterate on this to allow for users to continue the step after a resumable pause.
  * Currently, this is categorized as an error which is not ideal.
  */
 export async function finalizeCreditStop(
   authType: AuthenticatorType,
-  agentLoopArgs: AgentLoopArgs
+  agentLoopArgs: AgentLoopArgs,
+  reason: UserBlockedReason
 ): Promise<void> {
-  const runAgentDataRes = await getAgentLoopData(authType, agentLoopArgs);
+  const runAgentDataRes = await getAgentLoopRuntimeData(
+    authType,
+    agentLoopArgs
+  );
   if (runAgentDataRes.isErr()) {
     if (isAgentLoopDataSoftDeleteError(runAgentDataRes.error)) {
+      await finalizeUnavailableAgentLoop(authType, agentLoopArgs);
       logger.info(
         {
           conversationId: agentLoopArgs.conversationId,
@@ -884,10 +1023,11 @@ export async function finalizeCreditStop(
       messageId: agentMessage.sId,
       error: {
         code: "credits_exhausted",
-        message: creditsExhaustedMessage(auth),
+        message: creditStopMessage(auth, reason),
         metadata: {
           category: "credits_exhausted",
-          errorTitle: CREDITS_EXHAUSTED_ERROR_TITLE,
+          errorTitle: CREDIT_STOP_ERROR_TITLES[reason],
+          blockedReason: reason,
         },
       },
       runIds: agentLoopArgs.udayRunIds ?? [],
@@ -901,6 +1041,89 @@ export async function finalizeCreditStop(
       agentMessageId: agentMessage.sId,
       conversationId: conversation.sId,
     },
-    "[CreditCheck] agent loop stopped: workspace credit pool exhausted"
+    "[CreditCheck] agent loop stopped: user blocked"
+  );
+}
+
+/**
+ * Credit spend checkpoint pause: persists the pause on the message, flags the conversation as
+ * needing the user's attention and notifies the client. Runs in the non-cancellable finalize so
+ * the persisted status can never say "paused" while the loop is still running.
+ */
+export async function finalizeCreditSpendCheckpointPause(
+  authType: AuthenticatorType,
+  agentLoopArgs: AgentLoopArgs
+): Promise<void> {
+  const runAgentDataRes = await getAgentLoopRuntimeData(
+    authType,
+    agentLoopArgs
+  );
+  if (runAgentDataRes.isErr()) {
+    if (isAgentLoopDataSoftDeleteError(runAgentDataRes.error)) {
+      await finalizeUnavailableAgentLoop(authType, agentLoopArgs);
+      logger.info(
+        {
+          conversationId: agentLoopArgs.conversationId,
+          agentMessageId: agentLoopArgs.agentMessageId,
+        },
+        "Message or conversation was deleted, exiting"
+      );
+      return;
+    }
+    throw new Error(
+      `Failed to get run agent data: ${runAgentDataRes.error.message}`
+    );
+  }
+  const { auth, agentConfiguration, agentMessage, conversation } =
+    runAgentDataRes.value;
+
+  const step = maxBy(agentMessage.contents, "step")?.step ?? 0;
+
+  // A stop or cancellation can land around the pause. The terminal status wins: a cancelled
+  // message must not be flagged paused and waiting for the user.
+  if (agentMessage.status !== "created") {
+    logger.info(
+      {
+        agentMessageId: agentMessage.sId,
+        conversationId: conversation.sId,
+        messageStatus: agentMessage.status,
+      },
+      "[CreditSpendCheckpoint] message already finalized, skipping pause"
+    );
+    return;
+  }
+
+  const { applied } =
+    await ConversationResource.markAgentMessageCreditSpendCheckpointPaused(
+      auth,
+      { agentMessage }
+    );
+  if (!applied) {
+    return;
+  }
+
+  if (!conversation.actionRequired) {
+    notifyManualActionRequired(auth, { conversationId: conversation.sId });
+  }
+  await ConversationResource.markAsActionRequired(auth, { conversation });
+
+  await publishConversationRelatedEvent({
+    conversationId: conversation.sId,
+    step,
+    event: {
+      type: "agent_credit_spend_checkpoint_updated",
+      created: Date.now(),
+      configurationId: agentConfiguration.sId,
+      messageId: agentMessage.sId,
+      status: "paused",
+    },
+  });
+  logger.info(
+    {
+      agentMessageId: agentMessage.sId,
+      conversationId: conversation.sId,
+      thresholdAwuCredits: CREDIT_SPEND_CHECKPOINT_THRESHOLD_AWU_CREDITS,
+    },
+    "[CreditSpendCheckpoint] agent loop paused at credit spend checkpoint"
   );
 }

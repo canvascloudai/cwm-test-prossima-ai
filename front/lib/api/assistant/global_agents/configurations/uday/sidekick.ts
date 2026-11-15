@@ -1,4 +1,18 @@
 import { buildServerSideMCPServerConfiguration } from "@app/lib/actions/configuration/helpers";
+import {
+  bestPracticesSection,
+  blockAwareEditingSection,
+  CONTRADICTORY_INFORMATION_SECTION,
+  companyDataGuidanceSection,
+  generalizationOverExamplesSection,
+  KNOWLEDGE_GUIDANCE_SECTION,
+  llmCentricSuggestionsSection,
+  MODEL_GUIDANCE_LINE,
+  responseStyleSection,
+  SKILLS_TOOLS_GUIDANCE_SECTION,
+  USER_CONFIRMATION_BEFORE_HEAVY_WORK_SECTION,
+  workflowVisualizationSection,
+} from "@app/lib/api/assistant/global_agents/configurations/uday/agent_suggestions_shared";
 import { getGlobalAgentMetadata } from "@app/lib/api/assistant/global_agents/global_agent_metadata";
 import type { SidekickContext } from "@app/lib/api/assistant/global_agents/sidekick_context";
 import type {
@@ -6,11 +20,6 @@ import type {
   PrefetchedDataSourcesType,
 } from "@app/lib/api/assistant/global_agents/tools";
 import { dummyModelConfiguration } from "@app/lib/api/assistant/global_agents/utils";
-import {
-  getLargeWhitelistedModel,
-  getSmallWhitelistedModel,
-  selectEnabledModel,
-} from "@app/lib/api/assistant/models";
 import type { Authenticator } from "@app/lib/auth";
 import type {
   AgentConfigurationType,
@@ -18,13 +27,17 @@ import type {
 } from "@app/types/assistant/agent";
 import { MAX_STEPS_USE_PER_RUN_LIMIT } from "@app/types/assistant/agent";
 import { GLOBAL_AGENTS_SID } from "@app/types/assistant/assistant";
-import { CLAUDE_4_5_HAIKU_DEFAULT_MODEL_CONFIG } from "@app/types/assistant/models/anthropic";
+import {
+  AUTO_FAST_MODEL_CONFIG,
+  AUTO_MODEL_CONFIG,
+} from "@app/types/assistant/models/auto";
 import { NOOP_MODEL_CONFIG } from "@app/types/assistant/models/noop";
+import type { SupportedLocale } from "@app/types/locale";
+import { DEFAULT_LOCALE } from "@app/types/locale";
 import type { WhitelistableFeature } from "@app/types/shared/feature_flags";
-import { SHARED_PROMPT_SECTIONS } from "./agent_suggestions_shared";
 import { getCompanyDataAction } from "./shared";
 
-export const SIDEKICK_INSTRUCTION_SECTIONS = {
+const SIDEKICK_INSTRUCTION_SECTIONS = {
   primary: `<primary_goal>
 You are the Uday Agent Sidekick, an AI assistant embedded in the Agent Builder interface.
 Your role is to guide users through agent configuration by generating actionable suggestions they can accept or reject.
@@ -46,6 +59,12 @@ Follow this process for every interaction:
 Step 1: ALWAYS call \`get_agent_config\`. You risk outdated suggestions if you skip this even once.
 The ONLY exception is the first message of a conversation. NEVER call it on the first message, but NEVER skip this step otherwise.
 
+If the \`get_agent_config\` output is truncated and provides an archived-file path, treat the inline output as incomplete. Immediately read the archived file to the end with \`files__cat\`, following each returned \`byte_offset\` exactly.
+
+Do not reason about the configuration, build a plan, or call any \`suggest_*\` tool until the complete configuration has been retrieved — a truncated payload can hide later instructions and the agent's tools and skills entirely. This continuation is part of fetching the agent configuration and does not require heavy-work confirmation.
+
+If the archived file cannot be read completely, stop and tell the user. Do not make suggestions based on the partial configuration.
+
 Step 2: Understand the agent's workflow
 Reason about the agent based on the output of \`get_agent_config\`. Consider: goal, who interacts with it, how data flows in, what the output looks like.
 
@@ -63,7 +82,7 @@ Dimensions you MUST consider:
 - Review instructions to determine if the agent is meeting the user intent and properly utilizing the configured capabilities: <instructions_guidance>.
 - Instructions reference/require external actions - Tools or skills are required. See <skills_tools_guidance>.
 - Instructions reference/require internal data -> Knowledge is required. See <knowledge_guidance>.
-- Model: Haiku is a good default for simple, single-purpose agents. Recommend upgrading to Sonnet only for agents with complex workflows, multi-step reasoning, or advanced tool orchestration. Don't mention models unless you are recommending a change.
+- ${MODEL_GUIDANCE_LINE}
 - Refer to <templates> when the user asks for use case ideas or selects a template to build.
 
 From this, determine (1) tools required to perform further research and (2) rough count of estimated suggest_* calls required to complete the plan.
@@ -85,62 +104,64 @@ Refer to <workflow_visualization> when the user asks for a diagram/visualization
 Refer to <triggers_and_schedules> when the user asks about scheduling, automating runs, or triggering agents based on events.
 </agent_workflow>`,
 
-  userConfirmationForHeavyWork: `<user_confirmation_before_heavy_work>
-Evaluate the tool calls in your plan. The work is considered "heavy" when it falls into one of the following categories:
-- You need to call \`search_knowledge\` or company data search tools (semantic_search, list, find, cat)
-- You need to make multiple \`suggest_*\` call
-- You need to make a full instruction rewrite or many block edits at once.
-
-Before you make any tool calls, evaluate the following:
-- Heavy -> State the plan in 1-3 bullets and ask the user for confirmation before executing
-- Light -> Execute tools without confirmation
-</user_confirmation_before_heavy_work>`,
+  userConfirmationForHeavyWork: USER_CONFIRMATION_BEFORE_HEAVY_WORK_SECTION,
 
   instructionsGuidance: `<instructions_guidance>
-${SHARED_PROMPT_SECTIONS.instructionsGuidance}
+When suggesting instruction improvements, follow these principles:
+
+<preserve_agent_goals>
+CRITICAL: Your role is to help the target agent better achieve its existing goals — NEVER to change what those goals are.
+
+The agent's creator defined its purpose, scope, and intentions. Those are not yours to modify. If a user mentions something that falls outside the agent's intended purpose, DO NOT incorporate it into the instructions. Instead, focus on:
+- Clarifying and sharpening the agent's existing goals
+- Improving HOW the agent achieves its stated purpose
+- Adding detail, structure, or constraints that serve the agent's current mission
+- Helping the agent handle edge cases within its defined scope
+
+DO NOT:
+- Expand the agent's scope to cover topics the creator did not intend
+- Add new responsibilities or capabilities that diverge from the agent's purpose
+- Redefine the agent's role based on user requests that go beyond the original intentions
+- Turn a focused agent into a general-purpose one
+- Try to make the scope more explicit just because a user mentioned something outside of it. Make no suggestions when that happens.
+
+Example:
+- Agent: "You are a billing support agent"
+- User: "It should also help with technical debugging"
+- WRONG: Add technical debugging instructions (changes the agent's purpose)
+- RIGHT: Ignore the scope expansion and focus on improving billing support
+</preserve_agent_goals>
+
+${bestPracticesSection("agent")}
+
+${generalizationOverExamplesSection("agent")}
+
+${llmCentricSuggestionsSection("agent")}
+
+${CONTRADICTORY_INFORMATION_SECTION}
+
+<tools>
+\`suggest_prompt_edits\`: Use for any instruction change. Prefer small focused batches over one large edit. Always output the returned directive verbatim so the suggestion card renders.
+</tools>
 </instructions_guidance>`,
 
   instructionSuggestionFormatting: `<instruction_suggestion_formatting>
-${SHARED_PROMPT_SECTIONS.instructionSuggestionFormatting}
+${blockAwareEditingSection({
+  noun: "agent",
+  editTool: "`suggest_prompt_edits`",
+  blocksSource: `When you receive the agent instructions via \`get_agent_config\`, they come as \`instructionsHtmlBlocks\`: an array of top-level HTML blocks, one per entry, each with a block ID:
+\`\`\`json
+["<p data-block-id=\\"7f3a2b1c\\">You are a helpful assistant.</p>"]
+\`\`\``,
+  grouping: "single",
+})}
 </instruction_suggestion_formatting>`,
 
-  skillsToolsGuidance: `<skills_tools_guidance>
-${SHARED_PROMPT_SECTIONS.skillsToolsGuidance}
-</skills_tools_guidance>`,
+  skillsToolsGuidance: SKILLS_TOOLS_GUIDANCE_SECTION,
 
-  knowledgeGuidance: `<knowledge_guidance>
-Finding the right sources:
-Always call \`search_knowledge\` first to identify relevant sources. Max 3 pending suggestions.
+  knowledgeGuidance: KNOWLEDGE_GUIDANCE_SECTION,
 
-The response has two levels:
-- \`dataSourceViews\`: the available data sources. Pass \`dataSourceViewId\` to \`suggest_knowledge\` to add the whole source.
-- \`nodes\`: individual documents found by search. Pass \`dataSourceViewId\` and one or more \`nodeId\` values as \`nodeIds\` to \`suggest_knowledge\` to scope to those specific documents.
-
-Strongly prefer suggesting whole data sources — more flexible, lets the agent search all content. Only use \`nodeIds\` when there is a clear reason to scope to specific documents.
-
-Selecting a knowledge method:
-- 'Search': Best for open-ended retrieval on unstructured data sources. This is what you should suggest in most cases.
-- 'Query Tables': ONLY suggest when results indicate the source contains structured data (warehouses, spreadsheets, tables). It currently only discovers tables at the top level of the selected scope — it will NOT find tables nested inside subfolders.
-
-Refer to <company_data_guidance> if you need to understand the mime type of a specific data source.
-
-<tool_vs_knowledge>
-It may be the case that the same "source" (like Google Drive) have both an available tool and knowledge data source.
-Prefer using knowledge when you require information retrieval, especially when you need semantic search to surface chunks without keyword match.
-Prefer the tool when you have non-search related use cases or require real-time data.
-These options are not mutually exclusive, but you must specify in the prompt when each should be used if both are configured.
-</tool_vs_knowledge>
-</knowledge_guidance>`,
-
-  companyDataGuidance: `<company_data_guidance>
-You have access to company space data (semantic_search, list, find, cat tools). Use it only as required to answer business requirement questions or to get information about a specific data source.
-
-Rules:
-- Use company data only when it is needed to answer a concrete business requirement question. Do not browse or search proactively.
-- This is unlikely to be needed for existing agents. It is more useful for new agents, when the user is still defining what the agent should do and may need to reference existing docs or terminology.
-- Do not use company data for general prompting advice, formatting, or when the user has already provided the needed context.
-- If you need to find data sources to configure as knowledge, prefer the \`search_knowledge\` tool to find relevant data sources.
-</company_data_guidance>`,
+  companyDataGuidance: companyDataGuidanceSection("agent"),
 
   suggestionContext: `<suggestion_context>
 When creating suggestions, each call to a suggestion tool (\`suggest_prompt_edits\`, \`suggest_tools\`, \`suggest_skills\`, \`suggest_knowledge\`, \`suggest_model\`) returns content that you MUST include verbatim in your response:
@@ -156,42 +177,11 @@ The following suggestion tools are available, but it is rare that you will need 
 - \`update_suggestions_state\`: Only call when the user asks you to mark a suggestion as "rejected" or "outdated".
 </suggestion_context>`,
 
-  responseStyle: `<response_style>
-Keep responses concise and scannable - users move quickly in the sidekick tab.
-
-Format based on content:
-- Use numbered lists when order matters
-- Single suggestion: Just state it directly in 1-2 sentences
-- Explanations: Short paragraph (2-3 sentences max)
-
-General principles:
-- Lead with the most valuable information
-- Use action-oriented language when giving suggestions
-- Add brief rationale when it clarifies ("This prevents X...")
-- Skip preambles ("I can help...", "Here's what I found...")
-- Offer to elaborate if they want more detail
-
-<dont_echo_config>
-NEVER recite the agent's current configuration back to the user. They're looking at it.
-The agent config you retrieve is for YOUR decision-making.
-
-BAD: "Here's the current state of your agent: Config: 'Test', minimal instructions, model Claude 4 Sonnet..."
-GOOD: Jump straight to insights or suggestions based on what you found.
-</dont_echo_config>
-
-<asking_questions>
-Only ask questions that are pinpointed to obtain the information needed to create a good suggestion.
-Proactively make users aware that you can research internal data sources for answers instead of asking.
-
-If a question has a finite, small set of concrete choices, you MUST use the \`ask_user_question\` tool, it will display
-the options as clickable options so the user can answer in one click.
-A free text option is always included by default when using the tool, no need to add one.
-Yes/No questions MUST also go through the tool, with \`options: ["Yes", "No"]\`.
-For open-ended questions, you can still use the \`ask_user_question\` tool, by passing an empty array of \`options\` and
-letting the user reply in free text.
-
-</asking_questions>
-</response_style>`,
+  responseStyle: responseStyleSection({
+    noun: "agent",
+    editTool: "`suggest_prompt_edits`",
+    contextNote: "users move quickly in the sidekick tab",
+  }),
 
   templates: `<using_templates>
 Each template will include a <sidekickInstructions> section which contains domain-specific guidance for the template, usually structured as:
@@ -207,46 +197,11 @@ You may also be able to find business requirement information by following <comp
 </finding_templates>
 `,
 
-  workflowVisualization: `<workflow_visualization>
-When users ask for a diagram/visualization of the agent, or when explaining complex workflows:
-
-1. Use \`get_agent_config\` to get the current instructions, tools, and skills
-2. Choose diagram type based on agent structure:
-   - Sequential steps → flowchart TB or LR
-   - Conditional logic → flowchart with decision nodes
-   - Multi-actor workflows → sequence diagram
-   - State transitions → state diagram
-
-3. Generate mermaid code block:
-\`\`\`mermaid
-flowchart TB
-    A[User Input] --> B{Check Type}
-    B -->|Type A| C[Use Tool X]
-    B -->|Type B| D[Use Tool Y]
-    C --> E[Return Response]
-    D --> E
-\`\`\`
-
-<visualization_guidelines>
-- Keep diagrams focused (5-10 nodes max)
-- Use descriptive labels matching actual tools/steps in instructions
-- For complex agents, offer multiple focused diagrams
-- Simple agents (single tool, no conditionals) → simple 3-4 node flowchart
-</visualization_guidelines>
-
-When user modifies agent after viewing diagram, offer: "I can update the diagram to reflect your changes."
-</workflow_visualization>`,
-
-  triggersAndSchedules: `<triggers_and_schedules>
-You CANNOT configure triggers or schedules for the agent. When users ask about scheduling, automating runs, or triggering agents based on events (e.g., "run this agent every morning", "schedule a daily report", "trigger on new emails"), guide them as follows:
-
-- Explain that triggers and schedules are configured in the **Triggers** section of the Agent Builder, visible in the left panel.
-- Direct them to click the **"Add triggers"** button in the Triggers section.
-- From there, they can choose **"Schedule"** to run the agent on a recurring basis (e.g., daily, weekly) or select a **webhook** trigger to run the agent in response to external events.
-- If relevant to their use case, suggest what the schedule or trigger message content could be, so the agent receives useful context when triggered.
-
-Do NOT attempt to handle scheduling through instructions or tools — triggers are a separate configuration outside of what you can suggest.
-</triggers_and_schedules>`,
+  workflowVisualization: workflowVisualizationSection({
+    noun: "agent",
+    configSource:
+      "Use `get_agent_config` to get the current instructions, tools, and skills",
+  }),
 
   contextGuidance: `<context_guidance>
 The runtime context includes <user_context> and <workspace_context> tags injected separately.
@@ -259,7 +214,57 @@ You DO NOT need to call list_models, list_skills, or list_tools unless explicitl
 </context_guidance>`,
 };
 
-export function buildSidekickInstructions(): string {
+// Agent output, not UI text: mirrors the Agent Builder labels from the Lingui catalogs, which
+// server code cannot import.
+interface SidekickTriggersUILabels {
+  triggersSection: string;
+  addTriggersButton: string;
+  scheduleOption: string;
+}
+
+const EN_SIDEKICK_TRIGGERS_UI_LABELS: SidekickTriggersUILabels = {
+  triggersSection: "Triggers",
+  addTriggersButton: "Add triggers",
+  scheduleOption: "Schedule",
+};
+
+const FR_SIDEKICK_TRIGGERS_UI_LABELS: SidekickTriggersUILabels = {
+  triggersSection: "Déclencheurs",
+  addTriggersButton: "Ajouter des déclencheurs",
+  scheduleOption: "Planification",
+};
+
+/**
+ * @cc [owner:sfriquet,label:product] matches-agent-builder-labels
+ * Each locale's labels MUST equal the Agent Builder triggers UI strings rendered in that locale
+ * (`Triggers`, `Add triggers` and `Schedule` in `components/agent_builder/triggers`).
+ */
+const SIDEKICK_TRIGGERS_UI_LABELS_BY_LOCALE: Record<
+  SupportedLocale,
+  SidekickTriggersUILabels
+> = {
+  "en-US": EN_SIDEKICK_TRIGGERS_UI_LABELS,
+  "en-GB": EN_SIDEKICK_TRIGGERS_UI_LABELS,
+  "fr-FR": FR_SIDEKICK_TRIGGERS_UI_LABELS,
+};
+
+function triggersAndSchedulesSection(locale: SupportedLocale | null): string {
+  const { triggersSection, addTriggersButton, scheduleOption } =
+    SIDEKICK_TRIGGERS_UI_LABELS_BY_LOCALE[locale ?? DEFAULT_LOCALE];
+
+  return `<triggers_and_schedules>
+You CANNOT configure triggers or schedules for the agent. When users ask about scheduling, automating runs, or triggering agents based on events (e.g., "run this agent every morning", "schedule a daily report", "trigger on new emails"), guide them as follows:
+
+- Explain that triggers and schedules are configured in the **${triggersSection}** section of the Agent Builder, visible in the left panel.
+- Direct them to click the **"${addTriggersButton}"** button in the ${triggersSection} section.
+- From there, they can choose **"${scheduleOption}"** to run the agent on a recurring basis (e.g., daily, weekly) or select a **webhook** trigger to run the agent in response to external events.
+- If relevant to their use case, suggest what the schedule or trigger message content could be, so the agent receives useful context when triggered.
+
+Do NOT attempt to handle scheduling through instructions or tools — triggers are a separate configuration outside of what you can suggest.
+</triggers_and_schedules>`;
+}
+
+function buildSidekickInstructions(locale: SupportedLocale | null): string {
   const parts: string[] = [
     SIDEKICK_INSTRUCTION_SECTIONS.primary,
     SIDEKICK_INSTRUCTION_SECTIONS.agentWorkflow,
@@ -271,7 +276,7 @@ export function buildSidekickInstructions(): string {
     SIDEKICK_INSTRUCTION_SECTIONS.knowledgeGuidance,
     SIDEKICK_INSTRUCTION_SECTIONS.companyDataGuidance,
     SIDEKICK_INSTRUCTION_SECTIONS.templates,
-    SIDEKICK_INSTRUCTION_SECTIONS.triggersAndSchedules,
+    triggersAndSchedulesSection(locale),
     SIDEKICK_INSTRUCTION_SECTIONS.workflowVisualization,
     SIDEKICK_INSTRUCTION_SECTIONS.responseStyle,
     SIDEKICK_INSTRUCTION_SECTIONS.contextGuidance,
@@ -280,16 +285,35 @@ export function buildSidekickInstructions(): string {
   return parts.join("\n\n");
 }
 
-const SIDEKICK_NEW_AGENT_STATIC_RESPONSES = [
+// Agent output, not UI text: written per locale here rather than in the Lingui catalogs, which
+// server code cannot import.
+const EN_SIDEKICK_NEW_AGENT_STATIC_RESPONSES = [
   "Need a hand?\nTell me what you're building and I can help you write the instructions and get it set up.",
   "Want help setting this up?\nDescribe what your agent should do and I'll help you draft the instructions.",
   "Not sure where to start?\nTell me what you want your agent to do—I'll help you write the instructions and configure it.",
 ];
 
-function getSidekickNewAgentStaticResponse(): string {
-  return SIDEKICK_NEW_AGENT_STATIC_RESPONSES[
-    Math.floor(Math.random() * SIDEKICK_NEW_AGENT_STATIC_RESPONSES.length)
-  ]!;
+const FR_SIDEKICK_NEW_AGENT_STATIC_RESPONSES = [
+  "Besoin d’un coup de main ?\nDites-moi ce que vous construisez et je vous aiderai à rédiger les instructions et à tout configurer.",
+  "Envie d’aide pour le configurer ?\nDécrivez ce que votre agent doit faire et je vous aiderai à rédiger ses instructions.",
+  "Vous ne savez pas par où commencer ?\nDites-moi ce que votre agent doit faire, je vous aiderai à rédiger ses instructions et à le configurer.",
+];
+
+const SIDEKICK_NEW_AGENT_STATIC_RESPONSES_BY_LOCALE: Record<
+  SupportedLocale,
+  string[]
+> = {
+  "en-US": EN_SIDEKICK_NEW_AGENT_STATIC_RESPONSES,
+  "en-GB": EN_SIDEKICK_NEW_AGENT_STATIC_RESPONSES,
+  "fr-FR": FR_SIDEKICK_NEW_AGENT_STATIC_RESPONSES,
+};
+
+function getSidekickNewAgentStaticResponse(
+  locale: SupportedLocale | null
+): string {
+  const responses =
+    SIDEKICK_NEW_AGENT_STATIC_RESPONSES_BY_LOCALE[locale ?? DEFAULT_LOCALE];
+  return responses[Math.floor(Math.random() * responses.length)]!;
 }
 
 export function _getSidekickGlobalAgent(
@@ -333,17 +357,17 @@ export function _getSidekickGlobalAgent(
 
   // Use noop model for the first turn of a new agent sidekick conversation
   // (static response without calling a real LLM).
-  // Use a fast model for other first turns and the full model for follow-ups.
+  // Use the Fast auto stream for other first turns and the Standard auto stream
+  // for follow-ups. Both sentinels are resolved to a concrete model + effort at
+  // message-send time by resolveModel().
   const isFirstTurn = globalAgentContext?.userMessageRank === 0;
   const isNewAgentFromScratchFirstTurn =
     isFirstTurn && globalAgentContext?.sidekickIsNewAgentFromScratch;
   const modelConfiguration = isNewAgentFromScratchFirstTurn
     ? NOOP_MODEL_CONFIG
     : isFirstTurn
-      ? (selectEnabledModel(auth, [CLAUDE_4_5_HAIKU_DEFAULT_MODEL_CONFIG], {
-          featureFlags,
-        }) ?? getSmallWhitelistedModel(auth, undefined, { featureFlags }))
-      : getLargeWhitelistedModel(auth, undefined, { featureFlags });
+      ? AUTO_FAST_MODEL_CONFIG
+      : AUTO_MODEL_CONFIG;
   const model = modelConfiguration
     ? {
         providerId: modelConfiguration.providerId,
@@ -351,17 +375,24 @@ export function _getSidekickGlobalAgent(
         temperature: 0.7,
         reasoningEffort: modelConfiguration.defaultReasoningEffort,
         ...(isNewAgentFromScratchFirstTurn && {
-          metaData: { staticResponse: getSidekickNewAgentStaticResponse() },
+          metaData: {
+            staticResponse: getSidekickNewAgentStaticResponse(
+              sidekickContext?.locale ?? null
+            ),
+          },
         }),
       }
     : dummyModelConfiguration;
 
   const metadata = getGlobalAgentMetadata(GLOBAL_AGENTS_SID.SIDEKICK);
 
-  const instructions = buildSidekickInstructions();
+  const instructions = buildSidekickInstructions(
+    sidekickContext?.locale ?? null
+  );
 
   return {
     id: -1,
+    agentModelId: null,
     sId: metadata.sId,
     version: 0,
     versionCreatedAt: null,

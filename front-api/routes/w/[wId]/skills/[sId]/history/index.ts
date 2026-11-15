@@ -1,4 +1,5 @@
-import { convertMarkdownToBlockHtml } from "@app/lib/reinforcement/skill_instructions_html";
+import { getMarkdownPipeline } from "@app/lib/editor/server_markdown_pipeline";
+import { convertMarkdownToBlockHtml } from "@app/lib/editor/skill_instructions_html";
 import { SkillResource } from "@app/lib/resources/skill/skill_resource";
 import type { GetSkillHistoryResponseBody } from "@app/types/api/assistant/skills/history";
 import { GetSkillHistoryQuerySchema } from "@app/types/api/skill";
@@ -27,7 +28,7 @@ app.get(
     // Check that user can administrate this skill.
     const skill = await SkillResource.fetchById(auth, sId);
 
-    if (!skill || !skill.canAdministrate(auth)) {
+    if (!skill || !auth.can("admin", skill)) {
       return apiError(ctx, {
         status_code: 404,
         api_error: {
@@ -68,7 +69,10 @@ app.get(
         instructionsHtml:
           serializedSkill.instructionsHtml ??
           (serializedSkill.instructions
-            ? convertMarkdownToBlockHtml(serializedSkill.instructions)
+            ? convertMarkdownToBlockHtml(
+                serializedSkill.instructions,
+                getMarkdownPipeline("skill")
+              )
             : null),
         version: resource.version,
       };

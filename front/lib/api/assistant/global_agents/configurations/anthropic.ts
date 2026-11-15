@@ -45,6 +45,7 @@ export function _getClaude3HaikuGlobalAgent({
 
   return {
     id: -1,
+    agentModelId: null,
     sId,
     version: 0,
     versionCreatedAt: null,
@@ -70,7 +71,7 @@ export function _getClaude3HaikuGlobalAgent({
         mcpServerViews,
       }),
     ],
-    skills: ["frames"],
+    codeDefinedSkillIds: ["frames"],
     maxStepsPerRun: MAX_STEPS_USE_PER_RUN_LIMIT,
     templateId: null,
     requestedGroupIds: [],
@@ -100,6 +101,7 @@ export function _getClaude3OpusGlobalAgent({
 
   return {
     id: -1,
+    agentModelId: null,
     sId,
     version: 0,
     versionCreatedAt: null,
@@ -125,7 +127,7 @@ export function _getClaude3OpusGlobalAgent({
         mcpServerViews,
       }),
     ],
-    skills: ["frames"],
+    codeDefinedSkillIds: ["frames"],
     maxStepsPerRun: MAX_STEPS_USE_PER_RUN_LIMIT,
     templateId: null,
     requestedGroupIds: [],
@@ -155,6 +157,7 @@ export function _getClaude3GlobalAgent({
 
   return {
     id: -1,
+    agentModelId: null,
     sId,
     version: 0,
     versionCreatedAt: null,
@@ -180,7 +183,7 @@ export function _getClaude3GlobalAgent({
         mcpServerViews,
       }),
     ],
-    skills: ["frames"],
+    codeDefinedSkillIds: ["frames"],
     maxStepsPerRun: MAX_STEPS_USE_PER_RUN_LIMIT,
     templateId: null,
     requestedGroupIds: [],
@@ -210,6 +213,7 @@ export function _getClaude4SonnetGlobalAgent({
 
   return {
     id: -1,
+    agentModelId: null,
     sId,
     version: 0,
     versionCreatedAt: null,
@@ -235,7 +239,7 @@ export function _getClaude4SonnetGlobalAgent({
         mcpServerViews,
       }),
     ],
-    skills: ["frames"],
+    codeDefinedSkillIds: ["frames"],
     maxStepsPerRun: MAX_STEPS_USE_PER_RUN_LIMIT,
     templateId: null,
     requestedGroupIds: [],
@@ -265,6 +269,7 @@ export function _getClaude3_7GlobalAgent({
 
   return {
     id: -1,
+    agentModelId: null,
     sId,
     version: 0,
     versionCreatedAt: null,
@@ -290,7 +295,7 @@ export function _getClaude3_7GlobalAgent({
         mcpServerViews,
       }),
     ],
-    skills: ["frames"],
+    codeDefinedSkillIds: ["frames"],
     maxStepsPerRun: MAX_STEPS_USE_PER_RUN_LIMIT,
     templateId: null,
     requestedGroupIds: [],
@@ -334,6 +339,7 @@ export function _getClaude5SonnetGlobalAgent({
 
   return {
     id: -1,
+    agentModelId: null,
     sId,
     version: 0,
     versionCreatedAt: null,
@@ -358,7 +364,7 @@ export function _getClaude5SonnetGlobalAgent({
         mcpServerViews,
       }),
     ],
-    skills: ["frames"],
+    codeDefinedSkillIds: ["frames"],
     maxStepsPerRun: MAX_STEPS_USE_PER_RUN_LIMIT,
     visualizationEnabled: false,
     templateId: null,
@@ -389,6 +395,7 @@ export function _getClaude4_5SonnetGlobalAgent({
 
   return {
     id: -1,
+    agentModelId: null,
     sId,
     version: 0,
     versionCreatedAt: null,
@@ -414,7 +421,7 @@ export function _getClaude4_5SonnetGlobalAgent({
         mcpServerViews,
       }),
     ],
-    skills: ["frames"],
+    codeDefinedSkillIds: ["frames"],
     maxStepsPerRun: MAX_STEPS_USE_PER_RUN_LIMIT,
     visualizationEnabled: false,
     templateId: null,
@@ -445,6 +452,7 @@ export function _getClaude4_5HaikuGlobalAgent({
 
   return {
     id: -1,
+    agentModelId: null,
     sId,
     version: 0,
     versionCreatedAt: null,
@@ -470,7 +478,7 @@ export function _getClaude4_5HaikuGlobalAgent({
         mcpServerViews,
       }),
     ],
-    skills: ["frames"],
+    codeDefinedSkillIds: ["frames"],
     maxStepsPerRun: MAX_STEPS_USE_PER_RUN_LIMIT,
     visualizationEnabled: false,
     templateId: null,

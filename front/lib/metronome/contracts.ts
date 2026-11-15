@@ -1,10 +1,7 @@
-import type { BillingCycle } from "@app/lib/client/subscription";
-import { getBillingCycleFromDay } from "@app/lib/client/subscription";
 import {
   ceilToHourISO,
   createMetronomeContract,
   createMetronomeCustomer,
-  editMetronomeContract,
   ensureMetronomeStripeBillingConfig,
   findMetronomeCustomerByAlias,
   floorToHourISO,
@@ -13,16 +10,16 @@ import {
   listMetronomeContracts,
   scheduleMetronomeContractEnd,
 } from "@app/lib/metronome/client";
-import {
-  type CachedContract,
-  resolveActiveMetronomeIds,
-} from "@app/lib/metronome/plan_type";
+import type { CachedContract } from "@app/lib/metronome/plan_type";
+import { resolveActiveMetronomeIds } from "@app/lib/metronome/plan_type";
 import {
   remapMembershipSeatTypesForContract,
   syncSeatCount,
 } from "@app/lib/metronome/seats";
 import type { MetronomeStripeCollectionMethod } from "@app/lib/metronome/types";
 import { resolveCurrencyFromStripe } from "@app/lib/plans/billing_currency";
+import type { BillingCycle } from "@app/lib/plans/billing_cycle";
+import { getBillingCycleFromDay } from "@app/lib/plans/billing_cycle";
 import {
   getStripeCustomer,
   getStripeSubscription,
@@ -88,7 +85,6 @@ export async function ensureMetronomeCustomerForWorkspace({
     if (updateResult.isErr()) {
       return new Err(updateResult.error);
     }
-    await WorkspaceResource.invalidateCache(workspace.sId);
   }
 
   // If a Stripe customer is provided, make sure the Metronome customer has a
@@ -401,94 +397,49 @@ export async function provisionPaymentGatedActivationContract({
   return new Ok({ metronomeContractId });
 }
 
-/**
- * A per-seat FLAT override to apply on a contract. When `entitled` is true (the
- * default) it sets `productId`'s rate to `priceNative` from `startingAt`; when
- * `entitled` is false it disables the seat product (de-entitles it) — used when
- * an operator unchecks a seat the package would otherwise sell. `priceNative` is
- * in Metronome's fiat unit (cents for USD, whole units for EUR) — the same unit
- * the rate card uses, so it is not labelled `Cents` (that would be wrong for
- * EUR); pass 0 when disabling. `billingFrequency` disambiguates the seat
- * product's subscription rate (monthly vs annual seats).
- */
-export interface SeatRateOverride {
-  productId: string;
-  billingFrequency: "MONTHLY" | "ANNUAL";
-  priceNative: number;
-  creditTypeId: string;
-  entitled: boolean;
-}
-
-/**
- * Apply FLAT per-seat overrides on a provisioned contract. Seats are provisioned
- * from the package at its default override rate; this overwrites those rates
- * with operator-specified values (e.g. a negotiated seat price), entitles seats
- * the package does not sell by default, or disables seats the operator opted
- * out of — all effective at `startingAt`. No-op when `overrides` is empty.
- */
-export async function applySeatRateOverrides({
-  metronomeCustomerId,
-  contractId,
-  startingAt,
-  overrides,
-}: {
-  metronomeCustomerId: string;
-  contractId: string;
-  startingAt: string;
-  overrides: SeatRateOverride[];
-}): Promise<Result<void, Error>> {
-  if (overrides.length === 0) {
-    return new Ok(undefined);
-  }
-  const editResult = await editMetronomeContract({
-    customer_id: metronomeCustomerId,
-    contract_id: contractId,
-    add_overrides: overrides.map((o) => ({
-      starting_at: startingAt,
-      type: "OVERWRITE" as const,
-      entitled: o.entitled,
-      override_specifiers: [
-        { product_id: o.productId, billing_frequency: o.billingFrequency },
-      ],
-      overwrite_rate: {
-        rate_type: "FLAT" as const,
-        price: o.priceNative,
-        credit_type_id: o.creditTypeId,
-      },
-    })),
-  });
-  if (editResult.isErr()) {
-    return new Err(editResult.error);
-  }
-  return new Ok(undefined);
-}
-
 function billingPeriodFromContract(
   contract: CachedContract
 ): Result<BillingCycle, Error> {
   // Per-seat credits recur MONTHLY even on annually-billed seats (see
-  // `getNextSeatCreditRenewalDate`), on the grid anchored at the contract
-  // start — so the credit cycle is the current month of the contract
-  // anniversary day, regardless of any subscription's billing frequency.
-  // Boundaries keep the contract start's (hour-aligned) time-of-day, matching
-  // Metronome's period boundaries.
-  const hasCurrentPeriod = (contract.subscriptions ?? []).some(
-    (s) => s.billing_periods?.current !== undefined
-  );
-  if (!hasCurrentPeriod) {
+  // `getNextSeatCreditRenewalDate`), on the grid anchored at the contract's
+  // billing anchor date — so the credit cycle is the current month of that
+  // anchor day, regardless of any subscription's billing frequency.
+  //
+  // Read the anchor off `usage_statement_schedule.billing_anchor_date` — a
+  // required, contract-level field — rather than off
+  // `subscriptions[].billing_periods`: some contracts carry no subscriptions
+  // at all (e.g. programmatic-only contracts), so keying off subscription
+  // presence/ordering is fragile. Metronome resolves this field to a fixed
+  // date whose day-of-month recurs every period regardless of package (a
+  // contract-start-anchored package resolves it to the contract start's
+  // day-of-month; a "1st of month" package resolves it to day 1).
+  const anchorDateString =
+    contract.usage_statement_schedule?.billing_anchor_date;
+  if (!anchorDateString) {
     return new Err(
-      new Error("No current billing period found on Metronome contract")
+      new Error("No billing anchor date found on Metronome contract")
     );
   }
-  const contractStart = new Date(contract.starting_at);
-  return new Ok(
-    getBillingCycleFromDay(
-      contractStart.getUTCDate(),
-      new Date(),
-      true,
-      contractStart
-    )
+  const anchorDate = new Date(anchorDateString);
+  const cycle = getBillingCycleFromDay(
+    anchorDate.getUTCDate(),
+    new Date(),
+    true,
+    anchorDate
   );
+
+  // Clamp to the contract's actual start: during the partial first period
+  // (e.g. a "1st of month" package on a contract starting mid-month), the
+  // reconstructed monthly bucket extends earlier than the contract existed —
+  // there can't be usage to count before the contract started, so never
+  // report a cycleStart earlier than `contract.starting_at`.
+  const contractStart = new Date(contract.starting_at);
+  const cycleStart =
+    cycle.cycleStart.getTime() < contractStart.getTime()
+      ? contractStart
+      : cycle.cycleStart;
+
+  return new Ok({ cycleStart, cycleEnd: cycle.cycleEnd });
 }
 
 /**

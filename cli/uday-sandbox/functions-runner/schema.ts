@@ -6,8 +6,34 @@ import { z } from "zod";
 export interface FunctionSchema {
   name: string;
   description: string | null;
+  userIdentity:
+    | "optional"
+    | "workspace_user_required"
+    | "interactive_workspace_user_required"
+    | "frame_author_required"
+    | "public";
   input_schema: Record<string, unknown> | null;
   output_schema: Record<string, unknown> | null;
+}
+
+function parseUserIdentityPolicy(
+  value: unknown
+): FunctionSchema["userIdentity"] {
+  if (value === undefined || value === "optional") {
+    return "optional";
+  }
+  if (
+    value === "workspace_user_required" ||
+    value === "interactive_workspace_user_required" ||
+    value === "frame_author_required" ||
+    value === "public"
+  ) {
+    return value;
+  }
+  throw new Error(
+    "`schema.userIdentity` must be `optional`, `workspace_user_required`, " +
+      "`interactive_workspace_user_required`, `frame_author_required`, or `public`"
+  );
 }
 
 export function toJsonSchema(value: unknown): Record<string, unknown> | null {
@@ -23,7 +49,12 @@ export async function getFunctionSchema(
 ): Promise<FunctionSchema> {
   const mod = await import(handlerPath);
   const schema = mod.schema as
-    | { description?: unknown; input?: unknown; output?: unknown }
+    | {
+        description?: unknown;
+        userIdentity?: unknown;
+        input?: unknown;
+        output?: unknown;
+      }
     | undefined;
   if (schema === undefined) {
     throw new Error("function declares no `schema` export");
@@ -32,6 +63,7 @@ export async function getFunctionSchema(
     name: basename(handlerPath, extname(handlerPath)),
     description:
       typeof schema.description === "string" ? schema.description : null,
+    userIdentity: parseUserIdentityPolicy(schema.userIdentity),
     input_schema: toJsonSchema(schema.input),
     output_schema: toJsonSchema(schema.output),
   };

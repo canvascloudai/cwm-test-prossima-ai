@@ -1,22 +1,20 @@
-import { getMcpServerViewDisplayName } from "@app/lib/actions/mcp_helper";
 import { Authenticator } from "@app/lib/auth";
 import { generateShortBlockId } from "@app/lib/generate_short_block_id";
 import { SkillConfigurationModel } from "@app/lib/models/skill";
 import { SkillResource } from "@app/lib/resources/skill/skill_resource";
-import { makeScript } from "@app/scripts/helpers";
-import { runOnAllWorkspaces } from "@app/scripts/workspace_helpers";
-import { removeNulls } from "@app/types/shared/utils/general";
-import type { LightWorkspaceType } from "@app/types/user";
 import {
   extractToolTags,
   parseToolTag,
   serializeToolTag,
   TOOL_TAG_NAME,
-  type ToolReference,
 } from "@app/lib/tools/format";
+import type { Logger } from "@app/logger/logger";
+import { makeScript } from "@app/scripts/helpers";
+import { runOnAllWorkspaces } from "@app/scripts/workspace_helpers";
+import { removeNulls } from "@app/types/shared/utils/general";
 import { INSTRUCTIONS_ROOT_TARGET_BLOCK_ID } from "@app/types/suggestions/agent_suggestion";
+import type { LightWorkspaceType } from "@app/types/user";
 import * as cheerio from "cheerio";
-import type { Logger } from "pino";
 
 const ASSOCIATED_TOOLS_LABEL = "Tools associated with this skill:";
 const TOOLS_SECTION_SEPARATOR = "----";
@@ -62,15 +60,7 @@ async function processWorkspace(
       continue;
     }
 
-    const tools = skill.mcpServerViews.map((view): ToolReference => {
-      const viewType = view.toJSON();
-
-      return {
-        icon: viewType.server.icon ?? null,
-        id: view.sId,
-        name: getMcpServerViewDisplayName(viewType),
-      };
-    });
+    const tools = skill.mcpServerViews.map((view) => view.toRefJSON());
 
     const instructionsToolIds = new Set(
       extractToolTags(skill.instructions).map((tool) => tool.id)

@@ -1,3 +1,4 @@
+import { DropdownAnchorTrigger } from "@app/components/assistant/conversation/input_bar/DropdownAnchorTrigger";
 import { getSingularFileCategoryLabelForContentType } from "@app/components/file_explorer/utils";
 import { InfiniteScroll } from "@app/components/InfiniteScroll";
 import { NodePathTooltip } from "@app/components/NodePathTooltip";
@@ -14,6 +15,7 @@ import {
 import {
   getDisplayNameForDataSource,
   isFolder,
+  isPodFilesDataSource,
   isWebsite,
 } from "@app/lib/data_sources";
 import { getFileTypeIcon } from "@app/lib/file_icon_utils";
@@ -32,16 +34,18 @@ import { removeNulls } from "@app/types/shared/utils/general";
 import { asDisplayToolName } from "@app/types/shared/utils/string_utils";
 import type { SpaceType } from "@app/types/space";
 import type { LightWorkspaceType } from "@app/types/user";
+import { Trans, useLingui } from "@lingui/react/macro";
+import type { DropdownMenuFilterOption } from "@uday-tt/sparkle";
 import {
   Attachment01,
+  BookOpen01,
   Button,
-  ChevronRight,
   DoubleIcon,
   DropdownMenu,
   DropdownMenuCheckboxItem,
   DropdownMenuContent,
-  type DropdownMenuFilterOption,
   DropdownMenuFilters,
+  DropdownMenuItem,
   DropdownMenuSearchbar,
   DropdownMenuSeparator,
   DropdownMenuSub,
@@ -62,10 +66,10 @@ const SEARCH_RESULTS_PLACEHOLDER_COUNT = 5;
 
 const getKeyForConnectorProvider = ({
   connectorProvider,
-  dataSourceSId,
+  dataSourceId,
 }: {
   connectorProvider: DataSourceType["connectorProvider"];
-  dataSourceSId: string;
+  dataSourceId: string;
 }) => {
   if (connectorProvider === "webcrawler") {
     return `ds-webcrawler`;
@@ -74,14 +78,14 @@ const getKeyForConnectorProvider = ({
   } else if (connectorProvider === "uday_project") {
     return `ds-project`;
   } else {
-    return `ds-${dataSourceSId}`;
+    return `ds-${dataSourceId}`;
   }
 };
 
 const getKeyForDataSource = (dataSource: DataSourceType) => {
   return getKeyForConnectorProvider({
     connectorProvider: dataSource.connectorProvider,
-    dataSourceSId: dataSource.sId,
+    dataSourceId: dataSource.sId,
   });
 };
 
@@ -89,8 +93,6 @@ interface InputBarAttachmentsPickerProps {
   owner: LightWorkspaceType;
   fileUploaderService: FileUploaderService;
   onNodeSelect: (node: DataSourceViewContentNode) => void;
-  onNodeUnselect: (node: DataSourceViewContentNode) => void;
-  attachedNodes: DataSourceViewContentNode[];
   type: "dropdown" | "subdropdown";
   isLoading?: boolean;
   buttonLabel?: string;
@@ -99,7 +101,6 @@ interface InputBarAttachmentsPickerProps {
   buttonSize?: "xs" | "sm" | "md";
   // Will be used to upload files found via tools and not the connected datasources.
   toolFileUpload: {
-    useCase: "conversation" | "project_context";
     useCaseMetadata: FileUseCaseMetadata;
   };
   spaceId?: string;
@@ -108,38 +109,36 @@ interface InputBarAttachmentsPickerProps {
   onExternalOpenChange?: (open: boolean) => void;
   onOpenChange?: (open: boolean) => void;
   anchorRef?: React.RefObject<HTMLElement | null>;
+  prefetch?: boolean;
 }
 
 const PAGE_SIZE = 25;
 const PROJECT_FILTER_KEY = getKeyForConnectorProvider({
   connectorProvider: "uday_project",
-  dataSourceSId: "project",
+  dataSourceId: "project",
 });
 
-interface KnowledgeNodeCheckboxItemProps {
+interface KnowledgeNodeItemProps {
   item: DataSourceViewContentNode;
   owner: LightWorkspaceType;
-  attachedNodes: DataSourceViewContentNode[];
   onNodeSelect: (node: DataSourceViewContentNode) => void;
-  onNodeUnselect: (node: DataSourceViewContentNode) => void;
   spacesMap?: Record<string, SpaceType>;
 }
 
-const KnowledgeNodeCheckboxItem = ({
+const KnowledgeNodeItem = ({
   item,
   owner,
-  attachedNodes,
   onNodeSelect,
-  onNodeUnselect,
   spacesMap,
-}: KnowledgeNodeCheckboxItemProps) => {
+}: KnowledgeNodeItemProps) => {
   return (
     <NodePathTooltip node={item} owner={owner}>
-      <DropdownMenuCheckboxItem
+      <DropdownMenuItem
         label={item.title}
         icon={
           isWebsite(item.dataSourceView.dataSource) ||
-          isFolder(item.dataSourceView.dataSource) ? (
+          isFolder(item.dataSourceView.dataSource) ||
+          isPodFilesDataSource(item.dataSourceView.dataSource) ? (
             <Icon
               visual={getVisualForDataSourceViewContentNode(item)}
               size="md"
@@ -158,19 +157,8 @@ const KnowledgeNodeCheckboxItem = ({
           item,
           spacesMap
         )}
-        checked={attachedNodes.some(
-          (attachedNode) =>
-            attachedNode.internalId === item.internalId &&
-            attachedNode.dataSourceView.dataSource.sId ===
-              item.dataSourceView.dataSource.sId
-        )}
-        onCheckedChange={(checked) => {
-          if (checked) {
-            onNodeSelect(item);
-          } else {
-            onNodeUnselect(item);
-          }
-        }}
+        inset
+        onClick={() => onNodeSelect(item)}
         truncateText
       />
     </NodePathTooltip>
@@ -241,11 +229,15 @@ const ProjectFileItem = ({
   isDisabled,
   onCheckedChange,
 }: ProjectFileItemProps) => {
+  const { t } = useLingui();
   const FileIcon = getFileTypeIcon(item.contentType, item.title);
-  const fileKind = getSingularFileCategoryLabelForContentType(item.contentType);
+  const fileKind = getSingularFileCategoryLabelForContentType(
+    item.contentType,
+    t
+  );
   const description = projectName
-    ? `${fileKind} in "${projectName}" knowledge`
-    : `${fileKind} in Pod knowledge`;
+    ? t`${fileKind} in "${projectName}" knowledge`
+    : t`${fileKind} in Pod knowledge`;
   return (
     <DropdownMenuCheckboxItem
       label={item.title}
@@ -263,8 +255,6 @@ export const InputBarAttachmentsPicker = ({
   owner,
   fileUploaderService,
   onNodeSelect,
-  onNodeUnselect,
-  attachedNodes,
   isLoading = false,
   disabled = false,
   buttonSize = "xs",
@@ -278,7 +268,9 @@ export const InputBarAttachmentsPicker = ({
   onExternalOpenChange,
   onOpenChange,
   anchorRef,
+  prefetch = false,
 }: InputBarAttachmentsPickerProps) => {
+  const { t } = useLingui();
   const isMobile = useIsMobile();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const itemsContainerRef = useRef<HTMLDivElement>(null);
@@ -304,7 +296,7 @@ export const InputBarAttachmentsPicker = ({
   const { spaces, isSpacesLoading } = useSpaces({
     workspaceId: owner.sId,
     kinds: ["global", "regular", "project"],
-    disabled: !isOpen,
+    disabled: !isOpen && !prefetch,
   });
 
   const spacesMap = useMemo(
@@ -364,7 +356,6 @@ export const InputBarAttachmentsPicker = ({
     return projectContextFiles;
   }, [projectContextFiles, projectId]);
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: ignored using `--suppress`
   useEffect(() => {
     if (isOpen) {
       setSelectedDataSourcesAndTools({});
@@ -481,7 +472,6 @@ export const InputBarAttachmentsPicker = ({
   } = useToolFileUpload({
     owner,
     fileUploaderService,
-    useCase: toolFileUpload.useCase,
     useCaseMetadata: toolFileUpload.useCaseMetadata,
     onUploadSuccess: () => {
       onFileChange?.();
@@ -503,7 +493,7 @@ export const InputBarAttachmentsPicker = ({
         value: key,
         label:
           key === PROJECT_FILTER_KEY
-            ? "Pods"
+            ? t`Pods`
             : getDisplayNameForDataSource(r.dataSource, true),
       });
     }
@@ -519,7 +509,7 @@ export const InputBarAttachmentsPicker = ({
     if (projectFilesWithResults.length > 0) {
       options.set(PROJECT_FILTER_KEY, {
         value: PROJECT_FILTER_KEY,
-        label: "Pods",
+        label: t`Pods`,
       });
     }
 
@@ -528,6 +518,7 @@ export const InputBarAttachmentsPicker = ({
     dataSourcesWithResults,
     serversWithResults,
     projectFilesWithResults.length,
+    t,
   ]);
 
   // Chips only exist once at least one source has hits; paired with showLoader = still fetching.
@@ -567,39 +558,31 @@ export const InputBarAttachmentsPicker = ({
             size={buttonSize}
             disabled={disabled || isLoading || isAnyToolFileUploading}
             isLoading={isLoading || isAnyToolFileUploading}
-            label={buttonLabel}
+            {...(buttonLabel !== undefined
+              ? { label: buttonLabel }
+              : { "aria-label": t`Attach` })}
             onClick={() => setIsOpen(!isOpen)}
           />
         </DropdownMenuTrigger>
       ) : type === "dropdown" && isExternallyControlled ? (
-        <DropdownMenuTrigger asChild>
-          <div
-            ref={(el) => {
-              if (el && anchorRef?.current) {
-                const rect = anchorRef.current.getBoundingClientRect();
-                el.style.position = "fixed";
-                el.style.top = `${rect.top}px`;
-                el.style.left = `${rect.left}px`;
-                el.style.width = `${rect.width}px`;
-                el.style.height = `${rect.height}px`;
-                el.style.pointerEvents = "none";
-                el.style.opacity = "0";
-              }
-            }}
-          />
-        </DropdownMenuTrigger>
+        <DropdownAnchorTrigger anchorRef={anchorRef} />
       ) : (
         <DropdownMenuSubTrigger
+          label={t`Attach`}
+          icon={
+            <Icon
+              size="xs"
+              visual={BookOpen01}
+              className="text-muted-foreground"
+            />
+          }
+          disabled={disabled || isLoading || isAnyToolFileUploading}
           onClick={(e) => {
             e.stopPropagation();
             e.preventDefault();
             setIsOpen(true);
           }}
-        >
-          <Attachment01 className="w-5 h-5" />
-          Attach knowledge
-          <ChevronRight className="w-5 h-5" />
-        </DropdownMenuSubTrigger>
+        />
       )}
       <ContentWrapper
         // Radix ScrollArea wraps content in a content-height `display:table` div. Force it to fill
@@ -634,7 +617,7 @@ export const InputBarAttachmentsPicker = ({
             <DropdownMenuSearchbar
               autoFocus={!isMobile}
               name="search-files"
-              placeholder="Search"
+              placeholder={t`Search`}
               value={search}
               onChange={setSearch}
               disabled={false}
@@ -652,7 +635,7 @@ export const InputBarAttachmentsPicker = ({
               button={
                 <Button
                   icon={UploadCloud02}
-                  label="Upload File"
+                  label={t`Upload file`}
                   onClick={() => fileInputRef.current?.click()}
                   className="ml-4"
                 />
@@ -735,13 +718,11 @@ export const InputBarAttachmentsPicker = ({
                         ]
                     )
                     .map((item) => (
-                      <KnowledgeNodeCheckboxItem
+                      <KnowledgeNodeItem
                         key={`knowledge-${item.dataSourceView.dataSource.sId}-${item.internalId}`}
                         item={item}
                         owner={owner}
-                        attachedNodes={attachedNodes}
                         onNodeSelect={onNodeSelect}
-                        onNodeUnselect={onNodeUnselect}
                         spacesMap={spacesMap}
                       />
                     ))
@@ -753,13 +734,11 @@ export const InputBarAttachmentsPicker = ({
                         allUnselected || selectedDataSourcesAndTools[key];
                       return isSelected
                         ? r.results.map((item) => (
-                            <KnowledgeNodeCheckboxItem
+                            <KnowledgeNodeItem
                               key={`knowledge-${item.dataSourceView.dataSource.sId}-${item.internalId}`}
                               item={item}
                               owner={owner}
-                              attachedNodes={attachedNodes}
                               onNodeSelect={onNodeSelect}
-                              onNodeUnselect={onNodeUnselect}
                               spacesMap={spacesMap}
                             />
                           ))
@@ -788,7 +767,7 @@ export const InputBarAttachmentsPicker = ({
             )}
             {availableSources.length === 0 && !showLoader && (
               <div className="flex items-center justify-center py-4 text-sm text-muted-foreground">
-                No results found
+                <Trans>No results found</Trans>
               </div>
             )}
 
@@ -803,7 +782,7 @@ export const InputBarAttachmentsPicker = ({
           <div className="flex h-full w-full items-center justify-center">
             <div className="flex flex-col items-center justify-center gap-0 text-center text-base font-semibold text-primary-400">
               <Icon visual={SearchMd} size="sm" />
-              Search knowledge
+              <Trans>Search</Trans>
             </div>
           </div>
         )}

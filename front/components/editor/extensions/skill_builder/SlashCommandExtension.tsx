@@ -1,11 +1,14 @@
+import type { SlashCommandSkillSuggestion } from "@app/components/editor/extensions/shared/SlashCommandCapabilitiesItems";
 import {
   isSkillSlashCommand,
   isToolSlashCommand,
-  type SlashCommandSkillSuggestion,
 } from "@app/components/editor/extensions/shared/SlashCommandCapabilitiesItems";
 import { AttachContextSubMenuDropdown } from "@app/components/editor/extensions/shared/slash_suggestion/AttachContextSubMenuDropdown";
 import { applyAttachContextSelection } from "@app/components/editor/extensions/shared/slash_suggestion/applyAttachContextSelection";
-import { filterSlashCommandItems } from "@app/components/editor/extensions/shared/slash_suggestion/buildSlashCommandItems";
+import {
+  filterSlashCommandItems,
+  withDefaultLocaleSearchText,
+} from "@app/components/editor/extensions/shared/slash_suggestion/buildSlashCommandItems";
 import { buildSlashCommandSections } from "@app/components/editor/extensions/shared/slash_suggestion/buildSlashCommandSections";
 import type {
   SlashCommand,
@@ -19,19 +22,25 @@ import {
   createSlashMenuNavigationStorage,
   enterSlashSubMenu,
   handleSlashSubMenuCommand,
+  SLASH_MENU_QUERY_PLACEHOLDER,
+  SLASH_MENU_QUERY_PLACEHOLDER_CLASS_NAME,
+  SLASH_MENU_TRIGGER_CLASS_NAME,
 } from "@app/components/editor/extensions/shared/slash_suggestion/slashMenuNavigation";
 import { createAttachKnowledgeSlashCommand } from "@app/components/editor/extensions/shared/slash_suggestion/slashStaticCommands";
-import { SLASH_COMMAND_CAPABILITIES_LOADING_MESSAGE } from "@app/components/editor/extensions/shared/slash_suggestion/slashSuggestionUtils";
+import { getSlashTriggerText } from "@app/components/editor/extensions/shared/slash_suggestion/slashSuggestionUtils";
 import { useSkillBuilderSlashCommandCapabilities } from "@app/components/editor/extensions/shared/slash_suggestion/useSlashCommandCapabilities";
 import { useSlashMenuStack } from "@app/components/editor/extensions/shared/slash_suggestion/useSlashMenuStack";
 import type { MCPServerViewType } from "@app/lib/api/mcp";
+import { i18n } from "@app/lib/i18n/i18n";
 import type { LightWorkspaceType } from "@app/types/user";
+import type { MessageDescriptor } from "@lingui/core";
+import { useLingui } from "@lingui/react/macro";
 import type { ChainedCommands, Editor, Range } from "@tiptap/core";
 import { PluginKey } from "@tiptap/pm/state";
 import type { SuggestionOptions, SuggestionProps } from "@tiptap/suggestion";
+import type { RefObject } from "react";
 import {
   forwardRef,
-  type RefObject,
   useCallback,
   useImperativeHandle,
   useMemo,
@@ -40,7 +49,7 @@ import {
 
 export const slashCommandPluginKey = new PluginKey("slashCommand");
 
-const SLASH_COMMANDS: SlashCommand[] = [createAttachKnowledgeSlashCommand()];
+type Translate = (descriptor: MessageDescriptor) => string;
 
 const SkillBuilderSlashCommandDropdownInner = forwardRef<
   SlashCommandDropdownRef,
@@ -74,6 +83,7 @@ const SkillBuilderSlashCommandDropdownInner = forwardRef<
     },
     ref
   ) => {
+    const { t } = useLingui();
     const dropdownRef = useRef<SlashCommandDropdownRef>(null);
     const subMenuRef = useRef<SlashCommandDropdownRef>(null);
     const { activeFrame, pop, storage } = useSlashMenuStack(
@@ -99,25 +109,30 @@ const SkillBuilderSlashCommandDropdownInner = forwardRef<
       [editor, onClose, range, storage]
     );
 
-    const commandItems = useMemo(
-      () => filterSlashCommandItems(SLASH_COMMANDS, query),
-      [query]
-    );
-
-    const { capabilityItems, isLoading } =
+    const { capabilityItems, isLoading, resolvedQuery } =
       useSkillBuilderSlashCommandCapabilities({
         excludeSkillId: currentSkillIdRef?.current ?? null,
         owner,
         query,
       });
 
+    const commandItems = useMemo(
+      () =>
+        filterSlashCommandItems(
+          [withDefaultLocaleSearchText(createAttachKnowledgeSlashCommand, t)],
+          resolvedQuery
+        ),
+      [resolvedQuery, t]
+    );
+
     const sections = useMemo(
       () =>
         buildSlashCommandSections({
           commandItems,
           capabilityItems,
+          t,
         }),
-      [capabilityItems, commandItems]
+      [capabilityItems, commandItems, t]
     );
 
     const flatItems = useMemo(
@@ -173,13 +188,11 @@ const SkillBuilderSlashCommandDropdownInner = forwardRef<
           ref={subMenuRef}
           activeFrame={activeFrame}
           clientRect={clientRect}
-          editor={editor}
           onBack={() => pop(range)}
           onClose={onClose}
           onSelect={handleAttachContextSelect}
           owner={owner}
           query={query}
-          range={range}
           useCase="skill-builder"
         />
       );
@@ -191,9 +204,8 @@ const SkillBuilderSlashCommandDropdownInner = forwardRef<
         sections={sections}
         command={command}
         clientRect={clientRect}
-        emptyMessage="No commands found"
+        emptyMessage={t`No commands found`}
         isLoading={isLoading}
-        loadingMessage={SLASH_COMMAND_CAPABILITIES_LOADING_MESSAGE}
         onClose={onClose}
         onItemDetails={handleItemDetails}
         size="wide"
@@ -234,7 +246,7 @@ const SkillBuilderSlashCommandDropdown = forwardRef<
 SkillBuilderSlashCommandDropdown.displayName =
   "SkillBuilderSlashCommandDropdown";
 
-export interface SlashCommandExtensionOptions {
+interface SlashCommandExtensionOptions {
   currentSkillIdRef?: RefObject<string | null>;
   onSelectRef: RefObject<
     ((item: SlashCommand, editor: Editor, range: Range) => void) | undefined
@@ -245,6 +257,7 @@ export interface SlashCommandExtensionOptions {
   onToolDetailsRef?: RefObject<((tool: MCPServerViewType) => void) | undefined>;
   owner?: LightWorkspaceType;
   suggestion: Partial<SuggestionOptions>;
+  t: Translate;
 }
 
 interface SkillBuilderSlashSuggestionStorage {
@@ -286,13 +299,17 @@ export const SlashCommandExtension = createSlashSuggestionExtension<
       allowSpaces: true,
       startOfLine: false,
     },
+    t: (descriptor) => i18n._(descriptor),
   },
-  addCommands: ({ storage, editor }) => ({
+  addCommands: ({ storage, editor, options }) => ({
     openSlashCommand:
       () =>
       ({ chain }: { chain: () => ChainedCommands }) => {
         storage.hasBeenFocused = true;
-        return chain().focus().insertContent("/").run();
+        return chain()
+          .focus()
+          .insertContent(getSlashTriggerText(editor.state))
+          .run();
       },
     openAttachKnowledgeSlashCommand:
       () =>
@@ -310,7 +327,7 @@ export const SlashCommandExtension = createSlashSuggestionExtension<
         if (
           pluginState?.active &&
           handleSlashSubMenuCommand({
-            command: createAttachKnowledgeSlashCommand(),
+            command: createAttachKnowledgeSlashCommand(options.t),
             editor,
             range,
             storage,
@@ -320,7 +337,7 @@ export const SlashCommandExtension = createSlashSuggestionExtension<
         }
 
         enterSlashSubMenu({
-          command: createAttachKnowledgeSlashCommand(),
+          command: createAttachKnowledgeSlashCommand(options.t),
           editor,
           range,
           storage,
@@ -330,7 +347,19 @@ export const SlashCommandExtension = createSlashSuggestionExtension<
       },
   }),
   allow: ({ storage }) => storage.hasBeenFocused,
-  items: ({ query }) => filterSlashCommandItems(SLASH_COMMANDS, query),
+  queryPlaceholder: (options) => options.t(SLASH_MENU_QUERY_PLACEHOLDER),
+  queryPlaceholderClassName: SLASH_MENU_QUERY_PLACEHOLDER_CLASS_NAME,
+  triggerClassName: SLASH_MENU_TRIGGER_CLASS_NAME,
+  items: ({ query, options }) =>
+    filterSlashCommandItems(
+      [
+        withDefaultLocaleSearchText(
+          createAttachKnowledgeSlashCommand,
+          options.t
+        ),
+      ],
+      query
+    ),
   command: ({ editor, range, props, options, storage }) => {
     if (
       handleSlashSubMenuCommand({
@@ -352,6 +381,10 @@ export const SlashCommandExtension = createSlashSuggestionExtension<
     owner: options.owner,
   }),
   onDropdownClose: ({ storage }) => {
+    clearSlashSubMenuStack(storage);
+  },
+  // A new "/" always starts at the root, however the previous session ended.
+  onDropdownExit: ({ storage }) => {
     clearSlashSubMenuStack(storage);
   },
   preventEscapeDefault: true,

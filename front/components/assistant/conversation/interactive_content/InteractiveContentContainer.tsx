@@ -3,10 +3,16 @@ import { ConversationSidePanelHeader } from "@app/components/assistant/conversat
 import { CenteredState } from "@app/components/assistant/conversation/interactive_content/CenteredState";
 import { FrameRenderer } from "@app/components/assistant/conversation/interactive_content/FrameRenderer";
 import { UnsupportedContentRenderer } from "@app/components/assistant/conversation/interactive_content/UnsupportedContentRenderer";
+import { useFeatureFlags } from "@app/lib/auth/AuthContext";
 import { useFileMetadata } from "@app/lib/swr/files";
 import type { ConversationWithoutContentType } from "@app/types/assistant/conversation";
-import { frameContentType, frameSlideshowContentType } from "@app/types/files";
+import {
+  frameContentType,
+  frameSlideshowContentType,
+  frameV2ContentType,
+} from "@app/types/files";
 import type { LightWorkspaceType } from "@app/types/user";
+import { Trans } from "@lingui/react/macro";
 import { Spinner } from "@uday-tt/sparkle";
 import { useMemo } from "react";
 
@@ -20,6 +26,7 @@ export function InteractiveContentContainer({
   owner,
 }: InteractiveContentContainerProps) {
   const { data: contentHash, closePanel } = useConversationSidePanelContext();
+  const { hasFeature } = useFeatureFlags();
 
   const contentId = useMemo(() => {
     if (!contentHash) {
@@ -47,7 +54,9 @@ export function InteractiveContentContainer({
           <ConversationSidePanelHeader onClose={closePanel} />
           <CenteredState>
             <Spinner size="sm" />
-            <span>Loading frame...</span>
+            <span>
+              <Trans>Loading Frame...</Trans>
+            </span>
           </CenteredState>
         </div>
       );
@@ -58,7 +67,9 @@ export function InteractiveContentContainer({
         <div className="flex h-full flex-col">
           <ConversationSidePanelHeader onClose={closePanel} />
           <CenteredState>
-            <p className="text-warning-500">Error loading file metadata</p>
+            <p className="text-warning-500">
+              <Trans>Error loading file metadata</Trans>
+            </p>
           </CenteredState>
         </div>
       );
@@ -87,6 +98,30 @@ export function InteractiveContentContainer({
             }
             owner={owner}
             contentHash={contentHash}
+            renderMode="legacy"
+          />
+        );
+
+      case frameV2ContentType:
+        if (!hasFeature("frames_v2")) {
+          return (
+            <UnsupportedContentRenderer
+              fileName={fileMetadata.fileName}
+              contentType={fileMetadata.contentType}
+            />
+          );
+        }
+
+        return (
+          <FrameRenderer
+            // One edit session per Frame: switching Frames starts from a clean state.
+            key={contentId}
+            conversation={conversation}
+            fileId={contentId}
+            projectId={fileMetadata.useCaseMetadata.spaceId ?? null}
+            owner={owner}
+            contentHash={contentHash}
+            renderMode="v2"
           />
         );
 

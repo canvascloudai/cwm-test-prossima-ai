@@ -6,7 +6,8 @@ import { logger } from "./logger";
 import { getEnvFilePath, getLogPath } from "./paths";
 import type { PortAllocation } from "./ports";
 import { isServiceRunning, readFileTail, spawnShellDaemon } from "./process";
-import { ALL_SERVICES, type ServiceName } from "./services";
+import { ALL_SERVICES, COLD_STATE_SERVICES, type ServiceName } from "./services";
+import type { Settings } from "./settings";
 import { buildShell } from "./shell";
 
 // Readiness check types - how to determine if a service is ready
@@ -39,7 +40,7 @@ export const SERVICE_REGISTRY: Record<ServiceName, ServiceConfig> = {
     buildCommand: () => "npm run watch",
     readinessCheck: {
       type: "file",
-      path: (env) => `${getEnvironmentWorktreeDir(env.metadata)}/sparkle/dist/esm/index.js`,
+      path: (env) => `${getEnvironmentWorktreeDir(env.metadata)}/sparkle/dist/.build-complete`,
     },
   },
   sdk: {
@@ -89,7 +90,7 @@ export const SERVICE_REGISTRY: Record<ServiceName, ServiceConfig> = {
     needsNvm: false,
     needsEnvSh: false,
     buildCommand: (env) =>
-      `bun run src/proxy-daemon.ts ${env.ports.front} ${env.ports.frontApi} ${env.ports.marketing}`,
+      `bun run src/proxy-daemon.ts ${env.ports.front} ${env.ports.frontApi} ${env.ports.marketing} ${env.ports.collab}`,
     readinessCheck: {
       type: "http",
       url: (ports) => `http://localhost:${ports.front}/__hive/healthz`,
@@ -165,6 +166,57 @@ export const SERVICE_REGISTRY: Record<ServiceName, ServiceConfig> = {
     },
     portKey: "viz",
   },
+  storybook: {
+    cwd: "sparkle",
+    needsNvm: true,
+    needsEnvSh: false,
+    // The package.json script hard-codes 6006, so pass the port ourselves.
+    buildCommand: (env) =>
+      `npx storybook dev -p ${env.ports.storybook} --host 127.0.0.1 --exact-port --ci`,
+    readinessCheck: {
+      type: "http",
+      url: (ports) => `http://localhost:${ports.storybook}/`,
+    },
+    portKey: "storybook",
+  },
+  "sqlite-worker": {
+    cwd: "core",
+    needsNvm: false,
+    needsEnvSh: true,
+    // Only needed to power in-conversation SQL table queries; started on demand
+    // rather than with the rest of core since most work never touches it.
+    // DATABASES_STORE_DATABASE_URI is intentionally omitted: the binary now
+    // stores table data in GCS (UDAY_TABLES_BUCKET) and no longer reads it.
+    buildCommand: (env) =>
+      `IS_LOCAL_DEV=1 CORE_API_KEY=uday-hive SQLITE_WORKER_PORT=${env.ports.sqliteWorker} cargo run --bin sqlite-worker`,
+    readinessCheck: {
+      type: "http",
+      url: (ports) => `http://localhost:${ports.sqliteWorker}/`,
+    },
+    portKey: "sqliteWorker",
+  },
+  dfs: {
+    cwd: "dfs/server",
+    needsNvm: false,
+    needsEnvSh: true,
+    // Started on demand: only dfs work needs it. Binds IPv4 only, like the other services.
+    buildCommand: (env) => `DFS_LISTEN=127.0.0.1:${env.ports.dfs} cargo run`,
+    portKey: "dfs",
+  },
+  collab: {
+    cwd: "front-api",
+    needsNvm: true,
+    needsEnvSh: true,
+    // The co-edition live session server, reached through the proxy's /api/collab route. Started on
+    // demand: only co-edition work needs it.
+    buildCommand: (env) =>
+      `COLLAB_HOSTNAME=localhost COLLAB_PORT=${env.ports.collab} NODE_ENV=development npm run dev:collab`,
+    readinessCheck: {
+      type: "http",
+      url: (ports) => `http://localhost:${ports.collab}/api/healthz`,
+    },
+    portKey: "collab",
+  },
 };
 
 const registryKeys = Object.keys(SERVICE_REGISTRY) as ServiceName[];
@@ -178,10 +230,60 @@ if (missingKeys.length > 0 || extraKeys.length > 0) {
   );
 }
 
-// Services to start during warm (all services except sparkle, SDK, and viz which start at spawn/manually).
-export const WARM_SERVICES: ServiceName[] = ALL_SERVICES.filter(
-  (service) => service !== "sparkle" && service !== "sdk" && service !== "viz"
+// The proxy owns the public port and is how warm detects an already-warm environment.
+export const REQUIRED_WARM_SERVICES: readonly ServiceName[] = ["proxy"];
+
+// Services started by warm unless the user opts out via `uday-hive autostart`.
+export const DEFAULT_WARM_SERVICES: readonly ServiceName[] = [
+  "front-api",
+  "marketing",
+  "core",
+  "oauth",
+  "connectors",
+  "front-workers",
+  "front-spa-poke",
+  "front-spa-app",
+];
+
+const coldStateServices = new Set<ServiceName>(COLD_STATE_SERVICES);
+export const CONFIGURABLE_WARM_SERVICES: readonly ServiceName[] = ALL_SERVICES.filter(
+  (service) => !(coldStateServices.has(service) || REQUIRED_WARM_SERVICES.includes(service))
 );
+
+/**
+ * @cc [owner:tdraier,label:product] warm-services-from-settings
+ * Returns the services `warm` starts, in `ALL_SERVICES` order: every `REQUIRED_WARM_SERVICES`
+ * entry, plus each `CONFIGURABLE_WARM_SERVICES` entry whose `settings.autoStartServices` override
+ * is `true`, or which has no override and is in `DEFAULT_WARM_SERVICES`. Cold services
+ * (sdk, sparkle) are never returned.
+ */
+export function getWarmServices(settings: Settings): ServiceName[] {
+  const overrides = settings.autoStartServices ?? {};
+  return ALL_SERVICES.filter((service) => {
+    if (REQUIRED_WARM_SERVICES.includes(service)) {
+      return true;
+    }
+    if (!CONFIGURABLE_WARM_SERVICES.includes(service)) {
+      return false;
+    }
+    return overrides[service] ?? DEFAULT_WARM_SERVICES.includes(service);
+  });
+}
+
+// Overrides that make `getWarmServices` return exactly `selected` (plus required services), keeping
+// only the services that differ from `DEFAULT_WARM_SERVICES` so future default changes still apply.
+export function buildAutoStartOverrides(
+  selected: readonly ServiceName[]
+): Partial<Record<ServiceName, boolean>> {
+  const overrides: Partial<Record<ServiceName, boolean>> = {};
+  for (const service of CONFIGURABLE_WARM_SERVICES) {
+    const isSelected = selected.includes(service);
+    if (isSelected !== DEFAULT_WARM_SERVICES.includes(service)) {
+      overrides[service] = isSelected;
+    }
+  }
+  return overrides;
+}
 
 // Build the full shell command for a service
 // Note: For Rust services, cargo run is used with a symlinked target directory
@@ -273,7 +375,7 @@ async function waitForHttpReady(
 }
 
 // Wait for file-based service (like SDK build) to be ready
-// biome-ignore lint/complexity/noExcessiveCognitiveComplexity: complex build wait with error detection
+// oxlint-disable-next-line eslint/complexity -- complex build wait with error detection
 async function waitForFileReady(
   service: ServiceName,
   env: Environment,

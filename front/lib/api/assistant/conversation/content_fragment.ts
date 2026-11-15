@@ -6,7 +6,7 @@ import { getContentNodeFromCoreNode } from "@app/lib/api/content_nodes";
 import type { ProcessAndStoreFileError } from "@app/lib/api/files/processing";
 import { processAndStoreFile } from "@app/lib/api/files/processing";
 import type { Authenticator } from "@app/lib/auth";
-import type { ConversationResource } from "@app/lib/resources/conversation_resource";
+import { ConversationResource } from "@app/lib/resources/conversation_resource";
 import { DataSourceViewResource } from "@app/lib/resources/data_source_view_resource";
 import { FileResource } from "@app/lib/resources/file_resource";
 import { getResourceIdFromSId } from "@app/lib/resources/string_ids";
@@ -38,14 +38,44 @@ import {
 import type { ModelId } from "@app/types/shared/model_id";
 import type { Result } from "@app/types/shared/result";
 import { Err, Ok } from "@app/types/shared/result";
-// biome-ignore lint/plugin/enforceClientTypesInPublicApi: existing usage
+// oxlint-disable-next-line uday/enforceClientTypesInPublicApi -- existing usage
 import type { UdayMimeType } from "@uday-tt/client";
 
 import {
   DATA_SOURCE_MIME_TYPE,
-  // biome-ignore lint/plugin/enforceClientTypesInPublicApi: existing usage
+  // oxlint-disable-next-line uday/enforceClientTypesInPublicApi -- existing usage
 } from "@uday-tt/client";
 import assert from "assert";
+
+export type ContentFragmentErrorCode =
+  | "conversation_access_restricted"
+  | "conversation_locked"
+  | "file_not_found"
+  | "file_not_attachable"
+  | "file_not_ready"
+  | "data_source_view_not_found"
+  | "content_node_not_found"
+  | "content_node_search_failed"
+  | "content_node_type_not_supported"
+  | "attachment_space_not_allowed"
+  | "superseded_content_fragment_not_found"
+  | "audio_transcription_unavailable"
+  | "invalid_content_fragment_input";
+
+/**
+ * @cc [owner:Nils-Fedrigo,label:error-handling] content-fragment-error-has-code
+ * `getContentFragmentBlob` and `postNewContentFragment` MUST report every failure as a
+ * `ContentFragmentError` whose `code` names that failure, so routes can map it to a precise API
+ * error type. Only invariant violations (e.g. an authenticator without a workspace) throw.
+ */
+export class ContentFragmentError extends Error {
+  constructor(
+    readonly code: ContentFragmentErrorCode,
+    message: string
+  ) {
+    super(message);
+  }
+}
 
 interface ContentFragmentBlob {
   contentType: UdayMimeType | AllSupportedFileContentType;
@@ -64,12 +94,10 @@ export async function toFileContentFragment(
     conversation,
     contentFragment,
     fileName,
-    skipDataSourceIndexing,
   }: {
     conversation: ConversationWithoutContentType | ConversationResource;
     contentFragment: ContentFragmentInputWithInlinedContent;
     fileName?: string;
-    skipDataSourceIndexing?: boolean;
   }
 ): Promise<
   Result<ContentFragmentInputWithFileIdType, ProcessAndStoreFileError>
@@ -83,9 +111,7 @@ export async function toFileContentFragment(
     userId: auth.user()?.id,
     workspaceId: auth.getNonNullableWorkspace().id,
     useCase: "conversation",
-    useCaseMetadata: skipDataSourceIndexing
-      ? { skipDataSourceIndexing: true, conversationId: conversation.sId }
-      : { conversationId: conversation.sId },
+    useCaseMetadata: { conversationId: conversation.sId },
   });
 
   const processRes = await processAndStoreFile(auth, {
@@ -112,16 +138,25 @@ export async function toFileContentFragment(
   });
 }
 
+/**
+ * @cc [owner:achilleburah,label:security] content-fragment-file-read-access
+ * A `fileId` content fragment MUST resolve only a file the caller can read: a file bound to a
+ * conversation MUST be fetchable by the caller through `ConversationResource.fetchById`, an unbound
+ * file MUST pass `canAccessUnattachedConversationFile`. Any other conversation file MUST be reported
+ * as not found. Callers MUST call it before `maybeUpsertFileAttachment` binds an unbound file.
+ */
 export async function getContentFragmentBlob(
   auth: Authenticator,
   cf: ContentFragmentInputWithFileIdType | ContentFragmentInputWithContentNode
-): Promise<Result<ContentFragmentBlob, Error>> {
+): Promise<Result<ContentFragmentBlob, ContentFragmentError>> {
   const { title, url } = cf;
 
   if (isContentFragmentInputWithFileId(cf)) {
     const file = await FileResource.fetchById(auth, cf.fileId);
     if (!file) {
-      return new Err(new Error("File not found."));
+      return new Err(
+        new ContentFragmentError("file_not_found", "File not found.")
+      );
     }
 
     assert(
@@ -131,13 +166,27 @@ export async function getContentFragmentBlob(
 
     if (!isConversationFileUseCase(file.useCase)) {
       return new Err(
-        new Error("File not meant to be attached in a conversation.")
+        new ContentFragmentError(
+          "file_not_attachable",
+          "File not meant to be attached in a conversation."
+        )
+      );
+    }
+
+    const fileConversationId = file.useCaseMetadata?.conversationId;
+    const canReadFile = fileConversationId
+      ? !!(await ConversationResource.fetchById(auth, fileConversationId))
+      : file.canAccessUnattachedConversationFile(auth);
+    if (!canReadFile) {
+      return new Err(
+        new ContentFragmentError("file_not_found", "File not found.")
       );
     }
 
     if (!file.isReady) {
       return new Err(
-        new Error(
+        new ContentFragmentError(
+          "file_not_ready",
           "The file is not ready. Please re-upload the file to proceed."
         )
       );
@@ -165,7 +214,10 @@ export async function getContentFragmentBlob(
     // If dsView is not defined, it means it does not exist of we don't have access to it.
     if (!dsView) {
       return new Err(
-        new Error("Unknown data source view for content fragment input")
+        new ContentFragmentError(
+          "data_source_view_not_found",
+          "Unknown data source view for content fragment input"
+        )
       );
     }
 
@@ -198,7 +250,8 @@ export async function getContentFragmentBlob(
       });
       if (searchFilterRes.isErr()) {
         return new Err(
-          new Error(
+          new ContentFragmentError(
+            "content_node_not_found",
             `Content node not found for content fragment node id: ${cf.nodeId}`
           )
         );
@@ -212,15 +265,17 @@ export async function getContentFragmentBlob(
       });
       if (searchRes.isErr()) {
         return new Err(
-          new Error(
-            `Content node not found for content fragment node id: ${cf.nodeId}`
+          new ContentFragmentError(
+            "content_node_search_failed",
+            `Failed to search content node for content fragment node id: ${cf.nodeId}`
           )
         );
       }
       [coreContentNode] = searchRes.value.nodes;
       if (!coreContentNode) {
         return new Err(
-          new Error(
+          new ContentFragmentError(
+            "content_node_not_found",
             `Content node not found for content fragment node id: ${cf.nodeId}`
           )
         );
@@ -230,7 +285,8 @@ export async function getContentFragmentBlob(
 
     if (!isSupportedContentNodeFragmentContentType(contentNode.mimeType)) {
       return new Err(
-        new Error(
+        new ContentFragmentError(
+          "content_node_type_not_supported",
           "Unsupported content node fragment mime type: " + contentNode.mimeType
         )
       );
@@ -247,6 +303,11 @@ export async function getContentFragmentBlob(
       title,
     });
   } else {
-    return new Err(new Error("Invalid content fragment input."));
+    return new Err(
+      new ContentFragmentError(
+        "invalid_content_fragment_input",
+        "Invalid content fragment input."
+      )
+    );
   }
 }

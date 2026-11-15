@@ -22,11 +22,11 @@ import { Readable, Transform } from "stream";
 
 const UPLOAD_FROM_URL_TIMEOUT_MS = 60_000;
 
-export type UploadFromUrlError = {
+type UploadFromUrlError = {
   message: string;
 };
 
-export type UploadFromUrlResult = {
+type UploadFromUrlResult = {
   contentType: string;
   sizeBytes: number;
   existed: boolean;
@@ -122,9 +122,7 @@ export async function uploadFileFromUrlToFileSystem(
   }
 
   const finalContentType = stripMimeParameters(
-    // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
     contentTypeOverride ||
-      // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
       response.headers.get("content-type") ||
       "application/octet-stream"
   );

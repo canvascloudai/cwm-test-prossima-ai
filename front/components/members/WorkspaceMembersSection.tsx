@@ -2,28 +2,33 @@ import type { WorkspaceLimit } from "@app/components/app/ReachedLimitPopup";
 import { ReachedLimitPopup } from "@app/components/app/ReachedLimitPopup";
 import { InvitationsList } from "@app/components/members/InvitationsList";
 import { InviteEmailButtonWithModal } from "@app/components/members/InviteEmailButtonWithModal";
-import {
-  isFullUserType,
-  type SearchMemberWithWorkspaceType,
-} from "@app/components/members/MemberSelectionTable";
+import type { SearchMemberWithWorkspaceType } from "@app/components/members/MemberSelectionTable";
 import { MembersList } from "@app/components/members/MembersList";
+import type { RoleFilter } from "@app/components/members/Roles";
+import {
+  getRoleFilterLabel,
+  ROLE_FILTER_OPTIONS,
+} from "@app/components/members/Roles";
 import { ChangeMemberModal } from "@app/components/workspace/ChangeMemberModal";
+import { useAuth } from "@app/lib/auth/AuthContext";
 import { isFreePlan, isUpgraded } from "@app/lib/plans/plan_codes";
 import { useSearchMembers } from "@app/lib/swr/memberships";
 import type {
   SubscriptionPerSeatPricing,
   SubscriptionType,
 } from "@app/types/plan";
-import type {
-  UserType,
-  UserTypeWithWorkspace,
-  WorkspaceType,
-} from "@app/types/user";
+import type { UserType, WorkspaceType } from "@app/types/user";
 import { isAdmin } from "@app/types/user";
+import { useLingui } from "@lingui/react/macro";
 import type { PaginationState } from "@tanstack/react-table";
 import {
+  Button,
   ButtonsSwitch,
   ButtonsSwitchList,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
   SearchInput,
 } from "@uday-tt/sparkle";
 import { useCallback, useState } from "react";
@@ -49,8 +54,12 @@ export function WorkspaceMembersSection({
   perSeatPricing,
   hasAvailableSeats,
 }: WorkspaceMembersSectionProps) {
+  const { t } = useLingui();
+  const { isManager } = useAuth();
+  const canInvite = isManager && isManualInvitationsEnabled;
   const [view, setView] = useState("members");
   const [searchTerm, setSearchTerm] = useState("");
+  const [roleFilter, setRoleFilter] = useState<RoleFilter>("all");
   const [inviteBlockedPopupReason, setInviteBlockedPopupReason] =
     useState<WorkspaceLimit | null>(null);
 
@@ -77,14 +86,35 @@ export function WorkspaceMembersSection({
       <div className="flex flex-row gap-2">
         <SearchInput
           placeholder={
-            isProvisioningEnabled ? "Search" : "Search members (email)"
+            isProvisioningEnabled ? t`Search` : t`Search members (email)`
           }
           value={searchTerm}
           name="search"
           onChange={setSearchTerm}
           className="w-full"
         />
-        {isManualInvitationsEnabled && (
+        {view === "members" && (
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button
+                variant="outline"
+                isSelect
+                className="w-32 shrink-0 justify-between"
+                label={t(getRoleFilterLabel(roleFilter))}
+              />
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="start" className="w-48">
+              {ROLE_FILTER_OPTIONS.map((option) => (
+                <DropdownMenuItem
+                  key={option.value}
+                  label={t(option.label)}
+                  onClick={() => setRoleFilter(option.value)}
+                />
+              ))}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        )}
+        {canInvite && (
           <InviteEmailButtonWithModal
             owner={owner}
             prefillText=""
@@ -95,16 +125,16 @@ export function WorkspaceMembersSection({
         )}
       </div>
 
-      {isManualInvitationsEnabled && (
+      {canInvite && (
         <ButtonsSwitchList defaultValue="members" size="xs" className="w-fit">
           <ButtonsSwitch
             value="members"
-            label="Members"
+            label={t`Members`}
             onClick={() => setView("members")}
           />
           <ButtonsSwitch
             value="invitations"
-            label="Invitations"
+            label={t`Invitations`}
             onClick={() => setView("invitations")}
           />
         </ButtonsSwitchList>
@@ -115,10 +145,11 @@ export function WorkspaceMembersSection({
           currentUser={currentUser}
           owner={owner}
           searchTerm={searchTerm}
+          roleFilter={roleFilter}
           isProvisioningEnabled={isProvisioningEnabled}
         />
       )}
-      {view === "invitations" && isManualInvitationsEnabled && (
+      {view === "invitations" && canInvite && (
         <InvitationsList owner={owner} searchText={searchTerm} />
       )}
 
@@ -140,6 +171,7 @@ interface WorkspaceMembersListProps {
   currentUser: UserType | null;
   owner: WorkspaceType;
   searchTerm: string;
+  roleFilter: RoleFilter;
   isProvisioningEnabled: boolean;
 }
 
@@ -147,6 +179,7 @@ function WorkspaceMembersList({
   currentUser,
   owner,
   searchTerm,
+  roleFilter,
   isProvisioningEnabled,
 }: WorkspaceMembersListProps) {
   const [pagination, setPagination] = useState<PaginationState>({
@@ -154,33 +187,32 @@ function WorkspaceMembersList({
     pageSize: DEFAULT_PAGE_SIZE,
   });
   const [prevSearchTerm, setPrevSearchTerm] = useState(searchTerm);
+  const [prevRoleFilter, setPrevRoleFilter] = useState(roleFilter);
 
   const [selectedMember, setSelectedMember] =
-    useState<UserTypeWithWorkspace | null>(null);
+    useState<SearchMemberWithWorkspaceType | null>(null);
 
-  const membersData = useSearchMembers<UserTypeWithWorkspace>({
+  const membersData = useSearchMembers<SearchMemberWithWorkspaceType>({
     workspaceId: owner.sId,
     searchTerm,
     pageIndex: pagination.pageIndex,
     pageSize: DEFAULT_PAGE_SIZE,
     groupKind: isProvisioningEnabled ? "provisioned" : undefined,
+    role: roleFilter === "all" ? undefined : roleFilter,
   });
 
-  if (searchTerm !== prevSearchTerm) {
+  if (searchTerm !== prevSearchTerm || roleFilter !== prevRoleFilter) {
     setPrevSearchTerm(searchTerm);
+    setPrevRoleFilter(roleFilter);
     setPagination({ pageIndex: 0, pageSize: DEFAULT_PAGE_SIZE });
   }
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: ignored using `--suppress`
   const resetSelectedMember = useCallback(() => {
     setSelectedMember(null);
   }, [setSelectedMember]);
 
   const handleRowClick = useCallback((user: SearchMemberWithWorkspaceType) => {
-    // This page is admin-only so members are always full UserTypeWithWorkspace.
-    if (isFullUserType(user)) {
-      setSelectedMember(user);
-    }
+    setSelectedMember(user);
   }, []);
 
   return (

@@ -12,6 +12,7 @@ import { useAppRouter, useRequiredPathParam } from "@app/lib/platform";
 import { udayAppsListUrl } from "@app/lib/spaces";
 import { useApp } from "@app/lib/swr/apps";
 import { useWorkspacePermissions } from "@app/lib/swr/permissions";
+import { useLingui } from "@lingui/react/macro";
 import { Spinner, Tabs, TabsList, TabsTrigger } from "@uday-tt/sparkle";
 import type { ReactNode } from "react";
 import { useMemo } from "react";
@@ -37,6 +38,7 @@ interface UdayAppPageLayoutProps {
 // TODO: We are not supposed to use z-index for radix components, check why
 // code input will go over without z-index.
 export function UdayAppPageLayout({ children }: UdayAppPageLayoutProps) {
+  const { t } = useLingui();
   const owner = useWorkspace();
   const router = useAppRouter();
   const spaceId = useRequiredPathParam("spaceId");
@@ -86,6 +88,7 @@ export function UdayAppPageLayout({ children }: UdayAppPageLayoutProps) {
             app,
             current: currentTab,
             canAdministrateApps,
+            t,
           }).map((item) => (
             <TabsTrigger
               key={item.value}

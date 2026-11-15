@@ -8,42 +8,34 @@ import {
 } from "@app/lib/api/data_sources";
 import { garbageCollectGoogleDriveDocument } from "@app/lib/api/poke/plugins/data_sources/garbage_collect_google_drive_document";
 import { getLlmCredentials } from "@app/lib/api/provider_credentials";
+import {
+  getWebhookRequestPayloadFromGCS,
+  processWebhookRequest,
+} from "@app/lib/api/triggers/webhook";
 import { Authenticator } from "@app/lib/auth";
+import { createWorkspaceInternal } from "@app/lib/iam/workspaces";
 import { getModelConfigByModelId } from "@app/lib/llms/model_configurations";
 import { FREE_UPGRADED_PLAN_CODE } from "@app/lib/plans/plan_codes";
 import { ConversationResource } from "@app/lib/resources/conversation_resource";
 import { DataSourceResource } from "@app/lib/resources/data_source_resource";
-import { GroupResource } from "@app/lib/resources/group_resource";
 import { KeyResource } from "@app/lib/resources/key_resource";
-import { LabsTranscriptsConfigurationResource } from "@app/lib/resources/labs_transcripts_resource";
 import { MembershipResource } from "@app/lib/resources/membership_resource";
 import { SpaceResource } from "@app/lib/resources/space_resource";
-import { generateRandomModelSId } from "@app/lib/resources/string_ids_server";
 import { SubscriptionResource } from "@app/lib/resources/subscription_resource";
 import { UserResource } from "@app/lib/resources/user_resource";
 import { WebhookRequestResource } from "@app/lib/resources/webhook_request_resource";
 import { WebhookSourceResource } from "@app/lib/resources/webhook_source_resource";
 import { WorkspaceResource } from "@app/lib/resources/workspace_resource";
 import { tokenCountForTexts } from "@app/lib/tokenization";
-import {
-  getWebhookRequestPayloadFromGCS,
-  processWebhookRequest,
-} from "@app/lib/triggers/webhook";
-import { renderLightWorkspaceType } from "@app/lib/workspace";
 import logger from "@app/logger/logger";
-import {
-  launchRetrieveTranscriptsWorkflow,
-  stopRetrieveTranscriptsWorkflow,
-} from "@app/temporal/labs/transcripts/client";
+import { launchScrubSpaceWorkflow } from "@app/poke/temporal/client";
 import { REGISTERED_CHECKS } from "@app/temporal/production_checks/activities";
 import { ConnectorsAPI } from "@app/types/connectors/connectors_api";
-import { labsTranscriptsProviders } from "@app/types/labs";
 import { assertNever } from "@app/types/shared/utils/assert_never";
+import { normalizeError } from "@app/types/shared/utils/error_utils";
 import { removeNulls } from "@app/types/shared/utils/general";
-import { isRoleType } from "@app/types/user";
-import fs from "fs/promises";
+import { isAssignableRoleType } from "@app/types/user";
 import parseArgs from "minimist";
-import path from "path";
 
 // `cli` takes an object type and a command as first two arguments and then a list of arguments.
 const workspace = async (command: string, args: parseArgs.ParsedArgs) => {
@@ -53,22 +45,11 @@ const workspace = async (command: string, args: parseArgs.ParsedArgs) => {
         throw new Error("Missing --name argument");
       }
 
-      const w = await WorkspaceResource.makeNew({
-        sId: generateRandomModelSId(),
+      const w = await createWorkspaceInternal({
         name: args.name,
-      });
-
-      const lightWorkspace = renderLightWorkspaceType({ workspace: w });
-
-      const { systemGroup, globalGroup } =
-        await GroupResource.makeDefaultsForWorkspace(lightWorkspace);
-
-      const auth = await Authenticator.internalAdminForWorkspace(
-        lightWorkspace.sId
-      );
-      await SpaceResource.makeDefaultsForWorkspace(auth, {
-        systemGroup,
-        globalGroup,
+        isBusiness: false,
+        planCode: null,
+        endDate: null,
       });
 
       args.wId = w.sId;
@@ -90,7 +71,6 @@ const workspace = async (command: string, args: parseArgs.ParsedArgs) => {
         planCode: FREE_UPGRADED_PLAN_CODE,
         endDate: null,
       });
-      await workspace("show", args);
       return;
     }
 
@@ -107,7 +87,6 @@ const workspace = async (command: string, args: parseArgs.ParsedArgs) => {
       await SubscriptionResource.internalSubscribeWorkspaceToFreeNoPlan({
         workspaceId: w.sId,
       });
-      await workspace("show", args);
       return;
     }
 
@@ -374,6 +353,46 @@ const dataSource = async (command: string, args: parseArgs.ParsedArgs) => {
   }
 };
 
+const space = async (command: string, args: parseArgs.ParsedArgs) => {
+  switch (command) {
+    case "scrub": {
+      if (!args.wId) {
+        throw new Error("Missing --wId argument");
+      }
+      if (!args.spaceId) {
+        throw new Error("Missing --spaceId argument");
+      }
+
+      const auth = await Authenticator.internalAdminForWorkspace(args.wId);
+
+      const space = await SpaceResource.fetchById(auth, args.spaceId, {
+        includeDeleted: true,
+      });
+      if (!space) {
+        throw new Error(
+          `Space not found: wId='${args.wId}' spaceId='${args.spaceId}'`
+        );
+      }
+
+      if (space.deletedAt === null) {
+        throw new Error(
+          `Space is not soft-deleted, refusing to scrub: spaceId='${args.spaceId}'`
+        );
+      }
+
+      await launchScrubSpaceWorkflow(auth, space);
+
+      console.log(`Scrub space workflow launched: ${args.spaceId}`);
+
+      return;
+    }
+
+    default:
+      console.log(`Unknown space command: ${command}`);
+      console.log("Possible values: `scrub`");
+  }
+};
+
 const conversation = async (command: string, args: parseArgs.ParsedArgs) => {
   switch (command) {
     case "block": {
@@ -486,7 +505,7 @@ const conversation = async (command: string, args: parseArgs.ParsedArgs) => {
       const verbose = args.verbose === "true";
 
       const auth = await Authenticator.internalAdminForWorkspace(args.wId);
-      // biome-ignore lint/plugin/noExpensiveConversationFetch: intentional full conversation load
+      // oxlint-disable-next-line uday/noExpensiveConversationFetch -- intentional full conversation load
       const conversationRes = await getConversation(auth, args.cId as string);
 
       if (conversationRes.isErr()) {
@@ -569,177 +588,6 @@ const conversation = async (command: string, args: parseArgs.ParsedArgs) => {
   }
 };
 
-// The active IDs file is a JSON array of string configuration sIds, e.g.:
-// ["trc_...", "trc_...", ...]
-// A config is considered 'active' if isActive === true OR dataSourceViewId is set (truthy).
-// You can override the path with --activeIdsFile=/path/to/file.json
-function getActiveIdsFile(args: parseArgs.ParsedArgs) {
-  return args.activeIdsFile
-    ? path.resolve(args.activeIdsFile)
-    : path.join(__dirname, "active_labs_workflow_ids.json");
-}
-
-const transcripts = async (command: string, args: parseArgs.ParsedArgs) => {
-  const auth = await Authenticator.internalAdminForWorkspace(args.wId);
-  switch (command) {
-    case "stop": {
-      if (!args.cId) {
-        throw new Error("Missing --cId argument");
-      }
-      const transcriptsConfiguration =
-        await LabsTranscriptsConfigurationResource.fetchById(auth, args.cId);
-
-      if (!transcriptsConfiguration) {
-        throw new Error(
-          `Transcripts configuration not found: cId='${args.cId}'`
-        );
-      }
-
-      await stopRetrieveTranscriptsWorkflow(transcriptsConfiguration);
-
-      logger.info(
-        {
-          transcriptsConfiguration,
-        },
-        "Transcript retrieval workflow stopped."
-      );
-
-      return;
-    }
-    case "start": {
-      if (!args.cId) {
-        throw new Error("Missing --cId argument");
-      }
-      const transcriptsConfiguration =
-        await LabsTranscriptsConfigurationResource.fetchById(auth, args.cId);
-
-      if (!transcriptsConfiguration) {
-        throw new Error(
-          `Transcripts configuration not found: cId='${args.cId}'`
-        );
-      }
-
-      await launchRetrieveTranscriptsWorkflow(transcriptsConfiguration);
-      await transcriptsConfiguration.setStatus("active");
-
-      logger.info(
-        {
-          transcriptsConfiguration,
-        },
-        "Transcript retrieval workflow started."
-      );
-      return;
-    }
-    case "pause-all": {
-      const execute = !!args.execute;
-      const activeIdsFile = getActiveIdsFile(args);
-      logger.info(
-        `Pausing all LabsTranscripts workflows and recording active ones... (activeIdsFile: ${activeIdsFile})`
-      );
-      const allWorkspaces = await WorkspaceResource.listAll();
-      const activeConfigIds: string[] = [];
-      for (const ws of allWorkspaces) {
-        const configs =
-          await LabsTranscriptsConfigurationResource.findByWorkspaceId(ws.id);
-        for (const config of configs) {
-          if (config.status === "active" || !!config.dataSourceViewId) {
-            activeConfigIds.push(config.sId);
-            if (execute) {
-              await stopRetrieveTranscriptsWorkflow(config);
-            } else {
-              logger.info(
-                `[DRY RUN] Would stop workflow for config sId=${config.sId}`
-              );
-            }
-          }
-        }
-      }
-      await fs.writeFile(
-        activeIdsFile,
-        JSON.stringify(activeConfigIds, null, 2)
-      );
-      logger.info(
-        `Paused all workflows. Active workflow sIds recorded: ${activeConfigIds.length}`
-      );
-      return;
-    }
-    case "restart-active": {
-      const execute = !!args.execute;
-      const activeIdsFile = getActiveIdsFile(args);
-      logger.info(
-        `Restarting only previously active LabsTranscripts workflows... (activeIdsFile: ${activeIdsFile})`
-      );
-      let activeConfigIds: string[] = [];
-      try {
-        const data = await fs.readFile(activeIdsFile, "utf-8");
-        activeConfigIds = JSON.parse(data);
-      } catch (e) {
-        logger.error(`Could not read ${activeIdsFile}: ${e}`);
-        process.exit(1);
-      }
-      for (const sId of activeConfigIds) {
-        const config = await LabsTranscriptsConfigurationResource.fetchById(
-          auth,
-          sId
-        );
-        if (!config) {
-          logger.warn(`Config sId=${sId} not found, skipping.`);
-          continue;
-        }
-        if (execute) {
-          await launchRetrieveTranscriptsWorkflow(config);
-        } else {
-          logger.info(
-            `[DRY RUN] Would restart workflow for config sId=${config.sId}`
-          );
-        }
-      }
-      logger.info(`Restarted ${activeConfigIds.length} workflows.`);
-      return;
-    }
-    case "stop-all": {
-      const provider = labsTranscriptsProviders.find(
-        (p) => p === args.provider
-      );
-      if (!provider) {
-        throw new Error(
-          `Missing or invalid --provider argument. Valid values: ${labsTranscriptsProviders.join(", ")}`
-        );
-      }
-
-      const providerConfigs =
-        await LabsTranscriptsConfigurationResource.listByWorkspaceAndProvider({
-          auth,
-          provider,
-        });
-
-      if (providerConfigs.length === 0) {
-        logger.info(
-          `No transcript configurations found for provider '${provider}' in workspace '${args.wId}'.`
-        );
-        return;
-      }
-
-      let stoppedCount = 0;
-      for (const config of providerConfigs) {
-        if (config.isActive()) {
-          await stopRetrieveTranscriptsWorkflow(config);
-          stoppedCount++;
-          logger.info(
-            { configId: config.sId },
-            `Stopped transcript workflow for config ${config.sId}.`
-          );
-        }
-      }
-
-      logger.info(
-        `Stopped ${stoppedCount}/${providerConfigs.length} workflows for provider '${provider}'.`
-      );
-      return;
-    }
-  }
-};
-
 const productionCheck = async (command: string, args: parseArgs.ParsedArgs) => {
   switch (command) {
     case "run": {
@@ -789,9 +637,9 @@ async function apikeys(command: string, args: parseArgs.ParsedArgs) {
         throw new Error("Missing --name argument");
       }
 
-      if (!args.role || !isRoleType(args.role)) {
+      if (!args.role || !isAssignableRoleType(args.role)) {
         throw new Error(
-          "Missing or Incorrect --role argument. Must be admin | user | builder."
+          "Missing or Incorrect --role argument. Must be admin | manager | user."
         );
       }
 
@@ -916,20 +764,20 @@ async function trigger(command: string, args: parseArgs.ParsedArgs) {
   }
 }
 
-export const CLI_OBJECT_TYPES = [
+const CLI_OBJECT_TYPES = [
   "workspace",
   "user",
   "data-source",
+  "space",
   "conversation",
-  "transcripts",
   "production-check",
   "api-key",
   "trigger",
 ] as const;
 
-export type CliObjectType = (typeof CLI_OBJECT_TYPES)[number];
+type CliObjectType = (typeof CLI_OBJECT_TYPES)[number];
 
-export function isCliObjectType(val: string): val is CliObjectType {
+function isCliObjectType(val: string): val is CliObjectType {
   return (CLI_OBJECT_TYPES as unknown as string[]).includes(val);
 }
 
@@ -962,10 +810,11 @@ const main = async () => {
     case "data-source":
       await dataSource(command, argv);
       return;
+    case "space":
+      await space(command, argv);
+      return;
     case "conversation":
       return conversation(command, argv);
-    case "transcripts":
-      return transcripts(command, argv);
     case "production-check":
       return productionCheck(command, argv);
     case "api-key":
@@ -983,7 +832,7 @@ main()
     process.exit(0);
   })
   .catch((err) => {
-    console.error("\x1b[31m%s\x1b[0m", `Error: ${err.message}`);
+    console.error("\x1b[31m%s\x1b[0m", `Error: ${normalizeError(err).message}`);
     console.log(err);
     process.exit(1);
   });

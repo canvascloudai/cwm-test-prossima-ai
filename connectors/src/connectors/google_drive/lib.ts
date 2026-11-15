@@ -1,4 +1,4 @@
-// biome-ignore lint/suspicious/noImportCycles: ignored using `--suppress`
+// oxlint-disable-next-line import/no-cycle -- ignored using `--suppress`
 import { getSourceUrlForGoogleDriveFiles } from "@connectors/connectors/google_drive";
 import { getGoogleDriveObject } from "@connectors/connectors/google_drive/lib/google_drive_api";
 import { getFileParentsMemoized } from "@connectors/connectors/google_drive/lib/hierarchy";
@@ -6,7 +6,7 @@ import {
   isGoogleDriveFolder,
   isGoogleDriveSpreadSheetFile,
 } from "@connectors/connectors/google_drive/temporal/mime_types";
-// biome-ignore lint/suspicious/noImportCycles: ignored using `--suppress`
+// oxlint-disable-next-line import/no-cycle -- ignored using `--suppress`
 import { deleteSpreadsheet } from "@connectors/connectors/google_drive/temporal/spreadsheets";
 import {
   getAuthObject,
@@ -27,6 +27,7 @@ import {
   GoogleDriveFoldersModel,
   GoogleDriveSheetModel,
 } from "@connectors/lib/models/google_drive";
+import type { Logger } from "@connectors/logger/logger";
 import { getLoggerArgs } from "@connectors/logger/logger";
 import type { ConnectorResource } from "@connectors/resources/connector_resource";
 import type {
@@ -44,7 +45,6 @@ import {
 } from "@connectors/types";
 import { withTransaction } from "@connectors/types/shared/utils/sql_utils";
 import { removeNulls } from "@uday-tt/client";
-import type { Logger } from "pino";
 import type { InferAttributes, WhereOptions } from "sequelize";
 
 const SHEET_PARENT_UPDATES_CONCURRENCY = 8;

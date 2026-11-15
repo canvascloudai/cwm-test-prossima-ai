@@ -1,7 +1,3 @@
-// biome-ignore-all lint/plugin/noNextImports: Next.js-specific file
-import { P } from "@marketing/components/home/ContentComponents";
-import { TRACKING_AREAS, withTracking } from "@marketing/lib/tracking";
-import { appendUTMParams } from "@marketing/lib/utils/utm";
 import {
   ArrowRight,
   Button,
@@ -11,6 +7,9 @@ import {
   cn,
   Icon,
 } from "@uday-tt/sparkle";
+import { P } from "@marketing/components/home/ContentComponents";
+import { TRACKING_AREAS, withTracking } from "@marketing/lib/tracking";
+import { appendUTMParams } from "@marketing/lib/utils/utm";
 import Image from "next/image";
 import { useState } from "react";
 
@@ -236,7 +235,6 @@ export function ChatGptEnterpriseDeepDive({
                       TRACKING_AREAS.COMPETITIVE,
                       "chatgpt_enterprise_deep_dive_demo",
                       () => {
-                        // eslint-disable-next-line react-hooks/immutability
                         window.location.href = appendUTMParams("/home/contact");
                       }
                     )}

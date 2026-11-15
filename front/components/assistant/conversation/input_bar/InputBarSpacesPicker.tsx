@@ -1,7 +1,10 @@
+import { DropdownAnchorTrigger } from "@app/components/assistant/conversation/input_bar/DropdownAnchorTrigger";
 import { getSpaceIcon } from "@app/lib/spaces";
 import type { SelectableConversationSpaceType } from "@app/types/assistant/conversation";
+import type { MessageDescriptor } from "@lingui/core";
+import { msg, plural } from "@lingui/core/macro";
+import { useLingui } from "@lingui/react/macro";
 import {
-  Button,
   DropdownMenu,
   DropdownMenuCheckboxItem,
   DropdownMenuContent,
@@ -9,33 +12,63 @@ import {
   DropdownMenuLabel,
   DropdownMenuSearchbar,
   DropdownMenuSeparator,
-  DropdownMenuTrigger,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
+  Icon,
   Planet,
   Spinner,
 } from "@uday-tt/sparkle";
+import type React from "react";
 import { useMemo, useState } from "react";
 
+export function getSpacesPickerLabel(
+  selectedSpaceIds: string[]
+): MessageDescriptor {
+  const count = selectedSpaceIds.length;
+  if (count === 0) {
+    return msg`Spaces`;
+  }
+
+  return msg`${plural(count, {
+    one: "# additional Space",
+    other: "# additional Spaces",
+  })}`;
+}
+
 interface InputBarSpacesPickerProps {
-  buttonSize: "xs" | "sm";
   canDeselectSelectedSpaces: boolean;
-  disabled: boolean;
   isLoading: boolean;
   onOpenChange?: (open: boolean) => void;
   onSelectedSpaceIdsChange: (spaceIds: string[]) => void;
   selectedSpaceIds: string[];
   spaces: SelectableConversationSpaceType[];
+  type?: "dropdown" | "subdropdown";
+  externalOpen?: boolean;
+  onExternalOpenChange?: (open: boolean) => void;
+  anchorRef?: React.RefObject<HTMLElement | null>;
 }
 
 export function InputBarSpacesPicker({
-  buttonSize,
   canDeselectSelectedSpaces,
-  disabled,
   isLoading,
   onOpenChange,
   onSelectedSpaceIdsChange,
   selectedSpaceIds,
   spaces,
+  type = "subdropdown",
+  externalOpen,
+  onExternalOpenChange,
+  anchorRef,
 }: InputBarSpacesPickerProps) {
+  const { t } = useLingui();
+  const [internalOpen, setInternalOpen] = useState(false);
+  const isExternallyControlled = externalOpen !== undefined;
+  const isOpen = isExternallyControlled ? externalOpen : internalOpen;
+  const setIsOpen = isExternallyControlled
+    ? (open: boolean) => onExternalOpenChange?.(open)
+    : setInternalOpen;
+
   const selectedSpaceIdsSet = useMemo(
     () => new Set(selectedSpaceIds),
     [selectedSpaceIds]
@@ -52,10 +85,7 @@ export function InputBarSpacesPicker({
     );
   }, [searchText, spaces]);
 
-  const tooltip =
-    selectedSpaceIds.length > 0
-      ? `${selectedSpaceIds.length} additional Space${selectedSpaceIds.length > 1 ? "s" : ""}`
-      : "Add Spaces";
+  const label = t(getSpacesPickerLabel(selectedSpaceIds));
 
   const handleSpaceCheckedChange = (spaceId: string, checked: boolean) => {
     if (!checked && !canDeselectSelectedSpaces) {
@@ -74,34 +104,51 @@ export function InputBarSpacesPicker({
     onSelectedSpaceIdsChange(selectedSpaceIds.filter((id) => id !== spaceId));
   };
 
+  const Wrapper = type === "dropdown" ? DropdownMenu : DropdownMenuSub;
+  const ContentWrapper =
+    type === "dropdown" ? DropdownMenuContent : DropdownMenuSubContent;
+
   return (
-    <DropdownMenu
+    <Wrapper
+      open={isOpen}
       onOpenChange={(open) => {
+        setIsOpen(open);
         if (open) {
           setSearchText("");
         }
         onOpenChange?.(open);
       }}
     >
-      <DropdownMenuTrigger asChild>
-        <Button
-          variant="ghost-secondary"
-          size={buttonSize}
-          icon={Planet}
-          tooltip={tooltip}
-          aria-label={tooltip}
-          disabled={disabled}
+      {type === "dropdown" ? (
+        <DropdownAnchorTrigger anchorRef={anchorRef} />
+      ) : (
+        <DropdownMenuSubTrigger
+          label={label}
+          icon={
+            <Icon size="xs" visual={Planet} className="text-muted-foreground" />
+          }
+          onClick={(e) => {
+            e.stopPropagation();
+            e.preventDefault();
+            setIsOpen(true);
+          }}
         />
-      </DropdownMenuTrigger>
-      <DropdownMenuContent
-        align="start"
-        className="w-80"
+      )}
+      <ContentWrapper
+        className="w-80 max-w-[calc(100vw-1rem)]"
+        collisionPadding={8}
+        {...(type === "dropdown"
+          ? {
+              align: "end" as const,
+              onInteractOutside: () => setIsOpen(false),
+            }
+          : {})}
         dropdownHeaders={
           <>
             <DropdownMenuSearchbar
               autoFocus
               name="search-spaces"
-              placeholder="Search Spaces"
+              placeholder={t`Search Spaces`}
               value={searchText}
               onChange={setSearchText}
               disabled={isLoading}
@@ -110,19 +157,19 @@ export function InputBarSpacesPicker({
           </>
         }
       >
-        <DropdownMenuCheckboxItem label="Agent's Spaces" checked disabled />
+        <DropdownMenuCheckboxItem label={t`Agent's Spaces`} checked disabled />
         <DropdownMenuSeparator />
-        <DropdownMenuLabel label="Additional Spaces" />
+        <DropdownMenuLabel label={t`Additional Spaces`} />
         {isLoading ? (
           <DropdownMenuItem
-            label="Loading"
+            label={t`Loading`}
             disabled
             endComponent={<Spinner size="xs" />}
           />
         ) : spaces.length === 0 ? (
-          <DropdownMenuItem label="No Spaces available" disabled />
+          <DropdownMenuItem label={t`No Spaces available`} disabled />
         ) : filteredSpaces.length === 0 ? (
-          <DropdownMenuItem label="No matching Spaces" disabled />
+          <DropdownMenuItem label={t`No matching Spaces`} disabled />
         ) : (
           <div>
             {filteredSpaces.map((space) => {
@@ -146,7 +193,7 @@ export function InputBarSpacesPicker({
             })}
           </div>
         )}
-      </DropdownMenuContent>
-    </DropdownMenu>
+      </ContentWrapper>
+    </Wrapper>
   );
 }

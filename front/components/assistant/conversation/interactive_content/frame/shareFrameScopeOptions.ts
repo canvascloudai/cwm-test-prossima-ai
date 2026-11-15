@@ -1,18 +1,26 @@
 import type { FileShareScope } from "@app/types/files";
 import { assertNeverAndIgnore } from "@app/types/shared/utils/assert_never";
 import type { WorkspaceSharingPolicy } from "@app/types/user";
+import type { MessageDescriptor } from "@lingui/core";
+import { msg } from "@lingui/core/macro";
 import { Globe01, Lock01, Users01 } from "@uday-tt/sparkle";
 
-export interface ScopeOption {
+interface ScopeOption {
   icon: typeof Lock01;
-  label: string;
-  description: string;
+  label: MessageDescriptor;
   value: FileShareScope;
 }
 
-export interface AvailableScopeOption extends ScopeOption {
+interface AvailableScopeOption extends ScopeOption {
   disabled: boolean;
 }
+
+export const SHARE_SCOPE_ICONS: Record<FileShareScope, typeof Lock01> = {
+  emails_only: Lock01,
+  workspace_and_emails: Users01,
+  workspace: Users01,
+  public: Globe01,
+};
 
 // Scopes allowed by each workspace sharing policy.
 const ALLOWED_SCOPES_BY_POLICY: Record<
@@ -27,29 +35,22 @@ const ALLOWED_SCOPES_BY_POLICY: Record<
 function getScopeOptions(canInviteExternal: boolean): ScopeOption[] {
   return [
     {
-      icon: Lock01,
+      icon: SHARE_SCOPE_ICONS.emails_only,
       label: canInviteExternal
-        ? "Invite only"
-        : "Invited workspace members only",
-      description: canInviteExternal
-        ? "Only the people you invite"
-        : "Only the workspace members you invite",
+        ? msg`Invite only`
+        : msg`Invited workspace members only`,
       value: "emails_only",
     },
     {
-      icon: Users01,
+      icon: SHARE_SCOPE_ICONS.workspace_and_emails,
       label: canInviteExternal
-        ? "All workspace members + invites"
-        : "All workspace members",
-      description: canInviteExternal
-        ? "Everyone in your workspace, plus anyone you invite"
-        : "Everyone in your workspace",
+        ? msg`All workspace members + invites`
+        : msg`All workspace members`,
       value: "workspace_and_emails",
     },
     {
-      icon: Globe01,
-      label: "Anyone with the link",
-      description: "No sign-in required",
+      icon: SHARE_SCOPE_ICONS.public,
+      label: msg`Anyone with the link`,
       value: "public",
     },
   ];

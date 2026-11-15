@@ -1,6 +1,4 @@
-import type { ObservabilityTimeRangeType } from "@app/components/agent_builder/observability/constants";
 import {
-  CHART_HEIGHT,
   COST_PALETTE,
   OTHER_LABEL,
 } from "@app/components/agent_builder/observability/constants";
@@ -12,7 +10,7 @@ import {
 import { ChartContainer } from "@app/components/charts/ChartContainer";
 import type { LegendItem } from "@app/components/charts/ChartLegend";
 import { ChartTooltipCard } from "@app/components/charts/ChartTooltip";
-import { AnalyticsFilterDropdown } from "@app/components/workspace/analytics/AnalyticsFilterDropdown";
+import { CHART_HEIGHT, CHART_MARGIN } from "@app/components/charts/constants";
 import type { AnalyticsFilter } from "@app/components/workspace/analytics/analyticsFilter";
 import {
   isScopeDimension,
@@ -26,8 +24,10 @@ import { CsvDownloadButton } from "@app/components/workspace/analytics/CsvDownlo
 import { useDownloadCsv } from "@app/hooks/useDownloadCsv";
 import type { AwuUsageAnalyticsResponse } from "@app/lib/api/analytics/awu_usage_analytics";
 import { formatCredits, formatCreditsCompact } from "@app/lib/client/credits";
-import { useAwuUsageFromAnalytics } from "@app/lib/swr/workspaces";
+import { getActiveLocale } from "@app/lib/i18n/active_locale";
+import { formatDate } from "@app/lib/i18n/format";
 import { assertNeverAndIgnore } from "@app/types/shared/utils/assert_never";
+import { ONE_DAY_MS } from "@app/types/shared/utils/date_utils";
 import {
   Button,
   Chip,
@@ -41,39 +41,26 @@ import { useCallback, useMemo, useState } from "react";
 import { Bar, BarChart, CartesianGrid, Tooltip, XAxis, YAxis } from "recharts";
 import type { TooltipContentProps } from "recharts/types/component/Tooltip";
 
-interface AwuUsageFromAnalyticsChartProps {
-  workspaceId: string;
-  period: ObservabilityTimeRangeType;
-  filter: AnalyticsFilter;
-  onFilterChange: (next: AnalyticsFilter) => void;
-}
-
 export type Granularity = "day" | "week" | "month";
 export type AnalyticsGroupBy =
   | "usage_type"
   | "agent"
   | "user"
   | "origin"
-  | "api_key";
+  | "api_key"
+  | "model";
 
 type GroupByOption = { value: AnalyticsGroupBy | undefined; label: string };
 
 const GROUP_BY_OPTIONS: GroupByOption[] = [
   { value: undefined, label: "Total" },
-  { value: "usage_type", label: "By Usage Type" },
-  { value: "agent", label: "By Agent" },
-  { value: "user", label: "By User" },
-  { value: "origin", label: "By Source" },
-  { value: "api_key", label: "By API Key" },
+  { value: "usage_type", label: "By usage type" },
+  { value: "agent", label: "By agent" },
+  { value: "user", label: "By user" },
+  { value: "origin", label: "By source" },
+  { value: "api_key", label: "By API key" },
+  { value: "model", label: "By model" },
 ];
-
-// "By User" is redundant when the chart is already scoped to a single user.
-const PERSONAL_GROUP_BY_OPTIONS: GroupByOption[] = GROUP_BY_OPTIONS.filter(
-  (o) => o.value !== "user"
-);
-
-// Personal usage chart covers a fixed trailing window (no period selector).
-const PERSONAL_USAGE_DAYS = 30;
 
 const GRANULARITY_OPTIONS: { value: Granularity; label: string }[] = [
   { value: "day", label: "Daily" },
@@ -100,14 +87,16 @@ function getColorClassName(
   return getIndexedColor(groupKey, allKeys);
 }
 
-const DAY_MS = 24 * 60 * 60 * 1000;
-
 function formatUtcMonthDay(date: Date): string {
-  return date.toLocaleDateString("en-US", {
-    month: "short",
-    day: "numeric",
-    timeZone: "UTC",
-  });
+  return formatDate(
+    date,
+    {
+      month: "short",
+      day: "numeric",
+      timeZone: "UTC",
+    },
+    getActiveLocale()
+  );
 }
 
 // Weekly and monthly buckets slide with the trailing window, so the first and
@@ -126,12 +115,12 @@ export function formatBucketRange(
     now.getUTCDate()
   );
   // Mirrors the server-side window from daysToInstantRange(days, "UTC").
-  const windowStartMs = todayMs - (days - 1) * DAY_MS;
+  const windowStartMs = todayMs - (days - 1) * ONE_DAY_MS;
 
   const bucketStart = new Date(bucketStartMs);
   const bucketEndMs =
     granularity === "week"
-      ? bucketStartMs + 6 * DAY_MS
+      ? bucketStartMs + 6 * ONE_DAY_MS
       : Date.UTC(
           bucketStart.getUTCFullYear(),
           bucketStart.getUTCMonth() + 1,
@@ -173,7 +162,7 @@ function formatTimestamp(
   }
 }
 
-export interface BaseAwuUsageFromAnalyticsChartProps {
+interface BaseAwuUsageFromAnalyticsChartProps {
   awuUsageData: AwuUsageAnalyticsResponse | undefined;
   isAwuUsageLoading: boolean;
   isAwuUsageError: boolean;
@@ -360,7 +349,7 @@ function UsageChartBars({
       data={chartData}
       width={width}
       height={height}
-      margin={{ top: 10, right: 30, left: 10, bottom: 20 }}
+      margin={CHART_MARGIN}
     >
       <CartesianGrid vertical={false} className="stroke-border" />
       <XAxis
@@ -667,102 +656,6 @@ export function BaseAwuUsageFromAnalyticsChart({
         days={days}
       />
     </ChartContainer>
-  );
-}
-
-export function AwuUsageFromAnalyticsChart({
-  workspaceId,
-  period,
-  filter,
-  onFilterChange,
-}: AwuUsageFromAnalyticsChartProps) {
-  const [granularity, setGranularity] = useState<Granularity>("day");
-  const [groupBy, setGroupBy] = useState<AnalyticsGroupBy | undefined>(
-    undefined
-  );
-  const [groupByCount, setGroupByCount] = useState<number>(5);
-
-  const { awuUsageData, isAwuUsageLoading, isAwuUsageError } =
-    useAwuUsageFromAnalytics({
-      workspaceId,
-      groupBy,
-      groupByCount,
-      granularity,
-      days: period,
-      filter: scopeFilterToIds(filter),
-    });
-
-  return (
-    <BaseAwuUsageFromAnalyticsChart
-      awuUsageData={awuUsageData}
-      isAwuUsageLoading={isAwuUsageLoading}
-      isAwuUsageError={!!isAwuUsageError}
-      granularity={granularity}
-      setGranularity={setGranularity}
-      groupBy={groupBy}
-      setGroupBy={setGroupBy}
-      groupByCount={groupByCount}
-      setGroupByCount={setGroupByCount}
-      days={period}
-      exportUrlPrefix={`/api/w/${workspaceId}/analytics/awu-usage-analytics`}
-      filter={filter}
-      onFilterChange={onFilterChange}
-      filterDropdown={
-        <AnalyticsFilterDropdown
-          filter={filter}
-          onFilterChange={onFilterChange}
-        />
-      }
-    />
-  );
-}
-
-interface MyAwuUsageFromAnalyticsChartProps {
-  workspaceId: string;
-  disabled?: boolean;
-}
-
-// Personal credit usage chart scoped to the authenticated user. Same chart as
-// the workspace-wide analytics one, but fetches from the user-scoped endpoint so
-// any member can track their own usage.
-export function MyAwuUsageFromAnalyticsChart({
-  workspaceId,
-  disabled,
-}: MyAwuUsageFromAnalyticsChartProps) {
-  const [granularity, setGranularity] = useState<Granularity>("day");
-  const [groupBy, setGroupBy] = useState<AnalyticsGroupBy | undefined>(
-    undefined
-  );
-  const [groupByCount, setGroupByCount] = useState<number>(5);
-
-  const exportUrlPrefix = `/api/w/${workspaceId}/credits/my-usage-analytics`;
-
-  const { awuUsageData, isAwuUsageLoading, isAwuUsageError } =
-    useAwuUsageFromAnalytics({
-      workspaceId,
-      groupBy,
-      groupByCount,
-      granularity,
-      days: PERSONAL_USAGE_DAYS,
-      disabled,
-      urlPrefix: exportUrlPrefix,
-    });
-
-  return (
-    <BaseAwuUsageFromAnalyticsChart
-      awuUsageData={awuUsageData}
-      isAwuUsageLoading={isAwuUsageLoading}
-      isAwuUsageError={!!isAwuUsageError}
-      granularity={granularity}
-      setGranularity={setGranularity}
-      groupBy={groupBy}
-      setGroupBy={setGroupBy}
-      groupByCount={groupByCount}
-      setGroupByCount={setGroupByCount}
-      days={PERSONAL_USAGE_DAYS}
-      exportUrlPrefix={exportUrlPrefix}
-      groupByOptions={PERSONAL_GROUP_BY_OPTIONS}
-    />
   );
 }
 

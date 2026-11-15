@@ -1,6 +1,5 @@
+import type { UsedBySkillType } from "@app/types/assistant/skill_configuration";
 import type { InternalConnectorType } from "@app/types/connectors/connectors_api";
-
-import type { DataSourceViewType } from "./data_source_view";
 import type { ModelId } from "./shared/model_id";
 import type { Result } from "./shared/result";
 import { Err, Ok } from "./shared/result";
@@ -9,7 +8,6 @@ import type { EditedByUser } from "./user";
 export const CONNECTOR_PROVIDERS = [
   "bigquery",
   "confluence",
-  "discord_bot",
   "uday_project",
   "github",
   "gong",
@@ -73,6 +71,10 @@ export type AgentsUsageType = {
   agents: Array<{ sId: string; name: string; pictureUrl: string }>;
 };
 
+export type AgentsAndSkillsUsageType = AgentsUsageType & {
+  skills: UsedBySkillType[];
+};
+
 export function isDataSourceNameValid(name: string): Result<void, string> {
   const trimmed = name.trim();
   if (trimmed.length === 0) {
@@ -84,12 +86,6 @@ export function isDataSourceNameValid(name: string): Result<void, string> {
 
   return new Ok(undefined);
 }
-
-export type TagSearchParams = {
-  query: string;
-  queryType: string;
-  dataSourceViews: DataSourceViewType[];
-};
 
 export type DataSourceTag = {
   tag: string;

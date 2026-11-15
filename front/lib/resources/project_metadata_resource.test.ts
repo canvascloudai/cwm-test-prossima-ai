@@ -6,6 +6,7 @@ import { createResourceTest } from "@app/tests/utils/generic_resource_tests";
 import { SkillFactory } from "@app/tests/utils/SkillFactory";
 import { SpaceFactory } from "@app/tests/utils/SpaceFactory";
 import { WorkspaceFactory } from "@app/tests/utils/WorkspaceFactory";
+import { DEFAULT_POD_FILE_TAB_ICON } from "@app/types/pod_file_tab";
 import type { WorkspaceType } from "@app/types/user";
 import { beforeEach, describe, expect, it } from "vitest";
 
@@ -119,6 +120,8 @@ describe("ProjectMetadataResource", () => {
       expect(json.todoGenerationEnabled).toBe(false);
       expect(json.lastTodoAnalysisAt).toBeNull();
       expect(json.pinnedFramePath).toBeNull();
+      expect(json.frameTabs).toEqual([]);
+      expect(json.tabsOrder).toEqual(["conversations", "files", "tasks"]);
       expect(json.defaultSkillIds).toEqual([]);
     });
   });
@@ -143,11 +146,7 @@ describe("ProjectMetadataResource", () => {
         { description: "d" }
       );
 
-      await metadata.setDefaultSkills(authenticator, [
-        skillA,
-        skillB,
-        globalSkill,
-      ]);
+      await metadata.setDefaultSkills([skillA, skillB, globalSkill]);
 
       const reloaded = await ProjectMetadataResource.fetchBySpace(
         authenticator,
@@ -162,7 +161,7 @@ describe("ProjectMetadataResource", () => {
       );
 
       // Full replacement drops the omitted skills (keep only the global one).
-      await metadata.setDefaultSkills(authenticator, [globalSkill]);
+      await metadata.setDefaultSkills([globalSkill]);
       const afterReplace = await ProjectMetadataResource.fetchBySpace(
         authenticator,
         space
@@ -170,7 +169,7 @@ describe("ProjectMetadataResource", () => {
       expect(afterReplace!.defaultSkillIds).toEqual([globalSkill.sId]);
 
       // Empty set clears everything and stores null.
-      await metadata.setDefaultSkills(authenticator, []);
+      await metadata.setDefaultSkills([]);
       const afterClear = await ProjectMetadataResource.fetchBySpace(
         authenticator,
         space
@@ -179,18 +178,17 @@ describe("ProjectMetadataResource", () => {
       expect(afterClear!.defaultSkillsIds).toBeNull();
     });
 
-    it("drops skills that are not usable in the global space", async () => {
+    it("persists space-scoped skills as is, trusting the caller to have validated access", async () => {
       const { workspace: skillWorkspace, authenticator } =
         await createResourceTest({ role: "admin" });
       const space = await SpaceFactory.project(skillWorkspace);
-      const restrictedSpace = await SpaceFactory.regular(skillWorkspace);
 
       const globalSkill = await SkillFactory.create(authenticator, {
         name: "global",
       });
-      const restrictedSkill = await SkillFactory.create(authenticator, {
-        name: "restricted",
-        requestedSpaceIds: [restrictedSpace.id],
+      const podScopedSkill = await SkillFactory.create(authenticator, {
+        name: "pod-scoped",
+        requestedSpaceIds: [space.id],
       });
 
       const metadata = await ProjectMetadataResource.makeNew(
@@ -199,16 +197,15 @@ describe("ProjectMetadataResource", () => {
         { description: "d" }
       );
 
-      await metadata.setDefaultSkills(authenticator, [
-        globalSkill,
-        restrictedSkill,
-      ]);
+      await metadata.setDefaultSkills([globalSkill, podScopedSkill]);
 
       const reloaded = await ProjectMetadataResource.fetchBySpace(
         authenticator,
         space
       );
-      expect(reloaded!.defaultSkillIds).toEqual([globalSkill.sId]);
+      expect([...reloaded!.defaultSkillIds].sort()).toEqual(
+        [globalSkill.sId, podScopedSkill.sId].sort()
+      );
     });
 
     it("de-duplicates skills", async () => {
@@ -225,7 +222,7 @@ describe("ProjectMetadataResource", () => {
 
       // The (workspace, project, skill) unique index would reject a duplicate;
       // setDefaultSkills de-dupes before inserting.
-      await metadata.setDefaultSkills(authenticator, [skill, skill]);
+      await metadata.setDefaultSkills([skill, skill]);
 
       const reloaded = await ProjectMetadataResource.fetchBySpace(
         authenticator,
@@ -245,7 +242,7 @@ describe("ProjectMetadataResource", () => {
         space,
         { description: "d" }
       );
-      await metadata.setDefaultSkills(authenticator, [skill]);
+      await metadata.setDefaultSkills([skill]);
 
       const result = await metadata.delete(authenticator, {});
       expect(result.isOk()).toBe(true);
@@ -268,7 +265,7 @@ describe("ProjectMetadataResource", () => {
         space,
         { description: "d" }
       );
-      await metadata.setDefaultSkills(authenticator, [skill]);
+      await metadata.setDefaultSkills([skill]);
 
       const result = await skill.delete(authenticator);
       expect(result.isOk()).toBe(true);
@@ -279,6 +276,193 @@ describe("ProjectMetadataResource", () => {
       );
       expect(reloaded!.defaultSkillIds).toEqual([]);
       expect(reloaded!.defaultSkillsIds).toBeNull();
+    });
+
+    describe("removeSkillsFromAllDefaultSkills", () => {
+      it("removes every given skill from every project, keeping the order of the others", async () => {
+        const { workspace: skillWorkspace, authenticator } =
+          await createResourceTest({ role: "admin" });
+        const [skillA, skillB, skillC, skillD] = await Promise.all(
+          ["A", "B", "C", "D"].map((name) =>
+            SkillFactory.create(authenticator, { name })
+          )
+        );
+
+        const firstSpace = await SpaceFactory.project(skillWorkspace);
+        const first = await ProjectMetadataResource.makeNew(
+          authenticator,
+          firstSpace,
+          { description: "first" }
+        );
+        await first.setDefaultSkills([skillA, skillB, skillC, skillD]);
+
+        const secondSpace = await SpaceFactory.project(skillWorkspace);
+        const second = await ProjectMetadataResource.makeNew(
+          authenticator,
+          secondSpace,
+          { description: "second" }
+        );
+        await second.setDefaultSkills([skillD, skillB]);
+
+        const untouchedSpace = await SpaceFactory.project(skillWorkspace);
+        const untouched = await ProjectMetadataResource.makeNew(
+          authenticator,
+          untouchedSpace,
+          { description: "untouched" }
+        );
+        await untouched.setDefaultSkills([skillC, skillA]);
+
+        await ProjectMetadataResource.removeSkillsFromAllDefaultSkills(
+          authenticator,
+          [skillB.sId, skillD.sId]
+        );
+
+        const firstAfter = await ProjectMetadataResource.fetchBySpace(
+          authenticator,
+          firstSpace
+        );
+        expect(firstAfter!.defaultSkillsIds).toEqual([skillA.sId, skillC.sId]);
+
+        // A project left without default skills stores null.
+        const secondAfter = await ProjectMetadataResource.fetchBySpace(
+          authenticator,
+          secondSpace
+        );
+        expect(secondAfter!.defaultSkillsIds).toBeNull();
+
+        const untouchedAfter = await ProjectMetadataResource.fetchBySpace(
+          authenticator,
+          untouchedSpace
+        );
+        expect(untouchedAfter!.defaultSkillsIds).toEqual([
+          skillC.sId,
+          skillA.sId,
+        ]);
+      });
+
+      it("does not touch other workspaces", async () => {
+        const { authenticator } = await createResourceTest({ role: "admin" });
+        const { workspace: otherWorkspace, authenticator: otherAuthenticator } =
+          await createResourceTest({ role: "admin" });
+        const otherSkill = await SkillFactory.create(otherAuthenticator, {
+          name: "other",
+        });
+        const otherSpace = await SpaceFactory.project(otherWorkspace);
+        const otherMetadata = await ProjectMetadataResource.makeNew(
+          otherAuthenticator,
+          otherSpace,
+          { description: "other" }
+        );
+        await otherMetadata.setDefaultSkills([otherSkill]);
+
+        await ProjectMetadataResource.removeSkillsFromAllDefaultSkills(
+          authenticator,
+          [otherSkill.sId]
+        );
+
+        const otherAfter = await ProjectMetadataResource.fetchBySpace(
+          otherAuthenticator,
+          otherSpace
+        );
+        expect(otherAfter!.defaultSkillsIds).toEqual([otherSkill.sId]);
+      });
+    });
+  });
+  describe("renameFramePath", () => {
+    const oldPath = "pod-p1/Status/manifest.json";
+    const newPath = "pod-p1/Health/manifest.json";
+
+    it("follows a renamed Frame across the pin, tabs and tab order", async () => {
+      const metadata = await ProjectMetadataResource.makeNew(
+        auth,
+        projectSpace,
+        { description: "d" }
+      );
+      await metadata.updatePinnedFramePath(oldPath);
+      await metadata.updateFileTabs(
+        [
+          { path: oldPath, title: "Status", icon: DEFAULT_POD_FILE_TAB_ICON },
+          {
+            path: "pod-p1/notes.md",
+            title: "My notes",
+            icon: DEFAULT_POD_FILE_TAB_ICON,
+          },
+        ],
+        [oldPath, "files", "pod-p1/notes.md"]
+      );
+
+      await metadata.renameFramePath(oldPath, newPath);
+
+      expect(metadata.pinnedFramePath).toBe(newPath);
+      expect(metadata.frameTabs?.map((tab) => tab.path)).toEqual([
+        newPath,
+        "pod-p1/notes.md",
+      ]);
+      expect(metadata.frameTabs?.[0].title).toBe("Health");
+      expect(metadata.tabsOrder).toEqual([newPath, "files", "pod-p1/notes.md"]);
+    });
+
+    it("keeps a tab title the user customized", async () => {
+      const metadata = await ProjectMetadataResource.makeNew(
+        auth,
+        projectSpace,
+        { description: "d" }
+      );
+      await metadata.updateFileTabs(
+        [
+          {
+            path: oldPath,
+            title: "Ops board",
+            icon: DEFAULT_POD_FILE_TAB_ICON,
+          },
+        ],
+        [oldPath]
+      );
+
+      await metadata.renameFramePath(oldPath, newPath);
+
+      expect(metadata.frameTabs?.[0].title).toBe("Ops board");
+      expect(metadata.frameTabs?.[0].path).toBe(newPath);
+    });
+
+    it("follows the rename for a seeded title whose folder name contains a dot", async () => {
+      const metadata = await ProjectMetadataResource.makeNew(
+        auth,
+        projectSpace,
+        { description: "d" }
+      );
+      const dottedOld = "pod-p1/v1.2 Board/manifest.json";
+      const dottedNew = "pod-p1/v2.0 Board/manifest.json";
+      // Seeding strips the last extension, so this tab's title is "v1", not "v1.2 Board".
+      await metadata.updateFileTabs(
+        [{ path: dottedOld, title: "v1", icon: DEFAULT_POD_FILE_TAB_ICON }],
+        [dottedOld]
+      );
+
+      await metadata.renameFramePath(dottedOld, dottedNew);
+
+      expect(metadata.frameTabs?.[0].path).toBe(dottedNew);
+      expect(metadata.frameTabs?.[0].title).toBe("v2");
+    });
+
+    it("leaves an unrelated Frame's pin and tabs alone", async () => {
+      const metadata = await ProjectMetadataResource.makeNew(
+        auth,
+        projectSpace,
+        { description: "d" }
+      );
+      const otherPath = "pod-p1/Other/manifest.json";
+      await metadata.updatePinnedFramePath(otherPath);
+      await metadata.updateFileTabs(
+        [{ path: otherPath, title: "Other", icon: DEFAULT_POD_FILE_TAB_ICON }],
+        [otherPath]
+      );
+
+      await metadata.renameFramePath(oldPath, newPath);
+
+      expect(metadata.pinnedFramePath).toBe(otherPath);
+      expect(metadata.frameTabs?.[0].path).toBe(otherPath);
+      expect(metadata.tabsOrder).toEqual([otherPath]);
     });
   });
 });

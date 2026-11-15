@@ -1,5 +1,6 @@
+import { randomBytes } from "node:crypto";
 import { userInfo } from "node:os";
-import { CONFIG_ENV_PATH, getEnvFilePath } from "./paths";
+import { CONFIG_ENV_PATH, getEnvFilePath, getFdbClusterFilePath } from "./paths";
 import type { PortAllocation } from "./ports";
 import { getTemporalEnvExports } from "./temporal";
 import { getTestDatabaseUri } from "./test-postgres";
@@ -82,11 +83,25 @@ export REDIS_CACHE_URI=redis://localhost:${ports.redis}
 export QDRANT_CLUSTER_0_URL=http://127.0.0.1:${ports.qdrantGrpc}
 export QDRANT_USE_SHARDING=false
 export ELASTICSEARCH_URL=http://localhost:${ports.elasticsearch}
+export FDB_PORT=${ports.fdb}
+export FDB_CLUSTER_FILE=${getFdbClusterFilePath(name)}
+export DFS_PORT=${ports.dfs}
+# The dfs server's master key (64 printable characters), and how front reaches it.
+export DFS_MASTER_KEY=${randomBytes(32).toString("hex")}
+export DFS_API_URL=http://127.0.0.1:${ports.dfs}
+export DFS_API_MASTER_KEY=$DFS_MASTER_KEY
 export TEXT_EXTRACTION_URL=http://localhost:${ports.apacheTika}
 
 # === Viz service ===
 export VIZ_PUBLIC_URL=http://localhost:${ports.viz}
 export ALLOWED_VISUALIZATION_ORIGIN=http://localhost:3000,http://localhost:3011,http://localhost:${ports.front},http://localhost:${ports.frontSpaApp}
+
+# === Co-edition collab server ===
+# The browser joins live sessions through the proxy's /api/collab route.
+export COLLAB_PUBLIC_URL=ws://localhost:${ports.front}/api/collab
+# Agents write to live documents through it.
+export COLLAB_INTERNAL_URL=http://localhost:${ports.collab}
+export COLLAB_INTERNAL_SECRET=${randomBytes(32).toString("hex")}
 
 # === Region & auth overrides (used by front cross-region and Uday CLI) ===
 export UDAY_US_URL=http://localhost:${ports.front}
@@ -104,4 +119,5 @@ export async function writeEnvSh(
   const content = generateEnvSh(name, ports, opts);
   const path = getEnvFilePath(name);
   await Bun.write(path, content);
+  await Bun.write(getFdbClusterFilePath(name), `docker:docker@127.0.0.1:${ports.fdb}\n`);
 }

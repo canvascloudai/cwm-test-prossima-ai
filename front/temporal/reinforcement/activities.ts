@@ -2,6 +2,10 @@ import { getConversation } from "@app/lib/api/assistant/conversation/fetch";
 import { renderConversationAsTextWithFeedback } from "@app/lib/api/assistant/conversation/render_conversation_with_feedback";
 import { renderConversationForModel } from "@app/lib/api/assistant/conversation_rendering";
 import { getLargeWhitelistedModel } from "@app/lib/api/assistant/models";
+import {
+  isPoolDepleted,
+  isProgrammaticApiBlocked,
+} from "@app/lib/api/credits/access_control";
 import { getStreamLLM } from "@app/lib/api/llm";
 import type { LlmConversationOptions } from "@app/lib/api/llm/batch_llm";
 import {
@@ -9,6 +13,7 @@ import {
   sendBatchCallToLlm,
   storeLlmResult,
 } from "@app/lib/api/llm/batch_llm";
+import { isFreeUsageBlocked } from "@app/lib/api/llm/free_usage";
 import { getStreamEndpointFromLegacyModelId } from "@app/lib/api/llm/selectPreferredEndpointForWorkspace";
 import type { BatchStatus } from "@app/lib/api/llm/types/batch";
 import type { LLMEvent } from "@app/lib/api/llm/types/events";
@@ -19,20 +24,17 @@ import type {
 import { getRemainingDailyCapMicroUsd } from "@app/lib/api/programmatic_usage/daily_cap";
 import { checkProgrammaticUsageLimits } from "@app/lib/api/programmatic_usage/tracking";
 import { getLlmCredentials } from "@app/lib/api/provider_credentials";
-import { type Authenticator, hasFeatureFlag } from "@app/lib/auth";
+import type { Authenticator } from "@app/lib/auth";
+import { hasFeatureFlag } from "@app/lib/auth";
 import type { UdayStreamEndpointConstructor } from "@app/lib/llms/stream/uday_stream_endpoint";
 import { intelligenceAwuFromRunUsages } from "@app/lib/metronome/events";
 import { getWorkspacePoolAwuBalance } from "@app/lib/metronome/pool_balance";
 import { getRemainingProgrammaticUsageFromMetronome } from "@app/lib/metronome/programmatic_awu_usage";
 import {
-  isApiBlocked,
-  isProgrammaticApiBlocked,
-} from "@app/lib/metronome/user_block";
-import {
   AgentMessageModel,
   MessageModel,
 } from "@app/lib/models/agent/conversation";
-import { notifySkillSuggestionsReady } from "@app/lib/notifications/workflows/skill-suggestions-ready";
+import { notifySkillSuggestionsReady } from "@app/lib/notifications/triggers/skill-suggestions-ready";
 import {
   buildSkillAggregationBatchMap,
   buildSkillAggregationSystemPrompt,
@@ -66,9 +68,9 @@ import {
   reinforcedSkillsConversationTitle,
 } from "@app/lib/reinforcement/run_reinforced_analysis";
 import { findConversationsWithSkills } from "@app/lib/reinforcement/selection";
+import type { ReinforcedToolActionInfo } from "@app/lib/reinforcement/tool_execution";
 import {
   prepareReinforcedToolActions,
-  type ReinforcedToolActionInfo,
   storeTerminalToolCallResults,
 } from "@app/lib/reinforcement/tool_execution";
 import type { ReinforcedSkillsOperationType } from "@app/lib/reinforcement/types";
@@ -97,6 +99,7 @@ import {
 import { ensureReinforcementWorkspaceSchedules } from "@app/temporal/reinforcement/client";
 import type { AgentLoopArgs } from "@app/types/assistant/agent_run";
 import { assertNever } from "@app/types/shared/utils/assert_never";
+import { REINFORCEMENT_SKILL_SUGGESTION_KINDS } from "@app/types/suggestions/skill_suggestion";
 import { ApplicationFailure } from "@temporalio/common";
 import { Op } from "sequelize";
 
@@ -138,7 +141,6 @@ async function reportSelfImprovingSkillsStepUsage({
     agentMessageVersion: 0,
     conversationId: reinforcementConversationId,
     conversationTitle,
-    conversationBranchId: null,
     userMessageId,
     userMessageVersion: 0,
     userMessageOrigin: "reinforcement",
@@ -262,6 +264,22 @@ async function runReinforcedSkillsStep({
     },
   };
 
+  // Enforce the per-user daily free-usage cost cap before running this free call.
+  if (
+    llmParameters.context &&
+    (await isFreeUsageBlocked(auth, llmParameters.context))
+  ) {
+    logger.info(
+      { contextId, workspaceId: owner.sId },
+      "ReinforcedSkills: free-usage limit reached, stopping"
+    );
+    return {
+      isTerminal: true,
+      suggestionsCreated: 0,
+      approvedSourceSuggestionIds: [],
+    };
+  }
+
   const llm = await getStreamLLM(auth, llmParameters);
   if (!llm) {
     logger.error(
@@ -275,7 +293,7 @@ async function runReinforcedSkillsStep({
     };
   }
 
-  // biome-ignore lint/plugin/noExpensiveConversationFetch: intentional full conversation load
+  // oxlint-disable-next-line uday/noExpensiveConversationFetch -- intentional full conversation load
   const conversationRes = await getConversation(
     auth,
     reinforcementConversationId
@@ -710,10 +728,10 @@ export async function getReinforcementSettingsActivity({
       break;
     }
     case "awu_credits": {
-      // Pool + programmatic cap via Metronome state (alert/webhook driven).
+      // Pool + programmatic cap. `isProgrammaticApiBlocked` is flag-aware (Redis
+      // rate-limiter counter when the flag is on, Metronome state otherwise).
       programmaticUsageLimitReached =
-        (await isApiBlocked(workspace.sId)) ||
-        (await isProgrammaticApiBlocked(workspace.sId));
+        (await isPoolDepleted(auth)) || (await isProgrammaticApiBlocked(auth));
 
       // Both clamps fail-open on errors: the reinforcement cap stays the only
       // constraint.
@@ -914,6 +932,7 @@ export async function getSkillsWithSyntheticSuggestionsActivity({
   >[2] = {
     sources: ["synthetic"],
     states: ["pending"],
+    kinds: REINFORCEMENT_SKILL_SUGGESTION_KINDS,
   };
 
   if (skillId) {

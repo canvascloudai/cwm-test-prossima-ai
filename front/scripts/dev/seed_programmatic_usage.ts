@@ -1,11 +1,13 @@
 import { ANALYTICS_ALIAS_NAME, withEs } from "@app/lib/api/elasticsearch";
 import { Authenticator } from "@app/lib/auth";
-import { awuFromMicroUsd } from "@app/lib/metronome/events";
+import { awuFromMicroUsd } from "@app/lib/metronome/constants";
 import { CreditResource } from "@app/lib/resources/credit_resource";
 import { WorkspaceResource } from "@app/lib/resources/workspace_resource";
 import type { Logger } from "@app/logger/logger";
 import { makeScript } from "@app/scripts/helpers";
 import type { AgentMessageAnalyticsData } from "@app/types/assistant/analytics";
+import { CLAUDE_SONNET_4_6_MODEL_ID } from "@app/types/assistant/models/anthropic";
+import { ONE_DAY_MS } from "@app/types/shared/utils/date_utils";
 
 const MICRO_USD_PER_DOLLAR = 1_000_000;
 const TOKEN_PROMPT_RANGE = { min: 100, max: 5000 };
@@ -15,7 +17,6 @@ const COST_MICRO_USD_RANGE = { min: 1_000_000, max: 10_000_000 };
 const LATENCY_MS_RANGE = { min: 100, max: 2000 };
 const AGENT_COUNT = 5;
 const API_KEY_COUNT = 3;
-const MS_PER_DAY = 24 * 60 * 60 * 1000;
 
 function randomInt(min: number, max: number): number {
   return Math.floor(Math.random() * (max - min + 1)) + min;
@@ -23,7 +24,7 @@ function randomInt(min: number, max: number): number {
 
 function randomDate(daysBack: number): Date {
   const now = Date.now();
-  const pastMs = daysBack * MS_PER_DAY;
+  const pastMs = daysBack * ONE_DAY_MS;
   const randomOffset = Math.random() * pastMs;
   return new Date(now - randomOffset);
 }
@@ -78,7 +79,7 @@ async function seedProgrammaticUsage(
     "Found workspace"
   );
 
-  const auth = await Authenticator.internalBuilderForWorkspace(wId);
+  const auth = await Authenticator.internalUserForWorkspace(wId);
 
   const usageEntries: Array<{
     document: AgentMessageAnalyticsData;
@@ -101,6 +102,12 @@ async function seedProgrammaticUsage(
       agent_id: `seed-agent-${i % AGENT_COUNT}`,
       agent_version: "1",
       agent_tag_ids: [],
+      model: {
+        provider_id: "anthropic",
+        model_id: CLAUDE_SONNET_4_6_MODEL_ID,
+        reasoning_effort: "medium",
+        resolution_method: "agent",
+      },
       ancestor_message_ids: [],
       conversation_id: `seed-conv-${i}`,
       space_id: null,
@@ -108,6 +115,7 @@ async function seedProgrammaticUsage(
         full_awu: awuFromMicroUsd(costMicroUsd),
         llm_awu: awuFromMicroUsd(costMicroUsd),
         tool_awu: 0,
+        billable_awu: awuFromMicroUsd(costMicroUsd),
       },
       context_origin: "api",
       latency_ms: randomInt(LATENCY_MS_RANGE.min, LATENCY_MS_RANGE.max),

@@ -392,7 +392,9 @@ const MarketplacesGcpMeteringDisabledSchema = z.object({
 const stripeBillingProviderSchema = z.object({
   type: z.literal("stripe"),
   stripe: z.object({
-    payment_intent_id: z.string(),
+    // Absent on some real payloads (e.g. a `paid` manual_commit status that
+    // only carries the Stripe invoice_id).
+    payment_intent_id: z.string().nullish(),
     error: z
       .object({
         type: z.string(),
@@ -517,7 +519,6 @@ export const MetronomeWebhookEventSchema = z.discriminatedUnion("type", [
 ]);
 
 export type MetronomeWebhookEvent = z.infer<typeof MetronomeWebhookEventSchema>;
-export type MetronomeWebhookEventType = MetronomeWebhookEvent["type"];
 
 // Resolves the Metronome `customer_id` for an event, regardless of whether
 // the payload is "flat" (contract.*, commit.*, credit.*) or wrapped under

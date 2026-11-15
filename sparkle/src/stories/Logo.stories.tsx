@@ -16,8 +16,8 @@ import {
 } from "../logo/uday";
 
 const meta = {
-  title: "Assets/Logo",
-  tags: ["autodocs"],
+  title: "Assets/Logo/Uday Logo",
+  tags: ["!manifest", "autodocs"],
   parameters: {
     docs: {
       description: {

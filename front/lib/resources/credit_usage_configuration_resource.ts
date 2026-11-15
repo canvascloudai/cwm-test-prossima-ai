@@ -11,11 +11,9 @@ import type { Attributes, CreationAttributes, Transaction } from "sequelize";
 
 import type { ModelStaticWorkspaceAware } from "./storage/wrappers/workspace_models";
 
-// eslint-disable-next-line @typescript-eslint/no-unsafe-declaration-merging
 export interface CreditUsageConfigurationResource
   extends ReadonlyAttributesType<CreditUsageConfigurationModel> {}
 
-// eslint-disable-next-line @typescript-eslint/no-unsafe-declaration-merging
 export class CreditUsageConfigurationResource extends BaseResource<CreditUsageConfigurationModel> {
   static model: ModelStaticWorkspaceAware<CreditUsageConfigurationModel> =
     CreditUsageConfigurationModel;
@@ -124,12 +122,14 @@ export class CreditUsageConfigurationResource extends BaseResource<CreditUsageCo
       usageCapCredits: number | null;
       allowMemberUpgradeRequests: boolean;
       upgradeRequestEmailEnabled: boolean;
+      requireUpgradeRequestReason: boolean;
       defaultPoolCapAwuCredits: number;
       programmaticMonthlyCapAwuCredits: number;
       autoSeatUpgradeEnabled: boolean;
       balanceThresholdAwuCredits: number | null;
       topUpEnabled: boolean;
       autoInvoiceFinalizationEnabled: boolean;
+      creditSpendCheckpointThresholdAwuCredits: number | null;
     }>,
     { transaction }: { transaction?: Transaction } = {}
   ): Promise<Result<undefined, Error>> {
@@ -191,10 +191,13 @@ export class CreditUsageConfigurationResource extends BaseResource<CreditUsageCo
       usageCapCredits: this.usageCapCredits,
       allowMemberUpgradeRequests: this.allowMemberUpgradeRequests,
       upgradeRequestEmailEnabled: this.upgradeRequestEmailEnabled,
+      requireUpgradeRequestReason: this.requireUpgradeRequestReason,
       defaultPoolCapAwuCredits: this.defaultPoolCapAwuCredits,
       programmaticMonthlyCapAwuCredits: this.programmaticMonthlyCapAwuCredits,
       balanceThresholdAwuCredits: this.balanceThresholdAwuCredits,
       topUpEnabled: this.topUpEnabled,
+      creditSpendCheckpointThresholdAwuCredits:
+        this.creditSpendCheckpointThresholdAwuCredits,
     };
   }
 
@@ -207,6 +210,7 @@ export class CreditUsageConfigurationResource extends BaseResource<CreditUsageCo
       usageCapCredits: this.usageCapCredits,
       allowMemberUpgradeRequests: String(this.allowMemberUpgradeRequests),
       upgradeRequestEmailEnabled: String(this.upgradeRequestEmailEnabled),
+      requireUpgradeRequestReason: String(this.requireUpgradeRequestReason),
       defaultPoolCapAwuCredits: this.defaultPoolCapAwuCredits,
       programmaticMonthlyCapAwuCredits: this.programmaticMonthlyCapAwuCredits,
       balanceThresholdAwuCredits: this.balanceThresholdAwuCredits,
@@ -214,6 +218,8 @@ export class CreditUsageConfigurationResource extends BaseResource<CreditUsageCo
       autoInvoiceFinalizationEnabled: String(
         this.autoInvoiceFinalizationEnabled
       ),
+      creditSpendCheckpointThresholdAwuCredits:
+        this.creditSpendCheckpointThresholdAwuCredits,
     };
   }
 }

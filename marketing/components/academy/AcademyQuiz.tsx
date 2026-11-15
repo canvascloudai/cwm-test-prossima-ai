@@ -1,13 +1,5 @@
 "use client";
 
-import { useAcademyQuiz } from "@marketing/hooks/useAcademyQuiz";
-import type { QuizSettings } from "@marketing/lib/contentful/types";
-import { DEFAULT_QUIZ_SETTINGS } from "@marketing/lib/contentful/types";
-import {
-  useAcademyContentProgress,
-  useRecordQuizAttempt,
-} from "@marketing/lib/swr/academy";
-import { TRACKING_AREAS, trackEvent } from "@marketing/lib/tracking";
 import {
   Button,
   ConversationMessageAvatar,
@@ -17,6 +9,14 @@ import {
   Markdown,
   Spinner,
 } from "@uday-tt/sparkle";
+import { useAcademyQuiz } from "@marketing/hooks/useAcademyQuiz";
+import type { QuizSettings } from "@marketing/lib/contentful/types";
+import { DEFAULT_QUIZ_SETTINGS } from "@marketing/lib/contentful/types";
+import {
+  useAcademyContentProgress,
+  useRecordQuizAttempt,
+} from "@marketing/lib/swr/academy";
+import { TRACKING_AREAS, trackEvent } from "@marketing/lib/tracking";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 interface AcademyQuizProps {
@@ -195,9 +195,11 @@ export function AcademyQuiz({
     [resetQuiz, contentType, correctAnswers, totalQuestions]
   );
 
-  const greeting = userName
-    ? quizSettings.quizGreetingUser.replace("{name}", userName)
-    : quizSettings.quizGreetingGeneric;
+  const greeting = (
+    userName
+      ? quizSettings.quizGreetingUser.replace("{name}", userName)
+      : quizSettings.quizGreetingGeneric
+  ).replace("{contentType}", contentType);
 
   return (
     <div className="mt-12 rounded-xl border border-highlight/20 bg-highlight/5">

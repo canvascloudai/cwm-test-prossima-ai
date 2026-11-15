@@ -12,11 +12,13 @@ import type { UserResource } from "@app/lib/resources/user_resource";
 import { WorkspaceResource } from "@app/lib/resources/workspace_resource";
 import { AgentConfigurationFactory } from "@app/tests/utils/AgentConfigurationFactory";
 import { ConversationFactory } from "@app/tests/utils/ConversationFactory";
+import { FileFactory } from "@app/tests/utils/FileFactory";
 import { createResourceTest } from "@app/tests/utils/generic_resource_tests";
 import { MembershipFactory } from "@app/tests/utils/MembershipFactory";
 import { SpaceFactory } from "@app/tests/utils/SpaceFactory";
 import { UserFactory } from "@app/tests/utils/UserFactory";
 import { GLOBAL_AGENTS_SID } from "@app/types/assistant/assistant";
+import { frameV2ContentType } from "@app/types/files";
 import { Ok } from "@app/types/shared/result";
 import type { LightWorkspaceType } from "@app/types/user";
 import assert from "assert";
@@ -46,7 +48,6 @@ async function sessionAuthForUser(
       isSSO: false,
       workspaceId: workspace.sId,
       organizationId: workspace.workOSOrganizationId ?? undefined,
-      region: "us-central1",
     },
     workspace.sId
   );
@@ -208,6 +209,120 @@ describe("UdayFileSystem.forPod", () => {
 });
 
 // ---------------------------------------------------------------------------
+// forFrameSandboxProvisioning
+// ---------------------------------------------------------------------------
+
+describe("UdayFileSystem.forFrameSandboxProvisioning", () => {
+  it("builds a GCS filesystem without agent-visible source mounts", async () => {
+    const { authenticator: auth } = await createResourceTest({ role: "admin" });
+    const frame = await FileFactory.create(auth, null, {
+      contentType: frameV2ContentType,
+      fileName: "manifest.json",
+      fileSize: 1,
+      status: "created",
+      useCase: "project_context",
+      useCaseMetadata: { spaceId: "spc_source" },
+    });
+    const sandboxOnlyMounts = [
+      {
+        kind: "frame_publications" as const,
+        frameId: frame.sId,
+        sandboxMountPoint: `/frames/${frame.sId}/publications`,
+        readOnly: true,
+      },
+    ];
+
+    const result = await UdayFileSystem.forFrameSandboxProvisioning(
+      auth,
+      frame,
+      { sandboxOnlyMounts }
+    );
+
+    assert(result.isOk());
+    expect(result.value.getMounts()).toEqual([]);
+  });
+
+  it("rejects Frames from another workspace", async () => {
+    const { authenticator: auth } = await createResourceTest({ role: "admin" });
+    const { authenticator: otherAuth } = await createResourceTest({
+      role: "admin",
+    });
+    const otherFrame = await FileFactory.create(otherAuth, null, {
+      contentType: frameV2ContentType,
+      fileName: "manifest.json",
+      fileSize: 1,
+      status: "created",
+      useCase: "project_context",
+      useCaseMetadata: { spaceId: "spc_source" },
+    });
+
+    const result = await UdayFileSystem.forFrameSandboxProvisioning(
+      auth,
+      otherFrame
+    );
+
+    expect(result.isErr()).toBe(true);
+    if (result.isErr()) {
+      expect(result.error.code).toBe("unauthorized");
+    }
+  });
+});
+
+// ---------------------------------------------------------------------------
+// forUser
+// ---------------------------------------------------------------------------
+
+describe("UdayFileSystem.forUser", () => {
+  it("returns Ok with a read-write user mount for the authenticated user", async () => {
+    const { authenticator: auth, user } = await createResourceTest({});
+
+    const result = await UdayFileSystem.forUser(auth);
+
+    assert(result.isOk());
+    const mounts = result.value.getMounts();
+    expect(mounts).toHaveLength(1);
+    expect(mounts[0].kind).toBe("user");
+    expect(mounts[0].id).toBe(user.sId);
+    expect(mounts[0].scopedPrefix).toBe(`user-${user.sId}`);
+    expect(mounts[0].sandboxMountPoint).toBeNull();
+    expect(mounts[0].legacyPrefix).toBeNull();
+    expect(mounts[0].legacySandboxMountPoint).toBeNull();
+    expect(mounts[0].permissions.canRead).toBe(true);
+    expect(mounts[0].permissions.canWrite).toBe(true);
+  });
+
+  it("returns Err(unauthorized) when there is no authenticated user", async () => {
+    const { workspace } = await createResourceTest({});
+    const noUserAuth = await Authenticator.internalUserForWorkspace(
+      workspace.sId
+    );
+    expect(noUserAuth.user()).toBeNull();
+
+    const result = await UdayFileSystem.forUser(noUserAuth);
+
+    expect(result.isErr()).toBe(true);
+    if (result.isErr()) {
+      expect(result.error.code).toBe("unauthorized");
+    }
+  });
+
+  it("toSandboxPath rejects the user scope (never sandbox-mounted)", async () => {
+    const { authenticator: auth, user } = await createResourceTest({});
+    const result = await UdayFileSystem.forUser(auth);
+    assert(result.isOk());
+
+    const sandboxPath = result.value.toSandboxPath(
+      `user-${user.sId}/memory.md`
+    );
+
+    expect(sandboxPath.isErr()).toBe(true);
+    if (sandboxPath.isErr()) {
+      expect(sandboxPath.error.code).toBe("invalid_path");
+    }
+  });
+});
+
+// ---------------------------------------------------------------------------
 // fromScopedPath
 // ---------------------------------------------------------------------------
 
@@ -281,6 +396,46 @@ describe("UdayFileSystem.fromScopedPath", () => {
       mounts.some((m) => m.kind === "conversation" && m.id === conversation.sId)
     ).toBe(true);
   });
+
+  it("returns Ok with a user-scoped fs for the authenticated user's user- prefix", async () => {
+    const { authenticator: auth, user } = await createResourceTest({});
+
+    const result = await UdayFileSystem.fromScopedPath(
+      auth,
+      `user-${user.sId}/memory.md`
+    );
+
+    assert(result.isOk());
+    const mounts = result.value.getMounts();
+    expect(mounts.some((m) => m.kind === "user" && m.id === user.sId)).toBe(
+      true
+    );
+  });
+
+  it("returns Err(unauthorized) for another user's user- prefix", async () => {
+    const { authenticator: auth, user } = await createResourceTest({});
+
+    const result = await UdayFileSystem.fromScopedPath(
+      auth,
+      `user-${user.sId}-other/memory.md`
+    );
+
+    expect(result.isErr()).toBe(true);
+    if (result.isErr()) {
+      expect(result.error.code).toBe("unauthorized");
+    }
+  });
+
+  it("returns Err(invalid_path) for a user- prefix with an empty id", async () => {
+    const { authenticator: auth } = await createResourceTest({});
+
+    const result = await UdayFileSystem.fromScopedPath(auth, "user-/memory.md");
+
+    expect(result.isErr()).toBe(true);
+    if (result.isErr()) {
+      expect(result.error.code).toBe("invalid_path");
+    }
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -321,6 +476,25 @@ describe("UdayFileSystem.forAgentLoop", () => {
     expect(forAgentLoop.value.getMounts()).toEqual(
       forConversation.value.getMounts()
     );
+  });
+
+  it("throws when scopedPaths references a user-scoped path", async () => {
+    const { authenticator: auth, user } = await createResourceTest({});
+    const agentConfig = await AgentConfigurationFactory.createTestAgent(auth, {
+      name: "Test Agent",
+      description: "Test Agent",
+    });
+    const conversation = await ConversationFactory.create(auth, {
+      agentConfigurationId: agentConfig.sId,
+      messagesCreatedAt: [],
+    });
+
+    await expect(
+      UdayFileSystem.forAgentLoop(auth, {
+        conversation,
+        scopedPaths: [`user-${user.sId}/memory.md`],
+      })
+    ).rejects.toThrow(/User-scoped paths are not supported/);
   });
 
   it("adds a second conversation mount when scopedPaths references another accessible conversation", async () => {
@@ -698,13 +872,11 @@ describe("UdayFileSystem.forAgentLoop", () => {
       await MembershipFactory.associate(workspace, regularUser, {
         role: "user",
       });
-      const userSessionAuth = await sessionAuthForUser(regularUser, workspace);
 
       const openProjectRes = await createSpaceAndGroup(adminAuth, {
         name: `open pod ${Date.now()}`,
         isRestricted: false,
         spaceKind: "project",
-        managementMode: "manual",
         memberIds: [],
       });
       assert(
@@ -717,13 +889,16 @@ describe("UdayFileSystem.forAgentLoop", () => {
         user.sId,
         workspace.sId
       );
+      // Built after the pod exists: an open pod confers read through the global group's `reader`
+      // grant, and an Authenticator resolves its grants once, at construction.
+      const userSessionAuth = await sessionAuthForUser(regularUser, workspace);
 
       const openProject = await SpaceResource.fetchById(
         refreshedAdminAuth,
         openProjectRes.value.sId
       );
       assert(openProject, "Open project not found after creation");
-      expect(openProject.isOpen()).toBe(true);
+      expect(await openProject.isRestricted(adminAuth)).toBe(false);
 
       const podConversation = await ConversationFactory.create(
         refreshedAdminAuth,
@@ -778,7 +953,7 @@ describe("UdayFileSystem.forAgentLoop", () => {
       const userSessionAuth = await sessionAuthForUser(regularUser, workspace);
 
       const restrictedProject = await SpaceFactory.project(workspace, user.id);
-      expect(restrictedProject.isOpen()).toBe(false);
+      expect(await restrictedProject.isRestricted(userSessionAuth)).toBe(true);
 
       const refreshedAdminAuth = await Authenticator.fromUserIdAndWorkspaceId(
         user.sId,
@@ -969,10 +1144,11 @@ describe("UdayFileSystem.normalizeScopedPath", () => {
     expect(UdayFileSystem.normalizeScopedPath("/etc/passwd")).toBeNull();
   });
 
-  it("returns null when .. escapes a subdirectory but leaves the mount", () => {
-    // conversation-abc/../pod-xyz/file.txt normalises to pod-xyz/file.txt,
-    // which does not start with .. so normalizeScopedPath returns it.
-    // The mount check then rejects it as not belonging to any mount.
+  it("does not confine .. to the starting mount (only to the mount namespace)", () => {
+    // conversation-abc/../pod-xyz/file.txt normalises to pod-xyz/file.txt, which does not start
+    // with .. so normalizeScopedPath returns it. It is only rejected later if pod-xyz is not
+    // mounted; when it is, the path is valid. Callers confining to a subdirectory must check it
+    // themselves.
     expect(
       UdayFileSystem.normalizeScopedPath("conversation-abc/../pod-xyz/file.txt")
     ).toBe("pod-xyz/file.txt");

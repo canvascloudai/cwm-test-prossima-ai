@@ -1,7 +1,9 @@
 import { InputBarContext } from "@app/components/assistant/conversation/input_bar/InputBarContext";
-import { useSendNotification } from "@app/hooks/useNotification";
+import { useSendApiErrorNotification } from "@app/hooks/useNotification";
 import { useClientType } from "@app/lib/context/clientType";
 import { clientFetch } from "@app/lib/egress/client";
+import { getLocalTimeZone } from "@app/lib/i18n/format";
+import { useResumeOngoingAgentLoopsPolling } from "@app/lib/swr/ongoing_agent_loops";
 import { useFetcher } from "@app/lib/swr/swr";
 import { concurrentExecutor } from "@app/lib/utils/async_utils";
 import logger from "@app/logger/logger";
@@ -24,13 +26,22 @@ import type {
 import type { MentionType, RichMention } from "@app/types/assistant/mentions";
 import type { ModelSelectionType } from "@app/types/assistant/models/types";
 import type { ContentFragmentsType } from "@app/types/content_fragment";
+import type { APIError } from "@app/types/error";
 import { isAPIErrorResponse } from "@app/types/error";
 import type { Result } from "@app/types/shared/result";
 import { Err, Ok } from "@app/types/shared/result";
 import type { UserType, WorkspaceType } from "@app/types/user";
+import type { MessageDescriptor } from "@lingui/core";
+import { msg } from "@lingui/core/macro";
+import { useLingui } from "@lingui/react/macro";
 import { useCallback, useContext } from "react";
 import type { z } from "zod";
 
+/**
+ * @cc [owner:id13,label:performance;react] first-message-resumes-agent-loop-polling
+ * After a first-message request succeeds, ongoing-loop polling MUST resume at the active interval
+ * without waiting for the idle poll.
+ */
 export function useCreateConversationWithMessage({
   owner,
   user,
@@ -38,9 +49,13 @@ export function useCreateConversationWithMessage({
   owner: WorkspaceType;
   user: UserType | null;
 }) {
+  const { t } = useLingui();
   const { fetcher } = useFetcher();
   const contextOrigin = useClientType();
-  const sendNotification = useSendNotification();
+  const sendApiErrorNotification = useSendApiErrorNotification();
+  const resumeOngoingAgentLoopsPolling = useResumeOngoingAgentLoopsPolling(
+    owner.sId
+  );
   const { setPendingFirstMessage, clearPendingFirstMessage } =
     useContext(InputBarContext);
 
@@ -87,8 +102,11 @@ export function useCreateConversationWithMessage({
       if (!user) {
         return new Err({
           type: "message_send_error",
-          title: "User not found",
-          message: "Cannot create conversation without a user",
+          title: t`User not found`,
+          error: {
+            type: "user_not_found",
+            message: "Cannot create conversation without a user",
+          } satisfies APIError,
         });
       }
 
@@ -137,6 +155,7 @@ export function useCreateConversationWithMessage({
           // Stash the message so `ConversationViewer` can render optimistic
           // placeholders immediately (display only).
           const conversationId = conversationData.conversation.sId;
+          resumeOngoingAgentLoopsPolling();
 
           setPendingFirstMessage(conversationId, {
             input,
@@ -159,13 +178,13 @@ export function useCreateConversationWithMessage({
             skipToolsValidation,
             profilePictureUrl: user.image,
             modelSelection,
+            t,
             onError:
               onError ??
               ((err) => {
-                sendNotification({
+                sendApiErrorNotification({
                   title: err.title,
-                  description: err.message,
-                  type: "error",
+                  error: err.error,
                 });
               }),
           }).finally(() => {
@@ -174,7 +193,7 @@ export function useCreateConversationWithMessage({
 
           return new Ok(conversationData.conversation);
         } catch (e) {
-          return toConversationCreationError(e);
+          return toConversationCreationError(e, t);
         }
       }
 
@@ -188,7 +207,7 @@ export function useCreateConversationWithMessage({
         message: {
           content: input,
           context: {
-            timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC",
+            timezone: getLocalTimeZone() || "UTC",
             profilePictureUrl: user.image,
             clientSideMCPServerIds,
             selectedMCPServerViewIds,
@@ -243,9 +262,11 @@ export function useCreateConversationWithMessage({
           })
         );
 
+        resumeOngoingAgentLoopsPolling();
+
         return new Ok(conversationData.conversation);
       } catch (e) {
-        return toConversationCreationError(e);
+        return toConversationCreationError(e, t);
       }
     },
     [
@@ -253,9 +274,11 @@ export function useCreateConversationWithMessage({
       user,
       fetcher,
       contextOrigin,
-      sendNotification,
+      sendApiErrorNotification,
       setPendingFirstMessage,
       clearPendingFirstMessage,
+      resumeOngoingAgentLoopsPolling,
+      t,
     ]
   );
 }
@@ -276,6 +299,7 @@ async function postFirstMessageInBackground({
   skipToolsValidation,
   profilePictureUrl,
   modelSelection,
+  t,
   onError,
 }: {
   workspaceId: string;
@@ -290,10 +314,10 @@ async function postFirstMessageInBackground({
   skipToolsValidation: boolean;
   profilePictureUrl: string | null;
   modelSelection?: ModelSelectionType;
+  t: (descriptor: MessageDescriptor) => string;
   onError?: (err: SubmitMessageError) => void;
 }): Promise<void> {
-  const timezone =
-    Intl.DateTimeFormat().resolvedOptions().timeZone || "Etc/UTC";
+  const timezone = getLocalTimeZone() || "Etc/UTC";
 
   try {
     const contentFragmentUploads = [
@@ -373,17 +397,19 @@ async function postFirstMessageInBackground({
       const body = await msgRes.json().catch(() => null);
       if (onError) {
         const errResult = toConversationCreationError(
-          isAPIErrorResponse(body) ? body : new Error("Failed to post message")
+          isAPIErrorResponse(body) ? body : new Error("Failed to post message"),
+          t
         );
         if (errResult.isErr()) {
           onError(errResult.error);
         }
       }
+      return;
     }
   } catch (e) {
     logger.error({ err: e }, "Failed to post first message in background");
     if (onError) {
-      const err = toConversationCreationError(e);
+      const err = toConversationCreationError(e, t);
       if (err.isErr()) {
         onError(err.error);
       }
@@ -402,7 +428,8 @@ function parsePostConversationsResponse(
 }
 
 function toConversationCreationError(
-  e: unknown
+  e: unknown,
+  t: (descriptor: MessageDescriptor) => string
 ): Result<never, SubmitMessageError> {
   const isApiError = isAPIErrorResponse(e);
   return new Err({
@@ -413,13 +440,12 @@ function toConversationCreationError(
           ? "credits_exhausted_error"
           : isApiError && e.error.type === "user_cap_reached"
             ? "user_cap_reached_error"
-            : isApiError && e.error.type === "no_seat"
-              ? "no_seat_error"
-              : "message_send_error",
-    title: "Your message could not be sent.",
-    message: isApiError
-      ? // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
-        e.error.message || "Please try again or contact us."
-      : "Please try again or contact us.",
+            : isApiError && e.error.type === "group_shared_usage_limit_reached"
+              ? "group_shared_usage_limit_reached_error"
+              : isApiError && e.error.type === "no_seat"
+                ? "no_seat_error"
+                : "message_send_error",
+    title: t(msg`Your message could not be sent.`),
+    error: e,
   });
 }

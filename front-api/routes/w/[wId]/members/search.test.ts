@@ -1,8 +1,12 @@
+import { updateGroupManagers } from "@app/lib/api/groups/manager_assignments";
+import { Authenticator } from "@app/lib/auth";
 import { MAX_SEARCH_EMAILS } from "@app/lib/memberships";
 import { MembershipResource } from "@app/lib/resources/membership_resource";
+import { GroupFactory } from "@app/tests/utils/GroupFactory";
 import { createPrivateApiMockRequest } from "@app/tests/utils/generic_private_api_tests";
 import { MembershipFactory } from "@app/tests/utils/MembershipFactory";
 import { UserFactory } from "@app/tests/utils/UserFactory";
+import type { MembershipRoleType } from "@app/types/memberships";
 import { Ok } from "@app/types/shared/result";
 import type { LightWorkspaceType } from "@app/types/user";
 import { describe, expect, it, vi } from "vitest";
@@ -19,11 +23,13 @@ vi.mock(import("@app/lib/user_search/search"), async (importOriginal) => {
         searchTerm,
         offset,
         limit,
+        userIds,
       }: {
         owner: LightWorkspaceType;
         searchTerm: string;
         offset: number;
         limit: number;
+        userIds?: string[];
       }) => {
         const { memberships } =
           await MembershipResource.getMembershipsForWorkspace({
@@ -31,9 +37,11 @@ vi.mock(import("@app/lib/user_search/search"), async (importOriginal) => {
             includeUser: true,
           });
 
+        const allowedUserIds = userIds ? new Set(userIds) : undefined;
         const users = memberships
           .map((m) => m.user)
-          .filter((u): u is NonNullable<typeof u> => u !== undefined);
+          .filter((u): u is NonNullable<typeof u> => u !== undefined)
+          .filter((u) => !allowedUserIds || allowedUserIds.has(u.sId));
 
         const filteredUsers =
           searchTerm && searchTerm.trim()
@@ -70,7 +78,7 @@ vi.mock(import("@app/lib/user_search/search"), async (importOriginal) => {
 
 import { honoApp } from "@front-api/app";
 
-async function setup(role: "builder" | "user" | "admin" = "admin") {
+async function setup(role: MembershipRoleType = "admin") {
   const { workspace, user } = await createPrivateApiMockRequest({ role });
   return { workspace, user };
 }
@@ -155,6 +163,87 @@ describe("GET /api/w/:wId/members/search", () => {
     expect(data.members.map((m: { email: string }) => m.email)).toContain(
       users[1].email
     );
+  });
+
+  it("filters members by role", async () => {
+    const { workspace, user: adminUser } = await setup();
+
+    const [member, otherAdmin] = await Promise.all([
+      UserFactory.basic(),
+      UserFactory.basic(),
+    ]);
+
+    await MembershipFactory.associate(workspace, member, { role: "user" });
+    await MembershipFactory.associate(workspace, otherAdmin, {
+      role: "admin",
+    });
+
+    const response = await honoApp.request(
+      searchUrl(workspace.sId, { role: "admin" })
+    );
+
+    expect(response.status).toBe(200);
+    const data = await response.json();
+    expect(data.total).toBe(2);
+    expect(data.members.map((m: { sId: string }) => m.sId).sort()).toEqual(
+      [adminUser.sId, otherAdmin.sId].sort()
+    );
+  });
+
+  it("returns every member when filtering on the member role", async () => {
+    const { workspace } = await setup();
+
+    const [member, otherMember] = await Promise.all([
+      UserFactory.basic(),
+      UserFactory.basic(),
+    ]);
+
+    await MembershipFactory.associate(workspace, member, { role: "user" });
+    await MembershipFactory.associate(workspace, otherMember, { role: "user" });
+
+    const response = await honoApp.request(
+      searchUrl(workspace.sId, { role: "user" })
+    );
+
+    expect(response.status).toBe(200);
+    const data = await response.json();
+    expect(data.total).toBe(2);
+    expect(data.members.map((m: { sId: string }) => m.sId).sort()).toEqual(
+      [member.sId, otherMember.sId].sort()
+    );
+  });
+
+  it("combines the role filter with the search term", async () => {
+    const { workspace } = await setup();
+
+    const [member, otherAdmin] = await Promise.all([
+      UserFactory.basic(),
+      UserFactory.basic(),
+    ]);
+
+    await MembershipFactory.associate(workspace, member, { role: "user" });
+    await MembershipFactory.associate(workspace, otherAdmin, {
+      role: "admin",
+    });
+
+    const response = await honoApp.request(
+      searchUrl(workspace.sId, { role: "admin", searchTerm: member.email })
+    );
+
+    expect(response.status).toBe(200);
+    const data = await response.json();
+    expect(data.total).toBe(0);
+    expect(data.members).toHaveLength(0);
+  });
+
+  it("returns 400 on an unknown role filter", async () => {
+    const { workspace } = await setup();
+
+    const response = await honoApp.request(
+      searchUrl(workspace.sId, { role: "not-a-role" })
+    );
+
+    expect(response.status).toBe(400);
   });
 
   it("returns 400 when too many emails provided", async () => {
@@ -260,41 +349,6 @@ describe("GET /api/w/:wId/members/search", () => {
     expect(data.members[0].email).toBeDefined();
   });
 
-  it("allows non-admin users to filter with buildersOnly", async () => {
-    const { workspace } = await setup("builder");
-
-    const users = await Promise.all([
-      UserFactory.basic(),
-      UserFactory.basic(),
-      UserFactory.basic(),
-    ]);
-
-    await Promise.all([
-      MembershipFactory.associate(workspace, users[0], { role: "admin" }),
-      MembershipFactory.associate(workspace, users[1], { role: "builder" }),
-      MembershipFactory.associate(workspace, users[2], { role: "user" }),
-    ]);
-
-    const response = await honoApp.request(
-      searchUrl(workspace.sId, {
-        buildersOnly: "true",
-        offset: "0",
-        limit: "25",
-      })
-    );
-
-    expect(response.status).toBe(200);
-    const data = await response.json();
-    // The caller (builder) + users[0] (admin) + users[1] (builder) = 3.
-    expect(data.total).toBe(3);
-    expect(data.members).toHaveLength(3);
-    // Non-admin receives minimal essential user data plus workspace info.
-    for (const member of data.members) {
-      expect(member.workspace).toBeDefined();
-      expect(member.email).toBeDefined();
-    }
-  });
-
   it("paginates correctly for non-admin users", async () => {
     const { workspace } = await setup("user");
 
@@ -325,38 +379,167 @@ describe("GET /api/w/:wId/members/search", () => {
       expect(member.email).toBeDefined();
     }
   });
+});
 
-  it("filters to only builders and admins when buildersOnly=true", async () => {
+function postSearchByEmails(wId: string, emails: string[]) {
+  return honoApp.request(`/api/w/${wId}/members/search`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ emails }),
+  });
+}
+
+describe("POST /api/w/:wId/members/search", () => {
+  it("returns the members matching the emails exactly, without ModelIds", async () => {
     const { workspace } = await setup();
 
     const users = await Promise.all([
       UserFactory.basic(),
       UserFactory.basic(),
       UserFactory.basic(),
-      UserFactory.basic(),
     ]);
 
-    await Promise.all([
-      MembershipFactory.associate(workspace, users[0], { role: "admin" }),
-      MembershipFactory.associate(workspace, users[1], { role: "builder" }),
-      MembershipFactory.associate(workspace, users[2], { role: "user" }),
-      MembershipFactory.associate(workspace, users[3], { role: "user" }),
-    ]);
-
-    const response = await honoApp.request(
-      searchUrl(workspace.sId, {
-        buildersOnly: "true",
-        offset: "0",
-        limit: "25",
-      })
+    await Promise.all(
+      users.map((u) =>
+        MembershipFactory.associate(workspace, u, { role: "user" })
+      )
     );
+
+    const response = await postSearchByEmails(workspace.sId, [
+      users[0].email,
+      users[1].email,
+    ]);
 
     expect(response.status).toBe(200);
     const data = await response.json();
-    expect(data.total).toBe(3);
-    expect(data.members).toHaveLength(3);
-    for (const member of data.members) {
-      expect(["admin", "builder"]).toContain(member.workspace.role);
+    expect(data.members.map((m: { email: string }) => m.email).sort()).toEqual(
+      [users[0].email, users[1].email].sort()
+    );
+    expect(data.members[0].role).toBe("user");
+    expect(data.members[0].id).toBeUndefined();
+    expect(data.members[0].workspace).toBeUndefined();
+  });
+
+  it("returns 400 when too many emails provided", async () => {
+    const { workspace } = await setup();
+
+    const tooManyEmails = Array.from(
+      { length: MAX_SEARCH_EMAILS + 1 },
+      (_, i) => `user${i}@example.com`
+    );
+
+    const response = await postSearchByEmails(workspace.sId, tooManyEmails);
+
+    expect(response.status).toBe(400);
+  });
+
+  it("returns 400 when no emails are provided", async () => {
+    const { workspace } = await setup();
+
+    const response = await postSearchByEmails(workspace.sId, []);
+
+    expect(response.status).toBe(400);
+  });
+});
+
+describe("managed People reads", () => {
+  it("scopes reads and pagination while preserving the directory picker", async () => {
+    const { workspace, user } = await setup("user");
+    const adminAuth = await Authenticator.internalAdminForWorkspace(
+      workspace.sId
+    );
+    const alice = await UserFactory.basic();
+    const bob = await UserFactory.basic();
+    await MembershipFactory.associate(workspace, alice, { role: "user" });
+    await MembershipFactory.associate(workspace, bob, { role: "user" });
+    const manual = await GroupFactory.regularManual(workspace, "Managed");
+    const provisioned = await GroupFactory.provisioned(workspace, "Directory");
+    const other = await GroupFactory.regularManual(workspace, "Other");
+    await GroupFactory.withMembers(adminAuth, manual, [alice, bob]);
+    await GroupFactory.withMembers(adminAuth, provisioned, [bob]);
+    await GroupFactory.withMembers(adminAuth, other, [alice]);
+    for (const group of [manual, provisioned]) {
+      expect(
+        (await updateGroupManagers(adminAuth, group, [user.sId], [])).kind
+      ).toBe("ok");
     }
+
+    const managedUrl = searchUrl(workspace.sId, {
+      managedOnly: "true",
+      limit: "1",
+      offset: "1",
+    });
+    const page = await (await honoApp.request(managedUrl)).json();
+    expect(page.total).toBe(2);
+    expect(page.members).toHaveLength(1);
+    expect([alice.sId, bob.sId]).toContain(page.members[0].sId);
+    expect(page.members[0].id).toBeUndefined();
+    const outside = await (
+      await honoApp.request(
+        searchUrl(workspace.sId, {
+          managedOnly: "true",
+          searchEmails: user.email,
+        })
+      )
+    ).json();
+    expect(outside).toEqual({ members: [], total: 0 });
+    const roles = await (
+      await honoApp.request(
+        searchUrl(workspace.sId, {
+          managedOnly: "true",
+          role: "admin",
+        })
+      )
+    ).json();
+    expect(roles).toEqual({ members: [], total: 0 });
+    const directory = await (
+      await honoApp.request(searchUrl(workspace.sId))
+    ).json();
+    expect(directory.total).toBe(3);
+
+    const base = `/api/w/${workspace.sId}`;
+    const list = await (
+      await honoApp.request(`${base}/groups?managedOnly=true`)
+    ).json();
+    expect(list.groups.map((g: { sId: string }) => g.sId).sort()).toEqual(
+      [manual.sId, provisioned.sId].sort()
+    );
+    for (const group of [manual, provisioned]) {
+      const response = await honoApp.request(`${base}/groups/${group.sId}`);
+      expect(response.status).toBe(200);
+      const detail = await response.json();
+      for (const person of [...detail.members, ...detail.managers]) {
+        expect(person).not.toHaveProperty("id");
+        expect(person).not.toHaveProperty("lastLoginAt");
+        expect(person).not.toHaveProperty("provider");
+      }
+    }
+    expect((await honoApp.request(`${base}/groups/${other.sId}`)).status).toBe(
+      403
+    );
+    const memberGroups = await (
+      await honoApp.request(`${base}/members/${alice.sId}/groups`)
+    ).json();
+    expect(memberGroups.groups.map((g: { sId: string }) => g.sId)).toEqual([
+      manual.sId,
+    ]);
+
+    await updateGroupManagers(adminAuth, manual, [], [user.sId]);
+    await updateGroupManagers(adminAuth, provisioned, [], [user.sId]);
+    expect((await honoApp.request(managedUrl)).status).toBe(403);
+  });
+
+  it("keeps an empty managed group scope empty", async () => {
+    const { workspace, user } = await setup("user");
+    const adminAuth = await Authenticator.internalAdminForWorkspace(
+      workspace.sId
+    );
+    const group = await GroupFactory.provisioned(workspace, "Empty");
+    await updateGroupManagers(adminAuth, group, [user.sId], []);
+    const response = await honoApp.request(
+      searchUrl(workspace.sId, { managedOnly: "true" })
+    );
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ members: [], total: 0 });
   });
 });

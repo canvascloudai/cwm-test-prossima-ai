@@ -143,15 +143,38 @@ const codeStyle = {
   },
 };
 
+// Mirrors `codeStyle.hljs` (padding, font-size, colors) so while we are loading
+// syntax hightligter we can reserve the similar height
+const codeBlockFallbackStyle: React.CSSProperties = {
+  display: "block",
+  overflowX: "auto",
+  padding: "1em",
+  margin: 0,
+  color: "var(--color-foreground)",
+  backgroundColor: "transparent",
+  fontSize: "0.875rem",
+};
+
 interface CodeBlockProps {
   children?: React.ReactNode;
+  /** CSS class; the language is derived from a `language-<lang>` token (e.g. "language-typescript"). */
   className?: string;
+  /** When true, renders a short in-sentence snippet instead of a multi-line block. */
   inline?: boolean;
+  /** Visual variant; only "surface" is currently supported. */
   variant?: "surface";
+  /** Wraps long lines instead of scrolling horizontally — useful in narrow containers. */
   wrapLongLines?: boolean;
+  /** Shows a line-number gutter on the left side of block code. */
   showLineNumber?: boolean;
 }
 
+/**
+ * Renders syntax-highlighted code from an agent message, either as an `inline`
+ * snippet or a full block, with the language derived from a `language-*`
+ * className. Backs the fenced-code rendering inside Markdown output.
+ * @summary Syntax-highlighted code renderer for Markdown.
+ */
 export function CodeBlock({
   children,
   className,
@@ -169,9 +192,25 @@ export function CodeBlock({
     py: "python",
   };
   const languageToUse = languageOverrides[language] || language;
+  const code = String(children).replace(/\n$/, "");
 
   return !inline ? (
-    <Suspense fallback={<div />}>
+    <Suspense
+      fallback={
+        // Reserve the block's real height while the highlighter loads
+        <div className="text-foreground">
+          <pre
+            className="cursor-text"
+            style={{
+              ...codeBlockFallbackStyle,
+              whiteSpace: wrapLongLines ? "pre-wrap" : "pre",
+            }}
+          >
+            {code}
+          </pre>
+        </div>
+      }
+    >
       <div className="text-foreground">
         <SyntaxHighlighter
           wrapLongLines={wrapLongLines}
@@ -181,7 +220,7 @@ export function CodeBlock({
           PreTag="div"
           className="cursor-text"
         >
-          {String(children).replace(/\n$/, "")}
+          {code}
         </SyntaxHighlighter>
       </div>
     </Suspense>

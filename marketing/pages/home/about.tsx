@@ -1,4 +1,14 @@
 import {
+  ArrowRight,
+  Button,
+  Div3D,
+  GithubLogo,
+  Hover3D,
+  Icon,
+  LinkedinLogo,
+  Separator,
+} from "@uday-tt/sparkle";
+import {
   Grid,
   H1,
   H2,
@@ -6,21 +16,11 @@ import {
   P,
   Strong,
 } from "@marketing/components/home/ContentComponents";
-import { PEOPLE } from "@marketing/components/home/content/shared/team";
 import type { LandingLayoutProps } from "@marketing/components/home/LandingLayout";
 import LandingLayout from "@marketing/components/home/LandingLayout";
 import { PageMetadata } from "@marketing/components/home/PageMetadata";
+import { PEOPLE } from "@marketing/components/home/content/shared/team";
 import { classNames } from "@marketing/lib/utils";
-import {
-  ArrowRight,
-  Button,
-  Div3D,
-  GithubMonoLogo,
-  Hover3D,
-  Icon,
-  LinkedinLogo,
-  Separator,
-} from "@uday-tt/sparkle";
 import Link from "next/link";
 import { useRouter } from "next/router";
 import type { ReactElement } from "react";
@@ -61,7 +61,7 @@ const Person = ({ handle }: { handle: string }) => {
             <a href={person.github} target="_blank">
               <Icon
                 size="xs"
-                visual={GithubMonoLogo}
+                visual={GithubLogo}
                 className="text-muted-foreground hover:text-foreground"
               />
             </a>
@@ -114,7 +114,7 @@ const VideoPlayer = () => {
   );
 };
 
-// biome-ignore lint/plugin/nextjsPageComponentNaming: pre-existing
+// oxlint-disable-next-line uday/nextjsPageComponentNaming -- pre-existing
 export default function About() {
   const router = useRouter();
 

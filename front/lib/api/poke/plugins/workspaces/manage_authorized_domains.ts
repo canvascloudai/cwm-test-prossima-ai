@@ -1,14 +1,11 @@
+import { checkUserCellAffinity } from "@app/lib/api/cells/lookup";
 import type { PluginResponse } from "@app/lib/api/poke/types";
 import { createPlugin } from "@app/lib/api/poke/types";
-import { checkUserRegionAffinity } from "@app/lib/api/regions/lookup";
 import {
   addWorkOSOrganizationDomain,
   getOrCreateWorkOSOrganization,
 } from "@app/lib/api/workos/organization";
-import {
-  getWorkOSOrganization,
-  removeWorkOSOrganizationDomain,
-} from "@app/lib/api/workos/organization_primitives";
+import { removeWorkspaceDomain } from "@app/lib/api/workspace_has_domains";
 import type { Authenticator } from "@app/lib/auth";
 import { WorkspaceResource } from "@app/lib/resources/workspace_resource";
 import { isDomain } from "@app/lib/utils";
@@ -37,17 +34,17 @@ async function handleAddDomain(
     );
   }
 
-  // Check if domain is whitelisted in any other region.
-  const affinityRes = await checkUserRegionAffinity({
+  // Check if domain is whitelisted in any other cell.
+  const affinityRes = await checkUserCellAffinity({
     email: `email@${domain}`,
     email_verified: true,
   });
   if (affinityRes.isErr()) {
-    return new Err(new Error("Cannot check domain in other region."));
-  } else if (affinityRes.value.hasAffinity) {
+    return new Err(new Error("Cannot check domain in other cell."));
+  } else if (affinityRes.value) {
     return new Err(
       new Error(
-        `This domain is already authorized in region ${affinityRes.value.region}.`
+        `This domain is already authorized in cell ${affinityRes.value.name}.`
       )
     );
   }
@@ -88,23 +85,14 @@ export async function handleRemoveDomain(
     );
   }
 
-  const organization = await getWorkOSOrganization(workspace);
-  if (!organization) {
-    return new Err(new Error("Failed to get WorkOS organization."));
-  }
-
-  const result = await removeWorkOSOrganizationDomain(workspace, {
-    domain,
-  });
+  const result = await removeWorkspaceDomain(auth, { domain });
   if (result.isErr()) {
     return new Err(result.error);
   }
 
   return new Ok({
     display: "text",
-    value:
-      `Domain ${domain} has been removed from the workspace in WorkOS. Next webhook will ` +
-      "remove it from the workspace in the database.",
+    value: `Domain ${domain} has been removed from the workspace.`,
   });
 }
 

@@ -4,7 +4,9 @@ import {
   devFlagSubscribe,
 } from "@app/components/dev/devFlagOverrideStore";
 import { DEV_MODE_ACTIVE } from "@app/components/dev/devModeConstants";
+import type { GroupManagementAccess } from "@app/types/api/auth_context";
 import type { WorkspacePermissions } from "@app/types/group_permissions";
+import type { SupportedLocale } from "@app/types/locale";
 import type { SubscriptionType } from "@app/types/plan";
 import type { ProvidersHealth } from "@app/types/provider_credential";
 import type { WhitelistableFeature } from "@app/types/shared/feature_flags";
@@ -30,8 +32,11 @@ export interface AuthContextValue {
   isManager: boolean;
   featureFlags: WhitelistableFeature[];
   vizUrl: string;
+  collabUrl?: string;
   providersHealth: ProvidersHealth | null;
   workspacePermissions: WorkspacePermissions;
+  groupManagement?: GroupManagementAccess;
+  locale?: SupportedLocale;
 }
 
 export const AuthContext = createContext<AuthContextValue | null>(null);
@@ -42,6 +47,15 @@ export function useAuth(): AuthContextValue {
     throw new Error("useAuth must be used within AuthProvider");
   }
   return ctx;
+}
+
+/**
+ * @cc [owner:PopDaph,label:product] collab-editing-per-cell
+ * Files MUST be edited live only where the cell's auth context returns a `collabUrl` (its
+ * `COLLAB_PUBLIC_URL`), and only through it: without one, the editor saves the file itself.
+ */
+export function useCollabUrl(): string | undefined {
+  return useContext(AuthContext)?.collabUrl;
 }
 
 export function useFeatureFlags() {
@@ -55,9 +69,9 @@ export function useFeatureFlags() {
     noopGetVersion
   );
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: overrideVersion triggers recalculation when dev panel changes overrides
   const featureFlags = useMemo(
     () => (DEV_MODE_ACTIVE ? devFlagApply(serverFlags) : serverFlags),
+    // oxlint-disable-next-line react/exhaustive-deps -- not reported by the previous linter; deps kept as-is
     [serverFlags, overrideVersion]
   );
 
@@ -92,13 +106,3 @@ export interface AuthContextNoWorkspaceValue {
 
 export const AuthContextNoWorkspace =
   createContext<AuthContextNoWorkspaceValue | null>(null);
-
-export function useAuthNoWorkspace(): AuthContextNoWorkspaceValue {
-  const ctx = useContext(AuthContextNoWorkspace);
-  if (!ctx) {
-    throw new Error(
-      "useAuthNoWorkspace must be used within AuthContextNoWorkspace.Provider"
-    );
-  }
-  return ctx;
-}

@@ -3,7 +3,7 @@ import React from "react";
 
 import { INPUT_SIZES } from "@sparkle/components/Input";
 
-import { Image03, Input, SearchMd } from "../index_with_tw_base";
+import { Input, SearchMd } from "../index_with_tw_base";
 
 const MESSAGE_STATUSES = ["info", "default", "error"] as const;
 
@@ -74,7 +74,13 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
+/**
+ * Interactive single input — tweak any prop from the Controls panel to
+ * explore the full API.
+ * @summary Controls sandbox for the Input props.
+ */
 export const Playground: Story = {
+  tags: ["!manifest"],
   args: {
     size: "md",
     placeholder: "Enter text...",
@@ -88,7 +94,13 @@ export const Playground: Story = {
   },
 };
 
+/**
+ * The three input sizes (sm / md / lg) stacked side by side for design
+ * review.
+ * @summary Size scale gallery.
+ */
 export const Sizes: Story = {
+  tags: ["!manifest"],
   render: () => (
     <div className="flex w-72 flex-col gap-4">
       {INPUT_SIZES.map((size) => (
@@ -98,31 +110,50 @@ export const Sizes: Story = {
   ),
 };
 
-export const WithIcons: Story = {
-  render: () => (
-    <div className="flex w-72 flex-col gap-4">
-      <Input placeholder="Search…" icon={SearchMd} />
-      <Input placeholder="With trailing icon" iconRight={Image03} />
-      <Input placeholder="Both" icon={SearchMd} iconRight={Image03} />
-    </div>
-  ),
+/**
+ * A leading icon clarifies the field's purpose — here a search field. Use
+ * `iconRight` for a trailing icon instead, or combine both.
+ * @summary Input with a leading icon.
+ */
+export const WithLeadingIcon: Story = {
+  args: {
+    placeholder: "Search…",
+    icon: SearchMd,
+  },
 };
 
-export const WithPrefixSuffix: Story = {
-  render: () => (
-    <div className="flex w-72 flex-col gap-4">
-      <Input
-        placeholder="0.00"
-        prefix={<span className="text-faint">$</span>}
-      />
-      <Input
-        placeholder="12,890"
-        suffix={<span className="text-faint">cr</span>}
-      />
-    </div>
-  ),
+/**
+ * A `prefix` renders static content inside the field before the value —
+ * here a currency symbol. Use `suffix` with `isUnit` for a label shown
+ * after the value.
+ * @summary Input with a static prefix.
+ */
+export const WithPrefix: Story = {
+  args: {
+    placeholder: "0.00",
+    prefix: <span className="text-faint">$</span>,
+  },
 };
 
+/**
+ * `isUnit` renders `suffix` in the muted box with faint text automatically,
+ * for a unit/currency label, so callers don't need to style that text
+ * themselves.
+ * @summary Input with a unit suffix.
+ */
+export const WithUnit: Story = {
+  args: {
+    placeholder: "1,000",
+    suffix: "credits/month",
+    isUnit: true,
+  },
+};
+
+/**
+ * Failed validation combines `isError` for the red border with an error
+ * `message` explaining how to fix the value.
+ * @summary Error state with validation message.
+ */
 export const WithError: Story = {
   args: {
     placeholder: "Enter text...",
@@ -134,6 +165,11 @@ export const WithError: Story = {
   },
 };
 
+/**
+ * A disabled input keeps its value visible but blocks interaction — use it
+ * for fields the user cannot edit in the current context.
+ * @summary Disabled input.
+ */
 export const Disabled: Story = {
   args: {
     placeholder: "Disabled input",
@@ -143,6 +179,11 @@ export const Disabled: Story = {
   },
 };
 
+/**
+ * Neutral helper text below the field via `messageStatus="info"` — for
+ * constraints, formats, or hints that are not errors.
+ * @summary Input with an info helper message.
+ */
 export const WithInfoMessage: Story = {
   args: {
     placeholder: "Enter your name",
@@ -152,89 +193,48 @@ export const WithInfoMessage: Story = {
   },
 };
 
-export const AllVariants: Story = {
+const SURFACES = [
+  { label: "background", className: "bg-background" },
+  { label: "panel-background", className: "bg-panel-background" },
+  { label: "muted-background", className: "bg-muted-background" },
+  { label: "modal-background", className: "bg-modal-background" },
+] as const;
+
+/**
+ * The same field states on each surface token, to check that the resting
+ * border, the filled fill and the disabled fill read correctly everywhere,
+ * in both themes. The filled fill is a translucent tint in dark mode so it
+ * lifts lighter surfaces such as the modal instead of sinking into them.
+ * Toggle the theme in the toolbar to compare.
+ * @summary Field states across surface tokens.
+ */
+export const OnSurfaces: Story = {
+  tags: ["!manifest"],
   render: () => (
-    <div className="flex flex-col gap-20">
-      <div className="grid grid-cols-3 gap-4">
-        <Input
-          placeholder="placeholder"
-          name="input"
-          message="Name must be unique"
-          messageStatus="info"
-        />
-        <Input
-          placeholder="placeholder"
-          name="input"
-          value="value"
-          message="errored because it's a very long message"
-          messageStatus="error"
-        />
-        <Input
-          placeholder="placeholder"
-          name="input"
-          value="value"
-          message="Default message"
-        />
-        <Input
-          placeholder="placeholder"
-          name="input"
-          value="value"
-          message="errored because it's a very long message"
-          messageStatus="error"
-        />
-        <Input
-          placeholder="placeholder"
-          name="input"
-          value="disabled"
-          disabled
-          messageStatus="error"
-        />
-      </div>
-      <div className="grid grid-cols-3 gap-4">
-        <Input placeholder="placeholder" name="input" />
-        <Input
-          placeholder="placeholder"
-          name="input"
-          value="value"
-          message="errored because it's a very long message"
-          messageStatus="error"
-        />
-        <Input
-          placeholder="placeholder"
-          name="input"
-          value="value"
-          message="Default message"
-        />
-        <Input
-          placeholder="placeholder"
-          name="input"
-          value="value"
-          message="errored because it's a very long message"
-          messageStatus="error"
-        />
-        <Input
-          placeholder="placeholder"
-          name="input"
-          value="test"
-          messageStatus="error"
-        />
-      </div>
-      <div className="grid grid-cols-3 gap-4">
-        <Input
-          placeholder="placeholder"
-          name="input"
-          label="Firstname"
-          isError
-        />
-        <Input
-          placeholder="placeholder"
-          name="input"
-          label="Lastname"
-          message="Input your lastname"
-          messageStatus="info"
-          isError
-        />
-      </div>
+    <div className="grid w-[880px] grid-cols-2 gap-4">
+      {SURFACES.map((surface) => (
+        <div
+          key={surface.label}
+          className={`flex flex-col gap-3 rounded-2xl border border-border p-5 ${surface.className}`}
+        >
+          <span className="label-sm text-muted-foreground">
+            {surface.label}
+          </span>
+          <Input placeholder="Empty" />
+          <Input defaultValue="Filled, not focused" />
+          <Input
+            defaultValue="42"
+            prefix={<span className="text-faint">$</span>}
+          />
+          <Input defaultValue="Disabled" disabled />
+          <Input
+            defaultValue="Invalid value"
+            isError
+            message="Please enter a valid value"
+            messageStatus="error"
+          />
+        </div>
+      ))}
     </div>
   ),
 };

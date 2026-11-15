@@ -95,6 +95,8 @@ export const CONVERSATION_NOTIFICATION_METADATA_KEYS = {
 } as const;
 
 export const CONVERSATION_UNREAD_TRIGGER_ID = "conversation-unread" as const;
+export const DOCUMENT_COMMENT_MENTION_TRIGGER_ID =
+  "document-comment-mention" as const;
 export const POD_ADDED_AS_MEMBER_TRIGGER_ID =
   "project-added-as-member" as const;
 export const AGENT_SUGGESTIONS_READY_TRIGGER_ID =
@@ -108,6 +110,9 @@ export const PROVIDER_CREDENTIALS_HEALTH_UPDATED_TAG =
 
 export const USER_AWU_CAP_REACHED_TRIGGER_ID = "user-awu-cap-reached" as const;
 export const USER_AWU_CAP_REACHED_TAG = "user-awu-cap-reached" as const;
+
+export const CONSUMPTION_EXPORT_READY_TRIGGER_ID =
+  "consumption-export-ready" as const;
 
 export const BALANCE_THRESHOLD_REACHED_TRIGGER_ID =
   "balance-threshold-reached" as const;
@@ -129,22 +134,25 @@ export const MANUAL_ACTION_REQUIRED_TRIGGER_ID =
   "manual-action-required" as const;
 export const MANUAL_ACTION_REQUIRED_TAG = "manual-action-required" as const;
 
-export const ACTIVATION_NEW_CONVERSATION_TRIGGER_ID =
-  "activation-new-conversation" as const;
-
-export type WorkflowTriggerId =
-  | typeof CONVERSATION_UNREAD_TRIGGER_ID
-  | typeof ACTIVATION_NEW_CONVERSATION_TRIGGER_ID
-  | typeof POD_ADDED_AS_MEMBER_TRIGGER_ID
-  | typeof AGENT_SUGGESTIONS_READY_TRIGGER_ID
-  | typeof SKILL_SUGGESTIONS_READY_TRIGGER_ID
-  | typeof PROVIDER_CREDENTIALS_HEALTH_UPDATED_TRIGGER_ID
-  | typeof USER_AWU_CAP_REACHED_TRIGGER_ID
-  | typeof BALANCE_THRESHOLD_REACHED_TRIGGER_ID
-  | typeof PROGRAMMATIC_CAP_REACHED_TRIGGER_ID
-  | typeof UPGRADE_REQUEST_CREATED_TRIGGER_ID
-  | typeof SEAT_AUTO_UPGRADED_TRIGGER_ID
-  | typeof MANUAL_ACTION_REQUIRED_TRIGGER_ID;
+// Transactional emails: sent through Novu like other notifications, but also to recipients without a
+// Uday account (invitees, frame recipients).
+export const WORKSPACE_INVITATION_TRIGGER_ID = "workspace-invitation" as const;
+export const FRAME_LOGIN_CODE_TRIGGER_ID = "frame-login-code" as const;
+export const FRAME_SHARED_TRIGGER_ID = "frame-shared" as const;
+export const SUBSCRIPTION_CANCELED_TRIGGER_ID =
+  "subscription-canceled" as const;
+export const SUBSCRIPTION_REACTIVATED_TRIGGER_ID =
+  "subscription-reactivated" as const;
+export const SUBSCRIPTION_PAYMENT_FAILED_TRIGGER_ID =
+  "subscription-payment-failed" as const;
+export const WORKSPACE_DATA_DELETION_TRIGGER_ID =
+  "workspace-data-deletion" as const;
+export const CREDIT_USAGE_ALERT_TRIGGER_ID = "credit-usage-alert" as const;
+export const GITHUB_CONNECTION_DELETED_TRIGGER_ID =
+  "github-connection-deleted" as const;
+export const MCP_GLOBAL_SHARING_RECONFIGURATION_TRIGGER_ID =
+  "mcp-global-sharing-reconfiguration" as const;
+export const ACCESS_REQUEST_TRIGGER_ID = "access-request" as const;
 
 export const SOUND_NOTIFICATION_OPTIONS = [
   "Pluck",
@@ -161,7 +169,7 @@ export const SOUND_NOTIFICATION_OPTIONS = [
   "Wizz",
 ] as const;
 
-export type SoundNotificationType = (typeof SOUND_NOTIFICATION_OPTIONS)[number];
+type SoundNotificationType = (typeof SOUND_NOTIFICATION_OPTIONS)[number];
 
 export const DEFAULT_SOUND_NOTIFICATION: SoundNotificationType = "Pluck";
 

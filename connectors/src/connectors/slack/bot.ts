@@ -2,14 +2,15 @@ import { resolveSlackPendingUserMessage } from "@connectors/connectors/slack/bot
 import {
   makeErrorBlock,
   makeMarkdownBlock,
-  // biome-ignore lint/suspicious/noImportCycles: ignored using `--suppress`
+  // oxlint-disable-next-line import/no-cycle -- ignored using `--suppress`
 } from "@connectors/connectors/slack/chat/blocks";
 import { SlackStreamHandler } from "@connectors/connectors/slack/chat/slack_stream_handler";
 import {
   SLACK_USER_ACTION_IDLE_TIMEOUT_MS,
   streamConversationToSlack,
-  // biome-ignore lint/suspicious/noImportCycles: ignored using `--suppress`
+  // oxlint-disable-next-line import/no-cycle -- ignored using `--suppress`
 } from "@connectors/connectors/slack/chat/stream_conversation_handler";
+import { resolveSlackBotInfo } from "@connectors/connectors/slack/lib/bot_identity";
 import {
   getBotUserIdResponse,
   getUserInfo,
@@ -24,7 +25,6 @@ import {
 import { formatMessagesForUpsert } from "@connectors/connectors/slack/lib/messages";
 import type { SlackUserInfo } from "@connectors/connectors/slack/lib/slack_client";
 import {
-  getSlackBotInfo,
   getSlackClient,
   getSlackUserInfoMemoized,
   reportSlackUsage,
@@ -32,14 +32,19 @@ import {
 import { getRepliesFromThread } from "@connectors/connectors/slack/lib/thread";
 import {
   isBotAllowed,
+  makeSlackBotNotIdentifiedMessage,
   notifyIfSlackUserIsNotAllowed,
 } from "@connectors/connectors/slack/lib/workspace_limits";
 import { RATE_LIMITS } from "@connectors/connectors/slack/ratelimits";
 import { apiConfig } from "@connectors/lib/api/config";
 import { dataSourceConfigFromConnector } from "@connectors/lib/api/data_source_config";
 import { makeConversationUrl } from "@connectors/lib/bot/conversation_utils";
-import type { MentionMatch } from "@connectors/lib/bot/mentions";
+import type {
+  AgentMentionError,
+  MentionMatch,
+} from "@connectors/lib/bot/mentions";
 import { processMentions } from "@connectors/lib/bot/mentions";
+import { getBotI18nForWorkspace } from "@connectors/lib/bot/workspace_locale";
 import type { CoreAPIDataSourceDocumentSection } from "@connectors/lib/data_sources";
 import { sectionFullText } from "@connectors/lib/data_sources";
 import { ProviderRateLimitError } from "@connectors/lib/error";
@@ -54,9 +59,10 @@ import { ConnectorResource } from "@connectors/resources/connector_resource";
 import { SlackConfigurationResource } from "@connectors/resources/slack_configuration_resource";
 import type { ModelId } from "@connectors/types";
 import {
-  getHeaderFromGroupIds,
   getHeaderFromUserEmail,
+  getHeadersFromRequestedGroupIds,
 } from "@connectors/types";
+import type { I18n } from "@lingui/core";
 import type { WebClient } from "@slack/web-api";
 import type { MessageElement } from "@slack/web-api/dist/types/response/ConversationsRepliesResponse";
 import type {
@@ -72,6 +78,7 @@ import type {
   UserMessageType,
 } from "@uday-tt/client";
 import {
+  assertNever,
   Err,
   isSupportedAudioContentType,
   isSupportedFileContentType,
@@ -82,14 +89,46 @@ import {
 } from "@uday-tt/client";
 import removeMarkdown from "remove-markdown";
 
-const SLACK_RATE_LIMIT_ERROR_MARKDOWN =
-  "You have reached a rate limit enforced by Slack. Please try again later (or contact Slack to increase your rate limit on the <https://uday4ai.slack.com/marketplace/A09214D6XQT-uday|Uday App for Slack>).";
-const SLACK_ERROR_TEXT =
-  "An unexpected error occurred while answering your message, please retry.";
-const SLACK_POSTING_PERMISSION_ERROR_MARKDOWN =
-  "Uday doesn't have permission to post in this channel. The agent answered, but " +
-  "Slack rejected the reply. Ask a workspace admin to allow the Uday app to post " +
-  "here, then retry.";
+const SLACK_APP_MARKETPLACE_URL =
+  "https://uday4ai.slack.com/marketplace/A09214D6XQT-uday";
+
+function makeSlackRateLimitErrorMarkdown(i18n: I18n): string {
+  return i18n._(
+    "You have reached a rate limit enforced by Slack. Please try again later (or contact Slack to increase your rate limit on the <{marketplaceUrl}|Uday App for Slack>).",
+    { marketplaceUrl: SLACK_APP_MARKETPLACE_URL }
+  );
+}
+
+function makeSlackErrorText(i18n: I18n): string {
+  return i18n._(
+    "An unexpected error occurred while answering your message, please retry."
+  );
+}
+
+function makeSlackPostingPermissionErrorMarkdown(i18n: I18n): string {
+  return i18n._(
+    "Uday doesn't have permission to post in this channel. The agent answered, but Slack rejected the reply. Ask a workspace admin to allow the Uday app to post here, then retry."
+  );
+}
+
+function makeAgentMentionErrorMessage(
+  i18n: I18n,
+  { code, mentionCandidate }: AgentMentionError
+): string {
+  switch (code) {
+    case "agent_not_available":
+      return i18n._(
+        "Agent {mentionCandidate} is not available to you. Check the name or ask your workspace administrator for access.",
+        { mentionCandidate }
+      );
+    case "agent_not_found":
+      return i18n._("Agent {mentionCandidate} has not been found.", {
+        mentionCandidate,
+      });
+    default:
+      assertNever(code);
+  }
+}
 
 // Keep aligned with front/types/files.ts MAX_FILE_SIZES for conversation uploads.
 const MAX_OTHER_FILE_SIZE_TO_UPLOAD = 50 * 1024 * 1024; // 50 MB
@@ -112,20 +151,35 @@ function getMaxFileSizeToUpload(contentType: SupportedFileContentType): number {
 // Pattern to match +mention, ~mention, or =mention at the beginning of the string.
 const SLACK_MENTION_PATTERN = /^\s*([+~=][a-zA-Z0-9_\.-]{1,40})(?=\s|,|$)/;
 
+// Slack prefixes the status with the app name: "Uday is thinking...".
 function makeSlackAssistantThreadStatus(
-  agentName: string,
+  i18n: I18n,
+  mention: MentionMatch,
   status: "thinking" | "queued"
 ) {
-  const statusText = `is ${status}...`;
-  return agentName === "uday" ? statusText : `(${agentName}) ${statusText}`;
+  const { agentName } = mention;
+  const isDefaultAgent = mention.agentId === "uday";
+  switch (status) {
+    case "thinking":
+      return isDefaultAgent
+        ? i18n._("is thinking...")
+        : i18n._("({agentName}) is thinking...", { agentName });
+    case "queued":
+      return isDefaultAgent
+        ? i18n._("is queued...")
+        : i18n._("({agentName}) is queued...", { agentName });
+    default:
+      assertNever(status);
+  }
 }
 
 type BotAnswerParams = {
   responseUrl?: string;
   slackTeamId: string;
   slackChannel: string;
-  slackUserId: string;
+  slackUserId?: string;
   slackBotId?: string;
+  slackBotUsername?: string;
   slackMessageTs: string;
   slackThreadTs?: string;
 };
@@ -199,6 +253,7 @@ export async function botAnswerMessage(
 
     const slackClient = await getSlackClient(connector.id);
     try {
+      const i18n = await getBotI18nForWorkspace(connector);
       reportSlackUsage({
         connectorId: connector.id,
         method: "chat.postMessage",
@@ -208,21 +263,23 @@ export async function botAnswerMessage(
       if (e instanceof ProviderRateLimitError || isWebAPIRateLimitedError(e)) {
         await slackClient.chat.postMessage({
           channel: slackChannel,
-          blocks: makeMarkdownBlock(SLACK_RATE_LIMIT_ERROR_MARKDOWN),
+          blocks: makeMarkdownBlock(makeSlackRateLimitErrorMarkdown(i18n)),
           thread_ts: slackMessageTs,
           unfurl_links: false,
         });
       } else if (isSlackPostingPermissionError(e)) {
         await slackClient.chat.postMessage({
           channel: slackChannel,
-          blocks: makeMarkdownBlock(SLACK_POSTING_PERMISSION_ERROR_MARKDOWN),
+          blocks: makeMarkdownBlock(
+            makeSlackPostingPermissionErrorMarkdown(i18n)
+          ),
           thread_ts: slackMessageTs,
           unfurl_links: false,
         });
       } else {
         await slackClient.chat.postMessage({
           channel: slackChannel,
-          text: SLACK_ERROR_TEXT,
+          text: makeSlackErrorText(i18n),
           thread_ts: slackMessageTs,
         });
       }
@@ -241,6 +298,12 @@ export async function botAnswerMessage(
   }
 }
 
+/**
+ * @cc [owner:tdraier,label:security] bot-message-scoped-to-connector
+ * The `SlackChatBotMessage` row named by the interaction payload MUST be loaded with a
+ * `connectorId` predicate equal to the connector resolved from the Slack team. A row belonging to
+ * another connector MUST be treated as missing.
+ */
 export async function botReplaceMention(
   messageId: number,
   mentionOverride: string,
@@ -255,7 +318,7 @@ export async function botReplaceMention(
 
   try {
     const slackChatBotMessage = await SlackChatBotMessageModel.findOne({
-      where: { id: messageId },
+      where: { id: messageId, connectorId: connector.id },
     });
     if (!slackChatBotMessage) {
       throw new Error("Missing initial message");
@@ -288,24 +351,27 @@ export async function botReplaceMention(
       useCase: "bot",
     });
     try {
+      const i18n = await getBotI18nForWorkspace(connector);
       if (e instanceof ProviderRateLimitError) {
         await slackClient.chat.postMessage({
           channel: slackChannel,
-          blocks: makeMarkdownBlock(SLACK_RATE_LIMIT_ERROR_MARKDOWN),
+          blocks: makeMarkdownBlock(makeSlackRateLimitErrorMarkdown(i18n)),
           thread_ts: slackMessageTs,
           unfurl_links: false,
         });
       } else if (isSlackPostingPermissionError(e)) {
         await slackClient.chat.postMessage({
           channel: slackChannel,
-          blocks: makeMarkdownBlock(SLACK_POSTING_PERMISSION_ERROR_MARKDOWN),
+          blocks: makeMarkdownBlock(
+            makeSlackPostingPermissionErrorMarkdown(i18n)
+          ),
           thread_ts: slackMessageTs,
           unfurl_links: false,
         });
       } else {
         await slackClient.chat.postMessage({
           channel: slackChannel,
-          text: SLACK_ERROR_TEXT,
+          text: makeSlackErrorText(i18n),
           thread_ts: slackMessageTs,
         });
       }
@@ -324,15 +390,114 @@ export async function botReplaceMention(
   }
 }
 
+/**
+ * Groups a Slack user clicking a bot interaction acts with: none for a workspace member, the
+ * whitelisted ones for an allowed external user. `null` when the user is not allowed, after they
+ * were notified. Calls made on the user's behalf must carry these groups, since their email alone
+ * grants nothing to a non-member.
+ */
+async function getInteractingSlackUserGroups(
+  i18n: I18n,
+  connector: ConnectorResource,
+  slackConfig: SlackConfigurationResource,
+  slackClient: WebClient,
+  {
+    slackUserId,
+    slackChannel,
+    slackTeamId,
+    slackMessageTs,
+  }: {
+    slackUserId: string | undefined;
+    slackChannel: string;
+    slackTeamId: string;
+    slackMessageTs: string;
+  }
+): Promise<Result<string[] | null, Error>> {
+  if (!slackUserId) {
+    return new Err(new Error("Failed to get slack user info"));
+  }
+
+  let slackUserInfo: SlackUserInfo;
+  try {
+    slackUserInfo = await getSlackUserInfoMemoized(
+      connector.id,
+      slackClient,
+      slackUserId
+    );
+  } catch (e) {
+    if (isSlackWebAPIPlatformError(e)) {
+      logger.error(
+        {
+          error: e,
+          connectorId: connector.id,
+          slackUserId,
+        },
+        "Failed to get slack user info"
+      );
+    }
+    throw e;
+  }
+
+  if (slackUserInfo.is_bot) {
+    throw new Error("Unreachable: bot cannot interact with bot messages.");
+  }
+
+  const hasChatbotAccessRes = await notifyIfSlackUserIsNotAllowed(
+    i18n,
+    connector,
+    slackClient,
+    slackUserInfo,
+    {
+      slackChannelId: slackChannel,
+      slackTeamId,
+      slackMessageTs,
+    },
+    slackConfig.whitelistedDomains
+  );
+  if (hasChatbotAccessRes.isErr()) {
+    return hasChatbotAccessRes;
+  }
+
+  const hasChatbotAccess = hasChatbotAccessRes.value;
+  return new Ok(hasChatbotAccess.authorized ? hasChatbotAccess.groupIds : null);
+}
+
 type ToolValidationParams = {
   actionId: string;
   approved: "approved" | "rejected";
   conversationId: string;
   messageId: string;
   slackChatBotMessageId: number;
-  text: string;
+  toolName: string;
 };
 
+function makeToolValidationConfirmationText(
+  i18n: I18n,
+  approved: "approved" | "rejected",
+  toolName: string
+): string {
+  switch (approved) {
+    case "approved":
+      return i18n._(
+        "The agent's request to use tool `{toolName}` was ✅ approved",
+        { toolName }
+      );
+    case "rejected":
+      return i18n._(
+        "The agent's request to use tool `{toolName}` was ❌ rejected",
+        { toolName }
+      );
+    default:
+      assertNever(approved);
+  }
+}
+
+/**
+ * @cc [owner:tdraier,label:security] bot-message-scoped-to-connector
+ * The `SlackChatBotMessage` row named by the interaction payload MUST be loaded with a
+ * `connectorId` predicate equal to the connector resolved from the Slack team. A row belonging to
+ * another connector MUST be treated as missing.
+ */
 export async function botValidateToolExecution(
   {
     actionId,
@@ -340,7 +505,7 @@ export async function botValidateToolExecution(
     conversationId,
     messageId,
     slackChatBotMessageId,
-    text,
+    toolName,
   }: ToolValidationParams,
   params: BotAnswerParams
 ) {
@@ -350,7 +515,6 @@ export async function botValidateToolExecution(
     slackTeamId,
     responseUrl,
     slackUserId,
-    slackBotId,
   } = params;
 
   const connectorRes = await getSlackConnector(params);
@@ -358,10 +522,11 @@ export async function botValidateToolExecution(
     return connectorRes;
   }
   const { connector, slackConfig } = connectorRes.value;
+  const i18n = await getBotI18nForWorkspace(connector);
 
   try {
     const slackChatBotMessage = await SlackChatBotMessageModel.findOne({
-      where: { id: slackChatBotMessageId },
+      where: { id: slackChatBotMessageId, connectorId: connector.id },
     });
     if (!slackChatBotMessage) {
       throw new Error("Missing Slack message");
@@ -372,63 +537,21 @@ export async function botValidateToolExecution(
       slackChatBotMessage.slackEmail !== "unknown"
         ? slackChatBotMessage.slackEmail
         : undefined;
-    let slackUserInfo: SlackUserInfo | null = null;
-    let requestedGroups: string[] | undefined = undefined;
 
-    if (slackUserId) {
-      try {
-        slackUserInfo = await getSlackUserInfoMemoized(
-          connector.id,
-          slackClient,
-          slackUserId
-        );
-      } catch (e) {
-        if (isSlackWebAPIPlatformError(e)) {
-          logger.error(
-            {
-              error: e,
-              connectorId: connector.id,
-              slackUserId,
-            },
-            "Failed to get slack user info"
-          );
-        }
-        throw e;
-      }
-    } else if (slackBotId) {
-      throw new Error("Unreachable: bot cannot validate tool execution.");
-    }
-
-    if (!slackUserInfo) {
-      throw new Error("Failed to get slack user info");
-    }
-
-    if (slackUserInfo.is_bot) {
-      throw new Error("Unreachable: bot cannot validate tool execution.");
-    }
-
-    const hasChatbotAccessRes = await notifyIfSlackUserIsNotAllowed(
+    const requestedGroupsRes = await getInteractingSlackUserGroups(
+      i18n,
       connector,
+      slackConfig,
       slackClient,
-      slackUserInfo,
-      {
-        slackChannelId: slackChannel,
-        slackTeamId,
-        slackMessageTs,
-      },
-      slackConfig.whitelistedDomains
+      { slackUserId, slackChannel, slackTeamId, slackMessageTs }
     );
-    if (hasChatbotAccessRes.isErr()) {
-      return hasChatbotAccessRes;
+    if (requestedGroupsRes.isErr()) {
+      return requestedGroupsRes;
     }
-
-    const hasChatbotAccess = hasChatbotAccessRes.value;
-    if (!hasChatbotAccess.authorized) {
+    const requestedGroups = requestedGroupsRes.value;
+    if (!requestedGroups) {
       return new Ok(undefined);
     }
-
-    // If the user is allowed, we retrieve the groups he has access to.
-    requestedGroups = hasChatbotAccess.groupIds;
 
     const udayAPI = new UdayAPI(
       { url: apiConfig.getUdayFrontAPIUrl() },
@@ -436,7 +559,7 @@ export async function botValidateToolExecution(
         apiKey: connector.workspaceAPIKey,
         // Validation must include user's groups and email for personal tools and group-gated actions.
         extraHeaders: {
-          ...getHeaderFromGroupIds(requestedGroups),
+          ...getHeadersFromRequestedGroupIds(requestedGroups),
           ...getHeaderFromUserEmail(userEmailHeader),
         },
         workspaceId: connector.workspaceId,
@@ -514,11 +637,15 @@ export async function botValidateToolExecution(
     // `action_not_blocked` and the click is a no-op: surface that to the user.
     let confirmationText: string;
     if (res.isOk()) {
-      confirmationText = text;
+      confirmationText = makeToolValidationConfirmationText(
+        i18n,
+        approved,
+        toolName
+      );
     } else if (String(res.error.type) === "action_not_blocked") {
-      confirmationText = "Tool validation was already handled in Uday.";
+      confirmationText = i18n._("Tool validation was already handled in Uday.");
     } else {
-      confirmationText = "An error occurred while validating the tool.";
+      confirmationText = i18n._("An error occurred while validating the tool.");
     }
 
     reportSlackUsage({
@@ -555,7 +682,9 @@ export async function botValidateToolExecution(
       });
       await slackClient.chat.postMessage({
         channel: slackChannel,
-        text: "An unexpected error occurred while sending the validation. Our team has been notified.",
+        text: i18n._(
+          "An unexpected error occurred while sending the validation. Our team has been notified."
+        ),
         thread_ts: slackMessageTs,
       });
     } catch (postError) {
@@ -583,9 +712,16 @@ type UserQuestionAnswerParams = {
   slackTeamId: string;
   slackChannel: string;
   slackThreadTs: string;
+  slackUserId: string;
   responseUrl: string | undefined;
 };
 
+/**
+ * @cc [owner:tdraier,label:security] bot-message-scoped-to-connector
+ * The `SlackChatBotMessage` row named by the interaction payload MUST be loaded with a
+ * `connectorId` predicate equal to the connector resolved from the Slack team. A row belonging to
+ * another connector MUST be treated as missing.
+ */
 export async function botAnswerUserQuestion({
   actionId,
   answer,
@@ -595,9 +731,10 @@ export async function botAnswerUserQuestion({
   slackTeamId,
   slackChannel,
   slackThreadTs,
+  slackUserId,
   responseUrl,
 }: UserQuestionAnswerParams): Promise<
-  Result<AnswerUserQuestionResponseType, Error | APIError>
+  Result<AnswerUserQuestionResponseType | undefined, Error | APIError>
 > {
   const slackConfig =
     await SlackConfigurationResource.fetchByActiveBot(slackTeamId);
@@ -614,7 +751,7 @@ export async function botAnswerUserQuestion({
   }
 
   const slackChatBotMessage = await SlackChatBotMessageModel.findOne({
-    where: { id: slackChatBotMessageId },
+    where: { id: slackChatBotMessageId, connectorId: connector.id },
   });
   if (!slackChatBotMessage) {
     return new Err(new Error("Missing Slack message"));
@@ -625,17 +762,38 @@ export async function botAnswerUserQuestion({
       ? slackChatBotMessage.slackEmail
       : undefined;
 
-  const udayAPI = new UdayAPI(
-    { url: apiConfig.getUdayFrontAPIUrl() },
-    {
-      apiKey: connector.workspaceAPIKey,
-      extraHeaders: getHeaderFromUserEmail(userEmailHeader),
-      workspaceId: connector.workspaceId,
-    },
-    logger
+  const slackClient = await getSlackClient(connector.id);
+  const i18n = await getBotI18nForWorkspace(connector);
+
+  const requestedGroupsRes = await getInteractingSlackUserGroups(
+    i18n,
+    connector,
+    slackConfig,
+    slackClient,
+    { slackUserId, slackChannel, slackTeamId, slackMessageTs: slackThreadTs }
   );
+  if (requestedGroupsRes.isErr()) {
+    return requestedGroupsRes;
+  }
+  const requestedGroups = requestedGroupsRes.value;
+  if (!requestedGroups) {
+    return new Ok(undefined);
+  }
 
   try {
+    const udayAPI = new UdayAPI(
+      { url: apiConfig.getUdayFrontAPIUrl() },
+      {
+        apiKey: connector.workspaceAPIKey,
+        extraHeaders: {
+          ...getHeadersFromRequestedGroupIds(requestedGroups),
+          ...getHeaderFromUserEmail(userEmailHeader),
+        },
+        workspaceId: connector.workspaceId,
+      },
+      logger
+    );
+
     const res = await udayAPI.answerUserQuestion({
       conversationId,
       messageId,
@@ -658,11 +816,10 @@ export async function botAnswerUserQuestion({
       }
     }
 
-    const slackClient = await getSlackClient(connector.id);
     const confirmationText =
       answer.selectedOptions.length === 0 && !answer.customResponse
-        ? "Question skipped ⏭️"
-        : "Your answer was submitted ✅";
+        ? i18n._("Question skipped ⏭️")
+        : i18n._("Your answer was submitted ✅");
     reportSlackUsage({
       connectorId: connector.id,
       method: "chat.postEphemeral",
@@ -703,10 +860,15 @@ async function processErrorResult(
       "Failed answering to Slack Chat Bot message"
     );
 
+    const slackClient = await getSlackClient(connector.id);
+    const i18n = await getBotI18nForWorkspace(connector);
     const errorMessage =
       res.error instanceof SlackExternalUserError
         ? res.error.message
-        : `An error occurred : ${res.error.message}. Our team has been notified and will work on it as soon as possible.`;
+        : i18n._(
+            "An error occurred: {errorMessage}. Our team has been notified and will work on it as soon as possible.",
+            { errorMessage: res.error.message }
+          );
 
     const { slackChatBotMessage, streamTs } =
       res.error instanceof SlackMessageError
@@ -721,9 +883,8 @@ async function processErrorResult(
       slackChatBotMessage?.conversationId
     );
 
-    const slackClient = await getSlackClient(connector.id);
-
     const errorPost = makeErrorBlock(
+      i18n,
       conversationUrl,
       connector.workspaceId,
       errorMessage
@@ -773,6 +934,15 @@ async function processErrorResult(
   }
 }
 
+/**
+ * @cc [owner:rfrenoy,label:product] bot-message-name-resolution
+ * A message carrying a `bot_id` and no `user` MUST be attributed to the name `bots.info` returns
+ * for that bot or, when Slack answers `bot_not_found`, to the message `username`, taken from the
+ * webhook event when it carries one and otherwise from the message fetched at `slackMessageTs`.
+ * The summoning whitelist check and the group resolution MUST both use that name trimmed. When no
+ * name can be resolved, the function MUST return a `SlackExternalUserError` so the failure is
+ * posted in the thread, never `Ok(undefined)`.
+ */
 async function answerMessage(
   message: string,
   mentionOverride: string | undefined,
@@ -781,6 +951,7 @@ async function answerMessage(
     slackChannel,
     slackUserId,
     slackBotId,
+    slackBotUsername,
     slackMessageTs,
     slackThreadTs,
   }: BotAnswerParams,
@@ -828,41 +999,30 @@ async function answerMessage(
       throw e;
     }
   } else if (slackBotId) {
-    try {
-      slackUserInfo = await getSlackBotInfo(
-        connector.id,
-        slackClient,
-        slackBotId
+    slackUserInfo = await resolveSlackBotInfo(connector.id, slackClient, {
+      slackBotId,
+      slackBotUsername,
+      channelId: slackChannel,
+      threadTs: slackThreadTs ?? slackMessageTs,
+      messageTs: slackMessageTs,
+    });
+    if (!slackUserInfo) {
+      logger.warn(
+        {
+          connectorId: connector.id,
+          slackBotId,
+          slackTeamId,
+          slackChannel,
+          slackMessageTs,
+        },
+        "Could not identify the bot posting a Slack message"
       );
-    } catch (e) {
-      if (isSlackWebAPIPlatformError(e)) {
-        logger.error(
-          {
-            error: e,
-            connectorId: connector.id,
-            slackUserId,
-            slackBotId,
-            slackTeamId,
-          },
-          "Failed to get slack bot info"
-        );
-        if (e.data.error === "bot_not_found") {
-          // We received a bot message from a bot that is not accessible to us. We log and ignore
-          // the message.
-          logger.warn(
-            {
-              error: e,
-              connectorId: connector.id,
-              slackUserId,
-              slackBotId,
-              slackTeamId,
-            },
-            "Received bot_not_found"
-          );
-          return new Ok(undefined);
-        }
-      }
-      throw e;
+      const workspaceI18n = await getBotI18nForWorkspace(connector);
+      return new Err(
+        new SlackExternalUserError(
+          makeSlackBotNotIdentifiedMessage(workspaceI18n)
+        )
+      );
     }
   }
 
@@ -870,11 +1030,13 @@ async function answerMessage(
     throw new Error("Failed to get slack user info");
   }
 
+  const i18n = await getBotI18nForWorkspace(connector);
+
   let requestedGroups: string[] | undefined = undefined;
   let skipToolsValidation = false;
 
   if (slackUserInfo.is_bot) {
-    const isBotAllowedRes = await isBotAllowed(connector, slackUserInfo);
+    const isBotAllowedRes = await isBotAllowed(i18n, connector, slackUserInfo);
     if (isBotAllowedRes.isErr()) {
       if (slackUserInfo.real_name === "Uday Data Sync") {
         // The Uday Data Sync bot mentions Uday to let ther user know which bot to use so we should
@@ -888,6 +1050,7 @@ async function answerMessage(
     skipToolsValidation = true;
   } else {
     const hasChatbotAccessRes = await notifyIfSlackUserIsNotAllowed(
+      i18n,
       connector,
       slackClient,
       slackUserInfo,
@@ -939,11 +1102,24 @@ async function answerMessage(
   });
 
   if (slackUserInfo.is_bot) {
-    const botName = slackUserInfo.real_name;
+    const botName = slackUserInfo.real_name?.trim();
     if (!botName) {
       throw new Error("Failed to get bot name. Should never happen.");
     }
-    requestedGroups = await slackConfig.getBotGroupIds(botName);
+    const groupIdsRes = await slackConfig.getBotWhitelistedGroupIds(botName, {
+      workspaceId: connector.workspaceId,
+      workspaceAPIKey: connector.workspaceAPIKey,
+    });
+    if (groupIdsRes.isErr()) {
+      return groupIdsRes;
+    }
+    // No group means an empty X-Uday-Group-Ids header, which a system key reads as the whole
+    // workspace. Fail instead.
+    if (groupIdsRes.value.length === 0) {
+      return new Err(new Error(`Workflow "${botName}" reaches no group.`));
+    }
+
+    requestedGroups = groupIdsRes.value;
   }
 
   const userEmailHeader =
@@ -957,7 +1133,7 @@ async function answerMessage(
       workspaceId: connector.workspaceId,
       apiKey: connector.workspaceAPIKey,
       extraHeaders: {
-        ...getHeaderFromGroupIds(requestedGroups),
+        ...getHeadersFromRequestedGroupIds(requestedGroups),
         ...getHeaderFromUserEmail(userEmailHeader),
       },
     },
@@ -1060,7 +1236,7 @@ async function answerMessage(
     if (secondMatch) {
       return new Err(
         new SlackExternalUserError(
-          "Only one agent at a time can be called through Slack."
+          i18n._("Only one agent at a time can be called through Slack.")
         )
       );
     }
@@ -1073,7 +1249,9 @@ async function answerMessage(
       (ac) => ac.sId === mentionOverride
     );
     if (!agentConfig) {
-      return new Err(new SlackExternalUserError("Cannot find selected agent."));
+      return new Err(
+        new SlackExternalUserError(i18n._("Cannot find selected agent."))
+      );
     }
     // Removing all previous mentions.
     if (mentionCandidate) {
@@ -1090,7 +1268,11 @@ async function answerMessage(
       mentionCandidate,
     });
     if (mentionResult.isErr()) {
-      return new Err(new SlackExternalUserError(mentionResult.error.message));
+      return new Err(
+        new SlackExternalUserError(
+          makeAgentMentionErrorMessage(i18n, mentionResult.error)
+        )
+      );
     }
 
     mention = mentionResult.value.mention;
@@ -1134,7 +1316,7 @@ async function answerMessage(
         return new Err(
           // not actually reachable, gpt-4 cannot be disabled.
           new SlackExternalUserError(
-            "No agent has been configured to reply on Slack."
+            i18n._("No agent has been configured to reply on Slack.")
           )
         );
       }
@@ -1172,11 +1354,13 @@ async function answerMessage(
 
     // If agent is from a restricted space, we send an error message to Slack
     if (isRestrictedRes.value) {
-      const errorMsg = new RestrictedSpaceAgentError();
       const errorBlock = makeErrorBlock(
+        i18n,
         null, // No conversation URL for this error
         connector.workspaceId,
-        errorMsg.message
+        i18n._(
+          "This agent belongs to a restricted space and cannot be invoked on Slack for this workspace. Contact your workspace administrator if you need access."
+        )
       );
 
       await slackClient.chat.postMessage({
@@ -1196,15 +1380,20 @@ async function answerMessage(
     }
     slackUserId = botUserIdRes.value;
   }
-  const streamHandler = new SlackStreamHandler(slackClient, connector.id, {
-    slackChannel,
-    slackMessageTs,
-    slackThreadTs,
-    slackTeamId,
-    slackUserId,
-  });
+  const streamHandler = new SlackStreamHandler(
+    i18n,
+    slackClient,
+    connector.id,
+    {
+      slackChannel,
+      slackMessageTs,
+      slackThreadTs,
+      slackTeamId,
+      slackUserId,
+    }
+  );
   await streamHandler.setThinking(
-    makeSlackAssistantThreadStatus(mention.agentName, "thinking")
+    makeSlackAssistantThreadStatus(i18n, mention, "thinking")
   );
 
   const buildSlackMessageError = (
@@ -1344,12 +1533,13 @@ async function answerMessage(
   const isPendingUserMessage = userMessage.visibility === "pending";
   if (isPendingUserMessage) {
     await streamHandler.setThinking(
-      makeSlackAssistantThreadStatus(mention.agentName, "queued"),
-      "Queued..."
+      makeSlackAssistantThreadStatus(i18n, mention, "queued"),
+      i18n._("Queued...")
     );
   }
 
   const pendingUserMessageRes = await resolveSlackPendingUserMessage({
+    i18n,
     connector,
     conversation,
     udayAPI,
@@ -1374,11 +1564,12 @@ async function answerMessage(
   conversation = pendingUserMessageRes.value;
   if (isPendingUserMessage) {
     await streamHandler.setThinking(
-      makeSlackAssistantThreadStatus(mention.agentName, "thinking")
+      makeSlackAssistantThreadStatus(i18n, mention, "thinking")
     );
   }
 
   const streamRes = await streamConversationToSlack(udayAPI, {
+    i18n,
     assistantName: mention.agentName,
     connector,
     conversation,
@@ -1715,15 +1906,6 @@ async function makeContentFragments(
   return new Ok(allContentFragments);
 }
 
-class RestrictedSpaceAgentError extends Error {
-  constructor() {
-    super(
-      "This agent belongs to a restricted space and cannot be invoked on Slack for this workspace. Contact your workspace administrator if you need access."
-    );
-    this.name = "RestrictedSpaceAgentError";
-  }
-}
-
 async function isAgentAccessingRestrictedSpace(
   udayAPI: UdayAPI,
   activeAgentConfigurations: LightAgentConfigurationType[],
@@ -1746,7 +1928,10 @@ async function isAgentAccessingRestrictedSpace(
 
     const agentSpaceIds = agent.requestedSpaceIds.flat();
 
-    const spacesRes = await udayAPI.getSpaces();
+    // Only regular spaces can be restricted in this listing: the endpoint
+    // never returns project spaces, and global and system spaces are never
+    // flagged as restricted.
+    const spacesRes = await udayAPI.getSpaces({ kinds: ["regular"] });
     if (spacesRes.isErr()) {
       logger.error(
         { error: spacesRes.error, agentId },

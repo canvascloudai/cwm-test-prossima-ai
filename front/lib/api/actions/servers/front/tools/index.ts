@@ -4,16 +4,21 @@ import { buildTools } from "@app/lib/actions/mcp_internal_actions/tool_definitio
 import {
   convertMarkdownToHTML,
   findChannelAddress,
-  formatConversationForLLM,
+  formatConversationsForLLM,
   formatDraftsForLLM,
   formatMessagesForLLM,
   getFrontAPITokenFromExtra,
   makeFrontAPIRequest,
+  parseFrontConversation,
+  parseFrontConversations,
   parseFrontDraftsResponse,
 } from "@app/lib/api/actions/servers/front/helpers";
 import { FRONT_TOOLS_METADATA } from "@app/lib/api/actions/servers/front/metadata";
 import { Err, Ok } from "@app/types/shared/result";
 import { normalizeError } from "@app/types/shared/utils/error_utils";
+import assert from "assert";
+
+const MAX_CONVERSATIONS = 20;
 
 interface FrontListResponse {
   _results?: unknown[];
@@ -44,14 +49,13 @@ const handlers: ToolHandlers<typeof FRONT_TOOLS_METADATA> = {
     try {
       const apiToken = await getFrontAPITokenFromExtra(extra);
 
-      const data = (await makeFrontAPIRequest({
+      const data = await makeFrontAPIRequest({
         method: "GET",
         endpoint: `conversations/search/${encodeURIComponent(q)}`,
         apiToken,
-        params: { limit: Math.min(limit, 100) },
-      })) as FrontListResponse;
-
-      const conversations = data._results ?? [];
+        params: { limit: Math.min(limit, MAX_CONVERSATIONS) },
+      });
+      const conversations = parseFrontConversations(data);
 
       if (conversations.length === 0) {
         return new Ok([
@@ -62,13 +66,9 @@ const handlers: ToolHandlers<typeof FRONT_TOOLS_METADATA> = {
         ]);
       }
 
-      const formatted = conversations
-        .map((conv) =>
-          formatConversationForLLM(
-            conv as Parameters<typeof formatConversationForLLM>[0]
-          )
-        )
-        .join("\n\n");
+      const formatted = (
+        await formatConversationsForLLM(apiToken, conversations)
+      ).join("\n\n");
 
       return new Ok([
         {
@@ -95,15 +95,16 @@ const handlers: ToolHandlers<typeof FRONT_TOOLS_METADATA> = {
     try {
       const apiToken = await getFrontAPITokenFromExtra(extra);
 
-      const data = await makeFrontAPIRequest({
-        method: "GET",
-        endpoint: `conversations/${conversation_id}`,
-        apiToken,
-      });
-
-      const formatted = formatConversationForLLM(
-        data as Parameters<typeof formatConversationForLLM>[0]
+      const data = parseFrontConversation(
+        await makeFrontAPIRequest({
+          method: "GET",
+          endpoint: `conversations/${encodeURIComponent(conversation_id)}`,
+          apiToken,
+        })
       );
+
+      const [formatted] = await formatConversationsForLLM(apiToken, [data]);
+      assert(formatted);
 
       return new Ok([
         {
@@ -130,7 +131,7 @@ const handlers: ToolHandlers<typeof FRONT_TOOLS_METADATA> = {
 
       const data = (await makeFrontAPIRequest({
         method: "GET",
-        endpoint: `conversations/${conversation_id}/messages`,
+        endpoint: `conversations/${encodeURIComponent(conversation_id)}/messages`,
         apiToken,
       })) as FrontListResponse;
 
@@ -168,7 +169,7 @@ const handlers: ToolHandlers<typeof FRONT_TOOLS_METADATA> = {
       if (contact_id) {
         data = await makeFrontAPIRequest({
           method: "GET",
-          endpoint: `contacts/${contact_id}`,
+          endpoint: `contacts/${encodeURIComponent(contact_id)}`,
           apiToken,
         });
       } else if (email) {
@@ -274,16 +275,15 @@ const handlers: ToolHandlers<typeof FRONT_TOOLS_METADATA> = {
     try {
       const apiToken = await getFrontAPITokenFromExtra(extra);
 
-      const data = (await makeFrontAPIRequest({
+      const data = await makeFrontAPIRequest({
         method: "GET",
         endpoint: `conversations/search/${encodeURIComponent(`from:${customer_email}`)}`,
         apiToken,
         params: {
-          limit: Math.min(limit, 100),
+          limit: Math.min(limit, MAX_CONVERSATIONS),
         },
-      })) as FrontListResponse;
-
-      const conversations = data._results ?? [];
+      });
+      const conversations = parseFrontConversations(data);
 
       if (conversations.length === 0) {
         return new Ok([
@@ -294,13 +294,9 @@ const handlers: ToolHandlers<typeof FRONT_TOOLS_METADATA> = {
         ]);
       }
 
-      const formatted = conversations
-        .map((conv) =>
-          formatConversationForLLM(
-            conv as Parameters<typeof formatConversationForLLM>[0]
-          )
-        )
-        .join("\n\n");
+      const formatted = (
+        await formatConversationsForLLM(apiToken, conversations)
+      ).join("\n\n");
 
       return new Ok([
         {
@@ -363,7 +359,7 @@ const handlers: ToolHandlers<typeof FRONT_TOOLS_METADATA> = {
 
       const data = await makeFrontAPIRequest({
         method: "GET",
-        endpoint: `conversations/${conversation_id}/drafts`,
+        endpoint: `conversations/${encodeURIComponent(conversation_id)}/drafts`,
         apiToken,
       });
 
@@ -397,7 +393,7 @@ const handlers: ToolHandlers<typeof FRONT_TOOLS_METADATA> = {
 
       const data = await makeFrontAPIRequest({
         method: "POST",
-        endpoint: `inboxes/${inbox_id}/messages`,
+        endpoint: `inboxes/${encodeURIComponent(inbox_id)}/messages`,
         apiToken,
         body: {
           to,
@@ -434,13 +430,13 @@ const handlers: ToolHandlers<typeof FRONT_TOOLS_METADATA> = {
 
       const conversation = await makeFrontAPIRequest({
         method: "GET",
-        endpoint: `conversations/${conversation_id}`,
+        endpoint: `conversations/${encodeURIComponent(conversation_id)}`,
         apiToken,
       });
 
       const messagesData = (await makeFrontAPIRequest({
         method: "GET",
-        endpoint: `conversations/${conversation_id}/messages`,
+        endpoint: `conversations/${encodeURIComponent(conversation_id)}/messages`,
         apiToken,
       })) as FrontListResponse;
 
@@ -464,7 +460,7 @@ const handlers: ToolHandlers<typeof FRONT_TOOLS_METADATA> = {
 
       await makeFrontAPIRequest({
         method: "POST",
-        endpoint: `conversations/${conversation_id}/drafts`,
+        endpoint: `conversations/${encodeURIComponent(conversation_id)}/drafts`,
         apiToken,
         body: {
           body: htmlBody,
@@ -496,7 +492,7 @@ const handlers: ToolHandlers<typeof FRONT_TOOLS_METADATA> = {
 
       await makeFrontAPIRequest({
         method: "DELETE",
-        endpoint: `drafts/${draft_id}`,
+        endpoint: `drafts/${encodeURIComponent(draft_id)}`,
         apiToken,
         body: { version },
       });
@@ -539,7 +535,7 @@ const handlers: ToolHandlers<typeof FRONT_TOOLS_METADATA> = {
 
       await makeFrontAPIRequest({
         method: "POST",
-        endpoint: `conversations/${conversation_id}/tags`,
+        endpoint: `conversations/${encodeURIComponent(conversation_id)}/tags`,
         apiToken,
         body: { tag_ids },
       });
@@ -566,7 +562,7 @@ const handlers: ToolHandlers<typeof FRONT_TOOLS_METADATA> = {
 
       await makeFrontAPIRequest({
         method: "POST",
-        endpoint: `conversations/${conversation_id}/comments`,
+        endpoint: `conversations/${encodeURIComponent(conversation_id)}/comments`,
         apiToken,
         body: {
           body,
@@ -596,7 +592,7 @@ const handlers: ToolHandlers<typeof FRONT_TOOLS_METADATA> = {
 
       await makeFrontAPIRequest({
         method: "POST",
-        endpoint: `conversations/${conversation_id}/links`,
+        endpoint: `conversations/${encodeURIComponent(conversation_id)}/links`,
         apiToken,
         body: { conversation_ids: linked_conversation_ids },
       });
@@ -626,8 +622,8 @@ const handlers: ToolHandlers<typeof FRONT_TOOLS_METADATA> = {
 
       const endpoint =
         type === "comment"
-          ? `conversations/${conversation_id}/comments`
-          : `conversations/${conversation_id}/messages`;
+          ? `conversations/${encodeURIComponent(conversation_id)}/comments`
+          : `conversations/${encodeURIComponent(conversation_id)}/messages`;
 
       const htmlBody = await convertMarkdownToHTML(body);
 
@@ -669,7 +665,7 @@ const handlers: ToolHandlers<typeof FRONT_TOOLS_METADATA> = {
 
       await makeFrontAPIRequest({
         method: "PATCH",
-        endpoint: `conversations/${conversation_id}`,
+        endpoint: `conversations/${encodeURIComponent(conversation_id)}`,
         apiToken,
         body: { status },
       });
@@ -698,7 +694,7 @@ const handlers: ToolHandlers<typeof FRONT_TOOLS_METADATA> = {
 
       await makeFrontAPIRequest({
         method: "PUT",
-        endpoint: `conversations/${conversation_id}/assignee`,
+        endpoint: `conversations/${encodeURIComponent(conversation_id)}/assignee`,
         apiToken,
         body: { assignee_id: teammate_id },
       });

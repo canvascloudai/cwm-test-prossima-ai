@@ -1,5 +1,5 @@
 // Okay to use public API types as it's about internal types between connector and front that public API users do not care about.
-// biome-ignore lint/plugin/enforceClientTypesInPublicApi: existing usage
+// oxlint-disable-next-line uday/enforceClientTypesInPublicApi -- existing usage
 import { INTERNAL_MIME_TYPES } from "@uday-tt/client";
 
 // Since titles will be synced in ES we don't support arbitrarily large titles.
@@ -28,4 +28,16 @@ export const SPREADSHEET_INTERNAL_MIME_TYPES = [
   INTERNAL_MIME_TYPES.GOOGLE_DRIVE.SPREADSHEET,
   INTERNAL_MIME_TYPES.MICROSOFT.SPREADSHEET,
   INTERNAL_MIME_TYPES.FOLDER.SPREADSHEET,
+] as readonly string[];
+
+// Table-like mime types that are NOT remote databases (Snowflake/BigQuery).
+export const NON_REMOTE_DATABASE_TABLE_MIME_TYPES = [
+  INTERNAL_MIME_TYPES.NOTION.DATABASE,
+  INTERNAL_MIME_TYPES.GOOGLE_DRIVE.SPREADSHEET,
+  INTERNAL_MIME_TYPES.MICROSOFT.SPREADSHEET,
+  INTERNAL_MIME_TYPES.FOLDER.SPREADSHEET,
+  INTERNAL_MIME_TYPES.GENERIC.TABLE,
+  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  "application/vnd.google-apps.spreadsheet",
+  "text/csv",
 ] as readonly string[];

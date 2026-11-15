@@ -96,8 +96,10 @@ describe("GET /api/w/:wId/mcp/views/jit", () => {
     // fetch the full server on demand).
     expect(plainView).toBeDefined();
     expect(plainView?.server.tools).toEqual([]);
+    expect(plainView?.spaceId).toBe(globalSpace.sId);
+    expect(plainView?.oAuthUseCase).toBeNull();
 
-    // The light payload carries exactly the display fields — no authorization, no tool input
+    // The light server payload carries exactly the display fields — no authorization, no tool input
     // schemas, no remote server specifics (url, secrets, lastError).
     expect(Object.keys(plainView?.server ?? {}).sort()).toEqual([
       "description",
@@ -109,14 +111,52 @@ describe("GET /api/w/:wId/mcp/views/jit", () => {
     for (const view of serverViews) {
       expect(Object.keys(view).sort()).toEqual([
         "description",
+        "editedByUser",
         "name",
+        "oAuthUseCase",
         "sId",
         "server",
+        "spaceId",
       ]);
       for (const tool of view.server.tools) {
         expect(Object.keys(tool).sort()).toEqual(["description", "name"]);
       }
     }
+  });
+
+  it("filters out views restricted to skills", async () => {
+    const { workspace, globalSpace, auth } = await createPrivateApiMockRequest({
+      role: "admin",
+    });
+    const server = await RemoteMCPServerFactory.create(workspace, {
+      name: "Skills-only Server",
+      url: "https://skills-only-server.example.com",
+      tools: [
+        {
+          name: "search",
+          description: "Search things",
+          inputSchema: plainInputSchema,
+        },
+      ],
+    });
+    const view = await MCPServerViewFactory.create(
+      workspace,
+      server.sId,
+      globalSpace
+    );
+    const updateResult = await view.updateIsRestrictedToSkills(auth, true);
+    expect(updateResult.isOk()).toBe(true);
+
+    const response = await honoApp.request(
+      `/api/w/${workspace.sId}/mcp/views/jit?spaceIds=${globalSpace.sId}`
+    );
+
+    expect(response.status).toBe(200);
+    const body = await response.json();
+    const serverViews: MCPServerViewLightType[] = body.serverViews;
+    expect(
+      serverViews.some((serverView) => serverView.server.sId === server.sId)
+    ).toBe(false);
   });
 
   it("returns 400 without spaceIds", async () => {

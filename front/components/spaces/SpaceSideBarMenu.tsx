@@ -3,16 +3,19 @@ import type {
   InternalAllowedIconType,
 } from "@app/components/resources/resources_icons";
 import { getAvatarFromIcon } from "@app/components/resources/resources_icons";
+import { CATEGORY_LABELS } from "@app/components/spaces/spaceCategoryLabels";
 import { useTheme } from "@app/components/sparkle/ThemeContext";
 import { usePersistedNavigationSelection } from "@app/hooks/usePersistedNavigationSelection";
+import { useSidebarSectionCollapsed } from "@app/hooks/useSidebarSectionCollapsed";
 import { useSpaceSidebarItemFocus } from "@app/hooks/useSpaceSidebarItemFocus";
-import { getMcpServerDisplayName } from "@app/lib/actions/mcp_helper";
+import { getMcpServerViewDisplayName } from "@app/lib/actions/mcp_helper";
 import { getAvatar } from "@app/lib/actions/mcp_icons";
 import type { MCPServerViewType } from "@app/lib/api/mcp";
 import { useFeatureFlags } from "@app/lib/auth/AuthContext";
 import { getConnectorProviderLogoWithFallback } from "@app/lib/connector_providers_ui";
 import { getVisualForDataSourceViewContentNode } from "@app/lib/content_nodes";
 import { getDataSourceNameFromView } from "@app/lib/data_sources";
+import { compareStrings } from "@app/lib/i18n/format";
 import { useAppRouter } from "@app/lib/platform";
 import { getDisplayTitleForDataSourceViewContentNode } from "@app/lib/providers/content_nodes_display";
 import type { SpaceSectionGroupType } from "@app/lib/spaces";
@@ -45,14 +48,17 @@ import type {
 } from "@app/types/data_source_view";
 import type { WhitelistableFeature } from "@app/types/shared/feature_flags";
 import { assertNeverAndIgnore } from "@app/types/shared/utils/assert_never";
-import type { SpaceType } from "@app/types/space";
+import type { EnrichedSpaceType, SpaceType } from "@app/types/space";
 import type { LightWorkspaceType } from "@app/types/user";
+import type { MessageDescriptor } from "@lingui/core";
+import { msg, plural } from "@lingui/core/macro";
+import { useLingui } from "@lingui/react/macro";
 import {
   Button,
   CloudArrowLeftRight,
   NavigationList,
+  NavigationListCollapsibleSection,
   NavigationListItem,
-  NavigationListLabel,
   Plus,
   ShapesPlus,
   Terminal,
@@ -61,7 +67,7 @@ import {
 } from "@uday-tt/sparkle";
 import sortBy from "lodash/sortBy";
 import uniqBy from "lodash/uniqBy";
-import type { ComponentType, ReactElement } from "react";
+import type { ComponentType, ReactElement, ReactNode } from "react";
 import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 
 interface SpaceSideBarMenuProps {
@@ -101,7 +107,7 @@ export default function SpaceSideBarMenu({
       } else if (!s1IsMember && s2IsMember) {
         return 1;
       } else {
-        return s1.name.localeCompare(s2.name);
+        return compareStrings(s1.name, s2.name);
       }
     },
     [spacesAsUser]
@@ -126,7 +132,7 @@ export default function SpaceSideBarMenu({
 
   // Function to render space items.
   const renderSpaceItems = (
-    spaces: SpaceType[],
+    spaces: EnrichedSpaceType[],
     spacesAsUser: SpaceType[],
     owner: LightWorkspaceType
   ) => {
@@ -153,41 +159,27 @@ export default function SpaceSideBarMenu({
   return (
     <div className="flex h-0 min-h-full w-full overflow-y-auto">
       <NavigationList className="w-full">
-        <div className="mx-sidebar-side-spacing">
-          {sortedGroupedSpaces.map(({ section, spaces }, index) => {
+        {/* pt-3 because the first section (Administration) has no header to
+         * space it off the top of the sidebar. */}
+        <div className="mx-sidebar-side-spacing pt-3">
+          {sortedGroupedSpaces.map(({ section, spaces }) => {
             if (section === "restricted" && !spaces.length && !isAdmin) {
               return null;
             }
 
-            const sectionDetails = getSpaceSectionDetails(section);
-
             return (
-              <Fragment key={`space-section-${index}`}>
-                <div className="flex items-center justify-between pr-1">
-                  <NavigationListLabel label={sectionDetails.label} />
-                  {sectionDetails.displayCreateSpaceButton &&
-                    isAdmin &&
-                    openSpaceCreationModal && (
-                      <Button
-                        className="mt-1"
-                        size="xs"
-                        variant="ghost"
-                        label="New"
-                        icon={Plus}
-                        onClick={() =>
-                          openSpaceCreationModal({
-                            defaultRestricted: sectionDetails.defaultRestricted,
-                          })
-                        }
-                      />
-                    )}
-                </div>
+              <SpaceSection
+                key={`space-section-${section}`}
+                section={section}
+                isAdmin={isAdmin}
+                openSpaceCreationModal={openSpaceCreationModal}
+              >
                 {renderSpaceItems(
                   spaces.toSorted(compareSpaces),
                   spacesAsUser,
                   owner
                 )}
-              </Fragment>
+              </SpaceSection>
             );
           })}
         </div>
@@ -198,12 +190,13 @@ export default function SpaceSideBarMenu({
 
 type SpaceSectionStructureType =
   | {
-      label: string;
+      label: MessageDescriptor;
       displayCreateSpaceButton: true;
       defaultRestricted: boolean;
     }
   | {
-      label: string;
+      // A null label renders the spaces on their own, with no section header.
+      label: MessageDescriptor | null;
       displayCreateSpaceButton: false;
     };
 
@@ -213,20 +206,20 @@ const getSpaceSectionDetails = (
   switch (kind) {
     case "shared":
       return {
-        label: "Open Spaces",
+        label: msg`Open spaces`,
         displayCreateSpaceButton: true,
         defaultRestricted: false,
       };
 
     case "restricted":
       return {
-        label: "Restricted Spaces",
+        label: msg`Restricted spaces`,
         displayCreateSpaceButton: true,
         defaultRestricted: true,
       };
 
     case "system":
-      return { label: "Administration", displayCreateSpaceButton: false };
+      return { label: null, displayCreateSpaceButton: false };
 
     default:
       assertNeverAndIgnore(kind);
@@ -234,28 +227,90 @@ const getSpaceSectionDetails = (
   }
 };
 
+interface SpaceSectionProps {
+  section: SpaceSectionGroupType;
+  isAdmin: boolean;
+  openSpaceCreationModal?: ({
+    defaultRestricted,
+  }: {
+    defaultRestricted: boolean;
+  }) => void;
+  children: ReactNode;
+}
+
+function SpaceSection({
+  section,
+  isAdmin,
+  openSpaceCreationModal,
+  children,
+}: SpaceSectionProps) {
+  const { t } = useLingui();
+  const { isCollapsed, setCollapsed } = useSidebarSectionCollapsed(
+    `spacesSectionCollapsed:${section}`
+  );
+
+  const sectionDetails = getSpaceSectionDetails(section);
+
+  // The Administration section has no header, so there is nothing to collapse
+  // from — render its spaces directly.
+  if (sectionDetails.label === null) {
+    return <>{children}</>;
+  }
+
+  const defaultRestricted = sectionDetails.displayCreateSpaceButton
+    ? sectionDetails.defaultRestricted
+    : null;
+  const canCreateSpace =
+    defaultRestricted !== null && isAdmin && openSpaceCreationModal;
+
+  return (
+    <NavigationListCollapsibleSection
+      label={t(sectionDetails.label)}
+      type="collapse"
+      open={!isCollapsed}
+      onOpenChange={(open) => setCollapsed(!open)}
+      action={
+        canCreateSpace ? (
+          <Button
+            size="xs"
+            variant="ghost-secondary"
+            label={t({
+              message: "New",
+              context: "button label, creates a space",
+            })}
+            icon={Plus}
+            onClick={() => openSpaceCreationModal({ defaultRestricted })}
+          />
+        ) : null
+      }
+    >
+      {children}
+    </NavigationListCollapsibleSection>
+  );
+}
+
 // System space.
 
 const SYSTEM_SPACE_ITEMS: {
-  label: string;
+  label: MessageDescriptor;
   visual: IconType;
   category: DataSourceViewCategory;
   flag: WhitelistableFeature | null;
 }[] = [
   {
-    label: "Connections",
+    label: msg`Connections`,
     visual: CloudArrowLeftRight,
     category: "managed",
     flag: null,
   },
   {
-    label: "Tools",
+    label: msg`Tools`,
     visual: ShapesPlus,
     category: "actions",
     flag: null,
   },
   {
-    label: "Triggers",
+    label: msg`Triggers`,
     visual: Zap,
     category: "triggers",
     flag: null,
@@ -271,6 +326,8 @@ const SystemSpaceMenu = ({
   space: SpaceType;
   hasFeature: ReturnType<typeof useFeatureFlags>["hasFeature"];
 }) => {
+  const { t } = useLingui();
+
   return (
     <NavigationList>
       {SYSTEM_SPACE_ITEMS.map((item) => {
@@ -283,8 +340,8 @@ const SystemSpaceMenu = ({
         return (
           <SystemSpaceItem
             category={item.category as DataSourceViewCategoryWithoutApps}
-            key={item.label}
-            label={item.label}
+            key={item.category}
+            label={t(item.label)}
             owner={owner}
             space={space}
             visual={item.visual}
@@ -340,7 +397,7 @@ const SpaceMenu = ({
   hasFeature,
 }: {
   owner: LightWorkspaceType;
-  space: SpaceType;
+  space: EnrichedSpaceType;
   isMember: boolean;
   hasFeature: ReturnType<typeof useFeatureFlags>["hasFeature"];
 }) => {
@@ -363,7 +420,7 @@ const SpaceMenuItem = ({
   hasFeature,
 }: {
   owner: LightWorkspaceType;
-  space: SpaceType;
+  space: EnrichedSpaceType;
   isMember: boolean;
   hasFeature: ReturnType<typeof useFeatureFlags>["hasFeature"];
 }) => {
@@ -460,6 +517,7 @@ const SpaceDataSourceViewItem = ({
   node?: DataSourceViewContentNode;
   disambiguateForNode?: boolean;
 }): ReactElement => {
+  const { t } = useLingui();
   const { isDark } = useTheme();
   const { setNavigationSelection } = usePersistedNavigationSelection();
   const router = useAppRouter();
@@ -518,6 +576,14 @@ const SpaceDataSourceViewItem = ({
   const isEmpty = isExpanded && !isNodesLoading && nodes.length === 0;
   const expandableNodes = nodes.filter((node) => node.expandable);
   const hiddenNodesCount = Math.max(0, totalNodesCount - nodes.length);
+  const hiddenNodesLabel =
+    expandableNodes.length > 0
+      ? totalNodesCountIsAccurate
+        ? t`${plural(hiddenNodesCount, { one: "and # item", other: "and # items" })}`
+        : t`${plural(hiddenNodesCount, { one: "and #+ item", other: "and #+ items" })}`
+      : totalNodesCountIsAccurate
+        ? t`${plural(hiddenNodesCount, { one: "# item", other: "# items" })}`
+        : t`${plural(hiddenNodesCount, { one: "#+ item", other: "#+ items" })}`;
 
   const label = node
     ? getDisplayTitleForDataSourceViewContentNode(node, {
@@ -558,7 +624,7 @@ const SpaceDataSourceViewItem = ({
           ))}
           {hiddenNodesCount > 0 && (
             <Tree.Empty
-              label={`${expandableNodes.length > 0 ? "and " : ""}${hiddenNodesCount}${totalNodesCountIsAccurate ? "" : "+"} item${hiddenNodesCount > 1 ? "s" : ""}`}
+              label={hiddenNodesLabel}
               onItemClick={async () => {
                 await setNavigationSelection({
                   lastSpaceId: space.sId,
@@ -583,6 +649,7 @@ const SpaceDataSourceViewSubMenu = ({
   space: SpaceType;
   category: DataSourceViewCategoryWithoutApps;
 }) => {
+  const { t } = useLingui();
   const { setNavigationSelection } = usePersistedNavigationSelection();
   const router = useAppRouter();
 
@@ -592,6 +659,7 @@ const SpaceDataSourceViewSubMenu = ({
   });
 
   const categoryDetails = CATEGORY_DETAILS[category];
+  const categoryLabel = t(CATEGORY_LABELS[category]);
   const { isSpaceDataSourceViewsLoading, spaceDataSourceViews } =
     useSpaceDataSourceViews({
       workspaceId: owner.sId,
@@ -600,14 +668,14 @@ const SpaceDataSourceViewSubMenu = ({
     });
   const sortedViews = useMemo(() => {
     return spaceDataSourceViews.sort((a, b) =>
-      getDataSourceNameFromView(a).localeCompare(getDataSourceNameFromView(b))
+      compareStrings(getDataSourceNameFromView(a), getDataSourceNameFromView(b))
     );
   }, [spaceDataSourceViews]);
 
   return (
     <Tree.Item
       isNavigatable
-      label={categoryDetails.label}
+      label={categoryLabel}
       collapsed={!isExpanded}
       onItemClick={async () => {
         await setNavigationSelection({
@@ -660,8 +728,8 @@ const SpaceAppItem = ({
       type="leaf"
       isSelected={
         router.asPath === appPath ||
-        router.asPath.includes(appPath + "/") ||
-        router.asPath.includes(appPath + "?")
+        router.asPath.includes(`${appPath}/`) ||
+        router.asPath.includes(`${appPath}?`)
       }
       onItemClick={async () => {
         await setNavigationSelection({
@@ -686,7 +754,7 @@ const SpaceActionItem = ({
   return (
     <Tree.Item
       type="leaf"
-      label={getMcpServerDisplayName(action.server)}
+      label={getMcpServerViewDisplayName(action)}
       visual={() => getAvatar(action.server, "xs")}
       areActionsFading={false}
     />
@@ -702,6 +770,7 @@ const SpaceAppSubMenu = ({
   space: SpaceType;
   category: "apps";
 }) => {
+  const { t } = useLingui();
   const { setNavigationSelection } = usePersistedNavigationSelection();
   const router = useAppRouter();
   const spaceCategoryPath = `/w/${owner.sId}/spaces/${space.sId}/categories/${category}`;
@@ -710,6 +779,7 @@ const SpaceAppSubMenu = ({
   });
 
   const categoryDetails = CATEGORY_DETAILS[category];
+  const categoryLabel = t(CATEGORY_LABELS[category]);
 
   const { isAppsLoading, apps } = useApps({
     owner,
@@ -719,7 +789,7 @@ const SpaceAppSubMenu = ({
   return (
     <Tree.Item
       isNavigatable
-      label={categoryDetails.label}
+      label={categoryLabel}
       collapsed={!isExpanded}
       onItemClick={async () => {
         await setNavigationSelection({
@@ -754,6 +824,7 @@ const SpaceActionsSubMenu = ({
   space: SpaceType;
   category: "actions";
 }) => {
+  const { t } = useLingui();
   const { setNavigationSelection } = usePersistedNavigationSelection();
   const router = useAppRouter();
   const spaceCategoryPath = `/w/${owner.sId}/spaces/${space.sId}/categories/${category}`;
@@ -762,6 +833,7 @@ const SpaceActionsSubMenu = ({
   });
 
   const categoryDetails = CATEGORY_DETAILS[category];
+  const categoryLabel = t(CATEGORY_LABELS[category]);
 
   const { isMCPServerViewsLoading, serverViews } = useMCPServerViews({
     owner,
@@ -771,7 +843,7 @@ const SpaceActionsSubMenu = ({
   return (
     <Tree.Item
       isNavigatable
-      label={categoryDetails.label}
+      label={categoryLabel}
       collapsed={!isExpanded}
       onItemClick={async () => {
         await setNavigationSelection({
@@ -791,7 +863,7 @@ const SpaceActionsSubMenu = ({
           {serverViews.map((serverView) => (
             <SpaceActionItem
               action={serverView}
-              key={serverView.server.name}
+              key={serverView.sId}
               owner={owner}
             />
           ))}
@@ -826,6 +898,7 @@ const SpaceTriggersSubMenu = ({
   owner: LightWorkspaceType;
   space: SpaceType;
 }) => {
+  const { t } = useLingui();
   const { setNavigationSelection } = usePersistedNavigationSelection();
   const router = useAppRouter();
   const spaceTriggersPath = `/w/${owner.sId}/spaces/${space.sId}/categories/${TRIGGERS_CATEGORY}`;
@@ -844,7 +917,7 @@ const SpaceTriggersSubMenu = ({
   return (
     <Tree.Item
       isNavigatable
-      label={triggersCategoryDetails.label}
+      label={t(CATEGORY_LABELS[TRIGGERS_CATEGORY])}
       collapsed={!isExpanded}
       onItemClick={async () => {
         await setNavigationSelection({

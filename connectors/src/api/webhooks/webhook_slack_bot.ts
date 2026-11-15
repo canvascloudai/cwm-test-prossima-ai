@@ -92,6 +92,13 @@ const _webhookSlackBotAPIHandler = async (
       });
     }
 
+    // With a revoked token, nothing can be read from or posted to Slack. This happens e.g. after a
+    // workspace relocation: the router sends Slack events to all regions, including the old one.
+    if (await SlackConfigurationResource.isActiveBotTokenRevoked(teamId)) {
+      logger.info("Ignoring Slack bot event: the bot's Slack token is revoked");
+      return res.status(200).send();
+    }
+
     const { event } = reqBody;
     logger.info(
       {
@@ -199,12 +206,32 @@ const _webhookSlackBotAPIHandler = async (
                   );
 
                 if (channel && channel.agentConfigurationId) {
+                  // A thread reply has thread_ts set to the parent message ts, which differs from its own ts.
+                  const isThreadReply =
+                    !!event.thread_ts && event.thread_ts !== event.ts;
+
+                  if (
+                    isThreadReply &&
+                    channel.autoRespondWithoutMentionSkipThreadReplies
+                  ) {
+                    logger.info(
+                      {
+                        slackChannelId: event.channel,
+                        agentConfigurationId: channel.agentConfigurationId,
+                      },
+                      "Skipping thread reply - channel configured for top-level posts only"
+                    );
+                    return res.status(200).send();
+                  }
+
                   logger.info(
                     {
                       slackChannelId: event.channel,
                       agentConfigurationId: channel.agentConfigurationId,
                       autoRespondWithoutMention:
                         channel.autoRespondWithoutMention,
+                      autoRespondWithoutMentionSkipThreadReplies:
+                        channel.autoRespondWithoutMentionSkipThreadReplies,
                     },
                     "Found enhanced default agent for channel - processing message"
                   );
@@ -228,7 +255,8 @@ const _webhookSlackBotAPIHandler = async (
         case "channel_created": {
           if (isChannelCreatedEvent(event)) {
             const onChannelCreationRes = await onChannelCreation({
-              event,
+              channelId: event.channel.id,
+              contextTeamId: event.channel.context_team_id,
               logger,
               provider: "slack_bot",
             });

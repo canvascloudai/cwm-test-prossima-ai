@@ -2,8 +2,11 @@ import { buildDescendantMap } from "@app/lib/editor/instructions_block_conflict"
 import {
   hasSuggestionSelfConflict,
   instructionEditSetsConflict,
+  pruneConflictingSkillEditorsSuggestions,
   pruneConflictingSkillEditSuggestions,
+  pruneConflictingSkillFilesSuggestions,
   pruneOutdatedSkillEditSuggestions,
+  pruneSupersededSingletonSkillSuggestions,
 } from "@app/lib/reinforcement/skill_suggestion_pruning";
 import { SkillSuggestionResource } from "@app/lib/resources/skill_suggestion_resource";
 import { createResourceTest } from "@app/tests/utils/generic_resource_tests";
@@ -11,6 +14,14 @@ import { SkillFactory } from "@app/tests/utils/SkillFactory";
 import { SkillSuggestionFactory } from "@app/tests/utils/SkillSuggestionFactory";
 import { INSTRUCTIONS_ROOT_TARGET_BLOCK_ID } from "@app/types/suggestions/agent_suggestion";
 import type { SkillEditSuggestionType } from "@app/types/suggestions/skill_suggestion";
+import {
+  isAvailabilitySkillSuggestion,
+  isEditorsSkillSuggestion,
+  isEditSkillSuggestion,
+  isFilesSkillSuggestion,
+  isNameSkillSuggestion,
+  isUserFacingDescriptionSkillSuggestion,
+} from "@app/types/suggestions/skill_suggestion";
 import { beforeEach, describe, expect, it } from "vitest";
 
 const HIERARCHY_HTML = `
@@ -271,6 +282,7 @@ describe("pruneOutdatedSkillEditSuggestions", () => {
         instructionsHtml: '<p data-block-id="block-2">New content.</p>',
         icon: skill.icon,
         mcpServerViews: skill.mcpServerViews,
+        manuallyRequestedSpaceIds: [],
         requestedSpaceIds: [],
         attachedKnowledge: [],
       });
@@ -305,6 +317,7 @@ describe("pruneOutdatedSkillEditSuggestions", () => {
           '<p data-block-id="block-1">Updated A.</p><p data-block-id="block-2">B.</p>',
         icon: skill.icon,
         mcpServerViews: skill.mcpServerViews,
+        manuallyRequestedSpaceIds: [],
         requestedSpaceIds: [],
         attachedKnowledge: [],
       });
@@ -354,32 +367,40 @@ describe("pruneConflictingSkillEditSuggestions — agentFacingDescriptionEdit", 
     ({ authenticator } = await createResourceTest({ role: "admin" }));
   });
 
+  const createEdit = async (
+    skill: Awaited<ReturnType<typeof SkillFactory.create>>,
+    overrides: Parameters<typeof SkillSuggestionFactory.createEdit>[2]
+  ) => {
+    const created = await SkillSuggestionFactory.createEdit(
+      authenticator,
+      skill,
+      overrides
+    );
+    if (!isEditSkillSuggestion(created)) {
+      throw new Error("The factory did not create an edit suggestion.");
+    }
+
+    return created;
+  };
+
   it("a new description-edit suggestion outdates an older description-edit suggestion", async () => {
     const skill = await SkillFactory.create(authenticator, {
       instructionsHtml: '<p data-block-id="block-1">Content.</p>',
     });
-    const older = await SkillSuggestionFactory.createEdit(
-      authenticator,
-      skill,
-      {
-        suggestion: {
-          agentFacingDescriptionEdit: {
-            content: "First proposed description.",
-          },
+    const older = await createEdit(skill, {
+      suggestion: {
+        agentFacingDescriptionEdit: {
+          content: "First proposed description.",
         },
-      }
-    );
-    const newer = await SkillSuggestionFactory.createEdit(
-      authenticator,
-      skill,
-      {
-        suggestion: {
-          agentFacingDescriptionEdit: {
-            content: "Second proposed description.",
-          },
+      },
+    });
+    const newer = await createEdit(skill, {
+      suggestion: {
+        agentFacingDescriptionEdit: {
+          content: "Second proposed description.",
         },
-      }
-    );
+      },
+    });
 
     await pruneConflictingSkillEditSuggestions(authenticator, skill, newer);
 
@@ -399,24 +420,16 @@ describe("pruneConflictingSkillEditSuggestions — agentFacingDescriptionEdit", 
     const skill = await SkillFactory.create(authenticator, {
       instructionsHtml: '<p data-block-id="block-1">Content.</p>',
     });
-    const instructionOnly = await SkillSuggestionFactory.createEdit(
-      authenticator,
-      skill,
-      {
-        suggestion: {
-          instructionEdits: [makeInstructionEdit("block-1")],
-        },
-      }
-    );
-    const newer = await SkillSuggestionFactory.createEdit(
-      authenticator,
-      skill,
-      {
-        suggestion: {
-          agentFacingDescriptionEdit: { content: "New description." },
-        },
-      }
-    );
+    const instructionOnly = await createEdit(skill, {
+      suggestion: {
+        instructionEdits: [makeInstructionEdit("block-1")],
+      },
+    });
+    const newer = await createEdit(skill, {
+      suggestion: {
+        agentFacingDescriptionEdit: { content: "New description." },
+      },
+    });
 
     await pruneConflictingSkillEditSuggestions(authenticator, skill, newer);
 
@@ -431,24 +444,16 @@ describe("pruneConflictingSkillEditSuggestions — agentFacingDescriptionEdit", 
     const skill = await SkillFactory.create(authenticator, {
       instructionsHtml: '<p data-block-id="block-1">Content.</p>',
     });
-    const descriptionOnly = await SkillSuggestionFactory.createEdit(
-      authenticator,
-      skill,
-      {
-        suggestion: {
-          agentFacingDescriptionEdit: { content: "Existing description." },
-        },
-      }
-    );
-    const newer = await SkillSuggestionFactory.createEdit(
-      authenticator,
-      skill,
-      {
-        suggestion: {
-          instructionEdits: [makeInstructionEdit("block-1")],
-        },
-      }
-    );
+    const descriptionOnly = await createEdit(skill, {
+      suggestion: {
+        agentFacingDescriptionEdit: { content: "Existing description." },
+      },
+    });
+    const newer = await createEdit(skill, {
+      suggestion: {
+        instructionEdits: [makeInstructionEdit("block-1")],
+      },
+    });
 
     await pruneConflictingSkillEditSuggestions(authenticator, skill, newer);
 
@@ -457,5 +462,448 @@ describe("pruneConflictingSkillEditSuggestions — agentFacingDescriptionEdit", 
       descriptionOnly.sId
     );
     expect(refetched?.state).toBe("pending");
+  });
+});
+
+describe("pruneConflictingSkillEditorsSuggestions", () => {
+  let authenticator: Awaited<
+    ReturnType<typeof createResourceTest>
+  >["authenticator"];
+
+  beforeEach(async () => {
+    ({ authenticator } = await createResourceTest({ role: "admin" }));
+  });
+
+  const createEditors = async (
+    skill: Awaited<ReturnType<typeof SkillFactory.create>>,
+    suggestion: { addUserIds?: string[]; removeUserIds?: string[] }
+  ) => {
+    const created = await SkillSuggestionFactory.create(authenticator, skill, {
+      kind: "editors",
+      suggestion: {
+        addUserIds: suggestion.addUserIds ?? [],
+        removeUserIds: suggestion.removeUserIds ?? [],
+      },
+      source: "conversational",
+    });
+    if (!isEditorsSkillSuggestion(created)) {
+      throw new Error("The factory did not create an editors suggestion.");
+    }
+
+    return created;
+  };
+
+  const stateOf = async (sId: string) =>
+    (await SkillSuggestionResource.fetchById(authenticator, sId))?.state;
+
+  it("outdates a pending suggestion adding the same user", async () => {
+    const skill = await SkillFactory.create(authenticator);
+    const older = await createEditors(skill, { addUserIds: ["usr_a"] });
+    const newer = await createEditors(skill, {
+      addUserIds: ["usr_a", "usr_b"],
+    });
+
+    await pruneConflictingSkillEditorsSuggestions(authenticator, skill, [
+      newer,
+    ]);
+
+    expect(await stateOf(older.sId)).toBe("outdated");
+    expect(await stateOf(newer.sId)).toBe("pending");
+  });
+
+  it("outdates a pending suggestion removing the same user", async () => {
+    const skill = await SkillFactory.create(authenticator);
+    const older = await createEditors(skill, { removeUserIds: ["usr_a"] });
+    const newer = await createEditors(skill, { removeUserIds: ["usr_a"] });
+
+    await pruneConflictingSkillEditorsSuggestions(authenticator, skill, [
+      newer,
+    ]);
+
+    expect(await stateOf(older.sId)).toBe("outdated");
+    expect(await stateOf(newer.sId)).toBe("pending");
+  });
+
+  it("keeps a suggestion that removes a user the new one adds", async () => {
+    const skill = await SkillFactory.create(authenticator);
+    const removal = await createEditors(skill, { removeUserIds: ["usr_a"] });
+    const addition = await createEditors(skill, { addUserIds: ["usr_a"] });
+
+    await pruneConflictingSkillEditorsSuggestions(authenticator, skill, [
+      addition,
+    ]);
+
+    expect(await stateOf(removal.sId)).toBe("pending");
+    expect(await stateOf(addition.sId)).toBe("pending");
+  });
+
+  it("keeps suggestions about other users and other skills", async () => {
+    const skill = await SkillFactory.create(authenticator);
+    const otherSkill = await SkillFactory.create(authenticator, {
+      name: "Other Test Skill",
+    });
+    const otherUser = await createEditors(skill, { addUserIds: ["usr_b"] });
+    const sameUserOtherSkill = await createEditors(otherSkill, {
+      addUserIds: ["usr_a"],
+    });
+    const newer = await createEditors(skill, { addUserIds: ["usr_a"] });
+
+    await pruneConflictingSkillEditorsSuggestions(authenticator, skill, [
+      newer,
+    ]);
+
+    expect(await stateOf(otherUser.sId)).toBe("pending");
+    expect(await stateOf(sameUserOtherSkill.sId)).toBe("pending");
+  });
+
+  it("leaves edit suggestions and non-pending editors suggestions alone", async () => {
+    const skill = await SkillFactory.create(authenticator);
+    const edit = await SkillSuggestionFactory.createEdit(authenticator, skill);
+    const approved = await createEditors(skill, { addUserIds: ["usr_a"] });
+    await SkillSuggestionResource.bulkUpdateState(
+      authenticator,
+      [approved],
+      "approved"
+    );
+    const newer = await createEditors(skill, { addUserIds: ["usr_a"] });
+
+    await pruneConflictingSkillEditorsSuggestions(authenticator, skill, [
+      newer,
+    ]);
+
+    expect(await stateOf(edit.sId)).toBe("pending");
+    expect(await stateOf(approved.sId)).toBe("approved");
+  });
+});
+
+describe("pruneConflictingSkillFilesSuggestions", () => {
+  let authenticator: Awaited<
+    ReturnType<typeof createResourceTest>
+  >["authenticator"];
+
+  beforeEach(async () => {
+    ({ authenticator } = await createResourceTest({ role: "admin" }));
+  });
+
+  const createFileRemoval = async (
+    skill: Awaited<ReturnType<typeof SkillFactory.create>>,
+    removeFileIds: string[]
+  ) => {
+    const created = await SkillSuggestionFactory.create(authenticator, skill, {
+      kind: "files",
+      suggestion: { addFilePaths: [], removeFileIds },
+      source: "conversational",
+    });
+    if (!isFilesSkillSuggestion(created)) {
+      throw new Error("The factory did not create a files suggestion.");
+    }
+
+    return created;
+  };
+
+  const createFileAddition = async (
+    skill: Awaited<ReturnType<typeof SkillFactory.create>>,
+    addFilePaths: string[]
+  ) => {
+    const created = await SkillSuggestionFactory.create(authenticator, skill, {
+      kind: "files",
+      suggestion: { addFilePaths, removeFileIds: [] },
+      source: "conversational",
+    });
+    if (!isFilesSkillSuggestion(created)) {
+      throw new Error("The factory did not create a files suggestion.");
+    }
+
+    return created;
+  };
+
+  const stateOf = async (sId: string) =>
+    (await SkillSuggestionResource.fetchById(authenticator, sId))?.state;
+
+  it("outdates a pending suggestion adding a file of the same name", async () => {
+    const skill = await SkillFactory.create(authenticator);
+    const older = await createFileAddition(skill, ["conversation-a/notes.txt"]);
+    const otherName = await createFileAddition(skill, [
+      "conversation-a/other.txt",
+    ]);
+    const newer = await createFileAddition(skill, ["pod-b/docs/notes.txt"]);
+
+    await pruneConflictingSkillFilesSuggestions(authenticator, skill, [newer]);
+
+    expect(await stateOf(older.sId)).toBe("outdated");
+    expect(await stateOf(otherName.sId)).toBe("pending");
+    expect(await stateOf(newer.sId)).toBe("pending");
+  });
+
+  it("outdates a pending suggestion removing one of the same files", async () => {
+    const skill = await SkillFactory.create(authenticator);
+    const older = await createFileRemoval(skill, ["fil_a"]);
+    const newer = await createFileRemoval(skill, ["fil_a", "fil_b"]);
+
+    await pruneConflictingSkillFilesSuggestions(authenticator, skill, [newer]);
+
+    expect(await stateOf(older.sId)).toBe("outdated");
+    expect(await stateOf(newer.sId)).toBe("pending");
+  });
+
+  it("keeps suggestions about other files and other skills", async () => {
+    const skill = await SkillFactory.create(authenticator);
+    const otherSkill = await SkillFactory.create(authenticator, {
+      name: "Other Test Skill",
+    });
+    const otherFile = await createFileRemoval(skill, ["fil_b"]);
+    const sameFileOtherSkill = await createFileRemoval(otherSkill, ["fil_a"]);
+    const newer = await createFileRemoval(skill, ["fil_a"]);
+
+    await pruneConflictingSkillFilesSuggestions(authenticator, skill, [newer]);
+
+    expect(await stateOf(otherFile.sId)).toBe("pending");
+    expect(await stateOf(sameFileOtherSkill.sId)).toBe("pending");
+  });
+
+  it("leaves edit suggestions and non-pending files suggestions alone", async () => {
+    const skill = await SkillFactory.create(authenticator);
+    const edit = await SkillSuggestionFactory.createEdit(authenticator, skill);
+    const rejected = await createFileRemoval(skill, ["fil_a"]);
+    await SkillSuggestionResource.bulkUpdateState(
+      authenticator,
+      [rejected],
+      "rejected"
+    );
+    const newer = await createFileRemoval(skill, ["fil_a"]);
+
+    await pruneConflictingSkillFilesSuggestions(authenticator, skill, [newer]);
+
+    expect(await stateOf(edit.sId)).toBe("pending");
+    expect(await stateOf(rejected.sId)).toBe("rejected");
+  });
+});
+
+describe("pruneSupersededSingletonSkillSuggestions: user_facing_description", () => {
+  let authenticator: Awaited<
+    ReturnType<typeof createResourceTest>
+  >["authenticator"];
+
+  beforeEach(async () => {
+    ({ authenticator } = await createResourceTest({ role: "admin" }));
+  });
+
+  const createDescription = async (
+    skill: Awaited<ReturnType<typeof SkillFactory.create>>,
+    userFacingDescription: string
+  ) => {
+    const created = await SkillSuggestionFactory.create(authenticator, skill, {
+      kind: "user_facing_description",
+      suggestion: { userFacingDescription },
+      source: "conversational",
+    });
+    if (!isUserFacingDescriptionSkillSuggestion(created)) {
+      throw new Error(
+        "The factory did not create a user_facing_description suggestion."
+      );
+    }
+
+    return created;
+  };
+
+  const stateOf = async (sId: string) =>
+    (await SkillSuggestionResource.fetchById(authenticator, sId))?.state;
+
+  it("outdates every other pending description suggestion on the skill", async () => {
+    const skill = await SkillFactory.create(authenticator);
+    const older = await createDescription(skill, "Older wording.");
+    const other = await createDescription(skill, "Other wording.");
+    const newer = await createDescription(skill, "Newer wording.");
+
+    await pruneSupersededSingletonSkillSuggestions(authenticator, skill, [
+      newer,
+    ]);
+
+    expect(await stateOf(older.sId)).toBe("outdated");
+    expect(await stateOf(other.sId)).toBe("outdated");
+    expect(await stateOf(newer.sId)).toBe("pending");
+  });
+
+  it("keeps suggestions of other kinds, other skills and non-pending states", async () => {
+    const skill = await SkillFactory.create(authenticator);
+    const otherSkill = await SkillFactory.create(authenticator, {
+      name: "Other Test Skill",
+    });
+    const edit = await SkillSuggestionFactory.createEdit(authenticator, skill);
+    const otherSkillDescription = await createDescription(
+      otherSkill,
+      "Other skill wording."
+    );
+    const approved = await createDescription(skill, "Approved wording.");
+    await SkillSuggestionResource.bulkUpdateState(
+      authenticator,
+      [approved],
+      "approved"
+    );
+    const newer = await createDescription(skill, "Newer wording.");
+
+    await pruneSupersededSingletonSkillSuggestions(authenticator, skill, [
+      newer,
+    ]);
+
+    expect(await stateOf(edit.sId)).toBe("pending");
+    expect(await stateOf(otherSkillDescription.sId)).toBe("pending");
+    expect(await stateOf(approved.sId)).toBe("approved");
+  });
+});
+
+describe("pruneSupersededSingletonSkillSuggestions: name", () => {
+  let authenticator: Awaited<
+    ReturnType<typeof createResourceTest>
+  >["authenticator"];
+
+  beforeEach(async () => {
+    ({ authenticator } = await createResourceTest({ role: "admin" }));
+  });
+
+  const createName = async (
+    skill: Awaited<ReturnType<typeof SkillFactory.create>>,
+    name: string
+  ) => {
+    const created = await SkillSuggestionFactory.create(authenticator, skill, {
+      kind: "name",
+      suggestion: { name },
+      source: "conversational",
+    });
+    if (!isNameSkillSuggestion(created)) {
+      throw new Error("The factory did not create a name suggestion.");
+    }
+
+    return created;
+  };
+
+  const stateOf = async (sId: string) =>
+    (await SkillSuggestionResource.fetchById(authenticator, sId))?.state;
+
+  it("outdates every other pending rename on the skill", async () => {
+    const skill = await SkillFactory.create(authenticator);
+    const older = await createName(skill, "Older Name");
+    const newer = await createName(skill, "Newer Name");
+
+    await pruneSupersededSingletonSkillSuggestions(authenticator, skill, [
+      newer,
+    ]);
+
+    expect(await stateOf(older.sId)).toBe("outdated");
+    expect(await stateOf(newer.sId)).toBe("pending");
+  });
+
+  it("keeps suggestions of other kinds, other skills and non-pending states", async () => {
+    const skill = await SkillFactory.create(authenticator);
+    const otherSkill = await SkillFactory.create(authenticator, {
+      name: "Other Test Skill",
+    });
+    const edit = await SkillSuggestionFactory.createEdit(authenticator, skill);
+    const otherSkillName = await createName(otherSkill, "Other Skill Name");
+    const approved = await createName(skill, "Approved Name");
+    await SkillSuggestionResource.bulkUpdateState(
+      authenticator,
+      [approved],
+      "approved"
+    );
+    const newer = await createName(skill, "Newer Name");
+
+    await pruneSupersededSingletonSkillSuggestions(authenticator, skill, [
+      newer,
+    ]);
+
+    expect(await stateOf(edit.sId)).toBe("pending");
+    expect(await stateOf(otherSkillName.sId)).toBe("pending");
+    expect(await stateOf(approved.sId)).toBe("approved");
+  });
+
+  it("keeps a pending suggestion of another singleton kind", async () => {
+    const skill = await SkillFactory.create(authenticator);
+    const availability = await SkillSuggestionFactory.create(
+      authenticator,
+      skill,
+      {
+        kind: "availability",
+        suggestion: { availability: "workspace_users" },
+        source: "conversational",
+      }
+    );
+    const newer = await createName(skill, "Newer Name");
+
+    await pruneSupersededSingletonSkillSuggestions(authenticator, skill, [
+      newer,
+    ]);
+
+    expect(await stateOf(availability.sId)).toBe("pending");
+    expect(await stateOf(newer.sId)).toBe("pending");
+  });
+});
+
+describe("pruneSupersededSingletonSkillSuggestions: availability", () => {
+  let authenticator: Awaited<
+    ReturnType<typeof createResourceTest>
+  >["authenticator"];
+
+  beforeEach(async () => {
+    ({ authenticator } = await createResourceTest({ role: "admin" }));
+  });
+
+  const createAvailability = async (
+    skill: Awaited<ReturnType<typeof SkillFactory.create>>,
+    availability: "editors" | "workspace_users" | "users_and_agents"
+  ) => {
+    const created = await SkillSuggestionFactory.create(authenticator, skill, {
+      kind: "availability",
+      suggestion: { availability },
+      source: "conversational",
+    });
+    if (!isAvailabilitySkillSuggestion(created)) {
+      throw new Error("The factory did not create an availability suggestion.");
+    }
+
+    return created;
+  };
+
+  const stateOf = async (sId: string) =>
+    (await SkillSuggestionResource.fetchById(authenticator, sId))?.state;
+
+  it("outdates every other pending availability suggestion on the skill", async () => {
+    const skill = await SkillFactory.create(authenticator);
+    const older = await createAvailability(skill, "workspace_users");
+    const newer = await createAvailability(skill, "users_and_agents");
+
+    await pruneSupersededSingletonSkillSuggestions(authenticator, skill, [
+      newer,
+    ]);
+
+    expect(await stateOf(older.sId)).toBe("outdated");
+    expect(await stateOf(newer.sId)).toBe("pending");
+  });
+
+  it("keeps suggestions of other kinds, other skills and non-pending states", async () => {
+    const skill = await SkillFactory.create(authenticator);
+    const otherSkill = await SkillFactory.create(authenticator, {
+      name: "Other Test Skill",
+    });
+    const edit = await SkillSuggestionFactory.createEdit(authenticator, skill);
+    const otherSkillAvailability = await createAvailability(
+      otherSkill,
+      "workspace_users"
+    );
+    const approved = await createAvailability(skill, "workspace_users");
+    await SkillSuggestionResource.bulkUpdateState(
+      authenticator,
+      [approved],
+      "approved"
+    );
+    const newer = await createAvailability(skill, "users_and_agents");
+
+    await pruneSupersededSingletonSkillSuggestions(authenticator, skill, [
+      newer,
+    ]);
+
+    expect(await stateOf(edit.sId)).toBe("pending");
+    expect(await stateOf(otherSkillAvailability.sId)).toBe("pending");
+    expect(await stateOf(approved.sId)).toBe("approved");
   });
 });

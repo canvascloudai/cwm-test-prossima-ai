@@ -2,6 +2,7 @@ import { getUserFromSession } from "@app/lib/iam/session";
 import { getSubscriberHash } from "@app/lib/notifications";
 import { UserResource } from "@app/lib/resources/user_resource";
 import { ServerSideTracking } from "@app/lib/tracking/server";
+import { EMAIL_PROVIDER_TYPES } from "@app/lib/utils/email_provider_detection";
 import { renderLightWorkspaceType } from "@app/lib/workspace";
 import logger from "@app/logger/logger";
 import type {
@@ -11,13 +12,13 @@ import type {
 import { isFavoritePlatform } from "@app/types/favorite_platforms";
 import { isJobType } from "@app/types/job_type";
 import { sendUserOperationMessage } from "@app/types/shared/user_operation";
+import { isAdmin, MAX_USER_PRONOUNS_LENGTH } from "@app/types/user";
 import { sessionApp } from "@front-api/middlewares/ctx";
 import { sessionAuth } from "@front-api/middlewares/session_auth";
 import type { HandlerResult } from "@front-api/middlewares/utils";
 import { apiError } from "@front-api/middlewares/utils";
 import { validate } from "@front-api/middlewares/validator";
 import { z } from "zod";
-
 import metadata from "./metadata";
 import onboarding from "./onboarding";
 
@@ -27,8 +28,10 @@ const PatchUserBodySchema = z.object({
   jobType: z.string().optional(),
   imageUrl: z.string().nullish(),
   favoritePlatforms: z.array(z.string()).optional(),
-  emailProvider: z.string().optional(),
+  emailProvider: z.enum(EMAIL_PROVIDER_TYPES).optional(),
   workspaceId: z.string().optional(),
+  // Omitted pronouns are left unchanged; null or blank values clear them.
+  pronouns: z.string().trim().max(MAX_USER_PRONOUNS_LENGTH).nullish(),
 });
 
 // Mounted under /api/user. Every route below inherits sessionAuth.
@@ -58,7 +61,7 @@ const app = sessionApp();
  *         description: User not found
  *   patch:
  *     summary: Update current user
- *     description: Update the authenticated user's profile (name, job type, favorite platforms, image).
+ *     description: Update the authenticated user's profile (name, job type, favorite platforms, image, pronouns).
  *     tags:
  *       - Private User
  *     security:
@@ -88,8 +91,14 @@ const app = sessionApp();
  *                   type: string
  *               emailProvider:
  *                 type: string
+ *                 enum: [google, microsoft, other]
  *               workspaceId:
  *                 type: string
+ *               pronouns:
+ *                 type: string
+ *                 nullable: true
+ *                 maxLength: 32
+ *                 description: Omit to leave unchanged; null or blank clears it.
  *     responses:
  *       200:
  *         description: User updated successfully
@@ -180,7 +189,7 @@ app.patch(
     }
 
     const workspace = user.workspaces[0];
-    if (workspace?.role === "admin") {
+    if (isAdmin(workspace ?? null)) {
       sendUserOperationMessage({
         message:
           `workspace_sid: ${workspace?.sId}; email: [${user.email}]; ` +
@@ -204,7 +213,7 @@ app.patch(
       return apiError(ctx, {
         status_code: 400,
         api_error: {
-          type: "invalid_request_error",
+          type: "user_name_required",
           message: "First name and last name cannot be empty.",
         },
       });
@@ -216,7 +225,7 @@ app.patch(
         return apiError(ctx, {
           status_code: 400,
           api_error: {
-            type: "invalid_request_error",
+            type: "provisioned_user_name_not_editable",
             message: "Cannot update name for provisioned users.",
           },
         });
@@ -250,6 +259,10 @@ app.patch(
           });
         }
       }
+    }
+
+    if (body.pronouns !== undefined) {
+      await u.updatePronouns(body.pronouns || null);
     }
 
     const userMetadata: Record<string, string | undefined> = {

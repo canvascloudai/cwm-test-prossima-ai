@@ -1,6 +1,7 @@
 import { useTheme } from "@app/components/sparkle/ThemeContext";
 import { getConnectorProviderLogoWithFallback } from "@app/lib/connector_providers_ui";
 import type { DataSourceTag } from "@app/types/data_source";
+import { Trans } from "@lingui/react/macro";
 import {
   Chip,
   DropdownMenuTagItem,
@@ -9,7 +10,7 @@ import {
   Spinner,
 } from "@uday-tt/sparkle";
 
-export interface TagSearchProps {
+interface TagSearchProps {
   searchInputValue: string;
   setSearchInputValue: (search: string) => void;
   availableTags: DataSourceTag[];
@@ -76,7 +77,7 @@ export const TagSearchInput = ({
           </div>
         ) : (
           <div className="p-2 text-sm text-muted-foreground">
-            No results found
+            <Trans>No results found</Trans>
           </div>
         )}
       </SearchDropdownMenu>

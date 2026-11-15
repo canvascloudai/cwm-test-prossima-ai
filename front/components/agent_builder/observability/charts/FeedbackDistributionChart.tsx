@@ -1,6 +1,4 @@
-import { FeedbackDistributionTooltip } from "@app/components/agent_builder/observability/charts/ChartsTooltip";
 import {
-  CHART_HEIGHT,
   FEEDBACK_DISTRIBUTION_LEGEND,
   FEEDBACK_DISTRIBUTION_PALETTE,
 } from "@app/components/agent_builder/observability/constants";
@@ -12,12 +10,17 @@ import {
 } from "@app/components/agent_builder/observability/utils";
 import { ChartContainer } from "@app/components/charts/ChartContainer";
 import { legendFromConstant } from "@app/components/charts/ChartLegend";
+import { ChartTooltipCard } from "@app/components/charts/ChartTooltip";
+import { CHART_HEIGHT, CHART_MARGIN } from "@app/components/charts/constants";
 import { useSelectableSeries } from "@app/components/charts/useSelectableSeries";
 import {
   useAgentFeedbackDistribution,
   useAgentVersionMarkers,
 } from "@app/lib/swr/assistants";
 import { formatShortDate } from "@app/lib/utils/timestamps";
+import type { MessageDescriptor } from "@lingui/core";
+import { msg } from "@lingui/core/macro";
+import { useLingui } from "@lingui/react/macro";
 import { cn } from "@uday-tt/sparkle";
 import {
   CartesianGrid,
@@ -29,10 +32,75 @@ import {
 } from "recharts";
 import type { TooltipContentProps } from "recharts/types/component/Tooltip";
 
+type FeedbackKind = (typeof FEEDBACK_DISTRIBUTION_LEGEND)[number]["key"];
+
+const FEEDBACK_LABELS: Record<FeedbackKind, MessageDescriptor> = {
+  positive: msg`Positive`,
+  negative: msg`Negative`,
+};
+
 interface FeedbackDistributionChartProps {
   workspaceId: string;
   agentConfigurationId: string;
   isCustomAgent: boolean;
+}
+
+interface FeedbackDistributionData {
+  timestamp: number;
+  date: string;
+  positive: number;
+  negative: number;
+}
+
+function isFeedbackDistributionData(
+  data: unknown
+): data is FeedbackDistributionData {
+  if (typeof data !== "object" || data === null) {
+    return false;
+  }
+
+  return (
+    "timestamp" in data &&
+    typeof data.timestamp === "number" &&
+    "date" in data &&
+    typeof data.date === "string" &&
+    "positive" in data &&
+    typeof data.positive === "number" &&
+    "negative" in data &&
+    typeof data.negative === "number"
+  );
+}
+
+function FeedbackDistributionTooltip(
+  props: TooltipContentProps<number, string> & {
+    activeKey?: string;
+    selectedKey?: string;
+  }
+) {
+  const { t } = useLingui();
+  const { active, payload, activeKey, selectedKey } = props;
+  if (!active || !payload || payload.length === 0) {
+    return null;
+  }
+  const first = payload[0];
+  if (!first?.payload || !isFeedbackDistributionData(first.payload)) {
+    return null;
+  }
+  const row = first.payload;
+
+  return (
+    <ChartTooltipCard
+      title={row.date}
+      rows={FEEDBACK_DISTRIBUTION_LEGEND.map(({ key }) => ({
+        key,
+        label: t(FEEDBACK_LABELS[key]),
+        value: row[key],
+        colorClassName: FEEDBACK_DISTRIBUTION_PALETTE[key],
+      }))}
+      activeKey={activeKey}
+      selectedKey={selectedKey}
+    />
+  );
 }
 
 function zeroFactory(timestamp: number) {
@@ -49,6 +117,7 @@ export function FeedbackDistributionChart({
   agentConfigurationId,
   isCustomAgent,
 }: FeedbackDistributionChartProps) {
+  const { t } = useLingui();
   const { period, mode, selectedVersion } = useObservabilityContext();
   const {
     feedbackDistribution,
@@ -78,11 +147,16 @@ export function FeedbackDistributionChart({
 
   const legendItems = decorate(
     legendFromConstant(
-      FEEDBACK_DISTRIBUTION_LEGEND,
+      FEEDBACK_DISTRIBUTION_LEGEND.map(({ key }) => ({
+        key,
+        label: t(FEEDBACK_LABELS[key]),
+      })),
       FEEDBACK_DISTRIBUTION_PALETTE,
       {
-        includeVersionMarker:
-          isCustomAgent && mode === "timeRange" && versionMarkers.length > 0,
+        versionMarkerLabel:
+          isCustomAgent && mode === "timeRange" && versionMarkers.length > 0
+            ? t`Version`
+            : undefined,
       }
     ),
     { skip: (item) => item.key === "versionMarkers" }
@@ -99,24 +173,21 @@ export function FeedbackDistributionChart({
 
   return (
     <ChartContainer
-      title="Feedback Trends"
-      description="Daily counts of positive and negative feedback."
+      title={t`Feedback trends`}
+      description={t`Daily counts of positive and negative feedback.`}
       isLoading={isFeedbackDistributionLoading}
       errorMessage={
         isFeedbackDistributionError
-          ? "Failed to load feedback distribution data."
+          ? t`Failed to load feedback distribution data.`
           : undefined
       }
       emptyMessage={
-        data.length === 0 ? "No feedback data available." : undefined
+        data.length === 0 ? t`No feedback data available.` : undefined
       }
       height={CHART_HEIGHT}
       legendItems={legendItems}
     >
-      <LineChart
-        data={data}
-        margin={{ top: 10, right: 30, left: 10, bottom: 20 }}
-      >
+      <LineChart data={data} margin={CHART_MARGIN}>
         <CartesianGrid vertical={false} className="stroke-border" />
         <XAxis
           dataKey="date"
@@ -155,7 +226,7 @@ export function FeedbackDistributionChart({
         <Line
           type="monotone"
           dataKey="positive"
-          name="Positive"
+          name={t(FEEDBACK_LABELS.positive)}
           className={cn(
             FEEDBACK_DISTRIBUTION_PALETTE.positive,
             "transition-opacity",
@@ -171,7 +242,7 @@ export function FeedbackDistributionChart({
         <Line
           type="monotone"
           dataKey="negative"
-          name="Negative"
+          name={t(FEEDBACK_LABELS.negative)}
           className={cn(
             FEEDBACK_DISTRIBUTION_PALETTE.negative,
             "transition-opacity",

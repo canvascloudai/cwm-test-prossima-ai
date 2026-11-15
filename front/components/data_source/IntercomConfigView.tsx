@@ -1,9 +1,9 @@
-import { useSendNotification } from "@app/hooks/useNotification";
+import { useSendApiErrorNotification } from "@app/hooks/useNotification";
 import { clientFetch } from "@app/lib/egress/client";
 import { useConnectorConfig } from "@app/lib/swr/connectors";
 import type { DataSourceType } from "@app/types/data_source";
-import type { APIError } from "@app/types/error";
 import type { WorkspaceType } from "@app/types/user";
+import { Trans, useLingui } from "@lingui/react/macro";
 import { ContextItem, IntercomLogo, SliderToggle } from "@uday-tt/sparkle";
 import { useState } from "react";
 
@@ -18,6 +18,8 @@ export function IntercomConfigView({
   isAdmin: boolean;
   dataSource: DataSourceType;
 }) {
+  const { t } = useLingui();
+  const sendApiErrorNotification = useSendApiErrorNotification();
   const configKey = "intercomConversationsNotesSyncEnabled";
   const { configValue: syncNotesConfig, mutateConfig: mutateSyncNotesConfig } =
     useConnectorConfig({
@@ -27,7 +29,6 @@ export function IntercomConfigView({
     });
   const isSyncNotesEnabled = syncNotesConfig === "true";
 
-  const sendNotification = useSendNotification();
   const [loading, setLoading] = useState(false);
 
   const handleSetNewConfig = async (configValue: boolean) => {
@@ -47,11 +48,10 @@ export function IntercomConfigView({
       setLoading(false);
     } else {
       setLoading(false);
-      const err = (await res.json()) as { error: APIError };
-      sendNotification({
-        type: "error",
-        title: "Failed to edit Intercom Configuration",
-        description: err.error.message,
+      const err: unknown = await res.json();
+      sendApiErrorNotification({
+        title: t`Failed to edit Intercom configuration`,
+        error: err,
       });
     }
     return true;
@@ -60,7 +60,7 @@ export function IntercomConfigView({
   return (
     <ContextItem.List>
       <ContextItem
-        title="Sync Intercom Notes from conversations"
+        title={t`Sync Intercom notes from conversations`}
         visual={<ContextItem.Visual visual={IntercomLogo} />}
         action={
           <div className="relative">
@@ -76,8 +76,10 @@ export function IntercomConfigView({
       >
         <ContextItem.Description>
           <div className="text-muted-foreground">
-            If activated, Uday will also sync the notes from the conversations
-            you've selected.
+            <Trans>
+              If activated, Uday will also sync the notes from the conversations
+              you've selected.
+            </Trans>
           </div>
         </ContextItem.Description>
       </ContextItem>

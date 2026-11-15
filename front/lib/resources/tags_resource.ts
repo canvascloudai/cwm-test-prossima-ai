@@ -6,7 +6,6 @@ import { BaseResource } from "@app/lib/resources/base_resource";
 import type { ReadonlyAttributesType } from "@app/lib/resources/storage/types";
 import { getResourceIdFromSId, makeSId } from "@app/lib/resources/string_ids";
 import type { ResourceFindOptions } from "@app/lib/resources/types";
-import type { LightAgentConfigurationType } from "@app/types/assistant/agent";
 import type { ModelId } from "@app/types/shared/model_id";
 import type { Result } from "@app/types/shared/result";
 import { Err, Ok } from "@app/types/shared/result";
@@ -30,10 +29,7 @@ export type GetTagsUsageResponseBody = {
 
 // Attributes are marked as read-only to reflect the stateless nature of our Resource.
 // This design will be moved up to BaseResource once we transition away from Sequelize.
-
-// eslint-disable-next-line @typescript-eslint/no-unsafe-declaration-merging
 export interface TagResource extends ReadonlyAttributesType<TagModel> {}
-// eslint-disable-next-line @typescript-eslint/no-unsafe-declaration-merging
 export class TagResource extends BaseResource<TagModel> {
   static model: ModelStatic<TagModel> = TagModel;
 
@@ -45,12 +41,68 @@ export class TagResource extends BaseResource<TagModel> {
     auth: Authenticator,
     blob: CreationAttributes<TagModel>
   ) {
+    const workspaceId = auth.getNonNullableWorkspace().id;
+
+    // Recreating a tag whose name was previously soft-deleted restores that row (undelete) rather
+    // than inserting a duplicate.
+    const existing = await TagModel.findOne({
+      where: {
+        workspaceId,
+        name: blob.name,
+      },
+      includeDeleted: true,
+    });
+    if (existing?.deletedAt) {
+      await existing.update({ deletedAt: null, kind: blob.kind });
+      return new this(TagModel, existing.get());
+    }
+
     const tag = await TagModel.create({
       ...blob,
-      workspaceId: auth.getNonNullableWorkspace().id,
+      workspaceId,
     });
 
     return new this(TagModel, tag.get());
+  }
+
+  // Batched `makeNew`: creates the tags named `names`, restoring the soft-deleted ones, and returns
+  // every tag named `names`. A tag created concurrently is returned rather than duplicated.
+  static async makeNewForNames(
+    auth: Authenticator,
+    { names, kind }: { names: string[]; kind: TagKind }
+  ): Promise<TagResource[]> {
+    if (names.length === 0) {
+      return [];
+    }
+
+    const workspaceModelId = auth.getNonNullableWorkspace().id;
+    const existing = await TagModel.findAll({
+      where: { workspaceId: workspaceModelId, name: names },
+      includeDeleted: true,
+    });
+    const deletedTagModelIds = existing
+      .filter((tag) => tag.deletedAt)
+      .map((tag) => tag.id);
+    if (deletedTagModelIds.length > 0) {
+      await TagModel.update(
+        { deletedAt: null, kind },
+        { where: { workspaceId: workspaceModelId, id: deletedTagModelIds } }
+      );
+    }
+    const existingNames = new Set(existing.map((tag) => tag.name));
+    const missingNames = names.filter((name) => !existingNames.has(name));
+    if (missingNames.length > 0) {
+      await TagModel.bulkCreate(
+        missingNames.map((name) => ({
+          workspaceId: workspaceModelId,
+          name,
+          kind,
+        })),
+        { ignoreDuplicates: true }
+      );
+    }
+
+    return this.findByNames(auth, names);
   }
 
   private static async baseFetch(
@@ -178,23 +230,11 @@ export class TagResource extends BaseResource<TagModel> {
     });
   }
 
-  static async listForAgent(
-    auth: Authenticator,
-    agentConfigurationId: number
-  ): Promise<TagResource[]> {
-    const tags = await TagAgentModel.findAll({
-      where: {
-        workspaceId: auth.getNonNullableWorkspace().id,
-        agentConfigurationId,
-      },
-    });
-    return this.baseFetch(auth, {
-      where: {
-        id: tags.map((t) => t.tagId),
-      },
-    });
-  }
-
+  /**
+   * @cc [owner:tdraier,label:architecture] agent-tags-through-agent-resource
+   * Reserved for the agent domain (`AgentResource` and its save steps): other callers MUST read an
+   * agent's tags through `AgentResource.listTags`/`batchListTags`.
+   */
   static async listForAgents(
     auth: Authenticator,
     agentConfigurationIds: number[]
@@ -217,7 +257,7 @@ export class TagResource extends BaseResource<TagModel> {
 
     const tagsMap = keyBy(tags, "id");
     return mapValues(groupBy(tagAgents, "agentConfigurationId"), (group) =>
-      group.map((tagAgent) => tagsMap[tagAgent.tagId])
+      removeNulls(group.map((tagAgent) => tagsMap[tagAgent.tagId]))
     );
   }
 
@@ -258,114 +298,20 @@ export class TagResource extends BaseResource<TagModel> {
     });
   }
 
-  async addToAgent(
-    auth: Authenticator,
-    agentConfiguration: LightAgentConfigurationType
-  ) {
-    if (!agentConfiguration.canEdit && !auth.isAdmin()) {
-      throw new Error("You are not allowed to add tags to this agent");
-    }
-
-    await TagAgentModel.create({
-      workspaceId: auth.getNonNullableWorkspace().id,
-      tagId: this.id,
-      agentConfigurationId: agentConfiguration.id,
-    });
-  }
-
-  static async addToAgents(
-    auth: Authenticator,
-    tags: TagResource[],
-    agentConfigurations: LightAgentConfigurationType[]
-  ) {
-    if (
-      !auth.isAdmin() &&
-      agentConfigurations.some(
-        (agentConfiguration) => !agentConfiguration.canEdit
-      )
-    ) {
-      throw new Error("You are not allowed to add tags to this agent");
-    }
-
-    if (tags.length === 0 || agentConfigurations.length === 0) {
-      return;
-    }
-
-    await TagAgentModel.bulkCreate(
-      agentConfigurations.flatMap((agentConfiguration) =>
-        tags.map((tag) => ({
-          workspaceId: auth.getNonNullableWorkspace().id,
-          tagId: tag.id,
-          agentConfigurationId: agentConfiguration.id,
-        }))
-      ),
-      { ignoreDuplicates: true }
-    );
-  }
-
-  async removeFromAgent(
-    auth: Authenticator,
-    agentConfiguration: LightAgentConfigurationType
-  ) {
-    if (!agentConfiguration.canEdit && !auth.isAdmin()) {
-      throw new Error("You are not allowed to remove tags from this agent");
-    }
-
-    await TagAgentModel.destroy({
-      where: {
-        workspaceId: auth.getNonNullableWorkspace().id,
-        tagId: this.id,
-        agentConfigurationId: agentConfiguration.id,
-      },
-    });
-  }
-
-  static async removeFromAgents(
-    auth: Authenticator,
-    tags: TagResource[],
-    agentConfigurations: LightAgentConfigurationType[]
-  ) {
-    if (
-      !auth.isAdmin() &&
-      agentConfigurations.some(
-        (agentConfiguration) => !agentConfiguration.canEdit
-      )
-    ) {
-      throw new Error("You are not allowed to remove tags from this agent");
-    }
-
-    if (tags.length === 0 || agentConfigurations.length === 0) {
-      return;
-    }
-
-    await TagAgentModel.destroy({
-      where: {
-        workspaceId: auth.getNonNullableWorkspace().id,
-        tagId: tags.map((tag) => tag.id),
-        agentConfigurationId: agentConfigurations.map(
-          (agentConfiguration) => agentConfiguration.id
-        ),
-      },
-    });
-  }
-
   async updateTag({ name, kind }: { name: string; kind: TagKind }) {
     await this.update({ name, kind });
   }
 
+  /**
+   * @cc [owner:tdraier,label:backend;architecture] tag-delete-is-soft-delete
+   * Deleting a tag only soft-deletes it (see `SoftDeletableWorkspaceAwareModel`): its row is kept so
+   * historical `tag_agents` links stay FK-valid and the name can be restored on recreation.
+   */
   async delete(
     auth: Authenticator,
     { transaction }: { transaction?: Transaction } = {}
   ): Promise<Result<undefined, Error>> {
     try {
-      await TagAgentModel.destroy({
-        where: {
-          tagId: this.id,
-          workspaceId: auth.getNonNullableWorkspace().id,
-        },
-        transaction,
-      });
-
       await this.model.destroy({
         where: {
           workspaceId: auth.getNonNullableWorkspace().id,
@@ -378,6 +324,22 @@ export class TagResource extends BaseResource<TagModel> {
     } catch (err) {
       return new Err(normalizeError(err));
     }
+  }
+
+  // Hard-deletes every tag of the workspace (and its `tag_agents` links) for workspace scrub/deletion,
+  // so no soft-deleted row is left behind (see `SoftDeletableWorkspaceAwareModel`).
+  static async deleteAllForWorkspace(
+    auth: Authenticator,
+    { transaction }: { transaction?: Transaction } = {}
+  ): Promise<void> {
+    const workspaceId = auth.getNonNullableWorkspace().id;
+
+    await TagAgentModel.destroy({ where: { workspaceId }, transaction });
+    await TagModel.destroy({
+      where: { workspaceId },
+      hardDelete: true,
+      transaction,
+    });
   }
 
   get sId(): string {
@@ -406,5 +368,9 @@ export class TagResource extends BaseResource<TagModel> {
       name: this.name,
       kind: this.kind,
     };
+  }
+
+  toSearchFacetJSON(count: number) {
+    return { ...this.toJSON(), count };
   }
 }

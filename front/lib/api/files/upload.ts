@@ -1,19 +1,92 @@
 import type { ProcessAndStoreFileError } from "@app/lib/api/files/processing";
-import { processAndStoreFile } from "@app/lib/api/files/processing";
+import {
+  isUploadSupportedForContentType,
+  processAndStoreFile,
+} from "@app/lib/api/files/processing";
+import { validateExternalUrl } from "@app/lib/api/url_safety";
 import type { Authenticator } from "@app/lib/auth";
 import { untrustedFetch } from "@app/lib/egress/server";
 import { FileResource } from "@app/lib/resources/file_resource";
+import {
+  AUDIO_TRANSCRIPTION_UNAVAILABLE_MESSAGE,
+  isAudioTranscriptionAvailable,
+} from "@app/lib/workspace_policies";
 import type {
   FileUseCase,
   FileUseCaseMetadata,
   SupportedFileContentType,
   SupportedImageContentType,
 } from "@app/types/files";
-import { isSupportedFileContentType } from "@app/types/files";
+import {
+  ensureFileSize,
+  isSupportedAudioContentType,
+  isSupportedFileContentType,
+} from "@app/types/files";
 import type { Result } from "@app/types/shared/result";
 import { Err, Ok } from "@app/types/shared/result";
 import { validateUrl } from "@app/types/shared/utils/url_utils";
 import { Readable } from "stream";
+
+const FETCH_FROM_URL_TIMEOUT_MS = 60_000;
+
+export async function validateFileUpload(
+  auth: Authenticator,
+  {
+    contentType,
+    fileName,
+    fileSize,
+    useCase,
+  }: {
+    contentType: string;
+    fileName: string;
+    fileSize: number;
+    useCase: FileUseCase;
+  }
+): Promise<
+  Result<{ contentType: SupportedFileContentType }, ProcessAndStoreFileError>
+> {
+  if (!isSupportedFileContentType(contentType)) {
+    return new Err({
+      name: "uday_error",
+      code: "file_type_not_supported",
+      message: `Content type "${contentType}" is not supported.`,
+    });
+  }
+
+  if (
+    isSupportedAudioContentType(contentType) &&
+    !isAudioTranscriptionAvailable({
+      owner: auth.getNonNullableWorkspace(),
+      plan: auth.getNonNullablePlan(),
+    })
+  ) {
+    return new Err({
+      name: "uday_error",
+      code: "file_type_not_supported",
+      message: AUDIO_TRANSCRIPTION_UNAVAILABLE_MESSAGE,
+    });
+  }
+
+  if (!isUploadSupportedForContentType({ contentType, useCase })) {
+    return new Err({
+      name: "uday_error",
+      code: "file_type_not_supported",
+      message: `Content type "${contentType}" is not supported for use-case ${useCase}.`,
+    });
+  }
+
+  if (
+    !ensureFileSize(contentType, fileSize, { hasSandboxTools: true, useCase })
+  ) {
+    return new Err({
+      name: "uday_error",
+      code: "file_too_large",
+      message: `File "${fileName}" is too large.`,
+    });
+  }
+
+  return new Ok({ contentType });
+}
 
 export async function processAndStoreFromUrl(
   auth: Authenticator,
@@ -40,12 +113,23 @@ export async function processAndStoreFromUrl(
     });
   }
 
+  const urlSafetyError = await validateExternalUrl(validUrl.standardized);
+  if (urlSafetyError) {
+    return new Err({
+      name: "uday_error",
+      code: "file_url_not_allowed",
+      message: urlSafetyError,
+    });
+  }
+
   try {
-    const response = await untrustedFetch(url);
+    const response = await untrustedFetch(validUrl.standardized, {
+      signal: AbortSignal.timeout(FETCH_FROM_URL_TIMEOUT_MS),
+    });
     if (!response.ok) {
       return new Err({
         name: "uday_error",
-        code: "invalid_request_error",
+        code: "file_url_fetch_failed",
         message: `Failed to fetch URL: ${response.statusText}`,
       });
     }
@@ -53,23 +137,21 @@ export async function processAndStoreFromUrl(
     if (!response.body) {
       return new Err({
         name: "uday_error",
-        code: "invalid_request_error",
+        code: "file_url_fetch_failed",
         message: "Response body is null",
       });
     }
 
     const contentLength = response.headers.get("content-length");
     const finalContentType =
-      // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
       contentType ||
-      // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
       response.headers.get("content-type") ||
       "application/octet-stream";
 
     if (!isSupportedFileContentType(finalContentType)) {
       return new Err({
         name: "uday_error",
-        code: "invalid_request_error",
+        code: "file_type_not_supported",
         message: "Unsupported content type",
       });
     }
@@ -78,7 +160,6 @@ export async function processAndStoreFromUrl(
       workspaceId: auth.getNonNullableWorkspace().id,
       userId: auth.user()?.id ?? null,
       contentType: finalContentType,
-      // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
       fileName: fileName || new URL(url).pathname.split("/").pop() || "file",
       fileSize: contentLength ? parseInt(contentLength) : 1024 * 1024 * 10, // Default 10MB if no content-length
       useCase,
@@ -146,24 +227,48 @@ export async function uploadBase64DataToFileStorage(
   }: UploadBase64DataToFileStorageArgs
 ): Promise<Result<FileResource, ProcessAndStoreFileError>> {
   const buffer = Buffer.from(base64, "base64");
-  const fileSizeInBytes = buffer.length;
 
+  return uploadReadableToFileStorage(auth, {
+    readable: Readable.from(buffer),
+    fileSize: buffer.length,
+    contentType,
+    fileName,
+    useCase,
+    useCaseMetadata,
+  });
+}
+
+export async function uploadReadableToFileStorage(
+  auth: Authenticator,
+  {
+    readable,
+    fileSize,
+    contentType,
+    fileName,
+    useCase,
+    useCaseMetadata,
+  }: {
+    readable: Readable;
+    fileSize: number;
+    contentType: SupportedFileContentType | SupportedImageContentType;
+    fileName: string;
+    useCase: FileUseCase;
+    useCaseMetadata?: FileUseCaseMetadata;
+  }
+): Promise<Result<FileResource, ProcessAndStoreFileError>> {
   const file = await FileResource.makeNew({
     workspaceId: auth.getNonNullableWorkspace().id,
     userId: auth.user()?.id ?? null,
     contentType,
     fileName,
-    fileSize: fileSizeInBytes,
+    fileSize,
     useCase,
     useCaseMetadata,
   });
 
   const res = await processAndStoreFile(auth, {
     file,
-    content: {
-      type: "readable",
-      value: Readable.from(buffer),
-    },
+    content: { type: "readable", value: readable },
   });
 
   if (res.isErr()) {

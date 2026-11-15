@@ -1,5 +1,6 @@
 import type { SandboxStatus } from "@app/lib/resources/storage/models/sandbox";
 import { assertNever } from "@app/types/shared/utils/assert_never";
+import { useLingui } from "@lingui/react/macro";
 import { Chip } from "@uday-tt/sparkle";
 
 interface SandboxStatusChipProps {
@@ -7,15 +8,18 @@ interface SandboxStatusChipProps {
 }
 
 export function SandboxStatusChip({ status }: SandboxStatusChipProps) {
+  const { t } = useLingui();
   switch (status) {
     case "running":
-      return <Chip size="mini" color="success" label="Computer running" />;
+      return <Chip size="mini" color="success" label={t`Computer running`} />;
     case "sleeping":
-      return <Chip size="mini" color="warning" label="Computer sleeping" />;
+      return <Chip size="mini" color="warning" label={t`Computer sleeping`} />;
     case "pending_approval":
-      return <Chip size="mini" color="warning" label="Waiting for approval" />;
+      return (
+        <Chip size="mini" color="warning" label={t`Waiting for approval`} />
+      );
     case "deleted":
-      return <Chip size="mini" color="primary" label="Computer expired" />;
+      return <Chip size="mini" color="primary" label={t`Computer expired`} />;
     default:
       assertNever(status);
   }

@@ -4,13 +4,12 @@ import { Extension, mergeAttributes, Mark } from "@tiptap/core";
 import Link from "@tiptap/extension-link";
 import Mention from "@tiptap/extension-mention";
 import Placeholder from "@tiptap/extension-placeholder";
-import StarterKit from "@tiptap/starter-kit";
-import { EditorContent, ReactRenderer, useEditor } from "@tiptap/react";
-import { BubbleMenu } from "@tiptap/react/menus";
 import { EditorState, Plugin, TextSelection } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
+import { EditorContent, ReactRenderer, useEditor } from "@tiptap/react";
+import { BubbleMenu } from "@tiptap/react/menus";
+import StarterKit from "@tiptap/starter-kit";
 import { cva } from "class-variance-authority";
-import tippy, { type Instance as TippyInstance } from "tippy.js";
 import React, {
   forwardRef,
   useEffect,
@@ -18,6 +17,7 @@ import React, {
   useMemo,
   useState,
 } from "react";
+import tippy, { type Instance as TippyInstance } from "tippy.js";
 
 import {
   Avatar,
@@ -516,6 +516,7 @@ const instructionSnippetMark = Mark.create({
 
 const richTextAreaVariants = cva(
   cn(
+    "sparkle-richtextarea",
     "w-full text-base leading-6 outline-hidden whitespace-pre-wrap break-words"
   ),
   {
@@ -583,6 +584,7 @@ type RichTextAreaProps = {
   variant?: "default" | "compact" | "embedded";
   showFormattingMenu?: boolean;
   showAskSidekickMenu?: boolean;
+  autoFocus?: boolean;
 };
 
 export const RichTextArea = forwardRef<RichTextAreaHandle, RichTextAreaProps>(
@@ -604,6 +606,7 @@ export const RichTextArea = forwardRef<RichTextAreaHandle, RichTextAreaProps>(
       variant = "default",
       showFormattingMenu = false,
       showAskSidekickMenu: showAskSidekickMenu = true,
+      autoFocus = false,
     },
     ref
   ) => {
@@ -642,6 +645,16 @@ export const RichTextArea = forwardRef<RichTextAreaHandle, RichTextAreaProps>(
             className
           ),
         },
+        // Allow leaving the input with the keyboard. Mention/suggestion popups
+        // handle Escape first (and return true), so this only blurs the editor
+        // when no popup is open.
+        handleKeyDown: (view, event) => {
+          if (event.key === "Escape") {
+            view.dom.blur();
+            return true;
+          }
+          return false;
+        },
         handleDOMEvents: {
           click: (view, event) => {
             const coords = { left: event.clientX, top: event.clientY };
@@ -677,6 +690,7 @@ export const RichTextArea = forwardRef<RichTextAreaHandle, RichTextAreaProps>(
         },
       },
       editable: !readOnly,
+      autofocus: autoFocus ? "end" : false,
       content: defaultValue,
     });
 

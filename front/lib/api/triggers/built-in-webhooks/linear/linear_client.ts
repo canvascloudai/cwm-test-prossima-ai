@@ -34,8 +34,8 @@ const LinearGraphQLResponseSchema = z.object({
     .optional(),
 });
 
-export type LinearTeamType = z.infer<typeof LinearTeamSchema>;
-export type LinearWebhookType = z.infer<typeof LinearWebhookSchema>;
+type LinearTeamType = z.infer<typeof LinearTeamSchema>;
+type LinearWebhookType = z.infer<typeof LinearWebhookSchema>;
 
 export class LinearClient {
   private readonly apiUrl = "https://api.linear.app/graphql";
@@ -47,7 +47,6 @@ export class LinearClient {
     variables?: Record<string, any>
   ): Promise<Result<Record<string, any> | null, Error>> {
     try {
-      // eslint-disable-next-line no-restricted-globals
       const response = await fetch(this.apiUrl, {
         method: "POST",
         headers: {

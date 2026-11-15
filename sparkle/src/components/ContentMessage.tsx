@@ -24,38 +24,71 @@ const CONTENT_MESSAGE_SIZES = ["sm", "md", "lg"] as const;
 type ContentMessageSizeType = (typeof CONTENT_MESSAGE_SIZES)[number];
 
 const sharedVariantStyles = {
-  primary: "bg-muted-background",
-  success: "bg-success-100",
-  warning: "bg-warning-100",
-  highlight: "bg-highlight-100",
-  info: "bg-info-100",
-  green: "bg-success-100",
-  blue: "bg-highlight-100",
-  rose: "bg-warning-100",
-  golden: "bg-info-100",
-  outline: "bg-transparent border border-border",
+  primary: cn(
+    "bg-stone-50 border-stone-150",
+    "dark:bg-stone-950 dark:border-stone-800"
+  ),
+  success: cn(
+    "bg-success-50 border-success-200",
+    "dark:bg-green-950 dark:border-green-900"
+  ),
+  warning: cn(
+    "bg-red-50 border-rose-100",
+    "dark:bg-red-950 dark:border-red-900"
+  ),
+  highlight: cn(
+    "bg-highlight-50 border-highlight-100",
+    "dark:bg-blue-950 dark:border-blue-900"
+  ),
+  info: cn(
+    "bg-orange-50 border-orange-100",
+    "dark:bg-golden-950 dark:border-golden-900"
+  ),
+  green: cn(
+    "bg-success-50 border-success-200",
+    "dark:bg-green-950 dark:border-green-900"
+  ),
+  blue: cn(
+    "bg-highlight-50 border-highlight-100",
+    "dark:bg-blue-950 dark:border-blue-900"
+  ),
+  rose: cn("bg-red-50 border-rose-100", "dark:bg-red-950 dark:border-red-900"),
+  golden: cn(
+    "bg-orange-50 border-orange-100",
+    "dark:bg-golden-950 dark:border-golden-900"
+  ),
+  outline: cn("bg-transparent border-stone-150", "dark:border-stone-750"),
 };
 
-const contentMessageVariants = cva(
-  "flex flex-col gap-1 rounded-2xl p-4 pl-5 min-h-[52px]",
-  {
-    variants: {
-      variant: sharedVariantStyles,
-      size: {
-        lg: "",
-        md: "max-w-xl",
-        sm: "max-w-sm",
-      },
+const FOREGROUND_VARIANT_STYLES = {
+  primary: "text-stone-800 dark:text-stone-50",
+  warning: "text-red-800 dark:text-red-100",
+  success: "text-success-800 dark:text-green-100",
+  highlight: "text-highlight-800 dark:text-blue-100",
+  info: "text-orange-800 dark:text-golden-100",
+  green: "text-success-800 dark:text-green-100",
+  blue: "text-highlight-800 dark:text-blue-100",
+  rose: "text-red-800 dark:text-red-100",
+  golden: "text-orange-800 dark:text-golden-100",
+};
+
+const contentMessageVariants = cva("flex flex-col gap-3 border", {
+  variants: {
+    variant: sharedVariantStyles,
+    size: {
+      lg: "rounded-2xl p-4",
+      md: "rounded-2xl p-4 max-w-xl",
+      sm: "rounded-xl p-3 max-w-sm",
     },
-    defaultVariants: {
-      variant: "info",
-      size: "md",
-    },
-  }
-);
+  },
+  defaultVariants: {
+    variant: "info",
+    size: "md",
+  },
+});
 
 const contentMessageInlineVariants = cva(
-  "flex items-center gap-3 rounded-xl p-3 pl-4 min-h-[52px]",
+  "flex items-center gap-2 rounded-xl border p-3",
   {
     variants: {
       variant: sharedVariantStyles,
@@ -69,64 +102,89 @@ const contentMessageInlineVariants = cva(
 const iconVariants = cva("shrink-0", {
   variants: {
     variant: {
-      primary: "text-muted-foreground",
-      warning: "text-warning-900",
-      success: "text-success-900",
-      highlight: "text-highlight-900",
-      info: "text-info-900",
-      green: "text-success-900",
-      blue: "text-highlight-900",
-      rose: "text-warning-900",
-      golden: "text-info-900",
+      ...FOREGROUND_VARIANT_STYLES,
       outline: "text-muted-foreground",
     },
   },
 });
 
-const titleVariants = cva("heading-sm", {
+const titleVariants = cva("", {
   variants: {
     variant: {
-      primary: "text-foreground",
-      warning: "text-warning-900",
-      success: "text-success-900",
-      highlight: "text-highlight-900",
-      info: "text-info-900",
-      green: "text-success-900",
-      blue: "text-highlight-900",
-      rose: "text-warning-900",
-      golden: "text-info-900",
+      ...FOREGROUND_VARIANT_STYLES,
       outline: "text-foreground",
     },
   },
 });
 
-const textVariants = cva("text-sm", {
+const textVariants = cva("", {
   variants: {
     variant: {
-      primary: "text-muted-foreground",
-      warning: "text-warning-900",
-      success: "text-success-900",
-      highlight: "text-highlight-900",
-      info: "text-info-900",
-      green: "text-success-900",
-      blue: "text-highlight-900",
-      rose: "text-warning-900",
-      golden: "text-info-900",
+      ...FOREGROUND_VARIANT_STYLES,
       outline: "text-muted-foreground",
     },
   },
 });
+
+const contentMessageSizeConfig: Record<
+  ContentMessageSizeType,
+  {
+    iconSize: "xs" | "sm";
+    headerGap: string;
+    headerHeight: string;
+    stackGap: string;
+    titleClassName: string;
+    textClassName: string;
+  }
+> = {
+  sm: {
+    iconSize: "xs",
+    headerGap: "gap-1",
+    headerHeight: "h-5",
+    stackGap: "gap-1.5",
+    titleClassName: "heading-xs",
+    textClassName: "text-xs",
+  },
+  md: {
+    iconSize: "sm",
+    headerGap: "gap-1.5",
+    headerHeight: "h-6",
+    stackGap: "gap-2",
+    titleClassName: "heading-sm",
+    textClassName: "text-sm",
+  },
+  lg: {
+    iconSize: "sm",
+    headerGap: "gap-1.5",
+    headerHeight: "h-6",
+    stackGap: "gap-2",
+    titleClassName: "heading-sm",
+    textClassName: "text-sm",
+  },
+};
 
 export interface ContentMessageProps {
   title?: string;
   children?: React.ReactNode;
   className?: string;
   size?: ContentMessageSizeType;
+  /** Color variant — pick by the consequence for the user: `primary` neutral, `blue` informational, `warning`/`rose` blocking error, `info`/`golden` (orange) risk or degraded capability. */
   variant?: ContentMessageVariantType;
+  /** Icon component rendered before the title. */
   icon?: ComponentType;
+  /** Trailing action rendered on the right (e.g. a ContentMessageAction button). */
   action?: React.ReactNode;
 }
 
+/**
+ * An inline, non-blocking message that communicates contextual information,
+ * feedback, or status without interrupting the user, in multiple variants and
+ * sizes with an optional icon and action. Use it for persistent, contextual
+ * information attached to a region of the page; for transient feedback after
+ * an action prefer a Notification (toast), and for a decision that must block
+ * the flow prefer a Dialog.
+ * @summary Inline contextual message or status banner.
+ */
 function ContentMessage({
   title,
   variant = "info",
@@ -136,6 +194,15 @@ function ContentMessage({
   icon,
   action,
 }: ContentMessageProps) {
+  const {
+    iconSize,
+    headerGap,
+    headerHeight,
+    stackGap,
+    titleClassName,
+    textClassName,
+  } = contentMessageSizeConfig[size];
+
   return (
     <div className={cn(contentMessageVariants({ variant, size }), className)}>
       <div
@@ -144,23 +211,27 @@ function ContentMessage({
           action ? "items-center justify-between" : "flex-col"
         )}
       >
-        <div className="flex flex-col gap-1">
+        <div className={cn("flex flex-col", stackGap)}>
           {(icon || title) && (
-            <div className="flex items-center gap-1.5">
+            <div className={cn("flex items-center", headerGap, headerHeight)}>
               {icon && (
                 <Icon
-                  size="sm"
+                  size={iconSize}
                   visual={icon}
                   className={iconVariants({ variant })}
                 />
               )}
               {title && (
-                <div className={titleVariants({ variant })}>{title}</div>
+                <div className={cn(titleClassName, titleVariants({ variant }))}>
+                  {title}
+                </div>
               )}
             </div>
           )}
           {children && (
-            <div className={textVariants({ variant })}>{children}</div>
+            <div className={cn(textClassName, textVariants({ variant }))}>
+              {children}
+            </div>
           )}
         </div>
         {action && <div className="shrink-0">{action}</div>}
@@ -170,6 +241,7 @@ function ContentMessage({
   );
 }
 
+/** A small Button preset for use as the action of a ContentMessage or ContentMessageInline. */
 function ContentMessageAction(props: ButtonProps) {
   return (
     <Button size="xs" className={cn("shrink-0", props.className)} {...props} />
@@ -180,10 +252,13 @@ export interface ContentMessageInlineProps {
   title?: string;
   className?: string;
   children?: React.ReactNode;
+  /** Color variant — same semantics as ContentMessage. */
   variant?: ContentMessageVariantType;
+  /** Icon component rendered before the content. */
   icon?: ComponentType;
 }
 
+/** Compact single-line form of ContentMessage; ContentMessageAction children are pulled out and rendered as trailing actions. */
 function ContentMessageInline({
   title,
   variant = "info",
@@ -210,13 +285,19 @@ function ContentMessageInline({
 
   return (
     <div className={cn(contentMessageInlineVariants({ variant }), className)}>
-      {icon && (
-        <Icon size="sm" visual={icon} className={iconVariants({ variant })} />
-      )}
-      <div className={cn("flex-1 min-w-0", textVariants({ variant }))}>
-        {title && <span className={titleVariants({ variant })}>{title}</span>}
-        {title && contentChildren.length > 0 && ": "}
-        {contentChildren}
+      <div className="flex min-w-0 flex-1 items-center gap-1">
+        {icon && (
+          <Icon size="xs" visual={icon} className={iconVariants({ variant })} />
+        )}
+        <div className={cn("min-w-0 text-xs", textVariants({ variant }))}>
+          {title && (
+            <span className={cn("heading-xs", titleVariants({ variant }))}>
+              {title}
+            </span>
+          )}
+          {title && contentChildren.length > 0 && ": "}
+          {contentChildren}
+        </div>
       </div>
       {actionChilds}
     </div>

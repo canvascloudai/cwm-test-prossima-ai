@@ -15,13 +15,10 @@ import SwitchContractDialog from "@app/components/poke/subscriptions/SwitchContr
 import type { SeatPlanResponseBody } from "@app/lib/api/credits/seat_plan";
 import { useSubmitFunction } from "@app/lib/client/utils";
 import { clientFetch } from "@app/lib/egress/client";
+import { formatDate, formatTime } from "@app/lib/i18n/format";
 import { getMetronomeContractUrl } from "@app/lib/metronome/urls";
-import {
-  FREE_NO_PLAN_CODE,
-  isEnterprisePlanPrefix,
-  isProPlanPrefix,
-  isUdayCompanyPlan,
-} from "@app/lib/plans/plan_codes";
+import { FREE_NO_PLAN_CODE, isProPlanPrefix } from "@app/lib/plans/plan_codes";
+import type { PlanLimitOverride } from "@app/lib/plans/plan_limit_overrides";
 import { useAppRouter } from "@app/lib/platform";
 import { usePokeCancelPendingContract, usePokePlans } from "@app/lib/swr/poke";
 import type { PlanType, SubscriptionType } from "@app/types/plan";
@@ -51,23 +48,14 @@ import {
   SheetTrigger,
   SlackLogo,
 } from "@uday-tt/sparkle";
-import { format } from "date-fns/format";
 
-type SubscriptionStatus =
-  | "paymentFailed"
-  | "trialing"
-  | "ended"
-  | "active"
-  | "inconsistent";
+type SubscriptionStatus = "paymentFailed" | "ended" | "active" | "inconsistent";
 
 function getSubscriptionDisplayStatus(
   subscription: SubscriptionType
 ): SubscriptionStatus {
   if (subscription.paymentFailingSince !== null) {
     return "paymentFailed";
-  }
-  if (subscription.trialing) {
-    return "trialing";
   }
 
   if (subscription.status === "active") {
@@ -94,11 +82,6 @@ const STATUS_CONFIG: Record<
     chipColor: "info",
     chipLabel: "Past Due",
     cardClass: "border-info-200 bg-info-50",
-  },
-  trialing: {
-    chipColor: "highlight",
-    chipLabel: "Trialing",
-    cardClass: "border-highlight-200 bg-highlight-50",
   },
   ended: {
     chipColor: "warning",
@@ -140,14 +123,10 @@ function prepareSubscriptionsForDisplay(
           ? getMetronomeContractUrl(metronomeCustomerId, s.metronomeContractId)
           : null,
       startDate: s.startDate
-        ? `${new Date(s.startDate).toLocaleDateString()} ${new Date(
-            s.startDate
-          ).toLocaleTimeString()}`
+        ? `${formatDate(s.startDate)} ${formatTime(s.startDate)}`
         : null,
       endDate: s.endDate
-        ? `${new Date(s.endDate).toLocaleDateString()} ${new Date(
-            s.endDate
-          ).toLocaleTimeString()}`
+        ? `${formatDate(s.endDate)} ${formatTime(s.endDate)}`
         : null,
       startDateValue: s.startDate ? new Date(s.startDate).getTime() : null,
       endDateValue: s.endDate ? new Date(s.endDate).getTime() : null,
@@ -155,13 +134,13 @@ function prepareSubscriptionsForDisplay(
   });
 }
 
-export function SubscriptionsDataTable({
+function SubscriptionsDataTable({
   owner,
   metronomeCustomerId,
   subscriptions,
 }: SubscriptionsDataTableProps) {
   return (
-    <div className="border-material-200 my-4 flex flex-col rounded-lg border p-4">
+    <div className="my-4 flex flex-col rounded-lg border p-4">
       <h2 className="text-md mb-4 font-bold">History of subscriptions:</h2>
       <PokeDataTable
         columns={makeColumnsForSubscriptions()}
@@ -194,10 +173,6 @@ function SubscriptionDetailsTable({
         <PokeTableRow>
           <PokeTableCell>Plan Code</PokeTableCell>
           <PokeTableCell>{subscription.plan.code}</PokeTableCell>
-        </PokeTableRow>
-        <PokeTableRow>
-          <PokeTableCell>Is in Trial?</PokeTableCell>
-          <PokeTableCell>{subscription.trialing ? "✅" : "❌"}</PokeTableCell>
         </PokeTableRow>
         <PokeTableRow>
           <PokeTableCell>Stripe Subscription Id</PokeTableCell>
@@ -240,7 +215,7 @@ function SubscriptionDetailsTable({
           <PokeTableCell>Start Date</PokeTableCell>
           <PokeTableCell>
             {subscription.startDate
-              ? format(subscription.startDate, "yyyy-MM-dd HH:mm")
+              ? `${formatDate(subscription.startDate)} ${formatTime(subscription.startDate)}`
               : "/"}
           </PokeTableCell>
         </PokeTableRow>
@@ -255,7 +230,7 @@ function SubscriptionDetailsTable({
                     "font-semibold text-red-500"
                 )}
               >
-                {format(subscription.endDate, "yyyy-MM-dd HH:mm")}
+                {`${formatDate(subscription.endDate)} ${formatTime(subscription.endDate)}`}
               </span>
             ) : (
               "/"
@@ -441,17 +416,57 @@ export function ActiveSubscriptionTable({
   );
 }
 
+interface PlanLimitValueProps {
+  value: number;
+  isOverridden: boolean;
+}
+
+// A plan limit as it applies to this workspace. Overridden limits are flagged so
+// that a value that does not match the plan is never silently displayed as if it
+// came from the plan.
+function PlanLimitValue({ value, isOverridden }: PlanLimitValueProps) {
+  return (
+    <span>
+      {value === -1 ? "unlimited" : value}
+      {isOverridden && (
+        <span className="text-warning-500 pl-1 font-bold">(overridden)</span>
+      )}
+    </span>
+  );
+}
+
+interface PlanFlagValueProps {
+  label: string;
+  value: boolean;
+  isOverridden: boolean;
+}
+
+function PlanFlagValue({ label, value, isOverridden }: PlanFlagValueProps) {
+  return (
+    <span>
+      {label} {value ? "✅" : "❌"}
+      {isOverridden && (
+        <span className="text-warning-500 pl-1 font-bold">(overridden)</span>
+      )}
+    </span>
+  );
+}
+
+interface PlanLimitationsTableProps {
+  subscription: SubscriptionType;
+  planLimitOverride: PlanLimitOverride | null;
+}
+
 export function PlanLimitationsTable({
   subscription,
-}: {
-  subscription: SubscriptionType;
-}) {
+  planLimitOverride,
+}: PlanLimitationsTableProps) {
   const activePlan = subscription.plan;
 
   return (
     <div className="flex flex-col">
       <div className="flex justify-between gap-3">
-        <div className="border-material-200 flex flex-grow flex-col rounded-lg border p-4 pb-2">
+        <div className="flex flex-grow flex-col rounded-lg border p-4 pb-2">
           <h2 className="text-md pb-4 font-bold">Plan limitations</h2>
           <PokeTable>
             <PokeTableBody>
@@ -464,10 +479,16 @@ export function PlanLimitationsTable({
               <PokeTableRow>
                 <PokeTableCell>SSO/SCIM features</PokeTableCell>
                 <PokeTableCell>
-                  {activePlan.limits.users.isSSOAllowed ? "SSO ✅" : "SSO ❌"}
-                  {activePlan.limits.users.isSCIMAllowed
-                    ? " SCIM ✅"
-                    : " SCIM ❌"}
+                  <PlanFlagValue
+                    label="SSO"
+                    value={activePlan.limits.users.isSSOAllowed}
+                    isOverridden={planLimitOverride?.isSSOAllowed != null}
+                  />{" "}
+                  <PlanFlagValue
+                    label="SCIM"
+                    value={activePlan.limits.users.isSCIMAllowed}
+                    isOverridden={planLimitOverride?.isSCIMAllowed != null}
+                  />
                 </PokeTableCell>
               </PokeTableRow>
               <PokeTableRow>
@@ -505,18 +526,48 @@ export function PlanLimitationsTable({
               <PokeTableRow>
                 <PokeTableCell>Max number of users</PokeTableCell>
                 <PokeTableCell>
-                  {activePlan.limits.users.maxUsers === -1
-                    ? "unlimited"
-                    : activePlan.limits.users.maxUsers}
+                  <PlanLimitValue
+                    value={activePlan.limits.users.maxUsers}
+                    isOverridden={
+                      planLimitOverride?.maxUsersInWorkspace != null
+                    }
+                  />
+                </PokeTableCell>
+              </PokeTableRow>
+
+              <PokeTableRow>
+                <PokeTableCell>Max number of free seats</PokeTableCell>
+                <PokeTableCell>
+                  <PlanLimitValue
+                    value={activePlan.limits.users.maxFreeUsers}
+                    isOverridden={
+                      planLimitOverride?.maxFreeUsersInWorkspace != null
+                    }
+                  />
+                </PokeTableCell>
+              </PokeTableRow>
+
+              <PokeTableRow>
+                <PokeTableCell>Max number of lifetime free seats</PokeTableCell>
+                <PokeTableCell>
+                  <PlanLimitValue
+                    value={activePlan.limits.users.maxLifetimeFreeUsers}
+                    isOverridden={
+                      planLimitOverride?.maxLifetimeFreeUsersInWorkspace != null
+                    }
+                  />
                 </PokeTableCell>
               </PokeTableRow>
 
               <PokeTableRow>
                 <PokeTableCell>Max number of spaces</PokeTableCell>
                 <PokeTableCell>
-                  {activePlan.limits.vaults.maxVaults === -1
-                    ? "unlimited"
-                    : activePlan.limits.vaults.maxVaults}
+                  <PlanLimitValue
+                    value={activePlan.limits.vaults.maxVaults}
+                    isOverridden={
+                      planLimitOverride?.maxVaultsInWorkspace != null
+                    }
+                  />
                 </PokeTableCell>
               </PokeTableRow>
 
@@ -546,21 +597,37 @@ export function PlanLimitationsTable({
               </PokeTableRow>
 
               <PokeTableRow>
-                <PokeTableCell>Is Opus enabled?</PokeTableCell>
                 <PokeTableCell>
-                  {isUdayCompanyPlan(activePlan.code) ||
-                  isEnterprisePlanPrefix(activePlan.code)
-                    ? "✅"
-                    : "❌"}
+                  Has advanced model access (Opus...)
+                </PokeTableCell>
+                <PokeTableCell>
+                  {activePlan.hasAdvancedModelAccess ? "✅" : "❌"}
                 </PokeTableCell>
               </PokeTableRow>
 
               <PokeTableRow>
                 <PokeTableCell>Max number of data sources</PokeTableCell>
                 <PokeTableCell>
-                  {activePlan.limits.dataSources.count === -1
-                    ? "unlimited"
-                    : activePlan.limits.dataSources.count}
+                  <PlanLimitValue
+                    value={activePlan.limits.dataSources.count}
+                    isOverridden={
+                      planLimitOverride?.maxDataSourcesCount != null
+                    }
+                  />
+                </PokeTableCell>
+              </PokeTableRow>
+
+              <PokeTableRow>
+                <PokeTableCell>
+                  Max number of connections (user-added connectors)
+                </PokeTableCell>
+                <PokeTableCell>
+                  <PlanLimitValue
+                    value={activePlan.limits.connections.count}
+                    isOverridden={
+                      planLimitOverride?.maxConnectionsCount != null
+                    }
+                  />
                 </PokeTableCell>
               </PokeTableRow>
 

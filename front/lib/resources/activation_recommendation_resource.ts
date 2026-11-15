@@ -1,15 +1,15 @@
 import type { Authenticator } from "@app/lib/auth";
-import {
-  ActivationRecommendationModel,
-  type ActivationRecommendationStatus,
-} from "@app/lib/models/activation/activation_recommendation";
+import type { ActivationRecommendationStatus } from "@app/lib/models/activation/activation_recommendation";
+import { ActivationRecommendationModel } from "@app/lib/models/activation/activation_recommendation";
 import { ConversationModel } from "@app/lib/models/agent/conversation";
+import type { ActivationPodResource } from "@app/lib/resources/activation_pod_resource";
 import { BaseResource } from "@app/lib/resources/base_resource";
 import type { ReadonlyAttributesType } from "@app/lib/resources/storage/types";
 import { getResourceIdFromSId, makeSId } from "@app/lib/resources/string_ids";
 import type { ModelId } from "@app/types/shared/model_id";
 import type { Result } from "@app/types/shared/result";
 import { Err, Ok } from "@app/types/shared/result";
+import { normalizeError } from "@app/types/shared/utils/error_utils";
 import type {
   Attributes,
   CreationAttributes,
@@ -19,10 +19,8 @@ import type {
 } from "sequelize";
 import { Op } from "sequelize";
 
-// eslint-disable-next-line @typescript-eslint/no-unsafe-declaration-merging
 export interface ActivationRecommendationResource
   extends ReadonlyAttributesType<ActivationRecommendationModel> {}
-// eslint-disable-next-line @typescript-eslint/no-unsafe-declaration-merging
 export class ActivationRecommendationResource extends BaseResource<ActivationRecommendationModel> {
   static model: ModelStatic<ActivationRecommendationModel> =
     ActivationRecommendationModel;
@@ -60,7 +58,12 @@ export class ActivationRecommendationResource extends BaseResource<ActivationRec
       Partial<
         Pick<
           CreationAttributes<ActivationRecommendationModel>,
-          "activationPodId"
+          | "activationPodId"
+          | "body"
+          | "steps"
+          | "ctaLabel"
+          | "sourceIcon"
+          | "sourceLabel"
         >
       >
   ): Promise<ActivationRecommendationResource> {
@@ -75,6 +78,11 @@ export class ActivationRecommendationResource extends BaseResource<ActivationRec
       content: blob.content,
       conversationId: blob.conversationId ?? null,
       activationPodId: blob.activationPodId ?? null,
+      body: blob.body ?? null,
+      steps: blob.steps ?? null,
+      ctaLabel: blob.ctaLabel ?? null,
+      sourceIcon: blob.sourceIcon ?? null,
+      sourceLabel: blob.sourceLabel ?? null,
     });
 
     return new this(this.model, rec.get());
@@ -109,7 +117,7 @@ export class ActivationRecommendationResource extends BaseResource<ActivationRec
   // on the rendered conversation messages.
   static async fetchByConversationSId(
     auth: Authenticator,
-    conversationSId: string
+    conversationId: string
   ): Promise<ActivationRecommendationResource[]> {
     const recs = await this.model.findAll({
       where: {
@@ -120,7 +128,7 @@ export class ActivationRecommendationResource extends BaseResource<ActivationRec
           model: ConversationModel,
           attributes: [],
           required: true,
-          where: { sId: conversationSId },
+          where: { sId: conversationId },
         },
       ],
       order: [["createdAt", "DESC"]],
@@ -131,12 +139,33 @@ export class ActivationRecommendationResource extends BaseResource<ActivationRec
 
   static async fetchByUser(
     auth: Authenticator,
-    { limit = 100 }: { limit?: number } = {}
+    {
+      limit = 100,
+      activationPodModelId,
+    }: { limit?: number; activationPodModelId?: number } = {}
   ): Promise<ActivationRecommendationResource[]> {
     const user = auth.getNonNullableUser();
     const recs = await this.model.findAll({
       where: {
         userId: user.id,
+        workspaceId: auth.getNonNullableWorkspace().id,
+        ...(activationPodModelId
+          ? { activationPodId: activationPodModelId }
+          : {}),
+      },
+      order: [["createdAt", "DESC"]],
+      limit,
+    });
+
+    return recs.map((rec) => new this(this.model, rec.get()));
+  }
+
+  static async listByWorkspace(
+    auth: Authenticator,
+    { limit = 100 }: { limit?: number } = {}
+  ): Promise<ActivationRecommendationResource[]> {
+    const recs = await this.model.findAll({
+      where: {
         workspaceId: auth.getNonNullableWorkspace().id,
       },
       order: [["createdAt", "DESC"]],
@@ -146,25 +175,33 @@ export class ActivationRecommendationResource extends BaseResource<ActivationRec
     return recs.map((rec) => new this(this.model, rec.get()));
   }
 
-  static async listSuggestedByUser(
+  static async listByUserAndStatus(
     auth: Authenticator,
     {
+      status,
       limit = 5,
       sinceDaysAgo,
       spaceModelId,
-    }: { limit?: number; sinceDaysAgo?: number; spaceModelId?: ModelId } = {}
+      activationPodModelId,
+    }: {
+      status: ActivationRecommendationStatus;
+      limit?: number;
+      sinceDaysAgo?: number;
+      spaceModelId?: ModelId;
+      activationPodModelId?: ModelId;
+    }
   ): Promise<
     {
       resource: ActivationRecommendationResource;
-      conversationSId: string | null;
+      conversationId: string | null;
     }[]
   > {
-    const user = auth.getNonNullableUser();
-
     const where: WhereOptions<ActivationRecommendationModel> = {
-      userId: user.id,
       workspaceId: auth.getNonNullableWorkspace().id,
-      status: "suggested",
+      status,
+      ...(activationPodModelId !== undefined
+        ? { activationPodId: activationPodModelId }
+        : { userId: auth.getNonNullableUser().id }),
     };
 
     if (sinceDaysAgo !== undefined) {
@@ -190,25 +227,36 @@ export class ActivationRecommendationResource extends BaseResource<ActivationRec
 
     return recs.map((rec) => ({
       resource: new this(this.model, rec.get()),
-      conversationSId: rec.conversation?.sId ?? null,
+      conversationId: rec.conversation?.sId ?? null,
     }));
   }
 
-  // Detaches all recommendations from a Pod being deleted. Recommendations
-  // are owned by the user, not the pod, so they are kept and only unlinked.
-  static async detachActivationPod(
+  // Deletes everything tied to a Pod's activation record before the record
+  // itself is deleted: its recommendations, and its dedicated activation
+  // trigger. The FK from activation_recommendations to activation_pods is
+  // `onDelete: "RESTRICT"`, so the recommendations must go first or deleting
+  // the activation pod record fails. The trigger only exists to nudge this
+  // Pod's user, so — unlike other triggers scoped to the Pod's space, which
+  // are merely detached and kept running elsewhere — it must be actually
+  // deleted, not just unlinked.
+  static async deleteAllForActivationPod(
     auth: Authenticator,
-    activationPodId: ModelId
+    activationPod: ActivationPodResource
   ): Promise<void> {
-    await this.model.update(
-      { activationPodId: null },
-      {
-        where: {
-          workspaceId: auth.getNonNullableWorkspace().id,
-          activationPodId,
-        },
-      }
-    );
+    await this.model.destroy({
+      where: {
+        workspaceId: auth.getNonNullableWorkspace().id,
+        activationPodId: activationPod.id,
+      },
+    });
+  }
+
+  static async deleteAllForWorkspace(auth: Authenticator): Promise<undefined> {
+    await this.model.destroy({
+      where: {
+        workspaceId: auth.getNonNullableWorkspace().id,
+      },
+    });
   }
 
   async updateFields(fields: {
@@ -247,7 +295,7 @@ export class ActivationRecommendationResource extends BaseResource<ActivationRec
       });
       return new Ok(undefined);
     } catch (err) {
-      return new Err(err instanceof Error ? err : new Error(String(err)));
+      return new Err(normalizeError(err));
     }
   }
 
@@ -257,6 +305,11 @@ export class ActivationRecommendationResource extends BaseResource<ActivationRec
       status: this.status,
       title: this.title,
       content: this.content,
+      body: this.body,
+      steps: this.steps,
+      ctaLabel: this.ctaLabel,
+      sourceIcon: this.sourceIcon,
+      sourceLabel: this.sourceLabel,
       createdAt: this.createdAt,
     };
   }

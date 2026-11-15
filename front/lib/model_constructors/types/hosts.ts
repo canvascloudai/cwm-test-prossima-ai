@@ -15,7 +15,7 @@ export const ZAI_HOST = "z_ai" as const;
 // not a lab of its own — same pattern as Fireworks hosting DeepSeek-lab models.
 export const LITELLM_HOST = "litellm" as const;
 
-const HOSTS = [
+export const HOSTS = [
   OPENAI_RESPONSES_HOST,
   ANTHROPIC_HOST,
   GOOGLE_AI_STUDIO_HOST,

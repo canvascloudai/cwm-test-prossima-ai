@@ -17,6 +17,7 @@ import {
   isRichUserMention,
 } from "@app/types/assistant/mentions";
 import type { WorkspaceType } from "@app/types/user";
+import { useLingui } from "@lingui/react/macro";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -31,6 +32,7 @@ interface MentionDropdownProps {
   mention: RichMention;
   owner: WorkspaceType;
   children: React.ReactNode;
+  onSeeAgentDetails?: () => void;
 }
 
 /**
@@ -42,7 +44,8 @@ interface MentionDropdownProps {
 export const MentionDropdown = React.forwardRef<
   HTMLDivElement,
   MentionDropdownProps
->(({ mention, owner, children }, ref) => {
+>(({ mention, owner, children, onSeeAgentDetails }, ref) => {
+  const { t } = useLingui();
   const router = useAppRouter();
   const clientType = useClientType();
   const { onOpenChange: onOpenChangeAgentModal } = useURLSheet("agentDetails");
@@ -60,9 +63,15 @@ export const MentionDropdown = React.forwardRef<
     };
 
     const handleAgentSeeDetails = () => {
+      if (onSeeAgentDetails) {
+        onSeeAgentDetails();
+        return;
+      }
       onOpenChangeAgentModal(true);
       setQueryParam(router, "agentDetails", mention.id);
     };
+
+    const agentName = mention.label;
 
     return (
       <DropdownMenu>
@@ -73,13 +82,13 @@ export const MentionDropdown = React.forwardRef<
           <DropdownMenuItem
             onClick={handleAgentStartConversation}
             icon={MessagePlusCircle}
-            label={`New conversation with @${mention.label}`}
+            label={t`New conversation with ${agentName}`}
           />
           {clientType !== "extension" && (
             <DropdownMenuItem
               onClick={handleAgentSeeDetails}
               icon={Eye}
-              label={`About @${mention.label}`}
+              label={t`About ${agentName}`}
             />
           )}
         </DropdownMenuContent>

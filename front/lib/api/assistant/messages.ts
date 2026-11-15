@@ -1,6 +1,8 @@
+import { AGENT_DELEGATION_SERVER_NAME } from "@app/lib/api/actions/servers/agent_delegation/metadata";
+import { RUN_AGENT_SERVER_NAME } from "@app/lib/api/actions/servers/run_agent/metadata";
 import { renderAgentMessageContentView } from "@app/lib/api/assistant/activity_steps";
 import { getLightAgentMessageFromAgentMessage } from "@app/lib/api/assistant/citations";
-import { getAgentConfigurations } from "@app/lib/api/assistant/configuration/agent";
+import { fetchCheckpointAgentMessageContentHydration } from "@app/lib/api/assistant/conversation_rendering/checkpoint_message_hydration";
 import {
   resolvedModelFromAgentMessageRow,
   resolvedModelFromUserMessageRow,
@@ -8,14 +10,16 @@ import {
 import { getMessagesReactions } from "@app/lib/api/assistant/reaction";
 import type { Authenticator } from "@app/lib/auth";
 import {
-  MentionModel,
   MessageModel,
   UserMessageModel,
 } from "@app/lib/models/agent/conversation";
 import { AgentMCPActionResource } from "@app/lib/resources/agent_mcp_action_resource";
+import { AgentResource } from "@app/lib/resources/agent_resource";
+import { toLightAgentConfigurations } from "@app/lib/resources/agent_resource_serialization";
 import { AgentStepContentResource } from "@app/lib/resources/agent_step_content_resource";
 import { ContentFragmentResource } from "@app/lib/resources/content_fragment_resource";
 import { ConversationResource } from "@app/lib/resources/conversation_resource";
+import { MentionResource } from "@app/lib/resources/mention_resource";
 import { UserResource } from "@app/lib/resources/user_resource";
 import { concurrentExecutor } from "@app/lib/utils/async_utils";
 import logger from "@app/logger/logger";
@@ -38,6 +42,7 @@ import {
   isCompactionMessageType,
   isUserMessageType,
 } from "@app/types/assistant/conversation";
+import type { RichAgentMentionCandidate } from "@app/types/assistant/mentions";
 import {
   toMentionType,
   toRichAgentMentionType,
@@ -55,6 +60,25 @@ import assert from "assert";
 import type { Transaction } from "sequelize";
 import { Op } from "sequelize";
 
+function isNestedAgentAction(
+  action: Pick<AgentMCPActionWithOutputType, "internalMCPServerName">
+): boolean {
+  return (
+    action.internalMCPServerName === RUN_AGENT_SERVER_NAME ||
+    action.internalMCPServerName === AGENT_DELEGATION_SERVER_NAME
+  );
+}
+
+/**
+ * @cc [owner:frankaloia,label:product] completion-duration-excludes-idle-wait
+ * Completion duration is `completedTs - created` minus idle wait. Idle wait is
+ * time during which an ordinary tool is waiting to execute (between `createdAt`
+ * and `updatedAt - executionDurationMs`) AND no nested agent is running. Nested
+ * agents (`run_agent`, `agent_delegation`) count their full `createdAt`→`updatedAt`
+ * span as productive; their `executionDurationMs` (last attempt only) MUST NOT be
+ * treated as wait, and ordinary-tool wait overlapping their span runs in parallel
+ * to the child so it MUST NOT be subtracted.
+ */
 export function getCompletionDuration(
   created: number,
   completedTs: number | null,
@@ -64,71 +88,69 @@ export function getCompletionDuration(
     return null;
   }
 
-  // Assumption: Each action has two phases: wait period, then execution period
-  // Action timeline: [createdAt] ----wait---- [executionStart] ----execute---- [updatedAt]
-  // Where executionStart = updatedAt - executionDurationMs
+  // Ordinary tools: [createdAt] ----wait---- [executionStart] ----execute---- [updatedAt]
+  // Nested agents:  [createdAt] ----------------child work---------------- [updatedAt]
   //
-  // Message timeline: [created] ---blank---[action 1] --- blank --- [action 2] --- blank --- [completedTs]
+  // Sweep the wait/busy boundaries once: a slice of time is idle (subtracted)
+  // only while at least one ordinary tool is waiting and no nested agent is busy.
+  const boundaries: Array<{ t: number; waitDelta: number; busyDelta: number }> =
+    [];
+  for (const action of actions) {
+    if (isNestedAgentAction(action)) {
+      if (action.updatedAt > action.createdAt) {
+        boundaries.push({ t: action.createdAt, waitDelta: 0, busyDelta: 1 });
+        boundaries.push({ t: action.updatedAt, waitDelta: 0, busyDelta: -1 });
+      }
+      continue;
+    }
+    if (action.executionDurationMs === null) {
+      continue;
+    }
+    const executionStart = action.updatedAt - action.executionDurationMs;
+    if (executionStart > action.createdAt) {
+      boundaries.push({ t: action.createdAt, waitDelta: 1, busyDelta: 0 });
+      boundaries.push({ t: executionStart, waitDelta: -1, busyDelta: 0 });
+    }
+  }
 
-  const waitRanges: Array<{ start: number; end: number }> = actions
-    .filter((a) => a.executionDurationMs !== null)
-    .map((a) => ({
-      start: a.createdAt,
-      end: a.updatedAt - a.executionDurationMs!,
-    }))
-    .filter((r) => r.end > r.start) // Filter out actions with no wait time
-    .sort((a, b) => a.start - b.start);
-
-  if (waitRanges.length === 0) {
+  if (boundaries.length === 0) {
     return completedTs - created;
   }
 
-  // Merge overlapping wait periods
-  const mergedWaitRanges: Array<{ start: number; end: number }> = [];
-  let currentRange = waitRanges[0];
+  boundaries.sort((a, b) => a.t - b.t);
 
-  for (let i = 1; i < waitRanges.length; i++) {
-    const range = waitRanges[i];
-    if (range.start <= currentRange.end) {
-      // Overlapping or adjacent - merge by extending the end
-      currentRange = {
-        start: currentRange.start,
-        end: Math.max(currentRange.end, range.end),
-      };
-    } else {
-      // Non-overlapping - save current and start new range
-      mergedWaitRanges.push(currentRange);
-      currentRange = range;
+  let waitCount = 0;
+  let busyCount = 0;
+  let idleWaitMs = 0;
+  let prevT = boundaries[0].t;
+  for (const boundary of boundaries) {
+    if (boundary.t > prevT && waitCount > 0 && busyCount === 0) {
+      idleWaitMs += boundary.t - prevT;
     }
+    waitCount += boundary.waitDelta;
+    busyCount += boundary.busyDelta;
+    prevT = boundary.t;
   }
-  mergedWaitRanges.push(currentRange);
 
-  // Calculate total wait time
-  const totalWaitTimeMs = mergedWaitRanges.reduce(
-    (sum, range) => sum + (range.end - range.start),
-    0
-  );
-
-  return completedTs - created - totalWaitTimeMs;
+  return completedTs - created - idleWaitMs;
 }
 
 export function getRichMentionsWithStatusForMessage(
   messageId: ModelId,
-  mentionRows: MentionModel[],
+  mentionRows: MentionResource[],
   usersById: Map<ModelId, UserType>,
-  agentConfigurationsById: Map<string, LightAgentConfigurationType>
+  agentsById: Map<string, RichAgentMentionCandidate>
 ): RichMentionWithStatus[] {
   return removeNulls(
     mentionRows
       .filter((m) => m.messageId === messageId)
       .map((m) => {
         if (m.agentConfigurationId) {
-          const agentConfiguration = agentConfigurationsById.get(
-            m.agentConfigurationId
-          );
-          if (agentConfiguration) {
+          const agent = agentsById.get(m.agentConfigurationId);
+          if (agent) {
             return {
-              ...toRichAgentMentionType(agentConfiguration),
+              ...toRichAgentMentionType(agent),
+              userFavorite: false,
               status: m.status,
               dismissed: m.dismissed ?? false,
             };
@@ -201,7 +223,7 @@ function renderUserMessage(
     visibility: message.visibility,
     version: message.version,
     rank: message.rank,
-    branchId: message.getBranchId(),
+    branchId: null,
     created: message.createdAt.getTime(),
     user: linkedUser ?? null,
     content: userMessage.content,
@@ -231,7 +253,7 @@ function renderUserMessage(
 async function batchRenderUserMessages(
   auth: Authenticator,
   messages: MessageModel[],
-  mentionsByMessageId?: Map<ModelId, MentionModel[]>
+  mentionsByMessageId?: Map<ModelId, MentionResource[]>
 ): Promise<UserMessageType[]> {
   const userMessages = messages.filter(
     (m) => m.userMessage !== null && m.userMessage !== undefined
@@ -243,11 +265,8 @@ async function batchRenderUserMessages(
 
   const mentionRows = mentionsByMessageId
     ? userMessages.flatMap((m) => mentionsByMessageId.get(m.id) ?? [])
-    : await MentionModel.findAll({
-        where: {
-          workspaceId: auth.getNonNullableWorkspace().id,
-          messageId: userMessages.map((message) => message.id),
-        },
+    : await MentionResource.listByMessageModelIds(auth, {
+        messageModelIds: userMessages.map((message) => message.id),
       });
 
   const userIds = [
@@ -267,17 +286,14 @@ async function batchRenderUserMessages(
 
   const users =
     userIds.length > 0 ? await UserResource.fetchByModelIds(userIds) : [];
-  const agentConfigurations =
+  // Skip permission filtering: we are rendering the mentions of a conversation the user already has
+  // access to. We want to keep displaying the agents that were mentioned historically even if the
+  // user has since lost access to the space that hosts them, otherwise those past messages would
+  // render without their agent metadata.
+  const mentionedAgents =
     agentConfigurationIds.length > 0
-      ? await getAgentConfigurations(auth, {
-          agentIds: agentConfigurationIds,
-          variant: "extra_light",
-          // Skip permission filtering: we are rendering the mentions of a
-          // conversation the user already has access to. We want to keep
-          // displaying the agents that were mentioned historically even if the
-          // user has since lost access to the space that hosts them, otherwise
-          // those past messages would render without their agent metadata.
-          dangerouslySkipPermissionFiltering: true,
+      ? await AgentResource.fetchByIds(auth, agentConfigurationIds, {
+          dangerouslySkipFetchCheck: true,
         })
       : [];
   const reactionsByMessageId = await getMessagesReactions(auth, {
@@ -285,8 +301,8 @@ async function batchRenderUserMessages(
   });
 
   const usersById = new Map(users.map((u) => [u.id, u.toJSON()]));
-  const agentConfigurationsById = new Map(
-    agentConfigurations.map((a) => [a.sId, a])
+  const mentionedAgentsById = new Map(
+    mentionedAgents.map((agent) => [agent.sId, agent])
   );
 
   return userMessages.map((message) => {
@@ -301,7 +317,7 @@ async function batchRenderUserMessages(
       message.id,
       mentionRows,
       usersById,
-      agentConfigurationsById
+      mentionedAgentsById
     );
 
     return {
@@ -314,6 +330,62 @@ async function batchRenderUserMessages(
 }
 
 type RenderedAgentMessage = AgentMessageType | LightAgentMessageType;
+
+type AgentMessageContentHydration = {
+  stepContents: AgentStepContentResource[];
+  actionsWithOutputContent: AgentMCPActionResource[];
+  actionsWithoutOutputContent: AgentMCPActionResource[];
+};
+
+type FetchAgentMessageContentHydration = (
+  agentMessageModelIds: ModelId[]
+) => Promise<AgentMessageContentHydration>;
+
+async function fetchFullAgentMessageContentHydration(
+  auth: Authenticator,
+  {
+    agentMessageModelIds,
+    messagesWithToolOutputContent,
+    textContentOnly,
+    viewType,
+  }: {
+    agentMessageModelIds: ModelId[];
+    messagesWithToolOutputContent: Set<ModelId> | null;
+    textContentOnly: boolean;
+    viewType: RenderMessageVariant;
+  }
+): Promise<AgentMessageContentHydration> {
+  const stepContents = await AgentStepContentResource.fetchByAgentMessages(
+    auth,
+    {
+      agentMessageIds: agentMessageModelIds,
+      textContentOnly,
+    }
+  );
+  const actions = await AgentMCPActionResource.fetchByStepContents(auth, {
+    stepContents,
+  });
+  const actionsWithOutputContent: AgentMCPActionResource[] = [];
+  const actionsWithoutOutputContent: AgentMCPActionResource[] = [];
+
+  for (const action of actions) {
+    if (
+      viewType === "light" ||
+      (messagesWithToolOutputContent &&
+        !messagesWithToolOutputContent.has(action.agentMessageId))
+    ) {
+      actionsWithoutOutputContent.push(action);
+    } else {
+      actionsWithOutputContent.push(action);
+    }
+  }
+
+  return {
+    stepContents,
+    actionsWithOutputContent,
+    actionsWithoutOutputContent,
+  };
+}
 
 /**
  * Render user messages without mentions or reactions.
@@ -356,8 +428,72 @@ export async function batchRenderAgentMessages<V extends RenderMessageVariant>(
   messages: MessageModel[],
   viewType: V,
   messagesWithToolOutputContent: Set<ModelId> | null = null,
-  mentionsByMessageId: Map<ModelId, MentionModel[]>,
+  mentionsByMessageId: Map<ModelId, MentionResource[]>,
   textContentOnly: boolean = false
+): Promise<
+  Result<
+    V extends "full" ? AgentMessageType[] : LightAgentMessageType[],
+    ConversationError
+  >
+> {
+  return batchRenderAgentMessagesWithContentHydration(
+    auth,
+    messages,
+    viewType,
+    mentionsByMessageId,
+    (agentMessageModelIds) =>
+      fetchFullAgentMessageContentHydration(auth, {
+        agentMessageModelIds,
+        messagesWithToolOutputContent,
+        textContentOnly,
+        viewType,
+      })
+  );
+}
+
+async function renderAgentMessageForCheckpoint(
+  auth: Authenticator,
+  message: MessageModel,
+  mentionsByMessageId: Map<ModelId, MentionResource[]>,
+  {
+    agentMessageModelId,
+    targetStep,
+  }: {
+    agentMessageModelId: ModelId;
+    targetStep: number;
+  }
+): Promise<Result<AgentMessageType, ConversationError>> {
+  const result = await batchRenderAgentMessagesWithContentHydration(
+    auth,
+    [message],
+    "full",
+    mentionsByMessageId,
+    () =>
+      fetchCheckpointAgentMessageContentHydration(auth, {
+        agentMessageModelId,
+        targetStep,
+      })
+  );
+  if (result.isErr()) {
+    return result;
+  }
+
+  const renderedMessage = result.value[0];
+  if (!renderedMessage) {
+    return new Err(new ConversationError("message_not_found"));
+  }
+
+  return new Ok(renderedMessage);
+}
+
+async function batchRenderAgentMessagesWithContentHydration<
+  V extends RenderMessageVariant,
+>(
+  auth: Authenticator,
+  messages: MessageModel[],
+  viewType: V,
+  mentionsByMessageId: Map<ModelId, MentionResource[]>,
+  fetchContentHydration: FetchAgentMessageContentHydration
 ): Promise<
   Result<
     V extends "full" ? AgentMessageType[] : LightAgentMessageType[],
@@ -374,7 +510,7 @@ export async function batchRenderAgentMessages<V extends RenderMessageVariant>(
     );
   }
 
-  const agentMessageIds = removeNulls(
+  const agentMessageModelIds = removeNulls(
     agentMessages.map((m) => m.agentMessageId ?? null)
   );
 
@@ -399,105 +535,85 @@ export async function batchRenderAgentMessages<V extends RenderMessageVariant>(
     }, new Set<string>()),
   ];
 
-  const userAndAgentConfigurationTasks: Array<
-    () => Promise<UserResource[] | LightAgentConfigurationType[]>
+  const userAndAgentTasks: Array<
+    () => Promise<UserResource[] | AgentResource[]>
   > = [
     async () =>
       userIds.length > 0 ? UserResource.fetchByModelIds(userIds) : [],
     async () =>
       agentConfigurationIds.length > 0
-        ? getAgentConfigurations(auth, {
-            agentIds: [...agentConfigurationIds],
-            variant: "extra_light",
-            // Skip permission filtering: we are rendering the agents that
-            // produced (or were mentioned in) messages of a conversation the
-            // user already has access to. We want to keep displaying these
-            // agents even if the user has since lost access to the space that
-            // hosts them, otherwise those past messages would render without
-            // their agent metadata.
-            dangerouslySkipPermissionFiltering: true,
+        ? // Skip permission filtering: we are rendering the agents that produced (or were mentioned
+          // in) messages of a conversation the user already has access to. We want to keep
+          // displaying these agents even if the user has since lost access to the space that hosts
+          // them, otherwise those past messages would render without their agent metadata.
+          AgentResource.fetchByIds(auth, agentConfigurationIds, {
+            dangerouslySkipFetchCheck: true,
           })
         : [],
   ];
 
-  const [users, agentConfigurations] = (await concurrentExecutor(
-    userAndAgentConfigurationTasks,
-    (task): Promise<UserResource[] | LightAgentConfigurationType[]> => task(),
+  const [users, agents] = (await concurrentExecutor(
+    userAndAgentTasks,
+    (task): Promise<UserResource[] | AgentResource[]> => task(),
     { concurrency: 2 }
-  )) as [UserResource[], LightAgentConfigurationType[]];
+  )) as [UserResource[], AgentResource[]];
 
   const usersById = new Map(users.map((u) => [u.id, u.toJSON()]));
+  const agentsById = new Map(agents.map((agent) => [agent.sId, agent]));
+
+  // Only the agents that produced a message carry their configuration on it: the mentioned ones
+  // only need their mention fields, read from the resource.
+  const producingAgentIds = new Set(
+    removeNulls(agentMessages.map((m) => m.agentMessage?.agentConfigurationId))
+  );
   const agentConfigurationsById = new Map(
-    agentConfigurations.map((a) => [a.sId, a])
+    (
+      await toLightAgentConfigurations(
+        auth,
+        agents.filter((agent) => producingAgentIds.has(agent.sId)),
+        { withFavorites: false, withTags: false }
+      )
+    ).map((configuration) => [configuration.sId, configuration])
   );
 
-  const stepContentAndReactionTasks: Array<
+  const contentHydrationAndReactionTasks: Array<
     () => Promise<
-      AgentStepContentResource[] | Record<ModelId, MessageReactionType[]>
+      AgentMessageContentHydration | Record<ModelId, MessageReactionType[]>
     >
   > = [
-    async () =>
-      AgentStepContentResource.fetchByAgentMessages(auth, {
-        agentMessageIds,
-        latestVersionsOnly: true,
-        textContentOnly,
-      }),
+    async () => fetchContentHydration(agentMessageModelIds),
     async () =>
       getMessagesReactions(auth, {
         messageIds: agentMessages.map((m) => m.id),
       }),
   ];
 
-  const [stepContents, reactionsByMessageId] = (await concurrentExecutor(
-    stepContentAndReactionTasks,
+  const [contentHydration, reactionsByMessageId] = (await concurrentExecutor(
+    contentHydrationAndReactionTasks,
     (
       task
     ): Promise<
-      AgentStepContentResource[] | Record<ModelId, MessageReactionType[]>
+      AgentMessageContentHydration | Record<ModelId, MessageReactionType[]>
     > => task(),
     { concurrency: 2 }
-  )) as [AgentStepContentResource[], Record<ModelId, MessageReactionType[]>];
+  )) as [AgentMessageContentHydration, Record<ModelId, MessageReactionType[]>];
 
-  if (!agentConfigurations) {
-    return new Err(
-      new ConversationError("conversation_with_unavailable_agent")
-    );
-  }
-
-  const allAgentMCPActions = await AgentMCPActionResource.fetchByStepContents(
-    auth,
-    {
-      stepContents,
-    }
-  );
-
-  let agentMCPActionsWithContent: AgentMCPActionResource[] = [];
-  let agentMCPActionsWithoutContent: AgentMCPActionResource[] = [];
-
-  for (const action of allAgentMCPActions) {
-    // Light messages always exclude tool output content for all actions.
-    // Otherwise, for full messages, we only include content for the actions that are in the optional outputItemContentOnlyForMessageIds.
-    if (
-      viewType === "light" ||
-      (messagesWithToolOutputContent &&
-        !messagesWithToolOutputContent.has(action.agentMessageId))
-    ) {
-      agentMCPActionsWithoutContent.push(action);
-    } else {
-      agentMCPActionsWithContent.push(action);
-    }
-  }
+  const {
+    actionsWithOutputContent,
+    actionsWithoutOutputContent,
+    stepContents,
+  } = contentHydration;
 
   const [actionsWithOutputs, actionsWithoutOutputs] = await concurrentExecutor(
     [
       async () =>
         AgentMCPActionResource.enrichActionsWithOutputItems(auth, {
-          actions: agentMCPActionsWithContent,
+          actions: actionsWithOutputContent,
           ignoreContent: false,
         }),
       async () =>
         AgentMCPActionResource.enrichActionsWithOutputItems(auth, {
-          actions: agentMCPActionsWithoutContent,
+          actions: actionsWithoutOutputContent,
           ignoreContent: true,
         }),
     ],
@@ -534,10 +650,9 @@ export async function batchRenderAgentMessages<V extends RenderMessageVariant>(
   // Create maps for efficient lookups
   const messagesById = new Map(messages.map((m) => [m.id, m]));
   const allMessagesById = new Map(messagesById);
-  const handoverOriginMessagesBySId = new Map<
-    string,
-    Pick<MessageModel, "sId">
-  >(messages.map((m) => [m.sId, m]));
+  const handoverOriginMessagesById = new Map<string, Pick<MessageModel, "sId">>(
+    messages.map((m) => [m.sId, m])
+  );
   const missingParentIds = [
     ...new Set(
       removeNulls(
@@ -587,7 +702,7 @@ export async function batchRenderAgentMessages<V extends RenderMessageVariant>(
     if (
       parentUserMessage?.agenticMessageType === "agent_handover" &&
       parentUserMessage.agenticOriginMessageId &&
-      !handoverOriginMessagesBySId.has(parentUserMessage.agenticOriginMessageId)
+      !handoverOriginMessagesById.has(parentUserMessage.agenticOriginMessageId)
     ) {
       missingHandoverOriginMessageIds.add(
         parentUserMessage.agenticOriginMessageId
@@ -612,7 +727,7 @@ export async function batchRenderAgentMessages<V extends RenderMessageVariant>(
     });
 
     for (const handoverOriginMessage of handoverOriginMessages) {
-      handoverOriginMessagesBySId.set(
+      handoverOriginMessagesById.set(
         handoverOriginMessage.sId,
         handoverOriginMessage
       );
@@ -636,11 +751,11 @@ export async function batchRenderAgentMessages<V extends RenderMessageVariant>(
     renderedMessages.push(
       await renderSingleAgentMessage(message, {
         actionsByAgentMessageId,
-        agentConfigurations,
         agentConfigurationsById,
+        agentsById,
         allMessagesById,
         auth,
-        handoverOriginMessagesBySId,
+        handoverOriginMessagesById,
         mentionsByMessageId,
         reactionsByMessageId,
         stepContentsByMessageId,
@@ -667,12 +782,12 @@ export async function batchRenderAgentMessages<V extends RenderMessageVariant>(
 
 type RenderSingleAgentMessageContext = {
   actionsByAgentMessageId: Record<number, AgentMCPActionWithOutputType[]>;
-  agentConfigurations: LightAgentConfigurationType[];
   agentConfigurationsById: Map<string, LightAgentConfigurationType>;
+  agentsById: Map<string, AgentResource>;
   allMessagesById: Map<ModelId, MessageModel>;
   auth: Authenticator;
-  handoverOriginMessagesBySId: Map<string, Pick<MessageModel, "sId">>;
-  mentionsByMessageId: Map<ModelId, MentionModel[]>;
+  handoverOriginMessagesById: Map<string, Pick<MessageModel, "sId">>;
+  mentionsByMessageId: Map<ModelId, MentionResource[]>;
   reactionsByMessageId: Record<ModelId, MessageReactionType[]>;
   stepContentsByMessageId: Record<string, AgentStepContentResource[]>;
   subAgentCostCredits: number | null;
@@ -684,11 +799,11 @@ async function renderSingleAgentMessage(
   message: MessageModel,
   {
     actionsByAgentMessageId,
-    agentConfigurations,
     agentConfigurationsById,
+    agentsById,
     allMessagesById,
     auth,
-    handoverOriginMessagesBySId,
+    handoverOriginMessagesById,
     mentionsByMessageId,
     reactionsByMessageId,
     stepContentsByMessageId,
@@ -718,7 +833,7 @@ async function renderSingleAgentMessage(
         messageId: message.sId,
         agentMessageId: agentMessage.id,
         agentConfigurationId: agentMessage.agentConfigurationId,
-        agentConfigurations,
+        agentConfigurationIds: [...agentConfigurationsById.keys()],
       },
       "Conversation with unavailable agents"
     );
@@ -787,7 +902,7 @@ async function renderSingleAgentMessage(
     userMessage.agenticOriginMessageId
   ) {
     parentAgentMessage =
-      handoverOriginMessagesBySId.get(userMessage.agenticOriginMessageId) ??
+      handoverOriginMessagesById.get(userMessage.agenticOriginMessageId) ??
       null;
   }
 
@@ -795,7 +910,7 @@ async function renderSingleAgentMessage(
     message.id,
     mentionsByMessageId.get(message.id) ?? [],
     usersById,
-    agentConfigurationsById
+    agentsById
   );
 
   const created = message.createdAt.getTime();
@@ -810,7 +925,7 @@ async function renderSingleAgentMessage(
     visibility: message.visibility,
     version: message.version,
     rank: message.rank,
-    branchId: message.getBranchId(),
+    branchId: null,
     parentMessageId: parentMessage.sId,
     parentAgentMessageId: parentAgentMessage?.sId ?? null,
     status: agentMessage.status,
@@ -826,6 +941,7 @@ async function renderSingleAgentMessage(
     completionDurationMs: getCompletionDuration(created, completedTs, actions),
     reactions: reactionsByMessageId[message.id] ?? [],
     prunedContext: agentMessage.prunedContext ?? false,
+    creditSpendCheckpointStatus: agentMessage.creditSpendCheckpointStatus,
     costCredits: agentMessage.costCredits ?? null,
     // Aggregated only when rendering a single agent message (see
     // batchRenderAgentMessages), so it is `null` for bulk conversation rendering.
@@ -877,7 +993,7 @@ async function batchRenderCompactionMessages(
       visibility: m.visibility,
       version: m.version,
       rank: m.rank,
-      branchId: m.getBranchId(),
+      branchId: null,
       status: compactionMessage.status,
       content: compactionMessage.content,
       ...(compactionMessage.sourceConversationId
@@ -908,27 +1024,7 @@ export async function batchRenderMessages<V extends RenderMessageVariant>(
     ConversationError
   >
 > {
-  const mentionsByMessageId = new Map<ModelId, MentionModel[]>();
-  const mentionableMessageIds = messages
-    .filter((message) => message.userMessage || message.agentMessage)
-    .map((message) => message.id);
-
-  if (mentionableMessageIds.length > 0) {
-    const mentionRows = await MentionModel.findAll({
-      where: {
-        workspaceId: auth.getNonNullableWorkspace().id,
-        messageId: mentionableMessageIds,
-      },
-    });
-
-    for (const mentionRow of mentionRows) {
-      const messageMentions =
-        mentionsByMessageId.get(mentionRow.messageId) ?? [];
-      messageMentions.push(mentionRow);
-      mentionsByMessageId.set(mentionRow.messageId, messageMentions);
-    }
-  }
-
+  const mentionsByMessageId = await fetchMentionsByMessageId(auth, messages);
   const userMessages = await batchRenderUserMessages(
     auth,
     messages,
@@ -1008,6 +1104,97 @@ export async function batchRenderMessages<V extends RenderMessageVariant>(
           ? LightMessageType[]
           : never
   );
+}
+
+export async function renderMessagesForCheckpoint(
+  auth: Authenticator,
+  messages: MessageModel[],
+  {
+    agentMessageId,
+    targetStep,
+    userMessageId,
+  }: {
+    agentMessageId: string;
+    targetStep: number;
+    userMessageId: string;
+  }
+): Promise<
+  Result<
+    { agentMessage: AgentMessageType; userMessage: UserMessageType },
+    ConversationError
+  >
+> {
+  const agentMessage = messages.find(
+    (message) =>
+      message.sId === agentMessageId &&
+      message.agentMessageId !== null &&
+      message.agentMessage !== null &&
+      message.agentMessage !== undefined
+  );
+  if (!agentMessage || agentMessage.agentMessageId === null) {
+    return new Err(new ConversationError("message_not_found"));
+  }
+  const userMessage = messages.find(
+    (message) =>
+      message.sId === userMessageId &&
+      message.userMessage !== null &&
+      message.userMessage !== undefined
+  );
+  if (!userMessage) {
+    return new Err(new ConversationError("message_not_found"));
+  }
+
+  const mentionsByMessageId = await fetchMentionsByMessageId(auth, messages);
+  const userMessages = await batchRenderUserMessages(
+    auth,
+    [userMessage],
+    mentionsByMessageId
+  );
+  const agentMessageResult = await renderAgentMessageForCheckpoint(
+    auth,
+    agentMessage,
+    mentionsByMessageId,
+    { agentMessageModelId: agentMessage.agentMessageId, targetStep }
+  );
+  if (agentMessageResult.isErr()) {
+    return agentMessageResult;
+  }
+
+  const renderedUserMessage = userMessages[0];
+  if (!renderedUserMessage) {
+    return new Err(new ConversationError("message_not_found"));
+  }
+
+  return new Ok({
+    agentMessage: agentMessageResult.value,
+    userMessage: renderedUserMessage,
+  });
+}
+
+async function fetchMentionsByMessageId(
+  auth: Authenticator,
+  messages: MessageModel[]
+): Promise<Map<ModelId, MentionResource[]>> {
+  const mentionsByMessageId = new Map<ModelId, MentionResource[]>();
+  const mentionableMessageIds = messages
+    .filter((message) => message.userMessage || message.agentMessage)
+    .map((message) => message.id);
+
+  if (mentionableMessageIds.length === 0) {
+    return mentionsByMessageId;
+  }
+
+  const mentionRows = await MentionResource.listByMessageModelIds(auth, {
+    messageModelIds: mentionableMessageIds,
+  });
+
+  for (const mentionRow of mentionRows) {
+    const messageMentions = mentionsByMessageId.get(mentionRow.messageId) ?? [];
+    messageMentions.push(mentionRow);
+    mentionsByMessageId.set(mentionRow.messageId, messageMentions);
+  }
+
+  return mentionsByMessageId;
 }
 
 type MessageVariant = "legacy-light" | "light";

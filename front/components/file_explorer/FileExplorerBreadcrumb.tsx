@@ -7,6 +7,7 @@ import {
   getFolderBreadcrumbSegments,
   ROOT_FOLDER_LABEL,
 } from "@app/components/file_explorer/utils";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Breadcrumb,
   BreadcrumbButton,
@@ -53,7 +54,7 @@ function BreadcrumbDropZone({
   );
 }
 
-export interface FileExplorerBreadcrumbProps {
+interface FileExplorerBreadcrumbProps {
   currentFolderPath: string;
   onNavigate: (index: number) => void;
   onMoveFileDrop?: (scopedFilePath: string, parentRelativePath: string) => void;
@@ -64,10 +65,11 @@ export function FileExplorerBreadcrumb({
   onNavigate,
   onMoveFileDrop,
 }: FileExplorerBreadcrumbProps) {
+  const { t } = useLingui();
   const isDragging = useIsFileExplorerDragging();
   const segments = getFolderBreadcrumbSegments(currentFolderPath);
   const allItems = [
-    { label: ROOT_FOLDER_LABEL, path: "" },
+    { label: t(ROOT_FOLDER_LABEL), path: "" },
     ...segments.map((s) => ({ label: s.label, path: s.path })),
   ];
 
@@ -75,7 +77,7 @@ export function FileExplorerBreadcrumb({
     <div className="flex items-center gap-2">
       {currentFolderPath !== "" && isDragging && (
         <span className="animate-in fade-in slide-in-from-left-1 duration-150 text-sm font-medium leading-5 text-foreground">
-          Move to…
+          <Trans>Move to…</Trans>
         </span>
       )}
       <Breadcrumb>

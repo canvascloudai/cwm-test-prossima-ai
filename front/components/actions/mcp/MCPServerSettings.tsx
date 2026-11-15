@@ -1,20 +1,39 @@
 import { ConnectMCPServerDialog } from "@app/components/actions/mcp/create/ConnectMCPServerDialog";
+import { submitConnectMCPServerDialogForm } from "@app/components/actions/mcp/forms/submitConnectMCPServerDialogForm";
+import { canRefreshMCPAuthWithoutDialog } from "@app/components/actions/mcp/forms/utils";
 import {
   OAUTH_USE_CASE_TO_DESCRIPTION,
   OAUTH_USE_CASE_TO_LABEL,
 } from "@app/components/actions/mcp/MCPServerAuthConnection";
 import { SensitivityLabelsConfig } from "@app/components/shared/labels/SensitivityLabelsConfig";
 import type { SensitivityLabelsController } from "@app/components/shared/labels/types";
+import { useSendApiErrorNotification } from "@app/hooks/useNotification";
+import { isRemoteMCPServerType } from "@app/lib/actions/mcp_helper";
 import { getSensitivityLabelProviderForServerId } from "@app/lib/actions/mcp_internal_actions/constants";
 import type { MCPServerViewType } from "@app/lib/api/mcp";
 import { useFeatureFlags } from "@app/lib/auth/AuthContext";
+import { useCellContext } from "@app/lib/auth/CellContext";
 import {
+  useCreateMCPServerConnection,
   useDeleteMCPServerConnection,
   useMCPServerConnections,
+  useUpdateMCPServerView,
 } from "@app/lib/swr/mcp_servers";
 import type { MCPOAuthUseCase } from "@app/types/oauth/lib";
+import { OAUTH_PROVIDER_NAMES } from "@app/types/oauth/lib";
 import type { LightWorkspaceType } from "@app/types/user";
-import { Button, Chip, LogIn01, XClose } from "@uday-tt/sparkle";
+import type { MessageDescriptor } from "@lingui/core";
+import { msg } from "@lingui/core/macro";
+import { Trans, useLingui } from "@lingui/react/macro";
+import {
+  Button,
+  Chip,
+  Hoverable,
+  LogIn01,
+  RefreshCw02,
+  Tooltip,
+  XClose,
+} from "@uday-tt/sparkle";
 import { useMemo, useState } from "react";
 
 interface MCPServerSettingsProps {
@@ -23,12 +42,25 @@ interface MCPServerSettingsProps {
   sensitivityLabelsController?: SensitivityLabelsController;
 }
 
+function getSyncAuthWarningTooltip(
+  oAuthUseCase: MCPOAuthUseCase | null
+): MessageDescriptor {
+  if (oAuthUseCase === "personal_actions") {
+    return msg`The authentication used to set up and sync this tool is no longer valid and must be refreshed. Agents still use each member's personal authentication and are unaffected.`;
+  }
+
+  return msg`Shared authentication is no longer valid and must be refreshed. Until then, agents cannot use these tools.`;
+}
+
 export function MCPServerSettings({
   mcpServerView,
   owner,
   sensitivityLabelsController,
 }: MCPServerSettingsProps) {
+  const { t } = useLingui();
   const authorization = mcpServerView.server.authorization;
+  const sendApiErrorNotification = useSendApiErrorNotification();
+  const cellContext = useCellContext();
 
   const { connections, isConnectionsLoading } = useMCPServerConnections({
     owner,
@@ -49,8 +81,14 @@ export function MCPServerSettings({
   const { deleteMCPServerConnection } = useDeleteMCPServerConnection({
     owner,
   });
+  const { createMCPServerConnection } = useCreateMCPServerConnection({
+    owner,
+    connectionType: "workspace",
+  });
+  const { updateServerView } = useUpdateMCPServerView(owner, mcpServerView);
 
   const [isConnectDialogOpen, setIsConnectDialogOpen] = useState(false);
+  const [lockUseCase, setLockUseCase] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [selectedUseCase, setSelectedUseCase] =
     useState<MCPOAuthUseCase | null>(null);
@@ -61,6 +99,14 @@ export function MCPServerSettings({
   const sensitivityLabelProvider = getSensitivityLabelProviderForServerId(
     mcpServerView.server.sId
   );
+
+  const hasSyncError =
+    isRemoteMCPServerType(mcpServerView.server) &&
+    !!mcpServerView.server.lastError;
+  const useCaseLabel = useCase ? t(OAUTH_USE_CASE_TO_LABEL[useCase]) : null;
+  const useCaseDescription = useCase
+    ? t(OAUTH_USE_CASE_TO_DESCRIPTION[useCase])
+    : null;
 
   const handleDeleteConnection = () => {
     if (!connection) {
@@ -74,6 +120,51 @@ export function MCPServerSettings({
     });
   };
 
+  const openConnectDialog = ({ lock }: { lock: boolean }) => {
+    setLockUseCase(lock);
+    setIsConnectDialogOpen(true);
+  };
+
+  const handleRefresh = async () => {
+    const refreshUseCase = mcpServerView.oAuthUseCase;
+    if (
+      !canRefreshMCPAuthWithoutDialog({
+        authorization,
+        useCase: refreshUseCase,
+      })
+    ) {
+      // Needs credential fields or a static form — keep the dialog, but lock the
+      // existing use case so Refresh does not re-ask for connection type.
+      openConnectDialog({ lock: true });
+      return;
+    }
+
+    // Relaunch OAuth from the click handler so window.open stays on the user gesture.
+    setIsLoading(true);
+    const submitRes = await submitConnectMCPServerDialogForm({
+      owner,
+      mcpServerView,
+      authorization: authorization!,
+      values: {
+        useCase: refreshUseCase!,
+        authCredentials: null,
+      },
+      createMCPServerConnection,
+      updateServerView,
+      onBeforeAssociateConnection: () => {},
+      cellInfo: cellContext.cellInfo,
+    });
+    setIsLoading(false);
+
+    if (submitRes.isErr()) {
+      const providerName = OAUTH_PROVIDER_NAMES[authorization!.provider];
+      sendApiErrorNotification({
+        title: t`Failed to connect ${providerName}`,
+        error: submitRes.error,
+      });
+    }
+  };
+
   return (
     <>
       <ConnectMCPServerDialog
@@ -82,36 +173,72 @@ export function MCPServerSettings({
         setIsLoading={setIsLoading}
         isOpen={isConnectDialogOpen}
         setIsOpen={setIsConnectDialogOpen}
+        initialUseCase={mcpServerView.oAuthUseCase}
+        lockUseCase={lockUseCase}
       />
       <div className="space-y-2">
-        <div className="heading-base">Authentication</div>
+        <div className="heading-base">
+          <Trans>Authentication</Trans>
+        </div>
         <div className="flex space-x-2">
-          <div className="flex-grow">
+          <div className="flex flex-grow items-center gap-2">
             {mcpServerView.oAuthUseCase &&
               !isConnectionsLoading &&
               (connection ? (
-                <Chip color="success" size="sm">
-                  Active
-                </Chip>
+                hasSyncError ? (
+                  <>
+                    <Chip color="warning" size="sm">
+                      <Trans>Warning</Trans>
+                    </Chip>
+                    <Tooltip
+                      label={t(
+                        getSyncAuthWarningTooltip(mcpServerView.oAuthUseCase)
+                      )}
+                      className="max-w-sm"
+                      tooltipTriggerAsChild
+                      trigger={
+                        <Hoverable variant="primary">
+                          <Trans>More info</Trans>
+                        </Hoverable>
+                      }
+                    />
+                  </>
+                ) : (
+                  <Chip color="success" size="sm">
+                    <Trans>Active</Trans>
+                  </Chip>
+                )
               ) : (
                 <Chip color="warning" size="sm">
-                  Requires authentication
+                  <Trans>Requires authentication</Trans>
                 </Chip>
               ))}
           </div>
           {connection ? (
-            <Button
-              label="Deactivate"
-              icon={XClose}
-              variant="outline"
-              onClick={handleDeleteConnection}
-            />
+            <>
+              <Button
+                label={t`Refresh`}
+                icon={RefreshCw02}
+                variant="outline"
+                onClick={() => {
+                  void handleRefresh();
+                }}
+                disabled={isLoading}
+                isLoading={isLoading}
+              />
+              <Button
+                label={t`Deactivate`}
+                icon={XClose}
+                variant="outline"
+                onClick={handleDeleteConnection}
+              />
+            </>
           ) : (
             <Button
-              label="Activate"
+              label={t`Activate`}
               icon={LogIn01}
               variant="primary"
-              onClick={() => setIsConnectDialogOpen(true)}
+              onClick={() => openConnectDialog({ lock: false })}
               disabled={isLoading}
               isLoading={isLoading}
             />
@@ -121,23 +248,15 @@ export function MCPServerSettings({
 
       {connection && (
         <div className="space-y-2">
-          <div className="heading-base">Credentials</div>
+          <div className="heading-base">
+            <Trans>Credentials</Trans>
+          </div>
           <div className="w-full text-muted-foreground">
-            {useCase === "platform_actions" && (
-              <>
-                <span className="font-semibold">
-                  {OAUTH_USE_CASE_TO_LABEL["platform_actions"]}
-                </span>
-                : {OAUTH_USE_CASE_TO_DESCRIPTION["platform_actions"]}
-              </>
-            )}
-            {useCase === "personal_actions" && (
-              <>
-                <span className="font-semibold">
-                  {OAUTH_USE_CASE_TO_LABEL["personal_actions"]}
-                </span>
-                : {OAUTH_USE_CASE_TO_DESCRIPTION["personal_actions"]}
-              </>
+            {useCase && (
+              <Trans>
+                <span className="font-semibold">{useCaseLabel}</span>:{" "}
+                {useCaseDescription}
+              </Trans>
             )}
           </div>
         </div>
@@ -156,7 +275,9 @@ export function MCPServerSettings({
       {authorization?.availableScopes &&
         authorization.availableScopes.length > 0 && (
           <div className="space-y-2">
-            <div className="heading-base">Permissions</div>
+            <div className="heading-base">
+              <Trans>Permissions</Trans>
+            </div>
             <div className="flex flex-wrap gap-1.5">
               {(() => {
                 const activeScopes = new Set(

@@ -2,6 +2,7 @@ import {
   buildAuditLogTarget,
   emitAuditLogEvent,
 } from "@app/lib/api/audit/workos_audit";
+import { invalidateAwuPoolCaches } from "@app/lib/api/credits/awu_pool_summary";
 import type { Authenticator } from "@app/lib/auth";
 import { metronomeAmount } from "@app/lib/metronome/amounts";
 import {
@@ -38,6 +39,7 @@ import { isSupportedCurrency } from "@app/types/currency";
 import type { Result } from "@app/types/shared/result";
 import { Err, Ok } from "@app/types/shared/result";
 import { assertNever } from "@app/types/shared/utils/assert_never";
+import { normalizeError } from "@app/types/shared/utils/error_utils";
 import { addMonths } from "date-fns";
 
 async function getCreditTypeFromRateCardId(
@@ -245,7 +247,7 @@ async function createPoolTopupCouponCredit({
   return new Ok(result.value !== null ? [result.value.id] : []);
 }
 
-export type RedeemPoolTopupCouponError =
+type RedeemPoolTopupCouponError =
   | { code: "workspace_not_on_metronome" }
   | { code: "coupon_validation_failed"; reason: CouponValidationError };
 
@@ -335,6 +337,7 @@ export async function redeemPoolTopupCoupon(
 
   await redemption.markActive(creditResult.value);
 
+  // The redemption is complete at this point: audit it before anything that can still fail.
   void emitAuditLogEvent({
     auth,
     action: "coupon.redeemed",
@@ -345,6 +348,20 @@ export async function redeemPoolTopupCoupon(
       amount: String(coupon.amount),
     },
   });
+
+  // A cache failure must not turn a completed redemption into an error the user would retry.
+  try {
+    await invalidateAwuPoolCaches(auth);
+  } catch (err) {
+    logger.warn(
+      {
+        err: normalizeError(err),
+        couponId: coupon.sId,
+        workspaceId: workspace.sId,
+      },
+      "[Metronome] Failed to invalidate pool caches after coupon redemption"
+    );
+  }
 
   return new Ok(redemption);
 }
@@ -374,7 +391,7 @@ export async function endCouponCredit({
   return new Ok(undefined);
 }
 
-export type RedeemSeatCouponError =
+type RedeemSeatCouponError =
   | { code: "workspace_not_on_metronome" }
   | { code: "coupon_validation_failed"; reason: CouponValidationError };
 

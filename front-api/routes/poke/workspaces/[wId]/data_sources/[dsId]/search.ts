@@ -1,15 +1,12 @@
-/* eslint-disable uday/enforce-client-types-in-public-api */
-// Disabling because POKE but should probably be refactored to use internal types.
-
 import { handleDataSourceSearch } from "@app/lib/api/data_sources";
 import { DataSourceResource } from "@app/lib/resources/data_source_resource";
 import { assertNever } from "@app/types/shared/utils/assert_never";
 import { pokeApp } from "@front-api/middlewares/ctx";
 import { apiError, type HandlerResult } from "@front-api/middlewares/utils";
 import { validate } from "@front-api/middlewares/validator";
-// biome-ignore lint/plugin/enforceClientTypesInPublicApi: existing usage
+// oxlint-disable-next-line uday/enforceClientTypesInPublicApi -- existing usage
 import type { DataSourceSearchResponseType } from "@uday-tt/client";
-// biome-ignore lint/plugin/enforceClientTypesInPublicApi: existing usage
+// oxlint-disable-next-line uday/enforceClientTypesInPublicApi -- existing usage
 import { DataSourceSearchQuerySchema } from "@uday-tt/client";
 import { z } from "zod";
 import { fromError } from "zod-validation-error";

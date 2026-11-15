@@ -8,8 +8,27 @@ import logger from "@app/logger/logger";
 import type { SeedContext } from "@app/scripts/seed/factories";
 import { seedReinforcement } from "@app/scripts/seed/reinforcement/seedReinforcement";
 import { createResourceTest } from "@app/tests/utils/generic_resource_tests";
+import { assertNever } from "@app/types/shared/utils/assert_never";
 import type { LightWorkspaceType } from "@app/types/user";
 import { beforeEach, describe, expect, it } from "vitest";
+
+function instructionEditsOf(suggestion: SkillSuggestionResource) {
+  const json = suggestion.toJSON();
+  switch (json.kind) {
+    case "availability":
+    case "create":
+    case "delete":
+    case "editors":
+    case "files":
+    case "name":
+    case "user_facing_description":
+      return undefined;
+    case "edit":
+      return json.suggestion.instructionEdits;
+    default:
+      assertNever(json);
+  }
+}
 
 describe("reinforcement seed script integration test", () => {
   let workspace: LightWorkspaceType;
@@ -131,10 +150,10 @@ describe("reinforcement seed script integration test", () => {
     expect(bookKeeper!.instructionsHtml).toContain("knowledge-node");
     expect(bookKeeper!.instructionsHtml).toContain("books.xml");
 
-    // Verify skill suggestions: 2 for SearchInfoContactWithSuggestion + 2 for MeetingNotesFormatter + 1 for BookKeeper
+    // Verify skill suggestions: 3 for SearchInfoContactWithSuggestion + 3 for MeetingNotesFormatter + 1 for BookKeeper
     const skillSuggestions =
       await SkillSuggestionResource.listByWorkspace(authenticator);
-    expect(skillSuggestions).toHaveLength(6);
+    expect(skillSuggestions).toHaveLength(7);
 
     const allPending = skillSuggestions.every((s) => s.state === "pending");
     expect(allPending).toBe(true);
@@ -144,36 +163,48 @@ describe("reinforcement seed script integration test", () => {
     );
     expect(allReinforcement).toBe(true);
 
+    // Each reinforcement suggestion belongs to a batch of its own.
+    const batchModelIds = skillSuggestions.map((s) => s.batchId);
+    expect(batchModelIds.every((id) => id !== null)).toBe(true);
+    expect(new Set(batchModelIds).size).toBe(skillSuggestions.length);
+
     // First suggestion includes an inline tool reference in its instruction edit.
-    const withInlineToolReference = skillSuggestions.find((s) => {
-      const json = s.toJSON();
-      return json.suggestion.instructionEdits?.some(
+    const withInlineToolReference = skillSuggestions.find((s) =>
+      instructionEditsOf(s)?.some(
         (edit) =>
           edit.content.includes("<tool") &&
           edit.content.includes('name="Web Search"')
-      );
-    });
+      )
+    );
     expect(withInlineToolReference).toBeDefined();
 
     // Second suggestion has 2 instruction edits
-    const withOnlyInstructionEdits = skillSuggestions.find((s) => {
-      const json = s.toJSON();
-      return (
-        json.suggestion.instructionEdits &&
-        json.suggestion.instructionEdits.length === 2
-      );
-    });
+    const withOnlyInstructionEdits = skillSuggestions.find(
+      (s) => instructionEditsOf(s)?.length === 2
+    );
     expect(withOnlyInstructionEdits).toBeDefined();
 
     // Fourth suggestion (MeetingNotesFormatter) has a multi-block replacement
     const multiBlockSuggestion = skillSuggestions.find((s) => {
-      const json = s.toJSON();
-      const edits = json.suggestion.instructionEdits;
+      const edits = instructionEditsOf(s);
       return (
         edits && edits.length === 1 && edits[0].content.includes("</p><p>")
       );
     });
     expect(multiBlockSuggestion).toBeDefined();
+
+    // One MeetingNotesFormatter suggestion references another seeded skill
+    // inline, with the placeholder resolved to that skill's real sId.
+    const contactSkill = skills.find(
+      (s) => s.name === "SearchInfoContactWithSuggestion"
+    );
+    expect(contactSkill).toBeDefined();
+    const withInlineSkillReference = skillSuggestions.find((s) =>
+      instructionEditsOf(s)?.some((edit) =>
+        edit.content.includes(`<skill id="${contactSkill!.sId}"`)
+      )
+    );
+    expect(withInlineSkillReference).toBeDefined();
 
     // Verify idempotency
     await seedReinforcement(ctx, { skipAnalytics: true });

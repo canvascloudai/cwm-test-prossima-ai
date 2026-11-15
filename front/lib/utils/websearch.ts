@@ -15,13 +15,13 @@ const credentials = udayManagedServiceCredentials();
 const SERPAPI_BASE_URL = "https://serpapi.com";
 const SERPER_BASE_URL = "https://google.serper.dev";
 
-export type BaseWebSearchParams = {
+type BaseWebSearchParams = {
   query: string;
   num?: number;
   page?: number;
 };
 
-export type SerpapiParams = {
+type SerpapiParams = {
   provider: "serpapi";
   engine?: "google";
   location?: string;
@@ -29,17 +29,17 @@ export type SerpapiParams = {
   api_key?: string;
 };
 
-export type SerperParams = {
+type SerperParams = {
   provider: "serper";
   api_key: string;
 };
 
-export type FirecrawlParams = {
+type FirecrawlParams = {
   provider: "firecrawl";
   api_key?: string;
 };
 
-export type ExaParams = {
+type ExaParams = {
   provider: "exa";
   api_key?: string;
 };
@@ -61,10 +61,14 @@ export type SearchResultItem = {
 };
 export type SearchResponse = SearchResultItem[];
 
-const serpapiSearch = async (
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars
-  { provider, query, page, ...options }: BaseWebSearchParams & SerpapiParams
-): Promise<Result<SearchResponse, Error>> => {
+const serpapiSearch = async ({
+  provider,
+  query,
+  page,
+  ...options
+}: BaseWebSearchParams & SerpapiParams): Promise<
+  Result<SearchResponse, Error>
+> => {
   if (options.api_key == null) {
     return new Err(
       new Error("utils/websearch: a UDAY_MANAGED_SERP_API_KEY is required")
@@ -89,7 +93,6 @@ const serpapiSearch = async (
 
   logger.debug({ prm }, "URL params");
 
-  // eslint-disable-next-line no-restricted-globals
   const res = await fetch(
     `${SERPAPI_BASE_URL}/search?${urlParams.toString()}`,
     {
@@ -97,7 +100,7 @@ const serpapiSearch = async (
     }
   );
 
-  logger.debug({ ok: res.ok, status: res.status }, "get serpapi");
+  logger.debug({ ok: res.ok, statusCode: res.status }, "get serpapi");
 
   if (res.ok) {
     const json = await res.json();
@@ -125,7 +128,7 @@ const serpapiSearch = async (
 
   // TODO: Remove once we have a proper error handling.
   logger.error(
-    { status: res.status, statusText: res.statusText },
+    { statusCode: res.status, statusText: res.statusText },
     "Bad request on SerpAPI"
   );
 
@@ -139,7 +142,6 @@ const serperSearch = async (
     return new Err(new Error("UDAY_MANAGED_SERP_API_KEY is missing"));
   }
 
-  // eslint-disable-next-line no-restricted-globals
   const res = await fetch(`${SERPER_BASE_URL}/search`, {
     method: "POST",
     headers: {
@@ -156,7 +158,7 @@ const serperSearch = async (
 
   // TODO: Remove once we have a proper error handling.
   logger.error(
-    { status: res.status, statusText: res.statusText },
+    { statusCode: res.status, statusText: res.statusText },
     "Bad request on Serper"
   );
 

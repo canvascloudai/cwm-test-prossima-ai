@@ -7,10 +7,10 @@ import { createResourceTest } from "@app/tests/utils/generic_resource_tests";
 import { MembershipFactory } from "@app/tests/utils/MembershipFactory";
 import { SpaceFactory } from "@app/tests/utils/SpaceFactory";
 import { UserFactory } from "@app/tests/utils/UserFactory";
+import type { NotificationCondition } from "@app/types/notification_preferences";
 import {
   CONVERSATION_NOTIFICATION_METADATA_KEYS,
   DEFAULT_NOTIFICATION_CONDITION,
-  type NotificationCondition,
 } from "@app/types/notification_preferences";
 import type { LightWorkspaceType } from "@app/types/user";
 import { beforeEach, describe, expect, test } from "vitest";
@@ -67,6 +67,26 @@ describe("filterMembersByNotifyCondition", () => {
     const result = await filterMembersByNotifyCondition(
       auth,
       members,
+      space.id
+    );
+
+    expect(result).toHaveLength(0);
+  });
+
+  test("should read the user-scoped preference and ignore workspace-scoped rows", async () => {
+    await user1.setMetadata(
+      CONVERSATION_NOTIFICATION_METADATA_KEYS.notifyCondition,
+      "never"
+    );
+    await user1.setMetadata(
+      CONVERSATION_NOTIFICATION_METADATA_KEYS.notifyCondition,
+      "all_messages",
+      workspace.id
+    );
+
+    const result = await filterMembersByNotifyCondition(
+      auth,
+      [user1],
       space.id
     );
 

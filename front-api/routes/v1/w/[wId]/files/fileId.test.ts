@@ -1,8 +1,5 @@
-import { processAndUpsertToDataSource } from "@app/lib/api/files/upsert";
-import { UdayError } from "@app/lib/error";
 import { FileResource } from "@app/lib/resources/file_resource";
 import { createPublicApiMockRequest } from "@app/tests/utils/generic_public_api_tests";
-import { Err } from "@app/types/shared/result";
 import { honoApp } from "@front-api/app";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -21,21 +18,6 @@ vi.mock("@app/lib/api/files/processing", async (importOriginal) => {
   };
 });
 
-vi.mock("@app/lib/api/files/upsert", () => ({
-  isFileTypeUpsertableForUseCase: vi.fn().mockReturnValue(true),
-  processAndUpsertToDataSource: vi
-    .fn()
-    .mockResolvedValue({ isErr: () => false }),
-}));
-
-vi.mock("@app/lib/api/data_sources", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@app/lib/api/data_sources")>()),
-  getOrCreateConversationDataSourceFromFile: vi.fn().mockResolvedValue({
-    isErr: () => false,
-    value: { id: "test_data_source" },
-  }),
-}));
-
 vi.mock("@app/lib/resources/conversation_resource", () => ({
   ConversationResource: {
     fetchById: vi.fn().mockResolvedValue({ id: "test-conversation-id" }),
@@ -46,7 +28,7 @@ vi.mock("@app/lib/resources/space_resource", () => ({
   SpaceResource: {
     fetchById: vi.fn().mockResolvedValue({
       id: "test-space-id",
-      canRead: vi.fn().mockReturnValue(true),
+      getAllowedVerbs: vi.fn().mockImplementation(() => new Set(["read"])),
     }),
   },
 }));
@@ -183,8 +165,7 @@ describe("POST /api/v1/w/[wId]/files/[fileId]", () => {
     });
   });
 
-  it("should return 403 without builder permissions on non-conversation files", async () => {
-    // Use a read-only (user-role) key which doesn't have builder permissions
+  it("should allow a system key to modify non-conversation files", async () => {
     const { workspace, key } = await createPublicApiMockRequest({
       systemKey: true,
     });
@@ -193,18 +174,13 @@ describe("POST /api/v1/w/[wId]/files/[fileId]", () => {
       useCaseMetadata: { spaceId: "test-space-id" },
     });
 
-    // System keys always have builder permissions in real auth, so use a
-    // non-system key for this test. Non-system keys first fail the use-case
-    // check though, so this scenario (non-builder + non-conversation + system
-    // key) cannot actually happen with real auth. Verify the system key can
-    // modify instead.
     const response = await request(workspace, key, "test_file_id", {
       method: "POST",
     });
     expect(response.status).toBe(200);
   });
 
-  it("should allow non-builder to modify conversation files", async () => {
+  it("should allow a user key to modify conversation files", async () => {
     const { workspace, key } = await createPublicApiMockRequest();
     setupMockFile(workspace, { useCase: "conversation" });
 
@@ -224,27 +200,6 @@ describe("POST /api/v1/w/[wId]/files/[fileId]", () => {
       method: "POST",
     });
     expect(response.status).toBe(200);
-  });
-
-  it("should return a 400 with the upsert error message on invalid CSV content", async () => {
-    const { workspace, key } = await createPublicApiMockRequest();
-    setupMockFile(workspace, { useCase: "conversation" });
-
-    const csvErrorMessage = "This CSV file is not UTF-8 encoded.";
-    vi.mocked(processAndUpsertToDataSource).mockResolvedValueOnce(
-      new Err(new UdayError("invalid_csv_content", csvErrorMessage))
-    );
-
-    const response = await request(workspace, key, "test_file_id", {
-      method: "POST",
-    });
-
-    expect(response.status).toBe(400);
-    const data = await response.json();
-    expect(data.error).toEqual({
-      type: "invalid_request_error",
-      message: csvErrorMessage,
-    });
   });
 });
 
@@ -272,9 +227,7 @@ describe("DELETE /api/v1/w/[wId]/files/[fileId]", () => {
     });
   });
 
-  it("should allow system key to delete non-conversation files (system keys have builder permissions)", async () => {
-    // System keys always have builder permissions in real auth, so they can
-    // delete any file type.
+  it("should allow a system key to delete non-conversation files", async () => {
     const { workspace, key } = await createPublicApiMockRequest({
       systemKey: true,
     });
@@ -290,7 +243,7 @@ describe("DELETE /api/v1/w/[wId]/files/[fileId]", () => {
     expect(mockDelete).toHaveBeenCalledTimes(1);
   });
 
-  it("should allow non-builder to delete conversation files", async () => {
+  it("should allow a user key to delete conversation files", async () => {
     const { workspace, key } = await createPublicApiMockRequest();
     setupMockFile(workspace, { useCase: "conversation" });
 

@@ -1,5 +1,8 @@
-import { useSendNotification } from "@app/hooks/useNotification";
-import type { MCPToolStakeLevelType } from "@app/lib/actions/constants";
+import { useFormatErrorDescription } from "@app/hooks/useFormatErrorDescription";
+import {
+  useSendApiErrorNotification,
+  useSendNotification,
+} from "@app/hooks/useNotification";
 import {
   getMcpServerDisplayName,
   getMcpServerViewDisplayName,
@@ -18,18 +21,17 @@ import type {
   GetMCPServerViewsNotActivatedResponseBody,
   MCPServerType,
   MCPServerTypeWithViews,
+  MCPServerViewNameConflict,
   MCPServerViewType,
-  PatchMCPServerBody,
-  PatchMCPServerResponseBody,
-  PatchMCPServerToolsPermissionsResponseBody,
   SyncMCPServerResponseBody,
-  UpdateMCPToolSettingsBodyType,
+  UpdateMCPToolsSettingsBodyType,
 } from "@app/lib/api/mcp";
 import type {
+  GetMCPServerViewResponseBody,
   PatchMCPServerViewBody,
   PatchMCPServerViewResponseBody,
 } from "@app/lib/api/mcp/views";
-import { useRegionContext } from "@app/lib/auth/RegionContext";
+import { useCellContext } from "@app/lib/auth/CellContext";
 import { clientFetch } from "@app/lib/egress/client";
 import type {
   GetConnectionsResponseBody,
@@ -38,10 +40,14 @@ import type {
   PostConnectionResponseBody,
 } from "@app/lib/resources/mcp_server_connection_resource";
 import type { GetMCPServerViewsResponseBody } from "@app/lib/resources/mcp_server_view_resource";
-import { useSpaceInfo, useSpacesAsAdmin } from "@app/lib/swr/spaces";
-import { emptyArray, useFetcher, useSWRWithDefaults } from "@app/lib/swr/swr";
+import {
+  emptyArray,
+  getErrorFromResponse,
+  useFetcher,
+  useSWRWithDefaults,
+} from "@app/lib/swr/swr";
 import type { DiscoverOAuthMetadataResponseBody } from "@app/types/api/oauth/providers/mcp";
-import type { WithAPIErrorResponse } from "@app/types/error";
+import type { APIError, WithAPIErrorResponse } from "@app/types/error";
 import { isAPIErrorResponse } from "@app/types/error";
 import { setupOAuthConnection } from "@app/types/oauth/client/setup";
 import type {
@@ -52,12 +58,14 @@ import type {
 import { isSupportedOAuthCredential } from "@app/types/oauth/lib";
 import type { Result } from "@app/types/shared/result";
 import { Err, Ok } from "@app/types/shared/result";
+import { normalizeError } from "@app/types/shared/utils/error_utils";
 import { removeNulls } from "@app/types/shared/utils/general";
 import type { SpaceType } from "@app/types/space";
 import type { LightWorkspaceType } from "@app/types/user";
-import { isAdmin } from "@app/types/user";
+import { useLingui } from "@lingui/react/macro";
 import { useCallback, useMemo, useState } from "react";
 import type { Fetcher, SWRConfiguration } from "swr";
+import { useSWRConfig } from "swr";
 
 export type MCPConnectionType = {
   useCase: MCPOAuthUseCase;
@@ -65,15 +73,7 @@ export type MCPConnectionType = {
 };
 
 export function useMutateMCPServersViewsForAdmin(owner: LightWorkspaceType) {
-  const { spaces } = useSpacesAsAdmin({
-    workspaceId: owner.sId,
-    disabled: !isAdmin(owner),
-  });
-  const { mutateMCPServerViews } = useMCPServerViews({
-    owner,
-    space: spaces.find((s) => s.kind === "system"),
-    disabled: true,
-  });
+  const { mutate: globalMutate } = useSWRConfig();
   const { mutateMCPServers } = useMCPServers({
     disabled: true,
     owner,
@@ -81,9 +81,14 @@ export function useMutateMCPServersViewsForAdmin(owner: LightWorkspaceType) {
 
   return {
     mutate: useCallback(async () => {
-      await mutateMCPServerViews();
+      await globalMutate(
+        (key) =>
+          typeof key === "string" &&
+          key.startsWith(`/api/w/${owner.sId}/spaces/`) &&
+          key.includes("/mcp_views")
+      );
       await mutateMCPServers();
-    }, [mutateMCPServerViews, mutateMCPServers]),
+    }, [owner.sId, globalMutate, mutateMCPServers]),
   };
 }
 
@@ -119,11 +124,49 @@ export function useMCPServer({
   }
 
   return {
-    // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
     server: data?.server || null,
     isMCPServerLoading: !error && !data && !disabled,
     isMCPServerError: !!error,
     mutateMCPServer: mutate,
+  };
+}
+
+/**
+ * Hook to fetch a single MCP server view (full serialization, tools included) by its sId.
+ */
+export function useMCPServerView({
+  disabled,
+  owner,
+  viewId,
+}: {
+  disabled?: boolean;
+  owner: LightWorkspaceType;
+  viewId?: string | null;
+}) {
+  const { fetcher } = useFetcher();
+  const viewFetcher: Fetcher<GetMCPServerViewResponseBody> = fetcher;
+
+  const url = viewId ? `/api/w/${owner.sId}/mcp/views/${viewId}` : null;
+
+  const { data, error, mutate } = useSWRWithDefaults(url, viewFetcher, {
+    disabled,
+    revalidateOnFocus: false,
+  });
+
+  if (!viewId) {
+    return {
+      serverView: null,
+      isMCPServerViewLoading: false,
+      isMCPServerViewError: false,
+      mutateMCPServerView: () => {},
+    };
+  }
+
+  return {
+    serverView: data?.serverView ?? null,
+    isMCPServerViewLoading: !error && !data && !disabled,
+    isMCPServerViewError: !!error,
+    mutateMCPServerView: mutate,
   };
 }
 
@@ -171,9 +214,11 @@ export function useAvailableMCPServers({
 export function useMCPServers({
   owner,
   disabled,
+  revalidateIfStale,
 }: {
   owner: LightWorkspaceType;
   disabled?: boolean;
+  revalidateIfStale?: boolean;
 }) {
   const { fetcher } = useFetcher();
   const configFetcher: Fetcher<GetMCPServersResponseBody> = fetcher;
@@ -185,6 +230,7 @@ export function useMCPServers({
     configFetcher,
     {
       disabled,
+      ...(revalidateIfStale !== undefined ? { revalidateIfStale } : {}),
     }
   );
 
@@ -202,13 +248,16 @@ export function useMCPServers({
  * Hook to delete an MCP server
  */
 export function useDeleteMCPServer(owner: LightWorkspaceType) {
+  const { t } = useLingui();
   const sendNotification = useSendNotification();
+  const sendApiErrorNotification = useSendApiErrorNotification();
   const { mutate } = useMutateMCPServersViewsForAdmin(owner);
 
   const [isDeleting, setIsDeleting] = useState(false);
 
   const deleteServer = useCallback(
     async (server: MCPServerType): Promise<boolean> => {
+      const serverName = getMcpServerDisplayName(server);
       setIsDeleting(true);
       try {
         const response = await clientFetch(
@@ -220,13 +269,9 @@ export function useDeleteMCPServer(owner: LightWorkspaceType) {
 
         if (!response.ok) {
           const body = await response.json();
-          sendNotification({
-            title: `Failure`,
-            type: "error",
-            description:
-              // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
-              body.error?.message ||
-              `Failed to delete ${getMcpServerDisplayName(server)}`,
+          sendApiErrorNotification({
+            title: t`Failed to delete ${serverName}`,
+            error: body,
           });
           return false;
         }
@@ -235,29 +280,26 @@ export function useDeleteMCPServer(owner: LightWorkspaceType) {
           await response.json();
 
         if (isAPIErrorResponse(result)) {
-          sendNotification({
-            title: `Failure`,
-            type: "error",
-            description:
-              result.error?.message ||
-              `Failed to delete ${getMcpServerDisplayName(server)}`,
+          sendApiErrorNotification({
+            title: t`Failed to delete ${serverName}`,
+            error: result,
           });
           return false;
         }
 
         if (!result.deleted) {
           sendNotification({
-            title: `Failure`,
+            title: t`Failed to delete ${serverName}`,
             type: "error",
-            description: `Failed to delete ${getMcpServerDisplayName(server)}`,
+            description: t`Could not delete ${serverName}. Please try again.`,
           });
           return false;
         }
 
         sendNotification({
-          title: `Success`,
+          title: t`${serverName} deleted`,
           type: "success",
-          description: `Successfully deleted ${getMcpServerDisplayName(server)}`,
+          description: t`Successfully deleted ${serverName}.`,
         });
         await mutate();
         return result.deleted;
@@ -265,7 +307,7 @@ export function useDeleteMCPServer(owner: LightWorkspaceType) {
         setIsDeleting(false);
       }
     },
-    [mutate, owner.sId, sendNotification]
+    [mutate, owner.sId, sendApiErrorNotification, sendNotification, t]
   );
 
   return { deleteServer, isDeleting };
@@ -294,7 +336,7 @@ export function useCreateInternalMCPServer(owner: LightWorkspaceType) {
     | { oauthConnection: MCPConnectionType; useCase?: never }
     | { oauthConnection?: never; useCase: MCPOAuthUseCase }
     | { oauthConnection?: never; useCase?: never }
-  )): Promise<Result<CreateMCPServerResponseBody, Error>> => {
+  )): Promise<Result<CreateMCPServerResponseBody, APIError | Error>> => {
     const response = await clientFetch(`/api/w/${owner.sId}/mcp`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -314,8 +356,9 @@ export function useCreateInternalMCPServer(owner: LightWorkspaceType) {
     if (!response.ok) {
       const body = await response.json();
       return new Err(
-        // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
-        new Error(body.error?.message || "Failed to create server")
+        isAPIErrorResponse(body)
+          ? body.error
+          : new Error("Failed to create server")
       );
     }
 
@@ -334,26 +377,30 @@ export function useCreateInternalMCPServer(owner: LightWorkspaceType) {
  *
  * Note: this hook should not be called too frequently, as it is likely rate limited by the mcp server provider.
  */
+type DiscoverOAuthMetadataRequestBody =
+  | { url: string; customHeaders?: { key: string; value: string }[] }
+  | { mcpServerId: string };
+
 export function useDiscoverOAuthMetadata(owner: LightWorkspaceType) {
-  const discoverOAuthMetadata = useCallback(
+  const postDiscoverOAuthMetadata = useCallback(
     async (
-      url: string,
-      customHeaders?: { key: string; value: string }[]
-    ): Promise<Result<DiscoverOAuthMetadataResponseBody, Error>> => {
+      requestBody: DiscoverOAuthMetadataRequestBody
+    ): Promise<Result<DiscoverOAuthMetadataResponseBody, APIError | Error>> => {
       const response = await clientFetch(
         `/api/w/${owner.sId}/mcp/discover_oauth_metadata`,
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ url, customHeaders }),
+          body: JSON.stringify(requestBody),
         }
       );
 
       if (!response.ok) {
         const body = await response.json();
         return new Err(
-          // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
-          new Error(body.error.message || "Failed to check OAuth connection")
+          isAPIErrorResponse(body)
+            ? body.error
+            : new Error("Failed to check OAuth connection")
         );
       }
 
@@ -362,19 +409,33 @@ export function useDiscoverOAuthMetadata(owner: LightWorkspaceType) {
     [owner.sId]
   );
 
-  return { discoverOAuthMetadata };
+  const discoverOAuthMetadata = useCallback(
+    (url: string, customHeaders?: { key: string; value: string }[]) =>
+      postDiscoverOAuthMetadata({ url, customHeaders }),
+    [postDiscoverOAuthMetadata]
+  );
+
+  // For an existing server: the backend uses its stored URL and headers, which the client only
+  // ever receives redacted.
+  const discoverOAuthMetadataForServer = useCallback(
+    (mcpServerId: string) => postDiscoverOAuthMetadata({ mcpServerId }),
+    [postDiscoverOAuthMetadata]
+  );
+
+  return { discoverOAuthMetadata, discoverOAuthMetadataForServer };
 }
 
-export class MCPCreateServerError extends Error {
+// `cause` holds the API error returned by the server, when the response carried one.
+class MCPCreateServerError extends Error {
   readonly isRemoteServerError: boolean;
-  constructor(message: string, isRemoteServerError: boolean) {
-    super(message);
+  constructor(apiError: APIError | null, isRemoteServerError: boolean) {
+    super(apiError?.message ?? "Failed to create server", { cause: apiError });
     this.isRemoteServerError = isRemoteServerError;
   }
 }
 
 export function isMCPCreateServerError(
-  error: Error
+  error: unknown
 ): error is MCPCreateServerError {
   return error instanceof MCPCreateServerError;
 }
@@ -399,6 +460,7 @@ export function useCreateRemoteMCPServer(owner: LightWorkspaceType) {
       sharedSecret,
       oauthConnection,
       customHeaders,
+      viewName,
     }: {
       url: string;
       defaultServerId?: number;
@@ -406,7 +468,10 @@ export function useCreateRemoteMCPServer(owner: LightWorkspaceType) {
       sharedSecret?: string;
       oauthConnection?: MCPConnectionType;
       customHeaders?: { key: string; value: string }[];
-    }): Promise<Result<CreateMCPServerResponseBody, Error>> => {
+      viewName?: string;
+    }): Promise<
+      Result<CreateMCPServerResponseBody, Error | MCPServerViewNameConflict>
+    > => {
       const body: any = { url, serverType: "remote", includeGlobal };
       if (defaultServerId !== undefined) {
         body.defaultServerId = defaultServerId;
@@ -422,6 +487,9 @@ export function useCreateRemoteMCPServer(owner: LightWorkspaceType) {
       if (customHeaders) {
         body.customHeaders = customHeaders;
       }
+      if (viewName !== undefined) {
+        body.viewName = viewName;
+      }
       const response = await clientFetch(`/api/w/${owner.sId}/mcp`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -430,10 +498,17 @@ export function useCreateRemoteMCPServer(owner: LightWorkspaceType) {
 
       if (!response.ok) {
         const body = await response.json();
+        if (body.nameConflict?.name) {
+          return new Err({
+            nameConflict: body.nameConflict.name,
+            ...(body.nameConflict.conflictDetails
+              ? { conflictDetails: body.nameConflict.conflictDetails }
+              : {}),
+          });
+        }
         return new Err(
           new MCPCreateServerError(
-            // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
-            body.error?.message || "Failed to create server",
+            isAPIErrorResponse(body) ? body.error : null,
             body.isRemoteServerError === true
           )
         );
@@ -458,7 +533,9 @@ export function useSyncRemoteMCPServer(
   owner: LightWorkspaceType,
   serverId: string
 ) {
+  const { t } = useLingui();
   const sendNotification = useSendNotification();
+  const sendApiErrorNotification = useSendApiErrorNotification();
 
   const { mutateMCPServer } = useMCPServer({
     disabled: true,
@@ -478,11 +555,9 @@ export function useSyncRemoteMCPServer(
 
     if (!response.ok) {
       const body = await response.json();
-      sendNotification({
-        title: `Error synchronizing server`,
-        type: "error",
-        // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
-        description: body.error?.message || "An error occurred",
+      sendApiErrorNotification({
+        title: t`Error synchronizing server`,
+        error: body,
       });
       return false;
     }
@@ -491,18 +566,18 @@ export function useSyncRemoteMCPServer(
       await response.json();
 
     if (isAPIErrorResponse(result)) {
-      sendNotification({
-        title: `Error synchronizing server`,
-        type: "error",
-        description: result.error.message || "An error occurred",
+      sendApiErrorNotification({
+        title: t`Error synchronizing server`,
+        error: result,
       });
       return false;
     }
 
+    const serverName = getMcpServerDisplayName(result.server);
     sendNotification({
-      title: "Success",
+      title: t`${serverName} synchronized`,
       type: "success",
-      description: `${getMcpServerDisplayName(result.server)} synchronized successfully.`,
+      description: t`${serverName} synchronized successfully.`,
     });
 
     void mutateMCPServer();
@@ -516,67 +591,6 @@ export function useSyncRemoteMCPServer(
 /**
  * Hook to update an MCP server
  */
-export function useUpdateMCPServer(
-  owner: LightWorkspaceType,
-  // Using the view to get the proper name/description
-  mcpServerView: MCPServerViewType
-) {
-  const sendNotification = useSendNotification();
-  const { mutateMCPServer } = useMCPServer({
-    disabled: true,
-    owner,
-    serverId: mcpServerView.server.sId,
-  });
-
-  const { mutate } = useMutateMCPServersViewsForAdmin(owner);
-
-  const updateServer = async (data: PatchMCPServerBody): Promise<boolean> => {
-    const response = await clientFetch(
-      `/api/w/${owner.sId}/mcp/${mcpServerView.server.sId}`,
-      {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(data),
-      }
-    );
-
-    if (!response.ok) {
-      const body = await response.json();
-      sendNotification({
-        title: `Error updating server`,
-        type: "error",
-        // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
-        description: body.error?.message || "An error occurred",
-      });
-
-      return false;
-    }
-
-    const result: WithAPIErrorResponse<PatchMCPServerResponseBody> =
-      await response.json();
-    if (isAPIErrorResponse(result)) {
-      sendNotification({
-        title: `Error updating server`,
-        type: "error",
-        description: result.error?.message || "An error occurred",
-      });
-      return false;
-    }
-
-    sendNotification({
-      title: `${getMcpServerViewDisplayName(mcpServerView)} updated`,
-      type: "success",
-      description: `${getMcpServerViewDisplayName(mcpServerView)} has been successfully updated.`,
-    });
-
-    void mutateMCPServer();
-    void mutate();
-    return true;
-  };
-
-  return { updateServer };
-}
-
 /**
  * Hook to update an MCP serverView
  */
@@ -584,7 +598,9 @@ export function useUpdateMCPServerView(
   owner: LightWorkspaceType,
   mcpServerView: MCPServerViewType
 ) {
+  const { t } = useLingui();
   const sendNotification = useSendNotification();
+  const sendApiErrorNotification = useSendApiErrorNotification();
   const { mutateMCPServer } = useMCPServer({
     disabled: true,
     owner,
@@ -607,11 +623,9 @@ export function useUpdateMCPServerView(
 
     if (!response.ok) {
       const body = await response.json();
-      sendNotification({
-        title: `Error updating server`,
-        type: "error",
-        // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
-        description: body.error?.message || "An error occurred",
+      sendApiErrorNotification({
+        title: t`Error updating server`,
+        error: body,
       });
 
       return false;
@@ -620,19 +634,18 @@ export function useUpdateMCPServerView(
     const result: WithAPIErrorResponse<PatchMCPServerViewResponseBody> =
       await response.json();
     if (isAPIErrorResponse(result)) {
-      sendNotification({
-        title: `Error updating server`,
-        type: "error",
-        description: result.error?.message || "An error occurred",
+      sendApiErrorNotification({
+        title: t`Error updating server`,
+        error: result,
       });
       return false;
     }
 
-    const serverView = result.serverView;
+    const serverViewName = getMcpServerViewDisplayName(result.serverView);
     sendNotification({
-      title: `${getMcpServerViewDisplayName(serverView)} updated`,
+      title: t`${serverViewName} updated`,
       type: "success",
-      description: `${getMcpServerViewDisplayName(serverView)} has been successfully updated.`,
+      description: t`${serverViewName} has been successfully updated.`,
     });
 
     void mutateMCPServer();
@@ -641,6 +654,51 @@ export function useUpdateMCPServerView(
   };
 
   return { updateServerView };
+}
+
+export function useUpdateMCPToolsSettings({
+  owner,
+  serverId,
+}: {
+  owner: LightWorkspaceType;
+  serverId: string;
+}) {
+  const { t } = useLingui();
+  const sendApiErrorNotification = useSendApiErrorNotification();
+
+  const updateMCPToolsSettings = async (
+    tools: UpdateMCPToolsSettingsBodyType["tools"]
+  ): Promise<Result<void, Error>> => {
+    try {
+      const response = await clientFetch(
+        `/api/w/${owner.sId}/mcp/${serverId}/tools`,
+        {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ tools }),
+        }
+      );
+
+      if (!response.ok) {
+        const errorResponse = await getErrorFromResponse(response);
+        sendApiErrorNotification({
+          title: t`Failed to save changes`,
+          error: errorResponse,
+        });
+        return new Err(new Error(errorResponse.message));
+      }
+
+      return new Ok(undefined);
+    } catch (caughtError) {
+      sendApiErrorNotification({
+        title: t`Failed to save changes`,
+        error: caughtError,
+      });
+      return new Err(normalizeError(caughtError));
+    }
+  };
+
+  return { updateMCPToolsSettings };
 }
 
 export function useMCPServerConnections({
@@ -686,6 +744,7 @@ export function useCreateMCPServerConnection({
 
   const { mutate } = useMutateMCPServersViewsForAdmin(owner);
 
+  const { t } = useLingui();
   const sendNotification = useSendNotification();
   const createMCPServerConnection = async ({
     connectionId,
@@ -719,8 +778,8 @@ export function useCreateMCPServerConnection({
     if (response.ok) {
       sendNotification({
         type: "success",
-        title: `${mcpServerDisplayName} connected`,
-        description: `Successfully connected to ${mcpServerDisplayName}.`,
+        title: t`${mcpServerDisplayName} connected`,
+        description: t`Successfully connected to ${mcpServerDisplayName}.`,
       });
       void mutateConnections();
       if (connectionType === "workspace") {
@@ -730,8 +789,8 @@ export function useCreateMCPServerConnection({
     } else {
       sendNotification({
         type: "error",
-        title: `Failed to connect ${mcpServerDisplayName}`,
-        description: `Could not connect to ${mcpServerDisplayName}. Please try again.`,
+        title: t`Failed to connect ${mcpServerDisplayName}`,
+        description: t`Could not connect to ${mcpServerDisplayName}. Please try again.`,
       });
       return null;
     }
@@ -761,6 +820,7 @@ export function useDeleteMCPServerConnection({
 
   const { mutate } = useMutateMCPServersViewsForAdmin(owner);
 
+  const { t } = useLingui();
   const sendNotification = useSendNotification();
 
   const deleteMCPServerConnection = useCallback(
@@ -780,11 +840,12 @@ export function useDeleteMCPServerConnection({
           },
         }
       );
+      const serverName = getMcpServerDisplayName(mcpServer);
       if (response.ok) {
         sendNotification({
           type: "success",
-          title: `${getMcpServerDisplayName(mcpServer)} disconnected`,
-          description: `Successfully disconnected from ${getMcpServerDisplayName(mcpServer)}.`,
+          title: t`${serverName} disconnected`,
+          description: t`Successfully disconnected from ${serverName}.`,
         });
         if (connection.connectionType === "workspace") {
           void mutateWorkspaceConnections();
@@ -795,8 +856,8 @@ export function useDeleteMCPServerConnection({
       } else {
         sendNotification({
           type: "error",
-          title: `Failed to disconnect ${getMcpServerDisplayName(mcpServer)}`,
-          description: `Could not disconnect from ${getMcpServerDisplayName(mcpServer)}. Please try again.`,
+          title: t`Failed to disconnect ${serverName}`,
+          description: t`Could not disconnect from ${serverName}. Please try again.`,
         });
       }
 
@@ -808,73 +869,11 @@ export function useDeleteMCPServerConnection({
       mutateWorkspaceConnections,
       mutatePersonalConnections,
       mutate,
+      t,
     ]
   );
 
   return { deleteMCPServerConnection };
-}
-
-export function useUpdateMCPServerToolsSettings({
-  owner,
-  mcpServerView,
-}: {
-  owner: LightWorkspaceType;
-  mcpServerView: MCPServerViewType;
-}) {
-  const space = useSpaceInfo({
-    workspaceId: owner.sId,
-    spaceId: mcpServerView.spaceId,
-  });
-  const { mutateMCPServerViews } = useMCPServerViews({
-    owner,
-    space: space.spaceInfo ?? undefined,
-    disabled: true,
-  });
-
-  const sendNotification = useSendNotification();
-
-  const updateToolSettings = async ({
-    toolName,
-    permission,
-    enabled,
-  }: {
-    toolName: string;
-    permission: MCPToolStakeLevelType;
-    enabled: boolean;
-  }): Promise<PatchMCPServerToolsPermissionsResponseBody> => {
-    const body: UpdateMCPToolSettingsBodyType = {
-      permission,
-      enabled,
-    };
-    const response = await clientFetch(
-      `/api/w/${owner.sId}/mcp/${mcpServerView.server.sId}/tools/${toolName}`,
-      {
-        method: "PATCH",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify(body),
-      }
-    );
-    if (!response.ok) {
-      const body = await response.json();
-      throw new Error(
-        // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
-        body.error?.message || "Failed to update MCP tool settings"
-      );
-    }
-
-    sendNotification({
-      type: "success",
-      title: "Settings updated",
-      description: `The settings for ${toolName} have been updated.`,
-    });
-
-    void mutateMCPServerViews();
-    return response.json();
-  };
-
-  return { updateToolSettings };
 }
 
 export function useCreatePersonalConnection(owner: LightWorkspaceType) {
@@ -882,7 +881,9 @@ export function useCreatePersonalConnection(owner: LightWorkspaceType) {
     owner,
     connectionType: "personal",
   });
-  const regionContext = useRegionContext();
+  const { t } = useLingui();
+  const cellContext = useCellContext();
+  const formatErrorDescription = useFormatErrorDescription();
 
   const createPersonalConnection = async ({
     mcpServerId,
@@ -911,9 +912,7 @@ export function useCreatePersonalConnection(owner: LightWorkspaceType) {
       ) {
         return {
           success: false,
-          error:
-            `A workspace admin must first connect ${mcpServerDisplayName} at the workspace level before users can connect their personal accounts. ` +
-            "Please contact your workspace administrator to set up the workspace connection.",
+          error: t`A workspace admin must first connect ${mcpServerDisplayName} at the workspace level before users can connect their personal accounts. Please contact your workspace administrator to set up the workspace connection.`,
         };
       }
 
@@ -939,11 +938,11 @@ export function useCreatePersonalConnection(owner: LightWorkspaceType) {
         provider,
         useCase,
         extraConfig,
-        regionInfo: regionContext.regionInfo,
+        cellInfo: cellContext.cellInfo,
       });
 
       if (cRes.isErr()) {
-        return { success: false, error: cRes.error.message };
+        return { success: false, error: formatErrorDescription(cRes.error) };
       }
 
       const result = await createMCPServerConnection({
@@ -957,8 +956,7 @@ export function useCreatePersonalConnection(owner: LightWorkspaceType) {
     } catch {
       return {
         success: false,
-        error:
-          "Unexpected error trying to connect to your provider. Please try again.",
+        error: t`Unexpected error trying to connect to your provider. Please try again.`,
       };
     }
   };
@@ -1036,6 +1034,7 @@ const getOptimisticDataForCreate = (
               serverType: "internal" as const,
               server,
               editedByUser: null,
+              isRestrictedToSkills: false,
               spaceId: space.sId,
               oAuthUseCase: null,
             },
@@ -1135,13 +1134,17 @@ export function useAddMCPServerToSpace(
   owner: LightWorkspaceType,
   options?: { skipNotification?: boolean }
 ) {
+  const { t } = useLingui();
   const sendNotification = useSendNotification();
+  const sendApiErrorNotification = useSendApiErrorNotification();
   const { mutateMCPServers } = useMCPServers({
     owner,
   });
 
   const createView = useCallback(
     async (server: MCPServerType, space: SpaceType): Promise<void> => {
+      const serverName = getMcpServerDisplayName(server);
+      const spaceName = space.name;
       await mutateMCPServers(
         async (data) => {
           const response = await clientFetch(
@@ -1154,25 +1157,24 @@ export function useAddMCPServerToSpace(
           );
 
           if (!response.ok) {
-            const body = await response.json();
-            // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
-            throw new Error(body.error?.message || "Unknown error");
+            if (!options?.skipNotification) {
+              sendApiErrorNotification({
+                title: t`Failed to add actions to space ${spaceName}`,
+                error: await response.json(),
+              });
+            }
+            // Throwing rolls back the optimistic update.
+            throw new Error(
+              `Failed to add ${getMcpServerDisplayName(server)} to the ${space.name} space.`
+            );
           }
 
           if (!options?.skipNotification) {
-            if (response.ok) {
-              sendNotification({
-                type: "success",
-                title: `Actions added to space ${space.name}`,
-                description: `${getMcpServerDisplayName(server)} has been added to the ${space.name} space successfully.`,
-              });
-            } else {
-              sendNotification({
-                type: "error",
-                title: `Failed to add actions to space ${space.name}`,
-                description: `Could not add ${getMcpServerDisplayName(server)} to the ${space.name} space. Please try again.`,
-              });
-            }
+            sendNotification({
+              type: "success",
+              title: t`Actions added to space ${spaceName}`,
+              description: t`${serverName} has been added to the ${spaceName} space successfully.`,
+            });
           }
           return getOptimisticDataForCreate(data, server, space);
         },
@@ -1184,7 +1186,14 @@ export function useAddMCPServerToSpace(
         }
       );
     },
-    [sendNotification, owner, mutateMCPServers, options?.skipNotification]
+    [
+      sendNotification,
+      sendApiErrorNotification,
+      owner,
+      mutateMCPServers,
+      options?.skipNotification,
+      t,
+    ]
   );
 
   return { addToSpace: createView };
@@ -1194,13 +1203,17 @@ export function useRemoveMCPServerViewFromSpace(
   owner: LightWorkspaceType,
   options?: { skipNotification?: boolean }
 ) {
+  const { t } = useLingui();
   const sendNotification = useSendNotification();
+  const sendApiErrorNotification = useSendApiErrorNotification();
   const { mutateMCPServers } = useMCPServers({
     owner,
   });
 
   const deleteView = useCallback(
     async (serverView: MCPServerViewType, space: SpaceType): Promise<void> => {
+      const serverViewName = getMcpServerViewDisplayName(serverView);
+      const spaceName = space.name;
       await mutateMCPServers(
         async (data) => {
           const response = await clientFetch(
@@ -1216,19 +1229,15 @@ export function useRemoveMCPServerViewFromSpace(
                 type: "success",
                 title:
                   space.kind === "system"
-                    ? "Action removed from workspace"
-                    : "Action removed from space",
-                description: `${getMcpServerDisplayName(serverView.server)} has been removed from the ${space.name} space successfully.`,
+                    ? t`Action removed from workspace`
+                    : t`Action removed from space`,
+                description: t`${serverViewName} has been removed from the ${spaceName} space successfully.`,
               });
             } else {
               const res = await response.json();
-              sendNotification({
-                type: "error",
-                title: "Failed to remove action",
-                description:
-                  // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
-                  res.error?.message ||
-                  `Could not remove ${getMcpServerDisplayName(serverView.server)} from the ${space.name} space. Please try again.`,
+              sendApiErrorNotification({
+                title: t`Failed to remove action`,
+                error: res,
               });
             }
           }
@@ -1243,7 +1252,14 @@ export function useRemoveMCPServerViewFromSpace(
         }
       );
     },
-    [sendNotification, owner, mutateMCPServers, options?.skipNotification]
+    [
+      sendNotification,
+      sendApiErrorNotification,
+      owner,
+      mutateMCPServers,
+      options?.skipNotification,
+      t,
+    ]
   );
 
   return { removeFromSpace: deleteView };
@@ -1253,15 +1269,23 @@ function useMCPServerViewsFromSpacesBase(
   owner: LightWorkspaceType,
   spaces: SpaceType[],
   availabilities: MCPServerAvailability[],
-  swrOptions?: SWRConfiguration
+  options?: SWRConfiguration & {
+    includeRestrictedToSkills?: boolean;
+  }
 ) {
   const { fetcher } = useFetcher();
   const configFetcher: Fetcher<GetMCPServerViewsListResponseBody> = fetcher;
+  const { includeRestrictedToSkills = false, ...swrOptions } = options ?? {};
 
-  const spaceIds = spaces.map((s) => s.sId).join(",");
-  const availabilitiesParam = availabilities.join(",");
+  const queryParams = new URLSearchParams({
+    spaceIds: spaces.map((s) => s.sId).join(","),
+    availabilities: availabilities.join(","),
+  });
+  if (includeRestrictedToSkills) {
+    queryParams.set("includeRestrictedToSkills", "true");
+  }
 
-  const url = `/api/w/${owner.sId}/mcp/views?spaceIds=${spaceIds}&availabilities=${availabilitiesParam}`;
+  const url = `/api/w/${owner.sId}/mcp/views?${queryParams.toString()}`;
   const { data, error, mutate } = useSWRWithDefaults(url, configFetcher, {
     ...swrOptions,
     ...(!spaces.length ? { disabled: true } : {}),
@@ -1278,14 +1302,52 @@ function useMCPServerViewsFromSpacesBase(
 export function useMCPServerViewsFromSpaces(
   owner: LightWorkspaceType,
   spaces: SpaceType[],
-  swrOptions?: SWRConfiguration & { disabled?: boolean }
+  options?: SWRConfiguration & {
+    disabled?: boolean;
+    includeRestrictedToSkills?: boolean;
+  }
 ) {
   return useMCPServerViewsFromSpacesBase(
     owner,
     spaces,
     ["manual", "auto"],
+    options
+  );
+}
+
+/**
+ * Server views of every space the user is a member of. The backend resolves the spaces itself, so
+ * callers don't need to fetch spaces first.
+ */
+export function useMCPServerViewsFromMemberSpaces(
+  owner: LightWorkspaceType,
+  options?: SWRConfiguration & {
+    disabled?: boolean;
+    includeRestrictedToSkills?: boolean;
+  }
+) {
+  const { fetcher } = useFetcher();
+  const configFetcher: Fetcher<GetMCPServerViewsListResponseBody> = fetcher;
+  const { includeRestrictedToSkills = false, ...swrOptions } = options ?? {};
+
+  const queryParams = new URLSearchParams({ availabilities: "manual,auto" });
+  if (includeRestrictedToSkills) {
+    queryParams.set("includeRestrictedToSkills", "true");
+  }
+
+  const url = `/api/w/${owner.sId}/mcp/views?${queryParams.toString()}`;
+  const { data, error, mutate } = useSWRWithDefaults(
+    url,
+    configFetcher,
     swrOptions
   );
+
+  return {
+    serverViews: data?.serverViews ?? emptyArray(),
+    isLoading: !error && !data && !swrOptions.disabled,
+    isError: error,
+    mutateServerViews: mutate,
+  };
 }
 
 /**
@@ -1316,14 +1378,6 @@ export function useJITMCPServerViewsFromSpaces(
     isError: error,
     mutateServerViews: mutate,
   };
-}
-
-export function useManualMCPServerViewsFromSpaces(
-  owner: LightWorkspaceType,
-  spaces: SpaceType[],
-  swrOptions?: SWRConfiguration & { disabled?: boolean }
-) {
-  return useMCPServerViewsFromSpacesBase(owner, spaces, ["manual"], swrOptions);
 }
 
 export function useMCPServerViewsWithPersonalConnections({

@@ -2,7 +2,6 @@ import { Authenticator } from "@app/lib/auth";
 import type { ExploratoryToolCallInfo } from "@app/lib/reinforcement/types";
 import { WorkspaceResource } from "@app/lib/resources/workspace_resource";
 import type { ModelMessageTypeMultiActionsWithoutContentFragment } from "@app/types/assistant/generation";
-import { GROUP_KINDS, isAgentEditorGroupKind } from "@app/types/groups";
 import { ApplicationFailure } from "@temporalio/common";
 
 export async function getAuthForWorkspace(
@@ -14,20 +13,15 @@ export async function getAuthForWorkspace(
       `Workspace not found: ${workspaceId}`
     );
   }
-  // The auth needs access to all groups to access conversations in projects, including
-  // skill_editors groups (excluded by default) to create skill suggestions.
   return Authenticator.internalAdminForWorkspace(workspaceId, {
     dangerouslyRequestAllGroups: true,
-    groupKinds: GROUP_KINDS.filter((k) => !isAgentEditorGroupKind(k)),
   });
 }
 
 /**
- * Build continuation messages from exploratory tool calls and their results.
- * Returns an assistant function-call message followed by function-result messages.
- *
- * Defined in a standalone module (rather than in run_reinforced_analysis.ts) so
- * that Temporal workflow files can import it without pulling in heavy deps (zod, etc.).
+ * @internal Build continuation messages from exploratory tool calls and their results, for the
+ * reinforcement evals. Returns an assistant function-call message followed by function-result
+ * messages.
  */
 export function buildContinuationMessages(
   exploratoryToolCalls: ExploratoryToolCallInfo[],

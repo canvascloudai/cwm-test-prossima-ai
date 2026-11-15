@@ -21,10 +21,6 @@ export const CONNECTOR_UI_CONFIGURATIONS: Record<
     description: "Connect Confluence spaces to Uday.",
     guideLink: null,
   },
-  discord_bot: {
-    description: "Bring Uday into Discord channels.",
-    guideLink: null,
-  },
   uday_project: {
     description: "Internal Uday project connector.",
     guideLink: null,

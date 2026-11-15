@@ -7,10 +7,7 @@ import {
 } from "@app/components/resources/resources_icons";
 import type { MCPServerViewTypeWithLabel } from "@app/components/shared/tools_picker/MCPServerViewsContext";
 import { useMCPServerViewsContext } from "@app/components/shared/tools_picker/MCPServerViewsContext";
-import {
-  getMcpServerViewDescription,
-  getMcpServerViewDisplayName,
-} from "@app/lib/actions/mcp_helper";
+import { getMcpServerViewDisplayName } from "@app/lib/actions/mcp_helper";
 import { getAvatar } from "@app/lib/actions/mcp_icons";
 import {
   DATA_WAREHOUSE_SERVER_NAME,
@@ -20,6 +17,11 @@ import {
 import { TABLE_QUERY_V2_SERVER_NAME } from "@app/lib/api/actions/servers/query_tables_v2/metadata";
 import { useFeatureFlags } from "@app/lib/auth/AuthContext";
 import { isRemoteDatabase } from "@app/lib/data_sources";
+import {
+  getMCPServerDisplayDescription,
+  getMcpServerViewDisplayDescription,
+} from "@app/lib/uday_provided_descriptions";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Button,
   ContentMessage,
@@ -63,6 +65,7 @@ function isNonTableDataItem(item: DataSourceBuilderTreeItemType): boolean {
 }
 
 export function ProcessingMethodSection() {
+  const { t } = useLingui();
   const { mcpServerViewsWithKnowledge, isMCPServerViewsLoading } =
     useMCPServerViewsContext();
   const {
@@ -87,6 +90,11 @@ export function ProcessingMethodSection() {
     let warning: React.ReactNode | null = null;
 
     if (mcpServerView) {
+      const methodLabel = getKnowledgeLookupMethodLabel(
+        t,
+        mcpServerView.server.name,
+        getMcpServerViewDisplayName(mcpServerView)
+      );
       const isTableOrWarehouseServer =
         matchesInternalMCPServerName(
           mcpServerView.server.sId,
@@ -102,18 +110,18 @@ export function ProcessingMethodSection() {
         if (sources.in.some(isNonTableDataItem)) {
           warning = (
             <>
-              <span className="font-semibold">
-                {getKnowledgeLookupMethodLabel(
-                  mcpServerView.server.name,
-                  getMcpServerViewDisplayName(mcpServerView)
-                )}
-              </span>
-              &nbsp;will ignore text documents and files in your selection.
-              Create separate knowledge tools if you need both.
+              <Trans>
+                <span className="font-semibold">{methodLabel}</span>
+                &nbsp;will ignore text documents and files in your selection.
+                Create separate knowledge tools if you need both.
+              </Trans>
               <br />
-              <span className="font-semibold">Note:</span>&nbsp;When you select
-              a folder, only tables directly inside it will be included. Tables
-              in nested subfolders won't be automatically added.
+              <Trans>
+                <span className="font-semibold">Note:</span>&nbsp;When you
+                select a folder, only tables directly inside it will be
+                included. Tables in nested subfolders won't be automatically
+                added.
+              </Trans>
             </>
           );
         }
@@ -121,25 +129,19 @@ export function ProcessingMethodSection() {
         // Warning for non-table servers with only remote databases and/or tables
         if (sources.in.every(isRemoteDatabaseOrTableItem)) {
           warning = (
-            <>
-              <span className="font-semibold">
-                {getKnowledgeLookupMethodLabel(
-                  mcpServerView.server.name,
-                  getMcpServerViewDisplayName(mcpServerView)
-                )}
-              </span>
+            <Trans>
+              <span className="font-semibold">{methodLabel}</span>
               &nbsp;will ignore tables in your selection. Switch processing
               method if you want to use your structured data.
-            </>
+            </Trans>
           );
         }
       }
     }
 
     return [mcpServerViewsWithKnowledge, warning];
-  }, [mcpServerViewsWithKnowledge, sources.in, mcpServerView]);
+  }, [mcpServerViewsWithKnowledge, sources.in, mcpServerView, t]);
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: ignored using `--suppress`
   useEffect(() => {
     if (serversToDisplay && sources.in.length > 0 && !mcpServerView) {
       const allTablesOrDatabases = sources.in.every(
@@ -170,17 +172,21 @@ export function ProcessingMethodSection() {
   return (
     <div className="mt-2 flex flex-col space-y-4">
       <div>
-        <h3 className="mb-2 text-lg font-semibold">Knowledge lookup method</h3>
+        <h3 className="mb-2 text-lg font-semibold">
+          <Trans>Knowledge lookup method</Trans>
+        </h3>
         <span className="text-sm text-muted-foreground">
-          Sets the approach for finding and retrieving information from your
-          data sources. Need help? Check our{" "}
-          <Hoverable
-            variant="primary"
-            href="https://uday.prossimatech.com/docs/knowledge"
-            target="_blank"
-          >
-            guide.
-          </Hoverable>
+          <Trans>
+            Sets the approach for finding and retrieving information from your
+            data sources. Need help? Check our{" "}
+            <Hoverable
+              variant="primary"
+              href="https://uday.prossimatech.com/docs/knowledge"
+              target="_blank"
+            >
+              guide.
+            </Hoverable>
+          </Trans>
         </span>
       </div>
 
@@ -192,10 +198,11 @@ export function ProcessingMethodSection() {
               label={
                 mcpServerView
                   ? getKnowledgeLookupMethodLabel(
+                      t,
                       mcpServerView.server.name,
                       getMcpServerViewDisplayName(mcpServerView)
                     )
-                  : "loading..."
+                  : t`Loading...`
               }
               icon={
                 mcpServerView != null &&
@@ -214,12 +221,13 @@ export function ProcessingMethodSection() {
                 <DropdownMenuItem
                   key={view.id}
                   label={getKnowledgeLookupMethodLabel(
+                    t,
                     view.server.name,
                     getMcpServerViewDisplayName(view)
                   )}
                   icon={getAvatar(view.server)}
                   onClick={() => onChange(view)}
-                  description={getMcpServerViewDescription(view)}
+                  description={getMcpServerViewDisplayDescription(t, view)}
                 />
               ))}
           </DropdownMenuContent>
@@ -227,7 +235,8 @@ export function ProcessingMethodSection() {
       </div>
 
       <span className="text-sm text-muted-foreground">
-        {mcpServerView?.server.description}
+        {mcpServerView &&
+          getMCPServerDisplayDescription(t, mcpServerView.server)}
       </span>
 
       {warningContent && (

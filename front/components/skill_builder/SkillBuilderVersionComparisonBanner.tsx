@@ -5,6 +5,7 @@ import type {
   SkillType,
   SkillWithVersionType,
 } from "@app/types/assistant/skill_configuration";
+import { useLingui } from "@lingui/react/macro";
 import { Button, XClose } from "@uday-tt/sparkle";
 
 interface SkillVersionHistoryPickerProps {
@@ -16,6 +17,7 @@ export function SkillVersionHistoryPicker({
   skill,
   skillHistory,
 }: SkillVersionHistoryPickerProps) {
+  const { t } = useLingui();
   const { owner } = useSkillBuilderContext();
   const { compareVersion, enterDiffMode, exitDiffMode } =
     useSkillVersionComparisonContext();
@@ -39,7 +41,7 @@ export function SkillVersionHistoryPicker({
           variant="outline"
           size="sm"
           onClick={exitDiffMode}
-          tooltip="Leave comparison mode"
+          tooltip={t`Leave comparison mode`}
         />
       )}
     </div>

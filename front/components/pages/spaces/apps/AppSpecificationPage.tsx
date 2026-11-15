@@ -4,6 +4,7 @@ import { useRequiredPathParam } from "@app/lib/platform";
 import { dumpSpecification } from "@app/lib/specification";
 import { useApp } from "@app/lib/swr/apps";
 import type { SpecificationType } from "@app/types/app";
+import { Trans } from "@lingui/react/macro";
 import { Spinner } from "@uday-tt/sparkle";
 import { useMemo } from "react";
 
@@ -25,7 +26,6 @@ export function AppSpecificationPage() {
     }
     try {
       const spec = JSON.parse(
-        // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
         app.savedSpecification || "[]"
       ) as SpecificationType;
       // Note: We don't have access to latestDatasets here, so we pass an empty object.
@@ -50,7 +50,9 @@ export function AppSpecificationPage() {
 
   return (
     <div className="mt-8 flex flex-col gap-4">
-      <h3>Current specifications:</h3>
+      <h3>
+        <Trans>Current specifications:</Trans>
+      </h3>
       <div className="whitespace-pre font-mono text-sm text-foreground">
         {specification}
       </div>

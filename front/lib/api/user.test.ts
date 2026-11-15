@@ -1,17 +1,13 @@
 import {
-  determineUserRoleFromGroups,
+  getActiveUserFromAuthOrEmail,
   getUserForWorkspace,
 } from "@app/lib/api/user";
 import { Authenticator } from "@app/lib/auth";
-import {
-  ADMIN_GROUP_NAME,
-  BUILDER_GROUP_NAME,
-  MANAGER_GROUP_NAME,
-} from "@app/lib/resources/group_resource";
+import { GroupPermissions } from "@app/lib/resources/group_permission_registry";
 import type { UserResource } from "@app/lib/resources/user_resource";
 import { WorkspaceResource } from "@app/lib/resources/workspace_resource";
-import { FeatureFlagFactory } from "@app/tests/utils/FeatureFlagFactory";
 import { GroupFactory } from "@app/tests/utils/GroupFactory";
+import { KeyFactory } from "@app/tests/utils/KeyFactory";
 import { MembershipFactory } from "@app/tests/utils/MembershipFactory";
 import { UserFactory } from "@app/tests/utils/UserFactory";
 import { WorkspaceFactory } from "@app/tests/utils/WorkspaceFactory";
@@ -38,7 +34,7 @@ describe("getUserForWorkspace", () => {
     const auth = new Authenticator({
       user: user1,
       role: "none",
-      groupModelIds: [],
+      permissions: GroupPermissions.empty(),
       workspace: null,
       subscription: null,
       authMethod: "internal",
@@ -64,7 +60,7 @@ describe("getUserForWorkspace", () => {
       workspace: workspace1Resource,
       user: user1,
       role: "none",
-      groupModelIds: [],
+      permissions: GroupPermissions.empty(),
       subscription: null,
       authMethod: "internal",
     });
@@ -90,7 +86,7 @@ describe("getUserForWorkspace", () => {
       workspace: workspace1Resource,
       user: user1,
       role: "user",
-      groupModelIds: [],
+      permissions: GroupPermissions.empty(),
       subscription: null,
       authMethod: "internal",
     });
@@ -115,7 +111,7 @@ describe("getUserForWorkspace", () => {
       workspace: workspace1Resource,
       user: user1,
       role: "user",
-      groupModelIds: [],
+      permissions: GroupPermissions.empty(),
       subscription: null,
       authMethod: "internal",
     });
@@ -142,7 +138,7 @@ describe("getUserForWorkspace", () => {
       workspace: workspace1Resource,
       user: user1,
       role: "user",
-      groupModelIds: [],
+      permissions: GroupPermissions.empty(),
       subscription: null,
       authMethod: "internal",
     });
@@ -166,7 +162,7 @@ describe("getUserForWorkspace", () => {
       workspace: workspace1Resource,
       user: user1,
       role: "user",
-      groupModelIds: [],
+      permissions: GroupPermissions.empty(),
       subscription: null,
       authMethod: "internal",
     });
@@ -197,7 +193,7 @@ describe("getUserForWorkspace", () => {
       workspace: workspace1Resource,
       user: user1,
       role: "admin",
-      groupModelIds: [],
+      permissions: GroupPermissions.empty(),
       subscription: null,
       authMethod: "internal",
     });
@@ -209,7 +205,7 @@ describe("getUserForWorkspace", () => {
       workspace: workspace1Resource,
       user: user1,
       role: "user",
-      groupModelIds: [],
+      permissions: GroupPermissions.empty(),
       subscription: null,
       authMethod: "internal",
     });
@@ -235,7 +231,7 @@ describe("getUserForWorkspace", () => {
       workspace: workspace1Resource,
       user: user1,
       role: "user",
-      groupModelIds: [],
+      permissions: GroupPermissions.empty(),
       subscription: null,
       authMethod: "internal",
     });
@@ -263,7 +259,7 @@ describe("getUserForWorkspace", () => {
       workspace: workspace1Resource,
       user: user1,
       role: "user",
-      groupModelIds: [],
+      permissions: GroupPermissions.empty(),
       subscription: null,
       authMethod: "internal",
     });
@@ -285,13 +281,9 @@ describe("getUserForWorkspace", () => {
       throw new Error("workspace1Resource not found");
     }
 
-    const auth = new Authenticator({
-      authMethod: "session",
-      workspace: workspace1Resource,
+    const auth = await Authenticator.fromUdaySuperUser({
       user: superUser,
-      role: "admin",
-      groupModelIds: [],
-      subscription: null,
+      wId: workspace1.sId,
     });
 
     const result = await getUserForWorkspace(auth, { userId: user1.sId });
@@ -299,88 +291,30 @@ describe("getUserForWorkspace", () => {
   });
 });
 
-describe("determineUserRoleFromGroups", () => {
-  let workspace: WorkspaceType;
-  let user: UserResource;
-  let adminAuthenticator: Authenticator;
+describe("getActiveUserFromAuthOrEmail", () => {
+  it("resolves the email to the active member for a system key", async () => {
+    const workspace = await WorkspaceFactory.basic();
+    const { globalGroup } = await GroupFactory.defaults(workspace);
+    const member = await UserFactory.basic();
+    await MembershipFactory.associate(workspace, member, { role: "user" });
+    const systemKey = await KeyFactory.system(globalGroup);
+    const auth = await Authenticator.fromKey(systemKey, workspace.sId);
 
-  beforeEach(async () => {
-    workspace = await WorkspaceFactory.basic();
-    await GroupFactory.defaults(workspace);
-    user = await UserFactory.basic();
-    await MembershipFactory.associate(workspace, user, { role: "user" });
-    adminAuthenticator = await Authenticator.internalAdminForWorkspace(
-      workspace.sId
-    );
+    const result = await getActiveUserFromAuthOrEmail(auth, member.email);
+
+    expect(result?.sId).toBe(member.sId);
   });
 
-  // determineUserRoleFromGroups matches groups by name, not by kind, so a
-  // regular_auto group named after the reserved group exercises the same logic
-  // while allowing members to be added through the standard factory API.
-  async function addUserToRoleGroup(name: string) {
-    const group = await GroupFactory.regularAuto(workspace, name);
-    await GroupFactory.withMembers(adminAuthenticator, group, [user]);
-    return group;
-  }
+  it("ignores the email for a regular key", async () => {
+    const workspace = await WorkspaceFactory.basic();
+    const { globalGroup } = await GroupFactory.defaults(workspace);
+    const member = await UserFactory.basic();
+    await MembershipFactory.associate(workspace, member, { role: "user" });
+    const regularKey = await KeyFactory.regular(globalGroup);
+    const auth = await Authenticator.fromKey(regularKey, workspace.sId);
 
-  it("returns 'user' when the user is in no role-granting group", async () => {
-    const role = await determineUserRoleFromGroups(workspace, user);
+    const result = await getActiveUserFromAuthOrEmail(auth, member.email);
 
-    expect(role).toBe("user");
-  });
-
-  it("returns 'admin' when the user is in the uday-admins group", async () => {
-    await addUserToRoleGroup(ADMIN_GROUP_NAME);
-
-    const role = await determineUserRoleFromGroups(workspace, user);
-
-    expect(role).toBe("admin");
-  });
-
-  it("returns 'builder' when the user is in the uday-builders group", async () => {
-    await addUserToRoleGroup(BUILDER_GROUP_NAME);
-
-    const role = await determineUserRoleFromGroups(workspace, user);
-
-    expect(role).toBe("builder");
-  });
-
-  it("grants 'manager' from the uday-managers group when admin governance is enabled", async () => {
-    await addUserToRoleGroup(MANAGER_GROUP_NAME);
-    await FeatureFlagFactory.basic(adminAuthenticator, "admin_governance");
-
-    const role = await determineUserRoleFromGroups(workspace, user);
-
-    expect(role).toBe("manager");
-  });
-
-  it("prioritizes 'admin' over 'manager' and 'builder'", async () => {
-    await addUserToRoleGroup(ADMIN_GROUP_NAME);
-    await addUserToRoleGroup(MANAGER_GROUP_NAME);
-    await addUserToRoleGroup(BUILDER_GROUP_NAME);
-    await FeatureFlagFactory.basic(adminAuthenticator, "admin_governance");
-
-    const role = await determineUserRoleFromGroups(workspace, user);
-
-    expect(role).toBe("admin");
-  });
-
-  it("prioritizes 'manager' over 'builder' when admin governance is enabled", async () => {
-    await addUserToRoleGroup(MANAGER_GROUP_NAME);
-    await addUserToRoleGroup(BUILDER_GROUP_NAME);
-    await FeatureFlagFactory.basic(adminAuthenticator, "admin_governance");
-
-    const role = await determineUserRoleFromGroups(workspace, user);
-
-    expect(role).toBe("manager");
-  });
-
-  it("falls back to 'builder' when in both uday-managers and uday-builders groups but admin governance is disabled", async () => {
-    await addUserToRoleGroup(MANAGER_GROUP_NAME);
-    await addUserToRoleGroup(BUILDER_GROUP_NAME);
-
-    const role = await determineUserRoleFromGroups(workspace, user);
-
-    expect(role).toBe("builder");
+    expect(result).toBeNull();
   });
 });

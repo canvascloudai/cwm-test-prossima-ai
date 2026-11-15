@@ -1,5 +1,5 @@
-import { getAgentConfiguration } from "@app/lib/api/assistant/configuration/agent";
-import { SkillResource } from "@app/lib/resources/skill/skill_resource";
+import { canAdminSeePrivateEntities } from "@app/lib/api/assistant/configuration/private_entities";
+import { AgentResource } from "@app/lib/resources/agent_resource";
 import type { GetAgentSkillsResponseBody } from "@app/types/api/assistant/configuration/skills";
 import { workspaceApp } from "@front-api/middlewares/ctx";
 import type { HandlerResult } from "@front-api/middlewares/utils";
@@ -22,11 +22,11 @@ app.get(
     const auth = ctx.get("auth");
     const { aId } = ctx.req.valid("param");
 
-    const agent = await getAgentConfiguration(auth, {
-      agentId: aId,
-      variant: "full",
-    });
-    if (!agent) {
+    // Skills carry their instructions: they are as private as the agent's own prompt. Only readers
+    // get them, and admins with the `admin_can_see_private_entities` feature flag.
+    const agent = await AgentResource.fetchById(auth, aId);
+    const adminCanSeePrivateEntities = await canAdminSeePrivateEntities(auth);
+    if (!agent || (!auth.can("read", agent) && !adminCanSeePrivateEntities)) {
       return apiError(ctx, {
         status_code: 404,
         api_error: {
@@ -36,7 +36,12 @@ app.get(
       });
     }
 
-    const skills = await SkillResource.listByAgentConfiguration(auth, agent);
+    // With the flag, the skills built on spaces the admin cannot read are listed too.
+    const skills = await agent.listSkills(auth, {
+      permissionFiltering: adminCanSeePrivateEntities
+        ? "dangerously_skip"
+        : "strict",
+    });
     return ctx.json({ skills: skills.map((s) => s.toJSON(auth)) });
   }
 );

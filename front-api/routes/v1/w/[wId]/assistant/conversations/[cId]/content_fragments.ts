@@ -1,11 +1,13 @@
 import { postNewContentFragment } from "@app/lib/api/assistant/conversation";
 import { toFileContentFragment } from "@app/lib/api/assistant/conversation/content_fragment";
 import { getConversation } from "@app/lib/api/assistant/conversation/fetch";
+import { WakeUpResource } from "@app/lib/resources/wakeup_resource";
 import {
   isContentFragmentInput,
   isContentFragmentInputWithInlinedContent,
 } from "@app/types/api/assistant";
 import {
+  isFrameV2ContentType,
   isInteractiveContentType,
   isSandboxFunctionContentType,
 } from "@app/types/files";
@@ -78,7 +80,7 @@ app.post(
     const auth = ctx.get("auth");
     const { cId } = ctx.req.valid("param");
 
-    // biome-ignore lint/plugin/noExpensiveConversationFetch: intentional full conversation load
+    // oxlint-disable-next-line uday/noExpensiveConversationFetch -- intentional full conversation load
     const conversationRes = await getConversation(auth, cId);
     if (conversationRes.isErr()) {
       return apiErrorForConversation(ctx, conversationRes.error);
@@ -116,6 +118,15 @@ app.post(
     // If we receive a content fragment that is not file based, we transform it to a file-based
     // one.
     if (isContentFragmentInputWithInlinedContent(contentFragment)) {
+      // The conversion stores the file in the conversation, so the lock must be checked first.
+      const canInteractRes = await WakeUpResource.canUserInteract(
+        auth,
+        conversation
+      );
+      if (canInteractRes.isErr()) {
+        return apiError(ctx, canInteractRes.error);
+      }
+
       const contentFragmentRes = await toFileContentFragment(auth, {
         conversation,
         contentFragment,
@@ -147,17 +158,20 @@ app.post(
     );
 
     if (contentFragmentRes.isErr()) {
+      const { error } = contentFragmentRes;
+      const isLocked = error.code === "conversation_locked";
       return apiError(ctx, {
-        status_code: 400,
+        status_code: isLocked ? 409 : 400,
         api_error: {
-          type: "invalid_request_error",
-          message: contentFragmentRes.error.message,
+          type: isLocked ? "conversation_locked" : "invalid_request_error",
+          message: error.message,
         },
       });
     }
 
     const publicContentFragment =
       !contentFragmentRes.value ||
+      isFrameV2ContentType(contentFragmentRes.value.contentType) ||
       isInteractiveContentType(contentFragmentRes.value.contentType) ||
       isSandboxFunctionContentType(contentFragmentRes.value.contentType)
         ? undefined

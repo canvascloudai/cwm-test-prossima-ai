@@ -1,12 +1,10 @@
+import { MANAGED_SSE_HANDSHAKE_EVENT } from "@app/types/sse";
 import { setSSEHeaders } from "@front-api/middlewares/streaming";
 import type { Context } from "hono";
 import { stream } from "hono/streaming";
 import { z } from "zod";
 
-// Written before consuming the event iterator so response bytes hit the wire
-// before any Redis subscribe / history fetch in the iterator. SSE comments are
-// ignored by clients per spec.
-const SSE_OPEN_COMMENT = ": connected\n\n";
+const SSE_HANDSHAKE = `${MANAGED_SSE_HANDSHAKE_EVENT}\n\n`;
 
 // Standard SSE resume parameter shared by every streaming route. An absent or
 // empty `lastEventId` (clients reconnecting without a prior event send `?lastEventId=`)
@@ -16,6 +14,10 @@ export const SseQuerySchema = z.object({
     .string()
     .optional()
     .transform((value) => (value && value.length > 0 ? value : null)),
+});
+
+export const EventTransportQuerySchema = SseQuerySchema.extend({
+  transport: z.enum(["sse", "poll"]).default("sse"),
 });
 
 type StreamEventsParams<TIn> = {
@@ -31,6 +33,19 @@ type StreamEventsParams<TIn> = {
   writeDoneSentinel?: boolean;
 };
 
+/**
+ * @cc [owner:id13,label:api;architecture] managed-sse-handshake
+ * `streamEvents` MUST write the `:connect` SSE comment before it starts consuming the event
+ * iterator so managed clients can verify that streaming response bytes reach the browser without
+ * exposing the handshake as an application event.
+ */
+/**
+ * @cc [owner:id13,label:performance;architecture] unpadded-managed-sse-handshake
+ * `streamEvents` MUST emit only the minimal managed handshake frame before it starts the iterator
+ * and MUST NOT insert padding, comment frames, or other filler before the first real event.
+ * A size-threshold proxy could otherwise release the handshake while buffering later events,
+ * making the SSE probe falsely healthy.
+ */
 export function streamEvents<TIn>(params: StreamEventsParams<TIn>) {
   setSSEHeaders(params.ctx);
 
@@ -38,23 +53,27 @@ export function streamEvents<TIn>(params: StreamEventsParams<TIn>) {
     const controller = new AbortController();
     s.onAbort(() => controller.abort());
 
-    await s.write(SSE_OPEN_COMMENT);
+    try {
+      await s.write(SSE_HANDSHAKE);
 
-    for await (const event of params.iterator(controller.signal)) {
-      const out: unknown = params.transform
-        ? await params.transform(event)
-        : event;
-      if (out === null) {
-        continue;
+      for await (const event of params.iterator(controller.signal)) {
+        const out: unknown = params.transform
+          ? await params.transform(event)
+          : event;
+        if (out === null) {
+          continue;
+        }
+        await s.write(`data: ${JSON.stringify(out)}\n\n`);
+        if (s.aborted || controller.signal.aborted) {
+          break;
+        }
       }
-      await s.write(`data: ${JSON.stringify(out)}\n\n`);
-      if (s.aborted || controller.signal.aborted) {
-        break;
-      }
-    }
 
-    if (params.writeDoneSentinel) {
-      await s.write("data: done\n\n");
+      if (params.writeDoneSentinel) {
+        await s.write("data: done\n\n");
+      }
+    } finally {
+      controller.abort();
     }
   });
 }

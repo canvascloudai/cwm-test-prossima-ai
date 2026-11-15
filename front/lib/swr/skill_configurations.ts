@@ -1,76 +1,114 @@
 import type { ImportFormValues } from "@app/components/skills/import/formSchema";
-import { useDebounceWithAbort } from "@app/hooks/useDebounce";
-import { useSendNotification } from "@app/hooks/useNotification";
-import type { ImportSkillsResponseBody } from "@app/lib/api/skills/detection/github/import_skills";
+import { useDebounce, useDebounceWithAbort } from "@app/hooks/useDebounce";
+import { useFormatErrorDescription } from "@app/hooks/useFormatErrorDescription";
 import {
-  type DetectedSkillSummary,
-  type DetectSkillsResponseBody,
-  parseGitHubRepoUrl,
+  useSendApiErrorNotification,
+  useSendNotification,
+} from "@app/hooks/useNotification";
+import { useAppRouter } from "@app/lib/platform";
+import type {
+  DetectedSkillSummary,
+  DetectSkillsResponseBody,
 } from "@app/lib/skill_detection";
-import { emptyArray, useFetcher, useSWRWithDefaults } from "@app/lib/swr/swr";
+import { parseGitHubRepoUrl } from "@app/lib/skill_detection";
+import {
+  emptyArray,
+  useFetcher,
+  useSWRInfiniteWithDefaults,
+  useSWRWithDefaults,
+} from "@app/lib/swr/swr";
+import { getManageSkillsRoute } from "@app/lib/utils/router";
 import type { GetSkillHistoryResponseBody } from "@app/types/api/assistant/skills/history";
+import type { SearchType } from "@app/types/api/search";
+import { MIN_NAME_SEARCH_QUERY_LENGTH } from "@app/types/api/search";
 import type {
   GetSkillResponseBody,
-  GetSkillsWithRelationsResponseBody,
   GetSkillWithRelationsResponseBody,
+  SearchSkillsResponseBody,
+  SkillSearchFacet,
+  SkillSearchFilters,
+  SkillSearchPermissionFiltering,
+  SkillSearchSelectionMode,
+  SkillSearchSort,
+  SkillSearchSortOrder,
 } from "@app/types/api/skills";
+import type { ImportSkillsResponseBody } from "@app/types/api/skills/detection/github/import_skills";
 import type { GetSimilarSkillsResponseBody } from "@app/types/api/skills/existing_skill_checker";
 import type {
   SkillAvailability,
+  SkillListItemType,
   SkillReinforcementMode,
-  SkillStatus,
   SkillType,
   SkillWithoutInstructionsAndToolsType,
   SkillWithRelationsType,
 } from "@app/types/assistant/skill_configuration";
 import { isAPIErrorResponse } from "@app/types/error";
 import { Ok } from "@app/types/shared/result";
-import { pluralize } from "@app/types/shared/utils/string_utils";
 import type { LightWorkspaceType } from "@app/types/user";
-import { useCallback, useState } from "react";
-import type { Fetcher, SWRConfiguration } from "swr";
-import type { SWRMutationConfiguration } from "swr/mutation";
-import useSWRMutation from "swr/mutation";
+import type { MessageDescriptor } from "@lingui/core";
+import { msg, plural } from "@lingui/core/macro";
+import { useLingui } from "@lingui/react/macro";
+import { useCallback, useEffect, useState } from "react";
+import type { Fetcher } from "swr";
+import { useSWRConfig } from "swr";
 
 const DETECT_SKILLS_DEBOUNCE_MS = 1_000;
+const SEARCH_SKILLS_DEBOUNCE_MS = 250;
+const SEARCH_SKILLS_QUERY_MAX_LENGTH = 200;
 
 export function useSkill(options: {
   workspaceId: string;
   skillId: string | null;
   withRelations: true;
   disabled?: boolean;
+  shouldRetryOnError?: boolean;
 }): {
-  skill: SkillWithRelationsType | null;
+  skill: GetSkillWithRelationsResponseBody["skill"] | null;
   isSkillLoading: boolean;
   isSkillError: boolean;
-  mutateSkill: () => void;
+  isSkillNotFound: boolean;
+  mutateSkill: () => Promise<GetSkillWithRelationsResponseBody | undefined>;
+  // Also refreshes the other variants of the skill fetch (with/without relations).
+  mutateSkillRegardlessOfQueryParams: () => void;
 };
 export function useSkill(options: {
   workspaceId: string;
   skillId: string | null;
   withRelations?: false;
   disabled?: boolean;
+  shouldRetryOnError?: boolean;
 }): {
   skill: SkillType | null;
   isSkillLoading: boolean;
   isSkillError: boolean;
-  mutateSkill: () => void;
+  isSkillNotFound: boolean;
+  mutateSkill: () => Promise<GetSkillResponseBody | undefined>;
+  // Also refreshes the other variants of the skill fetch (with/without relations).
+  mutateSkillRegardlessOfQueryParams: () => void;
 };
 export function useSkill({
   workspaceId,
   skillId,
   withRelations = false,
   disabled = false,
+  shouldRetryOnError = true,
 }: {
   workspaceId: string;
   skillId: string | null;
   withRelations?: boolean;
   disabled?: boolean;
+  // Off for fetches where a failure is a normal outcome (deep links to missing skills).
+  shouldRetryOnError?: boolean;
 }): {
   skill: SkillType | SkillWithRelationsType | null;
   isSkillLoading: boolean;
   isSkillError: boolean;
-  mutateSkill: () => void;
+  isSkillNotFound: boolean;
+  mutateSkill: () => Promise<
+    GetSkillResponseBody | GetSkillWithRelationsResponseBody | undefined
+  >;
+  // Also refreshes the other variants of the skill fetch (with/without relations).
+  mutateSkillRegardlessOfQueryParams: () => void;
 } {
   const { fetcher } = useFetcher();
   const skillFetcher: Fetcher<
@@ -81,113 +119,241 @@ export function useSkill({
     ? `/api/w/${workspaceId}/skills/${skillId}${withRelations ? "?withRelations=true" : ""}`
     : null;
 
-  const { data, error, isLoading, mutate } = useSWRWithDefaults(
-    url,
-    skillFetcher,
-    { disabled }
-  );
+  const { data, error, isLoading, mutate, mutateRegardlessOfQueryParams } =
+    useSWRWithDefaults(url, skillFetcher, {
+      disabled,
+      shouldRetryOnError,
+    });
 
   return {
     skill: data?.skill ?? null,
     isSkillLoading: isLoading,
     isSkillError: !!error,
+    isSkillNotFound:
+      isAPIErrorResponse(error) && error.error.type === "skill_not_found",
     mutateSkill: mutate,
+    mutateSkillRegardlessOfQueryParams: mutateRegardlessOfQueryParams,
   };
 }
 
-export function useSkills({
+/**
+ * @cc [owner:aubin-tchoi,label:product] management-search-minimum-length
+ * Name search sends an empty query below MIN_NAME_SEARCH_QUERY_LENGTH trimmed
+ * characters. Autocomplete keeps accepting shorter input.
+ */
+export function useSearchSkills({
   owner,
+  searchEndpoint,
+  searchTerm,
+  searchType = "autocomplete",
+  offset,
+  limit,
+  sortBy,
+  sortOrder,
+  selectionMode,
+  excludeSkillId,
+  permissionFiltering,
+  filters,
+  facets,
   disabled,
-  status,
-  globalSpaceOnly,
-  availability,
-  bypassEditorVisibility,
-  swrOptions,
+  keepPreviousData = true,
+  debounceMs = SEARCH_SKILLS_DEBOUNCE_MS,
 }: {
   owner: LightWorkspaceType;
+  searchEndpoint?: string;
+  searchTerm: string;
+  searchType?: SearchType;
+  offset?: number;
+  limit?: number;
+  sortBy?: SkillSearchSort;
+  sortOrder?: SkillSearchSortOrder;
+  selectionMode?: SkillSearchSelectionMode;
+  excludeSkillId?: string | null;
+  permissionFiltering?: SkillSearchPermissionFiltering;
+  filters?: SkillSearchFilters;
+  facets?: SkillSearchFacet[];
   disabled?: boolean;
-  status?: SkillStatus;
-  globalSpaceOnly?: boolean;
-  availability?: SkillAvailability | SkillAvailability[];
-  // Admin-only: bypass the editor-visibility rule and also list unpublished
-  // (editors-only) skills the caller does not edit.
-  bypassEditorVisibility?: boolean;
-  swrOptions?: SWRConfiguration;
-}): {
-  skills: SkillWithoutInstructionsAndToolsType[];
-  isSkillsError: boolean;
-  isSkillsLoading: boolean;
-  mutateSkills: () => void;
-} {
-  const { fetcher } = useFetcher();
+  /** When false, clear results while the next query loads (e.g. command palette). */
+  keepPreviousData?: boolean;
+  /** Set to 0 when the caller already debounces the search term. */
+  debounceMs?: number;
+}) {
+  const { fetcherWithBody } = useFetcher();
+  const truncatedSearchTerm = searchTerm.slice(
+    0,
+    SEARCH_SKILLS_QUERY_MAX_LENGTH
+  );
+  const query =
+    searchType === "name" &&
+    truncatedSearchTerm.trim().length < MIN_NAME_SEARCH_QUERY_LENGTH
+      ? ""
+      : truncatedSearchTerm;
+  const { debouncedValue: debouncedSearchTerm, setValue: setSearchTerm } =
+    useDebounce(query, { delay: debounceMs });
+  const isDebouncing = query !== debouncedSearchTerm;
 
-  const queryParams = new URLSearchParams();
-  if (status) {
-    queryParams.set("status", status);
-  }
-  if (globalSpaceOnly) {
-    queryParams.set("globalSpaceOnly", "true");
-  }
-  if (availability) {
-    const availabilities = Array.isArray(availability)
-      ? availability
-      : [availability];
-    for (const value of availabilities) {
-      queryParams.append("availability", value);
-    }
-  }
-  if (bypassEditorVisibility) {
-    queryParams.set("bypassEditorVisibility", "true");
-  }
-  const queryString = queryParams.toString();
+  useEffect(() => {
+    setSearchTerm(query);
+  }, [query, setSearchTerm]);
+
+  const url = searchEndpoint ?? `/api/w/${owner.sId}/skills/search`;
+  const body = {
+    ...filters,
+    query: debouncedSearchTerm,
+    searchType,
+    offset,
+    limit,
+    sortBy,
+    sortOrder,
+    selectionMode,
+    excludeSkillId: excludeSkillId ?? undefined,
+    permissionFiltering,
+    facets,
+  };
+  const skillsFetcher = async () => {
+    const response: SearchSkillsResponseBody = await fetcherWithBody([
+      url,
+      body,
+      "POST",
+    ]);
+    return { ...response, searchTerm: debouncedSearchTerm };
+  };
 
   const { data, error, isLoading, mutate } = useSWRWithDefaults(
-    `/api/w/${owner.sId}/skills${queryString ? `?${queryString}` : ""}`,
-    fetcher,
-    { ...swrOptions, disabled }
+    [url, body],
+    skillsFetcher,
+    {
+      disabled: disabled || isDebouncing,
+      // Keep results visible while the next query debounces or loads, instead of
+      // flashing a loading placeholder on every keystroke.
+      keepPreviousData,
+    }
   );
 
   return {
-    skills: data?.skills ?? emptyArray<SkillWithoutInstructionsAndToolsType>(),
+    skills:
+      (disabled ? undefined : data?.skills) ?? emptyArray<SkillListItemType>(),
+    resolvedSearchTerm: disabled ? null : (data?.searchTerm ?? null),
+    total: data?.total ?? 0,
+    hasMore: data?.hasMore ?? false,
+    isFavoritesOnly: data?.isFavoritesOnly ?? false,
+    facets: data?.facets,
     isSkillsError: !!error,
-    isSkillsLoading: isLoading,
-    mutateSkills: mutate,
+    isSkillsLoading: !disabled && (isDebouncing || isLoading),
+    mutate,
   };
 }
 
-export function useSkillsWithRelations({
+/**
+ * @cc [owner:aubin-tchoi,label:react] skill-search-infinite-pages
+ * Pages accumulate for one query only. A new query starts at offset zero, and
+ * pagination must not advance while disabled, loading, or showing a previous query.
+ */
+export function useSearchSkillsInfinite({
   owner,
+  searchTerm,
+  limit,
+  selectionMode,
   disabled,
-  status,
-  onlyCustom,
 }: {
   owner: LightWorkspaceType;
+  searchTerm: string;
+  limit: number;
+  selectionMode?: SkillSearchSelectionMode;
   disabled?: boolean;
-  status: SkillStatus;
-  onlyCustom?: boolean;
 }) {
-  const { fetcher } = useFetcher();
-  const skillsFetcher: Fetcher<GetSkillsWithRelationsResponseBody> = fetcher;
+  const { fetcherWithBody } = useFetcher();
+  const query = searchTerm.slice(0, SEARCH_SKILLS_QUERY_MAX_LENGTH);
+  const { debouncedValue: debouncedSearchTerm, setValue: setSearchTerm } =
+    useDebounce(query, { delay: SEARCH_SKILLS_DEBOUNCE_MS });
+  const isDebouncing = query !== debouncedSearchTerm;
 
-  const queryParams = new URLSearchParams({
-    withRelations: "true",
-    status,
-  });
-  if (onlyCustom) {
-    queryParams.set("onlyCustom", "true");
-  }
+  useEffect(() => {
+    setSearchTerm(query);
+  }, [query, setSearchTerm]);
 
-  const { data, isLoading, mutate } = useSWRWithDefaults(
-    `/api/w/${owner.sId}/skills?${queryParams.toString()}`,
-    skillsFetcher,
-    { disabled }
-  );
+  const { data, error, size, setSize, isLoading, isValidating } =
+    useSWRInfiniteWithDefaults(
+      (pageIndex: number, previousPage: SearchSkillsResponseBody | null) => {
+        if (previousPage && !previousPage.hasMore) {
+          return null;
+        }
+
+        return [
+          `/api/w/${owner.sId}/skills/search`,
+          {
+            query: debouncedSearchTerm,
+            offset: pageIndex * limit,
+            limit,
+            selectionMode,
+          },
+        ] as const;
+      },
+      async ([url, body]) => {
+        const response: SearchSkillsResponseBody = await fetcherWithBody([
+          url,
+          body,
+          "POST",
+        ]);
+        return { ...response, searchTerm: body.query };
+      },
+      {
+        disabled: disabled || isDebouncing,
+        revalidateFirstPage: false,
+        // Keep the current list visible while the next query debounces or loads.
+        keepPreviousData: true,
+      }
+    );
+
+  const hasMore = data?.at(-1)?.hasMore ?? false;
+  const isSkillsLoading =
+    !disabled &&
+    (isDebouncing ||
+      isLoading ||
+      isValidating ||
+      (!error && size > (data?.length ?? 0)));
+  const loadMore = useCallback(() => {
+    if (
+      !disabled &&
+      !isSkillsLoading &&
+      !error &&
+      hasMore &&
+      data?.[0]?.searchTerm === query
+    ) {
+      void setSize(size + 1);
+    }
+  }, [disabled, isSkillsLoading, error, hasMore, data, query, setSize, size]);
 
   return {
-    skillsWithRelations: data?.skills ?? emptyArray(),
-    isSkillsWithRelationsLoading: isLoading,
-    mutateSkillsWithRelations: mutate,
+    skills:
+      (disabled ? undefined : data?.flatMap((page) => page.skills)) ??
+      emptyArray<SkillListItemType>(),
+    resolvedSearchTerm: disabled ? null : (data?.[0]?.searchTerm ?? null),
+    isFavoritesOnly: data?.[0]?.isFavoritesOnly ?? false,
+    isSkillsError: !!error,
+    isSkillsLoading,
+    hasMore,
+    loadMore,
   };
+}
+
+/**
+ * @cc [owner:aubin-tchoi,label:react] invalidate-workspace-skill-searches
+ * Revalidate array-keyed skill searches for the given workspace, regardless of
+ * search body.
+ */
+export function useInvalidateSkillsSearch({
+  workspaceId,
+}: {
+  workspaceId: string;
+}) {
+  const { mutate } = useSWRConfig();
+  const searchUrl = `/api/w/${workspaceId}/skills/search`;
+
+  return useCallback(
+    () => mutate((key) => Array.isArray(key) && key[0] === searchUrl),
+    [mutate, searchUrl]
+  );
 }
 
 export function useUpdateSkillsAvailability({
@@ -195,15 +361,13 @@ export function useUpdateSkillsAvailability({
 }: {
   owner: LightWorkspaceType;
 }) {
+  const { t } = useLingui();
+  const sendApiErrorNotification = useSendApiErrorNotification();
   const { fetcher } = useFetcher();
   const sendNotification = useSendNotification();
-
-  const { mutateSkillsWithRelations: mutateActiveSkills } =
-    useSkillsWithRelations({
-      owner,
-      status: "active",
-      disabled: true,
-    });
+  const invalidateSkillsSearch = useInvalidateSkillsSearch({
+    workspaceId: owner.sId,
+  });
 
   const doUpdateAvailability = async (
     skillIds: string[],
@@ -216,20 +380,20 @@ export function useUpdateSkillsAvailability({
         body: JSON.stringify({ skillIds, availability }),
       });
 
-      void mutateActiveSkills();
+      void invalidateSkillsSearch();
 
+      const skillCount = skillIds.length;
       sendNotification({
         type: "success",
-        title: "Skills updated",
-        description: `Successfully updated ${skillIds.length} skill${pluralize(skillIds.length)}.`,
+        title: t`Skills updated`,
+        description: t`${plural(skillCount, {
+          one: "Successfully updated # skill.",
+          other: "Successfully updated # skills.",
+        })}`,
       });
       return true;
     } catch (err) {
-      sendNotification({
-        type: "error",
-        title: "Error updating skills",
-        description: `Error: ${isAPIErrorResponse(err) ? err.error.message : "An unexpected error occurred."}`,
-      });
+      sendApiErrorNotification({ title: t`Error updating skills`, error: err });
       return false;
     }
   };
@@ -244,6 +408,8 @@ export function useSimilarSkills({ owner }: { owner: LightWorkspaceType }) {
       naturalDescription: string,
       options: {
         excludeSkillId: string | null;
+        // Restricts the skills to compare against. Defaults server-side to all published skills.
+        availabilities?: SkillAvailability[];
         signal?: AbortSignal;
       }
     ) => {
@@ -257,11 +423,12 @@ export function useSimilarSkills({ owner }: { owner: LightWorkspaceType }) {
           body: JSON.stringify({
             naturalDescription,
             excludeSkillId: options?.excludeSkillId ?? undefined,
+            availabilities: options?.availabilities,
           }),
           signal: options?.signal,
         }
       );
-      return new Ok(response.similar_skills);
+      return new Ok(response.skills);
     },
     [owner.sId, fetcher]
   );
@@ -276,58 +443,164 @@ export function useArchiveSkill({
   owner: LightWorkspaceType;
   skill: SkillWithoutInstructionsAndToolsType;
 }) {
+  const { t } = useLingui();
+  const sendApiErrorNotification = useSendApiErrorNotification();
   const { fetcher } = useFetcher();
   const sendNotification = useSendNotification();
-
-  const { mutateSkillsWithRelations: mutateArchivedSkills } =
-    useSkillsWithRelations({
-      owner,
-      status: "archived",
-      disabled: true,
-    });
-  const { mutateSkillsWithRelations: mutateActiveSkills } =
-    useSkillsWithRelations({
-      owner,
-      status: "active",
-      disabled: true,
-    });
-  const { mutateSkillsWithRelations: mutateSuggestedSkills } =
-    useSkillsWithRelations({
-      owner,
-      status: "suggested",
-      disabled: true,
-    });
+  const invalidateSkillsSearch = useInvalidateSkillsSearch({
+    workspaceId: owner.sId,
+  });
 
   const doArchive = async () => {
     if (!skill.sId) {
       return false;
     }
+    const skillName = skill.name;
     try {
       await fetcher(`/api/w/${owner.sId}/skills/${skill.sId}`, {
         method: "DELETE",
       });
 
-      void mutateArchivedSkills();
-      void mutateActiveSkills();
-      void mutateSuggestedSkills();
+      void invalidateSkillsSearch();
 
       sendNotification({
         type: "success",
-        title: `Successfully archived ${skill.name}`,
-        description: `${skill.name} was successfully archived.`,
+        title: t`Successfully archived ${skillName}`,
+        description: t`${skillName} was successfully archived.`,
       });
       return true;
     } catch (err) {
-      sendNotification({
-        type: "error",
-        title: `Error archiving ${skill.name}`,
-        description: `Error: ${isAPIErrorResponse(err) ? err.error.message : "An unexpected error occurred."}`,
+      sendApiErrorNotification({
+        title: t`Error archiving ${skillName}`,
+        error: err,
       });
       return false;
     }
   };
 
   return doArchive;
+}
+
+export function useBatchArchiveSkills({
+  owner,
+  skillIds,
+}: {
+  owner: LightWorkspaceType;
+  skillIds: string[];
+}) {
+  const { t } = useLingui();
+  const sendApiErrorNotification = useSendApiErrorNotification();
+  const { fetcher } = useFetcher();
+  const sendNotification = useSendNotification();
+  const invalidateSkillsSearch = useInvalidateSkillsSearch({
+    workspaceId: owner.sId,
+  });
+
+  const doArchive = async () => {
+    if (skillIds.length === 0) {
+      return false;
+    }
+    const skillCount = skillIds.length;
+
+    try {
+      await fetcher(`/api/w/${owner.sId}/skills/archive`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ skillIds }),
+      });
+
+      void invalidateSkillsSearch();
+
+      sendNotification({
+        type: "success",
+        title: t`Successfully archived skills`,
+        description: t`${plural(skillCount, {
+          one: "# skill was successfully archived.",
+          other: "# skills were successfully archived.",
+        })}`,
+      });
+      return true;
+    } catch (err) {
+      sendApiErrorNotification({
+        title: t`Error archiving skills`,
+        error: err,
+      });
+      return false;
+    }
+  };
+
+  return doArchive;
+}
+
+export function useUpdateSkillFavorite({
+  owner,
+}: {
+  owner: LightWorkspaceType;
+}) {
+  const { t } = useLingui();
+  const sendApiErrorNotification = useSendApiErrorNotification();
+  const { fetcher } = useFetcher();
+  const sendNotification = useSendNotification();
+  const invalidateSkillsSearch = useInvalidateSkillsSearch({
+    workspaceId: owner.sId,
+  });
+  const router = useAppRouter();
+
+  const updateSkillFavorite = useCallback(
+    async (
+      skill: Pick<SkillWithoutInstructionsAndToolsType, "sId" | "name">,
+      isFavorite: boolean
+    ) => {
+      try {
+        await fetcher(`/api/w/${owner.sId}/skills/${skill.sId}/favorite`, {
+          method: isFavorite ? "POST" : "DELETE",
+        });
+
+        void invalidateSkillsSearch();
+
+        if (isFavorite) {
+          sendNotification({
+            type: "success",
+            title: t`Added to favorites`,
+            description: skill.name,
+            action: {
+              label: t`View`,
+              onClick: () => {
+                void router
+                  .push(
+                    `${getManageSkillsRoute(owner.sId)}#?selectedTab=favorites`
+                  )
+                  .then(() =>
+                    window.dispatchEvent(new HashChangeEvent("hashchange"))
+                  );
+              },
+            },
+          });
+        }
+        return true;
+      } catch (err) {
+        const skillName = skill.name;
+        sendApiErrorNotification({
+          title: isFavorite
+            ? t`Failed to add ${skillName} to favorites`
+            : t`Failed to remove ${skillName} from favorites`,
+          error: err,
+        });
+        return false;
+      }
+    },
+    [
+      fetcher,
+      invalidateSkillsSearch,
+      owner.sId,
+      router,
+      sendNotification,
+      sendApiErrorNotification,
+      t,
+    ]
+  );
+
+  return { updateSkillFavorite };
 }
 
 type SkillReinforcementUpdate = {
@@ -337,23 +610,20 @@ type SkillReinforcementUpdate = {
   selfImprovementCostsCapAwuCredits?: number | null;
 };
 
+/**
+ * @cc [owner:aubin-tchoi,label:react] reinforcement-settings-invalidation
+ * Successful reinforcement updates revalidate only the workspace's settings
+ * list. Search results do not contain reinforcement settings.
+ */
 export function useUpdateSkillReinforcement({
   owner,
-  onlyCustom,
 }: {
   owner: LightWorkspaceType;
-  onlyCustom?: boolean;
 }) {
+  const { t } = useLingui();
+  const sendApiErrorNotification = useSendApiErrorNotification();
   const { fetcher } = useFetcher();
-  const sendNotification = useSendNotification();
-
-  const { mutateSkillsWithRelations: mutateActiveSkills } =
-    useSkillsWithRelations({
-      owner,
-      status: "active",
-      onlyCustom,
-      disabled: true,
-    });
+  const { mutate } = useSWRConfig();
 
   const updateSkillReinforcement = useCallback(
     async (skillId: string, update: SkillReinforcementUpdate) => {
@@ -363,20 +633,17 @@ export function useUpdateSkillReinforcement({
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(update),
         });
-        void mutateActiveSkills();
+        void mutate(`/api/w/${owner.sId}/skills/reinforcement_settings`);
         return true;
       } catch (err) {
-        sendNotification({
-          type: "error",
-          title: "Failed to update reinforcement settings",
-          description: isAPIErrorResponse(err)
-            ? err.error.message
-            : "An unexpected error occurred.",
+        sendApiErrorNotification({
+          title: t`Failed to update reinforcement settings`,
+          error: err,
         });
         return false;
       }
     },
-    [owner.sId, fetcher, mutateActiveSkills, sendNotification]
+    [owner.sId, fetcher, mutate, sendApiErrorNotification, t]
   );
 
   return { updateSkillReinforcement };
@@ -389,45 +656,36 @@ export function useRestoreSkill({
   owner: LightWorkspaceType;
   skill: SkillWithoutInstructionsAndToolsType;
 }) {
+  const { t } = useLingui();
+  const sendApiErrorNotification = useSendApiErrorNotification();
   const { fetcher } = useFetcher();
   const sendNotification = useSendNotification();
-
-  const { mutateSkillsWithRelations: mutateArchivedSkills } =
-    useSkillsWithRelations({
-      owner,
-      status: "archived",
-      disabled: true,
-    });
-  const { mutateSkillsWithRelations: mutateActiveSkills } =
-    useSkillsWithRelations({
-      owner,
-      status: "active",
-      disabled: true,
-    });
+  const invalidateSkillsSearch = useInvalidateSkillsSearch({
+    workspaceId: owner.sId,
+  });
 
   const doRestore = async () => {
     if (!skill.sId) {
       return false;
     }
+    const skillName = skill.name;
     try {
       await fetcher(`/api/w/${owner.sId}/skills/${skill.sId}/restore`, {
         method: "POST",
       });
 
-      void mutateArchivedSkills();
-      void mutateActiveSkills();
+      void invalidateSkillsSearch();
 
       sendNotification({
         type: "success",
-        title: `Successfully restored ${skill.name}`,
-        description: `${skill.name} was successfully restored.`,
+        title: t`Successfully restored ${skillName}`,
+        description: t`${skillName} was successfully restored.`,
       });
       return true;
     } catch (err) {
-      sendNotification({
-        type: "error",
-        title: `Error restoring ${skill.name}`,
-        description: `Error: ${isAPIErrorResponse(err) ? err.error.message : "An unexpected error occurred."}`,
+      sendApiErrorNotification({
+        title: t`Error restoring ${skillName}`,
+        error: err,
       });
       return false;
     }
@@ -467,35 +725,12 @@ export function useSkillHistory({
   };
 }
 
-export function useSkillWithRelations(
-  owner: LightWorkspaceType,
-  options?: SWRMutationConfiguration<
-    GetSkillWithRelationsResponseBody,
-    Error,
-    string,
-    string
-  >
-) {
-  const { fetcher } = useFetcher();
-  const { trigger, isMutating } = useSWRMutation(
-    `/api/w/${owner.sId}/skills`,
-    async (url: string, { arg }: { arg: string }) => {
-      return fetcher(`${url}/${arg}?withRelations=true`);
-    },
-    options
-  );
-
-  return {
-    fetchSkillWithRelations: trigger,
-    isLoading: isMutating,
-  };
-}
-
 export function useDetectSkillsFromRepo({
   owner,
 }: {
   owner: LightWorkspaceType;
 }) {
+  const formatErrorDescription = useFormatErrorDescription();
   const { fetcher } = useFetcher();
 
   const [detectedSkills, setDetectedSkills] = useState<DetectedSkillSummary[]>(
@@ -537,26 +772,21 @@ export function useDetectSkillsFromRepo({
             return;
           }
           setDetectedSkills([]);
-          if (isAPIErrorResponse(err)) {
-            setRepositoryNotFound(
-              err.error.type === "skill_github_repository_not_found"
-            );
-            // Detect errors are errors we want to expose to consumers: repository not found is singled out above.
-            setDetectError(
-              err.error.type === "skill_github_repository_not_found"
-                ? null
-                : err.error.message
-            );
-          } else {
-            setDetectError("Failed to detect skills from this repository.");
-          }
+          const repositoryNotFound =
+            isAPIErrorResponse(err) &&
+            err.error.type === "skill_github_repository_not_found";
+          setRepositoryNotFound(repositoryNotFound);
+          // Detect errors are errors we want to expose to consumers: repository not found is singled out above.
+          setDetectError(
+            repositoryNotFound ? null : formatErrorDescription(err)
+          );
         } finally {
           if (!signal.aborted) {
             setIsDetecting(false);
           }
         }
       },
-      [owner.sId, fetcher]
+      [owner.sId, fetcher, formatErrorDescription]
     ),
     { delayMs: DETECT_SKILLS_DEBOUNCE_MS }
   );
@@ -572,7 +802,8 @@ export function useDetectSkillsFromRepo({
 
 function notifyImportResult(
   data: ImportSkillsResponseBody,
-  sendNotification: ReturnType<typeof useSendNotification>
+  sendNotification: ReturnType<typeof useSendNotification>,
+  t: (descriptor: MessageDescriptor) => string
 ): {
   successCount: number;
   skipped: string[];
@@ -583,26 +814,49 @@ function notifyImportResult(
   const skipped = data.skipped.map((e) => e.message);
 
   if (successCount > 0) {
-    const parts: string[] = [];
+    const skippedCount = skipped.length;
+    const sentences: string[] = [];
     if (importedCount > 0) {
-      parts.push(`${importedCount} skill${pluralize(importedCount)} imported`);
+      sentences.push(
+        t(
+          msg`${plural(importedCount, {
+            one: "# skill imported.",
+            other: "# skills imported.",
+          })}`
+        )
+      );
     }
     if (updatedCount > 0) {
-      parts.push(`${updatedCount} skill${pluralize(updatedCount)} updated`);
+      sentences.push(
+        t(
+          msg`${plural(updatedCount, {
+            one: "# skill updated.",
+            other: "# skills updated.",
+          })}`
+        )
+      );
     }
-    if (skipped.length > 0) {
-      parts.push(`${skipped.length} skill${pluralize(skipped.length)} skipped`);
+    if (skippedCount > 0) {
+      sentences.push(
+        t(
+          msg`${plural(skippedCount, {
+            one: "# skill skipped.",
+            other: "# skills skipped.",
+          })}`
+        )
+      );
     }
     sendNotification({
       type: "success",
-      title: "Import successful",
-      description: parts.join(", ") + ".",
+      title: t(msg`Import successful`),
+      description: sentences.join(" "),
     });
   } else {
     sendNotification({
       type: "error",
-      title: "Import failed",
-      description: skipped[0] ?? "Failed to import skills.",
+      title: t(msg`Import failed`),
+      description: t(msg`Failed to import skills.`),
+      details: skipped.length > 0 ? skipped.join("\n") : undefined,
     });
   }
 
@@ -610,16 +864,15 @@ function notifyImportResult(
 }
 
 export function useImportSkills({ owner }: { owner: LightWorkspaceType }) {
+  const { t } = useLingui();
+  const sendApiErrorNotification = useSendApiErrorNotification();
   const { fetcher } = useFetcher();
   const sendNotification = useSendNotification();
+  const invalidateSkillsSearch = useInvalidateSkillsSearch({
+    workspaceId: owner.sId,
+  });
 
   const [isImporting, setIsImporting] = useState(false);
-  const { mutateSkillsWithRelations: mutateActiveSkills } =
-    useSkillsWithRelations({
-      owner,
-      status: "active",
-      disabled: true,
-    });
 
   const importSkills = useCallback(
     async (formData: ImportFormValues, files: File[]) => {
@@ -654,24 +907,24 @@ export function useImportSkills({ owner }: { owner: LightWorkspaceType }) {
           }
         }
 
-        void mutateActiveSkills();
+        void invalidateSkillsSearch();
 
-        return notifyImportResult(data, sendNotification);
+        return notifyImportResult(data, sendNotification, t);
       } catch (err) {
-        const message = isAPIErrorResponse(err)
-          ? err.error.message
-          : "Failed to import skills.";
-        sendNotification({
-          type: "error",
-          title: "Import failed",
-          description: message,
-        });
-        return { successCount: 0, errors: [message] };
+        sendApiErrorNotification({ title: t`Import failed`, error: err });
+        return { successCount: 0, skipped: [] };
       } finally {
         setIsImporting(false);
       }
     },
-    [owner.sId, mutateActiveSkills, sendNotification, fetcher]
+    [
+      owner.sId,
+      sendNotification,
+      fetcher,
+      invalidateSkillsSearch,
+      sendApiErrorNotification,
+      t,
+    ]
   );
 
   return { importSkills, isImporting };
@@ -682,6 +935,7 @@ export function useDetectSkillsFromFiles({
 }: {
   owner: LightWorkspaceType;
 }) {
+  const formatErrorDescription = useFormatErrorDescription();
   const { fetcher } = useFetcher();
 
   const [detectedSkills, setDetectedSkills] = useState<DetectedSkillSummary[]>(
@@ -711,16 +965,12 @@ export function useDetectSkillsFromFiles({
         );
         setDetectedSkills(data.skills);
       } catch (err) {
-        setDetectError(
-          isAPIErrorResponse(err)
-            ? err.error.message
-            : "Failed to detect skills from the uploaded files."
-        );
+        setDetectError(formatErrorDescription(err));
       } finally {
         setIsUploading(false);
       }
     },
-    [owner.sId, fetcher]
+    [owner.sId, fetcher, formatErrorDescription]
   );
 
   return {

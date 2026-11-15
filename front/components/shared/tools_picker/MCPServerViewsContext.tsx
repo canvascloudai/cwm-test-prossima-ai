@@ -1,22 +1,22 @@
-import { useSpacesContext } from "@app/components/agent_builder/SpacesContext";
+import { useSpacesContext } from "@app/components/shared/SpacesContext";
 import {
   getMcpServerViewDisplayName,
   isToolWithKnowledge,
   mcpServerViewSortingFn,
 } from "@app/lib/actions/mcp_helper";
 import type { MCPServerViewType } from "@app/lib/api/mcp";
-import { useMCPServerViewsFromSpaces } from "@app/lib/swr/mcp_servers";
+import { compareStrings } from "@app/lib/i18n/format";
+import { useMCPServerViewsFromMemberSpaces } from "@app/lib/swr/mcp_servers";
 import type { SpaceType } from "@app/types/space";
 import type { LightWorkspaceType } from "@app/types/user";
 import groupBy from "lodash/groupBy";
 import type { ReactNode } from "react";
-// biome-ignore lint/correctness/noUnusedImports: ignored using `--suppress`
-import React, { createContext, useContext, useMemo } from "react";
+import { createContext, useContext, useMemo } from "react";
 
 export type MCPServerViewTypeWithLabel = MCPServerViewType & { label: string };
 // Sort MCP server views based on priority order.
 // Order: Search -> Include Data -> Query Tables -> Extract Data -> Others (alphabetically).
-export const sortMCPServerViewsByPriority = (
+const sortMCPServerViewsByPriority = (
   views: MCPServerViewTypeWithLabel[]
 ): MCPServerViewTypeWithLabel[] => {
   const priorityOrder: Record<string, number> = {
@@ -36,7 +36,7 @@ export const sortMCPServerViewsByPriority = (
     }
 
     // If priorities are the same, sort alphabetically by label.
-    return a.label.localeCompare(b.label);
+    return compareStrings(a.label, b.label);
   });
 };
 
@@ -137,11 +137,13 @@ export const useMaybeMCPServerViewsContext = () => {
 interface MCPServerViewsProviderProps {
   owner: LightWorkspaceType;
   children: ReactNode;
+  includeRestrictedToSkills?: boolean;
 }
 
 export const MCPServerViewsProvider = ({
   owner,
   children,
+  includeRestrictedToSkills = false,
 }: MCPServerViewsProviderProps) => {
   const { spaces, isSpacesLoading } = useSpacesContext();
 
@@ -149,7 +151,8 @@ export const MCPServerViewsProvider = ({
     serverViews: mcpServerViews,
     isLoading,
     isError: isMCPServerViewsError,
-  } = useMCPServerViewsFromSpaces(owner, spaces, {
+  } = useMCPServerViewsFromMemberSpaces(owner, {
+    includeRestrictedToSkills,
     revalidateIfStale: false,
     revalidateOnFocus: false,
   });
@@ -172,7 +175,8 @@ export const MCPServerViewsProvider = ({
       mcpServerViews: sortedMCPServerViews,
       mcpServerViewsWithKnowledge,
       mcpServerViewsWithoutKnowledge,
-      isMCPServerViewsLoading: isLoading || isSpacesLoading, // Spaces is required to fetch server views so we check isSpacesLoading too.
+      // Spaces are needed to label views available in several spaces.
+      isMCPServerViewsLoading: isLoading || isSpacesLoading,
       isMCPServerViewsError,
     };
   }, [

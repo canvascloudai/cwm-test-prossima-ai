@@ -3,63 +3,106 @@ import type {
   ReaperCursor,
   ReaperPhase,
 } from "@app/temporal/sandbox_reaper/activities";
-import { log, patched, proxyActivities } from "@temporalio/workflow";
+import { log, proxyActivities } from "@temporalio/workflow";
 
-const { reapSandboxPhaseActivity, reapStaleSandboxesActivity } =
-  proxyActivities<typeof activities>({
-    startToCloseTimeout: "10 minutes",
-    heartbeatTimeout: "1 minute",
-    retry: {
-      maximumAttempts: 3,
-    },
-  });
+const { reapSandboxPhaseActivity } = proxyActivities<typeof activities>({
+  startToCloseTimeout: "10 minutes",
+  heartbeatTimeout: "1 minute",
+  retry: {
+    maximumAttempts: 3,
+  },
+});
 
-const REAPER_PHASES = [
-  "kill_requested",
-  "running",
+// These phases free E2B concurrency and must preempt maintenance work.
+const CAPACITY_PHASES = ["kill_requested", "running"] satisfies ReaperPhase[];
+
+// These phases operate on sandboxes that are already paused. Process one batch
+// at a time so newly stale running sandboxes never wait behind a full cleanup
+// sweep.
+const MAINTENANCE_PHASES = [
   "pending_approval",
+  "kill_requested_sleeping",
   "sleeping",
 ] satisfies ReaperPhase[];
 
-const MAX_BATCHES_PER_PHASE = 100;
+const MAX_BATCHES_PER_PHASE = 200;
+
+function logPhaseBatchLimit(
+  phase: ReaperPhase,
+  cursor: ReaperCursor,
+  processedBatches: number
+): void {
+  log.warn("Reaper phase reached its batch limit.", {
+    phase,
+    processedBatches,
+    sandboxModelId: cursor.sandboxModelId,
+    timestampMs: cursor.timestampMs,
+  });
+}
+
+async function drainPhase(phase: ReaperPhase): Promise<boolean> {
+  let cursor: ReaperCursor | null = null;
+
+  for (
+    let processedBatches = 0;
+    processedBatches < MAX_BATCHES_PER_PHASE;
+    processedBatches += 1
+  ) {
+    const result: activities.ReapSandboxPhaseActivityResult =
+      await reapSandboxPhaseActivity({ cursor, phase });
+
+    if (!result.nextCursor) {
+      return true;
+    }
+    cursor = result.nextCursor;
+  }
+
+  if (cursor) {
+    logPhaseBatchLimit(phase, cursor, MAX_BATCHES_PER_PHASE);
+  }
+  return false;
+}
+
+async function drainCapacityPhases(): Promise<boolean> {
+  for (const phase of CAPACITY_PHASES) {
+    const fullyDrained = await drainPhase(phase);
+    if (!fullyDrained) {
+      return false;
+    }
+  }
+  return true;
+}
 
 export async function sandboxReaperWorkflow(): Promise<void> {
-  // Patch lifecycle for phase pagination:
-  // 1. Now: pre-patch executions retain the no-argument boolean activity.
-  // 2. After 2026-08-07: replace patched() with deprecatePatch() and remove the
-  //    compatibility branch and activity.
-  // 3. After 2026-08-21: remove deprecatePatch() and the patch marker.
-  if (!patched("sandbox-reaper-phase-pagination")) {
-    let hasMore = true;
-    while (hasMore) {
-      hasMore = await reapStaleSandboxesActivity();
-    }
+  const capacityFullyDrained = await drainCapacityPhases();
+  if (!capacityFullyDrained) {
     return;
   }
 
-  for (const phase of REAPER_PHASES) {
+  for (const phase of MAINTENANCE_PHASES) {
     let cursor: ReaperCursor | null = null;
-    let processedBatches = 0;
 
-    while (processedBatches < MAX_BATCHES_PER_PHASE) {
+    for (
+      let processedBatches = 0;
+      processedBatches < MAX_BATCHES_PER_PHASE;
+      processedBatches += 1
+    ) {
       const result: activities.ReapSandboxPhaseActivityResult =
         await reapSandboxPhaseActivity({ cursor, phase });
-      processedBatches += 1;
+      cursor = result.nextCursor;
 
-      if (!result.nextCursor) {
-        cursor = null;
+      const capacityFullyDrained = await drainCapacityPhases();
+      if (!capacityFullyDrained) {
+        return;
+      }
+
+      if (!cursor) {
         break;
       }
-      cursor = result.nextCursor;
     }
 
     if (cursor) {
-      log.warn("Reaper phase reached its batch limit.", {
-        phase,
-        processedBatches,
-        sandboxModelId: cursor.sandboxModelId,
-        timestampMs: cursor.timestampMs,
-      });
+      logPhaseBatchLimit(phase, cursor, MAX_BATCHES_PER_PHASE);
     }
   }
 }

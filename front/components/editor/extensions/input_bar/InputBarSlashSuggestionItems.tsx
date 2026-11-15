@@ -1,84 +1,109 @@
 import { RUN_COMMAND_SLASH_COMMAND_ACTION } from "@app/components/editor/extensions/shared/SlashCommandCapabilitiesItems";
+import { withDefaultLocaleSearchText } from "@app/components/editor/extensions/shared/slash_suggestion/buildSlashCommandItems";
 import type { SlashCommand } from "@app/components/editor/extensions/shared/slash_suggestion/SlashCommandDropdown";
 import { getSlashCommandAvatarIcon } from "@app/components/editor/extensions/shared/slash_suggestion/slashCommandIcons";
-import { createAttachKnowledgeSlashCommand } from "@app/components/editor/extensions/shared/slash_suggestion/slashStaticCommands";
+import {
+  createAttachKnowledgeSlashCommand,
+  createPickModelSlashCommand,
+  createSelectSpacesSlashCommand,
+} from "@app/components/editor/extensions/shared/slash_suggestion/slashStaticCommands";
+import type { MessageDescriptor } from "@lingui/core";
 import type {
   InputBarSlashCommand,
   InputBarSlashCommandId,
 } from "./InputBarSlashSuggestionTypes";
 import { INPUT_BAR_SLASH_COMMAND_ORDER } from "./InputBarSlashSuggestionTypes";
 
-const ATTACH_KNOWLEDGE_SLASH_COMMAND = createAttachKnowledgeSlashCommand();
+type Translate = (descriptor: MessageDescriptor) => string;
 
 function getInputBarRunCommandSlashCommandItem(
-  command: InputBarSlashCommand
+  command: InputBarSlashCommand,
+  t: Translate
 ): SlashCommand {
   return {
     action: RUN_COMMAND_SLASH_COMMAND_ACTION,
     data: { command },
-    description: command.description,
+    description: t(command.description),
     icon: getSlashCommandAvatarIcon(command.icon),
     id: `command-${command.id}`,
-    label: command.label,
+    label: t(command.label),
   };
-}
-
-function matchesInputBarSlashCommandItem(
-  item: SlashCommand,
-  normalizedQuery: string
-): boolean {
-  if (normalizedQuery.length === 0) {
-    return true;
-  }
-
-  return [item.label, item.description, item.tooltip?.description]
-    .filter((value): value is string => value !== undefined)
-    .some((value) => value.toLowerCase().includes(normalizedQuery));
 }
 
 function getInputBarSlashCommandById({
   commandId,
   commands,
   includeAttachKnowledge,
+  includePickModel,
+  includeSelectSpaces,
+  t,
 }: {
   commandId: InputBarSlashCommandId;
   commands: InputBarSlashCommand[];
   includeAttachKnowledge: boolean;
+  includePickModel: boolean;
+  includeSelectSpaces: boolean;
+  t: Translate;
 }): SlashCommand | null {
   const runCommand = commands.find((command) => command.id === commandId);
   if (runCommand) {
-    return getInputBarRunCommandSlashCommandItem(runCommand);
+    return withDefaultLocaleSearchText(
+      (translate) =>
+        getInputBarRunCommandSlashCommandItem(runCommand, translate),
+      t
+    );
   }
 
   if (commandId === "attach-knowledge") {
-    return includeAttachKnowledge ? ATTACH_KNOWLEDGE_SLASH_COMMAND : null;
+    return includeAttachKnowledge
+      ? withDefaultLocaleSearchText(createAttachKnowledgeSlashCommand, t)
+      : null;
+  }
+
+  if (commandId === "pick-model") {
+    return includePickModel
+      ? withDefaultLocaleSearchText(createPickModelSlashCommand, t)
+      : null;
+  }
+
+  if (commandId === "select-spaces") {
+    return includeSelectSpaces
+      ? withDefaultLocaleSearchText(createSelectSpacesSlashCommand, t)
+      : null;
   }
 
   return null;
 }
 
-export function buildInputBarSlashCommandItems({
+/**
+ * @cc [owner:sfriquet,label:product] match-translated-and-english
+ * Every returned item MUST carry its `DEFAULT_LOCALE` label and descriptions in `searchText` (see
+ * `withDefaultLocaleSearchText`), so that `filterSlashCommandItems` matches a query against both
+ * the text translated by `t` and the English text, whatever the active locale.
+ */
+export function getInputBarSlashCommandItems({
   commands,
   includeAttachKnowledge,
-  query,
+  includePickModel,
+  includeSelectSpaces,
+  t,
 }: {
   commands: InputBarSlashCommand[];
   includeAttachKnowledge: boolean;
-  query: string;
+  includePickModel: boolean;
+  includeSelectSpaces: boolean;
+  t: Translate;
 }): SlashCommand[] {
-  const normalizedQuery = query.trim().toLowerCase();
-
   return INPUT_BAR_SLASH_COMMAND_ORDER.flatMap((commandId) => {
     const item = getInputBarSlashCommandById({
       commandId,
       commands,
       includeAttachKnowledge,
+      includePickModel,
+      includeSelectSpaces,
+      t,
     });
 
-    if (!item || !matchesInputBarSlashCommandItem(item, normalizedQuery)) {
-      return [];
-    }
-
-    return [item];
+    return item ? [item] : [];
   });
 }

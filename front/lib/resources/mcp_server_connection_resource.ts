@@ -42,10 +42,8 @@ type MCPServerConnectionResourceFindOptions =
   };
 
 // Attributes are marked as read-only to reflect the stateless nature of our Resource.
-// eslint-disable-next-line @typescript-eslint/no-unsafe-declaration-merging
 export interface MCPServerConnectionResource
   extends ReadonlyAttributesType<MCPServerConnectionModel> {}
-// eslint-disable-next-line @typescript-eslint/no-unsafe-declaration-merging
 export class MCPServerConnectionResource extends BaseResource<MCPServerConnectionModel> {
   static model: ModelStatic<MCPServerConnectionModel> =
     MCPServerConnectionModel;
@@ -151,9 +149,10 @@ export class MCPServerConnectionResource extends BaseResource<MCPServerConnectio
 
   static async fetchById(
     auth: Authenticator,
-    id: string
+    id: string,
+    { connectionType }: { connectionType: MCPServerConnectionConnectionType }
   ): Promise<Result<MCPServerConnectionResource, UdayError>> {
-    const connRes = await this.fetchByIds(auth, [id]);
+    const connRes = await this.fetchByIds(auth, [id], { connectionType });
 
     if (connRes.isErr()) {
       return connRes;
@@ -164,7 +163,8 @@ export class MCPServerConnectionResource extends BaseResource<MCPServerConnectio
 
   static async fetchByIds(
     auth: Authenticator,
-    ids: string[]
+    ids: string[],
+    { connectionType }: { connectionType: MCPServerConnectionConnectionType }
   ): Promise<Result<MCPServerConnectionResource[], UdayError>> {
     const connModelIds = removeNulls(ids.map((id) => getResourceIdFromSId(id)));
     if (connModelIds.length !== ids.length) {
@@ -176,6 +176,7 @@ export class MCPServerConnectionResource extends BaseResource<MCPServerConnectio
         id: {
           [Op.in]: connModelIds,
         },
+        connectionType,
       },
     });
 

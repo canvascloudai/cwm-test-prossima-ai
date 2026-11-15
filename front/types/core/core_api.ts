@@ -62,7 +62,7 @@ export type CoreAPIError = {
   code: string;
 };
 
-export function isCoreAPIError(obj: unknown): obj is CoreAPIError {
+function isCoreAPIError(obj: unknown): obj is CoreAPIError {
   return (
     typeof obj === "object" &&
     obj !== null &&
@@ -73,9 +73,9 @@ export function isCoreAPIError(obj: unknown): obj is CoreAPIError {
   );
 }
 
-export type CoreAPIResponse<T> = Result<T, CoreAPIError>;
+type CoreAPIResponse<T> = Result<T, CoreAPIError>;
 
-export type CoreAPIDatasetVersion = {
+type CoreAPIDatasetVersion = {
   hash: string;
   created: number;
 };
@@ -89,7 +89,7 @@ export type CoreAPIDataset = CoreAPIDatasetWithoutData & {
   data: { [key: string]: any }[];
 };
 
-export type CoreAPIRun = {
+type CoreAPIRun = {
   run_id: string;
   created: number;
   run_type: RunRunType;
@@ -148,20 +148,30 @@ export type CoreAPITable = {
   remote_database_secret_id: string | null;
 };
 
-export type CoreAPIRowValue =
+type CoreAPIRowValue =
   | number
   | string
   | boolean
   | { type: "datetime"; epoch: number; string_value?: string }
   | null;
 
-export type CoreAPIRow = {
+type CoreAPIRow = {
   row_id: string;
   value: Record<string, CoreAPIRowValue>;
 };
 
-export type CoreAPIQueryResult = {
+type CoreAPIQueryResult = {
   value: Record<string, string | number | boolean | null | undefined>;
+};
+
+/**
+ * Opaque Uday identity attached to remote warehouse query jobs for cost attribution.
+ * Written into the customer's own warehouse logs (BigQuery labels / Snowflake QUERY_TAG).
+ */
+export type CoreAPIQueryIdentity = {
+  workspace_id?: string;
+  agent_id?: string;
+  user_id?: string;
 };
 
 export type CoreAPISearchFilter = {
@@ -184,7 +194,7 @@ export type CoreAPISortSpec = {
   direction: "asc" | "desc";
 };
 
-export type CoreAPISearchOptions = {
+type CoreAPISearchOptions = {
   cursor?: string;
   limit?: number;
   search_source_urls?: boolean;
@@ -262,7 +272,7 @@ export type CoreAPINodesSearchFilter = t.TypeOf<
   typeof CoreAPINodesSearchFilterSchema
 >;
 
-export interface CoreAPIDataSourceStatsResponse {
+interface CoreAPIDataSourceStatsResponse {
   data_sources: {
     data_source_id: string;
     data_source_internal_id: string;
@@ -274,7 +284,7 @@ export interface CoreAPIDataSourceStatsResponse {
   overall_total_size: number;
 }
 
-export interface CoreAPIUpsertDataSourceDocumentPayload {
+interface CoreAPIUpsertDataSourceDocumentPayload {
   projectId: string;
   dataSourceId: string;
   documentId: string;
@@ -2049,6 +2059,7 @@ export class CoreAPI {
   async queryDatabase({
     tables,
     query,
+    queryIdentity,
   }: {
     tables: Array<{
       project_id: number;
@@ -2056,6 +2067,7 @@ export class CoreAPI {
       table_id: string;
     }>;
     query: string;
+    queryIdentity?: CoreAPIQueryIdentity;
   }): Promise<
     CoreAPIResponse<{
       schema: CoreAPITableSchema;
@@ -2070,6 +2082,7 @@ export class CoreAPI {
       body: JSON.stringify({
         query,
         tables: tables.map((t) => [t.project_id, t.data_source_id, t.table_id]),
+        ...(queryIdentity ? { query_identity: queryIdentity } : {}),
       }),
     });
 
@@ -2350,10 +2363,12 @@ export class CoreAPI {
     } catch (e) {
       const duration = Date.now() - now;
       const isAbort =
-        // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
         (init && init.signal && (init.signal as AbortSignal).aborted) ||
         // Some environments throw an AbortError with name property.
-        (e as any)?.name === "AbortError";
+        (typeof e === "object" &&
+          e !== null &&
+          "name" in e &&
+          e.name === "AbortError");
       const err: CoreAPIError = isAbort
         ? {
             code: "request_timeout",

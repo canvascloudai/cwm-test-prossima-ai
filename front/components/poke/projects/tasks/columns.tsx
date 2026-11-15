@@ -1,5 +1,5 @@
 import { PokeColumnSortableHeader } from "@app/components/poke/PokeColumnSortableHeader";
-import { formatTimestampToFriendlyDate } from "@app/lib/utils";
+import { formatTimestampToFriendlyDate } from "@app/lib/client/friendly_date";
 import type { PodTaskType } from "@app/types/project_task";
 import type { WorkspaceType } from "@app/types/user";
 import type { ColumnDef } from "@tanstack/react-table";

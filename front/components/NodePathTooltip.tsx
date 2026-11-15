@@ -2,6 +2,7 @@ import { useNodePath } from "@app/hooks/useNodePath";
 import { CONNECTOR_CONFIGURATIONS } from "@app/lib/connector_providers";
 import type { DataSourceViewContentNode } from "@app/types/data_source_view";
 import type { LightWorkspaceType } from "@app/types/user";
+import { useLingui } from "@lingui/react/macro";
 import {
   Spinner,
   TooltipContent,
@@ -24,6 +25,7 @@ export function NodePathTooltip({
   owner,
   children,
 }: NodePathTooltipProps) {
+  const { t } = useLingui();
   const { fullPath, isLoading } = useNodePath({
     node,
     owner,
@@ -35,7 +37,7 @@ export function NodePathTooltip({
 
   const providerName = connectorProvider
     ? CONNECTOR_CONFIGURATIONS[connectorProvider].name
-    : "Folders";
+    : t`Folders`;
 
   const path = [
     providerName,

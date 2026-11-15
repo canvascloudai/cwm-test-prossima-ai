@@ -1,4 +1,7 @@
-import { useSendNotification } from "@app/hooks/useNotification";
+import {
+  useSendApiErrorNotification,
+  useSendNotification,
+} from "@app/hooks/useNotification";
 import { clientFetch } from "@app/lib/egress/client";
 import {
   emptyArray,
@@ -19,21 +22,21 @@ import type {
   UserAllowedModelTierClearBody,
   UserAllowedModelTiersType,
 } from "@app/types/api/model_tiers";
-import { normalizeError } from "@app/types/shared/utils/error_utils";
 import type { LightWorkspaceType } from "@app/types/user";
+import { useLingui } from "@lingui/react/macro";
 import { useCallback, useState } from "react";
 import type { Fetcher } from "swr";
 
-export const modelTiersUrl = (workspaceId: string) =>
+const modelTiersUrl = (workspaceId: string) =>
   `/api/w/${workspaceId}/model_tiers`;
 
-export const userAllowedModelTiersUrl = (workspaceId: string) =>
+const userAllowedModelTiersUrl = (workspaceId: string) =>
   `${modelTiersUrl(workspaceId)}/allowed/users`;
 
-export const groupAllowedModelTiersUrl = (workspaceId: string) =>
+const groupAllowedModelTiersUrl = (workspaceId: string) =>
   `${modelTiersUrl(workspaceId)}/allowed/groups`;
 
-export const workspaceAllowedModelTiersUrl = (workspaceId: string) =>
+const workspaceAllowedModelTiersUrl = (workspaceId: string) =>
   `${modelTiersUrl(workspaceId)}/allowed/workspace`;
 
 export function useModelTiers({
@@ -140,6 +143,8 @@ export function useUserAllowedModelTierMutations({
 }: {
   owner: LightWorkspaceType;
 }) {
+  const { t } = useLingui();
+  const sendApiErrorNotification = useSendApiErrorNotification();
   const sendNotification = useSendNotification();
   const { mutateUserAllowedModelTiers } = useUserAllowedModelTiers({
     owner,
@@ -162,10 +167,9 @@ export function useUserAllowedModelTierMutations({
 
         if (!response.ok) {
           const error = await getErrorFromResponse(response);
-          sendNotification({
-            type: "error",
-            title: "Failed to set model tier for user",
-            description: error.message,
+          sendApiErrorNotification({
+            title: t`Failed to set model tier for user`,
+            error,
           });
           return false;
         }
@@ -173,22 +177,27 @@ export function useUserAllowedModelTierMutations({
         await mutateUserAllowedModelTiers();
         sendNotification({
           type: "success",
-          title: "Model tier updated",
-          description: "The model tier for the user has been updated.",
+          title: t`Model tier updated`,
+          description: t`The model tier for the user has been updated.`,
         });
         return true;
       } catch (e) {
-        sendNotification({
-          type: "error",
-          title: "Failed to set model tier for user",
-          description: normalizeError(e).message,
+        sendApiErrorNotification({
+          title: t`Failed to set model tier for user`,
+          error: e,
         });
         return false;
       } finally {
         setIsMutating(false);
       }
     },
-    [owner.sId, mutateUserAllowedModelTiers, sendNotification]
+    [
+      owner.sId,
+      mutateUserAllowedModelTiers,
+      sendNotification,
+      sendApiErrorNotification,
+      t,
+    ]
   );
 
   const clearUserAllowedModelTier = useCallback(
@@ -206,10 +215,9 @@ export function useUserAllowedModelTierMutations({
 
         if (!response.ok) {
           const error = await getErrorFromResponse(response);
-          sendNotification({
-            type: "error",
-            title: "Failed to clear model tier override for user",
-            description: error.message,
+          sendApiErrorNotification({
+            title: t`Failed to clear model tier override for user`,
+            error,
           });
           return false;
         }
@@ -217,22 +225,27 @@ export function useUserAllowedModelTierMutations({
         await mutateUserAllowedModelTiers();
         sendNotification({
           type: "success",
-          title: "Model tier override cleared",
-          description: "The user now inherits the model tier.",
+          title: t`Model tier override cleared`,
+          description: t`The user now inherits the model tier.`,
         });
         return true;
       } catch (e) {
-        sendNotification({
-          type: "error",
-          title: "Failed to clear model tier override for user",
-          description: normalizeError(e).message,
+        sendApiErrorNotification({
+          title: t`Failed to clear model tier override for user`,
+          error: e,
         });
         return false;
       } finally {
         setIsMutating(false);
       }
     },
-    [owner.sId, mutateUserAllowedModelTiers, sendNotification]
+    [
+      owner.sId,
+      mutateUserAllowedModelTiers,
+      sendNotification,
+      sendApiErrorNotification,
+      t,
+    ]
   );
 
   return {
@@ -247,6 +260,8 @@ export function useGroupAllowedModelTierMutations({
 }: {
   owner: LightWorkspaceType;
 }) {
+  const { t } = useLingui();
+  const sendApiErrorNotification = useSendApiErrorNotification();
   const sendNotification = useSendNotification();
   const { mutateGroupAllowedModelTiers } = useGroupAllowedModelTiers({
     owner,
@@ -269,10 +284,9 @@ export function useGroupAllowedModelTierMutations({
 
         if (!response.ok) {
           const error = await getErrorFromResponse(response);
-          sendNotification({
-            type: "error",
-            title: "Failed to set model tier for group",
-            description: error.message,
+          sendApiErrorNotification({
+            title: t`Failed to set model tier for group`,
+            error,
           });
           return false;
         }
@@ -280,22 +294,27 @@ export function useGroupAllowedModelTierMutations({
         await mutateGroupAllowedModelTiers();
         sendNotification({
           type: "success",
-          title: "Model tier updated",
-          description: "The model tier for the group has been updated.",
+          title: t`Model tier updated`,
+          description: t`The model tier for the group has been updated.`,
         });
         return true;
       } catch (e) {
-        sendNotification({
-          type: "error",
-          title: "Failed to set model tier for group",
-          description: normalizeError(e).message,
+        sendApiErrorNotification({
+          title: t`Failed to set model tier for group`,
+          error: e,
         });
         return false;
       } finally {
         setIsMutating(false);
       }
     },
-    [owner.sId, mutateGroupAllowedModelTiers, sendNotification]
+    [
+      owner.sId,
+      mutateGroupAllowedModelTiers,
+      sendNotification,
+      sendApiErrorNotification,
+      t,
+    ]
   );
 
   const clearGroupAllowedModelTier = useCallback(
@@ -313,10 +332,9 @@ export function useGroupAllowedModelTierMutations({
 
         if (!response.ok) {
           const error = await getErrorFromResponse(response);
-          sendNotification({
-            type: "error",
-            title: "Failed to clear model tier for group",
-            description: error.message,
+          sendApiErrorNotification({
+            title: t`Failed to clear model tier for group`,
+            error,
           });
           return false;
         }
@@ -324,22 +342,27 @@ export function useGroupAllowedModelTierMutations({
         await mutateGroupAllowedModelTiers();
         sendNotification({
           type: "success",
-          title: "Model tier cleared",
-          description: "The group now inherits the model tier.",
+          title: t`Model tier cleared`,
+          description: t`The group now inherits the model tier.`,
         });
         return true;
       } catch (e) {
-        sendNotification({
-          type: "error",
-          title: "Failed to clear model tier for group",
-          description: normalizeError(e).message,
+        sendApiErrorNotification({
+          title: t`Failed to clear model tier for group`,
+          error: e,
         });
         return false;
       } finally {
         setIsMutating(false);
       }
     },
-    [owner.sId, mutateGroupAllowedModelTiers, sendNotification]
+    [
+      owner.sId,
+      mutateGroupAllowedModelTiers,
+      sendNotification,
+      sendApiErrorNotification,
+      t,
+    ]
   );
 
   return {
@@ -354,6 +377,8 @@ export function useWorkspaceAllowedModelTierMutations({
 }: {
   owner: LightWorkspaceType;
 }) {
+  const { t } = useLingui();
+  const sendApiErrorNotification = useSendApiErrorNotification();
   const sendNotification = useSendNotification();
   const { mutateWorkspaceAllowedModelTiers } = useWorkspaceAllowedModelTiers({
     owner,
@@ -376,10 +401,9 @@ export function useWorkspaceAllowedModelTierMutations({
 
         if (!response.ok) {
           const error = await getErrorFromResponse(response);
-          sendNotification({
-            type: "error",
-            title: "Failed to set workspace model tier",
-            description: error.message,
+          sendApiErrorNotification({
+            title: t`Failed to set workspace model tier`,
+            error,
           });
           return false;
         }
@@ -387,22 +411,27 @@ export function useWorkspaceAllowedModelTierMutations({
         await mutateWorkspaceAllowedModelTiers();
         sendNotification({
           type: "success",
-          title: "Model tier updated",
-          description: "The model tier for the workspace has been updated.",
+          title: t`Model tier updated`,
+          description: t`The model tier for the workspace has been updated.`,
         });
         return true;
       } catch (e) {
-        sendNotification({
-          type: "error",
-          title: "Failed to set workspace model tier",
-          description: normalizeError(e).message,
+        sendApiErrorNotification({
+          title: t`Failed to set workspace model tier`,
+          error: e,
         });
         return false;
       } finally {
         setIsMutating(false);
       }
     },
-    [owner.sId, mutateWorkspaceAllowedModelTiers, sendNotification]
+    [
+      owner.sId,
+      mutateWorkspaceAllowedModelTiers,
+      sendNotification,
+      sendApiErrorNotification,
+      t,
+    ]
   );
 
   return {

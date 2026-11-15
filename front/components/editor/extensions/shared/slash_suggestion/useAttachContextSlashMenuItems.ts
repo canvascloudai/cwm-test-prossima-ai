@@ -1,20 +1,17 @@
-import {
-  type ContextFileSlashSearchItem,
-  type ContextFileSlashSearchSelection,
-  useContextFileSlashSearchItems,
-} from "@app/components/editor/extensions/shared/slash_suggestion/ContextFileSlashSearch";
+import { toDataSourceViewContentNodes } from "@app/components/data_source_view/browser/knowledgeBrowserSearch";
+import type { ContextFileSlashSearchItem } from "@app/components/editor/extensions/shared/slash_suggestion/ContextFileSlashSearch";
+import { useContextFileSlashSearchItems } from "@app/components/editor/extensions/shared/slash_suggestion/ContextFileSlashSearch";
 import type {
   ContextSlashSearchSelection,
   ContextSlashSearchUseCase,
 } from "@app/components/editor/extensions/shared/slash_suggestion/contextSlashSearchTypes";
-import { getAttachContextSlashMenuLoadingMessage } from "@app/components/editor/extensions/shared/slash_suggestion/slashSuggestionUtils";
+import { useDebouncedValue } from "@app/hooks/useDebounce";
 import { getLocationForDataSourceViewContentNodeWithSpace } from "@app/lib/content_nodes";
 import { useUnifiedSearch } from "@app/lib/swr/search";
 import { useSpaces } from "@app/lib/swr/spaces";
 import { MIN_SEARCH_QUERY_SIZE } from "@app/types/core/utils";
-import type { DataSourceViewContentNode } from "@app/types/data_source_view";
-import { removeNulls } from "@app/types/shared/utils/general";
 import type { LightWorkspaceType } from "@app/types/user";
+import { useLingui } from "@lingui/react/macro";
 import { useMemo } from "react";
 
 export type AttachContextSlashMenuItem =
@@ -53,21 +50,26 @@ function contextFileItemToMenuItem(
   };
 }
 
+/**
+ * @cc [owner:id13,label:react;performance] slash-search-waits-for-typing
+ * Knowledge search MUST use a 300 ms debounce and stay disabled while the query is unsettled.
+ * During that wait, previous knowledge results MUST be hidden and loading MUST remain visible
+ * for queries meeting the minimum length. Shorter queries MUST NOT send a search request.
+ */
 export function useAttachContextSlashMenuItems({
   conversationId = null,
-  isNodeAttached,
   owner,
   query,
   spaceId = null,
   useCase,
 }: {
   conversationId?: string | null;
-  isNodeAttached?: (node: DataSourceViewContentNode) => boolean;
   owner: LightWorkspaceType;
   query: string;
   spaceId?: string | null;
   useCase: ContextSlashSearchUseCase;
 }) {
+  const { t } = useLingui();
   const includeFiles =
     useCase === "conversation-input" &&
     (Boolean(conversationId) || Boolean(spaceId));
@@ -83,21 +85,31 @@ export function useAttachContextSlashMenuItems({
     [spaces]
   );
 
-  const spaceIds = useMemo(() => {
-    if (spaceId) {
-      return spaces
-        .filter((space) => space.sId === spaceId || space.kind === "global")
-        .map((space) => space.sId);
-    }
+  // Within a pod, only the pod itself and the global space are searchable and browsable.
+  const scopedSpaces = useMemo(
+    () =>
+      spaceId
+        ? spaces.filter(
+            (space) => space.sId === spaceId || space.kind === "global"
+          )
+        : spaces,
+    [spaceId, spaces]
+  );
 
-    return spaces.map((space) => space.sId);
-  }, [spaceId, spaces]);
+  const spaceIds = useMemo(
+    () => scopedSpaces.map((space) => space.sId),
+    [scopedSpaces]
+  );
 
   const projectId =
     spaceId && spacesMap[spaceId]?.kind === "project" ? spaceId : undefined;
 
   const normalizedQuery = query.trim().toLowerCase();
   const hasMinimalQuery = normalizedQuery.length >= MIN_SEARCH_QUERY_SIZE;
+  const { debouncedValue: debouncedQuery, isDebouncing } = useDebouncedValue(
+    query,
+    300
+  );
 
   const excludeNonRemoteDatabaseTables = useCase === "skill-builder";
   const includeDataSources = useCase === "conversation-input";
@@ -113,9 +125,9 @@ export function useAttachContextSlashMenuItems({
   const { knowledgeResults: searchResults, isSearchLoading } = useUnifiedSearch(
     {
       owner,
-      query,
+      query: debouncedQuery,
       pageSize: 10,
-      disabled: isSpacesLoading || !hasMinimalQuery,
+      disabled: isSpacesLoading || !hasMinimalQuery || isDebouncing,
       spaceIds,
       projectId,
       viewType: "all",
@@ -129,39 +141,22 @@ export function useAttachContextSlashMenuItems({
 
   const knowledgeItems = useMemo(
     () =>
-      removeNulls(
-        searchResults.map((node) => {
-          const { dataSourceViews, ...rest } = node;
-          const dataSourceView = dataSourceViews.find(
-            (view) => spacesMap[view.spaceId]
-          );
-
-          if (!dataSourceView) {
-            return null;
-          }
-
-          const knowledgeNode = { ...rest, dataSourceView };
-
-          if (isNodeAttached?.(knowledgeNode)) {
-            return null;
-          }
-
-          return {
-            description: getLocationForDataSourceViewContentNodeWithSpace(
-              knowledgeNode,
-              spacesMap
-            ),
-            id: `knowledge-${node.internalId}-${dataSourceView.sId}`,
+      toDataSourceViewContentNodes(searchResults, Object.keys(spacesMap)).map(
+        (knowledgeNode) => ({
+          description: getLocationForDataSourceViewContentNodeWithSpace(
+            knowledgeNode,
+            spacesMap
+          ),
+          id: `knowledge-${knowledgeNode.internalId}-${knowledgeNode.dataSourceView.sId}`,
+          kind: "knowledge" as const,
+          label: knowledgeNode.title,
+          selection: {
             kind: "knowledge" as const,
-            label: node.title,
-            selection: {
-              kind: "knowledge" as const,
-              node: knowledgeNode,
-            },
-          };
+            node: knowledgeNode,
+          },
         })
       ),
-    [isNodeAttached, searchResults, spacesMap]
+    [searchResults, spacesMap]
   );
 
   const items = useMemo<AttachContextSlashMenuItem[]>(
@@ -172,13 +167,11 @@ export function useAttachContextSlashMenuItems({
   const isLoading =
     isSpacesLoading ||
     isFileItemsLoading ||
-    (hasMinimalQuery && isSearchLoading);
+    (hasMinimalQuery && (isDebouncing || isSearchLoading));
 
   const emptyMessage = !hasMinimalQuery
-    ? "Type at least 2 characters to search"
-    : "No results found";
-
-  const loadingMessage = getAttachContextSlashMenuLoadingMessage(includeFiles);
+    ? t`Type at least 2 characters to search`
+    : t`No results found`;
 
   return {
     emptyMessage,
@@ -186,8 +179,6 @@ export function useAttachContextSlashMenuItems({
     includeFiles,
     isLoading,
     items,
-    loadingMessage,
+    spaces: scopedSpaces,
   };
 }
-
-export type { ContextFileSlashSearchSelection };

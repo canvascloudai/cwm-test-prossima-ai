@@ -5,7 +5,7 @@
  *     summary: Export workspace analytics
  *     description: Export analytics data for the workspace identified by {wId} in CSV or JSON format.
  *     tags:
- *       - Workspace
+ *       - Analytics
  *     security:
  *       - BearerAuth: []
  *     parameters:
@@ -24,11 +24,11 @@
  *           - "active_users": Daily, weekly, and monthly active user counts.
  *           - "source": Message volume by context origin (web, slack, etc.).
  *           - "agents": Top agents by message count, including credits.
- *           - "users": Top users by message count, including credits.
+ *           - "users": Top users by message count, including credits, last login date and membership status (active, revoked, unregistered).
  *           - "skills": Skill metadata catalog.
  *           - "skill_usage": Skill executions and unique users over time.
  *           - "tool_usage": Tool executions and unique users over time.
- *           - "messages": Detailed message-level logs, including comma-separated lists of tools (as "server__tool") and skills used per message, and the cost in credits of each message.
+ *           - "messages": Detailed message-level logs, including comma-separated lists of tools (as "server__tool") and skills used per message, and the cost in credits of each message. The time range must not exceed 90 days.
  *           - "feedback": Detailed message-level feedback (thumbs, content, conversation URL).
  *         schema:
  *           type: string
@@ -76,25 +76,28 @@
  *         description: Invalid request query parameters
  *       403:
  *         description: Requires an API key with admin scope
+ *       429:
+ *         description: Rate limit exceeded (60 requests per minute per workspace)
  */
 
 import {
   exportTable,
   stringifyExportTableAsCsv,
 } from "@app/lib/api/analytics/export_tables";
+import logger from "@app/logger/logger";
 import { publicApiApp } from "@front-api/middlewares/ctx";
-import { ensureIsBuilder } from "@front-api/middlewares/ensure_role";
+import { ensureIsAdmin } from "@front-api/middlewares/ensure_role";
 import { apiError } from "@front-api/middlewares/utils";
+import { withWorkspaceRateLimit } from "@front-api/middlewares/with_workspace_rate_limit";
 import { GetAnalyticsExportRequestSchema } from "@uday-tt/client";
 
 // Mounted at /api/v1/w/:wId/analytics/export. publicApiAuth is applied by the
 // parent v1 workspace sub-app, so ctx.get("auth") is always available here.
 const app = publicApiApp();
 
-// TODO(api-key-scopes): tighten to admin-only once existing builder-scoped
-// integrations have been migrated to admin keys. Builder is temporarily
-// accepted to avoid breaking current callers.
-app.get("/", ensureIsBuilder(), async (ctx) => {
+const exportRateLimit = withWorkspaceRateLimit({ maxPerMinute: 60 });
+
+app.get("/", ensureIsAdmin(), exportRateLimit, async (ctx) => {
   const auth = ctx.get("auth");
 
   if (!auth.isKey()) {
@@ -125,6 +128,19 @@ app.get("/", ensureIsBuilder(), async (ctx) => {
   }
 
   const owner = auth.getNonNullableWorkspace();
+
+  logger.info(
+    {
+      workspaceId: owner.sId,
+      table: q.data.table,
+      startDate: q.data.startDate,
+      endDate: q.data.endDate,
+      timezone: q.data.timezone ?? "UTC",
+      format: q.data.format ?? "csv",
+    },
+    "Analytics export requested."
+  );
+
   const result = await exportTable({
     auth,
     table: q.data.table,

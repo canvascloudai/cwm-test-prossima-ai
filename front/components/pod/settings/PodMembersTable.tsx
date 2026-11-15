@@ -1,8 +1,12 @@
 import { ConfirmContext } from "@app/components/Confirm";
 import { useSendNotification } from "@app/hooks/useNotification";
+import { getActiveLocale } from "@app/lib/i18n/active_locale";
+import { formatDate } from "@app/lib/i18n/format";
+import { spaceMembershipProperties } from "@app/lib/spaces_utils";
 import { useUpdateSpace } from "@app/lib/swr/spaces";
-import type { PodType } from "@app/types/space";
+import type { RichSpaceType } from "@app/types/api/spaces";
 import type { LightWorkspaceType, SpaceUserType } from "@app/types/user";
+import { useLingui } from "@lingui/react/macro";
 import type { ColumnDef } from "@tanstack/react-table";
 import type { MenuItem } from "@uday-tt/sparkle";
 import {
@@ -17,7 +21,7 @@ import { useCallback, useContext, useMemo } from "react";
 
 interface PodMembersTableProps {
   owner: LightWorkspaceType;
-  pod: PodType;
+  pod: RichSpaceType;
   selectedMembers: SpaceUserType[];
   searchSelectedMembers: string;
   isEditor?: boolean;
@@ -55,6 +59,7 @@ export function PodMembersTable({
   isEditor,
   mutatePodInfo,
 }: PodMembersTableProps) {
+  const { t } = useLingui();
   const sendNotifications = useSendNotification();
 
   const doUpdate = useUpdateSpace({ owner });
@@ -63,10 +68,16 @@ export function PodMembersTable({
   const removeMember = useCallback(
     async (userId: string) => {
       const updatedMembers = selectedMembers.filter((m) => m.sId !== userId);
-      if (!updatedMembers.some((m) => m.isEditor)) {
+      // The individual editor list must not be emptied, even when a group is attached to the Pod
+      // as an editor: a group's membership can drop to zero — in its IdP, for a provisioned one —
+      // leaving the Pod with nobody able to administrate it.
+      if (
+        selectedMembers.some((m) => m.isEditor) &&
+        !updatedMembers.some((m) => m.isEditor)
+      ) {
         sendNotifications({
-          title: "Pods must have at least one editor.",
-          description: "You cannot remove the last editor.",
+          title: t`Pods must have at least one editor.`,
+          description: t`You cannot remove the last editor.`,
           type: "error",
         });
         return;
@@ -76,23 +87,23 @@ export function PodMembersTable({
         pod,
         {
           isRestricted: pod.isRestricted,
+          ...spaceMembershipProperties(pod),
           memberIds: updatedMembers
             .filter((member) => !member.isEditor)
             .map((member) => member.sId),
           editorIds: updatedMembers.filter((m) => m.isEditor).map((m) => m.sId),
-          managementMode: "manual",
           name: pod.name,
         },
         {
-          title: "Successfully removed member",
-          description: "Pod member was successfully removed.",
+          title: t`Successfully removed member`,
+          description: t`Pod member was successfully removed.`,
         }
       );
       if (updateMember) {
         await mutatePodInfo();
       }
     },
-    [doUpdate, pod, selectedMembers, sendNotifications, mutatePodInfo]
+    [doUpdate, pod, selectedMembers, sendNotifications, mutatePodInfo, t]
   );
 
   const toggleEditor = useCallback(
@@ -114,8 +125,8 @@ export function PodMembersTable({
 
       if (updatedMembers.filter((m) => m.isEditor).length === 0) {
         sendNotifications({
-          title: "Pods must have at least one editor.",
-          description: "You cannot remove the last editor.",
+          title: t`Pods must have at least one editor.`,
+          description: t`You cannot remove the last editor.`,
           type: "error",
         });
         return;
@@ -125,29 +136,29 @@ export function PodMembersTable({
         pod,
         {
           isRestricted: pod.isRestricted,
+          ...spaceMembershipProperties(pod),
           memberIds: updatedMembers
             .filter((member) => !member.isEditor)
             .map((member) => member.sId),
           editorIds: updatedMembers
             .filter((member) => member.isEditor)
             .map((member) => member.sId),
-          managementMode: "manual",
           name: pod.name,
         },
         {
           title: newIsEditorValue
-            ? "Successfully added editor"
-            : "Successfully removed editor",
+            ? t`Successfully added editor`
+            : t`Successfully removed editor`,
           description: newIsEditorValue
-            ? "Pod editor was successfully added."
-            : "Pod editor was successfully removed.",
+            ? t`Pod editor was successfully added.`
+            : t`Pod editor was successfully removed.`,
         }
       );
       if (updateMember) {
         await mutatePodInfo();
       }
     },
-    [doUpdate, pod, selectedMembers, sendNotifications, mutatePodInfo]
+    [doUpdate, mutatePodInfo, pod, selectedMembers, sendNotifications, t]
   );
 
   const rows = useMemo(
@@ -159,7 +170,7 @@ export function PodMembersTable({
     () => [
       {
         accessorKey: "name",
-        header: "Name",
+        header: t`Name`,
         id: "name",
         sortingFn: "text",
         meta: {
@@ -183,7 +194,7 @@ export function PodMembersTable({
       },
       {
         accessorKey: "email",
-        header: "Email",
+        header: t`Email`,
         id: "email",
         meta: {
           className: "w-[250px]",
@@ -194,7 +205,7 @@ export function PodMembersTable({
       },
       {
         id: "role",
-        header: "Role",
+        header: t`Role`,
         meta: {
           className: "w-20",
         },
@@ -202,7 +213,7 @@ export function PodMembersTable({
           return (
             <DataTable.CellContent>
               {info.row.original.isEditor && (
-                <Chip color="success" size="xs" label="Editor" />
+                <Chip color="success" size="xs" label={t`Editor`} />
               )}
             </DataTable.CellContent>
           );
@@ -210,7 +221,7 @@ export function PodMembersTable({
       },
       {
         accessorKey: "joinedAt",
-        header: "Joined at",
+        header: t`Joined at`,
         id: "joinedAt",
         meta: {
           className: "w-[140px]",
@@ -219,13 +230,15 @@ export function PodMembersTable({
           const date = new Date(info.row.original.joinedAt);
           return (
             <DataTable.BasicCellContent
-              label={
-                date?.toLocaleDateString("en-US", {
+              label={formatDate(
+                date,
+                {
                   year: "numeric",
                   month: "short",
                   day: "numeric",
-                }) ?? ""
-              }
+                },
+                getActiveLocale()
+              )}
             />
           );
         },
@@ -239,20 +252,22 @@ export function PodMembersTable({
                 className: "w-12",
               },
               cell: (info: MemberRowInfo) => {
+                const memberName = info.row.original.name;
+                const menuItems: MenuItem[] = [];
                 let editorSettingItem: MenuItem;
                 if (info.row.original.isEditor) {
-                  const editorLabel = "Remove from editors";
+                  const editorLabel = t`Remove from editors`;
                   editorSettingItem = {
                     kind: "item",
                     label: editorLabel,
-                    disabled: rows.filter((row) => row.isEditor).length <= 1, // disable the "remove" action if it's the last editor
+                    disabled: rows.filter((row) => row.isEditor).length <= 1,
                     icon: XClose,
                     variant: "default",
                     onClick: async () => {
                       const confirmed = await confirm({
                         title: editorLabel,
-                        message: `Are you sure you want to remove "${info.row.original.name}" from editors?`,
-                        validateLabel: "Remove",
+                        message: t`Are you sure you want to remove "${memberName}" from editors?`,
+                        validateLabel: t`Remove`,
                         validateVariant: "primary",
                       });
 
@@ -262,7 +277,7 @@ export function PodMembersTable({
                     },
                   };
                 } else {
-                  const editorLabel = "Set as editor";
+                  const editorLabel = t`Set as editor`;
                   editorSettingItem = {
                     kind: "item",
                     label: editorLabel,
@@ -271,8 +286,8 @@ export function PodMembersTable({
                     onClick: async () => {
                       const confirmed = await confirm({
                         title: editorLabel,
-                        message: `Are you sure you want to add "${info.row.original.name}" as an editor?`,
-                        validateLabel: "Add",
+                        message: t`Are you sure you want to add "${memberName}" as an editor?`,
+                        validateLabel: t`Add`,
                         validateVariant: "primary",
                       });
 
@@ -282,37 +297,33 @@ export function PodMembersTable({
                     },
                   };
                 }
-                return (
-                  <DataTable.MoreButton
-                    menuItems={[
-                      editorSettingItem,
-                      {
-                        kind: "item",
-                        label: "Remove from Pod",
-                        icon: Trash01,
-                        variant: "warning",
-                        onClick: async () => {
-                          const confirmed = await confirm({
-                            title: "Remove member",
-                            message: `Are you sure you want to remove "${info.row.original.name}" from this Pod?`,
-                            validateLabel: "Remove",
-                            validateVariant: "warning",
-                          });
+                menuItems.push(editorSettingItem);
 
-                          if (confirmed) {
-                            await removeMember(info.row.original.userId);
-                          }
-                        },
-                      },
-                    ]}
-                  />
-                );
+                menuItems.push({
+                  kind: "item",
+                  label: t`Remove from Pod`,
+                  icon: Trash01,
+                  variant: "warning",
+                  onClick: async () => {
+                    const confirmed = await confirm({
+                      title: t`Remove member`,
+                      message: t`Are you sure you want to remove "${memberName}" from this Pod?`,
+                      validateLabel: t`Remove`,
+                      validateVariant: "warning",
+                    });
+
+                    if (confirmed) {
+                      await removeMember(info.row.original.userId);
+                    }
+                  },
+                });
+                return <DataTable.MoreButton menuItems={menuItems} />;
               },
             },
           ]
         : []),
     ],
-    [isEditor, removeMember, confirm, toggleEditor, rows]
+    [isEditor, removeMember, confirm, toggleEditor, rows, t]
   );
 
   return (

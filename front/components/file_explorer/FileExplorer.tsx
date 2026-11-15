@@ -11,13 +11,15 @@ import type {
   ContentNodeEntry,
   FileEntry,
   FileEntryWithId,
+  FileExplorerDownloadEntry,
   FileExplorerEntry,
   FileExplorerFilter,
   FileExplorerMenuAction,
   FileExplorerPathEntry,
-  FileExplorerSortMode,
+  FileExplorerVirtualScopeRoot,
   FileSystemTreeNode,
   FolderEntry,
+  FramePackageEntry,
 } from "@app/components/file_explorer/types";
 import {
   buildFolderTree,
@@ -25,14 +27,19 @@ import {
   getFolderBreadcrumbSegments,
   getScopedRelativePath,
   isFileExplorerMovableFile,
-  isFilePreviewableContentType,
 } from "@app/components/file_explorer/utils";
+import type { FileExplorerScopedPreferences } from "@app/hooks/useScopedUIPreferences";
+import { useScopedPodUiPreferences } from "@app/hooks/useScopedUIPreferences";
+import { openSourceUrl } from "@app/lib/utils/source_urls";
+import { isFilePreviewableContentType } from "@app/types/file_preview";
 import { isInteractiveContentType } from "@app/types/files";
-import { Err, type Result } from "@app/types/shared/result";
+import type { Result } from "@app/types/shared/result";
+import { Err } from "@app/types/shared/result";
 import type { LightWorkspaceType } from "@app/types/user";
+import { useLingui } from "@lingui/react/macro";
 import { cn, Edit04, FolderOpen, Trash01 } from "@uday-tt/sparkle";
 import type React from "react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 
 interface FileExplorerProps {
   contentClassName?: string;
@@ -40,43 +47,48 @@ interface FileExplorerProps {
   defaultViewMode?: ViewMode;
   emptyState?: React.ReactNode;
   hideBreadcrumbAtRoot?: boolean;
+  currentFolderPath: string;
+  displayFramePackages?: boolean;
   files: FileExplorerPathEntry[];
   getFileUrl: (path: string) => string;
   toolbarExtraActions?: React.ReactNode;
   isLoading: boolean;
-  navigationResetKey?: number;
-  onCurrentFolderChange?: (relativePath: string) => void;
+  onCurrentFolderChange: (relativePath: string) => void;
   onDelete?: (entry: FileExplorerEntry) => Promise<void>;
-  onFileDownload: (entry: FileEntry) => Promise<void>;
+  /** Restricts which entries get a Delete item when `onDelete` is set; all of them by default. */
+  canDelete?: (entry: FileExplorerEntry) => boolean;
+  onDownload: (entry: FileExplorerDownloadEntry) => Promise<void>;
   onMoveFile?: (
     entry: FileEntry,
     parentRelativePath: string
   ) => Promise<Result<void, Error>>;
-  onOpenInteractive?: (entry: FileEntryWithId) => void;
+  onOpenInteractive?: (entry: FileEntryWithId | FramePackageEntry) => void;
   onOpenInPanel?: (entry: FileEntry) => boolean;
-  onRename?: (entry: FileEntry | FolderEntry) => void;
+  onRename?: (entry: FileEntry | FolderEntry | FramePackageEntry) => void;
   owner?: LightWorkspaceType;
   getExtraFileMenuItems?: (
     entry: FileExplorerEntry
   ) => FileExplorerMenuAction[];
   /** Top-level scope folders at the virtual root (e.g. `conversation`, `pod`). */
-  virtualScopeRoots?: readonly string[];
+  virtualScopeRoots?: readonly FileExplorerVirtualScopeRoot[];
 }
 
 export function FileExplorer({
   contentClassName,
   contentNodes = [],
   defaultViewMode = "grid",
+  displayFramePackages = false,
   emptyState,
+  currentFolderPath,
   files,
   getFileUrl,
   toolbarExtraActions,
   hideBreadcrumbAtRoot = false,
   isLoading,
-  navigationResetKey,
   onCurrentFolderChange,
   onDelete,
-  onFileDownload,
+  canDelete,
+  onDownload,
   onMoveFile,
   onOpenInteractive,
   onOpenInPanel,
@@ -85,29 +97,35 @@ export function FileExplorer({
   getExtraFileMenuItems,
   virtualScopeRoots,
 }: FileExplorerProps) {
-  const [currentFolderPath, setCurrentFolderPath] = useState("");
-  const prevNavigationResetKey = useRef(navigationResetKey);
-
-  useEffect(() => {
-    onCurrentFolderChange?.(currentFolderPath);
-  }, [currentFolderPath, onCurrentFolderChange]);
-
-  useEffect(() => {
-    if (
-      navigationResetKey !== undefined &&
-      prevNavigationResetKey.current !== navigationResetKey
-    ) {
-      setCurrentFolderPath("");
-    }
-    prevNavigationResetKey.current = navigationResetKey;
-  }, [navigationResetKey]);
-
-  const [viewMode, setViewMode] = useState<ViewMode>(defaultViewMode);
+  const { t } = useLingui();
+  const defaultPreferences = useMemo<FileExplorerScopedPreferences>(
+    () => ({ viewMode: defaultViewMode, sortMode: "last-modified" }),
+    [defaultViewMode]
+  );
+  const { value: preferences, setValue: setPreferences } =
+    useScopedPodUiPreferences({
+      scope: "fileExplorer",
+      // One layout and sort preference for the whole app, not per workspace or pod.
+      resourceId: "global",
+      defaultValue: defaultPreferences,
+    });
+  const { viewMode, sortMode } = preferences;
+  const setViewMode = useCallback(
+    (viewMode: ViewMode) => setPreferences({ ...preferences, viewMode }),
+    [preferences, setPreferences]
+  );
+  const setSortMode = useCallback(
+    (sortMode: FileExplorerScopedPreferences["sortMode"]) =>
+      setPreferences({ ...preferences, sortMode }),
+    [preferences, setPreferences]
+  );
   const [searchQuery, setSearchQuery] = useState("");
-  const searchFolderPath = searchQuery.trim() ? currentFolderPath : undefined;
   const [activeFilter, setActiveFilter] = useState<FileExplorerFilter>("all");
-  const [sortMode, setSortMode] =
-    useState<FileExplorerSortMode>("last-modified");
+  // Flat listings (search or a type filter) show explorer-relative paths as titles.
+  const searchFolderPath =
+    searchQuery.trim() || activeFilter !== "all"
+      ? currentFolderPath
+      : undefined;
   const [previewFile, setPreviewFile] = useState<FileEntry | null>(null);
   const [showPreviewSheet, setShowPreviewSheet] = useState(false);
   const [fileToMove, setFileToMove] = useState<FileEntry | null>(null);
@@ -125,6 +143,7 @@ export function FileExplorer({
       getFileExplorerPipeline({
         contentNodes,
         currentFolderPath,
+        displayFramePackages,
         files,
         searchQuery,
         activeFilter,
@@ -134,6 +153,7 @@ export function FileExplorer({
     [
       contentNodes,
       currentFolderPath,
+      displayFramePackages,
       files,
       searchQuery,
       activeFilter,
@@ -152,9 +172,42 @@ export function FileExplorer({
     (entry: FileExplorerEntry): FileExplorerMenuAction[] => {
       const items: FileExplorerMenuAction[] =
         getExtraFileMenuItems?.(entry) ?? [];
+      if (entry.kind === "frame_package") {
+        items.push({
+          label: t`View source`,
+          icon: FolderOpen,
+          onClick: (e) => {
+            e.stopPropagation();
+            onCurrentFolderChange(entry.sourceFolderPath);
+            setActiveFilter("all");
+          },
+        });
+        if (onRename) {
+          items.push({
+            label: t`Rename`,
+            icon: Edit04,
+            onClick: (e) => {
+              e.stopPropagation();
+              onRename(entry);
+            },
+          });
+        }
+        if (onDelete && (canDelete?.(entry) ?? true)) {
+          items.push({
+            label: t`Delete`,
+            icon: Trash01,
+            variant: "warning",
+            onClick: (e) => {
+              e.stopPropagation();
+              void onDelete(entry);
+            },
+          });
+        }
+        return items;
+      }
       if (onRename && (entry.kind === "file" || entry.kind === "folder")) {
         items.push({
-          label: "Rename",
+          label: t`Rename`,
           icon: Edit04,
           onClick: (e) => {
             e.stopPropagation();
@@ -169,7 +222,7 @@ export function FileExplorer({
         isFileExplorerMovableFile(entry)
       ) {
         items.push({
-          label: "Move to…",
+          label: t`Move to…`,
           icon: FolderOpen,
           onClick: (e) => {
             e.stopPropagation();
@@ -178,9 +231,9 @@ export function FileExplorer({
           },
         });
       }
-      if (onDelete) {
+      if (onDelete && (canDelete?.(entry) ?? true)) {
         items.push({
-          label: entry.kind === "node" ? "Remove" : "Delete",
+          label: entry.kind === "node" ? t`Remove` : t`Delete`,
           icon: Trash01,
           variant: "warning",
           onClick: (e) => {
@@ -191,7 +244,16 @@ export function FileExplorer({
       }
       return items;
     },
-    [getExtraFileMenuItems, onDelete, onMoveFile, onRename, totalFolderCount]
+    [
+      canDelete,
+      getExtraFileMenuItems,
+      onCurrentFolderChange,
+      onDelete,
+      onMoveFile,
+      onRename,
+      t,
+      totalFolderCount,
+    ]
   );
 
   const handleMoveToFolder = useCallback(
@@ -206,18 +268,18 @@ export function FileExplorer({
 
   const handleBreadcrumbNavigate = (index: number) => {
     if (index < 0) {
-      setCurrentFolderPath("");
+      onCurrentFolderChange("");
       setActiveFilter("all");
       return;
     }
 
     const segments = getFolderBreadcrumbSegments(currentFolderPath);
-    setCurrentFolderPath(segments[index]?.path ?? "");
+    onCurrentFolderChange(segments[index]?.path ?? "");
     setActiveFilter("all");
   };
 
   const handleFolderNavigate = (node: FileSystemTreeNode) => {
-    setCurrentFolderPath(node.path);
+    onCurrentFolderChange(node.path);
     setActiveFilter("all");
   };
 
@@ -259,10 +321,12 @@ export function FileExplorer({
     setShowPreviewSheet(true);
   };
 
+  const handleFramePackageOpen = (entry: FramePackageEntry) => {
+    onOpenInteractive?.(entry);
+  };
+
   const handleNodeOpen = (entry: ContentNodeEntry) => {
-    if (entry.sourceUrl) {
-      window.open(entry.sourceUrl, "_blank", "noopener,noreferrer");
-    }
+    openSourceUrl(entry.sourceUrl);
   };
 
   // Only file entries participate in prev/next navigation.
@@ -336,11 +400,16 @@ export function FileExplorer({
             fileDragEnabled={fileDragEnabled}
             onFolderNavigate={handleFolderNavigate}
             onFileOpen={handleFileOpen}
-            onFileDownload={onFileDownload}
+            onFramePackageOpen={handleFramePackageOpen}
+            onDownload={onDownload}
             onMoveFileDrop={fileDragEnabled ? handleMoveFileDrop : undefined}
             onNodeOpen={handleNodeOpen}
             getFileMenuItems={
-              onDelete || onRename || onMoveFile || getExtraFileMenuItems
+              displayFramePackages ||
+              onDelete ||
+              onRename ||
+              onMoveFile ||
+              getExtraFileMenuItems
                 ? getMenuItems
                 : undefined
             }
@@ -354,7 +423,7 @@ export function FileExplorer({
         fileUrl={previewFile ? getFileUrl(previewFile.path) : null}
         isOpen={showPreviewSheet}
         onOpenChange={setShowPreviewSheet}
-        onDownload={onFileDownload}
+        onDownload={onDownload}
         onPrev={handlePreviewPrev}
         onNext={handlePreviewNext}
         owner={owner}

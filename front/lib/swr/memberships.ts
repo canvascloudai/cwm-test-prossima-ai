@@ -1,7 +1,12 @@
-import { useSendNotification } from "@app/hooks/useNotification";
+import { seatTypeDisplayName } from "@app/components/workspace/billing/seatTypeUtils";
+import {
+  useSendApiErrorNotification,
+  useSendNotification,
+} from "@app/hooks/useNotification";
 import type { GetMembersUsageResponseBody } from "@app/lib/api/credits/members_usage";
 import type { GetMembersResponseBody } from "@app/lib/api/workspace";
 import { clientFetch } from "@app/lib/egress/client";
+import { formatNumber } from "@app/lib/i18n/format";
 import { emptyArray, useFetcher, useSWRWithDefaults } from "@app/lib/swr/swr";
 import { debounce } from "@app/lib/utils/debounce";
 import type { GetWorkspaceInvitationsResponseBody } from "@app/types/api/invitation";
@@ -10,19 +15,22 @@ import type {
   MembersLookupResponseBody,
 } from "@app/types/api/members";
 import type {
-  GetUserSpendLimitResponseBody,
   PutUserSpendLimitResponseBody,
+  UserSpendLimit,
 } from "@app/types/api/users/spend_limit";
 import { SUPPORTED_CURRENCIES } from "@app/types/currency";
-import type { GroupKind } from "@app/types/groups";
-import { isGroupKind } from "@app/types/groups";
+import type { UserVisibleGroupKind } from "@app/types/groups";
 import type { MembershipSeatType, PaidSeatType } from "@app/types/memberships";
 import { MEMBERSHIP_SEAT_TYPES, PAID_SEAT_TYPES } from "@app/types/memberships";
 import { assertNeverAndIgnore } from "@app/types/shared/utils/assert_never";
 import type {
+  ActiveRoleType,
   LightUserTypeWithWorkspace,
   LightWorkspaceType,
 } from "@app/types/user";
+import type { MessageDescriptor } from "@lingui/core";
+import { msg, plural } from "@lingui/core/macro";
+import { useLingui } from "@lingui/react/macro";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Fetcher } from "swr";
 import { mutate } from "swr";
@@ -90,7 +98,6 @@ export function useMembers({
     isMembersError: error,
     hasNextPage: !!data?.nextPageUrl,
     loadNextPage: useCallback(
-      // eslint-disable-next-line react-hooks/preserve-manual-memoization
       () => data?.nextPageUrl && setUrl(data.nextPageUrl),
       [data?.nextPageUrl]
     ),
@@ -128,16 +135,24 @@ export function useSearchMembers<
   pageIndex,
   pageSize,
   groupKind,
-  buildersOnly,
+  managedOnly,
+  role,
   disabled,
+  keepPreviousData = true,
+  debounceMs = 300,
 }: {
   workspaceId: string;
   searchTerm: string;
   pageIndex: number;
   pageSize: number;
-  groupKind?: Exclude<GroupKind, "system">;
-  buildersOnly?: boolean;
+  groupKind?: UserVisibleGroupKind;
+  managedOnly?: boolean;
+  role?: ActiveRoleType;
   disabled?: boolean;
+  /** When false, clear results while the next query loads (e.g. command palette). */
+  keepPreviousData?: boolean;
+  /** Set to 0 when the caller already debounces the search term. */
+  debounceMs?: number;
 }) {
   const { fetcher } = useFetcher();
   const searchMembersFetcher: Fetcher<{
@@ -148,12 +163,17 @@ export function useSearchMembers<
   const [debouncedSearchTerm, setDebouncedSearchTerm] = useState(searchTerm);
 
   useEffect(() => {
+    if (debounceMs <= 0) {
+      setDebouncedSearchTerm(searchTerm);
+      return;
+    }
+
     const debouncedSearch = () => {
       setDebouncedSearchTerm(searchTerm);
     };
 
-    debounce(debounceHandle, debouncedSearch, 300);
-  }, [searchTerm]);
+    debounce(debounceHandle, debouncedSearch, debounceMs);
+  }, [searchTerm, debounceMs]);
 
   const searchParams = new URLSearchParams({
     searchTerm: debouncedSearchTerm,
@@ -161,20 +181,24 @@ export function useSearchMembers<
     limit: pageSize.toString(),
   });
 
-  if (groupKind && isGroupKind(groupKind)) {
+  if (managedOnly) {
+    searchParams.set("managedOnly", "true");
+  }
+
+  if (groupKind) {
     searchParams.set("groupKind", groupKind);
   }
 
-  if (buildersOnly) {
-    searchParams.set("buildersOnly", "true");
+  if (role) {
+    searchParams.set("role", role);
   }
 
-  const { data, error, mutate, mutateRegardlessOfQueryParams } =
+  const { data, error, isValidating, mutate, mutateRegardlessOfQueryParams } =
     useSWRWithDefaults(
       `/api/w/${workspaceId}/members/search?${searchParams.toString()}`,
       searchMembersFetcher,
       {
-        keepPreviousData: true,
+        keepPreviousData,
         revalidateOnFocus: false,
         revalidateOnReconnect: false,
         disabled,
@@ -183,8 +207,10 @@ export function useSearchMembers<
 
   return {
     members: data?.members ?? emptyArray(),
+    searchQuery: debouncedSearchTerm,
     totalMembersCount: data?.total ?? 0,
     isLoading: !error && !data && !disabled,
+    isMembersValidating: isValidating,
     isError: !!error,
     mutate,
     mutateRegardlessOfQueryParams,
@@ -253,6 +279,8 @@ export function useBulkSetUserSpendLimit({
 }: {
   workspaceId: string;
 }) {
+  const { t } = useLingui();
+  const sendApiErrorNotification = useSendApiErrorNotification();
   const sendNotification = useSendNotification();
 
   const doBulkSetSpendLimit = useCallback(
@@ -261,7 +289,7 @@ export function useBulkSetUserSpendLimit({
       limit,
     }: {
       selection: BulkMemberSelectionBody;
-      limit: { kind: "unlimited" } | { kind: "limited"; awuCredits: number };
+      limit: UserSpendLimit;
     }): Promise<{ workflowId: string; memberCount: number } | null> => {
       const res = await clientFetch(bulkSpendLimitUrl(workspaceId), {
         method: "POST",
@@ -271,28 +299,46 @@ export function useBulkSetUserSpendLimit({
 
       if (!res.ok) {
         const error = await res.json();
-        sendNotification({
-          type: "error",
-          title: "Failed to update spend limit",
-          description: error?.error?.message ?? "An unexpected error occurred.",
+        sendApiErrorNotification({
+          title: t`Failed to update spend limit`,
+          error,
         });
         return null;
       }
 
       const body = BulkSetUserSpendLimitResponseSchema.parse(await res.json());
+      const { memberCount } = body;
+      const formattedMemberCount = formatNumber(memberCount);
+      let description: string;
+      switch (limit.kind) {
+        case "limited": {
+          const awuCredits = formatNumber(limit.awuCredits);
+          description = t`${plural(memberCount, {
+            one: `Applied a ${awuCredits} credit limit to ${formattedMemberCount} member.`,
+            other: `Applied a ${awuCredits} credit limit to ${formattedMemberCount} members.`,
+          })}`;
+          break;
+        }
+        case "unlimited":
+          description = t`${plural(memberCount, {
+            one: `Removed the personal limit for ${formattedMemberCount} member.`,
+            other: `Removed the personal limit for ${formattedMemberCount} members.`,
+          })}`;
+          break;
+        default:
+          assertNeverAndIgnore(limit);
+          description = "";
+      }
       sendNotification({
         type: "success",
-        title: "Spend limit updated",
-        description:
-          limit.kind === "limited"
-            ? `Applied a ${limit.awuCredits.toLocaleString("en-US")} credit limit to ${body.memberCount.toLocaleString("en-US")} members.`
-            : `Removed the spend limit for ${body.memberCount.toLocaleString("en-US")} members.`,
+        title: t`Spend limit updated`,
+        description,
       });
 
       await invalidateMembersUsage(workspaceId);
       return body;
     },
-    [workspaceId, sendNotification]
+    [workspaceId, sendNotification, sendApiErrorNotification, t]
   );
 
   return { doBulkSetSpendLimit };
@@ -313,7 +359,7 @@ const BulkSeatChangeSeatTotalSchema = z.object({
   assignedAfter: z.number().int(),
 });
 
-const BulkSeatChangePreviewResponseSchema = z.object({
+export const BulkSeatChangePreviewResponseSchema = z.object({
   preview: z.object({
     memberCount: z.number().int(),
     targetSeatType: z.enum(PAID_SEAT_TYPES),
@@ -325,6 +371,8 @@ const BulkSeatChangePreviewResponseSchema = z.object({
     // Optional: tolerate an older server that doesn't send the fields yet.
     nextBillingPeriodAt: z.string().nullable().optional(),
     seatTotals: z.array(BulkSeatChangeSeatTotalSchema).optional(),
+    blockedByCapCount: z.number().int().optional(),
+    targetMaxSeats: z.number().int().nullable().optional(),
   }),
 });
 
@@ -337,7 +385,8 @@ export function useBulkSeatChangePreview({
 }: {
   workspaceId: string;
 }) {
-  const sendNotification = useSendNotification();
+  const { t } = useLingui();
+  const sendApiErrorNotification = useSendApiErrorNotification();
 
   const doFetchSeatChangePreview = useCallback(
     async ({
@@ -355,10 +404,9 @@ export function useBulkSeatChangePreview({
 
       if (!res.ok) {
         const error = await res.json();
-        sendNotification({
-          type: "error",
-          title: "Failed to prepare seat change",
-          description: error?.error?.message ?? "An unexpected error occurred.",
+        sendApiErrorNotification({
+          title: t`Failed to prepare seat change`,
+          error,
         });
         return null;
       }
@@ -366,7 +414,7 @@ export function useBulkSeatChangePreview({
       return BulkSeatChangePreviewResponseSchema.parse(await res.json())
         .preview;
     },
-    [workspaceId, sendNotification]
+    [workspaceId, sendApiErrorNotification, t]
   );
 
   return { doFetchSeatChangePreview };
@@ -382,18 +430,18 @@ export function useBulkChangeSeatType({
 }: {
   workspaceId: string;
 }) {
+  const { t } = useLingui();
+  const sendApiErrorNotification = useSendApiErrorNotification();
   const sendNotification = useSendNotification();
 
   const doBulkChangeSeatType = useCallback(
     async ({
       selection,
       seatType,
-      seatName,
       hasDeferredChanges,
     }: {
       selection: BulkMemberSelectionBody;
       seatType: PaidSeatType;
-      seatName: string;
       // Whether some selected members are being downgraded — their change
       // applies at the next credit refresh, so the notification says so.
       hasDeferredChanges: boolean;
@@ -406,27 +454,35 @@ export function useBulkChangeSeatType({
 
       if (!res.ok) {
         const error = await res.json();
-        sendNotification({
-          type: "error",
-          title: "Failed to update seats",
-          description: error?.error?.message ?? "An unexpected error occurred.",
+        sendApiErrorNotification({
+          title: t`Failed to update seats`,
+          error,
         });
         return null;
       }
 
       const body = BulkChangeSeatTypeResponseSchema.parse(await res.json());
+      const { memberCount } = body;
+      const formattedMemberCount = formatNumber(memberCount);
+      const seatName = seatTypeDisplayName(seatType, t);
       sendNotification({
         type: "success",
-        title: "Seats updated",
+        title: t`Seats updated`,
         description: hasDeferredChanges
-          ? `Changed ${body.memberCount.toLocaleString("en-US")} members to ${seatName}. Downgrades take effect at the next credit refresh.`
-          : `Changed ${body.memberCount.toLocaleString("en-US")} members to ${seatName}.`,
+          ? t`${plural(memberCount, {
+              one: `Changed ${formattedMemberCount} member to ${seatName}. Downgrades take effect at the next credit refresh.`,
+              other: `Changed ${formattedMemberCount} members to ${seatName}. Downgrades take effect at the next credit refresh.`,
+            })}`
+          : t`${plural(memberCount, {
+              one: `Changed ${formattedMemberCount} member to ${seatName}.`,
+              other: `Changed ${formattedMemberCount} members to ${seatName}.`,
+            })}`,
       });
 
       await invalidateMembersUsage(workspaceId);
       return body;
     },
-    [workspaceId, sendNotification]
+    [workspaceId, sendNotification, sendApiErrorNotification, t]
   );
 
   return { doBulkChangeSeatType };
@@ -456,7 +512,12 @@ export function useMembersUsage({
   searchTerm?: string;
   pageIndex: number;
   pageSize: number;
-  orderColumn?: "name" | "email" | "consumedAwuCredits";
+  orderColumn?:
+    | "name"
+    | "email"
+    | "consumedAwuCredits"
+    | "consumedFromPoolAwuCredits"
+    | "seatUsage";
   orderDirection?: "asc" | "desc";
   seatType?: MembershipSeatType | "none";
   groupId?: string;
@@ -519,6 +580,8 @@ export function useUpdateMemberSeatType({
 }: {
   workspaceId: string;
 }) {
+  const { t } = useLingui();
+  const sendApiErrorNotification = useSendApiErrorNotification();
   const sendNotification = useSendNotification();
 
   const doUpdateSeatType = useCallback(
@@ -546,10 +609,9 @@ export function useUpdateMemberSeatType({
 
       if (!res.ok) {
         const error = await res.json();
-        sendNotification({
-          type: "error",
-          title: "Failed to update seat",
-          description: error?.error?.message ?? "An unexpected error occurred.",
+        sendApiErrorNotification({
+          title: t`Failed to update seat`,
+          error,
         });
         return false;
       }
@@ -562,13 +624,18 @@ export function useUpdateMemberSeatType({
         isCancellingScheduledChange,
         hasSeatPool,
         memberName,
+        seatName: seatTypeDisplayName(seatType, t),
       });
-      sendNotification({ type: "success", ...notification });
+      sendNotification({
+        type: "success",
+        title: t(notification.title),
+        description: t(notification.description),
+      });
 
       await invalidateMembersUsage(workspaceId);
       return true;
     },
-    [workspaceId, sendNotification]
+    [workspaceId, sendNotification, sendApiErrorNotification, t]
   );
 
   return { doUpdateSeatType };
@@ -580,30 +647,32 @@ function getSeatUpdateNotification({
   isCancellingScheduledChange,
   hasSeatPool,
   memberName,
+  seatName,
 }: {
   seatType: MembershipSeatType;
   isDeferred: boolean;
   isCancellingScheduledChange: boolean;
   hasSeatPool: boolean;
   memberName: string;
-}): { title: string; description: string } {
+  seatName: string;
+}): { title: MessageDescriptor; description: MessageDescriptor } {
   if (seatType === "none") {
     return {
-      title: isDeferred ? "Seat removal scheduled" : "Seat removed",
+      title: isDeferred ? msg`Seat removal scheduled` : msg`Seat removed`,
       description: isDeferred
-        ? `${memberName}'s seat will be removed at the next billing period. They keep full access until then.`
-        : `${memberName}'s seat has been removed.`,
+        ? msg`${memberName}'s seat will be removed at the next billing period. They keep full access until then.`
+        : msg`${memberName}'s seat has been removed.`,
     };
   }
   return {
-    title: isDeferred ? "Seat change scheduled" : "Seat updated",
+    title: isDeferred ? msg`Seat change scheduled` : msg`Seat updated`,
     description: isDeferred
-      ? `${memberName}'s seat will change to ${seatType} at the next credit refresh.`
+      ? msg`${memberName}'s seat will change to ${seatName} at the next credit refresh.`
       : isCancellingScheduledChange
-        ? `${memberName}'s scheduled seat change has been cancelled.`
+        ? msg`${memberName}'s scheduled seat change has been canceled.`
         : hasSeatPool
-          ? `${memberName}'s seat has been updated to ${seatType}. The seat pool will be provisioned shortly.`
-          : `${memberName}'s seat has been updated to ${seatType}.`,
+          ? msg`${memberName}'s seat has been updated to ${seatName}. The seat pool will be provisioned shortly.`
+          : msg`${memberName}'s seat has been updated to ${seatName}.`,
   };
 }
 
@@ -611,36 +680,13 @@ function spendLimitUrl(workspaceId: string, memberId: string): string {
   return `/api/w/${workspaceId}/members/${memberId}/spend_limit`;
 }
 
-export function useUserSpendLimit({
-  workspaceId,
-  memberId,
-  disabled,
-}: {
-  workspaceId: string;
-  memberId: string;
-  disabled?: boolean;
-}) {
-  const { fetcher } = useFetcher();
-  const spendLimitFetcher: Fetcher<GetUserSpendLimitResponseBody> = fetcher;
-  const { data, error, mutate } = useSWRWithDefaults(
-    spendLimitUrl(workspaceId, memberId),
-    spendLimitFetcher,
-    { disabled }
-  );
-
-  return {
-    spendLimit: data,
-    isSpendLimitLoading: !error && !data && !disabled,
-    isSpendLimitError: !!error,
-    mutateSpendLimit: mutate,
-  };
-}
-
 export function useUpdateUserSpendLimit({
   workspaceId,
 }: {
   workspaceId: string;
 }) {
+  const { t } = useLingui();
+  const sendApiErrorNotification = useSendApiErrorNotification();
   const sendNotification = useSendNotification();
 
   const doUpdateSpendLimit = useCallback(
@@ -648,23 +694,33 @@ export function useUpdateUserSpendLimit({
       memberId,
       memberName,
       limit,
+      resetAtNextBillingCycle,
     }: {
       memberId: string;
       memberName: string;
       limit: { kind: "unlimited" } | { kind: "limited"; awuCredits: number };
+      resetAtNextBillingCycle?: boolean;
     }): Promise<PutUserSpendLimitResponseBody | null> => {
       const res = await clientFetch(spendLimitUrl(workspaceId, memberId), {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(limit),
+        body: JSON.stringify(
+          limit.kind === "limited"
+            ? {
+                ...limit,
+                ...(resetAtNextBillingCycle
+                  ? { resetAtNextBillingCycle: true }
+                  : {}),
+              }
+            : limit
+        ),
       });
 
       if (!res.ok) {
         const error = await res.json();
-        sendNotification({
-          type: "error",
-          title: "Failed to update spend limit",
-          description: error?.error?.message ?? "An unexpected error occurred.",
+        sendApiErrorNotification({
+          title: t`Failed to update spend limit`,
+          error,
         });
         return null;
       }
@@ -673,18 +729,22 @@ export function useUpdateUserSpendLimit({
       let description: string;
       switch (limit.kind) {
         case "unlimited":
-          description = `${memberName}'s spend limit has been removed.`;
+          description = t`${memberName}'s spend limit has been removed.`;
           break;
-        case "limited":
-          description = `${memberName}'s spend limit has been set to ${limit.awuCredits.toLocaleString("en-US")} credits.`;
+        case "limited": {
+          const awuCredits = formatNumber(limit.awuCredits);
+          description = resetAtNextBillingCycle
+            ? t`${memberName}'s spend limit has been set to ${awuCredits} credits until the next billing cycle.`
+            : t`${memberName}'s spend limit has been set to ${awuCredits} credits.`;
           break;
+        }
         default:
           assertNeverAndIgnore(limit);
           description = "";
       }
       sendNotification({
         type: "success",
-        title: "Spend limit updated",
+        title: t`Spend limit updated`,
         description,
       });
 
@@ -692,7 +752,7 @@ export function useUpdateUserSpendLimit({
       await invalidateMembersUsage(workspaceId);
       return body;
     },
-    [workspaceId, sendNotification]
+    [workspaceId, sendNotification, sendApiErrorNotification, t]
   );
 
   return { doUpdateSpendLimit };

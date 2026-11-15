@@ -1,8 +1,7 @@
 import {
-  DAY_MS,
   getTimestampsForWindow,
+  ONE_DAY_MS,
 } from "@app/lib/api/analytics/time_utils";
-import { getAgentConfigurations } from "@app/lib/api/assistant/configuration/agent";
 import type { MetricsBucket } from "@app/lib/api/assistant/observability/messages_metrics";
 import {
   buildMetricAggregates,
@@ -16,7 +15,8 @@ import {
 } from "@app/lib/api/elasticsearch";
 import { getShouldTrackTokenUsageCostsESFilter } from "@app/lib/api/programmatic_usage/common";
 import type { Authenticator } from "@app/lib/auth";
-import { getBillingCycleFromDay } from "@app/lib/client/subscription";
+import { getBillingCycleFromDay } from "@app/lib/plans/billing_cycle";
+import { AgentResource } from "@app/lib/resources/agent_resource";
 import { CreditResource } from "@app/lib/resources/credit_resource";
 import type { Result } from "@app/types/shared/result";
 import { Err, Ok } from "@app/types/shared/result";
@@ -56,7 +56,7 @@ export const ProgrammaticCostQuerySchema = z.object({
   billingCycleStartDay: z.coerce.number().min(1).max(31),
 });
 
-export type ProgrammaticCostQuery = z.infer<typeof ProgrammaticCostQuerySchema>;
+type ProgrammaticCostQuery = z.infer<typeof ProgrammaticCostQuerySchema>;
 
 export type WorkspaceProgrammaticCostPoint = {
   timestamp: number;
@@ -80,7 +80,7 @@ export type GetWorkspaceProgrammaticCostResponse = {
   availableGroups: AvailableGroup[]; // All available groups (without filters applied)
 };
 
-export type ProgrammaticCostError = {
+type ProgrammaticCostError = {
   type: "internal_error";
   message: string;
 };
@@ -106,7 +106,7 @@ type GroupedAggs = {
  * - It has been started (startDate is not null and <= day start)
  * - It hasn't expired yet on that day (expirationDate is null or > day start)
  */
-export function calculateCreditTotalsPerTimestamp(
+function calculateCreditTotalsPerTimestamp(
   credits: CreditResource[],
   timestamps: number[]
 ): Map<
@@ -181,7 +181,7 @@ export function calculateCreditTotalsPerTimestamp(
   return creditTotalsMap;
 }
 
-export function getSelectedFilterClauses(
+function getSelectedFilterClauses(
   filterParams: Partial<Record<GroupByType, string[]>> | undefined,
   excluded?: GroupByType
 ): estypes.QueryDslQueryContainer[] {
@@ -229,7 +229,7 @@ export function getSelectedFilterClauses(
   });
 }
 
-export function buildAggregation(
+function buildAggregation(
   groupBy: GroupByType,
   groupByCount: number,
   includeDailyBreakdown: boolean
@@ -296,7 +296,7 @@ export async function getProgrammaticCost(
     getBillingCycleFromDay(billingCycleStartDay, referenceDate, true);
 
   // Cap periodEnd to 10 days in the future to avoid too big empty chart areas.
-  const TEN_DAYS_MS = 10 * DAY_MS;
+  const TEN_DAYS_MS = 10 * ONE_DAY_MS;
   const cappedPeriodEnd = new Date(
     Math.min(periodEnd.getTime(), Date.now() + TEN_DAYS_MS)
   );
@@ -448,10 +448,7 @@ export async function getProgrammaticCost(
     const agentNames: Record<string, string> = {};
     if (groupBy === "agent") {
       const agentIds = availableGroupBuckets.map((b) => b.key);
-      const agents = await getAgentConfigurations(auth, {
-        agentIds,
-        variant: "extra_light",
-      });
+      const agents = await AgentResource.fetchByIds(auth, agentIds);
       agents.forEach((agent) => {
         agentNames[agent.sId] = agent.name;
       });

@@ -17,6 +17,7 @@ type ExtensionAuthContextType = {
   redirectToSSOLogin: (workspace: WorkspaceType) => void;
   user: UserTypeWithWorkspaces | null;
   workspace: WorkspaceType | undefined;
+  subscription: SubscriptionType | null;
   isUserSetup: boolean;
   isLoading: boolean;
   handleLogin: (args?: { organizationId?: string }) => void;
@@ -38,63 +39,6 @@ export const useExtensionAuth = () => {
   return context;
 };
 
-// Stub subscription for shared front components — none of them use subscription
-// in the extension context.
-const EXTENSION_SUBSCRIPTION: SubscriptionType = {
-  sId: null,
-  status: "active",
-  trialing: false,
-  stripeSubscriptionId: null,
-  metronomeContractId: null,
-  startDate: null,
-  endDate: null,
-  paymentFailingSince: null,
-  plan: {
-    code: "EXTENSION",
-    name: "Extension",
-    limits: {
-      assistant: {
-        isSlackBotAllowed: false,
-        maxMessages: -1,
-        maxMessagesTimeframe: "lifetime",
-        maxAwuCredits: -1,
-        maxAwuCreditsTimeframe: "lifetime",
-        isDeepDiveAllowed: false,
-      },
-      connections: {
-        count: -1,
-        isConfluenceAllowed: false,
-        isSlackAllowed: false,
-        isNotionAllowed: false,
-        isGoogleDriveAllowed: false,
-        isGithubAllowed: false,
-        isIntercomAllowed: false,
-        isWebCrawlerAllowed: false,
-        isSalesforceAllowed: false,
-      },
-      dataSources: {
-        count: -1,
-        documents: { count: -1, sizeMb: -1 },
-      },
-      users: {
-        maxUsers: -1,
-        maxFreeUsers: -1,
-        maxLifetimeFreeUsers: -1,
-        isSSOAllowed: false,
-        isSCIMAllowed: false,
-      },
-      vaults: { maxVaults: -1 },
-      capabilities: { images: { maxImagesPerWeek: -1 } },
-      canUseProduct: true,
-    },
-    trialPeriodDays: 0,
-    isByok: false,
-    isAuditLogsAllowed: false,
-    hasAdvancedModelAccess: false,
-  },
-  requestCancelAt: null,
-};
-
 interface ExtensionAuthProviderProps {
   children: ReactNode;
 }
@@ -105,7 +49,7 @@ interface ExtensionAuthProviderProps {
  *   ExtensionAuthContext — consumed with useExtensionAuth().
  * - Bridges to the front's AuthContext so that shared front components (e.g.
  *   ConversationViewer sub-components) can call useAuth() without error.
- * - Uses RegionContext for URL resolution (udayDomain).
+ * - Uses CellContext for URL resolution (udayDomain).
  *
  * Mirrors the ExtensionFetcherProvider / FetcherProvider pattern.
  */
@@ -126,6 +70,8 @@ export function ExtensionAuthProvider({
     handleLogout,
     handleSelectOrganization,
     featureFlags,
+    subscription,
+    locale,
   } = useAuthHook();
 
   const extensionAuthValue = useMemo(
@@ -137,6 +83,7 @@ export function ExtensionAuthProvider({
       redirectToSSOLogin,
       user,
       workspace,
+      subscription,
       isUserSetup,
       isLoading,
       handleLogin,
@@ -151,6 +98,7 @@ export function ExtensionAuthProvider({
       redirectToSSOLogin,
       user,
       workspace,
+      subscription,
       isUserSetup,
       isLoading,
       handleLogin,
@@ -159,22 +107,26 @@ export function ExtensionAuthProvider({
     ]
   );
 
+  // Hold off on AuthContext until subscription is loaded — the model picker
+  // gates premium models on plan access (`hasAdvancedModelAccess` /
+  // credit-priced) and a stub would incorrectly lock them.
   const frontAuthValue: AuthContextValue | null = useMemo(() => {
-    if (!user || !workspace) {
+    if (!user || !workspace || !subscription) {
       return null;
     }
     return {
       user,
       workspace,
-      subscription: EXTENSION_SUBSCRIPTION,
+      subscription,
       isAdmin: isAdmin(workspace),
       isManager: isManager(workspace),
       featureFlags,
       vizUrl: process.env.VIZ_PUBLIC_URL ?? "",
       providersHealth: null,
       workspacePermissions: emptyWorkspacePermissions(),
+      locale,
     };
-  }, [user, workspace, featureFlags]);
+  }, [user, workspace, subscription, featureFlags, locale]);
 
   return (
     <ExtensionAuthContext.Provider value={extensionAuthValue}>

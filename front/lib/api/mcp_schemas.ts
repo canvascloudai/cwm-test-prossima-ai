@@ -1,18 +1,22 @@
-import {
-  CUSTOM_RESOURCE_ALLOWED,
-  INTERNAL_ALLOWED_ICONS,
-} from "@app/components/resources/resources_icon_names";
 import { MCP_TOOL_STAKE_LEVELS } from "@app/lib/actions/constants";
 import { MCP_SERVER_AVAILABILITY } from "@app/lib/actions/mcp_internal_actions/constants";
 import { OAUTH_PROVIDERS } from "@app/types/oauth/lib";
+import {
+  CUSTOM_RESOURCE_ALLOWED,
+  INTERNAL_ALLOWED_ICONS,
+} from "@app/types/resources_icon_names";
 import { DbModelIdSchema } from "@app/types/shared/model_id";
+import {
+  hasRedactedHeaderValue,
+  REDACTED_HEADER_VALUES_ERROR_MESSAGE,
+} from "@app/types/shared/utils/http_headers";
 import { EditedByUserSchema } from "@app/types/user";
 import type { JSONSchema7 as JSONSchema } from "json-schema";
 import { z } from "zod";
 
 const MCP_OAUTH_USE_CASES = ["platform_actions", "personal_actions"] as const;
 
-export const ToolDisplayLabelsSchema = z.object({
+const ToolDisplayLabelsSchema = z.object({
   running: z.string(),
   done: z.string(),
 });
@@ -20,11 +24,12 @@ export const ToolDisplayLabelsSchema = z.object({
 // Types are kept in lib/api/mcp.ts to avoid breaking the Temporal bundle.
 // Only schemas are exported from this file.
 
-export const MCPToolSchema = z.object({
+const MCPToolSchema = z.object({
   name: z.string(),
   description: z.string(),
   inputSchema: z.custom<JSONSchema>().optional(),
   displayLabels: ToolDisplayLabelsSchema.optional(),
+  editableArguments: z.array(z.string()).readonly().optional(),
 });
 
 const AuthorizationInfoSchema = z.object({
@@ -39,7 +44,7 @@ const AuthorizationInfoSchema = z.object({
     .optional(),
 });
 
-export const MCPServerSchema = z.object({
+const MCPServerSchema = z.object({
   name: z.string(),
   version: z.string(),
   description: z.string(),
@@ -77,6 +82,7 @@ export const MCPServerViewSchema = z.object({
   server: MCPServerSchema,
   oAuthUseCase: z.enum(MCP_OAUTH_USE_CASES).nullable(),
   editedByUser: EditedByUserSchema.nullable(),
+  isRestrictedToSkills: z.boolean(),
   toolsMetadata: z.array(ToolsMetadataSchema).optional(),
 });
 
@@ -105,6 +111,9 @@ export const PatchMCPServerBodySchema = z
           message: "Either sharedSecret or customHeaders must be provided",
         }
       )
+      .refine((data) => !hasRedactedHeaderValue(data.customHeaders ?? []), {
+        message: REDACTED_HEADER_VALUES_ERROR_MESSAGE,
+      })
   )
   .or(
     z.object({
@@ -123,3 +132,23 @@ export const UpdateMCPToolSettingsBodySchema = z
       message: "At least one of 'permission' or 'enabled' must be provided.",
     }
   );
+
+const MAX_MCP_TOOLS_PER_BATCH = 1000;
+
+export const UpdateMCPToolsSettingsBodySchema = z.object({
+  tools: z
+    .array(
+      z.object({
+        toolName: z.string(),
+        permission: z.enum(MCP_TOOL_STAKE_LEVELS),
+        enabled: z.boolean(),
+      })
+    )
+    .min(1)
+    .max(MAX_MCP_TOOLS_PER_BATCH)
+    .refine(
+      (tools) =>
+        new Set(tools.map(({ toolName }) => toolName)).size === tools.length,
+      { message: "Tool names must be unique." }
+    ),
+});

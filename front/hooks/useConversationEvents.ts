@@ -2,7 +2,7 @@ import { useEventSource } from "@app/hooks/useEventSource";
 import type { LightWorkspaceType } from "@app/types/user";
 import { useCallback } from "react";
 
-export type ConversationEventCallback = (eventStr: string) => void;
+type ConversationEventCallback = (eventStr: string) => void;
 
 export function useConversationEvents({
   owner,
@@ -36,12 +36,23 @@ export function useConversationEvents({
     [owner.sId, conversationId]
   );
 
+  const buildLongPollURL = useCallback(
+    (lastEvent: string | null) => {
+      const url = buildEventSourceURL(lastEvent);
+      return url ? `${url}&transport=poll` : null;
+    },
+    [buildEventSourceURL]
+  );
+
   useEventSource(
     buildEventSourceURL,
     onEvent,
     conversationId ? `conversation-${conversationId}` : "",
     {
+      workspaceId: owner.sId,
+      buildLongPollURL,
       isReadyToConsumeStream,
+      telemetryContext: { sseKind: "conversation", conversationId },
     }
   );
 }

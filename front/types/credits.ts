@@ -49,17 +49,6 @@ export const WORKSPACE_PROGRAMMATIC_CREDIT_STATES = [
 export type WorkspaceProgrammaticCreditState =
   (typeof WORKSPACE_PROGRAMMATIC_CREDIT_STATES)[number];
 
-export function isWorkspaceProgrammaticCreditState(
-  value: unknown
-): value is WorkspaceProgrammaticCreditState {
-  return (
-    typeof value === "string" &&
-    WORKSPACE_PROGRAMMATIC_CREDIT_STATES.includes(
-      value as WorkspaceProgrammaticCreditState
-    )
-  );
-}
-
 export const CREDIT_TYPES = ["free", "payg", "committed", "excess"] as const;
 
 export type CreditType = (typeof CREDIT_TYPES)[number];
@@ -81,7 +70,7 @@ export function isCreditType(value: unknown): value is CreditType {
 export const CREDIT_EXPIRATION_DAYS = 365;
 
 export const MIN_DEFAULT_USER_SPEND_LIMIT_AWU_CREDITS = 0;
-export const MAX_DEFAULT_USER_SPEND_LIMIT_AWU_CREDITS = 1_000_000;
+export const MAX_DEFAULT_USER_SPEND_LIMIT_AWU_CREDITS = 2_000_000;
 
 export type CreditDisplayData = {
   sId: string;
@@ -105,4 +94,5 @@ export type PendingCreditData = {
 export type GetCreditsResponseBody = {
   credits: CreditDisplayData[];
   pendingCredits?: PendingCreditData[];
+  freeCreditRenewalDateMs?: number;
 };

@@ -1,11 +1,8 @@
 import type { CSVRecord } from "@app/lib/api/csv";
 import { generateCSVSnippet, toCsv } from "@app/lib/api/csv";
-import { getOrCreateConversationDataSourceFromFile } from "@app/lib/api/data_sources";
 import { processAndStoreFile } from "@app/lib/api/files/processing";
-import { processAndUpsertToDataSource } from "@app/lib/api/files/upsert";
 import type { Authenticator } from "@app/lib/auth";
 import { FileResource } from "@app/lib/resources/file_resource";
-import logger from "@app/logger/logger";
 import type { CoreAPIDataSourceDocumentSection } from "@app/types/core/data_source";
 
 /**
@@ -140,7 +137,6 @@ export async function generateSectionFile(
     useCase: "tool_output",
     useCaseMetadata: {
       conversationId,
-      skipDataSourceIndexing: true,
     },
   });
 
@@ -153,110 +149,4 @@ export async function generateSectionFile(
   });
 
   return sectionFile;
-}
-
-/**
- * Upload a file to a conversation data source.
- * If a section is provided, we will pass it to the process file function as upsertArgs.
- */
-export async function uploadFileToConversationDataSource({
-  auth,
-  file,
-}: {
-  auth: Authenticator;
-  file: FileResource;
-}) {
-  const jitDataSource = await getOrCreateConversationDataSourceFromFile(
-    auth,
-    file
-  );
-  if (jitDataSource.isErr()) {
-    logger.error(
-      {
-        workspaceId: auth.workspace()?.sId,
-        code: jitDataSource.error.code,
-        message: jitDataSource.error.message,
-      },
-      "Failed to get or create JIT data source"
-    );
-  } else {
-    const r = await processAndUpsertToDataSource(auth, jitDataSource.value, {
-      file,
-    });
-    if (r.isErr()) {
-      logger.error(
-        {
-          workspaceId: auth.workspace()?.sId,
-          code: r.error.code,
-          message: r.error.message,
-        },
-        "Failed to process and upsert to data source"
-      );
-    }
-  }
-}
-
-/**
- * Generate a JSON file and a snippet of the file.
- * Save the file to the database and return the file and the snippet.
- */
-export async function generateJSONFileAndSnippet(
-  auth: Authenticator,
-  {
-    title,
-    conversationId,
-    data,
-  }: {
-    title: string;
-    conversationId: string;
-    data: unknown;
-  }
-): Promise<{
-  jsonFile: FileResource;
-  jsonSnippet: string;
-}> {
-  const workspace = auth.getNonNullableWorkspace();
-  const user = auth.user();
-
-  const jsonOutput = JSON.stringify(data, null, 2);
-  const jsonFile = await FileResource.makeNew({
-    workspaceId: workspace.id,
-    userId: user?.id ?? null,
-    contentType: "application/json",
-    fileName: title,
-    fileSize: Buffer.byteLength(jsonOutput),
-    useCase: "tool_output",
-    useCaseMetadata: {
-      conversationId,
-    },
-  });
-
-  // Generate a snippet of the JSON for display in the conversation
-  // The snippet will show only the first few entries if it's an array
-  // or a truncated version if it's an object
-  let jsonSnippet = "";
-  if (Array.isArray(data)) {
-    const displayItems = data.slice(0, 5);
-    const remainingCount = data.length > 5 ? data.length - 5 : 0;
-    jsonSnippet = JSON.stringify(displayItems, null, 2);
-    if (remainingCount > 0) {
-      jsonSnippet += `\n\n... ${remainingCount} more items`;
-    }
-  } else {
-    jsonSnippet = JSON.stringify(data, null, 2);
-    // Truncate if too long
-    if (jsonSnippet.length > 1000) {
-      jsonSnippet = jsonSnippet.substring(0, 1000) + "... (truncated)";
-    }
-  }
-
-  await processAndStoreFile(auth, {
-    file: jsonFile,
-    content: {
-      type: "string",
-      value: jsonOutput,
-    },
-  });
-
-  return { jsonFile, jsonSnippet };
 }

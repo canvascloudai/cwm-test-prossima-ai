@@ -1,7 +1,10 @@
 import { QUEUE_NAME } from "@connectors/connectors/uday_project/temporal/config";
+import { udayProjectSyncSignal } from "@connectors/connectors/uday_project/temporal/signals";
 import {
   udayProjectFullSyncWorkflow,
   udayProjectFullSyncWorkflowId,
+  udayProjectIncrementalSyncNowWorkflow,
+  udayProjectIncrementalSyncNowWorkflowId,
   udayProjectIncrementalSyncWorkflow,
   udayProjectIncrementalSyncWorkflowId,
 } from "@connectors/connectors/uday_project/temporal/workflows";
@@ -71,10 +74,9 @@ export async function launchUdayProjectIncrementalSyncWorkflow(
   const dataSourceConfig = dataSourceConfigFromConnector(connector);
   const workflowId = udayProjectIncrementalSyncWorkflowId(connectorId);
 
-  // minuteOffset ensures jobs are distributed across the 10-minute intervals based on connector ID
-  // Run incremental sync every 10 minutes
-  const minuteOffset = connector.id % 10;
-  const cronSchedule = `${minuteOffset},${minuteOffset + 10},${minuteOffset + 20},${minuteOffset + 30},${minuteOffset + 40},${minuteOffset + 50} * * * *`;
+  // Spread hourly jobs across the hour by connector ID.
+  const minuteOffset = connector.id % 60;
+  const cronSchedule = `${minuteOffset} * * * *`;
 
   try {
     // Check if workflow already exists
@@ -106,7 +108,6 @@ export async function launchUdayProjectIncrementalSyncWorkflow(
       memo: {
         connectorId,
       },
-      // Every 30 minutes, with minute offset based on connector ID
       cronSchedule,
     });
     logger.info(
@@ -131,6 +132,68 @@ export async function launchUdayProjectIncrementalSyncWorkflow(
   }
 }
 
+/**
+ * Signal (or start) a debounced on-demand incremental sync.
+ * Does not touch the hourly cron workflow.
+ */
+export async function signalUdayProjectIncrementalSync(
+  connectorId: ModelId
+): Promise<Result<string, Error>> {
+  const connector = await ConnectorResource.fetchById(connectorId);
+  if (!connector) {
+    return new Err(new Error(`Connector ${connectorId} not found`));
+  }
+
+  if (connector.isPaused()) {
+    logger.info(
+      { connectorId },
+      "Skipping uday_project incremental sync signal because connector is paused."
+    );
+    return new Ok(udayProjectIncrementalSyncNowWorkflowId(connectorId));
+  }
+
+  const client = await getTemporalClient();
+  const dataSourceConfig = dataSourceConfigFromConnector(connector);
+  const workflowId = udayProjectIncrementalSyncNowWorkflowId(connectorId);
+
+  try {
+    await client.workflow.signalWithStart(
+      udayProjectIncrementalSyncNowWorkflow,
+      {
+        args: [{ connectorId }],
+        taskQueue: QUEUE_NAME,
+        workflowId,
+        searchAttributes: {
+          connectorId: [connectorId],
+        },
+        memo: {
+          connectorId,
+        },
+        signal: udayProjectSyncSignal,
+        signalArgs: undefined,
+      }
+    );
+    logger.info(
+      {
+        workspaceId: dataSourceConfig.workspaceId,
+        workflowId,
+      },
+      `Signaled uday_project incremental sync now workflow.`
+    );
+    return new Ok(workflowId);
+  } catch (e) {
+    logger.error(
+      {
+        workspaceId: dataSourceConfig.workspaceId,
+        workflowId,
+        error: e,
+      },
+      `Failed signaling uday_project incremental sync now workflow.`
+    );
+    return new Err(normalizeError(e));
+  }
+}
+
 export async function stopUdayProjectSyncWorkflow({
   connectorId,
   stopReason,
@@ -144,31 +207,21 @@ export async function stopUdayProjectSyncWorkflow({
     return new Err(new Error(`Connector ${connectorId} not found`));
   }
 
-  const fullSyncWorkflowId = udayProjectFullSyncWorkflowId(connectorId);
-  const incrementalSyncWorkflowId =
-    udayProjectIncrementalSyncWorkflowId(connectorId);
+  const workflowIds = [
+    udayProjectFullSyncWorkflowId(connectorId),
+    udayProjectIncrementalSyncWorkflowId(connectorId),
+    udayProjectIncrementalSyncNowWorkflowId(connectorId),
+  ];
 
   try {
-    // Terminate full sync workflow if running
-    try {
-      const fullSyncHandle: WorkflowHandle<typeof udayProjectFullSyncWorkflow> =
-        client.workflow.getHandle(fullSyncWorkflowId);
-      await fullSyncHandle.terminate(stopReason);
-    } catch (e) {
-      if (!(e instanceof WorkflowNotFoundError)) {
-        throw e;
-      }
-    }
-
-    // Terminate incremental sync workflow if running
-    try {
-      const incrementalSyncHandle: WorkflowHandle<
-        typeof udayProjectIncrementalSyncWorkflow
-      > = client.workflow.getHandle(incrementalSyncWorkflowId);
-      await incrementalSyncHandle.terminate(stopReason);
-    } catch (e) {
-      if (!(e instanceof WorkflowNotFoundError)) {
-        throw e;
+    for (const workflowId of workflowIds) {
+      try {
+        const handle = client.workflow.getHandle(workflowId);
+        await handle.terminate(stopReason);
+      } catch (e) {
+        if (!(e instanceof WorkflowNotFoundError)) {
+          throw e;
+        }
       }
     }
 

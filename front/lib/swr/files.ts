@@ -1,4 +1,7 @@
-import { useSendNotification } from "@app/hooks/useNotification";
+import {
+  useSendApiErrorNotification,
+  useSendNotification,
+} from "@app/hooks/useNotification";
 import { usePeriodicRefresh } from "@app/hooks/usePeriodicRefresh";
 import config from "@app/lib/api/config";
 import type {
@@ -9,21 +12,23 @@ import { clientFetch } from "@app/lib/egress/client";
 import type { ShareFileResponseBody } from "@app/lib/resources/file_resource";
 import { useDataSourceViewContentNodes } from "@app/lib/swr/data_source_views";
 import {
-  emptyArray,
   getErrorFromResponse,
   useFetcher,
   useSWRWithDefaults,
 } from "@app/lib/swr/swr";
 import type { DataSourceViewType } from "@app/types/data_source_view";
-import type {
-  FileShareScope,
-  FileTypeWithMetadata,
-  SharingGrantType,
+import type { FileShareScope, FileTypeWithMetadata } from "@app/types/files";
+import {
+  UDAY_FILE_CAN_WRITE_HEADER,
+  UDAY_FILE_CONTENT_TYPE_HEADER,
+  UDAY_FILE_ID_HEADER,
 } from "@app/types/files";
-import { UDAY_FILE_ID_HEADER } from "@app/types/files";
-import { Err, Ok, type Result } from "@app/types/shared/result";
+import type { Result } from "@app/types/shared/result";
+import { Err, Ok } from "@app/types/shared/result";
 import { normalizeError } from "@app/types/shared/utils/error_utils";
+import type { SharingGrantsResponse } from "@app/types/sharing_grants";
 import type { LightWorkspaceType } from "@app/types/user";
+import { useLingui } from "@lingui/react/macro";
 import type { Fetcher, SWRConfiguration } from "swr";
 import { useSWRConfig } from "swr";
 
@@ -57,7 +62,7 @@ export const getFilePathViewUrl = (
 
 /** Relative API path for fetching file text content (for use with clientFetch / useFileContentByUrl). */
 export function getFilePathContentApiPath(
-  owner: LightWorkspaceType,
+  owner: Pick<LightWorkspaceType, "sId">,
   canonicalPath: string
 ): string {
   const encoded = canonicalPath.split("/").map(encodeURIComponent).join("/");
@@ -71,13 +76,18 @@ function getFilePathMetadataApiPath(
   return `${getFilePathContentApiPath(owner, canonicalPath)}?metadata=1`;
 }
 
-export async function fetchFileIdFromPath({
+export interface FilePathHeadMetadata {
+  fileId: string | null;
+  contentType: string | null;
+}
+
+export async function fetchFileHeadMetadataFromPath({
   owner,
   filePath,
 }: {
   owner: LightWorkspaceType;
   filePath: string;
-}): Promise<string | null> {
+}): Promise<FilePathHeadMetadata | null> {
   const response = await clientFetch(
     getFilePathMetadataApiPath(owner, filePath),
     { method: "HEAD" }
@@ -89,11 +99,149 @@ export async function fetchFileIdFromPath({
     throw new Error(`Failed to fetch file metadata (HTTP ${response.status}).`);
   }
 
-  return response.headers.get(UDAY_FILE_ID_HEADER);
+  return {
+    fileId: response.headers.get(UDAY_FILE_ID_HEADER),
+    contentType: response.headers.get(UDAY_FILE_CONTENT_TYPE_HEADER),
+  };
+}
+
+export async function fetchFileIdFromPath({
+  owner,
+  filePath,
+}: {
+  owner: LightWorkspaceType;
+  filePath: string;
+}): Promise<string | null> {
+  const metadata = await fetchFileHeadMetadataFromPath({ owner, filePath });
+  return metadata?.fileId ?? null;
+}
+
+export type FilePathMetadata = {
+  fileId: string | null;
+  contentType: string;
+  sizeBytes: number;
+};
+
+/**
+ * Resolve metadata for a canonical scoped path via HEAD on `/files/path/...`.
+ * Prefer the Uday content-type header (needed for frames); fall back to
+ * Content-Type. Returns null when the path is not found.
+ */
+export async function fetchFileMetadataFromPath({
+  owner,
+  filePath,
+}: {
+  owner: LightWorkspaceType;
+  filePath: string;
+}): Promise<FilePathMetadata | null> {
+  const response = await clientFetch(
+    getFilePathMetadataApiPath(owner, filePath),
+    { method: "HEAD" }
+  );
+  if (response.status === 404) {
+    return null;
+  }
+  if (!response.ok) {
+    throw new Error(`Failed to fetch file metadata (HTTP ${response.status}).`);
+  }
+
+  const contentLength = response.headers.get("Content-Length");
+  return {
+    fileId: response.headers.get(UDAY_FILE_ID_HEADER),
+    contentType:
+      response.headers.get(UDAY_FILE_CONTENT_TYPE_HEADER) ??
+      response.headers.get("Content-Type") ??
+      "application/octet-stream",
+    sizeBytes: contentLength ? Number(contentLength) : 0,
+  };
+}
+
+/**
+ * Resolve the FileResource sId and content type linked to a canonical scoped path.
+ * The id is null when the path exists but has no linked FileResource, or when
+ * the path is not found; callers can use `isFileIdNotFound` to distinguish loading.
+ */
+export function useFileIdFromPath({
+  owner,
+  filePath,
+  disabled,
+}: {
+  owner: LightWorkspaceType;
+  filePath: string | null | undefined;
+  disabled?: boolean;
+}) {
+  const path = filePath ?? null;
+  const swrKey =
+    disabled || path === null
+      ? null
+      : (`file-head-metadata-from-path:${owner.sId}:${path}` as const);
+
+  const { data, error } = useSWRWithDefaults(
+    swrKey,
+    async (): Promise<FilePathHeadMetadata | null> => {
+      if (path === null) {
+        return null;
+      }
+      return fetchFileHeadMetadataFromPath({ owner, filePath: path });
+    },
+    { disabled: swrKey === null }
+  );
+
+  const isLoading = swrKey !== null && !error && data === undefined;
+
+  return {
+    fileId: data?.fileId ?? null,
+    fileContentType: data?.contentType ?? null,
+    isFileIdLoading: isLoading,
+    isFileIdNotFound:
+      swrKey !== null && !isLoading && (data === null || data?.fileId === null),
+    fileIdError: error ? normalizeError(error) : null,
+  };
+}
+
+export function useFileMetadataFromPath({
+  owner,
+  filePath,
+  disabled,
+}: {
+  owner: LightWorkspaceType;
+  filePath: string | null | undefined;
+  disabled?: boolean;
+}) {
+  const path = filePath ?? null;
+  const swrKey =
+    disabled || path === null
+      ? null
+      : (`file-metadata-from-path:${owner.sId}:${path}` as const);
+
+  const { data, error } = useSWRWithDefaults(
+    swrKey,
+    async (): Promise<FilePathMetadata | null> => {
+      if (path === null) {
+        return null;
+      }
+      return fetchFileMetadataFromPath({ owner, filePath: path });
+    },
+    { disabled: swrKey === null }
+  );
+
+  const isLoading = swrKey !== null && !error && data === undefined;
+
+  return {
+    metadata: data ?? null,
+    isFileMetadataLoading: isLoading,
+    isFileMetadataNotFound: swrKey !== null && !isLoading && data === null,
+    fileMetadataError: error ? normalizeError(error) : null,
+  };
 }
 
 type FileContentByUrlData =
-  | { kind: "loaded"; content: string }
+  | {
+      kind: "loaded";
+      content: string;
+      /** False when the mount refuses writes for this user; absent when the route says nothing. */
+      canWrite?: boolean;
+    }
   | { kind: "not_found" };
 
 export function useFileContentByUrl({
@@ -119,7 +267,11 @@ export function useFileContentByUrl({
         const errorData = await getErrorFromResponse(response);
         throw new Error(errorData.message);
       }
-      return { kind: "loaded", content: await response.text() };
+      return {
+        kind: "loaded",
+        content: await response.text(),
+        canWrite: response.headers.get(UDAY_FILE_CAN_WRITE_HEADER) !== "false",
+      };
     },
     { disabled: isDisabled }
   );
@@ -128,12 +280,15 @@ export function useFileContentByUrl({
 
   return {
     fileContent: data?.kind === "loaded" ? data.content : null,
+    /** Whether the mount accepts writes from this user; true until the file is loaded. */
+    fileCanWrite: data?.kind === "loaded" ? (data.canWrite ?? true) : true,
     isNotFound,
     isFileContentLoading: !error && data === undefined && !isDisabled,
     fileContentError: error ? normalizeError(error) : null,
   };
 }
 
+/** Errs with the API error, or the network failure, for `sendApiErrorNotification`. */
 export async function writeFileContentByPath({
   owner,
   canonicalPath,
@@ -144,18 +299,115 @@ export async function writeFileContentByPath({
   canonicalPath: string;
   content: string;
   contentType?: string;
-}): Promise<void> {
+}): Promise<Result<void, unknown>> {
   const url = getFilePathContentApiPath(owner, canonicalPath);
-  const response = await clientFetch(url, {
-    method: "PUT",
-    headers: { "Content-Type": contentType },
-    body: content,
-  });
+  let response: Response;
+  try {
+    response = await clientFetch(url, {
+      method: "PUT",
+      headers: { "Content-Type": contentType },
+      body: content,
+    });
+  } catch (e) {
+    return new Err(normalizeError(e));
+  }
 
   if (!response.ok) {
-    const errorData = await getErrorFromResponse(response);
-    throw new Error(errorData.message);
+    return new Err(await getErrorFromResponse(response));
   }
+  return new Ok(undefined);
+}
+
+/** Delete the file or folder at `canonicalPath`; Frame manifests run the package-aware deletion. */
+export function useDeleteFileByPath({ owner }: { owner: LightWorkspaceType }) {
+  const { t } = useLingui();
+  const sendApiErrorNotification = useSendApiErrorNotification();
+  const sendNotification = useSendNotification();
+
+  return async (canonicalPath: string): Promise<Result<void, Error>> => {
+    try {
+      const encoded = canonicalPath
+        .split("/")
+        .map(encodeURIComponent)
+        .join("/");
+      const res = await clientFetch(
+        `/api/w/${owner.sId}/files/path/${encoded}`,
+        { method: "DELETE" }
+      );
+
+      if (!res.ok) {
+        const errorData = await getErrorFromResponse(res);
+        sendApiErrorNotification({
+          title: t`Failed to delete file`,
+          error: errorData,
+        });
+        return new Err(new Error(errorData.message));
+      }
+
+      sendNotification({
+        type: "success",
+        title: t`File deleted`,
+      });
+
+      return new Ok(undefined);
+    } catch (e) {
+      const errorMessage = normalizeError(e).message;
+      sendApiErrorNotification({
+        title: t`Failed to delete file`,
+        error: e,
+      });
+      return new Err(new Error(errorMessage));
+    }
+  };
+}
+
+export function useRenameFileByPath({ owner }: { owner: LightWorkspaceType }) {
+  const { t } = useLingui();
+  const sendApiErrorNotification = useSendApiErrorNotification();
+  const sendNotification = useSendNotification();
+
+  return async (
+    canonicalPath: string,
+    newFileName: string
+  ): Promise<Result<void, Error>> => {
+    try {
+      const encoded = canonicalPath
+        .split("/")
+        .map(encodeURIComponent)
+        .join("/");
+      const res = await clientFetch(
+        `/api/w/${owner.sId}/files/path/${encoded}`,
+        {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "rename", fileName: newFileName }),
+        }
+      );
+
+      if (!res.ok) {
+        const errorData = await getErrorFromResponse(res);
+        sendApiErrorNotification({
+          title: t`Failed to rename`,
+          error: errorData,
+        });
+        return new Err(new Error(errorData.message));
+      }
+
+      sendNotification({
+        type: "success",
+        title: t`Renamed to "${newFileName}"`,
+      });
+
+      return new Ok(undefined);
+    } catch (e) {
+      const errorMessage = normalizeError(e).message;
+      sendApiErrorNotification({
+        title: t`Failed to rename`,
+        error: e,
+      });
+      return new Err(new Error(errorMessage));
+    }
+  };
 }
 
 export function useWriteFileContentByPath({
@@ -163,6 +415,8 @@ export function useWriteFileContentByPath({
 }: {
   owner: LightWorkspaceType;
 }) {
+  const { t } = useLingui();
+  const sendApiErrorNotification = useSendApiErrorNotification();
   const sendNotification = useSendNotification();
   const { mutate } = useSWRConfig();
 
@@ -176,50 +430,66 @@ export function useWriteFileContentByPath({
     content: string;
     contentType?: string;
     showSuccessNotification?: boolean;
-  }): Promise<Result<void, Error>> => {
+  }): Promise<Result<void, unknown>> => {
     const url = getFilePathContentApiPath(owner, canonicalPath);
 
-    try {
-      await writeFileContentByPath({
-        owner,
-        canonicalPath,
-        content,
-        contentType,
+    const result = await writeFileContentByPath({
+      owner,
+      canonicalPath,
+      content,
+      contentType,
+    });
+    if (result.isErr()) {
+      sendApiErrorNotification({
+        title: t`Failed to save file`,
+        error: result.error,
       });
-
-      await mutate<FileContentByUrlData>(
-        url,
-        { kind: "loaded", content },
-        { revalidate: false }
-      );
-
-      if (showSuccessNotification) {
-        sendNotification({
-          type: "success",
-          title: "File saved",
-        });
-      }
-
-      return new Ok(undefined);
-    } catch (e) {
-      const errorMessage = normalizeError(e).message;
-      sendNotification({
-        type: "error",
-        title: "Failed to save file",
-        description: errorMessage,
-      });
-      return new Err(new Error(errorMessage));
+      return result;
     }
+
+    await mutate<FileContentByUrlData>(
+      url,
+      { kind: "loaded", content },
+      { revalidate: false }
+    );
+
+    if (showSuccessNotification) {
+      sendNotification({
+        type: "success",
+        title: t`File saved`,
+      });
+    }
+
+    return new Ok(undefined);
   };
 }
 
 export const getFilePathDownloadUrl = (
   owner: LightWorkspaceType,
-  filePath: string
+  filePath: string,
+  { lastModifiedMs }: { lastModifiedMs?: number | null } = {}
 ) => {
   const encoded = filePath.split("/").map(encodeURIComponent).join("/");
-  return `${config.getApiBaseUrl()}/api/w/${owner.sId}/files/path/${encoded}?download=1`;
+  const version = lastModifiedMs ? `&v=${lastModifiedMs}` : "";
+  return `${config.getApiBaseUrl()}/api/w/${owner.sId}/files/path/${encoded}?download=1${version}`;
 };
+
+export async function prepareFolderArchiveDownload({
+  owner,
+  canonicalPath,
+}: {
+  owner: LightWorkspaceType;
+  canonicalPath: string;
+}): Promise<string> {
+  const url = `${getFilePathViewUrl(owner, canonicalPath)}?archive=zip`;
+  const response = await clientFetch(url, { method: "HEAD" });
+  if (!response.ok) {
+    throw new Error(
+      `Failed to prepare folder archive (HTTP ${response.status}).`
+    );
+  }
+  return url;
+}
 
 export async function downloadFile(
   owner: LightWorkspaceType,
@@ -248,14 +518,15 @@ export function useFileProcessedContent({
     disabled?: boolean;
   };
 }) {
-  const isDisabled = config?.disabled ?? !fileId;
+  const isDisabled = !fileId || config?.disabled === true;
+  const swrKey = fileId ? getFileProcessedUrl(owner, fileId) : null;
 
   const {
     data: response,
     error,
     mutate,
   } = useSWRWithDefaults(
-    isDisabled ? null : getFileProcessedUrl(owner, fileId),
+    swrKey,
     // Stream fetcher -> don't try to parse the stream.
     // Wait for initial response to trigger swr error handling.
     async (...args) => {
@@ -272,7 +543,7 @@ export function useFileProcessedContent({
 
       return response;
     },
-    config
+    { ...config, disabled: isDisabled }
   );
 
   return {
@@ -296,6 +567,8 @@ export function useUpsertFileAsDatasourceEntry(
       disabled: true,
     });
 
+  const { t } = useLingui();
+  const sendApiErrorNotification = useSendApiErrorNotification();
   const sendNotification = useSendNotification();
   const { startPeriodicRefresh } = usePeriodicRefresh(mutateContentNodes);
 
@@ -310,10 +583,9 @@ export function useUpsertFileAsDatasourceEntry(
     });
     if (!res.ok) {
       const errorData = await getErrorFromResponse(res);
-      sendNotification({
-        type: "error",
-        title: "Failed to upload the file.",
-        description: `Error: ${errorData.message}`,
+      sendApiErrorNotification({
+        title: t`Failed to upload the file`,
+        error: errorData,
       });
       return null;
     } else {
@@ -322,8 +594,8 @@ export function useUpsertFileAsDatasourceEntry(
 
       sendNotification({
         type: "success",
-        title: "File processing",
-        description: "Your file is processing and will appear shortly.",
+        title: t`File processing`,
+        description: t`Your file is processing and will appear shortly.`,
       });
 
       const response: UpsertFileToDataSourceResponseBody = await res.json();
@@ -338,10 +610,12 @@ export function useFileMetadata({
   fileId,
   owner,
   cacheKey,
+  disabled = false,
 }: {
   fileId: string | null;
   owner: LightWorkspaceType;
   cacheKey?: string | null;
+  disabled?: boolean;
 }) {
   const { fetcher } = useFetcher();
   const fileMetadataFetcher: Fetcher<FileTypeWithMetadata> = fetcher;
@@ -355,12 +629,13 @@ export function useFileMetadata({
 
   const { data, error, mutateRegardlessOfQueryParams } = useSWRWithDefaults(
     swrKey,
-    fileMetadataFetcher
+    fileMetadataFetcher,
+    { disabled: disabled || swrKey === null }
   );
 
   return {
     fileMetadata: data,
-    isFileMetadataLoading: !error && !data,
+    isFileMetadataLoading: !disabled && swrKey !== null && !error && !data,
     isFileMetadataError: error,
     mutateFileMetadata: mutateRegardlessOfQueryParams,
   };
@@ -410,67 +685,6 @@ export function useFileContent({
   };
 }
 
-export function useSkillFileContent({
-  skillId,
-  fileId,
-  owner,
-  disabled,
-}: {
-  skillId: string | null;
-  fileId: string | null;
-  owner: LightWorkspaceType;
-  disabled?: boolean;
-}) {
-  const { data, error, mutate, isLoading } = useSWRWithDefaults(
-    skillId && fileId
-      ? `/api/w/${owner.sId}/skills/${skillId}/files/${fileId}/content`
-      : null,
-    async (url: string) => {
-      const response = await clientFetch(url);
-      if (!response.ok) {
-        const errorData = await getErrorFromResponse(response);
-        throw new Error(errorData.message);
-      }
-      return response.text();
-    },
-    { disabled }
-  );
-
-  return {
-    fileContent: data ?? null,
-    isFileContentLoading: isLoading,
-    fileContentError: error ? normalizeError(error) : null,
-    mutateFileContent: mutate,
-  };
-}
-
-export function useFileSignedUrl({
-  fileId,
-  owner,
-  config,
-}: {
-  fileId: string | null;
-  owner: LightWorkspaceType;
-  config?: SWRConfiguration & { disabled?: boolean };
-}) {
-  const { fetcher } = useFetcher();
-  const signedUrlFetcher: Fetcher<{ signedUrl: string }> = fetcher;
-  const isDisabled = config?.disabled ?? !fileId;
-
-  const { data, error, mutate } = useSWRWithDefaults(
-    isDisabled ? null : `/api/w/${owner.sId}/files/${fileId}/signed-url`,
-    signedUrlFetcher,
-    config
-  );
-
-  return {
-    signedUrl: data?.signedUrl ?? null,
-    isLoading: isDisabled ? false : !error && !data,
-    error,
-    mutate,
-  };
-}
-
 export function useShareInteractiveContentFile({
   fileId,
   owner,
@@ -480,8 +694,9 @@ export function useShareInteractiveContentFile({
   owner: LightWorkspaceType;
   cacheKey?: string | null;
 }) {
+  const { t } = useLingui();
+  const sendApiErrorNotification = useSendApiErrorNotification();
   const { fetcher } = useFetcher();
-  const sendNotification = useSendNotification();
 
   const fileShareFetcher: Fetcher<ShareFileResponseBody> = fetcher;
 
@@ -495,7 +710,7 @@ export function useShareInteractiveContentFile({
     shareScope: FileShareScope
   ): Promise<
     | { success: true; response: ShareFileResponseBody }
-    | { success: false; message: string; unverifiableRefs?: string[] }
+    | { success: false; unverifiableRefs?: string[] }
   > => {
     const res = await clientFetch(`/api/w/${owner.sId}/files/${fileId}/share`, {
       method: "POST",
@@ -513,17 +728,12 @@ export function useShareInteractiveContentFile({
           ? errorData.unverifiableRefs
           : undefined;
 
-      sendNotification({
-        type: "error",
-        title: "Failed to update frame sharing",
-        description: errorData.message,
+      sendApiErrorNotification({
+        title: t`Failed to update frame sharing`,
+        error: errorData,
       });
 
-      return {
-        success: false,
-        message: errorData.message,
-        unverifiableRefs,
-      };
+      return { success: false, unverifiableRefs };
     }
 
     await mutate();
@@ -554,9 +764,10 @@ export function useSharingGrants({
   disabled?: boolean;
 }) {
   const { fetcher } = useFetcher();
-  const sendNotification = useSendNotification();
+  const { t } = useLingui();
+  const sendApiErrorNotification = useSendApiErrorNotification();
 
-  const grantsFetcher: Fetcher<{ grants: SharingGrantType[] }> = fetcher;
+  const grantsFetcher: Fetcher<SharingGrantsResponse> = fetcher;
 
   const swrKey = cacheKey
     ? `/api/w/${owner.sId}/files/${fileId}/share/grants?v=${cacheKey}`
@@ -566,28 +777,30 @@ export function useSharingGrants({
     disabled,
   });
 
-  const doAddGrants = async (emails: string[]) => {
+  const doAddGrants = async (recipients: {
+    emails?: string[];
+    domains?: string[];
+  }): Promise<boolean> => {
     const res = await clientFetch(swrKey, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ emails }),
+      body: JSON.stringify(recipients),
     });
 
     if (!res.ok) {
       const errorData = await getErrorFromResponse(res);
-      sendNotification({
-        type: "error",
-        title: "Failed to send invites.",
-        description: `Error: ${errorData.message}`,
+      sendApiErrorNotification({
+        title: t`Failed to add access`,
+        error: errorData,
       });
-      return null;
+      return false;
     }
 
     await mutate();
-    return (await res.json()) as { grants: SharingGrantType[] };
+    return true;
   };
 
-  const doRevokeGrant = async (grantId: number) => {
+  const doRevokeGrant = async (grantId: string) => {
     const res = await clientFetch(swrKey, {
       method: "DELETE",
       headers: { "Content-Type": "application/json" },
@@ -596,10 +809,9 @@ export function useSharingGrants({
 
     if (!res.ok) {
       const errorData = await getErrorFromResponse(res);
-      sendNotification({
-        type: "error",
-        title: "Failed to revoke access.",
-        description: `Error: ${errorData.message}`,
+      sendApiErrorNotification({
+        title: t`Failed to revoke access`,
+        error: errorData,
       });
       return false;
     }
@@ -609,7 +821,9 @@ export function useSharingGrants({
   };
 
   return {
-    grants: data?.grants ?? emptyArray(),
+    sharing: data,
+    isGrantsError: error,
+    mutateGrants: mutate,
     isGrantsLoading: disabled ? false : !error && !data,
     doAddGrants,
     doRevokeGrant,

@@ -1,27 +1,43 @@
 import { buildToolSpecification } from "@app/lib/actions/mcp";
 import { tryListMCPTools } from "@app/lib/actions/mcp_actions";
 import { createClientSideMCPServerConfigurations } from "@app/lib/api/actions/mcp_client_side";
-import { getAgentConfiguration } from "@app/lib/api/assistant/configuration/agent";
 import { getConversation } from "@app/lib/api/assistant/conversation/fetch";
 import { renderConversationForModel } from "@app/lib/api/assistant/conversation_rendering";
 import { constructPromptMultiActions } from "@app/lib/api/assistant/generation";
+import {
+  globalAgentInjectsUserContext,
+  globalAgentInjectsWorkspaceContext,
+} from "@app/lib/api/assistant/global_agents/prompt_context";
+import {
+  buildUserContext,
+  buildWorkspaceContext,
+} from "@app/lib/api/assistant/global_agents/sidekick_context";
 import { getJITServers } from "@app/lib/api/assistant/jit_actions";
 import { listAttachments } from "@app/lib/api/assistant/jit_utils";
 import { getSkillServers } from "@app/lib/api/assistant/skill_actions";
-import { renderEquippedSkillsUserMessage } from "@app/lib/api/assistant/skills_rendering";
+import {
+  renderEquippedSkillsUserMessage,
+  renderFavoriteSkillsUserMessage,
+} from "@app/lib/api/assistant/skills_rendering";
 import { getStreamEndpointFromLegacyModelId } from "@app/lib/api/llm/selectPreferredEndpointForWorkspace";
 import { systemPromptToText } from "@app/lib/api/llm/types/options";
 import { getLlmCredentials } from "@app/lib/api/provider_credentials";
+import { AgentResource } from "@app/lib/resources/agent_resource";
+import { toAgentConfigurations } from "@app/lib/resources/agent_resource_serialization";
 import { constructProjectContext } from "@app/lib/resources/skill/code_defined/global/projects";
 import { SkillResource } from "@app/lib/resources/skill/skill_resource";
 import { generateRandomModelSId } from "@app/lib/resources/string_ids_server";
 import { tokenCountForTexts } from "@app/lib/tokenization";
+import type { AgentModelConfigurationType } from "@app/types/assistant/agent";
 import type {
   AgentMessageType,
   ConversationType,
   UserMessageType,
 } from "@app/types/assistant/conversation";
-import { isUserMessageType } from "@app/types/assistant/conversation";
+import {
+  isAgentMessageType,
+  isUserMessageType,
+} from "@app/types/assistant/conversation";
 import { removeNulls } from "@app/types/shared/utils/general";
 import { pokeApp } from "@front-api/middlewares/ctx";
 import { apiError, type HandlerResult } from "@front-api/middlewares/utils";
@@ -44,6 +60,7 @@ export type PostRenderConversationResponseBody = {
   tokensUsed: number;
   modelConversation: unknown;
   modelContextSizeUsed: number;
+  modelIdUsed: string;
   promptTokenCountApprox: number;
   systemPrompt: string;
   toolsTokenCountApprox: number;
@@ -68,10 +85,10 @@ app.post(
       onMissingAction,
     } = ctx.req.valid("json");
 
-    const [conversationRes, agentConfiguration] = await Promise.all([
-      // biome-ignore lint/plugin/noExpensiveConversationFetch: intentional full conversation load
+    const [conversationRes, agent] = await Promise.all([
+      // oxlint-disable-next-line uday/noExpensiveConversationFetch -- intentional full conversation load
       getConversation(auth, cId, true),
-      getAgentConfiguration(auth, { agentId, variant: "full" }),
+      AgentResource.fetchById(auth, agentId),
     ]);
 
     if (conversationRes.isErr()) {
@@ -85,7 +102,7 @@ app.post(
     }
     const conversation: ConversationType = conversationRes.value;
 
-    if (!agentConfiguration) {
+    if (!agent) {
       return apiError(ctx, {
         status_code: 404,
         api_error: {
@@ -95,25 +112,42 @@ app.post(
       });
     }
 
+    // The conversation rendering takes the configuration JSON; poke's superuser authenticator views
+    // the agent's content (see `poke-agent-content-access`).
+    const [agentConfiguration] = await toAgentConfigurations(auth, [agent]);
+
+    // The agent's configured model can be a model stream (`auto`, `auto_fast`,
+    // `auto_complex`): a sentinel that never names a concrete model and has no
+    // endpoint of its own. The agent's last message in this conversation stores
+    // the model it actually ran on, so use that when we have it.
+    const lastAgentMessage = conversation.content
+      .map((versions) => versions.at(-1))
+      .filter((m): m is AgentMessageType => !!m && isAgentMessageType(m))
+      .findLast((m) => m.configuration.sId === agentId);
+    const modelConfiguration: AgentModelConfigurationType = {
+      ...agentConfiguration.model,
+      ...lastAgentMessage?.resolvedModel,
+    };
+
     const endpoint = await getStreamEndpointFromLegacyModelId(
       auth,
-      agentConfiguration.model.modelId
+      modelConfiguration.modelId
     );
     if (!endpoint) {
       return apiError(ctx, {
         status_code: 400,
         api_error: {
           type: "invalid_request_error",
-          message: `Model ${agentConfiguration.model.modelId} is not supported for rendering.`,
+          message: `Model ${modelConfiguration.modelId} is not supported for rendering.`,
         },
       });
     }
     const modelInfo = {
       endpoint,
-      temperature: agentConfiguration.model.temperature,
-      reasoningEffort: agentConfiguration.model.reasoningEffort,
+      temperature: modelConfiguration.temperature,
+      reasoningEffort: modelConfiguration.reasoningEffort,
       responseFormat: endpoint.modelConfig.supportsResponseFormat
-        ? agentConfiguration.model.responseFormat
+        ? modelConfiguration.responseFormat
         : undefined,
     };
     const model = endpoint.modelConfig;
@@ -145,6 +179,7 @@ app.post(
       enabledSkills,
       systemSkills,
       equippedSkills,
+      favoriteSkills,
       hasSelectedSpacesOutsideAgentScope,
     } = await SkillResource.listForAgentLoop(auth, {
       agentConfiguration,
@@ -157,11 +192,14 @@ app.post(
       enabledSkills,
     });
 
-    const clientSideMCPActionConfigurations =
-      await createClientSideMCPServerConfigurations(
-        auth,
-        userMessage.context.clientSideMCPServerIds
-      );
+    // Client-side MCP servers are registered per user, and poke's superuser authenticator may have
+    // none: skip them rather than failing the whole render.
+    const clientSideMCPActionConfigurations = auth.user()
+      ? await createClientSideMCPServerConfigurations(
+          auth,
+          userMessage.context.clientSideMCPServerIds
+        )
+      : [];
 
     const placeholderAgentMessage: AgentMessageType = {
       type: "agent_message",
@@ -199,6 +237,7 @@ app.post(
         agentConfiguration,
         conversation,
         agentMessage: placeholderAgentMessage,
+        userMessage,
         clientSideActionConfigurations: clientSideMCPActionConfigurations,
       },
       { jitServers, skillServers, systemSkillServers }
@@ -217,6 +256,18 @@ app.post(
       conversation,
     });
 
+    // Mirrors `runModel`. Rendered with poke's authenticator, so the workspace context lists what
+    // the superuser can see, not what the conversation's author could.
+    const userContext =
+      globalAgentInjectsUserContext(agentConfiguration.sId) && auth.user()
+        ? ((await buildUserContext(auth)) ?? undefined)
+        : undefined;
+    const workspaceContext = globalAgentInjectsWorkspaceContext(
+      agentConfiguration.sId
+    )
+      ? await buildWorkspaceContext(auth)
+      : undefined;
+
     const isNewFileExplorer = conversation.metadata?.useFileSystem === true;
 
     const promptSections = constructPromptMultiActions(auth, {
@@ -229,12 +280,15 @@ app.post(
       serverToolsAndInstructions,
       systemSkills,
       projectContext,
+      userContext,
+      workspaceContext,
       isNewFileExplorer,
       hasSelectedSpacesOutsideAgentScope,
     });
     const prompt = systemPromptToText(promptSections);
     const leadingMessages = removeNulls([
       renderEquippedSkillsUserMessage(equippedSkills),
+      renderFavoriteSkillsUserMessage(favoriteSkills),
     ]);
 
     const specifications = availableActions.map((t) =>
@@ -301,6 +355,7 @@ app.post(
       tokensUsed,
       modelConversation,
       modelContextSizeUsed: contextSize,
+      modelIdUsed: model.modelId,
       promptTokenCountApprox,
       systemPrompt: prompt,
       toolsTokenCountApprox,

@@ -31,14 +31,16 @@ pub enum CredentialProvider {
     McpStatic,
     Notion,
     Freshservice,
-    Databricks,
     Servicenow,
+    Shopify,
     UkgReady,
     Vanta,
     // BYOK model providers
     Openai,
     Anthropic,
     GoogleAiStudio,
+    // dfs tenant keys, one per workspace
+    Dfs,
 }
 
 impl From<ConnectionProvider> for CredentialProvider {
@@ -53,8 +55,8 @@ impl From<ConnectionProvider> for CredentialProvider {
             ConnectionProvider::Mcp => CredentialProvider::Mcp,
             ConnectionProvider::McpStatic => CredentialProvider::McpStatic,
             ConnectionProvider::Freshservice => CredentialProvider::Freshservice,
-            ConnectionProvider::Databricks => CredentialProvider::Databricks,
             ConnectionProvider::Servicenow => CredentialProvider::Servicenow,
+            ConnectionProvider::Shopify => CredentialProvider::Shopify,
             ConnectionProvider::Snowflake => CredentialProvider::Snowflake,
             ConnectionProvider::UkgReady => CredentialProvider::UkgReady,
             ConnectionProvider::Vanta => CredentialProvider::Vanta,
@@ -256,10 +258,10 @@ impl Credential {
             CredentialProvider::Freshservice => {
                 vec!["freshservice_domain"]
             }
-            CredentialProvider::Databricks => {
+            CredentialProvider::Servicenow => {
                 vec!["client_id", "client_secret"]
             }
-            CredentialProvider::Servicenow => {
+            CredentialProvider::Shopify => {
                 vec!["client_id", "client_secret"]
             }
             CredentialProvider::UkgReady => {
@@ -277,6 +279,9 @@ impl Credential {
             }
             CredentialProvider::GoogleAiStudio => {
                 vec!["api_key"]
+            }
+            CredentialProvider::Dfs => {
+                vec!["tenant_key"]
             }
         };
 

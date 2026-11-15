@@ -3,13 +3,13 @@ import {
   SKILL_AVATAR_BACKGROUND_COLOR,
   SKILL_AVATAR_ICON_COLOR,
 } from "@app/lib/skill";
-import type { SkillWithoutInstructionsAndToolsType } from "@app/types/assistant/skill_configuration";
+import { getSkillDisplayDescription } from "@app/lib/uday_provided_descriptions";
+import type { SkillListItemType } from "@app/types/assistant/skill_configuration";
+import { useLingui } from "@lingui/react/macro";
 import { ActionCard } from "@uday-tt/sparkle";
-// biome-ignore lint/correctness/noUnusedImports: ignored using `--suppress`
-import React from "react";
 
 interface SkillCardProps {
-  skill: SkillWithoutInstructionsAndToolsType;
+  skill: SkillListItemType;
   isSelected: boolean;
   onClick: () => void;
   onMoreInfoClick: () => void;
@@ -21,20 +21,22 @@ export function SkillCard({
   onClick,
   onMoreInfoClick,
 }: SkillCardProps) {
+  const { t } = useLingui();
+
   return (
     <ActionCard
       icon={getSkillIcon(skill.icon)}
       iconBackgroundColor={SKILL_AVATAR_BACKGROUND_COLOR}
       iconColor={SKILL_AVATAR_ICON_COLOR}
       label={skill.name}
-      description={skill.userFacingDescription}
+      description={getSkillDisplayDescription(t, skill)}
       isSelected={isSelected}
       canAdd={!isSelected}
       onClick={onClick}
       cardContainerClassName="h-36"
       mountPortal
       footer={{
-        label: "Skill details",
+        label: t`Skill details`,
         onClick: onMoreInfoClick,
       }}
     />

@@ -1,17 +1,17 @@
-import { isUploadSupportedForContentType } from "@app/lib/api/files/processing";
+import { validateFileUpload } from "@app/lib/api/files/upload";
 import { buildEffectiveUseCaseMetadata } from "@app/lib/api/files/upload_metadata";
-import { getFeatureFlags } from "@app/lib/auth";
 import { FileResource } from "@app/lib/resources/file_resource";
+import { SpaceResource } from "@app/lib/resources/space_resource";
 import { rateLimiter } from "@app/lib/utils/rate_limiter";
 import logger from "@app/logger/logger";
-import { ensureFileSize, isSupportedFileContentType } from "@app/types/files";
-import { isComputerFeatureEnabled } from "@app/types/shared/feature_flags";
 import { workspaceApp } from "@front-api/middlewares/ctx";
 import { apiError } from "@front-api/middlewares/utils";
 import { validate } from "@front-api/middlewares/validator";
 import { z } from "zod";
 
 import file from "./[fileId]";
+import collabTickets from "./collab-tickets";
+import commentSignatures from "./comment-signatures";
 import canonicalPath from "./path/[...canonicalPath]";
 
 const FileUploadUrlRequestSchema = z.discriminatedUnion("useCase", [
@@ -158,7 +158,7 @@ app.post("/", validate("json", FileUploadUrlRequestSchema), async (ctx) => {
     timeframeSeconds: 60,
     logger,
   });
-  if (remaining < 0) {
+  if (remaining <= 0) {
     return apiError(ctx, {
       status_code: 429,
       api_error: {
@@ -171,55 +171,56 @@ app.post("/", validate("json", FileUploadUrlRequestSchema), async (ctx) => {
   const { contentType, fileName, fileSize, useCase, useCaseMetadata } =
     ctx.req.valid("json");
 
-  if (!isSupportedFileContentType(contentType)) {
+  if (useCase === "project_context") {
+    const space = await SpaceResource.fetchById(auth, useCaseMetadata.spaceId);
+    if (!space) {
+      return apiError(ctx, {
+        status_code: 404,
+        api_error: {
+          type: "space_not_found",
+          message: "The Pod was not found.",
+        },
+      });
+    }
+    if (!auth.can("write", space)) {
+      return apiError(ctx, {
+        status_code: 403,
+        api_error: {
+          type: "workspace_auth_error",
+          message: "You cannot edit files in that pod.",
+        },
+      });
+    }
+  }
+
+  const validation = await validateFileUpload(auth, {
+    contentType,
+    fileName,
+    fileSize,
+    useCase,
+  });
+  if (validation.isErr()) {
     return apiError(ctx, {
       status_code: 400,
       api_error: {
-        type: "file_type_not_supported",
-        message: `Content type "${contentType}" is not supported.`,
+        type: validation.error.code,
+        message: validation.error.message,
       },
     });
   }
-
-  if (!isUploadSupportedForContentType({ contentType, useCase })) {
-    return apiError(ctx, {
-      status_code: 400,
-      api_error: {
-        type: "file_type_not_supported",
-        message: `Content type "${contentType}" is not supported for use-case ${useCase}.`,
-      },
-    });
-  }
-
-  const flags = await getFeatureFlags(auth);
-  const hasComputerAccess = isComputerFeatureEnabled(flags);
-
-  if (
-    !ensureFileSize(contentType, fileSize, {
-      hasSandboxTools: hasComputerAccess,
-      useCase,
-    })
-  ) {
-    return apiError(ctx, {
-      status_code: 400,
-      api_error: {
-        type: "file_too_large",
-        message: `File "${fileName}" is too large.`,
-      },
-    });
-  }
+  const { contentType: supportedContentType } = validation.value;
 
   const newFile = await FileResource.makeNew({
-    contentType,
+    contentType: supportedContentType,
     fileName,
     fileSize,
     userId: user.id,
     workspaceId: owner.id,
     useCase,
     useCaseMetadata: buildEffectiveUseCaseMetadata({
-      contentType,
+      contentType: supportedContentType,
       fileName,
-      flags: { hasSandboxTools: hasComputerAccess },
+      flags: { hasSandboxTools: true },
       providedMetadata: useCaseMetadata,
       useCase,
     }),
@@ -230,6 +231,8 @@ app.post("/", validate("json", FileUploadUrlRequestSchema), async (ctx) => {
   return ctx.json({ file: await newFile.toJSONWithUploadUrl(auth) });
 });
 
+app.route("/collab-tickets", collabTickets);
+app.route("/comment-signatures", commentSignatures);
 app.route("/path", canonicalPath);
 app.route("/:fileId", file);
 

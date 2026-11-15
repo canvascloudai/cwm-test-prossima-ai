@@ -11,23 +11,25 @@ import {
   udayProjectSchema,
 } from "@app/components/shared/tools_picker/types";
 import type { MCPServerRequirements } from "@app/lib/actions/mcp_internal_actions/input_configuration";
+import type { MessageDescriptor } from "@lingui/core";
+import { msg } from "@lingui/core/macro";
 import { z } from "zod";
 
 /**
  * Creates base form validation schema with consistent error messages
  * Contains common fields that are present in all MCP forms
  */
-export function createBaseFormSchema() {
+function createBaseFormSchema(t: (descriptor: MessageDescriptor) => string) {
   return {
     name: z
       .string()
-      .min(1, VALIDATION_MESSAGES.name.empty)
-      .regex(/^[a-z0-9_]+$/, VALIDATION_MESSAGES.name.format)
+      .min(1, t(VALIDATION_MESSAGES.name.empty))
+      .regex(/^[a-z0-9_]+$/, t(VALIDATION_MESSAGES.name.format))
       .default(""),
     description: z
       .string()
-      .min(1, VALIDATION_MESSAGES.description.required)
-      .max(800, VALIDATION_MESSAGES.description.tooLong),
+      .min(1, t(VALIDATION_MESSAGES.description.required))
+      .max(800, t(VALIDATION_MESSAGES.description.tooLong)),
   };
 }
 
@@ -35,7 +37,7 @@ export function createBaseFormSchema() {
  * Creates base configuration schema fields that are always present
  * These fields are common to all MCP configurations regardless of requirements
  */
-export function createBaseConfigurationFields() {
+function createBaseConfigurationFields() {
   return {
     mcpServerViewId: mcpServerViewIdSchema,
     dataSourceConfigurations: dataSourceConfigurationSchema,
@@ -50,33 +52,37 @@ export function createBaseConfigurationFields() {
  * Creates dynamic configuration fields based on MCP server requirements
  * Uses direct conditional logic for clarity
  */
-export function createDynamicConfigurationFields(
-  requirements: MCPServerRequirements
+function createDynamicConfigurationFields(
+  requirements: MCPServerRequirements,
+  t: (descriptor: MessageDescriptor) => string
 ) {
   return {
     childAgentId: requirements.requiresChildAgentConfiguration
       ? childAgentIdSchema.refine((val) => val !== null, {
-          message: VALIDATION_MESSAGES.childAgent.required,
+          message: t(VALIDATION_MESSAGES.childAgent.required),
         })
       : z.null(),
     udayAppConfiguration: requirements.requiresUdayAppConfiguration
       ? udayAppConfigurationSchema.refine((val) => val !== null, {
-          message: VALIDATION_MESSAGES.udayApp.required,
+          message: t(VALIDATION_MESSAGES.udayApp.required),
         })
       : z.null(),
     udayProject: requirements.requiresUdayProjectConfiguration
       ? udayProjectSchema.refine((val) => val !== null, {
-          message: VALIDATION_MESSAGES.udayProject.required,
+          message: t(VALIDATION_MESSAGES.udayProject.required),
         })
       : udayProjectSchema,
     secretName: requirements.developerSecretSelection
       ? requirements.developerSecretSelection === "required"
         ? secretNameSchema.refine((val) => val !== null, {
-            message: VALIDATION_MESSAGES.secret.required,
+            message: t(VALIDATION_MESSAGES.secret.required),
           })
         : secretNameSchema
       : z.null(),
-    additionalConfiguration: createAdditionalConfigurationSchema(requirements),
+    additionalConfiguration: createAdditionalConfigurationSchema(
+      requirements,
+      t
+    ),
   };
 }
 
@@ -85,7 +91,8 @@ export function createDynamicConfigurationFields(
  * Handles dynamic field validation based on requirements
  */
 function createAdditionalConfigurationSchema(
-  requirements: MCPServerRequirements
+  requirements: MCPServerRequirements,
+  t: (descriptor: MessageDescriptor) => string
 ) {
   const hasRequiredFields =
     requirements.requiredStrings.length > 0 ||
@@ -149,7 +156,7 @@ function createAdditionalConfigurationSchema(
       } else if (requirements.requiredLists[rootKey]) {
         nestedStructure[rootKey] = z
           .array(z.string())
-          .min(1, `You must select at least one value for "${rootKey}"`);
+          .min(1, t(msg`You must select at least one value for "${rootKey}"`));
       }
     });
 
@@ -169,7 +176,7 @@ function createAdditionalConfigurationSchema(
  * Creates default configuration schema when no requirements are available
  * Fallback schema that accepts all possible fields
  */
-export function createDefaultConfigurationSchema() {
+function createDefaultConfigurationSchema() {
   return z.object({
     ...createBaseConfigurationFields(),
     childAgentId: childAgentIdSchema,
@@ -184,8 +191,9 @@ export function createDefaultConfigurationSchema() {
  * @param requirements - MCP server requirements or null for default schema
  * @returns Configuration validation schema
  */
-export function createConfigurationSchema(
-  requirements: MCPServerRequirements | null
+function createConfigurationSchema(
+  requirements: MCPServerRequirements | null,
+  t: (descriptor: MessageDescriptor) => string
 ) {
   const baseFields = createBaseConfigurationFields();
 
@@ -194,7 +202,7 @@ export function createConfigurationSchema(
   }
 
   // Build dynamic fields using validation factories
-  const dynamicFields = createDynamicConfigurationFields(requirements);
+  const dynamicFields = createDynamicConfigurationFields(requirements, t);
 
   return z.object({
     ...baseFields,
@@ -208,10 +216,11 @@ export function createConfigurationSchema(
  * @returns Complete form validation schema
  */
 export function createMCPFormSchema(
-  requirements: MCPServerRequirements | null
+  requirements: MCPServerRequirements | null,
+  t: (descriptor: MessageDescriptor) => string
 ) {
-  const baseFormSchema = createBaseFormSchema();
-  const configurationSchema = createConfigurationSchema(requirements);
+  const baseFormSchema = createBaseFormSchema(t);
+  const configurationSchema = createConfigurationSchema(requirements, t);
 
   return z.object({
     ...baseFormSchema,

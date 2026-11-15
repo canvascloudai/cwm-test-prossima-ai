@@ -31,7 +31,6 @@ function isValidExternalDomain(domain: string): boolean {
   }
 
   // Reject control characters, whitespace, or any non-ASCII (including punycode bypass attempts).
-  // eslint-disable-next-line no-control-regex
   if (/[\x00-\x1f\x7f-\xff\s]/.test(domain)) {
     return false;
   }
@@ -57,7 +56,14 @@ function isValidExternalDomain(domain: string): boolean {
   return true;
 }
 
-export type EmailProviderType = "google" | "microsoft" | "other";
+export const EMAIL_PROVIDER_TYPES = ["google", "microsoft", "other"] as const;
+export type EmailProviderType = (typeof EMAIL_PROVIDER_TYPES)[number];
+
+export function isEmailProviderType(
+  value: unknown
+): value is EmailProviderType {
+  return EMAIL_PROVIDER_TYPES.includes(value as EmailProviderType);
+}
 
 async function resolveMxRecords(
   domain: string

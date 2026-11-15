@@ -6,7 +6,7 @@ import type {
 } from "@app/components/triggers/CreateWebhookSourceForm";
 import {
   CreateWebhookSourceFormContent,
-  CreateWebhookSourceSchema,
+  getCreateWebhookSourceSchema,
 } from "@app/components/triggers/CreateWebhookSourceForm";
 import type { WebhookSourceFormValues } from "@app/components/triggers/forms/webhookSourceFormSchema";
 import {
@@ -17,29 +17,43 @@ import {
 import { WebhookSourceDetailsInfo } from "@app/components/triggers/WebhookSourceDetailsInfo";
 import { WebhookSourceDetailsSharing } from "@app/components/triggers/WebhookSourceDetailsSharing";
 import { WebhookSourceViewIcon } from "@app/components/triggers/WebhookSourceViewIcon";
-import { useSendNotification } from "@app/hooks/useNotification";
+import {
+  useSendApiErrorNotification,
+  useSendNotification,
+} from "@app/hooks/useNotification";
 import { clientFetch } from "@app/lib/egress/client";
+import { getActiveLocale } from "@app/lib/i18n/active_locale";
+import { formatList } from "@app/lib/i18n/format";
 import { useSpacesAsAdmin } from "@app/lib/swr/spaces";
+import { getErrorFromResponse } from "@app/lib/swr/swr";
 import {
   useCreateWebhookSource,
   useDeleteWebhookSource,
   useWebhookSourcesWithViews,
 } from "@app/lib/swr/webhook_source";
+import { WEBHOOK_PRESETS } from "@app/lib/triggers/webhook_presets";
+import { CLIENT_SIDE_WEBHOOK_PRESETS } from "@app/lib/triggers/webhooks_client_side";
 import { normalizeWebhookIcon } from "@app/lib/webhook_source";
 import datadogLogger from "@app/logger/datadogLogger";
 import type { RequireAtLeastOne } from "@app/types/shared/typescipt_utils";
+import { normalizeError } from "@app/types/shared/utils/error_utils";
+import { isString } from "@app/types/shared/utils/general";
 import { asDisplayName } from "@app/types/shared/utils/string_utils";
 import type {
   WebhookProvider,
   WebhookSourceWithSystemViewType,
 } from "@app/types/triggers/webhooks";
-import { WEBHOOK_PRESETS } from "@app/types/triggers/webhooks";
-import { CLIENT_SIDE_WEBHOOK_PRESETS } from "@app/types/triggers/webhooks_client_side";
 import type { LightWorkspaceType } from "@app/types/user";
 import { zodResolver } from "@hookform/resolvers/zod";
+import { Trans, useLingui } from "@lingui/react/macro";
 import type { MultiPageSheetPage, RegularButtonProps } from "@uday-tt/sparkle";
 import {
   Button,
+  Dialog,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
   InfoCircle,
   Lock01,
   MultiPageSheet,
@@ -76,6 +90,7 @@ export function WebhookSourceSheet({
   mode,
   onClose,
 }: WebhookSourceSheetProps) {
+  const { t } = useLingui();
   const confirm = useContext(ConfirmContext);
   const open = mode !== null;
   const [isDirty, setIsDirty] = useState(false);
@@ -99,10 +114,9 @@ export function WebhookSourceSheet({
   const handleOpenChange = useCallback(async () => {
     if (isDirty) {
       const confirmed = await confirm({
-        title: "Unsaved changes",
-        message:
-          "You have unsaved changes. Are you sure you want to close without saving?",
-        validateLabel: "Discard changes",
+        title: t`Unsaved changes`,
+        message: t`You have unsaved changes. Are you sure you want to close without saving?`,
+        validateLabel: t`Discard changes`,
         validateVariant: "warning",
       });
 
@@ -112,9 +126,28 @@ export function WebhookSourceSheet({
     }
 
     onClose();
-  }, [isDirty, confirm, onClose]);
+  }, [isDirty, confirm, onClose, t]);
 
-  return (
+  return mode?.type === "create" ? (
+    <Dialog
+      open={open}
+      onOpenChange={(isOpen) => {
+        if (!isOpen) {
+          void handleOpenChange();
+        }
+      }}
+    >
+      {mode && (
+        <WebhookSourceSheetContent
+          mode={mode}
+          owner={owner}
+          setIsDirty={setIsDirty}
+          onClose={onClose}
+          onCancel={handleOpenChange}
+        />
+      )}
+    </Dialog>
+  ) : (
     <MultiPageSheet open={open} onOpenChange={handleOpenChange}>
       {debouncedOpen && mode !== null && (
         <WebhookSourceSheetContent
@@ -144,8 +177,10 @@ function WebhookSourceSheetContent({
   onClose,
   onCancel,
 }: WebhookSourceSheetContentProps) {
+  const { t } = useLingui();
   const confirm = useContext(ConfirmContext);
   const sendNotification = useSendNotification(true);
+  const sendApiErrorNotification = useSendApiErrorNotification();
   const [currentPageId, setCurrentPageId] = useState<
     WebhookSourceSheetMode["type"]
   >(mode.type);
@@ -154,7 +189,9 @@ function WebhookSourceSheetContent({
   const [remoteProviderData, setRemoteProviderData] =
     useState<RemoteProviderData | null>(null);
   const [connectionId, setConnectionId] = useState<string | null>(null);
-  const [isPresetReadyToSubmit, setIsPresetReadyToSubmit] = useState(true);
+  const [isPresetReadyToSubmit, setIsPresetReadyToSubmit] = useState(
+    mode.provider === null
+  );
 
   const { spaces } = useSpacesAsAdmin({
     workspaceId: owner.sId,
@@ -190,9 +227,10 @@ function WebhookSourceSheetContent({
   );
 
   // Create form
-  const createFormDefaultValues = useMemo<CreateWebhookSourceFormData>(
-    () => ({
-      name: `${asDisplayName(mode.provider)} Source`,
+  const createFormDefaultValues = useMemo<CreateWebhookSourceFormData>(() => {
+    const providerName = asDisplayName(mode.provider);
+    return {
+      name: t`${providerName} source`,
       secret: "",
       autoGenerate: true,
       signatureHeader: "",
@@ -201,12 +239,15 @@ function WebhookSourceSheetContent({
       subscribedEvents: mode.provider
         ? WEBHOOK_PRESETS[mode.provider].events.map((e) => e.value)
         : [],
-    }),
-    [mode.provider]
-  );
+    };
+  }, [mode.provider, t]);
 
+  const createWebhookSourceSchema = useMemo(
+    () => getCreateWebhookSourceSchema(t),
+    [t]
+  );
   const createForm = useForm<CreateWebhookSourceFormData>({
-    resolver: zodResolver(CreateWebhookSourceSchema),
+    resolver: zodResolver(createWebhookSourceSchema),
     defaultValues: createFormDefaultValues,
   });
 
@@ -226,11 +267,15 @@ function WebhookSourceSheetContent({
     );
   }, [systemView, webhookSourceWithViews, spaces]);
 
+  const webhookSourceFormSchema = useMemo(
+    () => getWebhookSourceFormSchema(t),
+    [t]
+  );
   const editForm = useForm<WebhookSourceFormValues>({
     defaultValues: editDefaults ?? undefined,
     mode: "onChange",
     shouldUnregister: false,
-    resolver: zodResolver(getWebhookSourceFormSchema()),
+    resolver: zodResolver(webhookSourceFormSchema),
   });
 
   useEffect(() => {
@@ -296,8 +341,7 @@ function WebhookSourceSheetContent({
             }
           );
           if (!response.ok) {
-            const body = await response.json();
-            throw new Error(body.error?.message ?? "Failed to add to space");
+            throw await getErrorFromResponse(response);
           }
         } else {
           const view = webhookSourceWithViews?.views.find(
@@ -311,10 +355,7 @@ function WebhookSourceSheetContent({
               }
             );
             if (!response.ok) {
-              const body = await response.json();
-              throw new Error(
-                body.error?.message ?? "Failed to remove from space"
-              );
+              throw await getErrorFromResponse(response);
             }
           }
         }
@@ -344,10 +385,7 @@ function WebhookSourceSheetContent({
               }
             );
             if (!response.ok) {
-              const body = await response.json();
-              throw new Error(
-                body.error?.message ?? "Failed to update webhook source view"
-              );
+              throw await getErrorFromResponse(response);
             }
           }
 
@@ -357,26 +395,20 @@ function WebhookSourceSheetContent({
 
           await mutateWebhookSourcesWithViews();
 
+          const webhookSourceName = webhookSource.name;
           sendNotification({
             type: "success",
-            title: `${webhookSource.name} updated`,
-            description: "Your changes have been saved.",
+            title: t`${webhookSourceName} updated`,
+            description: t`Your changes have been saved.`,
           });
 
           editForm.reset(values);
           success = true;
         } catch (error) {
-          sendNotification({
-            type: "error",
-            title: "Failed to save changes",
-            description:
-              error instanceof Error
-                ? error.message
-                : "An error occurred while saving changes.",
-          });
+          sendApiErrorNotification({ title: t`Failed to save changes`, error });
           datadogLogger.error(
             {
-              error: error instanceof Error ? error.message : String(error),
+              error: normalizeError(error).message,
               webhookSourceViewId: systemView.sId,
             },
             "[Webhook Details] - Save error"
@@ -386,14 +418,11 @@ function WebhookSourceSheetContent({
       },
       async (errors) => {
         const errorEntries = Object.entries(errors);
-        const errorDetails = errorEntries
-          .map(([key, error]) => {
-            return `${key}: ${error?.message ?? "invalid"}`;
-          })
-          .join(", ");
-
+        const errorMessages = errorEntries
+          .map(([, error]) => error?.message)
+          .filter(isString);
         const details =
-          errorEntries.length > 0 ? `Invalid: ${errorDetails}` : undefined;
+          errorMessages.length > 0 ? errorMessages.join(" ") : undefined;
         datadogLogger.error(
           {
             fields: errorEntries.map(([key]) => key),
@@ -405,7 +434,7 @@ function WebhookSourceSheetContent({
         );
         sendNotification({
           type: "error",
-          title: "Invalid form data",
+          title: t`Invalid form data`,
           description: details,
         });
         success = false;
@@ -420,7 +449,9 @@ function WebhookSourceSheetContent({
     owner.sId,
     applySharingChanges,
     mutateWebhookSourcesWithViews,
+    sendApiErrorNotification,
     sendNotification,
+    t,
   ]);
 
   const changeTab = useCallback((next: string) => {
@@ -441,35 +472,46 @@ function WebhookSourceSheetContent({
         .filter((source) => source.sId === webhookSource.sId)
         .map((source) => source.usage?.agents ?? [])
         .flat()
-        .map((agent) => `@${agent.name}`)
+        .map((agent) => agent.name)
     );
 
+    const webhookSourceName = webhookSource.name;
+    const agentName = agents[0];
+    const agentNames = formatList(
+      agents,
+      { type: "conjunction" },
+      getActiveLocale()
+    );
     const confirmed = await confirm({
-      title: `Are you sure you want to remove ${webhookSource.name}?`,
+      title: t`Are you sure you want to remove ${webhookSourceName}?`,
       message: (
         <>
           {agents.length === 1 && (
             <div>
-              <span className="font-semibold">{agents[0]}</span> is using this
-              webhook source.
-              <br />
-              The associated trigger(s) will be automatically removed from it.
+              <Trans>
+                <span className="font-semibold">{agentName}</span> is using this
+                webhook source.
+                <br />
+                The associated triggers will be automatically removed from it.
+              </Trans>
             </div>
           )}
           {agents.length > 1 && (
             <div>
-              <span className="font-semibold">{agents.join(", ")}</span> are
-              using this webhook source.
-              <br />
-              The associated trigger(s) will be automatically removed from them.
+              <Trans>
+                <span className="font-semibold">{agentNames}</span> are using
+                this webhook source.
+                <br />
+                The associated triggers will be automatically removed from them.
+              </Trans>
             </div>
           )}
           <div className="mt-2 font-semibold">
-            This action cannot be undone.
+            <Trans>This action cannot be undone.</Trans>
           </div>
         </>
       ),
-      validateLabel: "Remove",
+      validateLabel: t`Remove`,
       validateVariant: "warning",
     });
 
@@ -487,6 +529,7 @@ function WebhookSourceSheetContent({
     webhookSource,
     deleteWebhookSource,
     onClose,
+    t,
   ]);
 
   const footerButtons: {
@@ -496,12 +539,12 @@ function WebhookSourceSheetContent({
     if (currentPageId === "create") {
       return {
         leftButton: {
-          label: "Cancel",
+          label: t`Cancel`,
           variant: "outline",
           onClick: onCancel,
         },
         rightButton: {
-          label: createForm.formState.isSubmitting ? "Saving..." : "Save",
+          label: createForm.formState.isSubmitting ? t`Saving...` : t`Save`,
           variant: "primary",
           disabled: createForm.formState.isSubmitting || !isPresetReadyToSubmit,
           onClick: () => {
@@ -519,14 +562,14 @@ function WebhookSourceSheetContent({
 
     return {
       leftButton: {
-        label: "Cancel",
+        label: t`Cancel`,
         variant: "outline",
         disabled: isSaving || editForm.formState.isSubmitting,
         onClick: onCancel,
       },
       rightButton: {
         label:
-          isSaving || editForm.formState.isSubmitting ? "Saving..." : "Save",
+          isSaving || editForm.formState.isSubmitting ? t`Saving...` : t`Save`,
         variant: "primary",
         disabled: isSaving || editForm.formState.isSubmitting,
         onClick: async () => {
@@ -550,13 +593,21 @@ function WebhookSourceSheetContent({
     isPresetReadyToSubmit,
     remoteProviderData,
     connectionId,
+    t,
   ]);
+
+  const providerPresetName = mode.provider
+    ? WEBHOOK_PRESETS[mode.provider].name
+    : null;
+  const createTitle = providerPresetName
+    ? t`New ${providerPresetName} trigger`
+    : t`New custom trigger`;
 
   const pages: MultiPageSheetPage[] = useMemo(
     () => [
       {
         id: "create",
-        title: `New ${mode.provider ? WEBHOOK_PRESETS[mode.provider].name : "Custom"} Trigger`,
+        title: createTitle,
         description: "",
         icon: getIcon(
           normalizeWebhookIcon(
@@ -586,8 +637,8 @@ function WebhookSourceSheetContent({
         id: "edit",
         title: systemView
           ? systemView.customName
-          : (webhookSource?.name ?? "Webhook Source"),
-        description: "Webhook source for triggering assistants.",
+          : (webhookSource?.name ?? t`Webhook source`),
+        description: t`Webhook source for triggering assistants.`,
         icon: systemView
           ? () => <WebhookSourceViewIcon webhookSourceView={systemView} />
           : getIcon(
@@ -602,12 +653,17 @@ function WebhookSourceSheetContent({
             <FormProvider {...editForm}>
               <Tabs value={selectedTab} onValueChange={changeTab}>
                 <TabsList>
-                  <TabsTrigger value="info" label="Info" icon={InfoCircle} />
-                  <TabsTrigger value="sharing" label="Sharing" icon={Lock01} />
+                  <TabsTrigger value="info" label={t`Info`} icon={InfoCircle} />
+                  <TabsTrigger
+                    value="sharing"
+                    label={t`Sharing`}
+                    icon={Lock01}
+                  />
                   <>
                     <div className="grow" />
                     <div className="flex h-full flex-row items-center">
                       <Button
+                        tooltip={t`Remove webhook source`}
                         icon={Trash01}
                         variant="warning"
                         size="xs"
@@ -651,8 +707,58 @@ function WebhookSourceSheetContent({
       handleDeleteWebhookSource,
       owner,
       spaces,
+      createTitle,
+      t,
     ]
   );
+
+  if (mode.type === "create") {
+    return (
+      <DialogContent size="lg" height="lg">
+        <DialogHeader>
+          <DialogTitle>{createTitle}</DialogTitle>
+        </DialogHeader>
+        <div className="overflow-y-auto px-5 py-4">
+          <FormProvider {...createForm}>
+            <div className="space-y-4">
+              <CreateWebhookSourceFormContent
+                form={createForm}
+                provider={mode.provider}
+                owner={owner}
+                onRemoteProviderDataChange={(data) => {
+                  setRemoteProviderData(data?.remoteMetadata ?? null);
+                  setConnectionId(data?.connectionId ?? null);
+                }}
+                onPresetReadyToSubmitChange={setIsPresetReadyToSubmit}
+              />
+            </div>
+          </FormProvider>
+        </div>
+        <DialogFooter
+          leftButtonProps={{
+            label: t`Cancel`,
+            variant: "outline",
+            onClick: onCancel,
+          }}
+          rightButtonProps={{
+            label: createForm.formState.isSubmitting ? t`Saving...` : t`Save`,
+            variant: "primary",
+            disabled:
+              createForm.formState.isSubmitting || !isPresetReadyToSubmit,
+            onClick: () => {
+              void createForm.handleSubmit((data) =>
+                onCreateSubmit(
+                  data,
+                  connectionId ?? undefined,
+                  remoteProviderData ?? undefined
+                )
+              )();
+            },
+          }}
+        />
+      </DialogContent>
+    );
+  }
 
   return (
     <MultiPageSheetContent

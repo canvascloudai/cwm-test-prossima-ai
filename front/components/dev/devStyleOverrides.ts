@@ -1,14 +1,12 @@
 // Storage read/write and CSS injection for color, typography, and font-family overrides.
 // No React imports, no side effects at module scope.
 
-import {
-  ALL_TOKENS,
-  ALL_TYPO_TOKENS,
-  type FontFamilyOverrides,
-  TYPO_PROP_CSS,
-  type TypoOverrides,
-  type TypoProp,
+import type {
+  FontFamilyOverrides,
+  TypoOverrides,
+  TypoProp,
 } from "./devModeConfig";
+import { ALL_TOKENS, ALL_TYPO_TOKENS, TYPO_PROP_CSS } from "./devModeConfig";
 
 const COLOR_OVERRIDES_KEY = "uday_color_overrides";
 const COLOR_STYLE_ID = "uday-dev-color-overrides";
@@ -98,11 +96,11 @@ export function injectColorStyles(overrides: ColorOverrides): void {
       for (const suffix of variantSuffixes) {
         const className = `${prop}-${cssName}${suffix}`;
         rules.push(
-          // biome-ignore lint/plugin/noCssImportant: dev-only overrides must win over app styles.
+          // oxlint-disable-next-line uday/noCssImportant -- dev-only overrides must win over app styles.
           `.${className} { ${cssProperty}: ${color} !important; }`
         );
         rules.push(
-          // biome-ignore lint/plugin/noCssImportant: dev-only overrides must win over app styles.
+          // oxlint-disable-next-line uday/noCssImportant -- dev-only overrides must win over app styles.
           `.s\\:${className} { ${cssProperty}: ${color} !important; }`
         );
       }
@@ -178,7 +176,7 @@ export function injectTypoStyles(overrides: TypoOverrides): void {
     const declarations = Object.entries(props)
       .map(
         ([prop, value]) =>
-          // biome-ignore lint/plugin/noCssImportant: dev-only overrides must win over app styles.
+          // oxlint-disable-next-line uday/noCssImportant -- dev-only overrides must win over app styles.
           `${TYPO_PROP_CSS[prop as TypoProp]}: ${value} !important`
       )
       .join("; ");
@@ -266,23 +264,23 @@ export function injectFontFamilyStyles(overrides: FontFamilyOverrides): void {
   const rules: string[] = [];
   if (overrides.sans) {
     rules.push(
-      // biome-ignore lint/plugin/noCssImportant: dev-only overrides must win over app styles.
+      // oxlint-disable-next-line uday/noCssImportant -- dev-only overrides must win over app styles.
       `body { font-family: "${overrides.sans}", sans-serif !important; }`
     );
     rules.push(
-      // biome-ignore lint/plugin/noCssImportant: dev-only overrides must win over app styles.
+      // oxlint-disable-next-line uday/noCssImportant -- dev-only overrides must win over app styles.
       `body :not(.s\\:font-mono):not(code):not(pre):not(kbd):not(samp):not([class*="heading-mono"]):not([class*="icon"]):not([class*="Icon"]) { font-family: inherit !important; }`
     );
     if (!overrides.mono) {
       rules.push(
-        // biome-ignore lint/plugin/noCssImportant: dev-only overrides must win over app styles.
+        // oxlint-disable-next-line uday/noCssImportant -- dev-only overrides must win over app styles.
         `.s\\:font-mono, code, pre, kbd, samp, [class*="heading-mono"] { font-family: "Geist Mono", monospace !important; }`
       );
     }
   }
   if (overrides.mono) {
     rules.push(
-      // biome-ignore lint/plugin/noCssImportant: dev-only overrides must win over app styles.
+      // oxlint-disable-next-line uday/noCssImportant -- dev-only overrides must win over app styles.
       `.s\\:font-mono, code, pre, kbd, samp, [class*="heading-mono"] { font-family: "${overrides.mono}", monospace !important; }`
     );
   }

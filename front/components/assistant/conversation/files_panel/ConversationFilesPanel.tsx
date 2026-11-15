@@ -14,8 +14,9 @@ import { isFileAttachmentType } from "@app/lib/api/assistant/conversation/attach
 import { downloadFile } from "@app/lib/swr/files";
 import type { FileSystemFileEntry } from "@app/types/api/file_system/types";
 import type { ConversationWithoutContentType } from "@app/types/assistant/conversation";
-import { isInteractiveContentType, opensInSidePanel } from "@app/types/files";
+import { isFrameContentType } from "@app/types/files";
 import type { LightWorkspaceType } from "@app/types/user";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Button,
   Tabs,
@@ -35,6 +36,7 @@ export function ConversationFilesPanel({
   conversation,
   owner,
 }: ConversationFilesPanelProps) {
+  const { t } = useLingui();
   const isNewFileExplorer = conversation.metadata?.useFileSystem === true;
 
   const [activeTab, setActiveTab] = useState("files");
@@ -61,26 +63,18 @@ export function ConversationFilesPanel({
     ({
       fileId,
       filePath,
-      title,
       contentType,
     }: {
       fileId: string;
       filePath?: string | null;
-      title: string;
       contentType: string;
     }) => {
-      if (isInteractiveContentType(contentType)) {
+      if (isFrameContentType(contentType)) {
         openPanel({ type: "interactive_content", fileId });
-      } else if (opensInSidePanel(contentType) && filePath) {
-        // Some formats (e.g. presentations) open in the resizable right panel
-        // like frames, rather than the cramped file preview modal. Preview
-        // relies on the path-based conversion route, so a file path is required.
-        openPanel({ type: "file_preview", filePath });
       } else {
         openFilePreview({
           fileId,
           filePath: filePath ?? undefined,
-          title,
           contentType,
         });
       }
@@ -94,7 +88,6 @@ export function ConversationFilesPanel({
         openFile({
           fileId: item.fileId,
           filePath: item.path,
-          title: item.title,
           contentType: item.contentType,
         });
       }
@@ -107,7 +100,6 @@ export function ConversationFilesPanel({
       if (entry.fileId) {
         openFile({
           fileId: entry.fileId,
-          title: entry.fileName,
           contentType: entry.contentType,
         });
         return;
@@ -137,14 +129,14 @@ export function ConversationFilesPanel({
       } catch {
         sendNotification({
           type: "error",
-          title: "Failed to download the file.",
-          description: "An error occurred while downloading. Please try again.",
+          title: t`Failed to download the file.`,
+          description: t`An error occurred while downloading. Please try again.`,
         });
       } finally {
         isDownloadingRef.current = false;
       }
     },
-    [openFile, owner, sendNotification]
+    [openFile, owner, sendNotification, t]
   );
 
   const fileRows = useMemo(
@@ -178,9 +170,10 @@ export function ConversationFilesPanel({
           <AppLayoutTitle>
             <div className="flex h-full items-center justify-between">
               <span className="text-sm font-semibold text-foreground">
-                Working Files
+                <Trans>Working files</Trans>
               </span>
               <Button
+                tooltip={t`Close`}
                 variant="ghost"
                 size="sm"
                 onClick={closePanel}
@@ -205,12 +198,13 @@ export function ConversationFilesPanel({
           <AppLayoutTitle>
             <div className="flex h-full items-center justify-between">
               <TabsList border={false}>
-                <TabsTrigger value="files" label="Working Files" />
-                <TabsTrigger value="sandbox" label="Mounted Files" />
+                <TabsTrigger value="files" label={t`Working files`} />
+                <TabsTrigger value="sandbox" label={t`Mounted files`} />
               </TabsList>
               <div className="flex items-center gap-2">
                 {sandboxStatus && <SandboxStatusChip status={sandboxStatus} />}
                 <Button
+                  tooltip={t`Close`}
                   variant="ghost"
                   size="sm"
                   onClick={closePanel}

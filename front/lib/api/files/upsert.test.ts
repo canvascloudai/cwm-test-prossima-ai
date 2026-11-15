@@ -17,7 +17,11 @@ import { DataSourceViewFactory } from "@app/tests/utils/DataSourceViewFactory";
 import { FileFactory } from "@app/tests/utils/FileFactory";
 import { SpaceFactory } from "@app/tests/utils/SpaceFactory";
 import { WorkspaceFactory } from "@app/tests/utils/WorkspaceFactory";
-import { sandboxFunctionContentType, TABLE_PREFIX } from "@app/types/files";
+import {
+  frameV2ContentType,
+  sandboxFunctionContentType,
+  TABLE_PREFIX,
+} from "@app/types/files";
 import { Err, Ok } from "@app/types/shared/result";
 import { slugify } from "@app/types/shared/utils/string_utils";
 import type { WorkspaceType } from "@app/types/user";
@@ -120,35 +124,6 @@ describe("processAndUpsertToDataSource", () => {
     );
   });
 
-  it("should skip all processing for tool_output files with skipDataSourceIndexing", async () => {
-    const file = await FileFactory.create(auth, null, {
-      contentType: "text/plain",
-      fileName: "offloaded_tool_output.txt",
-      fileSize: 1000,
-      status: "ready",
-      useCase: "tool_output",
-      useCaseMetadata: {
-        conversationId: "test-conversation-id",
-        hideFromUser: true,
-        skipDataSourceIndexing: true,
-      },
-    });
-
-    const space = await SpaceFactory.global(workspace);
-    const datasourceView = await DataSourceViewFactory.folder(workspace, space);
-
-    const result = await processAndUpsertToDataSource(
-      auth,
-      datasourceView.dataSource,
-      { file }
-    );
-
-    expect(result.isOk()).toBe(true);
-    // No Qdrant indexing should have happened.
-    expect(upsertTable).not.toHaveBeenCalled();
-    expect(createDataSourceFolder).not.toHaveBeenCalled();
-  });
-
   it("should keep over-quota CSV conversation files without indexing them", async () => {
     const file = await FileFactory.csv(auth, null, {
       fileName: "large-conversation-file.csv",
@@ -181,7 +156,6 @@ describe("processAndUpsertToDataSource", () => {
     expect(updatedFile?.useCaseMetadata?.conversationId).toBe(
       "test-conversation-id"
     );
-    expect(updatedFile?.useCaseMetadata?.skipDataSourceIndexing).toBe(true);
   });
 
   it("should keep data source quota errors fatal for non-conversation files", async () => {
@@ -382,7 +356,6 @@ describe("processAndUpsertToDataSource", () => {
 
       // Should contain both the existing table ID and the new one
       const generatedTables =
-        // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
         updatedFile.useCaseMetadata?.generatedTables || [];
       expect(generatedTables).toContain(existingTableId);
       expect(generatedTables).toContain(file.sId);
@@ -479,7 +452,6 @@ id,category,description
       expect(updatedFile.useCaseMetadata).not.toBeNull();
 
       const generatedTables =
-        // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
         updatedFile.useCaseMetadata?.generatedTables || [];
       expect(generatedTables).toContain(`${file.sId}-${slugify("Sheet1")}`);
       expect(generatedTables).toContain(`${file.sId}-${slugify("Sheet2")}`);
@@ -587,7 +559,6 @@ id,category,description
       expect(updatedFile.useCaseMetadata).not.toBeNull();
 
       const generatedTables =
-        // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
         updatedFile.useCaseMetadata?.generatedTables || [];
       expect(generatedTables).toContain(`${file.sId}-${slugify("Sheet1")}`);
       expect(generatedTables).toContain(`${file.sId}-${slugify("Sheet2")}`);
@@ -638,13 +609,18 @@ describe("isFileTypeUpsertableForUseCase", () => {
     }
   });
 
-  it("does not index sandbox function files", () => {
-    expect(
-      isFileTypeUpsertableForUseCase({
-        contentType: sandboxFunctionContentType,
-        useCase: "project_context",
-      })
-    ).toBe(false);
+  it("does not index internal executable files", () => {
+    for (const contentType of [
+      frameV2ContentType,
+      sandboxFunctionContentType,
+    ] as const) {
+      expect(
+        isFileTypeUpsertableForUseCase({
+          contentType,
+          useCase: "project_context",
+        })
+      ).toBe(false);
+    }
   });
 
   it("indexes plain-text files for non-conversation use cases", () => {

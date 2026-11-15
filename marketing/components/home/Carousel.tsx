@@ -1,10 +1,10 @@
-import { classNames } from "@marketing/lib/utils";
 import type { LegacyRegularButtonProps } from "@uday-tt/sparkle";
 import {
   LegacyButton as Button,
   ChevronLeft,
   ChevronRight,
 } from "@uday-tt/sparkle";
+import { classNames } from "@marketing/lib/utils";
 import type { UseEmblaCarouselType } from "embla-carousel-react";
 import useEmblaCarousel from "embla-carousel-react";
 import * as React from "react";
@@ -220,6 +220,7 @@ const CarouselPrevious = React.forwardRef<
 
   return (
     <Button
+      tooltip="Previous slide"
       ref={ref}
       variant={variant}
       size={size}
@@ -241,6 +242,7 @@ const CarouselNext = React.forwardRef<
 
   return (
     <Button
+      tooltip="Next slide"
       ref={ref}
       variant={variant}
       size={size}

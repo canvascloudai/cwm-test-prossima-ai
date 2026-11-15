@@ -1,23 +1,25 @@
 import type { Authenticator } from "@app/lib/auth";
+import type { ActivationPodKind } from "@app/lib/models/activation/activation_pod";
 import { ActivationPodModel } from "@app/lib/models/activation/activation_pod";
 import { BaseResource } from "@app/lib/resources/base_resource";
 import type { SpaceResource } from "@app/lib/resources/space_resource";
+import { ProjectMetadataModel } from "@app/lib/resources/storage/models/project_metadata";
 import type { ReadonlyAttributesType } from "@app/lib/resources/storage/types";
+import type { ModelStaticWorkspaceAware } from "@app/lib/resources/storage/wrappers/workspace_models";
 import { makeSId } from "@app/lib/resources/string_ids";
-import type { TriggerResource } from "@app/lib/resources/trigger_resource";
 import type { UserResource } from "@app/lib/resources/user_resource";
 import type { ModelId } from "@app/types/shared/model_id";
 import type { Result } from "@app/types/shared/result";
 import { Err, Ok } from "@app/types/shared/result";
 import { normalizeError } from "@app/types/shared/utils/error_utils";
 import type { Attributes, ModelStatic, Transaction } from "sequelize";
+import { col, fn } from "sequelize";
 
-// eslint-disable-next-line @typescript-eslint/no-unsafe-declaration-merging
 export interface ActivationPodResource
   extends ReadonlyAttributesType<ActivationPodModel> {}
-// eslint-disable-next-line @typescript-eslint/no-unsafe-declaration-merging
 export class ActivationPodResource extends BaseResource<ActivationPodModel> {
-  static model: ModelStatic<ActivationPodModel> = ActivationPodModel;
+  static model: ModelStaticWorkspaceAware<ActivationPodModel> =
+    ActivationPodModel;
 
   constructor(
     _: ModelStatic<ActivationPodModel>,
@@ -49,30 +51,103 @@ export class ActivationPodResource extends BaseResource<ActivationPodModel> {
     {
       pod,
       user,
-      trigger,
+      kind = "learning",
     }: {
       pod: SpaceResource;
       user: UserResource;
-      trigger?: TriggerResource | null;
+      kind?: ActivationPodKind;
     }
   ): Promise<ActivationPodResource> {
     const model = await this.model.create({
       workspaceId: auth.getNonNullableWorkspace().id,
       spaceId: pod.id,
       userId: user.id,
-      triggerId: trigger?.id ?? null,
+      kind,
     });
 
     return new this(this.model, model.get());
   }
 
-  // Fetches the ActivationPod for a given Pod, if one exists.
+  // An Activation Pod must be a non-archived Pod
+  private static get unarchivedQuery() {
+    return {
+      include: [
+        {
+          model: ProjectMetadataModel,
+          as: "projectMetadata",
+          attributes: [],
+          required: true,
+          where: { archivedAt: null },
+        },
+      ],
+    };
+  }
+
+  // Fetches the ActivationPod for a given Pod, if one exists and is not archived.
   static async fetchBySpace(
     auth: Authenticator,
     pod: SpaceResource
   ): Promise<ActivationPodResource | null> {
     const [activationPod] = await this.fetchBySpaceModelIds(auth, [pod.id]);
     return activationPod ?? null;
+  }
+
+  // Cleanup paths still need the canonical row after a Pod was archived or
+  // its metadata was removed.
+  static async fetchBySpaceIncludingArchived(
+    auth: Authenticator,
+    pod: SpaceResource
+  ): Promise<ActivationPodResource | null> {
+    const activationPod = await this.model.findOne({
+      where: {
+        workspaceId: auth.getNonNullableWorkspace().id,
+        spaceId: pod.id,
+      },
+    });
+
+    return activationPod ? new this(this.model, activationPod.get()) : null;
+  }
+
+  // The calling user's Activation Pods, newest first. Archived pods are omitted.
+  static async listByUser(
+    auth: Authenticator
+  ): Promise<ActivationPodResource[]> {
+    const user = auth.getNonNullableUser();
+    const activationPods = await this.model.findAll({
+      where: {
+        workspaceId: auth.getNonNullableWorkspace().id,
+        userId: user.id,
+      },
+      include: this.unarchivedQuery.include,
+      order: [["createdAt", "DESC"]],
+    });
+
+    return activationPods.map((pod) => new this(this.model, pod.get()));
+  }
+
+  // Fetches the calling user's most recent live Activation Pod.
+  static async fetchByUser(
+    auth: Authenticator
+  ): Promise<ActivationPodResource | null> {
+    const [activationPod] = await this.listByUser(auth);
+    return activationPod ?? null;
+  }
+
+  static async fetchByModelIds(
+    auth: Authenticator,
+    activationPodModelIds: ModelId[]
+  ): Promise<ActivationPodResource[]> {
+    if (activationPodModelIds.length === 0) {
+      return [];
+    }
+    const activationPods = await this.model.findAll({
+      where: {
+        workspaceId: auth.getNonNullableWorkspace().id,
+        id: activationPodModelIds,
+      },
+      include: this.unarchivedQuery.include,
+    });
+    return activationPods.map((pod) => new this(this.model, pod.get()));
   }
 
   // Batch variant of fetchBySpace, avoiding one query per pod (e.g. when the
@@ -90,25 +165,49 @@ export class ActivationPodResource extends BaseResource<ActivationPodModel> {
         workspaceId: auth.getNonNullableWorkspace().id,
         spaceId: spaceModelIds,
       },
+      include: this.unarchivedQuery.include,
     });
 
     return activationPods.map((pod) => new this(this.model, pod.get()));
   }
 
-  // Lists every ActivationPod in the calling workspace.
+  // Lists live Activation Pods in the calling workspace. Pass `kind` to
+  // restrict to Learning Spaces or Goal Pods.
   static async listForWorkspace(
-    auth: Authenticator
+    auth: Authenticator,
+    { kind }: { kind?: ActivationPodKind } = {}
   ): Promise<ActivationPodResource[]> {
     const activationPods = await this.model.findAll({
-      where: { workspaceId: auth.getNonNullableWorkspace().id },
+      where: {
+        workspaceId: auth.getNonNullableWorkspace().id,
+        ...(kind ? { kind } : {}),
+      },
+      include: this.unarchivedQuery.include,
     });
 
     return activationPods.map((pod) => new this(this.model, pod.get()));
   }
 
-  // Sets the Pod's activation trigger once it has been provisioned.
-  async setTrigger(trigger: TriggerResource): Promise<void> {
-    await this.update({ triggerId: trigger.id });
+  // Cross-tenant scan for the nightly activation-schedule reconcile job: the
+  // distinct workspaces that currently have at least one Activation Pod
+  // (row existence is the "live" signal; provisioning deletes the row when a
+  // pod is torn down), i.e. the workspaces that should have a running
+  // schedule.
+  static async listWorkspaceModelIdsWithActivationPods(): Promise<ModelId[]> {
+    const rows = await this.model.findAll({
+      attributes: [
+        [fn("DISTINCT", col(`${this.model.name}.workspaceId`)), "workspaceId"],
+      ],
+      include: this.unarchivedQuery.include,
+      raw: true,
+      // WORKSPACE_ISOLATION_BYPASS: nightly reconcile scan across all workspaces
+      // to find which ones have a live activation pod (see
+      // front/temporal/activation_scheduler/client.ts).
+      // oxlint-disable-next-line uday/noUnverifiedWorkspaceBypass -- WORKSPACE_ISOLATION_BYPASS verified
+      dangerouslyBypassWorkspaceIsolationSecurity: true,
+    });
+
+    return rows.map((row) => row.workspaceId);
   }
 
   async delete(

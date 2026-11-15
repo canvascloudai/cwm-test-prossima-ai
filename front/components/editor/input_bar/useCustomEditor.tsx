@@ -6,23 +6,29 @@ import {
   InputBarSlashSuggestionExtension,
   inputBarSlashSuggestionPluginKey,
 } from "@app/components/editor/extensions/input_bar/InputBarSlashSuggestionExtension";
-import type { InputBarSlashCommand } from "@app/components/editor/extensions/input_bar/InputBarSlashSuggestionTypes";
+import type {
+  InputBarSlashCommand,
+  InputBarSlashMenuMode,
+} from "@app/components/editor/extensions/input_bar/InputBarSlashSuggestionTypes";
 import { KeyboardShortcutsExtension } from "@app/components/editor/extensions/input_bar/KeyboardShortcutsExtension";
 import { PastedAttachmentExtension } from "@app/components/editor/extensions/input_bar/PastedAttachmentExtension";
 import { SkillNode } from "@app/components/editor/extensions/input_bar/SkillNode";
 import { URLDetectionExtension } from "@app/components/editor/extensions/input_bar/URLDetectionExtension";
 import { URLStorageExtension } from "@app/components/editor/extensions/input_bar/URLStorageExtension";
+import { LinkExtension } from "@app/components/editor/extensions/LinkExtension";
 import { MentionExtension } from "@app/components/editor/extensions/MentionExtension";
 import type { SlashCommand } from "@app/components/editor/extensions/shared/slash_suggestion/SlashCommandDropdown";
+import { KnowledgeNodeWithView } from "@app/components/editor/extensions/skill_builder/KnowledgeNodeWithView";
+import { ToolNodeWithView } from "@app/components/editor/extensions/skill_builder/ToolNodeWithView";
 import { VoicePartialNode } from "@app/components/editor/extensions/VoicePartialExtension";
 import { BlockquoteExtension } from "@app/components/editor/input_bar/BlockquoteExtension";
 import { cleanupPastedHTML } from "@app/components/editor/input_bar/cleanupPastedHTML";
 import { emojiPluginKey } from "@app/components/editor/input_bar/emojiSuggestion";
-import { LinkExtension } from "@app/components/editor/input_bar/LinkExtension";
 import {
   createMentionSuggestion,
   mentionPluginKey,
 } from "@app/components/editor/input_bar/mentionSuggestion";
+import type { Selection } from "@app/components/model_picker/modelPickerUtils";
 import type { NodeCandidate, UrlCandidate } from "@app/lib/connectors";
 import { isSubmitMessageKey } from "@app/lib/keymaps";
 import { extractFromEditorJSON } from "@app/lib/mentions/format";
@@ -31,17 +37,22 @@ import { isMobile } from "@app/lib/utils";
 import type { RichMention } from "@app/types/assistant/mentions";
 import type { DataSourceViewContentNode } from "@app/types/data_source_view";
 import type { WorkspaceType } from "@app/types/user";
+import type { MessageDescriptor } from "@lingui/core";
+import { useLingui } from "@lingui/react/macro";
 import { Placeholder } from "@tiptap/extensions";
 import { Markdown } from "@tiptap/markdown";
 import type { Editor } from "@tiptap/react";
 import { useEditor } from "@tiptap/react";
 import { StarterKit } from "@tiptap/starter-kit";
 import { markdownStyles } from "@uday-tt/sparkle";
-import { useEffect, useMemo, useRef } from "react";
+import { useReducedMotion } from "framer-motion";
+import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 
 const DEFAULT_LONG_TEXT_PASTE_CHARS_THRESHOLD = 16000;
 const SUBMIT_COOLDOWN_MS = 750;
-const INPUT_BAR_DEFAULT_PLACEHOLDER = "Get work done";
+// Matches the sidebar conversation title TypingAnimation cadence.
+export const TYPING_INTERVAL_MS = 32;
+export const TYPING_MAX_DURATION_MS = 700;
 
 function isLongTextPaste(text: string, maxCharThreshold?: number) {
   const maxChars = maxCharThreshold ?? DEFAULT_LONG_TEXT_PASTE_CHARS_THRESHOLD;
@@ -59,6 +70,17 @@ const useEditorService = (editor: Editor | null, isMobileViewport: boolean) => {
       // Append text at the end of the document (always at the end, regardless of cursor position).
       appendText: (text: string) => {
         editor?.chain().focus("end").insertContent(text).run();
+      },
+      appendTextPreservingSelection: (text: string) => {
+        if (!editor) {
+          return;
+        }
+        editor
+          .chain()
+          .insertContentAt(editor.state.doc.content.size - 1, text, {
+            updateSelection: false,
+          })
+          .run();
       },
       // Insert or update the animated voicePartial node at the end of the document.
       // Called on each partial transcript while voice recording is active.
@@ -249,15 +271,21 @@ const useEditorService = (editor: Editor | null, isMobileViewport: boolean) => {
             markdown: "",
             mentions: [],
             skills: [],
+            tools: [],
+            knowledge: [],
           };
         }
 
-        const { mentions, skills } = extractFromEditorJSON(editor?.getJSON());
+        const { mentions, skills, tools, knowledge } = extractFromEditorJSON(
+          editor?.getJSON()
+        );
 
         return {
           markdown: editor.getMarkdown(),
           mentions,
           skills,
+          tools,
+          knowledge,
         };
       },
 
@@ -320,6 +348,11 @@ export interface CustomEditorProps {
   onInlineText?: (fileId: string, textContent: string) => void;
   // When true, agent suggestions are fully disabled (e.g. edit mode).
   disableAgentMentions?: boolean;
+  // When true, agent mention nodes are stripped from the document (converted
+  // back to plain text). Combined with disableAgentMentions, this locks the
+  // editor to a single agent. Do not set in edit mode, where the original
+  // message's agent mentions must be preserved.
+  stripAgentMentions?: boolean;
   onFirstAgentMentionPasteRef?: React.RefObject<
     ((agentId: string) => void) | undefined
   >;
@@ -330,17 +363,22 @@ export interface CustomEditorProps {
     onSelectRef: React.RefObject<((item: SlashCommand) => void) | undefined>;
     onDetailsRef?: React.RefObject<((item: SlashCommand) => void) | undefined>;
     onSkillDetails?: (skillId: string) => void;
-    selectedMCPServerViewIdsRef: React.RefObject<Set<string>>;
+    onToolDetailsById?: (mcpServerViewId: string) => void;
     slashCommandsRef: React.RefObject<InputBarSlashCommand[]>;
     includeAttachKnowledgeRef: React.RefObject<boolean>;
-    attachedNodesRef: React.RefObject<DataSourceViewContentNode[]>;
+    includePickModelRef: React.RefObject<boolean>;
+    includeSelectSpacesRef: React.RefObject<boolean>;
+    onModelSelectRef: React.RefObject<
+      ((selection: Selection) => void) | undefined
+    >;
     onNodeSelectRef: React.RefObject<
       ((node: DataSourceViewContentNode) => void) | undefined
     >;
+    slashMenuModeRef: React.RefObject<InputBarSlashMenuMode | null>;
     spaceIdRef: React.RefObject<string | null | undefined>;
   };
-  // Override the default editor placeholder (e.g. to show a blocked-state reason).
-  placeholderOverride?: string | null;
+  // Shown while the editor is empty (e.g. a hint).
+  placeholder?: string;
   onSuggestionActiveChangeRef?: React.RefObject<
     ((active: boolean) => void) | undefined
   >;
@@ -352,19 +390,22 @@ export const buildEditorExtensions = ({
   spaceId,
   disableUserMentions,
   disableAgentMentions,
+  stripAgentMentions,
   onInlineText,
   onUrlDetected,
   onAgentSelect,
   onFirstAgentMentionPasteRef,
   slashSuggestion,
-  placeholderOverride,
+  placeholderRef,
   onSuggestionActiveChangeRef,
+  t,
 }: {
   owner: WorkspaceType;
   conversationId?: string | null;
   spaceId?: string;
   disableUserMentions?: boolean;
   disableAgentMentions?: boolean;
+  stripAgentMentions?: boolean;
   onInlineText?: (fileId: string, textContent: string) => void;
   onUrlDetected?: (candidate: UrlCandidate | NodeCandidate | null) => void;
   onAgentSelect?: (mention: RichMention) => void;
@@ -372,8 +413,9 @@ export const buildEditorExtensions = ({
     ((agentId: string) => void) | undefined
   >;
   slashSuggestion?: CustomEditorProps["slashSuggestion"];
-  placeholderOverride?: string | null;
+  placeholderRef?: React.RefObject<string>;
   onSuggestionActiveChangeRef?: CustomEditorProps["onSuggestionActiveChangeRef"];
+  t: (descriptor: MessageDescriptor) => string;
 }) => {
   const notifySuggestionActiveChange = (active: boolean) => {
     onSuggestionActiveChangeRef?.current?.(active);
@@ -440,6 +482,7 @@ export const buildEditorExtensions = ({
     MentionExtension.configure({
       owner,
       onFirstAgentMentionPasteRef,
+      stripAgentMentions,
       HTMLAttributes: {
         class:
           "min-w-0 px-0 py-0 border-none outline-hidden focus:outline-hidden focus:border-none ring-0 focus:ring-0 text-highlight-500 font-semibold",
@@ -459,6 +502,10 @@ export const buildEditorExtensions = ({
     SkillNode.configure({
       onSkillDetails: slashSuggestion?.onSkillDetails,
     }),
+    ToolNodeWithView.configure({
+      onToolDetailsById: slashSuggestion?.onToolDetailsById,
+    }),
+    KnowledgeNodeWithView,
     VoicePartialNode,
     createEmojiExtension({ onActiveChange: notifySuggestionActiveChange }),
     Placeholder.configure({
@@ -466,10 +513,10 @@ export const buildEditorExtensions = ({
         if (node.type.name !== "paragraph") {
           return "";
         }
-        return placeholderOverride ?? INPUT_BAR_DEFAULT_PLACEHOLDER;
+        return placeholderRef?.current ?? "";
       },
       emptyNodeClass:
-        "first:before:text-muted-foreground first:before:content-[attr(data-placeholder)] first:before:pointer-events-none first:before:absolute",
+        "first:before:text-faint dark:first:before:text-stone-400 first:before:content-[attr(data-placeholder)] first:before:pointer-events-none first:before:absolute",
     }),
     PastedAttachmentExtension.configure({
       onInlineText,
@@ -481,17 +528,21 @@ export const buildEditorExtensions = ({
   if (slashSuggestion) {
     extensions.push(
       InputBarSlashSuggestionExtension.configure({
-        attachedNodesRef: slashSuggestion.attachedNodesRef,
         owner,
         conversationIdRef: slashSuggestion.conversationIdRef,
         enabledRef: slashSuggestion.enabledRef,
         onSelectRef: slashSuggestion.onSelectRef,
         onDetailsRef: slashSuggestion.onDetailsRef,
+        onModelSelectRef: slashSuggestion.onModelSelectRef,
         onNodeSelectRef: slashSuggestion.onNodeSelectRef,
         onActiveChangeRef: onSuggestionActiveChangeRef,
         slashCommandsRef: slashSuggestion.slashCommandsRef,
         includeAttachKnowledgeRef: slashSuggestion.includeAttachKnowledgeRef,
+        includePickModelRef: slashSuggestion.includePickModelRef,
+        includeSelectSpacesRef: slashSuggestion.includeSelectSpacesRef,
+        slashMenuModeRef: slashSuggestion.slashMenuModeRef,
         spaceIdRef: slashSuggestion.spaceIdRef,
+        t,
       })
     );
   }
@@ -520,11 +571,17 @@ const useCustomEditor = ({
   longTextPasteCharsThreshold,
   onInlineText,
   disableAgentMentions,
+  stripAgentMentions,
   onFirstAgentMentionPasteRef,
   slashSuggestion,
-  placeholderOverride,
+  placeholder,
   onSuggestionActiveChangeRef,
 }: CustomEditorProps) => {
+  const { t } = useLingui();
+  const shouldReduceMotion = useReducedMotion();
+  // Read through a ref so placeholder changes don't rebuild the editor.
+  const placeholderRef = useRef(placeholder ?? "");
+
   const editor = useEditor(
     {
       autofocus: disableAutoFocus ? false : "end",
@@ -534,13 +591,15 @@ const useCustomEditor = ({
         spaceId,
         disableUserMentions,
         disableAgentMentions,
+        stripAgentMentions,
         onInlineText,
         onUrlDetected,
         onAgentSelect,
         onFirstAgentMentionPasteRef,
         slashSuggestion,
-        placeholderOverride,
+        placeholderRef,
         onSuggestionActiveChangeRef,
+        t,
       }),
       shouldRerenderOnTransaction: true, // necessary to update the editor state (and so the toolbar icons "activation") in real time
       editorProps: {
@@ -568,9 +627,53 @@ const useCustomEditor = ({
       immediatelyRender: false,
     },
     // Important to watch for conversationId changes to reset the editor state when switching conversations.
-    // placeholderOverride is included so the placeholder text updates when the blocked-state reason changes.
-    [conversationId, placeholderOverride]
+    [conversationId]
   );
+
+  // Type the placeholder from left to right, like the sidebar conversation
+  // titles, when it changes or a new editor shows it.
+  // The Placeholder extension only re-reads placeholderRef on a state update,
+  // so dispatch an empty transaction for each change. A layout effect, so a new
+  // editor never paints its full placeholder before typing starts.
+  useLayoutEffect(() => {
+    const target = placeholder ?? "";
+    if (!editor || editor.isDestroyed) {
+      return;
+    }
+
+    const setPlaceholder = (text: string) => {
+      placeholderRef.current = text;
+      editor.view.dispatch(editor.state.tr);
+    };
+
+    // Only type a visible placeholder: the editor is on the page and empty.
+    // This skips the hidden editors of user messages.
+    if (shouldReduceMotion || !editor.view.dom.isConnected || !editor.isEmpty) {
+      if (placeholderRef.current !== target) {
+        setPlaceholder(target);
+      }
+      return;
+    }
+
+    // Type several characters per tick on long placeholders so typing never
+    // exceeds TYPING_MAX_DURATION_MS.
+    const charsPerTick = Math.ceil(
+      (target.length * TYPING_INTERVAL_MS) / TYPING_MAX_DURATION_MS
+    );
+    let length = charsPerTick;
+    setPlaceholder(target.substring(0, length));
+
+    const typingEffect = setInterval(() => {
+      if (editor.isDestroyed || length >= target.length) {
+        clearInterval(typingEffect);
+        return;
+      }
+      length += charsPerTick;
+      setPlaceholder(target.substring(0, length));
+    }, TYPING_INTERVAL_MS);
+
+    return () => clearInterval(typingEffect);
+  }, [editor, placeholder, shouldReduceMotion]);
 
   const isMobileViewport = useIsMobile();
   const editorService = useEditorService(editor, isMobileViewport);
@@ -582,7 +685,9 @@ const useCustomEditor = ({
       return;
     }
     editor.setOptions({
+      // Since TipTap 3.31.4, editorProps without attributes reset the editor's class.
       editorProps: {
+        ...editor.options.editorProps,
         handleKeyDown: (view, event) => {
           const submitMessageKey = localStorage.getItem("submitMessageKey");
           const isCmdEnterForSubmission =

@@ -1,5 +1,6 @@
 import { POD_CONFIGURATION_URI_PATTERN } from "@app/lib/actions/mcp_internal_actions/input_schemas";
-import { Err, Ok, type Result } from "@app/types/shared/result";
+import type { Result } from "@app/types/shared/result";
+import { Err, Ok } from "@app/types/shared/result";
 
 export function makePodConfigurationURI(
   workspaceId: string,
@@ -18,7 +19,11 @@ export function parsePodConfigurationURI(
 ): Result<PodConfigInfo, Error> {
   const match = uri.match(POD_CONFIGURATION_URI_PATTERN);
   if (!match) {
-    return new Err(new Error(`Invalid URI for a pod configuration: ${uri}`));
+    return new Err(
+      new Error(
+        `Invalid URI for a pod configuration: ${uri} (expected format: pod://uday/w/<workspaceId>/pods/<podId>, where both segments are opaque IDs, never names)`
+      )
+    );
   }
 
   const [, workspaceId, podId] = match;

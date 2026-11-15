@@ -1,3 +1,4 @@
+import assert from "node:assert";
 import type { PendingToolCall } from "@app/components/assistant/conversation/types";
 import { makeInitialMessageStreamState } from "@app/components/assistant/conversation/types";
 import {
@@ -6,27 +7,25 @@ import {
   upsertPendingToolCall,
   useAgentMessageStream,
 } from "@app/hooks/useAgentMessageStream";
+import { isTerminalAgentLoopEvent } from "@app/lib/client/agent_loop_stream";
+import { LightWorkspaceFactory } from "@app/tests/utils/LightWorkspaceFactory";
 import type { AgentMCPActionWithOutputType } from "@app/types/actions";
 import type {
   InlineActivityStep,
   LightAgentMessageType,
 } from "@app/types/assistant/conversation";
-import type { LightWorkspaceType } from "@app/types/user";
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mockUseEventSource = vi.fn();
+const mockUseRegisterAgentLoopStream = vi.fn();
 const mockMutateContextUsage = vi.fn();
 const mockUseVirtuosoMethods = vi.fn();
-const mockIsAutoScrollEnabledRef = { current: true };
 
 function makeVirtuosoMethodsMock<T>(map: (updater: (message: T) => T) => T[]) {
   return {
     data: {
       map,
-      batch: (callback: () => void) => {
-        callback();
-      },
     },
   };
 }
@@ -34,6 +33,14 @@ function makeVirtuosoMethodsMock<T>(map: (updater: (message: T) => T) => T[]) {
 vi.mock("@app/hooks/useEventSource", () => ({
   useEventSource: (...args: unknown[]) => mockUseEventSource(...args),
 }));
+
+vi.mock(
+  "@app/components/assistant/conversation/AgentLoopStreamContext",
+  () => ({
+    useRegisterAgentLoopStream: (...args: unknown[]) =>
+      mockUseRegisterAgentLoopStream(...args),
+  })
+);
 
 vi.mock("@app/hooks/conversations", () => ({
   useConversationContextUsage: () => ({
@@ -125,21 +132,11 @@ function makeLightAgentMessage(
   };
 }
 
-const mockOwner: LightWorkspaceType = {
-  id: 1,
-  sId: "w_test",
-  name: "Test Workspace",
-  role: "admin",
-  segmentation: null,
-  whiteListedProviders: null,
-  defaultEmbeddingProvider: null,
-  regionalModelsOnly: false,
-  sharingPolicy: "workspace_only",
-  metronomeCustomerId: null,
-};
+const mockOwner = LightWorkspaceFactory.build({ sId: "w_test" });
 
 beforeEach(() => {
   mockUseEventSource.mockReset();
+  mockUseRegisterAgentLoopStream.mockReset();
   mockMutateContextUsage.mockReset();
   mockUseVirtuosoMethods.mockReset();
 });
@@ -248,6 +245,12 @@ describe("removePendingToolCallForAction", () => {
 });
 
 describe("appendThinkingStep", () => {
+  it("ignores whitespace-only thinking steps", () => {
+    const steps: InlineActivityStep[] = [];
+
+    expect(appendThinkingStep(steps, " \n ", "thinking-1", 0)).toBe(steps);
+  });
+
   it("appends a thinking step when none exists", () => {
     const steps: InlineActivityStep[] = [];
     expect(
@@ -290,6 +293,24 @@ describe("appendThinkingStep", () => {
 });
 
 describe("useAgentMessageStream", () => {
+  it.each([
+    ["agent_message_success", true],
+    ["agent_message_gracefully_stopped", true],
+    ["agent_generation_cancelled", true],
+    ["agent_error", true],
+    ["tool_error", true],
+    ["end-of-stream", true],
+    ["generation_tokens", false],
+  ])("classifies %s as terminal: %s", (type, expected) => {
+    expect(
+      isTerminalAgentLoopEvent(JSON.stringify({ eventId: "1", data: { type } }))
+    ).toBe(expected);
+  });
+
+  it("does not treat malformed events as terminal", () => {
+    expect(isTerminalAgentLoopEvent("not json")).toBe(false);
+  });
+
   it("clears stale database content before replaying fresh-mount tokens", () => {
     let currentMessage = makeInitialMessageStreamState(makeLightAgentMessage());
     const snapshots: Array<{
@@ -329,11 +350,27 @@ describe("useAgentMessageStream", () => {
       useAgentMessageStream({
         agentMessage: currentMessage,
         conversationId: "conv_123",
-        isAutoScrollEnabledRef: mockIsAutoScrollEnabledRef,
         owner: mockOwner,
         streamId: "stream_123",
       })
     );
+
+    expect(mockUseEventSource).toHaveBeenCalledWith(
+      expect.any(Function),
+      expect.any(Function),
+      "message-msg_123",
+      expect.objectContaining({
+        isTerminalEvent: isTerminalAgentLoopEvent,
+        keepAliveOnUnmount: true,
+        replayBufferedEventsOnMount: true,
+        restartKey: "stream_123",
+      })
+    );
+    expect(mockUseRegisterAgentLoopStream).toHaveBeenCalledWith({
+      conversationId: "conv_123",
+      enabled: true,
+      streamId: "message-msg_123",
+    });
 
     act(() => {
       onEventCallback!(
@@ -396,7 +433,6 @@ describe("useAgentMessageStream", () => {
       useAgentMessageStream({
         agentMessage: currentMessage,
         conversationId: "conv_123",
-        isAutoScrollEnabledRef: mockIsAutoScrollEnabledRef,
         owner: mockOwner,
         streamId: "stream_123",
       })
@@ -517,7 +553,6 @@ describe("useAgentMessageStream", () => {
       useAgentMessageStream({
         agentMessage: currentMessage,
         conversationId: "conv_123",
-        isAutoScrollEnabledRef: mockIsAutoScrollEnabledRef,
         owner: mockOwner,
         streamId: "stream_123",
       })
@@ -614,7 +649,6 @@ describe("useAgentMessageStream", () => {
       useAgentMessageStream({
         agentMessage: currentMessage,
         conversationId: "conv_123",
-        isAutoScrollEnabledRef: mockIsAutoScrollEnabledRef,
         owner: mockOwner,
         streamId: "stream_123",
       })
@@ -714,7 +748,6 @@ describe("useAgentMessageStream", () => {
       useAgentMessageStream({
         agentMessage: currentMessage,
         conversationId: "conv_123",
-        isAutoScrollEnabledRef: mockIsAutoScrollEnabledRef,
         owner: mockOwner,
         streamId: "stream_123",
       })
@@ -863,7 +896,6 @@ describe("useAgentMessageStream", () => {
       useAgentMessageStream({
         agentMessage: currentMessage,
         conversationId: "conv_123",
-        isAutoScrollEnabledRef: mockIsAutoScrollEnabledRef,
         owner: mockOwner,
         streamId: "stream_123",
       })
@@ -1034,7 +1066,6 @@ describe("useAgentMessageStream", () => {
         useAgentMessageStream({
           agentMessage: currentMessage,
           conversationId: "conv_123",
-          isAutoScrollEnabledRef: mockIsAutoScrollEnabledRef,
           owner: mockOwner,
           streamId: "stream_123",
         })
@@ -1122,7 +1153,6 @@ describe("useAgentMessageStream", () => {
         useAgentMessageStream({
           agentMessage: currentMessage,
           conversationId: "conv_123",
-          isAutoScrollEnabledRef: mockIsAutoScrollEnabledRef,
           owner: mockOwner,
           streamId: "stream_123",
         })
@@ -1216,7 +1246,6 @@ describe("useAgentMessageStream", () => {
       useAgentMessageStream({
         agentMessage: currentMessage,
         conversationId: "conv_123",
-        isAutoScrollEnabledRef: mockIsAutoScrollEnabledRef,
         owner: mockOwner,
         streamId: "stream_123",
       })
@@ -1299,5 +1328,113 @@ describe("useAgentMessageStream", () => {
         id: "cot-0-0",
       },
     ]);
+  });
+});
+
+describe("useAgentMessageStream after a refetch made the message terminal", () => {
+  type StreamedMessage = ReturnType<typeof makeInitialMessageStreamState>;
+
+  function renderStreamingMessage() {
+    const store: { message: StreamedMessage } = {
+      message: makeInitialMessageStreamState(
+        makeLightAgentMessage({ content: null, chainOfThought: null })
+      ),
+    };
+    const stream: { emit: ((event: string) => void) | null } = { emit: null };
+
+    mockUseVirtuosoMethods.mockReturnValue(
+      makeVirtuosoMethodsMock(
+        (updater: (message: StreamedMessage) => StreamedMessage) => {
+          store.message = updater(store.message);
+          return [store.message];
+        }
+      )
+    );
+    mockUseEventSource.mockImplementation(
+      (_buildURL: unknown, callback: (event: string) => void) => {
+        stream.emit = callback;
+        return { isError: null };
+      }
+    );
+
+    renderHook(() =>
+      useAgentMessageStream({
+        agentMessage: store.message,
+        conversationId: "conv_123",
+        owner: mockOwner,
+        streamId: "stream_123",
+      })
+    );
+
+    const emitTokens = (
+      eventId: string,
+      text: string,
+      classification: "tokens" | "chain_of_thought"
+    ) => {
+      assert(stream.emit, "useEventSource callback was not registered");
+      stream.emit(
+        JSON.stringify({
+          eventId,
+          data: {
+            type: "generation_tokens",
+            created: Date.now(),
+            configurationId: "agent_123",
+            messageId: store.message.sId,
+            text,
+            classification,
+            step: 0,
+          },
+        })
+      );
+    };
+
+    const applyTerminalRefetch = () => {
+      store.message = {
+        ...store.message,
+        status: "succeeded",
+        content: "Added the October 1 update.",
+        chainOfThought: "Persisted thinking",
+      };
+    };
+
+    return { store, emitTokens, applyTerminalRefetch };
+  }
+
+  it("keeps the refetched answer when a throttled token flush fires afterwards", () => {
+    vi.useFakeTimers();
+    const { store, emitTokens, applyTerminalRefetch } =
+      renderStreamingMessage();
+
+    act(() => {
+      emitTokens("1-0", "Let me update", "chain_of_thought");
+      emitTokens("2-0", " the page.", "chain_of_thought");
+    });
+    applyTerminalRefetch();
+    act(() => {
+      vi.advanceTimersByTime(1000);
+    });
+
+    expect(store.message.status).toBe("succeeded");
+    expect(store.message.content).toBe("Added the October 1 update.");
+    expect(store.message.chainOfThought).toBe("Persisted thinking");
+  });
+
+  it("ignores token events that arrive after the refetch", () => {
+    vi.useFakeTimers();
+    const { store, emitTokens, applyTerminalRefetch } =
+      renderStreamingMessage();
+
+    act(() => {
+      emitTokens("1-0", "Let me update the page.", "chain_of_thought");
+    });
+    applyTerminalRefetch();
+    act(() => {
+      emitTokens("2-0", "Added", "tokens");
+      vi.advanceTimersByTime(1000);
+    });
+
+    expect(store.message.content).toBe("Added the October 1 update.");
+    expect(store.message.chainOfThought).toBe("Persisted thinking");
+    expect(store.message.streaming.inlineActivitySteps).toEqual([]);
   });
 });

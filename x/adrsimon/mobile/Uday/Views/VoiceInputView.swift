@@ -70,6 +70,7 @@ struct VoiceInputView: View {
 
     private var statusText: String {
         if let error = speech.error { return error }
+        if speech.isReconnecting { return "Connection lost — reconnecting…" }
         if speech.isFinalizing { return "Finishing up…" }
         if speech.isRecording { return "Listening…" }
         return viewModel.messageText.isEmpty ? "Tap to speak" : "Paused — send or keep recording"
@@ -83,7 +84,7 @@ struct VoiceInputView: View {
                 icon: .arrowDown,
                 tint: Color.udayForeground,
                 fill: Color.primary100,
-                enabled: !isBusy
+                enabled: !isBusy || speech.isReconnecting
             ) { viewModel.exitVoiceInput() }
 
             Spacer()
@@ -119,7 +120,7 @@ struct VoiceInputView: View {
                         .fill(.white)
                         .frame(width: 26, height: 26)
                 } else {
-                    SparkleIcon.mic.image
+                    SparkleIcon.microphone01.image
                         .resizable()
                         .scaledToFit()
                         .frame(width: 30, height: 30)
@@ -169,7 +170,7 @@ private struct VoiceFloodBackground: View {
             ZStack {
                 Color.udayBackground
                 blob(
-                    Color.blue200,
+                    Color.highlight200,
                     cx: 0.22,
                     cy: 0.28,
                     size: 0.9,
@@ -178,7 +179,7 @@ private struct VoiceFloodBackground: View {
                     sway: drift ? 18 : -18
                 )
                 blob(
-                    Color.blue100,
+                    Color.highlight100,
                     cx: 0.82,
                     cy: 0.42,
                     size: 1.0,

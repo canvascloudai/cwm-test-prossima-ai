@@ -1,12 +1,12 @@
-import {
-  CHART_HEIGHT,
-  COST_PALETTE,
-} from "@app/components/agent_builder/observability/constants";
+import { COST_PALETTE } from "@app/components/agent_builder/observability/constants";
 import { ChartContainer } from "@app/components/charts/ChartContainer";
 import type { LegendItem } from "@app/components/charts/ChartLegend";
 import { ChartTooltipCard } from "@app/components/charts/ChartTooltip";
+import { CHART_HEIGHT, CHART_MARGIN } from "@app/components/charts/constants";
 import { ConsumptionProgressBarWithNumbers } from "@app/components/pages/workspace/developers/ConsumptionProgressBar";
 import { formatCredits, formatCreditsCompact } from "@app/lib/client/credits";
+import { getActiveLocale } from "@app/lib/i18n/active_locale";
+import { formatDate } from "@app/lib/i18n/format";
 import type { ReinforcementBillingUnit } from "@app/lib/reinforcement/enforcement";
 import {
   useReinforcementBillingUnit,
@@ -76,10 +76,14 @@ function SpendTooltip(
     return null;
   }
 
-  const date = new Date(data.timestamp).toLocaleDateString("en-US", {
-    month: "short",
-    day: "numeric",
-  });
+  const date = formatDate(
+    new Date(data.timestamp),
+    {
+      month: "short",
+      day: "numeric",
+    },
+    getActiveLocale()
+  );
 
   const rows: { label: string; value: string; colorClassName: string }[] = [];
 
@@ -290,10 +294,7 @@ function SelfImprovingSpendChart({
         </DropdownMenu>
       }
     >
-      <ChartComponent
-        data={chartData}
-        margin={{ top: 10, right: 30, left: 10, bottom: 20 }}
-      >
+      <ChartComponent data={chartData} margin={CHART_MARGIN}>
         <CartesianGrid vertical={false} className="stroke-border" />
         <XAxis
           dataKey="timestamp"
@@ -304,10 +305,14 @@ function SelfImprovingSpendChart({
           tickMargin={8}
           minTickGap={8}
           tickFormatter={(value) =>
-            new Date(value).toLocaleDateString("en-US", {
-              month: "short",
-              day: "numeric",
-            })
+            formatDate(
+              new Date(value),
+              {
+                month: "short",
+                day: "numeric",
+              },
+              getActiveLocale()
+            )
           }
         />
         <YAxis

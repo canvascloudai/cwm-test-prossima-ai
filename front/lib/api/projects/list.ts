@@ -1,19 +1,22 @@
 import type { Authenticator } from "@app/lib/auth";
 import { ProjectMetadataResource } from "@app/lib/resources/project_metadata_resource";
 import { SpaceResource } from "@app/lib/resources/space_resource";
+import { UserProjectPreferencesResource } from "@app/lib/resources/user_project_preferences_resource";
 import { removeDiacritics } from "@app/lib/utils";
 import logger from "@app/logger/logger";
 import type { SearchProjectsResponseBody } from "@app/types/api/projects/list";
-import type { PodType, SpaceType } from "@app/types/space";
+import type { Result } from "@app/types/shared/result";
+import { Err, Ok } from "@app/types/shared/result";
+import type { EnrichedSpaceType, PodType } from "@app/types/space";
 
-export type ListPodsAccess = "member" | "open";
+type ListPodsAccess = "member" | "open";
 
-export type ListPodsPagination = {
+type ListPodsPagination = {
   limit: number;
   pageOffset: number;
 };
 
-export type ListPodsForScopeResult = {
+type ListPodsForScopeResult = {
   pods: SpaceResource[];
   total: number;
   hasMore: boolean;
@@ -65,6 +68,10 @@ export async function searchReadablePods(
     projectSpaces
   );
   const metadataMap = new Map(projectsWithMetadata.map((p) => [p.sId, p]));
+  const starredSpaceModelIds =
+    await UserProjectPreferencesResource.fetchStarred(auth, {
+      spaceIds: projectSpaces.map((space) => space.id),
+    });
 
   const results = [];
   for (const space of projectSpaces) {
@@ -73,7 +80,11 @@ export async function searchReadablePods(
       logger.warn({ spaceId: space.sId }, "Missing metadata for project");
       continue;
     }
-    results.push({ ...metadata, isMember: space.isMember(auth) });
+    results.push({
+      ...metadata,
+      isMember: space.isMember(auth),
+      isStarred: starredSpaceModelIds.has(space.id),
+    });
   }
 
   return {
@@ -142,9 +153,14 @@ export async function listPodsForScope(
     );
     const metadataMap = new Map(metadatas.map((m) => [m.spaceId, m]));
 
+    const openIds = await SpaceResource.listOpenSpaceModelIds(
+      auth,
+      page.spaces
+    );
+
     for (const space of page.spaces) {
       if (
-        space.isOpen() &&
+        openIds.has(space.id) &&
         metadataMap.get(space.id)?.archivedAt === null &&
         podNameMatches(q, space.name)
       ) {
@@ -176,7 +192,7 @@ export async function listNonArchivedMemberSpacesWithMetadata(
   nonArchivedSpaces: SpaceResource[];
   metadataMap: Map<number, ProjectMetadataResource>;
 }> {
-  const memberSpaces = await SpaceResource.listWorkspaceSpacesAsMember(auth);
+  const memberSpaces = await SpaceResource.listWorkspacePodsAsMember(auth);
   const metadatas = await ProjectMetadataResource.fetchBySpaceModelIds(
     auth,
     memberSpaces.map((s) => s.id)
@@ -208,16 +224,50 @@ export async function enrichProjectsWithMetadata(
     metadatas.map((m) => [m.spaceId, m])
   );
 
-  return spaces.map((space) => ({
-    ...space.toJSON(),
+  const enrichedSpaces = await SpaceResource.enrichSpacesWithAccess(
+    auth,
+    spaces
+  );
+
+  return spaces.map((space, i) => ({
+    ...enrichedSpaces[i],
     description: metadataMap.get(space.id)?.description ?? null,
     isMember: space.isMember(auth),
-    isEditor: space.canAdministrate(auth),
+    isEditor: auth.can("admin", space),
     archivedAt: metadataMap.get(space.id)?.archivedAt?.getTime() ?? null,
   }));
 }
 
-export type ProjectWithAdminMetadata = SpaceType & {
+/**
+ * Every non-archived project space in the workspace, regardless of the
+ * caller's Pod membership. Computer-admin surfaces only (central Computer
+ * admin page and its bulk sandbox reads) — membership is not consulted, so
+ * `admin:security` is enforced here rather than trusted from the caller. Pods
+ * with a missing metadata row are treated as invalid and excluded.
+ */
+export async function listNonArchivedProjectSpacesAsSecurityAdmin(
+  auth: Authenticator
+): Promise<Result<SpaceResource[], Error>> {
+  if (!auth.hasWorkspacePermission("admin", "security")) {
+    return new Err(
+      new Error("Only users with admin:security can list all Pods.")
+    );
+  }
+
+  const projectSpaces = await SpaceResource.listProjectSpaces(auth);
+
+  const metadatas = await ProjectMetadataResource.fetchBySpaceModelIds(
+    auth,
+    projectSpaces.map((s) => s.id)
+  );
+  const metadataMap = new Map(metadatas.map((m) => [m.spaceId, m]));
+
+  return new Ok(
+    projectSpaces.filter((s) => metadataMap.get(s.id)?.archivedAt === null)
+  );
+}
+
+export type ProjectWithAdminMetadata = EnrichedSpaceType & {
   description: string | null;
   archivedAt: number | null;
   todoGenerationEnabled: boolean;
@@ -239,13 +289,19 @@ export async function listAllProjectsWithAdminMetadata(
   );
   const metadataMap = new Map(metadatas.map((m) => [m.spaceId, m]));
 
-  return projectSpaces.map((space) => {
+  const enrichedSpaces = await SpaceResource.enrichSpacesWithAccess(
+    auth,
+    projectSpaces
+  );
+
+  return projectSpaces.map((space, i) => {
     const metadata = metadataMap.get(space.id);
     return {
-      ...space.toJSON(),
+      ...enrichedSpaces[i],
       description: metadata?.description ?? null,
       archivedAt: metadata?.archivedAt?.getTime() ?? null,
-      todoGenerationEnabled: metadata?.todoGenerationEnabled ?? false,
+      // Automated task generation removed; keep field hardcoded for API compat.
+      todoGenerationEnabled: false,
     };
   });
 }

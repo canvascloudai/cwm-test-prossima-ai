@@ -1,21 +1,26 @@
+import { PokeCellDropdown } from "@app/components/poke/PokeCellDropdown";
 import {
   PokeFavoriteButton,
   PokeFavoritesCommandGroups,
 } from "@app/components/poke/PokeFavorites";
-import { PokeRegionDropdown } from "@app/components/poke/PokeRegionDropdown";
+import { PokeThemeSelector } from "@app/components/poke/PokeThemeSelector";
 import {
   PokeCommandDialog,
+  PokeCommandGroup,
   PokeCommandInput,
   PokeCommandItem,
   PokeCommandList,
 } from "@app/components/poke/shadcn/ui/command";
-import { useRegionContext } from "@app/lib/auth/RegionContext";
-import { getRegionChipColor, getRegionDisplay } from "@app/lib/poke/regions";
-import { usePokeRegion } from "@app/lib/swr/poke";
+import type { PluginListItem } from "@app/lib/api/poke/types";
+import { useCellContext } from "@app/lib/auth/CellContext";
+import { compareStrings } from "@app/lib/i18n/format";
+import { getCellChipColor, getCellDisplay } from "@app/lib/poke/cells";
 import { classNames } from "@app/lib/utils";
-import { usePokeSearchAllRegions } from "@app/poke/swr/search";
+import { useCurrentPagePlugins } from "@app/poke/swr/currentPagePlugins";
+import { usePokeFavorites } from "@app/poke/swr/favorites";
+import { usePokeSearchAllCells } from "@app/poke/swr/search";
+import type { CellInfo } from "@app/types/cell";
 import type { PokeItemBase } from "@app/types/poke";
-import type { RegionType } from "@app/types/region";
 import { isDevelopment } from "@app/types/shared/env";
 import {
   Button,
@@ -25,13 +30,26 @@ import {
   Logo,
 } from "@uday-tt/sparkle";
 import type { ComponentProps } from "react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 
 const MIN_SEARCH_CHARACTERS = 2;
+const DEFAULT_VISIBLE_PLUGINS = 5;
+const PRIORITY_PLUGIN_IDS = [
+  "toggle-feature-flag",
+  "invite-user",
+  "upgrade-free-plan",
+  "batch-update-members",
+  "upgrade-enterprise-plan",
+];
+
+function getPluginPriority(plugin: PluginListItem): number {
+  const index = PRIORITY_PLUGIN_IDS.indexOf(plugin.id);
+  return index === -1 ? PRIORITY_PLUGIN_IDS.length : index;
+}
 
 interface PokeNavbarProps {
-  regionUrls?: Record<RegionType, string>;
-  showRegionPicker?: boolean;
+  cells?: CellInfo[];
+  showCellPicker?: boolean;
 }
 
 function getPokeItemChipColor(
@@ -47,13 +65,21 @@ function getPokeItemChipColor(
     case "Connector":
       return "success";
     case "Frame":
+    case "File":
       return "highlight";
+    case "Space":
+    case "Group":
+      return "info";
+    case "Skill":
+    case "Webhook Source":
+      return "warning";
     default:
       return "primary";
   }
 }
 
-function PokeNavbar({ regionUrls, showRegionPicker = false }: PokeNavbarProps) {
+function PokeNavbar({ showCellPicker = false }: PokeNavbarProps) {
+  const { cells } = useCellContext();
   return (
     <nav
       className={classNames(
@@ -70,6 +96,11 @@ function PokeNavbar({ regionUrls, showRegionPicker = false }: PokeNavbarProps) {
           <Button href="/poke/coupons" variant="ghost" label="Coupons" />
           <Button href="/poke/templates" variant="ghost" label="Templates" />
           <Button href="/poke/plugins" variant="ghost" label="Plugins" />
+          <Button
+            href="/poke/feature-flags"
+            variant="ghost"
+            label="Feature Flags"
+          />
           <Button href="/poke/kill" variant="ghost" label="Kill Switches" />
           <Button href="/poke/cache" variant="ghost" label="Cache" />
           <Button href="/poke/pokefy" variant="ghost" label="Pokefy URL" />
@@ -86,8 +117,9 @@ function PokeNavbar({ regionUrls, showRegionPicker = false }: PokeNavbarProps) {
         </div>
       </div>
       <div className="items-right flex items-center gap-4">
+        <PokeThemeSelector />
         <PokeFavoriteButton />
-        {showRegionPicker && <PokeRegionDropdown regionUrls={regionUrls} />}
+        {showCellPicker && <PokeCellDropdown cells={cells} />}
         <PokeSearchCommand />
       </div>
     </nav>
@@ -96,29 +128,27 @@ function PokeNavbar({ regionUrls, showRegionPicker = false }: PokeNavbarProps) {
 
 export default PokeNavbar;
 
-export function PokeSearchCommand() {
+function PokeSearchCommand() {
   const [open, setOpen] = useState(false);
   const [searchTerm, setSearchTerm] = useState("");
 
-  const { regionInfo, setRegionInfo } = useRegionContext();
-  const { regionData } = usePokeRegion();
-  const regionUrls = regionData?.regionUrls ?? null;
+  const { cells, cellInfo, setCellInfo } = useCellContext();
 
-  const { isError, isLoading, results } = usePokeSearchAllRegions({
+  const { isError, isLoading, results } = usePokeSearchAllCells({
     disabled: searchTerm.length < MIN_SEARCH_CHARACTERS,
     search: searchTerm,
-    regionUrls,
+    cells,
   });
 
   const handleItemClick = useCallback(
     (item: PokeItemBase) => {
-      // Switch region if the item is from a different region.
-      if (item.region && item.region !== regionInfo.name && regionUrls) {
-        setRegionInfo({ name: item.region, url: regionUrls[item.region] });
+      const targetCell = cells?.find((cell) => cell.name === item.cell);
+      if (targetCell && targetCell.name !== cellInfo.name) {
+        setCellInfo(targetCell);
       }
       setOpen(false);
     },
-    [regionInfo, setRegionInfo, regionUrls]
+    [cellInfo, setCellInfo, cells]
   );
 
   return (
@@ -131,7 +161,7 @@ export function PokeSearchCommand() {
       isLoading={isLoading}
       isError={isError}
       onItemClick={handleItemClick}
-      showRegion
+      showCell
     />
   );
 }
@@ -145,7 +175,27 @@ interface PokeSearchCommandUIProps {
   isLoading: boolean;
   isError: boolean;
   onItemClick: (item: PokeItemBase) => void;
-  showRegion: boolean;
+  showCell: boolean;
+}
+
+function filterPlugins(
+  plugins: PluginListItem[],
+  searchTerm: string
+): PluginListItem[] {
+  const query = searchTerm.toLowerCase();
+  const sorted = plugins
+    .filter(
+      (plugin) =>
+        plugin.name.toLowerCase().includes(query) ||
+        plugin.description.toLowerCase().includes(query)
+    )
+    .toSorted(
+      (a, b) =>
+        getPluginPriority(a) - getPluginPriority(b) ||
+        compareStrings(a.name, b.name)
+    );
+
+  return query ? sorted : sorted.slice(0, DEFAULT_VISIBLE_PLUGINS);
 }
 
 /**
@@ -160,7 +210,7 @@ function PokeSearchCommandUI({
   isLoading,
   isError,
   onItemClick,
-  showRegion,
+  showCell,
 }: PokeSearchCommandUIProps) {
   useEffect(() => {
     const down = (e: KeyboardEvent) => {
@@ -174,6 +224,18 @@ function PokeSearchCommandUI({
     return () => document.removeEventListener("keydown", down);
   }, [open, onOpenChange]);
 
+  const currentPagePlugins = useCurrentPagePlugins();
+  const plugins = useMemo(
+    () =>
+      currentPagePlugins
+        ? filterPlugins(currentPagePlugins.plugins, searchTerm)
+        : [],
+    [currentPagePlugins, searchTerm]
+  );
+  const { favorites } = usePokeFavorites();
+  const showFavorites = searchTerm.length < MIN_SEARCH_CHARACTERS;
+  const pluginsIndexOffset = showFavorites ? favorites.length : 0;
+
   return (
     <>
       <Button
@@ -185,7 +247,7 @@ function PokeSearchCommandUI({
       <PokeCommandDialog
         open={open}
         onOpenChange={onOpenChange}
-        className="bg-muted-background sm:max-w-[600px]"
+        className="bg-muted-background sm:max-w-4xl"
         shouldFilter={false}
       >
         <PokeCommandInput
@@ -193,21 +255,50 @@ function PokeSearchCommandUI({
           onValueChange={(value) => onSearchTermChange(value.trim())}
           className="border-none focus:outline-hidden focus:ring-0"
         />
-        <PokeCommandList>
+        <PokeCommandList className="max-h-160">
+          {showFavorites && (
+            <PokeFavoritesCommandGroups
+              indexOffset={0}
+              onNavigate={() => onOpenChange(false)}
+            />
+          )}
+          {currentPagePlugins && plugins.length > 0 && (
+            <PokeCommandGroup heading="Plugins on this page">
+              {plugins.map((plugin, index) => (
+                <PokeCommandItem
+                  key={plugin.id}
+                  value={`plugin-${plugin.id}`}
+                  index={pluginsIndexOffset + index}
+                  onSelect={() => {
+                    onOpenChange(false);
+                    currentPagePlugins.onSelect(plugin);
+                  }}
+                >
+                  <div className="flex w-full min-w-0 items-center gap-3 px-2 text-foreground">
+                    <Chip size="xs" color="primary" className="shrink-0">
+                      Plugin
+                    </Chip>
+                    <span className="shrink-0 whitespace-nowrap text-sm font-medium">
+                      {plugin.name}
+                    </span>
+                    <span className="min-w-0 truncate text-xs text-muted-foreground">
+                      {plugin.description}
+                    </span>
+                  </div>
+                </PokeCommandItem>
+              ))}
+            </PokeCommandGroup>
+          )}
           {isLoading && <div className="p-4 text-sm">Searching...</div>}
           {searchTerm &&
             searchTerm.length >= MIN_SEARCH_CHARACTERS &&
             !isError &&
             !isLoading &&
-            results.length === 0 && (
+            results.length === 0 &&
+            plugins.length === 0 && (
               <div className="p-4 text-sm">No results found.</div>
             )}
           {isError && <div className="p-4 text-sm">Something went wrong.</div>}
-          {searchTerm.length < MIN_SEARCH_CHARACTERS && (
-            <PokeFavoritesCommandGroups
-              onNavigate={() => onOpenChange(false)}
-            />
-          )}
           {searchTerm.length < MIN_SEARCH_CHARACTERS && (
             <div className="p-4 text-sm">
               <div className="mb-3 text-muted-foreground">
@@ -223,12 +314,10 @@ function PokeSearchCommandUI({
                   <span className="font-mono">org_01AB</span>
                 </div>
                 <div>
-                  <span className="font-medium">Data source view:</span>{" "}
-                  <span className="font-mono">dsv_abc123</span>
-                </div>
-                <div>
-                  <span className="font-medium">Data source:</span>{" "}
-                  <span className="font-mono">dts_abc123</span>
+                  <span className="font-medium">Resource sId:</span>{" "}
+                  <span className="font-mono">
+                    vlt_ / grp_ / skl_ / msv_ / whs_ / fil_ / dsv_ / dts_
+                  </span>
                 </div>
                 <div>
                   <span className="font-medium">Uday API project ID:</span>{" "}
@@ -254,7 +343,7 @@ function PokeSearchCommandUI({
 
           {results.map((item, index) => {
             const CommandItemContent = () => (
-              <PokeCommandItem value={item.name} index={index}>
+              <PokeCommandItem value={item.name} index={plugins.length + index}>
                 <div className="flex w-full items-center justify-between gap-3 px-2 text-foreground">
                   <div className="flex min-w-0 items-baseline gap-3">
                     <Chip size="xs" color={getPokeItemChipColor(item)}>
@@ -264,9 +353,12 @@ function PokeSearchCommandUI({
                     <span className="font-mono text-xs text-muted-foreground">
                       (id: {item.id})
                     </span>
-                    {showRegion && item.region && (
-                      <Chip size="xs" color={getRegionChipColor(item.region)}>
-                        {getRegionDisplay(item.region)}
+                    {showCell && item.region && item.cell && (
+                      <Chip size="xs" color={getCellChipColor(item.region)}>
+                        {getCellDisplay({
+                          name: item.cell,
+                          region: item.region,
+                        })}
                       </Chip>
                     )}
                   </div>
@@ -275,7 +367,7 @@ function PokeSearchCommandUI({
               </PokeCommandItem>
             );
 
-            const key = `${item.region ?? "default"}-${item.id}`;
+            const key = `${item.cell ?? item.region ?? "default"}-${item.id}`;
 
             return item.link ? (
               <div key={key} onClick={() => onItemClick(item)}>

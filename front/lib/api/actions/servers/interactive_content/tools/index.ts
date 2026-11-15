@@ -5,10 +5,8 @@ import type {
   ToolHandlers,
 } from "@app/lib/actions/mcp_internal_actions/tool_definition";
 import { buildTools } from "@app/lib/actions/mcp_internal_actions/tool_definition";
-import {
-  isAgentLoopRunContext,
-  type ToolContext,
-} from "@app/lib/actions/types";
+import type { ToolContext } from "@app/lib/actions/types";
+import { isAgentLoopRunContext } from "@app/lib/actions/types";
 import { buildInteractiveContentFileNotification } from "@app/lib/api/actions/servers/interactive_content/helpers";
 import {
   EDIT_INTERACTIVE_CONTENT_FILE_TOOL_NAME,
@@ -25,15 +23,16 @@ import {
   revertClientExecutableFileChanges,
 } from "@app/lib/api/files/client_executable";
 import { formatValidationWarningsForLLM } from "@app/lib/api/files/content_validation";
-import { splitFrameEntryScopedPath } from "@app/lib/api/files/mount_path";
 import { exportInteractiveContentFileAsPdf } from "@app/lib/api/files/pdf_export";
 import { screenshotInteractiveContentFile } from "@app/lib/api/files/screenshot";
 import { createMountFrameSourceReader } from "@app/lib/api/viz/build_frame_bundle";
 import { publishFrame } from "@app/lib/api/viz/publish_frame";
 import type { Authenticator } from "@app/lib/auth";
 import { FileResource } from "@app/lib/resources/file_resource";
+import { splitFrameEntryScopedPath } from "@app/types/mount_path";
 import { Err, Ok } from "@app/types/shared/result";
 import { assertNever } from "@app/types/shared/utils/assert_never";
+import { pluralize } from "@app/types/shared/utils/string_utils";
 import { INTERNAL_MIME_TYPES } from "@uday-tt/client";
 import assert from "assert";
 
@@ -161,10 +160,9 @@ export async function createInteractiveContentTools(
         referencedFilesChangeNotice,
       } = result.value;
 
-      const pluralS = replacementCount === 1 ? "" : "s";
       let responseText =
         `File '${fileResource.sId}' updated successfully. Made ` +
-        `${replacementCount} replacement${pluralS}`;
+        `${replacementCount} replacement${pluralize(replacementCount)}`;
 
       responseText += formatValidationWarningsForLLM(warnings);
       if (referencedFilesChangeNotice) {

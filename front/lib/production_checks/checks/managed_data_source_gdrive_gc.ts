@@ -5,18 +5,23 @@ import {
 } from "@app/lib/production_checks/utils";
 import { DataSourceResource } from "@app/lib/resources/data_source_resource";
 import { getTemporalClientForConnectorsNamespace } from "@app/lib/temporal";
-import { concurrentExecutor } from "@app/lib/utils/async_utils";
+import {
+  concurrentExecutor,
+  withPeriodicHeartbeat,
+} from "@app/lib/utils/async_utils";
+import type { Logger } from "@app/logger/logger";
 import { googleDriveGarbageCollectorWorkflowId } from "@app/types/connectors/workflows";
 import type { ActionLink, CheckFunction } from "@app/types/production_checks";
 import { withRetries } from "@app/types/shared/retries";
+import { pluralize } from "@app/types/shared/utils/string_utils";
 import type { Client } from "@temporalio/client";
 import { WorkflowNotFoundError } from "@temporalio/client";
-import type { Logger } from "pino";
 import { QueryTypes } from "sequelize";
 
 // Below this share of a data source's documents, a non-empty GC backlog is treated as
 // benign lag between GC runs rather than a GC failure.
 const NOT_DELETED_RATIO_THRESHOLD = 0.05;
+const HEARTBEAT_INTERVAL_MS = 60_000;
 
 async function isGarbageCollectorRunning(
   client: Client,
@@ -55,7 +60,7 @@ export const managedDataSourceGCGdriveCheck: CheckFunction = async (
     workspaceModelId: number;
     workspaceId: string;
   }[] =
-    // biome-ignore lint/plugin/noRawSql: Leggit
+    // oxlint-disable-next-line uday/noRawSql -- Leggit
     await frontReplica.query(
       `SELECT ds.id, ds."connectorId", ds."workspaceId" AS "workspaceModelId", w."sId" AS "workspaceId"
        FROM data_sources ds
@@ -72,7 +77,7 @@ export const managedDataSourceGCGdriveCheck: CheckFunction = async (
   const temporalClient = await getTemporalClientForConnectorsNamespace();
 
   const CONCURRENCY = 8;
-  await concurrentExecutor(
+  const scanPromise = concurrentExecutor(
     GdriveDataSources,
     async (ds) => {
       logger.info(
@@ -96,7 +101,7 @@ export const managedDataSourceGCGdriveCheck: CheckFunction = async (
         const batch = (await withRetries(
           logger,
           async () =>
-            // biome-ignore lint/plugin/noRawSql: production check uses read replica
+            // oxlint-disable-next-line uday/noRawSql -- production check uses read replica
             connectorsReplica.query(
               'SELECT id, "udayFileId" as "coreDocumentId" FROM google_drive_files WHERE "connectorId" = :connectorId AND id > :lastId ORDER BY id ASC LIMIT :batchSize',
               {
@@ -152,7 +157,7 @@ export const managedDataSourceGCGdriveCheck: CheckFunction = async (
       const notDeletedRatio = notDeleted.length / coreDocumentIds.length;
       if (notDeletedRatio <= NOT_DELETED_RATIO_THRESHOLD) {
         reportSuccess({
-          message: `${notDeleted.length} document${notDeleted.length > 1 ? "s" : ""} awaiting GC out of ${coreDocumentIds.length} (below ${NOT_DELETED_RATIO_THRESHOLD * 100}% threshold, connector: ${ds.connectorId})`,
+          message: `${notDeleted.length} document${pluralize(notDeleted.length)} awaiting GC out of ${coreDocumentIds.length} (below ${NOT_DELETED_RATIO_THRESHOLD * 100}% threshold, connector: ${ds.connectorId})`,
         });
         return;
       }
@@ -163,7 +168,7 @@ export const managedDataSourceGCGdriveCheck: CheckFunction = async (
         await isGarbageCollectorRunning(temporalClient, ds.connectorId, logger)
       ) {
         reportSuccess({
-          message: `${notDeleted.length} document${notDeleted.length > 1 ? "s" : ""} awaiting GC but the garbage collector is currently running (connector: ${ds.connectorId})`,
+          message: `${notDeleted.length} document${pluralize(notDeleted.length)} awaiting GC but the garbage collector is currently running (connector: ${ds.connectorId})`,
         });
         return;
       }
@@ -174,7 +179,7 @@ export const managedDataSourceGCGdriveCheck: CheckFunction = async (
       });
       const actionLinks: ActionLink[] = [
         {
-          label: `${notDeleted.length} document${notDeleted.length > 1 ? "s" : ""} not GC'd (connector: ${ds.connectorId})`,
+          label: `${notDeleted.length} document${pluralize(notDeleted.length)} not GC'd (connector: ${ds.connectorId})`,
           url: `/poke/${ds.workspaceId}/data_sources/${dataSourceId}`,
         },
       ];
@@ -190,4 +195,8 @@ export const managedDataSourceGCGdriveCheck: CheckFunction = async (
     },
     { concurrency: CONCURRENCY }
   );
+  await withPeriodicHeartbeat(() => scanPromise, {
+    intervalMs: HEARTBEAT_INTERVAL_MS,
+    heartbeatFn: heartbeat,
+  });
 };

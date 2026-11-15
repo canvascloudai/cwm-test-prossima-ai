@@ -1,14 +1,19 @@
-import { USED_MODEL_CONFIGS } from "@app/components/providers/model_configs";
-import type { ModelsTierName } from "@app/lib/api/assistant/token_pricing/tiers";
+import { getTierIndex } from "@app/lib/model_tiers/tier_order";
+import { isModelStreamId } from "@app/types/assistant/models/auto";
+import type { ModelsTierName } from "@app/types/assistant/models/model_tiers";
 import {
+  getModelsTierDisplayName,
   MODELS_TIERS,
   STATIC_MODEL_TIERS,
-} from "@app/lib/api/assistant/token_pricing/tiers";
-import { getTierIndex } from "@app/lib/model_tiers/tier_order";
+} from "@app/types/assistant/models/model_tiers";
 import { isStaticModelId } from "@app/types/assistant/models/models";
 import type { ReasoningEffort } from "@app/types/assistant/models/types";
 import { getAvailableReasoningEfforts } from "@app/types/assistant/models/types";
-import { formatAsDisplayName } from "@app/types/shared/utils/string_utils";
+import { USED_MODEL_CONFIGS } from "@app/types/assistant/models/used_model_configs";
+import type { MessageDescriptor } from "@lingui/core";
+import { msg } from "@lingui/core/macro";
+
+type Translate = (descriptor: MessageDescriptor) => string;
 
 export interface ModelTierExplainerEntry {
   displayName: string;
@@ -25,27 +30,42 @@ export interface ModelTierExplainerTier {
 
 const HIDDEN_PROVIDER_IDS = new Set(["auto", "noop"]);
 
+const TIER_DESCRIPTIONS: Record<ModelsTierName, MessageDescriptor> = {
+  cost_efficient: msg`Lower-cost models for routine tasks.`,
+  balanced: msg`Balanced models for most tasks.`,
+  premium: msg`More capable models for complex or demanding work.`,
+  ultra: msg`Frontier models priced far above Premium, for the most demanding work.`,
+};
+
 function formatEffortsLabel(
   inTierEfforts: ReasoningEffort[],
-  supportedEfforts: ReasoningEffort[]
+  supportedEfforts: ReasoningEffort[],
+  t: Translate,
+  getEffortLabel: (effort: ReasoningEffort) => string
 ): string {
   if (
     inTierEfforts.length === supportedEfforts.length &&
     supportedEfforts.length > 1
   ) {
-    return "all efforts";
+    return t(msg`all efforts`);
   }
 
-  return inTierEfforts.join(" · ");
+  return inTierEfforts.map(getEffortLabel).join(" · ");
 }
 
-export function getModelTierExplainer(): ModelTierExplainerTier[] {
+export function getModelTierExplainer(
+  availableModelIds: Set<string>,
+  t: Translate,
+  getEffortLabel: (effort: ReasoningEffort) => string
+): ModelTierExplainerTier[] {
   return MODELS_TIERS.map((tier) => {
     const models: ModelTierExplainerEntry[] = [];
 
     for (const config of USED_MODEL_CONFIGS) {
       if (
+        !availableModelIds.has(config.modelId) ||
         HIDDEN_PROVIDER_IDS.has(config.providerId) ||
+        isModelStreamId(config.modelId) ||
         !isStaticModelId(config.modelId)
       ) {
         continue;
@@ -64,14 +84,19 @@ export function getModelTierExplainer(): ModelTierExplainerTier[] {
 
       models.push({
         displayName: config.displayName,
-        effortsLabel: formatEffortsLabel(inTierEfforts, supportedEfforts),
+        effortsLabel: formatEffortsLabel(
+          inTierEfforts,
+          supportedEfforts,
+          t,
+          getEffortLabel
+        ),
       });
     }
 
     return {
       name: tier.name,
-      displayName: formatAsDisplayName(tier.name),
-      description: tier.description,
+      displayName: getModelsTierDisplayName(tier.name),
+      description: t(TIER_DESCRIPTIONS[tier.name]),
       priceLevel: getTierIndex(tier.name) + 1,
       models,
     };

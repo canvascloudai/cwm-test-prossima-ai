@@ -1,22 +1,34 @@
-import { USED_MODEL_CONFIGS } from "@app/components/providers/model_configs";
 import {
   getMcpServerViewDescription,
   getMcpServerViewDisplayName,
   isToolWithKnowledge,
 } from "@app/lib/actions/mcp_helper";
 import { getWhitelistedProviders } from "@app/lib/api/assistant/models";
+import config from "@app/lib/api/config";
 import type { MCPServerType, MCPServerViewType } from "@app/lib/api/mcp";
+import { getLlmCredentials } from "@app/lib/api/provider_credentials";
 import { config as regionConfig } from "@app/lib/api/regions/config";
 import { filterEnabledModels } from "@app/lib/assistant";
 import type { Authenticator } from "@app/lib/auth";
 import { getFeatureFlags } from "@app/lib/auth";
-import { AgentConfigurationModel } from "@app/lib/models/agent/agent";
+import { listActiveAgentModels } from "@app/lib/resources/agent_configuration_rows";
+import { DataSourceViewResource } from "@app/lib/resources/data_source_view_resource";
 import { MCPServerViewResource } from "@app/lib/resources/mcp_server_view_resource";
 import { SkillResource } from "@app/lib/resources/skill/skill_resource";
 import { SpaceResource } from "@app/lib/resources/space_resource";
-import { CUSTOM_MODEL_CONFIGS } from "@app/types/assistant/models/custom_models.generated";
+import logger from "@app/logger/logger";
+import type {
+  DataSourceViewCategory,
+  KnowledgeCategory,
+} from "@app/types/api/public/spaces";
+import { KNOWLEDGE_CATEGORIES } from "@app/types/api/public/spaces";
 import { SUPPORTED_MODEL_CONFIGS } from "@app/types/assistant/models/models";
 import type { ModelConfigurationType } from "@app/types/assistant/models/types";
+import { USED_MODEL_CONFIGS } from "@app/types/assistant/models/used_model_configs";
+import { CoreAPI } from "@app/types/core/core_api";
+import type { KnowledgeDataSourceViewType } from "@app/types/data_source_view";
+import type { Result } from "@app/types/shared/result";
+import { Err, Ok } from "@app/types/shared/result";
 
 export interface AvailableTool {
   sId: string;
@@ -24,6 +36,37 @@ export interface AvailableTool {
   description: string;
   serverType: MCPServerViewType["serverType"];
   availability: MCPServerViewType["server"]["availability"];
+}
+
+const KNOWLEDGE_CATEGORIES_SET = new Set<DataSourceViewCategory>(
+  KNOWLEDGE_CATEGORIES
+);
+
+export type SearchKnowledgeDataSourceView = KnowledgeDataSourceViewType & {
+  // Only set in search mode: how many of the returned nodes belong to this view.
+  childrenCount?: number;
+};
+
+export interface SearchKnowledgeNode {
+  nodeId: string;
+  title: string;
+  parentFolderId: string;
+  parents: string[];
+  dataSourceViewId: string;
+  spaceId: string;
+  hasChildren: boolean;
+  connectorProvider: string | null;
+  sourceUrl: string | null;
+}
+
+export interface SearchKnowledgeResult {
+  // Browse mode (no query): every knowledge view. Search mode: the views with at least one hit.
+  dataSourceViews: SearchKnowledgeDataSourceView[];
+  // Empty in browse mode.
+  nodes: SearchKnowledgeNode[];
+  // How many knowledge views the caller can reach at all, so callers can tell an empty search
+  // from a workspace without knowledge.
+  totalDataSourceViews: number;
 }
 
 export interface AvailableSkill {
@@ -37,8 +80,15 @@ export interface AvailableSkill {
 
 /**
  * Get the list of available models for the workspace.
- * This filters USED_MODEL_CONFIGS and CUSTOM_MODEL_CONFIGS based on feature flags,
- * plan, and workspace provider whitelisting.
+ * This filters USED_MODEL_CONFIGS based on feature flags, plan, and workspace provider
+ * whitelisting.
+ */
+/**
+ * @cc [owner:pmilliotte,label:security;product] custom-models-are-never-listed
+ * Custom models must never be part of this list, whatever the workspace's flags: it feeds the
+ * models API, the model picker, analytics facets and the sidekick model tools, all of which send
+ * model ids and display names to the browser. Custom models are only reachable through the
+ * global agents bound to them.
  */
 export async function getAvailableModelsForWorkspace(
   auth: Authenticator
@@ -49,8 +99,7 @@ export async function getAvailableModelsForWorkspace(
   const region = regionConfig.getCurrentRegion();
   const whitelistedProviders = getWhitelistedProviders(auth);
 
-  const allUsedModels = [...USED_MODEL_CONFIGS, ...CUSTOM_MODEL_CONFIGS];
-  return filterEnabledModels(allUsedModels, {
+  return filterEnabledModels([...USED_MODEL_CONFIGS], {
     featureFlags,
     plan,
     regionalModelsOnly: owner.regionalModelsOnly,
@@ -67,7 +116,6 @@ export async function getAvailableModelsForWorkspace(
 export async function listActiveAgentsUsingNonRegionalModels(
   auth: Authenticator
 ): Promise<string[]> {
-  const workspaceId = auth.getNonNullableWorkspace().id;
   const region = regionConfig.getCurrentRegion();
 
   // Match against the full catalog: existing agents may use older
@@ -79,16 +127,13 @@ export async function listActiveAgentsUsingNonRegionalModels(
     }
   }
 
-  const activeAgents = await AgentConfigurationModel.findAll({
-    where: { workspaceId, status: "active" },
-    attributes: ["sId", "providerId", "modelId"],
-  });
+  const activeAgents = await listActiveAgentModels(auth);
 
   return activeAgents
     .filter(
       (agent) => !regionalModelKeys.has(`${agent.providerId}:${agent.modelId}`)
     )
-    .map((agent) => agent.sId);
+    .map((agent) => agent.agentId);
 }
 
 /**
@@ -101,8 +146,10 @@ export async function listActiveAgentsUsingNonRegionalModels(
 export async function listAvailableTools(
   auth: Authenticator
 ): Promise<AvailableTool[]> {
-  // Get all spaces the user is member of.
-  const userSpaces = await SpaceResource.listWorkspaceSpacesAsMember(auth);
+  // Get all spaces the user is member of that can provide tools.
+  const userSpaces = await SpaceResource.listWorkspaceSpacesAsMember(auth, {
+    kinds: ["global", "regular"],
+  });
 
   // Fetch all MCP server views from those spaces.
   const mcpServerViews =
@@ -110,13 +157,7 @@ export async function listAvailableTools(
       auth,
       userSpaces,
       {
-        includeHeavyAttributes: [
-          "authorization",
-          "cachedTools",
-          "customHeaders",
-          "lastError",
-          "sharedSecret",
-        ],
+        mode: "configuration",
       }
     );
 
@@ -167,13 +208,134 @@ export async function describeMcpServer(
   mcpId: string
 ): Promise<MCPServerType | null> {
   const [view] = await MCPServerViewResource.fetchByIds(auth, [mcpId], {
-    includeHeavyAttributes: [
-      "authorization",
-      "cachedTools",
-      "customHeaders",
-      "lastError",
-      "sharedSecret",
-    ],
+    mode: "configuration",
   });
-  return view?.toJSON()?.server ?? null;
+  // A view the caller cannot read or admin is reported like an unknown id, so that the tool names and
+  // schemas of restricted spaces are not disclosed.
+  if (!view || !(auth.can("read", view) || auth.can("admin", view))) {
+    return null;
+  }
+  return view.toJSON()?.server ?? null;
+}
+
+/**
+ * Lists the knowledge data source views of the spaces the caller is a member of, optionally
+ * narrowed to one category.
+ */
+async function listKnowledgeDataSourceViews(
+  auth: Authenticator,
+  category?: KnowledgeCategory
+): Promise<DataSourceViewResource[]> {
+  const spaces = await SpaceResource.listWorkspaceSpacesAsMember(auth);
+  const allViews = await DataSourceViewResource.listBySpaces(auth, spaces);
+
+  return allViews.filter((dsv) => {
+    const dsvCategory = dsv.toKnowledgeJSON().category;
+    if (category) {
+      return dsvCategory === category;
+    }
+    return KNOWLEDGE_CATEGORIES_SET.has(dsvCategory);
+  });
+}
+
+/**
+ * Browses (no query) or semantically searches (query) the workspace knowledge an agent or skill
+ * can be given. Shared by the copilot, reinforcement and workspace_management servers.
+ */
+/**
+ * @cc [owner:fabiencelier,label:security] search-knowledge-scoped-to-caller-spaces
+ * Both the returned views and the searched documents MUST come only from data source views of
+ * spaces the caller is a member of; views of other spaces MUST NOT be listed nor searched.
+ */
+export async function searchKnowledge(
+  auth: Authenticator,
+  {
+    query,
+    topK,
+    category,
+  }: {
+    query?: string;
+    topK: number;
+    category?: KnowledgeCategory;
+  }
+): Promise<Result<SearchKnowledgeResult, Error>> {
+  const dataSourceViews = await listKnowledgeDataSourceViews(auth, category);
+
+  const dataSourceEntries = dataSourceViews.map((view) => ({
+    apiId: view.dataSource.udayAPIDataSourceId,
+    dataSourceView: view.toKnowledgeJSON(),
+    searchArg: {
+      projectId: view.dataSource.udayAPIProjectId,
+      dataSourceId: view.dataSource.udayAPIDataSourceId,
+      view_filter: view.toViewFilter(),
+    },
+    documentTitles: <string[]>[],
+  }));
+
+  const totalDataSourceViews = dataSourceEntries.length;
+
+  // Browse mode: no query, return all views with no nodes.
+  if (!query) {
+    return new Ok({
+      dataSourceViews: dataSourceEntries.map((entry) => entry.dataSourceView),
+      nodes: [],
+      totalDataSourceViews,
+    });
+  }
+
+  if (totalDataSourceViews === 0) {
+    return new Ok({ dataSourceViews: [], nodes: [], totalDataSourceViews });
+  }
+
+  // Search mode: semantic search, return matching views + individual nodes.
+  const dataSourceByUdayAPIId = new Map(
+    dataSourceEntries.map((entry) => [entry.apiId, entry])
+  );
+
+  const coreAPI = new CoreAPI(config.getCoreAPIConfig(), logger);
+  const credentials = await getLlmCredentials(auth);
+  const searchResults = await coreAPI.bulkSearchDataSources(
+    query,
+    topK,
+    credentials,
+    false,
+    dataSourceEntries.map((entry) => entry.searchArg)
+  );
+
+  if (searchResults.isErr()) {
+    return new Err(new Error(searchResults.error.message));
+  }
+
+  const nodes: SearchKnowledgeNode[] = [];
+
+  for (const document of searchResults.value.documents) {
+    const entry = dataSourceByUdayAPIId.get(document.data_source_id);
+    if (entry) {
+      entry.documentTitles.push(document.title ?? document.document_id);
+      const ancestors = document.parents.filter(
+        (p) => p !== document.document_id
+      );
+      nodes.push({
+        nodeId: document.document_id,
+        title: document.title ?? document.document_id,
+        parentFolderId:
+          document.parent_id ?? entry.dataSourceView.dataSourceViewId,
+        parents: [...ancestors, entry.dataSourceView.dataSourceViewId],
+        dataSourceViewId: entry.dataSourceView.dataSourceViewId,
+        spaceId: entry.dataSourceView.spaceId,
+        hasChildren: false,
+        connectorProvider: entry.dataSourceView.connectorProvider,
+        sourceUrl: document.source_url ?? null,
+      });
+    }
+  }
+
+  const roots = dataSourceEntries
+    .filter((entry) => entry.documentTitles.length > 0)
+    .map((entry) => ({
+      ...entry.dataSourceView,
+      childrenCount: entry.documentTitles.length,
+    }));
+
+  return new Ok({ dataSourceViews: roots, nodes, totalDataSourceViews });
 }

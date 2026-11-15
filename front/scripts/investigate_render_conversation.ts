@@ -1,18 +1,22 @@
 import { buildToolSpecification } from "@app/lib/actions/mcp";
 import { tryListMCPTools } from "@app/lib/actions/mcp_actions";
 import { createClientSideMCPServerConfigurations } from "@app/lib/api/actions/mcp_client_side";
-import { getAgentConfiguration } from "@app/lib/api/assistant/configuration/agent";
 import { getConversation } from "@app/lib/api/assistant/conversation/fetch";
 import { renderConversationForModel } from "@app/lib/api/assistant/conversation_rendering";
 import { constructPromptMultiActions } from "@app/lib/api/assistant/generation";
 import { getJITServers } from "@app/lib/api/assistant/jit_actions";
 import { listAttachments } from "@app/lib/api/assistant/jit_utils";
 import { getSkillServers } from "@app/lib/api/assistant/skill_actions";
-import { renderEquippedSkillsUserMessage } from "@app/lib/api/assistant/skills_rendering";
+import {
+  renderEquippedSkillsUserMessage,
+  renderFavoriteSkillsUserMessage,
+} from "@app/lib/api/assistant/skills_rendering";
 import { legacyModelIdToModel } from "@app/lib/api/llm";
 import { systemPromptToText } from "@app/lib/api/llm/types/options";
 import { Authenticator } from "@app/lib/auth";
 import { getStreamEndpoints } from "@app/lib/llms/stream";
+import { AgentResource } from "@app/lib/resources/agent_resource";
+import { toAgentConfigurations } from "@app/lib/resources/agent_resource_serialization";
 import { constructProjectContext } from "@app/lib/resources/skill/code_defined/global/projects";
 import { SkillResource } from "@app/lib/resources/skill/skill_resource";
 import { generateRandomModelSId } from "@app/lib/resources/string_ids_server";
@@ -55,12 +59,12 @@ makeScript(
     { workspaceId, conversationId, agentId, allowedTokenCount },
     logger
   ) => {
-    const auth = await Authenticator.internalAdminForWorkspace(workspaceId);
+    const auth = await Authenticator.fromUdaySuperUser({ wId: workspaceId });
 
-    const [conversationRes, agentConfiguration] = await Promise.all([
-      // biome-ignore lint/plugin/noExpensiveConversationFetch: intentional full conversation load
+    const [conversationRes, agent] = await Promise.all([
+      // oxlint-disable-next-line uday/noExpensiveConversationFetch -- intentional full conversation load
       getConversation(auth, conversationId, true),
-      getAgentConfiguration(auth, { agentId, variant: "full" }),
+      AgentResource.fetchById(auth, agentId),
     ]);
 
     if (conversationRes.isErr()) {
@@ -72,17 +76,27 @@ makeScript(
     }
     const conversation = conversationRes.value;
 
-    if (!agentConfiguration) {
+    if (!agent) {
       logger.error({ agentId }, "Agent configuration not found");
       return;
     }
+    // The conversation rendering takes the configuration JSON.
+    const [agentConfiguration] = await toAgentConfigurations(auth, [agent]);
 
     // Script-only: no workspace routing needed, so pass permissive filters and
     // just select any endpoint for the agent's model.
     const routerModel = legacyModelIdToModel(agentConfiguration.model.modelId);
     const endpoint = routerModel
       ? getStreamEndpoints(
-          { featureFlags: [], isEnterprise: true, isCreditPriced: false },
+          {
+            featureFlags: [],
+            isEnterprise: true,
+            // Entitled so gated models still resolve: this looks up the endpoint
+            // for a model, it is not an availability check. Left off
+            // `isCreditPriced` so regional hosting stays out of the selection.
+            isCreditPriced: false,
+            isAdvancedModels: true,
+          },
           { model: { eq: routerModel } }
         )[0]
       : undefined;
@@ -117,6 +131,7 @@ makeScript(
       enabledSkills,
       systemSkills,
       equippedSkills,
+      favoriteSkills,
       hasSelectedSpacesOutsideAgentScope,
     } = await SkillResource.listForAgentLoop(auth, {
       agentConfiguration,
@@ -171,6 +186,7 @@ makeScript(
         agentConfiguration,
         conversation,
         agentMessage: placeholderAgentMessage,
+        userMessage,
         clientSideActionConfigurations: clientSideMCPActionConfigurations,
       },
       { jitServers, skillServers, systemSkillServers }
@@ -210,6 +226,7 @@ makeScript(
     const prompt = systemPromptToText(promptSections);
     const leadingMessages = removeNulls([
       renderEquippedSkillsUserMessage(equippedSkills),
+      renderFavoriteSkillsUserMessage(favoriteSkills),
     ]);
 
     const specifications = availableActions.map((t) =>

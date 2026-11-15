@@ -83,7 +83,7 @@ makeScript(
     }
 
     // Fetch all groups and users
-    const groups = await GroupResource.fetchByModelIds(auth, [
+    const groups = await GroupResource.dangerouslyFetchByModelIds(auth, [
       ...groupIdToUserIds.keys(),
     ]);
     const allUserIds = [...new Set(memberships.map((m) => m.userId))];
@@ -106,7 +106,7 @@ makeScript(
       );
 
       if (execute) {
-        if (!group.canWrite(auth)) {
+        if (!auth.can("write", group)) {
           scriptLogger.error(
             { groupId: group.id },
             "Unauthorized to add members to group"

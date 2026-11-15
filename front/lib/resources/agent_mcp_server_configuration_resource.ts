@@ -10,11 +10,9 @@ import { normalizeError } from "@app/types/shared/utils/error_utils";
 import type { Attributes, Transaction } from "sequelize";
 import { Op } from "sequelize";
 
-// eslint-disable-next-line @typescript-eslint/no-unsafe-declaration-merging
 export interface AgentMCPServerConfigurationResource
   extends ReadonlyAttributesType<AgentMCPServerConfigurationModel> {}
 
-// eslint-disable-next-line @typescript-eslint/no-unsafe-declaration-merging
 export class AgentMCPServerConfigurationResource extends BaseResource<AgentMCPServerConfigurationModel> {
   static model: ModelStaticWorkspaceAware<AgentMCPServerConfigurationModel> =
     AgentMCPServerConfigurationModel;
@@ -53,9 +51,9 @@ export class AgentMCPServerConfigurationResource extends BaseResource<AgentMCPSe
     sIds: string[]
   ): Promise<AgentMCPServerConfigurationResource[]> {
     const workspaceId = auth.getNonNullableWorkspace().id;
-    const uniqueSIds = Array.from(new Set(sIds));
+    const uniqueIds = Array.from(new Set(sIds));
 
-    if (uniqueSIds.length === 0) {
+    if (uniqueIds.length === 0) {
       return [];
     }
 
@@ -63,7 +61,7 @@ export class AgentMCPServerConfigurationResource extends BaseResource<AgentMCPSe
       where: {
         workspaceId,
         sId: {
-          [Op.in]: uniqueSIds,
+          [Op.in]: uniqueIds,
         },
       },
     });

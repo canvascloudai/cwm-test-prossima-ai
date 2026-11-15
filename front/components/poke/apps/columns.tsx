@@ -3,7 +3,7 @@ import config from "@app/lib/api/config";
 import type { AppType } from "@app/types/app";
 import type { LightWorkspaceType } from "@app/types/user";
 import type { ColumnDef } from "@tanstack/react-table";
-import { Download01, IconButton, LinkWrapper } from "@uday-tt/sparkle";
+import { Button, Download01, LinkWrapper } from "@uday-tt/sparkle";
 
 export function makeColumnsForApps(
   owner: LightWorkspaceType
@@ -49,7 +49,12 @@ export function makeColumnsForApps(
               target="_blank"
               rel="noopener noreferrer"
             >
-              <IconButton icon={Download01} size="xs" variant="outline" />
+              <Button
+                tooltip="Export app"
+                icon={Download01}
+                size="xs"
+                variant="ghost-secondary"
+              />
             </a>
           </>
         );

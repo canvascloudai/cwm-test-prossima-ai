@@ -6,6 +6,7 @@ import type {
   PokeSeatLimitScheduleResponseBody,
   SeatLimitScheduleInputPhase,
 } from "@app/lib/api/poke/seat_limits_schedule";
+import { compareStrings, formatDateTime } from "@app/lib/i18n/format";
 import {
   usePokeSeatLimitSchedule,
   useUpdatePokeSeatLimitSchedule,
@@ -27,7 +28,6 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
-  IconButton,
   Spinner,
   Trash01,
 } from "@uday-tt/sparkle";
@@ -148,7 +148,7 @@ function utcInputToLocalLabel(value: string): string | null {
   if (isNaN(date.getTime())) {
     return null;
   }
-  return date.toLocaleString(undefined, {
+  return formatDateTime(date, {
     dateStyle: "medium",
     timeStyle: "short",
   });
@@ -265,7 +265,8 @@ function ScheduleEditor({
   const orderedIndices = fields
     .map((_, index) => index)
     .sort((a, b) =>
-      (phaseValues?.[a]?.startAt ?? "").localeCompare(
+      compareStrings(
+        phaseValues?.[a]?.startAt ?? "",
         phaseValues?.[b]?.startAt ?? ""
       )
     );
@@ -446,13 +447,15 @@ function ScheduleEditor({
                         min="1"
                         placeholder="∞"
                       />
-                      <IconButton
+                      <Button
                         icon={Trash01}
                         size="xs"
-                        variant="outline"
+                        variant="ghost-secondary"
                         disabled={saved}
                         tooltip={
-                          saved ? "Saved phases can't be removed" : undefined
+                          saved
+                            ? "Saved phases can't be removed"
+                            : "Remove phase"
                         }
                         onClick={() => handleRemovePhase(index)}
                       />

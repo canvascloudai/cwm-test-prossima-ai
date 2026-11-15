@@ -1,11 +1,7 @@
-// biome-ignore-all lint/plugin/noNextImports: Next.js-specific file
-import { menuConfig } from "@marketing/components/home/menu/config";
-import { classNames } from "@marketing/lib/utils";
 import {
   Button,
   ChevronRight,
   UdayLogo,
-  IconButton,
   Menu01,
   ScrollArea,
   Sheet,
@@ -15,6 +11,8 @@ import {
   SheetTrigger,
   XClose,
 } from "@uday-tt/sparkle";
+import { menuConfig } from "@marketing/components/home/menu/config";
+import { classNames } from "@marketing/lib/utils";
 import type { LinkProps } from "next/link";
 import Link from "next/link";
 import * as React from "react";
@@ -26,7 +24,13 @@ export function MobileNavigation() {
     <div className="flex xl:hidden">
       <Sheet open={open} onOpenChange={setOpen}>
         <SheetTrigger asChild>
-          <IconButton size="md" icon={Menu01} className="text-gray-900" />
+          <Button
+            aria-label="Open menu"
+            size="md"
+            icon={Menu01}
+            className="text-gray-900"
+            variant="ghost-secondary"
+          />
         </SheetTrigger>
         <SheetContent
           side="left"
@@ -39,6 +43,7 @@ export function MobileNavigation() {
             <SheetTitle className="flex w-full items-center justify-between">
               <UdayLogo className="h-6 w-24" />
               <Button
+                tooltip="Close menu"
                 size="sm"
                 variant="outline"
                 icon={XClose}

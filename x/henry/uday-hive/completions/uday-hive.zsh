@@ -24,10 +24,12 @@
 #   dhcd  - cd into environment worktree (changes dir in current shell)
 
 _uday_hive_services=(
-  sdk sparkle front-api core oauth connectors front-workers front-spa-poke front-spa-app viz
+  front sdk sparkle front-api marketing proxy core oauth connectors front-workers front-spa-poke
+  front-spa-app viz storybook sqlite-worker collab
 )
 _uday_hive_warm_state_services=(
-  front-api core oauth connectors front-workers front-spa-poke front-spa-app viz
+  front-api marketing proxy core oauth connectors front-workers front-spa-poke front-spa-app viz
+  storybook sqlite-worker collab
 )
 # Avoid invoking the Bun CLI from completion; derive state from PID files plus one Docker scan.
 
@@ -47,27 +49,39 @@ _uday_hive_path_is_at_or_inside() {
   [[ "$candidate" == "$parent" || "$candidate" == "$parent"/* ]]
 }
 
+_uday_hive_env_worktree_path() {
+  local env_name="${1:?usage: _uday_hive_env_worktree_path <env>}"
+  local metadata="$HOME/.uday-hive/envs/$env_name/metadata.json"
+  local repo_root worktree_path
+
+  [[ -f "$metadata" ]] || return
+
+  worktree_path="$(_uday_hive_json_string "$metadata" "worktreePath")"
+  if [[ -z "$worktree_path" ]]; then
+    repo_root="$(_uday_hive_json_string "$metadata" "repoRoot")"
+    [[ -n "$repo_root" ]] || return
+    worktree_path="$repo_root/.hives/$env_name"
+    if [[ ! -d "$worktree_path" && -d "$HOME/uday-hive/$env_name" ]]; then
+      worktree_path="$HOME/uday-hive/$env_name"
+    fi
+  fi
+
+  echo "$worktree_path"
+}
+
 _uday_hive_current_env_from_metadata() {
   local cwd="$PWD"
-  local env_dir env_name metadata repo_root worktree_path
+  local env_dir env_name worktree_path
   local best_env="" best_len=0 path_len
 
   [[ -d "$HOME/.uday-hive/envs" ]] || return
 
   while IFS= read -r env_dir; do
     env_name="${env_dir##*/}"
-    metadata="$env_dir/metadata.json"
-    [[ -f "$metadata" ]] || continue
+    [[ -f "$env_dir/metadata.json" ]] || continue
 
-    worktree_path="$(_uday_hive_json_string "$metadata" "worktreePath")"
-    if [[ -z "$worktree_path" ]]; then
-      repo_root="$(_uday_hive_json_string "$metadata" "repoRoot")"
-      [[ -n "$repo_root" ]] || continue
-      worktree_path="$repo_root/.hives/$env_name"
-      if [[ ! -d "$worktree_path" && -d "$HOME/uday-hive/$env_name" ]]; then
-        worktree_path="$HOME/uday-hive/$env_name"
-      fi
-    fi
+    worktree_path="$(_uday_hive_env_worktree_path "$env_name")"
+    [[ -n "$worktree_path" ]] || continue
 
     if _uday_hive_path_is_at_or_inside "$worktree_path" "$cwd"; then
       path_len=${#worktree_path}
@@ -114,8 +128,8 @@ _uday_hive_envs() {
   _uday_hive_describe_envs "${envs[@]}"
 }
 
-_uday_hive_env_already_selected() {
-  local candidate="${1:?usage: _uday_hive_env_already_selected <name>}"
+_uday_hive_word_already_used() {
+  local candidate="${1:?usage: _uday_hive_word_already_used <name>}"
   local i word
 
   for (( i = 1; i < CURRENT; i++ )); do
@@ -134,7 +148,7 @@ _uday_hive_describe_envs() {
   local env
   local -a filtered_envs=()
   for env in "${envs[@]}"; do
-    _uday_hive_env_already_selected "$env" || filtered_envs+=("$env")
+    _uday_hive_word_already_used "$env" || filtered_envs+=("$env")
   done
   envs=("${filtered_envs[@]}")
   (( $#envs )) || return
@@ -264,6 +278,63 @@ _uday_hive_service() {
   _describe 'service' _uday_hive_services
 }
 
+_uday_hive_first_positional() {
+  local i word
+
+  for (( i = 2; i < CURRENT; i++ )); do
+    word="${words[i]}"
+    [[ "$word" == -* ]] && continue
+    echo "$word"
+    return
+  done
+}
+
+_uday_hive_feature_flags_file() {
+  local -a roots=()
+  local env_name worktree_path repo_root root
+
+  for env_name in "$(_uday_hive_first_positional)" "$(_uday_hive_current_env)"; do
+    [[ -n "$env_name" ]] || continue
+
+    worktree_path="$(_uday_hive_env_worktree_path "$env_name")"
+    [[ -n "$worktree_path" ]] && roots+=("$worktree_path")
+
+    repo_root="$(_uday_hive_json_string "$HOME/.uday-hive/envs/$env_name/metadata.json" "repoRoot")"
+    [[ -n "$repo_root" ]] && roots+=("$repo_root")
+  done
+
+  for root in "${roots[@]}"; do
+    if [[ -f "$root/front/types/shared/feature_flags.ts" ]]; then
+      echo "$root/front/types/shared/feature_flags.ts"
+      return
+    fi
+  done
+}
+
+# Parse flag names out of the source file; invoking the Bun CLI here would be too slow.
+_uday_hive_flag_names() {
+  local file
+  file="$(_uday_hive_feature_flags_file)"
+  [[ -n "$file" ]] || return
+
+  command sed -nE '/WHITELISTABLE_FEATURES_CONFIG = \{/,/^\} as const/ s/^  ([A-Za-z0-9_]+):[[:space:]]*\{[[:space:]]*$/\1/p' "$file" 2>/dev/null
+}
+
+_uday_hive_flags() {
+  local -a flags
+  flags=(${(f)"$(_uday_hive_flag_names)"})
+  (( $#flags )) || return
+
+  local flag
+  local -a remaining=()
+  for flag in "${flags[@]}"; do
+    _uday_hive_word_already_used "$flag" || remaining+=("$flag")
+  done
+  (( $#remaining )) || return
+
+  _describe -V 'feature flag' remaining
+}
+
 _uday-hive() {
   local curcontext="$curcontext" state line
   typeset -A opt_args
@@ -292,10 +363,12 @@ _uday-hive() {
         'status:Show service health'
         'logs:Show service logs'
         'url:Print front URL'
+        'kibana:Open Kibana for a warm environment'
         'cd:Print worktree path'
         'setup:Check prerequisites and guide initial setup'
         'doctor:Check prerequisites (non-interactive)'
         'cache:Show binary cache status'
+        'autostart:Choose which services warm starts automatically'
         'refresh:Restore node_modules links in worktree'
         'forward:Manage OAuth port forwarding'
         'sync:Pull latest main, rebuild binaries, refresh deps'
@@ -430,12 +503,21 @@ _uday-hive() {
         url|cd)
           _arguments '1::name:_uday_hive_envs'
           ;;
+        kibana)
+          _arguments '1::name:_uday_hive_warm_envs'
+          ;;
         setup)
           _arguments \
             '-y[Run without prompts]' \
             '--non-interactive[Run without prompts]'
           ;;
         doctor|cache)
+          ;;
+        autostart)
+          _arguments \
+            '-l[Print the current autostart configuration]' \
+            '--list[Print the current autostart configuration]' \
+            '--reset[Restore the default autostart services]'
           ;;
         refresh)
           _arguments '1::name:_uday_hive_envs'
@@ -476,10 +558,10 @@ _uday-hive() {
           ;;
         flag)
           _arguments \
-            '1::name:_uday_hive_warm_envs' \
-            '2::flag name:' \
-            '-d[Disable the flag]' \
-            '--disable[Disable the flag]'
+            '1:name:_uday_hive_warm_envs' \
+            '*:feature flag:_uday_hive_flags' \
+            '-d[Disable the flags]' \
+            '--disable[Disable the flags]'
           ;;
       esac
       ;;
@@ -533,13 +615,21 @@ function _uday_hive_base_port {
 }
 
 function dhb {
-  local query="${1:?usage: dhb <worktree-name-query>}"
+  local query="${1:-}"
   local offset="${DHB_PORT_OFFSET:-11}"
   local base port url
 
+  if (( $# == 0 )); then
+    query="$(_uday_hive_current_env_from_metadata)"
+  fi
+  if [[ -z "$query" ]]; then
+    echo "usage: dhb <worktree-name-query>" >&2
+    return 1
+  fi
+
   base="$(_uday_hive_base_port "$query")" || return
   port=$((base + offset))
-  url="http://localhost:${port}"
+  url="http://localhost:${port}/w/DevWkSpace/"
 
   echo "Opening $url"
   open "$url"
@@ -547,11 +637,20 @@ function dhb {
 
 function dhdb {
   local usage="usage: dhdb <worktree-name-query> [front|connectors|core|uday_front|uday_connectors|uday_api|uday_oauth] [psql-args...]"
-  local query="${1:?$usage}"
-  shift
+  local query="${1:-}"
   local db="uday_front"
   local offset="${DHDB_PORT_OFFSET:-432}"
   local base port
+
+  if (( $# == 0 )); then
+    query="$(_uday_hive_current_env_from_metadata)"
+  else
+    shift
+  fi
+  if [[ -z "$query" ]]; then
+    echo "$usage" >&2
+    return 1
+  fi
 
   if (( $# > 0 )); then
     case "$1" in
@@ -611,7 +710,7 @@ function _dhd  { local words=("uday-hive" "destroy" "${(@)words[2,-1]}"); local 
 function _dhw  { local words=("uday-hive" "warm" "${(@)words[2,-1]}"); local CURRENT=$((CURRENT+1)); _uday-hive; }
 function _dhc  { local words=("uday-hive" "cool" "${(@)words[2,-1]}"); local CURRENT=$((CURRENT+1)); _uday-hive; }
 function _dhx  { local words=("uday-hive" "spawn" "${(@)words[2,-1]}"); local CURRENT=$((CURRENT+1)); _uday-hive; }
-function _dhb  { _arguments '1::worktree:_uday_hive_envs'; }
+function _dhb  { _arguments '1::worktree:_uday_hive_warm_envs'; }
 function _dhdb_database {
   local cur="${words[CURRENT]}"
   local use_unmatched=0

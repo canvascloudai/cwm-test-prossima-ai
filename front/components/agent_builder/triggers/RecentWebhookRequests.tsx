@@ -1,6 +1,8 @@
-import type { AgentBuilderWebhookTriggerType } from "@app/components/agent_builder/AgentBuilderFormContext";
+import type { AgentBuilderWebhookTriggerType } from "@app/components/agent_builder/agentBuilderFormSchema";
+import { formatCalendarDateTime } from "@app/lib/client/calendar_date";
 import { useWebhookRequestTriggersForTrigger } from "@app/lib/swr/webhook_source";
 import type { LightWorkspaceType } from "@app/types/user";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Collapsible,
   CollapsibleContent,
@@ -12,9 +14,7 @@ import {
   Separator,
   Spinner,
 } from "@uday-tt/sparkle";
-import moment from "moment";
-// biome-ignore lint/correctness/noUnusedImports: ignored using `--suppress`
-import React, { useState } from "react";
+import { useState } from "react";
 
 import { WebhookRequestStatusBadge } from "./WebhookRequestStatusBadge";
 
@@ -34,7 +34,9 @@ export function RecentWebhookRequests({
   return (
     <Collapsible defaultOpen={defaultOpen} onOpenChange={setIsOpen}>
       <CollapsibleTrigger>
-        <Label className="cursor-pointer">Request history</Label>
+        <Label className="cursor-pointer">
+          <Trans>Request history</Trans>
+        </Label>
       </CollapsibleTrigger>
       <CollapsibleContent>
         <RecentWebhookRequestsContent
@@ -61,10 +63,10 @@ function RecentWebhookRequestsContent({
   agentConfigurationId,
   trigger,
 }: RecentWebhookRequestsContentProps) {
+  const { t } = useLingui();
   const { webhookRequests, isWebhookRequestsLoading, isWebhookRequestsError } =
     useWebhookRequestTriggersForTrigger({
       owner,
-      agentConfigurationId,
       triggerId: trigger.sId ?? null,
       disabled: !trigger || !agentConfigurationId || !isOpen,
     });
@@ -74,7 +76,7 @@ function RecentWebhookRequestsContent({
       <div className="flex items-center gap-2">
         <Spinner size="sm" />
         <span className="text-sm text-muted-foreground">
-          Loading recent requests...
+          <Trans>Loading recent requests...</Trans>
         </span>
       </div>
     );
@@ -83,36 +85,47 @@ function RecentWebhookRequestsContent({
   if (isWebhookRequestsError) {
     return (
       <ContentMessageInline variant="warning">
-        Unable to load recent webhook requests.
+        <Trans>Unable to load recent webhook requests.</Trans>
       </ContentMessageInline>
     );
   }
 
   if (webhookRequests.length === 0) {
     return (
-      <p className="text-sm text-muted-foreground">No webhook requests yet.</p>
+      <p className="text-sm text-muted-foreground">
+        <Trans>No webhook requests yet.</Trans>
+      </p>
     );
   }
 
-  const wasRateLimited = webhookRequests.some(
-    (request) => request.status === "rate_limited"
+  const lastBlocked = webhookRequests.find(
+    (request) =>
+      request.status === "rate_limited" ||
+      request.status === "credits_exhausted"
   );
 
   return (
     <div className="space-y-2">
-      {wasRateLimited && (
+      {lastBlocked && (
         <div className="text-sm text-muted-foreground">
           <p>
-            Some requests were rate limited.
-            <br />
-            Contact{" "}
-            <LinkWrapper
-              href="mailto:ashish@prossimatech.com?subject=Increase%20Webhook%20Trigger%20Rate%20Limit"
-              className="underline"
-            >
-              ashish@prossimatech.com
-            </LinkWrapper>{" "}
-            to increase the rate limit for this trigger.
+            {lastBlocked.errorMessage ??
+              t`Some requests were not processed for this trigger.`}
+            {lastBlocked.status === "rate_limited" && (
+              <>
+                <br />
+                <Trans>
+                  Contact{" "}
+                  <LinkWrapper
+                    href="mailto:ashish@prossimatech.com?subject=Increase%20Webhook%20Trigger%20Rate%20Limit"
+                    className="underline"
+                  >
+                    ashish@prossimatech.com
+                  </LinkWrapper>{" "}
+                  to increase the rate limit for this trigger.
+                </Trans>
+              </>
+            )}
           </p>
         </div>
       )}
@@ -122,16 +135,17 @@ function RecentWebhookRequestsContent({
             <Collapsible defaultOpen={false}>
               <CollapsibleTrigger>
                 <div className="my-2 flex w-full items-center justify-between gap-4">
-                  {moment(new Date(request.timestamp)).calendar(undefined, {
-                    sameDay: "[Today at] LTS",
-                    lastDay: "[Yesterday at] LTS",
-                    lastWeek: "[Last] dddd [at] LTS",
-                  })}
+                  {formatCalendarDateTime(new Date(request.timestamp), t)}
                   <WebhookRequestStatusBadge status={request.status} />
                 </div>
               </CollapsibleTrigger>
               <CollapsibleContent>
-                {request.payload ? (
+                {request.errorMessage && (
+                  <p className="pb-2 text-sm text-muted-foreground">
+                    {request.errorMessage}
+                  </p>
+                )}
+                {request.payload && (
                   <div className="rounded">
                     <pre className="max-h-64 overflow-auto text-xs">
                       <Markdown
@@ -140,9 +154,10 @@ function RecentWebhookRequestsContent({
                       />
                     </pre>
                   </div>
-                ) : (
+                )}
+                {!request.payload && !request.errorMessage && (
                   <p className="text-sm text-muted-foreground">
-                    No payload available.
+                    <Trans>No payload available.</Trans>
                   </p>
                 )}
               </CollapsibleContent>

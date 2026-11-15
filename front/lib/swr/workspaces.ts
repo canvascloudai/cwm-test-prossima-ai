@@ -1,24 +1,8 @@
-import { DEFAULT_PERIOD_DAYS } from "@app/components/agent_builder/observability/constants";
 import { useSendNotification } from "@app/hooks/useNotification";
-import type {
-  AnalyticsScopeFilter,
-  AwuUsageAnalyticsResponse,
-} from "@app/lib/api/analytics/awu_usage_analytics";
 import type {
   GetWorkspaceProgrammaticCostResponse,
   GroupByType,
 } from "@app/lib/api/analytics/programmatic_cost";
-import type { GetWorkspaceSkillUsageResponse } from "@app/lib/api/analytics/workspace_analytics";
-import type { GetWorkspaceActiveUsersResponse } from "@app/lib/api/assistant/observability/active_users_metrics";
-import type { GetAgentCreditsResponse } from "@app/lib/api/assistant/observability/agent_credits";
-import type { GetWorkspaceContextOriginResponse } from "@app/lib/api/assistant/observability/context_origin";
-import type { GetWorkspaceUsageMetricsResponse } from "@app/lib/api/assistant/observability/messages_metrics";
-import type { GetWorkspaceSkillsResponse } from "@app/lib/api/assistant/observability/skill_usage";
-import type {
-  GetWorkspaceToolsResponse,
-  GetWorkspaceToolUsageResponse,
-} from "@app/lib/api/assistant/observability/tool_usage";
-import type { GetUserCreditsResponse } from "@app/lib/api/assistant/observability/user_credits";
 import type {
   GetBusinessActivationResponseBody,
   PostBusinessActivationResponseBody,
@@ -31,9 +15,7 @@ import type {
   GetWorkspaceSeatsCountResponseBody,
   GetWorkspaceVerifiedDomainsResponseBody,
 } from "@app/lib/api/workspace";
-import type { GetWorkspaceAnalyticsOverviewResponse } from "@app/lib/api/workspace/analytics";
-import type { GetWorkspaceAnalyticsResponse } from "@app/lib/api/workspace_analytics";
-import { useRegionContext } from "@app/lib/auth/RegionContext";
+import { useCellContext } from "@app/lib/auth/CellContext";
 import { clientFetch } from "@app/lib/egress/client";
 import type {
   GetMetronomeInvoiceLinesResponseBody,
@@ -61,24 +43,31 @@ import type { GetPendingInvitationsLookupResponseBody } from "@app/types/api/inv
 import type {
   GetCheckoutStatusResponseBody,
   GetSubscriptionsResponseBody,
-  GetSubscriptionTrialInfoResponseBody,
   PostSubscriptionResponseBody,
 } from "@app/types/api/subscription";
+import type { CellInfo } from "@app/types/cell";
 import type { APIErrorResponse, RegionRedirectError } from "@app/types/error";
+import { isAPIErrorResponse } from "@app/types/error";
 import type { BillingPeriod } from "@app/types/plan";
 import { safeParseJSON } from "@app/types/shared/utils/json_utils";
 import type { LightWorkspaceType } from "@app/types/user";
+import { useLingui } from "@lingui/react/macro";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { type Fetcher, useSWRConfig } from "swr";
 
-// Type guard to check if response is a region redirect
-export function isRegionRedirect(data: unknown): data is RegionRedirectError {
+export function isCellRedirectError(data: unknown): data is APIErrorResponse & {
+  error: {
+    redirect: CellInfo;
+  };
+} {
   return (
-    typeof data === "object" && data !== null && "redirect" in data
-    // typeof (data as RegionRedirectError).redirect === "object" &&
-    // (data as RegionRedirectError).redirect !== null &&
-    // "region" in (data as RegionRedirectError).redirect &&
-    // "url" in (data as RegionRedirectError).redirect
+    isAPIErrorResponse(data) &&
+    "redirect" in data.error &&
+    typeof data.error.redirect === "object" &&
+    data.error.redirect !== null &&
+    "name" in data.error.redirect &&
+    "region" in data.error.redirect &&
+    "url" in data.error.redirect
   );
 }
 
@@ -121,6 +110,7 @@ export function useUpdateWorkspaceRegionalModelsOnly({
 }: {
   owner: LightWorkspaceType;
 }) {
+  const { t } = useLingui();
   const sendNotification = useSendNotification();
   const [isUpdating, setIsUpdating] = useState(false);
   const { mutateWorkspace } = useWorkspace({ owner, disabled: true });
@@ -138,9 +128,8 @@ export function useUpdateWorkspaceRegionalModelsOnly({
         if (!res.ok) {
           sendNotification({
             type: "error",
-            title: "Update failed",
-            description:
-              "Some active agents may not be eligible for regional models.",
+            title: t`Update failed`,
+            description: t`Some active agents may not be eligible for regional models.`,
           });
           return false;
         }
@@ -148,17 +137,17 @@ export function useUpdateWorkspaceRegionalModelsOnly({
         await mutateWorkspace();
         sendNotification({
           type: "success",
-          title: "Regional models setting updated",
+          title: t`Regional models setting updated`,
           description: regionalModelsOnly
-            ? "Only regional models are now available in this workspace."
-            : "All models are now available in this workspace.",
+            ? t`Only regional models are now available in this workspace.`
+            : t`All models are now available in this workspace.`,
         });
         return true;
       } finally {
         setIsUpdating(false);
       }
     },
-    [owner.sId, mutateWorkspace, sendNotification]
+    [owner.sId, mutateWorkspace, sendNotification, t]
   );
 
   return {
@@ -190,327 +179,6 @@ export function useWorkspaceSubscriptions({
     subscriptions: data?.subscriptions ?? emptyArray(),
     isSubscriptionsLoading: !error && !data && !disabled,
     isSubscriptionsError: error,
-  };
-}
-
-export function useWorkspaceAnalytics({
-  owner,
-  disabled,
-}: {
-  owner: LightWorkspaceType;
-  disabled?: boolean;
-}) {
-  const { fetcher } = useFetcher();
-  const analyticsFetcher: Fetcher<GetWorkspaceAnalyticsResponse> = fetcher;
-
-  const { data, error } = useSWRWithDefaults(
-    `/api/w/${owner.sId}/workspace-analytics`,
-    analyticsFetcher,
-    {
-      disabled,
-    }
-  );
-
-  return {
-    // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
-    analytics: data ? data : null,
-    isMemberCountLoading: !error && !data,
-    isMemberCountError: error,
-  };
-}
-
-export const BROWSER_TIMEZONE =
-  typeof window !== "undefined"
-    ? Intl.DateTimeFormat().resolvedOptions().timeZone
-    : "UTC";
-
-export function useWorkspaceUsageMetrics({
-  workspaceId,
-  days = DEFAULT_PERIOD_DAYS,
-  interval = "day",
-  disabled,
-}: {
-  workspaceId: string;
-  days?: number;
-  interval?: "day" | "week";
-  disabled?: boolean;
-}) {
-  const { fetcher } = useFetcher();
-  const fetcherFn: Fetcher<GetWorkspaceUsageMetricsResponse> = fetcher;
-  const key = `/api/w/${workspaceId}/analytics/usage-metrics?days=${days}&interval=${interval}&timezone=${encodeURIComponent(BROWSER_TIMEZONE)}`;
-
-  const { data, error, isValidating } = useSWRWithDefaults(
-    disabled ? null : key,
-    fetcherFn
-  );
-
-  return {
-    usageMetrics: data?.points ?? emptyArray(),
-    isUsageMetricsLoading: !error && !data && !disabled,
-    isUsageMetricsError: error,
-    isUsageMetricsValidating: isValidating,
-  };
-}
-
-export function useWorkspaceActiveUsersMetrics({
-  workspaceId,
-  days = DEFAULT_PERIOD_DAYS,
-  disabled,
-}: {
-  workspaceId: string;
-  days?: number;
-  disabled?: boolean;
-}) {
-  const { fetcher } = useFetcher();
-  const fetcherFn: Fetcher<GetWorkspaceActiveUsersResponse> = fetcher;
-  const key = `/api/w/${workspaceId}/analytics/active-users?days=${days}&timezone=${encodeURIComponent(BROWSER_TIMEZONE)}`;
-
-  const { data, error, isValidating } = useSWRWithDefaults(
-    disabled ? null : key,
-    fetcherFn
-  );
-
-  return {
-    activeUsersMetrics: data?.points ?? emptyArray(),
-    isActiveUsersMetricsLoading: !error && !data && !disabled,
-    isActiveUsersMetricsError: error,
-    isActiveUsersMetricsValidating: isValidating,
-  };
-}
-
-export function useWorkspaceContextOrigin({
-  workspaceId,
-  days = DEFAULT_PERIOD_DAYS,
-  disabled,
-}: {
-  workspaceId: string;
-  days?: number;
-  disabled?: boolean;
-}) {
-  const { fetcher } = useFetcher();
-  const fetcherFn: Fetcher<GetWorkspaceContextOriginResponse> = fetcher;
-  const key = `/api/w/${workspaceId}/analytics/source?days=${days}`;
-
-  const { data, error, isValidating } = useSWRWithDefaults(
-    disabled ? null : key,
-    fetcherFn
-  );
-
-  return {
-    contextOrigin: data ?? { total: 0, buckets: emptyArray() },
-    isContextOriginLoading: !error && !data && !disabled,
-    isContextOriginError: error,
-    isContextOriginValidating: isValidating,
-  };
-}
-
-export function useWorkspaceTools({
-  workspaceId,
-  days = DEFAULT_PERIOD_DAYS,
-  disabled,
-}: {
-  workspaceId: string;
-  days?: number;
-  disabled?: boolean;
-}) {
-  const { fetcher } = useFetcher();
-  const fetcherFn: Fetcher<GetWorkspaceToolsResponse> = fetcher;
-  const key = `/api/w/${workspaceId}/analytics/tools?days=${days}`;
-
-  const { data, error, isValidating } = useSWRWithDefaults(
-    disabled ? null : key,
-    fetcherFn
-  );
-
-  return {
-    tools: data?.tools ?? emptyArray(),
-    isToolsLoading: !error && !data && !disabled,
-    isToolsError: error,
-    isToolsValidating: isValidating,
-  };
-}
-
-export function useWorkspaceToolUsage({
-  workspaceId,
-  days = DEFAULT_PERIOD_DAYS,
-  serverName,
-  disabled,
-}: {
-  workspaceId: string;
-  days?: number;
-  serverName?: string;
-  disabled?: boolean;
-}) {
-  const { fetcher } = useFetcher();
-  const fetcherFn: Fetcher<GetWorkspaceToolUsageResponse> = fetcher;
-  const params = new URLSearchParams({
-    days: String(days),
-    timezone: BROWSER_TIMEZONE,
-  });
-  if (serverName) {
-    params.set("serverName", serverName);
-  }
-  const key = `/api/w/${workspaceId}/analytics/tool-usage?${params.toString()}`;
-
-  const { data, error, isValidating } = useSWRWithDefaults(
-    disabled ? null : key,
-    fetcherFn
-  );
-
-  return {
-    toolUsage: data?.points ?? emptyArray(),
-    isToolUsageLoading: !error && !data && !disabled,
-    isToolUsageError: error,
-    isToolUsageValidating: isValidating,
-  };
-}
-
-export function useWorkspaceSkills({
-  workspaceId,
-  days = DEFAULT_PERIOD_DAYS,
-  disabled,
-}: {
-  workspaceId: string;
-  days?: number;
-  disabled?: boolean;
-}) {
-  const { fetcher } = useFetcher();
-  const fetcherFn: Fetcher<GetWorkspaceSkillsResponse> = fetcher;
-  const key = `/api/w/${workspaceId}/analytics/skills?days=${days}`;
-
-  const { data, error, isValidating } = useSWRWithDefaults(
-    disabled ? null : key,
-    fetcherFn
-  );
-
-  return {
-    skills: data?.skills ?? emptyArray(),
-    isSkillsLoading: !error && !data && !disabled,
-    isSkillsError: error,
-    isSkillsValidating: isValidating,
-  };
-}
-
-export function useWorkspaceSkillUsage({
-  workspaceId,
-  days = DEFAULT_PERIOD_DAYS,
-  skillName,
-  disabled,
-}: {
-  workspaceId: string;
-  days?: number;
-  skillName?: string;
-  disabled?: boolean;
-}) {
-  const { fetcher } = useFetcher();
-  const fetcherFn: Fetcher<GetWorkspaceSkillUsageResponse> = fetcher;
-  const params = new URLSearchParams({
-    days: String(days),
-    timezone: BROWSER_TIMEZONE,
-  });
-  if (skillName) {
-    params.set("skillName", skillName);
-  }
-  const key = `/api/w/${workspaceId}/analytics/skill-usage?${params.toString()}`;
-
-  const { data, error, isValidating } = useSWRWithDefaults(
-    disabled ? null : key,
-    fetcherFn
-  );
-
-  return {
-    skillUsage: data?.points ?? emptyArray(),
-    isSkillUsageLoading: !error && !data && !disabled,
-    isSkillUsageError: error,
-    isSkillUsageValidating: isValidating,
-  };
-}
-
-export function useWorkspaceUserCredits({
-  workspaceId,
-  days = DEFAULT_PERIOD_DAYS,
-  limit = 100,
-  search,
-  disabled,
-}: {
-  workspaceId: string;
-  days?: number;
-  limit?: number;
-  search?: string;
-  disabled?: boolean;
-}) {
-  const { fetcher } = useFetcher();
-  const fetcherFn: Fetcher<GetUserCreditsResponse> = fetcher;
-  const searchParam = search ? `&search=${encodeURIComponent(search)}` : "";
-  const key = `/api/w/${workspaceId}/analytics/user-credits?days=${days}&limit=${limit}${searchParam}`;
-
-  const { data, error, isValidating } = useSWRWithDefaults(
-    disabled ? null : key,
-    fetcherFn
-  );
-
-  return {
-    userCredits: data?.users ?? emptyArray(),
-    isUserCreditsLoading: !error && !data && !disabled,
-    isUserCreditsError: error,
-    isUserCreditsValidating: isValidating,
-  };
-}
-
-export function useWorkspaceAgentCredits({
-  workspaceId,
-  days = DEFAULT_PERIOD_DAYS,
-  limit = 100,
-  search,
-  disabled,
-}: {
-  workspaceId: string;
-  days?: number;
-  limit?: number;
-  search?: string;
-  disabled?: boolean;
-}) {
-  const { fetcher } = useFetcher();
-  const fetcherFn: Fetcher<GetAgentCreditsResponse> = fetcher;
-  const searchParam = search ? `&search=${encodeURIComponent(search)}` : "";
-  const key = `/api/w/${workspaceId}/analytics/agent-credits?days=${days}&limit=${limit}${searchParam}`;
-
-  const { data, error, isValidating } = useSWRWithDefaults(
-    disabled ? null : key,
-    fetcherFn
-  );
-
-  return {
-    agentCredits: data?.agents ?? emptyArray(),
-    isAgentCreditsLoading: !error && !data && !disabled,
-    isAgentCreditsError: error,
-    isAgentCreditsValidating: isValidating,
-  };
-}
-
-export function useWorkspaceAnalyticsOverview({
-  workspaceId,
-  days = DEFAULT_PERIOD_DAYS,
-  disabled,
-}: {
-  workspaceId: string;
-  days?: number;
-  disabled?: boolean;
-}) {
-  const { fetcher } = useFetcher();
-  const fetcherFn: Fetcher<GetWorkspaceAnalyticsOverviewResponse> = fetcher;
-  const key = `/api/w/${workspaceId}/analytics/overview?days=${days}`;
-
-  const { data, error, isValidating } = useSWRWithDefaults(
-    disabled ? null : key,
-    fetcherFn
-  );
-
-  return {
-    overview: data ?? null,
-    isOverviewLoading: !error && !data && !disabled,
-    isOverviewError: error,
-    isOverviewValidating: isValidating,
   };
 }
 
@@ -597,62 +265,6 @@ export function useWorkspaceProgrammaticCost({
     isProgrammaticCostLoading: !error && !data && !disabled,
     isProgrammaticCostError: error,
     isProgrammaticCostValidating: isValidating,
-  };
-}
-
-export function useAwuUsageFromAnalytics({
-  workspaceId,
-  groupBy,
-  groupByCount,
-  granularity,
-  days,
-  filter,
-  disabled,
-  urlPrefix,
-}: {
-  workspaceId: string;
-  groupBy?: "usage_type" | "agent" | "user" | "origin" | "api_key";
-  groupByCount?: number;
-  granularity?: "day" | "week" | "month";
-  days?: number;
-  filter?: AnalyticsScopeFilter;
-  disabled?: boolean;
-  urlPrefix?: string;
-}) {
-  const { fetcher } = useFetcher();
-  const fetcherFn: Fetcher<AwuUsageAnalyticsResponse> = fetcher;
-
-  const queryParams = new URLSearchParams();
-  if (groupBy) {
-    queryParams.set("groupBy", groupBy);
-  }
-  if (groupByCount !== undefined) {
-    queryParams.set("groupByCount", groupByCount.toString());
-  }
-  if (granularity) {
-    queryParams.set("granularity", granularity);
-  }
-  if (days !== undefined) {
-    queryParams.set("days", days.toString());
-  }
-  if (filter && Object.keys(filter).length > 0) {
-    queryParams.set("filter", JSON.stringify(filter));
-  }
-  const queryString = queryParams.toString();
-  const prefix =
-    urlPrefix ?? `/api/w/${workspaceId}/analytics/awu-usage-analytics`;
-  const key = `${prefix}?${queryString}`;
-
-  const { data, error, isValidating } = useSWRWithDefaults(
-    disabled ? null : key,
-    fetcherFn
-  );
-
-  return {
-    awuUsageData: data,
-    isAwuUsageLoading: !error && !data && !disabled,
-    isAwuUsageError: error,
-    isAwuUsageValidating: isValidating,
   };
 }
 
@@ -870,30 +482,6 @@ export function useWorkspaceVerifiedDomains({
   };
 }
 
-export function useSubscriptionTrialInfo({
-  workspaceId,
-  disabled,
-}: {
-  workspaceId: string;
-  disabled?: boolean;
-}) {
-  const { fetcher } = useFetcher();
-  const trialInfoFetcher: Fetcher<GetSubscriptionTrialInfoResponseBody> =
-    fetcher;
-
-  const { data, error } = useSWRWithDefaults(
-    `/api/w/${workspaceId}/subscriptions/trial-info`,
-    trialInfoFetcher,
-    { disabled }
-  );
-
-  return {
-    trialDaysRemaining: data?.trialDaysRemaining ?? null,
-    isTrialInfoLoading: !error && !data && !disabled,
-    isTrialInfoError: error,
-  };
-}
-
 export function useWorkspaceSeatsCount({
   workspaceId,
   disabled,
@@ -948,7 +536,7 @@ export function useAuthContext(
 ) {
   const { workspaceId, disabled } = options;
   const { fetcher } = useFetcher();
-  const regionContext = useRegionContext();
+  const { setCellInfo } = useCellContext();
 
   const url = workspaceId
     ? workspaceAuthContextUrl(workspaceId)
@@ -962,31 +550,24 @@ export function useAuthContext(
     disabled,
   });
 
-  const isRegionRedirectResponse = error && isRegionRedirect(error.error);
-  const regionRedirect = isRegionRedirectResponse
+  const cellRedirect = isCellRedirectError(error)
     ? error.error.redirect
     : undefined;
   const isFetching = !error && !data && !disabled;
-  const isAuthenticated = !isRegionRedirectResponse && !!data?.user;
+  const isAuthenticated = !cellRedirect && !!data?.user;
 
-  // Handle region redirect.
+  // Handle cell redirect.
   useEffect(() => {
-    if (regionRedirect) {
-      regionContext.setRegionInfo(
-        {
-          name: regionRedirect.region,
-          url: regionRedirect.url,
-        },
-        { keepInStorage: true }
-      );
+    if (cellRedirect) {
+      setCellInfo(cellRedirect);
       void mutate();
     }
-  }, [regionRedirect, mutate, regionContext]);
+  }, [cellRedirect, mutate, setCellInfo]);
 
   return {
-    authContext: isRegionRedirectResponse ? undefined : data,
+    authContext: cellRedirect ? undefined : data,
     isAuthenticated,
-    isAuthContextLoading: isFetching || !!isRegionRedirectResponse,
+    isAuthContextLoading: isFetching || !!cellRedirect,
     authContextError: error,
     mutateAuthContext: mutate,
   };
@@ -1008,13 +589,12 @@ export function useCheckoutStatus({
   const { fetcher } = useFetcher();
   const checkoutFetcher: Fetcher<GetCheckoutStatusResponseBody> = fetcher;
 
-  const url = disabled
-    ? null
-    : planCode
-      ? `/api/w/${workspaceId}/subscriptions/checkout-status?session_id=${sessionId}&plan_code=${planCode}`
-      : `/api/w/${workspaceId}/subscriptions/checkout-status?session_id=${sessionId}`;
+  const url = planCode
+    ? `/api/w/${workspaceId}/subscriptions/checkout-status?session_id=${sessionId}&plan_code=${planCode}`
+    : `/api/w/${workspaceId}/subscriptions/checkout-status?session_id=${sessionId}`;
 
   const { data, error, mutate } = useSWRWithDefaults(url, checkoutFetcher, {
+    disabled,
     refreshInterval: pollIntervalMs,
   });
 
@@ -1093,7 +673,7 @@ export function useJoinData({
   conversationId: string | null;
 }) {
   const { fetcher } = useFetcher();
-  const regionContext = useRegionContext();
+  const { setCellInfo } = useCellContext();
   const joinFetcher: Fetcher<GetJoinResponseBody> = fetcher;
 
   const params = new URLSearchParams();
@@ -1108,30 +688,23 @@ export function useJoinData({
 
   const { data, error, mutate } = useSWRWithDefaults(url, joinFetcher);
 
-  const isRegionRedirectResponse = error && isRegionRedirect(error.error);
-  const regionRedirect = isRegionRedirectResponse
+  const cellRedirect = isCellRedirectError(error)
     ? error.error.redirect
     : undefined;
 
-  // Handle region redirect.
+  // Handle cell redirect.
   useEffect(() => {
-    if (regionRedirect) {
-      regionContext.setRegionInfo(
-        {
-          name: regionRedirect.region,
-          url: regionRedirect.url,
-        },
-        { keepInStorage: true }
-      );
+    if (cellRedirect) {
+      setCellInfo(cellRedirect);
       void mutate();
     }
-  }, [regionRedirect, mutate, regionContext]);
+  }, [cellRedirect, mutate, setCellInfo]);
 
   // The join API returns { redirectUrl: "..." } (e.g. for invalid/expired
   // tokens). This is not a standard API error response, so the fetcher wraps
   // it in new Error(jsonText) — we parse it back out here.
   const redirectUrl = useMemo(() => {
-    if (!error || isRegionRedirectResponse || !(error instanceof Error)) {
+    if (!error || cellRedirect || !(error instanceof Error)) {
       return null;
     }
     const parsed = safeParseJSON(error.message);
@@ -1139,13 +712,12 @@ export function useJoinData({
       return parsed.value.redirectUrl;
     }
     return null;
-  }, [error, isRegionRedirectResponse]);
+  }, [error, cellRedirect]);
 
   return {
     joinData: data ?? null,
     joinDataError: error ?? null,
-    isJoinDataLoading:
-      (!error && !data) || !!isRegionRedirectResponse || !!redirectUrl,
+    isJoinDataLoading: (!error && !data) || !!cellRedirect || !!redirectUrl,
     mutateJoinData: mutate,
     redirectUrl,
   };
@@ -1189,6 +761,7 @@ export function useCreateCheckoutSession({
 }: {
   workspaceId: string;
 }) {
+  const { t } = useLingui();
   const sendNotification = useSendNotification();
   const [isCreating, setIsCreating] = useState(false);
 
@@ -1219,9 +792,8 @@ export function useCreateCheckoutSession({
         if (!res.ok) {
           sendNotification({
             type: "error",
-            title: "Checkout failed",
-            description:
-              "Could not initialise the payment form. Please try again.",
+            title: t`Checkout failed`,
+            description: t`Could not initialize the payment form. Please try again.`,
           });
           return null;
         }
@@ -1230,7 +802,7 @@ export function useCreateCheckoutSession({
         setIsCreating(false);
       }
     },
-    [workspaceId, sendNotification]
+    [workspaceId, sendNotification, t]
   );
 
   return { createSession, isCreating };
@@ -1424,16 +996,15 @@ export function useValidateCoupon({ workspaceId }: { workspaceId: string }) {
       context: "subscription" | "credits" | "free_access"
     ): Promise<
       | { ok: true; coupon: GetCouponValidateResponseBody["coupon"] }
-      | { ok: false; message: string }
+      | { ok: false; error: unknown }
     > => {
       const res = await clientFetch(
         `/api/w/${workspaceId}/coupon/validate?code=${encodeURIComponent(code)}&context=${encodeURIComponent(context)}`
       );
       if (!res.ok) {
-        const body = await res.json().catch(() => null);
-        const message =
-          body?.error?.message ?? "Invalid or expired coupon code.";
-        return { ok: false, message };
+        // The caller formats the error body with `formatError`.
+        const error: unknown = await res.json().catch(() => null);
+        return { ok: false, error };
       }
       const body = (await res.json()) as GetCouponValidateResponseBody;
       return { ok: true, coupon: body.coupon };

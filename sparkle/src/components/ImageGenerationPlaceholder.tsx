@@ -1,3 +1,4 @@
+import { useLingui } from "@lingui/react/macro";
 import { cn } from "@sparkle/lib/utils";
 import { motion, useReducedMotion } from "framer-motion";
 import React, { useCallback, useEffect, useId, useRef, useState } from "react";
@@ -182,24 +183,37 @@ function AnimatedDots() {
 }
 
 export interface ImageGenerationPlaceholderProps {
+  /** Image URL; while unset the animated generating state is shown, and setting it triggers the reveal. */
   src?: string | null;
   alt?: string;
+  /** Loading text shown over the shimmer (defaults to "Creating image"). */
   label?: string;
+  /** Width and height of the square placeholder, in pixels (defaults to 260). */
   size?: number;
+  /** When true, fills the parent (absolute inset-0) instead of using `size`. */
   fill?: boolean;
   className?: string;
 }
 
 const EASE_OUT_QUART = "cubic-bezier(0.165, 0.84, 0.44, 1)";
 
+/**
+ * A square placeholder that shows an animated "generating" state and then
+ * smoothly reveals the finished image once `src` is set. Use it while an image
+ * is being generated or fetched asynchronously to get a graceful reveal rather
+ * than a layout jump; for generic indeterminate waits use Spinner instead.
+ *
+ * @summary Animated placeholder revealing a generated image.
+ */
 export function ImageGenerationPlaceholder({
   src,
-  alt = "Generated image",
-  label = "Creating image",
+  alt,
+  label,
   size = 260,
   fill = false,
   className,
 }: ImageGenerationPlaceholderProps) {
+  const { t } = useLingui();
   const shouldReduceMotion = useReducedMotion();
   const [gridOpacity, setGridOpacity] = useState(1);
   const [imgMounted, setImgMounted] = useState(false);
@@ -212,12 +226,12 @@ export function ImageGenerationPlaceholder({
     }
     setGridOpacity(0);
     const delay = shouldReduceMotion ? 0 : 120;
-    const t = setTimeout(() => {
+    const timeoutId = setTimeout(() => {
       setImgMounted(true);
       rafRef.current = requestAnimationFrame(() => setImgOpacity(1));
     }, delay);
     return () => {
-      clearTimeout(t);
+      clearTimeout(timeoutId);
       if (rafRef.current !== null) {
         cancelAnimationFrame(rafRef.current);
       }
@@ -253,7 +267,7 @@ export function ImageGenerationPlaceholder({
             "motion-safe:animate-opacity-pulse"
           )}
         >
-          {label}
+          {label ?? t`Creating image`}
           <AnimatedDots />
         </span>
         <AnimatedGridPattern />
@@ -262,7 +276,7 @@ export function ImageGenerationPlaceholder({
       {imgMounted && src && (
         <img
           src={src}
-          alt={alt}
+          alt={alt ?? t`Generated image`}
           draggable={false}
           style={{
             position: "absolute",

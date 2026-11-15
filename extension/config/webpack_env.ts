@@ -1,7 +1,7 @@
 import dotenv from "dotenv";
 import fs from "fs";
 
-// The shared `front` `RegionContext` resolves the API base URL from
+// The shared `front` `CellContext` resolves the API base URL from
 // `import.meta.env.VITE_UDAY_API_URL*`. Vite injects those in the SPA build, but
 // the extension is built with webpack, which only exposes `process.env.*`. As a
 // result `import.meta.env` is undefined in the extension bundle, the resolved
@@ -23,11 +23,13 @@ export function getImportMetaEnv(envPath: string): Record<string, string> {
 
   const usUrl = resolve("UDAY_API_URL_US");
   const euUrl = resolve("UDAY_API_URL_EU");
+  const cell00002Url = resolve("UDAY_API_URL_CELL_00002");
 
   return {
     VITE_UDAY_API_URL: usUrl,
     VITE_UDAY_API_URL_US: usUrl,
     VITE_UDAY_API_URL_EU: euUrl,
+    VITE_UDAY_API_URL_CELL_00002: cell00002Url,
     VITE_UDAY_REGION: "us-central1",
   };
 }

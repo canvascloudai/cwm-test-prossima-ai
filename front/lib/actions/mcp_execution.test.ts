@@ -1,23 +1,27 @@
 import {
   FILE_OFFLOAD_SNIPPET_LENGTH,
   FILE_OFFLOAD_TEXT_SIZE_BYTES,
+  TOOL_OUTPUT_OFFLOAD_META_KEY,
 } from "@app/lib/actions/action_output_limits";
 import type {
   InternalServerSideMCPToolConfigurationType,
+  LightClientSideMCPToolConfigurationType,
   LightServerSideMCPToolConfigurationType,
   ServerSideMCPToolConfigurationType,
 } from "@app/lib/actions/mcp";
 import {
   getAugmentedInputs,
+  mergeTextBlockRuns,
   processToolResults,
 } from "@app/lib/actions/mcp_execution";
 import type {
   BrowseResultResourceType,
   DataSourceNodeContentType,
+  ToolGeneratedFileType,
 } from "@app/lib/actions/mcp_internal_actions/output_schemas";
 import type { ToolContext } from "@app/lib/actions/types";
-import { TOOL_OUTPUTS_FOLDER_NAME } from "@app/lib/api/files/mount_path";
 import { Authenticator } from "@app/lib/auth";
+import { FileResource } from "@app/lib/resources/file_resource";
 import { InternalMCPServerInMemoryResource } from "@app/lib/resources/internal_mcp_server_in_memory_resource";
 import { SandboxFunctionMCPActionResource } from "@app/lib/resources/sandbox_function_mcp_action_resource";
 import { SpaceResource } from "@app/lib/resources/space_resource";
@@ -25,6 +29,7 @@ import { generateRandomModelSId } from "@app/lib/resources/string_ids_server";
 import logger from "@app/logger/logger";
 import { AgentConfigurationFactory } from "@app/tests/utils/AgentConfigurationFactory";
 import { ConversationFactory } from "@app/tests/utils/ConversationFactory";
+import { FileFactory } from "@app/tests/utils/FileFactory";
 import { GroupFactory } from "@app/tests/utils/GroupFactory";
 import { MCPServerViewFactory } from "@app/tests/utils/MCPServerViewFactory";
 import { MembershipFactory } from "@app/tests/utils/MembershipFactory";
@@ -32,8 +37,11 @@ import { fileStorageMock } from "@app/tests/utils/mocks/file_storage";
 import { getTestStreamEndpoint } from "@app/tests/utils/models";
 import { SandboxFunctionMCPActionFactory } from "@app/tests/utils/SandboxFunctionMCPActionFactory";
 import { createPersistedSandboxFunctionInvocationTokenTestContext } from "@app/tests/utils/SandboxTokenFactory";
+import { SpaceFactory } from "@app/tests/utils/SpaceFactory";
 import { UserFactory } from "@app/tests/utils/UserFactory";
 import { WorkspaceFactory } from "@app/tests/utils/WorkspaceFactory";
+import { frameV2ContentType } from "@app/types/files";
+import { TOOL_OUTPUTS_FOLDER_NAME } from "@app/types/mount_path";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { INTERNAL_MIME_TYPES } from "@uday-tt/client";
 import type { JSONSchema7 as JSONSchema } from "json-schema";
@@ -150,6 +158,61 @@ async function setupTest({
   };
 
   return { auth, conversation, action, toolContext };
+}
+
+async function setupClientSideToolTest() {
+  const { auth, toolContext } = await setupTest();
+  assert(toolContext.runContext.contextType === "agent_loop");
+  const workspace = auth.getNonNullableWorkspace();
+
+  const clientSideToolConfiguration: LightClientSideMCPToolConfigurationType = {
+    id: -1,
+    sId: generateRandomModelSId(),
+    type: "mcp_configuration",
+    name: "attach_file",
+    clientSideMcpServerId: generateRandomModelSId(),
+    permission: "never_ask",
+    toolServerId: generateRandomModelSId(),
+    originalName: "attach_file",
+    mcpServerName: "client_server",
+  };
+  const clientSideToolContext: ToolContext = {
+    runContext: {
+      ...toolContext.runContext,
+      toolConfiguration: clientSideToolConfiguration,
+    },
+  };
+
+  const otherUser = await UserFactory.basic();
+  await MembershipFactory.associate(workspace, otherUser, { role: "user" });
+  const otherAuth = await Authenticator.fromUserIdAndWorkspaceId(
+    otherUser.sId,
+    workspace.sId
+  );
+
+  return {
+    auth,
+    conversation: toolContext.runContext.conversation,
+    clientSideToolContext,
+    otherAuth,
+    otherUser,
+  };
+}
+
+function makeToolGeneratedFileBlock(
+  fileId: string
+): CallToolResult["content"][number] {
+  const generatedFile: ToolGeneratedFileType = {
+    contentType: "text/plain",
+    fileId,
+    mimeType: INTERNAL_MIME_TYPES.TOOL_OUTPUT.FILE,
+    snippet: null,
+    text: "Attached file.",
+    title: "notes.txt",
+    uri: `file://${fileId}`,
+  };
+
+  return { type: "resource", resource: generatedFile };
 }
 
 async function setupAuth() {
@@ -272,6 +335,182 @@ describe("getAugmentedInputs", () => {
 });
 
 describe("processToolResults", () => {
+  it("preserves the display title of an existing generated file", async () => {
+    const { auth, toolContext } = await setupTest();
+    assert(toolContext.runContext.contextType === "agent_loop");
+    const frame = await FileFactory.create(auth, null, {
+      contentType: frameV2ContentType,
+      fileName: "manifest.json",
+      fileSize: 100,
+      status: "ready",
+      useCase: "conversation",
+      useCaseMetadata: {
+        conversationId: toolContext.runContext.conversation.sId,
+      },
+      mountFilePath: `w/w1/conversations/${toolContext.runContext.conversation.sId}/files/Hello Frame/manifest.json`,
+    });
+
+    const generatedFrame: ToolGeneratedFileType = {
+      contentType: frameV2ContentType,
+      fileId: frame.sId,
+      mimeType: INTERNAL_MIME_TYPES.TOOL_OUTPUT.FILE,
+      snippet: null,
+      text: "Opened Frame.",
+      title: "Hello Frame",
+      uri: "https://uday.prossimatech.com/frame",
+    };
+
+    const { generatedFiles } = await processToolResults(auth, {
+      localLogger: logger.child({ test: true }),
+      toolContext,
+      toolCallResultContent: [
+        {
+          type: "resource",
+          resource: generatedFrame,
+        },
+      ],
+    });
+
+    expect(generatedFiles).toHaveLength(1);
+    expect(generatedFiles[0]?.title).toBe("Hello Frame");
+  });
+
+  it("links the caller's unattached upload returned by a client-side tool and binds it", async () => {
+    const { auth, conversation, clientSideToolContext } =
+      await setupClientSideToolTest();
+    const upload = await FileFactory.create(auth, auth.getNonNullableUser(), {
+      contentType: "text/plain",
+      fileName: "notes.txt",
+      fileSize: 100,
+      status: "ready",
+      useCase: "conversation",
+      useCaseMetadata: null,
+    });
+
+    const { generatedFiles } = await processToolResults(auth, {
+      localLogger: logger.child({ test: true }),
+      toolContext: clientSideToolContext,
+      toolCallResultContent: [makeToolGeneratedFileBlock(upload.sId)],
+    });
+
+    expect(generatedFiles.map((f) => f.fileId)).toEqual([upload.sId]);
+    const boundUpload = await FileResource.fetchById(auth, upload.sId);
+    expect(boundUpload?.useCaseMetadata?.conversationId).toBe(conversation.sId);
+  });
+
+  it("ignores another user's unattached upload returned by a client-side tool and leaves it unattached", async () => {
+    const { auth, clientSideToolContext, otherAuth, otherUser } =
+      await setupClientSideToolTest();
+    const otherUpload = await FileFactory.create(otherAuth, otherUser, {
+      contentType: "text/plain",
+      fileName: "notes.txt",
+      fileSize: 100,
+      status: "ready",
+      useCase: "conversation",
+      useCaseMetadata: null,
+    });
+
+    const { outputItems, generatedFiles } = await processToolResults(auth, {
+      localLogger: logger.child({ test: true }),
+      toolContext: clientSideToolContext,
+      toolCallResultContent: [makeToolGeneratedFileBlock(otherUpload.sId)],
+    });
+
+    expect(generatedFiles).toHaveLength(0);
+    expect(outputItems[0]?.fileId).toBeNull();
+    const untouchedUpload = await FileResource.fetchById(
+      otherAuth,
+      otherUpload.sId
+    );
+    expect(untouchedUpload?.useCaseMetadata?.conversationId).toBeUndefined();
+  });
+
+  it("links a file returned by a client-side tool from the current conversation", async () => {
+    const { auth, conversation, clientSideToolContext } =
+      await setupClientSideToolTest();
+    const conversationFile = await FileFactory.create(
+      auth,
+      auth.getNonNullableUser(),
+      {
+        contentType: "text/plain",
+        fileName: "notes.txt",
+        fileSize: 100,
+        status: "ready",
+        useCase: "conversation",
+        useCaseMetadata: { conversationId: conversation.sId },
+      }
+    );
+
+    const { generatedFiles } = await processToolResults(auth, {
+      localLogger: logger.child({ test: true }),
+      toolContext: clientSideToolContext,
+      toolCallResultContent: [makeToolGeneratedFileBlock(conversationFile.sId)],
+    });
+
+    expect(generatedFiles.map((f) => f.fileId)).toEqual([conversationFile.sId]);
+  });
+
+  it("ignores a project_context file returned by a client-side tool", async () => {
+    const { auth, clientSideToolContext } = await setupClientSideToolTest();
+    const space = await SpaceFactory.regular(auth.getNonNullableWorkspace());
+    const podFile = await FileFactory.create(auth, auth.getNonNullableUser(), {
+      contentType: "text/plain",
+      fileName: "notes.txt",
+      fileSize: 100,
+      status: "ready",
+      useCase: "project_context",
+      useCaseMetadata: { spaceId: space.sId },
+    });
+
+    const { generatedFiles } = await processToolResults(auth, {
+      localLogger: logger.child({ test: true }),
+      toolContext: clientSideToolContext,
+      toolCallResultContent: [makeToolGeneratedFileBlock(podFile.sId)],
+    });
+
+    expect(generatedFiles).toHaveLength(0);
+  });
+
+  it("ignores a file returned by a client-side tool from a conversation the caller cannot access", async () => {
+    const { auth, clientSideToolContext, otherUser } =
+      await setupClientSideToolTest();
+    const workspace = auth.getNonNullableWorkspace();
+    const restrictedSpace = await SpaceFactory.regular(workspace);
+    const addMembersRes = await restrictedSpace.addMembers(auth, {
+      userIds: [otherUser.sId],
+    });
+    assert(addMembersRes.isOk(), "Failed to add the other user to the space");
+    const spaceMemberAuth = await Authenticator.fromUserIdAndWorkspaceId(
+      otherUser.sId,
+      workspace.sId
+    );
+    const otherConversation = await ConversationFactory.create(
+      spaceMemberAuth,
+      {
+        agentConfigurationId: "test-agent",
+        messagesCreatedAt: [],
+        requestedSpaceIds: [restrictedSpace.id],
+      }
+    );
+    const otherFile = await FileFactory.create(spaceMemberAuth, otherUser, {
+      contentType: "text/plain",
+      fileName: "notes.txt",
+      fileSize: 100,
+      status: "ready",
+      useCase: "conversation",
+      useCaseMetadata: { conversationId: otherConversation.sId },
+    });
+
+    const { outputItems, generatedFiles } = await processToolResults(auth, {
+      localLogger: logger.child({ test: true }),
+      toolContext: clientSideToolContext,
+      toolCallResultContent: [makeToolGeneratedFileBlock(otherFile.sId)],
+    });
+
+    expect(generatedFiles).toHaveLength(0);
+    expect(outputItems[0]?.fileId).toBeNull();
+  });
+
   it("should store snippet in DB when text exceeds FILE_OFFLOAD_TEXT_SIZE_BYTES", async () => {
     const { auth, toolContext } = await setupTest();
 
@@ -301,6 +540,13 @@ describe("processToolResults", () => {
       expect(stored.resource.uri).toMatch(
         new RegExp(`${TOOL_OUTPUTS_FOLDER_NAME}/`)
       );
+
+      // The machine-readable counterpart of the archive sentence rides the block's _meta.
+      expect(stored._meta?.[TOOL_OUTPUT_OFFLOAD_META_KEY]).toEqual({
+        fullContentPath: stored.resource.uri,
+        totalBytes: Buffer.byteLength(largeText, "utf8"),
+        contentType: "text/plain",
+      });
     }
 
     // Offloaded to UdayFileSystem, so generatedFiles is empty.
@@ -362,6 +608,24 @@ describe("processToolResults", () => {
     if (stored.type === "text") {
       expect(stored.text).toBe(smallText);
     }
+  });
+
+  it("should merge many text blocks into a single output item", async () => {
+    const { auth, toolContext } = await setupTest();
+
+    const rows = Array.from({ length: 100 }, (_, i) => `row ${i}`);
+
+    const { outputItems } = await processToolResults(auth, {
+      localLogger: logger.child({ test: true }),
+      toolContext,
+      toolCallResultContent: rows.map((text) => ({ type: "text", text })),
+    });
+
+    expect(outputItems).toHaveLength(1);
+    expect(outputItems[0].content).toEqual({
+      type: "text",
+      text: rows.join("\n"),
+    });
   });
 
   it("should keep large sandbox text content as-is", async () => {
@@ -645,14 +909,8 @@ describe("processToolResults", () => {
   });
 
   async function setupSandboxFunctionTest() {
-    const {
-      auth,
-      workspace,
-      invocation,
-      globalSpace,
-      podSpace,
-      sandboxFunction,
-    } = await createPersistedSandboxFunctionInvocationTokenTestContext();
+    const { auth, workspace, invocation, globalSpace, podSpace } =
+      await createPersistedSandboxFunctionInvocationTokenTestContext();
     const server = await InternalMCPServerInMemoryResource.makeNew(auth, {
       name: "common_utilities",
       useCase: null,
@@ -674,6 +932,7 @@ describe("processToolResults", () => {
         contextType: "sandbox_function",
         action,
         invocation,
+        pod: podSpace,
         toolConfiguration: action.toolConfiguration,
       },
     };
@@ -682,15 +941,12 @@ describe("processToolResults", () => {
       auth,
       workspace,
       action,
-      podSpace,
-      sandboxFunction,
       toolContext,
     };
   }
 
-  it(`should offload registered resource blocks to ${TOOL_OUTPUTS_FOLDER_NAME}/{slug}/ in a sandbox function run context`, async () => {
-    const { auth, workspace, podSpace, sandboxFunction, toolContext } =
-      await setupSandboxFunctionTest();
+  it(`should keep registered resource blocks inline in a sandbox function run context (no ${TOOL_OUTPUTS_FOLDER_NAME} offload)`, async () => {
+    const { auth, toolContext } = await setupSandboxFunctionTest();
 
     const dataSourceNodeResult: DataSourceNodeContentType = {
       mimeType: INTERNAL_MIME_TYPES.TOOL_OUTPUT.DATA_SOURCE_NODE_CONTENT,
@@ -709,28 +965,35 @@ describe("processToolResults", () => {
       },
     };
 
-    await processToolResults(auth, {
-      localLogger: logger.child({ test: true }),
-      toolContext,
-      toolCallResultContent: [
-        {
-          type: "resource",
-          resource: dataSourceNodeResult,
-        },
-      ],
-    });
+    const { outputItems, awaitDurablePersist } = await processToolResults(
+      auth,
+      {
+        localLogger: logger.child({ test: true }),
+        toolContext,
+        toolCallResultContent: [
+          {
+            type: "resource",
+            resource: dataSourceNodeResult,
+          },
+        ],
+      }
+    );
+    const persistResult = await awaitDurablePersist();
+    expect(persistResult.isOk()).toBe(true);
 
+    // Frame sandboxes do not mount /files/pod-*, so offloading would leave dsbx unable to
+    // rehydrate. Keep the full resource inline on the action output / poll path.
     const toolOutputWrite = fileStorageMock.saveFileCalls.find((call) =>
       call.filePath.includes(`${TOOL_OUTPUTS_FOLDER_NAME}/`)
     );
-    expect(toolOutputWrite).toBeDefined();
-    // Pod tool outputs are scoped by function slug so functions of the same pod cannot mix
-    // their outputs.
-    expect(toolOutputWrite?.filePath).toMatch(
-      new RegExp(
-        `w/${workspace.sId}/pods/${podSpace.sId}/files/${TOOL_OUTPUTS_FOLDER_NAME}/${sandboxFunction.slug}/\\d+_function_notion_page\\.md$`
-      )
-    );
+    expect(toolOutputWrite).toBeUndefined();
+
+    expect(outputItems).toHaveLength(1);
+    const stored = outputItems[0].content;
+    expect(stored.type).toBe("resource");
+    assert(stored.type === "resource" && "text" in stored.resource);
+    expect(stored.resource.text).toBe(dataSourceNodeResult.text);
+    expect(stored._meta?.[TOOL_OUTPUT_OFFLOAD_META_KEY]).toBeUndefined();
   });
 
   it("should write the full content array to a single GCS object in a sandbox function run context", async () => {
@@ -742,11 +1005,14 @@ describe("processToolResults", () => {
       { type: "text", text: "second block" },
     ];
 
-    const { outputItems, generatedFiles } = await processToolResults(auth, {
-      localLogger: logger.child({ test: true }),
-      toolContext,
-      toolCallResultContent,
-    });
+    const { outputItems, generatedFiles, awaitDurablePersist } =
+      await processToolResults(auth, {
+        localLogger: logger.child({ test: true }),
+        toolContext,
+        toolCallResultContent,
+      });
+    const persistResult = await awaitDurablePersist();
+    expect(persistResult.isOk()).toBe(true);
 
     // Sandbox actions persist the whole content array as a single GCS object, but
     // createOutputItems still returns the generic per-content items.
@@ -772,20 +1038,194 @@ describe("processToolResults", () => {
     );
   });
 
-  it("should throw and leave the action without an output path when the sandbox output write fails", async () => {
+  it("should keep many text blocks separate in a sandbox function run context", async () => {
+    const { auth, toolContext } = await setupSandboxFunctionTest();
+
+    const { outputItems } = await processToolResults(auth, {
+      localLogger: logger.child({ test: true }),
+      toolContext,
+      toolCallResultContent: Array.from({ length: 100 }, (_, i) => ({
+        type: "text",
+        text: `row ${i}`,
+      })),
+    });
+
+    expect(outputItems).toHaveLength(100);
+  });
+
+  it("should keep large JSON inline in a sandbox function run context (no offload stub)", async () => {
+    const { auth, toolContext } = await setupSandboxFunctionTest();
+
+    const largeJson = JSON.stringify({
+      data: "x".repeat(FILE_OFFLOAD_TEXT_SIZE_BYTES),
+    });
+
+    const { outputItems, awaitDurablePersist } = await processToolResults(
+      auth,
+      {
+        localLogger: logger.child({ test: true }),
+        toolContext,
+        toolCallResultContent: [{ type: "text", text: largeJson }],
+      }
+    );
+    const persistResult = await awaitDurablePersist();
+    expect(persistResult.isOk()).toBe(true);
+
+    expect(outputItems).toHaveLength(1);
+    const stored = outputItems[0].content;
+    expect(stored).toEqual({ type: "text", text: largeJson });
+
+    const toolOutputWrite = fileStorageMock.saveFileCalls.find((call) =>
+      call.filePath.includes(`${TOOL_OUTPUTS_FOLDER_NAME}/`)
+    );
+    expect(toolOutputWrite).toBeUndefined();
+
+    const outputWrite = fileStorageMock.saveFileCalls.find((call) =>
+      call.filePath.endsWith("/output.json")
+    );
+    expect(outputWrite).toBeDefined();
+    expect(JSON.parse(outputWrite?.content.toString() ?? "")).toEqual([
+      { type: "text", text: largeJson },
+    ]);
+  });
+
+  it("should keep large non-JSON text inline in a sandbox function run context", async () => {
+    const { auth, toolContext } = await setupSandboxFunctionTest();
+
+    const largeText = "x".repeat(FILE_OFFLOAD_TEXT_SIZE_BYTES + 1);
+
+    const { outputItems, awaitDurablePersist } = await processToolResults(
+      auth,
+      {
+        localLogger: logger.child({ test: true }),
+        toolContext,
+        toolCallResultContent: [{ type: "text", text: largeText }],
+      }
+    );
+    const persistResult = await awaitDurablePersist();
+    expect(persistResult.isOk()).toBe(true);
+
+    expect(outputItems).toHaveLength(1);
+    expect(outputItems[0].content).toEqual({ type: "text", text: largeText });
+
+    const toolOutputWrite = fileStorageMock.saveFileCalls.find((call) =>
+      call.filePath.includes(`${TOOL_OUTPUTS_FOLDER_NAME}/`)
+    );
+    expect(toolOutputWrite).toBeUndefined();
+  });
+
+  it("should keep today's snippet for offloaded JSON in an agent loop run context", async () => {
+    const { auth, toolContext } = await setupTest();
+
+    const largeJson = JSON.stringify({
+      data: "x".repeat(FILE_OFFLOAD_TEXT_SIZE_BYTES),
+    });
+
+    const { outputItems } = await processToolResults(auth, {
+      localLogger: logger.child({ test: true }),
+      toolContext,
+      toolCallResultContent: [{ type: "text", text: largeJson }],
+    });
+
+    expect(outputItems).toHaveLength(1);
+    const stored = outputItems[0].content;
+    expect(stored.type).toBe("resource");
+    assert(stored.type === "resource" && "text" in stored.resource);
+
+    // Conversation snippets are untouched by the parse-safe stub: raw head + sentence.
+    expect(
+      stored.resource.text.startsWith(
+        largeJson.substring(0, FILE_OFFLOAD_SNIPPET_LENGTH)
+      )
+    ).toBe(true);
+    expect(stored.resource.text).not.toContain("__uday_offloaded__");
+    expect(stored.resource.text).toContain(
+      `[Full content archived at ${stored.resource.uri}]`
+    );
+
+    // The descriptor is attached in every run context.
+    expect(stored._meta?.[TOOL_OUTPUT_OFFLOAD_META_KEY]).toEqual({
+      fullContentPath: stored.resource.uri,
+      totalBytes: Buffer.byteLength(largeJson, "utf8"),
+      contentType: "application/json",
+    });
+  });
+
+  it("should attach the offload descriptor to offloaded resource text blocks", async () => {
+    const { auth, toolContext } = await setupTest();
+
+    const largeResourceText = "y".repeat(FILE_OFFLOAD_TEXT_SIZE_BYTES + 1);
+
+    const { outputItems } = await processToolResults(auth, {
+      localLogger: logger.child({ test: true }),
+      toolContext,
+      toolCallResultContent: [
+        {
+          type: "resource",
+          resource: { uri: "file://test.txt", text: largeResourceText },
+        },
+      ],
+    });
+
+    expect(outputItems).toHaveLength(1);
+    const stored = outputItems[0].content;
+    expect(stored.type).toBe("resource");
+    assert(stored.type === "resource" && "text" in stored.resource);
+
+    const descriptor = stored._meta?.[TOOL_OUTPUT_OFFLOAD_META_KEY];
+    expect(descriptor).toMatchObject({
+      totalBytes: Buffer.byteLength(largeResourceText, "utf8"),
+      contentType: "text/plain",
+    });
+    expect(stored.resource.text).toContain("[Full content archived at ");
+  });
+
+  it("should persist a versioned envelope when the tool result carries structuredContent in a sandbox function run context", async () => {
+    const { auth, action, toolContext } = await setupSandboxFunctionTest();
+
+    const toolCallResultContent: CallToolResult["content"] = [
+      { type: "text", text: "human-readable result" },
+    ];
+    const structuredContent = { items: [{ id: 1 }], nextCursor: "abc" };
+
+    const { outputItems, awaitDurablePersist } = await processToolResults(
+      auth,
+      {
+        localLogger: logger.child({ test: true }),
+        toolContext,
+        toolCallResultContent,
+        toolCallResultStructuredContent: structuredContent,
+      }
+    );
+    expect((await awaitDurablePersist()).isOk()).toBe(true);
+
+    expect(outputItems).toHaveLength(1);
+
+    const outputWrite = fileStorageMock.saveFileCalls.find((call) =>
+      call.filePath.endsWith(`mcp_output_items/${action.sId}/output.json`)
+    );
+    expect(outputWrite).toBeDefined();
+    expect(JSON.parse(outputWrite?.content.toString() ?? "")).toEqual({
+      version: 2,
+      content: toolCallResultContent,
+      structuredContent,
+    });
+  });
+
+  it("should leave the action without an output path when the deferred sandbox output write fails", async () => {
     const { auth, action, toolContext } = await setupSandboxFunctionTest();
 
     fileStorageMock.setFileSaveFails((filePath) =>
       filePath.endsWith(`mcp_output_items/${action.sId}/output.json`)
     );
 
-    await expect(
-      processToolResults(auth, {
-        localLogger: logger.child({ test: true }),
-        toolContext,
-        toolCallResultContent: [{ type: "text", text: "some output" }],
-      })
-    ).rejects.toThrow();
+    const { awaitDurablePersist } = await processToolResults(auth, {
+      localLogger: logger.child({ test: true }),
+      toolContext,
+      toolCallResultContent: [{ type: "text", text: "some output" }],
+    });
+    const persistResult = await awaitDurablePersist();
+    expect(persistResult.isErr()).toBe(true);
 
     // No acceptable degraded state: the row must not point at an object that was never written.
     const refetched =
@@ -794,5 +1234,88 @@ describe("processToolResults", () => {
         action.id
       );
     expect(refetched?.outputGcsPath).toBeNull();
+  });
+});
+
+describe("mergeTextBlockRuns", () => {
+  const textBlocks = (count: number, prefix: string) =>
+    Array.from({ length: count }, (_, i) => ({
+      type: "text" as const,
+      text: `${prefix}${i}`,
+    }));
+
+  it("returns the content unchanged at or below the block threshold", () => {
+    const belowThreshold = textBlocks(2, "row ");
+    const atThreshold = textBlocks(50, "row ");
+
+    expect(mergeTextBlockRuns(belowThreshold)).toBe(belowThreshold);
+    expect(mergeTextBlockRuns(atThreshold)).toBe(atThreshold);
+  });
+
+  it("merges each run of consecutive text blocks and keeps other blocks in order", () => {
+    const image = {
+      type: "image" as const,
+      data: "aGVsbG8=",
+      mimeType: "image/png",
+    };
+    const content = [...textBlocks(30, "a"), image, ...textBlocks(30, "b")];
+
+    expect(mergeTextBlockRuns(content)).toEqual([
+      {
+        type: "text",
+        text: textBlocks(30, "a")
+          .map((b) => b.text)
+          .join("\n"),
+      },
+      image,
+      {
+        type: "text",
+        text: textBlocks(30, "b")
+          .map((b) => b.text)
+          .join("\n"),
+      },
+    ]);
+  });
+
+  it("keeps text blocks at or above the offload threshold unmerged", () => {
+    const largeBlock = {
+      type: "text" as const,
+      text: "x".repeat(FILE_OFFLOAD_TEXT_SIZE_BYTES),
+    };
+    const content = [
+      ...textBlocks(30, "a"),
+      largeBlock,
+      ...textBlocks(30, "b"),
+    ];
+
+    const merged = mergeTextBlockRuns(content);
+
+    expect(merged).toHaveLength(3);
+    expect(merged[1]).toBe(largeBlock);
+  });
+
+  it("splits merged text so each merged block stays within 2MB", () => {
+    const blockText = "y".repeat(FILE_OFFLOAD_TEXT_SIZE_BYTES - 1);
+    const content = Array.from({ length: 200 }, () => ({
+      type: "text" as const,
+      text: blockText,
+    }));
+
+    const merged = mergeTextBlockRuns(content);
+
+    expect(merged.length).toBeGreaterThan(1);
+    for (const block of merged) {
+      expect(block.type).toBe("text");
+      if (block.type === "text") {
+        expect(Buffer.byteLength(block.text, "utf8")).toBeLessThanOrEqual(
+          2 * 1024 * 1024
+        );
+      }
+    }
+    expect(
+      merged
+        .map((block) => (block.type === "text" ? block.text : ""))
+        .join("\n")
+    ).toBe(content.map((block) => block.text).join("\n"));
   });
 });

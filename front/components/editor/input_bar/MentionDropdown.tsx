@@ -3,6 +3,7 @@ import type {
   MentionDropdownProps,
 } from "@app/components/editor/input_bar/types";
 import { useMentionSuggestions } from "@app/lib/swr/mentions";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Avatar,
   Chip,
@@ -11,7 +12,9 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
+  Icon,
   Spinner,
+  StarFilled,
 } from "@uday-tt/sparkle";
 import type React from "react";
 import {
@@ -40,6 +43,7 @@ export const MentionDropdown = forwardRef<
     },
     ref
   ) => {
+    const { t } = useLingui();
     const [selectedIndex, setSelectedIndex] = useState(0);
 
     // Call clientRect() on every render to get the latest position.
@@ -97,13 +101,11 @@ export const MentionDropdown = forwardRef<
     }));
 
     // Reset the selected index when items change (e.g., when query changes).
-    // biome-ignore lint/correctness/useExhaustiveDependencies: ignored using `--suppress`
     useEffect(() => {
       setSelectedIndex(0);
     }, [suggestions]);
 
     // Scroll selected item into view when selection changes.
-    // biome-ignore lint/correctness/useExhaustiveDependencies: ignored using `--suppress`
     useEffect(() => {
       if (selectedItemRef.current) {
         selectedItemRef.current.scrollIntoView({
@@ -158,6 +160,8 @@ export const MentionDropdown = forwardRef<
         </DropdownMenuTrigger>
         <DropdownMenuContent
           key={contentKey}
+          // Lets a document comment field tell an Escape that closes this list from one that cancels.
+          data-suggestion-list=""
           className="w-72"
           align="start"
           side="bottom"
@@ -197,6 +201,7 @@ export const MentionDropdown = forwardRef<
                     <div className="flex min-w-0 flex-1 items-center gap-x-2">
                       <Avatar
                         size="xs"
+                        name={suggestion.label}
                         visual={suggestion.pictureUrl}
                         isRounded={suggestion.type === "user"}
                       />
@@ -207,11 +212,18 @@ export const MentionDropdown = forwardRef<
                         {suggestion.label}
                       </span>
                     </div>
+                    {suggestion.type === "agent" && suggestion.userFavorite && (
+                      <Icon
+                        visual={StarFilled}
+                        size="xs"
+                        className="ml-2 shrink-0 text-muted-foreground"
+                      />
+                    )}
                     {suggestion.type === "user" && (
                       <Chip
                         size="mini"
                         color="primary"
-                        label="Member"
+                        label={t`Member`}
                         className="ml-2 shrink-0"
                       />
                     )}
@@ -221,7 +233,7 @@ export const MentionDropdown = forwardRef<
             </div>
           ) : (
             <div className="flex h-12 w-full items-center justify-center text-sm text-muted-foreground">
-              No result
+              <Trans>No result</Trans>
             </div>
           )}
         </DropdownMenuContent>

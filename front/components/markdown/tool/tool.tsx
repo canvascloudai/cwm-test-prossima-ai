@@ -8,8 +8,6 @@
 import { ToolSetupCard } from "@app/components/markdown/tool/ToolSetupCard";
 import { isInternalMCPServerName } from "@app/lib/actions/mcp_internal_actions/constants";
 import type { WorkspaceType } from "@app/types/user";
-// biome-ignore lint/correctness/noUnusedImports: ignored using `--suppress`
-import React from "react";
 import { visit } from "unist-util-visit";
 
 /**
@@ -22,7 +20,6 @@ export function toolDirective() {
   return (tree: any) => {
     visit(tree, ["textDirective"], (node) => {
       if (node.name === "toolSetup" && node.children[0]) {
-        // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
         const data = node.data || (node.data = {});
         data.hName = "toolSetup";
         data.hProperties = {

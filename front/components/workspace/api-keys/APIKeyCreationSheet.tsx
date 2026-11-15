@@ -1,10 +1,11 @@
 import config from "@app/lib/api/config";
 import type { KeyType } from "@app/types/key";
 import type { WorkspaceType } from "@app/types/user";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
+  Button,
   Clipboard,
   ClipboardCheck,
-  IconButton,
   Page,
   Sheet,
   SheetContainer,
@@ -13,8 +14,6 @@ import {
   SheetTitle,
   useCopyToClipboard,
 } from "@uday-tt/sparkle";
-// biome-ignore lint/correctness/noUnusedImports: ignored using `--suppress`
-import React from "react";
 
 type APIKeyCreationSheetProps = {
   isOpen: boolean;
@@ -29,6 +28,7 @@ export const APIKeyCreationSheet = ({
   latestKey,
   workspace,
 }: APIKeyCreationSheetProps) => {
+  const { t } = useLingui();
   const [isCopiedWorkspaceId, copyWorkspaceId] = useCopyToClipboard();
   const [isCopiedName, copyName] = useCopyToClipboard();
   const [isCopiedDomain, copyDomain] = useCopyToClipboard();
@@ -47,76 +47,92 @@ export const APIKeyCreationSheet = ({
     >
       <SheetContent>
         <SheetHeader>
-          <SheetTitle>API Key Created</SheetTitle>
+          <SheetTitle>
+            <Trans>API key created</Trans>
+          </SheetTitle>
         </SheetHeader>
         <SheetContainer>
           <div className="mt-4">
             <p className="text-sm text-muted-foreground">
-              Your API key will remain visible for 10 minutes only. You can use
-              it to authenticate with the Uday API.
+              <Trans>
+                Your API key will remain visible for 10 minutes only. You can
+                use it to authenticate with the Uday API.
+              </Trans>
             </p>
             <br />
             <div className="mt-4">
-              <Page.H variant="h5">Name</Page.H>
+              <Page.H variant="h5">
+                <Trans>Name</Trans>
+              </Page.H>
               <Page.Horizontal align="center">
                 <pre className="dd-privacy-mask flex-grow overflow-x-auto rounded bg-muted-background p-2 font-mono">
                   {latestKey?.name}
                 </pre>
-                <IconButton
-                  tooltip="Copy to clipboard"
+                <Button
+                  tooltip={t`Copy to clipboard`}
                   icon={isCopiedName ? ClipboardCheck : Clipboard}
                   onClick={async () => {
                     if (latestKey?.name) {
                       await copyName(latestKey.name);
                     }
                   }}
+                  variant="ghost-secondary"
                 />
               </Page.Horizontal>
             </div>
             <div className="mt-4">
-              <Page.H variant="h5">Domain</Page.H>
+              <Page.H variant="h5">
+                <Trans>Domain</Trans>
+              </Page.H>
               <Page.Horizontal align="center">
                 <pre className="dd-privacy-mask flex-grow overflow-x-auto rounded bg-muted-background p-2 font-mono">
                   {domain}
                 </pre>
-                <IconButton
-                  tooltip="Copy to clipboard"
+                <Button
+                  tooltip={t`Copy to clipboard`}
                   icon={isCopiedDomain ? ClipboardCheck : Clipboard}
                   onClick={async () => {
                     await copyDomain(domain);
                   }}
+                  variant="ghost-secondary"
                 />
               </Page.Horizontal>
             </div>
             <div className="mt-4">
-              <Page.H variant="h5">Workspace ID</Page.H>
+              <Page.H variant="h5">
+                <Trans>Workspace ID</Trans>
+              </Page.H>
               <Page.Horizontal align="center">
                 <pre className="dd-privacy-mask flex-grow overflow-x-auto rounded bg-muted-background p-2 font-mono">
                   {workspace.sId}
                 </pre>
-                <IconButton
-                  tooltip="Copy to clipboard"
+                <Button
+                  tooltip={t`Copy to clipboard`}
                   icon={isCopiedWorkspaceId ? ClipboardCheck : Clipboard}
                   onClick={async () => {
                     await copyWorkspaceId(workspace.sId);
                   }}
+                  variant="ghost-secondary"
                 />
               </Page.Horizontal>
             </div>
             <div className="mt-4">
-              <Page.H variant="h5">API Key</Page.H>
+              <Page.H variant="h5">
+                <Trans>API key</Trans>
+              </Page.H>
               <Page.Horizontal align="center">
                 <pre className="dd-privacy-mask flex-grow overflow-x-auto rounded bg-muted-background p-2 font-mono">
                   {latestKey?.secret}
                 </pre>
-                <IconButton
-                  tooltip="Copy to clipboard"
+                <Button
+                  tooltip={t`Copy to clipboard`}
                   icon={isCopiedApiKey ? ClipboardCheck : Clipboard}
                   onClick={async () => {
                     if (latestKey?.secret) {
                       await copyApiKey(latestKey.secret);
                     }
                   }}
+                  variant="ghost-secondary"
                 />
               </Page.Horizontal>
             </div>

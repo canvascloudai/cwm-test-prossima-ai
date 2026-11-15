@@ -1,4 +1,7 @@
 import { RawMarkdownEditor } from "@app/components/editor/RawMarkdownEditor";
+import type { ResolveMarkdownImageUrl } from "@app/components/markdown/MarkdownImage";
+import { getMarkdownImagePlugin } from "@app/components/markdown/MarkdownImage";
+import { useLingui } from "@lingui/react/macro";
 import {
   ButtonsSwitch,
   ButtonsSwitchList,
@@ -23,30 +26,50 @@ interface MarkdownFilePreviewProps {
   viewMode: MarkdownFilePreviewViewMode;
   onContentChange?: (content: string) => void;
   onViewModeChange?: (mode: MarkdownFilePreviewViewMode) => void;
+  resolveImageUrl: ResolveMarkdownImageUrl;
 }
 
 interface MarkdownFilePreviewViewModeSwitchProps {
   viewMode: MarkdownFilePreviewViewMode;
   onViewModeChange: (mode: MarkdownFilePreviewViewMode) => void;
+  disabled?: boolean;
+  /** Icon-only options for narrow headers (e.g. mobile Frame panel). */
+  hideLabels?: boolean;
 }
 
 export function MarkdownFilePreviewViewModeSwitch({
   viewMode,
   onViewModeChange,
+  disabled,
+  hideLabels = false,
 }: MarkdownFilePreviewViewModeSwitchProps) {
+  const { t } = useLingui();
+  const previewLabel = t({
+    message: "Preview",
+    context: "markdown file view mode",
+  });
+  const editLabel = t({ message: "Edit", context: "markdown file view mode" });
   return (
     <ButtonsSwitchList
-      key={viewMode}
-      defaultValue={viewMode}
+      value={viewMode}
       size="xs"
+      disabled={disabled}
       onValueChange={(value) => {
         if (isViewMode(value)) {
           onViewModeChange(value);
         }
       }}
     >
-      <ButtonsSwitch value="preview" label="Preview" icon={Eye} />
-      <ButtonsSwitch value="edit" label="Edit" icon={Edit04} />
+      <ButtonsSwitch
+        value="preview"
+        {...(hideLabels ? { tooltip: previewLabel } : { label: previewLabel })}
+        icon={Eye}
+      />
+      <ButtonsSwitch
+        value="edit"
+        {...(hideLabels ? { tooltip: editLabel } : { label: editLabel })}
+        icon={Edit04}
+      />
     </ButtonsSwitchList>
   );
 }
@@ -177,6 +200,7 @@ export function MarkdownFilePreview({
   viewMode,
   onContentChange,
   onViewModeChange,
+  resolveImageUrl,
 }: MarkdownFilePreviewProps) {
   const previewRef = useRef<HTMLDivElement>(null);
   const editTextareaRef = useRef<HTMLTextAreaElement>(null);
@@ -235,8 +259,9 @@ export function MarkdownFilePreview({
           </LinkBlock>
         );
       },
+      img: getMarkdownImagePlugin(resolveImageUrl),
     }),
-    []
+    [resolveImageUrl]
   );
 
   const markdownContent = canEdit ? previewContentRef.current : content;

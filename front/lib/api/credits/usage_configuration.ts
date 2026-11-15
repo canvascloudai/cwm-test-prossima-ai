@@ -1,16 +1,19 @@
 import { passesBillingGate } from "@app/lib/api/credits/auto_seat_upgrade";
 import { syncMetronomeBalanceThresholdAlert } from "@app/lib/api/credits/balance_threshold_alert";
-import { syncMetronomeSeatCountForWorkspace } from "@app/lib/api/metronome/seat_sync";
 import type { Authenticator } from "@app/lib/auth";
+import { CREDIT_SPEND_CHECKPOINT_THRESHOLD_AWU_CREDITS } from "@app/lib/constants/credits";
 import { isEnterprisePlanPrefix, isFreePlan } from "@app/lib/plans/plan_codes";
 import { CreditUsageConfigurationResource } from "@app/lib/resources/credit_usage_configuration_resource";
 import {
   DEFAULT_ALLOW_MEMBER_UPGRADE_REQUESTS,
   DEFAULT_AUTO_SEAT_UPGRADE_ENABLED,
+  DEFAULT_CREDIT_SPEND_CHECKPOINT_ENABLED,
+  DEFAULT_REQUIRE_UPGRADE_REQUEST_REASON,
   DEFAULT_TOP_UP_ENABLED,
   DEFAULT_UPGRADE_REQUEST_EMAIL_ENABLED,
 } from "@app/lib/resources/storage/models/credit_usage_configurations";
 import logger from "@app/logger/logger";
+import { launchMetronomeSeatCountSyncWorkflow } from "@app/temporal/usage_queue/client";
 import type {
   CreditUsageConfigurationBody,
   PatchCreditUsageConfigurationBody,
@@ -39,8 +42,14 @@ export async function getUsageConfiguration(
     upgradeRequestEmailEnabled:
       config?.upgradeRequestEmailEnabled ??
       DEFAULT_UPGRADE_REQUEST_EMAIL_ENABLED,
+    requireUpgradeRequestReason:
+      config?.requireUpgradeRequestReason ??
+      DEFAULT_REQUIRE_UPGRADE_REQUEST_REASON,
     autoSeatUpgradeEnabled:
       config?.autoSeatUpgradeEnabled ?? DEFAULT_AUTO_SEAT_UPGRADE_ENABLED,
+    creditSpendCheckpointEnabled: config
+      ? config.creditSpendCheckpointThresholdAwuCredits !== null
+      : DEFAULT_CREDIT_SPEND_CHECKPOINT_ENABLED,
     autoSeatUpgradeAvailable: subscription
       ? passesBillingGate(subscription)
       : false,
@@ -55,18 +64,39 @@ export async function getUsageConfiguration(
   };
 }
 
+// Admins can only flip the checkpoint gate on/off, not pick the threshold: `true` fills the
+// column with the fixed threshold constant, `false` clears it back to NULL (off).
+function creditSpendCheckpointThresholdFromToggle(
+  enabled: boolean
+): number | null {
+  return enabled ? CREDIT_SPEND_CHECKPOINT_THRESHOLD_AWU_CREDITS : null;
+}
+
 async function setConfigurationToggles(
   auth: Authenticator,
   toggles: {
     allowMemberUpgradeRequests?: boolean;
     upgradeRequestEmailEnabled?: boolean;
+    requireUpgradeRequestReason?: boolean;
     autoSeatUpgradeEnabled?: boolean;
+    creditSpendCheckpointEnabled?: boolean;
   }
 ): Promise<Result<undefined, Error>> {
   const config =
     await CreditUsageConfigurationResource.fetchByWorkspaceId(auth);
   if (config) {
-    return config.updateConfiguration(auth, toggles);
+    return config.updateConfiguration(auth, {
+      allowMemberUpgradeRequests: toggles.allowMemberUpgradeRequests,
+      upgradeRequestEmailEnabled: toggles.upgradeRequestEmailEnabled,
+      requireUpgradeRequestReason: toggles.requireUpgradeRequestReason,
+      autoSeatUpgradeEnabled: toggles.autoSeatUpgradeEnabled,
+      creditSpendCheckpointThresholdAwuCredits:
+        toggles.creditSpendCheckpointEnabled === undefined
+          ? undefined
+          : creditSpendCheckpointThresholdFromToggle(
+              toggles.creditSpendCheckpointEnabled
+            ),
+    });
   }
 
   // No configuration row yet — create one carrying the requested toggles, with
@@ -80,8 +110,16 @@ async function setConfigurationToggles(
     upgradeRequestEmailEnabled:
       toggles.upgradeRequestEmailEnabled ??
       DEFAULT_UPGRADE_REQUEST_EMAIL_ENABLED,
+    requireUpgradeRequestReason:
+      toggles.requireUpgradeRequestReason ??
+      DEFAULT_REQUIRE_UPGRADE_REQUEST_REASON,
     autoSeatUpgradeEnabled:
       toggles.autoSeatUpgradeEnabled ?? DEFAULT_AUTO_SEAT_UPGRADE_ENABLED,
+    creditSpendCheckpointThresholdAwuCredits:
+      creditSpendCheckpointThresholdFromToggle(
+        toggles.creditSpendCheckpointEnabled ??
+          DEFAULT_CREDIT_SPEND_CHECKPOINT_ENABLED
+      ),
   });
   if (createResult.isErr()) {
     return new Err(createResult.error);
@@ -127,12 +165,16 @@ export async function updateUsageConfiguration(
   if (
     patch.allowMemberUpgradeRequests !== undefined ||
     patch.upgradeRequestEmailEnabled !== undefined ||
-    patch.autoSeatUpgradeEnabled !== undefined
+    patch.requireUpgradeRequestReason !== undefined ||
+    patch.autoSeatUpgradeEnabled !== undefined ||
+    patch.creditSpendCheckpointEnabled !== undefined
   ) {
     const toggleResult = await setConfigurationToggles(auth, {
       allowMemberUpgradeRequests: patch.allowMemberUpgradeRequests,
       upgradeRequestEmailEnabled: patch.upgradeRequestEmailEnabled,
+      requireUpgradeRequestReason: patch.requireUpgradeRequestReason,
       autoSeatUpgradeEnabled: patch.autoSeatUpgradeEnabled,
+      creditSpendCheckpointEnabled: patch.creditSpendCheckpointEnabled,
     });
     if (toggleResult.isErr()) {
       return new Err(toggleResult.error);
@@ -140,9 +182,13 @@ export async function updateUsageConfiguration(
   }
 
   if (enablingAutoSeatUpgrade) {
-    // Best-effort: a failure here must not fail the configuration update.
-    const reconcileResult = await syncMetronomeSeatCountForWorkspace({
-      workspace: auth.getNonNullableWorkspace(),
+    // Route the whole-workspace reconcile through the debounced Temporal
+    // workflow (the single serialized path per workspace) rather than running a
+    // full reconcile inline — two full reconciles in parallel stack open-ended
+    // unassigned-seat edits. Best-effort: a failure here must not fail the
+    // configuration update.
+    const reconcileResult = await launchMetronomeSeatCountSyncWorkflow({
+      workspaceId: auth.getNonNullableWorkspace().sId,
     });
     if (reconcileResult.isErr()) {
       logger.warn(
@@ -150,7 +196,7 @@ export async function updateUsageConfiguration(
           workspaceId: auth.getNonNullableWorkspace().sId,
           err: reconcileResult.error.message,
         },
-        "[UsageConfiguration] Whole-workspace reconcile after enabling auto-upgrade failed"
+        "[UsageConfiguration] Failed to launch whole-workspace reconcile after enabling auto-upgrade"
       );
     }
   }

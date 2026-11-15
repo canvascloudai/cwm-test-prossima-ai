@@ -1,5 +1,7 @@
-// biome-ignore lint/plugin/enforceClientTypesInPublicApi: existing usage
-import { type ConnectorsAPIError, isConnectorsAPIError } from "@uday-tt/client";
+// oxlint-disable-next-line uday/enforceClientTypesInPublicApi -- existing usage
+import type { ConnectorsAPIError } from "@uday-tt/client";
+// oxlint-disable-next-line uday/enforceClientTypesInPublicApi -- existing usage
+import { isConnectorsAPIError } from "@uday-tt/client";
 import { z } from "zod";
 import type { ContentNodeType } from "../core/content_node";
 import type { ConnectorProvider, DataSourceType } from "../data_source";
@@ -9,14 +11,12 @@ import { Err, Ok } from "../shared/result";
 import type { AdminCommandType, AdminResponseType } from "./admin/cli";
 import type { ConnectorConfiguration } from "./configuration";
 import type { ContentNodesViewType } from "./content_nodes";
-import { DiscordBotConfigurationTypeSchema } from "./discord_bot";
 import { SlackConfigurationTypeSchema } from "./slack";
 import { WebCrawlerConfigurationTypeSchema } from "./webcrawler";
 
 export const ConnectorConfigurationTypeSchema = z.union([
   WebCrawlerConfigurationTypeSchema,
   SlackConfigurationTypeSchema,
-  DiscordBotConfigurationTypeSchema,
   z.null(),
 ]);
 
@@ -36,7 +36,7 @@ export const ConnectorCreateRequestBodySchema = z.object({
   configuration: ConnectorConfigurationTypeSchema,
 });
 
-export type ConnectorCreateRequestBody = z.infer<
+type ConnectorCreateRequestBody = z.infer<
   typeof ConnectorCreateRequestBodySchema
 >;
 
@@ -55,6 +55,7 @@ export const CONNECTORS_ERROR_TYPES = [
   "oauth_token_revoked",
   "workspace_quota_exceeded",
   "third_party_internal_error",
+  "transient_upstream_error",
   "webcrawling_error",
   "webcrawling_error_empty_content",
   "webcrawling_error_content_too_large",
@@ -62,13 +63,11 @@ export const CONNECTORS_ERROR_TYPES = [
   "webcrawling_synchronization_limit_reached",
   "remote_database_connection_not_readonly",
   "remote_database_network_error",
+  "workspace_plan_no_api_access",
+  "workspace_relocated",
 ] as const;
 
 export type ConnectorErrorType = (typeof CONNECTORS_ERROR_TYPES)[number];
-
-export function isConnectorError(val: string): val is ConnectorErrorType {
-  return (CONNECTORS_ERROR_TYPES as unknown as string[]).includes(val);
-}
 
 export type InternalConnectorType = {
   id: string;
@@ -122,7 +121,7 @@ export type ProviderVisibility = "public" | "private";
  * own. This is because the Microsoft API does not allow to query a document or
  * list its children using its id alone. We compute an internal id that contains all
  * information. More details here:
- * https://www.notion.so/uday-tt/Design-Doc-Microsoft-ids-parents-c27726652aae45abafaac587b971a41d?pvs=4
+ * https://app.notion.com/p/uday-tt/Design-Doc-Microsoft-ids-parents-c27726652aae45abafaac587b971a41d?pvs=4
  */
 export interface ContentNode {
   childrenCount: number;
@@ -145,15 +144,10 @@ export interface ContentNodeWithParent extends ContentNode {
   parentTitle: string | null;
 }
 
-export type GoogleDriveFolderType = {
-  id: string;
-  name: string;
-  parent: string | null;
-  children: string[];
-};
-
-export type GoogleDriveSelectedFolderType = GoogleDriveFolderType & {
-  selected: boolean;
+export type WhitelistedSlackBotType = {
+  botName: string;
+  spaceIds: string[];
+  createdAt: number;
 };
 
 export class ConnectorsAPI {
@@ -281,6 +275,20 @@ export class ConnectorsAPI {
   ): Promise<ConnectorsAPIResponse<{ workflowId: string }>> {
     const res = await this._fetchWithError(
       `${this._url}/connectors/sync/${encodeURIComponent(connectorId)}`,
+      {
+        method: "POST",
+        headers: this.getDefaultHeaders(),
+      }
+    );
+
+    return this._resultFromResponse(res);
+  }
+
+  async requestIncrementalSync(
+    connectorId: string
+  ): Promise<ConnectorsAPIResponse<{ workflowId: string }>> {
+    const res = await this._fetchWithError(
+      `${this._url}/connectors/sync/${encodeURIComponent(connectorId)}/incremental`,
       {
         method: "POST",
         headers: this.getDefaultHeaders(),
@@ -495,11 +503,13 @@ export class ConnectorsAPI {
     slackChannelInternalIds,
     agentConfigurationId,
     autoRespondWithoutMention,
+    autoRespondWithoutMentionSkipThreadReplies,
   }: {
     connectorId: string;
     slackChannelInternalIds: string[];
     agentConfigurationId: string;
     autoRespondWithoutMention?: boolean;
+    autoRespondWithoutMentionSkipThreadReplies?: boolean;
   }): Promise<ConnectorsAPIResponse<{ success: true }>> {
     const res = await this._fetchWithError(
       `${this._url}/slack/channels/linked_with_agent`,
@@ -511,6 +521,8 @@ export class ConnectorsAPI {
           agent_configuration_id: agentConfigurationId,
           slack_channel_internal_ids: slackChannelInternalIds,
           auto_respond_without_mention: autoRespondWithoutMention,
+          auto_respond_without_mention_skip_thread_replies:
+            autoRespondWithoutMentionSkipThreadReplies,
         }),
       }
     );
@@ -529,6 +541,8 @@ export class ConnectorsAPI {
         slackChannelName: string;
         agentConfigurationId: string;
         autoRespondWithoutMention: boolean;
+        autoRespondWithoutMentionSkipThreadReplies: boolean;
+        isPrivate: boolean;
       }[];
     }>
   > {
@@ -541,6 +555,73 @@ export class ConnectorsAPI {
       {
         method: "GET",
         headers: this.getDefaultHeaders(),
+      }
+    );
+
+    return this._resultFromResponse(res);
+  }
+
+  async getSlackBotSummoningWhitelist({
+    connectorId,
+  }: {
+    connectorId: string;
+  }): Promise<ConnectorsAPIResponse<{ bots: WhitelistedSlackBotType[] }>> {
+    const res = await this._fetchWithError(
+      `${
+        this._url
+      }/slack/bots/summoning_whitelist?connector_id=${encodeURIComponent(
+        connectorId
+      )}`,
+      {
+        method: "GET",
+        headers: this.getDefaultHeaders(),
+      }
+    );
+
+    return this._resultFromResponse(res);
+  }
+
+  async whitelistSlackBotToSummon({
+    connectorId,
+    botName,
+    spaceIds,
+  }: {
+    connectorId: string;
+    botName: string;
+    spaceIds: string[];
+  }): Promise<ConnectorsAPIResponse<{ success: true }>> {
+    const res = await this._fetchWithError(
+      `${this._url}/slack/bots/summoning_whitelist`,
+      {
+        method: "POST",
+        headers: this.getDefaultHeaders(),
+        body: JSON.stringify({
+          connector_id: connectorId,
+          bot_name: botName,
+          space_ids: spaceIds,
+        }),
+      }
+    );
+
+    return this._resultFromResponse(res);
+  }
+
+  async unwhitelistSlackBotToSummon({
+    connectorId,
+    botName,
+  }: {
+    connectorId: string;
+    botName: string;
+  }): Promise<ConnectorsAPIResponse<{ success: true }>> {
+    const res = await this._fetchWithError(
+      `${this._url}/slack/bots/summoning_whitelist`,
+      {
+        method: "DELETE",
+        headers: this.getDefaultHeaders(),
+        body: JSON.stringify({
+          connector_id: connectorId,
+          bot_name: botName,
+        }),
       }
     );
 
@@ -687,7 +768,6 @@ export class ConnectorsAPI {
   > {
     const now = Date.now();
     try {
-      // eslint-disable-next-line no-restricted-globals
       const res = await fetch(url, init);
       return new Ok({ response: res, duration: Date.now() - now });
     } catch (e) {

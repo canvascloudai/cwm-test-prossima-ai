@@ -1,5 +1,9 @@
-import { useSendNotification } from "@app/hooks/useNotification";
+import {
+  useSendApiErrorNotification,
+  useSendNotification,
+} from "@app/hooks/useNotification";
 import { clientFetch } from "@app/lib/egress/client";
+import { formatNumber } from "@app/lib/i18n/format";
 import { invalidateMembersUsage } from "@app/lib/swr/memberships";
 import {
   getErrorFromResponse,
@@ -15,8 +19,8 @@ import type {
   GetDefaultUserSpendLimitResponseBody,
   PutDefaultUserSpendLimitResponseBody,
 } from "@app/types/api/workspace/default_user_spend_limit";
-import { normalizeError } from "@app/types/shared/utils/error_utils";
-import { useCallback } from "react";
+import { useLingui } from "@lingui/react/macro";
+import { useCallback, useState } from "react";
 import type { Fetcher } from "swr";
 import { mutate } from "swr";
 import { z } from "zod";
@@ -29,14 +33,16 @@ const PutDefaultUserSpendLimitResponseSchema = z.object({
   awuCredits: z.number().int(),
 });
 
-export interface UsageSettings {
+interface UsageSettings {
   allowUpgradeRequest: boolean;
+  requireUpgradeRequestReason: boolean;
   autoSeatUpgradeEnabled: boolean;
   autoSeatUpgradeAvailable: boolean;
   topUpEnabled: boolean;
+  creditSpendCheckpointEnabled: boolean;
 }
 
-export interface UsageNotifications {
+interface UsageNotifications {
   creditUsageAlertPercent: number;
   balanceThresholdCredits: number | null;
   upgradeRequestEmail: boolean;
@@ -44,9 +50,11 @@ export interface UsageNotifications {
 
 const DEFAULT_USAGE_SETTINGS: UsageSettings = {
   allowUpgradeRequest: true,
+  requireUpgradeRequestReason: false,
   autoSeatUpgradeEnabled: false,
   autoSeatUpgradeAvailable: false,
   topUpEnabled: false,
+  creditSpendCheckpointEnabled: true,
 };
 
 const DEFAULT_USAGE_NOTIFICATIONS: UsageNotifications = {
@@ -64,7 +72,7 @@ function getCreditUsageConfigurationEndpoint(workspaceId: string): string {
 async function patchCreditUsageConfiguration(
   workspaceId: string,
   body: Record<string, unknown>
-): Promise<{ ok: true } | { ok: false; message: string }> {
+): Promise<{ ok: true } | { ok: false; error: unknown }> {
   try {
     const res = await clientFetch(
       getCreditUsageConfigurationEndpoint(workspaceId),
@@ -76,22 +84,29 @@ async function patchCreditUsageConfiguration(
     );
     if (!res.ok) {
       const errorData = await getErrorFromResponse(res);
-      return { ok: false, message: errorData.message };
+      return { ok: false, error: errorData };
     }
     return { ok: true };
   } catch (e) {
-    return { ok: false, message: normalizeError(e).message };
+    return { ok: false, error: e };
   }
 }
 
-export function useUsageSettings({ workspaceId }: { workspaceId: string }) {
+export function useUsageSettings({
+  workspaceId,
+  disabled,
+}: {
+  workspaceId: string;
+  disabled?: boolean;
+}) {
   const { fetcher } = useFetcher();
   const configurationFetcher: Fetcher<GetCreditUsageConfigurationResponseBody> =
     fetcher;
 
   const { data, error, isValidating } = useSWRWithDefaults(
     getCreditUsageConfigurationEndpoint(workspaceId),
-    configurationFetcher
+    configurationFetcher,
+    { disabled }
   );
 
   const usageSettings: UsageSettings = {
@@ -99,9 +114,13 @@ export function useUsageSettings({ workspaceId }: { workspaceId: string }) {
     ...(data
       ? {
           allowUpgradeRequest: data.configuration.allowMemberUpgradeRequests,
+          requireUpgradeRequestReason:
+            data.configuration.requireUpgradeRequestReason,
           autoSeatUpgradeEnabled: data.configuration.autoSeatUpgradeEnabled,
           autoSeatUpgradeAvailable: data.configuration.autoSeatUpgradeAvailable,
           topUpEnabled: data.configuration.topUpEnabled,
+          creditSpendCheckpointEnabled:
+            data.configuration.creditSpendCheckpointEnabled,
         }
       : {}),
   };
@@ -118,11 +137,14 @@ export function useUpdateUsageSettings({
 }: {
   workspaceId: string;
 }) {
+  const { t } = useLingui();
+  const sendApiErrorNotification = useSendApiErrorNotification();
   const sendNotification = useSendNotification();
   const { mutate } = useSWRWithDefaults(
     getCreditUsageConfigurationEndpoint(workspaceId),
     null
   );
+  const [isUpdatingUsageSettings, setIsUpdatingUsageSettings] = useState(false);
 
   const doUpdateUsageSettings = useCallback(
     async (patch: Partial<UsageSettings>): Promise<boolean> => {
@@ -130,35 +152,45 @@ export function useUpdateUsageSettings({
       if (patch.allowUpgradeRequest !== undefined) {
         body.allowMemberUpgradeRequests = patch.allowUpgradeRequest;
       }
+      if (patch.requireUpgradeRequestReason !== undefined) {
+        body.requireUpgradeRequestReason = patch.requireUpgradeRequestReason;
+      }
       if (patch.autoSeatUpgradeEnabled !== undefined) {
         body.autoSeatUpgradeEnabled = patch.autoSeatUpgradeEnabled;
+      }
+      if (patch.creditSpendCheckpointEnabled !== undefined) {
+        body.creditSpendCheckpointEnabled = patch.creditSpendCheckpointEnabled;
       }
 
       if (Object.keys(body).length === 0) {
         return true;
       }
 
-      const result = await patchCreditUsageConfiguration(workspaceId, body);
-      if (!result.ok) {
-        sendNotification({
-          type: "error",
-          title: "Failed to update usage settings",
-          description: result.message,
-        });
-        return false;
-      }
+      setIsUpdatingUsageSettings(true);
+      try {
+        const result = await patchCreditUsageConfiguration(workspaceId, body);
+        if (!result.ok) {
+          sendApiErrorNotification({
+            title: t`Failed to update usage settings`,
+            error: result.error,
+          });
+          return false;
+        }
 
-      await mutate();
-      sendNotification({
-        type: "success",
-        title: "Usage settings updated",
-      });
-      return true;
+        await mutate();
+        sendNotification({
+          type: "success",
+          title: t`Usage settings updated`,
+        });
+        return true;
+      } finally {
+        setIsUpdatingUsageSettings(false);
+      }
     },
-    [workspaceId, sendNotification, mutate]
+    [workspaceId, sendNotification, mutate, sendApiErrorNotification, t]
   );
 
-  return { doUpdateUsageSettings };
+  return { doUpdateUsageSettings, isUpdatingUsageSettings };
 }
 
 export function useUsageNotifications({
@@ -197,6 +229,8 @@ export function useUpdateUsageNotifications({
 }: {
   workspaceId: string;
 }) {
+  const { t } = useLingui();
+  const sendApiErrorNotification = useSendApiErrorNotification();
   const sendNotification = useSendNotification();
   const { mutate } = useSWRWithDefaults(
     getCreditUsageConfigurationEndpoint(workspaceId),
@@ -219,10 +253,9 @@ export function useUpdateUsageNotifications({
 
       const result = await patchCreditUsageConfiguration(workspaceId, body);
       if (!result.ok) {
-        sendNotification({
-          type: "error",
-          title: "Failed to update notification settings",
-          description: result.message,
+        sendApiErrorNotification({
+          title: t`Failed to update notification settings`,
+          error: result.error,
         });
         return false;
       }
@@ -230,11 +263,11 @@ export function useUpdateUsageNotifications({
       await mutate();
       sendNotification({
         type: "success",
-        title: "Notification settings updated",
+        title: t`Notification settings updated`,
       });
       return true;
     },
-    [workspaceId, sendNotification, mutate]
+    [workspaceId, sendNotification, mutate, sendApiErrorNotification, t]
   );
 
   return { doUpdateUsageNotifications };
@@ -277,6 +310,8 @@ export function useUpdateDefaultUserSpendLimit({
 }: {
   workspaceId: string;
 }) {
+  const { t } = useLingui();
+  const sendApiErrorNotification = useSendApiErrorNotification();
   const sendNotification = useSendNotification();
 
   const doUpdateDefaultUserSpendLimit = useCallback(
@@ -291,11 +326,9 @@ export function useUpdateDefaultUserSpendLimit({
         });
 
         if (!res.ok) {
-          const errorData = await getErrorFromResponse(res);
-          sendNotification({
-            type: "error",
-            title: "Failed to update default spend limit",
-            description: errorData.message,
+          sendApiErrorNotification({
+            title: t`Failed to update default spend limit`,
+            error: await getErrorFromResponse(res),
           });
           return null;
         }
@@ -303,27 +336,25 @@ export function useUpdateDefaultUserSpendLimit({
         const body = PutDefaultUserSpendLimitResponseSchema.parse(
           await res.json()
         );
+        const amount = formatNumber(body.awuCredits);
         sendNotification({
           type: "success",
-          title: "Default spend limit updated",
-          description: `The default per-user spend limit has been set to ${body.awuCredits.toLocaleString(
-            "en-US"
-          )} credits.`,
+          title: t`Default spend limit updated`,
+          description: t`The default per-user spend limit has been set to ${amount} credits.`,
         });
 
         await mutate(defaultUserSpendLimitUrl(workspaceId));
         await invalidateMembersUsage(workspaceId);
         return body;
       } catch (e) {
-        sendNotification({
-          type: "error",
-          title: "Failed to update default spend limit",
-          description: normalizeError(e).message,
+        sendApiErrorNotification({
+          title: t`Failed to update default spend limit`,
+          error: e,
         });
         return null;
       }
     },
-    [workspaceId, sendNotification]
+    [workspaceId, sendNotification, sendApiErrorNotification, t]
   );
 
   return { doUpdateDefaultUserSpendLimit };
@@ -371,6 +402,8 @@ export function useUpdateProgrammaticUsageLimit({
 }: {
   workspaceId: string;
 }) {
+  const { t } = useLingui();
+  const sendApiErrorNotification = useSendApiErrorNotification();
   const sendNotification = useSendNotification();
 
   const doUpdateProgrammaticUsageLimit = useCallback(
@@ -384,11 +417,9 @@ export function useUpdateProgrammaticUsageLimit({
       });
 
       if (!res.ok) {
-        const errorData = await getErrorFromResponse(res);
-        sendNotification({
-          type: "error",
-          title: "Failed to update programmatic usage limit",
-          description: errorData.message,
+        sendApiErrorNotification({
+          title: t`Failed to update programmatic usage limit`,
+          error: await getErrorFromResponse(res),
         });
         return null;
       }
@@ -400,13 +431,14 @@ export function useUpdateProgrammaticUsageLimit({
       if (monthlyCapCredits === 0) {
         sendNotification({
           type: "success",
-          title: "Programmatic access disabled",
+          title: t`Programmatic access disabled`,
         });
       } else {
+        const amount = formatNumber(monthlyCapCredits);
         sendNotification({
           type: "success",
-          title: "Programmatic usage limit updated",
-          description: `Monthly limit set to ${monthlyCapCredits.toLocaleString()} credits.`,
+          title: t`Programmatic usage limit updated`,
+          description: t`Monthly limit set to ${amount} credits.`,
         });
       }
 
@@ -414,7 +446,7 @@ export function useUpdateProgrammaticUsageLimit({
       await mutate(`/api/w/${workspaceId}/usage-status`);
       return body;
     },
-    [workspaceId, sendNotification]
+    [workspaceId, sendNotification, sendApiErrorNotification, t]
   );
 
   return { doUpdateProgrammaticUsageLimit };

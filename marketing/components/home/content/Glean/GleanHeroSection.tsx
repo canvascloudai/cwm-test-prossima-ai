@@ -1,7 +1,6 @@
-// biome-ignore-all lint/plugin/noNextImports: Next.js-specific file
+import { LegacyButton as Button } from "@uday-tt/sparkle";
 import { TRACKING_AREAS, withTracking } from "@marketing/lib/tracking";
 import { appendUTMParams } from "@marketing/lib/utils/utm";
-import { LegacyButton as Button } from "@uday-tt/sparkle";
 import { motion } from "framer-motion";
 import Image from "next/image";
 import type { ReactNode } from "react";
@@ -195,7 +194,6 @@ export function GleanHeroSection({
                   TRACKING_AREAS.COMPETITIVE,
                   "glean_hero_expert",
                   () => {
-                    // eslint-disable-next-line react-hooks/immutability
                     window.location.href = appendUTMParams(secondaryButtonLink);
                   }
                 )}

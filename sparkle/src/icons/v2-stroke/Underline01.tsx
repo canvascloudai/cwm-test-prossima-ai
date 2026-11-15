@@ -11,8 +11,11 @@ const SvgUnderline01 = (props: SVGProps<SVGSVGElement>) => (
     {...props}
   >
     <path
-      fill="currentColor"
-      d="M20 19.965a1.035 1.035 0 0 1 0 2.07H4a1.035 1.035 0 0 1 0-2.07zM4.965 11V4a1.035 1.035 0 0 1 2.07 0v7a4.965 4.965 0 1 0 9.93 0V4a1.035 1.035 0 0 1 2.07 0v7a7.035 7.035 0 0 1-14.07 0"
+      stroke="currentColor"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      strokeWidth={2}
+      d="M7 4v6a5 5 0 0 0 10 0V4M5 20h14"
     />
   </svg>
 );

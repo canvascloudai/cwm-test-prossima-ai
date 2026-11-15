@@ -1,13 +1,15 @@
 import { useSkillBuilderContext } from "@app/components/skill_builder/SkillBuilderContext";
-import type { SkillBuilderFormData } from "@app/components/skill_builder/SkillBuilderFormContext";
 import { SkillSuggestionCard } from "@app/components/skill_builder/SkillSuggestionCard";
+import type { SkillBuilderFormData } from "@app/components/skill_builder/skillBuilderFormSchema";
 import {
   usePatchSkillSuggestions,
   useSkillSuggestions,
 } from "@app/hooks/useSkillSuggestions";
+import { assertNeverAndIgnore } from "@app/types/shared/utils/assert_never";
 import type { SkillSuggestionType } from "@app/types/suggestions/skill_suggestion";
+import { Trans } from "@lingui/react/macro";
 import { Lightbulb04, ScrollArea, Spinner } from "@uday-tt/sparkle";
-import { useCallback } from "react";
+import { useCallback, useState } from "react";
 import { useFormContext } from "react-hook-form";
 
 interface SkillBuilderSuggestionsPanelProps {
@@ -25,6 +27,10 @@ export function SkillBuilderSuggestionsPanel({
     acceptInstructionEdits,
   } = useSkillBuilderContext();
   const { getValues, setValue } = useFormContext<SkillBuilderFormData>();
+  const [pendingAction, setPendingAction] = useState<{
+    suggestionId: string;
+    action: "accept" | "decline";
+  } | null>(null);
 
   const getSkillInstructionsHtml = useCallback(
     () => getValues("instructionsHtml") ?? "",
@@ -49,6 +55,22 @@ export function SkillBuilderSuggestionsPanel({
 
   const applyAgentFacingDescriptionEdit = useCallback(
     (suggestion: SkillSuggestionType) => {
+      switch (suggestion.kind) {
+        // These are conversational building suggestion only, not supported in the builder.
+        case "availability":
+        case "create":
+        case "delete":
+        case "editors":
+        case "files":
+        case "name":
+        case "user_facing_description":
+          return;
+        case "edit":
+          break;
+        default:
+          assertNeverAndIgnore(suggestion);
+          return;
+      }
       const { agentFacingDescriptionEdit } = suggestion.suggestion;
       if (!agentFacingDescriptionEdit) {
         return;
@@ -63,16 +85,21 @@ export function SkillBuilderSuggestionsPanel({
 
   const handleAccept = useCallback(
     async (suggestion: SkillSuggestionType) => {
-      if (disabled) {
+      if (disabled || pendingAction) {
         return;
       }
 
-      const result = await patchSuggestions([suggestion.sId], "approved");
-      if (result) {
-        acceptInstructionEdits?.(suggestion.sId);
-        applyAgentFacingDescriptionEdit(suggestion);
-        setSelectedSuggestionId(null);
-        await mutateSuggestions();
+      setPendingAction({ suggestionId: suggestion.sId, action: "accept" });
+      try {
+        const result = await patchSuggestions([suggestion.sId], "approved");
+        if (result) {
+          acceptInstructionEdits?.(suggestion.sId);
+          applyAgentFacingDescriptionEdit(suggestion);
+          setSelectedSuggestionId(null);
+          await mutateSuggestions();
+        }
+      } finally {
+        setPendingAction(null);
       }
     },
     [
@@ -82,22 +109,34 @@ export function SkillBuilderSuggestionsPanel({
       applyAgentFacingDescriptionEdit,
       setSelectedSuggestionId,
       disabled,
+      pendingAction,
     ]
   );
 
   const handleDecline = useCallback(
     async (suggestion: SkillSuggestionType) => {
-      if (disabled) {
+      if (disabled || pendingAction) {
         return;
       }
 
-      const result = await patchSuggestions([suggestion.sId], "rejected");
-      if (result) {
-        setSelectedSuggestionId(null);
-        await mutateSuggestions();
+      setPendingAction({ suggestionId: suggestion.sId, action: "decline" });
+      try {
+        const result = await patchSuggestions([suggestion.sId], "rejected");
+        if (result) {
+          setSelectedSuggestionId(null);
+          await mutateSuggestions();
+        }
+      } finally {
+        setPendingAction(null);
       }
     },
-    [patchSuggestions, mutateSuggestions, setSelectedSuggestionId, disabled]
+    [
+      patchSuggestions,
+      mutateSuggestions,
+      setSelectedSuggestionId,
+      disabled,
+      pendingAction,
+    ]
   );
 
   const handleSelect = useCallback(
@@ -113,11 +152,13 @@ export function SkillBuilderSuggestionsPanel({
     <div className="flex h-full flex-col">
       <div className="flex flex-col gap-1 px-4 pb-3 pt-4">
         <h2 className="heading-lg font-semibold text-foreground">
-          Suggestions
+          <Trans>Suggestions</Trans>
         </h2>
         <p className="text-sm text-muted-foreground">
-          Uday continuously analyses conversations using this skill to suggest
-          improvements.
+          <Trans>
+            Uday continuously analyses conversations using this skill to suggest
+            improvements.
+          </Trans>
         </p>
       </div>
 
@@ -131,7 +172,7 @@ export function SkillBuilderSuggestionsPanel({
             <div className="flex flex-col items-center gap-3 py-12 text-center">
               <Lightbulb04 className="text-muted-foreground" />
               <p className="text-sm text-muted-foreground">
-                No pending suggestions.
+                <Trans>No pending suggestions.</Trans>
               </p>
             </div>
           ) : (
@@ -148,7 +189,15 @@ export function SkillBuilderSuggestionsPanel({
                 isSelected={selectedSuggestionId === suggestion.sId}
                 onSelect={() => handleSelect(suggestion.sId)}
                 workspaceId={owner.sId}
-                disabled={disabled}
+                disabled={disabled || pendingAction !== null}
+                isAccepting={
+                  pendingAction?.suggestionId === suggestion.sId &&
+                  pendingAction.action === "accept"
+                }
+                isDeclining={
+                  pendingAction?.suggestionId === suggestion.sId &&
+                  pendingAction.action === "decline"
+                }
               />
             ))
           )}

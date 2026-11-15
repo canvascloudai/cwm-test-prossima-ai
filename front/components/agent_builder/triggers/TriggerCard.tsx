@@ -1,12 +1,13 @@
 import { useAgentBuilderContext } from "@app/components/agent_builder/AgentBuilderContext";
-import type { AgentBuilderTriggerType } from "@app/components/agent_builder/AgentBuilderFormContext";
+import type { AgentBuilderTriggerType } from "@app/components/agent_builder/agentBuilderFormSchema";
+import { describeScheduleConfig } from "@app/components/agent_builder/triggers/schedule/describeScheduleConfig";
 import { getIcon } from "@app/components/resources/resources_icons";
 import { useAuth } from "@app/lib/auth/AuthContext";
-import { describeScheduleConfig } from "@app/lib/utils/schedule_description";
+import { CLIENT_SIDE_WEBHOOK_PRESETS } from "@app/lib/triggers/webhooks_client_side";
 import { normalizeWebhookIcon } from "@app/lib/webhook_source";
 import { assertNever } from "@app/types/shared/utils/assert_never";
 import type { WebhookSourceViewType } from "@app/types/triggers/webhooks";
-import { CLIENT_SIDE_WEBHOOK_PRESETS } from "@app/types/triggers/webhooks_client_side";
+import { Trans, useLingui } from "@lingui/react/macro";
 import { ActionCard, Clock } from "@uday-tt/sparkle";
 import { useMemo } from "react";
 
@@ -27,24 +28,6 @@ function getTriggerIconComponent(trigger: AgentBuilderTriggerType) {
   }
 }
 
-function getWebhookCardDescription({
-  webhookTrigger,
-  webhookSourceView,
-}: {
-  webhookTrigger: AgentBuilderTriggerType & { kind: "webhook" };
-  webhookSourceView: WebhookSourceViewType | undefined;
-}) {
-  return (
-    "Triggered " +
-    (webhookTrigger.configuration.event
-      ? "by " + webhookTrigger.configuration.event + " events"
-      : "") +
-    " on " +
-    (webhookSourceView?.customName ?? webhookSourceView?.webhookSource.name) +
-    "'s source."
-  );
-}
-
 interface TriggerCardProps {
   trigger: AgentBuilderTriggerType;
   webhookSourceView: WebhookSourceViewType | undefined;
@@ -58,24 +41,27 @@ export function TriggerCard({
   onRemove,
   onEdit,
 }: TriggerCardProps) {
+  const { t } = useLingui();
   const { isAdmin } = useAgentBuilderContext();
   const { user } = useAuth();
   const isEditor = trigger.editor === user?.id;
   const description = useMemo(() => {
     switch (trigger.kind) {
       case "schedule":
-        try {
-          return `Runs ${describeScheduleConfig(trigger.configuration)}.`;
-        } catch {
-          return "";
-        }
-      case "webhook":
-        return getWebhookCardDescription({
-          webhookTrigger: trigger,
-          webhookSourceView,
-        });
+        return describeScheduleConfig(trigger.configuration, t);
+      case "webhook": {
+        const event = trigger.configuration.event;
+        const sourceName =
+          webhookSourceView?.customName ??
+          webhookSourceView?.webhookSource.name;
+        return event
+          ? t`Triggered by ${event} events on ${sourceName}'s source.`
+          : t`Triggered on ${sourceName}'s source.`;
+      }
     }
-  }, [trigger, webhookSourceView]);
+  }, [trigger, webhookSourceView, t]);
+
+  const editorName = trigger.editorName;
 
   const resolvedIcon = webhookSourceView?.provider
     ? getIcon(
@@ -99,10 +85,10 @@ export function TriggerCard({
         trigger.editorName
           ? {
               label: (
-                <>
-                  Managed by{" "}
-                  <span className="font-semibold">{trigger.editorName}</span>.
-                </>
+                <Trans>
+                  Managed by <span className="font-semibold">{editorName}</span>
+                  .
+                </Trans>
               ),
             }
           : undefined

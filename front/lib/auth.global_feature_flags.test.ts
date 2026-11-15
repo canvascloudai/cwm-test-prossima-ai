@@ -1,25 +1,18 @@
-import {
-  Authenticator,
-  getFeatureFlags,
-  hasFeatureFlag,
-  invalidateFeatureFlagsCache,
-  invalidateGlobalFeatureFlagsCache,
-} from "@app/lib/auth";
+import { Authenticator, getFeatureFlags, hasFeatureFlag } from "@app/lib/auth";
 import { FeatureFlagModel } from "@app/lib/models/feature_flag";
 import { GlobalFeatureFlagModel } from "@app/lib/models/global_feature_flag";
 import { FeatureFlagResource } from "@app/lib/resources/feature_flag_resource";
 import { GlobalFeatureFlagResource } from "@app/lib/resources/global_feature_flag_resource";
 import { WorkspaceFactory } from "@app/tests/utils/WorkspaceFactory";
-import { isComputerFeatureEnabled } from "@app/types/shared/feature_flags";
+import {
+  RequestQueryCache,
+  setRequestStorageResolver,
+} from "@app/types/shared/utils/request_context";
 import { afterEach, describe, expect, it } from "vitest";
-
-function invalidateAllCaches(auth: Authenticator) {
-  invalidateFeatureFlagsCache(auth);
-  invalidateGlobalFeatureFlagsCache();
-}
 
 describe("getFeatureFlags with global flags", () => {
   afterEach(async () => {
+    setRequestStorageResolver(null);
     await GlobalFeatureFlagModel.destroy({ where: {} });
   });
 
@@ -29,13 +22,13 @@ describe("getFeatureFlags with global flags", () => {
 
     // Set global flag at 100%.
     await GlobalFeatureFlagResource.setRolloutPercentage(
-      "labs_transcripts",
-      100
+      "dummy_feature_for_flag_testing",
+      100,
+      null
     );
-    invalidateAllCaches(auth);
 
     const flags = await getFeatureFlags(auth);
-    expect(flags).toContain("labs_transcripts");
+    expect(flags).toContain("dummy_feature_for_flag_testing");
   });
 
   it("workspace flag takes precedence over global flag", async () => {
@@ -43,16 +36,21 @@ describe("getFeatureFlags with global flags", () => {
     const auth = await Authenticator.internalAdminForWorkspace(workspace.sId);
 
     // Enable at workspace level and globally.
-    await FeatureFlagResource.enable(workspace, "labs_transcripts");
-    await GlobalFeatureFlagResource.setRolloutPercentage(
-      "labs_transcripts",
-      100
+    await FeatureFlagResource.enable(
+      workspace,
+      "dummy_feature_for_flag_testing"
     );
-    invalidateAllCaches(auth);
+    await GlobalFeatureFlagResource.setRolloutPercentage(
+      "dummy_feature_for_flag_testing",
+      100,
+      null
+    );
 
     const flags = await getFeatureFlags(auth);
     // Should appear exactly once, not duplicated.
-    expect(flags.filter((f) => f === "labs_transcripts")).toHaveLength(1);
+    expect(
+      flags.filter((f) => f === "dummy_feature_for_flag_testing")
+    ).toHaveLength(1);
   });
 
   it("global flag at 0% is not returned", async () => {
@@ -61,14 +59,18 @@ describe("getFeatureFlags with global flags", () => {
 
     // Setting to 0 should remove the global flag.
     await GlobalFeatureFlagResource.setRolloutPercentage(
-      "labs_transcripts",
-      100
+      "dummy_feature_for_flag_testing",
+      100,
+      null
     );
-    await GlobalFeatureFlagResource.setRolloutPercentage("labs_transcripts", 0);
-    invalidateAllCaches(auth);
+    await GlobalFeatureFlagResource.setRolloutPercentage(
+      "dummy_feature_for_flag_testing",
+      0,
+      null
+    );
 
     const flags = await getFeatureFlags(auth);
-    expect(flags).not.toContain("labs_transcripts");
+    expect(flags).not.toContain("dummy_feature_for_flag_testing");
   });
 
   it("global flag with percentage respects rollout bucket", async () => {
@@ -78,25 +80,98 @@ describe("getFeatureFlags with global flags", () => {
 
     // Set percentage just above the workspace bucket so it's included.
     await GlobalFeatureFlagResource.setRolloutPercentage(
-      "labs_transcripts",
-      bucket + 1
+      "dummy_feature_for_flag_testing",
+      bucket + 1,
+      null
     );
-    invalidateAllCaches(auth);
 
     const flagsIn = await getFeatureFlags(auth);
-    expect(flagsIn).toContain("labs_transcripts");
+    expect(flagsIn).toContain("dummy_feature_for_flag_testing");
 
     // Set percentage to exactly the bucket value so it's excluded.
     if (bucket > 0) {
       await GlobalFeatureFlagResource.setRolloutPercentage(
-        "labs_transcripts",
-        bucket
+        "dummy_feature_for_flag_testing",
+        bucket,
+        null
       );
-      invalidateAllCaches(auth);
 
       const flagsOut = await getFeatureFlags(auth);
-      expect(flagsOut).not.toContain("labs_transcripts");
+      expect(flagsOut).not.toContain("dummy_feature_for_flag_testing");
     }
+  });
+
+  it("global flag applies only to workspaces meeting its condition", async () => {
+    const enterpriseWorkspace = await WorkspaceFactory.enterprise();
+    const proWorkspace = await WorkspaceFactory.basic();
+
+    await GlobalFeatureFlagResource.setRolloutPercentage(
+      "dummy_feature_for_flag_testing",
+      100,
+      "enterprise"
+    );
+
+    const enterpriseFlags = await getFeatureFlags(
+      await Authenticator.internalAdminForWorkspace(enterpriseWorkspace.sId)
+    );
+    const proFlags = await getFeatureFlags(
+      await Authenticator.internalAdminForWorkspace(proWorkspace.sId)
+    );
+    expect(enterpriseFlags).toContain("dummy_feature_for_flag_testing");
+    expect(proFlags).not.toContain("dummy_feature_for_flag_testing");
+  });
+
+  it("setting the rollout replaces the condition", async () => {
+    const proWorkspace = await WorkspaceFactory.basic();
+    const auth = await Authenticator.internalAdminForWorkspace(
+      proWorkspace.sId
+    );
+
+    await GlobalFeatureFlagResource.setRolloutPercentage(
+      "dummy_feature_for_flag_testing",
+      100,
+      "enterprise"
+    );
+    await GlobalFeatureFlagResource.setRolloutPercentage(
+      "dummy_feature_for_flag_testing",
+      100,
+      null
+    );
+
+    const flags = await getFeatureFlags(auth);
+    expect(flags).toContain("dummy_feature_for_flag_testing");
+  });
+
+  it("global flag with an unknown condition applies to no workspace", async () => {
+    const workspace = await WorkspaceFactory.basic();
+    const auth = await Authenticator.internalAdminForWorkspace(workspace.sId);
+
+    await GlobalFeatureFlagModel.create({
+      name: "dummy_feature_for_flag_testing",
+      rolloutPercentage: 100,
+      condition: "removed_condition",
+    });
+
+    const flags = await getFeatureFlags(auth);
+    expect(flags).not.toContain("dummy_feature_for_flag_testing");
+  });
+
+  it("workspace flag applies regardless of the global flag condition", async () => {
+    const workspace = await WorkspaceFactory.basic();
+    const auth = await Authenticator.internalAdminForWorkspace(workspace.sId);
+
+    await FeatureFlagResource.enable(
+      workspace,
+      "dummy_feature_for_flag_testing"
+    );
+    await GlobalFeatureFlagResource.setRolloutPercentage(
+      "dummy_feature_for_flag_testing",
+      100,
+      "enterprise"
+    );
+
+    const flags = await getFeatureFlags(auth);
+    expect(flags).toContain("dummy_feature_for_flag_testing");
   });
 
   it("global flags and workspace flags are merged", async () => {
@@ -105,62 +180,17 @@ describe("getFeatureFlags with global flags", () => {
 
     await FeatureFlagResource.enable(workspace, "deepseek_feature");
     await GlobalFeatureFlagResource.setRolloutPercentage(
-      "labs_transcripts",
-      100
+      "dummy_feature_for_flag_testing",
+      100,
+      null
     );
-    invalidateAllCaches(auth);
 
     const flags = await getFeatureFlags(auth);
     expect(flags).toContain("deepseek_feature");
-    expect(flags).toContain("labs_transcripts");
+    expect(flags).toContain("dummy_feature_for_flag_testing");
   });
 
-  it("returns disable_computer_feature alongside other feature flags", async () => {
-    const workspace = await WorkspaceFactory.basic();
-    const auth = await Authenticator.internalAdminForWorkspace(workspace.sId);
-
-    await FeatureFlagResource.enableMany(workspace, [
-      "disable_computer_feature",
-      "deepseek_feature",
-    ]);
-    invalidateAllCaches(auth);
-
-    const flags = await getFeatureFlags(auth);
-    expect(flags).toContain("disable_computer_feature");
-    expect(flags).toContain("deepseek_feature");
-  });
-
-  it("keeps disable_computer_feature independent from raw feature flag checks", async () => {
-    const workspace = await WorkspaceFactory.basic();
-    const auth = await Authenticator.internalAdminForWorkspace(workspace.sId);
-
-    await FeatureFlagResource.enableMany(workspace, [
-      "disable_computer_feature",
-      "deepseek_feature",
-    ]);
-    invalidateAllCaches(auth);
-
-    const flags = await getFeatureFlags(auth);
-    expect(isComputerFeatureEnabled(flags)).toBe(false);
-    await expect(hasFeatureFlag(auth, "deepseek_feature")).resolves.toBe(true);
-  });
-
-  it("enables Computer by default when disable_computer_feature is absent", async () => {
-    const workspace = await WorkspaceFactory.basic();
-    const auth = await Authenticator.internalAdminForWorkspace(workspace.sId);
-
-    const flags = await getFeatureFlags(auth);
-    expect(isComputerFeatureEnabled(flags)).toBe(true);
-
-    await FeatureFlagResource.enable(workspace, "disable_computer_feature");
-    invalidateAllCaches(auth);
-
-    const disabledFlags = await getFeatureFlags(auth);
-    expect(disabledFlags).toContain("disable_computer_feature");
-    expect(isComputerFeatureEnabled(disabledFlags)).toBe(false);
-  });
-
-  it("ignores legacy sandbox_tools rows while keeping Computer controlled by the disable flag", async () => {
+  it("ignores legacy sandbox_tools rows", async () => {
     const workspace = await WorkspaceFactory.basic();
     const auth = await Authenticator.internalAdminForWorkspace(workspace.sId);
 
@@ -172,19 +202,70 @@ describe("getFeatureFlags with global flags", () => {
       name: "sandbox_tools" as never,
       rolloutPercentage: 100,
     });
-    invalidateAllCaches(auth);
 
     const flags = await getFeatureFlags(auth);
     expect(flags).not.toContain("sandbox_tools");
-    expect(isComputerFeatureEnabled(flags)).toBe(true);
+  });
 
-    await FeatureFlagResource.enable(workspace, "disable_computer_feature");
-    invalidateAllCaches(auth);
+  it("disable_frames_v2 overrides the global frames_v2 rollout", async () => {
+    const workspace = await WorkspaceFactory.basic();
+    const auth = await Authenticator.internalAdminForWorkspace(workspace.sId);
 
-    const disabledFlags = await getFeatureFlags(auth);
-    expect(disabledFlags).not.toContain("sandbox_tools");
-    expect(disabledFlags).toContain("disable_computer_feature");
-    expect(isComputerFeatureEnabled(disabledFlags)).toBe(false);
+    await GlobalFeatureFlagResource.setRolloutPercentage(
+      "frames_v2",
+      100,
+      null
+    );
+    await GlobalFeatureFlagResource.setRolloutPercentage(
+      "dummy_feature_for_flag_testing",
+      100,
+      null
+    );
+    await FeatureFlagResource.enable(workspace, "disable_frames_v2");
+
+    const flags = await getFeatureFlags(auth);
+    expect(flags).not.toContain("frames_v2");
+    expect(flags).toContain("disable_frames_v2");
+    expect(flags).toContain("dummy_feature_for_flag_testing");
+    await expect(hasFeatureFlag(auth, "frames_v2")).resolves.toBe(false);
+  });
+
+  it("disable_frames_v2 overrides a workspace frames_v2 flag", async () => {
+    const workspace = await WorkspaceFactory.basic();
+    const auth = await Authenticator.internalAdminForWorkspace(workspace.sId);
+
+    await FeatureFlagResource.enable(workspace, "frames_v2");
+    await FeatureFlagResource.enable(workspace, "disable_frames_v2");
+
+    const flags = await getFeatureFlags(auth);
+    expect(flags).not.toContain("frames_v2");
+  });
+
+  it("keeps a stable resource snapshot until the next request", async () => {
+    const workspace = await WorkspaceFactory.basic();
+    const requestContext = {
+      method: "GET",
+      route: "/test",
+      url: "/test",
+    };
+    let queryCache = new RequestQueryCache();
+    setRequestStorageResolver(() => ({ queryCache, requestContext }));
+
+    const first = await FeatureFlagResource.listForWorkspace(workspace);
+    const second = await FeatureFlagResource.listForWorkspace(workspace);
+    expect(second).toBe(first);
+
+    await FeatureFlagResource.enable(workspace, "deepseek_feature");
+
+    const afterMutation = await FeatureFlagResource.listForWorkspace(workspace);
+    expect(afterMutation).toBe(first);
+    expect(afterMutation.map((flag) => flag.name)).not.toContain(
+      "deepseek_feature"
+    );
+
+    queryCache = new RequestQueryCache();
+    const flags = await FeatureFlagResource.listForWorkspace(workspace);
+    expect(flags.map((flag) => flag.name)).toContain("deepseek_feature");
   });
 });
 

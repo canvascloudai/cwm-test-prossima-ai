@@ -1,5 +1,6 @@
 import { getConversation } from "@app/lib/api/assistant/conversation/fetch";
 import { updateConversationTitle } from "@app/lib/api/assistant/conversation/title";
+import { parseIntParam } from "@app/lib/api/pagination";
 import { addBackwardCompatibleConversationFields } from "@app/lib/api/v1/backward_compatibility";
 import { ConversationResource } from "@app/lib/resources/conversation_resource";
 import { apiErrorForConversation } from "@front-api/lib/api/assistant/conversation/helper";
@@ -15,13 +16,13 @@ import { z } from "zod";
 
 import actions from "./actions";
 import cancel from "./cancel";
+import consumption from "./consumption";
 import contentFragments from "./content_fragments";
 import events from "./events";
 import feedbacks from "./feedbacks";
 import files from "./files";
 import mentions from "./mentions";
 import messages from "./messages";
-import tools from "./tools";
 
 type PatchConversationResponseBody = z.infer<
   typeof PatchConversationResponseSchema
@@ -29,6 +30,14 @@ type PatchConversationResponseBody = z.infer<
 
 const ParamsSchema = z.object({
   cId: z.string(),
+});
+
+// Parsed like the former `parseInt` ("10.5" -> 10) so values accepted before keep working.
+const GetConversationQuerySchema = z.object({
+  limit: z
+    .preprocess(parseIntParam, z.number().int().nonnegative().safe())
+    .optional(),
+  lastValue: z.preprocess(parseIntParam, z.number().int().safe()).optional(),
 });
 
 // Mounted at /api/v1/w/:wId/assistant/conversations/:cId.
@@ -68,7 +77,7 @@ const app = publicApiApp();
  *         required: false
  *         description: Cursor value (message rank) from a previous response to fetch the next page of messages.
  *         schema:
- *           type: string
+ *           type: integer
  *     responses:
  *       200:
  *         description: Conversation retrieved successfully.
@@ -122,6 +131,7 @@ const app = publicApiApp();
  *                 properties:
  *                   title:
  *                     type: string
+ *                     maxLength: 512
  *     responses:
  *       200:
  *         description: Conversation updated successfully.
@@ -144,29 +154,22 @@ const app = publicApiApp();
 app.get(
   "/",
   validate("param", ParamsSchema),
+  validate("query", GetConversationQuerySchema),
   async (ctx): HandlerResult<GetConversationResponseType> => {
     const auth = ctx.get("auth");
     const { cId } = ctx.req.valid("param");
+    const { limit, lastValue } = ctx.req.valid("query");
 
     // Build optional message pagination from query params.
     // When omitted, all messages are returned (backward compatible).
-    const limit = ctx.req.query("limit");
-    const lastValue = ctx.req.query("lastValue");
     const messagePagination =
-      typeof limit === "string"
-        ? {
-            limit: parseInt(limit, 10),
-            lastRank:
-              typeof lastValue === "string" ? parseInt(lastValue, 10) : null,
-          }
-        : undefined;
+      limit !== undefined ? { limit, lastRank: lastValue ?? null } : undefined;
 
-    // biome-ignore lint/plugin/noExpensiveConversationFetch: intentional full conversation load
+    // oxlint-disable-next-line uday/noExpensiveConversationFetch -- intentional full conversation load
     const conversationRes = await getConversation(
       auth,
       cId,
       false,
-      null,
       null,
       messagePagination
     );
@@ -251,12 +254,12 @@ app.patch(
 
 app.route("/actions", actions);
 app.route("/cancel", cancel);
+app.route("/consumption", consumption);
 app.route("/content_fragments", contentFragments);
 app.route("/events", events);
 app.route("/feedbacks", feedbacks);
 app.route("/files", files);
 app.route("/mentions", mentions);
 app.route("/messages", messages);
-app.route("/tools", tools);
 
 export default app;

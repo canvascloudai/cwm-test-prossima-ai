@@ -1,6 +1,7 @@
 import { MCPError } from "@app/lib/actions/mcp_errors";
 import type { ToolHandlers } from "@app/lib/actions/mcp_internal_actions/tool_definition";
 import { buildTools } from "@app/lib/actions/mcp_internal_actions/tool_definition";
+import type { CalendarInterval } from "@app/lib/api/actions/servers/google_calendar/helpers";
 import {
   buildUnavailableIntervals,
   computeAvailability,
@@ -11,15 +12,46 @@ import {
   getCalendarClient,
   getUserTimezone,
   isGoogleCalendarEvent,
+  isValidInterval,
   mergeIntervals,
+  parseAvailabilityDateTime,
 } from "@app/lib/api/actions/servers/google_calendar/helpers";
+import type { GoogleCalendarConference } from "@app/lib/api/actions/servers/google_calendar/metadata";
 import { GOOGLE_CALENDAR_TOOLS_METADATA } from "@app/lib/api/actions/servers/google_calendar/metadata";
 import { Err, Ok } from "@app/types/shared/result";
+import { assertNever } from "@app/types/shared/utils/assert_never";
 import { normalizeError } from "@app/types/shared/utils/error_utils";
+import { pluralize } from "@app/types/shared/utils/string_utils";
 import assert from "assert";
 import { randomUUID } from "crypto";
+import type { calendar_v3 } from "googleapis";
 import { google } from "googleapis";
-import { DateTime, Interval } from "luxon";
+
+function buildConferenceData(
+  conference: GoogleCalendarConference
+): calendar_v3.Schema$ConferenceData | undefined {
+  switch (conference.type) {
+    case "google_meet":
+      return {
+        createRequest: {
+          requestId: `conference-${randomUUID()}`,
+          conferenceSolutionKey: { type: "hangoutsMeet" },
+        },
+      };
+    case "custom":
+      return {
+        conferenceSolution: {
+          key: { type: "addOn" },
+          name: conference.name,
+        },
+        entryPoints: conference.entryPoints,
+      };
+    case "none":
+      return undefined;
+    default:
+      return assertNever(conference);
+  }
+}
 
 const handlers: ToolHandlers<typeof GOOGLE_CALENDAR_TOOLS_METADATA> = {
   list_calendars: async ({ pageToken, maxResults }, { authInfo }) => {
@@ -68,7 +100,7 @@ const handlers: ToolHandlers<typeof GOOGLE_CALENDAR_TOOLS_METADATA> = {
         orderBy: "startTime",
       });
 
-      const userTimezone = getUserTimezone({ runContext });
+      const userTimezone = await getUserTimezone({ runContext });
 
       const enrichedEvents = res.data.items
         ? res.data.items
@@ -77,7 +109,7 @@ const handlers: ToolHandlers<typeof GOOGLE_CALENDAR_TOOLS_METADATA> = {
         : [];
 
       const eventCount = enrichedEvents.length;
-      const summaryText = `Found ${eventCount} event${eventCount !== 1 ? "s" : ""}${res.data.nextPageToken ? " (more available)" : ""}`;
+      const summaryText = `Found ${eventCount} event${pluralize(eventCount)}${res.data.nextPageToken ? " (more available)" : ""}`;
       const formattedText = formatEventsListAsText(enrichedEvents, summaryText);
 
       return new Ok([{ type: "text" as const, text: formattedText }]);
@@ -106,7 +138,7 @@ const handlers: ToolHandlers<typeof GOOGLE_CALENDAR_TOOLS_METADATA> = {
         eventId,
       });
 
-      const userTimezone = getUserTimezone({ runContext });
+      const userTimezone = await getUserTimezone({ runContext });
       const enrichedEvent = isGoogleCalendarEvent(res.data)
         ? enrichEventWithDayOfWeek(res.data, userTimezone)
         : null;
@@ -135,7 +167,7 @@ const handlers: ToolHandlers<typeof GOOGLE_CALENDAR_TOOLS_METADATA> = {
       attendees,
       location,
       colorId,
-      createConference = true,
+      conference,
       transparency,
       visibility,
       reminders,
@@ -151,6 +183,12 @@ const handlers: ToolHandlers<typeof GOOGLE_CALENDAR_TOOLS_METADATA> = {
     );
 
     try {
+      const conferenceDataRequest =
+        conference.type === "google_meet" &&
+        (eventType === "focusTime" || eventType === "outOfOffice")
+          ? undefined
+          : buildConferenceData(conference);
+
       const res = await calendar.events.insert({
         calendarId,
         conferenceDataVersion: 1,
@@ -179,20 +217,13 @@ const handlers: ToolHandlers<typeof GOOGLE_CALENDAR_TOOLS_METADATA> = {
               autoDeclineMode: "declineAllConflictingInvitations",
             },
           }),
-          ...(createConference &&
-            eventType !== "focusTime" &&
-            eventType !== "outOfOffice" && {
-              conferenceData: {
-                createRequest: {
-                  requestId: `conference-${randomUUID()}`,
-                  conferenceSolutionKey: { type: "hangoutsMeet" },
-                },
-              },
-            }),
+          ...(conferenceDataRequest && {
+            conferenceData: conferenceDataRequest,
+          }),
         },
       });
 
-      const userTimezone = getUserTimezone({ runContext });
+      const userTimezone = await getUserTimezone({ runContext });
       const enrichedEvent = isGoogleCalendarEvent(res.data)
         ? enrichEventWithDayOfWeek(res.data, userTimezone)
         : null;
@@ -227,7 +258,7 @@ const handlers: ToolHandlers<typeof GOOGLE_CALENDAR_TOOLS_METADATA> = {
       attendees,
       location,
       colorId,
-      createConference,
+      conference,
       transparency,
       visibility,
       reminders,
@@ -242,6 +273,10 @@ const handlers: ToolHandlers<typeof GOOGLE_CALENDAR_TOOLS_METADATA> = {
     );
 
     try {
+      const conferenceDataRequest = conference
+        ? buildConferenceData(conference)
+        : undefined;
+
       const res = await calendar.events.patch({
         calendarId,
         eventId,
@@ -260,18 +295,13 @@ const handlers: ToolHandlers<typeof GOOGLE_CALENDAR_TOOLS_METADATA> = {
           ...(visibility && { visibility }),
           ...(reminders && { reminders }),
           ...(extendedProperties && { extendedProperties }),
-          ...(createConference && {
-            conferenceData: {
-              createRequest: {
-                requestId: `conference-${randomUUID()}`,
-                conferenceSolutionKey: { type: "hangoutsMeet" },
-              },
-            },
+          ...(conferenceDataRequest && {
+            conferenceData: conferenceDataRequest,
           }),
         },
       });
 
-      const userTimezone = getUserTimezone({ runContext });
+      const userTimezone = await getUserTimezone({ runContext });
       const enrichedEvent = isGoogleCalendarEvent(res.data)
         ? enrichEventWithDayOfWeek(res.data, userTimezone)
         : null;
@@ -328,10 +358,13 @@ const handlers: ToolHandlers<typeof GOOGLE_CALENDAR_TOOLS_METADATA> = {
     );
 
     try {
-      const rangeStart = DateTime.fromISO(startTimeRange, { zone: "utc" });
-      const rangeEnd = DateTime.fromISO(endTimeRange, { zone: "utc" });
+      const rangeStart = parseAvailabilityDateTime(startTimeRange);
+      const rangeEnd = parseAvailabilityDateTime(endTimeRange);
 
-      if (!rangeStart.isValid || !rangeEnd.isValid) {
+      if (
+        Number.isNaN(rangeStart.getTime()) ||
+        Number.isNaN(rangeEnd.getTime())
+      ) {
         return new Err(
           new MCPError(
             "Invalid startTimeRange or endTimeRange. Provide ISO 8601 timestamps."
@@ -339,29 +372,23 @@ const handlers: ToolHandlers<typeof GOOGLE_CALENDAR_TOOLS_METADATA> = {
         );
       }
 
-      if (rangeEnd.toMillis() <= rangeStart.toMillis()) {
+      if (rangeEnd.getTime() <= rangeStart.getTime()) {
         return new Err(
           new MCPError("endTimeRange must be later than startTimeRange.")
         );
       }
 
-      const rangeInterval = Interval.fromDateTimes(rangeStart, rangeEnd);
-
-      const rangeStartDate = rangeInterval.start;
-      const rangeEndDate = rangeInterval.end;
-      if (!rangeStartDate || !rangeEndDate) {
-        return new Err(new MCPError("Invalid time range provided."));
-      }
+      const rangeInterval = { start: rangeStart, end: rangeEnd };
 
       const res = await calendar.freebusy.query({
         requestBody: {
-          timeMin: rangeStartDate.toISO(),
-          timeMax: rangeEndDate.toISO(),
+          timeMin: rangeStart.toISOString(),
+          timeMax: rangeEnd.toISOString(),
           items: participants.map((p) => ({ id: p.email })),
         },
       });
 
-      const allBusyIntervals: Interval[] = [];
+      const allBusyIntervals: CalendarInterval[] = [];
       for (const participant of participants) {
         const calendarData = res.data.calendars?.[participant.email];
         for (const error of calendarData?.errors ?? []) {
@@ -382,16 +409,17 @@ const handlers: ToolHandlers<typeof GOOGLE_CALENDAR_TOOLS_METADATA> = {
         const busyIntervals =
           calendarData?.busy
             ?.map((slot) => {
-              const start = slot.start ?? rangeStartDate.toISO();
-              const end = slot.end ?? rangeEndDate.toISO();
-              const interval = Interval.fromDateTimes(
-                DateTime.fromISO(start, { zone: "utc" }),
-                DateTime.fromISO(end, { zone: "utc" })
-              );
-              return interval.isValid && !interval.isEmpty() ? interval : null;
+              const start = slot.start ?? rangeStart.toISOString();
+              const end = slot.end ?? rangeEnd.toISOString();
+              const interval = {
+                start: parseAvailabilityDateTime(start),
+                end: parseAvailabilityDateTime(end),
+              };
+              return isValidInterval(interval) ? interval : null;
             })
-            .filter((interval): interval is Interval => Boolean(interval)) ??
-          [];
+            .filter((interval): interval is CalendarInterval =>
+              Boolean(interval)
+            ) ?? [];
         allBusyIntervals.push(...busyIntervals);
       }
 

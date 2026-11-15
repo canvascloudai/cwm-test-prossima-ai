@@ -3,7 +3,8 @@ import { z } from "zod";
 import type { DataSourceViewCategory } from "./api/public/spaces";
 import type { ContentNodeWithParent } from "./connectors/connectors_api";
 import type {
-  AgentsUsageType,
+  AgentsAndSkillsUsageType,
+  ConnectorProvider,
   ConnectorStatusDetails,
   DataSourceType,
 } from "./data_source";
@@ -26,9 +27,18 @@ export interface DataSourceViewType {
   updatedAt: number;
 }
 
+// The projection of a view offered as knowledge to agents and skills.
+export interface KnowledgeDataSourceViewType {
+  dataSourceViewId: string;
+  name: string;
+  connectorProvider: ConnectorProvider | null;
+  category: DataSourceViewCategory;
+  spaceId: string;
+}
+
 export type DataSourceViewsWithDetails = DataSourceViewType & {
   dataSource: DataSourceType & ConnectorStatusDetails;
-  usage: AgentsUsageType;
+  usage: AgentsAndSkillsUsageType;
 };
 
 export type DataSourceViewContentNode = ContentNodeWithParent & {
@@ -79,6 +89,5 @@ export type DataSourceViewSelectionConfigurations = Record<
   DataSourceViewSelectionConfiguration
 >;
 
-// eslint-disable-next-line @typescript-eslint/no-unused-vars
 const DATA_SOURCE_VIEW_KINDS = ["default", "custom"] as const;
 export type DataSourceViewKind = (typeof DATA_SOURCE_VIEW_KINDS)[number];

@@ -1,10 +1,12 @@
-// biome-ignore lint/suspicious/noImportCycles: ignored using `--suppress`
+// oxlint-disable-next-line import/no-cycle -- ignored using `--suppress`
 import { makeFeedbackSubmittedBlock } from "@connectors/connectors/slack/chat/blocks";
+import type { SlackUserInfo } from "@connectors/connectors/slack/lib/slack_client";
 import {
   getSlackClient,
   getSlackUserInfoMemoized,
 } from "@connectors/connectors/slack/lib/slack_client";
 import { apiConfig } from "@connectors/lib/api/config";
+import { getBotI18nForWorkspace } from "@connectors/lib/bot/workspace_locale";
 import logger from "@connectors/logger/logger";
 import { ConnectorResource } from "@connectors/resources/connector_resource";
 import { SlackConfigurationResource } from "@connectors/resources/slack_configuration_resource";
@@ -59,15 +61,14 @@ export async function submitFeedbackToAPI({
 
     const connectorWId = connector.workspaceId;
 
-    let userEmail: string | undefined = undefined;
+    let slackUserInfo: SlackUserInfo | null = null;
     try {
       const slackClient = await getSlackClient(connector.id);
-      const slackUserInfo = await getSlackUserInfoMemoized(
+      slackUserInfo = await getSlackUserInfoMemoized(
         connector.id,
         slackClient,
         slackUserId
       );
-      userEmail = slackUserInfo.email || undefined;
     } catch (error) {
       logger.warn(
         {
@@ -86,7 +87,7 @@ export async function submitFeedbackToAPI({
         headers: {
           "Content-Type": "application/json",
           Authorization: `Bearer ${connector.workspaceAPIKey}`,
-          ...getHeaderFromUserEmail(userEmail),
+          ...getHeaderFromUserEmail(slackUserInfo?.email || undefined),
         },
         body: JSON.stringify({
           thumbDirection,
@@ -105,7 +106,7 @@ export async function submitFeedbackToAPI({
           connectorWId,
           metadataWorkspaceId: workspaceId,
           slackUserId,
-          status: response.status,
+          statusCode: response.status,
           error: errorData,
         },
         "Failed to submit feedback to API"
@@ -127,6 +128,7 @@ export async function submitFeedbackToAPI({
     // Update the Slack message to show feedback has been submitted
     // Using response_url works for both regular and ephemeral messages
     try {
+      const i18n = await getBotI18nForWorkspace(connector);
       await fetch(responseUrl, {
         method: "POST",
         headers: {
@@ -134,7 +136,7 @@ export async function submitFeedbackToAPI({
         },
         body: JSON.stringify({
           replace_original: true,
-          blocks: makeFeedbackSubmittedBlock(),
+          blocks: makeFeedbackSubmittedBlock(i18n),
         }),
       });
     } catch (error) {

@@ -1,20 +1,20 @@
-import { getAgentConfigurations } from "@app/lib/api/assistant/configuration/agent";
+import { isAuthorizedForAgentSuggestionKind } from "@app/lib/api/assistant/agent_suggestion_authorization";
 import type { Authenticator } from "@app/lib/auth";
 import { AgentConfigurationModel } from "@app/lib/models/agent/agent";
 import { AgentSuggestionModel } from "@app/lib/models/agent/agent_suggestion";
 import { ConversationModel } from "@app/lib/models/agent/conversation";
+import { AgentResource } from "@app/lib/resources/agent_resource";
 import { BaseResource } from "@app/lib/resources/base_resource";
-import { GroupResource } from "@app/lib/resources/group_resource";
 import type { ReadonlyAttributesType } from "@app/lib/resources/storage/types";
 import { getResourceIdFromSId, makeSId } from "@app/lib/resources/string_ids";
 import type { ResourceFindOptions } from "@app/lib/resources/types";
-import type { LightAgentConfigurationType } from "@app/types/assistant/agent";
 import type { ModelId } from "@app/types/shared/model_id";
 import type { Result } from "@app/types/shared/result";
 import { Err, Ok } from "@app/types/shared/result";
 import { removeNulls } from "@app/types/shared/utils/general";
 import type {
   AgentSuggestionKind,
+  AgentSuggestionSource,
   AgentSuggestionState,
   AgentSuggestionType,
 } from "@app/types/suggestions/agent_suggestion";
@@ -29,137 +29,133 @@ import type {
 } from "sequelize";
 import { Op } from "sequelize";
 
-// eslint-disable-next-line @typescript-eslint/no-unsafe-declaration-merging
 export interface AgentSuggestionResource
   extends ReadonlyAttributesType<AgentSuggestionModel> {}
 
 /**
  * Resource for managing agent suggestions.
  *
- * IMPORTANT: Access to suggestions requires edit permissions on the associated agent.
- * Users can only create, read, update, or delete suggestions for agents they can edit
- * (i.e., they are the author, a member of the agent_editors group, or a workspace admin).
+ * IMPORTANT: Creating, reading, updating and deleting a suggestion requires the permissions its kind
+ * needs to be applied.
  */
-// eslint-disable-next-line @typescript-eslint/no-unsafe-declaration-merging
+/**
+ * @cc [owner:fabiencelier,label:security] agent-suggestion-access-follows-kind
+ * Creating, fetching (through any read path), updating the state of, and deleting a suggestion MUST
+ * require the caller to be authorized for its kind by `isAuthorizedForAgentSuggestionKind`, the
+ * check applying it requires.
+ */
 export class AgentSuggestionResource extends BaseResource<AgentSuggestionModel> {
   static model: ModelStatic<AgentSuggestionModel> = AgentSuggestionModel;
 
-  readonly editorsGroupId: ModelId | null;
-  readonly _agentConfigurationId: string;
+  private readonly agent: AgentResource;
   readonly _conversationId: string | null;
 
   constructor(
     model: ModelStatic<AgentSuggestionModel>,
     blob: Attributes<AgentSuggestionModel>,
-    editorsGroupId: ModelId | null,
-    agentConfigurationId: string,
+    agent: AgentResource,
     conversationId: string | null
   ) {
     super(AgentSuggestionModel, blob);
-    this.editorsGroupId = editorsGroupId;
-    this._agentConfigurationId = agentConfigurationId;
+    this.agent = agent;
     this._conversationId = conversationId;
   }
 
-  /**
-   * Check if the user has permission to write (edit/delete) this suggestion's agent.
-   */
-  canWrite(auth: Authenticator): boolean {
-    if (auth.isAdmin()) {
-      return true;
-    }
-    if (this.editorsGroupId === null) {
-      return false;
-    }
-    return auth.hasGroupByModelId(this.editorsGroupId);
+  get _agentConfigurationId(): string {
+    return this.agent.sId;
   }
 
-  /**
-   * Fetches the editors group IDs for a list of agent configuration sIds.
-   * Returns a map from agent sId to group ID (or null if no group found).
-   */
-  private static async getEditorsGroupIdByAgentId(
+  private static async getAgentById(
     auth: Authenticator,
     agentIds: string[]
-  ): Promise<Map<string, ModelId>> {
+  ): Promise<Map<string, AgentResource>> {
     if (agentIds.length === 0) {
       return new Map();
     }
 
-    // Fetch agent configurations.
-    const agentConfigs = await getAgentConfigurations(auth, {
-      agentIds: agentIds,
-      variant: "extra_light",
-    });
+    const resources = await AgentResource.fetchByIds(auth, agentIds);
 
-    if (agentConfigs.length === 0) {
-      return new Map();
-    }
-
-    // Fetch editor groups for these agents.
-    const groupsResult = await GroupResource.findEditorGroupsForAgents(
-      auth,
-      agentConfigs
-    );
-
-    // Build a map from agent sId to editors group ID.
-    const result = new Map<string, ModelId>();
-    if (groupsResult.isOk()) {
-      for (const sId of agentIds) {
-        const group = groupsResult.value[sId];
-        if (group !== undefined) {
-          result.set(sId, group.id);
-        }
-      }
-    }
-
-    return result;
+    return new Map(resources.map((resource) => [resource.sId, resource]));
   }
 
   static async createSuggestionForAgent(
     auth: Authenticator,
-    agentConfiguration: LightAgentConfigurationType,
+    agent: AgentResource,
     blob: Omit<
       CreationAttributes<AgentSuggestionModel>,
       "workspaceId" | "agentConfigurationId"
     >
   ): Promise<AgentSuggestionResource> {
-    const owner = auth.getNonNullableWorkspace();
-
-    // Look up the agent's editors group.
-    const editorsGroupIdMap = await this.getEditorsGroupIdByAgentId(auth, [
-      agentConfiguration.sId,
+    const [suggestion] = await this.createSuggestionsForAgent(auth, agent, [
+      blob,
     ]);
-    const editorsGroupId = editorsGroupIdMap.get(agentConfiguration.sId);
+    return suggestion;
+  }
 
-    // Check permission.
-    const canWrite =
-      auth.isAdmin() ||
-      (editorsGroupId !== undefined && auth.hasGroupByModelId(editorsGroupId));
-
-    if (!canWrite) {
-      throw new Error("User does not have permission to edit this agent");
+  /**
+   * @cc [owner:avervaet,label:product] explicit-suggestion-source
+   * Callers MUST pass `source` reflecting the surface that proposed each suggestion.
+   * The column's `sidekick` database default exists only to cover rows
+   * inserted before this contract, not as a fallback for new call sites.
+   */
+  /**
+   * Same as `createSuggestionForAgent`, batched: every suggestion is inserted in a single query,
+   * instead of once per suggestion.
+   */
+  static async createSuggestionsForAgent(
+    auth: Authenticator,
+    agent: AgentResource,
+    blobs: Omit<
+      CreationAttributes<AgentSuggestionModel>,
+      "workspaceId" | "agentConfigurationId"
+    >[]
+  ): Promise<AgentSuggestionResource[]> {
+    if (blobs.length === 0) {
+      return [];
     }
 
-    const suggestion = await AgentSuggestionModel.create({
-      ...blob,
-      agentConfigurationId: agentConfiguration.id,
-      workspaceId: owner.id,
-    });
+    const owner = auth.getNonNullableWorkspace();
 
-    return new this(
-      AgentSuggestionModel,
-      suggestion.get(),
-      editorsGroupId ?? null,
-      agentConfiguration.sId,
-      null
+    if (
+      !blobs.every((blob) =>
+        isAuthorizedForAgentSuggestionKind(auth, agent, blob.kind)
+      )
+    ) {
+      throw new Error(
+        "User does not have permission to suggest this change to the agent"
+      );
+    }
+
+    const suggestions = await AgentSuggestionModel.bulkCreate(
+      blobs.map((blob) => ({
+        ...blob,
+        agentConfigurationId: agent.agentConfigurationModelId,
+        workspaceId: owner.id,
+      }))
+    );
+
+    return suggestions.map(
+      (suggestion) =>
+        new this(AgentSuggestionModel, suggestion.get(), agent, null)
     );
   }
 
   private static async baseFetch(
     auth: Authenticator,
     options?: ResourceFindOptions<AgentSuggestionModel>
-  ) {
+  ): Promise<AgentSuggestionResource[]> {
+    const { resources } = await this.baseFetchWithAccess(auth, options);
+    return resources;
+  }
+
+  // Also returns the matching rows dropped because the caller cannot edit their agent.
+  private static async baseFetchWithAccess(
+    auth: Authenticator,
+    options?: ResourceFindOptions<AgentSuggestionModel>
+  ): Promise<{
+    resources: AgentSuggestionResource[];
+    inaccessible: AgentSuggestionModel[];
+  }> {
     const { where, ...otherOptions } = options ?? {};
     const owner = auth.getNonNullableWorkspace();
 
@@ -185,7 +181,7 @@ export class AgentSuggestionResource extends BaseResource<AgentSuggestionModel> 
     });
 
     if (suggestions.length === 0) {
-      return [];
+      return { resources: [], inaccessible: [] };
     }
 
     // Get unique agent sIds from the included AgentConfigurationModel.
@@ -193,46 +189,35 @@ export class AgentSuggestionResource extends BaseResource<AgentSuggestionModel> 
       ...new Set(suggestions.map((s) => s.agentConfiguration?.sId ?? "")),
     ].filter((sId) => sId !== "");
 
-    const editorsGroupIdBySId = await this.getEditorsGroupIdByAgentId(
-      auth,
-      agentIds
-    );
+    const agentById = await this.getAgentById(auth, agentIds);
 
     // Filter suggestions to only include those for agents the user can edit.
-    return removeNulls(
-      suggestions.map((suggestion) => {
-        if (!this.canWrite(auth, suggestion, editorsGroupIdBySId)) {
-          return null;
-        }
-        const agentConfig = suggestion.agentConfiguration;
-        const editorsGroupId = agentConfig
-          ? (editorsGroupIdBySId.get(agentConfig.sId) ?? null)
-          : null;
-        return new this(
+    const resources: AgentSuggestionResource[] = [];
+    const inaccessible: AgentSuggestionModel[] = [];
+    for (const suggestion of suggestions) {
+      const agent = agentById.get(suggestion.agentConfiguration.sId);
+      if (
+        !agent ||
+        !isAuthorizedForAgentSuggestionKind(auth, agent, suggestion.kind)
+      ) {
+        inaccessible.push(suggestion);
+        continue;
+      }
+      resources.push(
+        new this(
           AgentSuggestionModel,
           suggestion.get(),
-          editorsGroupId,
-          agentConfig.sId,
+          agent,
           suggestion.conversation?.sId ?? null
-        );
-      })
-    );
+        )
+      );
+    }
+
+    return { resources, inaccessible };
   }
 
-  static canWrite(
-    auth: Authenticator,
-    suggestion: AgentSuggestionModel,
-    editorsGroupIdBySId: Map<string, ModelId>
-  ): boolean {
-    if (auth.isAdmin()) {
-      return true;
-    }
-    const agentConfig = suggestion.agentConfiguration;
-    if (!agentConfig) {
-      return false;
-    }
-    const groupId = editorsGroupIdBySId.get(agentConfig.sId);
-    return groupId !== undefined && auth.hasGroupByModelId(groupId);
+  private isAuthorizedForKind(auth: Authenticator): boolean {
+    return isAuthorizedForAgentSuggestionKind(auth, this.agent, this.kind);
   }
 
   static async fetchByIds(
@@ -264,6 +249,8 @@ export class AgentSuggestionResource extends BaseResource<AgentSuggestionModel> 
     filters?: {
       states?: AgentSuggestionState[];
       kind?: AgentSuggestionKind;
+      sources?: AgentSuggestionSource[];
+      conversationModelId?: ModelId;
       limit?: number;
     }
   ): Promise<AgentSuggestionResource[]> {
@@ -289,6 +276,11 @@ export class AgentSuggestionResource extends BaseResource<AgentSuggestionModel> 
       ...(filters?.states &&
         filters.states.length > 0 && { state: filters.states }),
       ...(filters?.kind && { kind: filters.kind }),
+      ...(filters?.sources &&
+        filters.sources.length > 0 && { source: filters.sources }),
+      ...(filters?.conversationModelId !== undefined && {
+        conversationId: filters.conversationModelId,
+      }),
     };
 
     return this.baseFetch(auth, {
@@ -302,9 +294,9 @@ export class AgentSuggestionResource extends BaseResource<AgentSuggestionModel> 
     auth: Authenticator,
     { transaction }: { transaction?: Transaction } = {}
   ): Promise<Result<undefined, Error>> {
-    if (!this.canWrite(auth)) {
+    if (!this.isAuthorizedForKind(auth)) {
       return new Err(
-        new Error("User does not have permission to edit this agent")
+        new Error("User does not have permission to edit this suggestion")
       );
     }
 
@@ -377,18 +369,30 @@ export class AgentSuggestionResource extends BaseResource<AgentSuggestionModel> 
     });
   }
 
+  /**
+   * @cc [owner:fabiencelier,label:product] batched-state-only-through-batch
+   * `bulkUpdateState` MUST throw, without updating anything, when one of the suggestions belongs to
+   * a batch.
+   */
   static async bulkUpdateState(
     auth: Authenticator,
     suggestions: AgentSuggestionResource[],
-    state: AgentSuggestionState
+    state: AgentSuggestionState,
+    { transaction }: { transaction?: Transaction } = {}
   ): Promise<void> {
     if (suggestions.length === 0) {
       return;
     }
 
+    if (suggestions.some((s) => s.batchId !== null)) {
+      throw new Error(
+        "Suggestions that belong to a batch can only change state through their batch."
+      );
+    }
+
     assert(
-      suggestions.every((s) => s.canWrite(auth)),
-      "User does not have permission to edit this agent"
+      suggestions.every((s) => s.isAuthorizedForKind(auth)),
+      "User does not have permission to edit this suggestion"
     );
 
     await this.model.update(
@@ -398,6 +402,33 @@ export class AgentSuggestionResource extends BaseResource<AgentSuggestionModel> 
           workspaceId: auth.getNonNullableWorkspace().id,
           id: { [Op.in]: suggestions.map((s) => s.id) },
         },
+        transaction,
+      }
+    );
+  }
+
+  /**
+   * Sets the state of every suggestion of the given batches. Reserved to `BatchSuggestionResource`,
+   * which owns the state of batched suggestions (see `batched-state-only-through-batch`).
+   */
+  static async updateStateOfBatchMembers(
+    auth: Authenticator,
+    batchModelIds: ModelId[],
+    state: AgentSuggestionState,
+    { transaction }: { transaction?: Transaction } = {}
+  ): Promise<void> {
+    if (batchModelIds.length === 0) {
+      return;
+    }
+
+    await this.model.update(
+      { state },
+      {
+        where: {
+          workspaceId: auth.getNonNullableWorkspace().id,
+          batchId: batchModelIds,
+        },
+        transaction,
       }
     );
   }
@@ -415,6 +446,14 @@ export class AgentSuggestionResource extends BaseResource<AgentSuggestionModel> 
     });
   }
 
+  get referencedSkillId(): string | null {
+    const data = parseAgentSuggestionData({
+      kind: this.kind,
+      suggestion: this.suggestion,
+    });
+    return data.kind === "skills" ? data.suggestion.skillId : null;
+  }
+
   toJSON(): AgentSuggestionType {
     const suggestionData = parseAgentSuggestionData({
       kind: this.kind,
@@ -427,10 +466,46 @@ export class AgentSuggestionResource extends BaseResource<AgentSuggestionModel> 
       createdAt: this.createdAt.getTime(),
       updatedAt: this.updatedAt.getTime(),
       agentConfigurationId: this.agentConfigurationId,
+      agentId: this._agentConfigurationId,
       analysis: this.analysis,
       state: this.state,
+      source: this.source,
       conversationId: this._conversationId,
+      batchId: this.batchId
+        ? makeSId("batch_suggestion", {
+            id: this.batchId,
+            workspaceId: this.workspaceId,
+          })
+        : null,
       ...suggestionData,
+    };
+  }
+
+  /**
+   * Lists the suggestions belonging to the given batches (by batch model id), along with the
+   * batches holding a suggestion whose agent the caller cannot edit.
+   */
+  static async listByBatchModelIds(
+    auth: Authenticator,
+    batchModelIds: ModelId[]
+  ): Promise<{
+    suggestions: AgentSuggestionResource[];
+    inaccessibleBatchModelIds: Set<ModelId>;
+  }> {
+    if (batchModelIds.length === 0) {
+      return { suggestions: [], inaccessibleBatchModelIds: new Set() };
+    }
+
+    const { resources, inaccessible } = await this.baseFetchWithAccess(auth, {
+      where: { batchId: batchModelIds },
+      order: [["id", "ASC"]],
+    });
+
+    return {
+      suggestions: resources,
+      inaccessibleBatchModelIds: new Set(
+        removeNulls(inaccessible.map((s) => s.batchId))
+      ),
     };
   }
 

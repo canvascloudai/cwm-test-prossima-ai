@@ -1,20 +1,9 @@
 import type { AgentConfigurationScope } from "@app/types/assistant/agent";
 import SUPPORTED_MODEL_CONFIGS from "@app/types/assistant/models/models";
-import { O4_MINI_MODEL_ID } from "@app/types/assistant/models/openai";
 import type {
-  ModelConfigurationType,
   ModelIdType,
-  ModelProviderIdType,
   SupportedModel,
 } from "@app/types/assistant/models/types";
-
-export interface PrefetchedWhitelistedModels {
-  small: ModelConfigurationType | null;
-  large: ModelConfigurationType | null;
-  whitelistedProviders: Set<ModelProviderIdType>;
-}
-
-export const DEFAULT_REASONING_MODEL_ID = O4_MINI_MODEL_ID;
 
 export const DEFAULT_TOKEN_COUNT_ADJUSTMENT = 1.15;
 
@@ -53,6 +42,7 @@ export function isSupportingResponseFormat(modelId: ModelIdType) {
 export enum GLOBAL_AGENTS_SID {
   HELPER = "helper",
   UDAY = "uday",
+  UDAY_LEAN = "uday-lean",
   UDAY_OMITTED = "uday-omitted",
   UDAY_HIGH = "uday-high",
   UDAY_HIGH_OMITTED = "uday-high-omitted",
@@ -115,7 +105,12 @@ export enum GLOBAL_AGENTS_SID {
   UDAY_DEEPSEEK = "uday-deepseek",
   UDAY_MISTRAL_MEDIUM_NONE = "uday-mistral-medium-none",
   UDAY_MISTRAL_MEDIUM_HIGH = "uday-mistral-medium-high",
+  UDAY_MISTRAL_LARGE_NONE = "uday-mistral-large-none",
+  UDAY_MISTRAL_LARGE_HIGH = "uday-mistral-large-high",
   UDAY_NEXT_HIGH = "uday-next-high",
+  UDAY_NEXT_NONE = "uday-next-none",
+  UDAY_NEXT_XHIGH = "uday-next-xhigh",
+  UDAY_NEXT_MAX = "uday-next-max",
   DEEP_DIVE = "deep-dive",
   UDAY_TASK = "uday-task",
   UDAY_BROWSER_SUMMARY = "uday-browser-summary",
@@ -168,15 +163,26 @@ export function isGlobalAgentId(sId: string): sId is GLOBAL_AGENTS_SID {
 // users, so usage they generate should be attributed to the parent agent that
 // spawned them rather than to the helper itself. Other sub-agents (real user
 // agents invoked via run_agent / agent_handover) keep their own attribution.
-export const HIDDEN_HELPER_SUB_AGENT_SIDS: ReadonlySet<string> =
-  new Set<string>([
-    GLOBAL_AGENTS_SID.UDAY_TASK,
-    GLOBAL_AGENTS_SID.UDAY_PLANNING,
-    GLOBAL_AGENTS_SID.UDAY_BROWSER_SUMMARY,
-  ]);
+const HIDDEN_HELPER_SUB_AGENT_ID_SET: ReadonlySet<string> = new Set<string>([
+  GLOBAL_AGENTS_SID.UDAY_TASK,
+  GLOBAL_AGENTS_SID.UDAY_PLANNING,
+  GLOBAL_AGENTS_SID.UDAY_BROWSER_SUMMARY,
+]);
 
 export function isHiddenHelperSubAgentId(sId: string): boolean {
-  return HIDDEN_HELPER_SUB_AGENT_SIDS.has(sId);
+  return HIDDEN_HELPER_SUB_AGENT_ID_SET.has(sId);
+}
+
+export function getAgentUsageAttributedId({
+  agentId,
+  parentAgentId,
+}: {
+  agentId: string;
+  parentAgentId: string | null | undefined;
+}): string {
+  return isHiddenHelperSubAgentId(agentId) && parentAgentId
+    ? parentAgentId
+    : agentId;
 }
 
 // If you want to show feedback buttons for global agents, add sId here.
@@ -190,12 +196,12 @@ export function isGlobalAgentWithFeedback(sId: GLOBAL_AGENTS_SID): boolean {
   return GLOBAL_AGENTS_WITH_FEEDBACK.has(sId);
 }
 
-const AGENT_IDS_RESTRICTED_TO_BUILDER = new Set<string>([
+const AGENT_IDS_WITHOUT_CONVERSATION_ACTIONS = new Set<string>([
   GLOBAL_AGENTS_SID.SIDEKICK,
 ]);
 
 export function canShowAgentConversationActions(agentId: string): boolean {
-  return !AGENT_IDS_RESTRICTED_TO_BUILDER.has(agentId);
+  return !AGENT_IDS_WITHOUT_CONVERSATION_ACTIONS.has(agentId);
 }
 
 export function getGlobalAgentAuthorName(agentId: string): string {
@@ -229,6 +235,7 @@ export function getGlobalAgentAuthorName(agentId: string): string {
 // Not exhaustive.
 const GLOBAL_AGENTS_SORT_ORDER: string[] = [
   GLOBAL_AGENTS_SID.UDAY,
+  GLOBAL_AGENTS_SID.UDAY_LEAN,
   GLOBAL_AGENTS_SID.DEEP_DIVE,
   GLOBAL_AGENTS_SID.CLAUDE_5_SONNET,
   GLOBAL_AGENTS_SID.GPT5,
@@ -274,7 +281,7 @@ const globalAgentIndexMap = new Map(
 export function compareAgentsForSort<
   T extends {
     sId: string;
-    userFavorite: boolean | undefined;
+    userFavorite?: boolean;
     scope: AgentConfigurationScope;
     name: string;
   },

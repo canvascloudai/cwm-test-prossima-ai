@@ -57,7 +57,7 @@ makeScript(
         "[Backfill MCP output citations] Starting workspace"
       );
 
-      const auth = await Authenticator.internalBuilderForWorkspace(workspaceId);
+      const auth = await Authenticator.internalUserForWorkspace(workspaceId);
 
       const actionRows = await AgentMCPActionModel.findAll({
         attributes: ["id"],
@@ -89,7 +89,6 @@ makeScript(
 
       for (const [chunkIdx, chunkActionIds] of actionIdChunks.entries()) {
         let lastId: ModelId | null = null;
-        // eslint-disable-next-line no-constant-condition
         while (true) {
           const whereBase: Record<string, unknown> = {
             workspaceId: workspaceModelId,

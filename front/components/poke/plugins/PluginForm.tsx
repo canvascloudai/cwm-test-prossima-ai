@@ -21,8 +21,7 @@ import type {
 import { createZodSchemaFromArgs } from "@app/types/poke/plugins";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Button, Checkbox, SliderToggle } from "@uday-tt/sparkle";
-// biome-ignore lint/correctness/noUnusedImports: ignored using `--suppress`
-import React, { useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
 import type { z } from "zod";
 
@@ -35,6 +34,10 @@ interface PluginFormProps {
     Record<string, string | number | boolean | AsyncEnumValues | EnumValues>
   > | null;
   disabled?: boolean;
+  // Values to seed the form with, overriding the manifest defaults. Only keys declared by the
+  // manifest are applied.
+  initialValues?: Record<string, unknown>;
+  isRunning?: boolean;
   manifest: PokeGetPluginDetailsResponseBody["manifest"];
   onSubmit: (args: FormValues<any>) => Promise<void>;
   pluginResourceTarget: PluginResourceTarget;
@@ -43,11 +46,13 @@ interface PluginFormProps {
 export function PluginForm({
   asyncArgs,
   disabled,
+  initialValues,
+  isRunning = false,
   manifest,
   onSubmit,
   pluginResourceTarget,
 }: PluginFormProps) {
-  const [isSubmitted, setIsSubmitted] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   const argsSchema = useMemo(() => {
     if (!manifest) {
@@ -62,7 +67,7 @@ export function PluginForm({
     if (!manifest) {
       return {};
     }
-    return Object.fromEntries(
+    const manifestDefaults = Object.fromEntries(
       Object.entries(manifest.args).map(([key, arg]) => {
         switch (arg.type) {
           case "text":
@@ -114,7 +119,18 @@ export function PluginForm({
         }
       })
     );
-  }, [manifest, asyncArgs]);
+
+    if (!initialValues) {
+      return manifestDefaults;
+    }
+
+    return {
+      ...manifestDefaults,
+      ...Object.fromEntries(
+        Object.entries(initialValues).filter(([key]) => key in manifest.args)
+      ),
+    };
+  }, [manifest, asyncArgs, initialValues]);
 
   const form = useForm({
     resolver: argsSchema ? zodResolver(argsSchema) : undefined,
@@ -149,10 +165,16 @@ export function PluginForm({
   });
 
   async function handleSubmit(values: FormValues<typeof argsSchema>) {
-    // Lock the form to prevent multiple submissions.
-    setIsSubmitted(true);
+    if (isSubmitting || isRunning || disabled) {
+      return;
+    }
 
-    await onSubmit(values);
+    setIsSubmitting(true);
+    try {
+      await onSubmit(values);
+    } finally {
+      setIsSubmitting(false);
+    }
   }
 
   if (!manifest) {
@@ -238,8 +260,17 @@ export function PluginForm({
                             <PokeFormInput
                               type={arg.variant === "text" ? "text" : "number"}
                               {...field}
+                              value={field.value ?? ""}
                               onChange={(e) => {
-                                const parsed = Number(e.target.value);
+                                const raw = e.target.value;
+                                // Let the field go empty while editing instead of
+                                // snapping back to 0, which made it impossible to
+                                // clear the value and type a new one.
+                                if (raw === "") {
+                                  field.onChange(undefined);
+                                  return;
+                                }
+                                const parsed = Number(raw);
                                 if (isFinite(parsed)) {
                                   field.onChange(parsed);
                                 }
@@ -314,8 +345,8 @@ export function PluginForm({
         <Button
           type="submit"
           variant="outline"
-          disabled={isSubmitted}
-          label="Run"
+          disabled={disabled || isRunning || isSubmitting}
+          label={isRunning || isSubmitting ? "Running..." : "Run"}
         />
       </form>
     </PokeForm>

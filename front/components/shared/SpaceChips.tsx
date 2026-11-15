@@ -1,9 +1,9 @@
 import { getSpaceIcon, getSpaceName } from "@app/lib/spaces";
-import type { SpaceType } from "@app/types/space";
+import type { EnrichedSpaceType, SpaceType } from "@app/types/space";
 import { Chip } from "@uday-tt/sparkle";
 
 interface SpaceChipsProps {
-  spaces: SpaceType[];
+  spaces: EnrichedSpaceType[];
   onRemoveSpace?: (space: SpaceType) => void;
 }
 
@@ -16,6 +16,7 @@ export function SpaceChips({ spaces, onRemoveSpace }: SpaceChipsProps) {
           key={space.sId}
           label={getSpaceName(space)}
           icon={getSpaceIcon(space)}
+          color={space.isRestricted ? "info" : "primary"}
           onRemove={
             space.kind !== "global" && onRemoveSpace
               ? () => onRemoveSpace(space)

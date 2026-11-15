@@ -1,15 +1,144 @@
-import config from "@app/lib/api/config";
-import { sendEmailWithTemplate } from "@app/lib/api/email";
 import { runOnRedis } from "@app/lib/api/redis";
+import type { Authenticator } from "@app/lib/auth";
+import { UdayError } from "@app/lib/error";
+import { fireAndForgetNotification } from "@app/lib/notifications/fire_and_forget";
+import type { EmailRecipient } from "@app/lib/notifications/transactional_emails";
+import { emailRecipientsFromAddresses } from "@app/lib/notifications/transactional_emails";
+import {
+  notifyFrameLoginCode,
+  notifyFrameShared,
+} from "@app/lib/notifications/triggers/frame-sharing";
+import type { FileResource } from "@app/lib/resources/file_resource";
+import type { FileViewerSummary } from "@app/lib/resources/file_viewer_queries";
+import { MembershipResource } from "@app/lib/resources/membership_resource";
+import { SharingGrantResource } from "@app/lib/resources/sharing_grant_resource";
+import { UserResource } from "@app/lib/resources/user_resource";
 import { rateLimiter } from "@app/lib/utils/rate_limiter";
 import logger from "@app/logger/logger";
 import type { FileShareScope } from "@app/types/files";
 import type { Result } from "@app/types/shared/result";
 import { Err, Ok } from "@app/types/shared/result";
 import { assertNever } from "@app/types/shared/utils/assert_never";
-import type { WorkspaceSharingPolicy } from "@app/types/user";
+import { normalizeError } from "@app/types/shared/utils/error_utils";
+import { removeNulls } from "@app/types/shared/utils/general";
+import { pluralize } from "@app/types/shared/utils/string_utils";
+import type {
+  LightWorkspaceType,
+  WorkspaceSharingPolicy,
+} from "@app/types/user";
 import crypto from "crypto";
-import { escape } from "html-escaper";
+
+export interface FrameSharingState {
+  grants: SharingGrantResource[];
+  viewers: FileViewerSummary[];
+  blockedGrantIds: Set<string>;
+  membersOnly: boolean;
+  canGrantDomains: boolean;
+}
+
+function canGrantFrameDomains(
+  auth: Authenticator,
+  { membersOnly }: { membersOnly: boolean }
+): boolean {
+  return !membersOnly && auth.hasWorkspacePermission("invite", "frame");
+}
+
+async function frameRequiresMembership(
+  auth: Authenticator,
+  file: FileResource
+): Promise<boolean> {
+  return (
+    auth.getNonNullableWorkspace().sharingPolicy === "workspace_only" ||
+    (await file.hasActiveFrameFunctions())
+  );
+}
+
+export async function listFrameSharing(
+  auth: Authenticator,
+  file: FileResource
+): Promise<FrameSharingState> {
+  const [grants, viewers, membersOnly] = await Promise.all([
+    SharingGrantResource.listForFile(file),
+    file.getViewerSummaries(),
+    frameRequiresMembership(auth, file),
+  ]);
+  const externalGrants = membersOnly
+    ? await getExternalFrameGrants(auth, grants)
+    : [];
+  const blockedGrantIds = new Set(externalGrants.map((grant) => grant.sId));
+  const canGrantDomains = canGrantFrameDomains(auth, { membersOnly });
+  return {
+    grants,
+    viewers,
+    blockedGrantIds,
+    membersOnly,
+    canGrantDomains,
+  };
+}
+
+/**
+ * @cc [owner:flvndvd,label:security] domain-invitation-permission
+ * Domain grants require invite-frame permission and a frame that allows external viewers.
+ */
+export async function addFrameSharingGrants(
+  auth: Authenticator,
+  file: FileResource,
+  { emails = [], domains = [] }: { emails?: string[]; domains?: string[] }
+): Promise<Result<FrameSharingState, UdayError>> {
+  if (domains.length > 0) {
+    const membersOnly = await frameRequiresMembership(auth, file);
+    const canGrantDomains = canGrantFrameDomains(auth, { membersOnly });
+    if (!canGrantDomains) {
+      return new Err(
+        new UdayError(
+          "unauthorized",
+          "You cannot share this frame with an email domain."
+        )
+      );
+    }
+  }
+  const permission = await checkFrameEmailGrantPermission(auth, emails, file);
+  if (permission.isErr()) {
+    return permission;
+  }
+  await file.ensureShareableFrame(auth);
+  const created = await SharingGrantResource.add(auth, file, {
+    emails,
+    domains,
+  });
+  if (created.isErr()) {
+    return created;
+  }
+  const createdEmails = removeNulls(created.value.map((grant) => grant.email));
+  notifyFrameSharingInvitations(auth, file, createdEmails);
+  const sharing = await listFrameSharing(auth, file);
+  return new Ok(sharing);
+}
+
+/**
+ * @cc [owner:flvndvd,label:error-handling] frame-view-recording-failures
+ * View-recording failures are logged and must not prevent Frame access.
+ */
+export async function recordFrameView(
+  file: FileResource,
+  grant: SharingGrantResource,
+  verifiedEmail: string
+): Promise<void> {
+  const viewedAt = new Date();
+  const results = await Promise.allSettled([
+    file.recordView({ verifiedEmail, viewedAt }),
+    grant.recordLegacyView({ viewedAt }),
+  ]);
+  for (const result of results) {
+    // Log but don't fail.
+    if (result.status === "rejected") {
+      logger.warn(
+        { error: result.reason, fileId: file.sId },
+        "Failed to record shared file view"
+      );
+    }
+  }
+}
 
 export function getDefaultFrameShareScope(
   sharingPolicy: WorkspaceSharingPolicy
@@ -24,6 +153,190 @@ export function getDefaultFrameShareScope(
     default:
       assertNever(sharingPolicy);
   }
+}
+
+export async function checkFrameShareScopePermission(
+  auth: Authenticator,
+  shareScope: FileShareScope,
+  frame: FileResource
+): Promise<Result<void, UdayError<"unauthorized">>> {
+  if (shareScope !== "public") {
+    return new Ok(undefined);
+  }
+
+  // Write half of [shared-frame-with-functions-needs-workspace-user]: the read path hides such a
+  // Frame from every viewer who is not a workspace user, so publishing it would mint a dead link.
+  const hasActiveFrameFunctions = await frame.hasActiveFrameFunctions();
+  if (hasActiveFrameFunctions) {
+    return new Err(
+      new UdayError(
+        "unauthorized",
+        "This Frame has functions, which only workspace members can run. It cannot be shared publicly."
+      )
+    );
+  }
+
+  const workspace = auth.getNonNullableWorkspace();
+  if (workspace.sharingPolicy !== "all_scopes") {
+    return new Err(
+      new UdayError(
+        "unauthorized",
+        "Public sharing is disabled for this workspace."
+      )
+    );
+  }
+  if (!auth.hasWorkspacePermission("publish", "frame")) {
+    return new Err(
+      new UdayError(
+        "unauthorized",
+        "You do not have permission to share this frame publicly."
+      )
+    );
+  }
+
+  return new Ok(undefined);
+}
+
+/**
+ * Who a share scope lets in beyond the workspace members its grants name. A new scope has to be
+ * classified here, or the exhaustive Record stops compiling.
+ */
+const SHARE_SCOPE_AUDIENCE: Record<
+  FileShareScope,
+  "anyone_with_link" | "grantees_only"
+> = {
+  emails_only: "grantees_only",
+  public: "anyone_with_link",
+  workspace: "grantees_only",
+  workspace_and_emails: "grantees_only",
+};
+
+export type FrameFunctionSharingConflictParams = {
+  /** Whether the publication about to go live declares at least one function. */
+  declaresFunctions: boolean;
+};
+
+/**
+ * Declaring functions narrows a Frame to workspace users, per
+ * [shared-frame-with-functions-needs-workspace-user], silently breaking the links its external
+ * viewers already hold. Publishing writes no sharing, so neither permission check runs to refuse
+ * it. Returns why the publication is refused, or null when every viewer can open it.
+ */
+export async function getFrameFunctionSharingConflict(
+  auth: Authenticator,
+  file: FileResource,
+  { declaresFunctions }: FrameFunctionSharingConflictParams
+): Promise<string | null> {
+  if (!declaresFunctions) {
+    return null;
+  }
+
+  const shareInfo = await file.getShareInfo();
+  if (!shareInfo) {
+    return null;
+  }
+
+  const grants = await SharingGrantResource.listForFile(file);
+  const externalGrants = await getExternalFrameGrants(auth, grants);
+
+  const reachesAnyoneWithLink =
+    SHARE_SCOPE_AUDIENCE[shareInfo.scope] === "anyone_with_link";
+  if (!reachesAnyoneWithLink && externalGrants.length === 0) {
+    return null;
+  }
+
+  const audience = reachesAnyoneWithLink
+    ? "publicly, with anyone holding its link"
+    : `with ${externalGrants.length} recipient${pluralize(externalGrants.length)} outside the workspace`;
+
+  return (
+    `Not published: this Frame is shared ${audience}, and a Frame that declares functions is ` +
+    "only served to signed-in workspace members, so those viewers get a not-found page on the " +
+    "share link they have. The current version stays live. Do not retry this publish. Tell the " +
+    "user that to add functions, they must first restrict the Frame's sharing to workspace " +
+    "members in the Uday UI, or ask whether to go on without the functions."
+  );
+}
+
+export async function checkFrameEmailGrantPermission(
+  auth: Authenticator,
+  rawEmails: string[],
+  frame: FileResource
+): Promise<Result<void, UdayError<"unauthorized">>> {
+  if (rawEmails.length === 0) {
+    return new Ok(undefined);
+  }
+
+  const workspace = auth.getNonNullableWorkspace();
+  const externalSharingDisabledByPolicy =
+    workspace.sharingPolicy === "workspace_only";
+  // Write half of [shared-frame-with-functions-needs-workspace-user]: the read path hides such a
+  // Frame from non-members, so inviting one would mint a dead link. Kept apart from the policy
+  // flag so the refusal can name which of the two applies.
+  const externalSharingDisabledByFunctions =
+    await frame.hasActiveFrameFunctions();
+  const canInviteExternal =
+    !externalSharingDisabledByPolicy &&
+    !externalSharingDisabledByFunctions &&
+    auth.hasWorkspacePermission("invite", "frame");
+  if (canInviteExternal) {
+    return new Ok(undefined);
+  }
+
+  const emails = rawEmails.map((email) => email.toLowerCase());
+  const memberEmails = await getFrameWorkspaceMemberEmails(auth, emails);
+
+  const areAllEmailsMemberEmails = emails.every((email) =>
+    memberEmails.has(email)
+  );
+  if (areAllEmailsMemberEmails) {
+    return new Ok(undefined);
+  }
+
+  if (externalSharingDisabledByFunctions) {
+    return new Err(
+      new UdayError(
+        "unauthorized",
+        "This Frame has functions, which only workspace members can run. Only workspace members can be invited."
+      )
+    );
+  }
+
+  const errorMessage = externalSharingDisabledByPolicy
+    ? "Only workspace members can be invited when external sharing is disabled."
+    : "You do not have permission to invite people outside the workspace. Only workspace members can be invited.";
+
+  return new Err(new UdayError("unauthorized", errorMessage));
+}
+
+/**
+ * Grants that let in someone outside the workspace. A domain grant carries no email and admits
+ * non-members by design, so it always counts.
+ */
+async function getExternalFrameGrants(
+  auth: Authenticator,
+  grants: SharingGrantResource[]
+): Promise<SharingGrantResource[]> {
+  const emails = removeNulls(grants.map((grant) => grant.email));
+  const memberEmails = await getFrameWorkspaceMemberEmails(auth, emails);
+  return grants.filter(
+    (grant) => grant.email === null || !memberEmails.has(grant.email)
+  );
+}
+
+async function getFrameWorkspaceMemberEmails(
+  auth: Authenticator,
+  emails: string[]
+): Promise<Set<string>> {
+  if (emails.length === 0) {
+    return new Set();
+  }
+  const users = await UserResource.fetchByEmails(emails);
+  const activeUsers = await MembershipResource.filterActiveMembers({
+    users,
+    workspace: auth.getNonNullableWorkspace(),
+  });
+  return new Set(activeUsers.map((user) => user.email.toLowerCase()));
 }
 
 const OTP_TTL_SECONDS = 15 * 60; // 15 minutes.
@@ -77,56 +390,116 @@ export async function generateFrameOtpChallenge({
   return new Ok({ code });
 }
 
+/**
+ * Email a frame login code. The recipient may have no Uday user: the email then renders in the
+ * locale of `workspace`, the workspace owning the frame.
+ */
 export async function sendFrameOtpEmail({
   to,
   code,
   sharedByName,
+  workspace,
 }: {
   to: string;
   code: string;
   sharedByName: string;
+  workspace: LightWorkspaceType;
 }): Promise<Result<void, Error>> {
-  return sendEmailWithTemplate({
-    to,
-    // TODO(2026-03-19 FRAME SHARING): Consider sending from another email address.
-    from: config.getSupportEmailAddress(),
-    subject: "Your Uday login code",
-    body: `<p>${escape(sharedByName)} shared a frame with you on Uday.</p>
-      <p>Your login code:</p>
-      <p style="font-size: 24px; font-weight: bold; letter-spacing: 4px; margin-block: 20px;">${escape(code)}</p>
-      <p>Expires in ${Math.floor(OTP_TTL_SECONDS / 60)} minutes. Didn't request this? Ignore this email.</p>`,
+  const [recipient] = await emailRecipientsFromAddresses(workspace, [to]);
+  return notifyFrameLoginCode(recipient, {
+    workspaceId: workspace.sId,
+    workspaceName: workspace.name,
+    sharedByName,
+    code,
+    expiresInMinutes: Math.floor(OTP_TTL_SECONDS / 60),
   });
 }
 
-export async function sendFrameSharedEmail({
+async function sendFrameSharedEmail({
   frameUrl,
   sharedByName,
   shareToken,
-  to,
+  recipient,
+  workspace,
 }: {
   frameUrl: string;
   sharedByName: string;
   shareToken: string;
-  to: string;
-}): Promise<void> {
+  recipient: EmailRecipient;
+  workspace: { sId: string; name: string };
+}): Promise<Result<void, Error>> {
   // Rate limit to 1 notification per recipient per frame per 24 hours to prevent spam.
   const remaining = await rateLimiter({
-    key: `frame_share_notification:${shareToken}:${to}`,
+    key: `frame_share_notification:${shareToken}:${recipient.email}`,
     maxPerTimeframe: SHARE_NOTIFICATION_MAX_PER_DAY,
     timeframeSeconds: SHARE_NOTIFICATION_TIMEFRAME_SECONDS,
     logger,
   });
   if (remaining <= 0) {
-    return;
+    return new Ok(undefined);
   }
 
-  await sendEmailWithTemplate({
-    to,
-    from: config.getSupportEmailAddress(),
-    subject: `${sharedByName} shared a frame with you`,
-    body: `<p>${escape(sharedByName)} is sharing a frame with you on Uday.</p>`,
-    buttonLabel: "View frame",
-    buttonUrl: frameUrl,
+  return notifyFrameShared(recipient, {
+    workspaceId: workspace.sId,
+    workspaceName: workspace.name,
+    sharedByName,
+    frameUrl,
+  });
+}
+
+/**
+ * @cc [owner:flvndvd,label:error-handling] sharing-notification-failures
+ * Failures fetching share links or sending invitations are logged without failing grant creation.
+ */
+function notifyFrameSharingInvitations(
+  auth: Authenticator,
+  file: FileResource,
+  emails: string[]
+): void {
+  if (emails.length === 0) {
+    return;
+  }
+  const user = auth.getNonNullableUser();
+
+  const sendNotifications = async () => {
+    const shareInfo = await file.getShareInfo();
+    if (!shareInfo) {
+      return;
+    }
+    const frameUrl = shareInfo.shareUrl;
+    const shareToken = frameUrl.split("/").at(-1) ?? "";
+
+    const workspace = auth.getNonNullableWorkspace();
+    const recipients = await emailRecipientsFromAddresses(workspace, emails);
+    for (const recipient of recipients) {
+      fireAndForgetNotification(
+        sendFrameSharedEmail({
+          recipient,
+          sharedByName: user.fullName(),
+          frameUrl,
+          shareToken,
+          workspace,
+        }),
+        {
+          message: "Failed to send sharing notification email",
+          context: {
+            email: recipient.email,
+            fileId: file.sId,
+            workspaceId: file.workspaceId,
+          },
+        }
+      );
+    }
+  };
+  void sendNotifications().catch((error) => {
+    logger.error(
+      {
+        error: normalizeError(error),
+        fileId: file.sId,
+        workspaceId: file.workspaceId,
+      },
+      "Failed to send Frame sharing notifications"
+    );
   });
 }
 

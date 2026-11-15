@@ -1,14 +1,23 @@
+import {
+  DEFAULT_MCP_ACTION_VERSION,
+  DEFAULT_MCP_SERVER_ICON,
+} from "@app/lib/actions/constants";
 import type { InternalMCPServerNameType } from "@app/lib/actions/mcp_internal_actions/constants";
 import {
   allowsMultipleInstancesOfInternalMCPServerByName,
   INTERNAL_MCP_SERVERS,
 } from "@app/lib/actions/mcp_internal_actions/constants";
+import { fetchRemoteServerMetaDataByURL } from "@app/lib/actions/mcp_metadata";
+import type { GetMCPServersResponseBody } from "@app/lib/api/mcp";
 import { InternalMCPServerInMemoryResource } from "@app/lib/resources/internal_mcp_server_in_memory_resource";
 import { MCPServerViewResource } from "@app/lib/resources/mcp_server_view_resource";
+import { RemoteMCPServerResource } from "@app/lib/resources/remote_mcp_servers_resource";
 import { SpaceResource } from "@app/lib/resources/space_resource";
 import { createPrivateApiMockRequest } from "@app/tests/utils/generic_private_api_tests";
+import { MCPServerViewFactory } from "@app/tests/utils/MCPServerViewFactory";
 import { RemoteMCPServerFactory } from "@app/tests/utils/RemoteMCPServerFactory";
 import { SpaceFactory } from "@app/tests/utils/SpaceFactory";
+import type { MembershipRoleType } from "@app/types/memberships";
 import { Ok } from "@app/types/shared/result";
 import { describe, expect, it, vi } from "vitest";
 
@@ -29,7 +38,7 @@ vi.mock(import("@app/lib/actions/mcp_metadata"), async (importOriginal) => {
 
 import { honoApp } from "@front-api/app";
 
-async function setup(role: "builder" | "user" | "admin" = "admin") {
+async function setup(role: MembershipRoleType = "admin") {
   const { workspace, auth } = await createPrivateApiMockRequest({ role });
   await SpaceFactory.defaults(auth);
   return { workspace, auth };
@@ -92,6 +101,50 @@ describe("GET /api/w/:wId/mcp/", () => {
     expect(body.servers).toBeInstanceOf(Array);
     expect(body.servers).toHaveLength(0);
   });
+
+  it("returns light views with space, account and editor metadata", async () => {
+    const { workspace, auth } = await setup();
+    const server = await RemoteMCPServerFactory.create(workspace, {
+      tools: [
+        {
+          name: "search",
+          description: "Search things",
+          inputSchema: {
+            type: "object",
+            properties: { query: { type: "string" } },
+          },
+        },
+      ],
+    });
+    const view = await MCPServerViewResource.getMCPServerViewForSystemSpace(
+      auth,
+      server.sId
+    );
+    expect(view).not.toBeNull();
+    const updateResult = await view!.updateOAuthUseCase(
+      auth,
+      "personal_actions"
+    );
+    expect(updateResult.isOk()).toBe(true);
+
+    const response = await getMcp(workspace);
+    expect(response.status).toBe(200);
+    const body: GetMCPServersResponseBody = await response.json();
+    const listedServer = body.servers.find((s) => s.sId === server.sId);
+    const listedView = listedServer?.views.find((v) => v.sId === view!.sId);
+
+    expect(listedServer?.tools[0].inputSchema).toBeDefined();
+    expect(listedView).toMatchObject({
+      sId: view!.sId,
+      spaceId: view!.space.sId,
+      oAuthUseCase: "personal_actions",
+      editedByUser: { userId: auth.getNonNullableUser().sId },
+      server: { sId: server.sId, tools: [] },
+    });
+    expect(listedView?.server).not.toHaveProperty("authorization");
+    expect(listedView?.server).not.toHaveProperty("sharedSecret");
+    expect(listedView?.server).not.toHaveProperty("customHeaders");
+  });
 });
 
 describe("POST /api/w/:wId/mcp/ — body validation", () => {
@@ -149,10 +202,10 @@ describe("POST /api/w/:wId/mcp/ — creation", () => {
       includeGlobal: true,
     });
 
-    expect(response.status).toBe(400);
+    expect(response.status).toBe(409);
     expect(await response.json()).toEqual({
       error: {
-        type: "invalid_request_error",
+        type: "mcp_server_already_installed",
         message:
           "This internal tool has already been added and only one instance is allowed.",
       },
@@ -252,24 +305,50 @@ describe("POST /api/w/:wId/mcp/ — creation", () => {
 });
 
 describe("POST /api/w/:wId/mcp/ — name conflict", () => {
-  it("returns 400 when creating a remote server with includeGlobal and name conflicts in global space", async () => {
+  it("allows a custom view name to resolve a cropped tool name conflict", async () => {
     const { workspace, auth } = await setup();
+    const sharedPrefix = "a".repeat(80);
+    const existingName = `${sharedPrefix}-existing`;
+    const candidateName = `${sharedPrefix}-candidate`;
+    const tools = [
+      {
+        name: "test-tool",
+        description: "Test tool description",
+        inputSchema: undefined,
+      },
+    ];
 
     const existingServer = await RemoteMCPServerFactory.create(workspace, {
-      name: "Test Server",
+      name: existingName,
       url: "https://existing.example.com",
+      tools,
     });
-    const globalSpace = await SpaceResource.fetchWorkspaceGlobalSpace(auth);
     const systemView =
       await MCPServerViewResource.getMCPServerViewForSystemSpace(
         auth,
         existingServer.sId
       );
-    expect(systemView).not.toBeNull();
+    expect(systemView).toBeDefined();
+
+    const globalSpace = await SpaceResource.fetchWorkspaceGlobalSpace(auth);
     await MCPServerViewResource.create(auth, {
       systemView: systemView!,
       space: globalSpace,
     });
+
+    vi.mocked(fetchRemoteServerMetaDataByURL).mockResolvedValueOnce(
+      new Ok({
+        name: candidateName,
+        version: DEFAULT_MCP_ACTION_VERSION,
+        description: "Test description",
+        icon: DEFAULT_MCP_SERVER_ICON,
+        authorization: null,
+        tools,
+        availability: "manual",
+        allowMultipleInstances: true,
+        documentationUrl: null,
+      })
+    );
 
     const response = await postMcp(workspace, {
       serverType: "remote",
@@ -279,7 +358,240 @@ describe("POST /api/w/:wId/mcp/ — name conflict", () => {
 
     expect(response.status).toBe(400);
     const body = await response.json();
-    expect(body.error.message).toContain("Test Server");
+    expect(body.error.message).toContain(candidateName);
+    // Cropped tool-name collision: the response names the existing connection
+    // and the shared model-facing tool name.
+    expect(body.nameConflict.name).toBe(candidateName);
+    expect(body.nameConflict.conflictDetails.conflictingServerName).toBe(
+      existingName
+    );
+    expect(body.nameConflict.conflictDetails.conflictingToolName).toContain(
+      "test_tool"
+    );
+    expect(body.error.message).toContain(
+      body.nameConflict.conflictDetails.conflictingToolName
+    );
+
+    vi.mocked(fetchRemoteServerMetaDataByURL).mockResolvedValueOnce(
+      new Ok({
+        name: candidateName,
+        version: DEFAULT_MCP_ACTION_VERSION,
+        description: "Test description",
+        icon: DEFAULT_MCP_SERVER_ICON,
+        authorization: null,
+        tools,
+        availability: "manual",
+        allowMultipleInstances: true,
+        documentationUrl: null,
+      })
+    );
+
+    const customName = "custom-view-name";
+    const retryResponse = await postMcp(workspace, {
+      serverType: "remote",
+      url: "https://new-server.example.com",
+      includeGlobal: true,
+      viewName: ` ${customName} `,
+    });
+
+    expect(retryResponse.status).toBe(201);
+    const retryBody = await retryResponse.json();
+    expect(retryBody.server.name).toBe(candidateName);
+    const createdSystemView =
+      await MCPServerViewResource.getMCPServerViewForSystemSpace(
+        auth,
+        retryBody.server.sId
+      );
+    expect(createdSystemView?.name).toBe(customName);
+
+    const globalViews = await MCPServerViewResource.listBySpace(
+      auth,
+      globalSpace
+    );
+    expect(
+      globalViews.find((view) => view.mcpServerId === retryBody.server.sId)
+        ?.name
+    ).toBe(customName);
+  });
+
+  it("does not flag a dropped-prefix tool name against servers without that tool", async () => {
+    const { workspace, auth } = await setup();
+
+    // Existing connection with unrelated tools.
+    const existingServer = await RemoteMCPServerFactory.create(workspace, {
+      name: "existing-unrelated-server",
+      url: "https://existing.example.com",
+      tools: [
+        {
+          name: "generate_image",
+          description: "Generate an image",
+          inputSchema: undefined,
+        },
+      ],
+    });
+    await MCPServerViewFactory.create(
+      workspace,
+      existingServer.sId,
+      await SpaceResource.fetchWorkspaceGlobalSpace(auth)
+    );
+
+    // 62-char tool name: no room for the server-name prefix, so the model-facing
+    // name is the bare tool name whatever the server is called. It must not be
+    // reported as conflicting with servers that do not expose that tool.
+    const longToolName = `get_${"a".repeat(58)}`;
+    expect(longToolName).toHaveLength(62);
+    vi.mocked(fetchRemoteServerMetaDataByURL).mockResolvedValueOnce(
+      new Ok({
+        name: "candidate-server",
+        version: DEFAULT_MCP_ACTION_VERSION,
+        description: "Test description",
+        icon: DEFAULT_MCP_SERVER_ICON,
+        authorization: null,
+        tools: [
+          {
+            name: longToolName,
+            description: "Tool with a very long name",
+            inputSchema: undefined,
+          },
+        ],
+        availability: "manual",
+        allowMultipleInstances: true,
+        documentationUrl: null,
+      })
+    );
+
+    const response = await postMcp(workspace, {
+      serverType: "remote",
+      url: "https://new-server.example.com",
+      includeGlobal: true,
+    });
+
+    expect(response.status).toBe(201);
+  });
+
+  it("flags a dropped-prefix tool name against a server exposing the same tool", async () => {
+    const { workspace, auth } = await setup();
+
+    const longToolName = `get_${"a".repeat(58)}`;
+    const existingServer = await RemoteMCPServerFactory.create(workspace, {
+      name: "existing-long-tool-server",
+      url: "https://existing.example.com",
+      tools: [
+        {
+          name: longToolName,
+          description: "Tool with a very long name",
+          inputSchema: undefined,
+        },
+      ],
+    });
+    await MCPServerViewFactory.create(
+      workspace,
+      existingServer.sId,
+      await SpaceResource.fetchWorkspaceGlobalSpace(auth)
+    );
+
+    // Both servers expose the same 62-char tool: the model-facing name is the bare tool name on
+    // both sides, so this is a genuine collision.
+    vi.mocked(fetchRemoteServerMetaDataByURL).mockResolvedValueOnce(
+      new Ok({
+        name: "candidate-server",
+        version: DEFAULT_MCP_ACTION_VERSION,
+        description: "Test description",
+        icon: DEFAULT_MCP_SERVER_ICON,
+        authorization: null,
+        tools: [
+          {
+            name: longToolName,
+            description: "Tool with a very long name",
+            inputSchema: undefined,
+          },
+        ],
+        availability: "manual",
+        allowMultipleInstances: true,
+        documentationUrl: null,
+      })
+    );
+
+    const response = await postMcp(workspace, {
+      serverType: "remote",
+      url: "https://new-server.example.com",
+      includeGlobal: true,
+    });
+
+    expect(response.status).toBe(400);
+    const body = await response.json();
+    expect(body.nameConflict.conflictDetails.conflictingServerName).toBe(
+      "existing-long-tool-server"
+    );
+    expect(body.nameConflict.conflictDetails.conflictingToolName).toBe(
+      longToolName
+    );
+  });
+
+  it("normalizes custom view names before checking exact conflicts", async () => {
+    const { workspace, auth } = await setup();
+    const existingName = "existing-name";
+    const existingServer = await RemoteMCPServerFactory.create(workspace, {
+      name: existingName,
+      url: "https://existing.example.com",
+      tools: [],
+    });
+    const systemView =
+      await MCPServerViewResource.getMCPServerViewForSystemSpace(
+        auth,
+        existingServer.sId
+      );
+    expect(systemView).toBeDefined();
+
+    await MCPServerViewResource.create(auth, {
+      systemView: systemView!,
+      space: await SpaceResource.fetchWorkspaceGlobalSpace(auth),
+    });
+
+    vi.mocked(fetchRemoteServerMetaDataByURL).mockResolvedValueOnce(
+      new Ok({
+        name: "candidate-name",
+        version: DEFAULT_MCP_ACTION_VERSION,
+        description: "Test description",
+        icon: DEFAULT_MCP_SERVER_ICON,
+        authorization: null,
+        tools: [],
+        availability: "manual",
+        allowMultipleInstances: true,
+        documentationUrl: null,
+      })
+    );
+
+    const response = await postMcp(workspace, {
+      serverType: "remote",
+      url: "https://new-server.example.com",
+      includeGlobal: true,
+      viewName: ` ${existingName} `,
+    });
+
+    expect(response.status).toBe(400);
+    const body = await response.json();
+    expect(body.error.message).toContain(existingName);
+    // Same-name collision: no cropped tool name, just the conflicting server.
+    expect(body.nameConflict.name).toBe(existingName);
+    expect(body.nameConflict.conflictDetails).toEqual({
+      conflictingServerName: existingName,
+    });
+  });
+
+  it("rejects custom view names longer than the database column", async () => {
+    const { workspace, auth } = await setup();
+
+    const response = await postMcp(workspace, {
+      serverType: "remote",
+      url: "https://new-server.example.com",
+      includeGlobal: true,
+      viewName: "a".repeat(256),
+    });
+
+    expect(response.status).toBe(400);
+    expect((await response.json()).error.message).toContain("255");
+    expect(await RemoteMCPServerResource.listByWorkspace(auth)).toHaveLength(0);
   });
 
   it("succeeds when creating a remote server with includeGlobal and no name conflict", async () => {

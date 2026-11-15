@@ -1,6 +1,6 @@
 import { ArrowsUpDownIcon } from "@heroicons/react/20/solid";
 import type { Column } from "@tanstack/react-table";
-import { IconButton } from "@uday-tt/sparkle";
+import { Button } from "@uday-tt/sparkle";
 
 interface PokeColumnSortableHeaderProps<TData> {
   column: Column<TData, unknown>;
@@ -11,13 +11,17 @@ export function PokeColumnSortableHeader<TData>({
   column,
   label,
 }: PokeColumnSortableHeaderProps<TData>) {
+  const sorted = column.getIsSorted();
+  const nextDirection = sorted === "asc" ? "descending" : "ascending";
+
   return (
     <div className="flex items-center space-x-2">
       <p>{label}</p>
-      <IconButton
-        variant="outline"
+      <Button
+        aria-label={`Sort ${label} ${nextDirection}`}
+        variant="ghost-secondary"
         icon={ArrowsUpDownIcon}
-        onClick={() => column.toggleSorting(column.getIsSorted() === "asc")}
+        onClick={() => column.toggleSorting(sorted === "asc")}
       />
     </div>
   );

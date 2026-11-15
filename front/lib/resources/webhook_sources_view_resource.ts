@@ -34,10 +34,8 @@ export type GetWebhookSourceViewsListResponseBody = {
 };
 
 // Attributes are marked as read-only to reflect the stateless nature of our Resource.
-// eslint-disable-next-line @typescript-eslint/no-unsafe-declaration-merging
 export interface WebhookSourcesViewResource
   extends ReadonlyAttributesType<WebhookSourcesViewModel> {}
-// eslint-disable-next-line @typescript-eslint/no-unsafe-declaration-merging
 export class WebhookSourcesViewResource extends ResourceWithSpace<WebhookSourcesViewModel> {
   static model: ModelStatic<WebhookSourcesViewModel> = WebhookSourcesViewModel;
   readonly editedByUser?: Attributes<UserModel>;
@@ -147,7 +145,6 @@ export class WebhookSourcesViewResource extends ResourceWithSpace<WebhookSources
         workspaceId: auth.getNonNullableWorkspace().id,
       },
       includes: [
-        // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
         ...(options.includes || []),
         {
           model: UserModel,
@@ -190,7 +187,7 @@ export class WebhookSourcesViewResource extends ResourceWithSpace<WebhookSources
     options?: ResourceFindOptions<WebhookSourcesViewModel>
   ): Promise<WebhookSourcesViewResource | null> {
     const [view] = await this.fetchByIds(auth, [id], options);
-    if (!view || !view.canReadOrAdministrate(auth)) {
+    if (!view || !(auth.can("read", view) || auth.can("admin", view))) {
       return null;
     }
     return view;
@@ -213,7 +210,9 @@ export class WebhookSourcesViewResource extends ResourceWithSpace<WebhookSources
       },
     });
 
-    return views.filter((view) => view.canReadOrAdministrate(auth));
+    return views.filter(
+      (view) => auth.can("read", view) || auth.can("admin", view)
+    );
   }
 
   static async fetchByModelIds(auth: Authenticator, ids: ModelId[]) {
@@ -224,10 +223,29 @@ export class WebhookSourcesViewResource extends ResourceWithSpace<WebhookSources
         },
       },
     }).then((views) =>
-      views.filter((view) => view.canReadOrAdministrate(auth))
+      views.filter((view) => auth.can("read", view) || auth.can("admin", view))
     );
 
     return views ?? [];
+  }
+
+  // Existence only, ignoring the caller's space access — lets a caller tell
+  // a view it cannot read (still there, just restricted) apart from one
+  // that's actually gone (deleted view, or a view whose webhook source was
+  // deleted — baseFetch already drops those unless includeDeleted is set).
+  static async existsByModelIds(
+    auth: Authenticator,
+    ids: ModelId[]
+  ): Promise<Set<ModelId>> {
+    const views = await this.baseFetch(auth, {
+      where: {
+        id: {
+          [Op.in]: ids,
+        },
+      },
+    });
+
+    return new Set(views.map((view) => view.id));
   }
 
   static async listByWorkspace(
@@ -242,8 +260,8 @@ export class WebhookSourcesViewResource extends ResourceWithSpace<WebhookSources
     spaces: SpaceResource[],
     options?: ResourceFindOptions<WebhookSourcesViewModel>
   ): Promise<WebhookSourcesViewResource[]> {
-    const allowedSpaces = spaces.filter((space) =>
-      space.canReadOrAdministrate(auth)
+    const allowedSpaces = spaces.filter(
+      (space) => auth.can("read", space) || auth.can("admin", space)
     );
     if (allowedSpaces.length === 0) {
       return [];
@@ -263,7 +281,7 @@ export class WebhookSourcesViewResource extends ResourceWithSpace<WebhookSources
     space: SpaceResource,
     options?: ResourceFindOptions<WebhookSourcesViewModel>
   ): Promise<WebhookSourcesViewResource[]> {
-    if (!space.canReadOrAdministrate(auth)) {
+    if (!auth.can("read", space) && !auth.can("admin", space)) {
       return [];
     }
     return this.listBySpaces(auth, [space], options);
@@ -276,7 +294,7 @@ export class WebhookSourcesViewResource extends ResourceWithSpace<WebhookSources
     return this.baseFetch(auth, {
       where: { webhookSourceId },
     }).then((views) =>
-      views.filter((view) => view.canReadOrAdministrate(auth))
+      views.filter((view) => auth.can("read", view) || auth.can("admin", view))
     );
   }
 
@@ -290,7 +308,9 @@ export class WebhookSourcesViewResource extends ResourceWithSpace<WebhookSources
     const views = await this.baseFetch(auth, {
       where: { webhookSourceId: { [Op.in]: webhookSourceIds } },
     });
-    return views.filter((view) => view.canReadOrAdministrate(auth));
+    return views.filter(
+      (view) => auth.can("read", view) || auth.can("admin", view)
+    );
   }
 
   /**
@@ -306,7 +326,7 @@ export class WebhookSourcesViewResource extends ResourceWithSpace<WebhookSources
     webhookSourceModelId: ModelId
   ): Promise<WebhookSourcesViewResource[]> {
     // baseFetch already ensures we only return views from the same workspace.
-    // We skip the additional canReadOrAdministrate check since the webhook
+    // We skip the additional read-or-admin check since the webhook
     // request was already authorized via the URL secret.
     return this.baseFetch(auth, {
       where: { webhookSourceId: webhookSourceModelId },
@@ -338,7 +358,7 @@ export class WebhookSourcesViewResource extends ResourceWithSpace<WebhookSources
     auth: Authenticator,
     name: string
   ): Promise<Result<number, UdayError<"unauthorized">>> {
-    if (!this.canAdministrate(auth)) {
+    if (!auth.can("admin", this)) {
       return new Err(
         new UdayError("unauthorized", "Not allowed to update name.")
       );
@@ -415,7 +435,7 @@ export class WebhookSourcesViewResource extends ResourceWithSpace<WebhookSources
     description?: string,
     icon?: string
   ): Promise<Result<number, UdayError<"unauthorized">>> {
-    if (!this.canAdministrate(auth)) {
+    if (!auth.can("admin", this)) {
       return new Err(
         new UdayError(
           "unauthorized",
@@ -489,6 +509,10 @@ export class WebhookSourcesViewResource extends ResourceWithSpace<WebhookSources
     });
   }
 
+  get name(): string {
+    return this.customName ?? this.webhookSource.name;
+  }
+
   static modelIdToSId({
     id,
     workspaceId,
@@ -523,7 +547,7 @@ export class WebhookSourcesViewResource extends ResourceWithSpace<WebhookSources
     return {
       id: this.id,
       sId: this.sId,
-      customName: this.customName ?? this.webhookSource.name,
+      customName: this.name,
       description: this.description,
       icon: normalizeWebhookIcon(this.icon),
       provider: this.webhookSource.provider,
@@ -544,7 +568,7 @@ export class WebhookSourcesViewResource extends ResourceWithSpace<WebhookSources
     return {
       id: this.id,
       sId: this.sId,
-      customName: this.customName ?? this.webhookSource.name,
+      customName: this.name,
       description: this.description,
       icon: normalizeWebhookIcon(this.icon),
       provider: this.webhookSource.provider,

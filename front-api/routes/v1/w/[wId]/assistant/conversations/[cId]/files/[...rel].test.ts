@@ -10,14 +10,6 @@ import { honoApp } from "@front-api/app";
 import { PassThrough } from "stream";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-// devModeConstants reads localStorage at module load. jsdom does not always
-// have localStorage initialized when mock factories evaluate, which crashes
-// tests whose mocked libs transitively import AuthContext. Stub it here.
-vi.mock("@app/components/dev/devModeConstants", () => ({
-  DEV_MODE_STORAGE_KEY: "uday_dev_mode",
-  DEV_MODE_ACTIVE: false,
-}));
-
 const { mockGetFileContentType, mockCreateReadStream } = vi.hoisted(() => ({
   mockGetFileContentType: vi.fn(),
   mockCreateReadStream: vi.fn(),
@@ -26,7 +18,7 @@ const { mockGetFileContentType, mockCreateReadStream } = vi.hoisted(() => ({
 async function setup() {
   const { workspace, key } = await createPublicApiMockRequest();
   const user = await UserFactory.basic();
-  await MembershipFactory.associate(workspace, user, { role: "builder" });
+  await MembershipFactory.associate(workspace, user, { role: "user" });
   const userAuth = await Authenticator.fromUserIdAndWorkspaceId(
     user.sId,
     workspace.sId

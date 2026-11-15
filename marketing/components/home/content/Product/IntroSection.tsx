@@ -1,6 +1,6 @@
 import { HeroOfficeSection } from "@marketing/components/home/content/Product/HeroOfficeSection";
-import { HomeAgentsImproveSection } from "@marketing/components/home/content/Product/HomeAgentsImproveSection";
 import { HomeAIOperatorsCTASection } from "@marketing/components/home/content/Product/HomeAIOperatorsCTASection";
+import { HomeAgentsImproveSection } from "@marketing/components/home/content/Product/HomeAgentsImproveSection";
 import { HomeCoordinatedSection } from "@marketing/components/home/content/Product/HomeCoordinatedSection";
 import { HomeNewsSection } from "@marketing/components/home/content/Product/HomeNewsSection";
 import { HomeQuotesSection } from "@marketing/components/home/content/Product/HomeQuotesSection";
@@ -44,13 +44,13 @@ export function IntroSection({ news }: IntroSectionProps = {}) {
         <HeroOfficeSection />
         <div className="relative left-1/2 right-1/2 -ml-[50vw] -mr-[50vw] flex w-screen flex-col">
           <HomeTrustedSection />
-          <HomeTeamSportSection />
-          <HomeQuotesSection quotes={QUOTES} />
           <HomeCoordinatedSection />
+          <HomeQuotesSection quotes={QUOTES} />
           <HomeAgentsImproveSection />
+          <HomeTeamSportSection />
+          <HomeSecuritySection />
           <HomeTeamUsageSection />
           <HomeNewsSection news={news} />
-          <HomeSecuritySection />
           <HomeAIOperatorsCTASection />
         </div>
       </div>

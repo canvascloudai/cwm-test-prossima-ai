@@ -9,7 +9,8 @@
  * Keys are extensionless, content type lives in GCS object metadata.
  */
 
-import { type Authenticator, getFeatureFlagsForWorkspace } from "@app/lib/auth";
+import type { Authenticator } from "@app/lib/auth";
+import { getFeatureFlagsForContext } from "@app/lib/auth";
 import { getPrivateUploadBucket } from "@app/lib/file_storage";
 import { isGCSNotFoundError } from "@app/lib/file_storage/types";
 import type { FileResource } from "@app/lib/resources/file_resource";
@@ -27,9 +28,7 @@ export type {
   UserUploadableBrandingAssetName,
 } from "./paths";
 export {
-  BRANDING_ASSET_NAMES,
   BRANDING_DEFAULT_ASSET_PATHS,
-  buildBrandingAssetPublicUrl,
   buildBrandingAssetStoragePath,
   isBrandingAssetName,
   USER_UPLOADABLE_BRANDING_ASSET_NAMES,
@@ -75,8 +74,9 @@ export async function getWorkspaceBrandingPublicUrls(
   logoUrl: string | null;
   ogImageUrl: string | null;
 }> {
-  const featureFlags = await getFeatureFlagsForWorkspace(
-    renderLightWorkspaceType({ workspace })
+  const featureFlags = await getFeatureFlagsForContext(
+    renderLightWorkspaceType({ workspace }),
+    { plan: null }
   );
   if (!featureFlags.includes("whitelabel_frames")) {
     return { faviconUrl: null, logoUrl: null, ogImageUrl: null };

@@ -1,26 +1,27 @@
-import { getAgentConfiguration } from "@app/lib/api/assistant/configuration/agent";
 import { getConversation } from "@app/lib/api/assistant/conversation/fetch";
 import { getWorkspaceInfos } from "@app/lib/api/workspace";
 import type { Authenticator } from "@app/lib/auth";
+import { AgentResource } from "@app/lib/resources/agent_resource";
 import { AppResource } from "@app/lib/resources/app_resource";
 import { DataSourceResource } from "@app/lib/resources/data_source_resource";
 import { DataSourceViewResource } from "@app/lib/resources/data_source_view_resource";
+import { FileResource } from "@app/lib/resources/file_resource";
 import { MCPServerViewResource } from "@app/lib/resources/mcp_server_view_resource";
 import { SkillResource } from "@app/lib/resources/skill/skill_resource";
 import { SpaceResource } from "@app/lib/resources/space_resource";
 import { TriggerResource } from "@app/lib/resources/trigger_resource";
-import type { LightAgentConfigurationType } from "@app/types/assistant/agent";
 import type { ConversationType } from "@app/types/assistant/conversation";
 import type { SupportedResourceType } from "@app/types/poke/plugins";
 import { assertNever } from "@app/types/shared/utils/assert_never";
 import type { LightWorkspaceType } from "@app/types/user";
 
 export type ResourceTypeMap = {
-  agents: LightAgentConfigurationType;
+  agents: AgentResource;
   apps: AppResource;
   conversations: ConversationType;
   workspaces: LightWorkspaceType;
   data_sources: DataSourceResource;
+  files: FileResource;
   mcp_server_views: MCPServerViewResource;
   skills: SkillResource;
   spaces: SpaceResource;
@@ -38,16 +39,13 @@ export async function fetchPluginResource<T extends SupportedResourceType>(
 
   switch (resourceType) {
     case "agents":
-      result = await getAgentConfiguration(auth, {
-        agentId: resourceId,
-        variant: "light",
-      });
+      result = await AgentResource.fetchById(auth, resourceId);
       break;
     case "apps":
       result = await AppResource.fetchById(auth, resourceId);
       break;
     case "conversations": {
-      // biome-ignore lint/plugin/noExpensiveConversationFetch: intentional full conversation load
+      // oxlint-disable-next-line uday/noExpensiveConversationFetch -- intentional full conversation load
       const conversationRes = await getConversation(auth, resourceId);
       result = conversationRes.isOk() ? conversationRes.value : null;
       break;
@@ -60,6 +58,9 @@ export async function fetchPluginResource<T extends SupportedResourceType>(
       break;
     case "data_source_views":
       result = await DataSourceViewResource.fetchById(auth, resourceId);
+      break;
+    case "files":
+      result = await FileResource.fetchById(auth, resourceId);
       break;
     case "mcp_server_views":
       result = await MCPServerViewResource.fetchById(auth, resourceId);

@@ -15,6 +15,10 @@ import ZipPlugin from "zip-webpack-plugin";
 
 import type { Environment } from "../../config/env";
 import { getImportMetaEnv } from "../../config/webpack_env";
+import {
+  linguiCatalogRule,
+  linguiMacroLoader,
+} from "../../config/webpack_lingui";
 
 const rootDir = path.resolve(__dirname);
 
@@ -158,15 +162,19 @@ export const getConfig = async ({
         },
         {
           test: /\.tsx?$/,
-          use: {
-            loader: "ts-loader",
-            options: {
-              configFile: resolvePath("../../tsconfig.json"),
-              transpileOnly: true,
+          use: [
+            {
+              loader: "ts-loader",
+              options: {
+                configFile: resolvePath("../../tsconfig.json"),
+                transpileOnly: true,
+              },
             },
-          },
+            linguiMacroLoader,
+          ],
           exclude: /node_modules/,
         },
+        linguiCatalogRule,
         {
           test: /\.woff2$/i,
           type: "asset/resource",
@@ -180,7 +188,7 @@ export const getConfig = async ({
       new webpack.DefinePlugin({
         global: "globalThis",
         // Expose VITE_* vars on `import.meta.env` so the shared `front`
-        // RegionContext can resolve the regional API base URL in the webpack
+        // CellContext can resolve the cell API base URL in the webpack
         // build (Vite only injects these in the SPA).
         "import.meta.env": JSON.stringify(
           getImportMetaEnv(
@@ -204,11 +212,6 @@ export const getConfig = async ({
         NEXT_PUBLIC_UDAY_API_URL: process.env.NEXT_PUBLIC_UDAY_API_URL || "",
         NEXT_PUBLIC_UDAY_STATIC_WEBSITE_URL:
           process.env.NEXT_PUBLIC_UDAY_STATIC_WEBSITE_URL || "",
-        NEXT_PUBLIC_NOVU_API_URL: process.env.NEXT_PUBLIC_NOVU_API_URL || "",
-        NEXT_PUBLIC_NOVU_APPLICATION_IDENTIFIER:
-          process.env.NEXT_PUBLIC_NOVU_APPLICATION_IDENTIFIER || "",
-        NEXT_PUBLIC_NOVU_WEBSOCKET_API_URL:
-          process.env.NEXT_PUBLIC_NOVU_WEBSOCKET_API_URL || "",
         NEXT_PUBLIC_VIRTUOSO_LICENSE_KEY:
           process.env.NEXT_PUBLIC_VIRTUOSO_LICENSE_KEY || "",
         VIZ_PUBLIC_URL: process.env.VIZ_PUBLIC_URL || "",

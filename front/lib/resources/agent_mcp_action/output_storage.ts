@@ -1,7 +1,10 @@
+import { randomUUID } from "node:crypto";
 import { REDIS_CACHE_CONCURRENCY } from "@app/lib/api/redis";
 import type { Authenticator } from "@app/lib/auth";
 import { getPrivateUploadBucket } from "@app/lib/file_storage";
 import type { AgentMCPActionResource } from "@app/lib/resources/agent_mcp_action_resource";
+import { makeSId } from "@app/lib/resources/string_ids";
+import { heartbeatWithoutCancelCheck } from "@app/lib/temporal";
 import { concurrentExecutor, withRetry } from "@app/lib/utils/async_utils";
 import { cacheWithRedis, warmCacheWithRedis } from "@app/lib/utils/cache";
 import logger from "@app/logger/logger";
@@ -13,6 +16,7 @@ import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 
 export const MCP_OUTPUT_ITEMS_PREFIX = "mcp_output_items";
 const GCS_CONCURRENCY = 4;
+const GCS_WRITE_REQUEST_TIMEOUT_MS = 15_000;
 
 export const GCS_CONTENT_CACHE_TTL_MS = 15 * 60 * 1000;
 
@@ -20,43 +24,60 @@ type OutputContent = CallToolResult["content"][number];
 
 // Writes live under the workspace prefix `w/<wsId>/...` so they are included by the
 // workspace-relocation file transfer.
+function getActionOutputGcsPrefix(
+  auth: Authenticator,
+  actionId: ModelId
+): string {
+  const workspace = auth.getNonNullableWorkspace();
+  const actionIdString = makeSId("mcp_action", {
+    id: actionId,
+    workspaceId: workspace.id,
+  });
+  return `w/${workspace.sId}/${MCP_OUTPUT_ITEMS_PREFIX}/${actionIdString}/`;
+}
+
 function getGcsPath(
   auth: Authenticator,
   action: AgentMCPActionResource,
-  itemId: ModelId
+  objectName: string
 ): string {
-  return `w/${auth.getNonNullableWorkspace().sId}/${MCP_OUTPUT_ITEMS_PREFIX}/${action.sId}/${itemId}.json`;
+  return `${getActionOutputGcsPrefix(auth, action.id)}${objectName}.json`;
 }
 
 /**
- * Writes multiple output items to GCS concurrently.
- * Returns Ok with a map of itemId -> gcsPath, or Err on failure.
+ * @cc [owner:tdraier,label:performance] heartbeat-per-gcs-write
+ * MUST heartbeat the current Temporal activity, if any, after each object write attempt, so that
+ * writing many objects is not mistaken for a stalled activity.
  */
-export async function batchWriteContentsToGcs(
-  auth: Authenticator,
+/**
+ * @cc [owner:tdraier,label:performance] bounded-gcs-write-attempt
+ * Each object write attempt MUST be bounded by `GCS_WRITE_REQUEST_TIMEOUT_MS`, so that a request
+ * stuck on a dead connection fails and is retried instead of stalling past the activity heartbeat
+ * timeout.
+ */
+async function batchWriteContentsToGcsAtPaths(
   action: AgentMCPActionResource,
-  items: Array<{
-    itemId: ModelId;
-    content: OutputContent;
-  }>
-): Promise<Result<Map<ModelId, string>, Error>> {
-  const results = new Map<ModelId, string>();
-
+  itemsWithPaths: Array<{ content: OutputContent; gcsPath: string }>
+): Promise<Result<string[], Error>> {
   let firstError: Error | null = null;
+  let successCount = 0;
 
   await concurrentExecutor(
-    items,
-    async ({ itemId, content }) => {
-      const gcsPath = getGcsPath(auth, action, itemId);
+    itemsWithPaths,
+    async ({ content, gcsPath }) => {
       const bucket = getPrivateUploadBucket();
       const file = bucket.file(gcsPath);
       const json = JSON.stringify(content);
 
+      // Resumable uploads (the SDK default) ignore `timeout`.
       const writeResult = await withRetry(() =>
         file.save(Buffer.from(json, "utf-8"), {
           contentType: "application/json",
+          resumable: false,
+          timeout: GCS_WRITE_REQUEST_TIMEOUT_MS,
         })
       );
+      heartbeatWithoutCancelCheck();
 
       if (writeResult.isErr()) {
         if (!firstError) {
@@ -64,7 +85,8 @@ export async function batchWriteContentsToGcs(
         }
         return;
       }
-      results.set(itemId, gcsPath);
+
+      successCount += 1;
     },
     { concurrency: GCS_CONCURRENCY }
   );
@@ -73,16 +95,46 @@ export async function batchWriteContentsToGcs(
     logger.error(
       {
         err: firstError,
-        itemCount: items.length,
-        successCount: results.size,
+        itemCount: itemsWithPaths.length,
+        successCount,
       },
       "Failed to write MCP output items to GCS"
     );
 
+    // A failed save may still have persisted its object before returning an error. Delete every
+    // attempted path so callers never have to reason about partial GCS writes.
+    const cleanupResult = await deleteContentsFromGcs(
+      itemsWithPaths.map(({ gcsPath }) => gcsPath)
+    );
+    if (cleanupResult.isErr()) {
+      logger.error(
+        { err: cleanupResult.error, actionId: action.sId },
+        "Failed to clean up partially written MCP output items"
+      );
+    }
+
     return new Err(firstError);
   }
 
-  return new Ok(results);
+  return new Ok(itemsWithPaths.map(({ gcsPath }) => gcsPath));
+}
+
+/**
+ * Writes new output contents to UUID-backed GCS objects concurrently.
+ * Paths are returned in the same order as the provided contents.
+ */
+export async function batchWriteContentsToGcs(
+  auth: Authenticator,
+  action: AgentMCPActionResource,
+  contents: OutputContent[]
+): Promise<Result<string[], Error>> {
+  return batchWriteContentsToGcsAtPaths(
+    action,
+    contents.map((content) => ({
+      content,
+      gcsPath: getGcsPath(auth, action, randomUUID()),
+    }))
+  );
 }
 
 /**
@@ -119,18 +171,24 @@ const fetchGcsContentCached = cacheWithRedis(
   }
 );
 
-const warmOneGcsContent = warmCacheWithRedis(
+const stageOneGcsContent = warmCacheWithRedis(
   fetchGcsContent,
   gcsContentCacheKey,
   { ttlMs: GCS_CONTENT_CACHE_TTL_MS }
 );
 
-export async function warmGcsContentCache(
+/**
+ * Stages MCP output item content in Redis under the same keys readers use
+ * (`fetchGcsContentCached`). Call before returning from createOutputItems so
+ * consumers can read without waiting on GCS. Replaces post-GCS cache warming.
+ */
+export async function stageMcpOutputContentCache(
   auth: Authenticator,
   items: Array<{
     itemId: ModelId;
-    gcsPath: string;
     content: OutputContent;
+    /** Unused for the key; pass the eventual GCS path when known, else "". */
+    gcsPath?: string;
   }>
 ): Promise<void> {
   if (items.length === 0) {
@@ -138,12 +196,15 @@ export async function warmGcsContentCache(
   }
   await concurrentExecutor(
     items,
-    async ({ itemId, gcsPath, content }) => {
-      await warmOneGcsContent(content, auth, gcsPath, itemId);
+    async ({ itemId, gcsPath = "", content }) => {
+      await stageOneGcsContent(content, auth, gcsPath, itemId);
     },
     { concurrency: REDIS_CACHE_CONCURRENCY }
   );
 }
+
+/** @deprecated Use {@link stageMcpOutputContentCache}. */
+export const warmGcsContentCache = stageMcpOutputContentCache;
 
 /**
  * Fetches content for a single item from cache (LRU) or GCS.
@@ -204,6 +265,9 @@ export async function batchFetchContentsFromGcs(
 /**
  * Deletes GCS files by path. Not-found errors are ignored (already deleted).
  * Returns Err if any deletion fails for other reasons.
+ *
+ * Prefer {@link deleteActionOutputsFromGcs} when deleting all outputs for
+ * one or more actions — prefix delete is far cheaper than per-object deletes.
  */
 export async function deleteContentsFromGcs(
   gcsPaths: string[]
@@ -230,4 +294,119 @@ export async function deleteContentsFromGcs(
   }
 
   return new Ok(undefined);
+}
+
+/**
+ * Deletes all GCS objects under each action's output prefix via a single
+ * `deleteFiles({ prefix })` call per action (GCS batches internally).
+ * Empty prefixes are a no-op. Failures are logged and returned as Err.
+ */
+async function deleteActionOutputPrefixesFromGcs(
+  auth: Authenticator,
+  actionIds: ModelId[]
+): Promise<Result<void, Error>> {
+  if (actionIds.length === 0) {
+    return new Ok(undefined);
+  }
+
+  const prefixes = actionIds.map((actionId) =>
+    getActionOutputGcsPrefix(auth, actionId)
+  );
+
+  try {
+    const bucket = getPrivateUploadBucket();
+    await concurrentExecutor(
+      prefixes,
+      async (prefix) => {
+        await bucket.deleteByPrefix(prefix);
+      },
+      { concurrency: GCS_CONCURRENCY }
+    );
+  } catch (err) {
+    logger.error(
+      { err: normalizeError(err), actionCount: actionIds.length },
+      "Failed to delete MCP output prefixes from GCS"
+    );
+    return new Err(normalizeError(err));
+  }
+
+  return new Ok(undefined);
+}
+
+/**
+ * Deletes GCS outputs for the given actions: one prefix delete per action,
+ * plus per-object deletes for leftover/legacy paths outside those prefixes.
+ */
+export async function deleteActionOutputsFromGcs(
+  auth: Authenticator,
+  actionIds: ModelId[],
+  gcsPaths: string[]
+): Promise<Result<void, Error>> {
+  const prefixResult = await deleteActionOutputPrefixesFromGcs(auth, actionIds);
+  if (prefixResult.isErr()) {
+    return prefixResult;
+  }
+
+  const prefixes = actionIds.map((actionId) =>
+    getActionOutputGcsPrefix(auth, actionId)
+  );
+  const uncoveredPaths = gcsPaths.filter(
+    (gcsPath) => !prefixes.some((prefix) => gcsPath.startsWith(prefix))
+  );
+
+  return deleteContentsFromGcs(uncoveredPaths);
+}
+
+// --- Sandbox-function action output staging (same Redis helpers, action-scoped key) ---
+
+export const SANDBOX_FUNCTION_ACTION_OUTPUT_CACHE_TTL_MS =
+  GCS_CONTENT_CACHE_TTL_MS;
+
+/**
+ * Loader identity for `cacheWithRedis` / `warmCacheWithRedis` keying only.
+ * Misses mean the write-behind window expired or was never warmed — not a GCS fetch.
+ */
+async function sandboxFunctionActionOutput(
+  _actionId: string
+): Promise<object | null> {
+  return null;
+}
+
+const sandboxFunctionActionOutputCacheKey = (actionId: string) =>
+  `sfa_output:${actionId}:v1`;
+
+const warmSandboxFunctionActionOutput = warmCacheWithRedis(
+  sandboxFunctionActionOutput,
+  sandboxFunctionActionOutputCacheKey,
+  { ttlMs: SANDBOX_FUNCTION_ACTION_OUTPUT_CACHE_TTL_MS }
+);
+
+const readSandboxFunctionActionOutputCached = cacheWithRedis(
+  sandboxFunctionActionOutput,
+  sandboxFunctionActionOutputCacheKey,
+  {
+    cacheNullValues: false,
+    ttlMs: SANDBOX_FUNCTION_ACTION_OUTPUT_CACHE_TTL_MS,
+  }
+);
+
+/**
+ * Stages the full sandbox-function action output envelope in Redis so poll
+ * `readOutput` can return before the GCS write finishes.
+ */
+export async function stageSandboxFunctionActionOutput(
+  _auth: Authenticator,
+  actionId: string,
+  output: object
+): Promise<void> {
+  await warmSandboxFunctionActionOutput(output, actionId);
+}
+
+/**
+ * Reads a staged sandbox-function action output, if still within TTL.
+ */
+export async function readStagedSandboxFunctionActionOutput(
+  actionId: string
+): Promise<object | null> {
+  return readSandboxFunctionActionOutputCached(actionId);
 }

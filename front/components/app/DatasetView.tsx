@@ -16,6 +16,9 @@ import type {
   DatasetType,
   DatasetViewType,
 } from "@app/types/dataset";
+import { normalizeError } from "@app/types/shared/utils/error_utils";
+import { isString } from "@app/types/shared/utils/general";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Button,
   Download01,
@@ -185,10 +188,10 @@ export default function DatasetView({
   nameDisabled: boolean;
   viewType: DatasetViewType;
 }) {
+  const { t } = useLingui();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const sendNotification = useSendNotification();
 
-  // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
   if (!dataset) {
     dataset = {
       name: "",
@@ -202,7 +205,6 @@ export default function DatasetView({
   const [datasetDescription, setDatasetDescription] = useState(
     dataset.description
   );
-  // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
   const [datasetData, setDatasetData] = useState(dataset.data || []);
   const [datasetKeys, setDatasetKeys] = useState(
     checkDatasetData({ data: datasetData })
@@ -210,7 +212,6 @@ export default function DatasetView({
   const [datasetKeyDescriptions, setDatasetKeyDescriptions] = useState<
     string[]
   >(
-    // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
     datasetKeys.map((k) => schema?.find((s) => s.key === k)?.description || "")
   );
 
@@ -227,15 +228,14 @@ export default function DatasetView({
       }
     });
     if (exists) {
-      setDatasetNameError("A dataset with the same name already exists");
+      setDatasetNameError(t`A dataset with the same name already exists`);
       valid = false;
     } else if (datasetName.length == 0) {
       setDatasetNameError("");
       valid = false;
-      // eslint-disable-next-line no-useless-escape
     } else if (!datasetName.match(/^[a-zA-Z0-9\._\-]+$/)) {
       setDatasetNameError(
-        "Dataset name must only contain letters, numbers, and the characters `._-`"
+        t`Dataset name must only contain letters, numbers, and the characters \`._-\``
       );
       valid = false;
     } else {
@@ -286,9 +286,7 @@ export default function DatasetView({
           if (type !== "string") {
             entry[k] = JSON.parse(entry[k]);
           }
-          // eslint-disable-next-line @typescript-eslint/no-unused-vars
-          // biome-ignore lint/correctness/noUnusedVariables: ignored using `--suppress`
-        } catch (err) {
+        } catch {
           // no-op
         }
       });
@@ -332,8 +330,8 @@ export default function DatasetView({
     if (datasetKeys.includes(newKey)) {
       newKey = newKey + "_1";
       sendNotification({
-        title: "Key already exists",
-        description: "Please choose a different key",
+        title: t`Key already exists`,
+        description: t`Please choose a different key`,
         type: "error",
       });
     }
@@ -443,29 +441,30 @@ export default function DatasetView({
     setDatasetData(data);
   };
 
-  const handleFileLoaded = (e: any) => {
-    const content = e.target.result;
-    let data = [];
-    try {
-      data = content
-        .split("\n")
-        .filter((l: string) => {
-          return l.length > 0;
-        })
-        .map((l: string, i: number) => {
-          try {
-            return JSON.parse(l);
-          } catch (e: any) {
-            e.line = i;
-            throw e;
-          }
-        });
-    } catch (e: any) {
-      window.alert(`Error parsing JSONL line ${e.line}: ${e}`);
+  /**
+   * @cc [owner:spolu,label:product;error-handling] jsonl-import-preserves-data-on-parse-failure
+   * A failed file read or JSONL parse MUST report an error and return without updating dataset state.
+   */
+  const handleFileLoaded = (e: ProgressEvent<FileReader>) => {
+    const content = e.target?.result;
+    if (!isString(content)) {
+      window.alert(t`Error reading JSONL file.`);
       return;
     }
+
+    const data: DatasetEntry[] = [];
+    const lines = content.split("\n").filter((line) => line.length > 0);
+    for (const [lineIndex, line] of lines.entries()) {
+      try {
+        data.push(JSON.parse(line));
+      } catch (err) {
+        const parseError = String(normalizeError(err));
+        window.alert(t`Error parsing JSONL line ${lineIndex}: ${parseError}`);
+        return;
+      }
+    }
     if (data.length > 256) {
-      window.alert("Dataset size is currently limited to 256 entries");
+      window.alert(t`Dataset size is currently limited to 256 entries`);
       return;
     }
     let keys = [] as string[];
@@ -487,7 +486,6 @@ export default function DatasetView({
       datasetTypesValidation(),
       {
         name: datasetName.slice(0, MODELS_STRING_MAX_LENGTH),
-        // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
         description: (datasetDescription || "").slice(
           0,
           MODELS_STRING_MAX_LENGTH
@@ -500,7 +498,7 @@ export default function DatasetView({
 
   const handleFileUpload = (file: File) => {
     if (file.size > 1024 * 512) {
-      window.alert("JSONL upload size is currently limited to 512KB");
+      window.alert(t`JSONL upload size is currently limited to 512KB`);
       return;
     }
     const fileData = new FileReader();
@@ -508,7 +506,6 @@ export default function DatasetView({
     fileData.readAsText(file);
   };
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: ignored using `--suppress`
   useEffect(() => {
     // Validate the dataset types and dataset name
     const valid = datasetTypesValidation() && datasetNameValidation();
@@ -520,7 +517,6 @@ export default function DatasetView({
         valid,
         {
           name: datasetName.slice(0, MODELS_STRING_MAX_LENGTH),
-          // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
           description: (datasetDescription || "").slice(
             0,
             MODELS_STRING_MAX_LENGTH
@@ -548,7 +544,9 @@ export default function DatasetView({
         {viewType == "full" && (
           <>
             <div className="sm:col-span-1">
-              <Label>Dataset Name</Label>
+              <Label>
+                <Trans>Dataset name</Trans>
+              </Label>
               <Input
                 disabled={readOnly || nameDisabled}
                 type="text"
@@ -562,32 +560,39 @@ export default function DatasetView({
             </div>
 
             <div className="sm:col-span-4">
-              <Label>Description</Label>
+              <Label>
+                <Trans>Description</Trans>
+              </Label>
               <Input
                 disabled={readOnly}
                 type="text"
                 name="description"
                 id="datasetDescription"
                 className="w-full"
-                // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
                 value={datasetDescription || ""}
                 onChange={(e) => setDatasetDescription(e.target.value)}
-                message="Optional"
+                message={t`Optional`}
                 messageStatus="default"
               />
             </div>
 
             <div className="mt-4 sm:col-span-5">
-              <Label>Schema</Label>
+              <Label>
+                <Trans>Schema</Trans>
+              </Label>
               {!readOnly ? (
                 <p className="mt-2 text-sm text-foreground">
-                  Set the properties and types to ensure your dataset is valid
-                  when you update it. The properties descriptions are used to
-                  generate the inputs to your app when run from an Agent.
+                  <Trans>
+                    Set the properties and types to ensure your dataset is valid
+                    when you update it. The properties descriptions are used to
+                    generate the inputs to your app when run from an agent.
+                  </Trans>
                   <span className="font-medium text-warning-500">
                     {" "}
-                    (JSON inputs are only supported when using Uday Apps through
-                    the API and not through agent actions)
+                    <Trans>
+                      (JSON inputs are only supported when using Uday Apps
+                      through the API and not through agent actions)
+                    </Trans>
                   </span>
                 </p>
               ) : null}
@@ -618,7 +623,7 @@ export default function DatasetView({
                                   variant="ghost"
                                   className="text-muted-foreground"
                                   icon={XCircle}
-                                  tooltip="Delete property"
+                                  tooltip={t`Delete property`}
                                   onClick={() => {
                                     handleDeleteKey(j);
                                   }}
@@ -632,7 +637,7 @@ export default function DatasetView({
                                   onClick={() => {
                                     handleNewKey(j);
                                   }}
-                                  tooltip="Add property after"
+                                  tooltip={t`Add property after`}
                                 />
                               </>
                             ) : null}
@@ -678,7 +683,7 @@ export default function DatasetView({
                             : "text-muted-foreground"
                         )}
                         readOnly={readOnly}
-                        placeholder="Property description"
+                        placeholder={t`Property description`}
                         value={datasetKeyDescriptions[j] || ""}
                         onChange={(e) => {
                           handleKeyDescriptionChange(j, e.target.value);
@@ -696,19 +701,27 @@ export default function DatasetView({
           {viewType == "block" ? (
             <p className="muted-foreground text-sm">
               <strong>
-                Input data for test-running your app using the 'RUN' button.
+                <Trans>
+                  Input data for test-running your app using the 'RUN' button.
+                </Trans>
               </strong>
               <br />
-              Running this app from the API or an agent will use the input data
-              provided at runtime.
+              <Trans>
+                Running this app from the API or an agent will use the input
+                data provided at runtime.
+              </Trans>
             </p>
           ) : (
             <>
-              <Label>Data</Label>
+              <Label>
+                <Trans>Data</Trans>
+              </Label>
               {!readOnly ? (
                 <p className="mt-2 text-sm text-foreground">
-                  Add and edit your dataset entries below. You can insert or
-                  remove entries using buttons on the right.
+                  <Trans>
+                    Add and edit your dataset entries below. You can insert or
+                    remove entries using buttons on the right.
+                  </Trans>
                 </p>
               ) : null}
             </>
@@ -793,6 +806,7 @@ export default function DatasetView({
                       <div className="flex items-center justify-end gap-1 p-1 text-xs">
                         {datasetData.length > 1 ? (
                           <Button
+                            tooltip={t`Delete entry`}
                             icon={XCircle}
                             size="icon"
                             variant="ghost"
@@ -802,6 +816,7 @@ export default function DatasetView({
                           />
                         ) : null}
                         <Button
+                          tooltip={t`Add entry after`}
                           icon={PlusCircle}
                           size="icon"
                           variant="ghost"
@@ -824,7 +839,7 @@ export default function DatasetView({
                       handleNewEntry(datasetData.length - 1);
                     }}
                     icon={Plus}
-                    label="New Entry"
+                    label={t`New entry`}
                   />
                 ) : null}
                 <div className="flex-1"></div>
@@ -832,13 +847,11 @@ export default function DatasetView({
                   <Button
                     variant="ghost"
                     onClick={() => {
-                      const dataStr =
-                        "data:text/jsonl;charset=utf-8," +
-                        encodeURIComponent(
-                          exportDataset()
-                            .map((d) => JSON.stringify(d))
-                            .join("\n")
-                        );
+                      const dataStr = `data:text/jsonl;charset=utf-8,${encodeURIComponent(
+                        exportDataset()
+                          .map((d) => JSON.stringify(d))
+                          .join("\n")
+                      )}`;
                       const downloadAnchorNode = document.createElement("a");
                       downloadAnchorNode.setAttribute("href", dataStr);
                       downloadAnchorNode.setAttribute(
@@ -850,7 +863,7 @@ export default function DatasetView({
                       downloadAnchorNode.remove();
                     }}
                     icon={Download01}
-                    label="Download"
+                    label={t({ message: "Download", context: "action" })}
                   />
                 </div>
                 <div className="ml-2 flex-initial">

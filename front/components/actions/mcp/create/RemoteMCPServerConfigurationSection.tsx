@@ -1,7 +1,10 @@
 import type { CreateMCPServerDialogFormValues } from "@app/components/actions/mcp/forms/types";
 import type { DefaultRemoteMCPServerConfig } from "@app/lib/actions/mcp_internal_actions/remote_servers";
 import type { AuthorizationInfo } from "@app/lib/actions/mcp_metadata_extraction";
-import { finalizeUriForProvider } from "@app/lib/api/oauth/utils";
+import { useOAuthRedirectUri } from "@app/lib/swr/oauth";
+import type { MessageDescriptor } from "@lingui/core";
+import { msg } from "@lingui/core/macro";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Button,
   DropdownMenu,
@@ -17,47 +20,71 @@ import {
 } from "@uday-tt/sparkle";
 import { useController, useFormContext } from "react-hook-form";
 
+type Translate = (descriptor: MessageDescriptor) => string;
+
+function getBearerAuthMethodLabel(
+  t: Translate,
+  defaultServerConfig?: DefaultRemoteMCPServerConfig
+): string {
+  if (defaultServerConfig?.authMethod === "bearer") {
+    const serverName = defaultServerConfig.name;
+    return t(msg`${serverName} API key`);
+  }
+  return t(msg`Bearer token`);
+}
+
 function getAuthMethodLabel(
   authMethod: CreateMCPServerDialogFormValues["authMethod"],
+  t: Translate,
   defaultServerConfig?: DefaultRemoteMCPServerConfig
 ): string {
   switch (authMethod) {
     case "oauth-dynamic":
-      return "Automatic";
+      return t(msg`Automatic`);
     case "bearer":
-      if (defaultServerConfig?.authMethod === "bearer") {
-        return `${defaultServerConfig.name} API Key`;
-      }
-      return "Bearer token";
+      return getBearerAuthMethodLabel(t, defaultServerConfig);
     case "oauth-static":
-      return "Static OAuth";
+      return t(msg`Static OAuth`);
   }
 }
 
 function getBearerPlaceholder(
   authMethod: CreateMCPServerDialogFormValues["authMethod"],
+  t: Translate,
   defaultServerConfig?: DefaultRemoteMCPServerConfig
 ): string {
   if (defaultServerConfig?.authMethod === "bearer") {
-    return `Paste your ${defaultServerConfig.name} API key here`;
+    const serverName = defaultServerConfig.name;
+    return t(msg`Paste your ${serverName} API key here`);
   }
   if (authMethod === "bearer") {
-    return "Paste the Bearer Token here";
+    return t(msg`Paste the bearer token here`);
   }
   return "";
 }
 
 interface RemoteMCPServerConfigurationSectionProps {
+  workspaceId: string;
+  isOpen: boolean;
   defaultServerConfig?: DefaultRemoteMCPServerConfig;
   // Callback to update authorization state in the parent dialog.
   // Authorization is workflow state (useState), not form state.
   onAuthorizationChange: (authorization: AuthorizationInfo | null) => void;
 }
 
+/**
+ * @cc [owner:flvndvd,label:product] server-callback-instructions
+ * All remote Static OAuth setup forms MUST display the server-advertised
+ * callback. While loading or on failure, they MUST NOT substitute a URL
+ * computed from browser configuration.
+ */
 export function RemoteMCPServerConfigurationSection({
+  workspaceId,
+  isOpen,
   defaultServerConfig,
   onAuthorizationChange,
 }: RemoteMCPServerConfigurationSectionProps) {
+  const { t } = useLingui();
   const {
     register,
     formState: { errors },
@@ -72,7 +99,26 @@ export function RemoteMCPServerConfigurationSection({
 
   const authMethod = authMethodField.value;
 
-  const authMethodLabel = getAuthMethodLabel(authMethod, defaultServerConfig);
+  const isStaticOAuth =
+    authMethod === "oauth-static" ||
+    defaultServerConfig?.authMethod === "oauth-static";
+  const {
+    redirectUri,
+    isOAuthRedirectUriLoading,
+    isOAuthRedirectUriError,
+    mutateOAuthRedirectUri,
+  } = useOAuthRedirectUri({
+    workspaceId,
+    provider: "mcp_static",
+    disabled: !isOpen || !isStaticOAuth,
+  });
+
+  const authMethodLabel = getAuthMethodLabel(
+    authMethod,
+    t,
+    defaultServerConfig
+  );
+  const presetName = defaultServerConfig?.name;
 
   return (
     <>
@@ -89,7 +135,7 @@ export function RemoteMCPServerConfigurationSection({
                   rel="noopener noreferrer"
                   className="text-primary hover:underline"
                 >
-                  See {defaultServerConfig.name} documentation.
+                  <Trans>See {presetName} documentation.</Trans>
                 </a>
               </>
             )}
@@ -102,9 +148,11 @@ export function RemoteMCPServerConfigurationSection({
         </div>
       )}
 
-      {!defaultServerConfig?.url && (
+      {!defaultServerConfig?.url && !defaultServerConfig?.hostDerivedOAuth && (
         <div className="space-y-2">
-          <Label htmlFor="url">URL</Label>
+          <Label htmlFor="url">
+            <Trans>URL</Trans>
+          </Label>
           <div className="flex space-x-2">
             <div className="flex-grow">
               <Input
@@ -125,7 +173,9 @@ export function RemoteMCPServerConfigurationSection({
         <div className="space-y-2">
           <div className="flex items-center justify-between">
             <div className="flex items-center space-x-2">
-              <Label>Authentication</Label>
+              <Label>
+                <Trans>Authentication</Trans>
+              </Label>
               <Tooltip
                 trigger={
                   <Icon
@@ -134,7 +184,7 @@ export function RemoteMCPServerConfigurationSection({
                     className="text-muted-foreground"
                   />
                 }
-                label="Choose how to authenticate to the MCP server: Automatic discovery, Bearer token, or Static OAuth credentials."
+                label={t`Choose how to authenticate to the MCP server: Automatic discovery, Bearer token, or Static OAuth credentials.`}
               />
             </div>
             <DropdownMenu>
@@ -146,7 +196,7 @@ export function RemoteMCPServerConfigurationSection({
                   {!defaultServerConfig && (
                     <DropdownMenuRadioItem
                       value="oauth-dynamic"
-                      label="Automatic"
+                      label={t`Automatic`}
                       onClick={() => {
                         authMethodField.onChange("oauth-dynamic");
                         onAuthorizationChange(null);
@@ -157,11 +207,7 @@ export function RemoteMCPServerConfigurationSection({
                     defaultServerConfig?.authMethod === "bearer") && (
                     <DropdownMenuRadioItem
                       value="bearer"
-                      label={
-                        defaultServerConfig?.authMethod === "bearer"
-                          ? `${defaultServerConfig.name} API Key`
-                          : "Bearer token"
-                      }
+                      label={getBearerAuthMethodLabel(t, defaultServerConfig)}
                       onClick={() => {
                         authMethodField.onChange("bearer");
                         onAuthorizationChange(null);
@@ -171,7 +217,7 @@ export function RemoteMCPServerConfigurationSection({
                   {!defaultServerConfig && (
                     <DropdownMenuRadioItem
                       value="oauth-static"
-                      label="Static OAuth"
+                      label={t`Static OAuth`}
                       onClick={() => {
                         authMethodField.onChange("oauth-static");
                         onAuthorizationChange({
@@ -191,10 +237,12 @@ export function RemoteMCPServerConfigurationSection({
           {(authMethod === "oauth-dynamic" ||
             defaultServerConfig?.authMethod === "oauth-dynamic") && (
             <div className="text-xs text-muted-foreground">
-              Uday will automatically discover if OAuth authentication is
-              required. If OAuth is not needed, the server will be accessed
-              without authentication. Otherwise, Uday will try to use dynamic
-              client registration to get the OAuth credentials.
+              <Trans>
+                Uday will automatically discover if OAuth authentication is
+                required. If OAuth is not needed, the server will be accessed
+                without authentication. Otherwise, Uday will try to use dynamic
+                client registration to get the OAuth credentials.
+              </Trans>
             </div>
           )}
           {(authMethod === "bearer" ||
@@ -204,6 +252,7 @@ export function RemoteMCPServerConfigurationSection({
                 id="sharedSecret"
                 placeholder={getBearerPlaceholder(
                   authMethod,
+                  t,
                   defaultServerConfig
                 )}
                 disabled={authMethod !== "bearer"}
@@ -213,11 +262,33 @@ export function RemoteMCPServerConfigurationSection({
               />
             </div>
           )}
-          {!defaultServerConfig && authMethod === "oauth-static" && (
-            <div className="text-xs text-muted-foreground">
-              The redirect URI to allow is{" "}
-              <strong>{finalizeUriForProvider("mcp_static")}</strong>
+        </div>
+      )}
+      {isOpen && isStaticOAuth && (
+        <div className="text-xs text-muted-foreground">
+          {isOAuthRedirectUriError ? (
+            <div role="alert" className="flex items-center gap-2">
+              <Trans>Could not load the redirect URI.</Trans>
+              <Button
+                variant="ghost"
+                size="xs"
+                label={t`Retry`}
+                onClick={() =>
+                  void mutateOAuthRedirectUri(undefined, {
+                    throwOnError: false,
+                  })
+                }
+              />
             </div>
+          ) : isOAuthRedirectUriLoading || !redirectUri ? (
+            <span role="status">
+              <Trans>Loading redirect URI…</Trans>
+            </span>
+          ) : (
+            <Trans>
+              In your OAuth app, allow this redirect URI:{" "}
+              <strong className="break-all">{redirectUri}</strong>
+            </Trans>
           )}
         </div>
       )}

@@ -8,18 +8,25 @@ import type {
   ContentNodeEntry,
   FileEntry,
   FileExplorerMenuAction,
+  FileExplorerViewMode,
   FileSystemTreeNode,
+  FramePackageEntry,
 } from "@app/components/file_explorer/types";
 import {
   getCategoryFromContentType,
   getFileExplorerSearchResultTitle,
   getSingularFileCategoryLabelForContentType,
-  isFilePreviewableContentType,
 } from "@app/components/file_explorer/utils";
 import { cn } from "@app/components/poke/shadcn/lib/utils";
 import { getConnectorProviderLogoWithFallback } from "@app/lib/connector_providers_ui";
 import { getFileTypeIcon } from "@app/lib/file_icon_utils";
+import { getActiveLocale } from "@app/lib/i18n/active_locale";
+import { formatTimeDistance } from "@app/lib/i18n/format";
 import type { FileSystemFileEntry } from "@app/types/api/file_system/types";
+import { isFilePreviewableContentType } from "@app/types/file_preview";
+import type { MessageDescriptor } from "@lingui/core";
+import { plural } from "@lingui/core/macro";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Button,
   CloudArrowLeftRight,
@@ -35,13 +42,12 @@ import {
   Spinner,
   Tooltip,
 } from "@uday-tt/sparkle";
-import { intlFormatDistance } from "date-fns";
 import type React from "react";
 import { useState } from "react";
 
-export type ViewMode = "grid" | "list";
+export type ViewMode = FileExplorerViewMode;
 
-export type FileExplorerItemProps = {
+type FileExplorerItemProps = {
   /** Merged onto the interactive surface (e.g. grab cursor while dragging). */
   containerClassName?: string;
   downloadOnOpen?: boolean;
@@ -61,6 +67,7 @@ export type FileExplorerItemProps = {
 
 // TODO(2026-04-27 FILE SYSTEM): Candidate for Sparkle once the GCS file explorer pattern stabilises.
 export function FileExplorerItem(props: FileExplorerItemProps) {
+  const { t } = useLingui();
   const {
     containerClassName,
     downloadOnOpen = false,
@@ -135,6 +142,7 @@ export function FileExplorerItem(props: FileExplorerItemProps) {
     >
       <DropdownMenuTrigger asChild>
         <Button
+          aria-label={t`More options`}
           variant="ghost"
           size="xs"
           icon={DotsHorizontal}
@@ -144,7 +152,7 @@ export function FileExplorerItem(props: FileExplorerItemProps) {
       <DropdownMenuContent align="end">
         {onDownload && (
           <DropdownMenuItem
-            label={isDownloading ? "Downloading…" : "Download"}
+            label={isDownloading ? t`Downloading…` : t`Download`}
             icon={Download01}
             disabled={isDownloading}
             onClick={handleDownload}
@@ -235,15 +243,20 @@ export function FileExplorerItem(props: FileExplorerItemProps) {
 
 function getFileSubtitle(
   entry: FileSystemFileEntry,
-  viewMode: ViewMode
+  viewMode: ViewMode,
+  t: (descriptor: MessageDescriptor) => string
 ): string {
   const typeLabel = getSingularFileCategoryLabelForContentType(
-    entry.contentType
+    entry.contentType,
+    t
   );
   const timeLabel = entry.lastModifiedMs
-    ? intlFormatDistance(entry.lastModifiedMs, Date.now(), {
-        style: viewMode === "list" ? "long" : "narrow",
-      })
+    ? formatTimeDistance(
+        entry.lastModifiedMs,
+        Date.now(),
+        { style: viewMode === "list" ? "long" : "narrow" },
+        getActiveLocale()
+      )
     : null;
   return [typeLabel, timeLabel].filter(Boolean).join(" - ");
 }
@@ -282,9 +295,10 @@ function FileExplorerDropTargetWrapper({
   );
 }
 
-export interface FileExplorerFolderCardProps {
+interface FileExplorerFolderCardProps {
   node: FileSystemTreeNode;
   viewMode: ViewMode;
+  onDownload: () => Promise<void>;
   onNavigate: (node: FileSystemTreeNode) => void;
   onMoveFileDrop?: (scopedFilePath: string, parentRelativePath: string) => void;
   extraMenuItems?: FileExplorerMenuAction[];
@@ -293,17 +307,17 @@ export interface FileExplorerFolderCardProps {
 export function FileExplorerFolderCard({
   node,
   viewMode,
+  onDownload,
   onNavigate,
   onMoveFileDrop,
   extraMenuItems,
 }: FileExplorerFolderCardProps) {
+  const { t } = useLingui();
   const childCount = node.children.length;
   const subtitle =
     childCount === 0
-      ? "Empty"
-      : childCount === 1
-        ? "1 item"
-        : `${childCount} items`;
+      ? t({ message: "Empty", context: "folder with no items" })
+      : t`${plural(childCount, { one: "# item", other: "# items" })}`;
 
   return (
     <FileExplorerDropTargetWrapper
@@ -320,6 +334,7 @@ export function FileExplorerFolderCard({
           titleClassName="font-semibold"
           subtitle={subtitle}
           surfaceClassName={surfaceClassName}
+          onDownload={onDownload}
           onOpen={() => onNavigate(node)}
           extraMenuItems={extraMenuItems}
         />
@@ -328,7 +343,7 @@ export function FileExplorerFolderCard({
   );
 }
 
-export interface FileExplorerFileCardProps {
+interface FileExplorerFileCardProps {
   draggable?: boolean;
   entry: FileEntry;
   /** When set, title shows path relative to this folder (search mode). */
@@ -385,7 +400,8 @@ export function FileExplorerFileCard({
   onDownload,
   extraMenuItems,
 }: FileExplorerFileCardProps) {
-  const subtitle = getFileSubtitle(entry, viewMode);
+  const { t } = useLingui();
+  const subtitle = getFileSubtitle(entry, viewMode, t);
   const downloadOnOpen = !isFilePreviewableContentType(entry.contentType);
   const title =
     searchFolderPath !== undefined
@@ -445,7 +461,45 @@ export function FileExplorerFileCard({
   );
 }
 
-export interface ContentNodeCardProps {
+interface FileExplorerFramePackageCardProps {
+  entry: FramePackageEntry;
+  /** When set, title shows path relative to this folder (search mode). */
+  searchFolderPath?: string;
+  viewMode: ViewMode;
+  onDownload: () => Promise<void>;
+  onOpen: (entry: FramePackageEntry) => void;
+  extraMenuItems?: FileExplorerMenuAction[];
+}
+
+export function FileExplorerFramePackageCard({
+  entry,
+  searchFolderPath,
+  viewMode,
+  onDownload,
+  onOpen,
+  extraMenuItems,
+}: FileExplorerFramePackageCardProps) {
+  const { t } = useLingui();
+  const title =
+    searchFolderPath !== undefined
+      ? getFileExplorerSearchResultTitle(entry, searchFolderPath)
+      : entry.fileName;
+
+  return (
+    <FileExplorerItem
+      kind="icon"
+      visual={getFileTypeIcon(entry.contentType, entry.fileName)}
+      viewMode={viewMode}
+      title={title}
+      subtitle={t`Frame`}
+      onDownload={onDownload}
+      onOpen={() => onOpen(entry)}
+      extraMenuItems={extraMenuItems}
+    />
+  );
+}
+
+interface ContentNodeCardProps {
   entry: ContentNodeEntry;
   viewMode: ViewMode;
   onOpen: (entry: ContentNodeEntry) => void;
@@ -458,6 +512,7 @@ export function ContentNodeCard({
   onOpen,
   extraMenuItems,
 }: ContentNodeCardProps) {
+  const { t } = useLingui();
   const ProviderIcon = getConnectorProviderLogoWithFallback({
     provider: entry.connectorProvider,
     fallback: CloudArrowLeftRight,
@@ -469,7 +524,7 @@ export function ContentNodeCard({
       visual={ProviderIcon}
       viewMode={viewMode}
       title={entry.fileName}
-      subtitle="Knowledge"
+      subtitle={t`Knowledge`}
       onOpen={() => onOpen(entry)}
       extraMenuItems={extraMenuItems}
     />
@@ -481,7 +536,7 @@ export function FileExplorerEmptyState() {
     <div className="flex flex-1 flex-col items-center justify-center gap-3">
       <Icon visual={FolderOpen} size="lg" className="text-muted-foreground" />
       <p className="copy-base text-center text-muted-foreground">
-        Nothing to see here
+        <Trans>Nothing to see here</Trans>
       </p>
     </div>
   );

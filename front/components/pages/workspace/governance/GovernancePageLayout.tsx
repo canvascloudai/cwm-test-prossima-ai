@@ -1,4 +1,6 @@
-import { Page, Toggle01Left } from "@uday-tt/sparkle";
+import { AdminPageContainer } from "@app/components/layouts/AdminPageContainer";
+import { useLingui } from "@lingui/react/macro";
+import { Page } from "@uday-tt/sparkle";
 import type { ReactNode } from "react";
 
 interface GovernancePageLayoutProps {
@@ -6,14 +8,17 @@ interface GovernancePageLayoutProps {
 }
 
 export function GovernancePageLayout({ children }: GovernancePageLayoutProps) {
+  const { t } = useLingui();
+
   return (
-    <div className="flex flex-col gap-6">
-      <Page.Header
-        title="Workspace & Governance"
-        description="Manage what members can do in your workspace."
-        icon={Toggle01Left}
-      />
-      {children}
-    </div>
+    <AdminPageContainer>
+      <div className="flex flex-col gap-6">
+        <Page.Header
+          title={t`Governance`}
+          description={t`Manage what members can do in your workspace`}
+        />
+        {children}
+      </div>
+    </AdminPageContainer>
   );
 }

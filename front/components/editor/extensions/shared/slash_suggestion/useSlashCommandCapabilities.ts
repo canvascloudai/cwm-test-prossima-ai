@@ -1,3 +1,4 @@
+import { MAX_RENDERED_CAPABILITY_ITEMS } from "@app/components/editor/extensions/shared/SlashCommandCapabilitiesItems";
 import {
   getMcpServerViewDisplayName,
   isToolWithKnowledge,
@@ -7,12 +8,13 @@ import type { MCPServerViewType } from "@app/lib/api/mcp";
 import { CAPABILITIES_SWR_OPTIONS } from "@app/lib/swr/capabilities";
 import {
   useJITMCPServerViewsFromSpaces,
-  useMCPServerViewsFromSpaces,
+  useMCPServerViewsFromMemberSpaces,
 } from "@app/lib/swr/mcp_servers";
-import { useSkills } from "@app/lib/swr/skill_configurations";
+import { useSearchSkills } from "@app/lib/swr/skill_configurations";
 import { useSpaces } from "@app/lib/swr/spaces";
 import type { LightWorkspaceType } from "@app/types/user";
-import { type RefObject, useMemo } from "react";
+import { useLingui } from "@lingui/react/macro";
+import { useMemo } from "react";
 
 import { buildCapabilitySlashCommandItems } from "./buildSlashCommandItems";
 
@@ -58,55 +60,88 @@ function getSkillBuilderSlashCommandTools({
 }
 
 export function useInputBarSlashCommandCapabilities({
+  disabled = false,
   excludeSkillId,
   owner,
   query,
-  selectedMCPServerViewIdsRef,
 }: {
+  // When true nothing is fetched and no capability is returned (a menu without capabilities).
+  disabled?: boolean;
   excludeSkillId?: string | null;
   owner: LightWorkspaceType;
   query: string;
-  selectedMCPServerViewIdsRef?: RefObject<Set<string>>;
 }) {
+  const { t } = useLingui();
   const { spaces: globalSpaces, isSpacesLoading } = useSpaces({
     workspaceId: owner.sId,
     kinds: ["global"],
+    disabled,
     swrOptions: CAPABILITIES_SWR_OPTIONS,
   });
-  const { skills, isSkillsLoading } = useSkills({
+  const { skills, resolvedSearchTerm, isSkillsError, isSkillsLoading } =
+    useSearchSkills({
+      owner,
+      searchTerm: query,
+      selectionMode: "favorites_or_all",
+      excludeSkillId,
+      limit: MAX_RENDERED_CAPABILITY_ITEMS,
+      disabled,
+    });
+  const { skills: favoriteSkills } = useSearchSkills({
     owner,
-    status: "active",
-    swrOptions: CAPABILITIES_SWR_OPTIONS,
+    searchTerm: "",
+    selectionMode: "favorites_only",
+    limit: MAX_RENDERED_CAPABILITY_ITEMS,
+    disabled,
   });
+  // Use the displayed skills' query so tools and skills update together.
+  const capabilityQuery = resolvedSearchTerm ?? "";
+  // Hold tools back until skills have loaded once, so skills are not pushed in above them.
+  const hasSkillsSettled = resolvedSearchTerm !== null || isSkillsError;
   // The JIT views endpoint only returns views whose tools can be enabled directly in a
   // conversation, no further filtering needed here.
   const { serverViews, isLoading: isServerViewsLoading } =
-    useJITMCPServerViewsFromSpaces(
-      owner,
-      globalSpaces,
-      CAPABILITIES_SWR_OPTIONS
-    );
+    useJITMCPServerViewsFromSpaces(owner, globalSpaces, {
+      ...CAPABILITIES_SWR_OPTIONS,
+      disabled,
+    });
 
   const capabilityItems = useMemo(
     () =>
-      buildCapabilitySlashCommandItems({
-        excludeSkillId,
-        query,
-        skills,
-        tools: serverViews,
-        toolFilter: (serverView) =>
-          !(selectedMCPServerViewIdsRef?.current ?? new Set()).has(
-            serverView.sId
-          ),
-      }),
-    [excludeSkillId, query, selectedMCPServerViewIdsRef, serverViews, skills]
+      disabled
+        ? []
+        : buildCapabilitySlashCommandItems({
+            excludeSkillId,
+            query: capabilityQuery,
+            useSearchRanking: true,
+            skills: skills.map((skill) => ({
+              ...skill,
+              isFavorite: favoriteSkills.some(
+                (favorite) => favorite.sId === skill.sId
+              ),
+            })),
+            t,
+            tools: hasSkillsSettled ? serverViews : [],
+          }),
+    [
+      capabilityQuery,
+      disabled,
+      excludeSkillId,
+      favoriteSkills,
+      hasSkillsSettled,
+      serverViews,
+      skills,
+      t,
+    ]
   );
 
   return {
     capabilityItems,
+    resolvedQuery: capabilityQuery,
     // Every workspace has at least one global skill and one tool, so stop loading
-    // as soon as either source returns a matching capability.
+    // as soon as a matching capability is shown (tools only show once skills have loaded).
     isLoading:
+      !disabled &&
       capabilityItems.length === 0 &&
       (isSkillsLoading || isSpacesLoading || isServerViewsLoading),
   };
@@ -121,16 +156,24 @@ export function useSkillBuilderSlashCommandCapabilities({
   owner: LightWorkspaceType;
   query: string;
 }) {
+  const { t } = useLingui();
   const { spaces, isSpacesLoading } = useSpaces({
     workspaceId: owner.sId,
     kinds: "all",
   });
-  const { skills, isSkillsLoading } = useSkills({
+  const { skills, resolvedSearchTerm, isSkillsLoading } = useSearchSkills({
     owner,
-    status: "active",
+    searchTerm: query,
+    selectionMode: "favorites_or_all",
+    excludeSkillId,
+    limit: MAX_RENDERED_CAPABILITY_ITEMS,
   });
+  // Use the displayed skills' query so tools and skills update together.
+  const capabilityQuery = resolvedSearchTerm ?? "";
   const { serverViews, isLoading: isServerViewsLoading } =
-    useMCPServerViewsFromSpaces(owner, spaces);
+    useMCPServerViewsFromMemberSpaces(owner, {
+      includeRestrictedToSkills: true,
+    });
 
   const tools = useMemo(
     () => getSkillBuilderSlashCommandTools({ serverViews, spaces }),
@@ -141,17 +184,21 @@ export function useSkillBuilderSlashCommandCapabilities({
     () =>
       buildCapabilitySlashCommandItems({
         excludeSkillId,
-        query,
+        query: capabilityQuery,
         skills,
+        t,
         tools,
+        useSearchRanking: true,
         toolFilter: (serverView) =>
           getMCPServerRequirements(serverView).noRequirement,
       }),
-    [excludeSkillId, query, skills, tools]
+    [capabilityQuery, excludeSkillId, skills, t, tools]
   );
 
   return {
     capabilityItems,
+    resolvedQuery: capabilityQuery,
+    // Spaces are needed to label tools available in several spaces.
     isLoading: isSkillsLoading || isSpacesLoading || isServerViewsLoading,
   };
 }

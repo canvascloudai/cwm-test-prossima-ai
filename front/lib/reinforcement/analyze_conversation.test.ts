@@ -4,7 +4,6 @@ import { describe, expect, it } from "vitest";
 
 function makeSkill(overrides: Partial<SkillType> = {}): SkillType {
   return {
-    id: 1,
     sId: "skl_abc123",
     createdAt: Date.now(),
     updatedAt: Date.now(),
@@ -25,6 +24,7 @@ function makeSkill(overrides: Partial<SkillType> = {}): SkillType {
     requestedSpaceIds: [],
     tools: [],
     fileAttachments: [],
+    canRead: true,
     canAdministrate: true,
     canWrite: true,
     isDefault: false,
@@ -42,6 +42,35 @@ describe("buildSkillAnalysisPrompt", () => {
     expect(userMessage).toContain('name="DataLookup"');
   });
 
+  it("includes availability and reinforcement as skill attributes", () => {
+    const skill = makeSkill({
+      availability: "users_and_agents",
+      reinforcement: "on",
+    });
+    const { userMessage } = buildSkillAnalysisPrompt("User: hello", [skill]);
+
+    expect(userMessage).toContain('availability="users_and_agents"');
+    expect(userMessage).toContain('reinforcement="on"');
+  });
+
+  it("includes user-facing description when present", () => {
+    const skill = makeSkill({
+      userFacingDescription: "Looks up customer records",
+    });
+    const { userMessage } = buildSkillAnalysisPrompt("User: hello", [skill]);
+
+    expect(userMessage).toContain(
+      "<userFacingDescription>Looks up customer records</userFacingDescription>"
+    );
+  });
+
+  it("omits user-facing description when empty", () => {
+    const skill = makeSkill({ userFacingDescription: "" });
+    const { userMessage } = buildSkillAnalysisPrompt("User: hello", [skill]);
+
+    expect(userMessage).not.toContain("<userFacingDescription>");
+  });
+
   it("includes description when present", () => {
     const skill = makeSkill({
       agentFacingDescription: "Searches internal databases",
@@ -54,7 +83,10 @@ describe("buildSkillAnalysisPrompt", () => {
   });
 
   it("omits description when empty", () => {
-    const skill = makeSkill({ agentFacingDescription: "" });
+    const skill = makeSkill({
+      agentFacingDescription: "",
+      userFacingDescription: "",
+    });
     const { userMessage } = buildSkillAnalysisPrompt("User: hello", [skill]);
 
     expect(userMessage).not.toContain("<agentFacingDescription>");

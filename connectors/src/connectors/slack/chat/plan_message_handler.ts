@@ -1,16 +1,17 @@
 import {
-  AWAITING_TOOL_APPROVAL_LABEL,
   getActionDetails,
   getActionDoneLabel,
   getActionRunningLabel,
   getActionSources,
+  getAwaitingToolApprovalLabel,
 } from "@connectors/connectors/slack/chat/action_utils";
 import {
   makePlanMessage,
   type TaskCardState,
-  // biome-ignore lint/suspicious/noImportCycles: ignored using `--suppress`
+  // oxlint-disable-next-line import/no-cycle -- ignored using `--suppress`
 } from "@connectors/connectors/slack/chat/blocks";
 import logger from "@connectors/logger/logger";
+import type { I18n } from "@lingui/core";
 import type { WebClient } from "@slack/web-api";
 import type {
   AgentActionPublicType,
@@ -24,6 +25,7 @@ const CHILD_STREAM_MAX_RECONNECT_ATTEMPTS = 10;
 const CHILD_STREAM_RECONNECT_DELAY_MS = 5_000;
 
 interface PlanMessageHandlerParams {
+  i18n: I18n;
   udayAPI: UdayAPI;
   slackClient: WebClient;
   slackChannelId: string;
@@ -34,6 +36,7 @@ interface PlanMessageHandlerParams {
 }
 
 export class PlanMessageHandler {
+  private readonly i18n: I18n;
   private readonly udayAPI: UdayAPI;
   private readonly slackClient: WebClient;
   private readonly slackChannelId: string;
@@ -47,6 +50,7 @@ export class PlanMessageHandler {
   private readonly childStreamControllers = new Map<string, AbortController>();
 
   constructor({
+    i18n,
     udayAPI,
     slackClient,
     slackChannelId,
@@ -55,6 +59,7 @@ export class PlanMessageHandler {
     assistantName,
     workspaceId,
   }: PlanMessageHandlerParams) {
+    this.i18n = i18n;
     this.udayAPI = udayAPI;
     this.slackClient = slackClient;
     this.slackChannelId = slackChannelId;
@@ -66,6 +71,7 @@ export class PlanMessageHandler {
 
   async upsertPlanMessage(title: string): Promise<void> {
     const payload = makePlanMessage({
+      i18n: this.i18n,
       planTitle: title,
       tasks: [...this.taskCards.values()],
       conversationUrl: this.conversationUrl,
@@ -115,7 +121,7 @@ export class PlanMessageHandler {
   setTaskAwaitingToolApproval(taskId: string = "default"): void {
     this.taskCards.set(taskId, {
       taskId,
-      title: AWAITING_TOOL_APPROVAL_LABEL,
+      title: getAwaitingToolApprovalLabel(this.i18n),
       status: "pending",
     });
   }
@@ -127,7 +133,7 @@ export class PlanMessageHandler {
     switch (event.type) {
       case "tool_params":
       case "tool_notification": {
-        const label = getActionRunningLabel(event.action);
+        const label = getActionRunningLabel(this.i18n, event.action);
         this.taskCards.set(taskId, {
           taskId,
           title: label,
@@ -138,7 +144,7 @@ export class PlanMessageHandler {
         return "continue";
       }
       case "agent_action_success": {
-        const label = getActionDoneLabel(event.action);
+        const label = getActionDoneLabel(this.i18n, event.action);
         this.taskCards.set(taskId, {
           taskId,
           title: label,
@@ -151,7 +157,7 @@ export class PlanMessageHandler {
       }
       case "tool_approve_execution": {
         this.setTaskAwaitingToolApproval(taskId);
-        await this.upsertPlanMessage(AWAITING_TOOL_APPROVAL_LABEL);
+        await this.upsertPlanMessage(getAwaitingToolApprovalLabel(this.i18n));
         return "continue";
       }
       case "agent_message_success":

@@ -6,7 +6,8 @@ import {
   PokeTableHead,
   PokeTableRow,
 } from "@app/components/poke/shadcn/ui/table";
-import { formatTimestampToFriendlyDate } from "@app/lib/utils";
+import { formatTimestampToFriendlyDate } from "@app/lib/client/friendly_date";
+import { isManageableGroupKind } from "@app/types/groups";
 import type { PokeSpaceType } from "@app/types/poke";
 
 interface ViewSpaceTableProps {
@@ -17,7 +18,7 @@ export function ViewSpaceViewTable({ space }: ViewSpaceTableProps) {
   return (
     <div className="flex flex-col space-y-8">
       <div className="flex justify-between gap-3">
-        <div className="border-material-200 my-4 flex flex-grow flex-col rounded-lg border p-4">
+        <div className="my-4 flex flex-grow flex-col rounded-lg border p-4">
           <div className="flex items-center justify-between gap-3">
             <h2 className="text-md flex-grow pb-4 font-bold">Overview</h2>
           </div>
@@ -54,20 +55,14 @@ export function ViewSpaceViewTable({ space }: ViewSpaceTableProps) {
                 </PokeTableCell>
               </PokeTableRow>
               <PokeTableRow>
-                <PokeTableHead>Management Mode</PokeTableHead>
-                <PokeTableCell>{space.managementMode}</PokeTableCell>
+                <PokeTableHead>Groups</PokeTableHead>
+                <PokeTableCell>
+                  {space.groups
+                    .filter((g) => isManageableGroupKind(g.kind))
+                    .map((g) => g.name)
+                    .join(", ") || "None"}
+                </PokeTableCell>
               </PokeTableRow>
-              {space.managementMode === "group" && (
-                <PokeTableRow>
-                  <PokeTableHead>Groups</PokeTableHead>
-                  <PokeTableCell>
-                    {space.groups
-                      .filter((g) => g.kind === "provisioned")
-                      .map((g) => g.name)
-                      .join(", ")}
-                  </PokeTableCell>
-                </PokeTableRow>
-              )}
               <PokeTableRow>
                 <PokeTableHead>Created At</PokeTableHead>
                 <PokeTableCell>

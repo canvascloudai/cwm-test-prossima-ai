@@ -3,7 +3,10 @@ import { AgentBuilderSpacesBlock } from "@app/components/agent_builder/AgentBuil
 import { AgentBuilderInstructionsBlock } from "@app/components/agent_builder/instructions/AgentBuilderInstructionsBlock";
 import { AgentBuilderSettingsBlock } from "@app/components/agent_builder/settings/AgentBuilderSettingsBlock";
 import { AgentBuilderCapabilitiesBlock } from "@app/components/agent_builder/skills/AgentBuilderCapabilitiesBlock";
+import { AgentBuilderSuggestedPromptsBlock } from "@app/components/agent_builder/suggested_prompts/AgentBuilderSuggestedPromptsBlock";
 import { AgentBuilderTriggersBlock } from "@app/components/agent_builder/triggers/AgentBuilderTriggersBlock";
+import { useDiscoveryHomepageOptIn } from "@app/hooks/useDiscoveryHomepageOptIn";
+import { useLingui } from "@lingui/react/macro";
 import type { ButtonProps } from "@uday-tt/sparkle";
 import {
   BarFooter,
@@ -13,8 +16,6 @@ import {
   XClose,
 } from "@uday-tt/sparkle";
 import type { ReactNode } from "react";
-// biome-ignore lint/correctness/noUnusedImports: ignored using `--suppress`
-import React from "react";
 
 interface AgentBuilderLeftPanelProps {
   title: string;
@@ -26,6 +27,7 @@ interface AgentBuilderLeftPanelProps {
   initialRequestedSpaceIds?: string[];
   isEditorGateVisible: boolean;
   isAddingSelfAsEditor: boolean;
+  isEditorsListUnavailable: boolean;
   onAddSelfAsEditor: () => void;
 }
 
@@ -39,9 +41,12 @@ export function AgentBuilderLeftPanel({
   initialRequestedSpaceIds,
   isEditorGateVisible,
   isAddingSelfAsEditor,
+  isEditorsListUnavailable,
   onAddSelfAsEditor,
 }: AgentBuilderLeftPanelProps) {
+  const { t } = useLingui();
   const { owner } = useAgentBuilderContext();
+  const { isDiscoveryHomepage } = useDiscoveryHomepageOptIn();
 
   const handleCancel = async () => {
     onCancel();
@@ -54,6 +59,7 @@ export function AgentBuilderLeftPanel({
         title={title}
         rightActions={
           <Button
+            tooltip={t`Close`}
             icon={XClose}
             onClick={handleCancel}
             variant="ghost"
@@ -67,6 +73,7 @@ export function AgentBuilderLeftPanel({
           <AgentBuilderInstructionsBlock
             agentConfigurationId={agentConfigurationId}
           />
+          {isDiscoveryHomepage && <AgentBuilderSuggestedPromptsBlock />}
           <AgentBuilderSpacesBlock
             initialRequestedSpaceIds={initialRequestedSpaceIds}
           />
@@ -80,8 +87,10 @@ export function AgentBuilderLeftPanel({
           />
           <AgentBuilderSettingsBlock
             agentConfigurationId={agentConfigurationId}
+            initialRequestedSpaceIds={initialRequestedSpaceIds}
             isEditorGateVisible={isEditorGateVisible}
             isAddingSelfAsEditor={isAddingSelfAsEditor}
+            isEditorsListUnavailable={isEditorsListUnavailable}
             onAddSelfAsEditor={onAddSelfAsEditor}
           />
         </div>
@@ -92,7 +101,7 @@ export function AgentBuilderLeftPanel({
         leftActions={
           <Button
             variant="outline"
-            label="Cancel"
+            label={t`Cancel`}
             onClick={handleCancel}
             type="button"
           />

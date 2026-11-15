@@ -1,3 +1,5 @@
+import { BigQueryCastKnownErrorsInterceptor } from "@connectors/connectors/bigquery/temporal/cast_known_errors";
+import { WithRetriesError } from "@connectors/types";
 import { Context, type Info } from "@temporalio/activity";
 import {
   noopMetricMeter,
@@ -8,6 +10,7 @@ import type {
   ActivityInboundCallsInterceptor,
   Next,
 } from "@temporalio/worker";
+import { AxiosError, AxiosHeaders } from "axios";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
@@ -49,7 +52,12 @@ vi.mock("@connectors/resources/connector_resource", () => ({
 
 import logger from "@connectors/logger/logger";
 
-import { RemoteDatabaseConnectionNotReadonlyError } from "./error";
+import {
+  ExternalOAuthTokenError,
+  RemoteDatabaseConnectionNotReadonlyError,
+  ThirdPartyConfigurationError,
+  UdayConnectorWorkflowError,
+} from "./error";
 import { ActivityInboundLogInterceptor } from "./temporal_monitoring";
 
 const temporalLogger = {
@@ -61,7 +69,7 @@ const temporalLogger = {
   warn: vi.fn(),
 } satisfies TemporalLogger;
 
-function makeActivityContext() {
+function makeActivityContext(workflowType = "snowflakeSyncWorkflow") {
   const info = {
     activityId: "activity-id",
     activityNamespace: "default",
@@ -81,7 +89,7 @@ function makeActivityContext() {
       workflowId: "workflow-id",
     },
     workflowNamespace: "default",
-    workflowType: "snowflakeSyncWorkflow",
+    workflowType,
   } satisfies Info;
 
   return new Context(
@@ -111,6 +119,37 @@ describe("ActivityInboundLogInterceptor", () => {
     });
   });
 
+  it("marks Google Drive OAuth failures and pauses the connector", async () => {
+    mocks.fetchById.mockResolvedValue({
+      dataSourceId: "data-source-id",
+      id: 42,
+      type: "google_drive",
+      workspaceId: "workspace-id",
+    });
+    const interceptor = new ActivityInboundLogInterceptor(
+      makeActivityContext("googleDriveIncrementalSyncV2"),
+      logger,
+      "google_drive"
+    );
+    const error = new ExternalOAuthTokenError(
+      new Error("admin_policy_enforced")
+    );
+    const input = {
+      args: [],
+      headers: {},
+    } satisfies ActivityExecuteInput;
+    const next = vi.fn(async () => {
+      throw error;
+    }) satisfies Next<ActivityInboundCallsInterceptor, "execute">;
+
+    await expect(interceptor.execute(input, next)).rejects.toBe(error);
+
+    expect(mocks.syncFailed).toHaveBeenCalledWith(42, "oauth_token_revoked");
+    expect(mocks.pauseAndStop).toHaveBeenCalledWith({
+      reason: "Stopped on ExternalOAuthTokenError",
+    });
+  });
+
   it("marks Snowflake read-only failures and pauses the connector", async () => {
     const interceptor = new ActivityInboundLogInterceptor(
       makeActivityContext(),
@@ -136,6 +175,221 @@ describe("ActivityInboundLogInterceptor", () => {
     );
     expect(mocks.pauseAndStop).toHaveBeenCalledWith({
       reason: "Stopped on RemoteDatabaseConnectionNotReadonlyError",
+    });
+  });
+
+  it("pauses the connector when the workspace plan does not allow API access", async () => {
+    const interceptor = new ActivityInboundLogInterceptor(
+      makeActivityContext(),
+      logger,
+      "snowflake"
+    );
+    const error = new Error(
+      `Error uploading to uday: ${JSON.stringify({
+        error: {
+          type: "workspace_can_use_product_required_error",
+          message:
+            "Your current plan does not allow API access. Please upgrade your plan.",
+        },
+      })}`
+    );
+    const input = {
+      args: [],
+      headers: {},
+    } satisfies ActivityExecuteInput;
+    const next = vi.fn(async () => {
+      throw error;
+    }) satisfies Next<ActivityInboundCallsInterceptor, "execute">;
+
+    await expect(interceptor.execute(input, next)).rejects.toBe(error);
+
+    expect(mocks.syncFailed).toHaveBeenCalledWith(
+      42,
+      "workspace_plan_no_api_access"
+    );
+    expect(mocks.pauseAndStop).toHaveBeenCalledWith({
+      reason: "Stopped on workspace_can_use_product_required_error",
+    });
+  });
+
+  it("pauses the connector when the workspace was relocated", async () => {
+    const interceptor = new ActivityInboundLogInterceptor(
+      makeActivityContext(),
+      logger,
+      "webcrawler"
+    );
+    const error = new Error(
+      `Function failed after 3 attempts:\nAttempt 1: Error: ${JSON.stringify({
+        type: "workspace_not_found",
+        message: "The workspace was not found. [relocation-done]",
+      })}`
+    );
+    const input = {
+      args: [],
+      headers: {},
+    } satisfies ActivityExecuteInput;
+    const next = vi.fn(async () => {
+      throw error;
+    }) satisfies Next<ActivityInboundCallsInterceptor, "execute">;
+
+    await expect(interceptor.execute(input, next)).rejects.toBe(error);
+
+    expect(mocks.syncFailed).toHaveBeenCalledWith(42, "workspace_relocated");
+    expect(mocks.pauseAndStop).toHaveBeenCalledWith({
+      reason: "Stopped on workspace_not_found [relocation-done]",
+    });
+  });
+
+  describe("relocated workspace error shapes", () => {
+    const relocatedApiError = {
+      type: "workspace_not_found",
+      message: "The workspace was not found. [relocation-done]",
+    };
+    const relocatedAxiosError = new AxiosError(
+      "Request failed with status code 404",
+      "ERR_BAD_REQUEST",
+      undefined,
+      undefined,
+      {
+        data: { error: relocatedApiError },
+        status: 404,
+        statusText: "Not Found",
+        headers: {},
+        config: { headers: new AxiosHeaders() },
+      }
+    );
+
+    it.each([
+      ["a raw API error object", relocatedApiError],
+      [
+        "an axios 404 wrapped by WithRetriesError",
+        new WithRetriesError(
+          [{ attempt: 1, error: relocatedAxiosError, additionalContext: {} }],
+          1,
+          0
+        ),
+      ],
+      [
+        "an Error cause",
+        new UdayConnectorWorkflowError(
+          "Error tokenizing text",
+          "transient_upstream_activity_error",
+          relocatedApiError
+        ),
+      ],
+    ])("pauses the connector on %s", async (_label, error) => {
+      const interceptor = new ActivityInboundLogInterceptor(
+        makeActivityContext(),
+        logger,
+        "webcrawler"
+      );
+      const input = {
+        args: [],
+        headers: {},
+      } satisfies ActivityExecuteInput;
+      const next = vi.fn(async () => {
+        throw error;
+      }) satisfies Next<ActivityInboundCallsInterceptor, "execute">;
+
+      await expect(interceptor.execute(input, next)).rejects.toBe(error);
+
+      expect(mocks.syncFailed).toHaveBeenCalledWith(42, "workspace_relocated");
+      expect(mocks.pauseAndStop).toHaveBeenCalledWith({
+        reason: "Stopped on workspace_not_found [relocation-done]",
+      });
+    });
+
+    it("does not pause on a plain workspace_not_found", async () => {
+      const interceptor = new ActivityInboundLogInterceptor(
+        makeActivityContext(),
+        logger,
+        "webcrawler"
+      );
+      const error = {
+        type: "workspace_not_found",
+        message: "The workspace was not found.",
+      };
+      const input = {
+        args: [],
+        headers: {},
+      } satisfies ActivityExecuteInput;
+      const next = vi.fn(async () => {
+        throw error;
+      }) satisfies Next<ActivityInboundCallsInterceptor, "execute">;
+
+      await expect(interceptor.execute(input, next)).rejects.toBe(error);
+
+      expect(mocks.pauseAndStop).not.toHaveBeenCalled();
+    });
+  });
+
+  it("pauses BigQuery when its activity encounters a policy violation", async () => {
+    mocks.fetchById.mockResolvedValue({
+      dataSourceId: "data-source-id",
+      id: 42,
+      type: "bigquery",
+      workspaceId: "workspace-id",
+    });
+    const interceptor = new ActivityInboundLogInterceptor(
+      makeActivityContext("bigquerySyncWorkflow"),
+      logger,
+      "bigquery"
+    );
+    const error = Object.assign(
+      new Error(
+        "VPC Service Controls: Request is prohibited by organization's policy."
+      ),
+      { code: 403, errors: [{ reason: "policyViolation" }] }
+    );
+    const input = {
+      args: [],
+      headers: {},
+    } satisfies ActivityExecuteInput;
+    const activity = vi.fn(async () => {
+      throw error;
+    }) satisfies Next<ActivityInboundCallsInterceptor, "execute">;
+    const next = vi.fn((activityInput: ActivityExecuteInput) =>
+      new BigQueryCastKnownErrorsInterceptor().execute(activityInput, activity)
+    ) satisfies Next<ActivityInboundCallsInterceptor, "execute">;
+
+    await expect(interceptor.execute(input, next)).rejects.toThrow(
+      ThirdPartyConfigurationError
+    );
+
+    expect(mocks.syncFailed).toHaveBeenCalledWith(
+      42,
+      "third_party_internal_error"
+    );
+    expect(mocks.pauseAndStop).toHaveBeenCalledWith({
+      reason: "Stopped on ThirdPartyConfigurationError",
+    });
+  });
+
+  it("marks third-party configuration failures and pauses the connector", async () => {
+    const interceptor = new ActivityInboundLogInterceptor(
+      makeActivityContext(),
+      logger,
+      "snowflake"
+    );
+    const error = new ThirdPartyConfigurationError(
+      new Error("Provider configuration requires user action")
+    );
+    const input = {
+      args: [],
+      headers: {},
+    } satisfies ActivityExecuteInput;
+    const next = vi.fn(async () => {
+      throw error;
+    }) satisfies Next<ActivityInboundCallsInterceptor, "execute">;
+
+    await expect(interceptor.execute(input, next)).rejects.toBe(error);
+
+    expect(mocks.syncFailed).toHaveBeenCalledWith(
+      42,
+      "third_party_internal_error"
+    );
+    expect(mocks.pauseAndStop).toHaveBeenCalledWith({
+      reason: "Stopped on ThirdPartyConfigurationError",
     });
   });
 });

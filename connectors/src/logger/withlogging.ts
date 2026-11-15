@@ -3,9 +3,9 @@ import type {
   ConnectorsAPIErrorWithStatusCode,
   WithConnectorsAPIErrorReponse,
 } from "@connectors/types";
+import { normalizeError } from "@uday-tt/client";
 import type { Request, Response } from "express";
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
 export const withLogging = (handler: any) => {
   return async (req: Request, res: Response): Promise<void> => {
     const now = new Date();
@@ -19,8 +19,7 @@ export const withLogging = (handler: any) => {
           url: req.url,
           durationMs: elapsed,
           error: err,
-          // @ts-expect-error we can't really know what the error is
-          error_stack: err?.stack,
+          error_stack: normalizeError(err).stack,
           headers: req.headers,
         },
         "Unhandled API Error"

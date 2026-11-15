@@ -1,4 +1,5 @@
 import { Authenticator } from "@app/lib/auth";
+import { sessionSatisfiesSSOEnforcement } from "@app/lib/iam/session";
 import { createCustomerPortalSession } from "@app/lib/plans/stripe";
 import { sessionApp } from "@front-api/middlewares/ctx";
 import { sessionAuth } from "@front-api/middlewares/session_auth";
@@ -41,7 +42,18 @@ app.post(
       });
     }
 
-    if (!(await auth.hasWorkspacePermission("admin", "billing"))) {
+    if (!sessionSatisfiesSSOEnforcement(owner, session)) {
+      return apiError(ctx, {
+        status_code: 401,
+        api_error: {
+          type: "sso_enforced",
+          message:
+            "Access requires Single Sign-On (SSO) authentication. Use your SSO provider to sign in.",
+        },
+      });
+    }
+
+    if (!auth.hasWorkspacePermission("admin", "billing")) {
       return apiError(ctx, {
         status_code: 403,
         api_error: {

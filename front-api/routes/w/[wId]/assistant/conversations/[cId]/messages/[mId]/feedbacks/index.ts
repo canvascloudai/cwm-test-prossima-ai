@@ -3,7 +3,7 @@ import {
   deleteMessageFeedback,
   upsertMessageFeedback,
 } from "@app/lib/api/assistant/feedback";
-import { triggerAgentMessageFeedbackNotification } from "@app/lib/notifications/workflows/agent-message-feedback";
+import { triggerAgentMessageFeedbackNotification } from "@app/lib/notifications/triggers/agent-message-feedback";
 import { ConversationResource } from "@app/lib/resources/conversation_resource";
 import { launchAgentMessageFeedbackWorkflow } from "@app/temporal/analytics_queue/client";
 import { workspaceApp } from "@front-api/middlewares/ctx";
@@ -169,7 +169,6 @@ app.post(
       conversation,
       user: user.toJSON(),
       thumbDirection: body.thumbDirection as AgentMessageFeedbackDirection,
-      // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
       content: body.feedbackContent || "",
       isConversationShared: body.isConversationShared,
     });
@@ -178,7 +177,7 @@ app.post(
       return apiError(ctx, {
         status_code: 400,
         api_error: {
-          type: "invalid_request_error",
+          type: "message_not_found",
           message: "Failed to upsert feedback",
         },
       });
@@ -249,7 +248,7 @@ app.delete("/", validate("param", ParamsSchema), async (ctx) => {
   return apiError(ctx, {
     status_code: 400,
     api_error: {
-      type: "invalid_request_error",
+      type: "message_not_found",
       message: "The message you're trying to give feedback to does not exist.",
     },
   });

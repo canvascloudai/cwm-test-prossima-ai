@@ -1,4 +1,5 @@
 import { UpgradePlanDialog } from "@app/components/workspace/UpgradePlanDialog";
+import { ADMIN_SECTION_IDS } from "@app/lib/admin/adminSectionIds";
 import { isUpgraded } from "@app/lib/plans/plan_codes";
 import { useGroups } from "@app/lib/swr/groups";
 import {
@@ -9,6 +10,7 @@ import type { WorkOSConnectionSyncStatus } from "@app/lib/types/workos";
 import type { PlanType } from "@app/types/plan";
 import { assertNeverAndIgnore } from "@app/types/shared/utils/assert_never";
 import type { LightWorkspaceType, WorkspaceType } from "@app/types/user";
+import { Trans, useLingui } from "@lingui/react/macro";
 import type { PaginationState } from "@tanstack/react-table";
 import {
   Button,
@@ -20,8 +22,7 @@ import {
   DialogHeader,
   DialogTitle,
   LoadingBlock,
-  Page,
-  Separator,
+  SettingsList,
   Sheet,
   SheetContainer,
   SheetContent,
@@ -31,10 +32,11 @@ import {
   Spinner,
   Users01,
 } from "@uday-tt/sparkle";
+import type { ReactNode } from "react";
 import React, { useState } from "react";
 
 import { GroupsList } from "../groups/GroupsList";
-import { WorkspaceSection } from "./WorkspaceSection";
+import { AdminSectionAnchor } from "../layouts/AdminSectionAnchor";
 
 function useDirectorySyncStatus({
   owner,
@@ -52,7 +54,6 @@ function useDirectorySyncStatus({
     owner,
   });
 
-  // eslint-disable-next-line react-hooks/preserve-manual-memoization
   const handleSetupClick = React.useCallback(() => {
     if (!isUpgraded(plan)) {
       setShowUpgradePlanDialog(true);
@@ -78,6 +79,7 @@ function useDirectorySyncStatus({
 }
 
 interface DirectorySyncStatusProps {
+  title: ReactNode;
   owner: WorkspaceType;
   dsyncStatus: WorkOSConnectionSyncStatus | undefined;
   isLoadingDSync: boolean;
@@ -86,97 +88,107 @@ interface DirectorySyncStatusProps {
 }
 
 function DirectorySyncStatus({
+  title,
   owner,
   dsyncStatus,
   isLoadingDSync,
   onDisableClick,
   onSetupClick,
 }: DirectorySyncStatusProps) {
+  const { t } = useLingui();
   if (isLoadingDSync || !dsyncStatus) {
-    return <LoadingBlock className="h-16 w-full rounded-xl" />;
+    return (
+      <SettingsList title={title}>
+        <LoadingBlock className="h-16 w-full rounded-none" />
+      </SettingsList>
+    );
   }
 
   switch (dsyncStatus.status) {
-    case "configured":
+    case "configured": {
+      const connectionType = dsyncStatus.connection?.type;
       return (
         <>
-          <div className="mb-4 flex flex-row items-center gap-2">
-            <div className="flex-1">
-              <div className="flex flex-row items-center gap-2">
-                <Page.H variant="h5">Directory sync</Page.H>
-                <Chip color="success" label="Enabled" size="xs" />
-              </div>
-              <Page.P variant="secondary">
-                Automatically syncing users and groups from{" "}
-                {dsyncStatus.connection?.type}
-              </Page.P>
-            </div>
-            <div className="flex justify-end gap-2">
-              <Button
-                label="Configure Directory sync"
-                size="sm"
-                variant="outline"
-                onClick={onSetupClick}
-              />
-              <Button
-                label="De-activate Directory sync"
-                size="sm"
-                variant="outline"
-                onClick={onDisableClick}
-              />
-            </div>
-          </div>
+          <SettingsList title={title}>
+            <SettingsList.Row
+              title={
+                <>
+                  <Trans>Directory sync</Trans>
+                  <Chip color="success" label={t`Enabled`} size="xs" />
+                </>
+              }
+              description={
+                <Trans>
+                  Automatically syncing users and groups from {connectionType}
+                </Trans>
+              }
+              action={
+                <>
+                  <Button
+                    label={t`Configure Directory sync`}
+                    size="sm"
+                    variant="outline"
+                    onClick={onSetupClick}
+                  />
+                  <Button
+                    label={t`Deactivate Directory sync`}
+                    size="sm"
+                    variant="outline"
+                    onClick={onDisableClick}
+                  />
+                </>
+              }
+            />
+          </SettingsList>
           <WorkspaceGroupButtonWithModal owner={owner} />
         </>
       );
+    }
 
     case "not_configured":
       return (
-        <>
-          <div className="mb-3 flex flex-row items-center gap-2">
-            <div className="flex-1">
-              <Page.H variant="h5">Directory sync</Page.H>
-              <Page.P variant="secondary">
+        <SettingsList title={title}>
+          <SettingsList.Row
+            title={<Trans>Directory sync</Trans>}
+            description={
+              <Trans>
                 Sync your organization's users and groups from your identity
                 provider
-              </Page.P>
-            </div>
-            <div className="flex justify-end">
+              </Trans>
+            }
+            action={
               <Button
-                label="Setup Directory sync"
+                label={t`Set up Directory sync`}
                 size="sm"
                 variant="primary"
                 onClick={onSetupClick}
               />
-            </div>
-          </div>
-        </>
+            }
+          />
+        </SettingsList>
       );
 
-    case "configuring":
+    case "configuring": {
+      const connectionType = dsyncStatus.connection?.type;
       return (
-        <>
-          <div className="flex flex-row items-center gap-2">
-            <div className="flex-1">
-              <div className="flex flex-row items-center gap-2">
-                <Page.H variant="h5">User Provisioning</Page.H>
-                <Chip color="info" label="Setting up" size="xs" />
-              </div>
-              <Page.P variant="secondary">
-                Configuring {dsyncStatus.connection?.type} directory sync
-              </Page.P>
-            </div>
-            <div className="flex justify-end">
+        <SettingsList title={title}>
+          <SettingsList.Row
+            title={<Trans>User provisioning</Trans>}
+            description={
+              <Trans>Configuring {connectionType} directory sync</Trans>
+            }
+            action={
               <Button
-                label="Continue setup Directory Sync"
+                label={t`Continue setting up Directory Sync`}
                 size="sm"
                 variant="primary"
                 onClick={onSetupClick}
               />
-            </div>
-          </div>
-        </>
+            }
+          />
+        </SettingsList>
       );
+    }
 
     default:
       assertNeverAndIgnore(dsyncStatus.status);
@@ -196,6 +208,7 @@ function DisableWorkOSDirectorySyncConnectionModal({
   owner,
   dsyncStatus,
 }: DisableWorkOSDirectorySyncConnectionModalProps) {
+  const { t } = useLingui();
   const { doDisableWorkOSDirectorySyncConnection } =
     useDisableWorkOSDirectorySyncConnection({
       owner,
@@ -204,6 +217,8 @@ function DisableWorkOSDirectorySyncConnectionModal({
   if (!dsyncStatus?.connection) {
     return <></>;
   }
+
+  const connectionType = dsyncStatus.connection.type;
 
   return (
     <Dialog
@@ -217,21 +232,23 @@ function DisableWorkOSDirectorySyncConnectionModal({
       <DialogContent size="md">
         <DialogHeader>
           <DialogTitle>
-            Disable {dsyncStatus.connection.type} Directory Sync
+            <Trans>Disable {connectionType} Directory Sync</Trans>
           </DialogTitle>
         </DialogHeader>
         <DialogContainer>
-          Users synced through {dsyncStatus.connection.type} Directory Sync will
-          no longer be automatically provisioned or deprovisioned. Existing
-          users will retain their access.
+          <Trans>
+            Users synced through {connectionType} Directory Sync will no longer
+            be automatically provisioned or deprovisioned. Existing users will
+            retain their access.
+          </Trans>
         </DialogContainer>
         <DialogFooter
           leftButtonProps={{
-            label: "Cancel",
+            label: t`Cancel`,
             variant: "outline",
           }}
           rightButtonProps={{
-            label: `Disable ${dsyncStatus.connection.type} Directory Sync`,
+            label: t`Disable ${connectionType} Directory Sync`,
             variant: "warning",
             onClick: async () => {
               await doDisableWorkOSDirectorySyncConnection();
@@ -252,6 +269,7 @@ export default function UserProvisioning({
   owner,
   plan,
 }: UserProvisioningProps) {
+  const { t } = useLingui();
   const {
     dsyncStatus,
     isLoadingDSync,
@@ -264,25 +282,23 @@ export default function UserProvisioning({
   } = useDirectorySyncStatus({ owner, plan });
 
   return (
-    <WorkspaceSection title="User provisioning" icon={Users01}>
-      <div className="flex w-full flex-row items-center gap-2">
-        <div className="flex-1">
-          <DirectorySyncStatus
-            owner={owner}
-            dsyncStatus={dsyncStatus}
-            isLoadingDSync={isLoadingDSync}
-            onSetupClick={handleSetupClick}
-            onDisableClick={handleDisableClick}
-          />
-        </div>
-      </div>
-      <Separator />
+    <>
+      <AdminSectionAnchor sectionId={ADMIN_SECTION_IDS.identity.provisioning}>
+        <DirectorySyncStatus
+          title={<Trans>User provisioning</Trans>}
+          owner={owner}
+          dsyncStatus={dsyncStatus}
+          isLoadingDSync={isLoadingDSync}
+          onSetupClick={handleSetupClick}
+          onDisableClick={handleDisableClick}
+        />
+      </AdminSectionAnchor>
       <UpgradePlanDialog
         isOpen={showUpgradePlanDialog}
         onClose={() => setShowUpgradePlanDialog(false)}
         workspaceId={owner.sId}
-        title="Free plan"
-        description="You cannot enable SSO with the free plan. Upgrade your plan to access SSO features."
+        title={t`Free plan`}
+        description={t`You cannot enable SSO with the free plan. Upgrade your plan to access SSO features.`}
       />
       <DisableWorkOSDirectorySyncConnectionModal
         isOpen={showDisableDirectorySyncModal}
@@ -290,7 +306,7 @@ export default function UserProvisioning({
         owner={owner}
         dsyncStatus={dsyncStatus}
       />
-    </WorkspaceSection>
+    </>
   );
 }
 
@@ -303,6 +319,7 @@ const DEFAULT_PAGE_SIZE = 25;
 function WorkspaceGroupButtonWithModal({
   owner,
 }: WorkspaceGroupButtonWithModalProps) {
+  const { t } = useLingui();
   const [open, setOpen] = useState(false);
   const [pagination, setPagination] = useState<PaginationState>({
     pageIndex: 0,
@@ -322,11 +339,13 @@ function WorkspaceGroupButtonWithModal({
       }}
     >
       <SheetTrigger asChild>
-        <Button icon={Users01} label="View groups" />
+        <Button icon={Users01} label={t`View groups`} />
       </SheetTrigger>
       <SheetContent size="lg">
         <SheetHeader>
-          <SheetTitle>Workspace Groups</SheetTitle>
+          <SheetTitle>
+            <Trans>Workspace groups</Trans>
+          </SheetTitle>
         </SheetHeader>
         <SheetContainer>
           <div className="flex grow flex-col gap-4">
@@ -336,7 +355,7 @@ function WorkspaceGroupButtonWithModal({
               </div>
             ) : groups.length === 0 ? (
               <div className="flex items-center justify-center py-8 text-muted-foreground">
-                No groups found in this workspace.
+                <Trans>No groups found in this workspace.</Trans>
               </div>
             ) : (
               <GroupsList

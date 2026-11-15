@@ -3,7 +3,7 @@ import { z } from "zod";
 
 const localLogger = logger.child({ module: "outlook_api_helper" });
 
-export const OutlookCalendarSchema = z.object({
+const OutlookCalendarSchema = z.object({
   id: z.string(),
   name: z.string(),
   color: z.string(),
@@ -14,6 +14,21 @@ export const OutlookCalendarSchema = z.object({
     .object({
       name: z.string().optional(),
       address: z.string().optional(),
+    })
+    .nullish(),
+});
+
+// Subset of Graph's patternedRecurrence that we surface to the model.
+// https://learn.microsoft.com/en-us/graph/api/resources/patternedrecurrence
+const OutlookRecurrenceSchema = z.object({
+  pattern: z
+    .object({
+      type: z.string().optional(),
+      interval: z.number().optional(),
+      daysOfWeek: z.array(z.string()).optional(),
+      index: z.string().optional(),
+      dayOfMonth: z.number().optional(),
+      month: z.number().optional(),
     })
     .nullish(),
 });
@@ -73,13 +88,22 @@ export const OutlookEventSchema = z.object({
   importance: z.string().optional(),
   sensitivity: z.string().optional(),
   showAs: z.string().optional(),
-  recurrence: z.any().optional(),
+  // The fields below are informational: they get rendered for the model but
+  // nothing branches on them. A shape we did not anticipate must degrade the
+  // field to `undefined` rather than fail the whole event — a single event that
+  // fails to parse takes down the entire listEvents batch with it.
+  categories: z.array(z.string()).optional().catch(undefined),
+  // Graph returns `null` on non-recurring events.
+  recurrence: OutlookRecurrenceSchema.nullish().catch(undefined),
+  // singleInstance | occurrence | exception | seriesMaster
+  type: z.string().optional().catch(undefined),
+  seriesMasterId: z.string().nullish().catch(undefined),
 });
 
-export type OutlookCalendar = z.infer<typeof OutlookCalendarSchema>;
+type OutlookCalendar = z.infer<typeof OutlookCalendarSchema>;
 export type OutlookEvent = z.infer<typeof OutlookEventSchema>;
 
-export interface ListCalendarsParams {
+interface ListCalendarsParams {
   top?: number;
   skip?: number;
   userTimezone?: string;
@@ -95,7 +119,7 @@ export interface ListEventsParams {
   userTimezone?: string;
 }
 
-export interface GetEventParams {
+interface GetEventParams {
   calendarId?: string;
   eventId: string;
   userTimezone?: string;
@@ -135,13 +159,13 @@ export interface UpdateEventParams {
   userTimezone?: string;
 }
 
-export interface DeleteEventParams {
+interface DeleteEventParams {
   calendarId?: string;
   eventId: string;
   userTimezone?: string;
 }
 
-export interface CheckAvailabilityParams {
+interface CheckAvailabilityParams {
   emails: string[];
   startTime: string;
   endTime: string;
@@ -170,7 +194,6 @@ const fetchFromOutlook = async (
     headers["Prefer"] = `outlook.timezone="${userTimezone}"`;
   }
 
-  // eslint-disable-next-line no-restricted-globals
   return fetch(`https://graph.microsoft.com/v1.0${endpoint}`, {
     ...options,
     headers,
@@ -180,7 +203,6 @@ const fetchFromOutlook = async (
 const getErrorText = async (response: Response): Promise<string> => {
   try {
     const errorData = await response.json();
-    // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
     return errorData.error?.message || errorData.error?.code || "Unknown error";
   } catch {
     return "Unknown error";
@@ -205,7 +227,6 @@ export async function getUserTimezone(
     }
 
     const result = await response.json();
-    // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
     return result.timeZone || "UTC";
   } catch (error) {
     localLogger.error({ error }, "Error getting user timezone");
@@ -243,7 +264,6 @@ export async function listCalendars(
     const result = await response.json();
     const calendarsResult = z
       .array(OutlookCalendarSchema)
-      // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
       .safeParse(result.value || []);
 
     if (!calendarsResult.success) {
@@ -311,7 +331,6 @@ export async function listEvents(
       const result = await response.json();
       const eventsResult = z
         .array(OutlookEventSchema)
-        // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
         .safeParse(result.value || []);
 
       if (!eventsResult.success) {
@@ -379,7 +398,6 @@ export async function listEvents(
       const result = await response.json();
       const eventsResult = z
         .array(OutlookEventSchema)
-        // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
         .safeParse(result.value || []);
 
       if (!eventsResult.success) {
@@ -583,7 +601,6 @@ export async function updateEvent(
   }
   if (body !== undefined) {
     event.body = {
-      // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
       contentType: contentType || "text",
       content: body,
     };
@@ -591,14 +608,12 @@ export async function updateEvent(
   if (startDateTime !== undefined) {
     event.start = {
       dateTime: startDateTime,
-      // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
       timeZone: timeZone || "UTC",
     };
   }
   if (endDateTime !== undefined) {
     event.end = {
       dateTime: endDateTime,
-      // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
       timeZone: timeZone || "UTC",
     };
   }
@@ -765,7 +780,6 @@ export async function checkAvailability(
             ? [{ start: startTime, end: endTime }]
             : [],
         availabilityView: schedule.availabilityView,
-        // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
       })) || [];
 
     return {

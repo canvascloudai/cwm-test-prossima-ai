@@ -1,4 +1,5 @@
 import type { AuthenticatorType } from "@app/lib/auth";
+import { computeRunKey } from "@app/lib/metronome/events";
 import { getTemporalClientForFrontNamespace } from "@app/lib/temporal";
 import { rateLimiter } from "@app/lib/utils/rate_limiter";
 import logger from "@app/logger/logger";
@@ -6,16 +7,11 @@ import { QUEUE_NAME } from "@app/temporal/usage_queue/config";
 import {
   makeMetronomeSeatCountSyncWorkflowId,
   makeMetronomeUsageEventsWorkflowId,
-  makeReconcileApiKeyCreditStateWorkflowId,
   makeTrackProgrammaticUsageWorkflowId,
 } from "@app/temporal/usage_queue/helpers";
-import {
-  reconcileApiKeyCreditStateSignal,
-  syncMetronomeSeatCountSignal,
-} from "@app/temporal/usage_queue/signals";
+import { syncMetronomeSeatCountSignal } from "@app/temporal/usage_queue/signals";
 import {
   emitMetronomeUsageEventsWorkflow,
-  reconcileApiKeyCreditStateWorkflow,
   syncMetronomeSeatCountWorkflow,
   trackProgrammaticUsageWorkflow,
   updateWorkspaceUsageWorkflow,
@@ -96,7 +92,7 @@ export async function launchTrackProgrammaticUsageWorkflow({
 }): Promise<Result<undefined, Error>> {
   const { workspaceId } = authType;
 
-  const { agentMessageId, conversationId } = agentLoopArgs;
+  const { agentMessageId, conversationId, udayRunIds } = agentLoopArgs;
 
   const client = await getTemporalClientForFrontNamespace();
 
@@ -104,6 +100,7 @@ export async function launchTrackProgrammaticUsageWorkflow({
     agentMessageId,
     conversationId,
     workspaceId,
+    runKey: udayRunIds?.length ? computeRunKey(udayRunIds) : "legacy",
   });
 
   try {
@@ -145,7 +142,7 @@ export async function launchEmitMetronomeUsageEventsWorkflow({
   agentLoopArgs: AgentLoopArgs;
 }): Promise<Result<undefined, Error>> {
   const { workspaceId } = authType;
-  const { agentMessageId, conversationId } = agentLoopArgs;
+  const { agentMessageId, conversationId, udayRunIds } = agentLoopArgs;
 
   const client = await getTemporalClientForFrontNamespace();
 
@@ -153,6 +150,7 @@ export async function launchEmitMetronomeUsageEventsWorkflow({
     agentMessageId,
     conversationId,
     workspaceId,
+    runKey: udayRunIds?.length ? computeRunKey(udayRunIds) : "legacy",
   });
 
   try {
@@ -214,48 +212,6 @@ export async function launchMetronomeSeatCountSyncWorkflow({
         error: e,
       },
       "[Metronome] Failed to signal seat count sync workflow"
-    );
-    return new Err(normalizeError(e));
-  }
-}
-
-// Debounced per-API-key credit-state reconcile. signalWithStart on a stable
-// per-(workspace, key) workflow id coalesces repeated triggers within the
-// debounce window into a single reconcile run.
-export async function launchReconcileApiKeyCreditStateWorkflow({
-  workspaceId,
-  keyId,
-}: {
-  workspaceId: string;
-  keyId: number;
-}): Promise<Result<undefined, Error>> {
-  const client = await getTemporalClientForFrontNamespace();
-  const workflowId = makeReconcileApiKeyCreditStateWorkflowId({
-    workspaceId,
-    keyId,
-  });
-
-  try {
-    await client.workflow.signalWithStart(reconcileApiKeyCreditStateWorkflow, {
-      args: [workspaceId, keyId],
-      taskQueue: QUEUE_NAME,
-      workflowId,
-      signal: reconcileApiKeyCreditStateSignal,
-      signalArgs: undefined,
-      memo: {
-        workspaceId,
-      },
-    });
-    return new Ok(undefined);
-  } catch (e) {
-    logger.error(
-      {
-        workflowId,
-        workspaceId,
-        keyId,
-        error: e,
-      },
-      "[Metronome ApiKeyCap] Failed to signal reconcile workflow"
     );
     return new Err(normalizeError(e));
   }

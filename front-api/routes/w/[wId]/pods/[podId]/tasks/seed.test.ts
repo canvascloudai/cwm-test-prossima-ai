@@ -39,7 +39,7 @@ describe("POST /api/w/:wId/pods/:podId/tasks/seed", () => {
 
     const second = await seedInitialTasks(workspace, project.sId);
     expect(second.status).toBe(409);
-    expect((await second.json()).error.type).toBe("invalid_request_error");
+    expect((await second.json()).error.type).toBe("pod_tasks_already_seeded");
   });
 
   it("returns 404 for non-editor project members", async () => {
@@ -51,9 +51,7 @@ describe("POST /api/w/:wId/pods/:podId/tasks/seed", () => {
     const adminAuth = await Authenticator.internalAdminForWorkspace(
       workspace.sId
     );
-    const [spaceGroup] = await project.fetchGroupResources(adminAuth, {
-      groupReferences: project.groups.filter((group) => group.isRegularAuto()),
-    });
+    const [spaceGroup] = await project.fetchRegularAutoGroups(adminAuth);
     if (!spaceGroup) {
       throw new Error("Expected the project member group to exist.");
     }
@@ -76,11 +74,7 @@ describe("POST /api/w/:wId/pods/:podId/tasks/seed", () => {
     );
 
     const regularSpace = await SpaceFactory.regular(workspace);
-    const [memberGroup] = await regularSpace.fetchGroupResources(adminAuth, {
-      groupReferences: regularSpace.groups.filter((group) =>
-        group.isRegularAuto()
-      ),
-    });
+    const [memberGroup] = await regularSpace.fetchRegularAutoGroups(adminAuth);
     if (memberGroup) {
       await memberGroup.dangerouslyAddMembers(adminAuth, {
         users: [user.toJSON()],
@@ -90,6 +84,6 @@ describe("POST /api/w/:wId/pods/:podId/tasks/seed", () => {
     const response = await seedInitialTasks(workspace, regularSpace.sId);
 
     expect(response.status).toBe(400);
-    expect((await response.json()).error.type).toBe("invalid_request_error");
+    expect((await response.json()).error.type).toBe("project_space_required");
   });
 });

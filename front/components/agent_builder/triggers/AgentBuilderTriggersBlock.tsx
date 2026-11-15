@@ -1,17 +1,18 @@
 import { useAgentBuilderContext } from "@app/components/agent_builder/AgentBuilderContext";
+import { AgentBuilderSectionContainer } from "@app/components/agent_builder/AgentBuilderSectionContainer";
 import type {
   AgentBuilderFormData,
   AgentBuilderTriggerType,
-} from "@app/components/agent_builder/AgentBuilderFormContext";
-import { AgentBuilderSectionContainer } from "@app/components/agent_builder/AgentBuilderSectionContainer";
-import { useSpacesContext } from "@app/components/agent_builder/SpacesContext";
+} from "@app/components/agent_builder/agentBuilderFormSchema";
 import { TriggerCard } from "@app/components/agent_builder/triggers/TriggerCard";
 import type { SheetMode } from "@app/components/agent_builder/triggers/TriggerViewsSheet";
 import { TriggerViewsSheet } from "@app/components/agent_builder/triggers/TriggerViewsSheet";
+import { useSpacesContext } from "@app/components/shared/SpacesContext";
 import { useSendNotification } from "@app/hooks/useNotification";
 import { useWebhookSourceViewsFromSpaces } from "@app/lib/swr/webhook_source";
 import type { WebhookSourceViewType } from "@app/types/triggers/webhooks";
 import type { LightWorkspaceType } from "@app/types/user";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Button,
   CardGrid,
@@ -24,8 +25,7 @@ import {
   Zap,
 } from "@uday-tt/sparkle";
 import uniqBy from "lodash/uniqBy";
-// biome-ignore lint/correctness/noUnusedImports: ignored using `--suppress`
-import React, { useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { useFieldArray, useFormContext } from "react-hook-form";
 
 interface AgentBuilderTriggersBlockProps {
@@ -41,6 +41,7 @@ export function AgentBuilderTriggersBlock({
   isTriggersLoading,
   agentConfigurationId,
 }: AgentBuilderTriggersBlockProps) {
+  const { t } = useLingui();
   const { getValues, setValue, control } =
     useFormContext<AgentBuilderFormData>();
 
@@ -182,10 +183,11 @@ export function AgentBuilderTriggersBlock({
       removeTriggerToUpdate(displayItem.index);
     }
 
+    const triggerName = trigger.name;
     sendNotification({
       type: "success",
-      title: `Successfully removed ${trigger.name}`,
-      description: `Trigger "${trigger.name}" will be removed when you save the agent.`,
+      title: t`Successfully removed ${triggerName}`,
+      description: t`Trigger "${triggerName}" will be removed when you save the agent.`,
     });
   };
 
@@ -210,9 +212,9 @@ export function AgentBuilderTriggersBlock({
 
   return (
     <AgentBuilderSectionContainer
-      title="Triggers"
+      title={t`Triggers`}
       description={
-        <>
+        <Trans>
           Run agents based on events. Need help? Check our{" "}
           <Hoverable
             variant="primary"
@@ -222,12 +224,12 @@ export function AgentBuilderTriggersBlock({
             guide
           </Hoverable>
           .
-        </>
+        </Trans>
       }
       headerActions={
         allTriggers.length > 0 && (
           <Button
-            label="Add triggers"
+            label={t`Add triggers`}
             type="button"
             icon={Zap}
             onClick={handleAddTrigger}
@@ -244,7 +246,7 @@ export function AgentBuilderTriggersBlock({
           <EmptyCTA
             action={
               <Button
-                label="Add triggers"
+                label={t`Add triggers`}
                 type="button"
                 icon={Zap}
                 onClick={handleAddTrigger}
@@ -260,7 +262,7 @@ export function AgentBuilderTriggersBlock({
             {otherTriggers.length > 0 && (
               <Collapsible defaultOpen={false}>
                 <CollapsibleTrigger
-                  label="Other members' triggers"
+                  label={t`Other members' triggers`}
                   variant="secondary"
                 />
                 <CollapsibleContent>

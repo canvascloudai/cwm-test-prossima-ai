@@ -1,6 +1,7 @@
 import type { MCPServerFormValues } from "@app/components/actions/mcp/forms/mcpServerFormSchema";
 import { MCPServerHeaders } from "@app/components/actions/mcp/MCPServerHeaders";
 import { getTokenFieldLabel } from "@app/lib/actions/mcp_internal_actions/server_token_labels";
+import { Trans } from "@lingui/react/macro";
 import {
   Collapsible,
   CollapsibleContent,
@@ -22,12 +23,15 @@ export function InternalMCPBearerTokenForm({
   });
 
   const { label, placeholder, tooltip } = getTokenFieldLabel(serverName);
+  const headerCount = (customHeaders ?? []).length;
 
   return (
     <div className="space-y-5 text-foreground">
       <Collapsible>
         <CollapsibleTrigger className="pb-2">
-          <div className="heading-lg">Authorization</div>
+          <div className="heading-lg">
+            <Trans>Authorization</Trans>
+          </div>
         </CollapsibleTrigger>
         <CollapsibleContent>
           <div className="space-y-2">
@@ -45,7 +49,7 @@ export function InternalMCPBearerTokenForm({
       <Collapsible>
         <CollapsibleTrigger className="pb-2">
           <div className="heading-lg">
-            Headers ({(customHeaders ?? []).length})
+            <Trans>Headers ({headerCount})</Trans>
           </div>
         </CollapsibleTrigger>
         <CollapsibleContent>

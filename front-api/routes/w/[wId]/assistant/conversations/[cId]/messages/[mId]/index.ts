@@ -13,6 +13,7 @@ import {
   isUserMessageType,
 } from "@app/types/assistant/conversation";
 import { assertNever } from "@app/types/shared/utils/assert_never";
+import { apiErrorForConversation } from "@front-api/lib/api/assistant/conversation/helper";
 import { workspaceApp } from "@front-api/middlewares/ctx";
 import { apiError } from "@front-api/middlewares/utils";
 import { validate } from "@front-api/middlewares/validator";
@@ -20,7 +21,10 @@ import { z } from "zod";
 
 import actions from "./actions";
 import answerQuestion from "./answer-question";
+import consumption from "./consumption";
+import creditSpendCheckpoint from "./credit-spend-checkpoint";
 import edit from "./edit";
+import editAndValidateAction from "./edit-and-validate-action";
 import events from "./events";
 import feedbacks from "./feedbacks";
 import mentions from "./mentions";
@@ -223,11 +227,7 @@ app.delete("/", validate("param", ParamsSchema), async (ctx) => {
     });
   }
 
-  const branchId = message.getBranchId() ?? null;
-  const conversation = {
-    ...conversationResource.toJSON(),
-    branchId,
-  };
+  const conversation = conversationResource.toJSON();
 
   const renderRes = await batchRenderMessages(
     auth,
@@ -251,16 +251,9 @@ app.delete("/", validate("param", ParamsSchema), async (ctx) => {
     const deleteResult = await softDeleteUserMessageAndReplies(auth, {
       message: renderedMessage,
       conversationResource,
-      branchId,
     });
     if (deleteResult.isErr()) {
-      return apiError(ctx, {
-        status_code: 500,
-        api_error: {
-          type: deleteResult.error.type,
-          message: deleteResult.error.message,
-        },
-      });
+      return apiErrorForConversation(ctx, deleteResult.error);
     }
   } else if (isAgentMessageType(renderedMessage)) {
     const deleteResult = await softDeleteAgentMessage(auth, {
@@ -268,13 +261,7 @@ app.delete("/", validate("param", ParamsSchema), async (ctx) => {
       conversation,
     });
     if (deleteResult.isErr()) {
-      return apiError(ctx, {
-        status_code: 500,
-        api_error: {
-          type: deleteResult.error.type,
-          message: deleteResult.error.message,
-        },
-      });
+      return apiErrorForConversation(ctx, deleteResult.error);
     }
   } else {
     return apiError(ctx, {
@@ -291,7 +278,9 @@ app.delete("/", validate("param", ParamsSchema), async (ctx) => {
 
 app.route("/actions", actions);
 app.route("/answer-question", answerQuestion);
+app.route("/consumption", consumption);
 app.route("/edit", edit);
+app.route("/edit-and-validate-action", editAndValidateAction);
 app.route("/events", events);
 app.route("/feedbacks", feedbacks);
 app.route("/mentions", mentions);
@@ -302,5 +291,6 @@ app.route("/resolve-file-authorization", resolveFileAuthorization);
 app.route("/retry", retry);
 app.route("/skills", skills);
 app.route("/validate-action", validateAction);
+app.route("/credit-spend-checkpoint", creditSpendCheckpoint);
 
 export default app;

@@ -3,10 +3,6 @@ import type { BaseEndpointConfiguration } from "@app/lib/model_constructors/conf
 import type { InputConfig } from "@app/lib/model_constructors/types/input/configuration";
 import type { ModelConfigurationType } from "@app/types/assistant/models/types";
 
-export type ReasoningEffortOf<C extends InputConfig> = NonNullable<
-  C["reasoning"]
->["effort"];
-
 // `ModelConfigurationType` is the legacy model config. Endpoints port it onto
 // the new router by nesting the corresponding `*_DEFAULT_MODEL_CONFIG` under a
 // single `modelConfig` static. This is a transitional step: over time we want
@@ -56,10 +52,34 @@ export function dropTemperature<C extends InputConfig>(config: C): C {
   return { ...config, temperature: undefined };
 }
 
+// `configParsers` helper: Gemini accepts the full 0..2 temperature range, but
+// Google strongly recommends `temperature: 1` for Gemini 3 and we follow that
+// recommendation for every Gemini model. This is a Uday product choice, so it
+// lives here rather than in the endpoint schema, which mirrors the API.
+export function forceTemperatureToOne<C extends InputConfig>(config: C): C {
+  return { ...config, temperature: 1 };
+}
+
+// `configParsers` helper: Fireworks accepts temperatures from 0 to 2. Kimi K3
+// uses the lowest supported temperature as a Uday product choice, so keep that
+// policy in the llms layer rather than narrowing the endpoint schema, which
+// mirrors the provider API.
+// Verified 2026-08-11: https://docs.fireworks.ai/api-reference/post-responses
+export function forceTemperatureToZero<C extends InputConfig>(config: C): C {
+  return { ...config, temperature: 0 };
+}
+
 // `configParsers` helper: non-reasoning models reject `reasoning_effort`, so drop
 // the reasoning field before validation (their schemas require it undefined).
 export function dropReasoning<C extends InputConfig>(config: C): C {
   return { ...config, reasoning: undefined };
+}
+
+// `configParsers` helper: some models reject a forced tool call outright (e.g. Claude Opus 5.5
+// returns a 400 for a `tool_choice` of "any" or "tool"), so drop it and let the model choose among
+// the tools it is given.
+export function dropForceTool<C extends InputConfig>(config: C): C {
+  return { ...config, forceTool: undefined };
 }
 
 // `configParsers` helper: some providers (Anthropic) reject a forced tool call

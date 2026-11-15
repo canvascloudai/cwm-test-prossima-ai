@@ -1,10 +1,14 @@
 import type { CacheableFunction, JsonSerializable } from "@app/lib/utils/cache";
+import type { Result } from "@app/types/shared/result";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const inMemoryCache = vi.hoisted(() => new Map<string, string>());
 const deletedKeys = vi.hoisted(() => [] as string[]);
 
 vi.mock("@app/lib/utils/cache", () => ({
+  cacheManyWithRedis: (fn: unknown) => fn,
+  buildCacheWithRedisKey: (cacheId: string, resolverKey: string) =>
+    `cacheWithRedis-${cacheId}-${resolverKey}`,
   cacheWithRedis: vi
     .fn()
     .mockImplementation(
@@ -21,6 +25,19 @@ vi.mock("@app/lib/utils/cache", () => ({
           const result = await fn(...args);
           inMemoryCache.set(key, JSON.stringify(result));
           return result;
+        };
+      }
+    ),
+  cacheWithRedisResult: vi
+    .fn()
+    .mockImplementation(
+      <T, E, Args extends unknown[]>(
+        fn: (...args: Args) => Promise<Result<JsonSerializable<T>, E>>
+      ) => {
+        return async (
+          ...args: Args
+        ): Promise<Result<JsonSerializable<T>, E>> => {
+          return fn(...args);
         };
       }
     ),
@@ -239,42 +256,6 @@ describe("SubscriptionResource", () => {
         deletedKeys.length = 0;
 
         await subscription?.markAsCanceled({ endDate: null });
-
-        expect(deletedKeys).toContain(cacheKey);
-        expect(inMemoryCache.has(cacheKey)).toBe(false);
-      });
-    });
-
-    describe("markAsActive", () => {
-      it("invalidates cache when subscription is marked active", async () => {
-        const workspaceModelId = workspace.id;
-        const cacheKey = getCacheKeyForWorkspace(workspaceModelId);
-
-        const subscription =
-          await SubscriptionResource.fetchActiveByWorkspaceModelId(
-            workspaceModelId
-          );
-        expect(inMemoryCache.has(cacheKey)).toBe(true);
-        deletedKeys.length = 0;
-
-        await subscription?.markAsActive({ trialing: false });
-
-        expect(deletedKeys).toContain(cacheKey);
-        expect(inMemoryCache.has(cacheKey)).toBe(false);
-      });
-
-      it("invalidates cache when subscription is marked as trialing", async () => {
-        const workspaceModelId = workspace.id;
-        const cacheKey = getCacheKeyForWorkspace(workspaceModelId);
-
-        const subscription =
-          await SubscriptionResource.fetchActiveByWorkspaceModelId(
-            workspaceModelId
-          );
-        expect(inMemoryCache.has(cacheKey)).toBe(true);
-        deletedKeys.length = 0;
-
-        await subscription?.markAsActive({ trialing: true });
 
         expect(deletedKeys).toContain(cacheKey);
         expect(inMemoryCache.has(cacheKey)).toBe(false);

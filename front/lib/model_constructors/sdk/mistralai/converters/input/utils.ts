@@ -229,6 +229,9 @@ export function conversationToMistralAIMessages(
           return userMessageToMessage(message, converters);
         case "assistant":
           return assistantMessageToMessage(message, converters);
+        case "system":
+          // Per-message reasoning effort is Anthropic-only.
+          return null;
         default:
           assertNever(message);
       }
@@ -239,7 +242,7 @@ export function conversationToMistralAIMessages(
 
 // -- Config converters (pure) --
 
-export function toTool(tool: ToolSpecification): Tool {
+export function toTool(tool: ToolSpecification): Tool & { type: "function" } {
   return {
     type: "function",
     function: {

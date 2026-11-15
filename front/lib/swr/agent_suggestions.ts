@@ -1,4 +1,9 @@
-import { useSendNotification } from "@app/hooks/useNotification";
+import {
+  useSendApiErrorNotification,
+  useSendNotification,
+} from "@app/hooks/useNotification";
+import { getBrowserMarkdownPipeline } from "@app/lib/editor/browser_markdown_pipeline";
+import { previewAgentSuggestions } from "@app/lib/editor/preview_agent_suggestions";
 import { clientFetch } from "@app/lib/egress/client";
 import {
   emptyArray,
@@ -12,7 +17,10 @@ import type {
   PatchSuggestionRequestBody,
   PatchSuggestionResponseBody,
 } from "@app/types/api/assistant/agent_suggestion";
-import { useCallback } from "react";
+import type { AgentConfigurationType } from "@app/types/assistant/agent";
+import type { AgentSuggestionType } from "@app/types/suggestions/agent_suggestion";
+import { useLingui } from "@lingui/react/macro";
+import { useCallback, useMemo } from "react";
 import type { Fetcher } from "swr";
 
 export function useAgentSuggestions({
@@ -63,6 +71,32 @@ export function useAgentSuggestions({
   };
 }
 
+interface UseAgentSuggestionsPreviewParams {
+  agent: AgentConfigurationType | null;
+  suggestions: AgentSuggestionType[];
+}
+
+export function useAgentSuggestionsPreview({
+  agent,
+  suggestions,
+}: UseAgentSuggestionsPreviewParams) {
+  const preview = useMemo(() => {
+    if (!agent || suggestions.length === 0) {
+      return null;
+    }
+
+    const previewRes = previewAgentSuggestions({
+      agent,
+      suggestions,
+      pipeline: getBrowserMarkdownPipeline(),
+    });
+
+    return previewRes.isOk() ? previewRes.value : null;
+  }, [agent, suggestions]);
+
+  return { preview };
+}
+
 export function usePatchAgentSuggestions({
   agentConfigurationId,
   workspaceId,
@@ -70,6 +104,8 @@ export function usePatchAgentSuggestions({
   agentConfigurationId: string | null;
   workspaceId: string;
 }) {
+  const { t } = useLingui();
+  const sendApiErrorNotification = useSendApiErrorNotification();
   const sendNotification = useSendNotification();
 
   const patchSuggestions = useCallback(
@@ -98,10 +134,9 @@ export function usePatchAgentSuggestions({
 
         if (!res.ok) {
           const errorData = await getErrorFromResponse(res);
-          sendNotification({
-            type: "error",
-            title: "Failed to update suggestion",
-            description: errorData.message,
+          sendApiErrorNotification({
+            title: t`Failed to update suggestion`,
+            error: errorData,
           });
           return null;
         }
@@ -111,12 +146,18 @@ export function usePatchAgentSuggestions({
       } catch {
         sendNotification({
           type: "error",
-          title: "Failed to update suggestion",
+          title: t`Failed to update suggestion`,
         });
         return null;
       }
     },
-    [agentConfigurationId, sendNotification, workspaceId]
+    [
+      agentConfigurationId,
+      sendNotification,
+      workspaceId,
+      sendApiErrorNotification,
+      t,
+    ]
   );
 
   return { patchSuggestions };

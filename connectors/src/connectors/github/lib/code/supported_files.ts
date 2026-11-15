@@ -8,7 +8,11 @@ const EXTENSION_WHITELIST = [
   ".jsx",
   ".py",
   ".rb",
+  ".ex", // Elixir source
   ".exs", // Elixir script
+  ".eex", // Embedded Elixir template
+  ".heex", // Phoenix HTML-aware Elixir template
+  ".leex", // Phoenix LiveView legacy template
   ".rs",
   ".go",
   ".swift",
@@ -20,6 +24,9 @@ const EXTENSION_WHITELIST = [
   ".hpp",
   ".php",
   ".scala",
+  ".clj", // Clojure
+  ".cljc", // Clojure cross-platform source
+  ".cljs", // ClojureScript
   ".kt", // Kotlin
   ".neon", // PHP configuration
   ".phtml", // PHP template
@@ -68,6 +75,7 @@ const EXTENSION_WHITELIST = [
   ".avdl", // Apache Avro IDL definition
   ".lkml", // Looker LookML model/view files
   ".lookml", // Looker legacy dashboard files
+  ".feature", // Cucumber/Gherkin feature files (BDD tests)
 
   ".item", // Talend files, a data integration/ETL platform.
 

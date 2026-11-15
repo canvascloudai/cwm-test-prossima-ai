@@ -1,4 +1,3 @@
-import { OAUTH_USE_CASE_TO_LABEL } from "@app/components/actions/mcp/MCPServerAuthConnection";
 import {
   PokeTable,
   PokeTableBody,
@@ -9,9 +8,15 @@ import {
   PokeTableRow,
 } from "@app/components/poke/shadcn/ui/table";
 import { getMcpServerDisplayName } from "@app/lib/actions/mcp_helper";
-import { formatTimestampToFriendlyDate } from "@app/lib/utils";
+import { formatTimestampToFriendlyDate } from "@app/lib/client/friendly_date";
+import type { MCPOAuthUseCase } from "@app/types/oauth/lib";
 import type { PokeMCPServerViewType } from "@app/types/poke";
 import type { LightWorkspaceType } from "@app/types/user";
+
+const OAUTH_USE_CASE_TO_LABEL: Record<MCPOAuthUseCase, string> = {
+  platform_actions: "Shared account",
+  personal_actions: "Personal accounts",
+};
 
 interface ViewMCPServerViewTableProps {
   mcpServerView: PokeMCPServerViewType;
@@ -25,7 +30,7 @@ export function ViewMCPServerViewTable({
   return (
     <div className="flex flex-col space-y-8">
       <div className="flex justify-between gap-3">
-        <div className="border-material-200 my-4 flex flex-grow flex-col rounded-lg border p-4">
+        <div className="my-4 flex flex-grow flex-col rounded-lg border p-4">
           <div className="flex items-center justify-between gap-3">
             <h2 className="text-md flex-grow pb-4 font-bold">Overview</h2>
           </div>
@@ -98,7 +103,6 @@ export function ViewMCPServerViewTable({
                     <PokeTableHead>Edited At</PokeTableHead>
                     <PokeTableCell>
                       {formatTimestampToFriendlyDate(
-                        // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
                         mcpServerView.editedByUser.editedAt || 0
                       )}
                     </PokeTableCell>

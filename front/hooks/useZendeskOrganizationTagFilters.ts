@@ -1,9 +1,13 @@
-import { useSendNotification } from "@app/hooks/useNotification";
+import {
+  useSendApiErrorNotification,
+  useSendNotification,
+} from "@app/hooks/useNotification";
 import { ZENDESK_CONFIG_KEYS } from "@app/lib/constants/zendesk";
 import { clientFetch } from "@app/lib/egress/client";
 import { useConnectorConfig } from "@app/lib/swr/connectors";
 import type { DataSourceType } from "@app/types/data_source";
 import type { WorkspaceType } from "@app/types/user";
+import { useLingui } from "@lingui/react/macro";
 import { useCallback, useMemo } from "react";
 
 export function useZendeskOrganizationTagFilters({
@@ -13,6 +17,8 @@ export function useZendeskOrganizationTagFilters({
   owner: WorkspaceType;
   dataSource: DataSourceType;
 }) {
+  const { t } = useLingui();
+  const sendApiErrorNotification = useSendApiErrorNotification();
   const sendNotification = useSendNotification();
 
   const {
@@ -56,8 +62,11 @@ export function useZendeskOrganizationTagFilters({
         if (currentTags.includes(tag)) {
           sendNotification({
             type: "info",
-            title: "Tag already exists",
-            description: `The tag "${tag}" is already in the ${type} list.`,
+            title: t`Tag already exists`,
+            description:
+              type === "include"
+                ? t`The tag "${tag}" is already in the include list.`
+                : t`The tag "${tag}" is already in the exclude list.`,
           });
           return;
         }
@@ -80,27 +89,24 @@ export function useZendeskOrganizationTagFilters({
           }
           sendNotification({
             type: "success",
-            title: "Tag added",
-            description: `Added "${tag}" to ${type} list.`,
+            title: t`Tag added`,
+            description:
+              type === "include"
+                ? t`Added "${tag}" to the include list.`
+                : t`Added "${tag}" to the exclude list.`,
           });
         } else {
           const err = await res.json();
-          sendNotification({
-            type: "error",
-            title: "Failed to add tag",
-            description:
-              // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
-              err.error?.connectors_error?.message ||
-              "An unknown error occurred",
+          sendApiErrorNotification({
+            title: t`Failed to add tag`,
+            error: err,
           });
         }
-        // eslint-disable-next-line @typescript-eslint/no-unused-vars
-        // biome-ignore lint/correctness/noUnusedVariables: ignored using `--suppress`
-      } catch (error) {
+      } catch {
         sendNotification({
           type: "error",
-          title: "Failed to add tag",
-          description: "An error occurred while adding the tag.",
+          title: t`Failed to add tag`,
+          description: t`An error occurred while adding the tag.`,
         });
       }
     },
@@ -111,11 +117,12 @@ export function useZendeskOrganizationTagFilters({
       excludedTags,
       mutateIncludedTags,
       mutateExcludedTags,
+      sendApiErrorNotification,
       sendNotification,
+      t,
     ]
   );
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: ignored using `--suppress`
   const removeOrganizationTag = useCallback(
     async (tag: string, type: "include" | "exclude") => {
       try {
@@ -128,13 +135,18 @@ export function useZendeskOrganizationTagFilters({
         if (!currentTags.includes(tag)) {
           sendNotification({
             type: "info",
-            title: "Tag not found",
-            description: `The tag "${tag}" is not in the ${type} list.`,
+            title: t`Tag not found`,
+            description:
+              type === "include"
+                ? t`The tag "${tag}" is not in the include list.`
+                : t`The tag "${tag}" is not in the exclude list.`,
           });
           return;
         }
 
-        const newTags = currentTags.filter((t: string) => t !== tag);
+        const newTags = currentTags.filter(
+          (existingTag: string) => existingTag !== tag
+        );
         const res = await clientFetch(
           `/api/w/${owner.sId}/data_sources/${dataSource.sId}/managed/config/${configKey}`,
           {
@@ -152,27 +164,24 @@ export function useZendeskOrganizationTagFilters({
           }
           sendNotification({
             type: "success",
-            title: "Tag removed",
-            description: `Removed "${tag}" from ${type} list.`,
+            title: t`Tag removed`,
+            description:
+              type === "include"
+                ? t`Removed "${tag}" from the include list.`
+                : t`Removed "${tag}" from the exclude list.`,
           });
         } else {
           const err = await res.json();
-          sendNotification({
-            type: "error",
-            title: "Failed to remove tag",
-            description:
-              // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
-              err.error?.connectors_error?.message ||
-              "An unknown error occurred",
+          sendApiErrorNotification({
+            title: t`Failed to remove tag`,
+            error: err,
           });
         }
-        // eslint-disable-next-line @typescript-eslint/no-unused-vars
-        // biome-ignore lint/correctness/noUnusedVariables: ignored using `--suppress`
-      } catch (error) {
+      } catch {
         sendNotification({
           type: "error",
-          title: "Failed to remove tag",
-          description: "An error occurred while removing the tag.",
+          title: t`Failed to remove tag`,
+          description: t`An error occurred while removing the tag.`,
         });
       }
     },
@@ -184,6 +193,8 @@ export function useZendeskOrganizationTagFilters({
       excludedTags,
       mutateIncludedTags,
       mutateExcludedTags,
+      sendApiErrorNotification,
+      t,
     ]
   );
 

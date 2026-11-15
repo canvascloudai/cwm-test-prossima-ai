@@ -21,8 +21,8 @@
 #   dhdb  - open psql on environment database
 #   dhcd  - cd into environment worktree (changes dir in current shell)
 
-_uday_hive_services=(sdk sparkle front core oauth connectors front-workers front-spa-poke front-spa-app viz)
-_uday_hive_warm_state_services=(front front-api core oauth connectors front-workers front-spa-poke front-spa-app viz)
+_uday_hive_services=(front sdk sparkle front-api marketing proxy core oauth connectors front-workers front-spa-poke front-spa-app viz storybook sqlite-worker collab)
+_uday_hive_warm_state_services=(front-api marketing proxy core oauth connectors front-workers front-spa-poke front-spa-app viz storybook sqlite-worker collab)
 # Avoid invoking the Bun CLI from completion; derive state from PID files plus one Docker scan.
 
 _uday_hive_json_string() {
@@ -41,27 +41,39 @@ _uday_hive_path_is_at_or_inside() {
   [[ "$candidate" == "$parent" || "$candidate" == "$parent"/* ]]
 }
 
+_uday_hive_env_worktree_path() {
+  local env_name="${1:?usage: _uday_hive_env_worktree_path <env>}"
+  local metadata="$HOME/.uday-hive/envs/$env_name/metadata.json"
+  local repo_root worktree_path
+
+  [[ -f "$metadata" ]] || return
+
+  worktree_path="$(_uday_hive_json_string "$metadata" "worktreePath")"
+  if [[ -z "$worktree_path" ]]; then
+    repo_root="$(_uday_hive_json_string "$metadata" "repoRoot")"
+    [[ -n "$repo_root" ]] || return
+    worktree_path="$repo_root/.hives/$env_name"
+    if [[ ! -d "$worktree_path" && -d "$HOME/uday-hive/$env_name" ]]; then
+      worktree_path="$HOME/uday-hive/$env_name"
+    fi
+  fi
+
+  echo "$worktree_path"
+}
+
 _uday_hive_current_env_from_metadata() {
   local cwd="$PWD"
-  local env_dir env_name metadata repo_root worktree_path
+  local env_dir env_name worktree_path
   local best_env="" best_len=0 path_len
 
   [[ -d "$HOME/.uday-hive/envs" ]] || return
 
   while IFS= read -r env_dir; do
     env_name="${env_dir##*/}"
-    metadata="$env_dir/metadata.json"
-    [[ -f "$metadata" ]] || continue
+    [[ -f "$env_dir/metadata.json" ]] || continue
 
-    worktree_path="$(_uday_hive_json_string "$metadata" "worktreePath")"
-    if [[ -z "$worktree_path" ]]; then
-      repo_root="$(_uday_hive_json_string "$metadata" "repoRoot")"
-      [[ -n "$repo_root" ]] || continue
-      worktree_path="$repo_root/.hives/$env_name"
-      if [[ ! -d "$worktree_path" && -d "$HOME/uday-hive/$env_name" ]]; then
-        worktree_path="$HOME/uday-hive/$env_name"
-      fi
-    fi
+    worktree_path="$(_uday_hive_env_worktree_path "$env_name")"
+    [[ -n "$worktree_path" ]] || continue
 
     if _uday_hive_path_is_at_or_inside "$worktree_path" "$cwd"; then
       path_len=${#worktree_path}
@@ -123,8 +135,8 @@ _uday_hive_envs() {
   _uday_hive_filter_selected_envs "${result[@]}"
 }
 
-_uday_hive_env_already_selected() {
-  local candidate="${1:?usage: _uday_hive_env_already_selected <name>}"
+_uday_hive_word_already_used() {
+  local candidate="${1:?usage: _uday_hive_word_already_used <name>}"
   local start=1
   local comp_cword="${COMP_CWORD:-0}"
   local i word
@@ -146,7 +158,7 @@ _uday_hive_filter_selected_envs() {
   local env
 
   for env in "$@"; do
-    _uday_hive_env_already_selected "$env" || printf '%s\n' "$env"
+    _uday_hive_word_already_used "$env" || printf '%s\n' "$env"
   done
 }
 
@@ -275,6 +287,59 @@ _uday_hive_stoppable_envs() {
   _uday_hive_envs_by_states cold warm
 }
 
+_uday_hive_first_positional() {
+  local comp_cword="${COMP_CWORD:-0}"
+  local start=1
+  local i word
+
+  if [[ -n "${cmd_index:-}" ]] && (( cmd_index > 0 )); then
+    start=$(( cmd_index + 1 ))
+  fi
+
+  for (( i=start; i<comp_cword; i++ )); do
+    word="${COMP_WORDS[$i]}"
+    [[ "$word" == -* ]] && continue
+    printf '%s\n' "$word"
+    return
+  done
+}
+
+_uday_hive_feature_flags_file() {
+  local roots=()
+  local env_name worktree_path repo_root root
+
+  for env_name in "$(_uday_hive_first_positional)" "$(_uday_hive_current_env)"; do
+    [[ -n "$env_name" ]] || continue
+
+    worktree_path="$(_uday_hive_env_worktree_path "$env_name")"
+    [[ -n "$worktree_path" ]] && roots+=("$worktree_path")
+
+    repo_root="$(_uday_hive_json_string "$HOME/.uday-hive/envs/$env_name/metadata.json" "repoRoot")"
+    [[ -n "$repo_root" ]] && roots+=("$repo_root")
+  done
+
+  for root in "${roots[@]}"; do
+    if [[ -f "$root/front/types/shared/feature_flags.ts" ]]; then
+      printf '%s\n' "$root/front/types/shared/feature_flags.ts"
+      return
+    fi
+  done
+}
+
+# Parse flag names out of the source file; invoking the Bun CLI here would be too slow.
+_uday_hive_flags() {
+  local file
+  file="$(_uday_hive_feature_flags_file)"
+  [[ -n "$file" ]] || return
+
+  local flag
+  while IFS= read -r flag; do
+    _uday_hive_word_already_used "$flag" || printf '%s\n' "$flag"
+  done < <(
+    command sed -nE '/WHITELISTABLE_FEATURES_CONFIG = \{/,/^\} as const/ s/^  ([A-Za-z0-9_]+):[[:space:]]*\{[[:space:]]*$/\1/p' "$file" 2>/dev/null
+  )
+}
+
 _uday_hive_complete() {
   local cur prev words cword
   _init_completion 2>/dev/null || {
@@ -300,7 +365,7 @@ _uday_hive_complete() {
 
   # Top-level command completion
   if [[ -z "$cmd" ]]; then
-    local commands="spawn adopt open reload restart warm cool start stop up down destroy unregister list status logs url cd setup doctor cache refresh forward sync temporal seed-config feed flag help"
+    local commands="spawn adopt open reload restart warm cool start stop up down destroy unregister list status logs url kibana cd setup doctor cache autostart refresh forward sync temporal seed-config feed flag help"
     COMPREPLY=($(compgen -W "$commands" -- "$cur"))
     return
   fi
@@ -426,12 +491,24 @@ _uday_hive_complete() {
       ;;
     list|ls|l)
       ;;
+    autostart)
+      COMPREPLY=($(compgen -W "-l --list --reset" -- "$cur"))
+      ;;
     status|st|url|cd|refresh)
       case "$cur" in
         -*)
           ;;
         *)
           COMPREPLY=($(compgen -W "$(_uday_hive_envs)" -- "$cur"))
+          ;;
+      esac
+      ;;
+    kibana)
+      case "$cur" in
+        -*)
+          ;;
+        *)
+          COMPREPLY=($(compgen -W "$(_uday_hive_warm_envs)" -- "$cur"))
           ;;
       esac
       ;;
@@ -504,6 +581,8 @@ _uday_hive_complete() {
           done
           if (( pos == 0 )); then
             COMPREPLY=($(compgen -W "$(_uday_hive_warm_envs)" -- "$cur"))
+          else
+            COMPREPLY=($(compgen -W "$(_uday_hive_flags)" -- "$cur"))
           fi
           ;;
       esac
@@ -562,13 +641,21 @@ _uday_hive_base_port() {
 }
 
 dhb() {
-  local query="${1:?usage: dhb <worktree-name-query>}"
+  local query="${1:-}"
   local offset="${DHB_PORT_OFFSET:-11}"
   local base port url
 
+  if (( $# == 0 )); then
+    query="$(_uday_hive_current_env_from_metadata)"
+  fi
+  if [[ -z "$query" ]]; then
+    echo "usage: dhb <worktree-name-query>" >&2
+    return 1
+  fi
+
   base="$(_uday_hive_base_port "$query")" || return
   port=$((base + offset))
-  url="http://localhost:${port}"
+  url="http://localhost:${port}/w/DevWkSpace/"
 
   echo "Opening $url"
   open "$url"
@@ -576,11 +663,20 @@ dhb() {
 
 dhdb() {
   local usage="usage: dhdb <worktree-name-query> [front|connectors|core|uday_front|uday_connectors|uday_api|uday_oauth] [psql-args...]"
-  local query="${1:?$usage}"
-  shift
+  local query="${1:-}"
   local db="uday_front"
   local offset="${DHDB_PORT_OFFSET:-432}"
   local base port
+
+  if (( $# == 0 )); then
+    query="$(_uday_hive_current_env_from_metadata)"
+  else
+    shift
+  fi
+  if [[ -z "$query" ]]; then
+    echo "$usage" >&2
+    return 1
+  fi
 
   if (( $# > 0 )); then
     case "$1" in
@@ -642,7 +738,7 @@ _dhc()  { local COMP_WORDS=("uday-hive" "cool" "${COMP_WORDS[@]:1}"); local COMP
 _dhx()  { local COMP_WORDS=("uday-hive" "spawn" "${COMP_WORDS[@]:1}"); local COMP_CWORD=$(( COMP_CWORD + 1 )); _uday_hive_complete; }
 _dhb() {
   if (( COMP_CWORD == 1 )); then
-    COMPREPLY=($(compgen -W "$(_uday_hive_envs)" -- "${COMP_WORDS[COMP_CWORD]}"))
+    COMPREPLY=($(compgen -W "$(_uday_hive_warm_envs)" -- "${COMP_WORDS[COMP_CWORD]}"))
   fi
 }
 _dhdb() {

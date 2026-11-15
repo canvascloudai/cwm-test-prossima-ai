@@ -1,27 +1,48 @@
+import {
+  emitGroupManagerAuditLog,
+  emitGroupMemberAuditLogs,
+} from "@app/lib/api/groups/audit";
+import { createGroup } from "@app/lib/api/groups/create";
+import { getGroupAllowedActions } from "@app/lib/api/groups/management_actions";
+import { getGroupManagersForGroups } from "@app/lib/api/groups/manager_assignments";
+import {
+  hasAnyGroupPermission,
+  listGroupsWithVerb,
+} from "@app/lib/resources/group_management_access";
 import { GroupResource } from "@app/lib/resources/group_resource";
+import type { GetGroupsResponseBody } from "@app/types/api/groups";
 import {
   CreateGroupBodySchema,
   type PostGroupResponseBody,
 } from "@app/types/api/groups/manage";
-import type { GroupKind, GroupType } from "@app/types/groups";
-import { GroupKindCodec } from "@app/types/groups";
+import type { GroupKind } from "@app/types/groups";
+import {
+  GroupKindCodec,
+  isUserVisibleGroupKind,
+  USER_VISIBLE_GROUP_KINDS,
+} from "@app/types/groups";
 import { assertNever } from "@app/types/shared/utils/assert_never";
 import { workspaceApp } from "@front-api/middlewares/ctx";
 import { ensureIsManager } from "@front-api/middlewares/ensure_role";
 import { apiError, type HandlerResult } from "@front-api/middlewares/utils";
 import { validate } from "@front-api/middlewares/validator";
+import sharedUsageLimitPriorities from "@front-api/routes/w/[wId]/groups/shared_usage_limit_priorities";
+import assert from "assert";
 import { z } from "zod";
-
 import groupDetail from "./[groupId]";
+import grantedRole from "./[groupId]/granted_role";
+import grantedSeatType from "./[groupId]/granted_seat_type";
+import sharedUsageLimit from "./[groupId]/shared_usage_limit";
 import spendLimit from "./[groupId]/spend_limit";
-
-export type GetGroupsResponseBody = {
-  groups: (GroupType & { memberCount: number })[];
-};
+import { groupMemberChangeApiError } from "./errors";
 
 const GetGroupsQuerySchema = z.object({
   kind: z.union([GroupKindCodec, z.array(GroupKindCodec)]).optional(),
-  spaceId: z.string().optional(),
+  // When "true", each group also carries its member sIds (one extra batched
+  // query) instead of just memberCount.
+  withMembers: z.enum(["true", "false"]).optional(),
+  withManagers: z.enum(["true", "false"]).optional(),
+  managedOnly: z.enum(["true", "false"]).optional(),
 });
 
 // Mounted at /api/w/:wId/groups.
@@ -33,29 +54,63 @@ app.get(
   validate("query", GetGroupsQuerySchema),
   async (ctx): HandlerResult<GetGroupsResponseBody> => {
     const auth = ctx.get("auth");
-    const { kind, spaceId } = ctx.req.valid("query");
+    const { kind, withMembers, withManagers, managedOnly } =
+      ctx.req.valid("query");
 
-    const groupKinds: GroupKind[] = kind
+    const requestedKinds: GroupKind[] = kind
       ? Array.isArray(kind)
         ? kind
         : [kind]
-      : ["global", "regular_auto", "space_editors"];
+      : [...USER_VISIBLE_GROUP_KINDS];
 
-    const groups: GroupResource[] = spaceId
-      ? await GroupResource.listForSpaceById(auth, spaceId, { groupKinds })
-      : await GroupResource.listAllWorkspaceGroups(auth, { groupKinds });
+    // This endpoint only ever exposes user-visible group kinds. Internal kinds
+    // (regular_auto, system) are never listed here, so we clamp
+    // whatever was requested to the visible set.
+    const groupKinds = requestedKinds.filter(isUserVisibleGroupKind);
 
-    const memberCounts = await GroupResource.getMemberCountsForGroups(
-      auth,
-      groups
-    );
+    if (
+      managedOnly === "true" &&
+      !(await hasAnyGroupPermission(auth, "read_usage"))
+    ) {
+      return apiError(ctx, {
+        status_code: 403,
+        api_error: {
+          type: "workspace_auth_error",
+          message: "Group management access required.",
+        },
+      });
+    }
+    const groups =
+      managedOnly === "true"
+        ? (await listGroupsWithVerb(auth, "read_usage")).filter((group) =>
+            groupKinds.some((kind) => kind === group.kind)
+          )
+        : await GroupResource.listAllWorkspaceGroups(auth, { groupKinds });
 
-    const groupsWithMemberCount = groups.map((group) => ({
-      ...group.toJSON(),
-      memberCount: memberCounts.get(group.id) ?? 0,
-    }));
-
-    return ctx.json({ groups: groupsWithMemberCount });
+    const serializedGroups =
+      withMembers === "true"
+        ? await GroupResource.fetchJSONWithMembers(auth, groups)
+        : await GroupResource.toJSONWithMemberCounts(auth, groups);
+    const managersByGroup =
+      withManagers === "true"
+        ? await getGroupManagersForGroups(auth, groups)
+        : null;
+    const groupsById = new Map(groups.map((group) => [group.sId, group]));
+    return ctx.json({
+      groups: serializedGroups.map((serialized) => {
+        const group = groupsById.get(serialized.sId);
+        assert(group);
+        return {
+          ...serialized,
+          ...(managersByGroup && {
+            managers: (managersByGroup.get(serialized.sId) ?? []).map(
+              ({ sId, fullName, image }) => ({ sId, fullName, image })
+            ),
+          }),
+          allowedActions: getGroupAllowedActions(auth, group),
+        };
+      }),
+    });
   }
 );
 
@@ -66,11 +121,12 @@ app.post(
   validate("json", CreateGroupBodySchema),
   async (ctx): HandlerResult<PostGroupResponseBody> => {
     const auth = ctx.get("auth");
-    const { name, memberIds } = ctx.req.valid("json");
+    const { name, memberIds, managerIds } = ctx.req.valid("json");
 
-    const groupRes = await GroupResource.makeNewRegularManual(auth, {
+    const groupRes = await createGroup(auth, {
       name,
       memberIds,
+      managerIds,
     });
     if (groupRes.isErr()) {
       switch (groupRes.error.code) {
@@ -86,7 +142,7 @@ app.post(
           return apiError(ctx, {
             status_code: 409,
             api_error: {
-              type: "invalid_request_error",
+              type: "group_already_exists",
               message: groupRes.error.message,
             },
           });
@@ -101,24 +157,34 @@ app.post(
         case "user_already_member":
         case "group_requirements_not_met":
         case "system_or_global_group":
-          return apiError(ctx, {
-            status_code: 400,
-            api_error: {
-              type: "invalid_request_error",
-              message: groupRes.error.message,
-            },
-          });
+          return apiError(
+            ctx,
+            groupMemberChangeApiError(
+              groupRes.error.code,
+              groupRes.error.message
+            )
+          );
         default:
           assertNever(groupRes.error.code);
       }
     }
-    const group = await groupRes.value.toJSONWithMemberCount(auth);
+    const { group, addedUsers, addedManagers } = groupRes.value;
 
-    return ctx.json({ group });
+    emitGroupMemberAuditLogs(auth, group, { addedUsers, removedUsers: [] });
+    emitGroupManagerAuditLog(auth, group, {
+      addedUsers: addedManagers,
+      removedUsers: [],
+    });
+
+    return ctx.json({ group: await group.toJSONWithMemberCount(auth) });
   }
 );
 
+app.route("/shared_usage_limit_priorities", sharedUsageLimitPriorities);
 app.route("/:groupId/spend_limit", spendLimit);
+app.route("/:groupId/shared_usage_limit", sharedUsageLimit);
+app.route("/:groupId/granted_role", grantedRole);
+app.route("/:groupId/granted_seat_type", grantedSeatType);
 app.route("/:groupId", groupDetail);
 
 export default app;

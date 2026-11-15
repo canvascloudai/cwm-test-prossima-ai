@@ -4,14 +4,13 @@ import { ConversationAgentDataTable } from "@app/components/poke/conversation/ag
 import { DatasourceRetrievalTreemapPluginChart } from "@app/components/poke/plugins/components/DatasourceRetrievalTreemapPluginChart";
 import { PluginList } from "@app/components/poke/plugins/PluginList";
 import { SuggestionDataTable } from "@app/components/poke/suggestions/table";
-import { TriggerDataTable } from "@app/components/poke/triggers/table";
 import { useTheme } from "@app/components/sparkle/ThemeContext";
 import { useWorkspace } from "@app/lib/auth/AuthContext";
 import { useRequiredPathParam } from "@app/lib/platform";
 import { decodeSqids } from "@app/lib/utils";
 import { usePokeAgentDetails } from "@app/poke/swr/agent_details";
 import { usePokePageMetadata } from "@app/poke/swr/currentPage";
-import { SUPPORTED_MODEL_CONFIGS } from "@app/types/assistant/models/models";
+import { getModelDisplayNameFromId } from "@app/types/assistant/models/models";
 import { JsonViewer } from "@textea/json-viewer";
 import {
   Button,
@@ -20,7 +19,6 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
-  IconButton,
   LinkExternal01,
   LinkWrapper,
   Page,
@@ -134,7 +132,7 @@ export function AssistantDetailsPage() {
               owner={owner}
               spacesById={spacesById}
             />
-            <div className="flex flex-grow flex-col">
+            <div className="flex grow flex-col">
               <PluginList
                 pluginResourceTarget={{
                   resourceId: agentConfigurations[0].sId,
@@ -147,13 +145,6 @@ export function AssistantDetailsPage() {
 
           <div className="mt-4">
             <ConversationAgentDataTable
-              owner={owner}
-              agentId={agentConfigurations[0].sId}
-            />
-          </div>
-
-          <div className="mt-4">
-            <TriggerDataTable
               owner={owner}
               agentId={agentConfigurations[0].sId}
             />
@@ -176,7 +167,7 @@ export function AssistantDetailsPage() {
                 return (
                   <ContextItem
                     key={a.version}
-                    title={`@${a.name} (${a.sId}) v${a.version}`}
+                    title={`${a.name} (${a.sId}) v${a.version}`}
                     visual={<></>}
                   >
                     <ContextItem.Description>
@@ -200,10 +191,7 @@ export function AssistantDetailsPage() {
                         <div className="ml-4 text-sm text-muted-foreground">
                           <div className="font-bold">Model:</div>
                           <div>
-                            {SUPPORTED_MODEL_CONFIGS.find(
-                              (m) => m.modelId === a.model.modelId
-                            )?.displayName ??
-                              `Unknown Model (${a.model.modelId})`}
+                            {getModelDisplayNameFromId(a.model.modelId)}
                           </div>
                           <JsonViewer
                             theme={isDark ? "dark" : "light"}
@@ -221,7 +209,7 @@ export function AssistantDetailsPage() {
                               <div>
                                 {action.type}
                                 {action.type === "mcp_server_configuration" &&
-                                  " (" + action.name + ")"}
+                                  ` (${action.name})`}
                               </div>
                               <JsonViewer
                                 theme={isDark ? "dark" : "light"}
@@ -253,10 +241,11 @@ export function AssistantDetailsPage() {
                                     href={`/poke/${owner.sId}/skills/${skill.sId}`}
                                     target="_blank"
                                   >
-                                    <IconButton
+                                    <Button
+                                      tooltip="Open skill"
                                       icon={LinkExternal01}
                                       size="xs"
-                                      variant="outline"
+                                      variant="ghost-secondary"
                                     />
                                   </LinkWrapper>
                                 </div>

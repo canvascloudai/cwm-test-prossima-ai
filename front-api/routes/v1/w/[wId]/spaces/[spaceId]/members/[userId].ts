@@ -1,6 +1,3 @@
-/* eslint-disable uday/enforce-client-types-in-public-api */
-// This endpoint only returns void as it is used only for deletion, so no need to use @uday-tt/client types.
-
 import { SpaceResource } from "@app/lib/resources/space_resource";
 import { assertNever } from "@app/types/shared/utils/assert_never";
 import { publicApiApp } from "@front-api/middlewares/ctx";
@@ -41,18 +38,16 @@ app.delete(
       });
     }
 
-    if (
-      space.managementMode === "group" ||
-      space.groups.some((group) => group.isGlobal())
-    ) {
+    // Members are editable on regular spaces and projects only — not global, system or conversations
+    // spaces — regardless of whether the space is open or restricted (an open space keeps an explicit
+    // member group whose grant confers write beyond the workspace-wide read). Group-managed spaces
+    // draw their membership from provisioned (IdP-owned) groups, so members can't be edited by API.
+    if (!space.isRegular() && !space.isProject()) {
       return apiError(ctx, {
         status_code: 404,
         api_error: {
           type: "space_not_found",
-          message:
-            space.managementMode === "group"
-              ? "Space is managed by provisioned group access, members can't be edited by API."
-              : "Non-restricted space's members can't be edited.",
+          message: "The space was not found.",
         },
       });
     }

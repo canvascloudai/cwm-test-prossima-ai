@@ -11,7 +11,7 @@ const NOVU_SESSION_ERROR_CODE = "novu_session_initialization_failed";
 const NOVU_REQUEST_ERROR_CODE = "novu_preferences_request_failed";
 const MISSING_WORKFLOW_ERROR_CODE = "missing_conversation_unread_workflow";
 
-export type ConversationNotificationPreferencesStatus =
+type ConversationNotificationPreferencesStatus =
   | "idle"
   | "loading"
   | "ready"
@@ -58,7 +58,7 @@ export function useConversationNotificationPreferences({
           },
           "Failed to load notification preferences from Novu (session error)."
         );
-        throw new Error(preferences.error.message);
+        throw preferences.error;
       }
 
       const preferenceList = preferences.data ?? [];
@@ -108,7 +108,7 @@ export function useConversationNotificationPreferences({
         channels: preference.channels,
       });
       if (result.error) {
-        throw new Error(result.error.message);
+        throw result.error;
       }
       await mutate(preference, { revalidate: false });
     },

@@ -14,29 +14,35 @@ import type {
 } from "@app/components/resources/resources_icons";
 import { getAvatarFromIcon } from "@app/components/resources/resources_icons";
 import { FormProvider } from "@app/components/sparkle/FormProvider";
-import { useSendNotification } from "@app/hooks/useNotification";
 import {
-  getMcpServerDisplayName,
+  useSendApiErrorNotification,
+  useSendNotification,
+} from "@app/hooks/useNotification";
+import {
+  getMcpServerViewDisplayName,
   getServerTypeAndIdFromSId,
   isRemoteMCPServerType,
 } from "@app/lib/actions/mcp_helper";
 import { DEFAULT_MCP_SERVER_ICON } from "@app/lib/actions/mcp_icons";
 import type { AuthorizationInfo } from "@app/lib/actions/mcp_metadata_extraction";
 import type { MCPServerViewType } from "@app/lib/api/mcp";
-import { useRegionContext } from "@app/lib/auth/RegionContext";
+import { useCellContext } from "@app/lib/auth/CellContext";
 import {
   useCreateMCPServerConnection,
   useDiscoverOAuthMetadata,
   useUpdateMCPServerView,
 } from "@app/lib/swr/mcp_servers";
 import datadogLogger from "@app/logger/datadogLogger";
+import type { MCPOAuthUseCase } from "@app/types/oauth/lib";
 import {
   OAUTH_PROVIDER_NAMES,
+  providerUsesWellKnownOAuthDiscovery,
   validateOAuthCredentials,
 } from "@app/types/oauth/lib";
 import { normalizeError } from "@app/types/shared/utils/error_utils";
 import type { WorkspaceType } from "@app/types/user";
 import { zodResolver } from "@hookform/resolvers/zod";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Dialog,
   DialogContent,
@@ -53,6 +59,10 @@ interface ConnectMCPServerDialogProps {
   setIsLoading: (isCreating: boolean) => void;
   isOpen: boolean;
   setIsOpen: (isOpen: boolean) => void;
+  /** Prefills and preserves the credential mode when refreshing an existing connection. */
+  initialUseCase?: MCPOAuthUseCase | null;
+  /** When true (Refresh), hide the use-case picker and keep the existing mode. */
+  lockUseCase?: boolean;
 }
 
 export function ConnectMCPServerDialog({
@@ -61,11 +71,18 @@ export function ConnectMCPServerDialog({
   setIsLoading: setExternalIsLoading,
   isOpen = false,
   setIsOpen,
+  initialUseCase = null,
+  lockUseCase = false,
 }: ConnectMCPServerDialogProps) {
+  const { t } = useLingui();
   const sendNotification = useSendNotification();
-  const regionContext = useRegionContext();
+  const sendApiErrorNotification = useSendApiErrorNotification();
+  const cellContext = useCellContext();
 
-  const defaultValues = getConnectMCPServerDialogDefaultValues();
+  const defaultValues = useMemo(
+    () => getConnectMCPServerDialogDefaultValues(initialUseCase),
+    [initialUseCase]
+  );
   const form = useForm<MCPServerOAuthFormValues>({
     resolver: zodResolver(mcpServerOAuthFormSchema),
     defaultValues,
@@ -96,7 +113,7 @@ export function ConnectMCPServerDialog({
     owner,
     connectionType: "workspace",
   });
-  const { discoverOAuthMetadata } = useDiscoverOAuthMetadata(owner);
+  const { discoverOAuthMetadataForServer } = useDiscoverOAuthMetadata(owner);
   const { updateServerView } = useUpdateMCPServerView(owner, mcpServerView);
 
   const serverType = useMemo(
@@ -106,10 +123,10 @@ export function ConnectMCPServerDialog({
 
   const toolName = useMemo(() => {
     if (mcpServerView.server) {
-      return getMcpServerDisplayName(mcpServerView.server);
+      return getMcpServerViewDisplayName(mcpServerView);
     }
-    return "MCP Server";
-  }, [mcpServerView]);
+    return t`MCP server`;
+  }, [mcpServerView, t]);
 
   const toolIcon: InternalAllowedIconType | CustomResourceIconType =
     useMemo(() => {
@@ -130,22 +147,19 @@ export function ConnectMCPServerDialog({
           mcpServerView.server.url &&
           !remoteMCPServerOAuthDiscoveryDone
         ) {
-          // For static OAuth servers, skip discovery entirely — their credentials
-          // are manually provided by the admin and there is no .well-known endpoint.
-          if (mcpServerView.server.authorization?.provider === "mcp_static") {
+          // Skip discovery for providers whose endpoints are not discovered via
+          // `.well-known` — their credentials are admin-provided and their
+          // endpoints are known or derived.
+          const provider = mcpServerView.server.authorization?.provider;
+          if (provider && !providerUsesWellKnownOAuthDiscovery(provider)) {
             setAuthorization(mcpServerView.server.authorization);
             setRemoteMCPServerOAuthDiscoveryDone(true);
             setIsLoading(false);
             return;
           }
           setIsLoading(true);
-          const discoverOAuthMetadataRes = await discoverOAuthMetadata(
-            mcpServerView.server.url,
-            mcpServerView.server.customHeaders
-              ? Object.entries(mcpServerView.server.customHeaders).map(
-                  ([key, value]) => ({ key, value: String(value) })
-                )
-              : undefined
+          const discoverOAuthMetadataRes = await discoverOAuthMetadataForServer(
+            mcpServerView.server.sId
           );
 
           if (
@@ -161,11 +175,18 @@ export function ConnectMCPServerDialog({
             });
             setRemoteMCPServerOAuthDiscoveryDone(true);
           } else if (discoverOAuthMetadataRes.isErr()) {
-            sendNotification({
-              type: "error",
-              title: "Failed to discover OAuth metadata for MCP server",
-              description: `${discoverOAuthMetadataRes.error.message} (${mcpServerView.server.url})`,
-            });
+            // Refresh must still work when the server is unreachable (e.g. expired
+            // admin token): fall back to the authorization already stored on the
+            // server so the admin can re-run the auth flow with the same settings.
+            if (mcpServerView.server.authorization) {
+              setAuthorization(mcpServerView.server.authorization);
+              setRemoteMCPServerOAuthDiscoveryDone(true);
+            } else {
+              sendApiErrorNotification({
+                title: t`Failed to discover OAuth metadata for MCP server`,
+                error: discoverOAuthMetadataRes.error,
+              });
+            }
           }
         }
         setIsLoading(false);
@@ -180,19 +201,27 @@ export function ConnectMCPServerDialog({
     isOpen,
     serverType,
     remoteMCPServerOAuthDiscoveryDone,
-    discoverOAuthMetadata,
+    discoverOAuthMetadataForServer,
     form,
-    sendNotification,
+    sendApiErrorNotification,
+    t,
   ]);
 
   const resetState = () => {
     setExternalIsLoading(false);
-    form.reset(defaultValues);
+    form.reset(getConnectMCPServerDialogDefaultValues(initialUseCase));
     setIsLoading(false);
     setIsStaticFormValid(false);
     setRemoteMCPServerOAuthDiscoveryDone(false);
     setAuthorization(null);
   };
+
+  // Re-seed the form when the dialog opens so Refresh keeps the existing use case.
+  useEffect(() => {
+    if (isOpen) {
+      form.reset(getConnectMCPServerDialogDefaultValues(initialUseCase));
+    }
+  }, [isOpen, initialUseCase, form]);
 
   // Synchronous validation — no race condition with useEffect.
   const credentialError = useMemo(
@@ -226,14 +255,14 @@ export function ConnectMCPServerDialog({
       createMCPServerConnection,
       updateServerView,
       onBeforeAssociateConnection: () => setExternalIsLoading(true),
-      regionInfo: regionContext.regionInfo,
+      cellInfo: cellContext.cellInfo,
     });
 
     if (submitRes.isErr()) {
-      sendNotification({
-        type: "error",
-        title: `Failed to connect ${OAUTH_PROVIDER_NAMES[authorization.provider]}`,
-        description: submitRes.error.message,
+      const providerName = OAUTH_PROVIDER_NAMES[authorization.provider];
+      sendApiErrorNotification({
+        title: t`Failed to connect ${providerName}`,
+        error: submitRes.error,
       });
       setIsLoading(false);
       return;
@@ -281,8 +310,8 @@ export function ConnectMCPServerDialog({
       if (!formHandle) {
         sendNotification({
           type: "error",
-          title: "Cannot submit credentials",
-          description: "The credentials form is not ready. Please retry.",
+          title: t`Cannot submit credentials`,
+          description: t`The credentials form is not ready. Please retry.`,
         });
         datadogLogger.error(
           {
@@ -313,7 +342,7 @@ export function ConnectMCPServerDialog({
       const connectionCreationRes = await createMCPServerConnection({
         credentialId,
         mcpServerId: mcpServerView.server.sId,
-        mcpServerDisplayName: getMcpServerDisplayName(mcpServerView.server),
+        mcpServerDisplayName: getMcpServerViewDisplayName(mcpServerView),
         provider: authorization.provider,
       });
       if (!connectionCreationRes) {
@@ -345,14 +374,12 @@ export function ConnectMCPServerDialog({
       setIsOpen(false);
       resetState();
     } catch (err) {
-      const e = normalizeError(err);
-      sendNotification({
-        type: "error",
-        title: "Failed to connect the tool",
-        description: e.message,
+      sendApiErrorNotification({
+        title: t`Failed to connect the tool`,
+        error: err,
       });
       datadogLogger.error(
-        { workspaceId: owner.sId, err: e },
+        { workspaceId: owner.sId, err: normalizeError(err) },
         "Unexpected error in handleStaticCredentialSave"
       );
     } finally {
@@ -383,7 +410,7 @@ export function ConnectMCPServerDialog({
         <FormProvider form={form} asForm={false}>
           <DialogHeader>
             <DialogTitle visual={getAvatarFromIcon(toolIcon, "sm")}>
-              Connect {toolName}
+              <Trans>Connect {toolName}</Trans>
             </DialogTitle>
           </DialogHeader>
           <div className="overflow-y-auto px-5 py-4">
@@ -395,12 +422,13 @@ export function ConnectMCPServerDialog({
                   mcpServerView.server?.documentationUrl ?? undefined
                 }
                 staticCredentialConfig={staticCredentialConfig}
+                lockUseCase={lockUseCase}
               />
             )}
           </div>
           <DialogFooter
             leftButtonProps={{
-              label: "Cancel",
+              label: t`Cancel`,
               variant: "ghost",
               onClick: resetState,
             }}
@@ -408,7 +436,7 @@ export function ConnectMCPServerDialog({
               authorization
                 ? {
                     isLoading: isLoading,
-                    label: hasStaticForm ? "Connect" : "Setup connection",
+                    label: hasStaticForm ? t`Connect` : t`Setup connection`,
                     variant: "primary",
                     onClick: handleRightButtonClick,
                     disabled: !isFormValid || isLoading,

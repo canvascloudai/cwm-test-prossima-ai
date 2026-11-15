@@ -1,4 +1,7 @@
-import { useSendNotification } from "@app/hooks/useNotification";
+import {
+  useSendApiErrorNotification,
+  useSendNotification,
+} from "@app/hooks/useNotification";
 import { clientFetch } from "@app/lib/egress/client";
 import type { GetWorkspaceUsageStatusResponseBody } from "@app/lib/metronome/user_block";
 import type { GetUserApprovalsResponseBody } from "@app/lib/resources/user_resource";
@@ -11,6 +14,7 @@ import {
 } from "@app/lib/swr/swr";
 import type { EmailProviderType } from "@app/lib/utils/email_provider_detection";
 import type { GetPendingInvitationsResponseBody } from "@app/types/api/invitation";
+import type { GetUserMemoryResponseBody } from "@app/types/api/me/memory";
 import type { GetSlackNotificationResponseBody } from "@app/types/api/me/slack_notifications";
 import type {
   GetUserMetadataResponseBody,
@@ -18,8 +22,10 @@ import type {
 } from "@app/types/api/user";
 import type { FavoritePlatform } from "@app/types/favorite_platforms";
 import type { JobType } from "@app/types/job_type";
+import type { SupportedLocale } from "@app/types/locale";
 import type { LightWorkspaceType } from "@app/types/user";
-import { useMemo } from "react";
+import { useLingui } from "@lingui/react/macro";
+import { useCallback, useMemo, useState } from "react";
 import type { Fetcher, SWRConfiguration } from "swr";
 
 export function useUser(
@@ -83,6 +89,56 @@ export function useUserMetadata(
   };
 }
 
+/** @cc [owner:philipperolet,label:product] email-footer-dismissal
+ * Dismissal persists for the user across all agents and workspaces. Hide the footer until the
+ * preference has loaded, and only mark it dismissed after the save succeeds.
+ */
+export function useEmailAgentFooter({ disabled }: { disabled: boolean }) {
+  const key = "emailAgentFooterDismissed";
+  const { metadata, isMetadataLoading, isMetadataError, mutateMetadata } =
+    useUserMetadata(key, { disabled });
+  const [isDismissing, setIsDismissing] = useState(false);
+  const { t } = useLingui();
+  const sendNotification = useSendNotification();
+
+  const dismissFooter = async () => {
+    setIsDismissing(true);
+    try {
+      const response = await clientFetch(`/api/user/metadata/${key}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ value: "true" }),
+      }).catch(() => null);
+
+      if (!response?.ok) {
+        sendNotification({
+          type: "error",
+          title: t`Could not dismiss the email tip`,
+          description: t`Please try again.`,
+        });
+        return;
+      }
+
+      await mutateMetadata(
+        { metadata: { key, value: "true" } },
+        { revalidate: false }
+      );
+    } finally {
+      setIsDismissing(false);
+    }
+  };
+
+  return {
+    showEmailFooter:
+      !disabled &&
+      !isMetadataLoading &&
+      !isMetadataError &&
+      metadata?.value !== "true",
+    dismissFooter,
+    isDismissing,
+  };
+}
+
 export function useUserApprovals(owner: LightWorkspaceType) {
   const { fetcher } = useFetcher();
   const userApprovalsFetcher: Fetcher<GetUserApprovalsResponseBody> = fetcher;
@@ -101,23 +157,35 @@ export function useUserApprovals(owner: LightWorkspaceType) {
 }
 
 export function useCompleteUserOnboarding() {
-  const completeUserOnboarding = async () => {
-    return clientFetch("/api/user/onboarding/complete", {
+  const { t } = useLingui();
+  const sendApiErrorNotification = useSendApiErrorNotification();
+
+  // Returns whether the onboarding was completed. Omitting `locale` leaves the user's locale
+  // unchanged.
+  const completeUserOnboarding = async ({
+    locale,
+  }: {
+    locale?: SupportedLocale;
+  }) => {
+    const res = await clientFetch("/api/user/onboarding/complete", {
       method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ locale }),
     });
+
+    if (!res.ok) {
+      const errorData = await getErrorFromResponse(res);
+      sendApiErrorNotification({
+        title: t`Error completing onboarding`,
+        error: errorData,
+      });
+      return false;
+    }
+
+    return true;
   };
 
   return { completeUserOnboarding };
-}
-
-export function useDeleteMetadata() {
-  const deleteMetadata = async (prefix: string) => {
-    return clientFetch(`/api/user/metadata/${encodeURIComponent(prefix)}`, {
-      method: "DELETE",
-    });
-  };
-
-  return { deleteMetadata };
 }
 
 export function useDeleteToolApproval() {
@@ -134,41 +202,33 @@ export function useDeleteToolApproval() {
   return { deleteToolApproval };
 }
 
-export function useIsOnboardingConversation(
-  conversationId: string | null,
-  workspaceId: string
-) {
-  const { metadata, isMetadataLoading } = useUserMetadata(
-    "onboarding:conversation",
-    {
-      disabled: !conversationId,
-      workspaceId,
-    }
-  );
-
-  return {
-    isOnboardingConversation:
-      !!conversationId &&
-      !!metadata?.value &&
-      metadata.value === conversationId,
-    isLoading: isMetadataLoading,
-  };
-}
-
 export function usePatchUser() {
   const { mutateUser } = useUser();
+  const { t } = useLingui();
+  const sendApiErrorNotification = useSendApiErrorNotification();
   const sendNotification = useSendNotification();
 
-  const patchUser = async (
-    firstName: string,
-    lastName: string,
-    notifySuccess: boolean,
-    jobType?: JobType,
-    imageUrl?: string | null,
-    favoritePlatforms?: FavoritePlatform[],
-    emailProvider?: EmailProviderType,
-    workspaceId?: string
-  ) => {
+  const patchUser = async ({
+    firstName,
+    lastName,
+    notifySuccess,
+    jobType,
+    imageUrl,
+    favoritePlatforms,
+    emailProvider,
+    workspaceId,
+    pronouns,
+  }: {
+    firstName: string;
+    lastName: string;
+    notifySuccess: boolean;
+    jobType?: JobType;
+    imageUrl?: string | null;
+    favoritePlatforms?: FavoritePlatform[];
+    emailProvider?: EmailProviderType;
+    workspaceId?: string;
+    pronouns?: string | null;
+  }) => {
     const res = await clientFetch("/api/user", {
       method: "PATCH",
       headers: {
@@ -182,6 +242,7 @@ export function usePatchUser() {
         favoritePlatforms,
         emailProvider,
         workspaceId,
+        pronouns,
       }),
     });
 
@@ -189,8 +250,8 @@ export function usePatchUser() {
       if (notifySuccess) {
         sendNotification({
           type: "success",
-          title: "Updated User",
-          description: `Successfully updated your profile.`,
+          title: t`Profile updated`,
+          description: t`Successfully updated your profile.`,
         });
       }
 
@@ -199,10 +260,9 @@ export function usePatchUser() {
       return res.json();
     } else {
       const errorData = await getErrorFromResponse(res);
-      sendNotification({
-        type: "error",
-        title: "Error Updating User",
-        description: `Error: ${errorData.message}`,
+      sendApiErrorNotification({
+        title: t`Error updating profile`,
+        error: errorData,
       });
 
       return null;
@@ -234,6 +294,62 @@ export function usePendingInvitations({
     isPendingInvitationsLoading: !error && !data && !disabled,
     isPendingInvitationsError: error,
     mutatePendingInvitations: mutate,
+  };
+}
+
+export function useUserMemory({
+  owner,
+  disabled,
+}: {
+  owner: LightWorkspaceType;
+  disabled?: boolean;
+}) {
+  const { fetcher } = useFetcher();
+  const { t } = useLingui();
+  const sendApiErrorNotification = useSendApiErrorNotification();
+  const sendNotification = useSendNotification();
+  const memoryFetcher: Fetcher<GetUserMemoryResponseBody> = fetcher;
+
+  const { data, error, mutate } = useSWRWithDefaults(
+    `/api/w/${owner.sId}/me/memory`,
+    memoryFetcher,
+    { disabled }
+  );
+
+  const setMemory = useCallback(
+    async (update: {
+      content?: string;
+      enabled?: boolean;
+    }): Promise<boolean> => {
+      const res = await clientFetch(`/api/w/${owner.sId}/me/memory`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(update),
+      });
+
+      if (res.ok) {
+        sendNotification({ type: "success", title: t`Memory saved` });
+        await mutate();
+        return true;
+      }
+
+      const errorData = await getErrorFromResponse(res);
+      sendApiErrorNotification({
+        title: t`Error saving memory`,
+        error: errorData,
+      });
+      return false;
+    },
+    [owner.sId, sendNotification, mutate, sendApiErrorNotification, t]
+  );
+
+  return {
+    content: data?.content ?? "",
+    isMemoryEnabled: data?.enabled ?? false,
+    isMemoryLoading: !error && !data && !disabled,
+    isMemoryError: error,
+    mutateMemory: mutate,
+    setMemory,
   };
 }
 
@@ -291,6 +407,7 @@ export function useWorkspaceUsageStatus({
     canRequestUpgrade: data?.canRequestUpgrade ?? false,
     hasPendingUpgradeRequest: data?.hasPendingUpgradeRequest ?? false,
     willAutoUpgrade: data?.willAutoUpgrade ?? false,
+    requireReason: data?.requireReason ?? false,
     isUsageStatusLoading: !error && !data && !disabled,
   };
 }

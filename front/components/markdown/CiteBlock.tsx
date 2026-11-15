@@ -5,7 +5,7 @@ import { visit } from "unist-util-visit";
 
 import type { MCPReferenceCitation } from "./MCPReferenceCitation";
 
-export type CitationsContextType = {
+type CitationsContextType = {
   references: {
     [key: string]: MCPReferenceCitation;
   };
@@ -39,7 +39,6 @@ export function CiteBlock(props: ReactMarkdownProps) {
   const referencesString =
     isCiteProps(props) && props.references ? props.references : undefined;
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: Use referencesString (the raw prop) as dep instead of refs to avoid re-firing every render due to JSON.parse creating new objects.
   useEffect(() => {
     if (refs) {
       refs.forEach((r) => {
@@ -47,6 +46,7 @@ export function CiteBlock(props: ReactMarkdownProps) {
         updateActiveReferences(document, r.counter);
       });
     }
+    // oxlint-disable-next-line react/exhaustive-deps -- not reported by the previous linter; deps kept as-is
   }, [referencesString, references, updateActiveReferences]);
 
   if (refs) {
@@ -103,7 +103,6 @@ export function getCiteDirective() {
     return (tree: any) => {
       visit(tree, ["textDirective"], (node) => {
         if (node.name === "cite" && node.children[0]?.value) {
-          // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
           const data = node.data || (node.data = {});
 
           const references = node.children[0]?.value

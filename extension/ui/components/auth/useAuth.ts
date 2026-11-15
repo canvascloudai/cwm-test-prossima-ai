@@ -1,8 +1,14 @@
 import { setDefaultInitResolver } from "@app/lib/api/config";
-import { useRegionContext } from "@app/lib/auth/RegionContext";
+import { useCellContext } from "@app/lib/auth/CellContext";
 import { clientFetch } from "@app/lib/egress/client";
 import logger from "@app/logger/logger";
+import { PlanTypeSchema } from "@app/types/api/poke/plans";
+import type { SupportedLocale } from "@app/types/locale";
+import { isSupportedLocale } from "@app/types/locale";
+import type { SubscriptionType } from "@app/types/plan";
+import { SUBSCRIPTION_STATUSES } from "@app/types/plan";
 import type { WhitelistableFeature } from "@app/types/shared/feature_flags";
+import { isWhitelistableFeature } from "@app/types/shared/feature_flags";
 import type { UserTypeWithWorkspaces, WorkspaceType } from "@app/types/user";
 import { datadogLogs } from "@datadog/browser-logs";
 import { usePlatform } from "@extension/shared/context/PlatformContext";
@@ -12,8 +18,33 @@ import {
   makeEnterpriseConnectionName,
 } from "@extension/shared/services/auth";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { z } from "zod";
 
 const PROACTIVE_REFRESH_WINDOW_MS = 1000 * 60; // 1 minute
+
+// Subset of GetWorkspaceAuthContextResponseType consumed by the extension.
+// Unknown feature flags and locales are dropped rather than failing the parse,
+// since the extension may be older than the server it talks to.
+const WorkspaceAuthContextResponseSchema = z.object({
+  featureFlags: z
+    .array(z.string())
+    .transform((flags) => flags.filter(isWhitelistableFeature)),
+  subscription: z.object({
+    sId: z.string().nullable(),
+    status: z.enum(SUBSCRIPTION_STATUSES),
+    stripeSubscriptionId: z.string().nullable(),
+    metronomeContractId: z.string().nullable(),
+    startDate: z.number().nullable(),
+    endDate: z.number().nullable(),
+    paymentFailingSince: z.number().nullable(),
+    plan: PlanTypeSchema,
+    requestCancelAt: z.number().nullable(),
+  }),
+  locale: z
+    .string()
+    .optional()
+    .transform((locale) => (isSupportedLocale(locale) ? locale : undefined)),
+});
 
 export const useAuthHook = () => {
   const platform = usePlatform();
@@ -26,9 +57,13 @@ export const useAuthHook = () => {
     string | undefined
   >();
   const [featureFlags, setFeatureFlags] = useState<WhitelistableFeature[]>([]);
-  const { setRegionInfo } = useRegionContext();
+  const [subscription, setSubscription] = useState<SubscriptionType | null>(
+    null
+  );
+  const [locale, setLocale] = useState<SupportedLocale | undefined>();
+  const { setCellInfo } = useCellContext();
 
-  // Set default fetch init for the extension (overrides RegionContext's credentials: "include").
+  // Set default fetch init for the extension (overrides CellContext's credentials: "include").
   // Must be declared before any fetch effects so it's active when they run.
   // The resolver calls getAccessToken() on every request so expired tokens are
   // transparently refreshed before each fetch / EventSource connection.
@@ -74,6 +109,9 @@ export const useAuthHook = () => {
     setTokens(null);
     setWorkspace(undefined);
     setUser(null);
+    setSubscription(null);
+    setFeatureFlags([]);
+    setLocale(undefined);
     setAuthError(null);
     setForcedConnection(undefined);
     if (refreshTimerRef.current) {
@@ -99,7 +137,6 @@ export const useAuthHook = () => {
       }, delayMs);
     },
     // handleRefreshToken is stable (useCallback with []), safe to reference.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
     []
   );
 
@@ -108,7 +145,7 @@ export const useAuthHook = () => {
     if (!newAccessToken) {
       setAuthError(
         new AuthError(
-          "not_authenticated",
+          "expired_oauth_token_error",
           "Session expired. Please sign in again."
         )
       );
@@ -182,8 +219,8 @@ export const useAuthHook = () => {
   }, [isAuthenticated, tokens?.accessToken]);
 
   // Initialize from storage on mount.
-  // RegionContext already restores region info from localStorage, so we only
-  // need to restore tokens here.
+  // The cell comes from the platform storage, with the tokens: CellContext's own localStorage key
+  // is not used by the extension. Set it before the tokens, so that the first fetches use it.
   useEffect(() => {
     void (async () => {
       const storedTokens = await platform.auth.getStoredTokens();
@@ -191,6 +228,11 @@ export const useAuthHook = () => {
       if (!storedTokens) {
         setIsLoading(false);
         return;
+      }
+
+      const storedCellInfo = await platform.auth.getCellInfoFromStorage();
+      if (storedCellInfo) {
+        setCellInfo(storedCellInfo);
       }
       setTokens(storedTokens);
 
@@ -211,21 +253,44 @@ export const useAuthHook = () => {
     };
   }, []);
 
-  // Fetch feature flags when workspace is ready.
+  // Fetch workspace auth context (subscription + feature flags) when ready.
+  // The model picker gates premium models on the real plan
+  // (`hasAdvancedModelAccess` / credit-priced), so a stub subscription would
+  // incorrectly lock premium models for paid workspaces.
   useEffect(() => {
     if (!isAuthenticated || !workspace || !tokens?.accessToken) {
       setFeatureFlags([]);
+      setSubscription(null);
+      setLocale(undefined);
       return;
     }
 
     void (async () => {
-      const res = await clientFetch(`/api/w/${workspace.sId}/feature-flags`);
-      if (res.ok) {
-        const { feature_flags } = await res.json();
-        setFeatureFlags(feature_flags ?? []);
-      } else {
+      const res = await clientFetch(`/api/w/${workspace.sId}/auth-context`);
+      if (!res.ok) {
         setFeatureFlags([]);
+        setSubscription(null);
+        setLocale(undefined);
+        return;
       }
+
+      const parsed = WorkspaceAuthContextResponseSchema.safeParse(
+        await res.json()
+      );
+      if (!parsed.success) {
+        logger.error(
+          { workspaceId: workspace.sId, error: parsed.error.message },
+          "Invalid workspace auth context response."
+        );
+        setFeatureFlags([]);
+        setSubscription(null);
+        setLocale(undefined);
+        return;
+      }
+
+      setFeatureFlags(parsed.data.featureFlags);
+      setSubscription(parsed.data.subscription);
+      setLocale(parsed.data.locale);
     })();
   }, [workspace, tokens?.accessToken, isAuthenticated]);
 
@@ -258,10 +323,11 @@ export const useAuthHook = () => {
         return;
       }
 
-      const { tokens: newTokens, regionInfo: newRegionInfo } = response.value;
+      const { tokens: newTokens, cellInfo: newCellInfo } = response.value;
 
       setTokens(newTokens);
-      setRegionInfo(newRegionInfo, { keepInStorage: true });
+      // The auth service already saved the cell in the platform storage.
+      setCellInfo(newCellInfo);
       setAuthError(null);
       scheduleRefresh(newTokens.expiresAt);
       // isLoading stays true — the user fetch effect will clear it.
@@ -290,5 +356,7 @@ export const useAuthHook = () => {
     handleLogout,
     handleSelectOrganization,
     featureFlags,
+    subscription,
+    locale,
   };
 };

@@ -1,12 +1,14 @@
-import {
-  type MemberRowData,
-  MemberSelectionTable,
-  type SearchMemberType,
+import type {
+  MemberRowData,
+  SearchMemberType,
 } from "@app/components/members/MemberSelectionTable";
+import { MemberSelectionTable } from "@app/components/members/MemberSelectionTable";
 import { useSendNotification } from "@app/hooks/useNotification";
+import { spaceMembershipProperties } from "@app/lib/spaces_utils";
 import { useUpdateSpace } from "@app/lib/swr/spaces";
-import type { SpaceType } from "@app/types/space";
+import type { RichSpaceType } from "@app/types/api/spaces";
 import type { LightWorkspaceType, SpaceUserType } from "@app/types/user";
+import { useLingui } from "@lingui/react/macro";
 import type { CellContext, ColumnDef } from "@tanstack/react-table";
 import {
   Button,
@@ -29,7 +31,7 @@ interface BaseManageUsersPanelProps {
 
 interface SpaceMembersMode extends BaseManageUsersPanelProps {
   mode: "space-members";
-  space: SpaceType;
+  space: RichSpaceType;
   currentProjectMembers: SpaceUserType[];
   onSuccess?: () => void | Promise<void>;
 }
@@ -39,39 +41,34 @@ interface EditorsOnlyMode extends BaseManageUsersPanelProps {
   editors: SearchMemberType[];
   onEditorsChange: (editors: SearchMemberType[]) => void;
   title?: string;
-  buildersOnly?: boolean;
 }
 
 type ManageUsersPanelProps = SpaceMembersMode | EditorsOnlyMode;
 
 export function ManageUsersPanel(props: ManageUsersPanelProps) {
+  const { t } = useLingui();
   const { isOpen, setIsOpen, owner, mode } = props;
 
   const [isSaving, setIsSaving] = useState(false);
   const sendNotification = useSendNotification();
   const doUpdateSpace = useUpdateSpace({ owner });
 
-  const buildersOnly = mode === "editors-only" ? props.buildersOnly : undefined;
-
   const [currentMembers, setCurrentMembers] = useState<Set<string>>(new Set());
   const [currentEditors, setCurrentEditors] = useState<Set<string>>(new Set());
   const [selectedUsers, setSelectedUsers] = useState<SearchMemberType[]>([]);
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: reset state when panel opens
   useEffect(() => {
     if (mode === "space-members") {
+      const editorIds = props.currentProjectMembers
+        .filter((m) => m.isEditor)
+        .map((m) => m.sId);
       setCurrentMembers(new Set(props.currentProjectMembers.map((m) => m.sId)));
-      setCurrentEditors(
-        new Set(
-          props.currentProjectMembers
-            .filter((m) => m.isEditor)
-            .map((m) => m.sId)
-        )
-      );
+      setCurrentEditors(new Set(editorIds));
     } else if (mode === "editors-only") {
       setCurrentMembers(new Set(props.editors.map((e) => e.sId)));
       setSelectedUsers(props.editors);
     }
+    // oxlint-disable-next-line react/exhaustive-deps -- not reported by the previous linter; deps kept as-is
   }, [isOpen]);
 
   const toggleEditor = useCallback(
@@ -101,11 +98,14 @@ export function ManageUsersPanel(props: ManageUsersPanelProps) {
       );
       const editorIds = Array.from(currentEditors);
 
+      // A Pod keeps at least one individual editor even when a group is attached to it as an
+      // editor: a group's membership can drop to zero — in its IdP, for a provisioned one —
+      // leaving the Pod with nobody able to administrate it.
       if (editorIds.length === 0) {
         setIsOpen(false);
         sendNotification({
-          title: "At least one editor is required.",
-          description: "You cannot remove the last editor.",
+          title: t`At least one editor is required.`,
+          description: t`You cannot remove the last editor.`,
           type: "error",
         });
         setIsSaving(false);
@@ -116,14 +116,15 @@ export function ManageUsersPanel(props: ManageUsersPanelProps) {
         props.space,
         {
           isRestricted: props.space.isRestricted,
+          // Only the individual members change here; the space's groups are passed through.
+          ...spaceMembershipProperties(props.space),
           memberIds,
           editorIds,
-          managementMode: "manual",
           name: props.space.name,
         },
         {
-          title: "Successfully updated Pod members",
-          description: "Pod members were successfully updated.",
+          title: t`Successfully updated Pod members`,
+          description: t`Pod members were successfully updated.`,
         }
       );
 
@@ -188,7 +189,7 @@ export function ManageUsersPanel(props: ManageUsersPanelProps) {
               <Button
                 size="xs"
                 variant={isEditor ? "highlight" : "outline"}
-                label={isEditor ? "Editor" : "Set as editor"}
+                label={isEditor ? t`Editor` : t`Set as editor`}
                 icon={isEditor ? Check : undefined}
                 onClick={(e) => {
                   toggleEditor(sId);
@@ -200,7 +201,7 @@ export function ManageUsersPanel(props: ManageUsersPanelProps) {
         },
       },
     ];
-  }, [mode, currentMembers, currentEditors, toggleEditor]);
+  }, [mode, currentMembers, currentEditors, toggleEditor, t]);
 
   const initialMembers =
     mode === "editors-only" ? props.editors : props.currentProjectMembers;
@@ -208,10 +209,11 @@ export function ManageUsersPanel(props: ManageUsersPanelProps) {
   const canSave =
     !isSaving && (mode !== "space-members" || currentEditors.size > 0);
 
+  const spaceName = mode === "space-members" ? props.space.name : "";
   const sheetTitle =
     mode === "space-members"
-      ? `Manage Members of ${props.space.name}`
-      : (props.title ?? "Manage Editors");
+      ? t`Manage members of ${spaceName}`
+      : (props.title ?? t`Manage editors`);
 
   return (
     <Sheet open={isOpen} onOpenChange={(open) => !open && handleClose()}>
@@ -225,25 +227,24 @@ export function ManageUsersPanel(props: ManageUsersPanelProps) {
             selectedMemberIds={currentMembers}
             onSelectionChange={handleSelectionChange}
             extraColumns={editorColumn}
-            buildersOnly={buildersOnly}
             initialMembers={initialMembers}
           />
         </SheetContainer>
         <SheetFooter
           leftButtonProps={{
-            label: "Cancel",
+            label: t`Cancel`,
             variant: "outline",
             onClick: handleClose,
           }}
           rightButtonProps={{
-            label: "Save",
+            label: t`Save`,
             variant: "highlight",
             onClick: handleSave,
             disabled: !canSave,
             isLoading: isSaving,
             tooltip:
               !canSave && mode === "space-members"
-                ? "Please select at least one editor to save."
+                ? t`Please select at least one editor to save.`
                 : undefined,
           }}
         />

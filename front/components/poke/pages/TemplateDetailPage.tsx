@@ -12,10 +12,11 @@ import { useSendNotification } from "@app/hooks/useNotification";
 import { useSubmitFunction } from "@app/lib/client/utils";
 import { clientFetch } from "@app/lib/egress/client";
 import { useAppRouter, useRequiredPathParam } from "@app/lib/platform";
+import { setTimeoutAsync } from "@app/lib/utils/async_utils";
 import { usePokeAssistantTemplate } from "@app/poke/swr";
 import { usePokePageMetadata } from "@app/poke/swr/currentPage";
 import { TAILWIND_BACKGROUND_COLORS } from "@app/types/assistant/avatar";
-import { CLAUDE_4_SONNET_DEFAULT_MODEL_CONFIG } from "@app/types/assistant/models/anthropic";
+import { CLAUDE_SONNET_5_5_DEFAULT_MODEL_CONFIG } from "@app/types/assistant/models/anthropic";
 import type {
   CreateTemplateFormType,
   TemplateTagCodeType,
@@ -27,7 +28,7 @@ import {
   TEMPLATES_TAGS_CONFIG,
 } from "@app/types/assistant/templates";
 import { removeNulls } from "@app/types/shared/utils/general";
-import { ioTsResolver } from "@hookform/resolvers/io-ts";
+import { zodResolver } from "@hookform/resolvers/zod";
 import {
   AssistantCard,
   Button,
@@ -107,7 +108,7 @@ function PickerInputField({
   placeholder,
   title,
 }: {
-  buttonLabel?: string;
+  buttonLabel: string;
   control: Control<CreateTemplateFormType>;
   name: keyof CreateTemplateFormType;
   picker: Picker;
@@ -444,7 +445,6 @@ export function TemplateDetailPage() {
     sId: templateId === "new" ? undefined : templateId,
   });
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: ignored using `--suppress`
   const onSubmit = useCallback(
     (values: CreateTemplateFormType) => {
       const cleanedValues = Object.fromEntries(
@@ -491,7 +491,7 @@ export function TemplateDetailPage() {
               assistantTemplate ? "updated" : "created"
             } successfully.`,
           });
-          await new Promise((resolve) => setTimeout(resolve, 1000));
+          await setTimeoutAsync(1000);
           router.back();
         } catch (e) {
           setIsSubmitting(false);
@@ -544,13 +544,13 @@ export function TemplateDetailPage() {
   });
 
   const form = useForm<CreateTemplateFormType>({
-    resolver: ioTsResolver(CreateTemplateFormSchema),
+    resolver: zodResolver(CreateTemplateFormSchema),
     defaultValues: {
       userFacingDescription: "",
       agentFacingDescription: "",
       handle: "",
       presetInstructions: "",
-      presetModelId: CLAUDE_4_SONNET_DEFAULT_MODEL_CONFIG.modelId,
+      presetModelId: CLAUDE_SONNET_5_5_DEFAULT_MODEL_CONFIG.modelId,
       helpInstructions: "",
       helpActions: "",
       sidekickInstructions: "",

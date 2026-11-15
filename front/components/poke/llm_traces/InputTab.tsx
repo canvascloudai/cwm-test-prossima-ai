@@ -2,6 +2,7 @@ import { ToolCallCard } from "@app/components/poke/llm_traces/ToolCallsView";
 import { useTheme } from "@app/components/sparkle/ThemeContext";
 import type { LLMTraceInput } from "@app/lib/api/llm/traces/types";
 import { systemPromptToText } from "@app/lib/api/llm/types/options";
+import { formatNumber } from "@app/lib/i18n/format";
 import {
   isAgentFunctionCallContent,
   isAgentTextContent,
@@ -104,6 +105,19 @@ function MessageContent({ message }: MessageContentProps) {
   }
 }
 
+function getMessageLabel(
+  message: ModelMessageTypeMultiActionsWithoutContentFragment
+): string {
+  switch (message.role) {
+    case "function":
+      return `tool_result: ${message.name}`;
+    case "effort_change":
+      return `effort_change: ${message.from} → ${message.effort}`;
+    default:
+      return message.role;
+  }
+}
+
 interface ConversationViewProps {
   conversation: ModelConversationTypeMultiActions;
 }
@@ -119,18 +133,15 @@ function ConversationView({ conversation }: ConversationViewProps) {
     <div className="space-y-2">
       {conversation.messages.map((message, index) => {
         const chipColor = roleChipColors[message.role] ?? "primary";
-        const roleName =
-          message.role === "function"
-            ? `tool_result: ${message.name}`
-            : message.role;
+        const roleName = getMessageLabel(message);
 
         return (
-          <div key={index} className="rounded border p-3">
+          <div key={index} className="flex flex-col gap-2 rounded border p-3">
             <Chip
               color={chipColor}
               size="xs"
               label={roleName}
-              className="mb-2"
+              className="self-start"
             />
             <MessageContent message={message} />
           </div>
@@ -174,7 +185,7 @@ export function InputTab({ input }: InputTabProps) {
           <Collapsible defaultOpen={false}>
             <CollapsibleTrigger>
               <h3 className="text-lg font-medium">
-                System Prompt ({promptText.length.toLocaleString()} chars)
+                System Prompt ({formatNumber(promptText.length)} chars)
               </h3>
             </CollapsibleTrigger>
             <CollapsibleContent>

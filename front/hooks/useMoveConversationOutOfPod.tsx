@@ -4,20 +4,24 @@ import {
   useConversations,
   usePodConversationsSummary,
 } from "@app/hooks/conversations";
-import { useSendNotification } from "@app/hooks/useNotification";
+import {
+  useSendApiErrorNotification,
+  useSendNotification,
+} from "@app/hooks/useNotification";
 import { clientFetch } from "@app/lib/egress/client";
 import { getErrorFromResponse } from "@app/lib/swr/swr";
-import {
-  type ConversationListItemType,
-  getConversationDisplayTitle,
-} from "@app/types/assistant/conversation";
+import type { ConversationListItemType } from "@app/types/assistant/conversation";
+import { getConversationDisplayTitle } from "@app/types/assistant/conversation";
 import type { LightWorkspaceType } from "@app/types/user";
+import { Trans, useLingui } from "@lingui/react/macro";
 import { useCallback, useContext } from "react";
 
 export function useMoveConversationOutOfPod(
   owner: LightWorkspaceType,
   conversationId: string | null
 ) {
+  const { t } = useLingui();
+  const sendApiErrorNotification = useSendApiErrorNotification();
   const sendNotification = useSendNotification();
   const confirm = useContext(ConfirmContext);
 
@@ -39,16 +43,19 @@ export function useMoveConversationOutOfPod(
 
   return useCallback(
     async (conversation: ConversationListItemType): Promise<boolean> => {
+      const conversationTitle = getConversationDisplayTitle(conversation);
       const confirmed = await confirm({
-        title: "Remove from Pod?",
+        title: t`Remove from Pod?`,
         message: (
           <div>
-            <strong>{getConversationDisplayTitle(conversation)}</strong> will be
-            removed from the Pod. Participants who no longer have access to the
-            required spaces will be removed from the conversation.
+            <Trans>
+              <strong>{conversationTitle}</strong> will be removed from the Pod.
+              Participants who no longer have access to the required spaces will
+              be removed from the conversation.
+            </Trans>
           </div>
         ),
-        validateLabel: "Remove",
+        validateLabel: t`Remove`,
         validateVariant: "primary",
       });
 
@@ -69,10 +76,9 @@ export function useMoveConversationOutOfPod(
       if (!res.ok) {
         const errorData = await getErrorFromResponse(res);
 
-        sendNotification({
-          title: "Error removing conversation from Pod.",
-          description: errorData.message,
-          type: "error",
+        sendApiErrorNotification({
+          title: t`Error removing conversation from Pod.`,
+          error: errorData,
         });
         return false;
       }
@@ -93,8 +99,8 @@ export function useMoveConversationOutOfPod(
       void mutatePodConversationsSummary();
       void mutateConversation();
       void sendNotification({
-        title: "Conversation removed.",
-        description: "The conversation has been removed from the Pod.",
+        title: t`Conversation removed.`,
+        description: t`The conversation has been removed from the Pod.`,
         type: "success",
       });
 
@@ -105,8 +111,10 @@ export function useMoveConversationOutOfPod(
       mutateConversations,
       mutatePodConversationsSummary,
       mutateConversation,
+      sendApiErrorNotification,
       sendNotification,
       confirm,
+      t,
     ]
   );
 }

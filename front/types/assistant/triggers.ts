@@ -1,3 +1,4 @@
+import { assertNeverAndIgnore } from "@app/types/shared/utils/assert_never";
 import { z } from "zod";
 
 export type CronScheduleConfig = {
@@ -45,12 +46,12 @@ const IntervalScheduleConfigSchema = z.object({
   timezone: z.string(),
 });
 
-export const ScheduleConfigSchema = z.union([
+const ScheduleConfigSchema = z.union([
   CronScheduleConfigSchema,
   IntervalScheduleConfigSchema,
 ]);
 
-export const WebhookConfigSchema = z.object({
+const WebhookConfigSchema = z.object({
   includePayload: z.boolean(),
   event: z.string().optional(),
   filter: z.string().optional(),
@@ -64,26 +65,66 @@ export type WebhookConfig = {
 
 export type TriggerConfigurationType = ScheduleConfig | WebhookConfig;
 
-export type TriggerConfiguration =
-  | {
-      kind: "schedule";
-      configuration: ScheduleConfig;
-    }
-  | {
-      kind: "webhook";
-      configuration: WebhookConfig;
-      executionPerDayLimitOverride: number | null;
-      webhookSourceViewId: string | null;
-      executionMode: TriggerExecutionMode | null;
-    };
-
 export const DEFAULT_SINGLE_TRIGGER_EXECUTION_PER_DAY_LIMIT = 42;
 
-export type TriggerExecutionMode = "fair_use" | "programmatic";
+export const TRIGGER_EXECUTION_MODES = ["user_pool", "workspace_pool"] as const;
+export type TriggerExecutionMode = (typeof TRIGGER_EXECUTION_MODES)[number];
+
+export function isTriggerExecutionMode(
+  value: string
+): value is TriggerExecutionMode {
+  return (TRIGGER_EXECUTION_MODES as readonly string[]).includes(value);
+}
+
+export function availableTriggerExecutionModes({
+  isPlanCreditPriced,
+  hasLegacyTriggerLimits,
+  canUseWorkspacePool,
+  currentExecutionMode,
+}: {
+  isPlanCreditPriced: boolean;
+  hasLegacyTriggerLimits: boolean;
+  canUseWorkspacePool: boolean;
+  currentExecutionMode?: TriggerExecutionMode | null;
+}): TriggerExecutionMode[] {
+  const modes: TriggerExecutionMode[] = [];
+  if (
+    isPlanCreditPriced ||
+    hasLegacyTriggerLimits ||
+    currentExecutionMode === "user_pool"
+  ) {
+    modes.push("user_pool");
+  }
+  if (canUseWorkspacePool) {
+    modes.push("workspace_pool");
+  }
+  return modes;
+}
+
+export const NO_TRIGGER_EXECUTION_MODE_AVAILABLE_MESSAGE =
+  "Automations on your plan must be charged to the workspace credit pool, " +
+  "which you don't have permission to use. Ask a workspace admin for access.";
+
+export const TRIGGER_EXECUTION_MODE_UNAVAILABLE_MESSAGES: Record<
+  TriggerExecutionMode,
+  string
+> = {
+  user_pool:
+    "Your plan doesn't support charging automations to personal credits.",
+  workspace_pool:
+    "You don't have permission to charge automations to the workspace credit pool.",
+};
+
+export type BulkTriggerUpdateOutcome = {
+  updatedCount: number;
+  // Triggers the caller may not move (insufficient role or permission).
+  skippedCount: number;
+};
 
 export const TRIGGER_STATUSES = [
   "enabled",
   "disabled",
+  "disabled_by_manager",
   "relocating",
   "downgraded",
 ] as const;
@@ -93,21 +134,44 @@ export function isValidTriggerStatus(status: string): status is TriggerStatus {
   return (TRIGGER_STATUSES as readonly string[]).includes(status);
 }
 
+// Who may set or clear a status: the trigger's editor, only an admin, or only
+// Uday's bulk jobs (workspace relocation, plan downgrade).
+export type TriggerStatusOwner = "editor" | "admin" | "system";
+
+export function getTriggerStatusOwner(
+  status: TriggerStatus
+): TriggerStatusOwner {
+  switch (status) {
+    case "enabled":
+    case "disabled":
+      return "editor";
+    case "disabled_by_manager":
+      return "admin";
+    case "relocating":
+    case "downgraded":
+      return "system";
+    default:
+      // Called from client components: a status shipped server-first must not
+      // crash old clients. Unknown statuses are treated as locked.
+      assertNeverAndIgnore(status);
+      return "system";
+  }
+}
+
 export const WEBHOOK_REQUEST_TRIGGER_STATUSES = [
   "workflow_start_succeeded",
   "workflow_start_failed",
   "not_matched",
   "rate_limited",
+  "credits_exhausted",
 ] as const;
 
 export type WebhookRequestTriggerStatus =
   (typeof WEBHOOK_REQUEST_TRIGGER_STATUSES)[number];
 
-export type TriggerOrigin = "user" | "agent";
-
-export function isValidTriggerOrigin(origin: string): origin is TriggerOrigin {
-  return ["user", "agent"].includes(origin);
-}
+// Who created the trigger: the user themselves, an agent through the schedule
+// management tool, or Uday provisioning it on the user's behalf.
+export type TriggerOrigin = "user" | "agent" | "system";
 
 const TriggerStatusSchema = z.enum(TRIGGER_STATUSES);
 
@@ -120,6 +184,7 @@ export const TriggerSchema = z.discriminatedUnion("kind", [
     configuration: ScheduleConfigSchema,
     editor: z.number().optional(),
     status: TriggerStatusSchema.optional(),
+    executionMode: z.enum(TRIGGER_EXECUTION_MODES).optional(),
     spaceId: z.string().nullable().optional(),
   }),
   z.object({
@@ -132,6 +197,7 @@ export const TriggerSchema = z.discriminatedUnion("kind", [
     executionPerDayLimitOverride: z.number(),
     editor: z.number().optional(),
     status: TriggerStatusSchema.optional(),
+    executionMode: z.enum(TRIGGER_EXECUTION_MODES).optional(),
     spaceId: z.string().nullable().optional(),
   }),
 ]);
@@ -146,8 +212,9 @@ const TriggerBaseSchema = z.object({
   status: z.enum(TRIGGER_STATUSES),
   createdAt: z.number(),
   naturalLanguageDescription: z.string().nullable(),
-  origin: z.enum(["user", "agent"]),
+  origin: z.enum(["user", "agent", "system"]),
   spaceId: z.string().nullable(),
+  executionMode: z.enum(TRIGGER_EXECUTION_MODES),
 });
 
 export const FullTriggerSchema = z.discriminatedUnion("kind", [
@@ -160,22 +227,24 @@ export const FullTriggerSchema = z.discriminatedUnion("kind", [
     configuration: WebhookConfigSchema,
     executionPerDayLimitOverride: z.number().nullable(),
     webhookSourceViewId: z.string().nullable(),
-    executionMode: z.enum(["fair_use", "programmatic"]).nullable(),
   }),
 ]);
 
 export type TriggerType = z.infer<typeof FullTriggerSchema>;
 
 export type TriggerKind = TriggerType["kind"];
+export const TRIGGER_KINDS = [
+  "schedule",
+  "webhook",
+] as const satisfies readonly TriggerKind[];
 
 export function isValidTriggerKind(kind: string): kind is TriggerKind {
-  return ["schedule", "webhook"].includes(kind);
+  return TRIGGER_KINDS.some((triggerKind) => triggerKind === kind);
 }
 
 export type WebhookTriggerType = TriggerType & {
   kind: "webhook";
   webhookSourceViewId: string;
-  executionMode: TriggerExecutionMode | null;
   executionPerDayLimitOverride: number | null;
 };
 

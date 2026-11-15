@@ -1,5 +1,6 @@
 import CustomErrorPage from "@app/components/pages/CustomErrorPage";
 import type { LightWorkspaceType } from "@app/types/user";
+import { useLingui } from "@lingui/react/macro";
 import { Brain, LogIn01 } from "@uday-tt/sparkle";
 
 interface NotAvailableErrorPageProps {
@@ -11,23 +12,25 @@ export function NotAvailableErrorPage({
   isAdmin,
   owner,
 }: NotAvailableErrorPageProps) {
+  const { t } = useLingui();
   const restOfProps = isAdmin
     ? {
         href: `/w/${owner.sId}/model-providers`,
-        label: "Configure model providers",
+        label: t`Configure model providers`,
         icon: Brain,
-        description:
-          "Providers must be configured in your workspace to use the agent builder.",
+        description: t`Providers must be configured in your workspace to use the agent builder.`,
       }
     : {
         href: "/",
-        label: "Back to homepage",
+        label: t`Back to homepage`,
         icon: LogIn01,
-        description:
-          "No provider is configured in your workspace. Contact your administrator.",
+        description: t`No provider is configured in your workspace. Contact your administrator.`,
       };
 
   return (
-    <CustomErrorPage title="Agent builder is not available" {...restOfProps} />
+    <CustomErrorPage
+      title={t`Agent builder is not available`}
+      {...restOfProps}
+    />
   );
 }

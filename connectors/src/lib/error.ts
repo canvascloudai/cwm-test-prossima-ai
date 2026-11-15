@@ -1,15 +1,4 @@
-// JS cannot give you any guarantee about the shape of an error you `catch`
-
 import type { APIError, ConnectorProvider } from "@uday-tt/client";
-
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-export function errorFromAny(e: any): Error {
-  return {
-    name: e.name || "Error",
-    message: e.message || "Unknown error",
-    stack: e.stack || "No stack trace",
-  };
-}
 
 // Generate dynamic error types.
 type ProviderErrorType =
@@ -112,6 +101,18 @@ export class RemoteDatabaseConnectionNotReadonlyError extends Error {
     super(innerError?.message);
     this.cause = innerError;
     this.name = "RemoteDatabaseConnectionNotReadonlyError";
+  }
+}
+
+// An external provider configuration prevents the connector from making
+// progress and requires customer action before synchronization can resume.
+export class ThirdPartyConfigurationError extends Error {
+  declare cause?: Error;
+
+  constructor(readonly innerError?: Error) {
+    super(innerError?.message);
+    this.cause = innerError;
+    this.name = "ThirdPartyConfigurationError";
   }
 }
 

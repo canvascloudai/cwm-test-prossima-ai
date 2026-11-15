@@ -3,15 +3,8 @@ import {
   INPUT_BAR_COMPACT_PILL_INNER_CLASSES,
   INPUT_BAR_SURFACE_CLASSES,
 } from "@app/components/assistant/conversation/input_bar/inputBarCompactStyles";
-import {
-  ArrowDown,
-  ArrowUp,
-  Button,
-  cn,
-  IconButton,
-  Stop,
-  Zap,
-} from "@uday-tt/sparkle";
+import { useLingui } from "@lingui/react/macro";
+import { ArrowDown, ArrowUp, Button, cn, Stop, Zap } from "@uday-tt/sparkle";
 
 interface InputBarMessageNavigationProps {
   variant: "floating" | "compact";
@@ -40,6 +33,7 @@ export function InputBarMessageNavigation({
   onScrollUp,
   onScrollDown,
 }: InputBarMessageNavigationProps) {
+  const { t } = useLingui();
   const stopButtonVariant = variant === "compact" ? "ghost-secondary" : "ghost";
   const isStopActionPending = pendingAction !== null;
   const stopIcon = hasPendingMessages ? Zap : Stop;
@@ -66,13 +60,14 @@ export function InputBarMessageNavigation({
     }
 
     return (
-      <IconButton
+      <Button
         icon={icon}
         onClick={onClick}
         disabled={disabled}
         size="xs"
         tooltip={ariaLabel}
         aria-label={ariaLabel}
+        variant="ghost-secondary"
       />
     );
   };
@@ -89,9 +84,10 @@ export function InputBarMessageNavigation({
     ) : (
       <Button
         variant={stopButtonVariant}
-        label={variant === "compact" ? undefined : stopButtonLabel}
+        {...(variant === "compact"
+          ? { "aria-label": stopButtonLabel }
+          : { label: stopButtonLabel })}
         icon={stopIcon}
-        aria-label={variant === "compact" ? stopButtonLabel : undefined}
         onClick={onStopClick}
         disabled={pendingAction !== null}
         size={variant === "compact" ? "mini" : "xs"}
@@ -114,13 +110,13 @@ export function InputBarMessageNavigation({
             ArrowUp,
             onScrollUp,
             !canScrollUp,
-            "Previous user message"
+            t`Previous user message`
           )}
           {renderNavigationArrowButton(
             ArrowDown,
             onScrollDown,
             !canScrollDown,
-            "Next user message"
+            t`Next user message`
           )}
         </>
       )}

@@ -1,12 +1,5 @@
-import {
-  cleanupAgentScopedResourcesForHardDeletion,
-  listsAgentConfigurationVersions,
-  unsafeHardDeleteAgentConfiguration,
-} from "@app/lib/api/assistant/configuration/agent";
 import { Authenticator } from "@app/lib/auth";
-import { AgentUserRelationResource } from "@app/lib/resources/agent_user_relation_resource";
-import { TriggerResource } from "@app/lib/resources/trigger_resource";
-import { WakeUpResource } from "@app/lib/resources/wakeup_resource";
+import { AgentResource } from "@app/lib/resources/agent_resource";
 import { makeScript } from "@app/scripts/helpers";
 
 makeScript(
@@ -29,28 +22,24 @@ makeScript(
       dangerouslyRequestAllGroups: true,
     });
 
-    // Archiving flips every version row sharing the `sId` to `archived`, so a
-    // full purge must delete all versions, not just the latest one.
-    const versions = await listsAgentConfigurationVersions(auth, {
-      agentId,
-      variant: "light",
-    });
-
-    if (versions.length === 0) {
+    const agent = await AgentResource.fetchById(auth, agentId);
+    if (!agent) {
       logger.error({ workspaceId, agentId }, "Agent not found in workspace.");
       return;
     }
 
-    const [latest] = versions;
+    // Archiving flips every version row sharing the `sId` to `archived`, so a
+    // full purge must delete all versions, not just the latest one.
+    const versions = await agent.listVersions(auth);
 
     if (!execute) {
       logger.info(
         {
           workspaceId,
           agentId,
-          name: latest.name,
-          scope: latest.scope,
-          status: latest.status,
+          name: agent.name,
+          scope: agent.scope,
+          agentStatus: agent.status,
           versionCount: versions.length,
           versions: versions.map((v) => v.version),
         },
@@ -63,61 +52,15 @@ makeScript(
       {
         workspaceId,
         agentId,
-        name: latest.name,
+        name: agent.name,
         versionCount: versions.length,
       },
       "Hard-deleting all versions of the agent."
     );
 
-    await cleanupAgentScopedResourcesForHardDeletion(auth, agentId);
-
-    const remainingTriggers = await TriggerResource.listByAgentConfigurationId(
-      auth,
-      agentId
-    );
-    const remainingWakeUps = await WakeUpResource.listByAgentConfigurationId(
-      auth,
-      agentId
-    );
-    const remainingFavoriteCount =
-      await AgentUserRelationResource.countForAgent(auth, agentId);
-
-    if (
-      remainingTriggers.length > 0 ||
-      remainingWakeUps.length > 0 ||
-      remainingFavoriteCount > 0
-    ) {
-      logger.error(
-        {
-          workspaceId,
-          agentId,
-          remainingTriggerIds: remainingTriggers.map((t) => t.sId),
-          remainingWakeUps: remainingWakeUps.map((w) => ({
-            sId: w.sId,
-            status: w.status,
-            scheduleType: w.scheduleType,
-          })),
-          remainingFavoriteCount,
-        },
-        "Agent scoped cleanup incomplete; aborting hard-delete of agent versions. " +
-          "Resolve the underlying Temporal failure and rerun."
-      );
-      throw new Error(
-        `Agent scoped cleanup incomplete for ${agentId}; aborted before deleting versions.`
-      );
-    }
-
-    logger.info(
-      { workspaceId, agentId },
-      "Agent triggers, wake-ups and favorites fully cleaned up."
-    );
-
-    for (const version of versions) {
-      await unsafeHardDeleteAgentConfiguration(auth, version);
-      logger.info(
-        { workspaceId, agentId, version: version.version },
-        "Agent version hard-deleted."
-      );
+    const deleteResult = await agent.delete(auth);
+    if (deleteResult.isErr()) {
+      throw deleteResult.error;
     }
 
     logger.info(

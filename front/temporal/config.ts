@@ -4,8 +4,8 @@ const config = {
   getUpsertQueueBucket: (): string => {
     return EnvironmentConfig.getEnvVariable("UDAY_UPSERT_QUEUE_BUCKET");
   },
-  getServiceAccount: (): string => {
-    return EnvironmentConfig.getEnvVariable("SERVICE_ACCOUNT");
+  getServiceAccount: (): string | undefined => {
+    return EnvironmentConfig.getOptionalEnvVariable("SERVICE_ACCOUNT");
   },
 };
 

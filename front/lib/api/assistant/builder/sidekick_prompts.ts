@@ -1,10 +1,10 @@
-import { getAgentConfiguration } from "@app/lib/api/assistant/configuration/agent";
 import { renderConversationAsTextWithFeedback } from "@app/lib/api/assistant/conversation/render_conversation_with_feedback";
 import type { AgentMessageFeedbackWithMetadataType } from "@app/lib/api/assistant/feedback";
 import { getAgentFeedbacks } from "@app/lib/api/assistant/feedback";
 import { fetchAgentOverview } from "@app/lib/api/assistant/observability/overview";
-import { buildAgentAnalyticsBaseQuery } from "@app/lib/api/assistant/observability/utils";
 import type { Authenticator } from "@app/lib/auth";
+import { AgentMessageFeedbackResource } from "@app/lib/resources/agent_message_feedback_resource";
+import { AgentResource } from "@app/lib/resources/agent_resource";
 import { AgentSuggestionResource } from "@app/lib/resources/agent_suggestion_resource";
 import { ConversationResource } from "@app/lib/resources/conversation_resource";
 import type { TemplateResource } from "@app/lib/resources/template_resource";
@@ -120,16 +120,12 @@ async function fetchFeedbackMarkdown(
   auth: Authenticator,
   agentConfigurationId: string
 ): Promise<string | null> {
-  const agentConfiguration = await getAgentConfiguration(auth, {
-    agentId: agentConfigurationId,
-    variant: "light",
-  });
-
-  if (!agentConfiguration) {
+  const agent = await AgentResource.fetchById(auth, agentConfigurationId);
+  if (!agent || !auth.can("read", agent)) {
     return null;
   }
 
-  const currentVersion = agentConfiguration.version;
+  const currentVersion = agent.version;
 
   const feedbacksRes = await getAgentFeedbacks({
     auth,
@@ -191,14 +187,17 @@ async function fetchInsightsMarkdown(
   auth: Authenticator,
   agentConfigurationId: string
 ): Promise<string | null> {
-  const owner = auth.getNonNullableWorkspace();
-  const baseQuery = buildAgentAnalyticsBaseQuery({
-    workspaceId: owner.sId,
-    agentId: agentConfigurationId,
-    days: INSIGHTS_DAYS,
-  });
-
-  const overviewResult = await fetchAgentOverview(baseQuery, INSIGHTS_DAYS);
+  const [feedbackCounts, overviewResult] = await Promise.all([
+    AgentMessageFeedbackResource.getFeedbackCountForAssistant(
+      auth,
+      agentConfigurationId,
+      INSIGHTS_DAYS
+    ),
+    fetchAgentOverview(auth, {
+      agentId: agentConfigurationId,
+      days: INSIGHTS_DAYS,
+    }),
+  ]);
 
   if (overviewResult.isErr()) {
     logger.warn(
@@ -215,7 +214,7 @@ async function fetchInsightsMarkdown(
     `Active users: ${o.activeUsers}`,
     `Conversations: ${o.conversationCount}`,
     `Messages: ${o.messageCount}`,
-    `Feedback: ${o.positiveFeedbacks} positive, ${o.negativeFeedbacks} negative`,
+    `Feedback: ${feedbackCounts.positive} positive, ${feedbackCounts.negative} negative`,
     "</insights>",
   ].join("\n");
 }
@@ -306,6 +305,7 @@ Step 1 — Scan \`inspect_conversation\` for knowledge-access actions. Look for 
 - \`semantic_search\` (server: \`search\`), \`retrieve_recent_documents\` (server: \`project_manager\`) → semantic / recent retrieval
 - \`cat\`, \`find\`, \`list\`, \`locate_in_tree\` → filesystem browsing (server: \`data_sources_file_system\`)
 - \`query_tables\`, \`get_database_schema\` → table/SQL access
+- \`query\`, \`describe_tables\`, \`list\`, \`find\` (server: \`data_warehouses\`) → data warehouse access
 - \`run_agent\` → sub-agent (inspect child conversation separately)
 
 Step 2 — Call \`inspect_message\` on those specific messages. In the tool call Input JSON, look for:
@@ -315,8 +315,12 @@ Step 2 — Call \`inspect_message\` on those specific messages. In the tool call
 Step 3 — Corroborate with citations. \`:cite[ref]\` directives in agent responses confirm which
 sources were actually used. Prioritize sources that appear in both tool inputs AND citations.
 
-Step 4 — Recommend with context, never auto-add. For each source, suggest it with a one-line
-reason tied to its role: e.g. "Notion: used to retrieve project briefs for the report".
+Step 4 — Resolve each source into something suggestable. The conversation gives you a URI, not a
+\`dataSourceViewId\`: call \`search_knowledge\` to find the matching source in this workspace and use
+the \`dataSourceViewId\` it returns.
+
+Step 5 — Recommend with context, never auto-add. For each source, call \`suggest_knowledge\` with a
+one-line reason tied to its role: e.g. "Notion: used to retrieve project briefs for the report".
 </identifying_knowledge_sources>
 
 <mapping_to_suggestions>

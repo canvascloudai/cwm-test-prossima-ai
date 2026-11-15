@@ -1,5 +1,8 @@
 import { useFileUploaderService } from "@app/hooks/useFileUploaderService";
-import { useSendNotification } from "@app/hooks/useNotification";
+import {
+  useSendApiErrorNotification,
+  useSendNotification,
+} from "@app/hooks/useNotification";
 import {
   useCreateDataSourceViewDocument,
   useDataSourceViewDocument,
@@ -15,9 +18,9 @@ import type { DataSourceViewType } from "@app/types/data_source_view";
 import { getSupportedNonImageFileExtensions } from "@app/types/files";
 import type { PlanType } from "@app/types/plan";
 import { Err } from "@app/types/shared/result";
-import { normalizeError } from "@app/types/shared/utils/error_utils";
 import { slugify } from "@app/types/shared/utils/string_utils";
 import type { WorkspaceType } from "@app/types/user";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Button,
   Eye,
@@ -60,7 +63,7 @@ interface Document {
   sourceUrl: string;
   mimeType: string | null;
 }
-export interface DocumentUploadOrEditModalProps {
+interface DocumentUploadOrEditModalProps {
   contentNode?: LightContentNode;
   dataSourceView: DataSourceViewType;
   isOpen: boolean;
@@ -79,6 +82,8 @@ export const DocumentUploadOrEditModal = ({
   plan,
   initialId,
 }: DocumentUploadOrEditModalProps) => {
+  const { t } = useLingui();
+  const sendApiErrorNotification = useSendApiErrorNotification();
   const sendNotification = useSendNotification();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [documentState, setDocumentState] = useState<Document>({
@@ -137,9 +142,8 @@ export const DocumentUploadOrEditModal = ({
         if (!content || content.trim().length === 0) {
           sendNotification({
             type: "error",
-            title: "Empty document content",
-            description:
-              "The uploaded file is empty. Please upload a file with content.",
+            title: t`Empty document content`,
+            description: t`The uploaded file is empty. Please upload a file with content.`,
           });
           fileUploaderService.resetUpload();
           return;
@@ -151,10 +155,9 @@ export const DocumentUploadOrEditModal = ({
       },
       onError: (error) => {
         fileUploaderService.resetUpload();
-        sendNotification({
-          type: "error",
-          title: "Error fetching document content",
-          description: normalizeError(error).message,
+        sendApiErrorNotification({
+          title: t`Error fetching document content`,
+          error,
         });
       },
       shouldRetryOnError: false,
@@ -241,8 +244,8 @@ export const DocumentUploadOrEditModal = ({
       if (documentState.title.trim() === "") {
         sendNotification({
           type: "error",
-          title: "Missing document title",
-          description: "You must provide a title for the document.",
+          title: t`Missing document title`,
+          description: t`You must provide a title for the document.`,
         });
         return;
       }
@@ -250,9 +253,8 @@ export const DocumentUploadOrEditModal = ({
       if (documentState.text.trim() === "") {
         sendNotification({
           type: "error",
-          title: "Missing document content",
-          description:
-            "You must provide content for the document. Either upload a file or specify the content.",
+          title: t`Missing document content`,
+          description: t`You must provide content for the document. Either upload a file or specify the content.`,
         });
         return;
       }
@@ -260,16 +262,15 @@ export const DocumentUploadOrEditModal = ({
       // Fallback
       sendNotification({
         type: "error",
-        title: "Invalid document",
-        description: "Please fill in all required fields.",
+        title: t`Invalid document`,
+        description: t`Please fill in all required fields.`,
       });
       return;
     }
 
     await handleUpload();
-  }, [isValidDocument, handleUpload, documentState, sendNotification]);
+  }, [isValidDocument, handleUpload, documentState, sendNotification, t]);
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: ignored using `--suppress`
   const handleFileChange = useCallback(
     async (e: React.ChangeEvent<HTMLInputElement>) => {
       // Enforce single file upload
@@ -277,8 +278,8 @@ export const DocumentUploadOrEditModal = ({
       if (files && files.length > 1) {
         sendNotification({
           type: "error",
-          title: "Multiple files",
-          description: "Please upload only one file at a time.",
+          title: t`Multiple files`,
+          description: t`Please upload only one file at a time.`,
         });
         return;
       }
@@ -314,14 +315,19 @@ export const DocumentUploadOrEditModal = ({
         }));
         setHasChanged(true);
       } catch (error) {
-        sendNotification({
-          type: "error",
-          title: "Error uploading file",
-          description: error instanceof Error ? error.message : String(error),
+        sendApiErrorNotification({
+          title: t`Error uploading file`,
+          error,
         });
       }
     },
-    [fileUploaderService, sendNotification, setDocumentState]
+    [
+      fileUploaderService,
+      sendApiErrorNotification,
+      sendNotification,
+      setDocumentState,
+      t,
+    ]
   );
 
   // Effect: Set the document state when the document is loaded
@@ -353,6 +359,13 @@ export const DocumentUploadOrEditModal = ({
     setIsValidDocument(isTitleValid && isContentValid);
   }, [documentState]);
 
+  const supportedFileExtensions =
+    getSupportedNonImageFileExtensions().join(", ");
+  const maxDocumentSizeMb =
+    plan.limits.dataSources.documents.sizeMb === -1
+      ? 2
+      : plan.limits.dataSources.documents.sizeMb;
+
   return (
     <Sheet
       open={isOpen}
@@ -366,7 +379,9 @@ export const DocumentUploadOrEditModal = ({
     >
       <SheetContent size="xl">
         <SheetHeader>
-          <SheetTitle>{`${initialId ? "Edit" : "Add"} document`}</SheetTitle>
+          <SheetTitle>
+            {initialId ? t`Edit document` : t`Add document`}
+          </SheetTitle>
         </SheetHeader>
         <SheetContainer>
           {isDocumentLoading ? (
@@ -376,13 +391,15 @@ export const DocumentUploadOrEditModal = ({
           ) : (
             <Page.Vertical align="stretch">
               {isDocumentError ? (
-                <div className="space-y-4 p-4">Content cannot be loaded.</div>
+                <div className="space-y-4 p-4">
+                  <Trans>Content cannot be loaded.</Trans>
+                </div>
               ) : (
                 <div className="space-y-4 p-4">
                   <div>
-                    <Page.SectionHeader title="Document title" />
+                    <Page.SectionHeader title={t`Document title`} />
                     <Input
-                      placeholder="Document title"
+                      placeholder={t`Document title`}
                       name="title"
                       maxLength={MAX_NAME_CHARS}
                       value={documentState.title}
@@ -397,7 +414,7 @@ export const DocumentUploadOrEditModal = ({
                       }}
                       message={
                         !documentState.title && editionStatus.title
-                          ? "You must provide a title."
+                          ? t`You must provide a title.`
                           : null
                       }
                       messageStatus="error"
@@ -407,8 +424,8 @@ export const DocumentUploadOrEditModal = ({
                   <div className="flex flex-col gap-2">
                     <div>
                       <Page.SectionHeader
-                        title="Associated URL"
-                        description="The URL of the associated document (if any). Will be used to link users to the original document in agents citations."
+                        title={t`Associated URL`}
+                        description={t`The URL of the associated document (if any). Will be used to link users to the original document in agents citations.`}
                       />
                     </div>
                     <div>
@@ -429,18 +446,14 @@ export const DocumentUploadOrEditModal = ({
 
                   <div className="flex flex-col gap-4">
                     <Page.SectionHeader
-                      title="Text content"
-                      description={`Copy paste content or upload a file (${getSupportedNonImageFileExtensions().join(", ")}). \n Up to ${
-                        plan.limits.dataSources.documents.sizeMb === -1
-                          ? "2"
-                          : plan.limits.dataSources.documents.sizeMb
-                      } MB of raw text.`}
+                      title={t`Text content`}
+                      description={t`Copy paste content or upload a file (${supportedFileExtensions}). \n Up to ${maxDocumentSizeMb} MB of raw text.`}
                       action={{
                         label:
                           fileUploaderService.isProcessingFiles ||
                           isContentLoading
-                            ? "Uploading..."
-                            : "Upload file",
+                            ? t`Uploading...`
+                            : t`Upload file`,
                         variant: "primary",
                         icon: FilePlus03,
                         onClick: () => fileInputRef.current?.click(),
@@ -462,7 +475,7 @@ export const DocumentUploadOrEditModal = ({
                         isContentLoading ||
                         fileUploaderService.isProcessingFiles
                       }
-                      placeholder="Your document content..."
+                      placeholder={t`Your document content...`}
                       value={documentState.text}
                       onChange={(e) => {
                         setEditionStatus((prev) => ({
@@ -477,7 +490,7 @@ export const DocumentUploadOrEditModal = ({
                       }}
                       error={
                         editionStatus.content && !documentState.text
-                          ? "You must upload a file or specify the content of the document."
+                          ? t`You must upload a file or specify the content of the document.`
                           : null
                       }
                       showErrorLabel
@@ -486,9 +499,9 @@ export const DocumentUploadOrEditModal = ({
 
                   <div>
                     <Page.SectionHeader
-                      title="Labels"
+                      title={t`Labels`}
                       action={{
-                        label: labelsVisible ? "Hide" : "Show",
+                        label: labelsVisible ? t`Hide` : t`Show`,
                         variant: "ghost",
                         icon: labelsVisible ? EyeOff : Eye,
                         onClick: () => setLabelsVisible(!labelsVisible),
@@ -498,9 +511,9 @@ export const DocumentUploadOrEditModal = ({
                       <div className="pt-4">
                         <Page.SectionHeader
                           title=""
-                          description="Labels can be set to filter Data Source retrieval."
+                          description={t`Labels can be set to filter data source retrieval.`}
                           action={{
-                            label: "Add label",
+                            label: t`Add label`,
                             variant: "ghost",
                             icon: Plus,
                             onClick: () =>
@@ -520,7 +533,10 @@ export const DocumentUploadOrEditModal = ({
                                 <div className="flex flex-1 flex-col">
                                   <Input
                                     className="w-full"
-                                    placeholder="Label"
+                                    placeholder={t({
+                                      message: "Label",
+                                      context: "noun, document label",
+                                    })}
                                     name="label"
                                     value={tag}
                                     onChange={(e) => {
@@ -536,7 +552,7 @@ export const DocumentUploadOrEditModal = ({
                                 </div>
                                 <div className="flex">
                                   <Button
-                                    tooltip="Remove"
+                                    tooltip={t`Remove`}
                                     icon={Trash01}
                                     variant="warning"
                                     onClick={() => {
@@ -564,11 +580,11 @@ export const DocumentUploadOrEditModal = ({
         </SheetContainer>
         <SheetFooter
           leftButtonProps={{
-            label: "Cancel",
+            label: t`Cancel`,
             variant: "outline",
           }}
           rightButtonProps={{
-            label: isUpsertingDocument ? "Saving..." : "Save",
+            label: isUpsertingDocument ? t`Saving...` : t`Save`,
             onClick: async (event: React.MouseEvent<HTMLButtonElement>) => {
               event.preventDefault();
               await onSave();

@@ -90,7 +90,10 @@ async function createProject(
   }
 
   const memberGroupName = `${PROJECT_GROUP_PREFIX} ${projectName}`;
-  let memberGroup = await GroupResource.fetchByName(auth, memberGroupName);
+  let memberGroup = await GroupResource.dangerouslyFetchByName(
+    auth,
+    memberGroupName
+  );
   if (!memberGroup) {
     memberGroup = await GroupResource.makeNew({
       name: memberGroupName,
@@ -100,13 +103,16 @@ async function createProject(
   }
 
   const editorGroupName = `${PROJECT_EDITOR_GROUP_PREFIX} ${projectName}`;
-  let editorGroup = await GroupResource.fetchByName(auth, editorGroupName);
+  let editorGroup = await GroupResource.dangerouslyFetchByName(
+    auth,
+    editorGroupName
+  );
   if (!editorGroup) {
     editorGroup = await GroupResource.makeNew(
       {
         name: editorGroupName,
         workspaceId: workspace.id,
-        kind: "space_editors",
+        kind: "regular_auto",
       },
       {
         memberIds: [creatorId],
@@ -115,6 +121,7 @@ async function createProject(
   }
 
   return SpaceResource.makeNew(
+    auth,
     {
       name: projectName,
       kind: "project",
@@ -353,7 +360,7 @@ async function seedConversations(
     throw new Error("This script can only be run in development.");
   }
 
-  logger.info(config, "Starting seed conversations script");
+  logger.info({ ...config }, "Starting seed conversations script");
 
   const { workspace, user, auth } = await fetchWorkspaceAndUser(
     config.workspaceId

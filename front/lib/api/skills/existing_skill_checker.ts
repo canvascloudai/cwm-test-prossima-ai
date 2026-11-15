@@ -5,6 +5,7 @@ import type { Authenticator } from "@app/lib/auth";
 import { SkillResource } from "@app/lib/resources/skill/skill_resource";
 import { concurrentExecutor } from "@app/lib/utils/async_utils";
 import type { ModelConfigurationType } from "@app/types/assistant/models/types";
+import type { SkillAvailability } from "@app/types/assistant/skill_configuration";
 import type { Result } from "@app/types/shared/result";
 import { Err, Ok } from "@app/types/shared/result";
 import chunk from "lodash/chunk";
@@ -178,16 +179,28 @@ ${existingSkills}
     return new Err(new Error("No similar skills generated"));
   }
 
-  return new Ok(similar_skills);
+  // Drop the ids the model made up: only the skills of the batch can be similar.
+  const batchSkillIds = new Set(skills.map((s) => s.sId));
+  return new Ok(similar_skills.filter((sId) => batchSkillIds.has(sId)));
 }
+
+// By default we compare against all existing published custom skills: unpublished
+// (editors-only) skills should not prevent someone else from creating a similar skill.
+export const DEFAULT_SIMILAR_SKILLS_AVAILABILITIES: SkillAvailability[] = [
+  "workspace_users",
+  "users_and_agents",
+];
 
 export async function getSimilarSkills(
   auth: Authenticator,
   inputs: {
     naturalDescription: string;
     excludeSkillId: string | null;
+    availabilities?: SkillAvailability[];
   }
-): Promise<Result<{ similar_skills: string[] }, Error>> {
+): Promise<
+  Result<{ similar_skills: string[]; skills: SkillResource[] }, Error>
+> {
   const model = await getSmallWhitelistedModel(auth);
   if (!model) {
     return new Err(
@@ -195,9 +208,13 @@ export async function getSimilarSkills(
     );
   }
 
-  // Retrieve all existing custom skills.
   const allSkills: SkillResource[] = await SkillResource.listByWorkspace(auth, {
     onlyCustom: true,
+    withInstructions: false,
+    withTools: false,
+    withFileAttachments: false,
+    availability:
+      inputs.availabilities ?? DEFAULT_SIMILAR_SKILLS_AVAILABILITIES,
   });
 
   const skills = inputs.excludeSkillId
@@ -205,7 +222,7 @@ export async function getSimilarSkills(
     : allSkills;
 
   if (skills.length === 0) {
-    return new Ok({ similar_skills: [] });
+    return new Ok({ similar_skills: [], skills: [] });
   }
 
   // Check skills in batches, one LLM call per batch, so all skills are
@@ -230,5 +247,9 @@ export async function getSimilarSkills(
     similarSkillIds.push(...res.value);
   }
 
-  return new Ok({ similar_skills: uniq(similarSkillIds) });
+  const similarIds = new Set(similarSkillIds);
+  return new Ok({
+    similar_skills: uniq(similarSkillIds),
+    skills: skills.filter((skill) => similarIds.has(skill.sId)),
+  });
 }

@@ -1,8 +1,12 @@
+import { FileFactory } from "@app/tests/utils/FileFactory";
+import { createResourceTest } from "@app/tests/utils/generic_resource_tests";
 import {
   disambiguateFileName,
   getBaseMountPathForWorkspace,
   getConversationFilePath,
   getConversationFilesBasePath,
+  getFramePublicationDescriptorMountPoint,
+  getFramePublicationFunctionsMountPoint,
   getPodFilesBasePath,
   getPodSandboxFunctionsBasePath,
   getPodStateBasePath,
@@ -24,9 +28,7 @@ import {
   resolveScopedMountFilePath,
   splitFrameEntryScopedPath,
   validateMountFolderName,
-} from "@app/lib/api/files/mount_path";
-import { FileFactory } from "@app/tests/utils/FileFactory";
-import { createResourceTest } from "@app/tests/utils/generic_resource_tests";
+} from "@app/types/mount_path";
 import { describe, expect, it } from "vitest";
 
 describe("mount_path helpers", () => {
@@ -71,6 +73,17 @@ describe("mount_path helpers", () => {
         "w/ws1/pods/spc1/state/"
       );
     });
+  });
+
+  it("selects one immutable Frame publication", () => {
+    const identity = { frameId: "fil_123", publicationId: "pub_456" };
+
+    expect(getFramePublicationDescriptorMountPoint(identity)).toBe(
+      "/frames/fil_123/publications/pub_456/publication.json"
+    );
+    expect(getFramePublicationFunctionsMountPoint(identity)).toBe(
+      "/frames/fil_123/publications/pub_456/functions"
+    );
   });
 
   describe("scoped path classification", () => {
@@ -153,6 +166,30 @@ describe("mount_path helpers", () => {
           conversationId: null,
           spaceId: null,
         })
+      ).toBeNull();
+    });
+
+    it("normalizes the relative part without node's path module", () => {
+      expect(
+        resolveCanonicalScopedPath(
+          "conversation/./sub//chart.png",
+          frameContext
+        )
+      ).toBe("conversation-conv_abc/sub/chart.png");
+      expect(
+        resolveCanonicalScopedPath(
+          "conversation/sub/../chart.png",
+          frameContext
+        )
+      ).toBe("conversation-conv_abc/chart.png");
+    });
+
+    it("rejects a relative part that escapes its scope", () => {
+      expect(
+        resolveCanonicalScopedPath("conversation/../secret.png", frameContext)
+      ).toBeNull();
+      expect(
+        resolveCanonicalScopedPath("conversation//etc/passwd", frameContext)
       ).toBeNull();
     });
   });

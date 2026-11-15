@@ -1,16 +1,33 @@
 import { Authenticator } from "@app/lib/auth";
+import { ActivationPodResource } from "@app/lib/resources/activation_pod_resource";
 import { ActivationRecommendationResource } from "@app/lib/resources/activation_recommendation_resource";
+import type { SpaceResource } from "@app/lib/resources/space_resource";
 import { createResourceTest } from "@app/tests/utils/generic_resource_tests";
 import { MembershipFactory } from "@app/tests/utils/MembershipFactory";
 import { UserFactory } from "@app/tests/utils/UserFactory";
+import type { ModelId } from "@app/types/shared/model_id";
 import { describe, expect, it } from "vitest";
 
-const makeRec = (auth: Authenticator) =>
+const makeRec = (
+  auth: Authenticator,
+  { activationPodId }: { activationPodId?: ModelId } = {}
+) =>
   ActivationRecommendationResource.makeNew(auth, {
     title: "Try the Slack integration",
     content: "Connect your workspace Slack to get started.",
     conversationId: null,
+    activationPodId,
   });
+
+async function makeActivationPod(
+  auth: Authenticator,
+  pod: SpaceResource
+): Promise<ActivationPodResource> {
+  return ActivationPodResource.makeNew(auth, {
+    pod,
+    user: auth.getNonNullableUser(),
+  });
+}
 
 describe("ActivationRecommendationResource", () => {
   describe("makeNew", () => {
@@ -79,6 +96,26 @@ describe("ActivationRecommendationResource", () => {
         await ActivationRecommendationResource.fetchByUser(authenticator);
 
       expect(recs.length).toBeGreaterThanOrEqual(2);
+    });
+
+    it("can isolate recommendations to one activation pod", async () => {
+      const { authenticator, globalSpace, systemSpace } =
+        await createResourceTest({ role: "admin" });
+      const activationPod = await makeActivationPod(authenticator, globalSpace);
+      const goalPod = await makeActivationPod(authenticator, systemSpace);
+      const activationRec = await makeRec(authenticator, {
+        activationPodId: activationPod.id,
+      });
+      await makeRec(authenticator, {
+        activationPodId: goalPod.id,
+      });
+
+      const recs = await ActivationRecommendationResource.fetchByUser(
+        authenticator,
+        { activationPodModelId: activationPod.id }
+      );
+
+      expect(recs.map((rec) => rec.sId)).toEqual([activationRec.sId]);
     });
 
     it("does not return recommendations from another user in the same workspace", async () => {
@@ -158,6 +195,72 @@ describe("ActivationRecommendationResource", () => {
 
       expect(rec.userId).toBe(user.id);
       expect(rec.userId).not.toBe(otherAuth.getNonNullableUser().id);
+    });
+  });
+
+  describe("deleteAllForActivationPod", () => {
+    it("deletes recommendations linked to the activation pod", async () => {
+      const { authenticator, globalSpace } = await createResourceTest({
+        role: "admin",
+      });
+      const activationPod = await makeActivationPod(authenticator, globalSpace);
+      const rec = await makeRec(authenticator, {
+        activationPodId: activationPod.id,
+      });
+
+      await ActivationRecommendationResource.deleteAllForActivationPod(
+        authenticator,
+        activationPod
+      );
+
+      const fetched = await ActivationRecommendationResource.fetchById(
+        authenticator,
+        rec.sId
+      );
+      expect(fetched).toBeNull();
+    });
+
+    it("does not delete recommendations linked to a different activation pod", async () => {
+      const { authenticator, globalSpace, systemSpace } =
+        await createResourceTest({ role: "admin" });
+      const activationPod = await makeActivationPod(authenticator, globalSpace);
+      const otherActivationPod = await makeActivationPod(
+        authenticator,
+        systemSpace
+      );
+      const otherRec = await makeRec(authenticator, {
+        activationPodId: otherActivationPod.id,
+      });
+
+      await ActivationRecommendationResource.deleteAllForActivationPod(
+        authenticator,
+        activationPod
+      );
+
+      const fetched = await ActivationRecommendationResource.fetchById(
+        authenticator,
+        otherRec.sId
+      );
+      expect(fetched).not.toBeNull();
+    });
+
+    it("does not delete recommendations that aren't linked to any activation pod", async () => {
+      const { authenticator, globalSpace } = await createResourceTest({
+        role: "admin",
+      });
+      const activationPod = await makeActivationPod(authenticator, globalSpace);
+      const unlinkedRec = await makeRec(authenticator);
+
+      await ActivationRecommendationResource.deleteAllForActivationPod(
+        authenticator,
+        activationPod
+      );
+
+      const fetched = await ActivationRecommendationResource.fetchById(
+        authenticator,
+        unlinkedRec.sId
+      );
+      expect(fetched).not.toBeNull();
     });
   });
 });

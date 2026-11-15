@@ -7,11 +7,18 @@ import {
   HTTPError,
   isNotFoundError,
 } from "@connectors/lib/error";
+import {
+  createProxyAgent,
+  getStaticIpProxyUrl,
+  http1Agent,
+} from "@connectors/lib/proxy";
 import logger from "@connectors/logger/logger";
 import type { ModelId } from "@connectors/types";
 import { isLeft } from "fp-ts/Either";
 import * as t from "io-ts";
 import * as reporter from "io-ts-reporters";
+import type { Dispatcher, Response } from "undici";
+import { fetch as undiciFetch } from "undici";
 
 // Pass-through codec that is used to allow unknown properties.
 const CatchAllCodec = t.record(t.string, t.unknown);
@@ -240,17 +247,26 @@ const GongPermissionProfilesResponseCodec = t.intersection([
 ]);
 
 // Gong's documented Retry-After unit is seconds, we have observerd it to be in anything betwee 1 to
-// 55k.  We thought before that it was milliseconds but we've observed in the while a decrease of
-// that value with following a second pattern (spolu). We floor at 10s and ceil at 1h to avoid
+// 80k.  We thought before that it was milliseconds but we've observed in the while a decrease of
+// that value with following a second pattern (spolu). We floor at 10s and ceil at 24h to avoid
 // outliers.
 const RETRY_AFTER_FLOOR_SECONDS = 10;
-const RETRY_AFTER_CEILING_SECONDS = 3600;
+const RETRY_AFTER_CEILING_SECONDS = 24 * 3600;
 
 const GONG_INVALID_CREDENTIALS_MESSAGES = [
   "Validate credentials failed. Please check your credentials and try again.",
   "Your access token has been revoked. Please generate a new access token.",
+  // Returned when the customer's Gong instance is deactivated (e.g. subscription ended); no
+  // credentials can work until the customer reactivates their Gong account.
+  "Company is inactive",
 ];
 
+/**
+ * @cc [owner:philipperolet,label:error-handling] keeps-daily-quota-delay
+ * A `raw` value between 10 seconds and 24 hours MUST be returned unchanged, so that a 429 caused by
+ * the customer's used-up daily Gong API quota (Retry-After up to ~22h observed) is retried once, at
+ * the quota reset, rather than every hour until then.
+ */
 export function clampRetryAfterSeconds(
   raw: number | undefined
 ): number | undefined {
@@ -265,6 +281,9 @@ export function clampRetryAfterSeconds(
 
 export class GongClient {
   private readonly baseUrl: string;
+  // Gong requires partner apps to whitelist their egress IPs, so all Gong API calls go through
+  // the static-IP proxy.
+  private readonly dispatcher: Dispatcher;
 
   constructor(
     private readonly authToken: string,
@@ -276,6 +295,8 @@ export class GongClient {
     baseUrlForCustomer: string
   ) {
     this.baseUrl = `${baseUrlForCustomer}/v2`;
+    const proxyUrl = getStaticIpProxyUrl();
+    this.dispatcher = proxyUrl ? createProxyAgent(proxyUrl) : http1Agent;
   }
 
   /**
@@ -375,7 +396,7 @@ export class GongClient {
     body: unknown,
     codec: t.Type<T>
   ): Promise<T> {
-    const response = await fetch(`${this.baseUrl}${endpoint}`, {
+    const response = await undiciFetch(`${this.baseUrl}${endpoint}`, {
       method: "POST",
       headers: {
         Authorization: `Bearer ${this.authToken}`,
@@ -384,6 +405,7 @@ export class GongClient {
       body: JSON.stringify(body),
       // Timeout after 30 seconds.
       signal: AbortSignal.timeout(30000),
+      dispatcher: this.dispatcher,
     });
 
     return this.handleResponse(response, endpoint, codec);
@@ -400,7 +422,7 @@ export class GongClient {
         .map(([key, value]) => [key, String(value)])
     );
 
-    const response = await fetch(
+    const response = await undiciFetch(
       `${this.baseUrl}${endpoint}?${urlSearchParams.toString()}`,
       {
         method: "GET",
@@ -410,6 +432,7 @@ export class GongClient {
         },
         // Timeout after 30 seconds.
         signal: AbortSignal.timeout(30000),
+        dispatcher: this.dispatcher,
       }
     );
 

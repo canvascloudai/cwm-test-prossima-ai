@@ -3,6 +3,7 @@ import type {
   EmojiDropdownProps,
 } from "@app/components/editor/input_bar/types";
 import type { EmojiMartData } from "@emoji-mart/data";
+import { Trans } from "@lingui/react/macro";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -160,12 +161,10 @@ export const EmojiDropdown = forwardRef<
     },
   }));
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: ignored using `--suppress`
   useEffect(() => {
     setSelectedIndex(0);
   }, [filteredEmojis]);
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: ignored using `--suppress`
   useEffect(() => {
     if (selectedItemRef.current) {
       selectedItemRef.current.scrollIntoView({
@@ -247,7 +246,7 @@ export const EmojiDropdown = forwardRef<
           </div>
         ) : (
           <div className="flex h-12 w-full items-center justify-center text-sm text-muted-foreground">
-            No emoji found
+            <Trans>No emoji found</Trans>
           </div>
         )}
       </DropdownMenuContent>

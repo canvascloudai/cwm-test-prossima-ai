@@ -1,6 +1,6 @@
+import { BarChart01 } from "@uday-tt/sparkle";
 import type { IndustryPageConfig } from "@marketing/components/home/content/Industry/configs/utils";
 import { createLayoutConfig } from "@marketing/components/home/content/Industry/configs/utils";
-import { BarChart01 } from "@uday-tt/sparkle";
 
 export const investmentConfig: IndustryPageConfig = {
   seo: {

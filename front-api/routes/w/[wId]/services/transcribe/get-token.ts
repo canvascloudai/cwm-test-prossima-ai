@@ -1,9 +1,12 @@
 import { config as regionsConfig } from "@app/lib/api/regions/config";
+import {
+  getElevenLabs,
+  REGION_TO_ELEVENLABS_ENVIRONMENT,
+} from "@app/lib/utils/transcribe_service";
+import { isAudioTranscriptionAvailable } from "@app/lib/workspace_policies";
 import { udayManagedServiceCredentials } from "@app/types/api/credentials";
 import type { GetTranscribeTokenResponseBody } from "@app/types/api/transcribe";
 import { normalizeError } from "@app/types/shared/utils/error_utils";
-import { ElevenLabsClient } from "@elevenlabs/elevenlabs-js";
-import { ElevenLabsEnvironment } from "@elevenlabs/elevenlabs-js/environments";
 import { createHono } from "@front-api/lib/hono";
 import type { WorkspaceAwareCtx } from "@front-api/middlewares/ctx";
 import { apiError, type HandlerResult } from "@front-api/middlewares/utils";
@@ -15,13 +18,17 @@ const app = createHono<WorkspaceAwareCtx>();
 app.get("/", async (ctx): HandlerResult<GetTranscribeTokenResponseBody> => {
   const auth = ctx.get("auth");
 
-  const plan = auth.getNonNullablePlan();
-  if (plan.isByok) {
+  if (
+    !isAudioTranscriptionAvailable({
+      owner: auth.getNonNullableWorkspace(),
+      plan: auth.getNonNullablePlan(),
+    })
+  ) {
     return apiError(ctx, {
       status_code: 403,
       api_error: {
         type: "app_auth_error",
-        message: "Voice transcription is not available on this plan.",
+        message: "Voice transcription is not available in this workspace.",
       },
     });
   }
@@ -38,22 +45,13 @@ app.get("/", async (ctx): HandlerResult<GetTranscribeTokenResponseBody> => {
     });
   }
 
-  const isEu = regionsConfig.getCurrentRegion() === "europe-west1";
-
-  const elevenlabs = new ElevenLabsClient({
-    apiKey,
-    environment: isEu
-      ? ElevenLabsEnvironment.ProductionEu
-      : ElevenLabsEnvironment.ProductionUs,
-  });
-
   try {
+    const elevenlabs = getElevenLabs();
     const { token } =
       await elevenlabs.tokens.singleUse.create("realtime_scribe");
+    const region = regionsConfig.getCurrentRegion();
 
-    const baseUri = isEu
-      ? "wss://api.eu.elevenlabs.io"
-      : "wss://api.elevenlabs.io";
+    const baseUri = REGION_TO_ELEVENLABS_ENVIRONMENT[region].websocketUrl;
 
     return ctx.json({ token, baseUri });
   } catch (err) {

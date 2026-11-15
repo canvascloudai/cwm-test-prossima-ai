@@ -57,7 +57,7 @@ app.get(
         },
       });
     }
-    if (!dataSource.canAdministrate(auth)) {
+    if (!auth.can("admin", dataSource)) {
       return apiError(ctx, {
         status_code: 403,
         api_error: {
@@ -78,7 +78,7 @@ app.get(
       case "write":
         // `write` is used for selection of default slack channel in the workspace agent builder,
         // so it is gated on the agent publishing permission.
-        if (!(await auth.hasWorkspacePermission("publish", "agent"))) {
+        if (!auth.hasWorkspacePermission("publish", "agent")) {
           return apiError(ctx, {
             status_code: 403,
             api_error: {
@@ -90,7 +90,7 @@ app.get(
         }
         break;
       case undefined:
-        // biome-ignore lint/plugin/noDirectRoleCheck: conditional role check based on filterPermission query param
+        // oxlint-disable-next-line uday/noDirectRoleCheck -- conditional role check based on filterPermission query param
         if (!auth.isAdmin()) {
           return apiError(ctx, {
             status_code: 403,
@@ -129,6 +129,22 @@ app.get(
               type: "data_source_auth_error",
               message:
                 "Authorization error while retrieving the data source permissions.",
+            },
+          });
+        case "connector_document_not_found":
+          return apiError(ctx, {
+            status_code: 404,
+            api_error: {
+              type: "data_source_document_not_found",
+              message: "The requested data source location could not be found.",
+            },
+          });
+        case "connector_oauth_user_must_be_admin":
+          return apiError(ctx, {
+            status_code: 403,
+            api_error: {
+              type: "connector_oauth_user_must_be_admin",
+              message: result.error.message,
             },
           });
         case "internal_error":
@@ -176,7 +192,7 @@ app.post(
         },
       });
     }
-    if (!dataSource.canAdministrate(auth)) {
+    if (!auth.can("admin", dataSource)) {
       return apiError(ctx, {
         status_code: 403,
         api_error: {

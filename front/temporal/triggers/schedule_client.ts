@@ -1,3 +1,4 @@
+import { localTimeOfDayToUtc } from "@app/lib/api/timezone";
 import type { Authenticator } from "@app/lib/auth";
 import type { TriggerResource } from "@app/lib/resources/trigger_resource";
 import { getTemporalClientForAgentNamespace } from "@app/lib/temporal";
@@ -15,29 +16,28 @@ import {
 } from "@app/types/assistant/triggers";
 import type { Result } from "@app/types/shared/result";
 import { Err, Ok } from "@app/types/shared/result";
+import { ONE_DAY_MS } from "@app/types/shared/utils/date_utils";
 import { normalizeError } from "@app/types/shared/utils/error_utils";
 import type { ScheduleOptions, ScheduleSpec } from "@temporalio/client";
 import {
   ScheduleNotFoundError,
   ScheduleOverlapPolicy,
 } from "@temporalio/client";
-import moment from "moment-timezone";
-
-const DAY_MS = 24 * 60 * 60 * 1000;
 
 /**
  * Convert local hour/minute in a given IANA timezone to a UTC-based
- * millisecond-of-day value. Uses the current UTC offset of the timezone,
- * so DST changes may shift the firing time by ~1h (accepted trade-off).
+ * millisecond-of-day value.
  */
 function localTimeToUtcMs(
   hour: number,
   minute: number,
   timezone: string
 ): number {
-  const localTime = moment.tz({ hour, minute }, timezone);
-  const utcHour = localTime.utc().hour();
-  const utcMinute = localTime.utc().minute();
+  const { hour: utcHour, minute: utcMinute } = localTimeOfDayToUtc(
+    hour,
+    minute,
+    timezone
+  );
   return (utcHour * 60 + utcMinute) * 60 * 1000;
 }
 
@@ -57,7 +57,7 @@ function computeIntervalOffsetMs(config: IntervalScheduleConfig): number {
     // Week-aligned: offset to reach target day-of-week from epoch Thursday.
     const epochDayOfWeek = 4; // Thursday
     const offsetDays = (config.dayOfWeek - epochDayOfWeek + 7) % 7;
-    return offsetDays * DAY_MS + utcTimeMs;
+    return offsetDays * ONE_DAY_MS + utcTimeMs;
   }
 
   // Pure day interval: just set the time-of-day offset.
@@ -80,7 +80,7 @@ function buildScheduleSpec(config: ScheduleConfig): ScheduleSpec {
   }
 
   // Interval-based (N-day, N-week).
-  const everyMs = config.intervalDays * DAY_MS;
+  const everyMs = config.intervalDays * ONE_DAY_MS;
   const offsetMs = computeIntervalOffsetMs(config);
   return {
     intervals: [{ every: everyMs, offset: offsetMs }],

@@ -28,15 +28,12 @@ import { DataSourceResource } from "@app/lib/resources/data_source_resource";
 import { DataSourceViewResource } from "@app/lib/resources/data_source_view_resource";
 import type { SpaceResource } from "@app/lib/resources/space_resource";
 import { ServerSideTracking } from "@app/lib/tracking/server";
-import { isDisposableEmailDomain } from "@app/lib/utils/disposable_email_domains";
+import { isNonBusinessEmailDomain } from "@app/lib/utils/non_business_email_domains";
 import logger from "@app/logger/logger";
-import type {
-  PostDataSourceRequestBody,
-  PostSpaceDataSourceResponseBody,
-} from "@app/types/api/data_sources";
+import type { PostSpaceDataSourceResponseBody } from "@app/types/api/data_sources";
 import {
   PostDataSourceRequestBodySchema,
-  PostDataSourceWithProviderRequestBodySchema,
+  type PostDataSourceWithProviderRequestBodySchema,
 } from "@app/types/api/data_sources";
 import { DEFAULT_EMBEDDING_PROVIDER_ID } from "@app/types/assistant/models/embedding";
 import { ConnectorsAPI } from "@app/types/connectors/connectors_api";
@@ -59,13 +56,9 @@ import { fromError } from "zod-validation-error";
 
 import dsId from "./[dsId]";
 
-export type { PostDataSourceRequestBody, PostSpaceDataSourceResponseBody };
 // Contract types and schemas are owned by `@app/lib/api/data_sources` and
 // re-exported here to preserve this module's public surface.
-export {
-  PostDataSourceRequestBodySchema,
-  PostDataSourceWithProviderRequestBodySchema,
-};
+export { PostDataSourceRequestBodySchema };
 
 // Mounted under /api/w/:wId/spaces/:spaceId/data_sources.
 const app = workspaceApp();
@@ -82,7 +75,7 @@ app.post(
     const plan = auth.getNonNullablePlan();
 
     if (space.isSystem()) {
-      if (!space.canAdministrate(auth)) {
+      if (!auth.can("admin", space)) {
         return apiError(ctx, {
           status_code: 403,
           api_error: {
@@ -93,19 +86,18 @@ app.post(
         });
       }
     } else {
-      // TODO(governance) - replace with isManager() once builder is removed (isBuilder allows builder+manager+admin)
-      if (space.isGlobal() && !auth.isBuilder()) {
+      if (space.isGlobal() && !auth.isManager()) {
         return apiError(ctx, {
           status_code: 403,
           api_error: {
             type: "data_source_auth_error",
             message:
-              "Only the users that are `builders` for the current workspace can update a data source.",
+              "Only the users that are `managers` for the current workspace can update a data source.",
           },
         });
       }
 
-      if (!space.canWrite(auth)) {
+      if (!auth.can("write", space)) {
         return apiError(ctx, {
           status_code: 403,
           api_error: {
@@ -260,7 +252,7 @@ async function handleDataSourceWithProvider({
     return apiError(ctx, {
       status_code: 400,
       api_error: {
-        type: "invalid_request_error",
+        type: "data_source_provider_not_allowed_in_space",
         message: `Cannot post a datasource for provider: ${provider} in system space.`,
       },
     });
@@ -269,7 +261,7 @@ async function handleDataSourceWithProvider({
     return apiError(ctx, {
       status_code: 400,
       api_error: {
-        type: "invalid_request_error",
+        type: "data_source_provider_not_allowed_in_space",
         message: `Cannot post a datasource for provider: ${provider} in regular space.`,
       },
     });
@@ -311,12 +303,6 @@ async function handleDataSourceWithProvider({
     };
   }
 
-  if (provider === "discord_bot") {
-    configuration = {
-      botEnabled: true,
-    };
-  }
-
   if (provider === "webcrawler") {
     const configurationRes =
       WebCrawlerConfigurationTypeSchema.safeParse(configuration);
@@ -336,18 +322,18 @@ async function handleDataSourceWithProvider({
 
   const systemAPIKeyRes = await getOrCreateSystemApiKey(owner);
   if (systemAPIKeyRes.isErr()) {
-    logger.error(
-      { error: systemAPIKeyRes.error },
-      "Could not create the system API key"
-    );
-    return apiError(ctx, {
-      status_code: 500,
-      api_error: {
-        type: "internal_server_error",
-        message:
-          "Could not create a system API key for the managed data source.",
+    return apiError(
+      ctx,
+      {
+        status_code: 500,
+        api_error: {
+          type: "internal_server_error",
+          message:
+            "Could not create a system API key for the managed data source.",
+        },
       },
-    });
+      systemAPIKeyRes.error
+    );
   }
 
   const dataSourceEmbedder =
@@ -371,17 +357,17 @@ async function handleDataSourceWithProvider({
   try {
     credentials = await getLlmCredentials(auth);
   } catch (err) {
-    logger.error(
-      { error: normalizeError(err) },
-      "Failed to get LLM credentials to create data source"
-    );
-    return apiError(ctx, {
-      status_code: 400,
-      api_error: {
-        type: "invalid_request_error",
-        message: MISSING_EMBEDDING_API_KEY_ERROR_MESSAGE,
+    return apiError(
+      ctx,
+      {
+        status_code: 400,
+        api_error: {
+          type: "embedding_api_key_missing",
+          message: MISSING_EMBEDDING_API_KEY_ERROR_MESSAGE,
+        },
       },
-    });
+      normalizeError(err)
+    );
   }
 
   const udayDataSource = await coreAPI.createDataSource({
@@ -442,7 +428,7 @@ async function handleDataSourceWithProvider({
     return apiError(ctx, {
       status_code: 400,
       api_error: {
-        type: "invalid_request_error",
+        type: "data_source_already_exists",
         message: "A data source with the same name already exists.",
       },
     });
@@ -497,7 +483,7 @@ async function handleDataSourceWithProvider({
       return apiError(ctx, {
         status_code: 400,
         api_error: {
-          type: "invalid_request_error",
+          type: "connector_oauth_connection_not_found",
           message: "Failed to get the access token for the connector.",
         },
       });
@@ -527,7 +513,7 @@ async function handleDataSourceWithProvider({
         return apiError(ctx, {
           status_code: 400,
           api_error: {
-            type: "invalid_request_error",
+            type: "connector_creation_failed",
             message: "Failed to create the connector.",
             connectors_error: connectorsRes.error,
           },
@@ -621,16 +607,14 @@ async function handleDataSourceWithProvider({
     });
 
     const email = auth.user()?.email;
-    if (email && !isDisposableEmailDomain(email)) {
+    if (email && !isNonBusinessEmailDomain(email)) {
       void sendUserOperationMessage({
         logger,
         message: `${email} \`${dataSource.name}\`  for workspace \`${
           owner.name
         }\` sId: \`${owner.sId}\` connectorId: \`${
           connectorsRes.value.id
-        }\` provider: \`${provider}\` trialing: \`${
-          auth.subscription()?.trialing ? "true" : "false"
-        }\``,
+        }\` provider: \`${provider}\``,
       });
     }
   } catch (error) {

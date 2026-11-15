@@ -1,3 +1,4 @@
+import { SlackWorkflowsTable } from "@app/components/poke/data_sources/slack/workflows_table";
 import { ViewDataSourceTable } from "@app/components/poke/data_sources/view";
 import { PokePermissionTree } from "@app/components/poke/PokeConnectorPermissionsTree";
 import { SlackChannelPatternInput } from "@app/components/poke/PokeSlackChannelPatternInput";
@@ -8,11 +9,12 @@ import {
 } from "@app/components/poke/shadcn/ui/alert";
 import { useTheme } from "@app/components/sparkle/ThemeContext";
 import { useWorkspace } from "@app/lib/auth/AuthContext";
+import { timeAgoFrom } from "@app/lib/client/relative_time";
 import { useSubmitFunction } from "@app/lib/client/utils";
 import { getDisplayNameForDocument } from "@app/lib/data_sources";
 import { clientFetch } from "@app/lib/egress/client";
 import { useAppRouter, useRequiredPathParam } from "@app/lib/platform";
-import { decodeSqids, timeAgoFrom } from "@app/lib/utils";
+import { decodeSqids } from "@app/lib/utils";
 import { usePokeDocuments, usePokeTables } from "@app/poke/swr";
 import { usePokePageMetadata } from "@app/poke/swr/currentPage";
 import { usePokeDataSourceDetails } from "@app/poke/swr/data_source_details";
@@ -45,6 +47,7 @@ import capitalize from "lodash/capitalize";
 import { useEffect, useState } from "react";
 
 const maxNotionParentChainDepth = 20;
+const NOTION_APP_URL = "https://app.notion.com/p";
 
 function FolderDisplay({
   owner,
@@ -53,7 +56,7 @@ function FolderDisplay({
 }: {
   owner: WorkspaceType;
   dataSource: DataSourceType;
-  onDisplayDocumentSource: (documentId: string, dataSourceSId: string) => void;
+  onDisplayDocumentSource: (documentId: string, dataSourceId: string) => void;
 }) {
   const [limit] = useState(10);
   const [offsetDocument, setOffsetDocument] = useState(0);
@@ -148,7 +151,7 @@ function FolderDisplay({
         </div>
       </div>
 
-      <div className="border-material-200 mb-4 flex flex-grow flex-col rounded-lg border p-4">
+      <div className="mb-4 flex flex-grow flex-col rounded-lg border p-4">
         {documents.length > 0 ? (
           <ContextItem.List>
             {documents.map((d) => (
@@ -159,7 +162,7 @@ function FolderDisplay({
                   <ContextItem.Visual
                     visual={({ className }) =>
                       File04({
-                        className: className + " text-muted-foreground",
+                        className: `${className} text-muted-foreground`,
                       })
                     }
                   />
@@ -180,7 +183,7 @@ function FolderDisplay({
                 <ContextItem.Description>
                   <div className="pt-2 text-sm text-muted-foreground">
                     {Math.floor(d.text_size / 1024)} kb,{" "}
-                    {timeAgoFrom(d.timestamp)} ago
+                    {timeAgoFrom(d.timestamp)}
                   </div>
                 </ContextItem.Description>
               </ContextItem>
@@ -235,7 +238,7 @@ function FolderDisplay({
         </div>
       </div>
 
-      <div className="border-material-200 mb-4 flex flex-grow flex-col rounded-lg border p-4">
+      <div className="mb-4 flex flex-grow flex-col rounded-lg border p-4">
         {tables.length > 0 ? (
           <ContextItem.List>
             {tables.map((t) => (
@@ -246,7 +249,7 @@ function FolderDisplay({
                   <ContextItem.Visual
                     visual={({ className }) =>
                       Table({
-                        className: className + " text-muted-foreground",
+                        className: `${className} text-muted-foreground`,
                       })
                     }
                   />
@@ -254,7 +257,7 @@ function FolderDisplay({
               >
                 <ContextItem.Description>
                   <div className="pt-2 text-sm text-muted-foreground">
-                    {timeAgoFrom(t.timestamp)} ago
+                    {timeAgoFrom(t.timestamp)}
                   </div>
                 </ContextItem.Description>
               </ContextItem>
@@ -361,12 +364,13 @@ function NotionUrlCheckOrFind({
 
     try {
       // Extract Notion ID from URL
-      // Handle both full URLs (https://www.notion.so/Block-child-page-28cd1abaf14f80a4bfd4c51ba853d732)
-      // and just IDs (28cd1abaf14f80a4bfd4c51ba853d732)
+      // Handle full URLs such as
+      // https://app.notion.com/p/Block-child-page-28cd1abaf14f80a4bfd4c51ba853d732
+      // and IDs such as 28cd1abaf14f80a4bfd4c51ba853d732.
       let notionId = notionUrl.trim();
 
       // If it's a full URL, extract the last part
-      if (notionId.includes("notion.so/")) {
+      if (URL.canParse(notionId)) {
         const urlParts = notionId.split("/").filter((p) => p);
         notionId = urlParts[urlParts.length - 1];
       }
@@ -562,7 +566,6 @@ function NotionUrlCheckOrFind({
               })()}
               color={urlDetails.page || urlDetails.db ? "success" : "warning"}
             />
-            {/* eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing */}
             {(urlDetails.page || urlDetails.db) && (
               <div>
                 <span>
@@ -581,7 +584,7 @@ function NotionUrlCheckOrFind({
                                 Parent URL:
                               </span>
                               <span className="pl-2">
-                                {` https://www.notion.so/${(
+                                {` ${NOTION_APP_URL}/${(
                                   urlDetails.page.parentId as string
                                 ).replaceAll("-", "")}`}
                               </span>
@@ -593,7 +596,7 @@ function NotionUrlCheckOrFind({
                                 Parent URL:
                               </span>
                               <span className="pl-2">
-                                {` https://www.notion.so/${(
+                                {` ${NOTION_APP_URL}/${(
                                   urlDetails.page.parentId as string
                                 ).replaceAll("-", "")}`}
                               </span>
@@ -617,7 +620,7 @@ function NotionUrlCheckOrFind({
                                 Parent URL:
                               </span>
                               <span className="pl-2">
-                                {`https://www.notion.so/${(
+                                {`${NOTION_APP_URL}/${(
                                   urlDetails.db?.parentId as string
                                 ).replaceAll("-", "")}`}
                               </span>
@@ -629,7 +632,7 @@ function NotionUrlCheckOrFind({
                                 Parent URL:
                               </span>
                               <span className="pl-2">
-                                {` https://www.notion.so/${(
+                                {` ${NOTION_APP_URL}/${(
                                   urlDetails.db?.parentId as string
                                 ).replaceAll("-", "")}`}
                               </span>
@@ -701,7 +704,9 @@ function ZendeskTicketCheck({
         <Button
           variant="outline"
           icon={idsIsLoading ? Spinner : SearchMd}
-          label={idsIsLoading ? undefined : "Check"}
+          {...(idsIsLoading
+            ? { "aria-label": "Checking" }
+            : { label: "Check" })}
           disabled={!ticketId || idsIsLoading}
           onClick={async () => {
             if (ticketId) {
@@ -732,7 +737,9 @@ function ZendeskTicketCheck({
         <Button
           variant="outline"
           icon={urlIsLoading ? Spinner : SearchMd}
-          label={urlIsLoading ? undefined : "Check"}
+          {...(urlIsLoading
+            ? { "aria-label": "Checking" }
+            : { label: "Check" })}
           disabled={!ticketUrl || urlIsLoading}
           onClick={async () => {
             if (ticketUrl) {
@@ -903,7 +910,7 @@ export function DataSourcePage() {
 
   const onDisplayDocumentSource = (
     documentId: string,
-    dataSourceSId: string
+    dataSourceId: string
   ) => {
     if (
       window.confirm(
@@ -911,7 +918,7 @@ export function DataSourcePage() {
       )
     ) {
       window.open(
-        `/poke/${owner.sId}/data_sources/${dataSourceSId}/view?documentId=${encodeURIComponent(documentId)}`
+        `/poke/${owner.sId}/data_sources/${dataSourceId}/view?documentId=${encodeURIComponent(documentId)}`
       );
     }
   };
@@ -937,6 +944,7 @@ export function DataSourcePage() {
     dataSourceViews,
     coreDataSource,
     connector,
+    oauthConnectedAccount,
     features,
     temporalWorkspace,
     temporalRunningWorkflows,
@@ -985,6 +993,7 @@ export function DataSourcePage() {
           temporalWorkspace={temporalWorkspace}
           coreDataSource={coreDataSource}
           connector={connector}
+          oauthConnectedAccount={oauthConnectedAccount}
           temporalRunningWorkflows={temporalRunningWorkflows}
         />
         <div className="mt-4 flex grow flex-col gap-y-4">
@@ -1143,13 +1152,16 @@ export function DataSourcePage() {
           {["slack", "slack_bot"].includes(
             dataSource.connectorProvider ?? ""
           ) && (
-            <div className="border-material-200 mb-4 flex flex-grow flex-col rounded-lg border p-4">
+            <div className="mb-4 flex flex-grow flex-col rounded-lg border p-4">
               <SlackChannelPatternInput
                 initialValues={features.autoReadChannelPatterns || ""}
                 owner={owner}
                 dataSource={dataSource}
               />
             </div>
+          )}
+          {dataSource.connectorProvider === "slack_bot" && (
+            <SlackWorkflowsTable owner={owner} />
           )}
           {!dataSource.connectorId ? (
             <FolderDisplay

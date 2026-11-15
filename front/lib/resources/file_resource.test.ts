@@ -1,30 +1,107 @@
+import { createClientExecutableFile } from "@app/lib/api/files/client_executable";
 import { computeFrameContentHash } from "@app/lib/api/viz/authorized_file_access_policy";
 import { uploadFrameContent } from "@app/lib/api/viz/upload_frame_content";
 import { Authenticator } from "@app/lib/auth";
 import { getPrivateUploadBucket } from "@app/lib/file_storage";
 import { ConversationResource } from "@app/lib/resources/conversation_resource";
 import { FileResource } from "@app/lib/resources/file_resource";
+import { FramePublicationResource } from "@app/lib/resources/frame_publication_resource";
+import { SandboxFunctionResource } from "@app/lib/resources/sandbox_function_resource";
 import {
   AuthorizedFileAccessModel,
   FileModel,
 } from "@app/lib/resources/storage/models/files";
+import { FramePublicationModel } from "@app/lib/resources/storage/models/frame_publication";
 import { copyContent } from "@app/lib/utils/files";
+import { withTransaction } from "@app/lib/utils/sql_utils";
 import { ConversationFactory } from "@app/tests/utils/ConversationFactory";
 import { FileFactory } from "@app/tests/utils/FileFactory";
 import { createResourceTest } from "@app/tests/utils/generic_resource_tests";
+import { KeyFactory } from "@app/tests/utils/KeyFactory";
 import { MembershipFactory } from "@app/tests/utils/MembershipFactory";
 import type { MockFileVersion } from "@app/tests/utils/mocks/file_storage";
 import { fileStorageMock } from "@app/tests/utils/mocks/file_storage";
+import { SharingGrantFactory } from "@app/tests/utils/SharingGrantFactory";
 import { SpaceFactory } from "@app/tests/utils/SpaceFactory";
 import { UserFactory } from "@app/tests/utils/UserFactory";
+import { FRAME_MANIFEST_FILE } from "@app/types/api/frame_manifest";
+import { getFramePublicationUiBundlePath } from "@app/types/api/frame_storage";
 import { GLOBAL_AGENTS_SID } from "@app/types/assistant/assistant";
+import type {
+  AllSupportedFileContentType,
+  FileUseCaseMetadata,
+} from "@app/types/files";
 import {
   frameContentType,
+  frameV2ContentType,
   isUnverifiableFrameFileRefsShareError,
   sandboxFunctionContentType,
 } from "@app/types/files";
+import { getConversationFilesBasePath } from "@app/types/mount_path";
 import { Readable } from "stream";
 import { assert, beforeEach, describe, expect, it, vi } from "vitest";
+
+async function addPublicationRow(
+  auth: Authenticator,
+  frame: FileResource,
+  publicationId: string
+) {
+  await FramePublicationResource.makeNew(auth, { frame, publicationId });
+}
+
+async function createFrameWithFunction(
+  auth: Authenticator,
+  publicationId: string,
+  { withSource = false }: { withSource?: boolean } = {}
+): Promise<FileResource> {
+  const owner = auth.getNonNullableWorkspace();
+  const conversation = withSource
+    ? await ConversationFactory.create(auth, {
+        agentConfigurationId: GLOBAL_AGENTS_SID.UDAY,
+        messagesCreatedAt: [new Date()],
+      })
+    : null;
+  const frame = await FileFactory.create(auth, null, {
+    contentType: frameV2ContentType,
+    fileName: "manifest.json",
+    fileSize: 100,
+    status: "created",
+    useCase: "conversation",
+    useCaseMetadata: {
+      conversationId: conversation?.sId ?? "conv-frame-delete",
+    },
+    mountFilePath: conversation
+      ? `${getConversationFilesBasePath({
+          workspaceId: owner.sId,
+          conversationId: conversation.sId,
+        })}Frame/${FRAME_MANIFEST_FILE}`
+      : null,
+  });
+  await withTransaction((transaction) =>
+    SandboxFunctionResource.createForFramePublication(
+      auth,
+      {
+        frame,
+        publicationId,
+        functions: [
+          {
+            name: "delete-task",
+            description: "Delete a task.",
+            userIdentity: "workspace_user_required",
+            executionMode: "durable",
+            defaultStake: "low",
+            bundleCode: "export default async function run() {}",
+            inputSchema: { type: "object" },
+            outputSchema: { type: "object" },
+          },
+        ],
+      },
+      transaction
+    )
+  );
+
+  return frame;
+}
 
 // Mock copyContent from utils/files.ts
 vi.mock("@app/lib/utils/files", () => ({
@@ -34,6 +111,37 @@ vi.mock("@app/lib/utils/files", () => ({
 describe("FileResource", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+  });
+
+  it("allows a workspace member to use an invite-only Frame through a domain grant", async () => {
+    const {
+      authenticator: auth,
+      user,
+      workspace,
+    } = await createResourceTest({ role: "admin" });
+    const frame = await FileFactory.create(auth, user, {
+      contentType: frameV2ContentType,
+      fileName: "manifest.json",
+      fileSize: 100,
+      status: "ready",
+      useCase: "project_context",
+      useCaseMetadata: { activePublicationId: "publication-1" },
+    });
+    await frame.setShareScope(auth, "emails_only");
+    const member = await UserFactory.withEmail("member@example.com");
+    await MembershipFactory.associate(workspace, member, { role: "user" });
+    const memberAuth = await Authenticator.fromUserIdAndWorkspaceId(
+      member.sId,
+      workspace.sId
+    );
+    expect(await frame.canCurrentUserUseFrame(memberAuth)).toBe(false);
+    const grant = await SharingGrantFactory.create(auth, frame, {
+      kind: "domain",
+      value: "example.com",
+    });
+    expect(await frame.canCurrentUserUseFrame(memberAuth)).toBe(true);
+    expect((await grant.revoke(auth)).isOk()).toBe(true);
+    expect(await frame.canCurrentUserUseFrame(memberAuth)).toBe(false);
   });
 
   describe("fetchByShareTokenWithContent", () => {
@@ -90,6 +198,44 @@ describe("FileResource", () => {
       expect(result).not.toBeNull();
       expect(result?.file.id).toBe(frameFile.id);
       expect(result?.content).toEqual(expectedContent);
+    });
+
+    it("returns the active Frames v2 publication", async () => {
+      const { authenticator: auth, workspace } = await createResourceTest({
+        role: "admin",
+      });
+      const conversation = await ConversationFactory.create(auth, {
+        agentConfigurationId: GLOBAL_AGENTS_SID.UDAY,
+        messagesCreatedAt: [new Date()],
+      });
+      const publicationId = "active-publication";
+      const frameFile = await FileFactory.create(auth, null, {
+        contentType: frameV2ContentType,
+        fileName: "manifest.json",
+        fileSize: 1000,
+        status: "ready",
+        useCase: "conversation",
+        useCaseMetadata: {
+          activePublicationId: publicationId,
+          conversationId: conversation.sId,
+        },
+      });
+      fileStorageMock.setObject(
+        getFramePublicationUiBundlePath({
+          workspaceId: workspace.sId,
+          frameId: frameFile.sId,
+          publicationId,
+        }),
+        expectedContent
+      );
+      const shareInfo = await frameFile.getShareInfo();
+      const token = shareInfo?.shareUrl.split("/").at(-1);
+      assert(token, "Share token should be defined");
+
+      const result = await FileResource.fetchByShareTokenWithContent(token);
+
+      expect(result?.file.id).toBe(frameFile.id);
+      expect(result?.content).toBe(expectedContent);
     });
 
     it("should return null for soft-deleted conversation", async () => {
@@ -618,6 +764,49 @@ describe("FileResource", () => {
       expect(row?.mountFilePath).toBeNull();
     });
 
+    it("should expose the transcript sibling for audio files only", async () => {
+      const { authenticator: auth, workspace } = await createResourceTest({
+        role: "admin",
+      });
+
+      const makeConversationFile = async (
+        contentType: AllSupportedFileContentType,
+        fileName: string,
+        useCaseMetadata: FileUseCaseMetadata
+      ) => {
+        const file = await FileFactory.create(auth, null, {
+          contentType,
+          fileName,
+          fileSize: 100,
+          status: "created",
+          useCase: "conversation",
+          useCaseMetadata,
+        });
+        await file.markAsReady(auth);
+        return file;
+      };
+
+      const audio = await makeConversationFile("audio/webm", "voice.webm", {
+        conversationId: "conv-audio",
+      });
+      expect(audio.getTextProcessedMountFilePath()).toBe(
+        `w/${workspace.sId}/conversations/conv-audio/files/voice.processed.txt`
+      );
+
+      // Images process to a resized image, not to text.
+      const image = await makeConversationFile("image/png", "shot.png", {
+        conversationId: "conv-image",
+      });
+      expect(image.getTextProcessedMountFilePath()).toBeNull();
+
+      // Raw-mounted files are never processed, so no sibling is written.
+      const rawAudio = await makeConversationFile("audio/webm", "raw.webm", {
+        conversationId: "conv-raw",
+        skipFileProcessing: true,
+      });
+      expect(rawAudio.getTextProcessedMountFilePath()).toBeNull();
+    });
+
     it("should not re-resolve when mountFilePath is already set", async () => {
       const { authenticator: auth, workspace } = await createResourceTest({
         role: "admin",
@@ -972,7 +1161,7 @@ describe("FileResource", () => {
       expect(path).toContain("/original");
     });
 
-    it("should resolve to 'original' version for PDF files (no pre-processing; lazy via extract_text tool)", async () => {
+    it("should resolve to 'original' version for PDF files (no pre-processing)", async () => {
       const { authenticator: auth } = await createResourceTest({
         role: "admin",
       });
@@ -990,7 +1179,7 @@ describe("FileResource", () => {
       expect(path).toContain("/original");
     });
 
-    it("should resolve to 'original' version for Word documents (no pre-processing; lazy via extract_text tool)", async () => {
+    it("should resolve to 'original' version for Word documents (no pre-processing)", async () => {
       const { authenticator: auth } = await createResourceTest({
         role: "admin",
       });
@@ -1259,6 +1448,34 @@ describe("FileResource", () => {
       });
     });
 
+    it("surfaces an actionable untracked error when creating a Frame with a workspace API key", async () => {
+      const {
+        authenticator: auth,
+        workspace,
+        globalGroup,
+      } = await createResourceTest({});
+      const key = await KeyFactory.regular(globalGroup);
+      const apiKeyAuth = await Authenticator.fromKey(key, workspace.sId);
+      const conversation = await ConversationFactory.create(auth, {
+        agentConfigurationId: GLOBAL_AGENTS_SID.UDAY,
+        messagesCreatedAt: [new Date()],
+      });
+
+      const result = await createClientExecutableFile(apiKeyAuth, {
+        content: "export default function Frame() { return <div>Hello</div>; }",
+        conversationId: conversation.sId,
+        fileName: "Frame.tsx",
+        mimeType: frameContentType,
+      });
+
+      assert(result.isErr());
+      expect(result.error).toEqual({
+        tracked: false,
+        message:
+          "Frame file access requires a user signed in to Uday. Create or update this Frame in the Uday app.",
+      });
+    });
+
     it("refreshAuthorizedFileAccess replaces prior rows with the refreshed allowlist", async () => {
       const { authenticator: auth } = await createResourceTest({});
 
@@ -1301,11 +1518,12 @@ describe("FileResource", () => {
       vi.spyOn(FileResource, "fetchById").mockResolvedValue(null);
 
       const refreshed = await frameFile.refreshAuthorizedFileAccess(auth);
+      assert(refreshed.isOk());
 
-      expect(refreshed.frameContentHash).toBe(
+      expect(refreshed.value.frameContentHash).toBe(
         computeFrameContentHash('useFile("fil_ABCDEFGHIJ");')
       );
-      expect(refreshed.unverifiableRefs).toEqual(["fil_ABCDEFGHIJ"]);
+      expect(refreshed.value.unverifiableRefs).toEqual(["fil_ABCDEFGHIJ"]);
 
       const rows = await AuthorizedFileAccessModel.findAll({
         where: {
@@ -1588,5 +1806,140 @@ describe("FileResource", () => {
         `w/${workspace.sId}/pods/${space.sId}/files/notes.txt`
       );
     });
+  });
+
+  describe("deleteAllForWorkspace", () => {
+    const makeFile = (auth: Authenticator, fileName: string) =>
+      FileFactory.create(auth, null, {
+        contentType: "text/plain",
+        fileName,
+        fileSize: 10,
+        status: "ready",
+        useCase: "conversation",
+        useCaseMetadata: { conversationId: "conv-delete-all" },
+      });
+
+    it("should delete every file of the workspace", async () => {
+      const { authenticator: auth, workspace } = await createResourceTest({
+        role: "admin",
+      });
+
+      for (const fileName of ["a.txt", "b.txt", "c.txt"]) {
+        await makeFile(auth, fileName);
+      }
+
+      const deletedCount = await FileResource.deleteAllForWorkspace(auth);
+
+      expect(deletedCount).toBe(3);
+      expect(
+        await FileModel.count({ where: { workspaceId: workspace.id } })
+      ).toBe(0);
+    });
+
+    it("should leave the files of other workspaces untouched", async () => {
+      const { authenticator: auth } = await createResourceTest({
+        role: "admin",
+      });
+      const { authenticator: otherAuth, workspace: otherWorkspace } =
+        await createResourceTest({ role: "admin" });
+
+      await makeFile(auth, "mine.txt");
+      await makeFile(otherAuth, "theirs.txt");
+
+      await FileResource.deleteAllForWorkspace(auth);
+
+      expect(
+        await FileModel.count({ where: { workspaceId: otherWorkspace.id } })
+      ).toBe(1);
+    });
+
+    it("deletes Frames v2 function rows before workspace files", async () => {
+      const { authenticator: auth } = await createResourceTest({
+        role: "admin",
+      });
+      const frame = await createFrameWithFunction(auth, "workspace-delete");
+      await addPublicationRow(auth, frame, "workspace-delete");
+      expect(
+        await SandboxFunctionResource.listByFramePublication(auth, {
+          frame,
+          publicationId: "workspace-delete",
+        })
+      ).toHaveLength(1);
+
+      const deletedCount = await FileResource.deleteAllForWorkspace(auth);
+
+      expect(deletedCount).toBe(1);
+      expect(await FileResource.fetchById(auth, frame.sId)).toBeNull();
+      expect(
+        await FramePublicationModel.count({
+          where: { workspaceId: frame.workspaceId },
+        })
+      ).toBe(0);
+    });
+  });
+
+  it("deletes Frames v2 function rows before the Frame file", async () => {
+    const { authenticator: auth } = await createResourceTest({
+      role: "admin",
+    });
+    const frame = await createFrameWithFunction(auth, "frame-delete", {
+      withSource: true,
+    });
+    await addPublicationRow(auth, frame, "frame-delete");
+    expect(
+      await SandboxFunctionResource.listByFramePublication(auth, {
+        frame,
+        publicationId: "frame-delete",
+      })
+    ).toHaveLength(1);
+
+    const result = await frame.delete(auth);
+
+    expect(result.isOk(), result.isErr() ? result.error.message : "").toBe(
+      true
+    );
+    expect(await FileResource.fetchById(auth, frame.sId)).toBeNull();
+    expect(
+      await FramePublicationModel.count({
+        where: { workspaceId: frame.workspaceId, fileId: frame.id },
+      })
+    ).toBe(0);
+  });
+
+  it("rejects Frame deletion from another workspace", async () => {
+    const { authenticator: frameAuth } = await createResourceTest({
+      role: "admin",
+    });
+    const { authenticator: otherAuth } = await createResourceTest({
+      role: "admin",
+    });
+    const frame = await createFrameWithFunction(frameAuth, "frame-delete");
+    const result = await frame.delete(otherAuth);
+
+    expect(result.isErr()).toBe(true);
+    expect(await FileResource.fetchById(frameAuth, frame.sId)).not.toBeNull();
+  });
+
+  it("keeps Frame functions and identity when source deletion fails", async () => {
+    const { authenticator: auth } = await createResourceTest({
+      role: "admin",
+    });
+    const frame = await createFrameWithFunction(auth, "frame-delete-failure");
+    const deletedPrefixes: string[] = [];
+    fileStorageMock.setOnDeleteByPrefix((prefix) =>
+      deletedPrefixes.push(prefix)
+    );
+
+    const result = await frame.delete(auth);
+
+    expect(result.isErr()).toBe(true);
+    expect(
+      await SandboxFunctionResource.listByFramePublication(auth, {
+        frame,
+        publicationId: "frame-delete-failure",
+      })
+    ).toHaveLength(1);
+    expect(await FileResource.fetchById(auth, frame.sId)).not.toBeNull();
+    expect(deletedPrefixes).toEqual([]);
   });
 });

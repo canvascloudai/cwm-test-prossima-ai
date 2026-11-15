@@ -1,11 +1,15 @@
 import { useAgentBuilderContext } from "@app/components/agent_builder/AgentBuilderContext";
-import type { AgentBuilderFormData } from "@app/components/agent_builder/AgentBuilderFormContext";
+import type { AgentBuilderFormData } from "@app/components/agent_builder/agentBuilderFormSchema";
 import { useDataSourceViewsContext } from "@app/components/agent_builder/DataSourceViewsContext";
+import { useAgentRequestedSpaces } from "@app/components/agent_builder/hooks/useAgentRequestedSpaces";
+import { AgentBuilderAvailabilityMessage } from "@app/components/agent_builder/settings/AgentBuilderAvailabilityMessage";
 import { SlackSettingsSheet } from "@app/components/agent_builder/settings/SlackSettingsSheet";
 import { SettingSectionContainer } from "@app/components/agent_builder/shared/SettingSectionContainer";
 import { ManageUsersPanel } from "@app/components/assistant/conversation/space/ManageUsersPanel";
 import { BecomeEditorButton } from "@app/components/shared/BecomeEditorButton";
 import { useWorkspacePermissions } from "@app/lib/swr/permissions";
+import { plural } from "@lingui/core/macro";
+import { useLingui } from "@lingui/react/macro";
 import {
   Button,
   DropdownMenu,
@@ -17,21 +21,26 @@ import {
   SlackLogo,
   Users01,
 } from "@uday-tt/sparkle";
-// biome-ignore lint/correctness/noUnusedImports: ignored using `--suppress`
-import React, { useState } from "react";
+import { useState } from "react";
 import { useController } from "react-hook-form";
 
 interface AccessSectionProps {
+  initialRequestedSpaceIds?: string[];
   isEditorGateVisible: boolean;
   isAddingSelfAsEditor: boolean;
+  // Editing before the list loads would overwrite it: the save sends the full editor set.
+  isEditorsListUnavailable: boolean;
   onAddSelfAsEditor: () => void;
 }
 
 export function AccessSection({
+  initialRequestedSpaceIds,
   isEditorGateVisible,
   isAddingSelfAsEditor,
+  isEditorsListUnavailable,
   onAddSelfAsEditor,
 }: AccessSectionProps) {
+  const { t } = useLingui();
   const { field: scope } = useController<
     AgentBuilderFormData,
     "agentSettings.scope"
@@ -57,11 +66,14 @@ export function AccessSection({
   const { supportedDataSourceViews } = useDataSourceViewsContext();
   const { owner } = useAgentBuilderContext();
   const { hasPermission } = useWorkspacePermissions();
+  const { nonGlobalSpacesWithRestrictions } = useAgentRequestedSpaces({
+    initialRequestedSpaceIds,
+  });
 
   const canPublishAgent = hasPermission("publish", "agent");
 
   const getDisplayValue = () => {
-    return scope.value === "visible" ? "Published" : "Unpublished";
+    return scope.value === "visible" ? t`Published` : t`Unpublished`;
   };
 
   const getDisplayIcon = () => {
@@ -74,11 +86,14 @@ export function AccessSection({
       )?.dataSource
     : null;
 
+  const editorsCount = editors.length;
   const buttonLabel =
-    editors.length <= 1 ? "Add editors" : `${editors.length} editors`;
+    editorsCount <= 1
+      ? t`Add editors`
+      : t`${plural(editorsCount, { one: "# editor", other: "# editors" })}`;
 
   return (
-    <SettingSectionContainer title="Editors & Access">
+    <SettingSectionContainer title={t`Editors & access`}>
       <div className="mt-2 flex w-full flex-row flex-wrap items-center gap-2">
         {isEditorGateVisible ? (
           <BecomeEditorButton
@@ -94,6 +109,7 @@ export function AccessSection({
               label={buttonLabel}
               onClick={() => setIsEditorsOpen(true)}
               type="button"
+              disabled={isEditorsListUnavailable}
             />
             <ManageUsersPanel
               isOpen={isEditorsOpen}
@@ -117,22 +133,22 @@ export function AccessSection({
               disabled={!canPublishAgent}
               tooltip={
                 !canPublishAgent
-                  ? "You don’t have permission to publish agents."
+                  ? t`You don’t have permission to publish agents.`
                   : undefined
               }
             />
           </DropdownMenuTrigger>
           <DropdownMenuContent align="start">
             <DropdownMenuItem
-              label="Published"
-              description="Visible & usable by all members of the workspace."
+              label={t`Published`}
+              description={t`Visible & usable by all members of the workspace.`}
               icon={Eye}
               onClick={() => scope.onChange("visible")}
               disabled={!canPublishAgent}
             />
             <DropdownMenuItem
-              label="Unpublished"
-              description="Visible & usable by editors only."
+              label={t`Unpublished`}
+              description={t`Visible & usable by editors only.`}
               icon={EyeOff}
               onClick={() => scope.onChange("hidden")}
               disabled={!canPublishAgent}
@@ -144,7 +160,7 @@ export function AccessSection({
           <>
             <Button
               variant="outline"
-              label="Slack preferences"
+              label={t`Slack preferences`}
               icon={SlackLogo}
               onClick={() => setShowSlackSettings(true)}
               type="button"
@@ -157,6 +173,11 @@ export function AccessSection({
           </>
         )}
       </div>
+      <AgentBuilderAvailabilityMessage
+        owner={owner}
+        restrictedSpaces={nonGlobalSpacesWithRestrictions}
+        scope={scope.value}
+      />
     </SettingSectionContainer>
   );
 }

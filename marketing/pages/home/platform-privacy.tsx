@@ -22,7 +22,7 @@ export async function getStaticProps() {
   };
 }
 
-// biome-ignore lint/plugin/nextjsPageComponentNaming: pre-existing
+// oxlint-disable-next-line uday/nextjsPageComponentNaming -- pre-existing
 export default function PlatformPrivacy() {
   const router = useRouter();
 

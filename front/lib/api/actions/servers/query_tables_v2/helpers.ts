@@ -1,7 +1,6 @@
 import {
   generateCSVFileAndSnippet,
   generateSectionFile,
-  uploadFileToConversationDataSource,
 } from "@app/lib/actions/action_file_helpers";
 import { MCPError } from "@app/lib/actions/mcp_errors";
 import type {
@@ -23,11 +22,14 @@ import { toCsv } from "@app/lib/api/csv";
 import { writeToToolOutputsFolder } from "@app/lib/api/files/action_output_fs";
 import { makeFileName } from "@app/lib/api/files/action_output_fs/naming";
 import type { Authenticator } from "@app/lib/auth";
+import { hasFeatureFlag } from "@app/lib/auth";
 import type { DataSourceViewResource } from "@app/lib/resources/data_source_view_resource";
 import logger from "@app/logger/logger";
+import type { CoreAPIQueryIdentity } from "@app/types/core/core_api";
 import { CoreAPI } from "@app/types/core/core_api";
 import type { ConnectorProvider } from "@app/types/data_source";
-import { Err, Ok, type Result } from "@app/types/shared/result";
+import type { Result } from "@app/types/shared/result";
+import { Err, Ok } from "@app/types/shared/result";
 import { assertNever } from "@app/types/shared/utils/assert_never";
 import { INTERNAL_MIME_TYPES } from "@uday-tt/client";
 
@@ -56,7 +58,7 @@ type TablesQueryContentItem =
  * This prefix is used to identify the row in the section file.
  * We currently only support Salesforce since it's the only connector for which we can generate a prefix.
  */
-export function getSectionColumnsPrefix(
+function getSectionColumnsPrefix(
   provider: ConnectorProvider | null
 ): string[] | null {
   switch (provider) {
@@ -76,7 +78,6 @@ export function getSectionColumnsPrefix(
     case "zendesk":
     case "bigquery":
     case "gong":
-    case "discord_bot":
     case "uday_project":
     case null:
       return null;
@@ -93,13 +94,47 @@ export function verifyDataSourceViewReadAccess(
   auth: Authenticator,
   dataSourceViews: DataSourceViewResource[]
 ): MCPError | null {
-  const unreadableViews = dataSourceViews.filter((dsv) => !dsv.canRead(auth));
+  const unreadableViews = dataSourceViews.filter(
+    (dsv) => !auth.can("read", dsv)
+  );
   if (unreadableViews.length > 0) {
     return new MCPError(
       `Access denied: You do not have read permission to all the required documents.`
     );
   }
   return null;
+}
+
+/**
+ * When the workspace opts in, attach opaque Uday sIds so warehouse owners can attribute
+ * query cost to workspace / agent / user in their own billing logs.
+ */
+export async function buildQueryIdentity(
+  auth: Authenticator,
+  runContext: ToolRunContext
+): Promise<CoreAPIQueryIdentity | undefined> {
+  if (!(await hasFeatureFlag(auth, "remote_db_query_identity_labels"))) {
+    return undefined;
+  }
+
+  const identity: CoreAPIQueryIdentity = {
+    workspace_id: auth.getNonNullableWorkspace().sId,
+  };
+
+  switch (runContext.contextType) {
+    case "agent_loop":
+      identity.agent_id = runContext.agentConfiguration.sId;
+      identity.user_id =
+        runContext.userMessage.user?.sId ?? auth.user()?.sId ?? undefined;
+      break;
+    case "sandbox_function":
+      identity.user_id = auth.user()?.sId ?? undefined;
+      break;
+    default:
+      assertNever(runContext);
+  }
+
+  return identity;
 }
 
 async function generateAgentLoopQueryResultFiles(
@@ -125,12 +160,6 @@ async function generateAgentLoopQueryResultFiles(
     title: queryTitle,
     conversationId,
     results,
-  });
-
-  // Upload the CSV file to the conversation data source.
-  await uploadFileToConversationDataSource({
-    auth,
-    file: csvFile,
   });
 
   // Append the CSV file to the output of the tool as an agent-generated file.
@@ -170,12 +199,6 @@ async function generateAgentLoopQueryResultFiles(
       conversationId,
       results,
       sectionColumnsPrefix,
-    });
-
-    // Upload the section file to the conversation data source.
-    await uploadFileToConversationDataSource({
-      auth,
-      file: sectionFile,
     });
 
     // Append the section file to the output of the tool as an agent-generated file.
@@ -258,10 +281,12 @@ export async function executeQuery(
     connectorProvider: ConnectorProvider | null;
   }
 ) {
+  const queryIdentity = await buildQueryIdentity(auth, runContext);
   const coreAPI = new CoreAPI(config.getCoreAPIConfig(), logger);
   const queryResult = await coreAPI.queryDatabase({
     tables,
     query,
+    queryIdentity,
   });
   if (queryResult.isErr()) {
     return new Err(

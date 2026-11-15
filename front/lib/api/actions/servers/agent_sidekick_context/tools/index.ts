@@ -1,60 +1,63 @@
 import type { ServerSideMCPServerConfigurationType } from "@app/lib/actions/mcp";
 import { MCPError } from "@app/lib/actions/mcp_errors";
 import { isToolWithKnowledge } from "@app/lib/actions/mcp_helper";
-import type { ToolHandlers } from "@app/lib/actions/mcp_internal_actions/tool_definition";
+import type {
+  ToolHandlerExtra,
+  ToolHandlers,
+} from "@app/lib/actions/mcp_internal_actions/tool_definition";
 import { buildTools } from "@app/lib/actions/mcp_internal_actions/tool_definition";
-import {
-  MAX_PENDING_INSTRUCTIONS_SUGGESTIONS,
-  MAX_PENDING_KNOWLEDGE_SUGGESTIONS,
-  MAX_PENDING_SKILLS_SUGGESTIONS,
-  MAX_PENDING_SUB_AGENT_SUGGESTIONS,
-  MAX_PENDING_TOOLS_SUGGESTIONS,
-} from "@app/lib/api/actions/servers/agent_sidekick_context/constants";
-import {
-  AGENT_SIDEKICK_CONTEXT_TOOLS_METADATA,
-  type InstructionsSuggestionSchema,
-  type SkillsSuggestionSchema,
-  type ToolsSuggestionSchema,
+import type {
+  InstructionsSuggestionSchema,
+  SkillsSuggestionSchema,
+  ToolsSuggestionSchema,
 } from "@app/lib/api/actions/servers/agent_sidekick_context/metadata";
+import { AGENT_SIDEKICK_CONTEXT_TOOLS_METADATA } from "@app/lib/api/actions/servers/agent_sidekick_context/metadata";
 import { getAgentConfigurationIdFromContext } from "@app/lib/api/actions/servers/agent_sidekick_helpers";
-import { pruneConflictingInstructionSuggestions } from "@app/lib/api/assistant/agent_suggestion_pruning";
-import { getAgentConfiguration } from "@app/lib/api/assistant/configuration/agent";
-import { getAgentConfigurationsForView } from "@app/lib/api/assistant/configuration/views";
+import {
+  getAgentFeedbackToolResult,
+  getAgentInsightsToolResult,
+} from "@app/lib/api/actions/servers/common/agent_feedback_and_insights/handlers";
+import { RUN_AGENT_SERVER_NAME } from "@app/lib/api/actions/servers/run_agent/metadata";
+import { createAgentInstructionSuggestions } from "@app/lib/api/assistant/agent_instructions_suggestions";
+import { canAddPendingSuggestions } from "@app/lib/api/assistant/agent_suggestion_limits";
+import { markDuplicateSuggestionsAsOutdated } from "@app/lib/api/assistant/agent_suggestion_pruning";
+import { resolveAgentModelChange } from "@app/lib/api/assistant/configuration/model_update";
 import { getConversation } from "@app/lib/api/assistant/conversation/fetch";
 import { renderConversationAsTextWithFeedback } from "@app/lib/api/assistant/conversation/render_conversation_with_feedback";
-import type { AgentMessageFeedbackWithMetadataType } from "@app/lib/api/assistant/feedback";
-import { getAgentFeedbacks } from "@app/lib/api/assistant/feedback";
 import {
   formatAvailableModels,
   formatAvailableSkills,
   formatAvailableTools,
   formatMcpDescription,
 } from "@app/lib/api/assistant/global_agents/sidekick_context";
-import { fetchAgentOverview } from "@app/lib/api/assistant/observability/overview";
-import { buildAgentAnalyticsBaseQuery } from "@app/lib/api/assistant/observability/utils";
+import { fetchSuggestableSkills } from "@app/lib/api/assistant/suggestable_skills";
+import {
+  checkSubAgentAddition,
+  fetchRunAgentTool,
+  fetchSuggestableSubAgents,
+} from "@app/lib/api/assistant/suggestable_sub_agents";
+import {
+  checkToolAddition,
+  fetchSuggestableTools,
+} from "@app/lib/api/assistant/suggestable_tools";
 import {
   describeMcpServer,
-  getAvailableModelsForWorkspace,
   listAvailableSkills,
   listAvailableTools,
+  searchKnowledge,
 } from "@app/lib/api/assistant/workspace_capabilities";
-import config from "@app/lib/api/config";
-import { getLlmCredentials } from "@app/lib/api/provider_credentials";
 import type { Authenticator } from "@app/lib/auth";
-import { getDisplayNameForDataSource } from "@app/lib/data_sources";
+import { getSelectableModelsForAuth } from "@app/lib/model_tiers/enabled_models";
 import { formatSkillContext } from "@app/lib/reinforcement/format_skill_context";
 import {
   DESCRIBE_MCP_TOOL_NAME,
   DESCRIBE_SKILL_TOOL_NAME,
 } from "@app/lib/reinforcement/types";
+import { AgentResource } from "@app/lib/resources/agent_resource";
 import { AgentSuggestionResource } from "@app/lib/resources/agent_suggestion_resource";
 import type { ConversationResource } from "@app/lib/resources/conversation_resource";
 import { DataSourceViewResource } from "@app/lib/resources/data_source_view_resource";
-import { MCPServerViewResource } from "@app/lib/resources/mcp_server_view_resource";
 import { SkillResource } from "@app/lib/resources/skill/skill_resource";
-import { SpaceResource } from "@app/lib/resources/space_resource";
-import logger from "@app/logger/logger";
-import type { DataSourceViewCategory } from "@app/types/api/public/spaces";
 import type {
   AgentMessageType,
   CompactionMessageType,
@@ -66,11 +69,8 @@ import {
   isUserMessageType,
 } from "@app/types/assistant/conversation";
 import { isAgentMention } from "@app/types/assistant/mentions";
-import { isModelProviderId } from "@app/types/assistant/models/providers";
-import { getAvailableReasoningEfforts } from "@app/types/assistant/models/types";
 import type { ContentFragmentType } from "@app/types/content_fragment";
 import { isContentFragmentType } from "@app/types/content_fragment";
-import { CoreAPI } from "@app/types/core/core_api";
 import type { Result } from "@app/types/shared/result";
 import { Err, Ok } from "@app/types/shared/result";
 import { normalizeError } from "@app/types/shared/utils/error_utils";
@@ -82,129 +82,24 @@ import type {
   ToolsSuggestionType,
 } from "@app/types/suggestions/agent_suggestion";
 import {
-  INSTRUCTIONS_ROOT_TARGET_BLOCK_ID,
   isKnowledgeSuggestion,
   isSkillsSuggestion,
   isSubAgentSuggestion,
   isToolsSuggestion,
 } from "@app/types/suggestions/agent_suggestion";
-import { JSDOM } from "jsdom";
 import type { z } from "zod";
 
-const SIDEKICK_KNOWLEDGE_CATEGORIES: DataSourceViewCategory[] = [
-  "managed",
-  "folder",
-  "website",
-];
-const SIDEKICK_KNOWLEDGE_CATEGORIES_SET = new Set<DataSourceViewCategory>(
-  SIDEKICK_KNOWLEDGE_CATEGORIES
-);
-
-type LimitedSuggestionKind =
-  | "instructions"
-  | "tools"
-  | "sub_agent"
-  | "skills"
-  | "knowledge";
-
-interface SearchKnowledgeNode {
-  nodeId: string;
-  title: string;
-  parentFolderId: string;
-  parents: string[];
-  dataSourceViewId: string;
-  spaceId: string;
-  hasChildren: boolean;
-  connectorProvider: string | null;
-  sourceUrl: string | null;
-}
-
-function getMaxPendingSuggestions(kind: LimitedSuggestionKind): number {
-  switch (kind) {
-    case "instructions":
-      return MAX_PENDING_INSTRUCTIONS_SUGGESTIONS;
-    case "tools":
-      return MAX_PENDING_TOOLS_SUGGESTIONS;
-    case "sub_agent":
-      return MAX_PENDING_SUB_AGENT_SUGGESTIONS;
-    case "skills":
-      return MAX_PENDING_SKILLS_SUGGESTIONS;
-    case "knowledge":
-      return MAX_PENDING_KNOWLEDGE_SUGGESTIONS;
-  }
-}
-
-function canAddPendingSuggestions({
-  kind,
-  newPendingCount,
-  currentPendingCount,
-}: {
-  kind: LimitedSuggestionKind;
-  newPendingCount: number;
-  currentPendingCount: number;
-}): { allowed: true } | { allowed: false; errorMessage: string } {
-  const maxAllowed = getMaxPendingSuggestions(kind);
-
-  const totalAfterAddition = currentPendingCount + newPendingCount;
-
-  if (totalAfterAddition > maxAllowed) {
-    const availableSlots = Math.max(0, maxAllowed - currentPendingCount);
-
-    return {
-      allowed: false,
-      errorMessage:
-        `Cannot add ${newPendingCount} new ${kind} suggestion(s): ` +
-        `this would exceed the limit of ${maxAllowed} pending ${kind} suggestions. ` +
-        `Currently ${currentPendingCount} pending, only ${availableSlots} slot(s) available. ` +
-        `Please mark some existing suggestions as outdated using update_suggestions_state before adding new ones.`,
-    };
-  }
-
-  return { allowed: true };
-}
-
-/**
- * Finds and marks as outdated any existing pending suggestions that match the predicate.
- * Returns the remaining pending suggestions after marking duplicates as outdated.
- */
-async function markDuplicateSuggestionsAsOutdated(
-  auth: Authenticator,
-  pendingSuggestions: AgentSuggestionResource[],
-  isDuplicate: (suggestion: AgentSuggestionResource) => boolean
-): Promise<AgentSuggestionResource[]> {
-  const duplicates: AgentSuggestionResource[] = [];
-  const remaining: AgentSuggestionResource[] = [];
-
-  for (const suggestion of pendingSuggestions) {
-    if (isDuplicate(suggestion)) {
-      duplicates.push(suggestion);
-    } else {
-      remaining.push(suggestion);
-    }
-  }
-
-  if (duplicates.length > 0) {
-    await AgentSuggestionResource.bulkUpdateState(auth, duplicates, "outdated");
-  }
-
-  return remaining;
-}
+const UPDATE_SUGGESTIONS_STATE_RESOLUTION_HINT =
+  "Please mark some existing suggestions as outdated using update_suggestions_state before " +
+  "adding new ones.";
 
 type InstructionSuggestionInput = z.infer<typeof InstructionsSuggestionSchema>;
-
-/**
- * Returns the number of top-level HTML elements in the given HTML string
- */
-function countTopLevelBlocks(html: string): number {
-  const dom = new JSDOM(`<body>${html}</body>`);
-  return dom.window.document.body.children.length;
-}
 
 /**
  * Shared logic for creating instruction suggestions. Used by both the
  * suggest_prompt_edits MCP handler and reinforced agent analysis.
  */
-export async function createInstructionSuggestions({
+async function createInstructionSuggestions({
   auth,
   agentConfigurationId,
   suggestions,
@@ -217,16 +112,6 @@ export async function createInstructionSuggestions({
 }): Promise<
   Result<{ sId: string; kind: string; targetBlockId: string }[], string>
 > {
-  // Reject batches where multiple suggestions target the same block.
-  const targetBlockIds = suggestions.map((s) => s.targetBlockId);
-  const uniqueTargetBlockIds = new Set(targetBlockIds);
-  if (uniqueTargetBlockIds.size !== targetBlockIds.length) {
-    return new Err(
-      "Multiple suggestions target the same block ID. Use a single suggestion per block." +
-        `For full rewrites, target '${INSTRUCTIONS_ROOT_TARGET_BLOCK_ID}' instead.`
-    );
-  }
-
   // Check pending suggestion limit before proceeding.
   const pendingInstructions =
     await AgentSuggestionResource.listByAgentConfigurationId(
@@ -239,6 +124,7 @@ export async function createInstructionSuggestions({
     kind: "instructions",
     newPendingCount: suggestions.length,
     currentPendingCount: pendingInstructions.length,
+    resolutionHint: UPDATE_SUGGESTIONS_STATE_RESOLUTION_HINT,
   });
   if (!limitCheck.allowed) {
     return new Err(limitCheck.errorMessage);
@@ -246,62 +132,18 @@ export async function createInstructionSuggestions({
 
   // Fetch the latest version of the agent configuration (full variant needed
   // for instructionsHtml used in conflict pruning).
-  const agentConfiguration = await getAgentConfiguration(auth, {
-    agentId: agentConfigurationId,
-    variant: "full",
-  });
+  const agent = await AgentResource.fetchById(auth, agentConfigurationId);
 
-  if (!agentConfiguration) {
+  if (!agent || agent.scope === "global" || !agent.canViewContent) {
     return new Err(`Agent configuration not found: ${agentConfigurationId}`);
   }
 
-  // Reject non-root suggestions that contain multiple top-level blocks.
-  for (const suggestion of suggestions) {
-    if (suggestion.targetBlockId !== INSTRUCTIONS_ROOT_TARGET_BLOCK_ID) {
-      const blockCount = countTopLevelBlocks(suggestion.content);
-      if (blockCount > 1) {
-        return new Err(
-          `Suggestion for block "${suggestion.targetBlockId}" contains ${blockCount} top-level elements but replace only supports 1. ` +
-            `Keep it within a single tag, or use targetBlockId '${INSTRUCTIONS_ROOT_TARGET_BLOCK_ID}' if the change requires multiple blocks.`
-        );
-      }
-    }
-  }
-
-  const createdSuggestions: {
-    sId: string;
-    kind: string;
-    targetBlockId: string;
-  }[] = [];
-
-  for (const suggestion of suggestions) {
-    const { analysis, ...suggestionData } = suggestion;
-    const created = await AgentSuggestionResource.createSuggestionForAgent(
-      auth,
-      agentConfiguration,
-      {
-        kind: "instructions",
-        suggestion: suggestionData,
-        analysis: analysis ?? null,
-        state: "pending",
-        conversationId: conversation?.id ?? null,
-      }
-    );
-
-    createdSuggestions.push({
-      sId: created.sId,
-      kind: created.kind,
-      targetBlockId: suggestionData.targetBlockId,
-    });
-  }
-
-  await pruneConflictingInstructionSuggestions(
-    auth,
-    agentConfiguration,
-    createdSuggestions
-  );
-
-  return new Ok(createdSuggestions);
+  return createAgentInstructionSuggestions(auth, {
+    agent,
+    edits: suggestions,
+    source: "sidekick",
+    conversation: conversation ?? null,
+  });
 }
 
 type ToolsSuggestionInput = z.infer<typeof ToolsSuggestionSchema> & {
@@ -312,7 +154,7 @@ type ToolsSuggestionInput = z.infer<typeof ToolsSuggestionSchema> & {
  * Shared logic for creating tools suggestions. Used by both the
  * suggest_tools MCP handler and reinforced agent analysis.
  */
-export async function createToolsSuggestions({
+async function createToolsSuggestions({
   auth,
   agentConfigurationId,
   suggestions,
@@ -337,44 +179,48 @@ export async function createToolsSuggestions({
     );
   }
 
-  // Validate that all tool IDs exist and are accessible.
-  const tools = await MCPServerViewResource.fetchByIds(
-    auth,
-    suggestionToolIds,
-    {
-      includeHeavyAttributes: [
-        "authorization",
-        "cachedTools",
-        "customHeaders",
-        "lastError",
-        "sharedSecret",
-      ],
-    }
-  );
-  const foundToolIds = new Set(tools.map((t) => t.sId));
-  const missingToolIds = suggestionToolIds.filter(
-    (id) => !foundToolIds.has(id)
-  );
+  // Validate that all tool IDs are ones the builder offers (see `suggestable-tools-match-list-tools`).
+  const suggestable = await fetchSuggestableTools(auth, suggestionToolIds);
+  const missingToolIds = suggestionToolIds.filter((id) => !suggestable.has(id));
   if (missingToolIds.length > 0) {
     return new Err(
       `The following tool ID(s) are invalid or not accessible: ${missingToolIds.join(", ")}. ` +
         `Check <workspace_context> for valid tool IDs.`
     );
   }
+  const tools = [...suggestable.values()];
 
   // Reject knowledge tools — they should be suggested via suggest_knowledge.
-  const knowledgeTools = tools.filter((t) => {
-    const json = t.toJSON();
-    return json !== null && isToolWithKnowledge(json);
-  });
+  const knowledgeTools = tools.filter(isToolWithKnowledge);
   if (knowledgeTools.length > 0) {
     const knowledgeToolNames = knowledgeTools
-      .map((t) => `${t.sId} (${t.toJSON()?.server.name ?? "unknown"})`)
+      .map((t) => `${t.sId} (${t.server.name})`)
       .join(", ");
     return new Err(
       `The following ID(s) are knowledge tools, not regular tools: ${knowledgeToolNames}. ` +
         `Use \`suggest_knowledge\` instead of \`suggest_tools\` for data source, table, or data warehouse tools.`
     );
+  }
+
+  const runAgentTools = tools.filter(
+    (t) => t.server.name === RUN_AGENT_SERVER_NAME
+  );
+  if (runAgentTools.length > 0) {
+    const runAgentToolNames = runAgentTools.map((t) => t.sId).join(", ");
+    return new Err(
+      `The following ID(s) are run_agent tools: ${runAgentToolNames}. ` +
+        `Use \`suggest_sub_agent\` instead of \`suggest_tools\` to add or remove a specific sub-agent.`
+    );
+  }
+
+  for (const { action, toolId } of suggestions) {
+    if (action !== "add") {
+      continue;
+    }
+    const addition = checkToolAddition(toolId, suggestable);
+    if (addition.isErr()) {
+      return new Err(addition.error);
+    }
   }
 
   // Fetch pending suggestions and mark duplicates (same toolId) as outdated.
@@ -396,17 +242,15 @@ export async function createToolsSuggestions({
     kind: "tools",
     newPendingCount: suggestions.length,
     currentPendingCount: remainingPending.length,
+    resolutionHint: UPDATE_SUGGESTIONS_STATE_RESOLUTION_HINT,
   });
   if (!limitCheck.allowed) {
     return new Err(limitCheck.errorMessage);
   }
 
-  const agentConfiguration = await getAgentConfiguration(auth, {
-    agentId: agentConfigurationId,
-    variant: "light",
-  });
+  const agent = await AgentResource.fetchById(auth, agentConfigurationId);
 
-  if (!agentConfiguration) {
+  if (!agent) {
     return new Err(`Agent configuration not found: ${agentConfigurationId}`);
   }
 
@@ -416,12 +260,13 @@ export async function createToolsSuggestions({
     const suggestion: ToolsSuggestionType = { action, toolId };
     const created = await AgentSuggestionResource.createSuggestionForAgent(
       auth,
-      agentConfiguration,
+      agent,
       {
         kind: "tools",
         suggestion,
         analysis: analysis ?? null,
         state: "pending",
+        source: "sidekick",
         conversationId: conversation?.id ?? null,
       }
     );
@@ -440,7 +285,7 @@ type SkillsSuggestionInput = z.infer<typeof SkillsSuggestionSchema> & {
  * Shared logic for creating skills suggestions. Used by both the
  * suggest_skills MCP handler and reinforced agent analysis.
  */
-export async function createSkillsSuggestions({
+async function createSkillsSuggestions({
   auth,
   agentConfigurationId,
   suggestions,
@@ -467,15 +312,28 @@ export async function createSkillsSuggestions({
     );
   }
 
-  // Validate that all skill IDs exist and are accessible.
-  const skills = await SkillResource.fetchByIds(auth, suggestionSkillIds);
-  const foundSkillIds = new Set(skills.map((s) => s.sId));
+  // Validate that all skill IDs exist and are accessible, and that added skills are ones the
+  // builder offers (see `suggestable-skills-match-builder`).
+  const addedSkillIds = suggestions
+    .filter((s) => s.action === "add")
+    .map((s) => s.skillId);
+  const removedSkillIds = suggestions
+    .filter((s) => s.action !== "add")
+    .map((s) => s.skillId);
+  const [suggestable, removedSkills] = await Promise.all([
+    fetchSuggestableSkills(auth, addedSkillIds),
+    SkillResource.fetchByIds(auth, removedSkillIds),
+  ]);
+  const foundSkillIds = new Set([
+    ...suggestable.keys(),
+    ...removedSkills.map((s) => s.sId),
+  ]);
   const missingSkillIds = suggestionSkillIds.filter(
     (id) => !foundSkillIds.has(id)
   );
   if (missingSkillIds.length > 0) {
     return new Err(
-      `The following skill ID(s) are invalid or not accessible: ${missingSkillIds.join(", ")}. ` +
+      `The following skill ID(s) are invalid, archived or not accessible: ${missingSkillIds.join(", ")}. ` +
         `Check <workspace_context> for valid skill IDs.`
     );
   }
@@ -496,21 +354,22 @@ export async function createSkillsSuggestions({
       uniqueSkillIds.has(s.suggestion.skillId)
   );
 
+  // Conversational skill suggestions have no limit and cannot be resolved from the sidekick: only
+  // the sidekick's own count (see `pending-suggestion-limit-enforced-by-caller`).
   const limitCheck = canAddPendingSuggestions({
     kind: "skills",
     newPendingCount: suggestions.length,
-    currentPendingCount: remainingPending.length,
+    currentPendingCount: remainingPending.filter((s) => s.source === "sidekick")
+      .length,
+    resolutionHint: UPDATE_SUGGESTIONS_STATE_RESOLUTION_HINT,
   });
   if (!limitCheck.allowed) {
     return new Err(limitCheck.errorMessage);
   }
 
-  const agentConfiguration = await getAgentConfiguration(auth, {
-    agentId: agentConfigurationId,
-    variant: "light",
-  });
+  const agent = await AgentResource.fetchById(auth, agentConfigurationId);
 
-  if (!agentConfiguration) {
+  if (!agent) {
     return new Err(`Agent configuration not found: ${agentConfigurationId}`);
   }
 
@@ -519,12 +378,13 @@ export async function createSkillsSuggestions({
   for (const { action, skillId, analysis } of suggestions) {
     const created = await AgentSuggestionResource.createSuggestionForAgent(
       auth,
-      agentConfiguration,
+      agent,
       {
         kind: "skills",
         suggestion: { action, skillId },
         analysis: analysis ?? null,
         state: "pending",
+        source: "sidekick",
         conversationId: conversation?.id ?? null,
       }
     );
@@ -535,40 +395,27 @@ export async function createSkillsSuggestions({
   return new Ok(createdSuggestions);
 }
 
-/**
- * Lists all knowledge data source views across all spaces the user has access to.
- * Filters to knowledge categories (managed, folder, website), with optional category narrowing.
- */
-async function listAllKnowledgeDataSourceViews(
-  auth: Authenticator,
-  category?: DataSourceViewCategory
-): Promise<DataSourceViewResource[]> {
-  const spaces = await SpaceResource.listWorkspaceSpacesAsMember(auth);
-  const allViews = await DataSourceViewResource.listBySpaces(auth, spaces);
-
-  return allViews.filter((dsv) => {
-    const dsvCategory = dsv.toJSON().category;
-    if (category) {
-      return dsvCategory === category;
-    }
-    return SIDEKICK_KNOWLEDGE_CATEGORIES_SET.has(dsvCategory);
+// The agent under edit comes from the server configuration, never from the model.
+function getTargetAgentConfigurationId(
+  runContext: ToolHandlerExtra["runContext"]
+): Result<string, MCPError> {
+  const agentConfigurationId = getAgentConfigurationIdFromContext({
+    runContext,
   });
+  if (!agentConfigurationId) {
+    return new Err(
+      new MCPError(
+        "Agent configuration ID not found in tool configuration. This tool requires the agentConfigurationId to be set in additionalConfiguration.",
+        { tracked: false }
+      )
+    );
+  }
+  return new Ok(agentConfigurationId);
 }
 
 const handlers: ToolHandlers<typeof AGENT_SIDEKICK_CONTEXT_TOOLS_METADATA> = {
   get_available_models: async ({ providerId }, { auth }) => {
-    let models = await getAvailableModelsForWorkspace(auth);
-
-    if (providerId) {
-      if (!isModelProviderId(providerId)) {
-        return new Err(
-          new MCPError(`Invalid provider ID: ${providerId}`, {
-            tracked: false,
-          })
-        );
-      }
-      models = models.filter((m) => m.providerId === providerId);
-    }
+    const models = await getSelectableModelsForAuth(auth, { providerId });
 
     return new Ok([
       {
@@ -625,19 +472,20 @@ const handlers: ToolHandlers<typeof AGENT_SIDEKICK_CONTEXT_TOOLS_METADATA> = {
     return new Ok([
       {
         type: "text" as const,
-        text: formatSkillContext(skill.toJSON(auth)),
+        text: formatSkillContext(skill.toJSON(auth), "full"),
       },
     ]);
   },
 
   get_available_agents: async ({ limit, agentPrefix }, { auth }) => {
-    const agents = await getAgentConfigurationsForView({
-      auth,
-      agentsGetView: "list",
-      variant: "light",
-      limit: limit ?? 100,
-      agentPrefix,
-    });
+    const lowerCasePrefix = agentPrefix?.toLowerCase();
+    const agents = (await AgentResource.listReadable(auth))
+      .filter(
+        (agent) =>
+          !lowerCasePrefix ||
+          agent.name.toLowerCase().startsWith(lowerCasePrefix)
+      )
+      .slice(0, limit ?? 100);
 
     const agentList = agents.map((agent) => ({
       sId: agent.sId,
@@ -662,12 +510,9 @@ const handlers: ToolHandlers<typeof AGENT_SIDEKICK_CONTEXT_TOOLS_METADATA> = {
   },
 
   inspect_available_agent: async ({ agentId }, { auth }) => {
-    const agentConfiguration = await getAgentConfiguration(auth, {
-      agentId,
-      variant: "full",
-    });
+    const agent = await AgentResource.fetchById(auth, agentId);
 
-    if (!agentConfiguration) {
+    if (!agent || !agent.canViewContent) {
       return new Err(
         new MCPError(`Agent not found or not accessible: ${agentId}`, {
           tracked: false,
@@ -675,27 +520,22 @@ const handlers: ToolHandlers<typeof AGENT_SIDEKICK_CONTEXT_TOOLS_METADATA> = {
       );
     }
 
-    const toolIds = agentConfiguration.actions
+    const [{ instructions }, actions, skills] = await Promise.all([
+      agent.fetchInstructions(),
+      agent.listActions(auth),
+      agent.listSkills(auth),
+    ]);
+    const toolIds = actions
       .filter(
         (action): action is ServerSideMCPServerConfigurationType =>
           "mcpServerViewId" in action
       )
       .map((action) => action.mcpServerViewId);
-
-    const skills = await SkillResource.listByAgentConfiguration(
-      auth,
-      agentConfiguration
-    );
-    const skillIds = skills.map((skill) => skill.sId);
-
-    const agentDetails = {
-      sId: agentConfiguration.sId,
-      name: agentConfiguration.name,
-      description: agentConfiguration.description,
-      instructions: agentConfiguration.instructions,
+    const agentDetails = agent.toInspectionJSON({
+      instructions,
       toolIds,
-      skillIds,
-    };
+      skillIds: skills.map((skill) => skill.sId),
+    });
 
     return new Ok([
       {
@@ -705,201 +545,39 @@ const handlers: ToolHandlers<typeof AGENT_SIDEKICK_CONTEXT_TOOLS_METADATA> = {
     ]);
   },
 
-  get_agent_feedback: async (
-    { limit, filter, latestVersionOnly },
-    { auth, runContext }
-  ) => {
-    const agentConfigurationId = getAgentConfigurationIdFromContext({
-      runContext,
-    });
-
-    if (!agentConfigurationId) {
-      return new Err(
-        new MCPError(
-          "Agent configuration ID not found in tool configuration. This tool requires the agentConfigurationId to be set in additionalConfiguration.",
-          { tracked: false }
-        )
-      );
+  get_agent_feedback: async (input, { auth, runContext }) => {
+    const agentConfigurationIdRes = getTargetAgentConfigurationId(runContext);
+    if (agentConfigurationIdRes.isErr()) {
+      return agentConfigurationIdRes;
     }
+    const agentConfigurationId = agentConfigurationIdRes.value;
 
-    const latestVersionOnlyWithDefault = latestVersionOnly ?? true;
-
-    // Fetch the agent configuration to get the current version.
-    const agentConfiguration = await getAgentConfiguration(auth, {
-      agentId: agentConfigurationId,
-      variant: "light",
-    });
-
-    if (!agentConfiguration) {
-      return new Err(
-        new MCPError(`Agent configuration not found: ${agentConfigurationId}`, {
-          tracked: false,
-        })
-      );
-    }
-
-    const currentVersion = agentConfiguration.version;
-
-    const feedbacksRes = await getAgentFeedbacks({
-      auth,
+    return getAgentFeedbackToolResult(auth, {
+      ...input,
       agentConfigurationId,
-      withMetadata: true,
-      paginationParams: {
-        limit: limit ?? 50,
-        orderColumn: "id",
-        orderDirection: "desc",
-      },
-      filter: filter ?? "active",
-      ...(latestVersionOnlyWithDefault ? { version: currentVersion } : {}),
     });
-
-    if (feedbacksRes.isErr()) {
-      return new Err(
-        new MCPError(
-          `Failed to fetch feedback: ${feedbacksRes.error.message}`,
-          {
-            tracked: false,
-          }
-        )
-      );
-    }
-
-    const feedbacks = feedbacksRes.value.filter(
-      (f): f is AgentMessageFeedbackWithMetadataType => true
-    );
-
-    const mapFeedback = (f: AgentMessageFeedbackWithMetadataType) => ({
-      sId: f.sId,
-      thumbDirection: f.thumbDirection,
-      content: f.content,
-      createdAt: f.createdAt,
-      agentConfigurationVersion: f.agentConfigurationVersion,
-      userName: f.userName,
-      conversationId: f.conversationId,
-    });
-
-    const currentVersionFeedbackList = feedbacks
-      .filter((f) => f.agentConfigurationVersion === currentVersion)
-      .map(mapFeedback);
-    const previousVersionsFeedbackList = feedbacks
-      .filter((f) => f.agentConfigurationVersion !== currentVersion)
-      .map(mapFeedback);
-
-    const summary = {
-      total: feedbacks.length,
-      positive: feedbacks.filter((f) => f.thumbDirection === "up").length,
-      negative: feedbacks.filter((f) => f.thumbDirection === "down").length,
-    };
-
-    return new Ok([
-      {
-        type: "text" as const,
-        text: JSON.stringify(
-          {
-            agentConfigurationId,
-            summary,
-            current_version_feedback: currentVersionFeedbackList,
-            ...(latestVersionOnlyWithDefault
-              ? {}
-              : { previous_versions_feedback: previousVersionsFeedbackList }),
-          },
-          null,
-          2
-        ),
-      },
-    ]);
   },
 
-  get_agent_insights: async ({ days }, { auth, runContext }) => {
-    const agentConfigurationId = getAgentConfigurationIdFromContext({
-      runContext,
-    });
-
-    if (!agentConfigurationId) {
-      return new Err(
-        new MCPError(
-          "Agent configuration ID not found in tool configuration. This tool requires the agentConfigurationId to be set in additionalConfiguration.",
-          { tracked: false }
-        )
-      );
+  get_agent_insights: async (input, { auth, runContext }) => {
+    const agentConfigurationIdRes = getTargetAgentConfigurationId(runContext);
+    if (agentConfigurationIdRes.isErr()) {
+      return agentConfigurationIdRes;
     }
+    const agentConfigurationId = agentConfigurationIdRes.value;
 
-    const owner = auth.getNonNullableWorkspace();
-
-    // Verify agent configuration exists and is accessible.
-    const agentConfiguration = await getAgentConfiguration(auth, {
-      agentId: agentConfigurationId,
-      variant: "light",
-    });
-
-    if (!agentConfiguration) {
-      return new Err(
-        new MCPError(`Agent configuration not found: ${agentConfigurationId}`, {
-          tracked: false,
-        })
-      );
-    }
-
-    const numberOfDays = days ?? 30;
-    const baseQuery = buildAgentAnalyticsBaseQuery({
-      workspaceId: owner.sId,
-      agentId: agentConfigurationId,
-      days: numberOfDays,
-    });
-
-    const overviewResult = await fetchAgentOverview(baseQuery, numberOfDays);
-
-    if (overviewResult.isErr()) {
-      return new Err(
-        new MCPError(
-          `Failed to fetch agent insights: ${overviewResult.error.message}`,
-          { tracked: false }
-        )
-      );
-    }
-
-    const overview = overviewResult.value;
-
-    const insights = {
+    return getAgentInsightsToolResult(auth, {
+      ...input,
       agentConfigurationId,
-      agentName: agentConfiguration.name,
-      period: {
-        days: numberOfDays,
-      },
-      overview: {
-        activeUsers: overview.activeUsers,
-        conversationCount: overview.conversationCount,
-        messageCount: overview.messageCount,
-        feedback: {
-          positive: overview.positiveFeedbacks,
-          negative: overview.negativeFeedbacks,
-          total: overview.positiveFeedbacks + overview.negativeFeedbacks,
-        },
-      },
-    };
-
-    return new Ok([
-      {
-        type: "text" as const,
-        text: JSON.stringify(insights, null, 2),
-      },
-    ]);
+    });
   },
 
   // Suggestion handlers
   suggest_prompt_edits: async (params, { auth, runContext }) => {
-    const agentConfigurationId = getAgentConfigurationIdFromContext({
-      runContext,
-    });
-
-    if (!agentConfigurationId) {
-      return new Err(
-        new MCPError(
-          "Agent configuration ID not found in tool configuration. This tool requires the agentConfigurationId to be set in additionalConfiguration.",
-          { tracked: false }
-        )
-      );
+    const agentConfigurationIdRes = getTargetAgentConfigurationId(runContext);
+    if (agentConfigurationIdRes.isErr()) {
+      return agentConfigurationIdRes;
     }
+    const agentConfigurationId = agentConfigurationIdRes.value;
 
     try {
       const result = await createInstructionSuggestions({
@@ -933,18 +611,11 @@ const handlers: ToolHandlers<typeof AGENT_SIDEKICK_CONTEXT_TOOLS_METADATA> = {
   },
 
   suggest_tools: async (params, { auth, runContext }) => {
-    const agentConfigurationId = getAgentConfigurationIdFromContext({
-      runContext,
-    });
-
-    if (!agentConfigurationId) {
-      return new Err(
-        new MCPError(
-          "Agent configuration ID not found in tool configuration. This tool requires the agentConfigurationId to be set in additionalConfiguration.",
-          { tracked: false }
-        )
-      );
+    const agentConfigurationIdRes = getTargetAgentConfigurationId(runContext);
+    if (agentConfigurationIdRes.isErr()) {
+      return agentConfigurationIdRes;
     }
+    const agentConfigurationId = agentConfigurationIdRes.value;
 
     try {
       const result = await createToolsSuggestions({
@@ -978,43 +649,40 @@ const handlers: ToolHandlers<typeof AGENT_SIDEKICK_CONTEXT_TOOLS_METADATA> = {
   },
 
   suggest_sub_agent: async (params, { auth, runContext }) => {
-    const agentConfigurationId = getAgentConfigurationIdFromContext({
-      runContext,
-    });
-
-    if (!agentConfigurationId) {
-      return new Err(
-        new MCPError(
-          "Agent configuration ID not found in tool configuration. This tool requires the agentConfigurationId to be set in additionalConfiguration.",
-          { tracked: false }
-        )
-      );
+    const agentConfigurationIdRes = getTargetAgentConfigurationId(runContext);
+    if (agentConfigurationIdRes.isErr()) {
+      return agentConfigurationIdRes;
     }
+    const agentConfigurationId = agentConfigurationIdRes.value;
 
-    // Validate that the sub-agent exists and is accessible.
+    // Validate that the sub-agent exists and is accessible, and that an added one is one the
+    // builder offers (see `suggestable-sub-agents-match-builder`).
     const { action, subAgentId } = params;
-    const subAgentConfiguration = await getAgentConfiguration(auth, {
-      agentId: subAgentId,
-      variant: "light",
-    });
-
-    if (!subAgentConfiguration) {
-      return new Err(
-        new MCPError(
-          `The sub-agent ID "${subAgentId}" is invalid or not accessible.`,
-          { tracked: false }
-        )
+    if (action === "add") {
+      const suggestable = await fetchSuggestableSubAgents(auth, [subAgentId]);
+      const addition = checkSubAgentAddition(subAgentId, suggestable, {
+        agentId: agentConfigurationId,
+      });
+      if (addition.isErr()) {
+        return new Err(new MCPError(addition.error, { tracked: false }));
+      }
+    } else {
+      const subAgentConfiguration = await AgentResource.fetchById(
+        auth,
+        subAgentId
       );
+      if (!subAgentConfiguration || !auth.can("read", subAgentConfiguration)) {
+        return new Err(
+          new MCPError(
+            `The sub-agent ID "${subAgentId}" is invalid or not accessible.`,
+            { tracked: false }
+          )
+        );
+      }
     }
 
-    // Get the run_agent MCP server view.
-    const runAgentServerView =
-      await MCPServerViewResource.getMCPServerViewForAutoInternalTool(
-        auth,
-        "run_agent"
-      );
-
-    if (!runAgentServerView) {
+    const runAgentTool = await fetchRunAgentTool(auth);
+    if (!runAgentTool) {
       return new Err(
         new MCPError(
           "The run_agent server is not available in this workspace.",
@@ -1043,19 +711,21 @@ const handlers: ToolHandlers<typeof AGENT_SIDEKICK_CONTEXT_TOOLS_METADATA> = {
     const limitCheck = canAddPendingSuggestions({
       kind: "sub_agent",
       newPendingCount: 1,
-      currentPendingCount: remainingPending.length,
+      // Conversational sub-agent suggestions have no limit and cannot be resolved from the
+      // sidekick: only the sidekick's own count.
+      currentPendingCount: remainingPending.filter(
+        (s) => s.source === "sidekick"
+      ).length,
+      resolutionHint: UPDATE_SUGGESTIONS_STATE_RESOLUTION_HINT,
     });
     if (!limitCheck.allowed) {
       return new Err(new MCPError(limitCheck.errorMessage, { tracked: false }));
     }
 
     // Fetch the latest version of the agent configuration.
-    const agentConfiguration = await getAgentConfiguration(auth, {
-      agentId: agentConfigurationId,
-      variant: "light",
-    });
+    const agent = await AgentResource.fetchById(auth, agentConfigurationId);
 
-    if (!agentConfiguration) {
+    if (!agent) {
       return new Err(
         new MCPError(`Agent configuration not found: ${agentConfigurationId}`, {
           tracked: false,
@@ -1066,22 +736,19 @@ const handlers: ToolHandlers<typeof AGENT_SIDEKICK_CONTEXT_TOOLS_METADATA> = {
     // Create the sub_agent suggestion.
     const suggestion: SubAgentSuggestionType = {
       action,
-      toolId: runAgentServerView.sId,
+      toolId: runAgentTool.sId,
       childAgentId: subAgentId,
     };
 
     try {
       const createdSuggestion =
-        await AgentSuggestionResource.createSuggestionForAgent(
-          auth,
-          agentConfiguration,
-          {
-            kind: "sub_agent",
-            suggestion,
-            analysis: params.analysis ?? null,
-            state: "pending",
-          }
-        );
+        await AgentSuggestionResource.createSuggestionForAgent(auth, agent, {
+          kind: "sub_agent",
+          suggestion,
+          analysis: params.analysis ?? null,
+          state: "pending",
+          source: "sidekick",
+        });
 
       return new Ok([
         {
@@ -1100,18 +767,11 @@ const handlers: ToolHandlers<typeof AGENT_SIDEKICK_CONTEXT_TOOLS_METADATA> = {
   },
 
   suggest_skills: async (params, { auth, runContext }) => {
-    const agentConfigurationId = getAgentConfigurationIdFromContext({
-      runContext,
-    });
-
-    if (!agentConfigurationId) {
-      return new Err(
-        new MCPError(
-          "Agent configuration ID not found in tool configuration. This tool requires the agentConfigurationId to be set in additionalConfiguration.",
-          { tracked: false }
-        )
-      );
+    const agentConfigurationIdRes = getTargetAgentConfigurationId(runContext);
+    if (agentConfigurationIdRes.isErr()) {
+      return agentConfigurationIdRes;
     }
+    const agentConfigurationId = agentConfigurationIdRes.value;
 
     try {
       const result = await createSkillsSuggestions({
@@ -1145,56 +805,30 @@ const handlers: ToolHandlers<typeof AGENT_SIDEKICK_CONTEXT_TOOLS_METADATA> = {
   },
 
   suggest_model: async (params, { auth, runContext }) => {
-    const availableModels = await getAvailableModelsForWorkspace(auth);
-
     const { modelId, reasoningEffort } = params.suggestion;
-    const modelConfiguration = availableModels.find(
-      (m) => m.modelId === modelId
-    );
-    if (!modelConfiguration) {
-      return new Err(
-        new MCPError(
-          `Invalid model ID: ${modelId}. Check <workspace_context> for valid model IDs.`,
-          { tracked: false }
-        )
-      );
-    }
-
-    if (reasoningEffort) {
-      const supportedReasoningEfforts = getAvailableReasoningEfforts(
-        modelConfiguration.supportedReasoningEfforts
-      );
-      if (!supportedReasoningEfforts.includes(reasoningEffort)) {
-        return new Err(
-          new MCPError(
-            `Invalid reasoning effort "${reasoningEffort}" for model ${modelId}. ` +
-              `Supported reasoning efforts for this model: ${supportedReasoningEfforts.join(", ")}.`,
-            { tracked: false }
-          )
-        );
-      }
-    }
-
-    const agentConfigurationId = getAgentConfigurationIdFromContext({
-      runContext,
+    const resolved = await resolveAgentModelChange(auth, {
+      modelId,
+      reasoningEffort,
     });
-
-    if (!agentConfigurationId) {
+    if (resolved.isErr()) {
       return new Err(
         new MCPError(
-          "Agent configuration ID not found in tool configuration. This tool requires the agentConfigurationId to be set in additionalConfiguration.",
+          `${resolved.error.message} Check <workspace_context> for valid model IDs and reasoning efforts.`,
           { tracked: false }
         )
       );
     }
+
+    const agentConfigurationIdRes = getTargetAgentConfigurationId(runContext);
+    if (agentConfigurationIdRes.isErr()) {
+      return agentConfigurationIdRes;
+    }
+    const agentConfigurationId = agentConfigurationIdRes.value;
 
     // Fetch the latest version of the agent configuration.
-    const agentConfiguration = await getAgentConfiguration(auth, {
-      agentId: agentConfigurationId,
-      variant: "light",
-    });
+    const agent = await AgentResource.fetchById(auth, agentConfigurationId);
 
-    if (!agentConfiguration) {
+    if (!agent) {
       return new Err(
         new MCPError(`Agent configuration not found: ${agentConfigurationId}`, {
           tracked: false,
@@ -1205,12 +839,13 @@ const handlers: ToolHandlers<typeof AGENT_SIDEKICK_CONTEXT_TOOLS_METADATA> = {
     try {
       const suggestion = await AgentSuggestionResource.createSuggestionForAgent(
         auth,
-        agentConfiguration,
+        agent,
         {
           kind: "model",
           suggestion: params.suggestion,
           analysis: params.analysis ?? null,
           state: "pending",
+          source: "sidekick",
         }
       );
 
@@ -1231,12 +866,15 @@ const handlers: ToolHandlers<typeof AGENT_SIDEKICK_CONTEXT_TOOLS_METADATA> = {
   },
 
   search_knowledge: async ({ query, topK, category }, { auth }) => {
-    const dataSourceViews = await listAllKnowledgeDataSourceViews(
-      auth,
-      category
-    );
+    const res = await searchKnowledge(auth, { query, topK, category });
+    if (res.isErr()) {
+      return new Err(
+        new MCPError(`Failed to search knowledge: ${res.error.message}`)
+      );
+    }
 
-    if (dataSourceViews.length === 0) {
+    const { dataSourceViews, nodes, totalDataSourceViews } = res.value;
+    if (totalDataSourceViews === 0) {
       return new Ok([
         {
           type: "text" as const,
@@ -1249,129 +887,27 @@ const handlers: ToolHandlers<typeof AGENT_SIDEKICK_CONTEXT_TOOLS_METADATA> = {
       ]);
     }
 
-    const dataSourceEntries = dataSourceViews.map((view) => {
-      const viewJson = view.toJSON();
-      const dataSource = viewJson.dataSource;
-      return {
-        apiId: dataSource.udayAPIDataSourceId,
-        dataSourceView: {
-          sId: view.sId,
-          name: getDisplayNameForDataSource(dataSource),
-          connectorProvider: dataSource.connectorProvider,
-          category: viewJson.category,
-        },
-        spaceId: viewJson.spaceId,
-        searchArg: {
-          projectId: dataSource.udayAPIProjectId,
-          dataSourceId: dataSource.udayAPIDataSourceId,
-          view_filter: view.toViewFilter(),
-        },
-        documentTitles: <string[]>[],
-      };
-    });
-
-    // Browse mode: no query, return all DSVs with no nodes.
-    if (!query) {
-      const dataSourceViews = dataSourceEntries.map((entry) => ({
-        dataSourceViewId: entry.dataSourceView.sId,
-        name: entry.dataSourceView.name,
-        connectorProvider: entry.dataSourceView.connectorProvider,
-        category: entry.dataSourceView.category,
-        spaceId: entry.spaceId,
-      }));
-      return new Ok([
-        {
-          type: "text" as const,
-          text: JSON.stringify({ dataSourceViews, nodes: [] }, null, 2),
-        },
-      ]);
-    }
-
-    // Search mode: semantic search, return matching data source views + individual nodes.
-    const dataSourceByUdayAPIId = new Map(
-      dataSourceEntries.map((entry) => [entry.apiId, entry])
-    );
-
-    const coreAPI = new CoreAPI(config.getCoreAPIConfig(), logger);
-    const credentials = await getLlmCredentials(auth);
-    const searchResults = await coreAPI.bulkSearchDataSources(
-      query,
-      topK,
-      credentials,
-      false,
-      dataSourceEntries.map((entry) => entry.searchArg)
-    );
-
-    if (searchResults.isErr()) {
-      return new Err(
-        new MCPError(
-          `Failed to search knowledge: ${searchResults.error.message}`
-        )
-      );
-    }
-
-    const nodes: SearchKnowledgeNode[] = [];
-
-    for (const document of searchResults.value.documents) {
-      const entry = dataSourceByUdayAPIId.get(document.data_source_id);
-      if (entry) {
-        entry.documentTitles.push(document.title ?? document.document_id);
-        const ancestors = document.parents.filter(
-          (p) => p !== document.document_id
-        );
-        nodes.push({
-          nodeId: document.document_id,
-          title: document.title ?? document.document_id,
-          parentFolderId: document.parent_id ?? entry.dataSourceView.sId,
-          parents: [...ancestors, entry.dataSourceView.sId],
-          dataSourceViewId: entry.dataSourceView.sId,
-          spaceId: entry.spaceId,
-          hasChildren: false,
-          connectorProvider: entry.dataSourceView.connectorProvider,
-          sourceUrl: document.source_url ?? null,
-        });
-      }
-    }
-
-    const roots = dataSourceEntries
-      .filter((entry) => entry.documentTitles.length > 0)
-      .map((entry) => ({
-        dataSourceViewId: entry.dataSourceView.sId,
-        name: entry.dataSourceView.name,
-        connectorProvider: entry.dataSourceView.connectorProvider,
-        category: entry.dataSourceView.category,
-        spaceId: entry.spaceId,
-        childrenCount: entry.documentTitles.length,
-      }));
-
     return new Ok([
       {
         type: "text" as const,
-        text: JSON.stringify({ dataSourceViews: roots, nodes }, null, 2),
+        text: JSON.stringify({ dataSourceViews, nodes }, null, 2),
       },
     ]);
   },
 
   suggest_knowledge: async (params, { auth, runContext }) => {
-    const agentConfigurationId = getAgentConfigurationIdFromContext({
-      runContext,
-    });
-
-    if (!agentConfigurationId) {
-      return new Err(
-        new MCPError(
-          "Agent configuration ID not found in tool configuration. This tool requires the agentConfigurationId to be set in additionalConfiguration.",
-          { tracked: false }
-        )
-      );
+    const agentConfigurationIdRes = getTargetAgentConfigurationId(runContext);
+    if (agentConfigurationIdRes.isErr()) {
+      return agentConfigurationIdRes;
     }
+    const agentConfigurationId = agentConfigurationIdRes.value;
 
     // Validate that the data source view exists and is accessible.
     const { action, method, dataSourceViewId, nodeIds, description } =
       params.suggestion;
     const view = await DataSourceViewResource.fetchById(auth, dataSourceViewId);
 
-    if (!view) {
+    if (!view || !auth.can("read", view)) {
       return new Err(
         new MCPError(
           `The data source view ID "${dataSourceViewId}" is invalid or not accessible. ` +
@@ -1402,18 +938,16 @@ const handlers: ToolHandlers<typeof AGENT_SIDEKICK_CONTEXT_TOOLS_METADATA> = {
       kind: "knowledge",
       newPendingCount: 1,
       currentPendingCount: remainingPending.length,
+      resolutionHint: UPDATE_SUGGESTIONS_STATE_RESOLUTION_HINT,
     });
     if (!limitCheck.allowed) {
       return new Err(new MCPError(limitCheck.errorMessage, { tracked: false }));
     }
 
     // Fetch the latest version of the agent configuration.
-    const agentConfiguration = await getAgentConfiguration(auth, {
-      agentId: agentConfigurationId,
-      variant: "light",
-    });
+    const agent = await AgentResource.fetchById(auth, agentConfigurationId);
 
-    if (!agentConfiguration) {
+    if (!agent) {
       return new Err(
         new MCPError(`Agent configuration not found: ${agentConfigurationId}`, {
           tracked: false,
@@ -1431,16 +965,13 @@ const handlers: ToolHandlers<typeof AGENT_SIDEKICK_CONTEXT_TOOLS_METADATA> = {
 
     try {
       const createdSuggestion =
-        await AgentSuggestionResource.createSuggestionForAgent(
-          auth,
-          agentConfiguration,
-          {
-            kind: "knowledge",
-            suggestion,
-            analysis: params.analysis ?? null,
-            state: "pending",
-          }
-        );
+        await AgentSuggestionResource.createSuggestionForAgent(auth, agent, {
+          kind: "knowledge",
+          suggestion,
+          analysis: params.analysis ?? null,
+          state: "pending",
+          source: "sidekick",
+        });
 
       return new Ok([
         {
@@ -1459,18 +990,11 @@ const handlers: ToolHandlers<typeof AGENT_SIDEKICK_CONTEXT_TOOLS_METADATA> = {
   },
 
   list_suggestions: async (params, { auth, runContext }) => {
-    const agentConfigurationId = getAgentConfigurationIdFromContext({
-      runContext,
-    });
-
-    if (!agentConfigurationId) {
-      return new Err(
-        new MCPError(
-          "Agent configuration ID not found in tool configuration. This tool requires the agentConfigurationId to be set in additionalConfiguration.",
-          { tracked: false }
-        )
-      );
+    const agentConfigurationIdRes = getTargetAgentConfigurationId(runContext);
+    if (agentConfigurationIdRes.isErr()) {
+      return agentConfigurationIdRes;
     }
+    const agentConfigurationId = agentConfigurationIdRes.value;
 
     // Lists suggestions across all versions of this agent.
     const suggestions =
@@ -1530,7 +1054,7 @@ const handlers: ToolHandlers<typeof AGENT_SIDEKICK_CONTEXT_TOOLS_METADATA> = {
       return new Err(new MCPError("Authentication required"));
     }
 
-    // biome-ignore lint/plugin/noExpensiveConversationFetch: intentional full conversation load
+    // oxlint-disable-next-line uday/noExpensiveConversationFetch -- intentional full conversation load
     const conversationRes = await getConversation(auth, conversationId);
     if (conversationRes.isErr()) {
       return new Err(

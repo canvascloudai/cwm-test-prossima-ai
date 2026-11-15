@@ -20,6 +20,8 @@ import type {
 } from "@app/lib/api/llm/types/options";
 import { getLlmCredentials } from "@app/lib/api/provider_credentials";
 import type { Authenticator } from "@app/lib/auth";
+import { getMarkdownPipeline } from "@app/lib/editor/server_markdown_pipeline";
+import { convertMarkdownToBlockHtml } from "@app/lib/editor/skill_instructions_html";
 import type { UdayBatchEndpointConstructor } from "@app/lib/llms/batch/uday_batch_endpoint";
 import type { UdayStreamEndpointConstructor } from "@app/lib/llms/stream/uday_stream_endpoint";
 import type { EndpointConfig, Where } from "@app/lib/llms/types/filter";
@@ -32,7 +34,6 @@ import {
   buildReinforcedSkillsLLMParams,
   classifySkillToolCalls,
 } from "@app/lib/reinforcement/run_reinforced_analysis";
-import { convertMarkdownToBlockHtml } from "@app/lib/reinforcement/skill_instructions_html";
 import {
   DESCRIBE_MCP_TOOL_NAME,
   DESCRIBE_SKILL_TOOL_NAME,
@@ -44,18 +45,20 @@ import {
   MODEL_ID,
   VERBOSE,
 } from "@app/tests/reinforcement-evals/lib/config";
+import type {
+  CategorizedTestCase,
+  ExecutionResult,
+  MockMcpDescription,
+  MockSearchKnowledgeNode,
+  MockSkillConfig,
+  TestCase,
+  ToolCall,
+  WorkspaceContext,
+} from "@app/tests/reinforcement-evals/lib/types";
 import {
   buildConversationText,
-  type CategorizedTestCase,
-  type ExecutionResult,
   isAggregationTestCase,
   isAnalysisTestCase,
-  type MockMcpDescription,
-  type MockSearchKnowledgeNode,
-  type MockSkillConfig,
-  type TestCase,
-  type ToolCall,
-  type WorkspaceContext,
 } from "@app/tests/reinforcement-evals/lib/types";
 import type { SkillType } from "@app/types/assistant/skill_configuration";
 import type { LLMCredentialsType } from "@app/types/provider_credential";
@@ -64,7 +67,6 @@ import { isString } from "@app/types/shared/utils/general";
 
 function makeSkillType(config: MockSkillConfig): SkillType {
   return {
-    id: 0,
     sId: config.sId,
     createdAt: null,
     updatedAt: null,
@@ -75,7 +77,10 @@ function makeSkillType(config: MockSkillConfig): SkillType {
     userFacingDescription: config.description ?? "",
     instructions: config.instructions ?? null,
     instructionsHtml: config.instructions
-      ? convertMarkdownToBlockHtml(config.instructions)
+      ? convertMarkdownToBlockHtml(
+          config.instructions,
+          getMarkdownPipeline("skill")
+        )
       : null,
     icon: null,
     source: null,
@@ -108,9 +113,11 @@ function makeSkillType(config: MockSkillConfig): SkillType {
       },
       oAuthUseCase: null,
       editedByUser: null,
+      isRestrictedToSkills: false,
     })),
     fileAttachments: [],
     canWrite: false,
+    canRead: true,
     canAdministrate: false,
     isDefault: false,
     availability: "workspace_users",
@@ -269,7 +276,7 @@ function simulateExploratoryTool(
       if (!skillConfig) {
         return `Skill not found: ${skillId}`;
       }
-      return formatSkillContext(makeSkillType(skillConfig));
+      return formatSkillContext(makeSkillType(skillConfig), "full");
     }
     case "search_knowledge": {
       const nodes = workspaceContext.searchKnowledgeNodes ?? [];

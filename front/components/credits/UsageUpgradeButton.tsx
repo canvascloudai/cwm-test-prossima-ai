@@ -1,6 +1,15 @@
-import { useFeatureFlags } from "@app/lib/auth/AuthContext";
-import { useRequestUpgrade } from "@app/lib/swr/upgrade_requests";
+import { BaseFormFieldSection } from "@app/components/shared/BaseFormFieldSection";
+import { useFormatErrorDescription } from "@app/hooks/useFormatErrorDescription";
+import {
+  isUpgradeRequestReasonError,
+  useRequestUpgrade,
+} from "@app/lib/swr/upgrade_requests";
+import { MAX_UPGRADE_REQUEST_REASON_LENGTH_CHARS } from "@app/types/memberships";
 import type { LightWorkspaceType } from "@app/types/user";
+import { zodResolver } from "@hookform/resolvers/zod";
+import type { MessageDescriptor } from "@lingui/core";
+import { msg } from "@lingui/core/macro";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Button,
   Dialog,
@@ -10,8 +19,30 @@ import {
   DialogHeader,
   DialogTitle,
   Hoverable,
+  TextArea,
 } from "@uday-tt/sparkle";
-import { useState } from "react";
+import { useMemo, useState } from "react";
+import { FormProvider, useForm } from "react-hook-form";
+import { z } from "zod";
+
+function getRequestUpgradeFormSchema(
+  requireReason: boolean,
+  t: (descriptor: MessageDescriptor) => string
+) {
+  return z.object({
+    reason: requireReason
+      ? z
+          .string()
+          .trim()
+          .min(1, t(msg`A reason is required to submit an upgrade request.`))
+          .max(MAX_UPGRADE_REQUEST_REASON_LENGTH_CHARS)
+      : z.string().trim().max(MAX_UPGRADE_REQUEST_REASON_LENGTH_CHARS),
+  });
+}
+
+type RequestUpgradeFormValues = z.infer<
+  ReturnType<typeof getRequestUpgradeFormSchema>
+>;
 
 type UsageUpgradeButtonVariant = "link" | "button";
 
@@ -20,6 +51,7 @@ interface UsageUpgradeButtonProps {
   hasPendingUpgradeRequest: boolean;
   variant?: UsageUpgradeButtonVariant;
   isManager?: boolean;
+  requireReason?: boolean;
   onManagerNavigate?: () => void;
 }
 
@@ -31,40 +63,55 @@ export function UsageUpgradeButton({
   hasPendingUpgradeRequest,
   variant = "link",
   isManager = false,
+  requireReason = false,
   onManagerNavigate,
 }: UsageUpgradeButtonProps) {
-  const { hasFeature } = useFeatureFlags();
-  const isAdminGovernanceEnabled = hasFeature("admin_governance");
+  const { t } = useLingui();
   const { doRequestUpgrade } = useRequestUpgrade({ workspaceId: owner.sId });
+  const formatErrorDescription = useFormatErrorDescription();
   const [isDialogOpen, setIsDialogOpen] = useState(false);
-  const [isSubmitting, setIsSubmitting] = useState(false);
   const [requested, setRequested] = useState(false);
+
+  const requestUpgradeFormSchema = useMemo(
+    () => getRequestUpgradeFormSchema(requireReason, t),
+    [requireReason, t]
+  );
+  const form = useForm<RequestUpgradeFormValues>({
+    resolver: zodResolver(requestUpgradeFormSchema),
+    defaultValues: { reason: "" },
+  });
 
   const alreadyRequested = hasPendingUpgradeRequest || requested;
 
-  async function handleConfirm() {
-    setIsSubmitting(true);
-    try {
-      const ok = await doRequestUpgrade();
-      if (ok) {
-        setRequested(true);
-        setIsDialogOpen(false);
-      }
-    } finally {
-      setIsSubmitting(false);
+  const onSubmit = async (values: RequestUpgradeFormValues) => {
+    const trimmedReason = values.reason.trim();
+    const result = await doRequestUpgrade({
+      reason: trimmedReason.length > 0 ? trimmedReason : undefined,
+    });
+    if (result.isOk()) {
+      setRequested(true);
+      setIsDialogOpen(false);
+      form.reset();
+      return;
     }
-  }
+    if (isUpgradeRequestReasonError(result.error.errorType)) {
+      form.setError("reason", {
+        type: "manual",
+        message: formatErrorDescription(result.error.error),
+      });
+    }
+  };
 
   function renderTrigger() {
     if (isManager) {
-      const usageHref = `/w/${owner.sId}/usage`;
+      const usageHref = `/w/${owner.sId}/credits`;
 
       if (variant === "button") {
         return (
           <Button
             variant="primary"
             size="xs"
-            label="Go to workspace usage"
+            label={t`Go to workspace usage`}
             href={usageHref}
             onClick={onManagerNavigate}
           />
@@ -78,7 +125,7 @@ export function UsageUpgradeButton({
           href={usageHref}
           onClick={onManagerNavigate}
         >
-          Go to workspace usage
+          <Trans>Go to workspace usage</Trans>
         </Hoverable>
       );
     }
@@ -88,7 +135,7 @@ export function UsageUpgradeButton({
         <Button
           variant="primary"
           size="xs"
-          label={alreadyRequested ? "Requested" : "Request for upgrade"}
+          label={alreadyRequested ? t`Requested` : t`Request for upgrade`}
           disabled={alreadyRequested}
           onClick={() => setIsDialogOpen(true)}
         />
@@ -97,7 +144,9 @@ export function UsageUpgradeButton({
 
     if (alreadyRequested) {
       return (
-        <span className="copy-sm text-muted-foreground">Request sent</span>
+        <span className="copy-sm text-muted-foreground">
+          <Trans>Request sent</Trans>
+        </span>
       );
     }
 
@@ -107,7 +156,7 @@ export function UsageUpgradeButton({
         className="copy-sm underline underline-offset-2"
         onClick={() => setIsDialogOpen(true)}
       >
-        Request an upgrade
+        <Trans>Request an upgrade</Trans>
       </Hoverable>
     );
   }
@@ -120,31 +169,72 @@ export function UsageUpgradeButton({
         onOpenChange={(open) => !open && setIsDialogOpen(false)}
       >
         <DialogContent size="md">
-          <DialogHeader>
-            <DialogTitle>Request a usage limit upgrade</DialogTitle>
-          </DialogHeader>
-          <DialogContainer>
-            <p className="text-sm text-muted-foreground">
-              Your workspace{" "}
-              {isAdminGovernanceEnabled ? "admins and managers" : "admins"} will
-              be notified that you'd like your usage limit increased. They'll
-              review your request and get back to you.
-            </p>
-          </DialogContainer>
-          <DialogFooter
-            leftButtonProps={{
-              label: "Cancel",
-              variant: "outline",
-              onClick: () => setIsDialogOpen(false),
-            }}
-            rightButtonProps={{
-              label: "Send request",
-              variant: "primary",
-              isLoading: isSubmitting,
-              disabled: isSubmitting,
-              onClick: () => void handleConfirm(),
-            }}
-          />
+          <FormProvider {...form}>
+            <DialogHeader>
+              <DialogTitle>
+                <Trans>Request a usage limit upgrade</Trans>
+              </DialogTitle>
+            </DialogHeader>
+            <DialogContainer>
+              <div className="flex flex-col gap-4">
+                <p className="text-sm text-muted-foreground">
+                  <Trans>
+                    Your workspace admins and managers will review this request.
+                  </Trans>
+                </p>
+                <BaseFormFieldSection<HTMLTextAreaElement>
+                  fieldName="reason"
+                  title={
+                    requireReason
+                      ? t`Help your admin decide (required)`
+                      : t`Help your admin decide`
+                  }
+                >
+                  {({
+                    registerRef,
+                    registerProps,
+                    onChange,
+                    errorMessage,
+                    fieldState,
+                  }) => {
+                    const showError =
+                      fieldState.isDirty ||
+                      fieldState.isTouched ||
+                      form.formState.isSubmitted;
+
+                    return (
+                      <TextArea
+                        ref={registerRef}
+                        placeholder={t`e.g. processing a large batch of documents for this quarter's audit`}
+                        rows={3}
+                        showErrorLabel={showError}
+                        error={showError ? errorMessage : undefined}
+                        onChange={onChange}
+                        {...registerProps}
+                      />
+                    );
+                  }}
+                </BaseFormFieldSection>
+              </div>
+            </DialogContainer>
+            <DialogFooter
+              leftButtonProps={{
+                label: t`Cancel`,
+                variant: "outline",
+                onClick: () => setIsDialogOpen(false),
+              }}
+              rightButtonProps={{
+                label: t`Send request`,
+                variant: "primary",
+                isLoading: form.formState.isSubmitting,
+                disabled: form.formState.isSubmitting,
+                onClick: (event: React.MouseEvent<HTMLButtonElement>) => {
+                  event.preventDefault();
+                  void form.handleSubmit(onSubmit)();
+                },
+              }}
+            />
+          </FormProvider>
         </DialogContent>
       </Dialog>
     </>

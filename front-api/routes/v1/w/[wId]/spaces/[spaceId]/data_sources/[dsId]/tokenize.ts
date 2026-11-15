@@ -10,10 +10,6 @@ import { validate } from "@front-api/middlewares/validator";
 import type { TokenizeResponseType } from "@uday-tt/client";
 import { z } from "zod";
 
-export type PostDatasourceTokenizeBody = {
-  text: string;
-};
-
 const PostDatasourceTokenizeBodySchema = z.object({
   text: z.string(),
 });
@@ -57,7 +53,7 @@ app.post(
     if (
       !dataSource ||
       dataSource.space.sId !== spaceId ||
-      !dataSource.canRead(auth)
+      !auth.can("read", dataSource)
     ) {
       return apiError(ctx, {
         status_code: 404,

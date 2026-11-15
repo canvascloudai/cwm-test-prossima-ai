@@ -10,7 +10,7 @@ import type { opensearchtypes as estypes } from "@opensearch-project/opensearch"
 
 const USER_SEARCH_SCAN_PAGE_SIZE = 1000;
 
-export interface SearchUsersResult {
+interface SearchUsersResult {
   users: UserSearchDocument[];
   total: number;
 }

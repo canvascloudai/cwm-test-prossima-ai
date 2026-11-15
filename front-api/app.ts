@@ -1,7 +1,9 @@
 import { createHono } from "@front-api/lib/hono";
+import { configureHonoRequestStorage } from "@front-api/lib/request_context";
+import { contextStorage } from "hono/context-storage";
 
 import { cors } from "./middlewares/cors";
-import { requestLogger } from "./middlewares/request_logger";
+import { requestInstrumentation } from "./middlewares/request_instrumentation";
 import { spaRedirect } from "./middlewares/spa_redirect";
 import { unhandledErrorHandler } from "./middlewares/utils";
 import preStopApp from "./routes/[preStopSecret]";
@@ -31,7 +33,6 @@ import shareApp from "./routes/share";
 import sseApp from "./routes/sse";
 import stripeApp from "./routes/stripe";
 import subtle1App from "./routes/subtle1";
-import tApp from "./routes/t";
 import templatesApp from "./routes/templates";
 import userApp from "./routes/user";
 import publicApp from "./routes/v1";
@@ -68,7 +69,6 @@ apiApp.route("/share", shareApp);
 apiApp.route("/sse", sseApp);
 apiApp.route("/stripe", stripeApp);
 apiApp.route("/templates", templatesApp);
-apiApp.route("/t", tApp);
 apiApp.route("/user", userApp);
 apiApp.route("/workos", workosApp);
 apiApp.route("/workspace-lookup", workspaceLookupApp);
@@ -88,8 +88,10 @@ apiApp.route("/v1/w/:wId", publicWorkspaceApp);
 // above.
 apiApp.route("/:preStopSecret", preStopApp);
 
+configureHonoRequestStorage();
 export const honoApp = createHono();
-honoApp.use("*", requestLogger);
+honoApp.use(contextStorage());
+honoApp.use("*", requestInstrumentation);
 honoApp.use("*", cors);
 honoApp.use("*", spaRedirect);
 
@@ -99,6 +101,6 @@ honoApp.route("/mcp", mcpApp);
 honoApp.route("/", mcpWellKnownApp);
 honoApp.route("/api", apiApp);
 // PostHog reverse proxy lives at the domain root (not under /api), matching
-// the `/subtle1` rewrites in front/next.config.js.
+// the `/subtle1` api_host the PostHog trackers point at.
 honoApp.route("/subtle1", subtle1App);
 honoApp.onError(unhandledErrorHandler);

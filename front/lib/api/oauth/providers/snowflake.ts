@@ -18,7 +18,11 @@ import type {
   OAuthConnectionType,
   OAuthUseCase,
 } from "@app/types/oauth/lib";
-import { isValidSnowflakeRole } from "@app/types/oauth/lib";
+import {
+  isValidSnowflakeAccount,
+  isValidSnowflakeRole,
+  snowflakeRoleToOAuthScope,
+} from "@app/types/oauth/lib";
 import { OAuthAPI } from "@app/types/oauth/oauth_api";
 import type { Result } from "@app/types/shared/result";
 import { Err, Ok } from "@app/types/shared/result";
@@ -32,7 +36,6 @@ import type {
   ConnectionOptions,
   SnowflakeError,
 } from "snowflake-sdk";
-import snowflake from "snowflake-sdk";
 
 /**
  * Snowflake OAuth provider for MCP server integration.
@@ -114,14 +117,17 @@ export class SnowflakeOAuthProvider implements BaseOAuthStrategyProvider {
     const account = extraConfig.snowflake_account;
     const role = extraConfig.snowflake_role;
 
-    // For Custom OAuth, use session:role:<ROLE> to specify the role.
+    // For Custom OAuth, the scope specifies the role (see snowflakeRoleToOAuthScope).
     // The role is set by admin as default, users can override during personal auth.
     const qs = querystring.stringify({
       response_type: "code",
       client_id: clientId,
       state: connection.connection_id,
-      redirect_uri: finalizeUriForProvider("snowflake"),
-      scope: `session:role:${role.toUpperCase()}`,
+      redirect_uri: finalizeUriForProvider({
+        provider: "snowflake",
+        connection,
+      }),
+      scope: snowflakeRoleToOAuthScope(role),
     });
 
     // Build account-specific authorization URL
@@ -137,17 +143,24 @@ export class SnowflakeOAuthProvider implements BaseOAuthStrategyProvider {
     return getStringFromQuery(query, "state");
   }
 
+  /**
+   * @cc [owner:fontanierh,label:security] validate-account-identifier
+   * When `snowflake_account` comes from the caller rather than from the workspace connection, it
+   * MUST satisfy `isValidSnowflakeAccount`, otherwise the config is invalid. The account is
+   * interpolated into the authorize and token URL hosts, so values such as `evil.example/x?` MUST
+   * be rejected server-side, not only by the setup UI.
+   */
   isExtraConfigValid(extraConfig: ExtraConfigType, useCase: OAuthUseCase) {
     if (useCase === "personal_actions" || useCase === "platform_actions") {
-      // If we have an mcp_server_id it means the admin already setup the connection.
-      if (extraConfig.mcp_server_id) {
+      // For personal actions, an mcp_server_id means the admin already setup the connection.
+      if (useCase === "personal_actions" && extraConfig.mcp_server_id) {
         return true;
       }
-      // Initial admin setup - requires full credentials including default role and warehouse
+      // Admin setup - requires full credentials including default role and warehouse
       return !!(
         extraConfig.client_id &&
         extraConfig.client_secret &&
-        extraConfig.snowflake_account &&
+        isValidSnowflakeAccount(extraConfig.snowflake_account) &&
         extraConfig.snowflake_role &&
         extraConfig.snowflake_warehouse
       );
@@ -155,6 +168,12 @@ export class SnowflakeOAuthProvider implements BaseOAuthStrategyProvider {
     return Object.keys(extraConfig).length === 0;
   }
 
+  /**
+   * @cc [owner:philipperolet,label:product] admin-setup-without-workspace-connection
+   * For `platform_actions`, an `mcp_server_id` in `extraConfig` MUST NOT make setup fail when the
+   * MCP server has no workspace connection: the credential is then built from the caller-supplied
+   * `extraConfig` fields.
+   */
   async getRelatedCredential(
     auth: Authenticator,
     {
@@ -169,10 +188,10 @@ export class SnowflakeOAuthProvider implements BaseOAuthStrategyProvider {
       useCase: OAuthUseCase;
     }
   ): Promise<Result<RelatedCredential, OAuthError>> {
-    if (useCase === "personal_actions" || useCase === "platform_actions") {
-      // For personal/platform actions we reuse the existing connection credential id from the
-      // existing workspace connection (setup by admin) if we have it, otherwise we fallback to
-      // assuming we have client_secret (initial admin setup).
+    if (useCase === "personal_actions") {
+      // For personal actions we reuse the existing connection credential id from the existing
+      // workspace connection (setup by admin). Admin setup (platform_actions) carries the full
+      // credentials, even though the connect dialog also sends mcp_server_id.
       const { mcp_server_id } = extraConfig;
 
       if (mcp_server_id && isString(mcp_server_id)) {
@@ -190,6 +209,7 @@ export class SnowflakeOAuthProvider implements BaseOAuthStrategyProvider {
             from_connection_id: connectionResult.value.connection_id,
           },
           metadata: { workspace_id: workspaceId, user_id: userId },
+          redirectUri: connectionResult.value.redirect_uri,
         });
       }
     }
@@ -281,7 +301,7 @@ export class SnowflakeOAuthProvider implements BaseOAuthStrategyProvider {
           if (!isValidSnowflakeRole(trimmedUserRole)) {
             throw new Error(
               `Invalid Snowflake role format: "${trimmedUserRole}". ` +
-                "Role must start with a letter or underscore and contain only alphanumeric characters and underscores."
+                "Role must be non-empty and at most 255 characters."
             );
           }
           role = trimmedUserRole;
@@ -296,7 +316,6 @@ export class SnowflakeOAuthProvider implements BaseOAuthStrategyProvider {
       }
     }
 
-    // eslint-disable-next-line @typescript-eslint/no-unused-vars -- we filter out the client_secret from the extraConfig.
     const { client_secret, ...restConfig } = extraConfig;
 
     return restConfig;
@@ -375,7 +394,9 @@ export class SnowflakeOAuthProvider implements BaseOAuthStrategyProvider {
     warehouse: string,
     connectionId: string
   ): Promise<Result<void, Error>> {
-    // Configure SDK to suppress verbose logging
+    // Loaded here rather than at module scope: the SDK is 884 modules (it pulls
+    // the AWS, Azure and GCS storage clients) and only this check needs it.
+    const snowflake = (await import("snowflake-sdk")).default;
     snowflake.configure({ logLevel: "OFF" });
 
     const logCtx = {

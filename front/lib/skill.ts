@@ -6,6 +6,7 @@ import {
   ResourceAvatarWithBadge,
 } from "@app/components/resources/resources_icons";
 import type {
+  SkillListItemType,
   SkillRelations,
   SkillType,
   SkillWithoutInstructionsAndToolsType,
@@ -16,7 +17,6 @@ import type { AvatarSizeType } from "@uday-tt/sparkle/dist/esm/components/Avatar
 import React from "react";
 
 export const SKILL_ICON = PuzzlePiece01;
-export const UDAY_PROVIDED_SKILL_LABEL = "Uday-provided skill";
 
 export const SKILL_AVATAR_BACKGROUND_COLOR = "bg-highlight-50";
 export const SKILL_AVATAR_ICON_COLOR = "text-highlight";
@@ -30,17 +30,26 @@ interface SkillAvatarIconProps {
 type SkillAvatarIconInput =
   | string
   | null
-  | Pick<SkillWithoutInstructionsAndToolsType, "editedBy" | "icon">;
+  | Pick<
+      SkillListItemType | SkillWithoutInstructionsAndToolsType,
+      "editedBy" | "icon"
+    >;
 
 export function isUdayProvidedSkill(
-  skill: Pick<SkillWithoutInstructionsAndToolsType, "editedBy">
+  skill: Pick<
+    SkillListItemType | SkillWithoutInstructionsAndToolsType,
+    "editedBy"
+  >
 ) {
   return skill.editedBy === null;
 }
 
 function isSkillAvatarIconSkill(
   input: SkillAvatarIconInput
-): input is Pick<SkillWithoutInstructionsAndToolsType, "editedBy" | "icon"> {
+): input is Pick<
+  SkillListItemType | SkillWithoutInstructionsAndToolsType,
+  "editedBy" | "icon"
+> {
   return input !== null && typeof input === "object";
 }
 

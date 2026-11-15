@@ -1,10 +1,13 @@
 import { MCPError } from "@app/lib/actions/mcp_errors";
-import type { ToolHandlers } from "@app/lib/actions/mcp_internal_actions/tool_definition";
+import type {
+  ToolHandlerResult,
+  ToolHandlers,
+} from "@app/lib/actions/mcp_internal_actions/tool_definition";
 import { buildTools } from "@app/lib/actions/mcp_internal_actions/tool_definition";
-import {
-  isAgentLoopRunContext,
-  type ToolContext,
-} from "@app/lib/actions/types";
+import { makePersonalAuthenticationError } from "@app/lib/actions/mcp_internal_actions/utils";
+import { SNOWFLAKE_INTERNAL_SERVER_CREDENTIAL_POLICY } from "@app/lib/actions/mcp_server_connection_credential_policies/snowflake";
+import type { ToolContext } from "@app/lib/actions/types";
+import { isAgentLoopRunContext } from "@app/lib/actions/types";
 import { SnowflakeClient } from "@app/lib/api/actions/servers/snowflake/client";
 import {
   MAX_QUERY_ROWS,
@@ -13,6 +16,7 @@ import {
 import apiConfig from "@app/lib/api/config";
 import type { Authenticator } from "@app/lib/auth";
 import logger from "@app/logger/logger";
+import type { OauthAPIGetCredentialsResponse } from "@app/types/oauth/lib";
 import { SnowflakeKeyPairCredentialsSchema } from "@app/types/oauth/lib";
 import { OAuthAPI } from "@app/types/oauth/oauth_api";
 import type { Result } from "@app/types/shared/result";
@@ -22,6 +26,55 @@ import { fromError } from "zod-validation-error";
 const CONNECTION_ERROR = new MCPError(
   "Snowflake connection not configured. Please connect your Snowflake account."
 );
+
+function isSnowflakeRequestFailedError(
+  error: Error
+): error is Error & { response: { statusCode: number } } {
+  return (
+    error.name === "RequestFailedError" &&
+    "response" in error &&
+    typeof error.response === "object" &&
+    error.response !== null &&
+    "statusCode" in error.response &&
+    typeof error.response.statusCode === "number"
+  );
+}
+
+function assertSnowflakeCredentialForWorkspace(
+  credential: OauthAPIGetCredentialsResponse["credential"],
+  auth: Authenticator | undefined
+): Result<undefined, MCPError> {
+  const workspaceId = auth?.workspace()?.sId;
+  if (
+    !workspaceId ||
+    credential.metadata?.workspace_id !== workspaceId ||
+    credential.provider !== SNOWFLAKE_INTERNAL_SERVER_CREDENTIAL_POLICY.provider
+  ) {
+    logger.warn(
+      {
+        workspaceId: workspaceId ?? null,
+        credentialWorkspaceId: credential.metadata?.workspace_id ?? null,
+        provider: credential.provider,
+        credentialId: credential.credential_id,
+      },
+      "Rejected Snowflake MCP credential outside the caller workspace"
+    );
+    return new Err(CONNECTION_ERROR);
+  }
+
+  return new Ok(undefined);
+}
+
+function handleSnowflakeError(error: Error): ToolHandlerResult {
+  if (
+    isSnowflakeRequestFailedError(error) &&
+    (error.response.statusCode === 401 || error.response.statusCode === 403)
+  ) {
+    return new Ok(makePersonalAuthenticationError("snowflake").content);
+  }
+
+  return new Err(new MCPError(error.message));
+}
 
 interface SnowflakeQueryTagMetadata {
   workspace_id: string;
@@ -63,6 +116,16 @@ function buildQueryTagMetadata(
   return JSON.stringify(metadata);
 }
 
+/**
+ * @cc [owner:frankaloia,label:security;mcp] credential-id-login-stays-in-workspace
+ * A SnowflakeClient built from `authInfo.extra.credentialId` MUST use a credential whose
+ * provider is `snowflake`, whose `metadata.workspace_id` equals `auth.workspace().sId`, and
+ * whose `content` parses as `SnowflakeKeyPairCredentialsSchema`. A missing caller workspace, a
+ * different workspace id, or a non-snowflake provider MUST return the MCPError "Snowflake
+ * connection not configured. Please connect your Snowflake account." Content that is not a key
+ * pair MUST return an MCPError beginning with "Invalid Snowflake credentials". Either rejection
+ * MUST happen before a SnowflakeClient is constructed.
+ */
 async function getClientFromAuthInfo(
   authInfo:
     | {
@@ -103,6 +166,17 @@ async function getClientFromAuthInfo(
 
   if (credentialRes.isErr()) {
     return new Err(CONNECTION_ERROR);
+  }
+
+  // authInfo.extra.credentialId is caller-influenced (it is copied from OAuth
+  // connection metadata). Core will return any credential by id, so refuse to
+  // log in unless it is a Snowflake credential for this workspace.
+  const ownershipRes = assertSnowflakeCredentialForWorkspace(
+    credentialRes.value.credential,
+    auth
+  );
+  if (ownershipRes.isErr()) {
+    return ownershipRes;
   }
 
   const contentValidation = SnowflakeKeyPairCredentialsSchema.safeParse(
@@ -147,7 +221,7 @@ const handlers: ToolHandlers<typeof SNOWFLAKE_TOOLS_METADATA> = {
 
     const result = await clientRes.value.listDatabases();
     if (result.isErr()) {
-      return new Err(new MCPError(result.error.message));
+      return handleSnowflakeError(result.error);
     }
 
     const databases = result.value;
@@ -175,7 +249,7 @@ const handlers: ToolHandlers<typeof SNOWFLAKE_TOOLS_METADATA> = {
 
     const result = await clientRes.value.listSchemas(database);
     if (result.isErr()) {
-      return new Err(new MCPError(result.error.message));
+      return handleSnowflakeError(result.error);
     }
 
     const schemas = result.value;
@@ -203,7 +277,7 @@ const handlers: ToolHandlers<typeof SNOWFLAKE_TOOLS_METADATA> = {
 
     const result = await clientRes.value.listTables(database, schema);
     if (result.isErr()) {
-      return new Err(new MCPError(result.error.message));
+      return handleSnowflakeError(result.error);
     }
 
     const tables = result.value;
@@ -234,7 +308,7 @@ const handlers: ToolHandlers<typeof SNOWFLAKE_TOOLS_METADATA> = {
 
     const result = await clientRes.value.describeTable(database, schema, table);
     if (result.isErr()) {
-      return new Err(new MCPError(result.error.message));
+      return handleSnowflakeError(result.error);
     }
 
     const columns = result.value;
@@ -278,7 +352,7 @@ const handlers: ToolHandlers<typeof SNOWFLAKE_TOOLS_METADATA> = {
       semantic_view
     );
     if (result.isErr()) {
-      return new Err(new MCPError(result.error.message));
+      return handleSnowflakeError(result.error);
     }
 
     const { dimensions, metrics } = result.value;
@@ -319,7 +393,7 @@ const handlers: ToolHandlers<typeof SNOWFLAKE_TOOLS_METADATA> = {
       max_rows ?? MAX_QUERY_ROWS
     );
     if (result.isErr()) {
-      return new Err(new MCPError(result.error.message));
+      return handleSnowflakeError(result.error);
     }
 
     const { columns, rows, rowCount } = result.value;

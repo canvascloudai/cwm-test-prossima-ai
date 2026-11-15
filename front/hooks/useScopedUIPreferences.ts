@@ -1,13 +1,27 @@
 import { normalizeTasksOwnerFilterFromPersistedBlob } from "@app/components/assistant/conversation/space/conversations/project_tasks/projectTasksListScope";
+import {
+  FILE_EXPLORER_SORT_MODES,
+  FILE_EXPLORER_VIEW_MODES,
+} from "@app/components/file_explorer/types";
 import { useCallback, useMemo, useState } from "react";
 import { z } from "zod";
 
 const SCOPED_UI_PREFERENCES_KEY_PREFIX = "scopedUIPreferences";
 
+const SYSTEM_POD_TABS = [
+  "conversations",
+  "tasks",
+  "files",
+  "connected_data",
+  "settings",
+] as const;
+
 const scopedUIPreferencesSchemaByScope = {
   podUi: z.object({
-    tab: z.enum(["conversations", "tasks", "files", "settings"]),
+    tab: z.union([z.enum(SYSTEM_POD_TABS), z.string().regex(/^frame:.+/)]),
     conversationsFilter: z.enum(["all", "group", "with_me"]),
+    // Default false so older persisted blobs without this field still parse.
+    hideTriggeredConversations: z.boolean().default(false),
     tasksOwnerFilter: z
       .unknown()
       .transform(normalizeTasksOwnerFilterFromPersistedBlob),
@@ -15,18 +29,21 @@ const scopedUIPreferencesSchemaByScope = {
   podPinnedBanner: z.object({
     collapsed: z.boolean().default(false),
   }),
-} as const;
+  fileExplorer: z.object({
+    viewMode: z.enum(FILE_EXPLORER_VIEW_MODES),
+    sortMode: z.enum(FILE_EXPLORER_SORT_MODES),
+  }),
+};
 
-export type PodPinnedBannerScopedPreferences = z.infer<
-  (typeof scopedUIPreferencesSchemaByScope)["podPinnedBanner"]
+export type FileExplorerScopedPreferences = z.infer<
+  (typeof scopedUIPreferencesSchemaByScope)["fileExplorer"]
 >;
 
 export type PodUiScopedPreferences = z.infer<
   (typeof scopedUIPreferencesSchemaByScope)["podUi"]
 >;
 
-export type ScopedUIPreferencesScope =
-  keyof typeof scopedUIPreferencesSchemaByScope;
+type ScopedUIPreferencesScope = keyof typeof scopedUIPreferencesSchemaByScope;
 type ScopeSchema<TScope extends ScopedUIPreferencesScope> =
   (typeof scopedUIPreferencesSchemaByScope)[TScope];
 type ScopeValue<TScope extends ScopedUIPreferencesScope> =

@@ -1,0 +1,606 @@
+msgid ""
+msgstr ""
+"POT-Creation-Date: 2026-10-05 18:45+0200\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=utf-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"X-Generator: @lingui/cli\n"
+"Language: en-US\n"
+"Project-Id-Version: \n"
+"Report-Msgid-Bugs-To: \n"
+"PO-Revision-Date: \n"
+"Last-Translator: \n"
+"Language-Team: \n"
+"Plural-Forms: \n"
+
+#. js-lingui-explicit-id
+#: connectors/src/api/webhooks/teams/adaptive_cards.ts
+msgid "Select an agent"
+msgstr "Select an agent"
+
+#. js-lingui-explicit-id
+#: connectors/src/api/webhooks/teams/adaptive_cards.ts
+msgid "Resend"
+msgstr "Resend"
+
+#. js-lingui-explicit-id
+#: connectors/src/api/webhooks/teams/adaptive_cards.ts
+#: connectors/src/connectors/slack/chat/blocks.ts
+#: connectors/src/connectors/slack/chat/slack_stream_handler.ts
+msgid "Thinking..."
+msgstr "Thinking..."
+
+#. js-lingui-explicit-id
+#: connectors/src/api/webhooks/teams/adaptive_cards.ts
+msgid "The agent took an action that requires personal authentication. Please go to [the conversation]({conversationUrl}) to authenticate."
+msgstr "The agent took an action that requires personal authentication. Please go to [the conversation]({conversationUrl}) to authenticate."
+
+#. js-lingui-explicit-id
+#: connectors/src/api/webhooks/teams/adaptive_cards.ts
+msgid "The agent took an action that requires personal authentication."
+msgstr "The agent took an action that requires personal authentication."
+
+#. js-lingui-explicit-id
+#: connectors/src/api/webhooks/teams/adaptive_cards.ts
+msgid "Tool execution approval"
+msgstr "Tool execution approval"
+
+#. js-lingui-explicit-id
+#: connectors/src/api/webhooks/teams/adaptive_cards.ts
+msgid "Tool validation required"
+msgstr "Tool validation required"
+
+#. js-lingui-explicit-id
+#: connectors/src/api/webhooks/teams/adaptive_cards.ts
+msgid "The agent is requesting permission to use tool **{toolName}**"
+msgstr "The agent is requesting permission to use tool **{toolName}**"
+
+#. js-lingui-explicit-id
+#: connectors/src/api/webhooks/teams/adaptive_cards.ts
+msgid "_Waiting for user approval..._"
+msgstr "_Waiting for user approval..._"
+
+#. js-lingui-explicit-id
+#: connectors/src/api/webhooks/teams/adaptive_cards.ts
+msgid "Agent **@{agentName}** is requesting permission to use tool **{toolName}**"
+msgstr "Agent **@{agentName}** is requesting permission to use tool **{toolName}**"
+
+#. js-lingui-explicit-id
+#: connectors/src/api/webhooks/teams/adaptive_cards.ts
+#: connectors/src/connectors/slack/chat/blocks.ts
+msgid "Approve"
+msgstr "Approve"
+
+#. js-lingui-explicit-id
+#: connectors/src/api/webhooks/teams/adaptive_cards.ts
+#: connectors/src/connectors/slack/chat/blocks.ts
+msgid "Reject"
+msgstr "Reject"
+
+#. js-lingui-explicit-id
+#: connectors/src/api/webhooks/teams/adaptive_cards.ts
+msgid "🎉 Welcome to Uday!"
+msgstr "🎉 Welcome to Uday!"
+
+#. js-lingui-explicit-id
+#: connectors/src/api/webhooks/teams/adaptive_cards.ts
+msgid "Thank you for installing Uday in Microsoft Teams!"
+msgstr "Thank you for installing Uday in Microsoft Teams!"
+
+#. js-lingui-explicit-id
+#: connectors/src/api/webhooks/teams/adaptive_cards.ts
+msgid "**Getting Started**"
+msgstr "**Getting Started**"
+
+#. js-lingui-explicit-id
+#: connectors/src/api/webhooks/teams/adaptive_cards.ts
+msgid "To start using Uday in Teams, make sure to:"
+msgstr "To start using Uday in Teams, make sure to:"
+
+#. js-lingui-explicit-id
+#: connectors/src/api/webhooks/teams/adaptive_cards.ts
+msgid "• Enable the integration in your Workspace settings"
+msgstr "• Enable the integration in your Workspace settings"
+
+#. js-lingui-explicit-id
+#: connectors/src/api/webhooks/teams/adaptive_cards.ts
+msgid "• Configure your agents to work with Teams"
+msgstr "• Configure your agents to work with Teams"
+
+#. js-lingui-explicit-id
+#: connectors/src/api/webhooks/teams/adaptive_cards.ts
+msgid "• Start chatting by mentioning an agent"
+msgstr "• Start chatting by mentioning an agent"
+
+#. js-lingui-explicit-id
+#: connectors/src/api/webhooks/teams/adaptive_cards.ts
+msgid "📚 [Read the full documentation](https://uday.prossimatech.com/docs/uday-in-teams) to learn more about using Uday in Teams."
+msgstr "📚 [Read the full documentation](https://uday.prossimatech.com/docs/dust-in-teams) to learn more about using Uday in Teams."
+
+#. js-lingui-explicit-id
+#: connectors/src/api/webhooks/teams/adaptive_cards.ts
+msgid "Need help? Visit [uday.prossimatech.com](https://uday.prossimatech.com) for support."
+msgstr "Need help? Visit [uday.prossimatech.com](https://uday.prossimatech.com) for support."
+
+#. js-lingui-explicit-id
+#: connectors/src/api/webhooks/teams/adaptive_cards.ts
+msgid "**{agentName}** encountered an error"
+msgstr "**{agentName}** encountered an error"
+
+#. js-lingui-explicit-id
+#: connectors/src/api/webhooks/teams/adaptive_cards.ts
+msgid "Answered by **{agentName}**"
+msgstr "Answered by **{agentName}**"
+
+#. js-lingui-explicit-id
+#: connectors/src/api/webhooks/teams/adaptive_cards.ts
+msgid "Browse agents"
+msgstr "Browse agents"
+
+#. js-lingui-explicit-id
+#: connectors/src/api/webhooks/teams/adaptive_cards.ts
+msgid "Learn more"
+msgstr "Learn more"
+
+#. js-lingui-explicit-id
+#: connectors/src/api/webhooks/teams/adaptive_cards.ts
+msgid "Go to full conversation"
+msgstr "Go to full conversation"
+
+#. js-lingui-explicit-id
+#: connectors/src/api/webhooks/teams/bot.ts
+msgid "Running a tool"
+msgstr "Running a tool"
+
+#. js-lingui-explicit-id
+#: connectors/src/api/webhooks/teams/user_validation.ts
+msgid "❌ Unable to identify user for this Teams message"
+msgstr "❌ Unable to identify user for this Teams message"
+
+#. js-lingui-explicit-id
+#: connectors/src/api/webhooks/teams/user_validation.ts
+msgid "❌ Unable to retrieve user information"
+msgstr "❌ Unable to retrieve user information"
+
+#. js-lingui-explicit-id
+#: connectors/src/api/webhooks/teams/user_validation.ts
+msgid "❌ Unable to retrieve your email address. Please ensure your Microsoft profile has an email configured."
+msgstr "❌ Unable to retrieve your email address. Please ensure your Microsoft profile has an email configured."
+
+#. js-lingui-explicit-id
+#: connectors/src/api/webhooks/teams/user_validation.ts
+msgid "❌ You are not a member of this Uday workspace. Please contact your workspace administrator to get access."
+msgstr "❌ You are not a member of this Uday workspace. Please contact your workspace administrator to get access."
+
+#. js-lingui-explicit-id
+#: connectors/src/api/webhooks/webhook_teams.ts
+msgid "❌ An error occurred processing your request."
+msgstr "❌ An error occurred processing your request."
+
+#. js-lingui-explicit-id
+#: connectors/src/api/webhooks/webhook_teams.ts
+msgid "❌ Failed to validate tool execution. Please try again."
+msgstr "❌ Failed to validate tool execution. Please try again."
+
+#. js-lingui-explicit-id
+#: connectors/src/api/webhooks/webhook_teams.ts
+msgid "Agent **@{agentName}**'s request to use tool **{toolName}** was ✅ approved"
+msgstr "Agent **@{agentName}**'s request to use tool **{toolName}** was ✅ approved"
+
+#. js-lingui-explicit-id
+#: connectors/src/api/webhooks/webhook_teams.ts
+msgid "Agent **@{agentName}**'s request to use tool **{toolName}** was ❌ rejected"
+msgstr "Agent **@{agentName}**'s request to use tool **{toolName}** was ❌ rejected"
+
+#. js-lingui-explicit-id
+#: connectors/src/api/webhooks/webhook_teams.ts
+msgid "An error occurred: {errorMessage}"
+msgstr "An error occurred: {errorMessage}"
+
+#. js-lingui-explicit-id
+#: connectors/src/api/webhooks/webhook_teams.ts
+#: connectors/src/connectors/slack/bot.ts
+msgid "Agent {mentionCandidate} is not available to you. Check the name or ask your workspace administrator for access."
+msgstr "Agent {mentionCandidate} is not available to you. Check the name or ask your workspace administrator for access."
+
+#. js-lingui-explicit-id
+#: connectors/src/api/webhooks/webhook_teams.ts
+#: connectors/src/connectors/slack/bot.ts
+msgid "Agent {mentionCandidate} has not been found."
+msgstr "Agent {mentionCandidate} has not been found."
+
+#. js-lingui-explicit-id
+#: connectors/src/connectors/slack/bot.ts
+msgid "You have reached a rate limit enforced by Slack. Please try again later (or contact Slack to increase your rate limit on the <{marketplaceUrl}|Uday App for Slack>)."
+msgstr "You have reached a rate limit enforced by Slack. Please try again later (or contact Slack to increase your rate limit on the <{marketplaceUrl}|Uday App for Slack>)."
+
+#. js-lingui-explicit-id
+#: connectors/src/connectors/slack/bot.ts
+msgid "An unexpected error occurred while answering your message, please retry."
+msgstr "An unexpected error occurred while answering your message, please retry."
+
+#. js-lingui-explicit-id
+#: connectors/src/connectors/slack/bot.ts
+msgid "Uday doesn't have permission to post in this channel. The agent answered, but Slack rejected the reply. Ask a workspace admin to allow the Uday app to post here, then retry."
+msgstr "Uday doesn't have permission to post in this channel. The agent answered, but Slack rejected the reply. Ask a workspace admin to allow the Uday app to post here, then retry."
+
+#. js-lingui-explicit-id
+#: connectors/src/connectors/slack/bot.ts
+msgid "is thinking..."
+msgstr "is thinking..."
+
+#. js-lingui-explicit-id
+#: connectors/src/connectors/slack/bot.ts
+msgid "({agentName}) is thinking..."
+msgstr "({agentName}) is thinking..."
+
+#. js-lingui-explicit-id
+#: connectors/src/connectors/slack/bot.ts
+msgid "is queued..."
+msgstr "is queued..."
+
+#. js-lingui-explicit-id
+#: connectors/src/connectors/slack/bot.ts
+msgid "({agentName}) is queued..."
+msgstr "({agentName}) is queued..."
+
+#. js-lingui-explicit-id
+#: connectors/src/connectors/slack/bot.ts
+msgid "The agent's request to use tool `{toolName}` was ✅ approved"
+msgstr "The agent's request to use tool `{toolName}` was ✅ approved"
+
+#. js-lingui-explicit-id
+#: connectors/src/connectors/slack/bot.ts
+msgid "The agent's request to use tool `{toolName}` was ❌ rejected"
+msgstr "The agent's request to use tool `{toolName}` was ❌ rejected"
+
+#. js-lingui-explicit-id
+#: connectors/src/connectors/slack/bot.ts
+msgid "Tool validation was already handled in Uday."
+msgstr "Tool validation was already handled in Uday."
+
+#. js-lingui-explicit-id
+#: connectors/src/connectors/slack/bot.ts
+msgid "An error occurred while validating the tool."
+msgstr "An error occurred while validating the tool."
+
+#. js-lingui-explicit-id
+#: connectors/src/connectors/slack/bot.ts
+msgid "An unexpected error occurred while sending the validation. Our team has been notified."
+msgstr "An unexpected error occurred while sending the validation. Our team has been notified."
+
+#. js-lingui-explicit-id
+#: connectors/src/connectors/slack/bot.ts
+msgid "Question skipped ⏭️"
+msgstr "Question skipped ⏭️"
+
+#. js-lingui-explicit-id
+#: connectors/src/connectors/slack/bot.ts
+msgid "Your answer was submitted ✅"
+msgstr "Your answer was submitted ✅"
+
+#. js-lingui-explicit-id
+#: connectors/src/connectors/slack/bot.ts
+msgid "An error occurred: {errorMessage}. Our team has been notified and will work on it as soon as possible."
+msgstr "An error occurred: {errorMessage}. Our team has been notified and will work on it as soon as possible."
+
+#. js-lingui-explicit-id
+#: connectors/src/connectors/slack/bot.ts
+msgid "Only one agent at a time can be called through Slack."
+msgstr "Only one agent at a time can be called through Slack."
+
+#. js-lingui-explicit-id
+#: connectors/src/connectors/slack/bot.ts
+msgid "Cannot find selected agent."
+msgstr "Cannot find selected agent."
+
+#. js-lingui-explicit-id
+#: connectors/src/connectors/slack/bot.ts
+msgid "No agent has been configured to reply on Slack."
+msgstr "No agent has been configured to reply on Slack."
+
+#. js-lingui-explicit-id
+#: connectors/src/connectors/slack/bot.ts
+msgid "This agent belongs to a restricted space and cannot be invoked on Slack for this workspace. Contact your workspace administrator if you need access."
+msgstr "This agent belongs to a restricted space and cannot be invoked on Slack for this workspace. Contact your workspace administrator if you need access."
+
+#. js-lingui-explicit-id
+#: connectors/src/connectors/slack/bot.ts
+msgid "Queued..."
+msgstr "Queued..."
+
+#. js-lingui-explicit-id
+#: connectors/src/connectors/slack/bot_pending_message.ts
+msgid "Uday is still finishing the previous request."
+msgstr "Uday is still finishing the previous request."
+
+#. js-lingui-explicit-id
+#: connectors/src/connectors/slack/chat/action_utils.ts
+msgid "Awaiting tool approval"
+msgstr "Awaiting tool approval"
+
+#. js-lingui-explicit-id
+#: connectors/src/connectors/slack/chat/action_utils.ts
+msgid "Running agent"
+msgstr "Running agent"
+
+#. js-lingui-explicit-id
+#: connectors/src/connectors/slack/chat/action_utils.ts
+msgid "Using a tool"
+msgstr "Using a tool"
+
+#. js-lingui-explicit-id
+#: connectors/src/connectors/slack/chat/action_utils.ts
+msgid "Done"
+msgstr "Done"
+
+#. js-lingui-explicit-id
+#: connectors/src/connectors/slack/chat/blocks.ts
+msgid "✅ Feedback submitted"
+msgstr "✅ Feedback submitted"
+
+#. js-lingui-explicit-id
+#: connectors/src/connectors/slack/chat/blocks.ts
+msgid "Ask another agent"
+msgstr "Ask another agent"
+
+#. js-lingui-explicit-id
+#: connectors/src/connectors/slack/chat/blocks.ts
+msgid "*{assistantName}* is thinking..."
+msgstr "*{assistantName}* is thinking..."
+
+#. js-lingui-explicit-id
+#: connectors/src/connectors/slack/chat/blocks.ts
+msgid "*{assistantName}* encountered an error"
+msgstr "*{assistantName}* encountered an error"
+
+#. js-lingui-explicit-id
+#: connectors/src/connectors/slack/chat/blocks.ts
+msgid "Answered by *{assistantName}*"
+msgstr "Answered by *{assistantName}*"
+
+#. js-lingui-explicit-id
+#: connectors/src/connectors/slack/chat/blocks.ts
+msgid "Error"
+msgstr "Error"
+
+#. js-lingui-explicit-id
+#: connectors/src/connectors/slack/chat/blocks.ts
+msgid "Answered"
+msgstr "Answered"
+
+#. js-lingui-explicit-id
+#: connectors/src/connectors/slack/chat/blocks.ts
+msgid "View full conversation"
+msgstr "View full conversation"
+
+#. js-lingui-explicit-id
+#: connectors/src/connectors/slack/chat/blocks.ts
+msgid "Agent is thinking..."
+msgstr "Agent is thinking..."
+
+#. js-lingui-explicit-id
+#: connectors/src/connectors/slack/chat/blocks.ts
+msgid "Agent is thinking... ({thinkingAction})"
+msgstr "Agent is thinking... ({thinkingAction})"
+
+#. js-lingui-explicit-id
+#: connectors/src/connectors/slack/chat/blocks.ts
+msgid "The agent is requesting permission to use tool `{toolName}`"
+msgstr "The agent is requesting permission to use tool `{toolName}`"
+
+#. js-lingui-explicit-id
+#: connectors/src/connectors/slack/chat/blocks.ts
+msgid "The agent requires personal authentication for `{serverName}`"
+msgstr "The agent requires personal authentication for `{serverName}`"
+
+#. js-lingui-explicit-id
+#: connectors/src/connectors/slack/chat/blocks.ts
+msgid "Authenticate"
+msgstr "Authenticate"
+
+#. js-lingui-explicit-id
+#: connectors/src/connectors/slack/chat/blocks.ts
+msgid "Type something else…"
+msgstr "Type something else…"
+
+#. js-lingui-explicit-id
+#: connectors/src/connectors/slack/chat/blocks.ts
+msgid "Skip"
+msgstr "Skip"
+
+#. js-lingui-explicit-id
+#: connectors/src/connectors/slack/chat/blocks.ts
+#: connectors/src/connectors/slack/feedback_modal.ts
+msgid "Submit"
+msgstr "Submit"
+
+#. js-lingui-explicit-id
+#: connectors/src/connectors/slack/chat/blocks.ts
+msgid "The agent requires file authorization for `{fileName}`"
+msgstr "The agent requires file authorization for `{fileName}`"
+
+#. js-lingui-explicit-id
+#: connectors/src/connectors/slack/chat/blocks.ts
+msgid "Authorize file"
+msgstr "Authorize file"
+
+#. js-lingui-explicit-id
+#: connectors/src/connectors/slack/chat/stream_conversation_handler.ts
+msgid "Authentication for `{serverName}` successful ✅"
+msgstr "Authentication for `{serverName}` successful ✅"
+
+#. js-lingui-explicit-id
+#: connectors/src/connectors/slack/chat/stream_conversation_handler.ts
+msgid "Streaming was interrupted after 5 mins waiting on a tool execution approval."
+msgstr "Streaming was interrupted after 5 mins waiting on a tool execution approval."
+
+#. js-lingui-explicit-id
+#: connectors/src/connectors/slack/chat/stream_conversation_handler.ts
+msgid "Streaming was interrupted after 5 mins waiting on a file access authorization."
+msgstr "Streaming was interrupted after 5 mins waiting on a file access authorization."
+
+#. js-lingui-explicit-id
+#: connectors/src/connectors/slack/chat/stream_conversation_handler.ts
+msgid "Streaming was interrupted after 5 mins waiting on a tool authentication."
+msgstr "Streaming was interrupted after 5 mins waiting on a tool authentication."
+
+#. js-lingui-explicit-id
+#: connectors/src/connectors/slack/chat/stream_conversation_handler.ts
+msgid "Streaming was interrupted after 5 mins waiting on a response to a question."
+msgstr "Streaming was interrupted after 5 mins waiting on a response to a question."
+
+#. js-lingui-explicit-id
+#: connectors/src/connectors/slack/chat/stream_conversation_handler.ts
+msgid "Uday could not display the Slack controls for a tool execution approval."
+msgstr "Uday could not display the Slack controls for a tool execution approval."
+
+#. js-lingui-explicit-id
+#: connectors/src/connectors/slack/chat/stream_conversation_handler.ts
+msgid "Uday could not display the Slack controls for a file access authorization."
+msgstr "Uday could not display the Slack controls for a file access authorization."
+
+#. js-lingui-explicit-id
+#: connectors/src/connectors/slack/chat/stream_conversation_handler.ts
+msgid "Uday could not display the Slack controls for a tool authentication."
+msgstr "Uday could not display the Slack controls for a tool authentication."
+
+#. js-lingui-explicit-id
+#: connectors/src/connectors/slack/chat/stream_conversation_handler.ts
+msgid "Uday could not display the Slack controls for a response to a question."
+msgstr "Uday could not display the Slack controls for a response to a question."
+
+#. js-lingui-explicit-id
+#: connectors/src/connectors/slack/chat/stream_conversation_handler.ts
+msgid "Approve tool execution"
+msgstr "Approve tool execution"
+
+#. js-lingui-explicit-id
+#: connectors/src/connectors/slack/chat/stream_conversation_handler.ts
+msgid "Personal authentication required"
+msgstr "Personal authentication required"
+
+#. js-lingui-explicit-id
+#: connectors/src/connectors/slack/chat/stream_conversation_handler.ts
+msgid "Waiting for authentication…"
+msgstr "Waiting for authentication…"
+
+#. js-lingui-explicit-id
+#: connectors/src/connectors/slack/chat/stream_conversation_handler.ts
+msgid "File authorization required"
+msgstr "File authorization required"
+
+#. js-lingui-explicit-id
+#: connectors/src/connectors/slack/chat/stream_conversation_handler.ts
+msgid "Waiting for file authorization..."
+msgstr "Waiting for file authorization..."
+
+#. js-lingui-explicit-id
+#: connectors/src/connectors/slack/chat/stream_conversation_handler.ts
+msgid "Feedback and agent selection"
+msgstr "Feedback and agent selection"
+
+#. js-lingui-explicit-id
+#: connectors/src/connectors/slack/chat/stream_conversation_handler.ts
+msgid "Message generation was canceled."
+msgstr "Message generation was canceled."
+
+#. js-lingui-explicit-id
+#: connectors/src/connectors/slack/chat/stream_conversation_handler.ts
+msgid "Slack couldn't upload the generated files, so they aren't attached."
+msgstr "Slack couldn't upload the generated files, so they aren't attached."
+
+#. js-lingui-explicit-id
+#: connectors/src/connectors/slack/feedback_modal.ts
+msgid "Helpful"
+msgstr "Helpful"
+
+#. js-lingui-explicit-id
+#: connectors/src/connectors/slack/feedback_modal.ts
+msgid "Not helpful"
+msgstr "Not helpful"
+
+#. js-lingui-explicit-id
+#: connectors/src/connectors/slack/feedback_modal.ts
+msgid "Leave feedback"
+msgstr "Leave feedback"
+
+#. js-lingui-explicit-id
+#: connectors/src/connectors/slack/feedback_modal.ts
+msgid "Cancel"
+msgstr "Cancel"
+
+#. js-lingui-explicit-id
+#: connectors/src/connectors/slack/feedback_modal.ts
+msgid "Share whether this helped you get things done."
+msgstr "Share whether this helped you get things done."
+
+#. js-lingui-explicit-id
+#: connectors/src/connectors/slack/feedback_modal.ts
+msgid "Did this help you in your work?"
+msgstr "Did this help you in your work?"
+
+#. js-lingui-explicit-id
+#: connectors/src/connectors/slack/feedback_modal.ts
+msgid "Additional feedback"
+msgstr "Additional feedback"
+
+#. js-lingui-explicit-id
+#: connectors/src/connectors/slack/feedback_modal.ts
+msgid "Tell us more about your experience..."
+msgstr "Tell us more about your experience..."
+
+#. js-lingui-explicit-id
+#: connectors/src/connectors/slack/feedback_modal.ts
+msgid "By submitting feedback, you agree to share your conversation internally with the agent's editors."
+msgstr "By submitting feedback, you agree to share your conversation internally with the agent's editors."
+
+#. js-lingui-explicit-id
+#: connectors/src/connectors/slack/lib/continue_on_dust.ts
+msgid "Continue on Uday"
+msgstr "Continue on Uday"
+
+#. js-lingui-explicit-id
+#: connectors/src/connectors/slack/lib/format_agent_markdown_for_slack.ts
+msgid "*Task:* {label}"
+msgstr "*Task:* {label}"
+
+#. js-lingui-explicit-id
+#: connectors/src/connectors/slack/lib/format_agent_markdown_for_slack.ts
+msgid "Suggestion"
+msgstr "Suggestion"
+
+#. js-lingui-explicit-id
+#: connectors/src/connectors/slack/lib/format_agent_markdown_for_slack.ts
+msgid "Visualization"
+msgstr "Visualization"
+
+#. js-lingui-explicit-id
+#: connectors/src/connectors/slack/lib/workspace_limits.ts
+msgid "The Slack integration is accessible to members of your company's Uday workspace. Click 'Join My Workspace' to get started. For help, contact an administrator."
+msgstr "The Slack integration is accessible to members of your company's Uday workspace. Click 'Join My Workspace' to get started. For help, contact an administrator."
+
+#. js-lingui-explicit-id
+#: connectors/src/connectors/slack/lib/workspace_limits.ts
+msgid "Join My Workspace"
+msgstr "Join My Workspace"
+
+#. js-lingui-explicit-id
+#: connectors/src/connectors/slack/lib/workspace_limits.ts
+msgid "It looks like you're not a member of your company's Uday workspace yet. Please reach out to an administrator to join and start using Uday on Slack."
+msgstr "It looks like you're not a member of your company's Uday workspace yet. Please reach out to an administrator to join and start using Uday on Slack."
+
+#. js-lingui-explicit-id
+#: connectors/src/connectors/slack/lib/workspace_limits.ts
+msgid "The Slack workflow \"{botName}\" is not allowed to call Uday agents yet. A Uday admin can allow it from the Automations page in Uday."
+msgstr "The Slack workflow \"{botName}\" is not allowed to call Uday agents yet. A Uday admin can allow it from the Automations page in Uday."
+
+#. js-lingui-explicit-id
+#: connectors/src/connectors/slack/lib/workspace_limits.ts
+msgid "Uday could not identify the bot or workflow that posted this message, so it cannot call Uday agents. Contact ashish@prossimatech.com if this is a Slack workflow."
+msgstr "Uday could not identify the bot or workflow that posted this message, so it cannot call Uday agents. Contact ashish@prossimatech.com if this is a Slack workflow."
+
+#. js-lingui-explicit-id
+#: connectors/src/connectors/slack/temporal/webhook_activities.ts
+msgid "You can now talk to Uday in this channel. ⚠️ If private channel synchronization has been allowed on your Uday workspace, admins will now be able to synchronize data from this channel."
+msgstr "You can now talk to Uday in this channel. ⚠️ If private channel synchronization has been allowed on your Uday workspace, admins will now be able to synchronize data from this channel."

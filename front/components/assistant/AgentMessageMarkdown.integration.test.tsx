@@ -1,15 +1,64 @@
+import { ConversationSidePanelContext } from "@app/components/assistant/conversation/ConversationSidePanelContext";
 import { FilePreviewProvider } from "@app/components/assistant/conversation/FilePreviewContext";
 import { getFilePreviewMarkdownDirective } from "@app/lib/markdown/file_preview";
 import { LightWorkspaceFactory } from "@app/tests/utils/LightWorkspaceFactory";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { AgentMessageMarkdown } from "./AgentMessageMarkdown";
+
+interface LinkWrapperMockProps {
+  children: React.ReactNode;
+}
+
+// The agent mention dropdown needs a router, and `@app/lib/platform` has no implementation
+// outside a host app.
+vi.mock("@app/lib/platform", () => ({
+  useAppRouter: () => ({ push: vi.fn() }),
+  LinkWrapper: ({ children }: LinkWrapperMockProps) => children,
+}));
+
+// Agent mentions read the current user to highlight self-mentions.
+vi.mock("@app/lib/auth/AuthContext", () => ({
+  useAuth: () => ({ user: { sId: "user_1", fullName: "Test User" } }),
+}));
 
 const mockOwner = LightWorkspaceFactory.build({
   sId: "test-workspace",
   role: "user",
 });
+
+function renderWithPreviewProviders(children: React.ReactNode) {
+  const openPanel = vi.fn();
+  const togglePanel = vi.fn();
+  return {
+    openPanel,
+    togglePanel,
+    ...render(
+      <ConversationSidePanelContext.Provider
+        value={{
+          currentPanel: undefined,
+          hasConversation: true,
+          isPanelClosing: false,
+          openPanel,
+          togglePanel,
+          closePanel: vi.fn(),
+          removeFromPanelHistory: vi.fn(),
+          onPanelClosed: vi.fn(),
+          setPanelRef: vi.fn(),
+          panelRef: { current: null },
+          layoutBeforeFullScreenRef: { current: null },
+          setVirtuosoMsg: vi.fn(),
+          virtuosoMsg: null,
+          data: undefined,
+          wasAutoOpenDismissedForFileId: () => false,
+        }}
+      >
+        <FilePreviewProvider owner={mockOwner}>{children}</FilePreviewProvider>
+      </ConversationSidePanelContext.Provider>
+    ),
+  };
+}
 
 describe("AgentMessageMarkdown - Integration Tests", () => {
   describe("Basic Markdown Rendering", () => {
@@ -112,15 +161,13 @@ describe("AgentMessageMarkdown - Integration Tests", () => {
     });
 
     it("renders scoped file preview directives as previewable files", async () => {
-      const { container } = render(
-        <FilePreviewProvider owner={mockOwner}>
-          <AgentMessageMarkdown
-            owner={mockOwner}
-            content={
-              'Open :preview_file{path="conversation-c1/booklet.pdf" title="booklet.pdf" contentType="application/pdf"} for the details.'
-            }
-          />
-        </FilePreviewProvider>
+      const { container, openPanel } = renderWithPreviewProviders(
+        <AgentMessageMarkdown
+          owner={mockOwner}
+          content={
+            'Open :preview_file{path="conversation-c1/booklet.pdf" title="booklet.pdf" contentType="application/pdf"} for the details.'
+          }
+        />
       );
 
       const fileLink = screen.getByRole("button", { name: "booklet.pdf" });
@@ -131,10 +178,16 @@ describe("AgentMessageMarkdown - Integration Tests", () => {
 
       fireEvent.click(fileLink);
 
-      expect(await screen.findByRole("dialog")).toBeInTheDocument();
-      expect(
-        screen.getByRole("button", { name: "Download" })
-      ).toBeInTheDocument();
+      await waitFor(() => {
+        expect(openPanel).toHaveBeenCalledWith(
+          {
+            type: "file_preview",
+            kind: "path",
+            filePath: "conversation-c1/booklet.pdf",
+          },
+          { keepCurrent: false }
+        );
+      });
     });
 
     it("hides incomplete text directives while content is streaming", async () => {
@@ -161,7 +214,7 @@ describe("AgentMessageMarkdown - Integration Tests", () => {
         title,
       });
 
-      const { container } = render(
+      const { container } = renderWithPreviewProviders(
         <AgentMessageMarkdown
           owner={mockOwner}
           content={`Download\n${directive}`}
@@ -170,6 +223,39 @@ describe("AgentMessageMarkdown - Integration Tests", () => {
 
       expect(container.textContent).toContain(title);
       expect(container.querySelector("a[href*='download=1']")).toBeNull();
+    });
+
+    it("renders build_skill directives as chips opening the skill side panel", async () => {
+      const { container, togglePanel } = renderWithPreviewProviders(
+        <AgentMessageMarkdown
+          owner={mockOwner}
+          content="I updated :build_skill[Meeting Recap]{sId=skill_123} for you."
+        />
+      );
+
+      expect(container.textContent).toContain("Meeting Recap");
+      expect(container.textContent).not.toContain(":build_skill[");
+
+      fireEvent.click(screen.getByText("Meeting Recap"));
+
+      await waitFor(() => {
+        expect(togglePanel).toHaveBeenCalledWith({
+          type: "skill",
+          skillId: "skill_123",
+        });
+      });
+    });
+
+    it("renders build_agent directives as agent mentions", () => {
+      const { container } = renderWithPreviewProviders(
+        <AgentMessageMarkdown
+          owner={mockOwner}
+          content="I renamed :build_agent[Scribe]{sId=agent_123} for you."
+        />
+      );
+
+      expect(container.textContent).toContain("@Scribe");
+      expect(container.textContent).not.toContain(":build_agent[");
     });
 
     it("renders blockquotes", () => {

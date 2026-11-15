@@ -1,6 +1,14 @@
-import { BLOCK_ID_ATTRIBUTE } from "@app/components/editor/extensions/instructions/BlockIdExtension";
 import { INSTRUCTIONS_ROOT_NODE_NAME } from "@app/components/editor/extensions/instructions/InstructionsRootExtension";
-import { INSTRUCTIONS_ROOT_TARGET_BLOCK_ID } from "@app/types/suggestions/agent_suggestion";
+import {
+  findBlockByBlockId,
+  parseHTMLToBlocks,
+  replaceBlock,
+} from "@app/lib/editor/instruction_blocks";
+import {
+  SKILL_TAG_NAME,
+  UNAVAILABLE_SKILL_LABEL,
+  UNAVAILABLE_SKILL_TAG_NAME,
+} from "@app/lib/skills/format";
 import { Extension } from "@tiptap/core";
 import type { Node as PMNode, Schema, Slice } from "@tiptap/pm/model";
 import {
@@ -53,7 +61,59 @@ const CLASSES = {
   addDimmed:
     "suggestion-addition rounded bg-highlight-50 text-muted-foreground cursor-default",
   blockHighlightDimmed: "suggestion-highlight rounded bg-muted cursor-default",
+  hidden: "hidden",
+  unchangedSeparator:
+    "suggestion-separator my-2 h-px w-full shrink-0 bg-separator",
 };
+
+// Shared so plain-text field diffs look the same as instruction diffs.
+export const SUGGESTION_DIFF_CLASSES = {
+  add: CLASSES.add,
+  remove: CLASSES.remove,
+};
+
+// Addition widgets are built by serializing the new nodes through `toDOM`
+// (renderHTML), not through their React node views. <tool> and <knowledge> carry
+// their own chip markup in renderHTML, so they show up in a diff for free;
+// <skill> serializes as an EMPTY paired tag and would render as an invisible gap.
+//
+// SkillNode cannot take the same route: its renderHTML output also feeds the
+// persisted instructionsHtml, and SKILL_REFERENCE_TAG_REGEX only matches a tag
+// that closes immediately, so a chip child would make the rename and
+// availability rewrites in `SkillResource.replaceSkillReferenceTags` silently
+// skip stored references. (Tools avoid that because TOOL_ELEMENT_REGEX tolerates
+// children.) So we label the reference here, where the markup is throwaway.
+const SKILL_CHIP_CLASS =
+  "inline-flex items-center gap-0.5 border border-current/40 rounded px-0.5 text-xs leading-tight";
+const SKILL_LABEL_PREFIX = "Skill";
+
+export function labelSkillReferences(container: HTMLElement): void {
+  const references = container.querySelectorAll(
+    `${SKILL_TAG_NAME}, ${UNAVAILABLE_SKILL_TAG_NAME}`
+  );
+
+  for (const reference of references) {
+    // SkillNode's renderHTML emits an empty text child to force the paired tag
+    // form, so emptiness is "renders nothing", not "has no child nodes".
+    if (reference.textContent) {
+      continue;
+    }
+
+    const isUnavailable =
+      reference.tagName.toLowerCase() === UNAVAILABLE_SKILL_TAG_NAME;
+    const name = reference.getAttribute("name");
+    if (!isUnavailable && !name) {
+      continue;
+    }
+
+    const chip = document.createElement("span");
+    chip.className = SKILL_CHIP_CLASS;
+    chip.textContent = isUnavailable
+      ? UNAVAILABLE_SKILL_LABEL
+      : `${SKILL_LABEL_PREFIX} ${name}`;
+    reference.appendChild(chip);
+  }
+}
 
 export function diffBlockContent(
   oldNode: PMNode,
@@ -116,62 +176,6 @@ export function diffBlockContent(
   }));
 }
 
-function parseHTMLToBlocks(
-  html: string,
-  schema: Schema,
-  targetBlockId: string
-): PMNode[] {
-  const domParser = PMDOMParser.fromSchema(schema);
-  const tempDiv = document.createElement("div");
-  tempDiv.innerHTML = html;
-
-  const parsed = domParser.parse(tempDiv);
-
-  // The agent builder schema enforces doc > instructionsRoot > blocks.
-  // When we parse HTML like "<p>text</p>", the parser returns:
-  // doc > instructionsRoot > paragraph
-  // For root targets, return the instructionsRoot directly so all child blocks
-  // are preserved. For single-block targets, return all children of the
-  // instructionsRoot — this supports multi-block replacements where one block
-  // is replaced by several (e.g., "<p>A</p><p>B</p>").
-  const first = parsed.firstChild;
-  if (
-    first?.type.name === INSTRUCTIONS_ROOT_NODE_NAME &&
-    targetBlockId === INSTRUCTIONS_ROOT_TARGET_BLOCK_ID
-  ) {
-    return [first];
-  }
-
-  const container =
-    first?.type.name === INSTRUCTIONS_ROOT_NODE_NAME ? first : parsed;
-  const children: PMNode[] = [];
-  container.content.forEach((child) => children.push(child));
-  return children;
-}
-
-function findBlockByBlockId(
-  doc: PMNode,
-  targetBlockId: string
-): { node: PMNode; pos: number } | null {
-  let result: { node: PMNode; pos: number } | null = null;
-
-  doc.descendants((node, pos) => {
-    if (result) {
-      return false;
-    }
-
-    if (node.attrs[BLOCK_ID_ATTRIBUTE] === targetBlockId) {
-      result = { node, pos };
-
-      return false;
-    }
-
-    return true;
-  });
-
-  return result;
-}
-
 // Returns the content to render in an addition widget for an inserted slice.
 // Diff ranges include nested block boundaries, so a slice can wrap an
 // inline-level change in its containing block(s). When the change stays within
@@ -209,10 +213,10 @@ function inlineContentForInsertion(slice: Slice): Fragment {
 }
 
 // Create inline diff decorations for a single block (deletion + addition widgets).
+// An empty result means the block has no change.
 function buildBlockDecorations({
   applyBlockHighlight,
   blockPos,
-  decorations,
   isHighlighted,
   newNode,
   oldNode,
@@ -221,13 +225,13 @@ function buildBlockDecorations({
 }: {
   applyBlockHighlight: boolean;
   blockPos: number;
-  decorations: Decoration[];
   isHighlighted: boolean;
   newNode: PMNode;
   oldNode: PMNode;
   schema: Schema;
   suggestionId: string;
-}): void {
+}): Decoration[] {
+  const decorations: Decoration[] = [];
   const changes = diffBlockContent(oldNode, newNode, schema);
   const contentStart = blockPos + 1;
 
@@ -287,6 +291,8 @@ function buildBlockDecorations({
               serializer.serializeFragment(insertedContent, {}, span);
             }
 
+            labelSkillReferences(span);
+
             // Apply styling to all child elements to ensure visibility in nested structures (e.g., list items)
             const className = isHighlighted ? CLASSES.add : CLASSES.addDimmed;
             span.querySelectorAll("*").forEach((el) => {
@@ -304,51 +310,54 @@ function buildBlockDecorations({
       );
     }
   }
+
+  return decorations;
 }
 
-function addBlockAdditionWidget(
+function buildBlockAdditionWidget(
   pos: number,
   newChild: PMNode,
   isHighlighted: boolean,
-  decorations: Decoration[],
   schema: Schema,
   suggestionId: string
-): void {
+): Decoration {
   const className = isHighlighted ? CLASSES.add : CLASSES.addDimmed;
-  decorations.push(
-    Decoration.widget(
-      pos,
-      () => {
-        const div = document.createElement("div");
-        div.className = className;
-        div.setAttribute(SUGGESTION_ID_ATTRIBUTE, suggestionId);
-        div.contentEditable = "false";
-        div.style.width = "fit-content";
+  return Decoration.widget(
+    pos,
+    () => {
+      const div = document.createElement("div");
+      div.className = className;
+      div.setAttribute(SUGGESTION_ID_ATTRIBUTE, suggestionId);
+      div.contentEditable = "false";
+      div.style.width = "fit-content";
 
-        const serializer = DOMSerializer.fromSchema(schema);
-        serializer.serializeFragment(Fragment.from(newChild), {}, div);
+      const serializer = DOMSerializer.fromSchema(schema);
+      serializer.serializeFragment(Fragment.from(newChild), {}, div);
 
-        div.querySelectorAll("*").forEach((el) => {
-          if (el instanceof HTMLElement) {
-            el.className = el.className
-              ? `${el.className} ${className}`
-              : className;
-          }
-        });
+      labelSkillReferences(div);
 
-        return div;
-      },
-      { side: -1 }
-    )
+      div.querySelectorAll("*").forEach((el) => {
+        if (el instanceof HTMLElement) {
+          el.className = el.className
+            ? `${el.className} ${className}`
+            : className;
+        }
+      });
+
+      return div;
+    },
+    { side: -1 }
   );
 }
 
 // Create per-child-block decorations for root-level targets. Matches old and
 // new children by position and diffs each pair for word-level inline diffs.
 // Extra new blocks are shown as full additions, extra old blocks as deletions.
+// When hiding unchanged blocks, a separator marks each hidden run that sits
+// between two changes.
 function buildRootDecorations({
   applyBlockHighlight,
-  decorations,
+  hideUnchangedBlocks,
   isHighlighted,
   newRoot,
   oldRoot,
@@ -357,14 +366,15 @@ function buildRootDecorations({
   suggestionId,
 }: {
   applyBlockHighlight: boolean;
-  decorations: Decoration[];
+  hideUnchangedBlocks: boolean;
   isHighlighted: boolean;
   newRoot: PMNode;
   oldRoot: PMNode;
   rootPos: number;
   schema: Schema;
   suggestionId: string;
-}): void {
+}): Decoration[] {
+  const decorations: Decoration[] = [];
   const oldChildren: PMNode[] = [];
   const newChildren: PMNode[] = [];
   oldRoot.content.forEach((child) => oldChildren.push(child));
@@ -382,6 +392,8 @@ function buildRootDecorations({
 
   const maxLen = Math.max(oldChildren.length, newChildren.length);
   let oldOffset = 0;
+  let hasSeenChange = false;
+  let hiddenRunStart: number | null = null;
 
   for (let i = 0; i < maxLen; i++) {
     const oldChild = oldChildren[i];
@@ -391,7 +403,7 @@ function buildRootDecorations({
 
     if (oldChild && newChild) {
       if (oldChild.content.size > 0) {
-        buildBlockDecorations({
+        const blockDecorations = buildBlockDecorations({
           applyBlockHighlight: false, // Root handles the highlight as a single decoration.
           blockPos: childPos,
           newNode: newChild,
@@ -399,19 +411,32 @@ function buildRootDecorations({
           schema,
           suggestionId,
           isHighlighted,
-          decorations,
         });
+        decorations.push(...blockDecorations);
+        if (blockDecorations.length === 0) {
+          if (hideUnchangedBlocks) {
+            decorations.push(
+              Decoration.node(childPos, childPos + oldChild.nodeSize, {
+                class: CLASSES.hidden,
+              })
+            );
+            hiddenRunStart ??= childPos;
+          }
+          oldOffset += oldChild.nodeSize;
+          continue;
+        }
       } else {
         // Old block is empty (e.g. the default placeholder paragraph in a new editor).
         // Skip pairing — pairing would place the addition widget *after* the empty block,
         // causing a blank line before the first heading/paragraph in the card.
-        addBlockAdditionWidget(
-          childPos,
-          newChild,
-          isHighlighted,
-          decorations,
-          schema,
-          suggestionId
+        decorations.push(
+          buildBlockAdditionWidget(
+            childPos,
+            newChild,
+            isHighlighted,
+            schema,
+            suggestionId
+          )
         );
       }
       oldOffset += oldChild.nodeSize;
@@ -433,23 +458,49 @@ function buildRootDecorations({
       oldOffset += oldChild.nodeSize;
     } else if (newChild) {
       // Block was added: insert as a widget after the last old child.
-      addBlockAdditionWidget(
-        childPos,
-        newChild,
-        isHighlighted,
-        decorations,
-        schema,
-        suggestionId
+      decorations.push(
+        buildBlockAdditionWidget(
+          childPos,
+          newChild,
+          isHighlighted,
+          schema,
+          suggestionId
+        )
       );
     }
+
+    if (hiddenRunStart !== null && hasSeenChange) {
+      decorations.push(
+        Decoration.widget(
+          hiddenRunStart,
+          () => {
+            const separator = document.createElement("div");
+            separator.className = CLASSES.unchangedSeparator;
+            separator.contentEditable = "false";
+            return separator;
+          },
+          { side: -1 }
+        )
+      );
+    }
+    hiddenRunStart = null;
+    hasSeenChange = true;
   }
+
+  return decorations;
+}
+
+interface SuggestionDisplayOptions {
+  // Hides unchanged blocks of a root-level target, to show only its edits.
+  hideUnchangedBlocks: boolean;
+  showBlockHighlight: boolean;
 }
 
 function buildDecorations(
   state: EditorState,
   suggestions: Map<string, StoredSuggestion>,
   highlightedId: string | null,
-  showBlockHighlight: boolean
+  { hideUnchangedBlocks, showBlockHighlight }: SuggestionDisplayOptions
 ): DecorationSet {
   if (suggestions.size === 0) {
     return DecorationSet.empty;
@@ -474,11 +525,10 @@ function buildDecorations(
 
       const { node: blockNode, pos: blockPos } = found;
 
-      const newNodes = parseHTMLToBlocks(
-        op.newContent,
-        schema,
-        op.targetBlockId
-      );
+      const newNodes = parseHTMLToBlocks(op.newContent, op.targetBlockId, {
+        document,
+        domParser: PMDOMParser.fromSchema(schema),
+      });
       if (newNodes.length === 0) {
         continue;
       }
@@ -490,38 +540,42 @@ function buildDecorations(
         blockNode.type.name === INSTRUCTIONS_ROOT_NODE_NAME &&
         newNodes[0].type.name === INSTRUCTIONS_ROOT_NODE_NAME
       ) {
-        buildRootDecorations({
-          applyBlockHighlight,
-          oldRoot: blockNode,
-          newRoot: newNodes[0],
-          rootPos: blockPos,
-          schema,
-          suggestionId,
-          isHighlighted,
-          decorations,
-        });
+        decorations.push(
+          ...buildRootDecorations({
+            applyBlockHighlight,
+            hideUnchangedBlocks,
+            oldRoot: blockNode,
+            newRoot: newNodes[0],
+            rootPos: blockPos,
+            schema,
+            suggestionId,
+            isHighlighted,
+          })
+        );
       } else {
-        buildBlockDecorations({
-          applyBlockHighlight,
-          oldNode: blockNode,
-          newNode: newNodes[0],
-          blockPos,
-          schema,
-          suggestionId,
-          isHighlighted,
-          decorations,
-        });
+        decorations.push(
+          ...buildBlockDecorations({
+            applyBlockHighlight,
+            oldNode: blockNode,
+            newNode: newNodes[0],
+            blockPos,
+            schema,
+            suggestionId,
+            isHighlighted,
+          })
+        );
 
         // Extra new blocks shown as full addition widgets after the old block.
         const afterBlockPos = blockPos + blockNode.nodeSize;
         for (let i = 1; i < newNodes.length; i++) {
-          addBlockAdditionWidget(
-            afterBlockPos,
-            newNodes[i],
-            isHighlighted,
-            decorations,
-            schema,
-            suggestionId
+          decorations.push(
+            buildBlockAdditionWidget(
+              afterBlockPos,
+              newNodes[i],
+              isHighlighted,
+              schema,
+              suggestionId
+            )
           );
         }
       }
@@ -549,7 +603,7 @@ function stepModifiesRange(
 
 function createPlugin(
   getHighlightedId: () => string | null,
-  showBlockHighlight: boolean
+  displayOptions: SuggestionDisplayOptions
 ) {
   return new Plugin<PluginState>({
     key: pluginKey,
@@ -602,7 +656,7 @@ function createPlugin(
               newState,
               suggestions,
               effectiveHighlightedId,
-              showBlockHighlight
+              displayOptions
             ),
           };
         }
@@ -665,7 +719,7 @@ function createPlugin(
   });
 }
 
-export interface ApplySuggestionOptions {
+interface ApplySuggestionOptions {
   id: string;
   targetBlockId: string;
   // HTML content for the block (e.g., '<p>New text with <strong>bold</strong></p>').
@@ -722,68 +776,15 @@ export function getSuggestionPosition(
   return found ? found.pos + 1 : null;
 }
 
-export function getSuggestionEndPosition(
-  editor: { state: EditorState },
-  suggestionId: string
-): number | null {
-  const state = pluginKey.getState(editor.state);
-  if (!state) {
-    return null;
-  }
-
-  const suggestion = state.suggestions.get(suggestionId);
-  if (!suggestion || suggestion.operations.length === 0) {
-    return null;
-  }
-
-  const [op] = suggestion.operations;
-  const found = findBlockByBlockId(editor.state.doc, op.targetBlockId);
-  if (!found) {
-    return null;
-  }
-
-  return found.pos + found.node.nodeSize - 1;
-}
-
-export function getSuggestionBlockRect(
-  editor: { view: { dom: HTMLElement } } & { state: EditorState },
-  suggestionId: string
-): { top: number; bottom: number } | null {
-  const state = pluginKey.getState(editor.state);
-  if (!state) {
-    return null;
-  }
-
-  const suggestion = state.suggestions.get(suggestionId);
-  if (!suggestion || suggestion.operations.length === 0) {
-    return null;
-  }
-
-  let top = Infinity;
-  let bottom = -Infinity;
-
-  for (const op of suggestion.operations) {
-    const el = editor.view.dom.querySelector<HTMLElement>(
-      `[data-block-id="${op.targetBlockId}"]`
-    );
-    if (!el) {
-      continue;
-    }
-    const rect = el.getBoundingClientRect();
-    top = Math.min(top, rect.top);
-    bottom = Math.max(bottom, rect.bottom);
-  }
-
-  return top <= bottom ? { top, bottom } : null;
-}
-
 export const InstructionSuggestionExtension = Extension.create<{
+  hideUnchangedBlocks: boolean;
   showBlockHighlight: boolean;
 }>({
   name: "instructionSuggestion",
 
   addOptions() {
     return {
+      hideUnchangedBlocks: false,
       showBlockHighlight: true,
     };
   },
@@ -796,10 +797,7 @@ export const InstructionSuggestionExtension = Extension.create<{
 
   addProseMirrorPlugins() {
     return [
-      createPlugin(
-        () => this.storage.highlightedSuggestionId,
-        this.options.showBlockHighlight
-      ),
+      createPlugin(() => this.storage.highlightedSuggestionId, this.options),
     ];
   },
 
@@ -844,39 +842,16 @@ export const InstructionSuggestionExtension = Extension.create<{
                 continue;
               }
 
-              const { node: blockNode, pos: blockPos } = found;
               const newNodes = parseHTMLToBlocks(
                 op.newContent,
-                schema,
-                op.targetBlockId
+                op.targetBlockId,
+                { document, domParser: PMDOMParser.fromSchema(schema) }
               );
               if (newNodes.length === 0) {
                 continue;
               }
 
-              if (newNodes.length === 1) {
-                const newNode = newNodes[0];
-                if (blockNode.type === newNode.type) {
-                  // Same type: replace inner content.
-                  const from = blockPos + 1;
-                  const to = blockPos + blockNode.nodeSize - 1;
-                  tr.replaceWith(from, to, newNode.content);
-                } else {
-                  // Cross-type: replace the entire block node.
-                  tr.replaceWith(
-                    blockPos,
-                    blockPos + blockNode.nodeSize,
-                    newNode
-                  );
-                }
-              } else {
-                // Multi-block: replace the old block with all new blocks.
-                tr.replaceWith(
-                  blockPos,
-                  blockPos + blockNode.nodeSize,
-                  newNodes
-                );
-              }
+              replaceBlock(tr, found, newNodes);
             }
 
             tr.setMeta(pluginKey, { type: "remove", id: suggestionId });

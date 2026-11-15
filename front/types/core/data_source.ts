@@ -20,6 +20,8 @@ export type CoreAPIDataSourceConfig = {
   qdrant_config: {
     cluster: QdrantCluster;
     shadow_write_cluster: QdrantCluster | null;
+    // Assigned by core at creation, absent on data sources created before.
+    shard_keys?: Partial<Record<QdrantCluster, string>>;
   } | null;
 };
 
@@ -41,7 +43,6 @@ export function sectionFullText(
   section: CoreAPIDataSourceDocumentSection
 ): string {
   return (
-    // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
     `${section.prefix || ""}${section.content || ""}` +
     section.sections.map(sectionFullText).join("")
   );

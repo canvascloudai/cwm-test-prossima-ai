@@ -6,9 +6,8 @@ import {
 import { classNames } from "@app/lib/utils";
 import type { BillingPeriod, PlanType } from "@app/types/plan";
 import type { WorkspaceType } from "@app/types/user";
+import { useLingui } from "@lingui/react/macro";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@uday-tt/sparkle";
-// biome-ignore lint/correctness/noUnusedImports: ignored using `--suppress`
-import React from "react";
 
 export function ProPlansTable({
   owner,
@@ -25,6 +24,7 @@ export function ProPlansTable({
   display: PriceTableDisplay;
   setBillingPeriod: (billingPeriod: BillingPeriod) => void;
 }) {
+  const { t } = useLingui();
   const isBusiness = owner.metadata?.isBusiness ?? false;
 
   if (isBusiness) {
@@ -43,11 +43,11 @@ export function ProPlansTable({
     <div className={classNames("w-full sm:px-0", className)}>
       <Tabs
         defaultValue="monthly"
-        onValueChange={(t) => setBillingPeriod(t as BillingPeriod)}
+        onValueChange={(value) => setBillingPeriod(value as BillingPeriod)}
       >
         <TabsList>
-          <TabsTrigger value="monthly" label="Monthly Billing" />
-          <TabsTrigger value="yearly" label="Yearly Billing" />
+          <TabsTrigger value="monthly" label={t`Monthly billing`} />
+          <TabsTrigger value="yearly" label={t`Yearly billing`} />
         </TabsList>
         <div className="mt-8">
           <TabsContent value="monthly">

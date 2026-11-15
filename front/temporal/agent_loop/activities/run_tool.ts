@@ -9,7 +9,7 @@ import {
 import { runToolWithStreaming } from "@app/lib/api/mcp/run_tool";
 import type { AuthenticatorType } from "@app/lib/auth";
 import { Authenticator } from "@app/lib/auth";
-import { notifyManualActionRequired } from "@app/lib/notifications/workflows/manual-action-required";
+import { notifyManualActionRequired } from "@app/lib/notifications/triggers/manual-action-required";
 import { AgentMCPActionResource } from "@app/lib/resources/agent_mcp_action_resource";
 import { AgentStepContentResource } from "@app/lib/resources/agent_step_content_resource";
 import { ConversationResource } from "@app/lib/resources/conversation_resource";
@@ -19,13 +19,15 @@ import logger from "@app/logger/logger";
 import { updateResourceAndPublishEvent } from "@app/temporal/agent_loop/activities/common";
 import { TOOL_SETUP_HEARTBEAT_INTERVAL_MS } from "@app/temporal/agent_loop/config";
 import type { ToolExecutionResult } from "@app/temporal/agent_loop/lib/deferred_events";
+import { annotateInFlightActivity } from "@app/temporal/agent_loop/lib/event_loop_stall_watchdog";
 import { sliceConversationForAgentMessage } from "@app/temporal/agent_loop/lib/loop_utils";
+import { claimToolActivityStart } from "@app/temporal/agent_loop/lib/tool_activity_start_marker";
 import type {
   AgentLoopArgsWithTiming,
   AgentLoopExecutionData,
 } from "@app/types/assistant/agent_run";
 import {
-  getAgentLoopDataWithAuth,
+  getFullAgentLoopDataWithAuth,
   isAgentLoopDataSoftDeleteError,
 } from "@app/types/assistant/agent_run";
 import type { ModelId } from "@app/types/shared/model_id";
@@ -89,6 +91,12 @@ function extractDataSourceIds(
   return result;
 }
 
+/**
+ * @cc [owner:tdraier,label:error-handling;concurrency] claim-start-before-work
+ * `runToolActivity` MUST obtain `claimToolActivityStart` for its Temporal activity execution before
+ * any work other than heartbeating, and MUST NOT execute the tool when the claim is refused or
+ * throws.
+ */
 export async function runToolActivity(
   authType: AuthenticatorType,
   {
@@ -108,11 +116,40 @@ export async function runToolActivity(
   // kills the whole run: heartbeat immediately and periodically until setup completes.
   heartbeat();
 
+  const { activityId, workflowExecution } = Context.current().info;
+  const startClaimed = await claimToolActivityStart({
+    workflowId: workflowExecution.workflowId,
+    runId: workflowExecution.runId,
+    activityId,
+  });
+  if (!startClaimed) {
+    throw new Error(
+      "Tool activity was already declared never started by its workflow"
+    );
+  }
+
   const deferredEvents: ToolExecutionResult["deferredEvents"] = [];
+
+  const setupStartMs = performance.now();
+  const pendingSetupSteps = new Set<string>();
+  const trackSetupStep = async <T>(
+    name: string,
+    promise: Promise<T>
+  ): Promise<T> => {
+    pendingSetupSteps.add(name);
+    try {
+      return await promise;
+    } finally {
+      pendingSetupSteps.delete(name);
+    }
+  };
 
   const { auth, runAgentDataRes, action } = await withPeriodicHeartbeat(
     async () => {
-      const auth = await Authenticator.fromJsonWithRefrehedGroups(authType);
+      const auth = await trackSetupStep(
+        "authenticator",
+        Authenticator.fromJsonWithRefrehedGroups(authType)
+      );
 
       const [runAgentDataRes, action] = await startActiveObservation(
         "get-agent-loop-data",
@@ -120,15 +157,21 @@ export async function runToolActivity(
           Promise.all([
             // Cache conversation fetches to reduce DB load when multiple tool activities run in parallel
             // during the same step. Each tool would otherwise fetch the same conversation independently.
-            getAgentLoopDataWithAuth(auth, {
-              ...runAgentArgs,
-              caching: {
-                useCachedGetConversation: true,
-                unicitySuffix: `${runAgentArgs.agentMessageId}:${runAgentArgs.agentMessageVersion}:${step}`,
-                ttlMs: CONVERSATION_CACHE_TTL_MS,
-              },
-            }),
-            AgentMCPActionResource.fetchByModelIdWithAuth(auth, actionId),
+            trackSetupStep(
+              "agent_loop_data",
+              getFullAgentLoopDataWithAuth(auth, {
+                ...runAgentArgs,
+                caching: {
+                  useCachedGetConversation: true,
+                  unicitySuffix: `${runAgentArgs.agentMessageId}:${runAgentArgs.agentMessageVersion}:${step}`,
+                  ttlMs: CONVERSATION_CACHE_TTL_MS,
+                },
+              })
+            ),
+            trackSetupStep(
+              "action",
+              AgentMCPActionResource.fetchByModelIdWithAuth(auth, actionId)
+            ),
           ])
       );
 
@@ -145,6 +188,8 @@ export async function runToolActivity(
             agentMessageId: runAgentArgs.agentMessageId,
             step,
             workspaceId: authType.workspaceId,
+            pendingSetupSteps: Array.from(pendingSetupSteps),
+            setupElapsedMs: Math.round(performance.now() - setupStartMs),
           },
           "MCP tool setup heartbeat"
         );
@@ -168,6 +213,29 @@ export async function runToolActivity(
 
   // Heartbeating here as retrieving the agent loop data takes some time.
   heartbeat();
+
+  // Identify the tool as early as possible: activities that die past this point (worker killed,
+  // stall in the pre-execution phases) leave no tool-level log otherwise, making heartbeat
+  // timeout failures unattributable to a tool.
+  logger.info(
+    {
+      actionId,
+      attempt: Context.current().info.attempt,
+      conversationId: runAgentArgs.conversationId,
+      agentMessageId: runAgentArgs.agentMessageId,
+      step,
+      workspaceId: authType.workspaceId,
+      toolName: action.toolConfiguration.name,
+      mcpServerName: action.toolConfiguration.mcpServerName,
+    },
+    "Tool activity starting execution"
+  );
+  annotateInFlightActivity(Context.current().info, {
+    actionId,
+    workspaceId: authType.workspaceId,
+    toolName: action.toolConfiguration.name,
+    mcpServerName: action.toolConfiguration.mcpServerName,
+  });
 
   const {
     agentConfiguration,
@@ -471,9 +539,10 @@ async function executeToolStreaming(
             id: agentConfiguration.sId,
             name: agentConfiguration.name,
           },
+          // The agent is the actor, so it is deliberately not repeated as a
+          // target: frame function tool calls share this action and have no agent.
           targets: [
             buildAuditLogTarget("workspace", conversation.owner),
-            buildAuditLogTarget("agent", agentConfiguration),
             buildAuditLogTarget("tool", {
               sId: action.toolConfiguration.name,
               name: action.toolConfiguration.originalName,
@@ -490,6 +559,7 @@ async function executeToolStreaming(
             mcp_server_name: action.toolConfiguration.mcpServerName,
             conversation_id: conversation.sId,
             agent_message_id: agentMessage.sId,
+            action_id: action.sId,
             ...(conversation.triggerId
               ? { trigger_id: conversation.triggerId }
               : {}),

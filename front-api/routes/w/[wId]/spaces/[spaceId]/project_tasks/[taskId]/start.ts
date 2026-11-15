@@ -22,7 +22,7 @@ const app = workspaceApp();
 app.post(
   "/",
   validate("param", ParamsSchema),
-  withSpace({ requireCanRead: true }),
+  withSpace({ requireCanWrite: true }),
   validate("json", PostStartPodTaskBodySchema),
   async (ctx) => {
     const auth = ctx.get("auth");
@@ -33,7 +33,7 @@ app.post(
       return apiError(ctx, {
         status_code: 400,
         api_error: {
-          type: "invalid_request_error",
+          type: "project_space_required",
           message: "Tasks are only available for project spaces.",
         },
       });

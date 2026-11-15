@@ -3,26 +3,19 @@ import { useFileDrop } from "@app/components/assistant/conversation/FileUploader
 import { useGenerationContext } from "@app/components/assistant/conversation/GenerationContextProvider";
 import { InputBarAttachments } from "@app/components/assistant/conversation/input_bar/InputBarAttachments";
 import type { InputBarContainerProps } from "@app/components/assistant/conversation/input_bar/InputBarContainer";
-import InputBarContainer, {
-  INPUT_BAR_ACTIONS,
-} from "@app/components/assistant/conversation/input_bar/InputBarContainer";
+import InputBarContainer from "@app/components/assistant/conversation/input_bar/InputBarContainer";
 import { InputBarContext } from "@app/components/assistant/conversation/input_bar/InputBarContext";
 import { InputBarUsageBanner } from "@app/components/assistant/conversation/input_bar/InputBarUsageBanner";
+import { INPUT_BAR_ACTIONS } from "@app/components/assistant/conversation/input_bar/inputBarActions";
 import {
   INPUT_BAR_COMPACT_ENTER_ANIMATION_CLASSES,
   INPUT_BAR_COMPACT_MORPH_TRANSITION_CLASSES,
   INPUT_BAR_COMPACT_PILL_CLASSES,
 } from "@app/components/assistant/conversation/input_bar/inputBarCompactStyles";
 import { useConversationDrafts } from "@app/components/assistant/conversation/input_bar/useConversationDrafts";
-import { PlanCard } from "@app/components/assistant/conversation/plan_mode/PlanCard";
-import {
-  useAddDeleteConversationTool,
-  useConversationTools,
-} from "@app/hooks/conversations";
-import { RUNNING_AGENT_SWITCH_BLOCK_MESSAGE } from "@app/lib/api/assistant/errors";
-import type { MCPServerViewLightType } from "@app/lib/api/mcp";
 import { useFeatureFlags } from "@app/lib/auth/AuthContext";
 import type { UdayError } from "@app/lib/error";
+import { compareStrings } from "@app/lib/i18n/format";
 import { useUnifiedAgentConfigurations } from "@app/lib/swr/assistants";
 import {
   useAddConversationSelectedSpaces,
@@ -42,12 +35,15 @@ import type {
 import type { RichMention } from "@app/types/assistant/mentions";
 import type { ModelSelectionType } from "@app/types/assistant/models/types";
 import type { ContentFragmentsType } from "@app/types/content_fragment";
-import type { DataSourceViewContentNode } from "@app/types/data_source_view";
 import { isEqualNode } from "@app/types/data_source_view";
 import type { Result } from "@app/types/shared/result";
 import type { SpaceType } from "@app/types/space";
 import type { UserType, WorkspaceType } from "@app/types/user";
+import { msg } from "@lingui/core/macro";
+import { useLingui } from "@lingui/react/macro";
+import uniq from "lodash/uniq";
 import uniqBy from "lodash/uniqBy";
+import uniqWith from "lodash/uniqWith";
 import React, {
   useCallback,
   useContext,
@@ -58,6 +54,9 @@ import React, {
 } from "react";
 
 const DEFAULT_INPUT_BAR_ACTIONS = [...INPUT_BAR_ACTIONS];
+
+// Placeholder shown when a submitted message would be queued.
+const INPUT_BAR_QUEUE_PLACEHOLDER = msg`Add a follow-up...`;
 
 type SelectedSpacesState = {
   key: string;
@@ -73,6 +72,8 @@ function sameStringSet(a: string[], b: string[]) {
   return a.every((value) => bSet.has(value));
 }
 
+export type HomepageVariant = "classic" | "discovery";
+
 interface InputBarProps {
   owner: WorkspaceType;
   user: UserType | null;
@@ -85,9 +86,11 @@ interface InputBarProps {
     modelSelection?: ModelSelectionType
   ) => Promise<Result<undefined, UdayError>>;
   draftKey: string;
+  homepageVariant?: HomepageVariant;
   conversation?: ConversationWithoutContentType;
   space?: SpaceType;
   stickyMentions?: RichMention[];
+  isStickyMentionsLoading?: boolean;
   defaultAgentId?: string | null;
   isDefaultAgentLoading?: boolean;
   lastRequestedModel?: ModelSelectionType | null;
@@ -96,11 +99,11 @@ interface InputBarProps {
   actions?: InputBarContainerProps["actions"];
   disableAutoFocus: boolean;
   disableUserMentions?: boolean;
+  disableAgentMentions?: boolean;
   isFloating?: boolean;
   isFloatingWithoutMargin?: boolean;
   isSubmitting?: boolean;
   isAgentBuilder?: boolean;
-  disableInput?: boolean;
   submitBlockMessage?: string | null;
   placeholder?: string;
   effectiveIsCompact?: boolean;
@@ -116,8 +119,10 @@ export const InputBar = React.memo(function InputBar({
   onSubmit,
   conversation,
   draftKey,
+  homepageVariant,
   space,
   stickyMentions,
+  isStickyMentionsLoading,
   defaultAgentId,
   isDefaultAgentLoading,
   lastRequestedModel = null,
@@ -126,10 +131,10 @@ export const InputBar = React.memo(function InputBar({
   actions = DEFAULT_INPUT_BAR_ACTIONS,
   disableAutoFocus = false,
   disableUserMentions,
+  disableAgentMentions,
   isAgentBuilder = false,
   isFloating = true,
   isSubmitting = false,
-  disableInput = false,
   submitBlockMessage = null,
   placeholder,
   effectiveIsCompact = false,
@@ -138,38 +143,32 @@ export const InputBar = React.memo(function InputBar({
   onOverlayOpenChange,
   onVoiceActiveChange,
 }: InputBarProps) {
+  const { t } = useLingui();
   const [isLocalSubmitting, setIsLocalSubmitting] = useState(isSubmitting);
   const [isShaking, setIsShaking] = useState(false);
   const { featureFlags } = useFeatureFlags();
 
-  const [attachedNodes, setAttachedNodes] = useState<
-    DataSourceViewContentNode[]
-  >([]);
-
-  // Latest model-picker selection, kept in a ref so the picker's change events
-  // don't re-render the whole input bar; read at submit time. `undefined` means
+  // Latest model-picker selection. The picker writes into this ref so we can
+  // read it at submit without re-rendering the input bar. `undefined` means
   // no override (run the agent's configured model).
   const modelSelectionRef = useRef<ModelSelectionType | undefined>(undefined);
-  const handleModelSelectionChange = useCallback(
-    (modelSelection: ModelSelectionType | undefined) => {
-      modelSelectionRef.current = modelSelection;
-    },
-    []
-  );
 
   const {
-    getAndClearSelectedAgent,
+    selectedAgent,
+    clearSelectedAgent,
     selectedSingleAgent,
-    getAndClearPendingInputText,
+    pendingInputText,
+    setPendingInputText,
     fileUploaderService,
     isLoadingGoTemplate,
     onBeforeSubmit,
   } = useContext(InputBarContext);
 
   // We use this specific hook because this component is involved in the new conversation page.
-  const { agentConfigurations } = useUnifiedAgentConfigurations({
-    workspaceId: owner.sId,
-  });
+  const { agentConfigurations, isAgentConfigurationsLoading } =
+    useUnifiedAgentConfigurations({
+      workspaceId: owner.sId,
+    });
 
   const { droppedFiles, setDroppedFiles } = useFileDrop();
 
@@ -196,14 +195,26 @@ export const InputBar = React.memo(function InputBar({
     }
   }, [droppedFiles, setDroppedFiles, fileUploaderService]);
 
-  const selectedAgent = useMemo(
-    () => getAndClearSelectedAgent(),
-    [getAndClearSelectedAgent]
-  );
-  const pendingInputText = useMemo(
-    () => getAndClearPendingInputText(),
-    [getAndClearPendingInputText]
-  );
+  // Consume one-shot context values after children have observed them, so they
+  // do not stick across subsequent renders / navigations. Cleanup also clears
+  // on unmount so a stale one-shot cannot leak to a later InputBar mount.
+  useEffect(() => {
+    if (selectedAgent) {
+      clearSelectedAgent();
+    }
+    return () => {
+      clearSelectedAgent();
+    };
+  }, [selectedAgent, clearSelectedAgent]);
+
+  useEffect(() => {
+    if (pendingInputText) {
+      setPendingInputText(null);
+    }
+    return () => {
+      setPendingInputText(null);
+    };
+  }, [pendingInputText, setPendingInputText]);
 
   const { generatingMessages, getConversationGeneratingMessages } =
     useGenerationContext();
@@ -223,7 +234,7 @@ export const InputBar = React.memo(function InputBar({
       (gm) => gm.agentId && gm.agentId !== selectedSingleAgent.id
     )?.agentId;
     if (activeBlockingId) {
-      return RUNNING_AGENT_SWITCH_BLOCK_MESSAGE;
+      return t`Wait for current active agent to finish before calling another agent.`;
     }
 
     // Check messages with a pending blocked action from a different agent.
@@ -235,10 +246,12 @@ export const InputBar = React.memo(function InputBar({
         getFirstBlockedActionForMessage(m.messageId)
     );
     if (blockedActionMessage) {
-      const name =
-        agentConfigurations.find((a) => a.sId === blockedActionMessage.agentId)
-          ?.name ?? "another agent";
-      return `Resolve the pending action from @${name} before switching agents`;
+      const name = agentConfigurations.find(
+        (a) => a.sId === blockedActionMessage.agentId
+      )?.name;
+      return name
+        ? t`Resolve the pending action from ${name} before switching agents`
+        : t`Resolve the pending action from another agent before switching agents`;
     }
 
     return null;
@@ -249,38 +262,21 @@ export const InputBar = React.memo(function InputBar({
     getFirstBlockedActionForMessage,
     conversation?.sId,
     agentConfigurations,
+    t,
   ]);
 
   const isBlockedByAgentSwitch = agentSwitchBlockMessage !== null;
   const isBlockedForSubmission =
     isBlockedByAgentSwitch || submitBlockMessage !== null;
 
-  // Tools selection
+  // Same signal as the Stop button: a message sent while generating is queued.
+  const willQueueMessage =
+    !!conversation &&
+    getConversationGeneratingMessages(conversation.sId).length > 0;
 
-  const [selectedMCPServerViews, setSelectedMCPServerViews] = useState<
-    MCPServerViewLightType[]
-  >([]);
   const [selectedSpacesState, setSelectedSpacesState] =
     useState<SelectedSpacesState | null>(null);
 
-  const { conversationTools } = useConversationTools({
-    conversationId: conversation?.sId,
-    workspaceId: owner.sId,
-  });
-
-  // The truth is in the conversationTools, we need to update the selectedMCPServerViewIds when the conversationTools change.
-  useEffect(() => {
-    setSelectedMCPServerViews(conversationTools);
-  }, [conversationTools]);
-
-  const { addTool, deleteTool } = useAddDeleteConversationTool({
-    conversationId: conversation?.sId,
-    workspaceId: owner.sId,
-  });
-  const selectedMCPServerViewIds = useMemo(
-    () => new Set(selectedMCPServerViews.map((serverView) => serverView.sId)),
-    [selectedMCPServerViews]
-  );
   const spacesSelectionKey = conversation?.sId ?? `draft:${draftKey}`;
   const draftSelectedSpaceIds = useMemo(
     () => getDraft()?.selectedSpaceIds ?? [],
@@ -358,7 +354,7 @@ export const InputBar = React.memo(function InputBar({
       conversation?.sId
         ? conversationSelectableSpaces
         : workspaceRegularSpaces
-            .sort((a, b) => a.name.localeCompare(b.name))
+            .sort((a, b) => compareStrings(a.name, b.name))
             .map((regularSpace) => ({
               ...regularSpace,
               selected: rawSelectedSpaceIdSet.has(regularSpace.sId),
@@ -405,48 +401,6 @@ export const InputBar = React.memo(function InputBar({
     ? isConversationSelectableSpacesLoading
     : isWorkspaceSpacesLoading;
 
-  const handleMCPServerViewSelect = useCallback(
-    (serverView: MCPServerViewLightType) => {
-      if (selectedMCPServerViewIds.has(serverView.sId)) {
-        return;
-      }
-
-      setSelectedMCPServerViews((prev) =>
-        prev.some((sv) => sv.sId === serverView.sId)
-          ? prev
-          : [...prev, serverView]
-      );
-      void addTool(serverView.sId);
-    },
-    [addTool, selectedMCPServerViewIds]
-  );
-
-  const handleMCPServerViewDeselect = useCallback(
-    (serverView: MCPServerViewLightType) => {
-      if (!selectedMCPServerViewIds.has(serverView.sId)) {
-        return;
-      }
-
-      setSelectedMCPServerViews((prev) =>
-        prev.filter((sv) => sv.sId !== serverView.sId)
-      );
-      void deleteTool(serverView.sId);
-    },
-    [deleteTool, selectedMCPServerViewIds]
-  );
-
-  const clearSideChannelSelections = useCallback(async () => {
-    const serverViewIds = selectedMCPServerViews.map(
-      (serverView) => serverView.sId
-    );
-    setSelectedMCPServerViews([]);
-    setAttachedNodes([]);
-
-    await Promise.all(
-      serverViewIds.map((serverViewId) => deleteTool(serverViewId))
-    );
-  }, [deleteTool, selectedMCPServerViews]);
-
   const handleSelectedSpaceIdsChange = useCallback(
     async (spaceIds: string[]): Promise<string[] | null> => {
       if (!shouldShowSpacesAction) {
@@ -480,7 +434,6 @@ export const InputBar = React.memo(function InputBar({
         const persistedSpaceIds = response.selectedSpaces.map(
           (selectedSpace) => selectedSpace.sId
         );
-        await clearSideChannelSelections();
         setSelectedSpacesState({
           key: spacesSelectionKey,
           spaceIds: persistedSpaceIds,
@@ -489,7 +442,6 @@ export const InputBar = React.memo(function InputBar({
         return persistedSpaceIds;
       }
 
-      await clearSideChannelSelections();
       setSelectedSpacesState({
         key: spacesSelectionKey,
         spaceIds: nextSpaceIds,
@@ -498,7 +450,6 @@ export const InputBar = React.memo(function InputBar({
     },
     [
       addConversationSelectedSpaces,
-      clearSideChannelSelections,
       conversation?.sId,
       mutateSelectableSpaces,
       spacesSelectionKey,
@@ -532,7 +483,12 @@ export const InputBar = React.memo(function InputBar({
 
     onBeforeSubmit?.();
 
-    const { mentions: rawMentions, markdown } = markdownAndMentions;
+    const {
+      mentions: rawMentions,
+      markdown,
+      tools,
+      knowledge,
+    } = markdownAndMentions;
     const shouldInjectSelectedAgent =
       selectedSingleAgent &&
       !rawMentions.some((m) => m.id === selectedSingleAgent.id);
@@ -546,24 +502,31 @@ export const InputBar = React.memo(function InputBar({
       mentions.some((m) => m.id === a.sId && m.type === "agent")
     );
 
+    const toolIdsToAttach = uniq(tools.map((tool) => tool.id));
+    const trackedTools = tools.map((t) => t.name);
+
+    const attachedContentNodes = uniqWith(knowledge, isEqualNode);
+
     trackEvent({
       area: TRACKING_AREAS.CONVERSATION,
       object: "message_send",
       action: "submit",
       extra: {
         conversation_id: conversation?.sId ?? "new",
-        has_attachments: attachedNodes.length > 0 || uploadedFiles.length > 0,
-        has_tools: selectedMCPServerViews.length > 0,
+        has_attachments:
+          attachedContentNodes.length > 0 || uploadedFiles.length > 0,
+        has_tools: trackedTools.length > 0,
         has_agents: mentionedAgents.length > 0,
         has_default_agent: mentionedAgents.some((a) => isGlobalAgentId(a.sId)),
         has_custom_agent: mentionedAgents.some((a) => !isGlobalAgentId(a.sId)),
         is_new_conversation: !conversation,
         agent_count: mentions.length,
         agent_ids: mentionedAgents.map((a) => a.sId).join(","),
-        attachment_count: attachedNodes.length + uploadedFiles.length,
-        tool_count: selectedMCPServerViews.length,
-        tool_names: selectedMCPServerViews.map((t) => t.server.name).join(","),
+        attachment_count: attachedContentNodes.length + uploadedFiles.length,
+        tool_count: trackedTools.length,
+        tool_names: trackedTools.join(","),
         message_length: markdown.length,
+        ...(homepageVariant && { homepage_variant: homepageVariant }),
       },
     });
 
@@ -586,11 +549,9 @@ export const InputBar = React.memo(function InputBar({
                 url: cf.sourceUrl,
               };
             }),
-            contentNodes: attachedNodes,
+            contentNodes: attachedContentNodes,
           },
-          // Only send the selectedMCPServerViewIds if we are creating a new conversation.
-          // Once the conversation is created, the selectedMCPServerViewIds will be updated in the conversationTools hook.
-          selectedMCPServerViews.map((sv) => sv.sId),
+          toolIdsToAttach,
           selectedSpaceIds,
           modelSelectionRef.current
         );
@@ -624,11 +585,9 @@ export const InputBar = React.memo(function InputBar({
                 url: cf.sourceUrl,
               };
             }),
-            contentNodes: attachedNodes,
+            contentNodes: attachedContentNodes,
           },
-          // Existing conversation: MCP server views are synced via the
-          // conversationTools hook.
-          undefined,
+          toolIdsToAttach.length > 0 ? toolIdsToAttach : undefined,
           selectedSpaceIds,
           modelSelectionRef.current
         );
@@ -637,33 +596,12 @@ export const InputBar = React.memo(function InputBar({
         resetEditorText();
         clearDraft();
         fileUploaderService.resetUpload();
-        setAttachedNodes([]);
 
         await submitPromise;
       } finally {
         setIsLocalSubmitting(false);
       }
     }
-  };
-
-  const handleNodesAttachmentSelect = (node: DataSourceViewContentNode) => {
-    const isNodeAlreadyAttached = attachedNodes.some((attachedNode) =>
-      isEqualNode(attachedNode, node)
-    );
-    if (!isNodeAlreadyAttached) {
-      setAttachedNodes((prev) => [...prev, node]);
-    }
-  };
-
-  const handleNodesAttachmentRemove = (node: DataSourceViewContentNode) => {
-    setAttachedNodes((prev) => prev.filter((n) => !isEqualNode(n, node)));
-  };
-
-  const handleResetMCPServerViews = () => {
-    setSelectedMCPServerViews((prev) => {
-      prev.forEach((sv) => void deleteTool(sv.sId));
-      return [];
-    });
   };
 
   const handleShake = useCallback(() => {
@@ -682,14 +620,10 @@ export const InputBar = React.memo(function InputBar({
       )}
     >
       <InputBarUsageBanner owner={owner} />
-      <PlanCard
-        conversationId={conversation?.sId ?? null}
-        workspaceId={owner.sId}
-      />
       <div
         onAnimationEnd={() => setIsShaking(false)}
         onClick={(e) => {
-          if (!effectiveIsCompact || disableInput) {
+          if (!effectiveIsCompact) {
             return;
           }
           if (
@@ -709,25 +643,36 @@ export const InputBar = React.memo(function InputBar({
             ? classNames(
                 INPUT_BAR_COMPACT_PILL_CLASSES,
                 INPUT_BAR_COMPACT_ENTER_ANIMATION_CLASSES,
-                !disableInput && "cursor-pointer"
+                "cursor-pointer"
               )
             : classNames(
-                "w-full rounded-2xl",
-                "bg-muted-background",
+                "rounded-squircle-40 w-full overflow-hidden",
                 "border",
-                "border-border-dark",
-                "md:border-border-dark/50 md:has-[.tiptap:focus]:border-border-dark",
-                "md:has-[.tiptap:focus]:border-border-dark",
+                "bg-input-bar-background",
+                "has-[.tiptap:focus]:bg-stone-25 dark:has-[.tiptap:focus]:bg-[oklch(0.310_0.007_75)]",
                 isFloating
-                  ? classNames(
-                      "has-[.tiptap:focus]:ring-1",
-                      "has-[.tiptap:focus]:ring-highlight/30",
-                      "md:has-[.tiptap:focus]:ring-2"
-                    )
-                  : classNames("has-[.tiptap:focus]:border-highlight-300")
+                  ? "max-md:border-border max-md:has-[.tiptap:focus]:border-border-dark max-md:dark:has-[.tiptap:focus]:border-stone-750"
+                  : "border-border has-[.tiptap:focus]:border-border-dark dark:has-[.tiptap:focus]:border-stone-750",
+                "transition-colors duration-100 ease-emphasized motion-reduce:transition-none",
+                isFloating &&
+                  classNames(
+                    "md:border-white/90",
+                    "md:transition-[background-color,box-shadow] md:duration-150 md:ease-emphasized md:motion-reduce:transition-none",
+                    "md:shadow-[0px_-1px_1px_-0.5px_rgba(0,0,0,0.05),0px_0px_0px_1.5px_rgba(0,0,0,0.04),0px_1px_1px_-0.5px_rgba(0,0,0,0.07),0px_6px_6px_-3px_rgba(0,0,0,0.06)]",
+                    "md:has-[.tiptap:focus]:shadow-[0px_-1px_1px_-0.5px_rgba(0,0,0,0.05),0px_0px_0px_1.5px_rgba(0,0,0,0.07),0px_1px_1px_-0.5px_rgba(0,0,0,0.07),0px_6px_6px_-3px_rgba(0,0,0,0.06)]",
+                    "md:dark:border-transparent",
+                    "md:dark:shadow-[inset_0px_1px_0px_0px_rgba(255,255,255,0.02),inset_0px_0px_0px_1px_rgba(255,255,255,0.04),0px_0px_0px_1.5px_rgba(0,0,0,0.14),0px_1px_1px_-0.5px_rgba(0,0,0,0.18),0px_3px_3px_-1.5px_rgba(0,0,0,0.18),0px_6px_6px_-3px_rgba(0,0,0,0.18)]",
+                    "md:dark:has-[.tiptap:focus]:shadow-[inset_0px_1px_0px_0px_rgba(255,255,255,0.035),inset_0px_0px_0px_1px_rgba(255,255,255,0.055),0px_0px_0px_1.5px_rgba(0,0,0,0.14),0px_1px_1px_-0.5px_rgba(0,0,0,0.18),0px_3px_3px_-1.5px_rgba(0,0,0,0.18),0px_6px_6px_-3px_rgba(0,0,0,0.18)]"
+                  )
               )
         )}
       >
+        {!effectiveIsCompact && isFloating && (
+          <div
+            aria-hidden
+            className="pointer-events-none absolute -inset-px hidden rounded-[inherit] [corner-shape:inherit] shadow-[inset_0px_-3px_29px_2px_rgba(0,0,0,0.01)] md:block md:dark:hidden"
+          />
+        )}
         <div
           className={classNames(
             "relative flex flex-col",
@@ -738,17 +683,15 @@ export const InputBar = React.memo(function InputBar({
             <InputBarAttachments
               owner={owner}
               files={{ service: fileUploaderService }}
-              nodes={{
-                items: attachedNodes,
-                onRemove: handleNodesAttachmentRemove,
-              }}
             />
           )}
           <InputBarContainer
             actions={actions}
             disableAutoFocus={disableAutoFocus}
             disableUserMentions={disableUserMentions}
+            disableAgentMentions={disableAgentMentions}
             allAgents={activeAgents}
+            isAgentsLoading={isAgentConfigurationsLoading}
             owner={owner}
             conversation={conversation}
             space={space}
@@ -756,6 +699,7 @@ export const InputBar = React.memo(function InputBar({
             pendingInputText={pendingInputText}
             onEnterKeyDown={handleSubmit}
             stickyMentions={stickyMentions}
+            isStickyMentionsLoading={isStickyMentionsLoading}
             defaultAgentId={defaultAgentId}
             isDefaultAgentLoading={isDefaultAgentLoading}
             lastRequestedModel={lastRequestedModel}
@@ -767,27 +711,21 @@ export const InputBar = React.memo(function InputBar({
               fileUploaderService.isProcessingFiles ||
               isLoadingGoTemplate
             }
-            onNodeSelect={handleNodesAttachmentSelect}
-            onNodeUnselect={handleNodesAttachmentRemove}
-            selectedMCPServerViews={selectedMCPServerViews}
             selectedSpaceIds={selectedSpaceIds}
             selectableSpaces={selectableSpaces}
             shouldShowSpacesAction={shouldShowSpacesAction}
             isSelectableSpacesLoading={isSelectableSpacesLoading}
             onSelectedSpaceIdsChange={handleSelectedSpaceIdsChange}
-            onMCPServerViewSelect={handleMCPServerViewSelect}
-            onModelSelectionChange={handleModelSelectionChange}
-            onMCPServerViewDeselect={handleMCPServerViewDeselect}
-            onResetMCPServerViews={handleResetMCPServerViews}
+            modelSelectionRef={modelSelectionRef}
             isAgentBuilder={isAgentBuilder}
-            attachedNodes={attachedNodes}
             saveDraft={saveDraft}
             getDraft={getDraft}
             user={user}
             disableAgentSelector={isBlockedByAgentSwitch}
-            disableInput={disableInput}
             submitBlockMessage={submitBlockMessage ?? agentSwitchBlockMessage}
-            placeholder={placeholder}
+            placeholder={
+              willQueueMessage ? t(INPUT_BAR_QUEUE_PLACEHOLDER) : placeholder
+            }
             onShake={handleShake}
             isCompact={effectiveIsCompact}
             onExpandInputBar={onExpandInputBar}

@@ -1,15 +1,14 @@
-import {
-  archiveAgentConfiguration,
-  getAgentConfiguration,
-} from "@app/lib/api/assistant/configuration/agent";
 import { patchAgentConfigurationFromJSON } from "@app/lib/api/assistant/configuration/yaml_import";
 import { isRetiredGlobalAgent } from "@app/lib/api/assistant/global_agents/global_agents";
-import { setAgentUserFavorite } from "@app/lib/api/assistant/user_relation";
+import type { Authenticator } from "@app/lib/auth";
+import { AgentResource } from "@app/lib/resources/agent_resource";
+import { toAgentConfigurationsWithSkills } from "@app/lib/resources/agent_resource_serialization";
 import logger from "@app/logger/logger";
 import { publicApiApp } from "@front-api/middlewares/ctx";
-import { ensureIsBuilder } from "@front-api/middlewares/ensure_role";
+import { ensureIsAdmin } from "@front-api/middlewares/ensure_role";
 import { apiError, type HandlerResult } from "@front-api/middlewares/utils";
 import { validate } from "@front-api/middlewares/validator";
+import { ARCHIVED_AGENT_API_ERROR } from "@front-api/routes/w/[wId]/assistant/agent_configurations/guards";
 import type {
   DeleteAgentConfigurationResponseType,
   GetOrPatchAgentConfigurationResponseType,
@@ -26,6 +25,20 @@ const AgentConfigurationParamSchema = z.object({
 const VariantQuerySchema = z.object({
   variant: z.enum(["light", "full"]).optional(),
 });
+
+// The resource redacts the private fields unless the caller can view the content (see
+// `agent-json-redaction`).
+async function serializeAgent(
+  auth: Authenticator,
+  agent: AgentResource,
+  variant: "light" | "full"
+) {
+  const [serialized] = await toAgentConfigurationsWithSkills(auth, [agent], {
+    variant,
+  });
+
+  return serialized;
+}
 
 /**
  * @swagger
@@ -72,6 +85,8 @@ const VariantQuerySchema = z.object({
  *         description: Bad Request. Invalid or missing parameters.
  *       401:
  *         description: Unauthorized. Invalid or missing authentication token.
+ *       403:
+ *         description: Forbidden. Only admins can access unpublished agents.
  *       404:
  *         description: Agent configuration not found.
  *       500:
@@ -103,6 +118,9 @@ const VariantQuerySchema = z.object({
  *             properties:
  *               userFavorite:
  *                 type: boolean
+ *                 description: >-
+ *                   Favorites the agent for the calling user. Requires a user;
+ *                   rejected with 400 when authenticated with a workspace API key.
  *               agent:
  *                 type: object
  *                 properties:
@@ -144,15 +162,13 @@ const VariantQuerySchema = z.object({
  *                       enum: [standard, protected]
  *               editors:
  *                 type: array
+ *                 description: >-
+ *                   Emails of the workspace members to set as editors of the agent. Omitting this
+ *                   field keeps the current editors; providing it replaces the whole list.
  *                 items:
- *                   type: object
- *                   properties:
- *                     user_id:
- *                       type: string
- *                     email:
- *                       type: string
- *                     full_name:
- *                       type: string
+ *                   type: string
+ *                   format: email
+ *                 example: ["alice@example.com"]
  *               skills:
  *                 type: array
  *                 description: Replaces the skills enabled on the agent configuration.
@@ -222,16 +238,18 @@ const VariantQuerySchema = z.object({
  *                       reason:
  *                         type: string
  *       400:
- *         description: Bad Request. Invalid or missing parameters.
+ *         description: Bad Request. Invalid or missing parameters, or userFavorite sent with a workspace API key.
  *       401:
  *         description: Unauthorized. Invalid or missing authentication token.
+ *       403:
+ *         description: Forbidden. Only admins can update agents.
  *       404:
  *         description: Agent configuration not found.
  *       500:
  *         description: Internal Server Error.
  *   delete:
  *     summary: Archive agent configuration
- *     description: Archive the agent configuration identified by {sId} in the workspace identified by {wId}. The agent is soft-archived and triggers/editor-group memberships associated with it are disabled.
+ *     description: Archive the agent configuration identified by {sId} in the workspace identified by {wId}. The agent is soft-archived and its triggers are disabled.
  *     tags:
  *       - Agents
  *     parameters:
@@ -260,7 +278,7 @@ const VariantQuerySchema = z.object({
  *                 success:
  *                   type: boolean
  *       400:
- *         description: Bad Request. Invalid or missing parameters.
+ *         description: Bad Request. Invalid parameters or the agent is already archived.
  *       401:
  *         description: Unauthorized. Invalid or missing authentication token.
  *       403:
@@ -294,14 +312,11 @@ app.get(
 
     // Retired global agents (e.g. gpt-4) stay resolvable internally for past conversations but
     // must not be exposed through the public API.
-    const agentConfiguration = isRetiredGlobalAgent(sId)
+    const agent = isRetiredGlobalAgent(sId)
       ? null
-      : await getAgentConfiguration(auth, {
-          agentId: sId,
-          variant: configVariant,
-        });
+      : await AgentResource.fetchById(auth, sId);
 
-    if (!agentConfiguration) {
+    if (!agent) {
       return apiError(ctx, {
         status_code: 404,
         api_error: {
@@ -311,15 +326,29 @@ app.get(
       });
     }
 
+    const isUnpublished =
+      agent.scope === "hidden" ||
+      agent.status === "draft" ||
+      agent.status === "pending";
+    if ((!auth.can("read", agent) || isUnpublished) && !auth.isAdmin()) {
+      return apiError(ctx, {
+        status_code: 403,
+        api_error: {
+          type: "workspace_auth_error",
+          message: "Only admins can access this agent.",
+        },
+      });
+    }
+
     return ctx.json({
-      agentConfiguration,
+      agentConfiguration: await serializeAgent(auth, agent, configVariant),
     });
   }
 );
 
 app.patch(
   "/",
-  ensureIsBuilder(),
+  ensureIsAdmin(),
   validate("param", AgentConfigurationParamSchema),
   validate("json", PatchAgentConfigurationRequestSchema),
   async (ctx): HandlerResult<GetOrPatchAgentConfigurationResponseType> => {
@@ -327,12 +356,8 @@ app.patch(
     const { sId } = ctx.req.valid("param");
     const body = ctx.req.valid("json");
 
-    const agentConfiguration = await getAgentConfiguration(auth, {
-      agentId: sId,
-      variant: "light",
-    });
-
-    if (!agentConfiguration) {
+    const agent = await AgentResource.fetchById(auth, sId);
+    if (!agent) {
       return apiError(ctx, {
         status_code: 404,
         api_error: {
@@ -342,17 +367,21 @@ app.patch(
       });
     }
 
-    // it's a public endpoint, so we need to check we are auth with a user, to set a favorite
-    if (body.userFavorite !== undefined && auth.user()) {
-      const updateRes = await setAgentUserFavorite({
-        auth,
-        agentId: sId,
-        userFavorite: body.userFavorite,
-      });
+    // Favorites are per user: reject rather than silently ignore when the key carries no user.
+    if (body.userFavorite !== undefined) {
+      if (!auth.user()) {
+        return apiError(ctx, {
+          status_code: 400,
+          api_error: {
+            type: "invalid_request_error",
+            message:
+              "userFavorite is per user and cannot be set with a workspace API key.",
+          },
+        });
+      }
 
-      if (updateRes.isOk()) {
-        agentConfiguration.userFavorite = body.userFavorite;
-      } else {
+      const updateRes = await agent.setUserFavorite(auth, body.userFavorite);
+      if (updateRes.isErr()) {
         return apiError(ctx, {
           status_code: 500,
           api_error: {
@@ -377,32 +406,41 @@ app.patch(
         return apiError(ctx, patchResult.error);
       }
 
+      // `patchResult` carries the saved configuration unredacted: serialize the new version from a
+      // resource built for the caller instead.
+      const patched = await AgentResource.fetchById(auth, sId);
+      if (!patched) {
+        return apiError(ctx, {
+          status_code: 404,
+          api_error: {
+            type: "agent_configuration_not_found",
+            message: "The agent configuration you requested was not found.",
+          },
+        });
+      }
+
       return ctx.json({
-        agentConfiguration: patchResult.value.agentConfiguration,
+        agentConfiguration: await serializeAgent(auth, patched, "full"),
         skippedActions: patchResult.value.skippedActions,
       });
     }
 
     return ctx.json({
-      agentConfiguration,
+      agentConfiguration: await serializeAgent(auth, agent, "light"),
     });
   }
 );
 
 app.delete(
   "/",
-  ensureIsBuilder(),
+  ensureIsAdmin(),
   validate("param", AgentConfigurationParamSchema),
   async (ctx): HandlerResult<DeleteAgentConfigurationResponseType> => {
     const auth = ctx.get("auth");
     const { sId } = ctx.req.valid("param");
 
-    const agentConfiguration = await getAgentConfiguration(auth, {
-      agentId: sId,
-      variant: "light",
-    });
-
-    if (!agentConfiguration) {
+    const agent = await AgentResource.fetchById(auth, sId);
+    if (!agent) {
       return apiError(ctx, {
         status_code: 404,
         api_error: {
@@ -412,18 +450,27 @@ app.delete(
       });
     }
 
-    // Space-scoping is enforced upstream: `getAgentConfiguration` (called above) returns null
-    // when the auth's groups don't cover every `requestedSpaceId` of the agent, in which case
-    // the handler 404s before reaching here. This matches the PATCH security model on this
-    // route and means an API key scoped to a subset of spaces cannot archive agents tied to
-    // spaces it can't see.
-    const archived = await archiveAgentConfiguration(auth, sId);
-    if (!archived) {
+    if (!auth.can("admin", agent)) {
       return apiError(ctx, {
-        status_code: 404,
+        status_code: 403,
         api_error: {
-          type: "agent_configuration_not_found",
-          message: "The agent configuration you requested was not found.",
+          type: "workspace_auth_error",
+          message: "Archiving an agent requires admin access to it.",
+        },
+      });
+    }
+
+    if (agent.status === "archived") {
+      return apiError(ctx, ARCHIVED_AGENT_API_ERROR);
+    }
+
+    const archiveResult = await agent.archive(auth);
+    if (archiveResult.isErr()) {
+      return apiError(ctx, {
+        status_code: 500,
+        api_error: {
+          type: "internal_server_error",
+          message: "Could not archive the agent configuration.",
         },
       });
     }

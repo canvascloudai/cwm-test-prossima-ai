@@ -4,6 +4,7 @@ import { SubscriptionActionButtons } from "@app/components/workspace/billing/Sub
 import { SubscriptionStatusChip } from "@app/components/workspace/billing/SubscriptionStatusChip";
 import type { SubscriptionType } from "@app/types/plan";
 import type { LightWorkspaceType } from "@app/types/user";
+import { useLingui } from "@lingui/react/macro";
 import { Button } from "@uday-tt/sparkle";
 
 interface FreePlanBillingProps {
@@ -12,6 +13,8 @@ interface FreePlanBillingProps {
 }
 
 export function FreePlanBilling({ owner, subscription }: FreePlanBillingProps) {
+  const { t } = useLingui();
+
   return (
     <div className="flex flex-col gap-4">
       <div className="flex items-center justify-between gap-4">
@@ -27,10 +30,10 @@ export function FreePlanBilling({ owner, subscription }: FreePlanBillingProps) {
       <FreePlanUpgradeSection
         action={
           <Button
-            label="Upgrade a member"
+            label={t`Upgrade a member`}
             size="sm"
             variant="highlight"
-            href={`/w/${owner.sId}/usage`}
+            href={`/w/${owner.sId}/credits`}
           />
         }
       />

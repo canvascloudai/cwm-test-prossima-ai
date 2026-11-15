@@ -1,13 +1,25 @@
 import { DeleteAgentDialog } from "@app/components/assistant/DeleteAgentDialog";
-import { useSendNotification } from "@app/hooks/useNotification";
+import { useAgentSuggestionPreviewBatchId } from "@app/components/assistant/details/SuggestionPreviewContext";
+import { trackSuggestionPreviewEdit } from "@app/components/markdown/suggestion/suggestionTracking";
+import {
+  trackManageItemAction,
+  useManageTracking,
+} from "@app/components/pages/builder/manageTracking";
+import {
+  useSendApiErrorNotification,
+  useSendNotification,
+} from "@app/hooks/useNotification";
+import config from "@app/lib/api/config";
 import { useAuth } from "@app/lib/auth/AuthContext";
 import { clientFetch } from "@app/lib/egress/client";
 import { useAppRouter } from "@app/lib/platform";
 import { useUpdateUserFavorite } from "@app/lib/swr/assistants";
+import { useWorkspacePermissions } from "@app/lib/swr/permissions";
 import { hasHealthyProviders } from "@app/lib/utils/providersHealth";
 import {
   getAgentBuilderRoute,
   getConversationRoute,
+  getManageAgentsRoute,
 } from "@app/lib/utils/router";
 import logger from "@app/logger/logger";
 import type { LightAgentConfigurationType } from "@app/types/assistant/agent";
@@ -15,10 +27,12 @@ import { canShowAgentConversationActions } from "@app/types/assistant/assistant"
 import { normalizeError } from "@app/types/shared/utils/error_utils";
 import type { WorkspaceType } from "@app/types/user";
 import { isAdmin } from "@app/types/user";
+import { useLingui } from "@lingui/react/macro";
 import {
   Brackets,
   Button,
   Clipboard,
+  ClipboardCheck,
   DotsHorizontal,
   DropdownMenu,
   DropdownMenuContent,
@@ -31,6 +45,7 @@ import {
   Star01,
   StarFilled,
   Trash01,
+  useCopyToClipboard,
 } from "@uday-tt/sparkle";
 import { useState } from "react";
 
@@ -38,17 +53,19 @@ interface AgentDetailsButtonBarProps {
   agentConfiguration: LightAgentConfigurationType;
   owner: WorkspaceType;
   isAgentConfigurationValidating: boolean;
-  onClose: () => void;
 }
 
 export function AgentDetailsButtonBar({
   agentConfiguration,
   isAgentConfigurationValidating,
   owner,
-  onClose,
 }: AgentDetailsButtonBarProps) {
+  const { t } = useLingui();
+  const tracking = useManageTracking();
   const { user, providersHealth } = useAuth();
   const router = useAppRouter();
+  const previewBatchId = useAgentSuggestionPreviewBatchId();
+  const [isAgentLinkCopied, copyAgentLink] = useCopyToClipboard();
 
   const { updateUserFavorite, isUpdatingFavorite } = useUpdateUserFavorite({
     owner,
@@ -63,7 +80,12 @@ export function AgentDetailsButtonBar({
     return null;
   }
 
-  const canEditAgent = agentConfiguration.canEdit || isAdmin(owner);
+  // The API redacts the private fields of the agents an admin cannot read, and flags it with
+  // `canViewContent: false`.
+  // When that's the case they cannnot edit/duplcate/export the agent.
+  const isRedactedForAdmin = agentConfiguration.canViewContent === false;
+  const canEditAgent =
+    (agentConfiguration.canEdit || isAdmin(owner)) && !isRedactedForAdmin;
 
   const isFavoriteDisabled =
     isAgentConfigurationValidating || isUpdatingFavorite;
@@ -71,7 +93,9 @@ export function AgentDetailsButtonBar({
   const agentIsFavorite = agentConfiguration.userFavorite || isFavoriteDisabled;
 
   const handleNewConversation = async () => {
-    onClose();
+    trackManageItemAction(tracking, "try", agentConfiguration.sId);
+    // Navigate only — closing the sheet first does a separate router.push that
+    // races this navigation when opening a new conversation with ?agent=.
     await router.push(
       getConversationRoute(owner.sId, "new", `agent=${agentConfiguration.sId}`)
     );
@@ -81,37 +105,63 @@ export function AgentDetailsButtonBar({
     <div className="flex flex-row items-center gap-2 px-1.5">
       <Button
         icon={agentIsFavorite ? StarFilled : Star01}
-        tooltip={agentIsFavorite ? "Remove from favorites" : "Add to favorites"}
+        tooltip={
+          agentIsFavorite ? t`Remove from favorites` : t`Add to favorites`
+        }
         size="sm"
         variant="outline"
         disabled={isFavoriteDisabled}
         onClick={() => updateUserFavorite(!agentConfiguration.userFavorite)}
       />
 
-      {canShowAgentConversationActions(agentConfiguration.sId) && (
-        <Button
-          icon={MessagePlusCircle}
-          size="sm"
-          variant="outline"
-          tooltip="New conversation"
-          onClick={handleNewConversation}
-        />
-      )}
+      {canShowAgentConversationActions(agentConfiguration.sId) &&
+        !isRedactedForAdmin && (
+          <Button
+            icon={MessagePlusCircle}
+            size="sm"
+            variant="outline"
+            tooltip={t`New conversation`}
+            onClick={handleNewConversation}
+          />
+        )}
 
       {agentConfiguration.scope !== "global" && (
         <Button
           size="sm"
-          tooltip="Edit agent"
+          tooltip={t`Edit agent`}
           href={
             canEditAgent
               ? getAgentBuilderRoute(owner.sId, agentConfiguration.sId)
               : undefined
           }
           disabled={!canEditAgent || !hasHealthyProviders(providersHealth)}
+          onClick={() => {
+            trackManageItemAction(tracking, "edit", agentConfiguration.sId);
+            if (previewBatchId) {
+              trackSuggestionPreviewEdit({
+                batchId: previewBatchId,
+                targetKind: "agent",
+                targetId: agentConfiguration.sId,
+              });
+            }
+          }}
           variant="outline"
           icon={Edit04}
         />
       )}
+
+      <Button
+        size="sm"
+        tooltip={isAgentLinkCopied ? t`Copied!` : t`Copy link`}
+        variant="outline"
+        icon={isAgentLinkCopied ? ClipboardCheck : Clipboard}
+        onClick={(e) => {
+          e.stopPropagation();
+          void copyAgentLink(
+            `${config.getAppUrl()}${getManageAgentsRoute(owner.sId, agentConfiguration.sId)}`
+          );
+        }}
+      />
 
       {agentConfiguration.scope !== "global" && (
         <AgentDetailsDropdownMenu
@@ -133,6 +183,11 @@ interface AgentDetailsDropdownMenuProps {
   contextMenuPosition?: { x: number; y: number };
 }
 
+/**
+ * @cc [owner:sfriquet,label:product] duplicate-requires-create-agent
+ * The duplicate action MUST only be offered when the user holds the `create` grant on `agent`, the
+ * workspace permission `NewAgentPage` requires to render the duplication flow.
+ */
 export function AgentDetailsDropdownMenu({
   agentConfiguration,
   owner,
@@ -141,12 +196,16 @@ export function AgentDetailsDropdownMenu({
   showEditOption = false,
   contextMenuPosition,
 }: AgentDetailsDropdownMenuProps) {
+  const { t } = useLingui();
   const sendNotification = useSendNotification();
+  const sendApiErrorNotification = useSendApiErrorNotification();
   const router = useAppRouter();
 
   const { providersHealth } = useAuth();
+  const { hasPermission } = useWorkspacePermissions();
   const noHealthyProviders = !hasHealthyProviders(providersHealth);
 
+  const tracking = useManageTracking();
   const [showDeletionModal, setShowDeletionModal] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
 
@@ -154,8 +213,10 @@ export function AgentDetailsDropdownMenu({
     return false;
   }
 
-  const allowDeletion = agentConfiguration?.canEdit || isAdmin(owner);
-  const canEditAgent = agentConfiguration?.canEdit || isAdmin(owner);
+  const isRedactedForAdmin = agentConfiguration.canViewContent === false;
+  const allowDeletion = agentConfiguration.canEdit || isAdmin(owner);
+  const canEditAgent =
+    (agentConfiguration.canEdit || isAdmin(owner)) && !isRedactedForAdmin;
 
   const handleExportToYAML = async () => {
     setIsExporting(true);
@@ -165,18 +226,13 @@ export function AgentDetailsDropdownMenu({
 
     if (!response.ok) {
       const errorData = await response.json();
-      sendNotification({
-        title: "Export failed",
-        description:
-          // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
-          errorData.error?.message || "An error occurred while exporting",
-        type: "error",
-      });
+      sendApiErrorNotification({ title: t`Export failed`, error: errorData });
       setIsExporting(false);
       return;
     }
 
     const { yamlContent, filename } = await response.json();
+    const agentName = agentConfiguration.name;
     try {
       const blob = new Blob([yamlContent], { type: "application/yaml" });
       const url = window.URL.createObjectURL(blob);
@@ -189,15 +245,15 @@ export function AgentDetailsDropdownMenu({
       window.URL.revokeObjectURL(url);
 
       sendNotification({
-        title: "Export successful",
-        description: `Agent "${agentConfiguration.name}" exported to YAML`,
+        title: t`Export successful`,
+        description: t`Agent "${agentName}" exported to YAML`,
         type: "success",
       });
     } catch (error) {
       sendNotification({
-        title: "Export failed",
+        title: t`Export failed`,
         description:
-          normalizeError(error).message || "An error occurred while exporting",
+          normalizeError(error).message || t`An error occurred while exporting`,
         type: "error",
       });
 
@@ -216,10 +272,11 @@ export function AgentDetailsDropdownMenu({
         agentConfiguration.scope !== "global" &&
         canEditAgent && (
           <DropdownMenuItem
-            label="Edit agent"
+            label={t`Edit agent`}
             disabled={noHealthyProviders}
             onClick={(e) => {
               e.stopPropagation();
+              trackManageItemAction(tracking, "edit", agentConfiguration.sId);
               void router.push(
                 getAgentBuilderRoute(owner.sId, agentConfiguration.sId)
               );
@@ -229,7 +286,7 @@ export function AgentDetailsDropdownMenu({
           />
         )}
       <DropdownMenuItem
-        label="Copy agent ID"
+        label={t`Copy agent ID`}
         onClick={async (e) => {
           e.stopPropagation();
           await navigator.clipboard.writeText(agentConfiguration.sId);
@@ -237,39 +294,48 @@ export function AgentDetailsDropdownMenu({
         }}
         icon={Brackets}
       />
-      <DropdownMenuItem
-        label={isExporting ? "Exporting..." : "Export to YAML"}
-        onClick={(e) => {
-          e.stopPropagation();
-          void handleExportToYAML();
-          onClose?.();
-        }}
-        icon={isExporting ? <Spinner size="xs" /> : File02}
-        disabled={isExporting}
-      />
+      {!isRedactedForAdmin && (
+        <DropdownMenuItem
+          label={isExporting ? t`Exporting…` : t`Export to YAML`}
+          onClick={(e) => {
+            e.stopPropagation();
+            void handleExportToYAML();
+            onClose?.();
+          }}
+          icon={isExporting ? <Spinner size="xs" /> : File02}
+          disabled={isExporting}
+        />
+      )}
       {agentConfiguration.scope !== "global" && (
         <>
-          <DropdownMenuItem
-            label="Duplicate (New)"
-            disabled={noHealthyProviders}
-            data-gtm-label="agentDuplicationButton"
-            data-gtm-location="agentDetails"
-            icon={Clipboard}
-            onClick={async (e) => {
-              e.stopPropagation();
-              onClose?.();
-              await router.push(
-                getAgentBuilderRoute(
-                  owner.sId,
-                  "new",
-                  `duplicate=${agentConfiguration.sId}`
-                )
-              );
-            }}
-          />
+          {!isRedactedForAdmin && hasPermission("create", "agent") && (
+            <DropdownMenuItem
+              label={t`Duplicate (new)`}
+              disabled={noHealthyProviders}
+              data-gtm-label="agentDuplicationButton"
+              data-gtm-location="agentDetails"
+              icon={Clipboard}
+              onClick={async (e) => {
+                e.stopPropagation();
+                onClose?.();
+                trackManageItemAction(
+                  tracking,
+                  "duplicate",
+                  agentConfiguration.sId
+                );
+                await router.push(
+                  getAgentBuilderRoute(
+                    owner.sId,
+                    "new",
+                    `duplicate=${agentConfiguration.sId}`
+                  )
+                );
+              }}
+            />
+          )}
           {allowDeletion && (
             <DropdownMenuItem
-              label="Archive"
+              label={t({ message: "Archive", context: "verb, menu item" })}
               icon={Trash01}
               onClick={(e) => {
                 e.stopPropagation();
@@ -318,7 +384,12 @@ export function AgentDetailsDropdownMenu({
       ) : showTrigger ? (
         <DropdownMenu modal={false}>
           <DropdownMenuTrigger asChild>
-            <Button icon={DotsHorizontal} size="sm" variant="outline" />
+            <Button
+              aria-label={t`More options`}
+              icon={DotsHorizontal}
+              size="sm"
+              variant="outline"
+            />
           </DropdownMenuTrigger>
           <DropdownMenuContent>{menuItems}</DropdownMenuContent>
         </DropdownMenu>

@@ -113,13 +113,11 @@ makeScript(
       })
     ).memberships.map((m) => m.userId);
     const activeUserModelIds = new Set(activeUsers);
-    const activeUsersBySId = new Map(
+    const activeUsersById = new Map(
       users.filter((u) => activeUserModelIds.has(u.id)).map((u) => [u.sId, u])
     );
 
-    const skippedInactive = allUserIds.filter(
-      (id) => !activeUsersBySId.has(id)
-    );
+    const skippedInactive = allUserIds.filter((id) => !activeUsersById.has(id));
     if (skippedInactive.length > 0) {
       scriptLogger.warn(
         { skippedInactive, workspaceId },
@@ -128,7 +126,7 @@ makeScript(
     }
 
     // Fetch all target groups.
-    const groups = await GroupResource.fetchByModelIds(auth, [
+    const groups = await GroupResource.dangerouslyFetchByModelIds(auth, [
       ...groupIdToUserIds.keys(),
     ]);
     const groupByModelId = new Map(groups.map((g) => [g.id, g]));
@@ -148,7 +146,7 @@ makeScript(
       }
 
       const usersForGroup = removeNulls(
-        [...userIdSet].map((sId) => activeUsersBySId.get(sId))
+        [...userIdSet].map((sId) => activeUsersById.get(sId))
       ).map((u) => u.toJSON());
 
       if (usersForGroup.length === 0) {
@@ -170,7 +168,7 @@ makeScript(
       );
 
       if (execute) {
-        if (!group.canWrite(auth)) {
+        if (!auth.can("write", group)) {
           scriptLogger.error(
             { groupId: group.sId, groupName: group.name, workspaceId },
             "Unauthorized to add members to group, skipping"

@@ -1,4 +1,4 @@
-// biome-ignore lint/suspicious/noImportCycles: ignored using `--suppress`
+// oxlint-disable-next-line import/no-cycle -- ignored using `--suppress`
 import { internalDeleteFile } from "@connectors/connectors/google_drive/lib";
 import { getFileParentsMemoized } from "@connectors/connectors/google_drive/lib/hierarchy";
 import type { LightGoogleDrive } from "@connectors/connectors/google_drive/temporal/activities/common/types";
@@ -63,7 +63,7 @@ export async function getDrives(
   let nextPageToken: string | undefined | null = undefined;
   const authCredentials = await getAuthObject(connector.connectionId);
   const drives: LightGoogleDrive[] = [];
-  const myDriveId = await getMyDriveIdCached(authCredentials);
+  const myDriveId = await getMyDriveIdCached(authCredentials, connectorId);
   drives.push({ id: myDriveId, name: "My Drive", isSharedDrive: false });
   do {
     const res: GaxiosResponse<drive_v3.Schema$DriveList> =

@@ -1,8 +1,9 @@
-import { getAgentConfiguration } from "@app/lib/api/assistant/configuration/agent";
 import type { AgentMessageFeedbackDirection } from "@app/lib/api/assistant/conversation/feedbacks";
 import type { PaginationParams } from "@app/lib/api/pagination";
 import type { Authenticator } from "@app/lib/auth";
 import { AgentMessageFeedbackResource } from "@app/lib/resources/agent_message_feedback_resource";
+import { AgentResource } from "@app/lib/resources/agent_resource";
+import type { ConversationResource } from "@app/lib/resources/conversation_resource";
 import type { ConversationWithoutContentType } from "@app/types/assistant/conversation";
 import type { Result } from "@app/types/shared/result";
 import { Err, Ok } from "@app/types/shared/result";
@@ -48,7 +49,7 @@ export type AgentMessageFeedbackWithMetadataType = AgentMessageFeedbackType &
 
 export async function getConversationFeedbacksForUser(
   auth: Authenticator,
-  conversation: ConversationWithoutContentType
+  conversation: ConversationWithoutContentType | ConversationResource
 ) {
   const feedbacksRes =
     await AgentMessageFeedbackResource.getConversationFeedbacksForUser(
@@ -180,6 +181,11 @@ export async function deleteMessageFeedback(
   return new Ok(undefined);
 }
 
+/**
+ * @cc [owner:sfriquet,label:security] agent-feedbacks-require-read
+ * MUST fail with `agent_configuration_not_found` unless the caller holds `read` on the agent or is
+ * a workspace admin. Fetchability of the agent alone MUST NOT grant access.
+ */
 export async function getAgentFeedbacks({
   auth,
   agentConfigurationId,
@@ -204,12 +210,11 @@ export async function getAgentFeedbacks({
 > {
   const owner = auth.getNonNullableWorkspace();
 
-  // Make sure the user has access to the agent
-  const agentConfiguration = await getAgentConfiguration(auth, {
-    agentId: agentConfigurationId,
-    variant: "light",
-  });
-  if (!agentConfiguration) {
+  const agent = await AgentResource.fetchByIdForReaderOrWorkspaceAdmin(
+    auth,
+    agentConfigurationId
+  );
+  if (!agent) {
     return new Err(new Error("agent_configuration_not_found"));
   }
 
@@ -217,7 +222,7 @@ export async function getAgentFeedbacks({
     await AgentMessageFeedbackResource.getAgentConfigurationFeedbacksByDescVersion(
       {
         workspace: owner,
-        agentConfiguration,
+        agent,
         paginationParams,
         filter,
         version,

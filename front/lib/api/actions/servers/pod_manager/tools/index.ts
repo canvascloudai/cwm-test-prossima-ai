@@ -6,11 +6,8 @@ import type {
 } from "@app/lib/actions/mcp_internal_actions/tool_definition";
 import { buildTools } from "@app/lib/actions/mcp_internal_actions/tool_definition";
 import { getPrefixedToolName } from "@app/lib/actions/tool_name_utils";
-import {
-  isAgentLoopRunContext,
-  isSandboxFunctionRunContext,
-  type ToolContext,
-} from "@app/lib/actions/types";
+import type { ToolContext } from "@app/lib/actions/types";
+import { isAgentLoopRunContext } from "@app/lib/actions/types";
 import {
   FILES_LIST_ACTION_NAME,
   FILES_SERVER_NAME,
@@ -20,11 +17,11 @@ import { buildPodSearchDataSources } from "@app/lib/api/actions/servers/pod_mana
 import {
   buildProjectRetrieveDataSources,
   getPod,
-  getPodMemberAndEditorSIds,
+  getPodMemberAndEditorIds,
   getWritablePodContext,
   makeSuccessResponse,
   partitionMembersToRemove,
-  resolvePodUserRolesBySId,
+  resolvePodUserRolesById,
   withErrorHandling,
 } from "@app/lib/api/actions/servers/pod_manager/helpers";
 import {
@@ -33,12 +30,14 @@ import {
   MOVE_CONVERSATION_TOOL_NAME,
   POD_MANAGER_TOOLS_METADATA,
   SEMANTIC_SEARCH_TOOL_NAME,
+  SET_DEFAULT_AGENT_TOOL_NAME,
+  SET_FILE_TABS_TOOL_NAME,
   SET_PINNED_FRAME_TOOL_NAME,
   UPDATE_MEMBERS_TOOL_NAME,
 } from "@app/lib/api/actions/servers/pod_manager/metadata";
 import { partitionMembersToAdd } from "@app/lib/api/actions/servers/pod_manager/types";
 import { searchFunction } from "@app/lib/api/actions/servers/search/tools";
-import { resolveAgentConfigurationIdByName } from "@app/lib/api/assistant/configuration/agent";
+import { resolveAgentIdByName } from "@app/lib/api/agents/search";
 import {
   createConversation,
   postUserMessage,
@@ -56,12 +55,15 @@ import {
   moveConversationOutOfProject,
   moveConversationToProject,
 } from "@app/lib/api/projects/conversations";
+import { validatePodFileTabs } from "@app/lib/api/projects/file_tabs";
 import { listPodsForScope } from "@app/lib/api/projects/list";
 import { validatePinnedFramePath } from "@app/lib/api/projects/pinned_frame";
 import { createSpaceAndGroup } from "@app/lib/api/spaces";
+import { getConversationUserTimezone } from "@app/lib/api/timezone";
 import type { Authenticator } from "@app/lib/auth";
-import { notifyPodMembersAdded } from "@app/lib/notifications/workflows/pod-added-as-member";
+import { notifyPodMembersAdded } from "@app/lib/notifications/triggers/pod-added-as-member";
 import { seedInitialPodTasks } from "@app/lib/project_task/seed_initial_pod_tasks";
+import { AgentResource } from "@app/lib/resources/agent_resource";
 import { ConversationResource } from "@app/lib/resources/conversation_resource";
 import { DataSourceResource } from "@app/lib/resources/data_source_resource";
 import { DataSourceViewResource } from "@app/lib/resources/data_source_view_resource";
@@ -72,11 +74,16 @@ import { UserResource } from "@app/lib/resources/user_resource";
 import { concurrentExecutor } from "@app/lib/utils/async_utils";
 import { getConversationRoute, getPodRoute } from "@app/lib/utils/router";
 import { areOpenPodsAllowed } from "@app/lib/workspace_policies";
-import {
-  isUserMessageType,
-  type UserMessageOrigin,
-} from "@app/types/assistant/conversation";
+import type { UserMessageOrigin } from "@app/types/assistant/conversation";
+import { isUserMessageType } from "@app/types/assistant/conversation";
 import { extractDataSourceIdFromNodeId } from "@app/types/core/content_node";
+import type { PodFileTab } from "@app/types/pod_file_tab";
+import {
+  DEFAULT_POD_FILE_TAB_ICON,
+  normalizeTabsOrder,
+  seedPodFileTabTitle,
+} from "@app/types/pod_file_tab";
+import { isCustomResourceIconType } from "@app/types/resources_icon_names";
 import { Err, Ok } from "@app/types/shared/result";
 import { assertNever } from "@app/types/shared/utils/assert_never";
 import { INTERNAL_MIME_TYPES } from "@uday-tt/client";
@@ -87,7 +94,7 @@ const LIST_CONVERSATIONS_DEFAULT_LOOKBACK_MS = 30 * 24 * 60 * 60 * 1000;
 
 function formatListedConversationWithoutMessages(
   c: ConversationResource,
-  workspaceSId: string
+  workspaceId: string
 ) {
   const j = c.toJSON();
   return {
@@ -99,7 +106,7 @@ function formatListedConversationWithoutMessages(
     actionRequired: j.actionRequired,
     hasError: j.hasError,
     conversationUrl: getConversationRoute(
-      workspaceSId,
+      workspaceId,
       j.sId,
       undefined,
       config.getAppUrl()
@@ -253,7 +260,7 @@ export function createProjectManagerTools(
 
         const { pod } = contextRes.value;
 
-        if (!pod.canAdministrate(auth)) {
+        if (!auth.can("admin", pod)) {
           return new Err(
             new MCPError(
               "You do not have permission to edit this Pod's information",
@@ -307,16 +314,14 @@ export function createProjectManagerTools(
           }
 
           const newIsRestricted = access !== "open";
-          const currentlyRestricted = !pod.isOpen();
+          const currentlyRestricted = await pod.isRestricted(auth);
           if (newIsRestricted !== currentlyRestricted) {
-            const { editorIds, memberIds } = await getPodMemberAndEditorSIds(
+            const { editorIds, memberIds } = await getPodMemberAndEditorIds(
               auth,
               pod
             );
             const updatePermissionsRes = await pod.updatePermissions(auth, {
-              name: pod.name,
               isRestricted: newIsRestricted,
-              managementMode: "manual",
               memberIds,
               editorIds,
             });
@@ -365,7 +370,7 @@ export function createProjectManagerTools(
 
         const { pod } = contextRes.value;
 
-        if (!pod.canAdministrate(auth)) {
+        if (!auth.can("admin", pod)) {
           return new Err(
             new MCPError(
               "You do not have permission to edit this Pod's information",
@@ -409,6 +414,155 @@ export function createProjectManagerTools(
       }, "Failed to set Pod pinned frame");
     },
 
+    [SET_FILE_TABS_TOOL_NAME]: async (params) => {
+      return withErrorHandling(async () => {
+        const contextRes = await getPod(auth, {
+          toolContext,
+          udayPod: params.udayPod,
+        });
+        if (contextRes.isErr()) {
+          return contextRes;
+        }
+
+        const { pod } = contextRes.value;
+
+        if (!auth.can("admin", pod)) {
+          return new Err(
+            new MCPError(
+              "You do not have permission to edit this Pod's information",
+              { tracked: false }
+            )
+          );
+        }
+
+        const preparedTabs: PodFileTab[] = [];
+        for (const tab of params.fileTabs) {
+          if (tab.icon !== undefined && !isCustomResourceIconType(tab.icon)) {
+            return new Err(
+              new MCPError(`Invalid file tab icon: ${tab.icon}`, {
+                tracked: false,
+              })
+            );
+          }
+          preparedTabs.push({
+            path: tab.path,
+            title: tab.title?.trim() || seedPodFileTabTitle(tab.path),
+            icon: tab.icon ?? DEFAULT_POD_FILE_TAB_ICON,
+          });
+        }
+
+        let metadata = await ProjectMetadataResource.fetchBySpace(auth, pod);
+        const existingFileTabPaths = new Set(
+          (metadata?.frameTabs ?? []).map((tab) => tab.path)
+        );
+
+        const validation = await validatePodFileTabs(
+          auth,
+          pod,
+          preparedTabs,
+          params.tabsOrder,
+          { existingFileTabPaths }
+        );
+        if (validation.isErr()) {
+          return new Err(
+            new MCPError(validation.error.message, { tracked: false })
+          );
+        }
+
+        const { fileTabs, tabsOrder } = validation.value;
+
+        if (!metadata) {
+          metadata = await ProjectMetadataResource.makeNew(auth, pod, {
+            frameTabs: fileTabs,
+            tabsOrder,
+          });
+        } else {
+          await metadata.updateFileTabs(fileTabs, tabsOrder);
+        }
+
+        return new Ok(
+          makeSuccessResponse({
+            success: true,
+            fileTabs,
+            tabsOrder,
+            message:
+              fileTabs.length === 0
+                ? "File tabs cleared successfully."
+                : "File tabs updated successfully.",
+          })
+        );
+      }, "Failed to set Pod file tabs");
+    },
+
+    [SET_DEFAULT_AGENT_TOOL_NAME]: async ({ agentName, udayPod }) => {
+      return withErrorHandling(async () => {
+        const contextRes = await getPod(auth, {
+          toolContext,
+          udayPod,
+        });
+        if (contextRes.isErr()) {
+          return contextRes;
+        }
+
+        const { pod } = contextRes.value;
+
+        if (!auth.can("admin", pod)) {
+          return new Err(
+            new MCPError(
+              "You do not have permission to edit this Pod's default agent",
+              { tracked: false }
+            )
+          );
+        }
+
+        // Resolve the agent by name. A null agentName clears the default so new
+        // conversations fall back to the workspace default (Uday).
+        let defaultAgentId: string | null = null;
+        let defaultAgentName: string | null = null;
+        if (agentName !== null) {
+          const resolvedAgentId = await resolveAgentIdByName(auth, agentName);
+          if (!resolvedAgentId) {
+            return new Err(
+              new MCPError(`No agent found matching "${agentName}".`, {
+                tracked: false,
+              })
+            );
+          }
+          const agent = await AgentResource.fetchById(auth, resolvedAgentId);
+          if (!agent) {
+            return new Err(
+              new MCPError(`No agent found matching "${agentName}".`, {
+                tracked: false,
+              })
+            );
+          }
+          defaultAgentId = resolvedAgentId;
+          defaultAgentName = agent.name;
+        }
+
+        let metadata = await ProjectMetadataResource.fetchBySpace(auth, pod);
+        if (!metadata) {
+          metadata = await ProjectMetadataResource.makeNew(auth, pod, {
+            defaultAgentId,
+          });
+        } else {
+          await metadata.updateDefaultAgentId(defaultAgentId);
+        }
+
+        return new Ok(
+          makeSuccessResponse({
+            success: true,
+            defaultAgentId,
+            message: defaultAgentId
+              ? `Pod default agent set to ${
+                  defaultAgentName ? `@${defaultAgentName}` : defaultAgentId
+                }.`
+              : "Pod default agent reset to the default (Uday).",
+          })
+        );
+      }, "Failed to set Pod default agent");
+    },
+
     [UPDATE_MEMBERS_TOOL_NAME]: async (params) => {
       return withErrorHandling(async () => {
         const contextRes = await getPod(auth, {
@@ -421,7 +575,7 @@ export function createProjectManagerTools(
 
         const { pod } = contextRes.value;
 
-        if (!pod.canAdministrate(auth)) {
+        if (!auth.can("admin", pod)) {
           return new Err(
             new MCPError("You do not have permission to update Pod members", {
               tracked: false,
@@ -447,9 +601,9 @@ export function createProjectManagerTools(
           );
         }
 
-        const roleByUserSId = await resolvePodUserRolesBySId(auth, pod);
+        const roleByUserId = await resolvePodUserRolesById(auth, pod);
         const { editorIds: removeEditorIds, memberIds: removeMemberIds } =
-          partitionMembersToRemove(membersToRemove, roleByUserSId);
+          partitionMembersToRemove(membersToRemove, roleByUserId);
 
         const addedMembers: string[] = [];
         const removedMembers: string[] = [];
@@ -603,9 +757,23 @@ export function createProjectManagerTools(
           (e) => !e.isDirectory
         ).length;
 
+        let defaultAgent: { id: string; name: string | null } | null = null;
+        if (metadata?.defaultAgentId) {
+          const agent = await AgentResource.fetchById(
+            auth,
+            metadata.defaultAgentId
+          );
+          defaultAgent = {
+            id: metadata.defaultAgentId,
+            name: agent?.name ?? null,
+          };
+        }
+
         // Construct project URL
         const projectPath = getPodRoute(owner.sId, pod.sId);
         const projectUrl = `${config.getAppUrl()}${projectPath}`;
+
+        const metadataJson = metadata?.toJSON();
 
         return new Ok(
           makeSuccessResponse({
@@ -614,9 +782,12 @@ export function createProjectManagerTools(
               id: pod.sId,
               name: pod.name,
               url: projectUrl,
-              access: pod.isOpen() ? "open" : "restricted",
-              description: metadata?.description ?? null,
-              pinnedFramePath: metadata?.pinnedFramePath ?? null,
+              access: (await pod.isRestricted(auth)) ? "restricted" : "open",
+              description: metadataJson?.description ?? null,
+              pinnedFramePath: metadataJson?.pinnedFramePath ?? null,
+              fileTabs: metadataJson?.frameTabs ?? [],
+              tabsOrder: metadataJson?.tabsOrder ?? normalizeTabsOrder([], []),
+              defaultAgent,
               contentNodes,
               files: {
                 count: projectFileCount,
@@ -658,7 +829,7 @@ export function createProjectManagerTools(
           );
         }
 
-        const { groupsToProcess, allGroupMemberships } =
+        const { groupsToProcess, allGroupMemberships, editorGroupModelId } =
           await pod.fetchManualGroupsMemberships(auth, {
             shouldIncludeAllMembers: true,
           });
@@ -684,7 +855,7 @@ export function createProjectManagerTools(
           const previous = membershipByUserId.get(membership.userId);
           membershipByUserId.set(membership.userId, {
             isEditor:
-              Boolean(previous?.isEditor) || group.kind === "space_editors",
+              Boolean(previous?.isEditor) || group.id === editorGroupModelId,
             isActive:
               Boolean(previous?.isActive) || membership.status === "active",
             joinedAtMs: Math.min(
@@ -763,7 +934,7 @@ export function createProjectManagerTools(
     list_pods: async (params) => {
       return withErrorHandling(async () => {
         const owner = auth.getNonNullableWorkspace();
-        const workspaceSId = owner.sId;
+        const workspaceId = owner.sId;
         const { access = "member", q, limit = 20, pageCursor } = params;
 
         const decodedPageOffset = pageCursor
@@ -831,7 +1002,7 @@ export function createProjectManagerTools(
           id: pod.sId,
           name: pod.name,
           udayPod: {
-            uri: makePodConfigurationURI(workspaceSId, pod.sId),
+            uri: makePodConfigurationURI(workspaceId, pod.sId),
             mimeType: INTERNAL_MIME_TYPES.TOOL_INPUT.UDAY_POD,
           },
         }));
@@ -883,8 +1054,6 @@ export function createProjectManagerTools(
           name: params.title,
           isRestricted: params.access !== "open",
           spaceKind: "project",
-          managementMode: "manual",
-          memberIds: [],
         });
 
         if (createSpaceRes.isErr()) {
@@ -1017,7 +1186,7 @@ export function createProjectManagerTools(
             pod: {
               id: pod.sId,
               title: pod.name,
-              access: pod.isOpen() ? "open" : "restricted",
+              access: (await pod.isRestricted(auth)) ? "restricted" : "open",
               udayPod: {
                 uri: makePodConfigurationURI(owner.sId, pod.sId),
                 mimeType: INTERNAL_MIME_TYPES.TOOL_INPUT.UDAY_POD,
@@ -1147,7 +1316,10 @@ export function createProjectManagerTools(
 
         // Get origin and timezone from the current conversation
         let origin: UserMessageOrigin = "web";
-        let timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+        const timezone =
+          (await getConversationUserTimezone(toolContext)) ??
+          Intl.DateTimeFormat().resolvedOptions().timeZone;
+        let originMessageId: string | null = null;
 
         if (isAgentLoopRunContext(toolContext?.runContext)) {
           const userMessage = toolContext.runContext.conversation.content
@@ -1155,12 +1327,8 @@ export function createProjectManagerTools(
             .findLast(isUserMessageType);
           if (userMessage?.context) {
             origin = userMessage.context.origin ?? origin;
-            timezone = userMessage.context.timezone ?? timezone;
           }
-        }
-        if (isSandboxFunctionRunContext(toolContext?.runContext)) {
-          timezone =
-            toolContext.runContext.invocation.context?.timezone ?? timezone;
+          originMessageId = toolContext.runContext.agentMessage.sId;
         }
 
         // Get agent configuration name & profile picture URL
@@ -1176,7 +1344,7 @@ export function createProjectManagerTools(
 
         let mentions: { configurationId: string }[] = [];
         if (params.agentName) {
-          const matchedAgentId = await resolveAgentConfigurationIdByName(
+          const matchedAgentId = await resolveAgentIdByName(
             auth,
             params.agentName
           );
@@ -1191,10 +1359,10 @@ export function createProjectManagerTools(
           mentions = [{ configurationId: matchedAgentId }];
         }
 
-        // Create conversation in the project space
         const conversationResource = await createConversation(auth, {
           title: params.title,
           visibility: "unlisted",
+          depth: 0,
           spaceId: pod.id,
         });
 
@@ -1216,6 +1384,14 @@ export function createProjectManagerTools(
             selectedMCPServerViewIds: [],
             lastTriggerRunAt: null,
           },
+          ...(originMessageId
+            ? {
+                agenticMessageData: {
+                  type: "run_agent",
+                  originMessageId,
+                },
+              }
+            : {}),
           skipToolsValidation: false,
           doNotAssociateUser: true,
           skipUdayAutoMention: true,
@@ -1308,7 +1484,7 @@ export function createProjectManagerTools(
           if (includeMessages) {
             const conversationResults = await concurrentExecutor(
               resourcePage,
-              // biome-ignore lint/plugin/noExpensiveConversationFetch: intentional full conversation load
+              // oxlint-disable-next-line uday/noExpensiveConversationFetch -- intentional full conversation load
               async (c) => getLightConversation(auth, c.sId, false),
               { concurrency: 10 }
             );
@@ -1367,7 +1543,7 @@ export function createProjectManagerTools(
         if (includeMessages) {
           const conversationResults = await concurrentExecutor(
             pageResources,
-            // biome-ignore lint/plugin/noExpensiveConversationFetch: intentional full conversation load
+            // oxlint-disable-next-line uday/noExpensiveConversationFetch -- intentional full conversation load
             async (c) => getLightConversation(auth, c.sId, false),
             { concurrency: 10 }
           );
@@ -1413,17 +1589,21 @@ export function createProjectManagerTools(
         const user = auth.user();
         const owner = auth.getNonNullableWorkspace();
 
-        const conversationId =
-          params.conversationId ??
-          (isAgentLoopRunContext(toolContext?.runContext)
-            ? toolContext.runContext.conversation.sId
-            : null);
+        const conversationId = params.conversationId;
 
-        if (!conversationId) {
+        const currentConversationId = isAgentLoopRunContext(
+          toolContext?.runContext
+        )
+          ? toolContext.runContext.conversation.sId
+          : null;
+
+        if (conversationId === currentConversationId) {
           return new Err(
             new MCPError(
-              "No conversationId provided and no conversation in agent context; pass conversationId explicitly.",
-              { tracked: false }
+              "ConversationId cannot be the same as the current conversation",
+              {
+                tracked: false,
+              }
             )
           );
         }
@@ -1451,7 +1631,9 @@ export function createProjectManagerTools(
         }
 
         let origin: UserMessageOrigin = "web";
-        let timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+        const timezone =
+          (await getConversationUserTimezone(toolContext)) ??
+          Intl.DateTimeFormat().resolvedOptions().timeZone;
 
         if (isAgentLoopRunContext(toolContext?.runContext)) {
           const userMessage = toolContext.runContext.conversation.content
@@ -1459,7 +1641,6 @@ export function createProjectManagerTools(
             .findLast(isUserMessageType);
           if (userMessage?.context) {
             origin = userMessage.context.origin ?? origin;
-            timezone = userMessage.context.timezone ?? timezone;
           }
         }
 
@@ -1475,7 +1656,7 @@ export function createProjectManagerTools(
 
         let mentions: { configurationId: string }[] = [];
         if (params.agentName) {
-          const matchedAgentId = await resolveAgentConfigurationIdByName(
+          const matchedAgentId = await resolveAgentIdByName(
             auth,
             params.agentName
           );
@@ -1601,6 +1782,11 @@ export function createProjectManagerTools(
           const { pod } = contextRes.value;
           const moveRes = await moveConversationToProject(auth, {
             conversation,
+            currentAgentConversationId: isAgentLoopRunContext(
+              toolContext?.runContext
+            )
+              ? toolContext.runContext.conversation.sId
+              : undefined,
             spaceId: pod.sId,
           });
 

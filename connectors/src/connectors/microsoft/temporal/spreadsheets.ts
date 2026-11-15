@@ -1,4 +1,4 @@
-// biome-ignore lint/suspicious/noImportCycles: ignored using `--suppress`
+// oxlint-disable-next-line import/no-cycle -- ignored using `--suppress`
 import { getMicrosoftClient } from "@connectors/connectors/microsoft";
 import {
   getAllPaginatedEntities,
@@ -6,6 +6,7 @@ import {
   getWorksheetContent,
   getWorksheetInternalId,
   getWorksheets,
+  getWorksheetUsedRangeRowCount,
   wrapMicrosoftGraphAPIWithResult,
 } from "@connectors/connectors/microsoft/lib/graph_api";
 import type { DriveItem } from "@connectors/connectors/microsoft/lib/types";
@@ -13,7 +14,7 @@ import {
   getColumnsFromListItem,
   markInternalIdAsSkipped,
 } from "@connectors/connectors/microsoft/lib/utils";
-// biome-ignore lint/suspicious/noImportCycles: ignored using `--suppress`
+// oxlint-disable-next-line import/no-cycle -- ignored using `--suppress`
 import { getParents } from "@connectors/connectors/microsoft/temporal/file";
 import { dataSourceConfigFromConnector } from "@connectors/lib/api/data_source_config";
 import { concurrentExecutor } from "@connectors/lib/async_utils";
@@ -32,7 +33,11 @@ import type { DataSourceConfig } from "@connectors/types";
 import { INTERNAL_MIME_TYPES, slugify } from "@connectors/types";
 import type { Client } from "@microsoft/microsoft-graph-client";
 import { GraphError } from "@microsoft/microsoft-graph-client";
-import type { WorkbookWorksheet } from "@microsoft/microsoft-graph-types";
+import type {
+  FieldValueSet,
+  NullableOption,
+  WorkbookWorksheet,
+} from "@microsoft/microsoft-graph-types";
 import type { Result } from "@uday-tt/client";
 import { Err, Ok } from "@uday-tt/client";
 import { stringify } from "csv-stringify/sync";
@@ -131,6 +136,7 @@ async function processSheet({
   client,
   connector,
   spreadsheet,
+  fields,
   spreadsheetInternalId,
   worksheet,
   worksheetInternalId,
@@ -140,6 +146,7 @@ async function processSheet({
   client: Client;
   connector: ConnectorResource;
   spreadsheet: DriveItem;
+  fields: NullableOption<FieldValueSet> | undefined;
   spreadsheetInternalId: string;
   worksheet: WorkbookWorksheet;
   worksheetInternalId: string;
@@ -149,9 +156,6 @@ async function processSheet({
   if (!worksheet.id) {
     return new Err(new Error("Worksheet has no id"));
   }
-  const content = await wrapMicrosoftGraphAPIWithResult(() =>
-    getWorksheetContent(localLogger, client, worksheetInternalId)
-  );
 
   const loggerArgs = {
     sheet: {
@@ -160,6 +164,61 @@ async function processSheet({
       name: worksheet.name,
     },
   };
+
+  // Reject oversized sheets before fetching their content: getWorksheetContent
+  // returns every cell as text and materializes the whole sheet in memory, so a
+  // sheet with hundreds of thousands of rows can OOM the worker before the
+  // post-load guard below ever runs. The row-count probe is a cheap metadata
+  // call, and we must never fall through to the content fetch without a known
+  // row count (see the reject-oversized-before-load contract on
+  // getWorksheetContent).
+  const rowCountRes = await wrapMicrosoftGraphAPIWithResult(() =>
+    getWorksheetUsedRangeRowCount(localLogger, client, worksheetInternalId)
+  );
+
+  if (rowCountRes.isErr()) {
+    localLogger.error(
+      { ...loggerArgs, error: rowCountRes.error },
+      "[Spreadsheet] Failed to fetch sheet row count."
+    );
+
+    // A 504 on the used-range endpoint is persistent for this sheet; mark it
+    // skipped like the content fetch below rather than retrying forever.
+    if (
+      rowCountRes.error instanceof GraphError &&
+      rowCountRes.error.statusCode === 504
+    ) {
+      await markInternalIdAsSkipped({
+        internalId: worksheetInternalId,
+        connectorId: connector.id,
+        parentInternalId: spreadsheetInternalId,
+        reason: "error_fetching_content",
+        file: spreadsheet,
+      });
+    }
+
+    // Return the failure as a Result (rather than loading the content or
+    // throwing from this helper) so the activity boundary reports it
+    // (temporal-activity-failure-boundary).
+    return rowCountRes;
+  }
+
+  if (rowCountRes.value > MAXIMUM_NUMBER_OF_EXCEL_SHEET_ROWS) {
+    localLogger.info(
+      { ...loggerArgs, rowCount: rowCountRes.value },
+      `[Spreadsheet] Found sheet with more than ${MAXIMUM_NUMBER_OF_EXCEL_SHEET_ROWS}, skipping further processing.`
+    );
+
+    return new Err(
+      new Error(
+        `Too many rows in sheet ${worksheet.name}, rows=${rowCountRes.value}, max=${MAXIMUM_NUMBER_OF_EXCEL_SHEET_ROWS}`
+      )
+    );
+  }
+
+  const content = await wrapMicrosoftGraphAPIWithResult(() =>
+    getWorksheetContent(localLogger, client, worksheetInternalId)
+  );
 
   if (content.isErr()) {
     localLogger.error(
@@ -225,13 +284,13 @@ async function processSheet({
       })),
     ];
 
-    if (!spreadsheet.listItem?.fields) {
+    if (!fields) {
       localLogger.warn("Unexpected missing fields for spreadsheet");
     }
 
     const tags = await getColumnsFromListItem(
       spreadsheet,
-      spreadsheet.listItem?.fields,
+      fields,
       await getMicrosoftClient(connector.connectionId),
       localLogger
     );
@@ -291,6 +350,7 @@ async function processSheet({
 export async function handleSpreadSheet({
   connectorId,
   file,
+  fields,
   parentInternalId,
   localLogger,
   startSyncTs,
@@ -298,6 +358,8 @@ export async function handleSpreadSheet({
 }: {
   connectorId: number;
   file: DriveItem;
+  // List-item fields (custom columns) of the file, which `file` itself may not carry.
+  fields: NullableOption<FieldValueSet> | undefined;
   parentInternalId: string;
   localLogger: Logger;
   startSyncTs: number;
@@ -408,6 +470,7 @@ export async function handleSpreadSheet({
         client,
         connector,
         spreadsheet: file,
+        fields,
         spreadsheetInternalId: documentId,
         worksheet,
         worksheetInternalId,

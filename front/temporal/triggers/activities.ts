@@ -1,27 +1,39 @@
-import { getAgentConfiguration } from "@app/lib/api/assistant/configuration/agent";
 import {
   createConversation,
   postNewContentFragment,
   postUserMessage,
 } from "@app/lib/api/assistant/conversation";
 import { toFileContentFragment } from "@app/lib/api/assistant/conversation/content_fragment";
+import { createTriggerLimitExceededMessages } from "@app/lib/api/assistant/conversation/trigger_limit_exceeded";
+import { resolvedModelFromUserMessageRow } from "@app/lib/api/assistant/models";
 import {
   buildAuditLogTarget,
   emitAuditLogEvent,
 } from "@app/lib/api/audit/workos_audit";
+import {
+  PROGRAMMATIC_CAP_REACHED_MESSAGE,
+  PROGRAMMATIC_MONTHLY_CAP_BLOCK_REASON,
+} from "@app/lib/api/credits/access_control";
+import { notifyAdminsTriggerBlockedByProgrammaticCap } from "@app/lib/api/credits/programmatic_cap_trigger_alert";
+import { PostHogServerSideTracking } from "@app/lib/api/posthog";
+import { isTriggerProgrammaticCapReached } from "@app/lib/api/triggers/rate_limits";
+import { getWebhookRequestPayloadFromGCS } from "@app/lib/api/triggers/webhook";
 import { Authenticator } from "@app/lib/auth";
 import { serializeMention } from "@app/lib/mentions/format";
+import { fireAndForgetNotification } from "@app/lib/notifications/fire_and_forget";
+import { AgentResource } from "@app/lib/resources/agent_resource";
 import { ConversationResource } from "@app/lib/resources/conversation_resource";
 import { SpaceResource } from "@app/lib/resources/space_resource";
 import { TriggerResource } from "@app/lib/resources/trigger_resource";
 import { WakeUpResource } from "@app/lib/resources/wakeup_resource";
 import { WebhookRequestResource } from "@app/lib/resources/webhook_request_resource";
 import { getTemporalClientForAgentNamespace } from "@app/lib/temporal";
-import { getWebhookRequestPayloadFromGCS } from "@app/lib/triggers/webhook";
 import logger from "@app/logger/logger";
 import { makeTriggerScheduleId } from "@app/temporal/triggers/schedule_client";
-import type { AgentConfigurationType } from "@app/types/assistant/agent";
-import type { ConversationWithoutContentType } from "@app/types/assistant/conversation";
+import type {
+  ConversationWithoutContentType,
+  UserMessageContext,
+} from "@app/types/assistant/conversation";
 import type { TriggerType } from "@app/types/assistant/triggers";
 import type { WakeUpType } from "@app/types/assistant/wakeups";
 import type { APIErrorWithContentfulStatusCode } from "@app/types/error";
@@ -31,17 +43,15 @@ import { Err, Ok } from "@app/types/shared/result";
 import { assertNever } from "@app/types/shared/utils/assert_never";
 import { normalizeError } from "@app/types/shared/utils/error_utils";
 
-class TriggerNonRetryableError extends Error {}
-
 async function createConversationForAgentConfiguration({
   auth,
-  agentConfiguration,
+  agent,
   trigger,
   lastRunAt,
   webhookRequest,
 }: {
   auth: Authenticator;
-  agentConfiguration: AgentConfigurationType;
+  agent: AgentResource;
   trigger: TriggerType;
   lastRunAt: Date | null;
   webhookRequest: WebhookRequestResource | null;
@@ -51,7 +61,7 @@ async function createConversationForAgentConfiguration({
   let spaceModelId: ModelId | null = null;
   if (trigger.spaceId) {
     const pod = await SpaceResource.fetchById(auth, trigger.spaceId);
-    if (pod && pod.isProject() && (pod.isOpen() || pod.isMember(auth))) {
+    if (pod && pod.isProject() && auth.can("read", pod)) {
       spaceModelId = pod.id;
     } else {
       logger.warn(
@@ -68,16 +78,16 @@ async function createConversationForAgentConfiguration({
     spaceId: spaceModelId,
   });
 
-  const baseContext = {
+  const triggeredContext: UserMessageContext = {
     timezone: Intl.DateTimeFormat().resolvedOptions().timeZone ?? "UTC",
     username: auth.getNonNullableUser().username,
     fullName: auth.getNonNullableUser().fullName(),
     email: auth.getNonNullableUser().email,
     profilePictureUrl: null,
     origin:
-      trigger.kind === "webhook" && trigger.executionMode === "programmatic"
-        ? ("triggered_programmatic" as const)
-        : ("triggered" as const),
+      trigger.executionMode === "workspace_pool"
+        ? "triggered_programmatic"
+        : "triggered",
     lastTriggerRunAt: lastRunAt?.getTime() ?? null,
   };
 
@@ -115,7 +125,6 @@ async function createConversationForAgentConfiguration({
         title: `Webhook body (source id: ${webhookRequest.webhookSourceId}, date: ${new Date().toISOString()})`,
       },
       fileName: `webhook_body_${webhookRequest.webhookSourceId}_${Date.now()}.json`,
-      skipDataSourceIndexing: true,
     });
 
     if (contentFragmentRes.isErr()) {
@@ -149,14 +158,72 @@ async function createConversationForAgentConfiguration({
   const messageRes = await postUserMessage(auth, {
     conversationResource: newConversation,
     content:
-      serializeMention(agentConfiguration) +
+      serializeMention(agent) +
       (trigger.customPrompt ? `\n\n${trigger.customPrompt}` : ""),
-    mentions: [{ configurationId: agentConfiguration.sId }],
-    context: baseContext,
+    mentions: [{ configurationId: agent.sId }],
+    context: triggeredContext,
     skipToolsValidation: false,
   });
 
   if (messageRes.isErr()) {
+    const { type: errorType, message: errorMessage } =
+      messageRes.error.api_error;
+    const isLimitError =
+      errorType === "plan_message_limit_exceeded" ||
+      errorType === "credits_exhausted" ||
+      errorType === "user_cap_reached" ||
+      errorType === "group_shared_usage_limit_reached" ||
+      errorType === "rate_limit_error" ||
+      errorType === "no_seat";
+
+    if (isLimitError) {
+      PostHogServerSideTracking.trackEvent({
+        distinctId: auth.getNonNullableUser().sId,
+        event: "trigger_blocked",
+        workspaceId: auth.getNonNullableWorkspace().sId,
+        extra: {
+          trigger_id: trigger.sId,
+          error_type: errorType,
+        },
+      });
+
+      logger.error(
+        {
+          agentConfigurationId: trigger.agentConfigurationId,
+          conversationId: newConversation.sId,
+          error: messageRes.error,
+          triggerId: trigger.sId,
+          workspaceId: auth.workspace()?.sId,
+        },
+        "scheduledAgentCallActivity: Error sending message."
+      );
+
+      const content =
+        serializeMention(agent) +
+        (trigger.customPrompt ? `\n\n${trigger.customPrompt}` : "");
+      await createTriggerLimitExceededMessages(auth, {
+        conversation: newConversation.toJSON(),
+        agent,
+        content,
+        context: triggeredContext,
+        error: { type: errorType, message: errorMessage },
+      });
+
+      if (webhookRequest) {
+        await webhookRequest.markRelatedTrigger({
+          trigger,
+          status:
+            errorType === "credits_exhausted"
+              ? "credits_exhausted"
+              : "workflow_start_failed",
+          errorMessage,
+        });
+      }
+
+      // Conversation now contains a failed agent message explaining the limit.
+      return new Ok(newConversation.toJSON());
+    }
+
     logger.error(
       {
         agentConfigurationId: trigger.agentConfigurationId,
@@ -171,41 +238,6 @@ async function createConversationForAgentConfiguration({
   }
 
   return new Ok(newConversation.toJSON());
-}
-
-export async function getTriggerActivity({
-  userId,
-  workspaceId,
-  triggerId,
-}: {
-  userId: string;
-  workspaceId: string;
-  triggerId: string;
-}) {
-  const auth = await Authenticator.fromUserIdAndWorkspaceId(
-    userId,
-    workspaceId
-  );
-  if (!auth.workspace() || !auth.user()) {
-    throw new TriggerNonRetryableError(
-      "Invalid authentication. Missing workspaceId or userId."
-    );
-  }
-
-  if (!auth.isUser()) {
-    throw new TriggerNonRetryableError(
-      "Invalid authentication. Missing user permissions."
-    );
-  }
-
-  const triggerResource = await TriggerResource.fetchById(auth, triggerId);
-  if (!triggerResource) {
-    throw new TriggerNonRetryableError(
-      `Trigger with ID ${triggerId} not found.`
-    );
-  }
-
-  return triggerResource.toJSON();
 }
 
 export async function runTriggeredAgentsActivity({
@@ -224,45 +256,52 @@ export async function runTriggeredAgentsActivity({
     workspaceId
   );
 
+  // Expected terminal states (workspace, user, trigger or agent gone by the
+  // time the schedule or webhook fires): there is nothing left to run, so the
+  // activity logs and returns instead of failing the workflow.
   if (!auth.workspace() || !auth.user()) {
-    throw new TriggerNonRetryableError(
+    logger.info(
+      { triggerId, userId, workspaceId },
       "Invalid authentication. Missing workspaceId or userId."
     );
+    return;
   }
 
   if (!auth.isUser()) {
-    throw new TriggerNonRetryableError(
+    logger.info(
+      { triggerId, userId, workspaceId },
       "Invalid authentication. Missing user permissions."
     );
+    return;
   }
 
   const triggerResource = await TriggerResource.fetchById(auth, triggerId);
   if (!triggerResource) {
-    throw new TriggerNonRetryableError(
+    logger.info(
+      { triggerId, workspaceId },
       `Trigger with ID ${triggerId} not found.`
     );
+    return;
   }
 
   const trigger = triggerResource.toJSON();
 
-  const agentConfiguration = await getAgentConfiguration(auth, {
-    agentId: trigger.agentConfigurationId,
-    variant: "extra_light",
-  });
+  const agent = await AgentResource.fetchById(
+    auth,
+    trigger.agentConfigurationId
+  );
 
-  if (!agentConfiguration) {
+  if (!agent || !auth.can("read", agent)) {
     logger.info(
       {
         triggerId: trigger.sId,
         agentConfigurationId: trigger.agentConfigurationId,
         workspaceId: auth.workspace()?.sId,
       },
-      "Disabling trigger: agent configuration not found."
+      "Disabling trigger: agent configuration not found or not readable."
     );
     await triggerResource.disable(auth);
-    throw new TriggerNonRetryableError(
-      `Agent configuration with ID ${trigger.agentConfigurationId} not found in workspace ${auth.getNonNullableWorkspace().id}.`
-    );
+    return;
   }
 
   void emitAuditLogEvent({
@@ -307,9 +346,7 @@ export async function runTriggeredAgentsActivity({
           recentActions.length > 0
             ? recentActions[recentActions.length - 2].takenAt // -2 to get the last completed action, -1 is the current running action
             : null;
-        // eslint-disable-next-line @typescript-eslint/no-unused-vars
-        // biome-ignore lint/correctness/noUnusedVariables: ignored using `--suppress`
-      } catch (error) {
+      } catch {
         // We can ignore this error, schedule might not have run yet.
       }
       break;
@@ -330,10 +367,53 @@ export async function runTriggeredAgentsActivity({
     }
   }
 
+  // Programmatic monthly cap: webhook requests are gated at ingestion, schedule
+  // runs only here.
+  if (await isTriggerProgrammaticCapReached(auth, { trigger })) {
+    logger.info(
+      {
+        triggerId: trigger.sId,
+        agentConfigurationId: trigger.agentConfigurationId,
+        workspaceId: auth.getNonNullableWorkspace().sId,
+        blockReason: PROGRAMMATIC_MONTHLY_CAP_BLOCK_REASON,
+      },
+      "Trigger run skipped: programmatic monthly cap reached."
+    );
+    PostHogServerSideTracking.trackEvent({
+      distinctId: auth.getNonNullableUser().sId,
+      event: "trigger_blocked",
+      workspaceId: auth.getNonNullableWorkspace().sId,
+      extra: {
+        trigger_id: trigger.sId,
+        error_type: "credits_exhausted",
+        block_reason: PROGRAMMATIC_MONTHLY_CAP_BLOCK_REASON,
+      },
+    });
+    fireAndForgetNotification(
+      notifyAdminsTriggerBlockedByProgrammaticCap(auth, { trigger }),
+      {
+        message:
+          "[ProgrammaticCapTriggerAlert] Failed to notify admins of blocked trigger",
+        context: {
+          workspaceId: auth.getNonNullableWorkspace().sId,
+          triggerId: trigger.sId,
+        },
+      }
+    );
+    if (webhookRequest) {
+      await webhookRequest.markRelatedTrigger({
+        trigger,
+        status: "credits_exhausted",
+        errorMessage: PROGRAMMATIC_CAP_REACHED_MESSAGE,
+      });
+    }
+    return;
+  }
+
   // Create a single conversation for the editor.
   const conversationResult = await createConversationForAgentConfiguration({
     auth,
-    agentConfiguration,
+    agent,
     trigger,
     lastRunAt,
     webhookRequest,
@@ -345,8 +425,16 @@ export async function runTriggeredAgentsActivity({
       errorType === "plan_message_limit_exceeded" ||
       errorType === "credits_exhausted" ||
       errorType === "user_cap_reached" ||
+      errorType === "group_shared_usage_limit_reached" ||
       errorType === "model_disabled" ||
       errorType === "invalid_request_error" ||
+      // `postUserMessage` rejections that are permanent for a new conversation.
+      errorType === "model_not_supported" ||
+      errorType === "multiple_agent_mentions" ||
+      errorType === "conversation_agent_running" ||
+      errorType === "conversation_busy" ||
+      errorType === "conversation_fork_pending" ||
+      errorType === "conversation_compaction_running" ||
       errorType === "agent_inaccessible" ||
       errorType === "webhook_storage_error" ||
       errorType === "no_seat";
@@ -411,30 +499,6 @@ function buildWakeUpMessageContent(wakeUp: WakeUpType): string {
   return content;
 }
 
-export async function getWakeUpActivity({
-  workspaceId,
-  wakeUpId,
-}: {
-  workspaceId: string;
-  wakeUpId: string;
-}) {
-  const wakeUpAndAuthRes = await WakeUpResource.fetchWakeUpAndAuthenticatorById(
-    {
-      workspaceId,
-      wakeUpId,
-    }
-  );
-  if (wakeUpAndAuthRes.isErr()) {
-    logger.error(
-      { wakeUpId, workspaceId, error: normalizeError(wakeUpAndAuthRes.error) },
-      "Skipping wake-up: workspace or wake-up not found."
-    );
-    return;
-  }
-
-  return wakeUpAndAuthRes.value.wakeUp.toJSON();
-}
-
 export async function runWakeUpActivity({
   workspaceId,
   wakeUpId,
@@ -460,7 +524,7 @@ export async function runWakeUpActivity({
 
   if (wakeUp.status !== "scheduled") {
     logger.info(
-      { status: wakeUp.status, wakeUpId, workspaceId },
+      { wakeUpStatus: wakeUp.status, wakeUpId, workspaceId },
       "Skipping wake-up: wake-up is not scheduled."
     );
     return;
@@ -471,7 +535,7 @@ export async function runWakeUpActivity({
   ]);
   if (!c) {
     logger.info(
-      { status: wakeUp.status, wakeUpId, workspaceId },
+      { wakeUpStatus: wakeUp.status, wakeUpId, workspaceId },
       "Cancelling wake-up: conversation not found."
     );
     await cancelWakeUpAndCleanupSchedule(auth, wakeUp);
@@ -485,7 +549,7 @@ export async function runWakeUpActivity({
   if (!conversationResource) {
     logger.info(
       {
-        status: wakeUp.status,
+        wakeUpStatus: wakeUp.status,
         wakeUpId,
         workspaceId,
         error: "Conversation not found",
@@ -496,10 +560,12 @@ export async function runWakeUpActivity({
     return;
   }
 
-  const clientSideMCPServerIds =
-    await conversationResource.getClientSideMCPServerIdsFromLatestNonWakeUpUserMessage(
-      auth
-    );
+  const { clientSideMCPServerIds, ...latestUserMessageModel } =
+    await conversationResource.getContextFromLatestNonWakeUpUserMessage(auth);
+
+  const requestedModel = resolvedModelFromUserMessageRow(
+    latestUserMessageModel
+  );
 
   const postMessageResult = await postUserMessage(auth, {
     conversationResource: conversationResource,
@@ -515,6 +581,7 @@ export async function runWakeUpActivity({
       clientSideMCPServerIds,
     },
     skipToolsValidation: false,
+    modelSelection: requestedModel ?? undefined,
   });
 
   if (postMessageResult.isErr()) {

@@ -1,7 +1,5 @@
 import { NodeViewWrapper } from "@tiptap/react";
 import { AttachmentChip } from "@uday-tt/sparkle";
-// biome-ignore lint/correctness/noUnusedImports: ignored using `--suppress`
-import React from "react";
 
 export const DataSourceLinkComponent = ({ node }: { node: { attrs: any } }) => {
   const { title, url } = node.attrs;

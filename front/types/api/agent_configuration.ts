@@ -1,4 +1,5 @@
 import { validateJsonSchema } from "@app/lib/utils/json_schemas";
+import { AGENT_NAME_MAX_LENGTH } from "@app/types/assistant/agent";
 import { isSupportedModel } from "@app/types/assistant/assistant";
 import { ModelIdSchema } from "@app/types/assistant/models/models";
 import { ModelProviderIdSchema } from "@app/types/assistant/models/providers";
@@ -17,11 +18,13 @@ export const GetAgentConfigurationsQuerySchema = z.object({
     .enum([
       "admin_internal",
       "all",
+      "analytics",
       "archived",
       "current_user",
       "global",
       "list",
       "manage",
+      "manage_unrestricted",
       "published",
       "workspace",
     ])
@@ -35,7 +38,7 @@ export const GetAgentConfigurationsQuerySchema = z.object({
 });
 
 export const GetAgentConfigurationsHistoryQuerySchema = z.object({
-  limit: LimitSchema.optional(),
+  limit: z.number().int().min(1).optional(),
 });
 
 // Data sources
@@ -151,8 +154,10 @@ const ModelConfigurationSchema = z
     responseFormat: z.string().optional(),
   });
 
-const IsSupportedModelSchema = z.custom<SupportedModel>(
-  (val) => isSupportedModel(val),
+// A refinement rather than an intersection with `z.custom`: an intersection merges the raw input
+// back in, so any transformed field (e.g. a normalized `reasoningEffort`) would fail to merge.
+const SupportedModelConfigurationSchema = ModelConfigurationSchema.refine(
+  (val): val is typeof val & SupportedModel => isSupportedModel(val),
   { message: "Unsupported model" }
 );
 
@@ -173,13 +178,19 @@ const SkillSchema = z.object({
 export const PostOrPatchAgentConfigurationRequestBodySchema = z.object({
   assistant: z
     .object({
-      name: z.string(),
+      name: z
+        .string()
+        .max(
+          AGENT_NAME_MAX_LENGTH,
+          `Agent name must be at most ${AGENT_NAME_MAX_LENGTH} characters.`
+        ),
       description: z.string(),
       instructions: z.string().nullable(),
       pictureUrl: z.string(),
       status: z.enum(["active", "archived", "draft", "pending"]),
       scope: z.enum(["hidden", "visible"]),
-      model: ModelConfigurationSchema.and(IsSupportedModelSchema),
+      ignoreCreditSpendThresholdAlert: z.boolean().optional(),
+      model: SupportedModelConfigurationSchema,
       actions: z.array(MCPServerActionConfigurationSchema),
       templateId: z.string().nullable().optional(),
       tags: z.array(TagSchema),
@@ -196,3 +207,6 @@ export const PostOrPatchAgentConfigurationRequestBodySchema = z.object({
 export type PostOrPatchAgentConfigurationRequestBody = z.infer<
   typeof PostOrPatchAgentConfigurationRequestBodySchema
 >;
+
+export type AgentConfigurationAssistantPayload =
+  PostOrPatchAgentConfigurationRequestBody["assistant"];

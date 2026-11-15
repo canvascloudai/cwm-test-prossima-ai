@@ -13,7 +13,7 @@ async function setupTest() {
 
   // Create a user and agent for testing
   const user = await UserFactory.basic();
-  await MembershipFactory.associate(workspace, user, { role: "builder" });
+  await MembershipFactory.associate(workspace, user, { role: "user" });
   const auth = await Authenticator.fromUserIdAndWorkspaceId(
     user.sId,
     workspace.sId
@@ -137,6 +137,21 @@ describe("POST /api/v1/w/[wId]/assistant/mentions/parse", () => {
     expect(response.status).toBe(200);
     const responseData = await response.json();
     expect(responseData.markdown).toContain(agentConfig.sId);
+  });
+
+  it("should replace every repeated mention and keep surrounding text", async () => {
+    const { workspace, key, user, agentConfig } = await setupTest();
+
+    const response = await parseMentions(workspace, key, user, {
+      markdown: `Hey @${agentConfig.name} and @${agentConfig.name}, Bye.`,
+    });
+
+    expect(response.status).toBe(200);
+    const responseData = await response.json();
+    expect(responseData.markdown.match(/:mention\[/g)).toHaveLength(2);
+    expect(responseData.markdown.startsWith("Hey ")).toBe(true);
+    expect(responseData.markdown.endsWith(", Bye.")).toBe(true);
+    expect(responseData.markdown).not.toContain(`@${agentConfig.name}`);
   });
 
   it("should handle missing markdown field", async () => {

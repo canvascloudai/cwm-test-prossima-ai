@@ -1,11 +1,12 @@
 import { GovernanceSettingRowLayout } from "@app/components/pages/workspace/governance/GovernanceSettingRowLayout";
+import { OPEN_PODS_POLICIES } from "@app/components/workspace/settings/settings_metadata";
 import { useOpenPodsPolicy } from "@app/hooks/useOpenPodsPolicy";
-import { useFeatureFlags } from "@app/lib/auth/AuthContext";
 import type { WorkspaceType } from "@app/types/user";
+import type { MessageDescriptor } from "@lingui/core";
+import { msg } from "@lingui/core/macro";
+import { useLingui } from "@lingui/react/macro";
 import {
   Button,
-  ContextItem,
-  CubeOutline,
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuRadioGroup,
@@ -13,58 +14,39 @@ import {
   DropdownMenuTrigger,
 } from "@uday-tt/sparkle";
 
-const OPEN_PODS_POLICIES = [
-  {
-    value: "private_and_open",
-    label: "Restricted and open Pods",
-    description: "Members can create either restricted or open Pods.",
-    allowOpenProjects: true,
-  },
-  {
-    value: "private_only",
-    label: "Restricted Pods only",
-    description: "Members can only create restricted Pods.",
-    allowOpenProjects: false,
-  },
-] as const;
-
-const LABEL = "Pod access";
-const DESCRIPTION =
-  "Control whether Pods can be restricted only or restricted and open.";
-
 type OpenPodPolicy = (typeof OPEN_PODS_POLICIES)[number];
 
-export function OpenPodPolicy({ owner }: { owner: WorkspaceType }) {
+const OPEN_PODS_POLICY_TEXTS: Record<
+  OpenPodPolicy["value"],
+  { label: MessageDescriptor; description: MessageDescriptor }
+> = {
+  private_and_open: {
+    label: msg`Restricted and open Pods`,
+    description: msg`Members can create either restricted or open Pods`,
+  },
+  private_only: {
+    label: msg`Restricted Pods only`,
+    description: msg`Members can only create restricted Pods`,
+  },
+};
+
+interface OpenPodPolicyProps {
+  owner: WorkspaceType;
+}
+
+export function OpenPodPolicy({ owner }: OpenPodPolicyProps) {
+  const { t } = useLingui();
   const { allowOpenPods, isChanging, doUpdateOpenPodsPolicy } =
     useOpenPodsPolicy({ owner });
-  const { hasFeature } = useFeatureFlags();
 
   const selectedPolicy = OPEN_PODS_POLICIES.find(
     (policy) => policy.allowOpenProjects === allowOpenPods
   );
 
-  if (hasFeature("admin_governance")) {
-    return (
-      <GovernanceSettingRowLayout
-        label={LABEL}
-        description={DESCRIPTION}
-        action={
-          <OpenPodPolicyDropdown
-            selectedPolicy={selectedPolicy}
-            isChanging={isChanging}
-            doUpdateOpenPodsPolicy={doUpdateOpenPodsPolicy}
-          />
-        }
-      />
-    );
-  }
-
   return (
-    <ContextItem
-      title={LABEL}
-      subElement={DESCRIPTION}
-      visual={<CubeOutline className="h-6 w-6" />}
-      hasSeparatorIfLast={true}
+    <GovernanceSettingRowLayout
+      label={t`Restricted and open Pods`}
+      description={t`Whether members are allowed to create open Pods`}
       action={
         <OpenPodPolicyDropdown
           selectedPolicy={selectedPolicy}
@@ -87,6 +69,8 @@ const OpenPodPolicyDropdown = ({
   isChanging,
   doUpdateOpenPodsPolicy,
 }: OpenPodPolicyDropdownProps) => {
+  const { t } = useLingui();
+
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -94,7 +78,11 @@ const OpenPodPolicyDropdown = ({
           variant="outline"
           size="sm"
           isSelect
-          label={selectedPolicy?.label}
+          label={
+            selectedPolicy
+              ? t(OPEN_PODS_POLICY_TEXTS[selectedPolicy.value].label)
+              : undefined
+          }
           disabled={isChanging}
           className="grid grid-cols-[auto_1fr_auto] truncate"
         />
@@ -105,8 +93,8 @@ const OpenPodPolicyDropdown = ({
             <DropdownMenuRadioItem
               key={policy.value}
               value={policy.value}
-              label={policy.label}
-              description={policy.description}
+              label={t(OPEN_PODS_POLICY_TEXTS[policy.value].label)}
+              description={t(OPEN_PODS_POLICY_TEXTS[policy.value].description)}
               onClick={() =>
                 void doUpdateOpenPodsPolicy(policy.allowOpenProjects)
               }

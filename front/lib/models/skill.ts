@@ -3,12 +3,17 @@ import { frontSequelize } from "@app/lib/resources/storage";
 import {
   DANGEROUSLY_UNBOUNDED_TEXT,
   DataTypes,
+  Op,
 } from "@app/lib/resources/storage/data_types";
 import { DataSourceModel } from "@app/lib/resources/storage/models/data_source";
 import { DataSourceViewModel } from "@app/lib/resources/storage/models/data_source_view";
 import { FileModel } from "@app/lib/resources/storage/models/files";
 import { UserModel } from "@app/lib/resources/storage/models/user";
 import { WorkspaceAwareModel } from "@app/lib/resources/storage/wrappers/workspace_models";
+import {
+  AGENT_FACING_DESCRIPTION_MAX_LENGTH,
+  USER_FACING_DESCRIPTION_MAX_LENGTH,
+} from "@app/lib/skills/labels";
 import type {
   SkillAvailability,
   SkillReinforcementMode,
@@ -17,6 +22,7 @@ import type {
   SkillStatus,
 } from "@app/types/assistant/skill_configuration";
 import { DEFAULT_SKILL_AVAILABILITY } from "@app/types/assistant/skill_configuration";
+import { SKILL_NAME_MAX_LENGTH } from "@app/types/assistant/skill_configuration_constants";
 import isNil from "lodash/isNil";
 import type { CreationOptional, ForeignKey, ModelAttributes } from "sequelize";
 
@@ -40,11 +46,11 @@ const SKILL_MODEL_ATTRIBUTES = {
     allowNull: false,
   },
   agentFacingDescription: {
-    type: DANGEROUSLY_UNBOUNDED_TEXT,
+    type: DataTypes.STRING(AGENT_FACING_DESCRIPTION_MAX_LENGTH),
     allowNull: false,
   },
   userFacingDescription: {
-    type: DANGEROUSLY_UNBOUNDED_TEXT,
+    type: DataTypes.STRING(USER_FACING_DESCRIPTION_MAX_LENGTH),
     allowNull: true,
   },
   instructions: {
@@ -58,6 +64,11 @@ const SKILL_MODEL_ATTRIBUTES = {
   requestedSpaceIds: {
     type: DataTypes.ARRAY(DataTypes.BIGINT),
     allowNull: false,
+  },
+  manuallyRequestedSpaceIds: {
+    type: DataTypes.ARRAY(DataTypes.BIGINT),
+    allowNull: false,
+    defaultValue: [],
   },
   icon: {
     type: DANGEROUSLY_UNBOUNDED_TEXT,
@@ -126,11 +137,19 @@ export class SkillConfigurationModel extends WorkspaceAwareModel<SkillConfigurat
   declare selfImprovementLock: CreationOptional<boolean>;
 
   declare requestedSpaceIds: number[];
+  // The subset of `requestedSpaceIds` a person picked by hand under "Data and access". The rest is
+  // derived from the skill's tools, attached knowledge and nested skills, and disappears with them;
+  // these stay until someone removes them explicitly.
+  declare manuallyRequestedSpaceIds: CreationOptional<number[]>;
 }
 
 SkillConfigurationModel.init(
   {
     ...SKILL_MODEL_ATTRIBUTES,
+    name: {
+      type: DataTypes.STRING(SKILL_NAME_MAX_LENGTH),
+      allowNull: false,
+    },
     favoriteCount: {
       type: DataTypes.INTEGER,
       allowNull: false,
@@ -179,8 +198,10 @@ SkillConfigurationModel.init(
         concurrently: true,
       },
       {
+        name: "skill_configurations_workspace_id_name_status_non_pending",
         unique: true,
         fields: ["workspaceId", "name", "status"],
+        where: { status: { [Op.ne]: "pending" } },
         concurrently: true,
       },
     ],
@@ -378,6 +399,14 @@ SkillFileAttachmentModel.init(
         fields: ["workspaceId", "fileId"],
         name: "idx_skill_file_attachment_workspace_file",
         unique: true,
+      },
+      // The `fileId` foreign key is ON DELETE RESTRICT, so Postgres checks this table on every
+      // `files` row deletion. That check filters on `fileId` alone, which the composite index
+      // above cannot serve.
+      {
+        fields: ["fileId"],
+        name: "idx_skill_file_attachment_file",
+        concurrently: true,
       },
     ],
   }

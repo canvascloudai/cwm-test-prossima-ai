@@ -1,4 +1,7 @@
-import { isRunAgentQueryProgressOutput } from "@app/lib/actions/mcp_internal_actions/output_schemas";
+import {
+  isRunAgentQueryProgressOutput,
+  isSidePanelControlOutput,
+} from "@app/lib/actions/mcp_internal_actions/output_schemas";
 import type { MessageStreamEvent } from "@app/lib/api/assistant/pubsub";
 import config from "@app/lib/api/config";
 import type { Authenticator } from "@app/lib/auth";
@@ -20,6 +23,7 @@ import {
 import type { ContentFragmentType } from "@app/types/content_fragment";
 import { isContentFragmentType } from "@app/types/content_fragment";
 import {
+  isFrameV2ContentType,
   isInteractiveContentType,
   isSandboxFunctionContentType,
 } from "@app/types/files";
@@ -31,7 +35,7 @@ import type {
   ContentFragmentType as ContentFragmentPublicType,
   ConversationPublicType,
   ConversationWithoutContentPublicType,
-  // biome-ignore lint/plugin/enforceClientTypesInPublicApi: existing usage
+  // oxlint-disable-next-line uday/enforceClientTypesInPublicApi -- existing usage
 } from "@uday-tt/client";
 
 /**
@@ -91,12 +95,13 @@ export function addBackwardCompatibleConversationWithoutContentFields(
   };
 }
 
-export function filterOutInternalFileContentTypes(
+function filterOutInternalFileContentTypes(
   c: ContentFragmentType[]
 ): ContentFragmentPublicType[] {
   const result: ContentFragmentPublicType[] = [];
   for (const m of c) {
     if (
+      isFrameV2ContentType(m.contentType) ||
       isInteractiveContentType(m.contentType) ||
       isSandboxFunctionContentType(m.contentType)
     ) {
@@ -169,8 +174,17 @@ function getRawContents(msg: AgentMessageType): Array<{
 export function addBackwardCompatibleAgentMessageFields(
   agentMessage: AgentMessageType
 ): AgentMessagePublicType {
+  // The legacy agent configuration loader always emitted these two keys on a message's
+  // configuration; they are kept on the public API so its response only ever grows.
+  const configuration = {
+    ...agentMessage.configuration,
+    actions: [],
+    instructionsHtml: null,
+  };
+
   return {
     ...agentMessage,
+    configuration,
     // Map "gracefully_stopped" to "succeeded" and "interrupted" to "cancelled" for the public API.
     status:
       agentMessage.status === "gracefully_stopped"
@@ -184,19 +198,28 @@ export function addBackwardCompatibleAgentMessageFields(
 
 /**
  * Transforms an internal agent message stream event into the public
- * `AgentMessageEventType` exposed by the v1 SSE endpoint. Enriches `run_agent`
- * tool notifications with child conversation URLs.
+ * `AgentMessageEventType` exposed by the v1 SSE endpoint, or `null` to drop an
+ * internal-only event. Enriches `run_agent` tool notifications with child
+ * conversation URLs.
  */
 export function toPublicAgentMessageEvent(
   auth: Authenticator,
   event: MessageStreamEvent
-): AgentMessageEventType {
+): AgentMessageEventType | null {
+  // UI-only signal: the pause is resolved from the web app, never through the public API.
+  if (event.data.type === "agent_credit_spend_checkpoint_updated") {
+    return null;
+  }
+
   if (event.data.type === "tool_notification") {
     const { label, output: originalOutput } =
       event.data.notification._meta.data;
 
     let output;
-    if (isRunAgentQueryProgressOutput(originalOutput)) {
+    if (isSidePanelControlOutput(originalOutput)) {
+      // UI-only signal — not exposed on the public v1 API.
+      output = undefined;
+    } else if (isRunAgentQueryProgressOutput(originalOutput)) {
       const wId = auth.getNonNullableWorkspace().sId;
       const { conversationId, agentMessageId } = originalOutput;
       const childConversationUrl = `${config.getApiBaseUrl()}/api/v1/w/${wId}/assistant/conversations/${conversationId}`;
@@ -211,6 +234,9 @@ export function toPublicAgentMessageEvent(
       output = originalOutput;
     }
 
+    // Cast: this is the internal→public boundary. The internal type carries
+    // output variants (e.g. side_panel_control) that post-date the installed
+    // SDK. Casting is safe here because the handler is the mapping layer.
     return {
       eventId: event.eventId,
       data: {
@@ -224,13 +250,21 @@ export function toPublicAgentMessageEvent(
           },
         },
       },
-    };
+    } as AgentMessageEventType;
   }
 
   return {
     eventId: event.eventId,
     data: event.data,
   };
+}
+
+// The legacy light loader carried the full-only fields empty, and the public agent list documents
+// `actions`: keep serving them.
+export function addLegacyLightAgentConfigurationFields<
+  T extends Record<string, unknown>,
+>(agentConfiguration: T): T & { actions: never[]; instructionsHtml: null } {
+  return { ...agentConfiguration, actions: [], instructionsHtml: null };
 }
 
 /**

@@ -1,13 +1,16 @@
 import { EU_MODEL_PRICING } from "@app/lib/api/assistant/token_pricing/eu";
 import type { PricingEntry } from "@app/lib/api/assistant/token_pricing/global";
 import { MODEL_PRICING } from "@app/lib/api/assistant/token_pricing/global";
+import type { ServiceTier } from "@app/lib/model_constructors/types/input/configuration";
+import type { Region } from "@app/lib/model_constructors/types/regions";
+import { EUROPE, GLOBAL, US } from "@app/lib/model_constructors/types/regions";
 import type {
   ImageModelIdType,
   StaticModelIdType,
 } from "@app/types/assistant/models/models";
 import type { ModelIdType } from "@app/types/assistant/models/types";
+import { assertNever } from "@app/types/shared/utils/assert_never";
 
-export type { PricingEntry } from "@app/lib/api/assistant/token_pricing/global";
 export { MODEL_PRICING } from "@app/lib/api/assistant/token_pricing/global";
 
 export type InferenceRegionType = "global" | "eu";
@@ -19,6 +22,20 @@ const REGIONAL_MODEL_PRICING: Record<
 > = {
   eu: EU_MODEL_PRICING,
 };
+
+export function inferenceRegionForEndpointRegion(
+  region: Region
+): InferenceRegionType {
+  switch (region) {
+    case EUROPE:
+      return "eu";
+    case GLOBAL:
+    case US:
+      return "global";
+    default:
+      return assertNever(region);
+  }
+}
 
 export const UDAY_MARKUP_PERCENT = 30;
 
@@ -37,6 +54,10 @@ const DEFAULT_PRICING = MODEL_PRICING[DEFAULT_PRICING_MODEL_ID];
 // This discount factor applies to OpenAi, Anthropic, Google and Mistral
 const BATCH_DISCOUNT_FACTOR = 0.5;
 
+// OpenAI bills flex processing at Batch-API token prices
+// Verified 2026-08-21: https://developers.openai.com/api/docs/pricing
+export const FLEX_DISCOUNT_FACTOR = BATCH_DISCOUNT_FACTOR;
+
 /**
  * Calculate the cost in micro USD for token usage.
  * Note: promptTokens currently includes cached read and cache write tokens for some providers.
@@ -50,6 +71,7 @@ export function computeTokensCostForUsageInMicroUsd({
   cacheCreationTokens,
   longCacheCreationTokens,
   isBatch = false,
+  serviceTier,
   inferenceRegion = "global",
 }: {
   modelId: ModelIdType | ImageModelIdType;
@@ -61,6 +83,7 @@ export function computeTokensCostForUsageInMicroUsd({
   // a premium. The remainder is billed at the standard cache-write rate.
   longCacheCreationTokens?: number | null;
   isBatch?: boolean;
+  serviceTier?: ServiceTier;
   inferenceRegion?: InferenceRegionType;
 }): number {
   const regionalPricing =
@@ -71,7 +94,7 @@ export function computeTokensCostForUsageInMicroUsd({
     regionalPricing ?? MODEL_PRICING[modelId] ?? DEFAULT_PRICING;
   const pricing =
     basePricing.long_context &&
-    promptTokens > basePricing.long_context.prompt_token_threshold
+    promptTokens >= basePricing.long_context.prompt_token_threshold
       ? basePricing.long_context
       : basePricing;
 
@@ -100,7 +123,12 @@ export function computeTokensCostForUsageInMicroUsd({
     cacheWriteDeltaMicroUsd +
     outputCostMicroUsd;
 
-  return isBatch
-    ? Math.round(costMicroUsd * BATCH_DISCOUNT_FACTOR)
-    : costMicroUsd;
+  if (isBatch) {
+    return Math.round(costMicroUsd * BATCH_DISCOUNT_FACTOR);
+  }
+  if (serviceTier === "flex") {
+    return Math.round(costMicroUsd * FLEX_DISCOUNT_FACTOR);
+  }
+
+  return costMicroUsd;
 }

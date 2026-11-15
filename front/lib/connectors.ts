@@ -20,6 +20,8 @@ function getConnectorOrder() {
 
 type ComparableByProvider = { connectorProvider: ConnectorProvider | null };
 
+const NOTION_HOSTS = ["notion.so", "notion.site", "app.notion.com"];
+
 function compareByImportance(
   a: ComparableByProvider,
   b: ComparableByProvider
@@ -61,29 +63,11 @@ function compareByImportance(
   );
 }
 
-// Order in the following format : connectorProvider > empty > webcrawler
-export function orderDatasourceByImportance<Type extends ComparableByProvider>(
-  dataSources: Type[]
-) {
-  return dataSources.sort(compareByImportance);
-}
-
 export function orderDatasourceViewByImportance<
   Type extends { dataSource: ComparableByProvider },
 >(dataSourceViews: Type[]) {
   return dataSourceViews.sort((a, b) => {
     return compareByImportance(a.dataSource, b.dataSource);
-  });
-}
-
-export function orderDatasourceViewSelectionConfigurationByImportance<
-  Type extends { dataSourceView: { dataSource: ComparableByProvider } },
->(dataSourceViews: Type[]) {
-  return dataSourceViews.sort((a, b) => {
-    return compareByImportance(
-      a.dataSourceView.dataSource,
-      b.dataSourceView.dataSource
-    );
   });
 }
 
@@ -241,7 +225,9 @@ const providers: Partial<Record<ConnectorProvider, Provider>> = {
   },
   notion: {
     matcher: (url: URL): boolean => {
-      return url.hostname.includes("notion.so");
+      return NOTION_HOSTS.some(
+        (host) => url.hostname === host || url.hostname.endsWith(`.${host}`)
+      );
     },
     extractor: (url: URL): NodeCandidate => {
       // Get the last part of the path, which contains the ID
@@ -285,7 +271,6 @@ const providers: Partial<Record<ConnectorProvider, Provider>> = {
     },
     extractor: (url: URL): NodeCandidate => {
       // Try each type of extraction in order
-      // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
       const node = extractThreadNodeId(url) || extractChannelNodeId(url);
       return node
         ? { node, provider: "slack" }

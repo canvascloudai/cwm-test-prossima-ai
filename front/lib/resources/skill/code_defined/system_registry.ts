@@ -1,8 +1,6 @@
 import type { Authenticator } from "@app/lib/auth";
-import {
-  filterSkillDefinitions,
-  type SystemSkillDefinition,
-} from "@app/lib/resources/skill/code_defined/shared";
+import type { SystemSkillDefinition } from "@app/lib/resources/skill/code_defined/shared";
+import { filterSkillDefinitions } from "@app/lib/resources/skill/code_defined/shared";
 import { SYSTEM_SKILLS_ARRAY } from "@app/lib/resources/skill/code_defined/system";
 import type { AllSkillConfigurationFindOptions } from "@app/lib/resources/skill/types";
 
@@ -11,7 +9,7 @@ const SYSTEM_SKILLS_BY_ID: Map<string, SystemSkillDefinition> = new Map(
   SYSTEM_SKILLS_ARRAY.map((skill) => [skill.sId, skill])
 );
 
-// Type derived from the actual array.
+/** @internal Type derived from the actual array; used by test factories. */
 export type SystemSkillId = (typeof SYSTEM_SKILLS_ARRAY)[number]["sId"];
 
 export class SystemSkillsRegistry {

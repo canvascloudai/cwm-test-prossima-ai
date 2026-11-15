@@ -1,4 +1,4 @@
-import { useSendNotification } from "@app/hooks/useNotification";
+import { useSendApiErrorNotification } from "@app/hooks/useNotification";
 import { clientFetch } from "@app/lib/egress/client";
 import {
   getErrorFromResponse,
@@ -6,8 +6,10 @@ import {
   useSWRWithDefaults,
 } from "@app/lib/swr/swr";
 import type { GetConversationPlanModeResponseBody } from "@app/types/api/assistant/plan_mode";
+import { useLingui } from "@lingui/react/macro";
 import { useCallback, useState } from "react";
-import { type Fetcher, useSWRConfig } from "swr";
+import type { Fetcher } from "swr";
+import { useSWRConfig } from "swr";
 
 export function planFileKey({
   workspaceId,
@@ -49,7 +51,8 @@ export function useClosePlan({
   workspaceId: string;
   conversationId: string | null;
 }) {
-  const sendNotification = useSendNotification();
+  const { t } = useLingui();
+  const sendApiErrorNotification = useSendApiErrorNotification();
   const { mutate } = useSWRConfig();
   const [isClosing, setIsClosing] = useState(false);
 
@@ -64,10 +67,9 @@ export function useClosePlan({
       const res = await clientFetch(key, { method: "DELETE" });
       if (!res.ok) {
         const errorData = await getErrorFromResponse(res);
-        sendNotification({
-          type: "error",
-          title: "Failed to close plan",
-          description: errorData.message,
+        sendApiErrorNotification({
+          title: t`Failed to archive plan`,
+          error: errorData,
         });
         return false;
       }
@@ -79,7 +81,7 @@ export function useClosePlan({
     } finally {
       setIsClosing(false);
     }
-  }, [workspaceId, conversationId, sendNotification, mutate]);
+  }, [workspaceId, conversationId, sendApiErrorNotification, mutate, t]);
 
   return { closePlan, isClosing };
 }

@@ -4,11 +4,12 @@ import {
   SKILL_BUILDER_INSTRUCTIONS_BLUR_EVENT,
 } from "@app/components/skill_builder/events";
 import { useSkillBuilderContext } from "@app/components/skill_builder/SkillBuilderContext";
-import type { SkillBuilderFormData } from "@app/components/skill_builder/SkillBuilderFormContext";
+import type { SkillBuilderFormData } from "@app/components/skill_builder/skillBuilderFormSchema";
 import { getSkillDescriptionSuggestion } from "@app/components/skill_builder/utils";
 import { useAutoGenerateOnBlur } from "@app/hooks/useAutoGenerateOnBlur";
-import { useSendNotification } from "@app/hooks/useNotification";
+import { useSendApiErrorNotification } from "@app/hooks/useNotification";
 import { isEmptyString } from "@app/types/shared/utils/general";
+import { useLingui } from "@lingui/react/macro";
 import { Button, Input, Spinner, Stars02 } from "@uday-tt/sparkle";
 import { useMemo, useState } from "react";
 import { useController, useWatch } from "react-hook-form";
@@ -17,8 +18,9 @@ const USER_FACING_DESCRIPTION_FIELD_NAME = "userFacingDescription";
 const MIN_INSTRUCTIONS_LENGTH = 20;
 
 export function SkillBuilderUserFacingDescriptionSection() {
+  const { t } = useLingui();
   const { owner } = useSkillBuilderContext();
-  const sendNotification = useSendNotification();
+  const sendApiErrorNotification = useSendApiErrorNotification();
   const [isGenerating, setIsGenerating] = useState(false);
 
   const { field } = useController<
@@ -62,16 +64,18 @@ export function SkillBuilderUserFacingDescriptionSection() {
       owner,
       instructions,
       agentFacingDescription,
-      tools: tools.map((t) => ({ name: t.name, description: t.description })),
+      tools: tools.map((tool) => ({
+        name: tool.name,
+        description: tool.description,
+      })),
     });
 
     setIsGenerating(false);
 
     if (result.isErr()) {
-      sendNotification({
-        type: "error",
-        title: "Failed to generate description",
-        description: result.error.message,
+      sendApiErrorNotification({
+        title: t`Failed to generate description`,
+        error: result.error,
       });
       return false;
     }
@@ -95,20 +99,21 @@ export function SkillBuilderUserFacingDescriptionSection() {
 
   const getTooltip = () => {
     if (isGenerating) {
-      return "Generating description...";
+      return t`Generating description...`;
     }
     if (!instructions || instructions.length < MIN_INSTRUCTIONS_LENGTH) {
-      return `Add at least ${MIN_INSTRUCTIONS_LENGTH} characters to instructions`;
+      return t`Add at least ${MIN_INSTRUCTIONS_LENGTH} characters to instructions`;
     }
     if (!agentFacingDescription || agentFacingDescription.length === 0) {
-      return "Add a description of when to use the skill";
+      return t`Add a description of when to use the skill`;
     }
-    return "Generate description";
+    return t`Generate description`;
   };
 
   return (
     <BaseFormFieldSection
-      title="Description"
+      className="space-y-2"
+      title={t`Description`}
       fieldName={USER_FACING_DESCRIPTION_FIELD_NAME}
       triggerValidationOnChange={false}
     >
@@ -117,7 +122,7 @@ export function SkillBuilderUserFacingDescriptionSection() {
           <div className="relative">
             <Input
               ref={registerRef}
-              placeholder="Enter skill description"
+              placeholder={t`Enter skill description`}
               onChange={(e) => {
                 markAsUserEdited();
                 onChange(e);

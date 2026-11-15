@@ -1,7 +1,9 @@
 import {
-  type FireworksInputConfig,
-  fireworksConfigSchema,
-} from "@app/lib/model_constructors/providers/fireworks/inputConfig";
+  FIREWORKS_BASE_URL,
+  FIREWORKS_MODEL_PREFIX,
+} from "@app/lib/model_constructors/providers/fireworks/constants";
+import type { FireworksInputConfig } from "@app/lib/model_constructors/providers/fireworks/inputConfig";
+import { fireworksConfigSchema } from "@app/lib/model_constructors/providers/fireworks/inputConfig";
 import { WithOpenAICompletionsInputConverter } from "@app/lib/model_constructors/sdk/openai_completions/converters/input";
 import { toolCallResultMessageToMessage } from "@app/lib/model_constructors/sdk/openai_completions/converters/input/utils";
 import { rawOutputToEvents } from "@app/lib/model_constructors/sdk/openai_completions/converters/output/utils";
@@ -20,12 +22,6 @@ import type {
   ChatCompletionCreateParamsStreaming,
   ChatCompletionToolMessageParam,
 } from "openai/resources/chat/completions";
-
-const FIREWORKS_BASE_URL = "https://api.fireworks.ai/inference/v1";
-
-// Fireworks model ids are stored bare (e.g. `glm-5p2`) but legacy `ModelIdType`
-// and the Fireworks API both use the full account-scoped path.
-export const FIREWORKS_MODEL_PREFIX = "accounts/fireworks/models/";
 
 type FireworksToolMessageParam = ChatCompletionToolMessageParam & {
   name: string;
@@ -59,13 +55,15 @@ export abstract class FireworksStream extends WithOpenAICompletionsInputConverte
     this.client = new OpenAI({
       apiKey: FIREWORKS_API_KEY,
       baseURL: FIREWORKS_BASE_URL,
+      // The agent loop owns retries so every attempt gets its own Uday trace.
+      maxRetries: 0,
     });
   }
 
   override toolCallResultMessageToMessage =
     toolCallResultMessageToFireworksMessage;
 
-  // Model ids are stored bare (e.g. `glm-5p2`); Fireworks' API expects the full
+  // Model ids are stored bare (e.g. `glm-5p3`); Fireworks' API expects the full
   // account-scoped model path.
   modelToHostModel = (modelId: Model): string =>
     `${FIREWORKS_MODEL_PREFIX}${modelId}`;

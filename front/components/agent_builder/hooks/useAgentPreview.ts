@@ -1,8 +1,8 @@
 import { useAgentBuilderContext } from "@app/components/agent_builder/AgentBuilderContext";
-import type { AgentBuilderFormData } from "@app/components/agent_builder/AgentBuilderFormContext";
+import type { AgentBuilderFormData } from "@app/components/agent_builder/agentBuilderFormSchema";
 import { submitAgentBuilderForm } from "@app/components/agent_builder/submitAgentBuilderForm";
 import { useCreateConversationWithMessage } from "@app/hooks/useCreateConversationWithMessage";
-import { useSendNotification } from "@app/hooks/useNotification";
+import { useSendApiErrorNotification } from "@app/hooks/useNotification";
 import { useAuth } from "@app/lib/auth/AuthContext";
 import type { UdayError } from "@app/lib/error";
 import { useFetcher } from "@app/lib/swr/swr";
@@ -12,14 +12,16 @@ import type { RichMention } from "@app/types/assistant/mentions";
 import type { ContentFragmentsType } from "@app/types/content_fragment";
 import type { Result } from "@app/types/shared/result";
 import { Err, Ok } from "@app/types/shared/result";
+import { useLingui } from "@lingui/react/macro";
 import isEqual from "lodash/isEqual";
 import { useCallback, useRef, useState } from "react";
 import { useFormContext } from "react-hook-form";
 
 export function useDraftAgent() {
+  const { t } = useLingui();
   const { owner, user } = useAgentBuilderContext();
   const { fetcherWithBody } = useFetcher();
-  const sendNotification = useSendNotification();
+  const sendApiErrorNotification = useSendApiErrorNotification();
   const { getValues } = useFormContext<AgentBuilderFormData>();
 
   const lastFormDataRef = useRef<AgentBuilderFormData | null>(null);
@@ -62,10 +64,9 @@ export function useDraftAgent() {
       });
 
       if (!aRes.isOk()) {
-        sendNotification({
-          title: "Error saving Draft Agent",
-          description: aRes.error.message,
-          type: "error",
+        sendApiErrorNotification({
+          title: t`Error saving draft agent`,
+          error: aRes.error,
         });
         setIsSavingDraftAgent(false);
         setDraftCreationFailed(true);
@@ -77,7 +78,7 @@ export function useDraftAgent() {
       setDraftAgent(newDraft);
       setIsSavingDraftAgent(false);
       return newDraft;
-    }, [owner, user, sendNotification, getValues, fetcherWithBody]);
+    }, [owner, user, sendApiErrorNotification, getValues, fetcherWithBody, t]);
 
   const getDraftAgent =
     useCallback(async (): Promise<LightAgentConfigurationType | null> => {
@@ -112,7 +113,7 @@ export function useDraftConversation({
 }) {
   const { owner } = useAgentBuilderContext();
   const { user } = useAuth();
-  const sendNotification = useSendNotification();
+  const sendApiErrorNotification = useSendApiErrorNotification();
   const [conversation, setConversation] = useState<
     ConversationType | undefined
   >();
@@ -145,9 +146,7 @@ export function useDraftConversation({
             ? { ...mention, id: currentAgent.sId }
             : mention
         );
-        // eslint-disable-next-line @typescript-eslint/no-unused-vars
-        // biome-ignore lint/correctness/noUnusedVariables: ignored using `--suppress`
-      } catch (error) {
+      } catch {
         return new Err({
           code: "internal_error",
           name: "Draft Agent Creation Failed",
@@ -173,27 +172,25 @@ export function useDraftConversation({
         return new Ok(undefined);
       }
 
-      sendNotification({
+      sendApiErrorNotification({
         title: result.error.title,
-        description: result.error.message,
-        type: "error",
+        error: result.error.error,
       });
 
       return new Err({
         code: "internal_error",
         name: result.error.title,
-        message: result.error.message,
+        message: result.error.title,
       });
     },
     [
       createConversationWithMessage,
       draftAgent?.sId,
       getDraftAgent,
-      sendNotification,
+      sendApiErrorNotification,
     ]
   );
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: ignored using `--suppress`
   const resetConversation = useCallback(() => {
     setConversation(undefined);
   }, [setConversation]);

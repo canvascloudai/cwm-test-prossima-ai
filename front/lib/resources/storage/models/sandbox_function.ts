@@ -4,14 +4,25 @@ import {
   DataTypes,
 } from "@app/lib/resources/storage/data_types";
 import { FileModel } from "@app/lib/resources/storage/models/files";
-import { SpaceModel } from "@app/lib/resources/storage/models/spaces";
 import { UserModel } from "@app/lib/resources/storage/models/user";
 import { WorkspaceAwareModel } from "@app/lib/resources/storage/wrappers/workspace_models";
 import { validateJsonSchema } from "@app/lib/utils/json_schemas";
-import type { SandboxFunctionInvocationStatus } from "@app/types/api/sandbox_functions";
+import type {
+  SandboxFunctionExecutionMode,
+  SandboxFunctionInvocationOrigin,
+  SandboxFunctionInvocationStatus,
+  SandboxFunctionStake,
+  SandboxFunctionUserIdentityPolicy,
+} from "@app/types/api/sandbox_functions";
 import {
+  DEFAULT_SANDBOX_FUNCTION_EXECUTION_MODE,
+  DEFAULT_SANDBOX_FUNCTION_STAKE,
   isValidSandboxFunctionSlug,
+  SANDBOX_FUNCTION_EXECUTION_MODES,
+  SANDBOX_FUNCTION_INVOCATION_ORIGINS,
   SANDBOX_FUNCTION_INVOCATION_STATUSES,
+  SANDBOX_FUNCTION_STAKES,
+  SANDBOX_FUNCTION_USER_IDENTITY_POLICIES,
 } from "@app/types/api/sandbox_functions";
 import type { JSONSchema7 as JSONSchema } from "json-schema";
 import type { CreationOptional, ForeignKey, NonAttribute } from "sequelize";
@@ -39,14 +50,22 @@ export class SandboxFunctionModel extends WorkspaceAwareModel<SandboxFunctionMod
   declare createdAt: CreationOptional<Date>;
   declare updatedAt: CreationOptional<Date>;
 
-  declare spaceId: ForeignKey<SpaceModel["id"]>;
   declare fileId: ForeignKey<FileModel["id"]>;
+  declare publicationId: string;
   declare slug: string;
   declare description: string;
+  declare userIdentity: SandboxFunctionUserIdentityPolicy | null;
+  declare executionMode: CreationOptional<SandboxFunctionExecutionMode>;
+  // The approval level a tool derived from this function starts at. A default, not a verdict: it is
+  // what the publisher declared, and an override can sit on top of it.
+  declare defaultStake: CreationOptional<SandboxFunctionStake>;
+  // Sha256 hex of the published bundle. Stamped onto every invocation envelope so the in-sandbox
+  // warm server can refuse to serve a bundle the publisher has since replaced. Null only for
+  // functions last published before the column existed.
+  declare bundleSha256: string | null;
   declare inputSchema: JSONSchema;
   declare outputSchema: JSONSchema;
 
-  declare space: NonAttribute<SpaceModel>;
   declare file: NonAttribute<FileModel>;
 }
 
@@ -57,6 +76,7 @@ export class SandboxFunctionInvocationModel extends WorkspaceAwareModel<SandboxF
   declare sandboxFunctionId: ForeignKey<SandboxFunctionModel["id"]>;
   // Human who triggered the invocation. Null for non-human origins (API key, scheduled/bot runs).
   declare userId: ForeignKey<UserModel["id"]> | null;
+  declare origin: SandboxFunctionInvocationOrigin | null;
   declare status: SandboxFunctionInvocationStatus;
   declare gcsPath: string;
 
@@ -76,12 +96,12 @@ SandboxFunctionModel.init(
       allowNull: false,
       defaultValue: DataTypes.NOW,
     },
-    spaceId: {
+    fileId: {
       type: DataTypes.BIGINT,
       allowNull: false,
     },
-    fileId: {
-      type: DataTypes.BIGINT,
+    publicationId: {
+      type: DataTypes.STRING(255),
       allowNull: false,
     },
     slug: {
@@ -94,6 +114,33 @@ SandboxFunctionModel.init(
     description: {
       type: DataTypes.STRING(255),
       allowNull: false,
+    },
+    userIdentity: {
+      type: DataTypes.STRING(64),
+      allowNull: true,
+      validate: {
+        isIn: [SANDBOX_FUNCTION_USER_IDENTITY_POLICIES],
+      },
+    },
+    executionMode: {
+      type: DataTypes.STRING(16),
+      allowNull: false,
+      defaultValue: DEFAULT_SANDBOX_FUNCTION_EXECUTION_MODE,
+      validate: {
+        isIn: [SANDBOX_FUNCTION_EXECUTION_MODES],
+      },
+    },
+    defaultStake: {
+      type: DataTypes.STRING(16),
+      allowNull: false,
+      defaultValue: DEFAULT_SANDBOX_FUNCTION_STAKE,
+      validate: {
+        isIn: [SANDBOX_FUNCTION_STAKES],
+      },
+    },
+    bundleSha256: {
+      type: DataTypes.STRING(64),
+      allowNull: true,
     },
     inputSchema: {
       type: DataTypes.JSONB,
@@ -115,38 +162,17 @@ SandboxFunctionModel.init(
     sequelize: frontSequelize,
     indexes: [
       {
-        fields: ["workspaceId", "spaceId", "fileId"],
-        unique: true,
-        concurrently: true,
-      },
-      {
-        fields: ["workspaceId", "spaceId", "slug"],
-        unique: true,
-        concurrently: true,
-      },
-      {
-        fields: ["spaceId"],
-        concurrently: true,
-      },
-      {
         fields: ["fileId"],
+        concurrently: true,
+      },
+      {
+        fields: ["workspaceId", "fileId", "publicationId", "slug"],
         unique: true,
         concurrently: true,
       },
     ],
   }
 );
-
-SandboxFunctionModel.belongsTo(SpaceModel, {
-  foreignKey: { name: "spaceId", allowNull: false },
-  onDelete: "RESTRICT",
-  as: "space",
-});
-
-SpaceModel.hasMany(SandboxFunctionModel, {
-  foreignKey: { name: "spaceId", allowNull: false },
-  as: "sandboxFunctions",
-});
 
 SandboxFunctionModel.belongsTo(FileModel, {
   foreignKey: { name: "fileId", allowNull: false },
@@ -178,6 +204,13 @@ SandboxFunctionInvocationModel.init(
     userId: {
       type: DataTypes.BIGINT,
       allowNull: true,
+    },
+    origin: {
+      type: DataTypes.STRING(64),
+      allowNull: true,
+      validate: {
+        isIn: [SANDBOX_FUNCTION_INVOCATION_ORIGINS],
+      },
     },
     status: {
       type: DataTypes.STRING(64),

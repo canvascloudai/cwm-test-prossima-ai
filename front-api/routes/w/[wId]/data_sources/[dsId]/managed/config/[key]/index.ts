@@ -23,6 +23,7 @@ const ALLOWED_CONFIG_KEYS = new Set<string>([
   "pdfEnabled",
   "codeSyncEnabled",
   "useMetadataForDBML",
+  "maximumBytesBilled",
   "intercomConversationsNotesSyncEnabled",
   "zendeskSyncUnresolvedTicketsEnabled",
   "zendeskHideCustomerDetails",
@@ -144,7 +145,7 @@ app.post(
       });
     }
 
-    if (!auth.isAdmin() || !dataSource.canAdministrate(auth)) {
+    if (!auth.isAdmin() || !auth.can("admin", dataSource)) {
       return apiError(ctx, {
         status_code: 403,
         api_error: {

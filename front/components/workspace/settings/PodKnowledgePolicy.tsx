@@ -1,11 +1,12 @@
 import { GovernanceSettingRowLayout } from "@app/components/pages/workspace/governance/GovernanceSettingRowLayout";
+import { POD_KNOWLEDGE_POLICIES } from "@app/components/workspace/settings/settings_metadata";
 import { usePodKnowledgePolicy } from "@app/hooks/usePodKnowledgePolicy";
-import { useFeatureFlags } from "@app/lib/auth/AuthContext";
 import type { WorkspaceType } from "@app/types/user";
+import type { MessageDescriptor } from "@lingui/core";
+import { msg } from "@lingui/core/macro";
+import { useLingui } from "@lingui/react/macro";
 import {
-  BookOpen01,
   Button,
-  ContextItem,
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuRadioGroup,
@@ -13,33 +14,33 @@ import {
   DropdownMenuTrigger,
 } from "@uday-tt/sparkle";
 
-const POD_KNOWLEDGE_POLICIES = [
-  {
-    value: "enabled",
-    label: "Manual updates allowed",
-    description: "Members can manually add files to Pod.",
-    allowManualProjectKnowledgeManagement: true,
-  },
-  {
-    value: "disabled",
-    label: "Manual updates disabled",
-    description: "Members cannot manually add files to Pod.",
-    allowManualProjectKnowledgeManagement: false,
-  },
-] as const;
-
 type PodKnowledgePolicy = (typeof POD_KNOWLEDGE_POLICIES)[number];
 
-const LABEL = "Pod files";
-const DESCRIPTION = "Control whether members can manually add files to Pods.";
+const POD_KNOWLEDGE_POLICY_TEXTS: Record<
+  PodKnowledgePolicy["value"],
+  { label: MessageDescriptor; description: MessageDescriptor }
+> = {
+  enabled: {
+    label: msg`Manual updates allowed`,
+    description: msg`Members can manually add files to Pods`,
+  },
+  disabled: {
+    label: msg`Manual updates disabled`,
+    description: msg`Members cannot manually add files to Pods`,
+  },
+};
 
-export function PodKnowledgePolicy({ owner }: { owner: WorkspaceType }) {
+interface PodKnowledgePolicyProps {
+  owner: WorkspaceType;
+}
+
+export function PodKnowledgePolicy({ owner }: PodKnowledgePolicyProps) {
+  const { t } = useLingui();
   const {
     allowManualPodKnowledgeManagement,
     isChanging,
     doUpdatePodKnowledgePolicy,
   } = usePodKnowledgePolicy({ owner });
-  const { hasFeature } = useFeatureFlags();
 
   const selectedPolicy = POD_KNOWLEDGE_POLICIES.find(
     (policy) =>
@@ -47,28 +48,10 @@ export function PodKnowledgePolicy({ owner }: { owner: WorkspaceType }) {
       allowManualPodKnowledgeManagement
   );
 
-  if (hasFeature("admin_governance")) {
-    return (
-      <GovernanceSettingRowLayout
-        label={LABEL}
-        description={DESCRIPTION}
-        action={
-          <PodKnowledgePolicyDropdown
-            selectedPolicy={selectedPolicy}
-            isChanging={isChanging}
-            doUpdatePodKnowledgePolicy={doUpdatePodKnowledgePolicy}
-          />
-        }
-      />
-    );
-  }
-
   return (
-    <ContextItem
-      title={LABEL}
-      subElement={DESCRIPTION}
-      visual={<BookOpen01 className="h-6 w-6" />}
-      hasSeparatorIfLast={true}
+    <GovernanceSettingRowLayout
+      label={t`Pod files`}
+      description={t`Whether members can manually add files to Pods`}
       action={
         <PodKnowledgePolicyDropdown
           selectedPolicy={selectedPolicy}
@@ -93,6 +76,8 @@ const PodKnowledgePolicyDropdown = ({
   isChanging,
   doUpdatePodKnowledgePolicy,
 }: PodKnowledgePolicyDropdownProps) => {
+  const { t } = useLingui();
+
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -100,7 +85,11 @@ const PodKnowledgePolicyDropdown = ({
           variant="outline"
           size="sm"
           isSelect
-          label={selectedPolicy?.label}
+          label={
+            selectedPolicy
+              ? t(POD_KNOWLEDGE_POLICY_TEXTS[selectedPolicy.value].label)
+              : undefined
+          }
           disabled={isChanging}
           className="grid grid-cols-[auto_1fr_auto] truncate"
         />
@@ -111,8 +100,10 @@ const PodKnowledgePolicyDropdown = ({
             <DropdownMenuRadioItem
               key={policy.value}
               value={policy.value}
-              label={policy.label}
-              description={policy.description}
+              label={t(POD_KNOWLEDGE_POLICY_TEXTS[policy.value].label)}
+              description={t(
+                POD_KNOWLEDGE_POLICY_TEXTS[policy.value].description
+              )}
               onClick={() =>
                 void doUpdatePodKnowledgePolicy(
                   policy.allowManualProjectKnowledgeManagement

@@ -1,7 +1,8 @@
 import type { MCPServerFormValues } from "@app/components/actions/mcp/forms/mcpServerFormSchema";
-import { getMcpServerViewDescription } from "@app/lib/actions/mcp_helper";
 import type { MCPServerViewType } from "@app/lib/api/mcp";
-import { Input } from "@uday-tt/sparkle";
+import { getMcpServerViewDisplayDescription } from "@app/lib/uday_provided_descriptions";
+import { Trans, useLingui } from "@lingui/react/macro";
+import { Input, Label, TextArea } from "@uday-tt/sparkle";
 import { useFormContext } from "react-hook-form";
 
 interface MCPServerViewFormProps {
@@ -9,6 +10,7 @@ interface MCPServerViewFormProps {
 }
 
 export function MCPServerViewForm({ mcpServerView }: MCPServerViewFormProps) {
+  const { t } = useLingui();
   const form = useFormContext<MCPServerFormValues>();
 
   return (
@@ -17,7 +19,7 @@ export function MCPServerViewForm({ mcpServerView }: MCPServerViewFormProps) {
         <div className="flex-grow">
           <Input
             {...form.register("name")}
-            label="Name"
+            label={t`Name`}
             isError={!!form.formState.errors.name}
             message={form.formState.errors.name?.message}
             messageStatus={form.formState.errors.name ? "error" : undefined}
@@ -27,16 +29,18 @@ export function MCPServerViewForm({ mcpServerView }: MCPServerViewFormProps) {
       </div>
 
       <div className="space-y-2">
-        <Input
+        <Label htmlFor="mcp-server-view-description">
+          <Trans>Description</Trans>
+        </Label>
+        <TextArea
+          id="mcp-server-view-description"
           {...form.register("description")}
-          label="Description"
-          isError={!!form.formState.errors.description?.message}
-          message={form.formState.errors.description?.message}
-          placeholder={getMcpServerViewDescription(mcpServerView)}
+          error={form.formState.errors.description?.message}
+          showErrorLabel
+          minRows={3}
+          resize="vertical"
+          placeholder={getMcpServerViewDisplayDescription(t, mcpServerView)}
         />
-        <p className="text-xs text-primary-500">
-          This is only for internal reference and is not shown to the model.
-        </p>
       </div>
     </div>
   );

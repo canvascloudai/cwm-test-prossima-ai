@@ -30,6 +30,22 @@ describe("stripMarkdown", () => {
     expect(stripMarkdown(":mention_user[Alice]{sId=user42}")).toBe("@Alice");
   });
 
+  it("replaces built entities with their name, leaving suggestions alone", () => {
+    expect(
+      stripMarkdown(
+        "I updated :build_skill[Meeting Recap]{sId=skill_123} for :build_agent[Scribe]{sId=agent_1} :skill_suggestion[]{sId=s1 kind=edit skillId=skill_123}"
+      )
+    ).toBe("I updated Meeting Recap for Scribe Suggestion");
+  });
+
+  it("replaces built entities whose name holds brackets", () => {
+    expect(
+      stripMarkdown(
+        "Renamed :build_skill[[hr] OnboardNewHire]{sId=skill_1} and :build_skill[[eng]Fix]{sId=skill_2}"
+      )
+    ).toBe("Renamed [hr] OnboardNewHire and [eng]Fix");
+  });
+
   it("replaces content node mentions with title", () => {
     expect(
       stripMarkdown(":content_node_mention[My Doc]{url=https://example.com}")
@@ -63,6 +79,17 @@ describe("stripMarkdown", () => {
   it("replaces pasted attachments", () => {
     const input = ":pasted_attachment[Notes]{id=1}";
     expect(stripMarkdown(input)).toBe("📎 Notes");
+  });
+
+  it("replaces document comments with their passage, or their file without one", () => {
+    expect(
+      stripMarkdown(
+        ':document_comment[the \\[draft\\] plan]{id="c1" path="pod-abc/plan.md"}\n\nThoughts?'
+      )
+    ).toBe("💬 the [draft] plan\n\nThoughts?");
+    expect(
+      stripMarkdown(':document_comment[]{id="c1" path="pod-abc/plan.md"}')
+    ).toBe("💬 plan.md");
   });
 
   it("returns plain text unchanged", () => {

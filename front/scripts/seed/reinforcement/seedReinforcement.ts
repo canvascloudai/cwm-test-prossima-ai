@@ -63,10 +63,8 @@ function loadAssets(): Assets {
     fs.readFileSync(path.join(assetsDir, "data_sources.json"), "utf-8")
   );
   // Resolve file references: documents can use { file: "filename" } instead of inline content.
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- raw JSON with optional file field
   const dataSources: DataSourceAsset[] = rawDataSources.map((ds: any) => ({
     ...ds,
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
     documents: ds.documents.map((doc: any) => ({
       ...doc,
       content: doc.file
@@ -163,9 +161,8 @@ export async function seedReinforcement(
           ctx.auth,
           [WEB_SEARCH_BROWSE_SERVER_NAME]
         );
-      const webSearchViewJson = webSearchView?.toJSON();
-      if (webSearchViewJson) {
-        placeholders.__WEB_SEARCH_TOOL_ID__ = webSearchViewJson.sId;
+      if (webSearchView) {
+        placeholders.__WEB_SEARCH_TOOL_ID__ = webSearchView.sId;
       }
     }
   } catch (e) {
@@ -183,6 +180,9 @@ export async function seedReinforcement(
     const created = await seedSkill(ctx, resolvedAsset);
     if (created) {
       createdSkills.set(skillAsset.name, created);
+      // Publish the created sId so later skills and the skill suggestions can
+      // reference this skill inline through a <skill> tag.
+      placeholders[skillIdPlaceholder(skillAsset.name)] = created.sId;
     }
   }
   const skillsToLink = Array.from(createdSkills.values());
@@ -277,6 +277,14 @@ export async function seedReinforcement(
   }
 }
 
+/**
+ * Placeholder standing for a seeded skill's sId, e.g.
+ * `__BOOKKEEPER_SKILL_ID__` for the skill named "BookKeeper".
+ */
+function skillIdPlaceholder(skillName: string): string {
+  return `__${skillName.toUpperCase()}_SKILL_ID__`;
+}
+
 function resolveSkillPlaceholders(
   skill: SkillAsset,
   placeholders: Record<string, string>
@@ -298,7 +306,7 @@ function resolveSkillSuggestionPlaceholders(
   suggestion: SkillSuggestionAsset,
   placeholders: Record<string, string>
 ): SkillSuggestionAsset {
-  if (Object.keys(placeholders).length === 0) {
+  if (Object.keys(placeholders).length === 0 || suggestion.kind !== "edit") {
     return suggestion;
   }
 

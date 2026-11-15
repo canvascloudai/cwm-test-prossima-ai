@@ -1,8 +1,6 @@
-import { getAgentConfiguration } from "@app/lib/api/assistant/configuration/agent";
 import { createConversation } from "@app/lib/api/assistant/conversation";
 import { getConversation } from "@app/lib/api/assistant/conversation/fetch";
 import {
-  createUserMentions,
   getMentionStatus,
   validateUserMention,
 } from "@app/lib/api/assistant/conversation/mentions";
@@ -16,16 +14,18 @@ import {
   MentionModel,
   UserConversationReadsModel,
 } from "@app/lib/models/agent/conversation";
+import { toLightAgentConfiguration } from "@app/lib/resources/agent_resource_serialization";
 import { ConversationResource } from "@app/lib/resources/conversation_resource";
 import { GroupResource } from "@app/lib/resources/group_resource";
 import { SpaceResource } from "@app/lib/resources/space_resource";
 import { getResourceIdFromSId } from "@app/lib/resources/string_ids";
+import type { UserResource } from "@app/lib/resources/user_resource";
 import { withTransaction } from "@app/lib/utils/sql_utils";
 import { AgentConfigurationFactory } from "@app/tests/utils/AgentConfigurationFactory";
 import { ConversationFactory } from "@app/tests/utils/ConversationFactory";
-import { GroupSpaceFactory } from "@app/tests/utils/GroupSpaceFactory";
 import { createResourceTest } from "@app/tests/utils/generic_resource_tests";
 import { MembershipFactory } from "@app/tests/utils/MembershipFactory";
+import { resolveAndCreateUserMentions } from "@app/tests/utils/mentions";
 import { SpaceFactory } from "@app/tests/utils/SpaceFactory";
 import { TriggerFactory } from "@app/tests/utils/TriggerFactory";
 import { UserFactory } from "@app/tests/utils/UserFactory";
@@ -37,13 +37,15 @@ import { beforeEach, describe, expect, it } from "vitest";
 
 describe("createAgentMessages", () => {
   let workspace: WorkspaceType;
+  let user: UserResource;
   let auth: Authenticator;
   let conversation: ConversationType;
 
   beforeEach(async () => {
     // Create workspace, user, spaces, and groups using the helper
-    const setup = await createResourceTest({});
+    const setup = await createResourceTest({ plan: "creditPriced" });
     workspace = setup.workspace;
+    user = setup.user;
     auth = setup.authenticator;
 
     // Create a conversation using the factory
@@ -74,7 +76,7 @@ describe("createAgentMessages", () => {
       },
     ];
 
-    const result = await createUserMentions(auth, {
+    const result = await resolveAndCreateUserMentions(auth, {
       mentions,
       message: userMessage,
       conversation,
@@ -88,8 +90,7 @@ describe("createAgentMessages", () => {
       id: mentionedUser.sId,
       type: "user",
       label: mentionedUserJson.fullName,
-      pictureUrl:
-        mentionedUserJson.image ?? "/static/humanavatar/anonymous.png",
+      pictureUrl: mentionedUserJson.image ?? "",
       description: mentionedUserJson.email,
       status: "pending_conversation_access",
     });
@@ -141,7 +142,7 @@ describe("createAgentMessages", () => {
       },
     ];
 
-    const result = await createUserMentions(auth, {
+    const result = await resolveAndCreateUserMentions(auth, {
       mentions,
       message: userMessage,
       conversation,
@@ -216,7 +217,7 @@ describe("createAgentMessages", () => {
 
     const mentions: MentionType[] = [];
 
-    const result = await createUserMentions(auth, {
+    const result = await resolveAndCreateUserMentions(auth, {
       mentions,
       message: userMessage,
       conversation,
@@ -268,7 +269,7 @@ describe("createAgentMessages", () => {
       } as AgentMention,
     ];
 
-    const result = await createUserMentions(auth, {
+    const result = await resolveAndCreateUserMentions(auth, {
       mentions,
       message: userMessage,
       conversation,
@@ -325,7 +326,7 @@ describe("createAgentMessages", () => {
       },
     ];
 
-    const result = await createUserMentions(auth, {
+    const result = await resolveAndCreateUserMentions(auth, {
       mentions,
       message: userMessage,
       conversation,
@@ -374,7 +375,7 @@ describe("createAgentMessages", () => {
         },
       ];
 
-      const result = await createUserMentions(auth, {
+      const result = await resolveAndCreateUserMentions(auth, {
         mentions,
         message: userMessage,
         conversation,
@@ -437,7 +438,7 @@ describe("createAgentMessages", () => {
         },
       ];
 
-      const result = await createUserMentions(auth, {
+      const result = await resolveAndCreateUserMentions(auth, {
         mentions,
         message: agentMessage,
         conversation,
@@ -481,7 +482,7 @@ describe("createAgentMessages", () => {
         },
       ];
 
-      const result = await createUserMentions(auth, {
+      const result = await resolveAndCreateUserMentions(auth, {
         mentions,
         message: agentMessage,
         conversation,
@@ -564,20 +565,23 @@ describe("createAgentMessages", () => {
       );
 
       // Fetch updated agent config
-      const updatedAgentConfig = await getAgentConfiguration(auth, {
-        agentId: agentConfig.sId,
-        agentVersion: agentConfig.version,
-        variant: "light",
-      });
-      expect(updatedAgentConfig).not.toBeNull();
-      expect(updatedAgentConfig?.instructions).toContain(mentionedUser.sId);
+      const updatedAgent = await AgentConfigurationFactory.refetch(
+        auth,
+        agentConfig.sId,
+        { agentVersion: agentConfig.version }
+      );
+      if (!updatedAgent) {
+        throw new Error("Agent not found");
+      }
+      const { instructions } = await updatedAgent.fetchInstructions();
+      expect(instructions).toContain(mentionedUser.sId);
 
       const { agentMessage } = await ConversationFactory.createAgentMessage(
         auth,
         {
           workspace,
           conversation: updatedConversation,
-          agentConfig: updatedAgentConfig!,
+          agentConfig: await toLightAgentConfiguration(auth, updatedAgent),
         }
       );
 
@@ -588,7 +592,7 @@ describe("createAgentMessages", () => {
         },
       ];
 
-      const result = await createUserMentions(auth, {
+      const result = await resolveAndCreateUserMentions(auth, {
         mentions,
         message: agentMessage,
         conversation: updatedConversation,
@@ -670,20 +674,23 @@ describe("createAgentMessages", () => {
       );
 
       // Fetch updated agent config
-      const updatedAgentConfig = await getAgentConfiguration(auth, {
-        agentId: agentConfig.sId,
-        agentVersion: agentConfig.version,
-        variant: "light",
-      });
-      expect(updatedAgentConfig).not.toBeNull();
-      expect(updatedAgentConfig?.instructions).not.toContain(mentionedUser.sId);
+      const updatedAgent = await AgentConfigurationFactory.refetch(
+        auth,
+        agentConfig.sId,
+        { agentVersion: agentConfig.version }
+      );
+      if (!updatedAgent) {
+        throw new Error("Agent not found");
+      }
+      const { instructions } = await updatedAgent.fetchInstructions();
+      expect(instructions).not.toContain(mentionedUser.sId);
 
       const { agentMessage } = await ConversationFactory.createAgentMessage(
         auth,
         {
           workspace,
           conversation: updatedConversation,
-          agentConfig: updatedAgentConfig!,
+          agentConfig: await toLightAgentConfiguration(auth, updatedAgent),
         }
       );
 
@@ -694,7 +701,7 @@ describe("createAgentMessages", () => {
         },
       ];
 
-      const result = await createUserMentions(auth, {
+      const result = await resolveAndCreateUserMentions(auth, {
         mentions,
         message: agentMessage,
         conversation: updatedConversation,
@@ -776,20 +783,23 @@ describe("createAgentMessages", () => {
       );
 
       // Fetch updated agent config
-      const updatedAgentConfig = await getAgentConfiguration(auth, {
-        agentId: agentConfig.sId,
-        agentVersion: agentConfig.version,
-        variant: "light",
-      });
-      expect(updatedAgentConfig).not.toBeNull();
-      expect(updatedAgentConfig?.instructions).toBeNull();
+      const updatedAgent = await AgentConfigurationFactory.refetch(
+        auth,
+        agentConfig.sId,
+        { agentVersion: agentConfig.version }
+      );
+      if (!updatedAgent) {
+        throw new Error("Agent not found");
+      }
+      const { instructions } = await updatedAgent.fetchInstructions();
+      expect(instructions).toBeNull();
 
       const { agentMessage } = await ConversationFactory.createAgentMessage(
         auth,
         {
           workspace,
           conversation: updatedConversation,
-          agentConfig: updatedAgentConfig!,
+          agentConfig: await toLightAgentConfiguration(auth, updatedAgent),
         }
       );
 
@@ -800,7 +810,7 @@ describe("createAgentMessages", () => {
         },
       ];
 
-      const result = await createUserMentions(auth, {
+      const result = await resolveAndCreateUserMentions(auth, {
         mentions,
         message: agentMessage,
         conversation: updatedConversation,
@@ -832,7 +842,9 @@ describe("createAgentMessages", () => {
       );
       expect(refreshedRestrictedSpace).not.toBeNull();
       // Regular spaces created by SpaceFactory.regular are restricted (no global group)
-      expect(refreshedRestrictedSpace?.isOpen()).toBe(false);
+      expect(await refreshedRestrictedSpace?.isRestricted(adminAuth)).toBe(
+        true
+      );
 
       // Create a user who is NOT a member of the restricted space
       const mentionedUser = await UserFactory.basic();
@@ -884,7 +896,7 @@ describe("createAgentMessages", () => {
         },
       ];
 
-      const result = await createUserMentions(auth, {
+      const result = await resolveAndCreateUserMentions(auth, {
         mentions,
         message: userMessage,
         conversation: restrictedConversation,
@@ -924,18 +936,20 @@ describe("createAgentMessages", () => {
       const globalGroupRes =
         await GroupResource.fetchWorkspaceGlobalGroup(adminAuth);
       expect(globalGroupRes.isOk()).toBe(true);
-      if (!globalGroupRes.isOk()) {
+      if (globalGroupRes.isErr()) {
         throw new Error("Failed to fetch global group");
       }
       const globalGroup = globalGroupRes.value;
 
       // Add global group directly to make it open (if not already there)
-      const existingGroupIds = openSpace.groups.map((g) => g.groupSId);
+      const existingGroupIds = (await openSpace.fetchGrantReferences()).map(
+        (g) => g.groupSId
+      );
       const hasGlobalGroup = existingGroupIds.includes(globalGroup.sId);
 
       // If global group is not already there, associate it directly
       if (!hasGlobalGroup) {
-        await GroupSpaceFactory.associate(openSpace, globalGroup);
+        await SpaceFactory.attachGroup(openSpace, globalGroup);
       }
 
       // Refresh to get updated groups
@@ -944,7 +958,7 @@ describe("createAgentMessages", () => {
         openSpace.sId
       );
       expect(refreshedOpenSpace).not.toBeNull();
-      expect(refreshedOpenSpace?.isOpen()).toBe(true);
+      expect(await refreshedOpenSpace?.isRestricted(adminAuth)).toBe(false);
 
       // Create a user who can access the space (all users can access open spaces)
       const mentionedUser = await UserFactory.basic();
@@ -956,7 +970,15 @@ describe("createAgentMessages", () => {
       const openSpaceModelId = getResourceIdFromSId(refreshedOpenSpace!.sId);
       expect(openSpaceModelId).not.toBeNull();
 
-      const openConversation = await ConversationFactory.create(auth, {
+      // Rebuilt now that the space is open: an open space confers read through the global group's
+      // `reader` grant, and an Authenticator resolves its grants once, at construction. `auth` was
+      // built before the space existed, so it does not carry that grant.
+      const openSpaceAuth = await Authenticator.fromUserIdAndWorkspaceId(
+        user.sId,
+        workspace.sId
+      );
+
+      const openConversation = await ConversationFactory.create(openSpaceAuth, {
         agentConfigurationId: "test-agent",
         messagesCreatedAt: [],
         visibility: "unlisted",
@@ -974,7 +996,7 @@ describe("createAgentMessages", () => {
       expect(canAccess).toBe("allowed");
 
       const { userMessage } = await ConversationFactory.createUserMessage({
-        auth,
+        auth: openSpaceAuth,
         workspace,
         conversation: openConversation,
         content: `Hello @${mentionedUser.username}`,
@@ -987,7 +1009,7 @@ describe("createAgentMessages", () => {
         },
       ];
 
-      const result = await createUserMentions(auth, {
+      const result = await resolveAndCreateUserMentions(openSpaceAuth, {
         mentions,
         message: userMessage,
         conversation: openConversation,
@@ -1032,7 +1054,9 @@ describe("createAgentMessages", () => {
       );
       expect(refreshedRestrictedSpace).not.toBeNull();
       // Regular spaces created by SpaceFactory.regular are restricted (no global group)
-      expect(refreshedRestrictedSpace?.isOpen()).toBe(false);
+      expect(await refreshedRestrictedSpace?.isRestricted(adminAuth)).toBe(
+        true
+      );
 
       // Create a user who is NOT a member of the restricted space
       const mentionedUser = await UserFactory.basic();
@@ -1089,7 +1113,7 @@ describe("createAgentMessages", () => {
         },
       ];
 
-      const result = await createUserMentions(auth, {
+      const result = await resolveAndCreateUserMentions(auth, {
         mentions,
         message: agentMessage,
         conversation: restrictedConversation,
@@ -1176,7 +1200,7 @@ describe("createAgentMessages", () => {
         },
       ];
 
-      const result = await createUserMentions(userAuth, {
+      const result = await resolveAndCreateUserMentions(userAuth, {
         mentions,
         message: agentMessage,
         conversation: projectConversation,
@@ -1255,7 +1279,7 @@ describe("createAgentMessages", () => {
         },
       ];
 
-      const result = await createUserMentions(userAuth, {
+      const result = await resolveAndCreateUserMentions(userAuth, {
         mentions,
         message: agentMessage,
         conversation: projectConversation,
@@ -1643,13 +1667,16 @@ describe("createAgentMessages", () => {
       );
 
       // Fetch updated agent config
-      const updatedAgentConfig = await getAgentConfiguration(auth, {
-        agentId: triggerAgentConfig.sId,
-        agentVersion: triggerAgentConfig.version,
-        variant: "light",
-      });
-      expect(updatedAgentConfig).not.toBeNull();
-      expect(updatedAgentConfig?.instructions).toContain(mentionedUser.sId);
+      const updatedAgent = await AgentConfigurationFactory.refetch(
+        auth,
+        triggerAgentConfig.sId,
+        { agentVersion: triggerAgentConfig.version }
+      );
+      if (!updatedAgent) {
+        throw new Error("Agent not found");
+      }
+      const { instructions } = await updatedAgent.fetchInstructions();
+      expect(instructions).toContain(mentionedUser.sId);
 
       // Create an agent message
       const { agentMessage } = await ConversationFactory.createAgentMessage(
@@ -1657,7 +1684,7 @@ describe("createAgentMessages", () => {
         {
           workspace,
           conversation: updatedConversation,
-          agentConfig: updatedAgentConfig!,
+          agentConfig: await toLightAgentConfiguration(auth, updatedAgent),
         }
       );
 
@@ -1686,7 +1713,7 @@ describe("createUserMessage", () => {
   let conversation: ConversationType;
 
   beforeEach(async () => {
-    const setup = await createResourceTest({});
+    const setup = await createResourceTest({ plan: "creditPriced" });
     workspace = setup.workspace;
     auth = setup.authenticator;
 
@@ -1745,7 +1772,7 @@ describe("createUserMessage", () => {
     const isParticipantBefore =
       await ConversationResource.isConversationParticipant(auth, {
         conversation,
-        user: mentionedUser.toJSON(),
+        user: mentionedUser,
       });
     expect(isParticipantBefore).toBe(false);
 

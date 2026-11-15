@@ -12,6 +12,8 @@ import type {
   ConversationWithoutContentType,
   UserMessageOrigin,
 } from "@app/types/assistant/conversation";
+import type { Result } from "@app/types/shared/result";
+import { Err, Ok } from "@app/types/shared/result";
 
 /**
  * Called when a sandbox-child action enters a blocked state. Flips the
@@ -26,10 +28,10 @@ export async function pauseSandboxBashForBlockedChild(
   auth: Authenticator,
   action: AgentMCPActionResource,
   conversation: ConversationWithoutContentType
-): Promise<void> {
+): Promise<Result<void, Error>> {
   const info = action.stepContext.sandboxChildActionInfo;
   if (!isSandboxChildActionInfo(info)) {
-    return;
+    return new Ok(undefined);
   }
 
   const workspaceId = auth.getNonNullableWorkspace().sId;
@@ -47,16 +49,16 @@ export async function pauseSandboxBashForBlockedChild(
       },
       "Sandbox-child blocked but parent action not found"
     );
-    return;
+    return new Ok(undefined);
   }
 
-  // Flip the action status BEFORE pausing the sandbox provider. If the
-  // provider pause then fails, the bash exec inside the sandbox is still
-  // synchronously blocked on the uday-call awaiting the child response —
-  // so when the child resolves, resolveSandboxChildBlock observes the
-  // parent as blocked, relaunches in resume mode, and the running bash
-  // reconnects via execId. DB-first is the self-converging shape.
-  await parentAction.updateStatus("blocked_child_action_input_required");
+  // DB-first keeps the pause self-converging if the provider call fails. The resource owns the
+  // atomic lifecycle check: running parents become blocked, concurrent siblings are idempotent,
+  // and a stale child attempting to rewind a final parent fails loudly.
+  const blockRes = await parentAction.blockForSandboxChild(auth);
+  if (blockRes.isErr()) {
+    return new Err(blockRes.error);
+  }
 
   const pauseResult = await ConversationSandboxAdapter.pauseSandboxForApproval(
     auth,
@@ -73,12 +75,12 @@ export async function pauseSandboxBashForBlockedChild(
       "Failed to pause sandbox for blocked sandbox-child"
     );
   }
+  return new Ok(undefined);
 }
 
 interface AgentLoopRelaunchArgs {
   agentMessageId: string;
   agentMessageVersion: number;
-  conversationBranchId: string | null;
   conversationId: string;
   conversationTitle: string | null;
   userMessageId: string;
@@ -195,7 +197,22 @@ export async function resolveSandboxChildBlock(
   // we log loudly below — the inverse order would risk launching against a
   // parent still marked `blocked_child_action_input_required`, which the
   // resume path treats as "still paused" and would no-op.
-  await parentAction.updateStatus("ready_allowed_explicitly");
+  const [updatedCount] = await parentAction.updateStatusFromExpected(auth, {
+    status: "ready_allowed_explicitly",
+    expectedStatus: "blocked_child_action_input_required",
+  });
+  if (updatedCount !== 1) {
+    logger.info(
+      {
+        actionId: action.sId,
+        parentActionId,
+        conversationId: agentLoopArgs.conversationId,
+        workspaceId,
+      },
+      "Sandbox parent advanced while resolving child — skipping relaunch"
+    );
+    return;
+  }
 
   const launchResult = await launchAgentLoopWorkflow({
     auth,

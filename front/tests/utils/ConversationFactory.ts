@@ -1,5 +1,5 @@
 import type { LightServerSideMCPToolConfigurationType } from "@app/lib/actions/mcp";
-import { getAgentConfiguration } from "@app/lib/api/assistant/configuration/agent";
+import type { ToolExecutionStatus } from "@app/lib/actions/statuses";
 import { createConversation } from "@app/lib/api/assistant/conversation";
 import { getConversation } from "@app/lib/api/assistant/conversation/fetch";
 import { Authenticator } from "@app/lib/auth";
@@ -10,6 +10,7 @@ import {
   UserMessageModel,
 } from "@app/lib/models/agent/conversation";
 import { AgentMCPActionResource } from "@app/lib/resources/agent_mcp_action_resource";
+import { AgentResource } from "@app/lib/resources/agent_resource";
 import { AgentStepContentResource } from "@app/lib/resources/agent_step_content_resource";
 import { ContentFragmentResource } from "@app/lib/resources/content_fragment_resource";
 import type { ConversationResource } from "@app/lib/resources/conversation_resource";
@@ -30,6 +31,10 @@ import type {
   UserMessageOrigin,
   UserMessageType,
 } from "@app/types/assistant/conversation";
+import type {
+  ModelResolutionMethodType,
+  ResolvedRequestedModel,
+} from "@app/types/assistant/models/types";
 import type { SupportedContentFragmentType } from "@app/types/content_fragment";
 import type { ModelId } from "@app/types/shared/model_id";
 import type { WorkspaceType } from "@app/types/user";
@@ -70,10 +75,11 @@ async function resolveAgentConfigurationId(
   t?: Transaction
 ): Promise<string> {
   const fetchAuth = await authForConversationFetch(auth, t);
-  const existing = await getAgentConfiguration(fetchAuth, {
-    agentId: agentConfigurationId,
-    variant: "extra_light",
-  });
+  const existing = await AgentResource.fetchById(
+    fetchAuth,
+    agentConfigurationId,
+    { dangerouslySkipFetchCheck: true }
+  );
   if (existing) {
     return agentConfigurationId;
   }
@@ -83,6 +89,14 @@ async function resolveAgentConfigurationId(
 }
 
 export class ConversationFactory {
+  static async createPlain(auth: Authenticator) {
+    return createConversation(auth, {
+      title: null,
+      visibility: "unlisted",
+      spaceId: null,
+    });
+  }
+
   static async create(
     auth: Authenticator,
     {
@@ -92,6 +106,8 @@ export class ConversationFactory {
       requestedSpaceIds,
       spaceId,
       visibility = "unlisted",
+      depth,
+      triggerId,
       t,
     }: {
       agentConfigurationId: string;
@@ -100,6 +116,8 @@ export class ConversationFactory {
       requestedSpaceIds?: ModelId[];
       spaceId?: ModelId;
       visibility?: ConversationVisibility;
+      depth?: number;
+      triggerId?: ModelId | null;
       t?: Transaction;
     }
   ): Promise<ConversationType> {
@@ -109,6 +127,8 @@ export class ConversationFactory {
     const conversation = await createConversation(auth, {
       title: "Test Conversation",
       visibility,
+      depth,
+      triggerId,
       spaceId: spaceId ?? null,
     });
 
@@ -176,6 +196,28 @@ export class ConversationFactory {
     );
   }
 
+  static async setUserMessagesFullNameForTest(
+    conversationId: ModelId,
+    workspaceId: ModelId,
+    userContextFullName: string
+  ): Promise<void> {
+    await UserMessageModel.update(
+      { userContextFullName },
+      { where: { conversationId, workspaceId } }
+    );
+  }
+
+  static async setRequestedSpaceIdsForTest(
+    conversationId: ModelId,
+    workspaceId: ModelId,
+    requestedSpaceIds: ModelId[]
+  ): Promise<void> {
+    await ConversationModel.update(
+      { requestedSpaceIds },
+      { where: { id: conversationId, workspaceId } }
+    );
+  }
+
   static async setUpdatedAtForTest(
     auth: Authenticator,
     conversationId: ModelId,
@@ -184,7 +226,7 @@ export class ConversationFactory {
     // Sequelize's `silent: true` suppresses both the automatic updatedAt and any
     // explicitly-provided value for managed timestamp fields, so the column never
     // gets updated. Raw SQL is the only reliable way to backdate timestamps in tests.
-    // biome-ignore lint/plugin/noRawSql: see comment above
+    // oxlint-disable-next-line uday/noRawSql -- see comment above
     await frontSequelize.query(
       `UPDATE conversations SET "updatedAt" = :updatedAt WHERE id = :id AND "workspaceId" = :workspaceId`,
       {
@@ -218,7 +260,7 @@ export class ConversationFactory {
         },
       },
     });
-    // biome-ignore lint/plugin/noRawSql: Raw SQL is the only reliable way to backdate timestamps in tests.
+    // oxlint-disable-next-line uday/noRawSql -- Raw SQL is the only reliable way to backdate timestamps in tests.
     await frontSequelize.query(
       `UPDATE agent_step_contents SET "createdAt" = :createdAt, "updatedAt" = :createdAt WHERE id = :id AND "workspaceId" = :workspaceId`,
       {
@@ -241,8 +283,13 @@ export class ConversationFactory {
     content,
     origin = "web",
     rank = 0,
+    createdAt,
     agenticMessageType,
     agenticOriginMessageId,
+    authorless = false,
+    authMethod = null,
+    clientSideMCPServerIds = [],
+    requestedModel = null,
   }: {
     auth: Authenticator;
     workspace: WorkspaceType;
@@ -250,11 +297,17 @@ export class ConversationFactory {
     content: string;
     origin?: UserMessageOrigin;
     rank?: number;
+    createdAt?: Date;
+    // Posted by Uday on the user's behalf, so no author on the row.
+    authorless?: boolean;
+    authMethod?: string | null;
     agenticMessageType?: "run_agent" | "agent_handover";
     agenticOriginMessageId?: string;
+    clientSideMCPServerIds?: string[];
+    requestedModel?: ResolvedRequestedModel | null;
   }): Promise<{ messageRow: MessageModel; userMessage: UserMessageType }> {
     const userMessageRow = await UserMessageModel.create({
-      userId: auth.getNonNullableUser().id,
+      userId: authorless ? null : auth.getNonNullableUser().id,
       conversationId: conversation.id,
       workspaceId: workspace.id,
       content,
@@ -264,9 +317,13 @@ export class ConversationFactory {
       userContextEmail: "test@example.com",
       userContextProfilePictureUrl: null,
       userContextOrigin: origin,
-      clientSideMCPServerIds: [],
+      userContextAuthMethod: authMethod,
+      clientSideMCPServerIds,
       agenticMessageType: agenticMessageType ?? null,
       agenticOriginMessageId: agenticOriginMessageId ?? null,
+      requestedProviderId: requestedModel?.providerId ?? null,
+      requestedModelId: requestedModel?.modelId ?? null,
+      requestedReasoningEffort: requestedModel?.reasoningEffort ?? null,
     });
 
     const messageRow = await MessageModel.create({
@@ -276,17 +333,18 @@ export class ConversationFactory {
       parentId: null,
       userMessageId: userMessageRow.id,
       workspaceId: workspace.id,
+      ...(createdAt ? { createdAt } : {}),
     });
 
     const userMessage: UserMessageType = {
       id: messageRow.id,
-      branchId: messageRow.getBranchId(),
       created: userMessageRow.createdAt.getTime(),
       sId: messageRow.sId,
       type: "user_message",
       visibility: messageRow.visibility,
       version: 0,
-      user: auth.getNonNullableUser().toJSON(),
+      branchId: null,
+      user: authorless ? null : auth.getNonNullableUser().toJSON(),
       mentions: [],
       richMentions: [],
       content: userMessageRow.content,
@@ -307,7 +365,7 @@ export class ConversationFactory {
         }),
       rank: messageRow.rank,
       reactions: [],
-      requestedModel: null,
+      requestedModel,
     };
 
     return { messageRow, userMessage };
@@ -366,6 +424,9 @@ export class ConversationFactory {
     agentConfigurationVersion = 0,
     parentId = null,
     version = 0,
+    resolvedModel = null,
+    modelResolutionMethod = null,
+    runIds = null,
   }: {
     workspace: WorkspaceType;
     conversationId: ModelId;
@@ -374,6 +435,9 @@ export class ConversationFactory {
     agentConfigurationVersion?: number;
     parentId?: ModelId | null;
     version?: number;
+    resolvedModel?: ResolvedRequestedModel | null;
+    modelResolutionMethod?: ModelResolutionMethodType | null;
+    runIds?: string[] | null;
   }): Promise<MessageModel> {
     const agentMessageRow = await AgentMessageModel.create({
       status: "created",
@@ -382,6 +446,11 @@ export class ConversationFactory {
       conversationId,
       workspaceId: workspace.id,
       skipToolsValidation: false,
+      resolvedProviderId: resolvedModel?.providerId ?? null,
+      resolvedModelId: resolvedModel?.modelId ?? null,
+      resolvedReasoningEffort: resolvedModel?.reasoningEffort ?? null,
+      modelResolutionMethod,
+      runIds,
     });
 
     return MessageModel.create({
@@ -423,7 +492,10 @@ export class ConversationFactory {
       workspace,
       conversation,
       agentConfig,
+      parentMessageModelId = null,
+      rank = 0,
       mcpAction,
+      runIds = null,
     }: {
       workspace: WorkspaceType;
       conversation:
@@ -431,9 +503,14 @@ export class ConversationFactory {
         | ConversationWithoutContentType
         | ConversationResource;
       agentConfig: LightAgentConfigurationType;
+      parentMessageModelId?: ModelId | null;
+      rank?: number;
       mcpAction?: {
         toolConfiguration: LightServerSideMCPToolConfigurationType;
+        status?: ToolExecutionStatus;
+        augmentedInputs?: Record<string, unknown>;
       };
+      runIds?: string[] | null;
     }
   ): Promise<{
     messageRow: MessageModel;
@@ -447,13 +524,14 @@ export class ConversationFactory {
       conversationId: conversation.id,
       workspaceId: workspace.id,
       skipToolsValidation: false,
+      runIds,
     });
 
     const messageRow = await MessageModel.create({
       sId: generateRandomModelSId(),
-      rank: 0,
+      rank,
       conversationId: conversation.id,
-      parentId: null,
+      parentId: parentMessageModelId,
       agentMessageId: agentMessageRow.id,
       workspaceId: workspace.id,
     });
@@ -467,6 +545,7 @@ export class ConversationFactory {
       type: "agent_message",
       visibility: messageRow.visibility,
       version: messageRow.version,
+      branchId: null,
       parentMessageId: "",
       parentAgentMessageId: null,
       status: agentMessageRow.status,
@@ -481,7 +560,6 @@ export class ConversationFactory {
       modelInteractionDurationMs: null,
       completionDurationMs: null,
       rank: messageRow.rank,
-      branchId: messageRow.getBranchId(),
       richMentions: [],
       costCredits: null,
       resolvedModel: null,
@@ -492,7 +570,11 @@ export class ConversationFactory {
       return { messageRow, agentMessage };
     }
 
-    const { toolConfiguration } = mcpAction;
+    const {
+      toolConfiguration,
+      status = "running",
+      augmentedInputs = {},
+    } = mcpAction;
 
     const stepContent = await AgentStepContentResource.createNewVersion({
       workspaceId: workspace.id,
@@ -504,7 +586,7 @@ export class ConversationFactory {
         type: "function_call",
         value: {
           name: toolConfiguration.name,
-          arguments: "{}",
+          arguments: JSON.stringify(augmentedInputs),
           id: generateRandomModelSId(),
         },
       },
@@ -515,10 +597,10 @@ export class ConversationFactory {
       { conversation, stepContent },
       {
         agentMessageId: agentMessage.agentMessageId,
-        augmentedInputs: {},
+        augmentedInputs,
         citationsAllocated: 0,
         mcpServerConfigurationId: toolConfiguration.sId,
-        status: "running",
+        status,
         stepContext: {
           citationsCount: 0,
           citationsOffset: 0,

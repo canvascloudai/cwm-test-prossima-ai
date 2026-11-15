@@ -1,5 +1,7 @@
 import { useClientType } from "@app/lib/context/clientType";
 import { clientFetch } from "@app/lib/egress/client";
+import { getLocalTimeZone } from "@app/lib/i18n/format";
+import { useResumeOngoingAgentLoopsPolling } from "@app/lib/swr/ongoing_agent_loops";
 import { concurrentExecutor } from "@app/lib/utils/async_utils";
 import type { PostMessagesResponseBody } from "@app/types/api/assistant/messages";
 import type {
@@ -9,9 +11,11 @@ import type {
 import type { MentionType } from "@app/types/assistant/mentions";
 import type { ModelSelectionType } from "@app/types/assistant/models/types";
 import type { ContentFragmentsType } from "@app/types/content_fragment";
+import type { APIError } from "@app/types/error";
 import type { Result } from "@app/types/shared/result";
 import { Err, Ok } from "@app/types/shared/result";
 import type { UserType, WorkspaceType } from "@app/types/user";
+import { useLingui } from "@lingui/react/macro";
 import { useCallback } from "react";
 
 // Bounded concurrency for content fragment POSTs: each grabs a per-conversation advisory lock
@@ -19,6 +23,11 @@ import { useCallback } from "react";
 // lock and times out (SequelizeDatabaseError).
 const CONTENT_FRAGMENT_POST_CONCURRENCY = 8;
 
+/**
+ * @cc [owner:id13,label:performance;react] submitted-message-resumes-agent-loop-polling
+ * After a message request succeeds, ongoing-loop polling MUST resume at the active interval without
+ * waiting for the idle poll.
+ */
 export function useSubmitMessage({
   owner,
   user,
@@ -28,7 +37,11 @@ export function useSubmitMessage({
   user: UserType;
   conversationId: string | null;
 }) {
+  const { t } = useLingui();
   const contextOrigin = useClientType();
+  const resumeOngoingAgentLoopsPolling = useResumeOngoingAgentLoopsPolling(
+    owner.sId
+  );
 
   return useCallback(
     async (messageData: {
@@ -36,6 +49,7 @@ export function useSubmitMessage({
       mentions: MentionType[];
       contentFragments: ContentFragmentsType;
       clientSideMCPServerIds?: string[];
+      selectedMCPServerViewIds?: string[];
       selectedSpaceIds?: string[];
       origin?: ClientMessageOrigin;
       skipToolsValidation?: boolean;
@@ -44,8 +58,11 @@ export function useSubmitMessage({
       if (!conversationId) {
         return new Err({
           type: "message_send_error",
-          title: "Conversation not found",
-          message: "Cannot send message without a conversation",
+          title: t`Conversation not found`,
+          error: {
+            type: "conversation_not_found",
+            message: "Cannot send message without a conversation",
+          } satisfies APIError,
         });
       }
 
@@ -54,6 +71,7 @@ export function useSubmitMessage({
         mentions,
         contentFragments,
         clientSideMCPServerIds,
+        selectedMCPServerViewIds,
         selectedSpaceIds,
         origin: messageOrigin,
         skipToolsValidation,
@@ -66,8 +84,7 @@ export function useSubmitMessage({
         contentFragments.uploaded.length > 0 ||
         contentFragments.contentNodes.length > 0
       ) {
-        const timezone =
-          Intl.DateTimeFormat().resolvedOptions().timeZone || "Etc/UTC";
+        const timezone = getLocalTimeZone() || "Etc/UTC";
 
         const contentFragmentBodies = [
           ...contentFragments.uploaded.map((cf) => ({
@@ -107,9 +124,8 @@ export function useSubmitMessage({
             console.error("Error creating content fragment", data);
             return new Err({
               type: "attachment_upload_error",
-              title: "Error uploading file.",
-              // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
-              message: data.error.message || "Please try again or contact us.",
+              title: t`Error uploading file.`,
+              error: data,
             });
           }
         }
@@ -126,10 +142,10 @@ export function useSubmitMessage({
           body: JSON.stringify({
             content: input,
             context: {
-              timezone:
-                Intl.DateTimeFormat().resolvedOptions().timeZone || "Etc/UTC",
+              timezone: getLocalTimeZone() || "Etc/UTC",
               profilePictureUrl: user.image,
               clientSideMCPServerIds,
+              selectedMCPServerViewIds,
               selectedSpaceIds,
               origin,
             },
@@ -144,8 +160,11 @@ export function useSubmitMessage({
         if (mRes.status === 413) {
           return new Err({
             type: "content_too_large",
-            title: "Your message is too long to be sent.",
-            message: "Please try again with a shorter message.",
+            title: t`Your message is too long to be sent.`,
+            error: {
+              type: "content_too_large",
+              message: "Please try again with a shorter message.",
+            } satisfies APIError,
           });
         }
         const data = await mRes.json();
@@ -157,17 +176,28 @@ export function useSubmitMessage({
                 ? "credits_exhausted_error"
                 : data.error.type === "user_cap_reached"
                   ? "user_cap_reached_error"
-                  : data.error.type === "no_seat"
-                    ? "no_seat_error"
-                    : "message_send_error",
-          title: "Your message could not be sent.",
-          // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
-          message: data.error.message || "Please try again or contact us.",
+                  : data.error.type === "group_shared_usage_limit_reached"
+                    ? "group_shared_usage_limit_reached_error"
+                    : data.error.type === "no_seat"
+                      ? "no_seat_error"
+                      : "message_send_error",
+          title: t`Your message could not be sent.`,
+          error: data,
         });
       }
 
-      return new Ok(await mRes.json());
+      const response: PostMessagesResponseBody = await mRes.json();
+      resumeOngoingAgentLoopsPolling();
+
+      return new Ok(response);
     },
-    [owner, user, conversationId, contextOrigin]
+    [
+      owner,
+      user,
+      conversationId,
+      contextOrigin,
+      resumeOngoingAgentLoopsPolling,
+      t,
+    ]
   );
 }

@@ -1,9 +1,13 @@
 import { useAgentBuilderContext } from "@app/components/agent_builder/AgentBuilderContext";
-import { DataSourceNavigationView } from "@app/components/agent_builder/capabilities/knowledge/DataSourceNavigationView";
+import { DataSourceBrowserTable } from "@app/components/agent_builder/capabilities/knowledge/DataSourceBrowserTable";
 import { DataSourceSearchResults } from "@app/components/agent_builder/capabilities/knowledge/DataSourceSearchResults";
 import { DataSourceSpaceSelector } from "@app/components/agent_builder/capabilities/knowledge/DataSourceSpaceSelector";
 import { useDataSourceViewsContext } from "@app/components/agent_builder/DataSourceViewsContext";
-import { useSpacesContext } from "@app/components/agent_builder/SpacesContext";
+import { filterBrowsableSpaces } from "@app/components/data_source_view/browser/useBrowsableSpaces";
+import {
+  getKnowledgeBrowserBreadcrumbItems,
+  useKnowledgeBrowserShortcuts,
+} from "@app/components/data_source_view/browser/useKnowledgeBrowserNavigation";
 import { useDataSourceBuilderContext } from "@app/components/data_source_view/context/DataSourceBuilderContext";
 import type { NavigationHistoryEntryType } from "@app/components/data_source_view/context/types";
 import {
@@ -11,7 +15,9 @@ import {
   findDataSourceViewFromNavigationHistory,
   findSpaceFromNavigationHistory,
   getLatestNodeFromNavigationHistory,
+  navigationHistoryEntryTitle,
 } from "@app/components/data_source_view/context/utils";
+import { useSpacesContext } from "@app/components/shared/SpacesContext";
 import { useDebounce } from "@app/hooks/useDebounce";
 import type { NodeCandidate, UrlCandidate } from "@app/lib/connectors";
 import {
@@ -21,7 +27,6 @@ import {
 } from "@app/lib/connectors";
 import { getDataSourceNameFromView } from "@app/lib/data_sources";
 import { useAppRouter } from "@app/lib/platform";
-import { CATEGORY_DETAILS } from "@app/lib/spaces";
 import {
   useSpaceProjectsLookup,
   useSpacesSearch,
@@ -29,17 +34,18 @@ import {
 } from "@app/lib/swr/spaces";
 import type { ContentNodesViewType } from "@app/types/connectors/content_nodes";
 import { MIN_SEARCH_QUERY_SIZE } from "@app/types/core/utils";
+import type { MessageDescriptor } from "@lingui/core";
+import { Trans, useLingui } from "@lingui/react/macro";
+import type { BreadcrumbsItem } from "@uday-tt/sparkle";
 import {
   Breadcrumbs,
-  type BreadcrumbsItem,
   Button,
   CloudArrowLeftRight,
   cn,
   SearchInput,
   Separator,
 } from "@uday-tt/sparkle";
-// biome-ignore lint/correctness/noUnusedImports: ignored using `--suppress`
-import React, { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 type DataSourceBuilderSelectorProps = {
   viewType: ContentNodesViewType;
@@ -50,16 +56,17 @@ export const DataSourceBuilderSelector = ({
   viewType,
   initialRequestedSpaceIds,
 }: DataSourceBuilderSelectorProps) => {
+  const { t } = useLingui();
   const { owner } = useAgentBuilderContext();
   const { spaces, isSpacesLoading } = useSpacesContext();
   const { supportedDataSourceViews: dataSourceViews } =
     useDataSourceViewsContext();
-  const { navigationHistory, navigateTo, setSpaceEntry, setCategoryEntry } =
-    useDataSourceBuilderContext();
-  const router = useAppRouter();
-  const { systemSpace } = useSystemSpace({ workspaceId: owner.sId });
+  const navigation = useDataSourceBuilderContext();
+  const { navigationHistory, navigateTo } = navigation;
   const currentNavigationEntry =
     navigationHistory[navigationHistory.length - 1];
+  const router = useAppRouter();
+  const { systemSpace } = useSystemSpace({ workspaceId: owner.sId });
 
   const {
     inputValue: searchTerm,
@@ -103,11 +110,14 @@ export const DataSourceBuilderSelector = ({
     return [...spaces, ...missingSpaces];
   }, [spaces, missingSpaces]);
 
-  // Filter spaces to only those with data source views
-  const filteredSpaces = useMemo(() => {
-    const spaceIds = new Set(dataSourceViews.map((dsv) => dsv.spaceId));
-    return allSpaces.filter((s) => spaceIds.has(s.sId));
-  }, [allSpaces, dataSourceViews]);
+  // Only spaces with something to browse, like the knowledge pickers.
+  const filteredSpaces = useMemo(
+    () => filterBrowsableSpaces(allSpaces, dataSourceViews),
+    [allSpaces, dataSourceViews]
+  );
+
+  // Enter a lone space directly and skip a pod's category level.
+  useKnowledgeBrowserShortcuts({ navigation, spaces: filteredSpaces });
 
   // Get current space and node for search - memoized to prevent re-rendering issues
   const currentSpace = useMemo(
@@ -128,24 +138,6 @@ export const DataSourceBuilderSelector = ({
     () => findCategoryFromNavigationHistory(navigationHistory),
     [navigationHistory]
   );
-
-  // Automatically select the first space if there is only one
-  useEffect(() => {
-    if (filteredSpaces.length === 1) {
-      setSpaceEntry(filteredSpaces[0]);
-    }
-  }, [filteredSpaces, setSpaceEntry]);
-
-  // Automatically select the managed category if we are in a "project" kind of space
-  useEffect(() => {
-    if (
-      currentSpace &&
-      currentSpace.kind === "project" &&
-      currentNavigationEntry.type === "space"
-    ) {
-      setCategoryEntry("managed");
-    }
-  }, [currentSpace, currentNavigationEntry, setCategoryEntry]);
 
   const [searchScope, setSearchScope] = useState<"node" | "space">("space");
 
@@ -262,6 +254,17 @@ export const DataSourceBuilderSelector = ({
     }
   };
 
+  const rootLabel = t({ message: "All", context: "breadcrumb root" });
+  // The sheet shows every level, a pod's auto-entered category included.
+  const breadcrumbOptions = useMemo(
+    () => ({
+      getLabel: (entry: NavigationHistoryEntryType) =>
+        getBreadcrumbLabel(entry, rootLabel, t),
+      includeSkippedLevels: true,
+    }),
+    [rootLabel, t]
+  );
+
   const breadcrumbItems: BreadcrumbsItem[] = useMemo(() => {
     if (shouldShowSearch && currentSpace) {
       // Space-scope search still filters by currentCategory, so keep it in the breadcrumb.
@@ -273,27 +276,26 @@ export const DataSourceBuilderSelector = ({
         const spaceNavigation =
           spaceIndex >= 0 ? navigationHistory.slice(0, lastIndex + 1) : [];
 
-        return spaceNavigation.map((entry, index) => ({
-          ...getBreadcrumbConfig(entry),
-          href: undefined,
-          onClick: () => navigateTo(index),
-        }));
+        return getKnowledgeBrowserBreadcrumbItems(
+          spaceNavigation,
+          navigateTo,
+          breadcrumbOptions
+        );
       }
 
-      // When searching in node scope, show full path (current behavior for node search)
-      return navigationHistory.map((entry, index) => ({
-        ...getBreadcrumbConfig(entry),
-        href: undefined,
-        onClick: () => navigateTo(index),
-      }));
+      // When searching in node scope, show the full path.
+      return getKnowledgeBrowserBreadcrumbItems(
+        navigationHistory,
+        navigateTo,
+        breadcrumbOptions
+      );
     }
 
-    // Normal navigation breadcrumbs
-    return navigationHistory.map((entry, index) => ({
-      ...getBreadcrumbConfig(entry),
-      href: undefined,
-      onClick: () => navigateTo(index),
-    }));
+    return getKnowledgeBrowserBreadcrumbItems(
+      navigationHistory,
+      navigateTo,
+      breadcrumbOptions
+    );
   }, [
     navigationHistory,
     navigateTo,
@@ -301,22 +303,25 @@ export const DataSourceBuilderSelector = ({
     currentSpace,
     searchScope,
     currentCategory,
+    breadcrumbOptions,
   ]);
+
+  const currentSpaceName = currentSpace?.name;
 
   if (filteredSpaces.length === 0) {
     return (
       <div className="flex flex-1 items-center justify-center">
         <div className="flex flex-col gap-2 px-4 text-center">
           <div className="text-lg font-medium text-foreground">
-            No data sources available
+            <Trans>No data sources available</Trans>
           </div>
           <div className="max-w-sm text-muted-foreground">
-            Connect data sources or ask your admin to set them up
+            <Trans>Connect data sources or ask your admin to set them up</Trans>
           </div>
           <div>
             <Button
               icon={CloudArrowLeftRight}
-              label="Connect data"
+              label={t`Connect data`}
               variant="primary"
               onClick={handleConnectDataClick}
             />
@@ -336,16 +341,18 @@ export const DataSourceBuilderSelector = ({
         <div className="flex flex-col gap-2">
           <SearchInput
             name="search"
-            // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
-            placeholder={`Search in ${currentSpace?.name || "space"}`}
+            placeholder={
+              currentSpaceName
+                ? t`Search in ${currentSpaceName}`
+                : t`Search in space`
+            }
             value={searchTerm}
             onChange={setSearchTerm}
           />
-          {/* eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing */}
           {(currentNode || currentDataSourceView) && isSearching && (
             <div className="flex items-center gap-1 px-1 py-1">
               <span className="mr-2 text-sm text-muted-foreground">
-                Searching in:
+                <Trans>Searching in:</Trans>
               </span>
               <div className="flex space-x-3 overflow-hidden rounded-md">
                 <Button
@@ -367,7 +374,7 @@ export const DataSourceBuilderSelector = ({
                 <Button
                   onClick={() => setSearchScope("space")}
                   variant={searchScope === "space" ? "outline" : "ghost"}
-                  label={`All ${currentSpace?.name}`}
+                  label={t`All ${currentSpaceName}`}
                   className={cn(
                     searchScope !== "space" && "text-muted-foreground"
                   )}
@@ -392,35 +399,20 @@ export const DataSourceBuilderSelector = ({
           error={hasError ? new Error("Search failed") : null}
         />
       ) : (
-        <DataSourceNavigationView viewType={viewType} />
+        <DataSourceBrowserTable viewType={viewType} />
       )}
     </div>
   );
 };
 
-function getBreadcrumbConfig(
-  entry: NavigationHistoryEntryType
-): BreadcrumbsItem {
-  switch (entry.type) {
-    case "root":
-      return {
-        label: "All",
-      };
-    case "space":
-      return {
-        label: entry.space.name,
-      };
-    case "category":
-      return {
-        label: CATEGORY_DETAILS[entry.category].label,
-      };
-    case "data_source":
-      return {
-        label: getDataSourceNameFromView(entry.dataSourceView),
-      };
-    case "node":
-      return {
-        label: entry.node.title,
-      };
-  }
+// The sheet has room for full names, so a data source view keeps its stored name here rather than
+// the browser's shortened label.
+function getBreadcrumbLabel(
+  entry: NavigationHistoryEntryType,
+  rootLabel: string,
+  t: (descriptor: MessageDescriptor) => string
+): string {
+  return entry.type === "root"
+    ? rootLabel
+    : navigationHistoryEntryTitle(entry, t);
 }

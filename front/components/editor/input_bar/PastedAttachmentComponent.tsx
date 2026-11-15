@@ -1,7 +1,6 @@
+import { useLingui } from "@lingui/react/macro";
 import { NodeViewWrapper } from "@tiptap/react";
 import { AttachmentChip, DoubleQuotes } from "@uday-tt/sparkle";
-// biome-ignore lint/correctness/noUnusedImports: ignored using `--suppress`
-import React from "react";
 
 interface PastedAttachmentComponentProps {
   node: { attrs: { title?: string; fileId?: string; textContent?: string } };
@@ -16,6 +15,7 @@ export function PastedAttachmentComponent({
   node,
   extension,
 }: PastedAttachmentComponentProps) {
+  const { t } = useLingui();
   const { title, fileId, textContent } = node.attrs;
   const { onInlineText } = extension.options;
 
@@ -25,7 +25,10 @@ export function PastedAttachmentComponent({
     }
   };
 
-  const displayTitle = (title ?? "Pasted Attachment") + " (click to inline)";
+  const displayTitle =
+    title !== undefined && title !== null
+      ? t`${title} (click to inline)`
+      : t`Pasted attachment (click to inline)`;
   return (
     <NodeViewWrapper className="inline-flex align-middle">
       <div

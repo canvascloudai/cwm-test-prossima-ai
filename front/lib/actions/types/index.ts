@@ -6,14 +6,19 @@ import type {
 import type { AgentMCPActionResource } from "@app/lib/resources/agent_mcp_action_resource";
 import type { SandboxFunctionInvocationResource } from "@app/lib/resources/sandbox_function_invocation_resource";
 import type { SandboxFunctionMCPActionResource } from "@app/lib/resources/sandbox_function_mcp_action_resource";
+import type { SpaceResource } from "@app/lib/resources/space_resource";
 import type { FileModel } from "@app/lib/resources/storage/models/files";
 import type { AgentConfigurationWithoutModelType } from "@app/types/assistant/agent";
-import type { StreamModelInfo } from "@app/types/assistant/agent_run";
+import type {
+  AgentLoopRuntimeData,
+  StreamModelInfo,
+} from "@app/types/assistant/agent_run";
 import type {
   AgentMessageType,
   ConversationType,
   UserMessageType,
 } from "@app/types/assistant/conversation";
+import type { ReasoningEffort } from "@app/types/assistant/models/types";
 import type { AllSupportedFileContentType } from "@app/types/files";
 import type { ModelId } from "@app/types/shared/model_id";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
@@ -55,7 +60,13 @@ const UserQuestionOptionSchema = z.object({
       "Concise choice text, 1-5 words. " +
         "Recommended option should include '(Recommended)'."
     ),
-  description: z.string().nullable().describe("Explanation of this option."),
+  description: z
+    .string()
+    .nullable()
+    .default(null)
+    .describe(
+      "Optional explanation, only useful when the label alone is not clear enough."
+    ),
 });
 
 export const UserQuestionSchema = z.object({
@@ -66,7 +77,9 @@ export const UserQuestionSchema = z.object({
     .array(UserQuestionOptionSchema)
     .describe(
       "The available choices (typically 2 to 4 options, too many options to " +
-        "choose from can be overwhelming for the user)."
+        "choose from can be overwhelming for the user). " +
+        "Prefer omitting descriptions for all options. If descriptions are needed, " +
+        "include them for every option."
     ),
   multiSelect: z
     .boolean()
@@ -90,9 +103,7 @@ const UserQuestionResumeStateSchema = z.object({
   answer: UserQuestionAnswerSchema.optional(),
 });
 
-export type UserQuestionResumeState = z.infer<
-  typeof UserQuestionResumeStateSchema
->;
+type UserQuestionResumeState = z.infer<typeof UserQuestionResumeStateSchema>;
 
 export function isUserQuestionResumeState(
   value: unknown
@@ -104,7 +115,7 @@ const SandboxResumeStateSchema = z.object({
   execId: z.string(),
 });
 
-export type SandboxResumeState = z.infer<typeof SandboxResumeStateSchema>;
+type SandboxResumeState = z.infer<typeof SandboxResumeStateSchema>;
 
 export function isSandboxResumeState(
   value: unknown
@@ -120,6 +131,9 @@ export type StepContext = {
   resumeState: Record<string, unknown> | null;
   retrievalTopK: number;
   websearchResultCount: number;
+  // Reasoning effort in effect once the conversation's effort changes so far are applied, including
+  // the ones from the message's earlier steps (adjust_reasoning_effort).
+  reasoningEffortInEffect?: ReasoningEffort | null;
 };
 
 type ActionGeneratedFileBase = {
@@ -129,9 +143,6 @@ type ActionGeneratedFileBase = {
   createdAt?: number;
   updatedAt?: number;
   isInProjectContext?: boolean;
-  // True for files created by offloading oversized tool output to disk. These are never indexed in
-  // Qdrant and should not be flagged as searchable in the conversation render.
-  skipDataSourceIndexing?: boolean;
 };
 
 // File backed by a Uday FileResource: always a supported content type.
@@ -178,6 +189,9 @@ export type SandboxFunctionRunContext = {
   contextType: "sandbox_function";
   action: SandboxFunctionMCPActionResource;
   invocation: SandboxFunctionInvocationResource;
+  // The Pod the invoked Frame runs in, resolved once when the context is built. Null for a Frame
+  // outside any Pod: tools that persist files have nowhere to put them and refuse.
+  pod: SpaceResource | null;
   toolConfiguration: LightMCPToolConfigurationType;
 };
 
@@ -185,8 +199,12 @@ export type AgentLoopListToolsContext = {
   agentConfiguration: AgentConfigurationWithoutModelType;
   agentActionConfiguration: MCPServerConfigurationType;
   clientSideActionConfigurations?: ClientSideMCPServerConfigurationType[];
-  conversation: ConversationType;
+  conversation: AgentLoopRuntimeData["conversation"];
   agentMessage: AgentMessageType;
+  // Needed at listing time to know whether a person wrote the message this run
+  // answers: servers an admin scoped to personal credentials are not listed for
+  // a message nobody wrote (see `tryListMCPTools`).
+  userMessage: UserMessageType;
 };
 
 // Context available to tool handlers at execution time: tools only ever run on a connection

@@ -1,3 +1,5 @@
+import { EditedSectionBar } from "@app/components/assistant/details/DetailsSectionHeading";
+import { useEditedAgentSections } from "@app/components/assistant/details/SuggestionPreviewContext";
 import DataSourceViewDocumentModal from "@app/components/DataSourceViewDocumentModal";
 import { DataSourceViewPermissionTree } from "@app/components/DataSourceViewPermissionTree";
 import { useTheme } from "@app/components/sparkle/ThemeContext";
@@ -21,6 +23,7 @@ import {
 } from "@app/lib/swr/data_source_views";
 import { classNames } from "@app/lib/utils";
 import { setQueryParam } from "@app/lib/utils/router";
+import { getSafeSourceUrl, openSourceUrl } from "@app/lib/utils/source_urls";
 import type { AgentConfigurationType } from "@app/types/assistant/agent";
 import type { ContentNodesViewType } from "@app/types/connectors/content_nodes";
 import type { ConnectorProvider, DataSourceTag } from "@app/types/data_source";
@@ -30,12 +33,12 @@ import type {
 } from "@app/types/data_source_view";
 import { DocumentViewRawContentKey } from "@app/types/sheets";
 import type { LightWorkspaceType } from "@app/types/user";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Brackets,
   Button,
   Chip,
   Folder,
-  IconButton,
   Label,
   LinkExternal01,
   PopoverContent,
@@ -58,6 +61,8 @@ export function AssistantKnowledgeSection({
   agentConfiguration,
   owner,
 }: AssistantKnowledgeSectionProps) {
+  const { t } = useLingui();
+  const editedSections = useEditedAgentSections();
   const { dataSourceViews, isDataSourceViewsLoading } = useDataSourceViews(
     owner,
     {
@@ -245,7 +250,7 @@ export function AssistantKnowledgeSection({
     <>
       {hasConnections && connectionItems}
       {hasFolders && (
-        <Tree.Item label="Folders" visual={Folder}>
+        <Tree.Item label={t`Folders`} visual={Folder}>
           {folderItems}
         </Tree.Item>
       )}
@@ -259,14 +264,17 @@ export function AssistantKnowledgeSection({
   );
 
   return (
-    <div className="flex flex-col gap-4">
-      <div className="heading-lg text-foreground">Knowledge</div>
+    <div className="relative flex flex-col gap-4">
+      {editedSections.has("knowledge") && <EditedSectionBar />}
+      <div className="heading-lg text-foreground">
+        <Trans>Knowledge</Trans>
+      </div>
       {hasDocuments && hasTables ? (
         <Tree isBoxed className="max-h-[400px] overflow-y-auto">
-          <Tree.Item label="Documents" visual={Folder}>
+          <Tree.Item label={t`Documents`} visual={Folder}>
             {documentItems}
           </Tree.Item>
-          <Tree.Item label="Tables" visual={Table}>
+          <Tree.Item label={t`Tables`} visual={Table}>
             {tableItems}
           </Tree.Item>
         </Tree>
@@ -333,6 +341,7 @@ function DataSourceViewsSection({
   viewType,
   isLoading,
 }: DataSourceViewsSectionProps) {
+  const { t } = useLingui();
   const router = useAppRouter();
   const { isDark } = useTheme();
   const [dataSourceViewToDisplay, setDataSourceViewToDisplay] =
@@ -356,7 +365,7 @@ function DataSourceViewsSection({
             // We won't throw here if dataSourceView is null to avoid crashing the UI but this is not
             // supposed to happen as we delete the configurations when data sources are deleted.
             let dsLogo = null;
-            let dataSourceName = "Deleted data source";
+            let dataSourceName = t`Deleted data source`;
 
             if (dataSourceView) {
               const { dataSource } = dataSourceView;
@@ -432,6 +441,8 @@ function RetrievalActionTagsFilterPopover({
   tagsFilter: TagsFilter;
   connectorProvider: ConnectorProvider | null;
 }) {
+  const { t } = useLingui();
+
   if (tagsFilter === null) {
     return null;
   }
@@ -466,9 +477,13 @@ function RetrievalActionTagsFilterPopover({
         <Button
           variant="outline"
           size="xs"
-          label="Filters"
+          label={t`Filters`}
           isSelect
-          counterValue={tagsCounter ? tagsCounter.toString() : "auto"}
+          counterValue={
+            tagsCounter
+              ? tagsCounter.toString()
+              : t({ message: "auto", context: "tags filter mode counter" })
+          }
           isCounter={tagsCounter !== null}
         />
       </PopoverTrigger>
@@ -476,7 +491,9 @@ function RetrievalActionTagsFilterPopover({
         <div className="flex flex-col gap-4">
           {tagsIn.length > 0 && (
             <div className="flex flex-col gap-2">
-              <Label>Must-have</Label>
+              <Label>
+                <Trans>Must-have</Trans>
+              </Label>
               <div className="flex flex-row flex-wrap gap-1">
                 {tagsIn.map((tag) => (
                   <Chip key={tag.tag} label={tag.tag} />
@@ -486,7 +503,9 @@ function RetrievalActionTagsFilterPopover({
           )}
           {tagsNot.length > 0 && (
             <div className="flex flex-col gap-2">
-              <Label>Must-not-have</Label>
+              <Label>
+                <Trans>Must-not-have</Trans>
+              </Label>
               <div className="flex flex-row flex-wrap gap-1">
                 {tagsNot.map((tag) => (
                   <Chip key={tag.tag} label={tag.tag} color="warning" />
@@ -496,9 +515,16 @@ function RetrievalActionTagsFilterPopover({
           )}
           {isTagsAuto && (
             <div className="flex flex-col gap-2">
-              <Label>In-Conversation filtering</Label>
+              <Label>
+                <Trans>In-conversation filtering</Trans>
+              </Label>
               <div className="flex flex-row flex-wrap gap-1">
-                <Chip color="success" label="Activated" icon={Stars02} isBusy />
+                <Chip
+                  color="success"
+                  label={t`Activated`}
+                  icon={Stars02}
+                  isBusy
+                />
               </div>
             </div>
           )}
@@ -525,6 +551,7 @@ function DataSourceViewSelectedNodes({
   setDataSourceViewToDisplay,
   setDocumentToDisplay,
 }: DataSourceViewSelectedNodesProps) {
+  const { t } = useLingui();
   const { nodes } = useDataSourceViewContentNodes({
     owner,
     dataSourceView,
@@ -532,57 +559,58 @@ function DataSourceViewSelectedNodes({
     viewType,
   });
 
-  return nodes.map((node) => (
-    <Tree.Item
-      key={node.internalId}
-      label={node.title}
-      type={node.expandable && viewType !== "table" ? "node" : "leaf"}
-      visual={getVisualForDataSourceViewContentNode(node)}
-      className="whitespace-nowrap"
-      actions={
-        <div className="mr-8 flex flex-row gap-2">
-          <IconButton
-            size="xs"
-            icon={LinkExternal01}
-            onClick={() => {
-              if (node.sourceUrl) {
-                window.open(node.sourceUrl, "_blank");
-              }
-            }}
-            className={classNames(
-              node.sourceUrl ? "" : "pointer-events-none opacity-0"
-            )}
-            disabled={!node.sourceUrl}
-            variant="ghost"
-          />
-          <IconButton
-            size="xs"
-            icon={Brackets}
-            onClick={() => {
-              if (node.type === "document") {
-                setDataSourceViewToDisplay(dataSourceView);
-                setDocumentToDisplay(node.internalId);
-              }
-            }}
-            className={classNames(
-              node.type === "document" ? "" : "pointer-events-none opacity-0"
-            )}
-            disabled={node.type !== "document"}
-            variant="outline"
-          />
-        </div>
-      }
-    >
-      <DataSourceViewPermissionTree
-        owner={owner}
-        dataSourceView={dataSourceView}
-        parentId={node.internalId}
-        onDocumentViewClick={(documentId: string) => {
-          setDataSourceViewToDisplay(dataSourceView);
-          setDocumentToDisplay(documentId);
-        }}
-        viewType="all"
-      />
-    </Tree.Item>
-  ));
+  return nodes.map((node) => {
+    const sourceUrl = getSafeSourceUrl(node.sourceUrl);
+    return (
+      <Tree.Item
+        key={node.internalId}
+        label={node.title}
+        type={node.expandable && viewType !== "table" ? "node" : "leaf"}
+        visual={getVisualForDataSourceViewContentNode(node)}
+        className="whitespace-nowrap"
+        actions={
+          <div className="mr-8 flex flex-row gap-2">
+            <Button
+              tooltip={t`Open in a new tab`}
+              size="xs"
+              icon={LinkExternal01}
+              onClick={() => openSourceUrl(sourceUrl)}
+              className={classNames(
+                sourceUrl ? "" : "pointer-events-none opacity-0"
+              )}
+              disabled={!sourceUrl}
+              variant="ghost-secondary"
+            />
+            <Button
+              tooltip={t`View document`}
+              size="xs"
+              icon={Brackets}
+              onClick={() => {
+                if (node.type === "document") {
+                  setDataSourceViewToDisplay(dataSourceView);
+                  setDocumentToDisplay(node.internalId);
+                }
+              }}
+              className={classNames(
+                node.type === "document" ? "" : "pointer-events-none opacity-0"
+              )}
+              disabled={node.type !== "document"}
+              variant="ghost-secondary"
+            />
+          </div>
+        }
+      >
+        <DataSourceViewPermissionTree
+          owner={owner}
+          dataSourceView={dataSourceView}
+          parentId={node.internalId}
+          onDocumentViewClick={(documentId: string) => {
+            setDataSourceViewToDisplay(dataSourceView);
+            setDocumentToDisplay(documentId);
+          }}
+          viewType="all"
+        />
+      </Tree.Item>
+    );
+  });
 }

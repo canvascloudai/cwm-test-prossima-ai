@@ -1,3 +1,4 @@
+import { errorNotification } from "@app/lib/api_error_messages";
 import datadogLogger from "@app/logger/datadogLogger";
 import type { NotificationType } from "@uday-tt/sparkle";
 import { useSendNotification as useSendNotificationWithoutLogging } from "@uday-tt/sparkle";
@@ -16,5 +17,20 @@ export const useSendNotification = (disableLogging: boolean = false) => {
       sendNotification(notification);
     },
     [disableLogging, sendNotification]
+  );
+};
+
+/**
+ * @cc [owner:Nils-Fedrigo,label:error-handling;react] send-api-error-notification
+ * The returned function MUST send `errorNotification(title, error)`.
+ */
+export const useSendApiErrorNotification = () => {
+  const sendNotification = useSendNotification();
+
+  return useCallback(
+    ({ title, error }: { title: string; error: unknown }) => {
+      sendNotification(errorNotification(title, error));
+    },
+    [sendNotification]
   );
 };

@@ -1,7 +1,4 @@
-import {
-  clearPerUserCreditBalanceAlerts,
-  upsertPerUserCreditBalanceAlerts,
-} from "@app/lib/metronome/alerts/per_user_credit_balance";
+import type { SubscriptionSeatState } from "@app/lib/metronome/client";
 import {
   addPerUserCreditToCustomer,
   adjustSeatCreditBalances,
@@ -13,7 +10,6 @@ import {
   listCustomerPerUserCreditUserIds,
   listMetronomeSeatBalances,
   revokePerUserCustomerCredit,
-  type SubscriptionSeatState,
   updateSubscriptionQuantity,
   updateSubscriptionSeats,
 } from "@app/lib/metronome/client";
@@ -40,7 +36,10 @@ import {
   PRO_SEAT_CREDIT_NAME,
   USAGE_TAG,
 } from "@app/lib/metronome/setup_common";
-import type { BillingFrequency } from "@app/lib/metronome/types";
+import type {
+  BillingFrequency,
+  MetronomeSeatBalance,
+} from "@app/lib/metronome/types";
 import { isCreditPricedPlanPrefix } from "@app/lib/plans/plan_codes";
 import { MembershipResource } from "@app/lib/resources/membership_resource";
 import { UserResource } from "@app/lib/resources/user_resource";
@@ -50,13 +49,14 @@ import { heartbeat } from "@app/lib/temporal";
 import { concurrentExecutor } from "@app/lib/utils/async_utils";
 import {
   bestEffortInvalidateCacheWithRedis,
-  cacheWithRedis,
+  cacheWithRedisResult,
 } from "@app/lib/utils/cache";
 import logger from "@app/logger/logger";
 import type { MembershipSeatType } from "@app/types/memberships";
 import {
   isMembershipSeatType,
   isPaidSeatType,
+  isSeatBased,
   SEAT_TYPE_ORDER,
 } from "@app/types/memberships";
 import type { ModelId } from "@app/types/shared/model_id";
@@ -91,6 +91,25 @@ export async function hasContractSeatSubscription(
   );
 }
 
+/**
+ * Returns true if the contract sells `isSeatBased` (free/pro/max) seats
+ * and false otherwise. Used to distinguish between Enterprise
+ * seat based contracts and Enterprise Pooled contracts.
+ */
+export async function contractHasPersonalCreditSeats(
+  contract: CachedContract
+): Promise<boolean> {
+  if (!(await hasContractSeatSubscription(contract))) {
+    return false;
+  }
+  const productSeatTypes = await getProductSeatTypes();
+  const soldSeatTypes = getSeatSubscriptionsFromContract(
+    contract,
+    productSeatTypes
+  );
+  return [...soldSeatTypes.keys()].some(isSeatBased);
+}
+
 async function fetchCachedContract({
   metronomeCustomerId,
   metronomeContractId,
@@ -123,7 +142,7 @@ async function fetchCachedContract({
  * (if any). It influences the classifier's output: re-selecting one's
  * current seat with a pending change pending → `cancelled`.
  */
-export type SeatChangeRequest = {
+type SeatChangeRequest = {
   userId: string;
   previousSeatType: MembershipSeatType;
   newSeatType: MembershipSeatType;
@@ -149,7 +168,7 @@ export type SeatChangeRequest = {
  * Once the DB is in the desired state, the caller invokes `syncSeatCount`
  * to reconcile Metronome with the DB.
  */
-export type SeatChangeOutcome =
+type SeatChangeOutcome =
   | { kind: "noop" }
   | { kind: "cancelled" }
   | { kind: "immediate" }
@@ -696,13 +715,11 @@ async function grantFreeSeatCredits({
   metronomeCustomerId,
   workspaceId,
   userIds,
-  alreadyAssignedFreeUserIds,
   startingAt,
 }: {
   metronomeCustomerId: string;
   workspaceId: string;
   userIds: string[];
-  alreadyAssignedFreeUserIds: Set<string>;
   startingAt: Date;
 }): Promise<void> {
   if (userIds.length === 0) {
@@ -760,45 +777,12 @@ async function grantFreeSeatCredits({
     },
     { concurrency: 4 }
   );
-
-  // Ensure the per-user credit-balance alerts for newly-free users — they
-  // drive each user's low-balance / capped transitions as they deplete the
-  // credit (the seat-balance alert can't, since this isn't a seat balance).
-  // Scoped to users Metronome doesn't already show as assigned to the free
-  // subscription: checking every current free user on every sync (this runs
-  // on every membership change) doesn't scale, and — like the ex-free-seat
-  // revoke check — a user whose alert setup was missed here is low-stakes and
-  // self-corrects (e.g. the next time their seat type actually changes).
-  // Best-effort: a failure is logged but not retried until the next sync.
-  const newlyFreeUserIds = userIds.filter(
-    (userId) => !alreadyAssignedFreeUserIds.has(userId)
-  );
-  await concurrentExecutor(
-    newlyFreeUserIds,
-    async (userId) => {
-      const alertResult = await upsertPerUserCreditBalanceAlerts({
-        metronomeCustomerId,
-        workspaceId,
-        userId: toFreeMetronomeUserId(userId),
-        allowanceAwu: FREE_SEAT_LIFETIME_AWU_CREDITS,
-      });
-      if (alertResult.isErr()) {
-        logger.error(
-          { workspaceId, userId, error: alertResult.error },
-          "[Metronome] Failed to upsert per-user free credit alerts"
-        );
-      }
-      await heartbeat();
-    },
-    { concurrency: 4 }
-  );
 }
 
 // Revoke free-seat credits for users who once had one but are no longer on a
 // free seat (e.g. upgraded to pro): end the credit early so it stops drawing
-// against their usage, and drop its low/empty alerts. The grant's uniqueness key
-// is untouched so the user can never re-claim the same credit. Best-effort; runs
-// each sync.
+// against their usage. The grant's uniqueness key is untouched so the user can
+// never re-claim the same credit. Best-effort; runs each sync.
 async function revokeFreeSeatCreditsForExFreeUsers({
   metronomeCustomerId,
   workspaceId,
@@ -850,21 +834,6 @@ async function revokeFreeSeatCreditsForExFreeUsers({
           );
         }
       }
-      // Alerts are created with the free-prefixed user id (see
-      // `grantFreeSeatCredits`'s `upsertPerUserCreditBalanceAlerts` call) —
-      // must clear with the same form or `clearMetronomeAlert` targets a
-      // uniqueness key that was never created.
-      const clearResult = await clearPerUserCreditBalanceAlerts({
-        metronomeCustomerId,
-        workspaceId,
-        userId: toFreeMetronomeUserId(userId),
-      });
-      if (clearResult.isErr()) {
-        logger.error(
-          { workspaceId, userId, error: clearResult.error },
-          "[Metronome] Failed to clear ex-free-seat credit alerts"
-        );
-      }
       await heartbeat();
     },
     { concurrency: 4 }
@@ -901,12 +870,16 @@ export function getSeatCreditNameForSeatType(
   }
 }
 
-export type SeatCreditTransfer = {
-  userSId: string;
+type SeatCreditTransfer = {
+  userId: string;
   oldSeatType: MembershipSeatType;
   newSeatType: MembershipSeatType;
   oldCreditName: string;
-  newCreditName: string;
+  // The destination's seat credit name, or null when moving to a
+  // non-credit-bearing seat (none/free/workspace). A null destination is an
+  // EMPTY-ONLY transfer: the origin credit is still drained, but there is no
+  // credit to carry consumption onto (the carry step skips it).
+  newCreditName: string | null;
   // Remaining (unconsumed) balance on the old seat credit — emptied from it.
   remaining: number;
   // Amount already consumed on the old seat credit — carried onto the new one.
@@ -918,14 +891,21 @@ export type SeatCreditTransfer = {
  * immediate moves between two recurring-credit seats (e.g. `pro` → `max`).
  *
  * A transfer is needed when a user is still assigned to one allowance seat in
- * Metronome but the DB has already moved them to a different allowance seat,
- * and the old seat credit still has a positive balance. The caller then empties
- * the old credit (by `remaining`) and debits the new one (by `consumed`), so
- * the move carries usage over instead of resetting it — e.g. 2000/8000 used on
- * `pro` becomes 2000/40000 used on `max` (remaining 6000 → 38000).
+ * Metronome but the DB has already moved them to a different allowance seat.
+ * The caller then empties the old credit's unused balance (`remaining`, when
+ * positive) and reconciles the new one to `allocation − consumed`, so the move
+ * carries usage over instead of resetting it — e.g. 2000/8000 used on `pro`
+ * becomes 2000/40000 used on `max` (remaining 6000 → 38000). This holds even
+ * when the origin is fully consumed: 8000/8000 on `pro` becomes 8000/40000 on
+ * `max` (remaining 0 → 32000), NOT a fresh 40000 on top of the 8000 already
+ * spent (which would let the user spend 48000).
  *
- * Keying the trigger on "old credit still has a balance" makes the whole thing
- * idempotent: once the old credit is emptied, a re-run finds nothing to do.
+ * Idempotency does NOT come from the origin balance — it comes from two other
+ * places: once the sync reassigns the user to the new seat,
+ * `metronomeSeatByUser` matches `desiredSeatByUser` and no transfer is
+ * detected; and the destination adjustment reconciles to an absolute target
+ * (`allocation − consumed`), so re-running before the reassignment propagates
+ * converges to the same balance rather than double-debiting.
  *
  * Also covers same-allowance moves between billing frequencies (e.g. `max` →
  * `max_yearly`): they share a credit name but are distinct recurring credits,
@@ -950,23 +930,31 @@ export function computeSeatCreditTransfers({
   allocationBySeatType: Map<MembershipSeatType, number>;
 }): SeatCreditTransfer[] {
   const transfers: SeatCreditTransfer[] = [];
-  for (const [userSId, oldSeatType] of metronomeSeatByUser) {
-    const newSeatType = desiredSeatByUser.get(userSId);
+  for (const [userId, oldSeatType] of metronomeSeatByUser) {
+    const newSeatType = desiredSeatByUser.get(userId);
     if (!newSeatType || newSeatType === oldSeatType) {
       continue;
     }
     const oldCreditName = getSeatCreditNameForSeatType(oldSeatType);
     const newCreditName = getSeatCreditNameForSeatType(newSeatType);
-    // Both ends must be recurring-credit seats. (Distinct seat types always map
-    // to distinct recurring credits, even when they share a credit name — the
-    // transfer targets credits by id, not name.)
-    if (!oldCreditName || !newCreditName) {
+    // The ORIGIN must be a recurring-credit seat — that's the credit we drain.
+    // The destination MAY be non-credit-bearing (none/free/workspace): a
+    // downgrade to None must still empty the origin credit, just with no carry
+    // (the carry step skips a transfer whose `newCreditName` is null). Without
+    // this, a Max→None removal leaves the full max seat credit live on an
+    // unassigned seat — an orphan that is invisible to the seat-sync afterwards.
+    // (Distinct seat types always map to distinct recurring credits, even when
+    // they share a credit name — the transfer targets credits by id, not name.)
+    if (!oldCreditName) {
       continue;
     }
-    const remaining = balanceByUser.get(userSId);
-    // No balance left → nothing to carry over (fresh seat, or already
-    // transferred on a prior run).
-    if (remaining === undefined || remaining <= 0) {
+    const remaining = balanceByUser.get(userId);
+    // No balance reading for this user → we can't derive how much was consumed,
+    // so skip rather than guess. A zero or negative (overdrawn) balance is NOT
+    // skipped: a fully-consumed origin is exactly when the consumed amount must
+    // be carried onto the new seat — otherwise the new seat keeps its full fresh
+    // allowance on top of what was already spent.
+    if (remaining === undefined) {
       continue;
     }
     const allocation = allocationBySeatType.get(oldSeatType);
@@ -974,7 +962,7 @@ export function computeSeatCreditTransfers({
       continue;
     }
     transfers.push({
-      userSId,
+      userId,
       oldSeatType,
       newSeatType,
       oldCreditName,
@@ -1057,7 +1045,10 @@ async function resolveSeatAdjustmentTimestamp({
  * Detect users who moved between two recurring-credit seats (Metronome still
  * has them on the old seat, the DB on the new one) and empty their old seat
  * credit. Returns the transfers whose old credit was successfully emptied, so
- * the caller can credit the new seat once it's been assigned.
+ * the caller can credit the new seat once it's been assigned. Origins with no
+ * unused balance (fully consumed or overdrawn) are returned without an
+ * adjustment — there is nothing to reclaim, but their consumed amount is still
+ * carried onto the new seat.
  *
  * Runs BEFORE seat reconciliation while the old seat is still assigned: a
  * manual ledger entry requires the seat to be active at the adjustment
@@ -1094,25 +1085,26 @@ async function emptyOriginSeatCreditsForTransfers({
     if (!state) {
       continue;
     }
-    for (const userSId of state.assignedSeatIds) {
-      metronomeSeatByUser.set(userSId, seatType);
+    for (const userId of state.assignedSeatIds) {
+      metronomeSeatByUser.set(userId, seatType);
     }
   }
 
   // A real transfer candidate is a user whose seat type is actually changing
-  // between two types that both carry a recurring credit (pro/max and their
-  // _yearly variants — see `getSeatCreditNameForSeatType`). Balances are only
-  // needed to know how much to carry over for a CONFIRMED transfer, so if
-  // there are no candidates at all, skip that (expensive, bulk) fetch
-  // entirely instead of always fetching the whole eligible population.
+  // AND whose OLD tier carries a recurring credit (pro/max and their _yearly
+  // variants — see `getSeatCreditNameForSeatType`) — that's the credit we drain.
+  // The destination need NOT be credit-bearing: a downgrade to None/free/workspace
+  // must still empty the origin credit (with no carry), or the seat is left with a
+  // live orphan credit after it's unassigned. Balances are only needed to know how
+  // much to carry over for a CONFIRMED transfer, so if there are no candidates at
+  // all, skip that (expensive, bulk) fetch entirely.
   const transferCandidateUserIds = [...metronomeSeatByUser.entries()].flatMap(
-    ([userSId, oldSeatType]) => {
-      const newSeatType = desiredSeatByUser.get(userSId);
+    ([userId, oldSeatType]) => {
+      const newSeatType = desiredSeatByUser.get(userId);
       return newSeatType &&
         newSeatType !== oldSeatType &&
-        getSeatCreditNameForSeatType(oldSeatType) &&
-        getSeatCreditNameForSeatType(newSeatType)
-        ? [userSId]
+        getSeatCreditNameForSeatType(oldSeatType)
+        ? [userId]
         : [];
     }
   );
@@ -1159,10 +1151,18 @@ async function emptyOriginSeatCreditsForTransfers({
   const emptied: SeatCreditTransfer[] = [];
   for (const t of transfers) {
     await heartbeat();
+    // A fully-consumed (or overdrawn) origin has no unused balance to reclaim,
+    // so there is nothing to empty — but the consumed amount must still be
+    // carried onto the new seat. Keep it in the returned transfers and skip the
+    // origin adjustment.
+    if (t.remaining <= 0) {
+      emptied.push(t);
+      continue;
+    }
     const recurringCreditId = recurringCreditIdBySeatType.get(t.oldSeatType);
     if (!recurringCreditId) {
       logger.warn(
-        { workspaceId, contractId, userId: t.userSId, credit: t.oldCreditName },
+        { workspaceId, contractId, userId: t.userId, credit: t.oldCreditName },
         "[Metronome] No recurring credit id for origin seat — skipping transfer"
       );
       continue;
@@ -1174,7 +1174,7 @@ async function emptyOriginSeatCreditsForTransfers({
     });
     if (!seg) {
       logger.error(
-        { workspaceId, contractId, userId: t.userSId, credit: t.oldCreditName },
+        { workspaceId, contractId, userId: t.userId, credit: t.oldCreditName },
         "[Metronome] No origin seat credit segment for transfer — skipping"
       );
       continue;
@@ -1185,13 +1185,13 @@ async function emptyOriginSeatCreditsForTransfers({
           metronomeCustomerId,
           contractId,
           subscriptionId,
-          seatId: t.userSId,
+          seatId: t.userId,
           creditSegmentStartingAt: seg.segmentStartingAt,
         })
       : null;
     if (!timestamp) {
       logger.warn(
-        { workspaceId, contractId, userId: t.userSId, credit: t.oldCreditName },
+        { workspaceId, contractId, userId: t.userId, credit: t.oldCreditName },
         "[Metronome] No active window for origin seat — skipping transfer"
       );
       continue;
@@ -1200,7 +1200,7 @@ async function emptyOriginSeatCreditsForTransfers({
       {
         workspaceId,
         contractId,
-        userId: t.userSId,
+        userId: t.userId,
         credit: t.oldCreditName,
         segmentStartingAt: seg.segmentStartingAt,
         adjustmentTimestamp: timestamp.toISOString(),
@@ -1213,14 +1213,14 @@ async function emptyOriginSeatCreditsForTransfers({
       metronomeContractId: contractId,
       creditId: seg.creditId,
       segmentId: seg.segmentId,
-      perSeatAmounts: { [t.userSId]: -t.remaining },
+      perSeatAmounts: { [t.userId]: -t.remaining },
       reason: `Seat change ${t.oldSeatType}→${t.newSeatType}: empty origin credit`,
       timestamp,
       alignToHour: false,
     });
     if (adjustRes.isErr()) {
       logger.error(
-        { workspaceId, contractId, userId: t.userSId, error: adjustRes.error },
+        { workspaceId, contractId, userId: t.userId, error: adjustRes.error },
         "[Metronome] Failed to empty origin seat credit — skipping transfer"
       );
       continue;
@@ -1270,11 +1270,16 @@ async function carryConsumptionToNewSeatCredits({
     // regardless of which `continue` branch below it takes — a bulk seat-type
     // change can carry over many users' consumption in one sync.
     await heartbeat();
+    // Empty-only transfer (downgrade to a non-credit-bearing seat): the origin
+    // was drained upstream and there is no destination credit to carry onto.
+    if (!t.newCreditName) {
+      continue;
+    }
     const recurringCreditId = recurringCreditIdBySeatType.get(t.newSeatType);
     const targetAllocation = allocationBySeatType.get(t.newSeatType);
     if (!recurringCreditId || targetAllocation === undefined) {
       logger.warn(
-        { workspaceId, contractId, userId: t.userSId, credit: t.newCreditName },
+        { workspaceId, contractId, userId: t.userId, credit: t.newCreditName },
         "[Metronome] No recurring credit / allocation for new seat — origin already emptied"
       );
       continue;
@@ -1286,7 +1291,7 @@ async function carryConsumptionToNewSeatCredits({
     });
     if (!seg) {
       logger.error(
-        { workspaceId, contractId, userId: t.userSId, credit: t.newCreditName },
+        { workspaceId, contractId, userId: t.userId, credit: t.newCreditName },
         "[Metronome] No destination seat credit segment for transfer — origin already emptied"
       );
       continue;
@@ -1299,13 +1304,13 @@ async function carryConsumptionToNewSeatCredits({
           metronomeCustomerId,
           contractId,
           subscriptionId,
-          seatId: t.userSId,
+          seatId: t.userId,
           creditSegmentStartingAt: seg.segmentStartingAt,
         })
       : null;
     if (!timestamp) {
       logger.warn(
-        { workspaceId, contractId, userId: t.userSId, credit: t.newCreditName },
+        { workspaceId, contractId, userId: t.userId, credit: t.newCreditName },
         "[Metronome] No active window for new seat — origin already emptied"
       );
       continue;
@@ -1319,14 +1324,14 @@ async function carryConsumptionToNewSeatCredits({
       metronomeCustomerId,
       metronomeContractId: contractId,
       coveringDate: timestamp,
-      seatIds: [t.userSId],
+      seatIds: [t.userId],
     });
     if (balancesRes.isErr()) {
       logger.error(
         {
           workspaceId,
           contractId,
-          userId: t.userSId,
+          userId: t.userId,
           error: balancesRes.error,
         },
         "[Metronome] Failed to read new seat balance for transfer — origin already emptied"
@@ -1334,11 +1339,11 @@ async function carryConsumptionToNewSeatCredits({
       continue;
     }
     const currentBalance = balancesRes.value
-      .find((s) => s.seat_id === t.userSId)
+      .find((s) => s.seat_id === t.userId)
       ?.balances.find((b) => b.credit_type_id === awuCreditTypeId)?.balance;
     if (currentBalance === undefined) {
       logger.warn(
-        { workspaceId, contractId, userId: t.userSId, credit: t.newCreditName },
+        { workspaceId, contractId, userId: t.userId, credit: t.newCreditName },
         "[Metronome] New seat balance not found at adjustment time — origin already emptied"
       );
       continue;
@@ -1353,7 +1358,7 @@ async function carryConsumptionToNewSeatCredits({
       {
         workspaceId,
         contractId,
-        userId: t.userSId,
+        userId: t.userId,
         credit: t.newCreditName,
         adjustmentTimestamp: timestamp.toISOString(),
         currentBalance,
@@ -1367,14 +1372,14 @@ async function carryConsumptionToNewSeatCredits({
       metronomeContractId: contractId,
       creditId: seg.creditId,
       segmentId: seg.segmentId,
-      perSeatAmounts: { [t.userSId]: delta },
+      perSeatAmounts: { [t.userId]: delta },
       reason: `Seat change ${t.oldSeatType}→${t.newSeatType}: carry over consumed AWU`,
       timestamp,
       alignToHour: false,
     });
     if (adjustRes.isErr()) {
       logger.error(
-        { workspaceId, contractId, userId: t.userSId, error: adjustRes.error },
+        { workspaceId, contractId, userId: t.userId, error: adjustRes.error },
         "[Metronome] Failed to set new seat credit to carried balance"
       );
     }
@@ -1505,18 +1510,18 @@ export async function syncSeatCount({
     // TODO(pricing): Remove this + planCode param once we have no more shadow legacy contracts
     const legacy = !isCreditPricedPlanPrefix(planCode);
 
-    // userSId → current seat type (the seat they are on right now).
+    // userId → current seat type (the seat they are on right now).
     //
     // Only count memberships that are active in the same sense as the Stripe
     // seat count (`getMembersCountForWorkspace({ activeOnly: true })`): the seat
     // window is open AND `firstUsedAt` is set. This excludes provisioned members
     // who have never used the workspace, so Metronome and Stripe bill the same
     // set of seats.
-    const currentSeatByUserSId = new Map<string, MembershipSeatType>();
+    const currentSeatByUserId = new Map<string, MembershipSeatType>();
     for (const m of activeMemberships) {
-      const userSId = m.user?.sId;
-      if (userSId && m.firstUsedAt !== null) {
-        currentSeatByUserSId.set(userSId, m.seatType);
+      const userId = m.user?.sId;
+      if (userId && m.firstUsedAt !== null) {
+        currentSeatByUserId.set(userId, m.seatType);
       }
     }
 
@@ -1570,25 +1575,25 @@ export async function syncSeatCount({
       seatSubscriptions.map(({ seatType }) => seatType)
     );
     const uncoveredUsersBySeatType = new Map<MembershipSeatType, string[]>();
-    for (const [userSId, seatType] of currentSeatByUserSId) {
+    for (const [userId, seatType] of currentSeatByUserId) {
       // `none` is intentionally unbilled — skip silently.
       if (seatType === "none") {
         continue;
       }
       if (!coveredSeatTypes.has(seatType)) {
         const bucket = uncoveredUsersBySeatType.get(seatType) ?? [];
-        bucket.push(userSId);
+        bucket.push(userId);
         uncoveredUsersBySeatType.set(seatType, bucket);
       }
     }
-    for (const [seatType, userSIds] of uncoveredUsersBySeatType) {
+    for (const [seatType, userIds] of uncoveredUsersBySeatType) {
       logger.warn(
         {
           workspaceId: workspace.sId,
           contractId,
           seatType,
-          memberCount: userSIds.length,
-          userIds: userSIds,
+          memberCount: userIds.length,
+          userIds,
         },
         "[Metronome] Memberships with seat type not covered by any entitled contract subscription — they will not be billed"
       );
@@ -1660,11 +1665,11 @@ export async function syncSeatCount({
     // that user's own scheduled changes (ascending) from earliest up to (and
     // including) `tMs`.
     const seatTypeAt = (
-      userSId: string,
+      userId: string,
       tMs: number
     ): MembershipSeatType | undefined => {
-      let seatType = currentSeatByUserSId.get(userSId);
-      const changes = scheduledChangesByUserId.get(userSId);
+      let seatType = currentSeatByUserId.get(userId);
+      const changes = scheduledChangesByUserId.get(userId);
       if (changes) {
         for (const c of changes) {
           if (c.at.getTime() > tMs) {
@@ -1680,22 +1685,22 @@ export async function syncSeatCount({
     // currently-active row maps to `subSeatType` AND who have not (yet)
     // scheduled themselves off it by `tMs`, plus users who scheduled
     // themselves onto it.
-    const allUserSIds = new Set<string>([
-      ...currentSeatByUserSId.keys(),
+    const allUserIds = new Set<string>([
+      ...currentSeatByUserId.keys(),
       ...scheduledChanges.map((c) => c.userId),
     ]);
-    const desiredSIdsAt = (
+    const desiredSeatIdsAt = (
       subSeatType: MembershipSeatType,
       tMs: number
     ): string[] => {
       const sIds: string[] = [];
-      for (const userSId of allUserSIds) {
-        const userSeatType = seatTypeAt(userSId, tMs);
+      for (const userId of allUserIds) {
+        const userSeatType = seatTypeAt(userId, tMs);
         // On legacy contracts, "none" members are Platform Seat members that
         // predate the seat system — count them alongside explicit "workspace" seats.
         const match = userSeatType === subSeatType || legacy;
         if (match) {
-          sIds.push(userSId);
+          sIds.push(userId);
         }
       }
       return sIds;
@@ -1801,7 +1806,7 @@ export async function syncSeatCount({
         subscriptionIdBySeatType,
         recurringCreditIdBySeatType,
         allocationBySeatType,
-        desiredSeatByUser: currentSeatByUserSId,
+        desiredSeatByUser: currentSeatByUserId,
         seatStateBySubscriptionId,
       });
       logger.info(
@@ -1822,9 +1827,33 @@ export async function syncSeatCount({
     for (const { sub, seatType } of seatSubscriptions) {
       const subscriptionId = sub.id!;
       const quantityMode = sub.quantity_management_mode ?? "QUANTITY_ONLY";
+      const subscriptionEndingBeforeMs = sub.ending_before
+        ? Date.parse(sub.ending_before)
+        : undefined;
+
+      const shouldSkipTimestamp = (tMs: number): boolean => {
+        if (
+          subscriptionEndingBeforeMs === undefined ||
+          tMs < subscriptionEndingBeforeMs
+        ) {
+          return false;
+        }
+        logger.info(
+          {
+            workspaceId: workspace.sId,
+            contractId,
+            subscriptionId,
+            seatType,
+            tMs,
+            endingBefore: sub.ending_before,
+          },
+          "[Metronome] Skipping seat reconciliation at or after subscription end"
+        );
+        return true;
+      };
 
       if (quantityMode === "SEAT_BASED") {
-        // One reconcile per distinct effective moment. `desiredSIds` and the
+        // One reconcile per distinct effective moment. `desiredSeatIds` and the
         // seat limit are BOTH evaluated at the SAME moment the segment is
         // written to — so a future contract start reflects the membership state
         // at the start (post-remap), and a scheduled commitment change reflects
@@ -1832,6 +1861,9 @@ export async function syncSeatCount({
         // membership unchanged therefore only moves the *unassigned* seats (the
         // floor top-up), since the assigned real users stay the same.
         for (const tMs of effectiveTimestampsMs) {
+          if (shouldSkipTimestamp(tMs)) {
+            continue;
+          }
           const isImmediateBase = tMs === baseMs && !startingAt;
           // Immediate base sync: let Metronome default to "now" for both the
           // write (`starting_at`) and the read (`covering_date`). Any other
@@ -1846,7 +1878,7 @@ export async function syncSeatCount({
             contractId,
             subscriptionId,
             seatType,
-            desiredSIds: desiredSIdsAt(seatType, tMs),
+            desiredSeatIds: desiredSeatIdsAt(seatType, tMs),
             seatLimit: seatLimitAt(seatType, tMs),
             startingAt: segmentStartingAt,
             coveringDate,
@@ -1884,11 +1916,14 @@ export async function syncSeatCount({
         // unbilled.
         let lastQuantity: number | undefined;
         for (const tMs of effectiveTimestampsMs) {
+          if (shouldSkipTimestamp(tMs)) {
+            continue;
+          }
           const isImmediateBase = tMs === baseMs && !startingAt;
           const segmentStartingAt = isImmediateBase
             ? startingAt
             : new Date(tMs).toISOString();
-          const actualQuantity = desiredSIdsAt(seatType, tMs).length;
+          const actualQuantity = desiredSeatIdsAt(seatType, tMs).length;
           // Clamp up to the configured billing floor: below `minSeats` we still
           // bill the floor.
           const quantity = clampSeatCountToMin(
@@ -1967,14 +2002,14 @@ export async function syncSeatCount({
     // billed and may not be an entitled SEAT_BASED subscription on the
     // contract, so this runs independently of the seat-subscription loop
     // above. Best-effort and idempotent. Grant deduped by the grant's uniqueness
-    // key; revoke archives the credit + drops alerts for users who left the free
-    // seat (the uniqueness key stays claimed, so they can't re-claim).
+    // key; revoke archives the credit for users who left the free seat (the
+    // uniqueness key stays claimed, so they can't re-claim).
     //
     // Skipped entirely on a legacy contract: `free` is a CP/AWU-era seat type
     // that a legacy contract never entitles (see `canAssignFreeSeat`), and the
     // invariant that no membership on a legacy contract ever has
-    // `seatType === "free"` holds — so there is nothing to grant, alert, or
-    // revoke here, and no need to even compute `currentFreeUserIds`.
+    // `seatType === "free"` holds — so there is nothing to grant or revoke here,
+    // and no need to even compute `currentFreeUserIds`.
     const freeSeatStartedAt = Date.now();
     let currentFreeUserIds = new Set<string>();
     if (legacy) {
@@ -1983,39 +2018,35 @@ export async function syncSeatCount({
         "[Metronome] Legacy contract — skipping free-seat credit grant/revoke entirely"
       );
     } else {
-      // Computed directly from `seatTypeAt`, NOT via `desiredSIdsAt`:
-      // `desiredSIdsAt` folds every user in on a legacy contract (`|| legacy`,
+      // Computed directly from `seatTypeAt`, NOT via `desiredSeatIdsAt`:
+      // `desiredSeatIdsAt` folds every user in on a legacy contract (`|| legacy`,
       // for billing "none"/legacy Platform Seat members under the one
       // "workspace" subscription) — irrelevant here since this whole branch
       // is skipped when `legacy` is true, but kept explicit for clarity.
       currentFreeUserIds = new Set(
-        [...allUserSIds].filter(
+        [...allUserIds].filter(
           (userId) => seatTypeAt(userId, baseMs) === "free"
         )
       );
 
       // Metronome's actual "free" subscription assignment (already fetched
       // above, alongside every other subscription's "now" state) — used to
-      // scope both the alert-upsert step below and the revoke check further
-      // down to only the users who actually changed, instead of reprocessing
-      // everyone free on every single sync. Undefined when the contract
-      // doesn't have "free" entitled, or this is the pending-contract
-      // pre-provision pass (no live state to compare against yet).
+      // scope the revoke check further down to only the users who actually
+      // changed, instead of reprocessing everyone free on every single sync.
+      // Undefined when the contract doesn't have "free" entitled, or this is
+      // the pending-contract pre-provision pass (no live state to compare
+      // against yet).
       const freeSubscriptionId = seatSubscriptions.find(
         ({ seatType }) => seatType === "free"
       )?.sub.id;
       const freeSeatState = freeSubscriptionId
         ? seatStateBySubscriptionId.get(freeSubscriptionId)
         : undefined;
-      const alreadyAssignedFreeUserIds = new Set(
-        freeSeatState?.assignedSeatIds ?? []
-      );
 
       await grantFreeSeatCredits({
         metronomeCustomerId,
         workspaceId: workspace.sId,
         userIds: [...currentFreeUserIds],
-        alreadyAssignedFreeUserIds,
         startingAt: new Date(baseMs),
       });
 
@@ -2114,7 +2145,7 @@ async function reconcileSeatBasedSegment({
   contractId,
   subscriptionId,
   seatType,
-  desiredSIds,
+  desiredSeatIds,
   seatLimit,
   startingAt,
   coveringDate,
@@ -2126,7 +2157,7 @@ async function reconcileSeatBasedSegment({
   contractId: string;
   subscriptionId: string;
   seatType: MembershipSeatType;
-  desiredSIds: string[];
+  desiredSeatIds: string[];
   seatLimit?: SeatLimit;
   startingAt?: string;
   coveringDate?: Date;
@@ -2167,16 +2198,16 @@ async function reconcileSeatBasedSegment({
   // (`seat_limit_reached` upstream), never the synced state. Every member who
   // actually holds a seat must stay assigned and billed in Metronome — e.g.
   // when an admin lowers the cap below the current headcount.
-  const desired = new Set(desiredSIds);
+  const desired = new Set(desiredSeatIds);
   const current = new Set(assignedSeatIds);
-  const addSeatIds = desiredSIds.filter((id) => !current.has(id));
+  const addSeatIds = desiredSeatIds.filter((id) => !current.has(id));
   const removeSeatIds = assignedSeatIds.filter((id) => !desired.has(id));
 
   // Top up to the `minSeats` floor with unassigned seats when fewer real users
   // are assigned than the floor.
   const desiredUnassigned = Math.max(
     0,
-    (seatLimit?.minSeats ?? 0) - desiredSIds.length
+    (seatLimit?.minSeats ?? 0) - desiredSeatIds.length
   );
 
   // Metronome auto-fills unassigned seats when seat IDs are added: each added
@@ -2206,7 +2237,7 @@ async function reconcileSeatBasedSegment({
   // (including no-ops) so the assigned/unassigned/total counts are always
   // visible when debugging billing discrepancies.
   const currentAssigned = assignedSeatIds.length;
-  const desiredAssigned = desiredSIds.length;
+  const desiredAssigned = desiredSeatIds.length;
   const seatStateLog = {
     workspaceId,
     contractId,
@@ -2266,11 +2297,15 @@ async function reconcileSeatBasedSegment({
 export type SeatData = {
   awuAllocation: number;
   billingFrequency: BillingFrequency | null;
-  // ISO timestamp of the next credit reset. Null when no current billing period
-  // is available. Equals billing_periods.current.ending_before since credits
-  // are now anchored to the contract start date (same as the billing period).
+  // ISO timestamp of the next per-seat AWU credit renewal (recurs MONTHLY even
+  // on annually-billed seats — see `getNextSeatCreditRenewalDate`). Null when
+  // the seat carries no recurring credit or no recurrence anchor is available.
   nextCreditResetAt: string | null;
 };
+
+// Seat data only feeds display surfaces that degrade gracefully, so failing
+// fast beats burning rate-limit budget on retries when Metronome is throttling.
+const SEAT_DATA_READ_MAX_RETRIES = 1;
 
 /**
  * Query Metronome for all SEAT_BASED subscriptions on the contract and return
@@ -2289,6 +2324,7 @@ export async function buildSeatDataByUserId({
   const contractResult = await getMetronomeContractById({
     metronomeCustomerId,
     metronomeContractId: contractId,
+    maxRetries: SEAT_DATA_READ_MAX_RETRIES,
   });
   if (contractResult.isErr()) {
     logger.warn(
@@ -2325,6 +2361,7 @@ export async function buildSeatDataByUserId({
         metronomeCustomerId,
         contractId,
         subscriptionId: sub.id,
+        maxRetries: SEAT_DATA_READ_MAX_RETRIES,
       });
       if (seatStateResult.isErr()) {
         logger.warn(
@@ -2342,8 +2379,17 @@ export async function buildSeatDataByUserId({
       const assignedSeatIds = seatStateResult.value.assignedSeatIds;
 
       const freq = sub.subscription_rate.billing_frequency;
+      // Per-seat AWU credits recur MONTHLY even on annually-billed seats, so the
+      // reset date must follow the credit's recurrence grid — not the billing
+      // period's `ending_before`, which on an annual seat points up to a year
+      // out (see `getNextSeatCreditRenewalDate`).
       const nextCreditResetAt =
-        sub.billing_periods?.current?.ending_before ?? null;
+        getNextSeatCreditRenewalDate({
+          contract,
+          seatType,
+          productSeatTypes,
+          now: new Date(),
+        })?.toISOString() ?? null;
       return new Ok({
         seatIds: assignedSeatIds,
         awuAllocation,
@@ -2374,7 +2420,7 @@ export async function buildSeatDataByUserId({
   return new Ok(seatDataByUserId);
 }
 
-const SEAT_DATA_CACHE_TTL_MS = 60 * 1000;
+const SEAT_DATA_CACHE_TTL_MS = 10 * 60 * 1000;
 
 const seatDataCacheResolver = ({
   metronomeCustomerId,
@@ -2387,23 +2433,71 @@ const seatDataCacheResolver = ({
 async function fetchSeatDataRecord(args: {
   metronomeCustomerId: string;
   contractId: string;
-}): Promise<Record<string, SeatData>> {
+}): Promise<Result<Record<string, SeatData>, Error>> {
   const seatDataResult = await buildSeatDataByUserId(args);
-  // Throw at the cache boundary so a transient fetch failure is not cached.
   if (seatDataResult.isErr()) {
-    throw seatDataResult.error;
+    return new Err(seatDataResult.error);
   }
-  return Object.fromEntries(seatDataResult.value);
+  return new Ok(Object.fromEntries(seatDataResult.value));
 }
 
-export const getCachedSeatDataByUserId = cacheWithRedis(
+// At most one Metronome fan-out in flight per contract fleet-wide: concurrent
+// misses on other processes get null (callers degrade) instead of each firing
+// their own contract + per-subscription seat reads. Best-effort past the
+// distributed lock's 5s TTL: a fan-out slower than that lets a second fetcher
+// start, so the bound is "a couple in flight", never a storm.
+export const getCachedSeatDataByUserId = cacheWithRedisResult(
   fetchSeatDataRecord,
   seatDataCacheResolver,
-  { ttlMs: SEAT_DATA_CACHE_TTL_MS }
+  {
+    cacheId: fetchSeatDataRecord.name,
+    ttlMs: SEAT_DATA_CACHE_TTL_MS,
+    useDistributedLock: true,
+    skipIfLocked: true,
+  }
 );
 
 const invalidateCachedSeatDataByUserId = bestEffortInvalidateCacheWithRedis(
   fetchSeatDataRecord,
   seatDataCacheResolver,
   "members-usage seat data"
+);
+
+const SEAT_BALANCES_CACHE_TTL_MS = 10 * 60 * 1000;
+
+const seatBalancesCacheResolver = ({
+  metronomeCustomerId,
+  metronomeContractId,
+  seatIds,
+}: {
+  metronomeCustomerId: string;
+  metronomeContractId: string;
+  seatIds: string[];
+}) =>
+  `${metronomeCustomerId}-${metronomeContractId}-${[...seatIds].sort().join(",")}`;
+
+async function fetchSeatBalances(args: {
+  metronomeCustomerId: string;
+  metronomeContractId: string;
+  seatIds: string[];
+}): Promise<Result<MetronomeSeatBalance[], Error>> {
+  const balancesResult = await listMetronomeSeatBalances(args);
+  if (balancesResult.isErr()) {
+    return new Err(balancesResult.error);
+  }
+  return new Ok(balancesResult.value);
+}
+
+// Same fleet-wide single-flight rationale as `getCachedSeatDataByUserId`: concurrent
+// misses on other processes get null (callers degrade) instead of each firing their
+// own Metronome seat-balances fan-out for the same page of members.
+export const getCachedSeatBalances = cacheWithRedisResult(
+  fetchSeatBalances,
+  seatBalancesCacheResolver,
+  {
+    cacheId: fetchSeatBalances.name,
+    ttlMs: SEAT_BALANCES_CACHE_TTL_MS,
+    useDistributedLock: true,
+    skipIfLocked: true,
+  }
 );

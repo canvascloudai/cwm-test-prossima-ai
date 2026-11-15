@@ -79,6 +79,14 @@ export function isWebsite(
   return ds.connectorProvider === "webcrawler";
 }
 
+// A pod's own files live behind the `uday_project` connector, which is Uday itself rather than an
+// external source, so UIs show them with the plain node icon and no provider logo.
+export function isPodFilesDataSource(
+  ds: DataSource
+): ds is DataSource & WithConnector & { connectorProvider: "uday_project" } {
+  return ds.connectorProvider === "uday_project";
+}
+
 export function isManagedConnectorProvider(
   connectorProvider: ConnectorProvider
 ) {
@@ -90,6 +98,13 @@ export function isManaged(ds: DataSource): ds is DataSource & WithConnector {
     ds.connectorProvider !== null &&
     isManagedConnectorProvider(ds.connectorProvider)
   );
+}
+
+/** Pod-owned connector for files/conversations; must not be edited via connected-data selection. */
+export function isUdayProjectDataSource(ds: {
+  connectorProvider: ConnectorProvider | null;
+}): boolean {
+  return ds.connectorProvider === "uday_project";
 }
 
 // Counts toward the plan's connected data sources limit (limits.connections.count):

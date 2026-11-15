@@ -2,6 +2,46 @@
  * @swagger
  * components:
  *   schemas:
+ *     PrivateConsumptionFacet:
+ *       type: object
+ *       required:
+ *         - value
+ *         - label
+ *         - pictureUrl
+ *         - documentCount
+ *         - disabled
+ *       properties:
+ *         value:
+ *           type: string
+ *           description: Raw indexed value accepted by the corresponding consumption filter.
+ *         label:
+ *           type: string
+ *           description: Human-readable label, falling back to the raw value when its resource was deleted.
+ *         pictureUrl:
+ *           type: string
+ *           nullable: true
+ *         icon:
+ *           type: string
+ *           nullable: true
+ *           description: Design-system icon name for tool and skill facets when known.
+ *         documentCount:
+ *           type: integer
+ *           minimum: 0
+ *           description: Number of matching indexed documents after applying the selected period and every other facet.
+ *         disabled:
+ *           type: boolean
+ *           description: Whether selecting this value would produce no matching indexed document.
+ *         scope:
+ *           type: string
+ *           enum: [global, visible, hidden]
+ *           description: Current agent scope, when the agent still has accessible configuration metadata.
+ *         maker:
+ *           type: string
+ *           description: Model maker, for known model facets.
+ *         tier:
+ *           type: string
+ *           enum: [cost_efficient, balanced, premium, ultra]
+ *           description: Default reasoning-effort tier, for known model facets.
  *     PrivateUser:
  *       type: object
  *       description: Authenticated user with their workspaces and subscriber hash.
@@ -79,7 +119,7 @@
  *           type: string
  *         role:
  *           type: string
- *           enum: [admin, builder, user, none]
+ *           enum: [admin, manager, user, none]
  *         segmentation:
  *           type: string
  *           nullable: true
@@ -88,7 +128,7 @@
  *           nullable: true
  *           items:
  *             type: string
- *           description: Allowed model provider IDs
+ *           description: Whitelisted model lab (maker) IDs, e.g. "zai" for GLM whoever hosts it. Null allows every lab.
  *         defaultEmbeddingProvider:
  *           type: string
  *           nullable: true
@@ -97,10 +137,113 @@
  *         regionalModelsOnly:
  *           type: boolean
  *           description: When true, only models whose regionalAvailability includes the workspace's region are usable.
+ *         locale:
+ *           type: string
+ *           enum: [en-US, en-GB, fr-FR]
+ *           description: Default language of the product UI for the workspace members
  *         metadata:
  *           type: object
  *           nullable: true
  *           additionalProperties: true
+ *     PrivateConversationConsumptionToolDetails:
+ *       type: object
+ *       required:
+ *         - label
+ *         - internalMCPServerName
+ *         - toolName
+ *         - callCount
+ *         - attributedCredits
+ *         - directCredits
+ *         - pending
+ *       properties:
+ *         label:
+ *           type: string
+ *         internalMCPServerName:
+ *           type: string
+ *           nullable: true
+ *         toolName:
+ *           type: string
+ *         callCount:
+ *           type: integer
+ *         attributedCredits:
+ *           type: number
+ *           description: Share of billed credits, split by the recorded cost of each LLM call.
+ *         directCredits:
+ *           type: number
+ *         pending:
+ *           type: boolean
+ *     PrivateConversationConsumptionModelDetails:
+ *       type: object
+ *       required:
+ *         - providerId
+ *         - modelId
+ *         - displayName
+ *         - attributedCredits
+ *       properties:
+ *         providerId:
+ *           type: string
+ *         modelId:
+ *           type: string
+ *         displayName:
+ *           type: string
+ *         attributedCredits:
+ *           type: number
+ *           description: Model attribution, split by the recorded cost of each LLM call.
+ *     PrivateConversationConsumptionAgentDetails:
+ *       type: object
+ *       required:
+ *         - agentId
+ *         - name
+ *         - pictureUrl
+ *         - billedCredits
+ *         - agentWorkCredits
+ *         - tools
+ *         - models
+ *       properties:
+ *         agentId:
+ *           type: string
+ *         name:
+ *           type: string
+ *         pictureUrl:
+ *           type: string
+ *           nullable: true
+ *         billedCredits:
+ *           type: number
+ *         agentWorkCredits:
+ *           type: number
+ *           description: Agent work's share of the bill, split by the recorded cost of each LLM call.
+ *         tools:
+ *           type: array
+ *           items:
+ *             $ref: '#/components/schemas/PrivateConversationConsumptionToolDetails'
+ *         models:
+ *           type: array
+ *           items:
+ *             $ref: '#/components/schemas/PrivateConversationConsumptionModelDetails'
+ *     PrivateConversationConsumptionDetails:
+ *       type: object
+ *       description: Additive attribution of the authoritative bill, split by the recorded cost of each LLM call. Each message uses its newest complete stored attribution version. Null when any billed message has no complete stored attribution.
+ *       required:
+ *         - agentWorkCredits
+ *         - tools
+ *         - models
+ *         - agents
+ *       properties:
+ *         agentWorkCredits:
+ *           type: number
+ *           description: Agent work's share of the bill, split by the recorded cost of each LLM call.
+ *         tools:
+ *           type: array
+ *           items:
+ *             $ref: '#/components/schemas/PrivateConversationConsumptionToolDetails'
+ *         models:
+ *           type: array
+ *           items:
+ *             $ref: '#/components/schemas/PrivateConversationConsumptionModelDetails'
+ *         agents:
+ *           type: array
+ *           items:
+ *             $ref: '#/components/schemas/PrivateConversationConsumptionAgentDetails'
  *     PrivateConversation:
  *       type: object
  *       description: Conversation without content, used in list responses.
@@ -242,9 +385,6 @@
  *             visibility:
  *               type: string
  *               enum: [unlisted, deleted, test]
- *             branchId:
- *               type: string
- *               nullable: true
  *             content:
  *               type: array
  *               description: Array of message arrays (versions/retries)
@@ -283,6 +423,10 @@
  *           type: integer
  *         rank:
  *           type: integer
+ *         branchId:
+ *           type: string
+ *           nullable: true
+ *           description: Legacy, always null. Branches were removed.
  *         user:
  *           type: object
  *           nullable: true
@@ -345,6 +489,10 @@
  *           type: integer
  *         rank:
  *           type: integer
+ *         branchId:
+ *           type: string
+ *           nullable: true
+ *           description: Legacy, always null. Branches were removed.
  *         parentMessageId:
  *           type: string
  *         parentAgentMessageId:
@@ -393,6 +541,11 @@
  *           type: array
  *           items:
  *             $ref: '#/components/schemas/PrivateRichMentionWithStatus'
+ *         creditSpendCheckpointStatus:
+ *           type: string
+ *           enum: [paused, acknowledged, stopped]
+ *           nullable: true
+ *           description: Where the message stands with the credit spend checkpoint. Null when never reached.
  *         completionDurationMs:
  *           type: integer
  *           nullable: true
@@ -407,7 +560,7 @@
  *         subAgentCostCredits:
  *           type: number
  *           nullable: true
- *           description: Aggregated credit cost of all sub-agents (run_agent / agent_handover) spawned recursively by this message. Computed only on single-message fetches; null otherwise.
+ *           description: Aggregated credit cost of all sub-agents (run_agent / agent_handover) spawned recursively by this message. Computed only on single-message fetches. Null otherwise.
  *         resolvedModel:
  *           type: object
  *           nullable: true
@@ -422,8 +575,8 @@
  *         modelResolutionMethod:
  *           type: string
  *           nullable: true
- *           enum: [agent, user, auto]
- *           description: How resolvedModel was chosen - agent (configured model), user (per-message picker), or auto (routed through the auto model). Null (legacy).
+ *           enum: [agent, user, auto, auto_fast, auto_complex, fair_use_downgrade]
+ *           description: How resolvedModel was chosen - agent (configured model), user (per-message picker), auto/auto_fast/auto_complex (routed through a model stream), or fair_use_downgrade (premium allowance spent, ran the Standard stream instead). Null (legacy).
  *     PrivateLightAgentMessage:
  *       type: object
  *       description: A lighter agent message used in paginated message list responses.
@@ -453,6 +606,10 @@
  *           type: integer
  *         rank:
  *           type: integer
+ *         branchId:
+ *           type: string
+ *           nullable: true
+ *           description: Legacy, always null. Branches were removed.
  *         parentMessageId:
  *           type: string
  *         parentAgentMessageId:
@@ -518,6 +675,11 @@
  *           type: array
  *           items:
  *             $ref: '#/components/schemas/PrivateRichMentionWithStatus'
+ *         creditSpendCheckpointStatus:
+ *           type: string
+ *           enum: [paused, acknowledged, stopped]
+ *           nullable: true
+ *           description: Where the message stands with the credit spend checkpoint. Null when never reached.
  *         completionDurationMs:
  *           type: integer
  *           nullable: true
@@ -528,7 +690,7 @@
  *         subAgentCostCredits:
  *           type: number
  *           nullable: true
- *           description: Aggregated credit cost of all sub-agents (run_agent / agent_handover) spawned recursively by this message. Computed only on single-message fetches; null otherwise.
+ *           description: Aggregated credit cost of all sub-agents (run_agent / agent_handover) spawned recursively by this message. Computed only on single-message fetches. Null otherwise.
  *         resolvedModel:
  *           type: object
  *           nullable: true
@@ -543,8 +705,8 @@
  *         modelResolutionMethod:
  *           type: string
  *           nullable: true
- *           enum: [agent, user, auto]
- *           description: How resolvedModel was chosen - agent (configured model), user (per-message picker), or auto (routed through the auto model). Null (legacy).
+ *           enum: [agent, user, auto, auto_fast, auto_complex, fair_use_downgrade]
+ *           description: How resolvedModel was chosen - agent (configured model), user (per-message picker), auto/auto_fast/auto_complex (routed through a model stream), or fair_use_downgrade (premium allowance spent, ran the Standard stream instead). Null (legacy).
  *         activitySteps:
  *           type: array
  *           items:
@@ -651,9 +813,10 @@
  *           type: string
  *           nullable: true
  *           description: Path of this file inside the sandbox conversation mount.
- *         skipDataSourceIndexing:
- *           type: boolean
- *           description: Whether data source indexing was skipped for this file.
+ *         processedPath:
+ *           type: string
+ *           nullable: true
+ *           description: Path of the plain-text sibling of this file inside the sandbox conversation mount (e.g. an audio transcript), when it has one.
  *         skipFileProcessing:
  *           type: boolean
  *           description: Whether upload-time file processing was skipped.
@@ -705,6 +868,7 @@
  *         branchId:
  *           type: string
  *           nullable: true
+ *           description: Legacy, always null. Branches were removed.
  *         sourceConversationId:
  *           type: string
  *           nullable: true
@@ -733,6 +897,10 @@
  *       properties:
  *         id:
  *           type: integer
+ *         agentModelId:
+ *           type: integer
+ *           nullable: true
+ *           description: Stable identifier of the agent across versions; null for global agents
  *         sId:
  *           type: string
  *         version:
@@ -772,7 +940,7 @@
  *               type: number
  *             reasoningEffort:
  *               type: string
- *               enum: [none, light, medium, high]
+ *               enum: [none, minimal, low, medium, high, xhigh, maximal]
  *         maxStepsPerRun:
  *           type: integer
  *         tags:
@@ -797,10 +965,16 @@
  *           type: array
  *           items:
  *             type: string
+ *         ignoreCreditSpendThresholdAlert:
+ *           type: boolean
+ *           description: Whether the agent keeps running past the workspace credit spend threshold alert
  *         canRead:
  *           type: boolean
  *         canEdit:
  *           type: boolean
+ *         canViewContent:
+ *           type: boolean
+ *           description: Whether the caller can view the agent's private fields (instructions, skills, tools); they are redacted when false
  *         lastAuthors:
  *           type: array
  *           description: Optional, returned when withAuthors query param is set
@@ -934,9 +1108,6 @@
  *         - sId
  *         - name
  *         - kind
- *         - groupIds
- *         - isRestricted
- *         - managementMode
  *       properties:
  *         sId:
  *           type: string
@@ -945,15 +1116,6 @@
  *         kind:
  *           type: string
  *           enum: [global, system, conversations, regular, project]
- *         groupIds:
- *           type: array
- *           items:
- *             type: string
- *         isRestricted:
- *           type: boolean
- *         managementMode:
- *           type: string
- *           enum: [manual, group]
  *         createdAt:
  *           type: integer
  *         updatedAt:
@@ -965,6 +1127,12 @@
  *         - $ref: '#/components/schemas/PrivateSpace'
  *         - type: object
  *           properties:
+ *             groupIds:
+ *               type: array
+ *               items:
+ *                 type: string
+ *             isRestricted:
+ *               type: boolean
  *             description:
  *               type: string
  *               nullable: true
@@ -983,7 +1151,31 @@
  *             pinnedFramePath:
  *               type: string
  *               nullable: true
- *               description: Scoped path to the frame file pinned as the Pod banner (e.g. project/banner.html).
+ *               description: Scoped path to the frame pinned as the Pod banner (e.g. pod-{spaceId}/banner.tsx).
+ *             frameTabs:
+ *               type: array
+ *               description: Previewable Pod files promoted as custom nav tabs (shared for all members). Field name is historical.
+ *               items:
+ *                 type: object
+ *                 required:
+ *                   - path
+ *                   - title
+ *                   - icon
+ *                 properties:
+ *                   path:
+ *                     type: string
+ *                     description: Canonical scoped path to the file in the Pod filesystem.
+ *                   title:
+ *                     type: string
+ *                     description: Display title for the tab.
+ *                   icon:
+ *                     type: string
+ *                     description: Action icon name (e.g. ActionDashboardIcon).
+ *             tabsOrder:
+ *               type: array
+ *               description: Interleaved system tab ids and file-tab paths before Settings.
+ *               items:
+ *                 type: string
  *     PrivateDataSourceView:
  *       type: object
  *       description: A view on a data source within a space.
@@ -1038,6 +1230,35 @@
  *             userId:
  *               type: string
  *               nullable: true
+ *         usage:
+ *           type: object
+ *           description: Present when the view was fetched with usage details (withDetails query param). Counts agents and skills that use this data source view.
+ *           properties:
+ *             count:
+ *               type: integer
+ *             agents:
+ *               type: array
+ *               items:
+ *                 type: object
+ *                 properties:
+ *                   sId:
+ *                     type: string
+ *                   name:
+ *                     type: string
+ *                   pictureUrl:
+ *                     type: string
+ *             skills:
+ *               type: array
+ *               items:
+ *                 type: object
+ *                 properties:
+ *                   sId:
+ *                     type: string
+ *                   name:
+ *                     type: string
+ *                   icon:
+ *                     type: string
+ *                     nullable: true
  *     PrivateDataSource:
  *       type: object
  *       description: A data source in the workspace.
@@ -1284,7 +1505,7 @@
  *           type: string
  *         origin:
  *           type: string
- *           enum: [web, project_kickoff, extension, agent_sidekick, api, cli, cli_programmatic, email, excel, gsheet, make, n8n, powerpoint, raycast, slack, slack_workflow, teams, transcript, triggered_programmatic, triggered, wakeup, zapier, zendesk, onboarding_conversation]
+ *           enum: [web, project_kickoff, extension, agent_sidekick, analytics_panel, api, cli, cli_programmatic, document_comment, email, excel, gsheet, make, n8n, powerpoint, raycast, slack, slack_workflow, teams, transcript, triggered_programmatic, triggered, wakeup, zapier, zendesk, onboarding_conversation]
  *         selectedSpaceIds:
  *           type: array
  *           items:
@@ -1311,6 +1532,16 @@
  *               fullName:
  *                 type: string
  *                 nullable: true
+ *     PrivateConversationStreamEnvelope:
+ *       type: object
+ *       description: JSON payload of a conversation SSE data frame. The `:connect` comment and plain-text done sentinel use different formats.
+ *       required: [eventId, data]
+ *       properties:
+ *         eventId:
+ *           type: string
+ *           description: Redis stream ID used as the resume cursor.
+ *         data:
+ *           $ref: '#/components/schemas/PrivateConversationEvent'
  *     PrivateConversationEvent:
  *       type: object
  *       description: Server-Sent Event for conversation-level streaming. Discriminated on the `type` field.
@@ -1319,6 +1550,7 @@
  *       oneOf:
  *         - $ref: '#/components/schemas/PrivateUserMessageNewEvent'
  *         - $ref: '#/components/schemas/PrivateAgentMessageNewEvent'
+ *         - $ref: '#/components/schemas/PrivateAgentMessageConsumptionUpdatedEvent'
  *         - $ref: '#/components/schemas/PrivateAgentMessageDoneEvent'
  *         - $ref: '#/components/schemas/PrivateCompactionMessageNewEvent'
  *         - $ref: '#/components/schemas/PrivateCompactionMessageDoneEvent'
@@ -1371,6 +1603,22 @@
  *         status:
  *           type: string
  *           enum: [success, error]
+ *     PrivateAgentMessageConsumptionUpdatedEvent:
+ *       type: object
+ *       required: [type, created, conversationId, messageId, costCredits]
+ *       properties:
+ *         type:
+ *           type: string
+ *           enum: [agent_message_consumption_updated]
+ *         created:
+ *           type: integer
+ *         conversationId:
+ *           type: string
+ *         messageId:
+ *           type: string
+ *         costCredits:
+ *           type: number
+ *           nullable: true
  *     PrivateCompactionMessageNewEvent:
  *       type: object
  *       required: [type, created, messageId, message]
@@ -1433,6 +1681,16 @@
  *         userId:
  *           type: string
  *           description: sId of the user who owns the wake-up.
+ *     PrivateSandboxFunctionInvocationStreamEnvelope:
+ *       type: object
+ *       description: JSON payload of a sandbox invocation SSE data frame. The `:connect` comment and plain-text done sentinel use different formats.
+ *       required: [eventId, data]
+ *       properties:
+ *         eventId:
+ *           type: string
+ *           description: Redis stream ID used as the resume cursor.
+ *         data:
+ *           $ref: '#/components/schemas/PrivateSandboxFunctionInvocationEvent'
  *     PrivateSandboxFunctionInvocationEvent:
  *       type: object
  *       description: Server-Sent Event for sandbox function invocation streaming. Discriminated on the `type` field.
@@ -1505,6 +1763,27 @@
  *             status:
  *               type: integer
  *           description: A structured error describing why the invocation failed.
+ *     PrivateAgentMessageEventsPollResponse:
+ *       type: object
+ *       required: [events]
+ *       properties:
+ *         events:
+ *           type: array
+ *           description: Empty when a non-terminal message has no newer events. If the message has ended with no newer events, contains one serialized end-of-stream event.
+ *           items:
+ *             type: string
+ *             description: JSON-encoded event with eventId and data fields, in the same format as an unnamed SSE data frame.
+ *             example: '{"eventId":"end-of-stream","data":{"type":"end-of-stream"}}'
+ *     PrivateAgentMessageStreamEnvelope:
+ *       type: object
+ *       description: JSON payload of an agent-message SSE data frame. The `:connect` comment and plain-text done sentinel use different formats.
+ *       required: [eventId, data]
+ *       properties:
+ *         eventId:
+ *           type: string
+ *           description: Redis stream ID used as the resume cursor.
+ *         data:
+ *           $ref: '#/components/schemas/PrivateAgentMessageEvent'
  *     PrivateAgentMessageEvent:
  *       type: object
  *       description: Server-Sent Event for agent message streaming. Discriminated on the `type` field. Each event also includes a `step` integer.

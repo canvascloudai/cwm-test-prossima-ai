@@ -28,6 +28,7 @@ import type {
 } from "@app/types/assistant/conversation";
 import { ConversationError } from "@app/types/assistant/conversation";
 import type { ContentFragmentType } from "@app/types/content_fragment";
+import { contentFragmentErrorToApiError } from "@front-api/lib/api/assistant/conversation/content_fragment_errors";
 import { apiErrorForConversation } from "@front-api/lib/api/assistant/conversation/helper";
 import { workspaceApp } from "@front-api/middlewares/ctx";
 import type { HandlerResult } from "@front-api/middlewares/utils";
@@ -279,7 +280,7 @@ app.post(
         return apiError(ctx, {
           status_code: 403,
           api_error: {
-            type: "invalid_request_error",
+            type: "mcp_server_access_denied",
             message:
               "User does not have access to the client-side MCP servers.",
           },
@@ -291,7 +292,7 @@ app.post(
     let spaceModelId: number | null = null;
     if (spaceId) {
       const space = await SpaceResource.fetchById(auth, spaceId);
-      if (!space || !space.canReadOrAdministrate(auth)) {
+      if (!space || (!auth.can("read", space) && !auth.can("admin", space))) {
         return apiError(ctx, {
           status_code: 404,
           api_error: {
@@ -339,11 +340,21 @@ app.post(
     }
 
     if (newConversation.depth === 0) {
+      const lastReadAt = new Date();
       await ConversationResource.upsertParticipation(auth, {
         conversation: newConversation,
         action: "subscribed",
         user: user.toJSON(),
+        lastReadAt,
       });
+
+      // The serialization above predates the read-record write: reflect it so the sidebar
+      // does not flash the freshly created conversation as unread for its creator.
+      newConversation = {
+        ...newConversation,
+        unread: false,
+        lastReadMs: lastReadAt.getTime(),
+      };
     }
 
     const newContentFragments: ContentFragmentType[] = [];
@@ -368,13 +379,7 @@ app.post(
 
       for (const r of newContentFragmentsRes) {
         if (r.isErr()) {
-          return apiError(ctx, {
-            status_code: 400,
-            api_error: {
-              type: "invalid_request_error",
-              message: r.error.message,
-            },
-          });
+          return apiError(ctx, contentFragmentErrorToApiError(r.error));
         }
 
         newContentFragments.push(r.value);
@@ -387,7 +392,8 @@ app.post(
       if (message.context.selectedMCPServerViewIds) {
         const mcpServerViews = await MCPServerViewResource.fetchByIds(
           auth,
-          message.context.selectedMCPServerViewIds
+          message.context.selectedMCPServerViewIds,
+          { isRestrictedToSkills: false }
         );
 
         const r = await ConversationResource.upsertMCPServerViews(auth, {
@@ -474,7 +480,7 @@ app.post(
       // conversation again will allow to have an up to date view of the
       // conversation with agent messages included so that the user of the API
       // can start streaming events from these agent messages directly.
-      // biome-ignore lint/plugin/noExpensiveConversationFetch: intentional full conversation load
+      // oxlint-disable-next-line uday/noExpensiveConversationFetch -- intentional full conversation load
       const updatedRes = await getConversation(auth, newConversation.sId);
 
       if (updatedRes.isOk()) {

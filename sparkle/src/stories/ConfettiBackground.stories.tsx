@@ -1,4 +1,4 @@
-import type { Meta } from "@storybook/react";
+import type { Meta, StoryObj } from "@storybook/react";
 import React, { useRef } from "react";
 
 import { ConfettiBackground } from "@sparkle/index";
@@ -6,10 +6,13 @@ import { ConfettiBackground } from "@sparkle/index";
 const meta = {
   title: "Effects & Motion/ConfettiBackground",
   component: ConfettiBackground,
+  tags: ["deprecated", "!manifest"],
   parameters: {
     docs: {
       description: {
-        component: `A full-bleed canvas of falling particles used as a celebratory or atmospheric backdrop. The **variant** prop switches between \`confetti\` (festive, multicolor) and \`snow\` (calm, drifting flakes), and **referentSize** takes a ref to the sizing container so the canvas matches its dimensions.
+        component: `**Deprecated — scheduled for removal, no replacement.** Kept only as a visual reference for existing product and marketing surfaces.
+
+A full-bleed canvas of falling particles used as a celebratory or atmospheric backdrop. The **variant** prop switches between \`confetti\` (festive, multicolor) and \`snow\` (calm, drifting flakes), and **referentSize** takes a ref to the sizing container so the canvas matches its dimensions.
 
 **When to use**
 - To celebrate a milestone or success moment (onboarding complete, plan upgraded).
@@ -21,23 +24,45 @@ const meta = {
       },
     },
   },
+  argTypes: {
+    variant: {
+      description: "Particle style of the backdrop",
+      options: ["confetti", "snow"],
+      control: { type: "select" },
+    },
+    width: { control: false },
+    height: { control: false },
+    referentSize: { control: false },
+  },
+  // The component sizes itself from a ref to its container, so the story
+  // render owns that container and wires the ref.
+  render: function Render(args) {
+    const referentRef = useRef<HTMLDivElement>(null);
+    return (
+      <div className="h-[100vh] w-full" ref={referentRef}>
+        <ConfettiBackground {...args} referentSize={referentRef} />
+      </div>
+    );
+  },
 } satisfies Meta<typeof ConfettiBackground>;
 
 export default meta;
+type Story = StoryObj<typeof meta>;
 
-export const ConfettiExample = () => {
-  const referentRef = useRef<HTMLDivElement>(null);
-  return (
-    <div className="h-[100vh] w-full" ref={referentRef}>
-      <ConfettiBackground variant="confetti" referentSize={referentRef} />
-    </div>
-  );
+/**
+ * The festive multicolor variant, for celebrating a success moment such as
+ * completed onboarding or a plan upgrade.
+ * @summary Multicolor confetti backdrop.
+ */
+export const Confetti: Story = {
+  args: { variant: "confetti" },
 };
-export const SnowExample = () => {
-  const referentRef = useRef<HTMLDivElement>(null);
-  return (
-    <div className="h-[100vh] w-full" ref={referentRef}>
-      <ConfettiBackground variant="snow" referentSize={referentRef} />
-    </div>
-  );
+
+/**
+ * The calm variant with white-blue drifting flakes, for seasonal or
+ * decorative ambiance rather than celebration.
+ * @summary Drifting snow backdrop.
+ */
+export const Snow: Story = {
+  args: { variant: "snow" },
 };

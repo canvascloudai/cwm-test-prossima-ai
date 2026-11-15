@@ -1,17 +1,11 @@
 import { useAgentBuilderContext } from "@app/components/agent_builder/AgentBuilderContext";
-import type {
-  AgentBuilderFormData,
-  AgentBuilderSkillsType,
-} from "@app/components/agent_builder/AgentBuilderFormContext";
-import {
-  AgentBuilderFormContext,
-  agentBuilderFormSchema,
-} from "@app/components/agent_builder/AgentBuilderFormContext";
 import { AgentBuilderLayout } from "@app/components/agent_builder/AgentBuilderLayout";
 import { AgentBuilderLeftPanel } from "@app/components/agent_builder/AgentBuilderLeftPanel";
 import { AgentBuilderRightPanel } from "@app/components/agent_builder/AgentBuilderRightPanel";
 import { AgentCreatedDialog } from "@app/components/agent_builder/AgentCreatedDialog";
-import { useDataSourceViewsContext } from "@app/components/agent_builder/DataSourceViewsContext";
+import type { AgentBuilderFormData } from "@app/components/agent_builder/agentBuilderFormSchema";
+import { getAgentBuilderFormSchema } from "@app/components/agent_builder/agentBuilderFormSchema";
+import { useAgentBuilderFormHydration } from "@app/components/agent_builder/hooks/useAgentBuilderFormHydration";
 import {
   PersonalConnectionRequiredDialog,
   useAwaitableDialog,
@@ -23,39 +17,33 @@ import {
 } from "@app/components/agent_builder/sidekick/SidekickSuggestionsContext";
 import { useSidekickMCPServer } from "@app/components/agent_builder/sidekick/useMCPServer";
 import { submitAgentBuilderForm } from "@app/components/agent_builder/submitAgentBuilderForm";
-import {
-  getDefaultAgentFormData,
-  transformAgentConfigurationToFormData,
-  transformDuplicateAgentToFormData,
-  transformTemplateToFormData,
-} from "@app/components/agent_builder/transformAgentConfiguration";
-import type { AgentBuilderMCPConfigurationWithId } from "@app/components/agent_builder/types";
 import { ConversationSidePanelProvider } from "@app/components/assistant/conversation/ConversationSidePanelContext";
+import { FilePreviewProvider } from "@app/components/assistant/conversation/FilePreviewContext";
 import { ConfirmContext } from "@app/components/Confirm";
 import {
   BuilderEditorGateMessage,
   BuilderEditorLoadErrorMessage,
 } from "@app/components/shared/BuilderEditorGateMessage";
-import { getSpaceIdToActionsMap } from "@app/components/shared/getSpaceIdToActionsMap";
 import { useMCPServerViewsContext } from "@app/components/shared/tools_picker/MCPServerViewsContext";
-import type {
-  AdditionalConfigurationInBuilderType,
-  BuilderAction,
-} from "@app/components/shared/tools_picker/types";
+import { ConversationFontProvider } from "@app/components/sparkle/ConversationFontContext";
 import { FormProvider } from "@app/components/sparkle/FormProvider";
+import { useBuilderTracking } from "@app/hooks/useBuilderTracking";
 import { useNavigationLock } from "@app/hooks/useNavigationLock";
-import { useSendNotification } from "@app/hooks/useNotification";
+import {
+  useSendApiErrorNotification,
+  useSendNotification,
+} from "@app/hooks/useNotification";
+import {
+  getDefaultAgentFormData,
+  transformAgentConfigurationToFormData,
+  transformDuplicateAgentToFormData,
+  transformTemplateToFormData,
+} from "@app/lib/agent_builder/transform_agent_configuration";
 import { clientFetch } from "@app/lib/egress/client";
-import type { AdditionalConfigurationType } from "@app/lib/models/agent/actions/mcp";
 import { useAppRouter } from "@app/lib/platform";
-import { useAgentConfigurationActions } from "@app/lib/swr/actions";
-import { useEditors, useUpdateEditors } from "@app/lib/swr/agent_editors";
-import { useAgentTriggers } from "@app/lib/swr/agent_triggers";
-import { useSlackChannelsLinkedWithAgent } from "@app/lib/swr/assistants";
+import { useUpdateEditors } from "@app/lib/swr/agent_editors";
 import { useModels } from "@app/lib/swr/models";
-import { useWorkspacePermissions } from "@app/lib/swr/permissions";
-import { useAgentConfigurationSkills } from "@app/lib/swr/skills";
-import { emptyArray, useFetcher } from "@app/lib/swr/swr";
+import { useFetcher } from "@app/lib/swr/swr";
 import { getConversationRoute } from "@app/lib/utils/router";
 import { removeParamFromRouter } from "@app/lib/utils/router_util";
 import datadogLogger from "@app/logger/datadogLogger";
@@ -64,8 +52,9 @@ import type { AgentConfigurationType } from "@app/types/assistant/agent";
 import type { TemplateInfo } from "@app/types/assistant/templates";
 import { normalizeError } from "@app/types/shared/utils/error_utils";
 import { isString, removeNulls } from "@app/types/shared/utils/general";
-import { pluralize } from "@app/types/shared/utils/string_utils";
 import { zodResolver } from "@hookform/resolvers/zod";
+import { plural } from "@lingui/core/macro";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   ContentMessage,
   ContentMessageAction,
@@ -73,7 +62,7 @@ import {
   RefreshCw02,
   Spinner,
 } from "@uday-tt/sparkle";
-import set from "lodash/set";
+import isEqual from "lodash/isEqual";
 import {
   useCallback,
   useContext,
@@ -84,32 +73,6 @@ import {
 } from "react";
 import { useForm } from "react-hook-form";
 
-function processActionsFromStorage(
-  actions: AgentBuilderMCPConfigurationWithId[]
-): BuilderAction[] {
-  return actions.map((action) => ({
-    ...action,
-    configuration: {
-      ...action.configuration,
-      additionalConfiguration: processAdditionalConfigurationFromStorage(
-        action.configuration.additionalConfiguration
-      ),
-    },
-  }));
-}
-
-function processAdditionalConfigurationFromStorage(
-  config: AdditionalConfigurationType
-): AdditionalConfigurationInBuilderType {
-  const additionalConfig: AdditionalConfigurationInBuilderType = {};
-
-  for (const [key, value] of Object.entries(config)) {
-    set(additionalConfig, key, value);
-  }
-
-  return additionalConfig;
-}
-
 interface AgentBuilderProps {
   agentConfiguration?: AgentConfigurationType;
   duplicateAgentId?: string | null;
@@ -118,6 +81,7 @@ interface AgentBuilderProps {
 }
 
 export default function AgentBuilder(props: AgentBuilderProps) {
+  const { t } = useLingui();
   const { owner } = useAgentBuilderContext();
   const { defaultModel, isModelsError } = useModels({ owner });
 
@@ -126,21 +90,23 @@ export default function AgentBuilder(props: AgentBuilderProps) {
       return (
         <div className="flex h-full w-full items-center justify-center p-4">
           <ContentMessage
-            title="Unable to load models"
+            title={t`Unable to load models`}
             variant="warning"
             icon={InfoCircle}
             size="lg"
             action={
               <ContentMessageAction
                 icon={RefreshCw02}
-                label="Retry"
+                label={t`Retry`}
                 variant="warning"
                 onClick={() => window.location.reload()}
               />
             }
           >
-            We could not determine the default model for this agent. Please try
-            again.
+            <Trans>
+              We could not determine the default model for this agent. Please
+              try again.
+            </Trans>
           </ContentMessage>
         </div>
       );
@@ -154,12 +120,14 @@ export default function AgentBuilder(props: AgentBuilderProps) {
   }
 
   return (
-    <AgentBuilderForm
-      {...props}
-      newAgentDefaultModel={
-        props.agentConfiguration ? undefined : defaultModel!
-      }
-    />
+    <ConversationFontProvider>
+      <AgentBuilderForm
+        {...props}
+        newAgentDefaultModel={
+          props.agentConfiguration ? undefined : defaultModel!
+        }
+      />
+    </ConversationFontProvider>
   );
 }
 
@@ -174,151 +142,47 @@ function AgentBuilderForm({
   onSaved,
   newAgentDefaultModel,
 }: AgentBuilderFormProps) {
+  const { t } = useLingui();
   const { owner, user, isAdmin, assistantTemplate } = useAgentBuilderContext();
-  const { supportedDataSourceViews } = useDataSourceViewsContext();
   const { mcpServerViews } = useMCPServerViewsContext();
   const { fetcherWithBody } = useFetcher();
   const router = useAppRouter();
   const sendNotification = useSendNotification(true);
+  const sendApiErrorNotification = useSendApiErrorNotification();
   const [isSaving, setIsSaving] = useState(false);
   const [isAddingSelfAsEditor, setIsAddingSelfAsEditor] = useState(false);
   const [isCreatedDialogOpen, setIsCreatedDialogOpen] = useState(false);
   const [pendingAgentId, setPendingAgentId] = useState<string | null>(null);
   const hasPendingCreationRef = useRef(false);
 
-  const {
-    actions,
-    isActionsError,
-    isActionsLoading,
-    isActionsValidating,
-    mutateActions,
-  } = useAgentConfigurationActions(
-    owner.sId,
-    duplicateAgentId ?? agentConfiguration?.sId ?? null
-  );
+  // A duplicate starts from an existing agent but produces a new one, so it is its own entry
+  // point rather than an edit.
+  const entryPoint = duplicateAgentId
+    ? "duplicate"
+    : agentConfiguration
+      ? "edit"
+      : "new";
+  const { trackSave } = useBuilderTracking({ builder: "agent", entryPoint });
 
   const {
-    triggers,
-    isTriggersError,
-    isTriggersLoading,
-    isTriggersValidating,
-    mutateTriggers,
-  } = useAgentTriggers({
-    workspaceId: owner.sId,
-    agentConfigurationId: agentConfiguration?.sId ?? null,
-  });
-
-  const agentConfigurationIdForSkills =
-    duplicateAgentId ?? agentConfiguration?.sId ?? null;
-  const {
-    skills,
-    isSkillsError,
-    isSkillsLoading,
-    isSkillsValidating,
-    mutateSkills,
-  } = useAgentConfigurationSkills({
-    owner,
-    agentConfigurationId: agentConfigurationIdForSkills ?? "",
-    disabled: !agentConfigurationIdForSkills,
-  });
-
-  const shouldLoadEditors = !!agentConfiguration && !duplicateAgentId;
-  const {
+    hydratedValues,
     editors,
     isEditorsError,
     isEditorsLoading,
-    isEditorsValidating,
+    isActionsLoading,
+    isSkillsLoading,
+    isTriggersLoading,
+    hasLoadError: hasAgentDataLoadError,
+    isValidating: isAgentDataValidating,
+    isLoading: isAgentDataLoading,
+    refresh: refreshAgentData,
     mutateEditors,
-  } = useEditors({
-    owner,
-    agentConfigurationId: agentConfiguration?.sId ?? null,
-    disabled: !shouldLoadEditors,
-  });
+  } = useAgentBuilderFormHydration({ agentConfiguration, duplicateAgentId });
+
   const updateEditors = useUpdateEditors({
     owner,
     agentConfigurationId: agentConfiguration?.sId ?? null,
   });
-
-  const { hasPermission } = useWorkspacePermissions();
-  const canPublishAgent = hasPermission("publish", "agent");
-
-  const { slackChannels: slackChannelsLinkedWithAgent } =
-    useSlackChannelsLinkedWithAgent({
-      workspaceId: owner.sId,
-      disabled: !agentConfiguration || !canPublishAgent,
-    });
-
-  const slackProvider = useMemo(() => {
-    if (!canPublishAgent) {
-      return null;
-    }
-
-    const slackBotProvider = supportedDataSourceViews.find(
-      (dsv) => dsv.dataSource.connectorProvider === "slack_bot"
-    );
-    if (slackBotProvider) {
-      return "slack_bot";
-    }
-
-    const slackProvider = supportedDataSourceViews.find(
-      (dsv) => dsv.dataSource.connectorProvider === "slack"
-    );
-    return slackProvider ? "slack" : null;
-  }, [supportedDataSourceViews, canPublishAgent]);
-
-  const processedActions = useMemo(() => {
-    return processActionsFromStorage(actions ?? emptyArray());
-  }, [actions]);
-
-  const processedSkills: AgentBuilderSkillsType[] = useMemo(() => {
-    return skills.map((skill) => ({
-      sId: skill.sId,
-      name: skill.name,
-      description: skill.userFacingDescription,
-      icon: skill.icon,
-    }));
-  }, [skills]);
-
-  const agentSlackChannels = useMemo(() => {
-    if (!agentConfiguration || !slackChannelsLinkedWithAgent.length) {
-      return [];
-    }
-
-    return slackChannelsLinkedWithAgent
-      .filter(
-        (channel) => channel.agentConfigurationId === agentConfiguration.sId
-      )
-      .map((channel) => ({
-        slackChannelId: channel.slackChannelId,
-        slackChannelName: channel.slackChannelName,
-        autoRespondWithoutMention: channel.autoRespondWithoutMention,
-      }));
-  }, [agentConfiguration, slackChannelsLinkedWithAgent]);
-
-  // Additional spaces = total - actions - skills
-  const computedAdditionalSpaces = useMemo(() => {
-    if (!agentConfiguration || !agentConfiguration.requestedSpaceIds) {
-      return [];
-    }
-
-    const agentRequestedSpaceIds = new Set(
-      agentConfiguration.requestedSpaceIds
-    );
-
-    const spaceIdToActions = getSpaceIdToActionsMap(
-      processedActions,
-      mcpServerViews
-    );
-    const actionSpaceIds = new Set(Object.keys(spaceIdToActions));
-
-    const skillSpaceIds = new Set(
-      skills.flatMap((skill) => skill.requestedSpaceIds)
-    );
-
-    return [...agentRequestedSpaceIds].filter(
-      (spaceId) => !actionSpaceIds.has(spaceId) && !skillSpaceIds.has(spaceId)
-    );
-  }, [agentConfiguration, processedActions, mcpServerViews, skills]);
 
   // This defaultValues should be computed only with data from backend.
   // Any other values we are fetching on client side should be updated inside
@@ -353,6 +217,10 @@ function AgentBuilderForm({
     newAgentDefaultModel,
   ]);
 
+  const agentBuilderFormSchema = useMemo(
+    () => getAgentBuilderFormSchema(t),
+    [t]
+  );
   const form = useForm<AgentBuilderFormData>({
     resolver: zodResolver(agentBuilderFormSchema),
     defaultValues,
@@ -362,31 +230,23 @@ function AgentBuilderForm({
     },
   });
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: ignored using `--suppress`
   useEffect(() => {
     const currentValues = form.getValues();
 
-    const userOwnedTriggers = triggers.filter(
-      (trigger) => trigger.editor === user.id
-    );
-
     form.reset({
       ...currentValues,
-      actions: processedActions,
-      skills: processedSkills,
-      additionalSpaces: computedAdditionalSpaces,
-      triggersToCreate: duplicateAgentId ? userOwnedTriggers : [],
-      triggersToUpdate: duplicateAgentId ? [] : userOwnedTriggers,
-      triggersToDelete: [],
+      actions: hydratedValues.actions,
+      skills: hydratedValues.skills,
+      additionalSpaces: hydratedValues.additionalSpaces,
+      triggersToCreate: hydratedValues.triggersToCreate,
+      triggersToUpdate: hydratedValues.triggersToUpdate,
+      triggersToDelete: hydratedValues.triggersToDelete,
+      suggestedPrompts: hydratedValues.suggestedPrompts,
       agentSettings: {
         ...currentValues.agentSettings,
-        slackProvider,
-        editors: duplicateAgentId
-          ? [user]
-          : agentConfiguration || editors.length > 0
-            ? editors
-            : [user],
-        slackChannels: agentSlackChannels,
+        slackProvider: hydratedValues.slackProvider,
+        editors: hydratedValues.editors,
+        slackChannels: hydratedValues.slackChannels,
       },
       // Templates may preset a model; override it with the backend default.
       ...(!agentConfiguration &&
@@ -403,20 +263,12 @@ function AgentBuilderForm({
         }),
     });
   }, [
-    triggers,
-    isTriggersLoading,
+    form,
+    hydratedValues,
     isActionsLoading,
     isSkillsLoading,
-    processedActions,
-    processedSkills,
-    computedAdditionalSpaces,
-    form,
-    duplicateAgentId,
-    user,
-    slackProvider,
-    editors,
+    isTriggersLoading,
     agentConfiguration,
-    agentSlackChannels,
     assistantTemplate,
     newAgentDefaultModel,
   ]);
@@ -444,8 +296,8 @@ function AgentBuilderForm({
   const notifyLockedSave = useCallback(() => {
     if (isEditorsLoading) {
       sendNotification({
-        title: "Cannot save agent",
-        description: "Wait until agent editors finish loading before saving.",
+        title: t`Cannot save agent`,
+        description: t`Wait until agent editors finish loading before saving.`,
         type: "error",
       });
       return;
@@ -453,19 +305,19 @@ function AgentBuilderForm({
 
     if (isEditorsError) {
       sendNotification({
-        title: "Cannot save agent",
-        description: "Retry loading editors before saving changes.",
+        title: t`Cannot save agent`,
+        description: t`Retry loading editors before saving changes.`,
         type: "error",
       });
       return;
     }
 
     sendNotification({
-      title: "Cannot save agent",
-      description: "Add yourself as an editor before saving changes.",
+      title: t`Cannot save agent`,
+      description: t`Add yourself as an editor before saving changes.`,
       type: "error",
     });
-  }, [isEditorsError, isEditorsLoading, sendNotification]);
+  }, [isEditorsError, isEditorsLoading, sendNotification, t]);
 
   const handleAddSelfAsEditor = async () => {
     if (!agentConfiguration || isAddingSelfAsEditor) {
@@ -517,7 +369,7 @@ function AgentBuilderForm({
           setPendingAgentId(data.sId);
         } else {
           datadogLogger.error(
-            { status: response.status },
+            { statusCode: response.status },
             "[Agent builder] - Failed to create pending agent"
           );
         }
@@ -549,32 +401,68 @@ function AgentBuilderForm({
         ? null
         : (agentConfiguration?.sId ?? pendingAgentId ?? null);
 
+      const areSlackChannelsChanged = form.getFieldState(
+        "agentSettings.slackChannels"
+      ).isDirty;
+      const areSuggestedPromptsChanged =
+        form.getFieldState("suggestedPrompts").isDirty ||
+        (!!duplicateAgentId && formData.suggestedPrompts.length > 0);
+
       const result = await submitAgentBuilderForm({
         user,
         formData,
         owner,
         isDraft: false,
         agentConfigurationId: effectiveAgentConfigurationId,
-        areSlackChannelsChanged: form.getFieldState(
-          "agentSettings.slackChannels"
-        ).isDirty,
+        areSlackChannelsChanged,
+        areSuggestedPromptsChanged,
         fetcherWithBody,
       });
 
       if (!result.isOk()) {
-        sendNotification({
+        sendApiErrorNotification({
           title: agentConfiguration
-            ? "Error updating agent"
-            : "Error creating agent",
-          description: result.error.message,
-          type: "error",
+            ? t`Error updating agent`
+            : t`Error creating agent`,
+          error: result.error,
         });
         return;
       }
 
       const createdAgent = result.value;
-      // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
       const isCreatingNew = duplicateAgentId || !agentConfiguration;
+
+      trackSave({
+        agent_id: createdAgent.sId,
+        is_update: !isCreatingNew,
+        scope: formData.agentSettings.scope,
+        has_instructions: !!formData.instructions,
+        action_count: formData.actions.length,
+        skill_count: formData.skills.length,
+        trigger_count:
+          formData.triggersToCreate.length + formData.triggersToUpdate.length,
+        model_id: formData.generationSettings.modelSettings?.modelId ?? "",
+        model_provider:
+          formData.generationSettings.modelSettings?.providerId ?? "",
+      });
+
+      // A save can leave nothing to persist (config matched the current version, no scope/editor,
+      // Slack or trigger change): tell the user instead of claiming a save. `triggersToUpdate` is
+      // seeded with every existing trigger, so its length isn't a change signal; compare it by value
+      // against its baseline since `useFieldArray.update()` doesn't reliably flip `isDirty`.
+      const editedTriggers = !isEqual(
+        form.getValues("triggersToUpdate"),
+        form.formState.defaultValues?.triggersToUpdate ?? []
+      );
+      const hasTriggerChanges =
+        formData.triggersToCreate.length > 0 ||
+        formData.triggersToDelete.length > 0 ||
+        editedTriggers;
+      const nothingChanged =
+        !isCreatingNew &&
+        createdAgent._updated === false &&
+        !areSlackChannelsChanged &&
+        !hasTriggerChanges;
 
       // Check if there's a warning about Slack channel linking
       if (
@@ -582,28 +470,27 @@ function AgentBuilderForm({
         createdAgent._warning === "slack_channel_linking_in_progress"
       ) {
         sendNotification({
-          title: isCreatingNew ? "Agent created" : "Agent saved",
-          description:
-            "The agent has been saved successfully. Some channels are currently being linked, the operation will complete shortly.",
+          title: isCreatingNew ? t`Agent created` : t`Agent saved`,
+          description: t`The agent has been saved successfully. Some channels are currently being linked, the operation will complete shortly.`,
+          type: "info",
+        });
+      } else if (nothingChanged) {
+        sendNotification({
+          title: t`No changes to save`,
+          description: t`This agent is already up to date.`,
           type: "info",
         });
       } else {
         sendNotification({
-          title: isCreatingNew ? "Agent created" : "Agent saved",
+          title: isCreatingNew ? t`Agent created` : t`Agent saved`,
           description: isCreatingNew
-            ? "Agent created!"
-            : "Your agent has been successfully saved",
+            ? t`Agent created!`
+            : t`Your agent has been successfully saved`,
           type: "success",
         });
       }
 
-      // Mutate triggers and actions to refresh from backend
-      await Promise.all([
-        mutateTriggers(),
-        mutateActions(),
-        mutateSkills(),
-        mutateEditors(),
-      ]);
+      await refreshAgentData();
       onSaved?.();
 
       if (isCreatingNew && createdAgent.sId) {
@@ -640,7 +527,7 @@ function AgentBuilderForm({
           }
         }
       }
-      return "Unknown error";
+      return t`Unknown error`;
     };
     const errorMessage = getFirstErrorMessage(errors);
     datadogLogger.error(
@@ -651,7 +538,9 @@ function AgentBuilderForm({
       "[Agent builder] - Form validation error"
     );
     sendNotification({
-      title: `Agent ${agentConfiguration ? "edition" : "creation"} failed.`,
+      title: agentConfiguration
+        ? t`Agent edition failed.`
+        : t`Agent creation failed.`,
       description: errorMessage,
       type: "error",
     });
@@ -659,23 +548,16 @@ function AgentBuilderForm({
 
   const { isDirty, isSubmitting } = form.formState;
 
-  const hasAgentDataLoadError =
-    isActionsError || isSkillsError || !!isTriggersError || isEditorsError;
-
-  const isAgentDataValidating =
-    isActionsValidating ||
-    isSkillsValidating ||
-    isTriggersValidating ||
-    isEditorsValidating;
+  // A pristine form has nothing to save; a duplicate always does (it starts clean but must be
+  // created). Same "has unsaved work" test the navigation lock uses below.
+  const hasUnsavedChanges = isDirty || !!duplicateAgentId;
 
   const isSaveDisabled =
+    !hasUnsavedChanges ||
     isSubmitting ||
     hasAgentDataLoadError ||
     isAgentDataValidating ||
-    isActionsLoading ||
-    isSkillsLoading ||
-    isTriggersLoading ||
-    isEditorsLoading;
+    isAgentDataLoading;
 
   const handleSave = async () => {
     if (isSaving || isSaveDisabled) {
@@ -704,15 +586,16 @@ function AgentBuilderForm({
   };
 
   // Disable navigation lock during save process for new agents
-  useNavigationLock((isDirty || !!duplicateAgentId) && !isSaving);
+  useNavigationLock(hasUnsavedChanges && !isSaving);
 
-  const saveLabel = isSubmitting ? "Saving..." : "Save";
+  const saveLabel = isSubmitting ? t`Saving...` : t`Save`;
 
+  const agentName = agentConfiguration?.name;
   const title = agentConfiguration
     ? duplicateAgentId
-      ? `Duplicate @${agentConfiguration.name}`
-      : `Edit agent @${agentConfiguration.name}`
-    : "Create new agent";
+      ? t`Duplicate ${agentName}`
+      : t`Edit agent ${agentName}`
+    : t`Create new agent`;
 
   // Only load suggestions when not duplicating an existing agent.
   const suggestionsAgentId = duplicateAgentId
@@ -720,50 +603,48 @@ function AgentBuilderForm({
     : (agentConfiguration?.sId ?? pendingAgentId ?? null);
 
   return (
-    <AgentBuilderFormContext.Provider value={form}>
-      <FormProvider form={form} asForm={false}>
-        <SidekickSuggestionsProvider
-          agentConfigurationId={suggestionsAgentId}
-          disabled={isEditorLocked}
-        >
-          <AgentBuilderContent
-            agentConfiguration={agentConfiguration}
-            pendingAgentId={pendingAgentId}
-            title={title}
-            handleCancel={handleCancel}
-            saveLabel={saveLabel}
-            handleSave={handleSave}
-            isSaveDisabled={isSaveDisabled}
-            isEditorLocked={isEditorLocked}
-            isEditorLoadErrorVisible={isAdminExistingAgent && isEditorsError}
-            isEditorGateVisible={isAdminNonEditor}
-            isAddingSelfAsEditor={isAddingSelfAsEditor}
-            onAddSelfAsEditor={() => {
-              void handleAddSelfAsEditor();
-            }}
-            onRetryEditors={() => {
-              void mutateEditors();
-            }}
-            isTriggersLoading={isTriggersLoading}
-            dialogProps={dialogProps}
-            isCreatedDialogOpen={isCreatedDialogOpen}
-            setIsCreatedDialogOpen={setIsCreatedDialogOpen}
-            isNewAgent={!!duplicateAgentId || !agentConfiguration}
-            isDuplicate={!!duplicateAgentId}
-            templateInfo={
-              assistantTemplate
-                ? {
-                    templateId: assistantTemplate.sId,
-                    sidekickInstructions:
-                      assistantTemplate.sidekickInstructions,
-                  }
-                : undefined
-            }
-            conversationId={conversationId}
-          />
-        </SidekickSuggestionsProvider>
-      </FormProvider>
-    </AgentBuilderFormContext.Provider>
+    <FormProvider form={form} asForm={false}>
+      <SidekickSuggestionsProvider
+        agentConfigurationId={suggestionsAgentId}
+        disabled={isEditorLocked}
+      >
+        <AgentBuilderContent
+          agentConfiguration={agentConfiguration}
+          pendingAgentId={pendingAgentId}
+          title={title}
+          handleCancel={handleCancel}
+          saveLabel={saveLabel}
+          handleSave={handleSave}
+          isSaveDisabled={isSaveDisabled}
+          isEditorLocked={isEditorLocked}
+          isEditorLoadErrorVisible={isAdminExistingAgent && isEditorsError}
+          isEditorGateVisible={isAdminNonEditor}
+          isAddingSelfAsEditor={isAddingSelfAsEditor}
+          isEditorsListUnavailable={isEditorsLoading || isEditorsError}
+          onAddSelfAsEditor={() => {
+            void handleAddSelfAsEditor();
+          }}
+          onRetryEditors={() => {
+            void mutateEditors();
+          }}
+          isTriggersLoading={isTriggersLoading}
+          dialogProps={dialogProps}
+          isCreatedDialogOpen={isCreatedDialogOpen}
+          setIsCreatedDialogOpen={setIsCreatedDialogOpen}
+          isNewAgent={!!duplicateAgentId || !agentConfiguration}
+          isDuplicate={!!duplicateAgentId}
+          templateInfo={
+            assistantTemplate
+              ? {
+                  templateId: assistantTemplate.sId,
+                  sidekickInstructions: assistantTemplate.sidekickInstructions,
+                }
+              : undefined
+          }
+          conversationId={conversationId}
+        />
+      </SidekickSuggestionsProvider>
+    </FormProvider>
   );
 }
 
@@ -782,6 +663,7 @@ interface AgentBuilderContentProps {
   isEditorLoadErrorVisible: boolean;
   isEditorGateVisible: boolean;
   isAddingSelfAsEditor: boolean;
+  isEditorsListUnavailable: boolean;
   onAddSelfAsEditor: () => void;
   onRetryEditors: () => void;
   isTriggersLoading: boolean;
@@ -813,6 +695,7 @@ function AgentBuilderContent({
   isEditorLoadErrorVisible,
   isEditorGateVisible,
   isAddingSelfAsEditor,
+  isEditorsListUnavailable,
   onAddSelfAsEditor,
   onRetryEditors,
   isTriggersLoading,
@@ -824,6 +707,7 @@ function AgentBuilderContent({
   templateInfo,
   conversationId,
 }: AgentBuilderContentProps) {
+  const { t } = useLingui();
   const { owner } = useAgentBuilderContext();
   const confirm = useContext(ConfirmContext);
   const sendNotification = useSendNotification();
@@ -854,23 +738,32 @@ function AgentBuilderContent({
     if (!committedInstructions.trim()) {
       const count = pendingInstructionSuggestions.length;
       sendNotification({
-        title: "Cannot save agent",
+        title: t`Cannot save agent`,
         description:
           count > 0
-            ? `Instructions are required. Review pending suggestion${pluralize(count)} first.`
-            : "Instructions are required.",
+            ? t`${plural(count, {
+                one: "Instructions are required. Review pending suggestion first.",
+                other:
+                  "Instructions are required. Review pending suggestions first.",
+              })}`
+            : t`Instructions are required.`,
         type: "error",
       });
       return;
     }
 
     if (pendingInstructionSuggestions.length > 0) {
+      const pendingCount = pendingInstructionSuggestions.length;
       const confirmed = await confirm({
-        title: "Pending suggestions",
-        message: `You have ${pendingInstructionSuggestions.length} pending instruction suggestion${pluralize(pendingInstructionSuggestions.length)} that won't be included in this save. You can review ${pendingInstructionSuggestions.length === 1 ? "it" : "them"} later.`,
-        validateLabel: "Save anyway",
+        title: t`Pending suggestions`,
+        message: t`${plural(pendingCount, {
+          one: "You have # pending instruction suggestion that won't be included in this save. You can review it later.",
+          other:
+            "You have # pending instruction suggestions that won't be included in this save. You can review them later.",
+        })}`,
+        validateLabel: t`Save anyway`,
         validateVariant: "primary",
-        cancelLabel: "Go back",
+        cancelLabel: t`Go back`,
       });
 
       if (!confirmed) {
@@ -886,6 +779,7 @@ function AgentBuilderContent({
     confirm,
     sendNotification,
     handleSave,
+    t,
   ]);
 
   return (
@@ -934,12 +828,12 @@ function AgentBuilderContent({
                 />
               ) : null
             }
-            // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
             agentConfigurationId={agentConfiguration?.sId || null}
             isTriggersLoading={isTriggersLoading}
             initialRequestedSpaceIds={agentConfiguration?.requestedSpaceIds}
             isEditorGateVisible={isEditorGateVisible}
             isAddingSelfAsEditor={isAddingSelfAsEditor}
+            isEditorsListUnavailable={isEditorsListUnavailable}
             onAddSelfAsEditor={onAddSelfAsEditor}
           />
         }
@@ -961,10 +855,12 @@ function AgentBuilderContent({
             suppressAutoStart={isCreatedDialogOpen}
           >
             <ConversationSidePanelProvider>
-              <AgentBuilderRightPanel
-                agentConfigurationId={agentConfiguration?.sId}
-                isSidekickDisabled={isEditorLocked}
-              />
+              <FilePreviewProvider owner={owner}>
+                <AgentBuilderRightPanel
+                  agentConfiguration={agentConfiguration}
+                  isSidekickDisabled={isEditorLocked}
+                />
+              </FilePreviewProvider>
             </ConversationSidePanelProvider>
           </SidekickPanelProvider>
         }

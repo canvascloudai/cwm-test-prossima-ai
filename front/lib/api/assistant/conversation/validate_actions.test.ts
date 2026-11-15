@@ -1,3 +1,5 @@
+import { AgentResource } from "@app/lib/resources/agent_resource";
+import assert from "assert";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 // Mock event publishing functions before importing the module
@@ -18,6 +20,11 @@ vi.mock("@app/lib/api/redis-hybrid-manager", () => ({
   }),
 }));
 
+// Mock the ancestor resume so we can assert on it without launching workflows
+vi.mock("@app/lib/api/assistant/conversation/retry_blocked_actions", () => ({
+  retryBlockedActions: vi.fn(),
+}));
+
 import type { MCPToolStakeLevelType } from "@app/lib/actions/constants";
 import type { LightMCPToolConfigurationType } from "@app/lib/actions/mcp";
 import type { ToolExecutionStatus } from "@app/lib/actions/statuses";
@@ -27,17 +34,19 @@ import {
 } from "@app/lib/api/assistant/conversation";
 import { registerUserAnswer } from "@app/lib/api/assistant/conversation/answer_user_question";
 import { getConversation } from "@app/lib/api/assistant/conversation/fetch";
+import { dismissMention } from "@app/lib/api/assistant/conversation/mentions";
 import {
-  createUserMentions,
-  dismissMention,
-} from "@app/lib/api/assistant/conversation/mentions";
-import { createAgentMessages } from "@app/lib/api/assistant/conversation/messages";
+  createAgentMessages,
+  resolveModelForMentionedAgent,
+} from "@app/lib/api/assistant/conversation/messages";
 import { resolveAuthentication } from "@app/lib/api/assistant/conversation/resolve_authentication";
+import { retryBlockedActions } from "@app/lib/api/assistant/conversation/retry_blocked_actions";
 import { validateAction } from "@app/lib/api/assistant/conversation/validate_actions";
 import {
   publishAgentMessagesEvents,
   publishMessageEventsOnMessagePostOrEdit,
 } from "@app/lib/api/assistant/streaming/events";
+import { getRedisHybridManager } from "@app/lib/api/redis-hybrid-manager";
 import { Authenticator } from "@app/lib/auth";
 import { AgentStepContentToolExecutionModel } from "@app/lib/models/agent/actions/agent_step_content_tool_execution";
 import { AgentMCPActionModel } from "@app/lib/models/agent/actions/mcp";
@@ -60,12 +69,27 @@ import { AgentMCPActionFactory } from "@app/tests/utils/AgentMCPActionFactory";
 import { ConversationFactory } from "@app/tests/utils/ConversationFactory";
 import { createResourceTest } from "@app/tests/utils/generic_resource_tests";
 import { MembershipFactory } from "@app/tests/utils/MembershipFactory";
+import { resolveAndCreateUserMentions } from "@app/tests/utils/mentions";
 import { SpaceFactory } from "@app/tests/utils/SpaceFactory";
 import { UserFactory } from "@app/tests/utils/UserFactory";
 import type { ConversationType } from "@app/types/assistant/conversation";
 import type { AgentMention, MentionType } from "@app/types/assistant/mentions";
 import { isRichUserMention } from "@app/types/assistant/mentions";
+import { Ok } from "@app/types/shared/result";
 import type { WorkspaceType } from "@app/types/user";
+
+async function toAgentResource(
+  auth: Authenticator,
+  configuration: { sId: string; version: number }
+): Promise<AgentResource> {
+  const [agent] = await AgentResource.fetchByIdsAndVersions(
+    auth,
+    [{ agentId: configuration.sId, agentVersion: configuration.version }],
+    { dangerouslySkipFetchCheck: true }
+  );
+  assert(agent, `Unexpected: agent ${configuration.sId} not found`);
+  return agent;
+}
 
 describe("dismissMention", () => {
   let workspace: WorkspaceType;
@@ -441,7 +465,7 @@ describe("dismissMention", () => {
         },
       ];
 
-      await createUserMentions(auth, {
+      await resolveAndCreateUserMentions(auth, {
         mentions,
         message: userMessage,
         conversation,
@@ -550,7 +574,7 @@ describe("dismissMention", () => {
         },
       ];
 
-      await createUserMentions(otherUserAuth, {
+      await resolveAndCreateUserMentions(otherUserAuth, {
         mentions,
         message: userMessage,
         conversation: restrictedConversation,
@@ -631,7 +655,7 @@ describe("dismissMention", () => {
         },
       ];
 
-      await createUserMentions(refreshedAuth, {
+      await resolveAndCreateUserMentions(refreshedAuth, {
         mentions,
         message: userMessage,
         conversation: restrictedConversation,
@@ -655,22 +679,30 @@ describe("dismissMention", () => {
         }
       );
 
-      const agentMentions: MentionType[] = [
+      const _agentMentions: MentionType[] = [
         {
           configurationId: agentConfig.sId,
         } satisfies AgentMention,
       ];
+
+      const modelResolution = await resolveModelForMentionedAgent(
+        refreshedAuth,
+        {
+          agent: await toAgentResource(refreshedAuth, agentConfig),
+        }
+      );
 
       // Create agent message properly so it appears in conversation content
       const { agentMessages } = await createAgentMessages(refreshedAuth, {
         conversation: refreshedConversation.value,
         metadata: {
           type: "create",
-          mentions: agentMentions,
-          agentConfigurations: [agentConfig],
+          agentConfiguration: agentConfig,
           skipToolsValidation: false,
           nextMessageRank: 1,
           userMessage,
+          modelResolution,
+          isRestrictedBySpaceUsage: false,
         },
       });
 
@@ -799,6 +831,7 @@ describe("validateAction", () => {
     permission = "low",
     argumentsRequiringApproval,
     augmentedInputs = {},
+    toolServerId = "test-server",
   }: {
     agentMessageId: number;
     status?: ToolExecutionStatus;
@@ -807,6 +840,7 @@ describe("validateAction", () => {
     permission?: MCPToolStakeLevelType;
     argumentsRequiringApproval?: string[];
     augmentedInputs?: Record<string, unknown>;
+    toolServerId?: string;
   }) {
     const functionCallId = generateRandomModelSId();
     const currentIndex = stepContentIndex++;
@@ -848,7 +882,7 @@ describe("validateAction", () => {
       internalMCPServerId: null,
       availability: "auto",
       permission,
-      toolServerId: "test-server",
+      toolServerId,
       retryPolicy: "no_retry",
       originalName: configurationName,
       mcpServerName: "test_server",
@@ -888,6 +922,36 @@ describe("validateAction", () => {
     });
 
     return { action, actionId, stepContent };
+  }
+
+  async function createAgentMessageForResolution() {
+    const userMessage = await ConversationFactory.createUserMessageWithRank({
+      auth,
+      workspace,
+      conversationId: conversation.id,
+      rank: 0,
+      content: "Test message",
+    });
+    const agentConfig = await AgentConfigurationFactory.createTestAgent(auth, {
+      name: "Test Agent",
+    });
+
+    const agentMessage = await ConversationFactory.createAgentMessageWithRank({
+      workspace,
+      conversationId: conversation.id,
+      rank: 1,
+      agentConfigurationId: agentConfig.sId,
+      agentConfigurationVersion: agentConfig.version,
+      parentId: userMessage.id,
+    });
+    if (!agentMessage.agentMessageId) {
+      throw new Error("Just-created agent message is missing its model ID.");
+    }
+
+    return {
+      agentMessage,
+      agentMessageModelId: agentMessage.agentMessageId,
+    };
   }
 
   async function createAgentMessageWithNullUserParent() {
@@ -1182,6 +1246,78 @@ describe("validateAction", () => {
 
       // Verify agent loop was launched
       expect(vi.mocked(launchAgentLoopWorkflow)).toHaveBeenCalled();
+    });
+  });
+
+  describe("sub-agent conversations", () => {
+    it("should resume the calling conversation whatever the approval surface", async () => {
+      // The caller (e.g. an orchestrator running `run_agent`) sits in
+      // `blocked_child_action_input_required` until its loop is relaunched. Resuming it must not
+      // depend on the client that approved: Slack, Teams and the public API all land here.
+      const parentConversation = await ConversationFactory.create(auth, {
+        agentConfigurationId: "test-agent",
+        messagesCreatedAt: [],
+        visibility: "unlisted",
+      });
+      const parentAgentMessage =
+        await ConversationFactory.createAgentMessageWithRank({
+          workspace,
+          conversationId: parentConversation.id,
+          rank: 0,
+          agentConfigurationId: "test-agent",
+        });
+
+      // The sub-agent conversation: its user message points back at the caller's agent message.
+      const { messageRow: childUserMessage } =
+        await ConversationFactory.createUserMessage({
+          auth,
+          workspace,
+          conversation,
+          content: "Prepare the brief",
+          agenticMessageType: "run_agent",
+          agenticOriginMessageId: parentAgentMessage.sId,
+        });
+
+      const childAgentMessageRow = await AgentMessageModel.create({
+        conversationId: conversation.id,
+        workspaceId: workspace.id,
+        status: "created",
+        agentConfigurationId: "test-agent",
+        agentConfigurationVersion: 0,
+        skipToolsValidation: false,
+      });
+      const childAgentMessage = await MessageModel.create({
+        workspaceId: workspace.id,
+        sId: generateRandomModelSId(),
+        conversationId: conversation.id,
+        rank: 1,
+        parentId: childUserMessage.id,
+        agentMessageId: childAgentMessageRow.id,
+      });
+
+      const { actionId } = await createBlockedAction({
+        agentMessageId: childAgentMessageRow.id,
+      });
+
+      vi.mocked(retryBlockedActions).mockResolvedValue(new Ok(undefined));
+
+      const conversationResource = await ConversationResource.fetchById(
+        auth,
+        conversation.sId
+      );
+
+      const result = await validateAction(auth, conversationResource!, {
+        actionId,
+        approvalState: "approved",
+        messageId: childAgentMessage.sId,
+      });
+
+      expect(result.isOk()).toBe(true);
+      expect(vi.mocked(retryBlockedActions)).toHaveBeenCalledWith(
+        auth,
+        expect.objectContaining({ sId: parentConversation.sId }),
+        expect.objectContaining({ messageId: parentAgentMessage.sId })
+      );
     });
   });
 
@@ -1636,6 +1772,109 @@ describe("validateAction", () => {
   });
 
   describe("agent loop launching", () => {
+    it("resolves parallel authentication blocks for the same MCP server", async () => {
+      const { agentMessage, agentMessageModelId } =
+        await createAgentMessageForResolution();
+      const { action: firstAction, actionId: firstActionId } =
+        await createBlockedAction({
+          agentMessageId: agentMessageModelId,
+          status: "blocked_authentication_required",
+        });
+      const { action: secondAction, actionId: secondActionId } =
+        await createBlockedAction({
+          agentMessageId: agentMessageModelId,
+          status: "blocked_authentication_required",
+        });
+      const conversationResource = await ConversationResource.fetchById(
+        auth,
+        conversation.sId
+      );
+      expect(conversationResource).not.toBeNull();
+
+      const result = await resolveAuthentication(auth, conversationResource!, {
+        actionId: firstActionId,
+        messageId: agentMessage.sId,
+        outcome: "completed",
+      });
+
+      expect(result.isOk()).toBe(true);
+      await firstAction.reload();
+      await secondAction.reload();
+      expect(firstAction.status).toBe("ready_allowed_explicitly");
+      expect(secondAction.status).toBe("ready_allowed_explicitly");
+      expect(vi.mocked(launchAgentLoopWorkflow)).toHaveBeenCalledTimes(1);
+
+      const removeEventMock = vi.mocked(getRedisHybridManager().removeEvent);
+      expect(removeEventMock).toHaveBeenCalledTimes(1);
+      const [removeEventPredicate] = removeEventMock.mock.calls[0];
+      const makeAuthenticationEvent = (actionId: string) => ({
+        id: generateRandomModelSId(),
+        message: {
+          payload: JSON.stringify({
+            type: "tool_personal_auth_required",
+            actionId,
+          }),
+        },
+      });
+      expect(removeEventPredicate(makeAuthenticationEvent(firstActionId))).toBe(
+        true
+      );
+      expect(
+        removeEventPredicate(makeAuthenticationEvent(secondActionId))
+      ).toBe(true);
+    });
+
+    it("does not resolve authentication blocks for another MCP server", async () => {
+      const { agentMessage, agentMessageModelId } =
+        await createAgentMessageForResolution();
+      const { actionId: firstActionId } = await createBlockedAction({
+        agentMessageId: agentMessageModelId,
+        status: "blocked_authentication_required",
+      });
+      const { action: otherServerAction, actionId: otherServerActionId } =
+        await createBlockedAction({
+          agentMessageId: agentMessageModelId,
+          status: "blocked_authentication_required",
+          toolServerId: "other-test-server",
+        });
+      // Keep a serializable blocked action in the test conversation: auth actions whose fake MCP
+      // server has no corresponding view are intentionally omitted from the UI response.
+      await createBlockedAction({
+        agentMessageId: agentMessageModelId,
+        status: "blocked_validation_required",
+      });
+      const conversationResource = await ConversationResource.fetchById(
+        auth,
+        conversation.sId
+      );
+      expect(conversationResource).not.toBeNull();
+
+      const result = await resolveAuthentication(auth, conversationResource!, {
+        actionId: firstActionId,
+        messageId: agentMessage.sId,
+        outcome: "completed",
+      });
+
+      expect(result.isOk()).toBe(true);
+      await otherServerAction.reload();
+      expect(otherServerAction.status).toBe("blocked_authentication_required");
+      expect(vi.mocked(launchAgentLoopWorkflow)).not.toHaveBeenCalled();
+
+      const removeEventMock = vi.mocked(getRedisHybridManager().removeEvent);
+      const [removeEventPredicate] = removeEventMock.mock.calls[0];
+      expect(
+        removeEventPredicate({
+          id: generateRandomModelSId(),
+          message: {
+            payload: JSON.stringify({
+              type: "tool_personal_auth_required",
+              actionId: otherServerActionId,
+            }),
+          },
+        })
+      ).toBe(false);
+    });
+
     it("should not launch agent loop when there are remaining blocked actions", async () => {
       // Create a user message and agent message
       const { messageRow } = await ConversationFactory.createUserMessage({

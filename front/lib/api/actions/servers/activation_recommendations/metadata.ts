@@ -1,4 +1,5 @@
 import type { ServerMetadata } from "@app/lib/actions/mcp_internal_actions/tool_definition";
+import { stripMarkdown } from "@app/types/shared/utils/markdown";
 import { z } from "zod";
 
 export const ACTIVATION_RECOMMENDATIONS_SERVER_NAME =
@@ -16,17 +17,109 @@ export const ACTIVATION_RECOMMENDATIONS_TOOLS_METADATA = [
         .string()
         .max(60)
         .describe(
-          "Short action label shown in the recommendations list (3-5 words, keep it tight). " +
-            "Be specific enough that the user knows exactly what they would be doing. " +
-            "Example: 'Ask about Slack decisions'."
+          "Action label shown in the 'Recommendations for you' list and on the " +
+            "recommendation card (4-6 words). Name BOTH the " +
+            "concrete outcome from the user's real work AND the Uday feature " +
+            "that delivers it, in plain user language — a stranger reading only " +
+            "this line should know exactly what they get and how. Do NOT use " +
+            "meta, internal, or advanced framing that hides the value or the " +
+            "feature. Never a vague verb like 'Explore', 'Try', or 'Get started'. " +
+            "Good: 'Share a frame of the latest US forecast review' (outcome = " +
+            "the forecast review; feature = a frame). " +
+            "Good: 'Build an agent that pings you on each new PR' (outcome = PR " +
+            "pings; feature = an agent + trigger). " +
+            "Bad: 'Build activation review brief' (meta — hides both the value " +
+            "and the feature being learned). " +
+            "Bad: 'Try a HubSpot use case'."
         ),
       content: z
         .string()
-        .max(100)
+        .max(80)
         .describe(
-          "Very brief subtitle shown under the title in the recommendations list (6-8 words max). " +
-            "Explain the 'how' or 'why' in plain language. " +
-            "Example: 'Find past decisions in Slack fast'."
+          "One-line subtitle under the title . Be explicit " +
+            "about (1) what you get out of it — the concrete payoff — and (2) why it " +
+            "was suggested for THIS user — the evidence from their real work (role, " +
+            "habit, peer pattern, personal usage). Plain language; complements the " +
+            "title, never restates it or hides behind meta/internal framing. " +
+            "Good (with title 'Share a frame of the latest US forecast review'): " +
+            "'Skip rebuilding the Monday deck — peers in your role already do this'. " +
+            "Good (with title 'Build an agent that pings you on each new PR'): " +
+            "'Catch every review request without watching Slack all day'. " +
+            "Bad: 'A useful HubSpot recommendation'. " +
+            "Bad: 'Learn more about frames and agents'."
+        ),
+      body: z
+        .string()
+        .max(500)
+        .optional()
+        .describe(
+          "Optional 1-3 sentence explanation of the recommendation. " +
+            "Explain the 'why' in more depth than content: what context makes this " +
+            "the right suggestion right now for this user. Omit if the title+content " +
+            "are already self-explanatory."
+        ),
+      steps: z
+        .array(z.string().max(100))
+        .max(8)
+        .optional()
+        .describe(
+          "Optional ordered list of concrete steps to complete the recommendation. " +
+            "Each step is a short imperative sentence (< 60 chars). " +
+            "Only include when the action needs more than one step to complete. " +
+            "Omit for single-action recommendations."
+        ),
+      ctaLabel: z
+        .string()
+        .max(40)
+        .transform((label) => stripMarkdown(label).trim())
+        .optional()
+        .describe(
+          "Optional label for the primary call-to-action button on the recommendation card. " +
+            "Defaults to 'Get started' when omitted. Use when a more specific verb fits, " +
+            "e.g. 'Create agent', 'Set up trigger', 'Share frame'."
+        ),
+      sourceIcon: z
+        .string()
+        .max(255)
+        .optional()
+        .describe(
+          "Icon for the evidence behind this recommendation. Always pass with " +
+            "sourceLabel. Pick the single best match for the actual evidence — do not " +
+            "default to the same icon every time. " +
+            "ConnectorProvider ids (use when a connected source is the signal): " +
+            "'slack', 'github', 'notion', 'google_drive', 'confluence', " +
+            "'microsoft', 'intercom', 'salesforce', 'gong', 'zendesk'. " +
+            "Sparkle icons (use for non-connector evidence): " +
+            "'Users01' (teammate / peer usage), " +
+            "'MessageCircle01' (a conversation or thread), " +
+            "'Calendar' (upcoming or recurring meetings), " +
+            "'Mail01' (inbox / email), " +
+            "'SearchLg' (recent work or research), " +
+            "'Target01' (a work priority or goal), " +
+            "'BarChart01' (usage or activity pattern), " +
+            "'Lightbulb01' (a tailored suggestion), " +
+            "'Brain' (personal AI / agent usage), " +
+            "'PuzzlePiece01' (skill adoption), " +
+            "'Zap' (automation / triggers), " +
+            "'ActionFrame' (a Frame as the evidence), " +
+            "'Dataflow01' (a workflow), " +
+            "'Database01' (a knowledge base)."
+        ),
+      sourceLabel: z
+        .string()
+        .max(40)
+        .optional()
+        .describe(
+          "Short standalone line explaining why this recommendation is relevant to " +
+            "this user right now. Shown without context that it is a 'source' field, " +
+            "so it must make sense alone. Always pass with sourceIcon. Invent the line " +
+            "from the actual evidence; prefer what the evidence means for them over " +
+            "attribution to a Uday artifact. When the source is an existing workspace " +
+            "Skill or agent, say that it already exists and name it. Style examples " +
+            "(adapt to the real evidence, do not reuse verbatim): 'From your #design Slack channel', " +
+            "'Matches your recent work', 'From the existing \"Release notes\" skill', " +
+            "'Based on your existing \"PR triage\" agent', 'Build on your pilot work'. " +
+            "Never use only a bare product/source name."
         ),
     },
     stake: "never_ask",
@@ -84,6 +177,85 @@ export const ACTIVATION_RECOMMENDATIONS_TOOLS_METADATA = [
     displayLabels: {
       running: "Fetching recommendation history",
       done: "Recommendation history fetched",
+    },
+  },
+  {
+    name: "list_work_areas",
+    description:
+      "List work areas for the current Activation Pod. Returns each work area's id, " +
+      "title, description, and status.",
+    schema: {
+      podId: z
+        .string()
+        .describe(
+          "The current Pod ID from the activation context. Always pass it to scope results to this Pod."
+        ),
+      status: z
+        .enum(["suggested", "dismissed"])
+        .optional()
+        .describe("Only return work areas with this status. Omit for all."),
+    },
+    stake: "never_ask",
+    toolCostCategory: "basic",
+    freeUsage: true,
+    displayLabels: {
+      running: "Fetching work areas",
+      done: "Work areas fetched",
+    },
+  },
+  {
+    name: "create_work_areas",
+    description:
+      "Create one or more work areas for the current Activation Pod. Each is created " +
+      "with status 'suggested'. Returns the created work areas with their ids.",
+    schema: {
+      workAreas: z
+        .array(
+          z.object({
+            title: z
+              .string()
+              .max(255)
+              .describe(
+                "Short name of the work area (e.g. 'Weekly pipeline reporting')."
+              ),
+            description: z
+              .string()
+              .max(512)
+              .describe("One sentence describing what the work area covers."),
+          })
+        )
+        .min(1)
+        .max(10)
+        .describe("The work areas to create."),
+    },
+    stake: "never_ask",
+    toolCostCategory: "basic",
+    freeUsage: true,
+    displayLabels: {
+      running: "Saving work areas",
+      done: "Work areas saved",
+    },
+  },
+  {
+    name: "update_work_area",
+    description: "Update a single work area's status, title, or description.",
+    schema: {
+      workAreaId: z.string().describe("The id of the work area to update."),
+      status: z
+        .enum(["dismissed", "suggested"])
+        .optional()
+        .describe(
+          "New status for the work area. `dismissed` hides it. `suggested` marks it live. Omit to leave status unchanged."
+        ),
+      title: z.string().max(255).optional().describe("New title."),
+      description: z.string().max(512).optional().describe("New description."),
+    },
+    stake: "never_ask",
+    toolCostCategory: "basic",
+    freeUsage: true,
+    displayLabels: {
+      running: "Updating work area",
+      done: "Work area updated",
     },
   },
   {

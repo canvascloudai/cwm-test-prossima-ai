@@ -1,21 +1,21 @@
 import { isServerSideMCPServerConfiguration } from "@app/lib/actions/types/guards";
+import { FILES_SERVER_NAME } from "@app/lib/api/actions/servers/files/metadata";
 import { SANDBOX_TOOL_NAME } from "@app/lib/api/actions/servers/sandbox/metadata";
-import { getAgentConfiguration } from "@app/lib/api/assistant/configuration/agent";
-import { getConversation } from "@app/lib/api/assistant/conversation/fetch";
+import { getPinnedAgentToolingForAgentMessage } from "@app/lib/api/assistant/configuration/run_configuration";
 import { getJITServers } from "@app/lib/api/assistant/jit_actions";
-import { listAttachments } from "@app/lib/api/assistant/jit_utils";
 import { resolveSkillMCPServers } from "@app/lib/api/assistant/skill_actions";
 import type { MCPServerViewType } from "@app/lib/api/mcp";
 import {
   isSandboxExecTokenPayload,
   isSandboxFunctionInvocationTokenPayload,
 } from "@app/lib/api/sandbox/access_tokens";
+import { selectServerViewsByReference } from "@app/lib/api/sandbox/server_view_reference";
+import { ConversationResource } from "@app/lib/resources/conversation_resource";
 import { MCPServerViewResource } from "@app/lib/resources/mcp_server_view_resource";
 import { sandboxApp } from "@front-api/middlewares/ctx";
 import { sandboxAuth } from "@front-api/middlewares/sandbox_auth";
 import type { HandlerResult } from "@front-api/middlewares/utils";
 import { apiError } from "@front-api/middlewares/utils";
-
 import aId from "./[aId]";
 import call from "./call";
 
@@ -33,16 +33,26 @@ app.use(
   sandboxAuth({ allowedTokenKinds: ["action", "function_invocation"] })
 );
 
-// Response shaping shared by both token kinds: `?server=` name filtering and `?light=true`
+// Servers the sandbox must never see: `sandbox` is the server that runs the sandbox itself, and
+// the file system the `files` server exposes is mounted in the sandbox under `/files`, so direct
+// file operations always beat a round-trip through the tool.
+const SANDBOX_HIDDEN_SERVER_NAMES: string[] = [
+  SANDBOX_TOOL_NAME,
+  FILES_SERVER_NAME,
+];
+
+// Response shaping shared by both token kinds: `?server=` reference resolution and `?light=true`
 // inputSchema stripping.
 function filterServerViews(
   views: MCPServerViewType[],
   { server, light }: { server?: string; light?: string }
 ): MCPServerViewType[] {
-  let serverViews = views.filter((sv) => sv.server.name !== SANDBOX_TOOL_NAME);
+  let serverViews = views.filter(
+    (sv) => !SANDBOX_HIDDEN_SERVER_NAMES.includes(sv.server.name)
+  );
 
   if (server !== undefined) {
-    serverViews = serverViews.filter((sv) => sv.server.name === server);
+    serverViews = selectServerViewsByReference(serverViews, server);
   }
 
   // Strip tool inputSchemas in light mode.
@@ -79,13 +89,7 @@ app.get("/", async (ctx): HandlerResult<GetSandboxToolsResponseType> => {
       [claims.spaceId],
       {
         includeGlobalSpace: true,
-        includeHeavyAttributes: [
-          "authorization",
-          "cachedTools",
-          "customHeaders",
-          "lastError",
-          "sharedSecret",
-        ],
+        mode: "configuration",
       }
     );
 
@@ -106,12 +110,36 @@ app.get("/", async (ctx): HandlerResult<GetSandboxToolsResponseType> => {
       },
     });
   }
-  const { aId: agentId, cId } = claims;
+  const { aId: agentId, aV: agentVersion, cId, mId } = claims;
+
+  const conversationResource = await ConversationResource.fetchById(auth, cId);
+  if (!conversationResource) {
+    return apiError(ctx, {
+      status_code: 404,
+      api_error: {
+        type: "conversation_not_found",
+        message: `Conversation ${cId} not found.`,
+      },
+    });
+  }
+  const conversation = conversationResource.toJSON();
+
+  const agentMessageRes = await conversationResource.getMessageById(auth, mId);
+  if (agentMessageRes.isErr()) {
+    return apiError(ctx, {
+      status_code: 404,
+      api_error: {
+        type: "message_not_found",
+        message: `Agent message ${mId} not found.`,
+      },
+    });
+  }
 
   // Fetch agent accessible servers.
-  const agentConfig = await getAgentConfiguration(auth, {
-    agentId,
-    variant: "full",
+  const agentConfig = await getPinnedAgentToolingForAgentMessage(auth, {
+    agentVersion,
+    conversation: conversationResource,
+    agentMessage: agentMessageRes.value,
   });
   if (!agentConfig) {
     return apiError(ctx, {
@@ -130,24 +158,13 @@ app.get("/", async (ctx): HandlerResult<GetSandboxToolsResponseType> => {
   );
 
   // Fetch conversation-jitted servers.
-  // biome-ignore lint/plugin/noExpensiveConversationFetch: intentional full conversation load
-  const conversationResult = await getConversation(auth, cId);
-  if (conversationResult.isErr()) {
-    return apiError(ctx, {
-      status_code: 404,
-      api_error: {
-        type: "conversation_not_found",
-        message: `Conversation ${cId} not found.`,
-      },
-    });
-  }
-
-  const conversation = conversationResult.value;
-  const attachments = await listAttachments(auth, { conversation });
+  // No attachments: matches `createSandboxChildAction`, so the tools listed here are exactly
+  // the ones `/call` can resolve. Deriving them would also mean recomputing the conversation's
+  // attachment set on every poll.
   const jitServers = await getJITServers(auth, {
     agentConfiguration: agentConfig,
     conversation,
-    attachments,
+    attachments: [],
   });
   const { systemSkillServers, skillServers } = await resolveSkillMCPServers(
     auth,
@@ -171,13 +188,7 @@ app.get("/", async (ctx): HandlerResult<GetSandboxToolsResponseType> => {
 
   // Fetch the server views with their tools metadata.
   const views = await MCPServerViewResource.fetchByIds(auth, [...viewIds], {
-    includeHeavyAttributes: [
-      "authorization",
-      "cachedTools",
-      "customHeaders",
-      "lastError",
-      "sharedSecret",
-    ],
+    mode: "configuration",
   });
 
   return ctx.json(

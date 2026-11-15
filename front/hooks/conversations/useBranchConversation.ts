@@ -1,5 +1,8 @@
 import { useConversations } from "@app/hooks/conversations/useConversations";
-import { useSendNotification } from "@app/hooks/useNotification";
+import {
+  useSendApiErrorNotification,
+  useSendNotification,
+} from "@app/hooks/useNotification";
 import { clientFetch } from "@app/lib/egress/client";
 import { useAppRouter } from "@app/lib/platform";
 import { getErrorFromResponse } from "@app/lib/swr/swr";
@@ -8,6 +11,7 @@ import type { PostConversationForkResponseBody } from "@app/types/api/assistant/
 import type { ConversationListItemType } from "@app/types/assistant/conversation";
 import { isRecord, isString } from "@app/types/shared/utils/general";
 import type { LightWorkspaceType } from "@app/types/user";
+import { useLingui } from "@lingui/react/macro";
 import { useCallback, useState } from "react";
 
 function isPostConversationForkResponseBody(
@@ -33,7 +37,9 @@ export function useBranchConversation({
   conversationId?: string | null;
   onConversationBranched?: () => Promise<void> | void;
 }) {
+  const { t } = useLingui();
   const sendNotification = useSendNotification();
+  const sendApiErrorNotification = useSendApiErrorNotification();
   const router = useAppRouter();
   const { mutateConversations } = useConversations({
     workspaceId: owner.sId,
@@ -67,10 +73,9 @@ export function useBranchConversation({
         if (!res.ok) {
           const errorData = await getErrorFromResponse(res);
 
-          sendNotification({
-            type: "error",
-            title: "Failed to branch conversation",
-            description: errorData.message,
+          sendApiErrorNotification({
+            title: t`Failed to branch conversation`,
+            error: errorData,
           });
 
           return false;
@@ -80,8 +85,8 @@ export function useBranchConversation({
         if (!isPostConversationForkResponseBody(responseBody)) {
           sendNotification({
             type: "error",
-            title: "Failed to branch conversation",
-            description: "Unexpected response from server.",
+            title: t`Failed to branch conversation`,
+            description: t`Unexpected response from server.`,
           });
 
           return false;
@@ -93,9 +98,10 @@ export function useBranchConversation({
           // asynchronously via Temporal so the new conversation is not in ES yet at that point —
           // the item would disappear from the sidebar. { revalidate: false } keeps the optimistic
           // item until the next natural SWR revalidation, by which time ES has caught up.
-          const displayTitle = responseBody.parentConversationTitle
-            ? `Branched from '${responseBody.parentConversationTitle}'`
-            : "Branched conversation";
+          const parentConversationTitle = responseBody.parentConversationTitle;
+          const displayTitle = parentConversationTitle
+            ? t`Branched from “${parentConversationTitle}”`
+            : t`Branched conversation`;
 
           const nowMs = Date.now();
           const optimisticConversationItem: ConversationListItemType = {
@@ -113,6 +119,7 @@ export function useBranchConversation({
             unread: false,
             updated: nowMs,
             isRunningAgentLoop: false,
+            isParticipant: false,
           };
 
           void mutateConversations(
@@ -135,7 +142,7 @@ export function useBranchConversation({
       } catch {
         sendNotification({
           type: "error",
-          title: "Failed to branch conversation",
+          title: t`Failed to branch conversation`,
         });
 
         return false;
@@ -150,7 +157,9 @@ export function useBranchConversation({
       onConversationBranched,
       owner.sId,
       router,
+      sendApiErrorNotification,
       sendNotification,
+      t,
     ]
   );
 

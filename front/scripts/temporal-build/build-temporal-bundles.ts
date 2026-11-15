@@ -6,17 +6,26 @@ import { mkdir, writeFile } from "fs/promises";
 import path from "path";
 import TsconfigPathsPlugin from "tsconfig-paths-webpack-plugin";
 
-interface WorkerInfo {
-  name: string;
+interface BundleInfo {
+  workerNames: WorkerName[];
   workflowsPath: string;
 }
 
-function discoverWorkers(): WorkerInfo[] {
-  return ALL_WORKERS.map((workerName): WorkerInfo => {
+function discoverBundles(): BundleInfo[] {
+  // Workers sharing a workflows directory (the agent-loop pools) run the same workflow code:
+  // bundle it once and write the result under each of their names.
+  const bundles = new Map<string, BundleInfo>();
+  for (const workerName of ALL_WORKERS) {
     const name = workerName as WorkerName;
     const workflowsPath = getWorkerWorkflowsPath(name);
-    return { name, workflowsPath };
-  });
+    const bundle = bundles.get(workflowsPath);
+    if (bundle) {
+      bundle.workerNames.push(name);
+    } else {
+      bundles.set(workflowsPath, { workerNames: [name], workflowsPath });
+    }
+  }
+  return [...bundles.values()];
 }
 
 function getWorkerWorkflowsPath(workerName: WorkerName): string {
@@ -34,7 +43,12 @@ function getWorkerDirectory(workerName: WorkerName): string | null {
   switch (workerName) {
     case "activation_scheduler":
       return path.join(baseDir, "temporal/activation_scheduler");
-    case "agent_loop":
+    case "agent_inactivity":
+      return path.join(baseDir, "temporal/agent_inactivity");
+    case "agent_loop_batch":
+    case "agent_loop_interactive":
+    case "agent_loop_programmatic":
+    case "agent_loop_schedules":
       return path.join(baseDir, "temporal/agent_loop");
     case "agent_schedule":
       return path.join(baseDir, "temporal/triggers");
@@ -42,10 +56,10 @@ function getWorkerDirectory(workerName: WorkerName): string | null {
       return path.join(baseDir, "temporal/triggers_garbage_collect");
     case "analytics_queue":
       return path.join(baseDir, "temporal/analytics_queue");
+    case "credit_consumption":
+      return path.join(baseDir, "temporal/credit_consumption");
     case "conversation_fork_queue":
       return path.join(baseDir, "temporal/conversation_fork_queue");
-    case "project_task":
-      return path.join(baseDir, "temporal/project_task");
     case "credit_alerts":
       return path.join(baseDir, "temporal/credit_alerts");
     case "data_retention":
@@ -54,12 +68,12 @@ function getWorkerDirectory(workerName: WorkerName): string | null {
       return path.join(baseDir, "temporal/hard_delete");
     case "invitations":
       return path.join(baseDir, "temporal/invitations");
-    case "labs":
-      return path.join(baseDir, "temporal/labs/transcripts");
     case "mentions_count":
       return path.join(baseDir, "temporal/mentions_count_queue");
     case "mentions_queue":
       return path.join(baseDir, "temporal/mentions_queue");
+    case "model_health":
+      return path.join(baseDir, "temporal/model_health");
     case "notifications_queue":
       return path.join(baseDir, "temporal/notifications_queue");
     case "poke":
@@ -96,19 +110,19 @@ function getWorkerDirectory(workerName: WorkerName): string | null {
 }
 
 async function buildBundles() {
-  const workers = discoverWorkers();
+  const bundles = discoverBundles();
   const bundleDir = path.join(__dirname, "../../dist/temporal-bundles");
 
   await mkdir(bundleDir, { recursive: true });
 
   console.log(
-    `Found ${workers.length} workers:`,
-    workers.map((w) => w.name).join(", ")
+    `Found ${bundles.length} bundles:`,
+    bundles.map((b) => b.workerNames.join("/")).join(", ")
   );
 
   await Promise.all(
-    workers.map(async ({ name, workflowsPath }) => {
-      console.log(`Bundling ${name}...`);
+    bundles.map(async ({ workerNames, workflowsPath }) => {
+      console.log(`Bundling ${workerNames.join("/")}...`);
 
       const { code } = await bundleWorkflowCode({
         workflowsPath: require.resolve(workflowsPath),
@@ -120,14 +134,14 @@ async function buildBundles() {
         },
       });
 
-      const bundlePath = path.join(bundleDir, `${name}.bundle.js`);
-      await writeFile(bundlePath, code);
-
-      console.log(`✓ ${name}`);
+      for (const name of workerNames) {
+        await writeFile(path.join(bundleDir, `${name}.bundle.js`), code);
+        console.log(`✓ ${name}`);
+      }
     })
   );
 
-  console.log(`\n✓ Built ${workers.length} bundles`);
+  console.log(`\n✓ Built ${bundles.length} bundles`);
 }
 
 if (require.main === module) {

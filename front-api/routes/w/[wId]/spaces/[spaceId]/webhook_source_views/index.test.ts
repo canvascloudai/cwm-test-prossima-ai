@@ -128,7 +128,7 @@ describe("POST /api/w/:wId/spaces/:spaceId/webhook_source_views", () => {
 
   it("returns 403 when user is not admin", async () => {
     const { workspace } = await createPrivateApiMockRequest({
-      role: "builder",
+      role: "user",
     });
     const regularSpace = await SpaceFactory.regular(workspace);
 
@@ -168,7 +168,7 @@ describe("POST /api/w/:wId/spaces/:spaceId/webhook_source_views", () => {
     expect(response.status).toBe(400);
     expect(await response.json()).toEqual({
       error: {
-        type: "invalid_request_error",
+        type: "regular_or_global_space_required",
         message:
           "Can only create webhook source views from regular or global spaces.",
       },
@@ -186,7 +186,7 @@ describe("POST /api/w/:wId/spaces/:spaceId/webhook_source_views", () => {
     expect(response.status).toBe(400);
     expect(await response.json()).toEqual({
       error: {
-        type: "invalid_request_error",
+        type: "webhook_source_view_not_found",
         message:
           "Missing system view for webhook source, it should have been created when adding the webhook source.",
       },
@@ -232,18 +232,14 @@ describe("DELETE /api/w/:wId/spaces/:spaceId/webhook_source_views/:webhookSource
 
   it("returns 403 when user is not admin", async () => {
     const { workspace, user } = await createPrivateApiMockRequest({
-      role: "builder",
+      role: "user",
     });
     const adminAuth = await Authenticator.internalAdminForWorkspace(
       workspace.sId
     );
 
     const regularSpace = await SpaceFactory.regular(workspace);
-    const [memberGroup] = await regularSpace.fetchGroupResources(adminAuth, {
-      groupReferences: regularSpace.groups.filter((group) =>
-        group.isRegularAuto()
-      ),
-    });
+    const [memberGroup] = await regularSpace.fetchRegularAutoGroups(adminAuth);
     if (!memberGroup) {
       throw new Error("Expected the space member group to exist.");
     }

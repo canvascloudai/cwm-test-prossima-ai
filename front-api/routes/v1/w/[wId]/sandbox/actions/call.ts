@@ -4,7 +4,9 @@ import {
 } from "@app/lib/api/sandbox/access_tokens";
 import { createSandboxChildAction } from "@app/lib/api/sandbox/create_child_action";
 import { createSandboxFunctionMCPAction } from "@app/lib/api/sandbox_functions/create_sandbox_function_mcp_action";
+import type { SandboxFunctionMcpActionServerTimingsMs } from "@app/lib/api/sandbox_functions/sandbox_function_mcp_action_server_timings";
 import logger from "@app/logger/logger";
+import type { AgentMCPActionWithOutputType } from "@app/types/actions";
 import { assertNever } from "@app/types/shared/utils/assert_never";
 import { sandboxApp } from "@front-api/middlewares/ctx";
 import type { HandlerResult } from "@front-api/middlewares/utils";
@@ -12,10 +14,19 @@ import { apiError } from "@front-api/middlewares/utils";
 import { validate } from "@front-api/middlewares/validator";
 import { CallMCPToolRequestBodySchema } from "@uday-tt/client";
 
-type CallSandboxToolResponse = {
-  status: "pending";
-  actionId: string;
-};
+// Conversation sandbox child actions and function-invocation tool calls both
+// return pending; the sandbox polls `GET .../actions/:aId` for the result.
+// `serverTimingsMs` is additive diagnostics on the function path only.
+type CallSandboxToolResponse =
+  | {
+      status: "pending";
+      actionId: string;
+      serverTimingsMs?: SandboxFunctionMcpActionServerTimingsMs;
+    }
+  | {
+      status: "success";
+      action: AgentMCPActionWithOutputType;
+    };
 
 // Mounted at /api/v1/w/:wId/sandbox/actions/call.
 const app = sandboxApp();
@@ -41,10 +52,30 @@ app.post(
     // scoped to the invocation. The sandbox is never paused (function invocations are blocking
     // execs), so the response can be returned directly.
     if (isSandboxFunctionInvocationTokenPayload(claims)) {
+      // A fast function is published on the promise that it does not call tools, and its
+      // invocation cannot survive the wait a tool call can turn into. Refusing on the token
+      // rather than in the sandbox makes this hold however the function is invoked.
+      //
+      // This is a guardrail against a mislabelled function, not a sandbox boundary: every
+      // invocation execs as the same user, so a fast function running alongside a durable one
+      // could read that invocation's token out of /proc. That grants nothing the Frame's author
+      // could not get by publishing as durable, and the tool call still needs its usual approval.
+      if (claims.noTools) {
+        return apiError(ctx, {
+          status_code: 403,
+          api_error: {
+            type: "fast_function_called_tools",
+            message:
+              "This Frame function was published as fast, which cannot call tools, so this " +
+              "call was refused. Republish the Frame with executionMode `durable`.",
+          },
+        });
+      }
+
       const result = await createSandboxFunctionMCPAction(auth, {
         sandboxFunctionId: claims.sandboxFunctionId,
         invocationId: claims.invocationId,
-        podSpaceId: claims.spaceId,
+        runtimeSpaceId: claims.spaceId,
         serverViewId,
         toolName,
         rawInputs: toolArgs ?? {},
@@ -75,8 +106,16 @@ app.post(
         }
       }
 
+      const { actionId, createTimings } = result.value;
+      const serverTimingsMs: SandboxFunctionMcpActionServerTimingsMs = {
+        ...createTimings,
+      };
+      logger.info(
+        { actionId, serverTimingsMs },
+        "Sandbox function MCP action call timings"
+      );
       return ctx.json(
-        { status: "pending" as const, actionId: result.value.actionId },
+        { status: "pending" as const, actionId, serverTimingsMs },
         202
       );
     }
@@ -93,7 +132,7 @@ app.post(
 
     const result = await createSandboxChildAction(auth, {
       parentActionId: claims.actionId,
-      agentId: claims.aId,
+      agentVersion: claims.aV,
       conversationId: claims.cId,
       agentMessageId: claims.mId,
       serverViewId,
@@ -102,13 +141,29 @@ app.post(
     });
 
     if (result.isErr()) {
-      return apiError(ctx, {
-        status_code: 400,
-        api_error: {
-          type: "invalid_request_error",
-          message: result.error.message,
+      logger.error(
+        {
+          err: result.error,
+          conversationId: claims.cId,
+          agentMessageId: claims.mId,
+          parentActionId: claims.actionId,
+          serverViewId,
+          toolName,
         },
-      });
+        "Failed to create sandbox child action"
+      );
+
+      return apiError(
+        ctx,
+        {
+          status_code: 400,
+          api_error: {
+            type: "invalid_request_error",
+            message: result.error.message,
+          },
+        },
+        result.error
+      );
     }
 
     const { actionId, pauseSandbox } = result.value;

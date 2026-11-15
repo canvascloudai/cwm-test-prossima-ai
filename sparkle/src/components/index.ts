@@ -1,9 +1,8 @@
 export type { ActionCardDiffStatus } from "./ActionCard";
-export {
-  ACTION_CARD_DIFF_STATUSES,
-  ActionCard,
-} from "./ActionCard";
+export { ACTION_CARD_DIFF_STATUSES, ActionCard } from "./ActionCard";
 export { AnimatedText } from "./AnimatedText";
+export type { AnnouncementPillProps } from "./AnnouncementPill";
+export { AnnouncementPill } from "./AnnouncementPill";
 export { AspectRatio } from "./AspectRatio";
 export {
   AssistantCard,
@@ -13,6 +12,8 @@ export {
 } from "./AssistantCard";
 export { AttachmentChip } from "./AttachmentChip";
 export { Avatar } from "./Avatar";
+export type { AvatarCellSkeletonProps } from "./AvatarCellSkeleton";
+export { AvatarCellSkeleton } from "./AvatarCellSkeleton";
 export { Bar, BarFooter, BarHeader } from "./Bar";
 export type { BreadcrumbsItem } from "./Breadcrumbs";
 export {
@@ -24,6 +25,7 @@ export {
   Breadcrumbs,
 } from "./Breadcrumbs";
 export type {
+  ButtonBaseProps,
   ButtonIconType,
   ButtonProps,
   ButtonSizeType,
@@ -50,6 +52,8 @@ export {
   CheckboxWithText,
 } from "./Checkbox";
 export { Chip } from "./Chip";
+export type { ChipCellSkeletonProps } from "./ChipCellSkeleton";
+export { ChipCellSkeleton } from "./ChipCellSkeleton";
 export * from "./Citation";
 export { CollapseButton } from "./CollapseButton";
 export {
@@ -57,6 +61,14 @@ export {
   CollapsibleContent,
   CollapsibleTrigger,
 } from "./Collapsible";
+export type { ComposerVariantType } from "./Composer";
+export { COMPOSER_VARIANTS, Composer } from "./Composer";
+export type {
+  ComposerSuggestionItem,
+  ComposerSuggestionSource,
+  ComposerSuggestionTriggerType,
+} from "./ComposerInput";
+export { COMPOSER_SUGGESTION_TRIGGERS, ComposerInput } from "./ComposerInput";
 export { ConfettiBackground } from "./ConfettiBackground";
 export { Container } from "./Container";
 export {
@@ -85,14 +97,26 @@ export {
   ConversationMessageTitle,
 } from "./ConversationMessages";
 export { Counter } from "./Counter";
-export type { DataTableMoreButtonProps, MenuItem } from "./DataTable";
+export type {
+  DataTableDensity,
+  DataTableMoreButtonProps,
+  MenuItem,
+} from "./DataTable";
 export {
   createRadioSelectionColumn,
   createSelectionColumn,
+  DATA_TABLE_DENSITIES,
+  DATA_TABLE_HEADER_HEIGHT_PX,
+  DATA_TABLE_ROW_HEIGHT_PX,
   DataTable,
+  getDataTableColumnPresets,
   ScrollableDataTable,
 } from "./DataTable";
-export { DataTableLoadingSkeleton } from "./DataTableLoadingSkeleton";
+export type {
+  DataTableSkeletonCellProps,
+  DataTableSkeletonProps,
+} from "./DataTableSkeleton";
+export { DataTableSkeleton } from "./DataTableSkeleton";
 export {
   Dialog,
   DialogClose,
@@ -107,6 +131,8 @@ export {
   DialogTrigger,
 } from "./Dialog";
 export { DiffBlock, type DiffChange } from "./DiffBlock";
+export type { DiscoveryGlintProps } from "./DiscoveryGlint";
+export { DiscoveryGlint } from "./DiscoveryGlint";
 export type {
   DropdownMenuFilterOption,
   DropdownMenuItemProps,
@@ -140,12 +166,22 @@ export type { EmojiMartData } from "./EmojiPicker";
 export { DataEmojiMart, EmojiPicker } from "./EmojiPicker";
 export { EmptyCTA, EmptyCTAButton } from "./EmptyCTA";
 export { FaviconIcon } from "./FaviconIcon";
-export { FilterChips } from "./FilterChips";
+export {
+  FILTER_CHIP_VARIANTS,
+  FilterChip,
+  type FilterChipProps,
+  FilterChips,
+  type FilterChipVariant,
+} from "./FilterChips";
+export type { FlagIconProps, FlagSize } from "./FlagIcon";
+export { FLAG_SIZES, FlagIcon } from "./FlagIcon";
 export { Div3D, Hover3D } from "./Hover3D";
 export { Hoverable } from "./Hoverable";
 export { HoveringBar } from "./HoveringBar";
+export type { HoverScrollTextProps } from "./HoverScrollText";
+export { HoverScrollText } from "./HoverScrollText";
+export type { DoubleIconProps } from "./Icon";
 export { DoubleIcon, Icon } from "./Icon";
-export { IconButton } from "./IconButton";
 export type { ImageGenerationPlaceholderProps } from "./ImageGenerationPlaceholder";
 export { ImageGenerationPlaceholder } from "./ImageGenerationPlaceholder";
 export type {
@@ -162,6 +198,8 @@ export type { ImageZoomDialogProps } from "./ImageZoomDialog";
 export { downloadFile, ImageZoomDialog } from "./ImageZoomDialog";
 export type { InputProps, InputSizeType } from "./Input";
 export { INPUT_SIZES, Input } from "./Input";
+export type { InputTypingAnimationProps } from "./InputTypingAnimation";
+export { InputTypingAnimation } from "./InputTypingAnimation";
 export type { InputWithSaveProps } from "./InputWithSave";
 export { InputWithSave } from "./InputWithSave";
 export { InteractiveImageGrid } from "./InteractiveImageGrid";
@@ -174,16 +212,11 @@ export type {
   LegacyRegularButtonProps,
 } from "./LegacyButton";
 export { LegacyButton, MetaButton } from "./LegacyButton";
-export type { LegacyInputProps } from "./LegacyInput";
-export { LegacyInput } from "./LegacyInput";
-export type { LegacyInputWithSaveProps } from "./LegacyInputWithSave";
-export { LegacyInputWithSave } from "./LegacyInputWithSave";
-export type { LegacyFlexSplitButtonProps } from "./LegacySplitButton";
-export { LegacyFlexSplitButton } from "./LegacySplitButton";
 export type { LinkWrapperProps } from "./LinkWrapper";
 export { LinkWrapper } from "./LinkWrapper";
 export { ListGroup, ListItem, ListItemSection } from "./ListItem";
 export { LoadingBlock } from "./LoadingBlock";
+export { LoadMore } from "./LoadMore";
 export { MessageCard } from "./MessageCard";
 export type {
   MultiPageDialogFooterProps,
@@ -219,6 +252,8 @@ export { Notification, useSendNotification } from "./Notification";
 export { NotificationButton } from "./NotificationButton";
 export type { OptionCardProps } from "./OptionCard";
 export { OptionCard } from "./OptionCard";
+export type { OptionTile, OptionTileGroupProps } from "./OptionTileGroup";
+export { OptionTileGroup } from "./OptionTileGroup";
 export { Page } from "./Page";
 export { PaginatedCitationsGrid } from "./PaginatedCitationsGrid";
 export { Pagination } from "./Pagination";
@@ -233,13 +268,18 @@ export {
   PopoverTrigger,
 } from "./Popover";
 export { PriceTable } from "./PriceTable";
+export { ProgressBar } from "./ProgressBar";
+export { PuzzleSpinner } from "./PuzzleSpinner";
 export { RadioGroup, RadioGroupCustomItem, RadioGroupItem } from "./RadioGroup";
-export { RainbowEffect } from "./RainbowEffect";
 export {
   ResizableHandle,
   ResizablePanel,
   ResizablePanelGroup,
 } from "./Resizable";
+export {
+  ResizableSidePanel,
+  type ResizableSidePanelProps,
+} from "./ResizableSidePanel";
 export { ScrollArea, ScrollBar } from "./ScrollArea";
 export { SearchDropdownMenu } from "./SearchDropdownMenu";
 export { SearchInput, SearchInputWithPopover } from "./SearchInput";
@@ -263,16 +303,18 @@ export {
 } from "./Sheet";
 export type { SidebarLayoutProps, SidebarLayoutRef } from "./SidebarLayout";
 export { SidebarLayout } from "./SidebarLayout";
+export type { SliderProps } from "./Slider";
+export { Slider } from "./Slider";
 export type { SliderStepsProps } from "./SliderSteps";
 export { SliderSteps } from "./SliderSteps";
 export { SliderToggle } from "./SliderToggle";
 export { Spinner } from "./Spinner";
-export type { SpinnerBrandProps } from "./SpinnerBrand";
-export { SpinnerBrand } from "./SpinnerBrand";
 export type { FlexSplitButtonProps } from "./SplitButton";
 export { FlexSplitButton } from "./SplitButton";
 export { Tabs, TabsContent, TabsList, TabsTrigger } from "./Tabs";
 export { ReadOnlyTextArea, TextArea } from "./TextArea";
+export type { TextCellSkeletonProps } from "./TextCellSkeleton";
+export { TextCellSkeleton } from "./TextCellSkeleton";
 export { Timeline, TimelineItem } from "./Timeline";
 export type {
   ToolbarContentGroup,

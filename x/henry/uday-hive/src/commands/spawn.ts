@@ -13,6 +13,7 @@ import {
   validateEnvName,
 } from "../lib/environment";
 import { logger } from "../lib/logger";
+import type { LayoutConfig } from "../lib/multiplexer";
 import { findRepoRoot, getWorktreeDir, HIVES_DIR } from "../lib/paths";
 import type { PortAllocation } from "../lib/ports";
 import { allocateNextPort, calculatePorts, savePortAllocation } from "../lib/ports";
@@ -339,6 +340,7 @@ function buildOpenOptions(
   warmCommand?: string;
   noAttach?: boolean;
   initialCommand?: string;
+  initialInput?: LayoutConfig["initialInput"];
   compact?: boolean;
   unifiedLogs?: boolean;
 } {
@@ -346,12 +348,25 @@ function buildOpenOptions(
     warmCommand?: string;
     noAttach?: boolean;
     initialCommand?: string;
+    initialInput?: LayoutConfig["initialInput"];
     compact?: boolean;
     unifiedLogs?: boolean;
   } = {};
   if (options.warm) openOpts.warmCommand = `uday-hive warm ${name}`;
   if (options.noAttach) openOpts.noAttach = true;
-  if (options.command) openOpts.initialCommand = options.command;
+  if (options.command) {
+    openOpts.initialCommand = options.command;
+    if (options.command === "codex") {
+      const sessionName = name
+        .split("-")
+        .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
+        .join(" ");
+      openOpts.initialInput = {
+        text: `/rename ${sessionName}`,
+        readyPattern: "Ask Codex to do anything",
+      };
+    }
+  }
   if (options.compact) openOpts.compact = true;
   if (options.unifiedLogs) openOpts.unifiedLogs = true;
   return openOpts;

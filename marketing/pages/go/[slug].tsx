@@ -1,8 +1,8 @@
+import { LogIn01, Spinner } from "@uday-tt/sparkle";
 import CustomErrorPage from "@marketing/components/pages/CustomErrorPage";
-import { GoResolveSuccessSchema } from "@marketing/lib/go/schemas";
 import { clientFetch } from "@marketing/lib/egress/client";
+import { GoResolveSuccessSchema } from "@marketing/lib/go/schemas";
 import { isString } from "@marketing/types/shared/utils/general";
-import { LogIn01, SpinnerBrand } from "@uday-tt/sparkle";
 import { useRouter } from "next/router";
 import { useEffect, useState } from "react";
 
@@ -91,7 +91,7 @@ export default function GoPageNextJS() {
 
   return (
     <div className="flex h-dvh items-center justify-center">
-      <SpinnerBrand size="lg" />
+      <Spinner size="lg" />
     </div>
   );
 }

@@ -3,8 +3,10 @@ import { Authenticator } from "@app/lib/auth";
 import { ConversationResource } from "@app/lib/resources/conversation_resource";
 import type { SkillResource } from "@app/lib/resources/skill/skill_resource";
 import { SkillSuggestionResource } from "@app/lib/resources/skill_suggestion_resource";
+import type { UserResource } from "@app/lib/resources/user_resource";
 import { createResourceTest } from "@app/tests/utils/generic_resource_tests";
 import { MembershipFactory } from "@app/tests/utils/MembershipFactory";
+import { grantWorkspacePermission } from "@app/tests/utils/permissions";
 import { SkillFactory } from "@app/tests/utils/SkillFactory";
 import { SkillSuggestionFactory } from "@app/tests/utils/SkillSuggestionFactory";
 import { UserFactory } from "@app/tests/utils/UserFactory";
@@ -15,48 +17,19 @@ describe("SkillSuggestionResource", () => {
   let workspace: WorkspaceType;
   let authenticator: Authenticator;
   let skill: SkillResource;
+  let testUser: UserResource;
 
   beforeEach(async () => {
-    const testSetup = await createResourceTest({ role: "builder" });
+    const testSetup = await createResourceTest({ role: "user" });
     workspace = testSetup.workspace;
     authenticator = testSetup.authenticator;
+    testUser = testSetup.user;
 
     skill = await SkillFactory.create(authenticator);
 
     // Refresh authenticator to pick up the skill's editor group membership
     // (created during SkillResource.makeNew).
     await authenticator.refresh();
-  });
-
-  describe("canWrite", () => {
-    it("should return true for admin", async () => {
-      const adminAuth = await Authenticator.internalAdminForWorkspace(
-        workspace.sId
-      );
-
-      const suggestion = await SkillSuggestionFactory.create(
-        authenticator,
-        skill
-      );
-
-      expect(suggestion.canWrite(adminAuth)).toBe(true);
-    });
-
-    it("should return false for non-admin", async () => {
-      const otherUser = await UserFactory.basic();
-      await MembershipFactory.associate(workspace, otherUser, { role: "user" });
-      const otherAuth = await Authenticator.fromUserIdAndWorkspaceId(
-        otherUser.sId,
-        workspace.sId
-      );
-
-      const suggestion = await SkillSuggestionFactory.create(
-        authenticator,
-        skill
-      );
-
-      expect(suggestion.canWrite(otherAuth)).toBe(false);
-    });
   });
 
   describe("baseFetch / fetchById / fetchByIds", () => {
@@ -94,6 +67,132 @@ describe("SkillSuggestionResource", () => {
       expect(fetched).toBeDefined();
       expect(fetched?.sId).toBe(suggestion.sId);
       expect(fetched?.kind).toBe("edit");
+    });
+
+    it("should create and fetch a user_facing_description suggestion by id", async () => {
+      const suggestion = await SkillSuggestionFactory.create(
+        authenticator,
+        skill,
+        {
+          kind: "user_facing_description",
+          suggestion: { userFacingDescription: "Paste notes, get a summary." },
+          source: "conversational",
+        }
+      );
+
+      const fetched = await SkillSuggestionResource.fetchById(
+        authenticator,
+        suggestion.sId
+      );
+      expect(fetched?.kind).toBe("user_facing_description");
+      expect(fetched?.toJSON()).toMatchObject({
+        kind: "user_facing_description",
+        suggestion: { userFacingDescription: "Paste notes, get a summary." },
+      });
+    });
+
+    it("should create and fetch a create suggestion on a suggested skill", async () => {
+      const draft = await SkillFactory.create(authenticator, {
+        name: "Drafted Skill",
+        status: "suggested",
+      });
+      await authenticator.refresh();
+
+      const suggestion =
+        await SkillSuggestionFactory.createSkillCreationSuggestion(
+          authenticator,
+          draft,
+          { title: "Create Drafted Skill" }
+        );
+
+      const fetched = await SkillSuggestionResource.fetchById(
+        authenticator,
+        suggestion.sId
+      );
+      expect(fetched?.kind).toBe("create");
+      expect(fetched?.skillConfigurationSId).toBe(draft.sId);
+      expect(fetched?.toJSON()).toMatchObject({
+        kind: "create",
+        source: "conversational",
+        suggestion: { name: "Drafted Skill" },
+      });
+    });
+
+    it("should create and fetch a name suggestion by id", async () => {
+      const suggestion = await SkillSuggestionFactory.create(
+        authenticator,
+        skill,
+        {
+          kind: "name",
+          suggestion: { name: "Renamed Skill" },
+          source: "conversational",
+        }
+      );
+
+      const fetched = await SkillSuggestionResource.fetchById(
+        authenticator,
+        suggestion.sId
+      );
+      expect(fetched?.kind).toBe("name");
+      expect(fetched?.toJSON()).toMatchObject({
+        kind: "name",
+        suggestion: { name: "Renamed Skill" },
+      });
+    });
+
+    it("should create and fetch a delete suggestion by id", async () => {
+      const suggestion = await SkillSuggestionFactory.create(
+        authenticator,
+        skill,
+        {
+          kind: "delete",
+          suggestion: {},
+          analysis: "Unused for months",
+          source: "conversational",
+        }
+      );
+
+      expect(suggestion.kind).toBe("delete");
+      expect(suggestion.suggestion).toEqual({});
+
+      const fetched = await SkillSuggestionResource.fetchById(
+        authenticator,
+        suggestion.sId
+      );
+      expect(fetched?.kind).toBe("delete");
+      expect(fetched?.toJSON()).toMatchObject({
+        kind: "delete",
+        suggestion: {},
+      });
+    });
+
+    it("should create and fetch an availability suggestion by id", async () => {
+      // Suggesting an availability change requires the `publish` capability.
+      await grantWorkspacePermission(workspace, testUser, {
+        grantType: "publish",
+        resourceType: "skill",
+      });
+      await authenticator.refresh();
+
+      const suggestion = await SkillSuggestionFactory.create(
+        authenticator,
+        skill,
+        {
+          kind: "availability",
+          suggestion: { availability: "workspace_users" },
+          source: "conversational",
+        }
+      );
+
+      const fetched = await SkillSuggestionResource.fetchById(
+        authenticator,
+        suggestion.sId
+      );
+      expect(fetched?.kind).toBe("availability");
+      expect(fetched?.toJSON()).toMatchObject({
+        kind: "availability",
+        suggestion: { availability: "workspace_users" },
+      });
     });
 
     it("should fetch multiple suggestions by ids", async () => {
@@ -162,14 +261,14 @@ describe("SkillSuggestionResource", () => {
       expect(pendingSuggestions[0].state).toBe("pending");
     });
 
-    it("should filter by kind", async () => {
+    it("should filter by kinds", async () => {
       await SkillSuggestionFactory.create(authenticator, skill);
 
       const editSuggestions =
         await SkillSuggestionResource.listBySkillConfigurationId(
           authenticator,
           skill.sId,
-          { kind: "edit" }
+          { kinds: ["edit"] }
         );
 
       expect(editSuggestions).toHaveLength(1);
@@ -841,7 +940,7 @@ describe("SkillSuggestionResource", () => {
       // of conversation2.
       const otherUser = await UserFactory.basic();
       await MembershipFactory.associate(workspace, otherUser, {
-        role: "builder",
+        role: "user",
       });
       const otherAuth = await Authenticator.fromUserIdAndWorkspaceId(
         otherUser.sId,
@@ -879,7 +978,7 @@ describe("SkillSuggestionResource", () => {
       // Create a second user's conversation.
       const otherUser = await UserFactory.basic();
       await MembershipFactory.associate(workspace, otherUser, {
-        role: "builder",
+        role: "user",
       });
       const otherAuth = await Authenticator.fromUserIdAndWorkspaceId(
         otherUser.sId,

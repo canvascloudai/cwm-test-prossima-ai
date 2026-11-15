@@ -1,4 +1,5 @@
-// biome-ignore-all lint/plugin/noNextImports: Next.js-specific file
+import { Rocket02 } from "@uday-tt/sparkle";
+import UTMButton from "@marketing/components/UTMButton";
 import {
   Carousel,
   CarouselContent,
@@ -14,9 +15,7 @@ import {
   H5,
   P,
 } from "@marketing/components/home/ContentComponents";
-import UTMButton from "@marketing/components/UTMButton";
 import { classNames } from "@marketing/lib/utils";
-import { Rocket02 } from "@uday-tt/sparkle";
 import Image from "next/image";
 import type { ReactNode } from "react";
 import React, { useEffect, useState } from "react";
@@ -58,7 +57,6 @@ export const ImgBlock: React.FC<ImgBlockProps> = ({
       )}
     >
       <div className="flex aspect-video w-full items-center justify-center bg-primary-800 p-4">
-        {/* eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing */}
         <div className="max-w-lg">{children ? children : null}</div>
       </div>
       <div className="flex flex-col gap-3 px-6 pb-6 pt-4">

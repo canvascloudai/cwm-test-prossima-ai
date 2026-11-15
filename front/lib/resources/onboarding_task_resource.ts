@@ -18,9 +18,9 @@ import type {
   Transaction,
 } from "sequelize";
 
-export type OnboardingTaskStatus = "to_do" | "achieved" | "skipped";
+type OnboardingTaskStatus = "to_do" | "achieved" | "skipped";
 
-export type OnboardingTaskType = {
+type OnboardingTaskType = {
   sId: string;
   context: string;
   kind: OnboardingTaskKind;
@@ -32,10 +32,8 @@ export type OnboardingTaskType = {
 
 // Attributes are marked as read-only to reflect the stateless nature of our Resource.
 // This design will be moved up to BaseResource once we transition away from Sequelize.
-// eslint-disable-next-line @typescript-eslint/no-unsafe-declaration-merging
 export interface OnboardingTaskResource
   extends ReadonlyAttributesType<OnboardingTaskModel> {}
-// eslint-disable-next-line @typescript-eslint/no-unsafe-declaration-merging
 export class OnboardingTaskResource extends BaseResource<OnboardingTaskModel> {
   static model: ModelStaticWorkspaceAware<OnboardingTaskModel> =
     OnboardingTaskModel;

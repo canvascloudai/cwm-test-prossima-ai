@@ -1,8 +1,10 @@
 import { UdayFileSystem } from "@app/lib/api/file_system";
-import { resolveCanonicalScopedPath } from "@app/lib/api/files/mount_path";
 import type { Authenticator } from "@app/lib/auth";
+import { UdayError } from "@app/lib/error";
 import type { SpaceResource } from "@app/lib/resources/space_resource";
-import { Err, Ok, type Result } from "@app/types/shared/result";
+import { resolveCanonicalScopedPath } from "@app/types/mount_path";
+import type { Result } from "@app/types/shared/result";
+import { Err, Ok } from "@app/types/shared/result";
 
 /**
  * Validate a pinned frame path for a project space and return the canonical scoped path.
@@ -14,7 +16,12 @@ export async function validatePinnedFramePath(
   auth: Authenticator,
   space: SpaceResource,
   pinnedFramePath: string | null
-): Promise<Result<string | null, Error>> {
+): Promise<
+  Result<
+    string | null,
+    UdayError<"invalid_request_error" | "internal_error" | "file_not_found">
+  >
+> {
   if (pinnedFramePath === null) {
     return new Ok(null);
   }
@@ -24,18 +31,24 @@ export async function validatePinnedFramePath(
     spaceId: space.sId,
   });
   if (!normalizedPath) {
-    return new Err(new Error("Invalid pinned frame path."));
+    return new Err(
+      new UdayError("invalid_request_error", "Invalid pinned frame path.")
+    );
   }
 
   const fsResult = await UdayFileSystem.forPod(auth, space);
   if (fsResult.isErr()) {
-    return new Err(new Error("Failed to initialize file system."));
+    return new Err(
+      new UdayError("internal_error", "Failed to initialize file system.")
+    );
   }
   const fs = fsResult.value;
 
   const statResult = await fs.stat(normalizedPath);
   if (statResult.isErr() || !statResult.value) {
-    return new Err(new Error("Pinned frame file not found."));
+    return new Err(
+      new UdayError("file_not_found", "Pinned frame file not found.")
+    );
   }
 
   return new Ok(normalizedPath);

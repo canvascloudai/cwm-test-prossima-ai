@@ -1,18 +1,12 @@
-import { CreateDropdown } from "@app/components/assistant/CreateDropdown";
+import { CreateAgentDropdown } from "@app/components/assistant/CreateAgentDropdown";
 import { ManageDropdownMenu } from "@app/components/assistant/ManageDropdownMenu";
 import { useWelcomeTourGuide } from "@app/components/assistant/WelcomeTourGuideProvider";
 import { useAppRouter } from "@app/lib/platform";
-import { SKILL_ICON } from "@app/lib/skill";
 import { useWorkspacePermissions } from "@app/lib/swr/permissions";
-import { TRACKING_AREAS, withTracking } from "@app/lib/tracking";
-import {
-  getAgentBuilderRoute,
-  getSkillBuilderRoute,
-  setQueryParam,
-} from "@app/lib/utils/router";
+import { setQueryParam } from "@app/lib/utils/router";
+import { useLingui } from "@lingui/react/macro";
 import {
   Button,
-  ContactsRobot,
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
@@ -25,13 +19,13 @@ import {
   TabsTrigger,
 } from "@uday-tt/sparkle";
 import { useMemo } from "react";
+import type { WebAgentBrowserProps } from "./shared";
 import {
   AGENTS_TABS,
   AgentBrowserSearchDropdown,
   AgentGrid,
   AllTabContent,
   useTagClick,
-  type WebAgentBrowserProps,
 } from "./shared";
 
 export function WebAgentBrowser({
@@ -53,27 +47,23 @@ export function WebAgentBrowser({
   sortType,
   setSortType,
 }: WebAgentBrowserProps) {
+  const { t } = useLingui();
   const router = useAppRouter();
   const { createAgentButtonRef } = useWelcomeTourGuide();
   const { hasPermission } = useWorkspacePermissions();
 
-  const canCreateAgent = hasPermission("create", "agent");
-  const canPublishAgent = hasPermission("publish", "agent");
-  // Users who can publish agents can reach the manage agents page to discover
-  // existing agents and edit the ones they can, even without create permission.
-  const canManageAgents = canCreateAgent || canPublishAgent;
-  const canCreateSkill = hasPermission("create", "skill");
+  const canCreate = hasPermission("create", "agent");
 
   const sortTypeLabel = useMemo(() => {
     switch (sortType) {
       case "popularity":
-        return "By popularity";
+        return t`By popularity`;
       case "alphabetical":
-        return "Alphabetical";
+        return t`Alphabetical`;
       case "updated":
-        return "Recently updated";
+        return t`Recently updated`;
     }
-  }, [sortType]);
+  }, [sortType, t]);
 
   const handleTagClick = useTagClick(
     setSelectedTab,
@@ -107,33 +97,12 @@ export function WebAgentBrowser({
 
         <div className="hidden sm:block">
           <div className="flex gap-2">
-            {canCreateAgent && (
+            {canCreate && (
               <div ref={createAgentButtonRef}>
-                <CreateDropdown owner={owner} dataGtmLocation="homepage" />
+                <CreateAgentDropdown owner={owner} dataGtmLocation="homepage" />
               </div>
             )}
-            {canManageAgents && canCreateSkill ? (
-              <ManageDropdownMenu owner={owner} />
-            ) : canManageAgents ? (
-              <Button
-                href={getAgentBuilderRoute(owner.sId, "manage")}
-                variant="primary"
-                icon={ContactsRobot}
-                label="Manage agents"
-                data-gtm-label="assistantManagementButton"
-                data-gtm-location="homepage"
-                size="sm"
-                onClick={withTracking(TRACKING_AREAS.BUILDER, "manage_agents")}
-              />
-            ) : canCreateSkill ? (
-              <Button
-                href={getSkillBuilderRoute(owner.sId, "manage")}
-                variant="primary"
-                icon={SKILL_ICON}
-                label="Manage skills"
-                size="sm"
-              />
-            ) : null}
+            <ManageDropdownMenu owner={owner} />
           </div>
         </div>
       </div>
@@ -148,7 +117,7 @@ export function WebAgentBrowser({
                   disabled={agentsByTab[tab.id].length === 0}
                   key={tab.id}
                   value={tab.id}
-                  label={tab.label}
+                  label={t(tab.label)}
                 />
               ))}
               <div className="ml-auto"></div>
@@ -163,15 +132,15 @@ export function WebAgentBrowser({
                 </DropdownMenuTrigger>
                 <DropdownMenuContent>
                   <DropdownMenuItem
-                    label="By popularity"
+                    label={t`By popularity`}
                     onClick={() => setSortType("popularity")}
                   />
                   <DropdownMenuItem
-                    label="Alphabetical"
+                    label={t`Alphabetical`}
                     onClick={() => setSortType("alphabetical")}
                   />
                   <DropdownMenuItem
-                    label="Recently updated"
+                    label={t`Recently updated`}
                     onClick={() => setSortType("updated")}
                   />
                 </DropdownMenuContent>
@@ -193,7 +162,7 @@ export function WebAgentBrowser({
           handleAgentClick={handleAgentClick}
           setDisplayedAssistantId={setDisplayedAssistantId}
           owner={owner}
-          showTagHeadings={true}
+          showTagHeadings={!noTagsDefined}
           trackAgentBrowserEvents
         />
       ) : (

@@ -1,11 +1,14 @@
 import { useAgentBuilderContext } from "@app/components/agent_builder/AgentBuilderContext";
-import type { AgentBuilderFormData } from "@app/components/agent_builder/AgentBuilderFormContext";
 import { AgentBuilderSectionContainer } from "@app/components/agent_builder/AgentBuilderSectionContainer";
+import { AgentBuilderSimilarAgentsSection } from "@app/components/agent_builder/AgentBuilderSimilarAgentsSection";
+import type { AgentBuilderFormData } from "@app/components/agent_builder/agentBuilderFormSchema";
 import { AdvancedSettings } from "@app/components/agent_builder/instructions/AdvancedSettings";
 import { AgentBuilderInstructionsEditor } from "@app/components/agent_builder/instructions/AgentBuilderInstructionsEditor";
 import { AgentInstructionsHistory } from "@app/components/agent_builder/instructions/AgentInstructionsHistory";
+import { formatDate, formatTime } from "@app/lib/i18n/format";
 import { useAgentConfigurationHistory } from "@app/lib/swr/assistants";
 import type { LightAgentConfigurationType } from "@app/types/assistant/agent";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Button,
   Label,
@@ -13,10 +16,33 @@ import {
   Separator,
   XClose,
 } from "@uday-tt/sparkle";
-import { format } from "date-fns/format";
-// biome-ignore lint/correctness/noUnusedImports: ignored using `--suppress`
-import React, { useState } from "react";
+import { useState } from "react";
 import { useFormContext } from "react-hook-form";
+
+const DEFAULT_INSTRUCTIONS_HISTORY_LIMIT = 50;
+const INSTRUCTIONS_HISTORY_LIMIT_STORAGE_KEY =
+  "uday_instructions_history_limit";
+
+function readInstructionsHistoryLimit(): number {
+  if (typeof window === "undefined") {
+    return DEFAULT_INSTRUCTIONS_HISTORY_LIMIT;
+  }
+  try {
+    const raw = localStorage.getItem(INSTRUCTIONS_HISTORY_LIMIT_STORAGE_KEY);
+    const parsed = Number.parseInt(raw ?? "", 10);
+
+    return parsed > 0 ? parsed : DEFAULT_INSTRUCTIONS_HISTORY_LIMIT;
+  } catch {
+    // localStorage unavailable.
+    return DEFAULT_INSTRUCTIONS_HISTORY_LIMIT;
+  }
+}
+
+// Escape hatch for users who want a higher limit They can run e.g.
+// localStorage.setItem("uday_instructions_history_limit", "100")
+// And to go back to default:
+// localStorage.removeItem("uday_instructions_history_limit")
+const INSTRUCTIONS_HISTORY_LIMIT = readInstructionsHistoryLimit();
 
 interface AgentBuilderInstructionsBlockProps {
   agentConfigurationId: string | null;
@@ -25,6 +51,7 @@ interface AgentBuilderInstructionsBlockProps {
 export function AgentBuilderInstructionsBlock({
   agentConfigurationId,
 }: AgentBuilderInstructionsBlockProps) {
+  const { t } = useLingui();
   const { owner } = useAgentBuilderContext();
   const { setValue } = useFormContext<AgentBuilderFormData>();
   const [compareVersion, setCompareVersion] =
@@ -35,7 +62,7 @@ export function AgentBuilderInstructionsBlock({
     workspaceId: owner.sId,
     agentConfigurationId,
     disabled: !agentConfigurationId,
-    limit: 30,
+    limit: INSTRUCTIONS_HISTORY_LIMIT,
   });
 
   const restoreVersion = () => {
@@ -51,19 +78,38 @@ export function AgentBuilderInstructionsBlock({
 
   const headerActions = <>{!isInstructionDiffMode && <AdvancedSettings />}</>;
 
+  const compareVersionCreatedAt = compareVersion?.versionCreatedAt
+    ? new Date(compareVersion.versionCreatedAt)
+    : null;
+  const compareVersionDate = compareVersionCreatedAt
+    ? formatDate(compareVersionCreatedAt, {
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+      })
+    : null;
+  const compareVersionTime = compareVersionCreatedAt
+    ? formatTime(compareVersionCreatedAt, {
+        hour: "numeric",
+        minute: "2-digit",
+      })
+    : null;
+
   return (
     <AgentBuilderSectionContainer
-      title="Instructions"
-      description="Command or guideline you provide to your agent to direct its responses."
+      title={t`Instructions`}
+      description={t`Command or guideline you provide to your agent to direct its responses.`}
       headerActions={headerActions}
     >
       {isInstructionDiffMode && compareVersion && (
         <>
           <Separator />
-          {compareVersion?.versionCreatedAt && (
+          {compareVersionDate && (
             <Label>
-              Comparing current version with{" "}
-              {format(compareVersion.versionCreatedAt, "Pp")}
+              <Trans>
+                Comparing current version with {compareVersionDate} at{" "}
+                {compareVersionTime}
+              </Trans>
             </Label>
           )}
           <div className="flex gap-2">
@@ -75,14 +121,14 @@ export function AgentBuilderInstructionsBlock({
                 setIsInstructionDiffMode(false);
                 setCompareVersion(null);
               }}
-              label="Leave comparison mode"
+              label={t`Leave comparison mode`}
             />
             <Button
               variant="warning"
               size="sm"
               icon={RefreshCw02}
               onClick={restoreVersion}
-              label="Restore this version"
+              label={t`Restore this version`}
             />
           </div>
         </>
@@ -105,6 +151,9 @@ export function AgentBuilderInstructionsBlock({
           </AgentBuilderInstructionsEditor.ToolbarSlot>
         )}
       </AgentBuilderInstructionsEditor>
+      <AgentBuilderSimilarAgentsSection
+        agentConfigurationId={agentConfigurationId}
+      />
     </AgentBuilderSectionContainer>
   );
 }

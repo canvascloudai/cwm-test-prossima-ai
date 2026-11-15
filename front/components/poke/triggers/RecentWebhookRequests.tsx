@@ -1,9 +1,9 @@
 import { WebhookRequestStatusBadge } from "@app/components/agent_builder/triggers/WebhookRequestStatusBadge";
+import { formatCalendarDateTime } from "@app/lib/client/calendar_date";
+import { defaultLocaleI18n } from "@app/lib/i18n/i18n";
 import { usePokeWebhookRequests } from "@app/poke/swr/triggers";
-import {
-  WEBHOOK_REQUEST_TRIGGER_STATUSES,
-  type WebhookRequestTriggerStatus,
-} from "@app/types/assistant/triggers";
+import type { WebhookRequestTriggerStatus } from "@app/types/assistant/triggers";
+import { WEBHOOK_REQUEST_TRIGGER_STATUSES } from "@app/types/assistant/triggers";
 import type { LightWorkspaceType } from "@app/types/user";
 import {
   Button,
@@ -17,9 +17,7 @@ import {
   Separator,
   Spinner,
 } from "@uday-tt/sparkle";
-import moment from "moment";
-// biome-ignore lint/correctness/noUnusedImports: ignored using `--suppress`
-import React, { useState } from "react";
+import { useState } from "react";
 
 const PAGE_SIZE = 15;
 
@@ -33,6 +31,7 @@ const STATUS_FILTER_LABELS: Record<WebhookRequestTriggerStatus, string> = {
   workflow_start_failed: "Failed",
   not_matched: "Not Matched",
   rate_limited: "Rate Limited",
+  credits_exhausted: "Out Of Credits",
 };
 
 export function PokeRecentWebhookRequests({
@@ -43,8 +42,8 @@ export function PokeRecentWebhookRequests({
   const [isOpen, setIsOpen] = useState(defaultOpen);
 
   return (
-    <div className="border-material-200 my-4 flex min-h-24 flex-col rounded-lg border bg-muted-background">
-      <div className="flex justify-between gap-3 rounded-t-lg bg-primary-300 p-4">
+    <div className="my-4 flex min-h-24 flex-col rounded-lg border bg-background">
+      <div className="flex justify-between gap-3 rounded-t-lg border-b border-separator bg-background p-4">
         <h2 className="text-md font-bold">Webhook Request History</h2>
       </div>
       <div className="flex flex-grow flex-col justify-center p-4">
@@ -109,8 +108,10 @@ function PokeRecentWebhookRequestsContent({
     );
   }
 
-  const wasRateLimited = webhookRequests.some(
-    (request) => request.status === "rate_limited"
+  const lastBlocked = webhookRequests.find(
+    (request) =>
+      request.status === "rate_limited" ||
+      request.status === "credits_exhausted"
   );
 
   return (
@@ -148,9 +149,10 @@ function PokeRecentWebhookRequestsContent({
         </p>
       ) : (
         <>
-          {wasRateLimited && !statusFilter && (
+          {lastBlocked && !statusFilter && (
             <div className="text-sm text-muted-foreground">
-              Some requests were rate limited.
+              {lastBlocked.errorMessage ??
+                `Some requests were blocked (${STATUS_FILTER_LABELS[lastBlocked.status]}).`}
             </div>
           )}
           <div className="flex flex-col px-4">
@@ -159,16 +161,20 @@ function PokeRecentWebhookRequestsContent({
                 <Collapsible defaultOpen={false}>
                   <CollapsibleTrigger>
                     <div className="my-2 flex w-full items-center justify-between gap-4">
-                      {moment(new Date(request.timestamp)).calendar(undefined, {
-                        sameDay: "[Today at] LTS",
-                        lastDay: "[Yesterday at] LTS",
-                        lastWeek: "[Last] dddd [at] LTS",
-                      })}
+                      {formatCalendarDateTime(
+                        new Date(request.timestamp),
+                        defaultLocaleI18n.t
+                      )}
                       <WebhookRequestStatusBadge status={request.status} />
                     </div>
                   </CollapsibleTrigger>
                   <CollapsibleContent>
-                    {request.payload ? (
+                    {request.errorMessage && (
+                      <p className="pb-2 text-sm text-muted-foreground">
+                        {request.errorMessage}
+                      </p>
+                    )}
+                    {request.payload && (
                       <div className="rounded">
                         <pre className="max-h-64 overflow-auto text-xs">
                           <Markdown
@@ -177,7 +183,8 @@ function PokeRecentWebhookRequestsContent({
                           />
                         </pre>
                       </div>
-                    ) : (
+                    )}
+                    {!request.payload && !request.errorMessage && (
                       <p className="text-sm text-muted-foreground">
                         No payload available.
                       </p>

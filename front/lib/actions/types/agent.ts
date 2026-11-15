@@ -79,7 +79,6 @@ export function udayAppRunInputsToInputSchema(
 export function inputSchemaToUdayAppRunInputs(
   inputSchema: JSONSchema
 ): UdayAppRunInputType[] {
-  // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
   return Object.entries(inputSchema.properties || {}).map(
     ([name, property]) => {
       let type: UdayAppRunInputType["type"] = "string";

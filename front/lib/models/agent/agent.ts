@@ -1,3 +1,4 @@
+import { CREDIT_SPEND_CHECKPOINT_THRESHOLD_AWU_CREDITS } from "@app/lib/constants/credits";
 import type { AgentMCPServerConfigurationModel } from "@app/lib/models/agent/actions/mcp";
 import { frontSequelize } from "@app/lib/resources/storage";
 import {
@@ -13,12 +14,103 @@ import type {
   AgentStatus,
   GlobalAgentStatus,
 } from "@app/types/assistant/agent";
+import { normalizeLegacyReasoningEffort } from "@app/types/assistant/models/reasoning";
 import type {
   ModelIdType,
   ModelProviderIdType,
   ReasoningEffort,
 } from "@app/types/assistant/models/types";
 import type { CreationOptional, ForeignKey, NonAttribute } from "sequelize";
+
+/**
+ * @cc [owner:sfriquet,label:backend] agent-current-version-pointer
+ * `currentVersion` MUST equal the highest `version` among the agent's rows in
+ * `agent_configurations`, and an agent MUST NOT exist without such a row. A transaction that
+ * inserts a configuration row MUST leave `currentVersion` satisfying this before it commits
+ * (`AgentResource.setCurrentConfiguration`); a transaction that deletes configuration rows MUST
+ * either leave the highest remaining row matched by `currentVersion` or remove the identity row
+ * entirely (`AgentResource.delete`). The current configuration is the row matching
+ * `(agentId, version) = (agents.id, agents.currentVersion)`, served by that unique index.
+ */
+export class AgentModel extends WorkspaceAwareModel<AgentModel> {
+  declare createdAt: CreationOptional<Date>;
+  declare updatedAt: CreationOptional<Date>;
+
+  declare sId: string;
+
+  // Every agent starts at version 0, which is also the column default.
+  declare currentVersion: CreationOptional<number>;
+
+  declare name: string | null;
+  declare status: AgentStatus | null;
+  declare scope: Exclude<AgentConfigurationScope, "global"> | null;
+  declare reinforcement: AgentReinforcementMode | null;
+  declare lastReinforcementAnalysisAt: Date | null;
+  declare templateId: ForeignKey<TemplateModel["id"]> | null;
+}
+
+AgentModel.init(
+  {
+    createdAt: {
+      type: DataTypes.DATE,
+      allowNull: false,
+      defaultValue: DataTypes.NOW,
+    },
+    updatedAt: {
+      type: DataTypes.DATE,
+      allowNull: false,
+      defaultValue: DataTypes.NOW,
+    },
+    sId: {
+      type: DataTypes.STRING,
+      allowNull: false,
+    },
+    currentVersion: {
+      type: DataTypes.INTEGER,
+      allowNull: false,
+      defaultValue: 0,
+    },
+    name: {
+      type: DANGEROUSLY_UNBOUNDED_TEXT,
+      allowNull: false,
+    },
+    status: {
+      type: DataTypes.STRING,
+      allowNull: false,
+    },
+    scope: {
+      type: DataTypes.STRING,
+      allowNull: false,
+    },
+    reinforcement: {
+      type: DataTypes.STRING,
+      allowNull: false,
+    },
+    lastReinforcementAnalysisAt: {
+      type: DataTypes.DATE,
+      allowNull: true,
+    },
+  },
+  {
+    modelName: "agent",
+    sequelize: frontSequelize,
+    indexes: [
+      { fields: ["sId"], unique: true },
+      { fields: ["workspaceId"], concurrently: true },
+      { fields: ["workspaceId", "status", "scope"], concurrently: true },
+      { fields: ["templateId"], concurrently: true },
+      {
+        name: "agent_unique_active_name",
+        fields: ["workspaceId", "name"],
+        unique: true,
+        where: {
+          status: "active",
+        },
+        concurrently: true,
+      },
+    ],
+  }
+);
 
 /**
  * Agent configuration
@@ -29,6 +121,7 @@ export class AgentConfigurationModel extends WorkspaceAwareModel<AgentConfigurat
 
   declare sId: string;
   declare version: number;
+  declare agentId: ForeignKey<AgentModel["id"]>;
 
   declare status: AgentStatus;
   declare scope: Exclude<AgentConfigurationScope, "global">;
@@ -56,6 +149,12 @@ export class AgentConfigurationModel extends WorkspaceAwareModel<AgentConfigurat
   declare reinforcement: AgentReinforcementMode;
 
   declare lastReinforcementAnalysisAt: Date | null;
+
+  // NULL means the credit spend checkpoint is off for this agent, any value means it is on. Stored in
+  // AWU credits so a per-agent threshold can be added later.
+  declare creditSpendCheckpointThresholdAwuCredits: CreationOptional<
+    number | null
+  >;
 
   declare requestedSpaceIds: number[];
 
@@ -86,6 +185,10 @@ AgentConfigurationModel.init(
       type: DataTypes.INTEGER,
       allowNull: false,
       defaultValue: 0,
+    },
+    agentId: {
+      type: DataTypes.BIGINT,
+      allowNull: false,
     },
     status: {
       type: DataTypes.STRING,
@@ -129,6 +232,13 @@ AgentConfigurationModel.init(
     reasoningEffort: {
       type: DataTypes.STRING,
       allowNull: true,
+      // Rows written before "light" was renamed "low" still hold "light" until the reasoning
+      // effort data migration rewrites them.
+      get() {
+        return normalizeLegacyReasoningEffort(
+          this.getDataValue("reasoningEffort")
+        );
+      },
     },
     responseFormat: {
       type: DataTypes.JSONB,
@@ -142,9 +252,7 @@ AgentConfigurationModel.init(
               if (parsed && typeof parsed !== "object") {
                 throw new Error("Response format is invalid JSON");
               }
-              // eslint-disable-next-line @typescript-eslint/no-unused-vars
-              // biome-ignore lint/correctness/noUnusedVariables: ignored using `--suppress`
-            } catch (e) {
+            } catch {
               throw new Error("Response format is invalid JSON");
             }
           }
@@ -173,6 +281,11 @@ AgentConfigurationModel.init(
       type: DataTypes.DATE,
       allowNull: true,
       defaultValue: null,
+    },
+    creditSpendCheckpointThresholdAwuCredits: {
+      type: DataTypes.INTEGER,
+      allowNull: true,
+      defaultValue: CREDIT_SPEND_CHECKPOINT_THRESHOLD_AWU_CREDITS,
     },
     requestedSpaceIds: {
       type: DataTypes.ARRAY(DataTypes.BIGINT),
@@ -203,6 +316,8 @@ AgentConfigurationModel.init(
       },
       { fields: ["sId"] },
       { fields: ["sId", "version"], unique: true },
+      { fields: ["agentId"], concurrently: true },
+      { fields: ["agentId", "version"], unique: true, concurrently: true },
       { fields: ["workspaceId", "authorId", "sId"] },
       {
         name: "agent_configuration_unique_active_name",
@@ -216,6 +331,15 @@ AgentConfigurationModel.init(
     ],
   }
 );
+
+AgentModel.hasMany(AgentConfigurationModel, {
+  foreignKey: { name: "agentId", allowNull: false },
+  onDelete: "RESTRICT",
+});
+AgentConfigurationModel.belongsTo(AgentModel, {
+  foreignKey: { name: "agentId", allowNull: false },
+  onDelete: "RESTRICT",
+});
 
 // Agent config <> Author
 UserModel.hasMany(AgentConfigurationModel, {
@@ -274,6 +398,14 @@ TemplateModel.hasOne(AgentConfigurationModel, {
 });
 
 AgentConfigurationModel.belongsTo(TemplateModel, {
+  foreignKey: { name: "templateId", allowNull: true },
+});
+
+TemplateModel.hasMany(AgentModel, {
+  foreignKey: { name: "templateId", allowNull: true },
+  onDelete: "SET NULL",
+});
+AgentModel.belongsTo(TemplateModel, {
   foreignKey: { name: "templateId", allowNull: true },
 });
 

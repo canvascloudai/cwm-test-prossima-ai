@@ -6,19 +6,24 @@ import {
 } from "@app/lib/api/assistant/conversation/permissions";
 import { createSpaceAndGroup } from "@app/lib/api/spaces";
 import { Authenticator } from "@app/lib/auth";
+import { AgentResource } from "@app/lib/resources/agent_resource";
+import { toLightAgentConfigurations } from "@app/lib/resources/agent_resource_serialization";
 import { ConversationResource } from "@app/lib/resources/conversation_resource";
 import { SpaceResource } from "@app/lib/resources/space_resource";
+import { getResourceIdFromSId } from "@app/lib/resources/string_ids";
 import { AgentConfigurationFactory } from "@app/tests/utils/AgentConfigurationFactory";
 import { ConversationFactory } from "@app/tests/utils/ConversationFactory";
+import { GroupFactory } from "@app/tests/utils/GroupFactory";
 import { createResourceTest } from "@app/tests/utils/generic_resource_tests";
 import { MembershipFactory } from "@app/tests/utils/MembershipFactory";
 import { SpaceFactory } from "@app/tests/utils/SpaceFactory";
 import { UserFactory } from "@app/tests/utils/UserFactory";
-import type { LightAgentConfigurationType } from "@app/types/assistant/agent";
 import type { ConversationWithoutContentType } from "@app/types/assistant/conversation";
 import { Ok } from "@app/types/shared/result";
+import { removeNulls } from "@app/types/shared/utils/general";
 import type { WorkspaceType } from "@app/types/user";
 import { faker } from "@faker-js/faker";
+import assert from "assert";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 describe("canAgentBeUsedInProjectConversation", () => {
@@ -26,10 +31,20 @@ describe("canAgentBeUsedInProjectConversation", () => {
   let auth: Authenticator;
   let globalSpace: SpaceResource;
 
-  function lightConfiguration(
+  async function agentRequestingSpaces(
     requestedSpaceIds: string[]
-  ): LightAgentConfigurationType {
-    return { requestedSpaceIds } as LightAgentConfigurationType;
+  ): Promise<AgentResource> {
+    const agent = await AgentConfigurationFactory.createTestAgent(auth, {
+      name: `Agent ${faker.string.alphanumeric(8)}`,
+      requestedSpaceIds: removeNulls(
+        requestedSpaceIds.map(getResourceIdFromSId)
+      ),
+    });
+    const [resource] = await AgentResource.fetchByIds(auth, [agent.sId], {
+      dangerouslySkipFetchCheck: true,
+    });
+    assert(resource, `Unexpected: agent ${agent.sId} not found`);
+    return resource;
   }
 
   beforeEach(async () => {
@@ -46,15 +61,10 @@ describe("canAgentBeUsedInProjectConversation", () => {
       ReturnType<Authenticator["getNonNullableUser"]>["toJSON"]
     >
   ) {
-    const regularGroupReference = space.groups.find((group) =>
-      group.isRegularAuto()
-    );
-    if (!regularGroupReference) {
-      throw new Error("Expected a regular group on the space");
-    }
-    const [regularGroup] = await space.fetchGroupResources(internalAdminAuth, {
-      groupReferences: [regularGroupReference],
-    });
+    // Use the member group specifically — `fetchRegularAutoGroups()[0]` is
+    // unordered and can return the editor group, where the project creator is
+    // already a member.
+    const regularGroup = await space.fetchManualMemberGroup(internalAdminAuth);
     const addRes = await regularGroup.dangerouslyAddMember(internalAdminAuth, {
       user: userJson,
     });
@@ -64,9 +74,9 @@ describe("canAgentBeUsedInProjectConversation", () => {
   }
 
   async function fetchConversationWithoutContent(
-    conversationSId: string
+    conversationId: string
   ): Promise<ConversationWithoutContentType> {
-    const result = await getConversation(auth, conversationSId);
+    const result = await getConversation(auth, conversationId);
     if (result.isErr()) {
       throw new Error("Failed to fetch conversation");
     }
@@ -76,47 +86,12 @@ describe("canAgentBeUsedInProjectConversation", () => {
   it("throws when the conversation is not a project conversation", async () => {
     await expect(
       canAgentBeUsedInProjectConversation(auth, {
-        configuration: lightConfiguration([]),
+        agent: await agentRequestingSpaces([]),
         conversation: {
           spaceId: null,
         } as ConversationWithoutContentType,
       })
     ).rejects.toThrow("Unexpected: conversation is not a project conversation");
-  });
-
-  it("allows the agent on a branch conversation without evaluating space requirements", async () => {
-    const internalAdminAuth = await Authenticator.internalAdminForWorkspace(
-      workspace.sId
-    );
-    const user = auth.getNonNullableUser();
-    const projectSpace = await SpaceFactory.project(workspace, user.id);
-    await addUserToSpaceRegularGroup(
-      internalAdminAuth,
-      projectSpace,
-      user.toJSON()
-    );
-    await auth.refresh();
-
-    const conversation = await ConversationFactory.create(auth, {
-      agentConfigurationId: "test-agent",
-      messagesCreatedAt: [],
-      spaceId: projectSpace.id,
-    });
-    const conversationJson = await fetchConversationWithoutContent(
-      conversation.sId
-    );
-
-    const otherRestrictedSpace = await SpaceFactory.project(workspace);
-
-    await expect(
-      canAgentBeUsedInProjectConversation(auth, {
-        configuration: lightConfiguration([
-          projectSpace.sId,
-          otherRestrictedSpace.sId,
-        ]),
-        conversation: { ...conversationJson, branchId: "br_test_branch" },
-      })
-    ).resolves.toBe(true);
   });
 
   it("allows the agent when requestedSpaceIds is empty", async () => {
@@ -143,7 +118,7 @@ describe("canAgentBeUsedInProjectConversation", () => {
 
     await expect(
       canAgentBeUsedInProjectConversation(auth, {
-        configuration: lightConfiguration([]),
+        agent: await agentRequestingSpaces([]),
         conversation: conversationJson,
       })
     ).resolves.toBe(true);
@@ -173,7 +148,10 @@ describe("canAgentBeUsedInProjectConversation", () => {
 
     await expect(
       canAgentBeUsedInProjectConversation(auth, {
-        configuration: lightConfiguration([projectSpace.sId, projectSpace.sId]),
+        agent: await agentRequestingSpaces([
+          projectSpace.sId,
+          projectSpace.sId,
+        ]),
         conversation: conversationJson,
       })
     ).resolves.toBe(true);
@@ -203,7 +181,7 @@ describe("canAgentBeUsedInProjectConversation", () => {
 
     await expect(
       canAgentBeUsedInProjectConversation(auth, {
-        configuration: lightConfiguration([projectSpace.sId, globalSpace.sId]),
+        agent: await agentRequestingSpaces([projectSpace.sId, globalSpace.sId]),
         conversation: conversationJson,
       })
     ).resolves.toBe(true);
@@ -237,7 +215,7 @@ describe("canAgentBeUsedInProjectConversation", () => {
 
     await expect(
       canAgentBeUsedInProjectConversation(auth, {
-        configuration: lightConfiguration([
+        agent: await agentRequestingSpaces([
           globalSpace.sId,
           otherRestrictedSpace.sId,
         ]),
@@ -261,8 +239,6 @@ describe("canAgentBeUsedInProjectConversation", () => {
         name: `open solo ${faker.string.alphanumeric(10)}`,
         isRestricted: false,
         spaceKind: "project",
-        managementMode: "manual",
-        memberIds: [],
       });
       if (openProjectRes.isErr()) {
         throw new Error(openProjectRes.error.message);
@@ -277,7 +253,7 @@ describe("canAgentBeUsedInProjectConversation", () => {
       }
 
       expect(openProjectHydrated.isProject()).toBe(true);
-      expect(openProjectHydrated.isOpen()).toBe(true);
+      expect(await openProjectHydrated.isRestricted(auth)).toBe(false);
 
       const manualMembers =
         await openProjectHydrated.fetchDistinctActiveManualGroupMembers(auth);
@@ -297,7 +273,7 @@ describe("canAgentBeUsedInProjectConversation", () => {
 
       await expect(
         canAgentBeUsedInProjectConversation(auth, {
-          configuration: lightConfiguration([
+          agent: await agentRequestingSpaces([
             openProjectHydrated.sId,
             otherRestrictedSpace.sId,
           ]),
@@ -348,7 +324,7 @@ describe("canAgentBeUsedInProjectConversation", () => {
 
     await expect(
       canAgentBeUsedInProjectConversation(auth, {
-        configuration: lightConfiguration([
+        agent: await agentRequestingSpaces([
           loneMemberProject.sId,
           otherRestrictedSpace.sId,
         ]),
@@ -384,7 +360,7 @@ describe("canAgentBeUsedInProjectConversation", () => {
 
     await expect(
       canAgentBeUsedInProjectConversation(auth, {
-        configuration: lightConfiguration([
+        agent: await agentRequestingSpaces([
           projectSpace.sId,
           otherRestrictedSpace.sId,
         ]),
@@ -428,10 +404,54 @@ describe("canAgentBeUsedInProjectConversation", () => {
 
     await expect(
       canAgentBeUsedInProjectConversation(auth, {
-        configuration: lightConfiguration([
+        agent: await agentRequestingSpaces([
           projectSpace.sId,
           otherRestrictedSpaceA.sId,
           otherRestrictedSpaceB.sId,
+        ]),
+        conversation: conversationJson,
+      })
+    ).resolves.toBe(true);
+  });
+
+  it("allows the agent when a project member reaches the restricted space through a provisioned group", async () => {
+    const internalAdminAuth = await Authenticator.internalAdminForWorkspace(
+      workspace.sId
+    );
+    const user = auth.getNonNullableUser();
+    const userJson = user.toJSON();
+
+    const projectSpace = await SpaceFactory.project(workspace, user.id);
+    const restrictedSpace = await SpaceFactory.regular(workspace);
+
+    await addUserToSpaceRegularGroup(internalAdminAuth, projectSpace, userJson);
+
+    // The user's only link to the restricted space is a provisioned group. A space's manual
+    // member list and the groups attached to it are merged, so the group makes the user a member
+    // of the space.
+    const provisionedGroup = await GroupFactory.provisioned(
+      workspace,
+      faker.string.alphanumeric(8)
+    );
+    await GroupFactory.withMembers(internalAdminAuth, provisionedGroup, [user]);
+    await SpaceFactory.attachGroup(restrictedSpace, provisionedGroup);
+
+    await auth.refresh();
+
+    const conversation = await ConversationFactory.create(auth, {
+      agentConfigurationId: "test-agent",
+      messagesCreatedAt: [],
+      spaceId: projectSpace.id,
+    });
+    const conversationJson = await fetchConversationWithoutContent(
+      conversation.sId
+    );
+
+    await expect(
+      canAgentBeUsedInProjectConversation(auth, {
+        agent: await agentRequestingSpaces([
+          projectSpace.sId,
+          restrictedSpace.sId,
         ]),
         conversation: conversationJson,
       })
@@ -467,7 +487,7 @@ describe("canAgentBeUsedInProjectConversation", () => {
 
     await expect(
       canAgentBeUsedInProjectConversation(auth, {
-        configuration: lightConfiguration([
+        agent: await agentRequestingSpaces([
           projectSpace.sId,
           globalSpace.sId,
           otherRestrictedSpace.sId,
@@ -506,7 +526,7 @@ describe("canAgentBeUsedInProjectConversation", () => {
 
     await expect(
       canAgentBeUsedInProjectConversation(auth, {
-        configuration: lightConfiguration([
+        agent: await agentRequestingSpaces([
           projectSpace.sId,
           otherRestrictedSpace.sId,
         ]),
@@ -562,7 +582,7 @@ describe("canAgentBeUsedInProjectConversation", () => {
 
     await expect(
       canAgentBeUsedInProjectConversation(auth, {
-        configuration: lightConfiguration([
+        agent: await agentRequestingSpaces([
           projectSpace.sId,
           otherRestrictedSpaceA.sId,
           otherRestrictedSpaceB.sId,
@@ -614,7 +634,7 @@ describe("canAgentBeUsedInProjectConversation", () => {
 
     await expect(
       canAgentBeUsedInProjectConversation(auth, {
-        configuration: lightConfiguration([
+        agent: await agentRequestingSpaces([
           projectSpace.sId,
           otherRestrictedSpaceA.sId,
           otherRestrictedSpaceB.sId,
@@ -656,7 +676,7 @@ describe("canAgentBeUsedInProjectConversation", () => {
 
     await expect(
       canAgentBeUsedInProjectConversation(auth, {
-        configuration: lightConfiguration([
+        agent: await agentRequestingSpaces([
           projectSpace.sId,
           otherRestrictedSpaceA.sId,
           otherRestrictedSpaceB.sId,
@@ -697,7 +717,7 @@ describe("canAgentBeUsedInProjectConversation", () => {
 
     await expect(
       canAgentBeUsedInProjectConversation(auth, {
-        configuration: lightConfiguration([
+        agent: await agentRequestingSpaces([
           projectSpace.sId,
           otherRestrictedSpace.sId,
         ]),
@@ -729,26 +749,10 @@ describe("updateConversationRequirements", () => {
     const user = auth.getNonNullableUser();
     const userJson = user.toJSON();
 
-    const projectSpaceGroupReference = projectSpace.groups.find((group) =>
-      group.isRegularAuto()
-    );
-    const anotherProjectSpaceGroupReference = anotherProjectSpace.groups.find(
-      (group) => group.isRegularAuto()
-    );
-    const [projectSpaceGroup] = await projectSpace.fetchGroupResources(
-      internalAdminAuth,
-      {
-        groupReferences: projectSpaceGroupReference
-          ? [projectSpaceGroupReference]
-          : [],
-      }
-    );
+    const [projectSpaceGroup] =
+      await projectSpace.fetchRegularAutoGroups(internalAdminAuth);
     const [anotherProjectSpaceGroup] =
-      await anotherProjectSpace.fetchGroupResources(internalAdminAuth, {
-        groupReferences: anotherProjectSpaceGroupReference
-          ? [anotherProjectSpaceGroupReference]
-          : [],
-      });
+      await anotherProjectSpace.fetchRegularAutoGroups(internalAdminAuth);
 
     if (projectSpaceGroup) {
       const addRes = await projectSpaceGroup.dangerouslyAddMember(
@@ -937,13 +941,17 @@ describe("updateConversationRequirements", () => {
       );
 
       // Fetch agents with updated requirements
-      const { getAgentConfigurations } = await import(
-        "@app/lib/api/assistant/configuration/agent"
+      // `updateConversationRequirements` takes the agents' wire configurations.
+      const agents = await toLightAgentConfigurations(
+        auth,
+        removeNulls(
+          await Promise.all(
+            [agent1.sId, agent2.sId].map((agentId) =>
+              AgentConfigurationFactory.refetch(auth, agentId)
+            )
+          )
+        )
       );
-      const agents = await getAgentConfigurations(auth, {
-        agentIds: [agent1.sId, agent2.sId],
-        variant: "light",
-      });
 
       // Fetch conversation
       const fetchedConversationResult = await getConversation(
@@ -1066,13 +1074,17 @@ describe("updateConversationRequirements", () => {
       );
 
       // Fetch agents and conversation
-      const { getAgentConfigurations } = await import(
-        "@app/lib/api/assistant/configuration/agent"
+      // `updateConversationRequirements` takes the agents' wire configurations.
+      const agents = await toLightAgentConfigurations(
+        auth,
+        removeNulls(
+          await Promise.all(
+            [agent.sId].map((agentId) =>
+              AgentConfigurationFactory.refetch(auth, agentId)
+            )
+          )
+        )
       );
-      const agents = await getAgentConfigurations(auth, {
-        agentIds: [agent.sId],
-        variant: "light",
-      });
 
       const fetchedConversationResult = await getConversation(
         auth,
@@ -1140,13 +1152,17 @@ describe("updateConversationRequirements", () => {
       );
 
       // Fetch agent and conversation
-      const { getAgentConfigurations } = await import(
-        "@app/lib/api/assistant/configuration/agent"
+      // `updateConversationRequirements` takes the agents' wire configurations.
+      const agents = await toLightAgentConfigurations(
+        auth,
+        removeNulls(
+          await Promise.all(
+            [agent.sId].map((agentId) =>
+              AgentConfigurationFactory.refetch(auth, agentId)
+            )
+          )
+        )
       );
-      const agents = await getAgentConfigurations(auth, {
-        agentIds: [agent.sId],
-        variant: "light",
-      });
 
       const fetchedConversationResult = await getConversation(
         auth,
@@ -1193,13 +1209,17 @@ describe("updateConversationRequirements", () => {
       });
 
       // Fetch agent and conversation
-      const { getAgentConfigurations } = await import(
-        "@app/lib/api/assistant/configuration/agent"
+      // `updateConversationRequirements` takes the agents' wire configurations.
+      const agents = await toLightAgentConfigurations(
+        auth,
+        removeNulls(
+          await Promise.all(
+            [agent.sId].map((agentId) =>
+              AgentConfigurationFactory.refetch(auth, agentId)
+            )
+          )
+        )
       );
-      const agents = await getAgentConfigurations(auth, {
-        agentIds: [agent.sId],
-        variant: "light",
-      });
 
       const fetchedConversationResult = await getConversation(
         auth,
@@ -1307,13 +1327,17 @@ describe("updateConversationRequirements", () => {
       );
 
       // Fetch agent and conversation
-      const { getAgentConfigurations } = await import(
-        "@app/lib/api/assistant/configuration/agent"
+      // `updateConversationRequirements` takes the agents' wire configurations.
+      const agents = await toLightAgentConfigurations(
+        auth,
+        removeNulls(
+          await Promise.all(
+            [agent.sId].map((agentId) =>
+              AgentConfigurationFactory.refetch(auth, agentId)
+            )
+          )
+        )
       );
-      const agents = await getAgentConfigurations(auth, {
-        agentIds: [agent.sId],
-        variant: "light",
-      });
 
       const fetchedConversationResult = await getConversation(
         auth,
@@ -1375,15 +1399,10 @@ describe("rebuildConversationRequirements", () => {
     const userJson = auth.getNonNullableUser().toJSON();
 
     for (const space of [projectSpace, regularSpace, anotherRegularSpace]) {
-      const groupReference = space.groups.find((group) =>
-        group.isRegularAuto()
-      );
-      if (!groupReference) {
+      const [group] = await space.fetchRegularAutoGroups(internalAdminAuth);
+      if (!group) {
         continue;
       }
-      const [group] = await space.fetchGroupResources(internalAdminAuth, {
-        groupReferences: [groupReference],
-      });
       const addRes = await group.dangerouslyAddMember(internalAdminAuth, {
         user: userJson,
       });

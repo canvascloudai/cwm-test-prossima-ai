@@ -1,7 +1,5 @@
 import { AttachmentChip } from "@uday-tt/sparkle";
 import { PaperclipIcon } from "lucide-react";
-// biome-ignore lint/correctness/noUnusedImports: ignored using `--suppress`
-import React from "react";
 import { visit } from "unist-util-visit";
 
 export function PastedAttachmentBlock({ title }: { title: string }) {
@@ -22,7 +20,6 @@ export function pastedAttachmentDirective() {
         (node.name === "pasted_content" || node.name === "pasted_attachment") &&
         node.children[0]
       ) {
-        // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
         const data = node.data || (node.data = {});
         data.hName = "pasted_attachment";
         data.hProperties = {

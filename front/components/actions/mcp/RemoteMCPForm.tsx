@@ -2,8 +2,10 @@ import type { MCPServerFormValues } from "@app/components/actions/mcp/forms/mcpS
 import { MCPServerHeaders } from "@app/components/actions/mcp/MCPServerHeaders";
 import { MCPServerMetaFields } from "@app/components/actions/mcp/MCPServerMetaFields";
 import type { RemoteMCPServerType } from "@app/lib/api/mcp";
+import { formatDateTime } from "@app/lib/i18n/format";
 import { useSyncRemoteMCPServer } from "@app/lib/swr/mcp_servers";
 import type { LightWorkspaceType } from "@app/types/user";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   ActionIcons,
   AlertCircle,
@@ -20,6 +22,7 @@ import {
   PopoverContent,
   PopoverRoot,
   PopoverTrigger,
+  Separator,
 } from "@uday-tt/sparkle";
 import { useCallback, useState } from "react";
 import { useController, useFormContext, useWatch } from "react-hook-form";
@@ -30,6 +33,7 @@ interface RemoteMCPFormProps {
 }
 
 export function RemoteMCPForm({ owner, mcpServer }: RemoteMCPFormProps) {
+  const { t } = useLingui();
   const [isSynchronizing, setIsSynchronizing] = useState(false);
   const [isPopoverOpen, setIsPopoverOpen] = useState(false);
 
@@ -47,6 +51,9 @@ export function RemoteMCPForm({ owner, mcpServer }: RemoteMCPFormProps) {
     name: "metaFields",
   });
   const { syncServer } = useSyncRemoteMCPServer(owner, mcpServer.sId);
+  const lastSyncDate = lastSyncAt ? formatDateTime(lastSyncAt) : null;
+  const headerCount = (headerFields ?? []).length;
+  const metaFieldCount = (metaFields ?? []).length;
 
   const handleSynchronize = useCallback(async () => {
     setIsSynchronizing(true);
@@ -62,19 +69,29 @@ export function RemoteMCPForm({ owner, mcpServer }: RemoteMCPFormProps) {
     <div className="space-y-5 text-foreground">
       {lastError && (
         <ContentMessage
-          variant="warning"
+          variant="info"
           icon={AlertCircle}
           size="sm"
-          title="Synchronization Error"
+          title={t`Synchronization warning`}
         >
-          Server could not synchronize successfully. Last attempt{" "}
-          {lastSyncAt ? "on " + new Date(lastSyncAt).toLocaleString() : ""} :{" "}
-          {lastError}
+          {lastSyncDate ? (
+            <Trans>
+              Server could not synchronize successfully. Last attempt on{" "}
+              {lastSyncDate}: {lastError}
+            </Trans>
+          ) : (
+            <Trans>
+              Server could not synchronize successfully. Last attempt:{" "}
+              {lastError}
+            </Trans>
+          )}
         </ContentMessage>
       )}
 
       <div className="space-y-2">
-        <Label htmlFor="url">Server URL & Icon</Label>
+        <Label htmlFor="url">
+          <Trans>Server URL & icon</Trans>
+        </Label>
         <div className="flex space-x-2">
           <div className="flex-grow">
             <Input
@@ -84,7 +101,7 @@ export function RemoteMCPForm({ owner, mcpServer }: RemoteMCPFormProps) {
             />
           </div>
           <Button
-            label={isSynchronizing ? "Syncing..." : "Sync"}
+            label={isSynchronizing ? t`Syncing...` : t`Sync`}
             isLoading={isSynchronizing}
             icon={CloudArrowLeftRight}
             variant="outline"
@@ -137,55 +154,56 @@ export function RemoteMCPForm({ owner, mcpServer }: RemoteMCPFormProps) {
         </div>
       </div>
 
-      {!mcpServer.authorization && (
-        <Collapsible>
-          <CollapsibleTrigger>
-            <div className="heading-lg">Advanced Settings</div>
-          </CollapsibleTrigger>
-          <CollapsibleContent>
+      <Separator />
+
+      <Collapsible>
+        <CollapsibleTrigger>
+          <div className="heading-lg">
+            <Trans>Advanced</Trans>
+          </div>
+        </CollapsibleTrigger>
+        <CollapsibleContent>
+          <div className="flex flex-col gap-5 pt-3">
+            {!mcpServer.authorization && (
+              <div className="space-y-2">
+                <div className="heading-base">
+                  <Trans>Bearer token</Trans>
+                </div>
+                <Input
+                  {...form.register("sharedSecret")}
+                  isError={!!form.formState.errors.sharedSecret}
+                  message={form.formState.errors.sharedSecret?.message}
+                  placeholder={t`Paste the bearer token here`}
+                />
+                <p className="text-xs text-primary-500">
+                  <Trans>
+                    This will be sent alongside the request made to your server
+                    as a Bearer token in the headers.
+                  </Trans>
+                </p>
+              </div>
+            )}
+
             <div className="space-y-2">
-              <Input
-                {...form.register("sharedSecret")}
-                label="Bearer Token (Authorization)"
-                isError={!!form.formState.errors.sharedSecret}
-                message={form.formState.errors.sharedSecret?.message}
-                placeholder="Paste the Bearer Token here"
-              />
-              <p className="text-xs text-primary-500">
-                This will be sent alongside the request made to your server as a
-                Bearer token in the headers.
-              </p>
+              <div className="heading-base">
+                <Trans>Networking & headers ({headerCount})</Trans>
+              </div>
+              <MCPServerHeaders />
             </div>
-          </CollapsibleContent>
-        </Collapsible>
-      )}
 
-      <Collapsible>
-        <CollapsibleTrigger>
-          <div className="heading-lg">
-            Networking & Headers ({(headerFields ?? []).length})
-          </div>
-        </CollapsibleTrigger>
-        <CollapsibleContent>
-          <div className="space-y-2">
-            <MCPServerHeaders />
-          </div>
-        </CollapsibleContent>
-      </Collapsible>
-
-      <Collapsible>
-        <CollapsibleTrigger>
-          <div className="heading-lg">
-            Meta Fields ({(metaFields ?? []).length})
-          </div>
-        </CollapsibleTrigger>
-        <CollapsibleContent>
-          <div className="space-y-2">
-            <p className="text-xs text-primary-500">
-              Key-value pairs sent as <code className="font-mono">_meta</code>{" "}
-              on every tool call to this server.
-            </p>
-            <MCPServerMetaFields />
+            <div className="space-y-2">
+              <div className="heading-base">
+                <Trans>Meta fields ({metaFieldCount})</Trans>
+              </div>
+              <p className="text-xs text-primary-500">
+                <Trans>
+                  Key-value pairs sent as{" "}
+                  <code className="font-mono">_meta</code> on every tool call to
+                  this server.
+                </Trans>
+              </p>
+              <MCPServerMetaFields />
+            </div>
           </div>
         </CollapsibleContent>
       </Collapsible>

@@ -1,26 +1,28 @@
 import { ToolBarContent } from "@app/components/assistant/conversation/input_bar/toolbar/ToolbarContent";
+import { EditorContent } from "@app/components/editor/EditorContent";
+import { EditorSelectionToolbar } from "@app/components/editor/EditorSelectionToolbar";
 import { cleanupPastedHTML } from "@app/components/editor/input_bar/cleanupPastedHTML";
+import { CharacterCountDisplay } from "@app/components/shared/CharacterCountDisplay";
 import { buildMarkdownEditorExtensions } from "@app/lib/editor/build_markdown_editor_extensions";
 import { useIsMobile } from "@app/lib/swr/useIsMobile";
 import type { Editor as CoreEditor, Extensions } from "@tiptap/core";
 import type { Editor, EditorOptions } from "@tiptap/react";
-import { EditorContent, useEditor } from "@tiptap/react";
-import { BubbleMenu } from "@tiptap/react/menus";
+import { useEditor } from "@tiptap/react";
 import { cn, Toolbar } from "@uday-tt/sparkle";
 import { cva } from "class-variance-authority";
 import debounce from "lodash/debounce";
 import type { ReactNode } from "react";
 import { useEffect, useMemo, useRef } from "react";
 
-export const DEFAULT_MARKDOWN_EDITOR_DEBOUNCE_MS = 250;
+const DEFAULT_MARKDOWN_EDITOR_DEBOUNCE_MS = 250;
 /** Default classes for the TipTap editable surface (scroll + max height). */
-export const DEFAULT_MARKDOWN_EDITOR_CLASSNAME = "max-h-96";
+const DEFAULT_MARKDOWN_EDITOR_CLASSNAME = "max-h-96";
 
 const editorVariants = cva(
   [
     "overflow-auto p-2 resize-y min-h-60",
     "rounded-xl border transition-all duration-200",
-    "bg-muted-background",
+    "bg-muted-background text-foreground",
     "focus-within:ring-highlight-300",
     "focus-within:outline-highlight-200",
     "focus-within:border-highlight-300",
@@ -75,8 +77,6 @@ function useEditorService(editor: Editor | null) {
   );
 }
 
-export type MarkdownEditorService = ReturnType<typeof useEditorService>;
-
 interface UseMarkdownEditorProps {
   content: string;
   debounceMs?: number;
@@ -87,7 +87,7 @@ interface UseMarkdownEditorProps {
   placeholder?: string;
 }
 
-export function useMarkdownEditor({
+function useMarkdownEditor({
   content,
   debounceMs = DEFAULT_MARKDOWN_EDITOR_DEBOUNCE_MS,
   editable = true,
@@ -199,33 +199,6 @@ export function useMarkdownEditor({
   return { editor, editorService };
 }
 
-interface CharacterCountDisplayProps {
-  count: number;
-  maxCount: number;
-}
-
-function CharacterCountDisplay({
-  count,
-  maxCount,
-}: CharacterCountDisplayProps) {
-  if (count <= maxCount / 2) {
-    return null;
-  }
-
-  const isOverLimit = count >= maxCount;
-
-  return (
-    <span
-      className={cn(
-        "text-end text-xs",
-        isOverLimit ? "text-warning" : "text-muted-foreground"
-      )}
-    >
-      {count} / {maxCount} characters
-    </span>
-  );
-}
-
 export interface MarkdownEditorProps {
   value: string;
   onChange?: (markdown: string) => void;
@@ -304,15 +277,12 @@ export function MarkdownEditor({
       <div className="relative">
         <EditorContent editor={editor} />
         {shouldShowFormattingMenu && editor ? (
-          <BubbleMenu
-            editor={editor}
-            className={cn("flex", isMobile && "hidden")}
-          >
-            <Toolbar className={cn("inline-flex", isMobile && "hidden")}>
+          <EditorSelectionToolbar editor={editor} disabled={isMobile}>
+            <Toolbar className="inline-flex">
               <ToolBarContent editor={editor} />
               {toolbarExtra}
             </Toolbar>
-          </BubbleMenu>
+          </EditorSelectionToolbar>
         ) : null}
       </div>
       {shouldShowCharacterCount && editor ? (

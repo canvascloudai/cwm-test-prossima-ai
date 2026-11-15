@@ -1,30 +1,144 @@
+import { AdminPageContainer } from "@app/components/layouts/AdminPageContainer";
+import { AdminSectionAnchor } from "@app/components/layouts/AdminSectionAnchor";
+import { ConsumptionPeriodSelector } from "@app/components/workspace/analytics/consumption/ConsumptionPeriodSelector";
+import { SummaryCard } from "@app/components/workspace/analytics/SummaryCard";
 import { APIKeyCreationSheet } from "@app/components/workspace/api-keys/APIKeyCreationSheet";
-import { APIKeysList } from "@app/components/workspace/api-keys/APIKeysList";
+import { APIKeysTable } from "@app/components/workspace/api-keys/APIKeysTable";
 import { EditKeyCapDialog } from "@app/components/workspace/api-keys/EditKeyCapDialog";
 import { EditKeyCreditCapDialog } from "@app/components/workspace/api-keys/EditKeyCreditCapDialog";
 import { NewAPIKeyDialog } from "@app/components/workspace/api-keys/NewAPIKeyDialog";
 import type { KeyRole } from "@app/components/workspace/api-keys/utils";
-import { useSendNotification } from "@app/hooks/useNotification";
+import { useConsumptionTop } from "@app/hooks/useConsumptionTop";
+import {
+  useSendApiErrorNotification,
+  useSendNotification,
+} from "@app/hooks/useNotification";
+import { ADMIN_SECTION_IDS } from "@app/lib/admin/adminSectionIds";
+import type { ConsumptionPeriodSelection } from "@app/lib/analytics/consumption_period";
+import { DEFAULT_CONSUMPTION_PERIOD } from "@app/lib/analytics/consumption_period";
 import { useAuth, useWorkspace } from "@app/lib/auth/AuthContext";
+import { formatCredits } from "@app/lib/client/credits";
 import { useSubmitFunction } from "@app/lib/client/utils";
 import { clientFetch } from "@app/lib/egress/client";
+import { formatNumber } from "@app/lib/i18n/format";
 import { useKeys } from "@app/lib/swr/apps";
 import { useGroups } from "@app/lib/swr/groups";
-import type { GroupType } from "@app/types/groups";
+import { useKeyScopableSpaces } from "@app/lib/swr/spaces";
+import type { ConsumptionScopeFilter } from "@app/types/api/analytics/consumption";
+import { CAP_ELIGIBLE_GROUP_KINDS } from "@app/types/groups";
 import type { KeyType } from "@app/types/key";
 import { isCreditPricedPlan } from "@app/types/plan";
-import type { ModelId } from "@app/types/shared/model_id";
 import type { WorkspaceType } from "@app/types/user";
-import { BookOpen01, Button, Lock01, Page, Spinner } from "@uday-tt/sparkle";
-import get from "lodash/get";
+import { plural } from "@lingui/core/macro";
+import { Trans, useLingui } from "@lingui/react/macro";
+import { BookOpen01, Button, LoadingBlock, Page } from "@uday-tt/sparkle";
 import { useMemo, useState } from "react";
 import { useSWRConfig } from "swr";
 
-interface APIKeysProps {
+interface APIKeysPageContentProps {
   owner: WorkspaceType;
+  period: ConsumptionPeriodSelection;
 }
 
-export function APIKeys({ owner }: APIKeysProps) {
+const MAX_API_KEY_CONSUMPTION_ROWS = 100;
+
+interface APIKeysOverviewProps {
+  keys: KeyType[];
+  workspaceId: WorkspaceType["sId"];
+  period: ConsumptionPeriodSelection;
+  isKeysLoading: boolean;
+}
+
+function APIKeysOverview({
+  keys,
+  workspaceId,
+  period,
+  isKeysLoading,
+}: APIKeysOverviewProps) {
+  const { t } = useLingui();
+  const apiKeyNames = useMemo(
+    () => [...new Set(keys.map((key) => key.name))].sort(),
+    [keys]
+  );
+  const consumptionFilter = useMemo<ConsumptionScopeFilter | undefined>(
+    () => (apiKeyNames.length > 0 ? { api_keys: apiKeyNames } : undefined),
+    [apiKeyNames]
+  );
+  const {
+    totalCredits,
+    totalCount: consumingKeyCount,
+    isTopLoading: isConsumptionLoading,
+    isTopError: consumptionError,
+  } = useConsumptionTop({
+    workspaceId,
+    dimension: "api_key",
+    period,
+    limit: Math.max(
+      1,
+      Math.min(apiKeyNames.length, MAX_API_KEY_CONSUMPTION_ROWS)
+    ),
+    filter: consumptionFilter,
+    disabled: apiKeyNames.length === 0,
+  });
+  if (isKeysLoading || isConsumptionLoading) {
+    return (
+      <div className="grid gap-4 sm:grid-cols-2">
+        <LoadingBlock className="h-24 rounded-xl" />
+        <LoadingBlock className="h-24 rounded-xl" />
+      </div>
+    );
+  }
+
+  const activeKeyCount = keys.filter((key) => key.status === "active").length;
+  const cappedKeyCount = keys.filter(
+    (key) => key.status === "active" && key.isSpendCapped
+  ).length;
+  const revokedKeyCount = keys.length - activeKeyCount;
+  const consumingKeyCountLabel = formatNumber(consumingKeyCount);
+  const activeKeyCountLabel = formatNumber(activeKeyCount);
+  const keyCountLabel = formatNumber(keys.length);
+  const cappedKeyCountLabel = formatNumber(cappedKeyCount);
+  const revokedKeyCountLabel = formatNumber(revokedKeyCount);
+
+  return (
+    <div className="grid gap-4 sm:grid-cols-2">
+      <SummaryCard
+        label={t`Credits`}
+        value={consumptionError ? "—" : formatCredits(totalCredits)}
+        hint={
+          consumptionError
+            ? t`Credit consumption is temporarily unavailable`
+            : consumingKeyCount > 0
+              ? t`${plural(consumingKeyCount, {
+                  one: `${consumingKeyCountLabel} API key used this period`,
+                  other: `${consumingKeyCountLabel} API keys used this period`,
+                })}`
+              : t`No API key consumption this period`
+        }
+      />
+      <SummaryCard
+        label={t`Keys active`}
+        value={`${activeKeyCountLabel} / ${keyCountLabel}`}
+        hint={
+          cappedKeyCount > 0
+            ? t`${plural(cappedKeyCount, {
+                one: `${cappedKeyCountLabel} at the monthly cap`,
+                other: `${cappedKeyCountLabel} at the monthly cap`,
+              })}`
+            : revokedKeyCount > 0
+              ? t`${plural(revokedKeyCount, {
+                  one: `${revokedKeyCountLabel} revoked`,
+                  other: `${revokedKeyCountLabel} revoked`,
+                })}`
+              : null
+        }
+      />
+    </div>
+  );
+}
+
+export function APIKeysPageContent({ owner, period }: APIKeysPageContentProps) {
+  const { t } = useLingui();
   const { mutate } = useSWRConfig();
   const { subscription } = useAuth();
   const showLegacyUsdMonthlyCap = !isCreditPricedPlan(subscription.plan);
@@ -32,32 +146,38 @@ export function APIKeys({ owner }: APIKeysProps) {
   const [isNewApiKeyCreatedOpen, setIsNewApiKeyCreatedOpen] = useState(false);
   const [editCapKey, setEditCapKey] = useState<KeyType | null>(null);
 
-  const { isValidating, keys } = useKeys(owner);
-  const { groups, isGroupsLoading } = useGroups({ owner });
+  const { isKeysError, isKeysLoading, keys } = useKeys(owner);
+  const { spaces, isSpacesError, isSpacesLoading } = useKeyScopableSpaces({
+    owner,
+  });
+  const {
+    groups: analyticsGroups,
+    isGroupsLoading,
+    isGroupsError,
+  } = useGroups({
+    owner,
+    kinds: CAP_ELIGIBLE_GROUP_KINDS,
+  });
 
-  const groupsById = useMemo(() => {
-    return groups.reduce<Record<ModelId, GroupType>>((acc, group) => {
-      acc[group.id] = group;
-      return acc;
-    }, {});
-  }, [groups]);
-
+  const sendApiErrorNotification = useSendApiErrorNotification();
   const sendNotification = useSendNotification();
 
   const { submit: handleGenerate, isSubmitting: isGenerating } =
     useSubmitFunction(
       async ({
         name,
-        groups: selectedGroups,
+        spaceIds,
         monthlyCapMicroUsd,
         monthlyCapAwuCredits,
         role,
+        analyticsGroupIds,
       }: {
         name: string;
-        groups: GroupType[];
+        spaceIds: string[];
         monthlyCapMicroUsd: number | null;
         monthlyCapAwuCredits: number | null;
         role: KeyRole;
+        analyticsGroupIds: string[];
       }) => {
         const response = await clientFetch(`/api/w/${owner.sId}/keys`, {
           method: "POST",
@@ -66,28 +186,27 @@ export function APIKeys({ owner }: APIKeysProps) {
           },
           body: JSON.stringify({
             name,
-            group_ids: selectedGroups.map((g) => g.sId),
+            space_ids: spaceIds,
             monthly_cap_micro_usd: monthlyCapMicroUsd,
             monthly_cap_awu_credits: monthlyCapAwuCredits,
             role,
+            analytics_group_ids: analyticsGroupIds,
           }),
         });
         await mutate(`/api/w/${owner.sId}/keys`);
         if (response.status >= 200 && response.status < 300) {
           setIsNewApiKeyCreatedOpen(true);
           sendNotification({
-            title: "API Key Created",
-            description:
-              "Your API key will remain visible for 10 minutes only. You can use it to authenticate with the Uday API.",
+            title: t`API key created`,
+            description: t`Your API key will remain visible for 10 minutes only. You can use it to authenticate with the Uday API.`,
             type: "success",
           });
           return;
         }
         const errorResponse = await response.json();
-        sendNotification({
-          title: "Error creating API key",
-          description: get(errorResponse, "error.message", "Unknown error"),
-          type: "error",
+        sendApiErrorNotification({
+          title: t`Error creating API key`,
+          error: errorResponse,
         });
       }
     );
@@ -122,16 +241,15 @@ export function APIKeys({ owner }: APIKeysProps) {
       await mutate(`/api/w/${owner.sId}/keys`);
       if (response.ok) {
         sendNotification({
-          title: "Monthly cap updated",
+          title: t`Monthly cap updated`,
           type: "success",
         });
         setEditCapKey(null);
       } else {
         const errorResponse = await response.json();
-        sendNotification({
-          title: "Error updating monthly cap",
-          description: get(errorResponse, "error.message", "Unknown error"),
-          type: "error",
+        sendApiErrorNotification({
+          title: t`Error updating monthly cap`,
+          error: errorResponse,
         });
       }
     });
@@ -156,24 +274,18 @@ export function APIKeys({ owner }: APIKeysProps) {
       await mutate(`/api/w/${owner.sId}/keys`);
       if (response.ok) {
         sendNotification({
-          title: "Credit cap updated",
+          title: t`Credit cap updated`,
           type: "success",
         });
         setEditCapKey(null);
       } else {
         const errorResponse = await response.json();
-        sendNotification({
-          title: "Error updating credit cap",
-          description: get(errorResponse, "error.message", "Unknown error"),
-          type: "error",
+        sendApiErrorNotification({
+          title: t`Error updating credit cap`,
+          error: errorResponse,
         });
       }
     });
-
-  // Show a loading spinner while API keys or groups are being fetched.
-  if (isValidating || isGroupsLoading) {
-    return <Spinner />;
-  }
 
   return (
     <>
@@ -187,35 +299,57 @@ export function APIKeys({ owner }: APIKeysProps) {
         latestKey={keys[0]}
         workspace={owner}
       />
-      <Page.Horizontal align="stretch">
-        <div className="w-full" />
-        <Button
-          label="Read the API reference"
-          size="sm"
-          variant="outline"
-          icon={BookOpen01}
-          onClick={() => {
-            window.open("https://uday.prossimatech.com/reference", "_blank");
-          }}
-        />
-        <NewAPIKeyDialog
-          groups={groups}
-          isGenerating={isGenerating}
-          isRevoking={isRevoking}
-          onCreate={handleGenerate}
-          showLegacyUsdMonthlyCap={showLegacyUsdMonthlyCap}
-        />
-      </Page.Horizontal>
-      <APIKeysList
-        keys={keys}
-        groupsById={groupsById}
-        isRevoking={isRevoking}
-        isGenerating={isGenerating}
-        onRevoke={handleRevoke}
-        onEditCap={setEditCapKey}
-        showLegacyUsdMonthlyCap={showLegacyUsdMonthlyCap}
-        showCreditMonthlyCap={showCreditMonthlyCap}
-      />
+      <Page.Vertical align="stretch" gap="xl">
+        <Page.Horizontal align="right">
+          <Button
+            label={t`API reference`}
+            size="sm"
+            variant="outline"
+            icon={BookOpen01}
+            href="https://uday.prossimatech.com/reference"
+            target="_blank"
+            rel="noreferrer"
+          />
+          <NewAPIKeyDialog
+            spaces={spaces}
+            analyticsGroups={analyticsGroups}
+            disabled={
+              isSpacesLoading ||
+              isSpacesError ||
+              isGroupsLoading ||
+              isGroupsError
+            }
+            isGenerating={isGenerating}
+            isRevoking={isRevoking}
+            onCreate={handleGenerate}
+            showLegacyUsdMonthlyCap={showLegacyUsdMonthlyCap}
+          />
+        </Page.Horizontal>
+        <AdminSectionAnchor sectionId={ADMIN_SECTION_IDS.apiKeys.keys}>
+          {!isKeysError && (
+            <APIKeysOverview
+              keys={keys}
+              workspaceId={owner.sId}
+              period={period}
+              isKeysLoading={isKeysLoading}
+            />
+          )}
+          <APIKeysTable
+            keys={keys}
+            workspaceId={owner.sId}
+            period={period}
+            isLoading={isKeysLoading}
+            isError={!!isKeysError}
+            showAnalyticsConsumption={showCreditMonthlyCap}
+            isRevoking={isRevoking}
+            isGenerating={isGenerating}
+            onRevoke={handleRevoke}
+            onEditCap={setEditCapKey}
+            showLegacyUsdMonthlyCap={showLegacyUsdMonthlyCap}
+            showCreditMonthlyCap={showCreditMonthlyCap}
+          />
+        </AdminSectionAnchor>
+      </Page.Vertical>
       {showLegacyUsdMonthlyCap && editCapKey && (
         <EditKeyCapDialog
           keyData={editCapKey}
@@ -240,20 +374,36 @@ export function APIKeys({ owner }: APIKeysProps) {
 
 export function APIKeysPage() {
   const owner = useWorkspace();
+  const [period, setPeriod] = useState<ConsumptionPeriodSelection>(
+    DEFAULT_CONSUMPTION_PERIOD
+  );
 
   return (
-    <>
+    <AdminPageContainer>
       <Page.Vertical gap="xl" align="stretch">
         <Page.Header
-          title="API Keys"
-          icon={Lock01}
-          description="API Keys allow you to securely connect to Uday from other applications and work with your data programmatically."
+          title={
+            <div className="flex w-full flex-col justify-between gap-4 sm:flex-row sm:items-start">
+              <div className="flex max-w-2xl flex-col gap-1">
+                <Page.H variant="h3">
+                  <Trans>Uday API keys</Trans>
+                </Page.H>
+                <Page.P variant="secondary">
+                  <Trans>
+                    Create and manage keys to access the Uday API, track their
+                    usage, and control their monthly spend.
+                  </Trans>
+                </Page.P>
+              </div>
+              <ConsumptionPeriodSelector
+                period={period}
+                onPeriodChange={setPeriod}
+              />
+            </div>
+          }
         />
-        <Page.Vertical align="stretch" gap="md">
-          <APIKeys owner={owner} />
-        </Page.Vertical>
+        <APIKeysPageContent owner={owner} period={period} />
       </Page.Vertical>
-      <div className="h-12" />
-    </>
+    </AdminPageContainer>
   );
 }

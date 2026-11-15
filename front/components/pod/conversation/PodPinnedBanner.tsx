@@ -1,12 +1,13 @@
-import { VisualizationActionIframe } from "@app/components/assistant/conversation/actions/VisualizationActionIframe";
+import { PodFrameVisualization } from "@app/components/pod/PodFrameVisualization";
 import { usePinPodBanner } from "@app/hooks/usePinPodBanner";
+import { usePodFrameRenderableContent } from "@app/hooks/usePodFrameRenderableContent";
 import { useScopedPodUiPreferences } from "@app/hooks/useScopedUIPreferences";
 import { useAuth } from "@app/lib/auth/AuthContext";
-import { useFileContent } from "@app/lib/swr/files";
-import { usePodFiles } from "@app/lib/swr/pods";
 import logger from "@app/logger/logger";
+import { getFrameFunctionReferenceKind } from "@app/types/api/frame_function_reference";
 import type { RichSpaceType } from "@app/types/api/spaces";
 import type { WorkspaceType } from "@app/types/user";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Button,
   cn,
@@ -15,7 +16,7 @@ import {
   Minimize01,
   Pin02,
 } from "@uday-tt/sparkle";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 
 const BANNER_HEIGHT_PX = 280;
@@ -27,39 +28,6 @@ const DEFAULT_POD_PINNED_BANNER_PREFERENCES = {
 interface PodPinnedBannerProps {
   owner: WorkspaceType;
   podInfo: RichSpaceType;
-}
-
-function PodPinnedBannerFrame({
-  owner,
-  podId,
-  fileId,
-  fileContent,
-  vizUrl,
-}: {
-  owner: WorkspaceType;
-  podId: string;
-  fileId: string;
-  fileContent: string;
-  vizUrl: string;
-}) {
-  const iframeRef = useRef<HTMLIFrameElement>(null);
-
-  return (
-    <VisualizationActionIframe
-      agentConfigurationId={null}
-      workspaceId={owner.sId}
-      vizUrl={vizUrl}
-      visualization={{
-        code: fileContent,
-        complete: true,
-        identifier: `viz-banner-${fileId}`,
-      }}
-      conversationId={null}
-      spaceId={podId}
-      isInDrawer={true}
-      ref={iframeRef}
-    />
-  );
 }
 
 interface PodPinnedBannerControlsProps {
@@ -77,6 +45,7 @@ function PodPinnedBannerControls({
   onUnpin,
   onToggleFullscreen,
 }: PodPinnedBannerControlsProps) {
+  const { t } = useLingui();
   return (
     <div
       className={cn(
@@ -89,7 +58,7 @@ function PodPinnedBannerControls({
           icon={EyeOff}
           variant="ghost"
           size="xs"
-          tooltip="Hide"
+          tooltip={t`Hide`}
           onClick={onHide}
         />
         {isEditor && (
@@ -97,7 +66,7 @@ function PodPinnedBannerControls({
             icon={Pin02}
             variant="ghost"
             size="xs"
-            tooltip="Unpin"
+            tooltip={t`Unpin`}
             onClick={onUnpin}
           />
         )}
@@ -105,7 +74,7 @@ function PodPinnedBannerControls({
           icon={isFullscreen ? Minimize01 : Maximize01}
           variant="ghost"
           size="xs"
-          tooltip={isFullscreen ? "Exit full screen" : "Open in full screen"}
+          tooltip={isFullscreen ? t`Exit full screen` : t`Open in full screen`}
           onClick={onToggleFullscreen}
         />
       </div>
@@ -124,10 +93,13 @@ function PodPinnedBannerCollapsedAffordance({
   onShow,
   onOpenFullscreen,
 }: PodPinnedBannerCollapsedAffordanceProps) {
+  const { t } = useLingui();
   return (
     <div className="mb-2 flex min-w-0 items-center gap-1 text-sm text-muted-foreground">
       <Pin02 className="h-3.5 w-3.5 shrink-0" />
-      <span className="shrink-0">Frame</span>
+      <span className="shrink-0">
+        <Trans>Frame</Trans>
+      </span>
       <span aria-hidden className="shrink-0 text-muted-foreground/50">
         ·
       </span>
@@ -135,13 +107,13 @@ function PodPinnedBannerCollapsedAffordance({
       <span aria-hidden className="shrink-0 text-muted-foreground/50">
         ·
       </span>
-      <Button label="Show" variant="ghost" size="xs" onClick={onShow} />
+      <Button label={t`Show`} variant="ghost" size="xs" onClick={onShow} />
       <div className="ml-auto flex items-center gap-0.5">
         <Button
           icon={Maximize01}
           variant="ghost"
           size="xs"
-          tooltip="Open in full screen"
+          tooltip={t`Open in full screen`}
           onClick={onOpenFullscreen}
         />
       </div>
@@ -150,6 +122,7 @@ function PodPinnedBannerCollapsedAffordance({
 }
 
 export function PodPinnedBanner({ owner, podInfo }: PodPinnedBannerProps) {
+  const { t } = useLingui();
   const { vizUrl } = useAuth();
   const pinnedFramePath = podInfo.pinnedFramePath;
 
@@ -177,51 +150,21 @@ export function PodPinnedBanner({ owner, podInfo }: PodPinnedBannerProps) {
     isEditor: podInfo.isEditor,
   });
 
-  const { files: podFiles, isPodFilesLoading } = usePodFiles({
-    owner,
-    podId: podInfo.sId,
-    disabled: !pinnedFramePath,
-  });
-
-  const pinnedFile = useMemo(() => {
-    if (!pinnedFramePath) {
-      return null;
-    }
-    return (
-      podFiles.find(
-        (f) => !f.isDirectory && f.path === pinnedFramePath && f.fileId
-      ) ?? null
-    );
-  }, [pinnedFramePath, podFiles]);
-
-  const fileId =
-    pinnedFile && !pinnedFile.isDirectory ? pinnedFile.fileId : null;
+  const { fileId, fileContent, fileContentType, isLoading, isNotFound } =
+    usePodFrameRenderableContent({
+      owner,
+      framePath: pinnedFramePath,
+      disabled: !pinnedFramePath,
+    });
 
   useEffect(() => {
-    if (
-      pinnedFramePath &&
-      !isPodFilesLoading &&
-      podFiles.length > 0 &&
-      !fileId
-    ) {
+    if (pinnedFramePath && isNotFound) {
       logger.warn(
         { spaceId: podInfo.sId, pinnedFramePath },
         "Pinned Pod banner file not found; skipping render."
       );
     }
-  }, [
-    fileId,
-    isPodFilesLoading,
-    pinnedFramePath,
-    podFiles.length,
-    podInfo.sId,
-  ]);
-
-  const { fileContent } = useFileContent({
-    fileId,
-    owner,
-    config: { disabled: !fileId },
-  });
+  }, [isNotFound, pinnedFramePath, podInfo.sId]);
 
   useEffect(() => {
     if (!isFullscreen) {
@@ -237,19 +180,17 @@ export function PodPinnedBanner({ owner, podInfo }: PodPinnedBannerProps) {
   }, [isFullscreen]);
 
   const unpinLabel =
-    pinnedFile && !pinnedFile.isDirectory
-      ? pinnedFile.fileName
-      : pinnedFramePath;
+    pinnedFramePath?.split("/").pop() ?? pinnedFramePath ?? undefined;
 
   const handleUnpin = useCallback(() => {
-    void unpinFrame({ fileName: unpinLabel ?? undefined });
+    void unpinFrame({ fileName: unpinLabel });
   }, [unpinFrame, unpinLabel]);
 
   if (!pinnedFramePath) {
     return null;
   }
 
-  if (isPodFilesLoading || (fileId && !fileContent)) {
+  if (isLoading) {
     return (
       <div
         className="mb-4 flex h-16 items-center justify-center rounded-xl bg-muted-background"
@@ -258,16 +199,23 @@ export function PodPinnedBanner({ owner, podInfo }: PodPinnedBannerProps) {
     );
   }
 
-  if (!fileId || !fileContent || !vizUrl) {
+  if (isNotFound || !fileId || !fileContent || !vizUrl) {
     return null;
   }
 
   const frameProps = {
     owner,
-    podId: podInfo.sId,
-    fileId,
+    spaceId: podInfo.sId,
     fileContent,
     vizUrl,
+    identifier: `viz-banner-${fileId}`,
+    isPodEditor: podInfo.isEditor,
+    isPodMember: podInfo.isMember,
+    frameId:
+      getFrameFunctionReferenceKind(fileContentType) === "v2"
+        ? fileId
+        : undefined,
+    framePath: pinnedFramePath,
   };
 
   const controlsProps = {
@@ -289,7 +237,10 @@ export function PodPinnedBanner({ owner, podInfo }: PodPinnedBannerProps) {
         />
         <div className="h-full p-4 pt-12">
           <div className="h-full overflow-hidden rounded-xl">
-            <PodPinnedBannerFrame key={`banner-fs-${fileId}`} {...frameProps} />
+            <PodFrameVisualization
+              key={`banner-fs-${fileId}`}
+              {...frameProps}
+            />
           </div>
         </div>
       </div>,
@@ -300,7 +251,7 @@ export function PodPinnedBanner({ owner, podInfo }: PodPinnedBannerProps) {
     return (
       <>
         <PodPinnedBannerCollapsedAffordance
-          fileName={unpinLabel ?? "Frame"}
+          fileName={unpinLabel ?? t`Frame`}
           onShow={showBanner}
           onOpenFullscreen={() => setIsFullscreen(true)}
         />
@@ -316,7 +267,7 @@ export function PodPinnedBanner({ owner, podInfo }: PodPinnedBannerProps) {
         style={{ height: BANNER_HEIGHT_PX }}
       >
         <PodPinnedBannerControls {...controlsProps} />
-        <PodPinnedBannerFrame key={`banner-${fileId}`} {...frameProps} />
+        <PodFrameVisualization key={`banner-${fileId}`} {...frameProps} />
       </div>
       {fullscreenOverlay}
     </>

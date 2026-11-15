@@ -1,20 +1,32 @@
 import { updateAgentMessageWithFinalStatus } from "@app/lib/api/assistant/conversation";
 import type { AgentMessageEvents } from "@app/lib/api/assistant/streaming/types";
+import { AgentConfigurationModel } from "@app/lib/models/agent/agent";
 import { AgentMessageModel } from "@app/lib/models/agent/conversation";
 import { ConversationResource } from "@app/lib/resources/conversation_resource";
 import { AgentConfigurationFactory } from "@app/tests/utils/AgentConfigurationFactory";
 import { ConversationFactory } from "@app/tests/utils/ConversationFactory";
 import { createResourceTest } from "@app/tests/utils/generic_resource_tests";
+import { SpaceFactory } from "@app/tests/utils/SpaceFactory";
 import type {
   AgentErrorEvent,
   AgentMessageSuccessEvent,
 } from "@app/types/assistant/agent";
 import type { AgentMessageType } from "@app/types/assistant/conversation";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  finalizeCancellation,
+  finalizeCreditSpendCheckpointPause,
   processEventForDatabase,
   updateAgentMessageDBAndMemory,
 } from "./common";
+
+const { mockNotifyManualActionRequired } = vi.hoisted(() => ({
+  mockNotifyManualActionRequired: vi.fn(),
+}));
+
+vi.mock("@app/lib/notifications/triggers/manual-action-required", () => ({
+  notifyManualActionRequired: mockNotifyManualActionRequired,
+}));
 
 // Helper to create an event with runIds for testing
 function createEventWithRunIds(
@@ -792,7 +804,7 @@ describe("updateAgentMessageDBAndMemory", () => {
       await updateAgentMessageDBAndMemory(auth, {
         agentMessage,
         update: {
-          type: "modelInteractionDurationMs",
+          type: "usageMetadata",
           modelInteractionDurationMs: 100,
         },
       });
@@ -842,7 +854,7 @@ describe("updateAgentMessageDBAndMemory", () => {
       await updateAgentMessageDBAndMemory(auth, {
         agentMessage,
         update: {
-          type: "modelInteractionDurationMs",
+          type: "usageMetadata",
           modelInteractionDurationMs: 75,
         },
       });
@@ -885,7 +897,7 @@ describe("updateAgentMessageDBAndMemory", () => {
       await updateAgentMessageDBAndMemory(auth, {
         agentMessage,
         update: {
-          type: "modelInteractionDurationMs",
+          type: "usageMetadata",
           modelInteractionDurationMs: 99.7,
         },
       });
@@ -939,7 +951,7 @@ describe("updateAgentMessageDBAndMemory", () => {
       await updateAgentMessageDBAndMemory(auth, {
         agentMessage,
         update: {
-          type: "runIds",
+          type: "usageMetadata",
           runIds: ["run1", "run2"],
         },
       });
@@ -988,7 +1000,7 @@ describe("updateAgentMessageDBAndMemory", () => {
       await updateAgentMessageDBAndMemory(auth, {
         agentMessage,
         update: {
-          type: "runIds",
+          type: "usageMetadata",
           runIds: ["run2", "run3"],
         },
       });
@@ -1004,6 +1016,54 @@ describe("updateAgentMessageDBAndMemory", () => {
         expect.arrayContaining(["run1", "run2", "run3"])
       );
       expect(dbMessage?.runIds?.length).toBe(3);
+    });
+
+    it("should update runIds and modelInteractionDurationMs together in a single call", async () => {
+      // Arrange: Create agent message
+      const agentConfig = await AgentConfigurationFactory.createTestAgent(
+        auth,
+        {
+          name: "Test Agent",
+        }
+      );
+      const conversation = await ConversationFactory.create(auth, {
+        agentConfigurationId: agentConfig.sId,
+        messagesCreatedAt: [],
+      });
+      const { agentMessage } = await ConversationFactory.createAgentMessage(
+        auth,
+        {
+          workspace,
+          conversation,
+          agentConfig,
+        }
+      );
+
+      // Act: Update both fields at once
+      await updateAgentMessageDBAndMemory(auth, {
+        agentMessage,
+        update: {
+          type: "usageMetadata",
+          runIds: ["run1", "run2"],
+          modelInteractionDurationMs: 100,
+        },
+      });
+
+      // Assert: Both fields should be updated in database
+      const dbMessage = await AgentMessageModel.findOne({
+        where: {
+          id: agentMessage.agentMessageId,
+          workspaceId: workspace.id,
+        },
+      });
+      expect(dbMessage?.runIds).toEqual(
+        expect.arrayContaining(["run1", "run2"])
+      );
+      expect(dbMessage?.runIds?.length).toBe(2);
+      expect(dbMessage?.modelInteractionDurationMs).toBe(100);
+
+      // Assert: In-memory object should be updated
+      expect(agentMessage.modelInteractionDurationMs).toBe(100);
     });
   });
 
@@ -1123,15 +1183,12 @@ describe("late terminal events after finalization", () => {
     expect(dbMessage?.status).toBe("interrupted");
 
     // The next loop must still be marked as running.
-    const conversationRes =
-      await ConversationResource.fetchConversationWithoutContent(
-        auth,
-        conversation.sId
-      );
-    expect(conversationRes.isOk()).toBe(true);
-    if (conversationRes.isOk()) {
-      expect(conversationRes.value.isRunningAgentLoop).toBe(true);
-    }
+    const conversationResource = await ConversationResource.fetchById(
+      auth,
+      conversation.sId
+    );
+    expect(conversationResource).not.toBeNull();
+    expect(conversationResource!.isRunningAgentLoop).toBe(true);
   });
 
   it("drops a late error event without failing the message or the conversation", async () => {
@@ -1163,16 +1220,13 @@ describe("late terminal events after finalization", () => {
     expect(dbMessage?.status).toBe("interrupted");
     expect(dbMessage?.errorCode).toBeNull();
 
-    const conversationRes =
-      await ConversationResource.fetchConversationWithoutContent(
-        auth,
-        conversation.sId
-      );
-    expect(conversationRes.isOk()).toBe(true);
-    if (conversationRes.isOk()) {
-      expect(conversationRes.value.hasError).toBe(false);
-      expect(conversationRes.value.isRunningAgentLoop).toBe(true);
-    }
+    const conversationResource = await ConversationResource.fetchById(
+      auth,
+      conversation.sId
+    );
+    expect(conversationResource).not.toBeNull();
+    expect(conversationResource!.hasError).toBe(false);
+    expect(conversationResource!.isRunningAgentLoop).toBe(true);
   });
 
   it("still applies the first terminal event normally", async () => {
@@ -1213,5 +1267,356 @@ describe("late terminal events after finalization", () => {
       },
     });
     expect(dbMessage?.status).toBe("succeeded");
+  });
+});
+
+describe("finalizeCancellation", () => {
+  it("marks the agent message as cancelled", async () => {
+    const { authenticator: auth, workspace } = await createResourceTest({});
+    const agentConfig = await AgentConfigurationFactory.createTestAgent(auth);
+    const conversation = await ConversationFactory.create(auth, {
+      agentConfigurationId: agentConfig.sId,
+      messagesCreatedAt: [],
+    });
+    const { messageRow: userMessageRow, userMessage } =
+      await ConversationFactory.createUserMessage({
+        auth,
+        workspace,
+        conversation,
+        content: "Hello",
+      });
+    const { agentMessage } = await ConversationFactory.createAgentMessage(
+      auth,
+      {
+        workspace,
+        conversation,
+        agentConfig,
+        parentMessageModelId: userMessageRow.id,
+        rank: 1,
+      }
+    );
+
+    await finalizeCancellation(auth.toJSON(), {
+      agentMessageId: agentMessage.sId,
+      agentMessageVersion: agentMessage.version,
+      conversationId: conversation.sId,
+      conversationTitle: conversation.title,
+      userMessageId: userMessage.sId,
+      userMessageVersion: userMessage.version,
+      userMessageOrigin: userMessage.context.origin,
+    });
+
+    const dbMessage = await AgentMessageModel.findOne({
+      where: {
+        id: agentMessage.agentMessageId,
+        workspaceId: workspace.id,
+      },
+    });
+    expect(dbMessage?.status).toBe("cancelled");
+  });
+
+  it("marks the agent message as cancelled when its model is gone", async () => {
+    const { authenticator: auth, workspace } = await createResourceTest({});
+    const agentConfig = await AgentConfigurationFactory.createTestAgent(auth);
+    const conversation = await ConversationFactory.create(auth, {
+      agentConfigurationId: agentConfig.sId,
+      messagesCreatedAt: [],
+    });
+    const { messageRow: userMessageRow, userMessage } =
+      await ConversationFactory.createUserMessage({
+        auth,
+        workspace,
+        conversation,
+        content: "Hello",
+      });
+    const { agentMessage } = await ConversationFactory.createAgentMessage(
+      auth,
+      {
+        workspace,
+        conversation,
+        agentConfig,
+        parentMessageModelId: userMessageRow.id,
+        rank: 1,
+      }
+    );
+
+    await AgentConfigurationModel.update(
+      {
+        // @ts-expect-error retired EAP ids are no longer ModelIdType
+        modelId: "claude-smores-eap",
+      },
+      { where: { sId: agentConfig.sId, workspaceId: workspace.id } }
+    );
+
+    await finalizeCancellation(auth.toJSON(), {
+      agentMessageId: agentMessage.sId,
+      agentMessageVersion: agentMessage.version,
+      conversationId: conversation.sId,
+      conversationTitle: conversation.title,
+      userMessageId: userMessage.sId,
+      userMessageVersion: userMessage.version,
+      userMessageOrigin: userMessage.context.origin,
+    });
+
+    const dbMessage = await AgentMessageModel.findOne({
+      where: {
+        id: agentMessage.agentMessageId,
+        workspaceId: workspace.id,
+      },
+    });
+    expect(dbMessage?.status).toBe("cancelled");
+  });
+
+  it("marks the agent message as cancelled when its agent can no longer be loaded", async () => {
+    const { authenticator: auth, workspace } = await createResourceTest({});
+    const agentConfig = await AgentConfigurationFactory.createTestAgent(auth);
+    const conversation = await ConversationFactory.create(auth, {
+      agentConfigurationId: agentConfig.sId,
+      messagesCreatedAt: [],
+    });
+    const { messageRow: userMessageRow, userMessage } =
+      await ConversationFactory.createUserMessage({
+        auth,
+        workspace,
+        conversation,
+        content: "Hello",
+      });
+    const { agentMessage } = await ConversationFactory.createAgentMessage(
+      auth,
+      {
+        workspace,
+        conversation,
+        agentConfig,
+        parentMessageModelId: userMessageRow.id,
+        rank: 1,
+      }
+    );
+
+    // The user loses access to the agent: it now requires a space they are not a member of.
+    const restrictedSpace = await SpaceFactory.regular(
+      auth.getNonNullableWorkspace()
+    );
+    await AgentConfigurationModel.update(
+      { requestedSpaceIds: [restrictedSpace.id] },
+      { where: { sId: agentConfig.sId, workspaceId: workspace.id } }
+    );
+    await ConversationResource.setIsRunningAgentLoop(auth, {
+      conversation,
+      isRunningAgentLoop: true,
+    });
+
+    await finalizeCancellation(auth.toJSON(), {
+      agentMessageId: agentMessage.sId,
+      agentMessageVersion: agentMessage.version,
+      conversationId: conversation.sId,
+      conversationTitle: conversation.title,
+      userMessageId: userMessage.sId,
+      userMessageVersion: userMessage.version,
+      userMessageOrigin: userMessage.context.origin,
+    });
+
+    const dbMessage = await AgentMessageModel.findOne({
+      where: {
+        id: agentMessage.agentMessageId,
+        workspaceId: workspace.id,
+      },
+    });
+    expect(dbMessage?.status).toBe("cancelled");
+    const conversationResource = await ConversationResource.fetchById(
+      auth,
+      conversation.sId
+    );
+    expect(conversationResource?.isRunningAgentLoop).toBe(false);
+  });
+});
+
+describe("finalizeCreditSpendCheckpointPause", () => {
+  it("marks the message paused and flags the conversation as needing action", async () => {
+    const { authenticator: auth, workspace } = await createResourceTest({});
+    const agentConfig = await AgentConfigurationFactory.createTestAgent(auth);
+    const conversation = await ConversationFactory.create(auth, {
+      agentConfigurationId: agentConfig.sId,
+      messagesCreatedAt: [],
+    });
+    await ConversationResource.upsertParticipation(auth, {
+      conversation,
+      action: "posted",
+      user: auth.getNonNullableUser().toJSON(),
+    });
+    const { messageRow: userMessageRow, userMessage } =
+      await ConversationFactory.createUserMessage({
+        auth,
+        workspace,
+        conversation,
+        content: "Hello",
+      });
+    const { agentMessage } = await ConversationFactory.createAgentMessage(
+      auth,
+      {
+        workspace,
+        conversation,
+        agentConfig,
+        parentMessageModelId: userMessageRow.id,
+        rank: 1,
+      }
+    );
+
+    await finalizeCreditSpendCheckpointPause(auth.toJSON(), {
+      agentMessageId: agentMessage.sId,
+      agentMessageVersion: agentMessage.version,
+      conversationId: conversation.sId,
+      conversationTitle: conversation.title,
+      userMessageId: userMessage.sId,
+      userMessageVersion: userMessage.version,
+      userMessageOrigin: userMessage.context.origin,
+    });
+
+    const messageRes = await ConversationResource.getMessageByIdInConversation(
+      auth,
+      conversation,
+      agentMessage.sId
+    );
+    if (messageRes.isErr()) {
+      throw messageRes.error;
+    }
+    const dbMessage = messageRes.value.agentMessage;
+    expect(dbMessage?.creditSpendCheckpointStatus).toBe("paused");
+    expect(dbMessage?.status).toBe("created");
+
+    const { actionRequired } =
+      await ConversationResource.getActionRequiredAndLastReadAtForUser(
+        auth,
+        conversation.id
+      );
+    expect(actionRequired).toBe(true);
+    expect(mockNotifyManualActionRequired).toHaveBeenCalledWith(
+      expect.anything(),
+      { conversationId: conversation.sId }
+    );
+  });
+
+  it("clears the pause when a terminal status lands afterwards", async () => {
+    const { authenticator: auth, workspace } = await createResourceTest({});
+    const agentConfig = await AgentConfigurationFactory.createTestAgent(auth);
+    const conversation = await ConversationFactory.create(auth, {
+      agentConfigurationId: agentConfig.sId,
+      messagesCreatedAt: [],
+    });
+    await ConversationResource.upsertParticipation(auth, {
+      conversation,
+      action: "posted",
+      user: auth.getNonNullableUser().toJSON(),
+    });
+    const { messageRow: userMessageRow, userMessage } =
+      await ConversationFactory.createUserMessage({
+        auth,
+        workspace,
+        conversation,
+        content: "Hello",
+      });
+    const { agentMessage } = await ConversationFactory.createAgentMessage(
+      auth,
+      {
+        workspace,
+        conversation,
+        agentConfig,
+        parentMessageModelId: userMessageRow.id,
+        rank: 1,
+      }
+    );
+
+    await finalizeCreditSpendCheckpointPause(auth.toJSON(), {
+      agentMessageId: agentMessage.sId,
+      agentMessageVersion: agentMessage.version,
+      conversationId: conversation.sId,
+      conversationTitle: conversation.title,
+      userMessageId: userMessage.sId,
+      userMessageVersion: userMessage.version,
+      userMessageOrigin: userMessage.context.origin,
+    });
+
+    const where = {
+      id: agentMessage.agentMessageId,
+      workspaceId: workspace.id,
+    };
+    const pausedRow = await AgentMessageModel.findOne({ where });
+    expect(pausedRow?.creditSpendCheckpointStatus).toBe("paused");
+
+    // As finalizeCancellation would after a stop landing around the pause.
+    const result = await updateAgentMessageWithFinalStatus(auth, {
+      conversation,
+      agentMessage,
+      status: "cancelled",
+    });
+    expect(result.applied).toBe(true);
+
+    const cancelledRow = await AgentMessageModel.findOne({ where });
+    expect(cancelledRow?.status).toBe("cancelled");
+    expect(cancelledRow?.creditSpendCheckpointStatus).toBeNull();
+  });
+
+  it("leaves a message already finalized by another path untouched", async () => {
+    const { authenticator: auth, workspace } = await createResourceTest({});
+    const agentConfig = await AgentConfigurationFactory.createTestAgent(auth);
+    const conversation = await ConversationFactory.create(auth, {
+      agentConfigurationId: agentConfig.sId,
+      messagesCreatedAt: [],
+    });
+    await ConversationResource.upsertParticipation(auth, {
+      conversation,
+      action: "posted",
+      user: auth.getNonNullableUser().toJSON(),
+    });
+    const { messageRow: userMessageRow, userMessage } =
+      await ConversationFactory.createUserMessage({
+        auth,
+        workspace,
+        conversation,
+        content: "Hello",
+      });
+    const { agentMessage } = await ConversationFactory.createAgentMessage(
+      auth,
+      {
+        workspace,
+        conversation,
+        agentConfig,
+        parentMessageModelId: userMessageRow.id,
+        rank: 1,
+      }
+    );
+    await ConversationFactory.setAgentMessageStatus({
+      workspace,
+      agentMessageModelId: agentMessage.agentMessageId,
+      status: "cancelled",
+    });
+
+    await finalizeCreditSpendCheckpointPause(auth.toJSON(), {
+      agentMessageId: agentMessage.sId,
+      agentMessageVersion: agentMessage.version,
+      conversationId: conversation.sId,
+      conversationTitle: conversation.title,
+      userMessageId: userMessage.sId,
+      userMessageVersion: userMessage.version,
+      userMessageOrigin: userMessage.context.origin,
+    });
+
+    const messageRes = await ConversationResource.getMessageByIdInConversation(
+      auth,
+      conversation,
+      agentMessage.sId
+    );
+    if (messageRes.isErr()) {
+      throw messageRes.error;
+    }
+    const dbMessage = messageRes.value.agentMessage;
+    expect(dbMessage?.status).toBe("cancelled");
+    expect(dbMessage?.creditSpendCheckpointStatus).toBeNull();
+
+    const { actionRequired } =
+      await ConversationResource.getActionRequiredAndLastReadAtForUser(
+        auth,
+        conversation.id
+      );
+    expect(actionRequired).toBe(false);
   });
 });

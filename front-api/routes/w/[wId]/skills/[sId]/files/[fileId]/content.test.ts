@@ -34,25 +34,51 @@ describe("GET /api/w/:wId/skills/:sId/files/:fileId/content", () => {
     expect(response.headers.get("Content-Type")).toBe("text/x-python");
   });
 
-  it("streams skill attachment content for a readable skill", async () => {
-    const { auth, workspace, user } = await createPrivateApiMockRequest({
+  it("streams historical attachment content for a readable skill", async () => {
+    const {
+      auth: editorAuth,
+      workspace,
+      user,
+    } = await createPrivateApiMockRequest({
       method: "GET",
       role: "user",
     });
-    const skill = await SkillFactory.create(auth, {
-      addCurrentUserAsEditor: false,
-    });
+    const skill = await SkillFactory.create(editorAuth);
 
-    expect(skill.canWrite(auth)).toBe(false);
-
-    const file = await FileFactory.create(auth, user, {
+    const file = await FileFactory.create(editorAuth, user, {
       contentType: "text/yaml",
       fileName: "config.yaml",
       fileSize: 11,
       status: "ready",
       useCase: "skill_attachment",
-      useCaseMetadata: { skillId: skill.sId },
     });
+    const skillUpdate = {
+      agentFacingDescription: skill.agentFacingDescription,
+      attachedKnowledge: [],
+      icon: skill.icon,
+      instructions: skill.instructions,
+      manuallyRequestedSpaceIds: skill.manuallyRequestedSpaceIds,
+      mcpServerViews: [],
+      name: skill.name,
+      requestedSpaceIds: skill.requestedSpaceIds,
+      userFacingDescription: skill.userFacingDescription,
+    };
+    await skill.updateSkill(editorAuth, {
+      ...skillUpdate,
+      fileAttachments: [file],
+    });
+    await skill.updateSkill(editorAuth, {
+      ...skillUpdate,
+      fileAttachments: [],
+    });
+
+    const { auth: readerAuth } = await createPrivateApiMockRequest({
+      method: "GET",
+      role: "user",
+      workspace,
+    });
+
+    expect(readerAuth.can("write", skill)).toBe(false);
 
     const response = await get(workspace, skill.sId, file.sId);
 
@@ -67,6 +93,7 @@ describe("GET /api/w/:wId/skills/:sId/files/:fileId/content", () => {
     });
     const restrictedSpace = await SpaceFactory.regular(workspace);
     const skill = await SkillFactory.create(auth, {
+      manuallyRequestedSpaceIds: [],
       requestedSpaceIds: [restrictedSpace.id],
     });
 
@@ -90,7 +117,7 @@ describe("GET /api/w/:wId/skills/:sId/files/:fileId/content", () => {
   it("returns 404 for non-skill attachment files", async () => {
     const { auth, workspace, user } = await createPrivateApiMockRequest({
       method: "GET",
-      role: "builder",
+      role: "user",
     });
     const skill = await SkillFactory.create(auth);
 

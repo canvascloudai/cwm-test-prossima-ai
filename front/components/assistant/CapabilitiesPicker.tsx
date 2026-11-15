@@ -1,15 +1,13 @@
 import { CreateMCPServerDialog } from "@app/components/actions/mcp/create/CreateMCPServerDialog";
+import { DropdownAnchorTrigger } from "@app/components/assistant/conversation/input_bar/DropdownAnchorTrigger";
+import type { CapabilitySearchIndexItem } from "@app/components/editor/extensions/shared/SlashCommandCapabilitiesItems";
 import {
-  type CapabilitySearchIndexItem,
+  MAX_RENDERED_CAPABILITY_ITEMS,
   searchCapabilityIndex,
 } from "@app/components/editor/extensions/shared/SlashCommandCapabilitiesItems";
 import { CapabilityDetailsSheets } from "@app/components/shared/CapabilityDetailsSheets";
-import {
-  getMcpServerViewDescription,
-  getMcpServerViewDisplayName,
-} from "@app/lib/actions/mcp_helper";
+import { getMcpServerViewDisplayName } from "@app/lib/actions/mcp_helper";
 import { getAvatar } from "@app/lib/actions/mcp_icons";
-import type { DefaultRemoteMCPServerConfig } from "@app/lib/actions/mcp_internal_actions/remote_servers";
 import { getDefaultRemoteMCPServerByName } from "@app/lib/actions/mcp_internal_actions/remote_servers";
 import type { MCPServerType, MCPServerViewLightType } from "@app/lib/api/mcp";
 import { getSkillAvatarIcon } from "@app/lib/skill";
@@ -18,7 +16,7 @@ import {
   useAvailableMCPServers,
   useJITMCPServerViewsFromSpaces,
 } from "@app/lib/swr/mcp_servers";
-import { useSkills } from "@app/lib/swr/skill_configurations";
+import { useSearchSkills } from "@app/lib/swr/skill_configurations";
 import { useSpaces } from "@app/lib/swr/spaces";
 import { useIsMobile } from "@app/lib/swr/useIsMobile";
 import {
@@ -26,13 +24,24 @@ import {
   TRACKING_AREAS,
   trackEvent,
 } from "@app/lib/tracking";
-import type { SkillWithoutInstructionsAndToolsType } from "@app/types/assistant/skill_configuration";
+import {
+  getMCPServerDisplayDescription,
+  getMcpServerViewDisplayDescription,
+  getSkillDisplayDescription,
+} from "@app/lib/uday_provided_descriptions";
+import { compareForAutocompleteSort } from "@app/lib/utils";
+import type {
+  SkillListItemType,
+  SkillWithoutInstructionsAndToolsType,
+} from "@app/types/assistant/skill_configuration";
 import {
   assertNever,
   assertNeverAndIgnore,
 } from "@app/types/shared/utils/assert_never";
 import { asDisplayName } from "@app/types/shared/utils/string_utils";
 import type { UserType, WorkspaceType } from "@app/types/user";
+import { isAdmin } from "@app/types/user";
+import { Trans, useLingui } from "@lingui/react/macro";
 import type { DropdownMenuItemProps } from "@uday-tt/sparkle";
 import {
   Button,
@@ -43,15 +52,25 @@ import {
   DropdownMenuItem,
   DropdownMenuSearchbar,
   DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
+  Icon,
   LoadingBlock,
   ShapesPlus,
 } from "@uday-tt/sparkle";
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
+
+type CapabilityPickerSkill = Pick<
+  SkillListItemType | SkillWithoutInstructionsAndToolsType,
+  "sId" | "name" | "icon" | "userFacingDescription" | "editedBy"
+> & { isFavorite?: boolean };
 
 interface CapabilityPickerItemBase extends CapabilitySearchIndexItem {
   description?: string;
   id: string;
+  isFavorite?: boolean;
   label: string;
 }
 
@@ -59,7 +78,7 @@ type CapabilityPickerSearchItem = CapabilityPickerItemBase &
   (
     | {
         kind: "skill";
-        skill: SkillWithoutInstructionsAndToolsType;
+        skill: CapabilityPickerSkill;
       }
     | {
         kind: "tool";
@@ -75,16 +94,36 @@ type CapabilityPickerItem = CapabilityPickerSearchItem & {
   icon: DropdownMenuItemProps["icon"];
 };
 
-function CapabilitiesPickerLoading({ count = 5 }: { count?: number }) {
+interface CapabilitiesPickerLoadingProps {
+  count?: number;
+}
+
+/**
+ * @cc [owner:aubin-tchoi,label:react] loading-rows-match-skill-items
+ * Loading rows must match the padding, avatar size and text line heights of
+ * skill rows in CapabilitiesPickerItemsList and must not be interactive.
+ */
+export function CapabilitiesPickerLoading({
+  count = 5,
+}: CapabilitiesPickerLoadingProps) {
   return (
-    <div className="py-1">
+    <div aria-hidden="true">
       {Array.from({ length: count }).map((_, i) => (
-        <div key={`capabilities-picker-loading-${i}`} className="px-1 py-1">
-          <div className="flex items-center gap-3 rounded-md p-2">
-            <LoadingBlock className="h-5 w-5 rounded-full" />
-            <div className="flex min-w-0 flex-1 flex-col gap-1">
-              <LoadingBlock className="h-4 w-[80%]" />
-              <LoadingBlock className="h-3 w-[60%]" />
+        <div
+          key={`capabilities-picker-loading-${i}`}
+          className="flex items-center gap-2.5 p-2"
+        >
+          <LoadingBlock className="h-9 w-9 shrink-0 rounded-lg" />
+          <div className="flex min-w-0 flex-1 flex-col">
+            <div className="flex h-5 items-center">
+              <LoadingBlock
+                className={i % 2 === 0 ? "h-4 w-2/3" : "h-4 w-1/2"}
+              />
+            </div>
+            <div className="flex h-4 items-center">
+              <LoadingBlock
+                className={i % 2 === 0 ? "h-3 w-full" : "h-3 w-4/5"}
+              />
             </div>
           </div>
         </div>
@@ -108,6 +147,8 @@ export function CapabilitiesPickerItemsList({
   onSkillDetails,
   onToolDetails,
 }: CapabilitiesPickerItemsListProps) {
+  const { t } = useLingui();
+
   if (items.length === 0) {
     return (
       <div className="px-2 py-4 text-center text-sm text-muted-foreground">
@@ -121,9 +162,10 @@ export function CapabilitiesPickerItemsList({
       {items.map((item) => {
         const endComponent =
           item.kind === "uninstalled_tool" ? (
-            <Chip size="xs" color="info" label="Configure" />
+            <Chip size="xs" color="info" label={t`Configure`} />
           ) : onSkillDetails && onToolDetails ? (
             <Button
+              tooltip={t`View details`}
               icon={DotsHorizontal}
               variant="outline"
               size="mini"
@@ -162,35 +204,45 @@ export function CapabilitiesPickerItemsList({
 interface CapabilitiesPickerProps {
   owner: WorkspaceType;
   user: UserType | null;
-  selectedMCPServerViews: MCPServerViewLightType[];
   onSelect: (serverView: MCPServerViewLightType) => void;
-  onSkillSelect: (skill: SkillWithoutInstructionsAndToolsType) => void;
+  onSkillSelect: (
+    skill: Pick<SkillListItemType, "sId" | "name" | "icon">
+  ) => void;
+  onSetupServer: (server: MCPServerType) => void;
   isLoading?: boolean;
   disabled?: boolean;
   buttonSize?: "xs" | "sm" | "md";
   onOpenChange?: (open: boolean) => void;
+  type?: "dropdown" | "subdropdown";
+  externalOpen?: boolean;
+  onExternalOpenChange?: (open: boolean) => void;
+  anchorRef?: React.RefObject<HTMLElement | null>;
 }
 
 export function CapabilitiesPicker({
   owner,
   user,
-  selectedMCPServerViews,
   onSelect,
   onSkillSelect,
+  onSetupServer,
   isLoading = false,
   disabled = false,
   buttonSize = "xs",
   onOpenChange,
+  type = "dropdown",
+  externalOpen,
+  onExternalOpenChange,
+  anchorRef,
 }: CapabilitiesPickerProps) {
+  const { t } = useLingui();
   const isMobile = useIsMobile();
   const [searchText, setSearchText] = useState("");
-  const [isOpen, setIsOpen] = useState(false);
-  const [setupSheetServer, setSetupSheetServer] =
-    useState<MCPServerType | null>(null);
-  const [setupSheetRemoteServerConfig, setSetupSheetRemoteServerConfig] =
-    useState<DefaultRemoteMCPServerConfig | null>(null);
-  const [pendingServerToAdd, setPendingServerToAdd] =
-    useState<MCPServerType | null>(null);
+  const [internalOpen, setInternalOpen] = useState(false);
+  const isExternallyControlled = externalOpen !== undefined;
+  const isOpen = isExternallyControlled ? externalOpen : internalOpen;
+  const setIsOpen = isExternallyControlled
+    ? (open: boolean) => onExternalOpenChange?.(open)
+    : setInternalOpen;
 
   const [selectedSkillIdForDetails, setSelectedSkillIdForDetails] = useState<
     string | null
@@ -205,75 +257,41 @@ export function CapabilitiesPicker({
     swrOptions: CAPABILITIES_SWR_OPTIONS,
   });
 
-  const isAdmin = owner.role === "admin";
+  const isWorkspaceAdmin = isAdmin(owner);
 
-  const {
-    serverViews,
-    isLoading: isServerViewsLoading,
-    mutateServerViews,
-  } = useJITMCPServerViewsFromSpaces(
-    owner,
-    globalSpaces,
-    CAPABILITIES_SWR_OPTIONS
-  );
-
-  const normalizedSearchText = searchText.trim().toLowerCase();
-
-  // Fallback: add server to conversation when it appears in serverViews.
-  useEffect(() => {
-    if (pendingServerToAdd) {
-      const newServerView = serverViews.find(
-        (v) => v.server.name === pendingServerToAdd.name
-      );
-
-      if (newServerView) {
-        trackEvent({
-          area: TRACKING_AREAS.TOOLS,
-          object: "tool_select",
-          action: TRACKING_ACTIONS.SELECT,
-          extra: {
-            tool_id: newServerView.sId,
-            tool_name: newServerView.server.name,
-            from_setup: true,
-          },
-        });
-        onSelect(newServerView);
-        setPendingServerToAdd(null);
-      }
-    }
-  }, [serverViews, pendingServerToAdd, onSelect]);
-
-  const existingViewNames = useMemo(
-    () => serverViews.map((v) => v.name ?? v.server.name),
-    [serverViews]
-  );
+  const { serverViews, isLoading: isServerViewsLoading } =
+    useJITMCPServerViewsFromSpaces(
+      owner,
+      globalSpaces,
+      CAPABILITIES_SWR_OPTIONS
+    );
 
   const { availableMCPServers, isAvailableMCPServersLoading } =
     useAvailableMCPServers({
       owner,
-      disabled: !isAdmin,
+      disabled: !isWorkspaceAdmin,
       swrOptions: CAPABILITIES_SWR_OPTIONS,
     });
 
-  const { skills, isSkillsLoading } = useSkills({
+  const { skills, resolvedSearchTerm, isSkillsError } = useSearchSkills({
     owner,
-    status: "active",
-    swrOptions: CAPABILITIES_SWR_OPTIONS,
+    searchTerm: searchText,
+    limit: MAX_RENDERED_CAPABILITY_ITEMS,
+    disabled: !isOpen,
   });
-
-  const isSkillsDataReady = !isSkillsLoading;
+  // Use the displayed skills' query so tools and skills update together.
+  const normalizedSearchText = (resolvedSearchTerm ?? "").trim().toLowerCase();
+  const isSkillsDataReady = resolvedSearchTerm !== null || isSkillsError;
   const isToolsDataReady =
-    !isServerViewsLoading && (!isAdmin || !isAvailableMCPServersLoading);
-
-  const shouldShowSetupSheet =
-    !!setupSheetServer || !!setupSheetRemoteServerConfig;
+    !isServerViewsLoading &&
+    (!isWorkspaceAdmin || !isAvailableMCPServersLoading);
 
   const closeDropdown = () => {
     setSearchText("");
     setIsOpen(false);
   };
 
-  const selectSkill = (skill: SkillWithoutInstructionsAndToolsType) => {
+  const selectSkill = (skill: CapabilityPickerSkill) => {
     trackEvent({
       area: TRACKING_AREAS.TOOLS,
       object: "skill_select",
@@ -302,18 +320,7 @@ export function CapabilitiesPicker({
   };
 
   const setupServer = (server: MCPServerType) => {
-    const remoteMcpServerConfig = getDefaultRemoteMCPServerByName(server.name);
-
-    if (remoteMcpServerConfig) {
-      // Remote servers always use the remote flow, even if they have OAuth.
-      setSetupSheetServer(null);
-      setSetupSheetRemoteServerConfig(remoteMcpServerConfig);
-    } else {
-      // Internal servers (with or without OAuth)
-      setSetupSheetServer(server);
-      setSetupSheetRemoteServerConfig(null);
-    }
-
+    onSetupServer(server);
     setIsOpen(false);
   };
 
@@ -332,18 +339,16 @@ export function CapabilitiesPicker({
 
   const capabilityPickerIndex = useMemo(() => {
     const items: CapabilityPickerSearchItem[] = [];
-    const selectedMCPServerViewIds = new Set(
-      selectedMCPServerViews.map((v) => v.sId)
-    );
 
     if (isSkillsDataReady && isToolsDataReady) {
       for (const skill of skills) {
-        const description = skill.userFacingDescription;
+        const description = getSkillDisplayDescription(t, skill);
 
         items.push({
           kind: "skill",
           skill,
           id: `skills-picker-${skill.sId}`,
+          isFavorite: false,
           label: skill.name,
           sortName: skill.name.toLowerCase(),
           description,
@@ -355,11 +360,7 @@ export function CapabilitiesPicker({
       // conversation, no further filtering needed here.
       for (const serverView of serverViews) {
         const label = getMcpServerViewDisplayName(serverView);
-        const description = getMcpServerViewDescription(serverView);
-
-        if (selectedMCPServerViewIds.has(serverView.sId)) {
-          continue;
-        }
+        const description = getMcpServerViewDisplayDescription(t, serverView);
 
         items.push({
           kind: "tool",
@@ -373,14 +374,14 @@ export function CapabilitiesPicker({
       }
     }
 
-    if (isAdmin && isToolsDataReady) {
+    if (isWorkspaceAdmin && isToolsDataReady) {
       const installedServerNames = new Set(
         serverViews.map((v) => v.server.name)
       );
 
       for (const server of availableMCPServers) {
         const label = asDisplayName(server.name);
-        const description = server.description;
+        const description = getMCPServerDisplayDescription(t, server);
 
         if (
           installedServerNames.has(server.name) ||
@@ -405,20 +406,33 @@ export function CapabilitiesPicker({
     return items;
   }, [
     availableMCPServers,
-    isAdmin,
+    isWorkspaceAdmin,
     isSkillsDataReady,
     isToolsDataReady,
-    selectedMCPServerViews,
     serverViews,
     skills,
+    t,
   ]);
 
   const capabilityPickerSearchResults = useMemo(
     () =>
-      searchCapabilityIndex({
-        items: capabilityPickerIndex,
-        query: normalizedSearchText,
-      }),
+      [
+        ...capabilityPickerIndex.filter((item) => item.kind === "skill"),
+        ...searchCapabilityIndex({
+          items: capabilityPickerIndex.filter((item) => item.kind !== "skill"),
+          query: normalizedSearchText,
+        }),
+      ]
+        .toSorted(
+          (a, b) =>
+            (a.sortGroup ?? 0) - (b.sortGroup ?? 0) ||
+            compareForAutocompleteSort(
+              normalizedSearchText,
+              a.sortName,
+              b.sortName
+            )
+        )
+        .slice(0, MAX_RENDERED_CAPABILITY_ITEMS),
     [capabilityPickerIndex, normalizedSearchText]
   );
 
@@ -428,12 +442,12 @@ export function CapabilitiesPicker({
         switch (item.kind) {
           case "skill": {
             const SkillAvatar = getSkillAvatarIcon(item.skill);
-            return { ...item, icon: <SkillAvatar size="xs" /> };
+            return { ...item, icon: <SkillAvatar size="sm" /> };
           }
           case "tool":
-            return { ...item, icon: getAvatar(item.serverView.server, "xs") };
+            return { ...item, icon: getAvatar(item.serverView.server, "sm") };
           case "uninstalled_tool":
-            return { ...item, icon: getAvatar(item.server, "xs") };
+            return { ...item, icon: getAvatar(item.server, "sm") };
           default:
             return assertNever(item);
         }
@@ -442,14 +456,21 @@ export function CapabilitiesPicker({
   );
 
   const hasNoVisibleItems =
-    isSkillsDataReady && isToolsDataReady && capabilityPickerItems.length === 0;
+    isSkillsDataReady &&
+    isToolsDataReady &&
+    !isSkillsError &&
+    capabilityPickerItems.length === 0;
 
   const shouldShowCapabilityDropdownList =
     capabilityPickerItems.length > 0 || hasNoVisibleItems;
 
+  const Wrapper = type === "dropdown" ? DropdownMenu : DropdownMenuSub;
+  const ContentWrapper =
+    type === "dropdown" ? DropdownMenuContent : DropdownMenuSubContent;
+
   return (
     <>
-      <DropdownMenu
+      <Wrapper
         open={isOpen}
         onOpenChange={(open) => {
           setIsOpen(open);
@@ -464,24 +485,53 @@ export function CapabilitiesPicker({
           }
         }}
       >
-        <DropdownMenuTrigger asChild>
-          <Button
-            icon={ShapesPlus}
-            variant="ghost-secondary"
-            size={buttonSize}
-            tooltip="Capabilities"
+        {type === "dropdown" && isExternallyControlled ? (
+          <DropdownAnchorTrigger anchorRef={anchorRef} />
+        ) : type === "dropdown" ? (
+          <DropdownMenuTrigger asChild>
+            <Button
+              icon={ShapesPlus}
+              variant="ghost-secondary"
+              size={buttonSize}
+              tooltip={t`Capabilities`}
+              disabled={disabled || isLoading}
+            />
+          </DropdownMenuTrigger>
+        ) : (
+          <DropdownMenuSubTrigger
+            label={t`Capabilities`}
+            icon={
+              <Icon
+                size="xs"
+                visual={ShapesPlus}
+                className="text-muted-foreground"
+              />
+            }
             disabled={disabled || isLoading}
+            onClick={(e) => {
+              e.stopPropagation();
+              e.preventDefault();
+              setIsOpen(true);
+            }}
           />
-        </DropdownMenuTrigger>
-        <DropdownMenuContent
-          className="w-80"
-          align="start"
+        )}
+        <ContentWrapper
+          className="w-80 max-w-[calc(100vw-1rem)]"
+          collisionPadding={8}
+          {...(type === "dropdown"
+            ? {
+                align: isExternallyControlled
+                  ? ("end" as const)
+                  : ("start" as const),
+                onInteractOutside: () => setIsOpen(false),
+              }
+            : {})}
           dropdownHeaders={
             <>
               <DropdownMenuSearchbar
                 autoFocus={!isMobile}
                 name="search-capabilities"
-                placeholder="Search capabilities"
+                placeholder={t`Search capabilities`}
                 value={searchText}
                 onChange={setSearchText}
               />
@@ -493,12 +543,21 @@ export function CapabilitiesPicker({
             <CapabilitiesPickerLoading />
           )}
 
+          {isSkillsError && (
+            <div
+              role="alert"
+              className="px-2 py-4 text-sm text-muted-foreground"
+            >
+              <Trans>Could not load skills. Try again.</Trans>
+            </div>
+          )}
+
           {shouldShowCapabilityDropdownList && (
             <CapabilitiesPickerItemsList
               emptyMessage={
                 normalizedSearchText.length > 0
-                  ? "No capabilities found"
-                  : "No more capabilities to select"
+                  ? t`No capabilities found`
+                  : t`No more capabilities to select`
               }
               items={capabilityPickerItems}
               onItemSelect={selectCapabilityPickerItem}
@@ -512,53 +571,8 @@ export function CapabilitiesPicker({
               }}
             />
           )}
-        </DropdownMenuContent>
-      </DropdownMenu>
-
-      {shouldShowSetupSheet && (
-        <CreateMCPServerDialog
-          owner={owner}
-          internalMCPServer={setupSheetServer ?? undefined}
-          defaultServerConfig={setupSheetRemoteServerConfig ?? undefined}
-          existingViewNames={existingViewNames}
-          setMCPServerToShow={async (createdServer) => {
-            const updatedData = await mutateServerViews();
-
-            const newServerView = updatedData?.serverViews?.find(
-              (v: MCPServerViewLightType) =>
-                v.server.name === createdServer.name
-            );
-
-            if (newServerView) {
-              trackEvent({
-                area: TRACKING_AREAS.TOOLS,
-                object: "tool_select",
-                action: TRACKING_ACTIONS.SELECT,
-                extra: {
-                  tool_id: newServerView.sId,
-                  tool_name: newServerView.server.name,
-                  from_setup: true,
-                },
-              });
-              onSelect(newServerView);
-            } else {
-              setPendingServerToAdd(createdServer);
-            }
-
-            setSetupSheetServer(null);
-            setSetupSheetRemoteServerConfig(null);
-          }}
-          setIsLoading={() => {}}
-          isOpen={shouldShowSetupSheet}
-          setIsOpen={(isOpen) => {
-            if (!isOpen) {
-              setSetupSheetServer(null);
-              setSetupSheetRemoteServerConfig(null);
-              setPendingServerToAdd(null);
-            }
-          }}
-        />
-      )}
+        </ContentWrapper>
+      </Wrapper>
 
       <CapabilityDetailsSheets
         owner={owner}
@@ -569,5 +583,73 @@ export function CapabilitiesPicker({
         onCloseTool={() => setSelectedServerViewForDetails(null)}
       />
     </>
+  );
+}
+
+interface CapabilitySetupDialogProps {
+  owner: WorkspaceType;
+  server: MCPServerType;
+  onClose: () => void;
+  onServerViewAdded: (serverView: MCPServerViewLightType) => void;
+}
+
+// Mount outside of the menu the picker lives in: selecting an item closes that menu, which
+// unmounts its content.
+export function CapabilitySetupDialog({
+  owner,
+  server,
+  onClose,
+  onServerViewAdded,
+}: CapabilitySetupDialogProps) {
+  const { spaces: globalSpaces } = useSpaces({
+    workspaceId: owner.sId,
+    kinds: ["global"],
+    swrOptions: CAPABILITIES_SWR_OPTIONS,
+  });
+
+  const { serverViews, mutateServerViews } = useJITMCPServerViewsFromSpaces(
+    owner,
+    globalSpaces,
+    CAPABILITIES_SWR_OPTIONS
+  );
+
+  // Remote servers always use the remote flow, even if they have OAuth.
+  const remoteServerConfig = getDefaultRemoteMCPServerByName(server.name);
+
+  return (
+    <CreateMCPServerDialog
+      owner={owner}
+      internalMCPServer={remoteServerConfig ? undefined : server}
+      defaultServerConfig={remoteServerConfig ?? undefined}
+      existingViewNames={serverViews.map((v) => v.name ?? v.server.name)}
+      setMCPServerToShow={async (newServer) => {
+        const updatedData = await mutateServerViews();
+
+        const newServerView = updatedData?.serverViews?.find(
+          (v: MCPServerViewLightType) => v.server.name === newServer.name
+        );
+
+        if (newServerView) {
+          trackEvent({
+            area: TRACKING_AREAS.TOOLS,
+            object: "tool_select",
+            action: TRACKING_ACTIONS.SELECT,
+            extra: {
+              tool_id: newServerView.sId,
+              tool_name: newServerView.server.name,
+              from_setup: true,
+            },
+          });
+          onServerViewAdded(newServerView);
+        }
+      }}
+      setIsLoading={() => {}}
+      isOpen
+      setIsOpen={(isOpen) => {
+        if (!isOpen) {
+          onClose();
+        }
+      }}
+    />
   );
 }

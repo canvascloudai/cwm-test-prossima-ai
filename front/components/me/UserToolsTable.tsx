@@ -1,10 +1,12 @@
-import { useSendNotification } from "@app/hooks/useNotification";
 import {
-  getMcpServerViewDescription,
-  getMcpServerViewDisplayName,
-} from "@app/lib/actions/mcp_helper";
+  areCredentialOverridesValid,
+  PersonalAuthCredentialOverrides,
+} from "@app/components/oauth/PersonalAuthCredentialOverrides";
+import { useSendNotification } from "@app/hooks/useNotification";
+import { getMcpServerViewDisplayName } from "@app/lib/actions/mcp_helper";
 import { getAvatar } from "@app/lib/actions/mcp_icons";
 import type { MCPServerViewType } from "@app/lib/api/mcp";
+import { compareStrings } from "@app/lib/i18n/format";
 import type { MCPServerConnectionType } from "@app/lib/resources/mcp_server_connection_resource";
 import {
   useCreatePersonalConnection,
@@ -15,14 +17,24 @@ import {
 } from "@app/lib/swr/mcp_servers";
 import { useSpaces } from "@app/lib/swr/spaces";
 import { useDeleteToolApproval, useUserApprovals } from "@app/lib/swr/user";
+import { getMcpServerViewDisplayDescription } from "@app/lib/uday_provided_descriptions";
 import { classNames } from "@app/lib/utils";
+import type { OAuthCredentialInputs } from "@app/types/oauth/lib";
+import { getOverridablePersonalAuthInputs } from "@app/types/oauth/lib";
 import type { LightWorkspaceType } from "@app/types/user";
+import { Trans, useLingui } from "@lingui/react/macro";
 import type { ColumnDef } from "@tanstack/react-table";
 import {
   Button,
   Chip,
   CloudArrowLeftRight,
   DataTable,
+  Dialog,
+  DialogContainer,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
   DotsHorizontal,
   DropdownMenu,
   DropdownMenuContent,
@@ -30,8 +42,8 @@ import {
   DropdownMenuItem,
   DropdownMenuPortal,
   DropdownMenuTrigger,
+  LoadingBlock,
   SearchInput,
-  Spinner,
 } from "@uday-tt/sparkle";
 import keyBy from "lodash/keyBy";
 import { useCallback, useMemo, useState } from "react";
@@ -52,7 +64,88 @@ interface UserToolsTableProps {
   owner: LightWorkspaceType;
 }
 
+interface UserToolSkeletonRow {
+  actions: string;
+  name: string;
+  onClick?: () => void;
+}
+
+const USER_TOOL_SKELETON_ROWS: UserToolSkeletonRow[] = Array.from(
+  { length: 5 },
+  (_, index) => ({
+    actions: `action-${index}`,
+    name: `tool-${index}`,
+  })
+);
+
+function getUserToolSkeletonColumns(
+  nameHeader: string
+): ColumnDef<UserToolSkeletonRow>[] {
+  return [
+    {
+      accessorKey: "name",
+      header: nameHeader,
+      cell: ({ row }) => (
+        <DataTable.CellContent grow>
+          <div className="flex flex-row items-center gap-3 py-3">
+            <LoadingBlock className="h-9 w-9 shrink-0 rounded-lg" />
+            <div className="flex min-w-0 flex-grow flex-col overflow-hidden">
+              <div className="flex h-5 items-center">
+                <LoadingBlock
+                  className={classNames(
+                    "h-4 max-w-full",
+                    ["w-28", "w-36", "w-24", "w-32", "w-40"][row.index]
+                  )}
+                />
+              </div>
+              <div className="flex h-5 items-center">
+                <LoadingBlock
+                  className={classNames(
+                    "h-4 max-w-full",
+                    ["w-64", "w-52", "w-72", "w-60", "w-56"][row.index]
+                  )}
+                />
+              </div>
+            </div>
+            <LoadingBlock className="h-6 w-20 shrink-0 rounded-[9px]" />
+          </div>
+        </DataTable.CellContent>
+      ),
+      meta: {
+        className: "w-full",
+      },
+    },
+    {
+      accessorKey: "actions",
+      header: "",
+      cell: () => (
+        <DataTable.CellContent>
+          <LoadingBlock className="h-8 w-8 rounded-xl" />
+        </DataTable.CellContent>
+      ),
+      meta: {
+        className: "w-12",
+      },
+    },
+  ];
+}
+
+function UserToolsTableSkeleton() {
+  const { t } = useLingui();
+  const columns = useMemo(() => getUserToolSkeletonColumns(t`Name`), [t]);
+  return (
+    <div aria-hidden="true">
+      <DataTable
+        data={USER_TOOL_SKELETON_ROWS}
+        columns={columns}
+        sorting={[{ id: "name", desc: false }]}
+      />
+    </div>
+  );
+}
+
 export function UserToolsTable({ owner }: UserToolsTableProps) {
+  const { t } = useLingui();
   const sendNotification = useSendNotification();
   const [searchQuery, setSearchQuery] = useState("");
 
@@ -85,8 +178,8 @@ export function UserToolsTable({ owner }: UserToolsTableProps) {
       const response = await deleteToolApproval(owner, mcpServerId);
       if (response && !response.ok) {
         sendNotification({
-          title: "Error",
-          description: "Failed to delete tool approbation history.",
+          title: t`Error`,
+          description: t`Failed to delete tool approbation history.`,
           type: "error",
         });
         return;
@@ -94,12 +187,12 @@ export function UserToolsTable({ owner }: UserToolsTableProps) {
 
       await mutateApprovals();
       sendNotification({
-        title: "Success!",
-        description: "Tool approbation history deleted.",
+        title: t`Success!`,
+        description: t`Tool approbation history deleted.`,
         type: "success",
       });
     },
-    [sendNotification, deleteToolApproval, mutateApprovals, owner]
+    [sendNotification, deleteToolApproval, mutateApprovals, owner, t]
   );
 
   const { deleteMCPServerConnection } = useDeleteMCPServerConnection({
@@ -111,8 +204,21 @@ export function UserToolsTable({ owner }: UserToolsTableProps) {
     null
   );
 
+  // Providers with user-overridable credentials, collect them in a dialog
+  // before starting the OAuth flow.
+  const [overridesDialog, setOverridesDialog] = useState<{
+    serverView: MCPServerViewType;
+    inputs: OAuthCredentialInputs;
+  } | null>(null);
+  const [overriddenCredentials, setOverriddenCredentials] = useState<
+    Record<string, string>
+  >({});
+
   const handleConnect = useCallback(
-    async (serverView: MCPServerViewType) => {
+    async (
+      serverView: MCPServerViewType,
+      overriddenCredentials?: Record<string, string>
+    ) => {
       const { authorization } = serverView.server;
       if (!authorization) {
         return;
@@ -126,11 +232,16 @@ export function UserToolsTable({ owner }: UserToolsTableProps) {
           provider: authorization.provider,
           useCase: "personal_actions",
           scope: authorization.scope,
+          overriddenCredentials:
+            overriddenCredentials &&
+            Object.keys(overriddenCredentials).length > 0
+              ? overriddenCredentials
+              : undefined,
         });
         if (!result.success && result.error) {
           sendNotification({
             type: "error",
-            title: "Failed to connect provider",
+            title: t`Failed to connect provider`,
             description: result.error,
           });
         }
@@ -138,7 +249,23 @@ export function UserToolsTable({ owner }: UserToolsTableProps) {
         setConnectingServerId(null);
       }
     },
-    [createPersonalConnection, sendNotification]
+    [createPersonalConnection, sendNotification, t]
+  );
+
+  const handleConnectClick = useCallback(
+    (serverView: MCPServerViewType) => {
+      const provider = serverView.server.authorization?.provider;
+      const inputs = provider
+        ? getOverridablePersonalAuthInputs({ provider })
+        : null;
+      if (!inputs) {
+        void handleConnect(serverView);
+        return;
+      }
+      setOverriddenCredentials({});
+      setOverridesDialog({ serverView, inputs });
+    },
+    [handleConnect]
   );
 
   // Prepare data for the actions table
@@ -169,14 +296,14 @@ export function UserToolsTable({ owner }: UserToolsTableProps) {
           (serverView.name ?? serverView.server.name)
             .toLowerCase()
             .includes(searchQuery.toLowerCase()) ||
-          getMcpServerViewDescription(serverView)
+          getMcpServerViewDisplayDescription(t, serverView)
             .toLowerCase()
             .includes(searchQuery.toLowerCase())
       )
       .map((serverView) => ({
         id: serverView.sId,
         name: getMcpServerViewDisplayName(serverView),
-        description: getMcpServerViewDescription(serverView),
+        description: getMcpServerViewDisplayDescription(t, serverView),
         serverView: serverView,
         connection: connectionsByServerId[serverView.server.sId],
         canConnect: isConnectable(serverView),
@@ -184,16 +311,16 @@ export function UserToolsTable({ owner }: UserToolsTableProps) {
         visual: getAvatar(serverView.server),
         onClick: () => {},
       }));
-  }, [serverViews, hiddenServerViews, connections, approvals, searchQuery]);
+  }, [serverViews, hiddenServerViews, connections, approvals, searchQuery, t]);
 
   // Define columns for the actions table
   const actionColumns = useMemo<ColumnDef<UserTableRow>[]>(
     () => [
       {
         accessorKey: "name",
-        header: "Name",
+        header: t`Name`,
         sortingFn: (rowA, rowB) => {
-          return rowA.original.name.localeCompare(rowB.original.name);
+          return compareStrings(rowA.original.name, rowB.original.name);
         },
         cell: ({ row }) => (
           <DataTable.CellContent grow>
@@ -206,13 +333,16 @@ export function UserToolsTable({ owner }: UserToolsTableProps) {
                   {getMcpServerViewDisplayName(row.original.serverView)}
                 </div>
                 <div className="truncate text-sm text-muted-foreground">
-                  {getMcpServerViewDescription(row.original.serverView)}
+                  {getMcpServerViewDisplayDescription(
+                    t,
+                    row.original.serverView
+                  )}
                 </div>
               </div>
 
               {row.original.connection && (
                 <Chip color="success" size="xs">
-                  Connected
+                  <Trans>Connected</Trans>
                 </Chip>
               )}
               {!row.original.connection && row.original.canConnect && (
@@ -220,14 +350,14 @@ export function UserToolsTable({ owner }: UserToolsTableProps) {
                   icon={CloudArrowLeftRight}
                   size="xs"
                   variant="outline"
-                  label="Connect"
+                  label={t`Connect`}
                   disabled={connectingServerId !== null}
                   isLoading={
                     connectingServerId === row.original.serverView.server.sId
                   }
                   onClick={(e) => {
                     e.stopPropagation();
-                    void handleConnect(row.original.serverView);
+                    handleConnectClick(row.original.serverView);
                   }}
                 />
               )}
@@ -246,6 +376,7 @@ export function UserToolsTable({ owner }: UserToolsTableProps) {
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <Button
+                  aria-label={t`More options`}
                   icon={DotsHorizontal}
                   size="icon"
                   variant="ghost-secondary"
@@ -257,7 +388,7 @@ export function UserToolsTable({ owner }: UserToolsTableProps) {
                   <DropdownMenuGroup>
                     {row.original.hasApproval && (
                       <DropdownMenuItem
-                        label="Clear confirmation preferences"
+                        label={t`Clear confirmation preferences`}
                         onClick={() =>
                           handleDeleteToolMetadata(
                             row.original.serverView.server.sId
@@ -267,7 +398,7 @@ export function UserToolsTable({ owner }: UserToolsTableProps) {
                     )}
                     {row.original.connection && (
                       <DropdownMenuItem
-                        label="Disconnect"
+                        label={t`Disconnect`}
                         onClick={() =>
                           deleteMCPServerConnection({
                             connection: row.original.connection!,
@@ -289,17 +420,22 @@ export function UserToolsTable({ owner }: UserToolsTableProps) {
     [
       deleteMCPServerConnection,
       handleDeleteToolMetadata,
-      handleConnect,
+      handleConnectClick,
       connectingServerId,
+      t,
     ]
   );
+
+  const overridesDialogServerName = overridesDialog
+    ? getMcpServerViewDisplayName(overridesDialog.serverView)
+    : null;
 
   return (
     <>
       <div className="relative my-4">
         <SearchInput
           name="search"
-          placeholder="Search tools"
+          placeholder={t`Search tools`}
           value={searchQuery}
           onChange={setSearchQuery}
         />
@@ -309,9 +445,7 @@ export function UserToolsTable({ owner }: UserToolsTableProps) {
       isHiddenMCPServerViewsLoading ||
       isConnectionsLoading ||
       isApprovalsLoading ? (
-        <div className="flex justify-center p-6">
-          <Spinner />
-        </div>
+        <UserToolsTableSkeleton />
       ) : actionsTableData.length > 0 ? (
         <DataTable
           data={actionsTableData}
@@ -320,9 +454,72 @@ export function UserToolsTable({ owner }: UserToolsTableProps) {
         />
       ) : (
         <p className="py-8 text-center text-muted-foreground">
-          {searchQuery ? "No matching tools found" : "No tools available yet."}
+          {searchQuery
+            ? t`No matching tools found`
+            : t`No tools available yet.`}
         </p>
       )}
+
+      <Dialog
+        open={overridesDialog !== null}
+        onOpenChange={(open) => {
+          if (!open) {
+            setOverridesDialog(null);
+          }
+        }}
+      >
+        <DialogContent size="md">
+          <DialogHeader>
+            <DialogTitle
+              visual={
+                overridesDialog && getAvatar(overridesDialog.serverView.server)
+              }
+            >
+              {overridesDialogServerName &&
+                t`Connect ${overridesDialogServerName}`}
+            </DialogTitle>
+          </DialogHeader>
+          <DialogContainer>
+            {overridesDialog && (
+              <PersonalAuthCredentialOverrides
+                inputs={overridesDialog.inputs}
+                values={overriddenCredentials}
+                idPrefix={overridesDialog.serverView.server.sId}
+                onChange={(key, value) =>
+                  setOverriddenCredentials((prev) => ({
+                    ...prev,
+                    [key]: value,
+                  }))
+                }
+              />
+            )}
+          </DialogContainer>
+          <DialogFooter
+            leftButtonProps={{
+              label: t`Cancel`,
+              variant: "outline",
+            }}
+            rightButtonProps={{
+              label: t`Connect`,
+              variant: "primary",
+              disabled: !areCredentialOverridesValid(
+                overridesDialog?.inputs,
+                overriddenCredentials
+              ),
+              onClick: () => {
+                if (!overridesDialog) {
+                  return;
+                }
+                setOverridesDialog(null);
+                void handleConnect(
+                  overridesDialog.serverView,
+                  overriddenCredentials
+                );
+              },
+            }}
+          />
+        </DialogContent>
+      </Dialog>
     </>
   );
 }

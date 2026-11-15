@@ -4,7 +4,9 @@ import { TabContentChildSectionLayout } from "@app/components/agent_builder/obse
 import { isNavigationLocked } from "@app/lib/navigation-lock";
 import { useAgentAnalytics } from "@app/lib/swr/assistants";
 import type { LightWorkspaceType } from "@app/types/user";
+import { useLingui } from "@lingui/react/macro";
 import {
+  LoadingBlock,
   SafeSuspense,
   safeLazy,
   ThumbsDown,
@@ -23,7 +25,7 @@ const FeedbackDistributionChart = safeLazy(
 );
 
 function ChartFallback() {
-  return <div className="h-64 animate-pulse rounded-lg bg-muted-background" />;
+  return <LoadingBlock className="h-64 rounded-lg" />;
 }
 
 interface AgentFeedbackProps {
@@ -37,6 +39,7 @@ export function AgentFeedback({
   agentConfigurationId,
   allowReactions,
 }: AgentFeedbackProps) {
+  const { t } = useLingui();
   const { period, mode, selectedVersion } = useObservabilityContext();
 
   const versionFilter =
@@ -51,9 +54,9 @@ export function AgentFeedback({
 
   return (
     <div className="flex flex-col gap-6 pt-4">
-      <TabContentChildSectionLayout title="Overview">
+      <TabContentChildSectionLayout title={t`Overview`}>
         <ValueCard
-          title="Reactions"
+          title={t`Reactions`}
           className="h-24"
           content={
             <div className="flex flex-row gap-4 text-2xl">
@@ -76,7 +79,7 @@ export function AgentFeedback({
         />
       </TabContentChildSectionLayout>
 
-      <TabContentChildSectionLayout title="Charts">
+      <TabContentChildSectionLayout title={t`Charts`}>
         <SafeSuspense fallback={<ChartFallback />}>
           <FeedbackDistributionChart
             workspaceId={owner.sId}

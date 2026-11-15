@@ -43,6 +43,7 @@ export function _getMistralLargeGlobalAgent({
 
   return {
     id: -1,
+    agentModelId: null,
     sId,
     version: 0,
     versionCreatedAt: null,
@@ -67,7 +68,7 @@ export function _getMistralLargeGlobalAgent({
         mcpServerViews,
       }),
     ],
-    skills: ["frames"],
+    codeDefinedSkillIds: ["frames"],
     maxStepsPerRun: MAX_STEPS_USE_PER_RUN_LIMIT,
     templateId: null,
     requestedGroupIds: [],
@@ -97,6 +98,7 @@ export function _getMistralMediumGlobalAgent({
 
   return {
     id: -1,
+    agentModelId: null,
     sId,
     version: 0,
     versionCreatedAt: null,
@@ -121,7 +123,7 @@ export function _getMistralMediumGlobalAgent({
         mcpServerViews,
       }),
     ],
-    skills: ["frames"],
+    codeDefinedSkillIds: ["frames"],
     maxStepsPerRun: MAX_STEPS_USE_PER_RUN_LIMIT,
     templateId: null,
     requestedGroupIds: [],
@@ -146,6 +148,7 @@ export function _getMistralSmallGlobalAgent({
 
   return {
     id: -1,
+    agentModelId: null,
     sId,
     version: 0,
     versionCreatedAt: null,
@@ -170,7 +173,7 @@ export function _getMistralSmallGlobalAgent({
         mcpServerViews,
       }),
     ],
-    skills: ["frames"],
+    codeDefinedSkillIds: ["frames"],
     maxStepsPerRun: MAX_STEPS_USE_PER_RUN_LIMIT,
     templateId: null,
     requestedGroupIds: [],

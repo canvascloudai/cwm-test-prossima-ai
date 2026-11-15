@@ -1,19 +1,28 @@
-import { buildMemberNameColumn } from "@app/components/workspace/member_name_column";
+import {
+  buildMemberNameColumn,
+  MemberNameSkeleton,
+} from "@app/components/workspace/member_name_column";
 import type { SeatPlanResponseBody } from "@app/lib/api/credits/seat_plan";
-import { timeAgoFrom } from "@app/lib/utils";
+import { timeAgoFrom } from "@app/lib/client/relative_time";
 import type {
   MembershipSeatType,
   MembershipUpgradeRequestType,
 } from "@app/types/memberships";
+import { assertNeverAndIgnore } from "@app/types/shared/utils/assert_never";
+import { Trans, useLingui } from "@lingui/react/macro";
 import type { CellContext, ColumnDef } from "@tanstack/react-table";
+import type { DataTableSkeletonCellProps } from "@uday-tt/sparkle";
 import {
   Button,
   Check,
   DataTable,
+  DataTableSkeleton,
   LoadingBlock,
   Spinner,
-  X,
+  Tooltip,
+  XClose,
 } from "@uday-tt/sparkle";
+import type { ReactNode } from "react";
 import { useMemo } from "react";
 
 type RowData = {
@@ -31,9 +40,31 @@ type RowData = {
 
 type Info = CellContext<RowData, string>;
 
-const nameColumn = buildMemberNameColumn<RowData>();
+function UpgradeRequestSkeletonCell({
+  columnId,
+  rowIndex,
+}: DataTableSkeletonCellProps) {
+  switch (columnId) {
+    case "name":
+      return <MemberNameSkeleton rowIndex={rowIndex} hasEmailColumn={false} />;
+    case "reason":
+      return <LoadingBlock className="h-3 w-40 max-w-full" />;
+    case "requested":
+      return <LoadingBlock className="h-3 w-20" />;
+    case "actions":
+      return (
+        <div className="flex items-center justify-end gap-2">
+          <LoadingBlock className="h-8 w-20 rounded-xl" />
+          <LoadingBlock className="h-8 w-32 rounded-xl" />
+          <LoadingBlock className="h-8 w-24 rounded-xl" />
+        </div>
+      );
+    default:
+      return null;
+  }
+}
 
-const REASON_LABEL = "Reached credit limit";
+const nameColumn = buildMemberNameColumn<RowData>({ hasEmailColumn: false });
 
 function seatAwuCredits(
   seatType: MembershipSeatType | null,
@@ -59,11 +90,31 @@ const reasonColumn: ColumnDef<RowData, string> = {
   id: "reason" as const,
   header: "",
   enableSorting: false,
-  cell: () => (
-    <DataTable.CellContent>
-      <span className="text-sm text-muted-foreground">{REASON_LABEL}</span>
-    </DataTable.CellContent>
-  ),
+  cell: (info: Info) => {
+    const { reason } = info.row.original.request;
+    return (
+      <DataTable.CellContent>
+        {reason ? (
+          <Tooltip
+            tooltipTriggerAsChild
+            trigger={
+              <span className="line-clamp-2 whitespace-normal text-sm text-muted-foreground">
+                {reason}
+              </span>
+            }
+            label={reason}
+          />
+        ) : (
+          <span className="text-sm text-muted-foreground">
+            <Trans>Reached credit limit</Trans>
+          </span>
+        )}
+      </DataTable.CellContent>
+    );
+  },
+  meta: {
+    className: "max-w-64",
+  },
 };
 
 const requestedColumn: ColumnDef<RowData, string> = {
@@ -73,7 +124,7 @@ const requestedColumn: ColumnDef<RowData, string> = {
   cell: (info: Info) => (
     <DataTable.CellContent>
       <span className="text-sm text-muted-foreground">
-        {timeAgoFrom(info.row.original.createdAt, { useLongFormat: true })} ago
+        {timeAgoFrom(info.row.original.createdAt, { useLongFormat: true })}
       </span>
     </DataTable.CellContent>
   ),
@@ -86,12 +137,22 @@ function buildActionsColumn({
   seatPlans,
   onUpgradePlan,
   onEditLimit,
+  onEditGroupBudget,
   onDeny,
+  labels,
 }: {
-  seatPlans: SeatPlanResponseBody;
-  onUpgradePlan: (request: MembershipUpgradeRequestType) => void;
+  seatPlans?: SeatPlanResponseBody;
+  onUpgradePlan?: (request: MembershipUpgradeRequestType) => void;
   onEditLimit: (request: MembershipUpgradeRequestType) => void;
+  onEditGroupBudget?: (request: MembershipUpgradeRequestType) => void;
   onDeny: (request: MembershipUpgradeRequestType) => void;
+  labels: {
+    deny: string;
+    upgradePlan: string;
+    assignSeat: string;
+    editLimit: string;
+    editGroupBudget: string;
+  };
 }): ColumnDef<RowData, string> {
   return {
     id: "actions" as const,
@@ -107,34 +168,78 @@ function buildActionsColumn({
           </div>
         );
       }
-      // Hide "Upgrade plan" when there is no higher seat tier to move the
+
+      const denyButton = (
+        <Button
+          size="sm"
+          variant="warning-secondary"
+          icon={XClose}
+          label={labels.deny}
+          onClick={() => onDeny(request)}
+        />
+      );
+
+      // Hide seat actions when there is no higher seat tier to move the
       // requester to: their current seat already grants as many AWU credits as
       // the richest seat the plan offers.
-      const canUpgradePlan = canUpgrade(request.requester.seatType, seatPlans);
-      return (
-        <div className="flex w-full items-center justify-end gap-2">
-          <Button
-            size="sm"
-            variant="warning-secondary"
-            icon={X}
-            label="Deny"
-            onClick={() => onDeny(request)}
-          />
-          {canUpgradePlan && (
+      const canUpgradePlan =
+        !!seatPlans &&
+        !!onUpgradePlan &&
+        canUpgrade(request.requester.seatType, seatPlans);
+
+      let primaryActions: ReactNode = null;
+      switch (request.cause) {
+        case "personal_limit":
+          primaryActions = (
+            <>
+              {canUpgradePlan && (
+                <Button
+                  size="sm"
+                  variant="highlight-secondary"
+                  icon={Check}
+                  label={labels.upgradePlan}
+                  onClick={() => onUpgradePlan?.(request)}
+                />
+              )}
+              <Button
+                size="sm"
+                variant="outline"
+                label={labels.editLimit}
+                onClick={() => onEditLimit(request)}
+              />
+            </>
+          );
+          break;
+        case "no_seat":
+          primaryActions = canUpgradePlan ? (
             <Button
               size="sm"
               variant="highlight-secondary"
               icon={Check}
-              label="Upgrade plan"
-              onClick={() => onUpgradePlan(request)}
+              label={labels.assignSeat}
+              onClick={() => onUpgradePlan?.(request)}
             />
-          )}
-          <Button
-            size="sm"
-            variant="outline"
-            label="Edit limit"
-            onClick={() => onEditLimit(request)}
-          />
+          ) : null;
+          break;
+        case "group_shared_limit":
+          primaryActions = onEditGroupBudget ? (
+            <Button
+              size="sm"
+              variant="outline"
+              label={labels.editGroupBudget}
+              onClick={() => onEditGroupBudget(request)}
+            />
+          ) : null;
+          break;
+        default:
+          assertNeverAndIgnore(request.cause);
+          break;
+      }
+
+      return (
+        <div className="flex w-full items-center justify-end gap-2">
+          {denyButton}
+          {primaryActions}
         </div>
       );
     },
@@ -147,10 +252,11 @@ function buildActionsColumn({
 interface UpgradeRequestsTableProps {
   requests: MembershipUpgradeRequestType[];
   isLoading: boolean;
-  seatPlans: SeatPlanResponseBody;
+  seatPlans?: SeatPlanResponseBody;
   pendingRequestIds: ReadonlySet<string>;
-  onUpgradePlan: (request: MembershipUpgradeRequestType) => void;
+  onUpgradePlan?: (request: MembershipUpgradeRequestType) => void;
   onEditLimit: (request: MembershipUpgradeRequestType) => void;
+  onEditGroupBudget?: (request: MembershipUpgradeRequestType) => void;
   onDeny: (request: MembershipUpgradeRequestType) => void;
 }
 
@@ -161,8 +267,10 @@ export function UpgradeRequestsTable({
   pendingRequestIds,
   onUpgradePlan,
   onEditLimit,
+  onEditGroupBudget,
   onDeny,
 }: UpgradeRequestsTableProps) {
+  const { t } = useLingui();
   const rows: RowData[] = useMemo(
     () =>
       requests.map((request) => ({
@@ -186,19 +294,26 @@ export function UpgradeRequestsTable({
         seatPlans,
         onUpgradePlan,
         onEditLimit,
+        onEditGroupBudget,
         onDeny,
+        labels: {
+          deny: t`Deny`,
+          upgradePlan: t`Upgrade plan`,
+          assignSeat: t`Assign seat`,
+          editLimit: t`Edit limit`,
+          editGroupBudget: t`Edit group budget`,
+        },
       }),
     ],
-    [seatPlans, onUpgradePlan, onEditLimit, onDeny]
+    [seatPlans, onUpgradePlan, onEditLimit, onEditGroupBudget, onDeny, t]
   );
 
   if (isLoading) {
     return (
-      <div className="flex w-full flex-col space-y-2">
-        <LoadingBlock className="h-8 w-full rounded-xl" />
-        <LoadingBlock className="h-8 w-full rounded-xl" />
-        <LoadingBlock className="h-8 w-full rounded-xl" />
-      </div>
+      <DataTableSkeleton
+        columns={columns}
+        SkeletonCell={UpgradeRequestSkeletonCell}
+      />
     );
   }
 
@@ -206,7 +321,7 @@ export function UpgradeRequestsTable({
     return (
       <div className="flex w-full justify-center py-8">
         <span className="text-sm text-muted-foreground">
-          No pending upgrade requests.
+          <Trans>No pending upgrade requests.</Trans>
         </span>
       </div>
     );

@@ -22,7 +22,6 @@ export function safeSubstring(
   while (isTrailingLoneSurrogate(str.charCodeAt(start))) {
     start++;
   }
-  // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
   if (end === undefined) {
     end = str.length;
   }
@@ -92,6 +91,42 @@ export function redactString(str: string, n: number) {
   return redacted;
 }
 
+const REDACTED_SECRET_LENGTH = 8;
+const SECRET_VISIBLE_SUFFIX_LENGTH = 4;
+// Below this length, the visible suffix would leave too few hidden characters to resist guessing.
+const SECRET_MIN_LENGTH_FOR_VISIBLE_SUFFIX = 16;
+
+/**
+ * @cc [owner:pmilliotte,label:security] secret-never-returned-verbatim
+ * The returned value MUST be 8 characters whatever the secret's length, and MUST reveal nothing of a
+ * secret shorter than 16 characters; a longer secret MAY keep only its last 4 characters visible.
+ */
+export function redactSecret(secret: string): string {
+  const visibleSuffix =
+    secret.length < SECRET_MIN_LENGTH_FOR_VISIBLE_SUFFIX
+      ? ""
+      : secret.slice(-SECRET_VISIBLE_SUFFIX_LENGTH);
+  return (
+    "•".repeat(REDACTED_SECRET_LENGTH - visibleSuffix.length) + visibleSuffix
+  );
+}
+
+export function redactObjectValues(
+  obj: Record<string, string>
+): Record<string, string> {
+  return Object.fromEntries(
+    Object.entries(obj).map(([key, value]) => [key, redactSecret(value)])
+  );
+}
+
+const REDACTED_SECRET_PREFIX = "•••";
+
+// Detects a value that went through `redactSecret`, e.g. a client sending back a secret it only
+// ever received redacted.
+export function isRedactedSecret(value: string): boolean {
+  return value.startsWith(REDACTED_SECRET_PREFIX);
+}
+
 export function truncate(text: string, length: number, omission = "...") {
   return text.length > length
     ? `${text.substring(0, length - omission.length)}${omission}`
@@ -114,23 +149,38 @@ export function hasNullUnicodeCharacter(text: string): boolean {
 const SPECIAL_CASES = {
   github: "GitHub",
   hubspot: "HubSpot",
+  "stack one": "StackOne",
+  "n 8n": "n8n",
   mcp: "MCP",
+  webbrowser: "Web browsing",
+  websearch: "Web search",
+  id: "ID",
 };
 
-// Create a single regex pattern for all special cases
+// Match "id" in "user id", but not inside "video". Case-insensitive so a special case still matches
+// once the first letter is capitalized.
 const SPECIAL_CASES_PATTERN = new RegExp(
-  Object.keys(SPECIAL_CASES).join("|"),
-  "g"
+  `\\b(?:${Object.keys(SPECIAL_CASES).join("|")})\\b`,
+  "gi"
 );
 
+function isSpecialCase(s: string): s is keyof typeof SPECIAL_CASES {
+  return Object.hasOwn(SPECIAL_CASES, s);
+}
+
+/**
+ * @cc [owner:thomasc2a,label:product] special-cases-keep-their-casing
+ * A `SPECIAL_CASES` value MUST appear exactly as written in the output, including when it starts
+ * the name (e.g. `n8n` stays lowercase, it is not capitalized to `N8n`).
+ */
 export function formatAsDisplayName(name: string): string {
   return slugify(name)
     .replace(/_/g, " ")
-    .replace(
-      SPECIAL_CASES_PATTERN,
-      (match) => SPECIAL_CASES[match as keyof typeof SPECIAL_CASES]
-    )
-    .replace(/\b\w/g, (char) => char.toUpperCase());
+    .replace(/\b\w/, (char) => char.toUpperCase())
+    .replace(SPECIAL_CASES_PATTERN, (match) => {
+      const key = match.toLowerCase();
+      return isSpecialCase(key) ? SPECIAL_CASES[key] : match;
+    });
 }
 
 export function asDisplayToolName(name?: string | null) {
@@ -144,10 +194,6 @@ export function asDisplayToolName(name?: string | null) {
 
   if (name === "image_generation") {
     return "Create Images";
-  }
-
-  if (name === "file_generation") {
-    return "Create Files";
   }
 
   // Override the name to avoid having "Query Tables V2" show up in the UI. Ideally, we would

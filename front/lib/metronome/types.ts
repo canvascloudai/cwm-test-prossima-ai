@@ -6,12 +6,14 @@
  * because we enforce `properties: Record<string, string | number>` (no unknown).
  */
 
+import type {
+  USAGE_TYPE_FREE,
+  USAGE_TYPE_PROGRAMMATIC,
+  USAGE_TYPE_USER,
+} from "@app/lib/metronome/constants";
 import {
   getCreditTypeProgrammaticUsdId,
   getProductFreeCreditId,
-  type USAGE_TYPE_FREE,
-  type USAGE_TYPE_PROGRAMMATIC,
-  type USAGE_TYPE_USER,
 } from "@app/lib/metronome/constants";
 import type { SupportedCurrency } from "@app/types/currency";
 import type { Commit, Credit } from "@metronome/sdk/resources/shared";
@@ -100,6 +102,21 @@ export function classifyMetronomePackageCurrencyByName(
   return "usd";
 }
 
+// Billing-cycle anchor a package configures in Metronome. The value is not
+// exposed on the package list response, so it is inferred from the display
+// name: "(1st of month)" packages align billing periods to calendar-month
+// boundaries (`first_billing_period`); every other package recurs on the
+// contract-start day-of-month (`contract_start_date`). See
+// `BILLING_CYCLE_CONFIG` / `BILLING_CYCLE_CONFIG_FIRST_OF_MONTH` in
+// `setup_common.ts`.
+export function classifyMetronomePackageBillingAnchorByName(
+  name: string
+): "contract_start_date" | "first_billing_period" {
+  return /\b(?:1st|first) of month\b/i.test(name)
+    ? "first_billing_period"
+    : "contract_start_date";
+}
+
 export type UsageType =
   | typeof USAGE_TYPE_USER
   | typeof USAGE_TYPE_PROGRAMMATIC
@@ -149,11 +166,6 @@ export function isMetronomeFreeCredit(entry: MetronomeBalance): boolean {
 // Programmatic Usage Credits is a custom Metronome credit type (1 PUC = 1 USD).
 // `amount` and `balance` fields on commits/credits of this type are denominated in PUC.
 export const METRONOME_PROGRAMMATIC_USAGE_CREDIT_TO_MICRO_USD = 1_000_000;
-export const MICRO_USD_PER_DOLLAR = 1_000_000;
-// Minimum one-time credit purchase amount ($1)
-export const MIN_CREDIT_PURCHASE_AMOUNT_MICRO_USD = MICRO_USD_PER_DOLLAR;
-// Hard cap used by purchase UIs
-export const MAX_CREDIT_PURCHASE_AMOUNT_MICRO_USD = 1_000_000_000;
 export interface MetronomeUsageListResponse {
   billableMetricId: string;
   billableMetricName: string;
@@ -172,11 +184,30 @@ export interface MetronomeUsageWithGroupsResponse {
 
 export interface MetronomeSeatBalance {
   seat_id: string;
+  // Aggregated per credit TYPE (AWU currency) — a single number per type.
   balances: Array<{
     credit_type_id: string;
     balance: number;
     starting_balance: number;
   }>;
+  // Per individual CREDIT (only present with `include_credits_and_commits`).
+  // Distinct from `balances`: this breaks the same total down by the specific
+  // credit id, so a stray seat credit (e.g. a pro credit still held by a max
+  // seat) is directly visible and can be emptied by id.
+  credits?: Array<{
+    id: string;
+    credit_type_id: string;
+    balance: number;
+  }>;
+}
+
+function isMetronomeAwuBalanceRow(b: unknown): boolean {
+  return (
+    typeof b === "object" &&
+    b !== null &&
+    typeof (b as Record<string, unknown>)["credit_type_id"] === "string" &&
+    typeof (b as Record<string, unknown>)["balance"] === "number"
+  );
 }
 
 export function isMetronomeSeatBalance(v: unknown): v is MetronomeSeatBalance {
@@ -190,12 +221,28 @@ export function isMetronomeSeatBalance(v: unknown): v is MetronomeSeatBalance {
   if (!Array.isArray(obj["balances"])) {
     return false;
   }
-  return obj["balances"].every(
-    (b) =>
-      typeof b === "object" &&
-      b !== null &&
-      typeof (b as Record<string, unknown>)["credit_type_id"] === "string" &&
-      typeof (b as Record<string, unknown>)["balance"] === "number" &&
-      typeof (b as Record<string, unknown>)["starting_balance"] === "number"
-  );
+  if (
+    !obj["balances"].every(
+      (b) =>
+        isMetronomeAwuBalanceRow(b) &&
+        typeof (b as Record<string, unknown>)["starting_balance"] === "number"
+    )
+  ) {
+    return false;
+  }
+  // `credits` is optional; when present each row must carry an id + balance so
+  // it can be mapped to a seat type and emptied by credit id.
+  if (obj["credits"] !== undefined) {
+    if (
+      !Array.isArray(obj["credits"]) ||
+      !obj["credits"].every(
+        (c) =>
+          isMetronomeAwuBalanceRow(c) &&
+          typeof (c as Record<string, unknown>)["id"] === "string"
+      )
+    ) {
+      return false;
+    }
+  }
+  return true;
 }

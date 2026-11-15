@@ -1,7 +1,9 @@
+import { useSendApiErrorNotification } from "@app/hooks/useNotification";
 import { clientFetch } from "@app/lib/egress/client";
 import type { GetNotionWebhookConfigResponseBody } from "@app/types/api/data_sources/managed_notion";
 import type { DataSourceType } from "@app/types/data_source";
 import type { LightWorkspaceType } from "@app/types/user";
+import { Trans, useLingui } from "@lingui/react/macro";
 import type { NotificationType } from "@uday-tt/sparkle";
 import {
   Button,
@@ -36,9 +38,11 @@ export function SetupNotionPrivateIntegrationModal({
   onSuccess,
   sendNotification,
 }: SetupNotionPrivateIntegrationModalProps) {
+  const { t } = useLingui();
+  const sendApiErrorNotification = useSendApiErrorNotification();
+  const setupErrorTitle = t`Failed to setup private integration`;
   const [integrationToken, setIntegrationToken] = useState("");
   const [isLoading, setIsLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const [webhookConfig, setWebhookConfig] =
     useState<GetNotionWebhookConfigResponseBody | null>(null);
   const [isLoadingWebhookConfig, setIsLoadingWebhookConfig] = useState(false);
@@ -58,16 +62,19 @@ export function SetupNotionPrivateIntegrationModal({
         );
 
         if (!response.ok) {
-          throw new Error("Failed to fetch webhook configuration");
+          sendApiErrorNotification({
+            title: t`Failed to fetch webhook configuration`,
+            error: await response.json(),
+          });
+          return;
         }
 
         const data: GetNotionWebhookConfigResponseBody = await response.json();
         setWebhookConfig(data);
       } catch (err) {
-        sendNotification({
-          type: "error",
-          title: "Failed to fetch webhook configuration",
-          description: err instanceof Error ? err.message : "An error occurred",
+        sendApiErrorNotification({
+          title: t`Failed to fetch webhook configuration`,
+          error: err,
         });
       } finally {
         setIsLoadingWebhookConfig(false);
@@ -75,11 +82,10 @@ export function SetupNotionPrivateIntegrationModal({
     };
 
     void fetchWebhookConfig();
-  }, [isOpen, owner.sId, dataSource.sId, sendNotification]);
+  }, [isOpen, owner.sId, dataSource.sId, sendApiErrorNotification, t]);
 
   const handleSave = async () => {
     setIsLoading(true);
-    setError(null);
 
     try {
       const response = await clientFetch(`/api/w/${owner.sId}/credentials`, {
@@ -96,9 +102,11 @@ export function SetupNotionPrivateIntegrationModal({
       });
 
       if (!response.ok) {
-        const error = await response.json();
-        // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
-        throw new Error(error.error?.message || "Failed to create credential");
+        sendApiErrorNotification({
+          title: setupErrorTitle,
+          error: await response.json(),
+        });
+        return;
       }
 
       const data = await response.json();
@@ -119,28 +127,22 @@ export function SetupNotionPrivateIntegrationModal({
       );
 
       if (!configRes.ok) {
-        const error = await configRes.json();
-        throw new Error(
-          // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
-          error.error?.message || "Failed to set connector configuration"
-        );
+        sendApiErrorNotification({
+          title: setupErrorTitle,
+          error: await configRes.json(),
+        });
+        return;
       }
 
       sendNotification({
         type: "success",
-        title: "Private integration setup successfully",
-        description:
-          "Your Notion connector will now use the private integration token.",
+        title: t`Private integration setup successfully`,
+        description: t`Your Notion connector will now use the private integration token.`,
       });
 
       onSuccess(credentialId);
     } catch (err) {
-      sendNotification({
-        type: "error",
-        title: "Failed to setup private integration",
-        description: err instanceof Error ? err.message : "An error occurred",
-      });
-      setError(err instanceof Error ? err.message : "An error occurred");
+      sendApiErrorNotification({ title: setupErrorTitle, error: err });
     } finally {
       setIsLoading(false);
     }
@@ -150,7 +152,9 @@ export function SetupNotionPrivateIntegrationModal({
     <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
       <DialogContent size="lg">
         <DialogHeader>
-          <DialogTitle>Setup Notion Private Integration</DialogTitle>
+          <DialogTitle>
+            <Trans>Setup Notion private integration</Trans>
+          </DialogTitle>
         </DialogHeader>
 
         <div className="mx-4 mb-8 mt-5 space-y-6">
@@ -161,19 +165,15 @@ export function SetupNotionPrivateIntegrationModal({
           ) : (
             <>
               <div>
-                <Page.SectionHeader title="Integration Token" />
+                <Page.SectionHeader title={t`Integration token`} />
                 <p className="mb-4 mt-2 text-sm text-muted-foreground">
-                  Paste your Notion integration token below.
+                  <Trans>Paste your Notion integration token below.</Trans>
                 </p>
                 <Input
                   type="text"
                   name="notion-integration-token"
                   value={integrationToken}
-                  onChange={(e) => {
-                    setIntegrationToken(e.target.value);
-                    setError(null);
-                  }}
-                  isError={!!error}
+                  onChange={(e) => setIntegrationToken(e.target.value)}
                   autoComplete="off"
                   autoCorrect="off"
                   autoCapitalize="off"
@@ -181,17 +181,14 @@ export function SetupNotionPrivateIntegrationModal({
                   data-lpignore="true"
                   data-form-type="other"
                 />
-                {error && (
-                  <p className="text-error-500 mt-2 text-sm">{error}</p>
-                )}
               </div>
 
               {webhookConfig && (
                 <>
                   <div>
-                    <Page.SectionHeader title="Webhook URL" />
+                    <Page.SectionHeader title={t`Webhook URL`} />
                     <p className="mb-4 mt-2 text-sm text-muted-foreground">
-                      Use this URL to set up Notion webhooks.
+                      <Trans>Use this URL to set up Notion webhooks.</Trans>
                     </p>
                     <div className="relative w-full">
                       <Input
@@ -214,7 +211,9 @@ export function SetupNotionPrivateIntegrationModal({
                             copyWebhookUrl(webhookConfig.webhookUrl)
                           }
                           tooltip={
-                            isCopiedWebhookUrl ? "Copied!" : "Copy to clipboard"
+                            isCopiedWebhookUrl
+                              ? t`Copied!`
+                              : t`Copy to clipboard`
                           }
                           variant="ghost"
                           size="sm"
@@ -224,11 +223,11 @@ export function SetupNotionPrivateIntegrationModal({
                   </div>
 
                   <div>
-                    <Page.SectionHeader title="Verification Token" />
+                    <Page.SectionHeader title={t`Verification token`} />
                     <p className="mb-4 mt-2 text-sm text-muted-foreground">
                       {webhookConfig.verificationToken
-                        ? "Use this token to verify your webhook in Notion."
-                        : "Set the webhook URL in your Notion integration and come back here to get the token."}
+                        ? t`Use this token to verify your webhook in Notion.`
+                        : t`Set the webhook URL in your Notion integration and come back here to get the token.`}
                     </p>
                     {webhookConfig.verificationToken && (
                       <div className="relative w-full">
@@ -252,7 +251,7 @@ export function SetupNotionPrivateIntegrationModal({
                               copyToken(webhookConfig.verificationToken!)
                             }
                             tooltip={
-                              isCopiedToken ? "Copied!" : "Copy to clipboard"
+                              isCopiedToken ? t`Copied!` : t`Copy to clipboard`
                             }
                             variant="ghost"
                             size="sm"
@@ -269,12 +268,12 @@ export function SetupNotionPrivateIntegrationModal({
 
         <DialogFooter
           leftButtonProps={{
-            label: "Cancel",
+            label: t`Cancel`,
             variant: "outline",
             onClick: onClose,
           }}
           rightButtonProps={{
-            label: isLoading ? "Saving..." : "Save",
+            label: isLoading ? t`Saving...` : t`Save`,
             onClick: handleSave,
             disabled: isLoading || !integrationToken.trim(),
           }}

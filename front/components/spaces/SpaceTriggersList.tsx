@@ -2,10 +2,11 @@ import { SpaceSearchContext } from "@app/components/spaces/search/SpaceSearchCon
 import { WebhookSourceViewIcon } from "@app/components/triggers/WebhookSourceViewIcon";
 import { usePaginationFromUrl } from "@app/hooks/usePaginationFromUrl";
 import { useQueryParams } from "@app/hooks/useQueryParams";
+import { formatTimestampToFriendlyDate } from "@app/lib/client/friendly_date";
 import { useWebhookSourceViews } from "@app/lib/swr/webhook_source";
-import { formatTimestampToFriendlyDate } from "@app/lib/utils";
 import type { SpaceType } from "@app/types/space";
 import type { LightWorkspaceType } from "@app/types/user";
+import { Trans, useLingui } from "@lingui/react/macro";
 import type { CellContext, ColumnDef } from "@tanstack/react-table";
 import { DataTable, Spinner } from "@uday-tt/sparkle";
 import * as React from "react";
@@ -25,6 +26,7 @@ interface SpaceActionsListProps {
 }
 
 export const SpaceTriggersList = ({ owner, space }: SpaceActionsListProps) => {
+  const { t } = useLingui();
   const { webhookSourceViews, isWebhookSourceViewsLoading } =
     useWebhookSourceViews({
       owner,
@@ -42,6 +44,7 @@ export const SpaceTriggersList = ({ owner, space }: SpaceActionsListProps) => {
   const columns: ColumnDef<RowData, string>[] = [
     {
       id: "name",
+      header: t`Name`,
       cell: (info: CellContext<RowData, string>) => (
         <DataTable.CellContent>
           <div className="flex flex-row items-center gap-2 py-3">
@@ -59,7 +62,7 @@ export const SpaceTriggersList = ({ owner, space }: SpaceActionsListProps) => {
     },
     {
       id: "description",
-      header: "Description",
+      header: t`Description`,
       cell: (info: CellContext<RowData, string>) => (
         <DataTable.BasicCellContent label={info.row.original.description} />
       ),
@@ -69,7 +72,7 @@ export const SpaceTriggersList = ({ owner, space }: SpaceActionsListProps) => {
     },
     {
       id: "lastUpdated",
-      header: "Last updated",
+      header: t`Last updated`,
       cell: (info: CellContext<RowData, string>) => (
         <DataTable.BasicCellContent
           label={formatTimestampToFriendlyDate(
@@ -114,7 +117,7 @@ export const SpaceTriggersList = ({ owner, space }: SpaceActionsListProps) => {
     <>
       {isEmpty ? (
         <div className="text-center text-sm text-muted-foreground">
-          You don’t have any triggers yet.
+          <Trans>You don’t have any triggers yet.</Trans>
         </div>
       ) : (
         <DataTable

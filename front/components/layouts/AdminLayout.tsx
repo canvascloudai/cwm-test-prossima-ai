@@ -7,7 +7,8 @@ import {
 } from "@app/lib/auth/AuthContext";
 import { useAppRouter } from "@app/lib/platform";
 import { useWorkspacePermissions } from "@app/lib/swr/permissions";
-import { cn } from "@uday-tt/sparkle";
+import { hasGroupManagementScope } from "@app/types/api/auth_context";
+import { useLingui } from "@lingui/react/macro";
 import type { ReactElement } from "react";
 import { useMemo } from "react";
 
@@ -16,8 +17,9 @@ interface AdminLayoutProps {
 }
 
 export function AdminLayout({ children }: AdminLayoutProps) {
+  const { t } = useLingui();
   const owner = useWorkspace();
-  const { subscription } = useAuth();
+  const { subscription, groupManagement } = useAuth();
 
   const { featureFlags } = useFeatureFlags();
   const { hasPermission } = useWorkspacePermissions();
@@ -32,19 +34,21 @@ export function AdminLayout({ children }: AdminLayoutProps) {
         featureFlags,
         subscription,
         hasPermission,
+        hasManagedGroups: hasGroupManagementScope(groupManagement?.read_usage),
+        t,
       }),
-    [owner, router.pathname, featureFlags, subscription, hasPermission]
+    [
+      owner,
+      router.pathname,
+      featureFlags,
+      subscription,
+      hasPermission,
+      groupManagement,
+      t,
+    ]
   );
 
   useSetSubNavigation(subNavigation);
 
-  return (
-    <div
-      className={cn("flex h-full w-full flex-col items-center pt-4 sm:pt-8")}
-    >
-      <div className="flex w-full max-w-6xl grow flex-col px-4 sm:px-8 pb-4 sm:pb-8">
-        {children}
-      </div>
-    </div>
-  );
+  return children;
 }

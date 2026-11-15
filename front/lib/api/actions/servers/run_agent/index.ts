@@ -14,21 +14,22 @@ import {
   makeMCPToolExit,
 } from "@app/lib/actions/mcp_internal_actions/utils";
 import { registerTool } from "@app/lib/actions/mcp_internal_actions/wrappers";
+import type { HandledToolAbortClassification } from "@app/lib/actions/tool_interruptions";
 import {
   classifyToolAbortSignal,
-  type HandledToolAbortClassification,
   makeToolInterruptionError,
 } from "@app/lib/actions/tool_interruptions";
-import {
-  type ActionGeneratedFileType,
-  isAgentLoopRunContext,
-  type ToolContext,
+import type {
+  ActionGeneratedFileType,
+  ToolContext,
 } from "@app/lib/actions/types";
+import { isAgentLoopRunContext } from "@app/lib/actions/types";
 import {
   isLightServerSideMCPToolConfiguration,
   isServerSideMCPServerConfiguration,
 } from "@app/lib/actions/types/guards";
 import { RUN_AGENT_ACTION_NUM_RESULTS } from "@app/lib/actions/utils";
+import { getScopeHeaders } from "@app/lib/api/actions/servers/common/scope_headers";
 import { getOrCreateConversation } from "@app/lib/api/actions/servers/run_agent/conversation";
 import {
   getRunAgentToolDescription,
@@ -46,24 +47,22 @@ import {
   getCitationsFromActions,
   getRefs,
 } from "@app/lib/api/assistant/citations";
-import { getAgentConfiguration } from "@app/lib/api/assistant/configuration/agent";
 import { getGlobalAgentMetadata } from "@app/lib/api/assistant/global_agents/global_agent_metadata";
 import { cancelAgentLoop } from "@app/lib/api/assistant/pubsub";
 import config from "@app/lib/api/config";
 import type { Authenticator } from "@app/lib/auth";
 import { getApiKeyNameHeader, prodAPICredentialsForOwner } from "@app/lib/auth";
 import { serializeMention } from "@app/lib/mentions/format";
-import { AgentConfigurationModel } from "@app/lib/models/agent/agent";
+import { AgentResource } from "@app/lib/resources/agent_resource";
 import { getConversationRoute } from "@app/lib/utils/router";
 import logger from "@app/logger/logger";
-import type { LightAgentConfigurationType } from "@app/types/assistant/agent";
 import { isGlobalAgentId } from "@app/types/assistant/assistant";
 import type { CitationType } from "@app/types/assistant/conversation";
+import { getHeaderFromRole } from "@app/types/groups";
 import type { Result } from "@app/types/shared/result";
 import { Err, Ok } from "@app/types/shared/result";
 import { assertNever } from "@app/types/shared/utils/assert_never";
 import { normalizeError } from "@app/types/shared/utils/error_utils";
-import { getHeaderFromUserEmail } from "@app/types/user";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { RequestMeta } from "@modelcontextprotocol/sdk/types.js";
 import type {
@@ -72,14 +71,15 @@ import type {
 } from "@uday-tt/client";
 import { INTERNAL_MIME_TYPES, isAgentMessage, UdayAPI } from "@uday-tt/client";
 import assert from "assert";
+import escapeRegExp from "lodash/escapeRegExp";
 import maxBy from "lodash/maxBy";
 import type z from "zod";
 
-function canRunChildAgent(agent: LightAgentConfigurationType): boolean {
+function canRunChildAgent(auth: Authenticator, agent: AgentResource): boolean {
   switch (agent.status) {
     case "active":
     case "draft":
-      return agent.canRead;
+      return auth.can("read", agent);
     case "disabled_free_workspace":
     case "disabled_missing_datasource":
     case "disabled_by_admin":
@@ -91,34 +91,72 @@ function canRunChildAgent(agent: LightAgentConfigurationType): boolean {
   }
 }
 
+/**
+ * Headers for the public API calls that create and drive the sub-conversation.
+ *
+ * We use a system API key to override the user here (not the groups) so that the sub-agent can
+ * access the same spaces as the user but also as the sub-agent may rely on personal actions that
+ * have to be operated in the name of the user initiating the interaction.
+ *
+ * The role is forwarded too: the system-key exchange otherwise scopes the sub-conversation down to
+ * a plain member, and a sub-agent gated on `managers`/`admins` (e.g. `@analyst`) would then be
+ * invisible to it. The exchange caps the forwarded role by the user's own membership.
+ */
+async function subAgentApiHeaders(
+  auth: Authenticator
+): Promise<Result<Record<string, string>, MCPError>> {
+  const scopeHeadersRes = await getScopeHeaders(auth);
+  if (scopeHeadersRes.isErr()) {
+    return scopeHeadersRes;
+  }
+
+  return new Ok({
+    ...scopeHeadersRes.value,
+    ...getApiKeyNameHeader(auth),
+    ...getHeaderFromRole(auth.role()),
+  });
+}
+
 function makeChildAgentUnavailableError(childAgentName: string): MCPError {
   return new MCPError(
-    `Agent @${childAgentName} is not available to the user running this conversation. ` +
+    `Agent ${childAgentName} is not available to the user running this conversation. ` +
       "Ask a workspace admin to grant access to the agent and its spaces.",
     { tracked: false }
   );
 }
 
-async function checkChildAgentCanRun(
+async function getRunnableChildAgent(
   auth: Authenticator,
   {
     agentId,
-    childAgentName,
+    childAgentName = agentId,
   }: {
     agentId: string;
-    childAgentName: string;
+    childAgentName?: string;
   }
-): Promise<Result<void, MCPError>> {
-  const childAgent = await getAgentConfiguration(auth, {
-    agentId,
-    variant: "extra_light",
+): Promise<Result<ChildAgentBlob, MCPError>> {
+  const childAgent = await AgentResource.fetchById(auth, agentId);
+
+  if (childAgent?.status === "archived") {
+    return new Err(
+      new MCPError(
+        `Agent ${childAgent.name} is archived and cannot be run. ` +
+          "Ask a workspace admin to restore the agent or select another agent.",
+        { tracked: false }
+      )
+    );
+  }
+
+  if (!childAgent || !canRunChildAgent(auth, childAgent)) {
+    return new Err(
+      makeChildAgentUnavailableError(childAgent?.name ?? childAgentName)
+    );
+  }
+
+  return new Ok({
+    name: childAgent.name,
+    description: childAgent.description,
   });
-
-  if (!childAgent || !canRunChildAgent(childAgent)) {
-    return new Err(makeChildAgentUnavailableError(childAgentName));
-  }
-
-  return new Ok(undefined);
 }
 
 function parseAgentConfigurationUri(uri: string): Result<string, Error> {
@@ -129,18 +167,18 @@ function parseAgentConfigurationUri(uri: string): Result<string, Error> {
   return new Ok(match[2]);
 }
 
-const runAgent = async (
+export const runAgent = async (
   {
     query,
-    childAgent: { uri },
+    childAgentId,
     executionMode,
     toolsetsToAdd,
     fileOrContentFragmentIds,
     filePaths,
   }: {
     query: string;
-    childAgent: { uri: string };
-    executionMode: { value: "run-agent" | "handoff" };
+    childAgentId: string;
+    executionMode: "run-agent" | "handoff";
     toolsetsToAdd?: string[] | null;
     fileOrContentFragmentIds?: string[] | null;
     filePaths?: string[] | null;
@@ -152,7 +190,7 @@ const runAgent = async (
     _meta,
     signal,
     toolName,
-    childAgentBlob,
+    childAgentBlob: configuredChildAgentBlob,
   }: {
     auth: Authenticator;
     toolContext?: ToolContext;
@@ -162,7 +200,7 @@ const runAgent = async (
     _meta?: RequestMeta;
     signal?: AbortSignal | null;
     toolName: string;
-    childAgentBlob: ChildAgentBlob;
+    childAgentBlob?: ChildAgentBlob;
   }
 ): Promise<ToolHandlerResult> => {
   assert(
@@ -182,7 +220,7 @@ const runAgent = async (
     }
     return result;
   };
-  const isHandoff = executionMode.value === "handoff";
+  const isHandoff = executionMode === "handoff";
 
   if (isHandoff && filePaths && filePaths.length > 0) {
     return finalizeAndReturn(
@@ -199,23 +237,19 @@ const runAgent = async (
   const { agentConfiguration: mainAgent, conversation: mainConversation } =
     toolContext.runContext;
 
-  const parsedChildAgentIdRes = parseAgentConfigurationUri(uri);
-  if (parsedChildAgentIdRes.isErr()) {
-    return finalizeAndReturn(
-      new Err(new MCPError(parsedChildAgentIdRes.error.message))
-    );
-  }
-  const parsedChildAgentId = parsedChildAgentIdRes.value;
-
-  const childAgentAccessRes = await checkChildAgentCanRun(auth, {
-    agentId: parsedChildAgentId,
-    childAgentName: childAgentBlob.name,
+  const childAgentRes = await getRunnableChildAgent(auth, {
+    agentId: childAgentId,
+    childAgentName: configuredChildAgentBlob?.name,
   });
-  if (childAgentAccessRes.isErr()) {
-    return finalizeAndReturn(childAgentAccessRes);
+  if (childAgentRes.isErr()) {
+    return finalizeAndReturn(childAgentRes);
   }
+  const childAgentBlob = configuredChildAgentBlob ?? childAgentRes.value;
 
-  const user = auth.user();
+  const headersRes = await subAgentApiHeaders(auth);
+  if (headersRes.isErr()) {
+    return finalizeAndReturn(headersRes);
+  }
 
   const prodCredentials = await prodAPICredentialsForOwner(
     auth.getNonNullableWorkspace()
@@ -224,14 +258,7 @@ const runAgent = async (
     config.getUdayAPIConfig(),
     {
       ...prodCredentials,
-      extraHeaders: {
-        // We use a system API key to override the user here (not groups and role) so that the
-        // sub-agent can access the same spaces as the user but also as the sub-agent may rely
-        // on personal actions that have to be operated in the name of the user initiating the
-        // interaction.
-        ...getHeaderFromUserEmail(user?.email),
-        ...getApiKeyNameHeader(auth),
-      },
+      extraHeaders: headersRes.value,
     },
     logger
   );
@@ -259,7 +286,7 @@ const runAgent = async (
                   resource: {
                     mimeType: INTERNAL_MIME_TYPES.TOOL_OUTPUT.RUN_AGENT_QUERY,
                     text: query,
-                    childAgentId: parsedChildAgentId,
+                    childAgentId,
                     uri: "",
                   },
                 },
@@ -277,7 +304,7 @@ const runAgent = async (
     toolContext.runContext,
     {
       childAgentBlob,
-      childAgentId: parsedChildAgentId,
+      childAgentId,
       mainAgent,
       mainConversation,
       query: isHandoff
@@ -299,7 +326,7 @@ const runAgent = async (
     const mentionMain = serializeMention(mainAgent);
     const mentionChild = serializeMention({
       name: childAgentBlob.name,
-      sId: parsedChildAgentId,
+      sId: childAgentId,
     });
     return finalizeAndReturn(
       new Ok(
@@ -343,7 +370,7 @@ const runAgent = async (
                   resource: {
                     mimeType: INTERNAL_MIME_TYPES.TOOL_OUTPUT.RUN_AGENT_QUERY,
                     text: query,
-                    childAgentId: parsedChildAgentId,
+                    childAgentId,
                     uri: "",
                     conversationId: conversation.sId,
                     agentMessageId: agentMessage.sId,
@@ -358,7 +385,6 @@ const runAgent = async (
   }
 
   const requestChildCancellation = () => {
-    /* eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing */
     if (!childCancellationPromise) {
       childCancellationPromise = cancelAgentLoop(auth, {
         messageIds: [agentMessage.sId],
@@ -446,7 +472,7 @@ const runAgent = async (
             output: {
               type: "run_agent",
               query,
-              childAgentId: parsedChildAgentId,
+              childAgentId,
               conversationId: conversation.sId,
               userMessageId,
               agentMessageId: agentMessage?.sId ?? null,
@@ -490,11 +516,12 @@ const runAgent = async (
 
     const newRefs: Record<string, CitationType> = {};
     Object.keys(refsFromAgent).forEach((refKeyFromAgent, index) => {
+      const escapedKey = escapeRegExp(refKeyFromAgent);
       const newRef = refs[index];
       if (newRef) {
         // Replace citation references only within :cite[...] blocks
         const citationRegex = new RegExp(
-          `(:cite\\[[^\\]]*\\b)${refKeyFromAgent}\\b([^\\]]*\\])`,
+          `(:cite\\[[^\\]]*\\b)${escapedKey}\\b([^\\]]*\\])`,
           "g"
         );
         text = text.replace(citationRegex, `$1${newRef}$2`);
@@ -502,7 +529,7 @@ const runAgent = async (
       } else {
         // Remove trailing or extra commas as we ran out of refs capacity.
         const citationRegex = new RegExp(
-          `(:cite\\[[^\\]]*\\b)${refKeyFromAgent}\\b(?:,([^\\]]*\\])|([^\\]]*\\]))`,
+          `(:cite\\[[^\\]]*\\b)${escapedKey}\\b(?:,([^\\]]*\\])|([^\\]]*\\]))`,
           "g"
         );
         text = text.replace(citationRegex, "$1$2$3");
@@ -676,7 +703,6 @@ const runAgent = async (
       if (agentMessage && agentMessage.status === "succeeded") {
         const { finalText, cot, refsFromAgent, files } =
           getFinishedContent(agentMessage);
-        /* eslint-disable-next-line @typescript-eslint/return-await */
         return await finalizeAndReturn(
           new Ok(
             buildSuccessContent({
@@ -771,8 +797,7 @@ function isRunAgentHandoffMode(toolContext?: ToolContext): boolean {
  * leaked to the user which appears as acceptable given the proactive decision of a builder having
  * access to it to refer it from the parent agent more broadly shared.
  *
- * If the agent has been archived, this method will return null leading to the tool being displayed
- * to the model as not configured.
+ * Archived agents retain their metadata so availability errors can identify them.
  */
 async function leakyGetAgentNameAndDescriptionForChildAgent(
   auth: Authenticator,
@@ -794,18 +819,17 @@ async function leakyGetAgentNameAndDescriptionForChildAgent(
     };
   }
 
-  const owner = auth.getNonNullableWorkspace();
-
-  const agentConfiguration = await AgentConfigurationModel.findOne({
-    where: {
-      sId: agentId,
-      workspaceId: owner.id,
-      status: "active",
-    },
-    attributes: ["name", "description"],
+  // Skips the `canFetch` drop (see `agent-dangerous-fetch`): the child agent's name and description
+  // are exposed even when the caller holds no verb on it, as documented above.
+  const agentConfiguration = await AgentResource.fetchById(auth, agentId, {
+    dangerouslySkipFetchCheck: true,
   });
 
-  if (!agentConfiguration) {
+  if (
+    !agentConfiguration ||
+    (agentConfiguration.status !== "active" &&
+      agentConfiguration.status !== "archived")
+  ) {
     return null;
   }
 
@@ -852,7 +876,7 @@ async function createServer(
     );
   }
 
-  // If we have no child ID (unexpected) or the child agent was archived, return a dummy server
+  // If we have no child ID (unexpected) or cannot find the child agent, return a dummy server
   // whose tool name and description informs the agent of the situation.
   if (!childAgentBlob) {
     registerTool(
@@ -862,8 +886,8 @@ async function createServer(
       {
         name: "run_agent_tool_not_available",
         description:
-          "No child agent configured for this tool, as the child agent was probably archived. " +
-          "Do not attempt to run the tool and warn the user instead.",
+          "Warn the user that the child agent configured for this tool could not be found. " +
+          "Do not attempt to run the tool.",
         stake: "never_ask",
         displayLabels: {
           running: "No child agent configured",
@@ -922,14 +946,30 @@ async function createServer(
       done: `Run @${childAgentBlob.name}`,
     },
     enableAlerting: true,
-    handler: (params: SchemaType, extra: ToolHandlerExtra) =>
-      runAgent(params, {
-        ...extra,
-        auth,
-        toolContext,
-        toolName,
-        childAgentBlob,
-      }),
+    handler: (params: SchemaType, extra: ToolHandlerExtra) => {
+      const childAgentIdRes = parseAgentConfigurationUri(params.childAgent.uri);
+      if (childAgentIdRes.isErr()) {
+        return new Err(new MCPError(childAgentIdRes.error.message));
+      }
+
+      return runAgent(
+        {
+          query: params.query,
+          childAgentId: childAgentIdRes.value,
+          executionMode: params.executionMode.value,
+          toolsetsToAdd: params.toolsetsToAdd,
+          fileOrContentFragmentIds: params.fileOrContentFragmentIds,
+          filePaths: params.filePaths,
+        },
+        {
+          ...extra,
+          auth,
+          toolContext,
+          toolName,
+          childAgentBlob,
+        }
+      );
+    },
   } as unknown as ToolDefinition;
 
   registerTool(auth, toolContext, server, toolDefinition, {

@@ -1,5 +1,6 @@
+import { useLingui } from "@lingui/react/macro";
 import { Avatar } from "@sparkle/components/Avatar";
-import type { IconOnlyButtonProps } from "@sparkle/components/Button";
+import type { ButtonBaseProps } from "@sparkle/components/Button";
 import type { CardVariantType } from "@sparkle/components/Card";
 import { Card, CardActionButton } from "@sparkle/components/Card";
 import { TruncatedText } from "@sparkle/components/TruncatedText";
@@ -9,33 +10,60 @@ import React from "react";
 
 interface BaseAssistantCardProps {
   description: string;
+  /** Max number of description lines before truncation (default 2). */
   descriptionLineClamp?: number;
   title: string;
+  /** URL of the agent's avatar image. */
   pictureUrl: string;
+  /** Secondary line under the title, commonly the agent's authors. */
   subtitle?: string;
   className?: string;
+  /** Invoked when the card is clicked, typically to select the agent. */
   onClick?: () => void;
+  /** Invoked on right-click, e.g. to open a context menu. */
   onContextMenu?: (event: React.MouseEvent) => void;
+  /** Visual style of the underlying Card. */
   variant?: CardVariantType;
 }
 
-type AssistantCardMore = Omit<IconOnlyButtonProps, "icon" | "size">;
+type AssistantCardMore = Omit<ButtonBaseProps, "icon" | "size">;
 
+/**
+ * The "more" (dots) action button for an AssistantCard's `action` slot, commonly
+ * used as a DropdownMenu trigger for secondary controls (edit, duplicate, remove).
+ * @summary Actions button for assistant cards.
+ */
 export const AssistantCardMore = React.forwardRef<
   HTMLButtonElement,
   AssistantCardMore
 >(({ ...props }, ref) => {
+  const { t } = useLingui();
   return (
-    <CardActionButton size="icon" ref={ref} icon={DotsHorizontal} {...props} />
+    <CardActionButton
+      size="xs"
+      ref={ref}
+      icon={DotsHorizontal}
+      aria-label={t`More actions`}
+      {...props}
+    />
   );
 });
 AssistantCardMore.displayName = "AssistantCardMore";
 
 interface AssistantCardProps extends BaseAssistantCardProps {
+  /** Slot for a secondary control, commonly an AssistantCardMore dropdown trigger. */
   action?: React.ReactNode;
+  /** Size of the avatar (default `md`). */
   iconSize?: "sm" | "md";
 }
 
+/**
+ * A card presenting an agent for browsing or selection, showing its title, avatar,
+ * subtitle (authors), and description, with an optional `action` slot. Use it in
+ * agent galleries, pickers, or lists laid out with CardGrid. For a denser tile use
+ * CompactAssistantCard; for a wide two-column list row use LargeAssistantCard.
+ * @summary Agent card for galleries and pickers.
+ */
 export const AssistantCard = React.forwardRef<
   HTMLDivElement,
   AssistantCardProps
@@ -66,7 +94,7 @@ export const AssistantCard = React.forwardRef<
         action={action}
         variant={variant}
       >
-        <div className="flex gap-3">
+        <div className="flex gap-2">
           <Avatar visual={pictureUrl} size={iconSize} />
           <div className={cn("-mt-0.5 flex flex-col", action && "pr-8")}>
             <h3>
@@ -80,7 +108,7 @@ export const AssistantCard = React.forwardRef<
             <p
               className={cn(
                 "line-clamp-1 overflow-hidden text-ellipsis text-xs",
-                "text-muted-foreground"
+                "text-faint dark:text-muted-foreground"
               )}
             >
               {subtitle}
@@ -91,7 +119,7 @@ export const AssistantCard = React.forwardRef<
           <TruncatedText
             lineClamp={descriptionLineClamp}
             className={cn(
-              "overflow-hidden text-ellipsis pb-1 text-sm",
+              "overflow-hidden text-ellipsis pb-1 text-xs",
               "text-muted-foreground"
             )}
           >
@@ -106,6 +134,12 @@ AssistantCard.displayName = "AssistantCard";
 
 interface LargeAssistantCardProps extends BaseAssistantCardProps {}
 
+/**
+ * The wide variant of AssistantCard for two-column lists: a large avatar next to
+ * the title and an up-to-five-line description. Prefer AssistantCard or
+ * CompactAssistantCard for grids.
+ * @summary Wide agent card for lists.
+ */
 export const LargeAssistantCard = React.forwardRef<
   HTMLDivElement,
   LargeAssistantCardProps
@@ -139,6 +173,11 @@ LargeAssistantCard.displayName = "LargeAssistantCard";
 
 interface CompactAssistantCardProps extends BaseAssistantCardProps {}
 
+/**
+ * The dense tile variant of AssistantCard for grids: a small avatar stacked above
+ * the title and a clamped description. Prefer LargeAssistantCard for wide list rows.
+ * @summary Dense agent tile for grids.
+ */
 export const CompactAssistantCard = React.forwardRef<
   HTMLDivElement,
   CompactAssistantCardProps

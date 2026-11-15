@@ -9,6 +9,7 @@ import { frontSequelize } from "@app/lib/resources/storage";
 import {
   DANGEROUSLY_UNBOUNDED_TEXT,
   DataTypes,
+  Op,
 } from "@app/lib/resources/storage/data_types";
 import { FileModel } from "@app/lib/resources/storage/models/files";
 import { WorkspaceAwareModel } from "@app/lib/resources/storage/wrappers/workspace_models";
@@ -118,9 +119,7 @@ AgentMCPServerConfigurationModel.init(
             let parsed;
             try {
               parsed = JSON.parse(value);
-              // eslint-disable-next-line @typescript-eslint/no-unused-vars
-              // biome-ignore lint/correctness/noUnusedVariables: ignored using `--suppress`
-            } catch (e) {
+            } catch {
               throw new Error("additionalConfiguration is invalid JSON");
             }
             if (parsed && typeof parsed !== "object") {
@@ -223,6 +222,7 @@ export class AgentMCPActionModel extends WorkspaceAwareModel<AgentMCPActionModel
 
   declare citationsAllocated: number;
   declare augmentedInputs: Record<string, unknown>;
+  declare userEditedInputs: Record<string, unknown> | null;
   declare toolConfiguration: LightMCPToolConfigurationType;
   declare stepContext: StepContext;
 
@@ -268,6 +268,11 @@ AgentMCPActionModel.init(
       type: DataTypes.JSONB,
       allowNull: false,
       defaultValue: {},
+    },
+    userEditedInputs: {
+      type: DataTypes.JSONB,
+      allowNull: true,
+      defaultValue: null,
     },
     toolConfiguration: {
       type: DataTypes.JSONB,
@@ -431,6 +436,12 @@ AgentMCPActionOutputItemModel.init(
         fields: ["workspaceId", "agentMCPActionId", "contentGcsPath"],
         concurrently: true,
         name: "agent_mcp_action_output_items_ws_action_gcs_path",
+      },
+      {
+        fields: ["workspaceId", "agentMCPActionId", "fileId", "id"],
+        where: { fileId: { [Op.ne]: null } },
+        concurrently: true,
+        name: "agent_mcp_action_output_items_ws_action_file_id",
       },
     ],
   }

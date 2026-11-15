@@ -15,10 +15,9 @@ import {
   SearchInput,
   Spinner,
 } from "@uday-tt/sparkle";
-// biome-ignore lint/correctness/noUnusedImports: ignored using `--suppress`
-import React, { useState } from "react";
+import { useState } from "react";
 
-export interface TemplatesDisplayType {
+interface TemplatesDisplayType {
   id: string;
   name: string;
   hasSidekickInstructions: boolean;
@@ -41,9 +40,10 @@ function prepareTemplatesForDisplay(
   }));
 }
 
-export function makeColumnsForTemplates() {
+function makeColumnsForTemplates() {
   return [
     {
+      header: "ID",
       accessorKey: "id",
       cell: (info: Info) => {
         const id: string = info.row.getValue("id");
@@ -58,12 +58,14 @@ export function makeColumnsForTemplates() {
       },
     },
     {
+      header: "Name",
       accessorKey: "name",
       cell: (info: Info) => (
         <DataTable.CellContent>{info.row.original.name}</DataTable.CellContent>
       ),
     },
     {
+      header: "Visibility",
       accessorKey: "visibility",
       cell: (info: Info) => (
         <DataTable.CellContent>
@@ -81,6 +83,7 @@ export function makeColumnsForTemplates() {
       ),
     },
     {
+      header: "Tags",
       accessorKey: "tags",
       cell: (info: Info) => {
         const tags: TemplateTagCodeType[] = info.row.getValue("tags");
@@ -112,7 +115,7 @@ export function TemplatesDataTable() {
   const columns = makeColumnsForTemplates();
 
   return (
-    <div className="border-material-200 my-4 flex w-full flex-col gap-2 rounded-lg border p-4">
+    <div className="my-4 flex w-full flex-col gap-2 rounded-lg border p-4">
       <div className="flex w-full items-center justify-between gap-3">
         <h2 className="text-md flex-grow pb-4 font-bold">Templates:</h2>
         {(udayRegionSyncEnabled || isDevelopment()) && (

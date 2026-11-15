@@ -104,7 +104,7 @@ struct NewConversationView: View {
                 .transition(.opacity)
             }
         }
-        .background(Color.udayBackground)
+        .background(Color.udayBackground.ignoresSafeArea())
         .navigationBarTitleDisplayMode(.inline)
         .task {
             async let agents: () = inputBarViewModel.loadAgents()

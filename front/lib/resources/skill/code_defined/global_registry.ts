@@ -1,9 +1,7 @@
 import type { Authenticator } from "@app/lib/auth";
 import { GLOBAL_SKILLS_ARRAY } from "@app/lib/resources/skill/code_defined/global";
-import {
-  filterSkillDefinitions,
-  type GlobalSkillDefinition,
-} from "@app/lib/resources/skill/code_defined/shared";
+import type { GlobalSkillDefinition } from "@app/lib/resources/skill/code_defined/shared";
+import { filterSkillDefinitions } from "@app/lib/resources/skill/code_defined/shared";
 import type { AllSkillConfigurationFindOptions } from "@app/lib/resources/skill/types";
 import { serializeSkillTag } from "@app/lib/skills/format";
 
@@ -59,5 +57,14 @@ export class GlobalSkillsRegistry {
     return (
       this.getByIdInternal(sId)?.inheritAgentConfigurationDataSources ?? false
     );
+  }
+
+  // Skips the availability filter: the caller has already resolved the skill as available.
+  static async warmsConversationSandbox(
+    auth: Authenticator,
+    sId: string
+  ): Promise<boolean> {
+    const warms = this.getByIdInternal(sId)?.warmsConversationSandbox;
+    return warms ? warms(auth) : false;
   }
 }

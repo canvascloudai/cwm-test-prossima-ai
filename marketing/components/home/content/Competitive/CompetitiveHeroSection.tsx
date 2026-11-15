@@ -1,8 +1,8 @@
-import { LandingEmailSignup } from "@marketing/components/home/content/Landing/LandingEmailSignup";
+import { Check, Clock, Icon, Lock01 } from "@uday-tt/sparkle";
 import { OpenUdayButton } from "@marketing/components/home/OpenUdayButton";
+import { LandingEmailSignup } from "@marketing/components/home/content/Landing/LandingEmailSignup";
 import { UDAY_HAS_SESSION, hasSessionIndicator } from "@marketing/lib/cookies";
 import { TRACKING_AREAS } from "@marketing/lib/tracking";
-import { Check, Clock, Icon, Lock01 } from "@uday-tt/sparkle";
 import type { ReactNode } from "react";
 import { useEffect, useState } from "react";
 import { useCookies } from "react-cookie";

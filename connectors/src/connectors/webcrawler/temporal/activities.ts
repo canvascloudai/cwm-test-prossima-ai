@@ -28,6 +28,7 @@ import {
   syncStarted,
   syncSucceeded,
 } from "@connectors/lib/sync_status";
+import type { Logger } from "@connectors/logger/logger";
 import logger from "@connectors/logger/logger";
 import { ConnectorResource } from "@connectors/resources/connector_resource";
 import { WebCrawlerConfigurationResource } from "@connectors/resources/webcrawler_resource";
@@ -49,7 +50,6 @@ import { FirecrawlError } from "@mendable/firecrawl-js";
 import { Context } from "@temporalio/activity";
 import { createHash, randomUUID } from "crypto";
 import path from "path";
-import type { Logger } from "pino";
 import { Op } from "sequelize";
 
 export async function markAsCrawled(connectorId: ModelId) {
@@ -203,7 +203,6 @@ function getFirecrawlScrapeOptions<
   ActionSchema extends Action[] | undefined = undefined,
 >(
   webCrawlerConfig: WebCrawlerConfigurationResource
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
 ): ScrapeParams<any, ActionSchema> {
   return {
     onlyMainContent: true,
@@ -366,6 +365,10 @@ export async function webCrawlerGarbageCollector(
     logger.error({ connectorId }, "Connector not found");
     return;
   }
+  if (connector.isPaused()) {
+    logger.info({ connectorId }, "Connector is paused, skipping");
+    return;
+  }
 
   const webCrawlerConfig =
     await WebCrawlerConfigurationResource.fetchByConnectorId(connectorId);
@@ -520,7 +523,7 @@ export async function firecrawlCrawlPage(
 
   if (res.status !== 200) {
     localLogger.error(
-      { status: res.status, scrapeId },
+      { statusCode: res.status, scrapeId },
       "Failed to fetch Firecrawl scrape details"
     );
     return;
@@ -580,6 +583,9 @@ export async function firecrawlCrawlPage(
     // current folder, its parents start at index+1 (including itself as first parent) and end at
     // the root.
     const parents = parentFolderIds.slice(index + 1);
+    // /!\ Front rejects folder upserts whose source_url is not a valid http(s) URL, and a 400
+    // here fails the whole crawl activity. Keep this in sync with `parseSourceUrlParam`.
+    const validatedFolderUrl = validateUrl(webCrawlerFolder.url);
     await upsertDataSourceFolder({
       dataSourceConfig,
       folderId: webCrawlerFolder.internalId,
@@ -588,7 +594,9 @@ export async function firecrawlCrawlPage(
       parentId: parents[1] || null,
       title: getDisplayNameForFolder(webCrawlerFolder),
       mimeType: INTERNAL_MIME_TYPES.WEBCRAWLER.FOLDER,
-      sourceUrl: webCrawlerFolder.url,
+      sourceUrl: validatedFolderUrl.valid
+        ? validatedFolderUrl.standardized
+        : undefined,
     });
   }
   const documentId = stableIdForUrl({
@@ -702,6 +710,12 @@ export async function firecrawlCrawlPage(
   }
 }
 
+/**
+ * @cc [owner:tdraier,label:security;product] gc-only-on-confirmed-crawl
+ * The result MUST carry a `lastSyncStartTs` (which triggers garbage collection) only when Firecrawl
+ * returned the status of `crawlId`, or reported the job as expired. Any other failure to fetch the
+ * crawl status MUST NOT trigger garbage collection.
+ */
 export async function firecrawlCrawlCompleted(
   connectorId: ModelId,
   crawlId: string
@@ -789,23 +803,23 @@ export async function firecrawlCrawlCompleted(
           },
           "Firecrawl job expired. They expired 24h after the crawl finish. Moving the connector to succeed."
         );
-      } else {
-        localLogger.error(
-          {
-            connectorId,
-            crawlId,
-            firecrawlError: {
-              statusCode: error.statusCode,
-              name: error.name,
-            },
-          },
-          `Error feching crawl status or error: ${error.message}`
-        );
+        return {
+          lastSyncStartTs: connector.lastSyncStartTime?.getTime() ?? null,
+        };
       }
 
-      return {
-        lastSyncStartTs: connector.lastSyncStartTime?.getTime() ?? null,
-      };
+      localLogger.error(
+        {
+          connectorId,
+          crawlId,
+          firecrawlError: {
+            statusCode: error.statusCode,
+            name: error.name,
+          },
+        },
+        `Error feching crawl status or error: ${error.message}`
+      );
+      return;
     }
 
     // If we didn't get a handled FirecrawlError, we can bubble up the error.

@@ -4,8 +4,8 @@ import { FREE_TEST_PLAN_CODE } from "@app/lib/plans/plan_codes";
 import { MembershipResource } from "@app/lib/resources/membership_resource";
 import { UserModel } from "@app/lib/resources/storage/models/user";
 import { SubscriptionResource } from "@app/lib/resources/subscription_resource";
-import { WorkspaceResource } from "@app/lib/resources/workspace_resource";
 import { UserResource } from "@app/lib/resources/user_resource";
+import { WorkspaceResource } from "@app/lib/resources/workspace_resource";
 import { CustomerioServerSideTracking } from "@app/lib/tracking/customerio/server";
 import { renderLightWorkspaceType } from "@app/lib/workspace";
 import logger from "@app/logger/logger";
@@ -74,12 +74,14 @@ const backfillCustomerIo = async (execute: boolean) => {
           }
           promises.push(
             CustomerioServerSideTracking.deleteUser({
-              user: user.toJSON(),
-            }).catch((err) => {
-              logger.error(
-                { userId: u.sId, err },
-                "Failed to delete user on Customer.io"
-              );
+              email: user.email,
+            }).then((result) => {
+              if (result.isErr()) {
+                logger.error(
+                  { userId: u.sId, err: result.error },
+                  "Failed to delete user on Customer.io"
+                );
+              }
             })
           );
         }

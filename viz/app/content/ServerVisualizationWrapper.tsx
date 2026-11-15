@@ -1,5 +1,6 @@
 import { ServerVisualizationWrapperClient } from "@viz/app/content/ServerVisualizationWrapperClient";
 import type { PreFetchedFile } from "@viz/app/lib/data-apis/cache-data-api";
+import type { VizCatalog } from "@viz/app/lib/i18n/catalogs";
 import logger from "@viz/app/lib/logger";
 import { extractFileRefs } from "@viz/app/lib/parseFileRefs";
 
@@ -19,30 +20,38 @@ async function fetchFileRefsRecursively(
 
   await Promise.all(
     refs.map(async (ref) => {
-      const key = ref.type === "fileId" ? ref.fileId : ref.scopedPath;
-      if (visited.has(key)) {
-        return;
-      }
-      visited.add(key);
-
       // The files endpoint accepts the "conversation/" and "pod/" prefixes (and
       // their canonical "conversation-{id}/" / "pod-{id}/" forms), but not the
       // legacy "project/" prefix, which older frame code may still reference and
       // which maps to the same Pod files. Rewrite only the request path; the
       // prefetched file stays keyed by the original scopedPath (`key`) so the
       // frame's useFile("project/...") lookup still resolves.
+      // Package-relative refs (`./data.csv`) are fetched under the synthetic
+      // `frame/` scope and keyed as `./…` for useFile lookup.
       let requestPath: string;
+      let key: string;
       if (ref.type === "fileId") {
+        key = ref.fileId;
         requestPath = ref.fileId;
+      } else if (ref.type === "frameRelative") {
+        key = `./${ref.relativePath}`;
+        requestPath = `frame/${ref.relativePath}`;
       } else if (ref.scopedPath.startsWith("project/")) {
         logger.info(
           { scopedPath: ref.scopedPath },
           "Legacy project/ file scope referenced in frame"
         );
+        key = ref.scopedPath;
         requestPath = `pod/${ref.scopedPath.slice("project/".length)}`;
       } else {
+        key = ref.scopedPath;
         requestPath = ref.scopedPath;
       }
+
+      if (visited.has(key)) {
+        return;
+      }
+      visited.add(key);
 
       const fileEndpoint = `${frontApiUrl}/api/v1/viz/files/${requestPath}`;
 
@@ -54,7 +63,7 @@ async function fetchFileRefsRecursively(
 
         if (!fileResponse.ok) {
           logger.warn(
-            { key, status: fileResponse.status },
+            { key, statusCode: fileResponse.status },
             "Failed to fetch file ref"
           );
           return;
@@ -97,6 +106,7 @@ interface ServerSideVisualizationWrapperProps {
   identifier: string;
   isFullHeight?: boolean;
   isPdfMode?: boolean;
+  catalog: VizCatalog;
 }
 
 /**
@@ -116,6 +126,7 @@ export async function ServerSideVisualizationWrapper({
   identifier,
   isFullHeight = false,
   isPdfMode = false,
+  catalog,
 }: ServerSideVisualizationWrapperProps) {
   let prefetchedCode: string | undefined;
   let preFetchedFiles: PreFetchedFile[] = [];
@@ -154,7 +165,7 @@ export async function ServerSideVisualizationWrapper({
       );
     } else {
       logger.warn(
-        { identifier, status: codeResponse.status },
+        { identifier, statusCode: codeResponse.status },
         "Failed to fetch code"
       );
     }
@@ -171,6 +182,7 @@ export async function ServerSideVisualizationWrapper({
       prefetchedCode={prefetchedCode}
       prefetchedFiles={preFetchedFiles}
       isAuthenticatedMember={isAuthenticatedMember}
+      catalog={catalog}
     />
   );
 }

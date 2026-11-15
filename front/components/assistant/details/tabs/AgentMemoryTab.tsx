@@ -1,10 +1,11 @@
+import { timeAgoFrom } from "@app/lib/client/relative_time";
 import {
   useAgentMemoriesForUser,
   useDeleteAgentMemory,
 } from "@app/lib/swr/agent_memories";
-import { timeAgoFrom } from "@app/lib/utils";
 import type { AgentConfigurationType } from "@app/types/assistant/agent";
 import type { LightWorkspaceType } from "@app/types/user";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Card,
   CardActionButton,
@@ -35,6 +36,7 @@ function DeleteMemoryDialog({
   isOpen,
   onClose,
 }: DeleteMemoryDialogProps) {
+  const { t } = useLingui();
   const { deleteMemory } = useDeleteAgentMemory({ owner, agentConfiguration });
 
   const [isLoading, setIsLoading] = useState(false);
@@ -50,21 +52,25 @@ function DeleteMemoryDialog({
     >
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Confirm Deletion</DialogTitle>
+          <DialogTitle>
+            <Trans>Confirm deletion</Trans>
+          </DialogTitle>
         </DialogHeader>
         <DialogContainer>
-          <div>Are you sure you want to delete this memory ?</div>
+          <div>
+            <Trans>Are you sure you want to delete this memory?</Trans>
+          </div>
         </DialogContainer>
         <DialogFooter
           leftButtonProps={{
-            label: "Cancel",
+            label: t`Cancel`,
             disabled: isLoading,
             variant: "outline",
             onClick: () => onClose(false),
           }}
           rightButtonProps={{
             isLoading,
-            label: "Delete",
+            label: t`Delete`,
             variant: "warning",
             disabled: isLoading,
             onClick: async () => {
@@ -89,6 +95,7 @@ export function AgentMemoryTab({
   owner,
   agentConfiguration,
 }: AgentMemoryTabProps) {
+  const { t } = useLingui();
   const { memories, isMemoriesLoading } = useAgentMemoriesForUser({
     owner,
     agentConfiguration,
@@ -114,8 +121,8 @@ export function AgentMemoryTab({
 
       <div className="flex flex-col gap-4">
         <Page.SectionHeader
-          title="Saved memories"
-          description="Personal details this agent remembers from your conversations."
+          title={t`Saved memories`}
+          description={t`Personal details this agent remembers from your conversations.`}
         />
 
         {isMemoriesLoading ? (
@@ -126,7 +133,7 @@ export function AgentMemoryTab({
           <>
             {memories.length === 0 ? (
               <div className="text-sm text-muted-foreground">
-                No memories yet.
+                <Trans>No memories yet.</Trans>
               </div>
             ) : (
               <div className="flex flex-col gap-3">
@@ -139,6 +146,7 @@ export function AgentMemoryTab({
                       <CardActionButton
                         size="icon"
                         icon={Trash01}
+                        tooltip={t`Delete`}
                         onClick={() => {
                           setMemoryToDelete(memory.sId);
                         }}
@@ -147,8 +155,7 @@ export function AgentMemoryTab({
                   >
                     <div className="flex flex-col gap-2">
                       <div className="text-xs text-muted-foreground">
-                        {timeAgoFrom(new Date(memory.lastUpdated).getTime())}{" "}
-                        ago
+                        {timeAgoFrom(new Date(memory.lastUpdated).getTime())}
                       </div>
                       <div className="text-sm text-foreground">
                         {memory.content}

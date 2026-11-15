@@ -1,16 +1,20 @@
 import { workspaceApp } from "@front-api/middlewares/ctx";
-import { ensureIsAdmin } from "@front-api/middlewares/ensure_role";
-import { withComputerFeature } from "@front-api/middlewares/with_computer_feature";
-
+import { ensureHasWorkspacePermission } from "@front-api/middlewares/ensure_role";
 import egressPolicy from "./egress-policy";
 import envVars from "./env-vars";
 
-// Mounted at /api/w/:wId/sandbox. The shared admin + feature-flag gates are
-// applied here so every leaf below inherits them.
+// Mounted at /api/w/:wId/sandbox. The shared admin gate is applied here so
+// every leaf below inherits it.
 const app = workspaceApp();
 
-app.use("*", ensureIsAdmin());
-app.use("*", withComputerFeature());
+app.use(
+  "*",
+  ensureHasWorkspacePermission(
+    "admin",
+    "security",
+    "You are not authorized to manage the sandbox."
+  )
+);
 
 app.route("/egress-policy", egressPolicy);
 app.route("/env-vars", envVars);

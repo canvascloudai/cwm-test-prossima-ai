@@ -30,7 +30,7 @@ export type SeatLimit = {
  * {@link WorkspaceSeatLimitResource.fetchScheduleByWorkspace} so callers can
  * reason about scheduled future changes, not just the value effective now.
  */
-export type SeatLimitSegment = SeatLimit & {
+type SeatLimitSegment = SeatLimit & {
   startAt: Date;
   endAt: Date | null;
 };
@@ -60,10 +60,8 @@ function validateMaxSeats({
   return new Ok(undefined);
 }
 
-// eslint-disable-next-line @typescript-eslint/no-unsafe-declaration-merging
 export interface WorkspaceSeatLimitResource
   extends ReadonlyAttributesType<WorkspaceSeatLimitModel> {}
-// eslint-disable-next-line @typescript-eslint/no-unsafe-declaration-merging
 export class WorkspaceSeatLimitResource extends BaseResource<WorkspaceSeatLimitModel> {
   static model: ModelStaticWorkspaceAware<WorkspaceSeatLimitModel> =
     WorkspaceSeatLimitModel;

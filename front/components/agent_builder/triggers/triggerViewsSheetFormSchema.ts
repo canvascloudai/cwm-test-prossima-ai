@@ -1,18 +1,23 @@
-import { ScheduleFormSchema } from "@app/components/agent_builder/triggers/schedule/scheduleEditionFormSchema";
-import { WebhookFormSchema } from "@app/components/agent_builder/triggers/webhook/webhookEditionFormSchema";
+import { getScheduleFormSchema } from "@app/components/agent_builder/triggers/schedule/scheduleEditionFormSchema";
+import { getWebhookFormSchema } from "@app/components/agent_builder/triggers/webhook/webhookEditionFormSchema";
+import type { MessageDescriptor } from "@lingui/core";
 import { z } from "zod";
 
-export const TriggerViewsSheetFormSchema = z.discriminatedUnion("type", [
-  z.object({
-    type: z.literal("schedule"),
-    schedule: ScheduleFormSchema,
-  }),
-  z.object({
-    type: z.literal("webhook"),
-    webhook: WebhookFormSchema,
-  }),
-]);
+export function getTriggerViewsSheetFormSchema(
+  t: (descriptor: MessageDescriptor) => string
+) {
+  return z.discriminatedUnion("type", [
+    z.object({
+      type: z.literal("schedule"),
+      schedule: getScheduleFormSchema(t),
+    }),
+    z.object({
+      type: z.literal("webhook"),
+      webhook: getWebhookFormSchema(t),
+    }),
+  ]);
+}
 
 export type TriggerViewsSheetFormValues = z.infer<
-  typeof TriggerViewsSheetFormSchema
+  ReturnType<typeof getTriggerViewsSheetFormSchema>
 >;

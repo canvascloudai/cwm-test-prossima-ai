@@ -3,6 +3,7 @@ import { getMcpServerDisplayName } from "@app/lib/actions/mcp_helper";
 import type { DefaultRemoteMCPServerConfig } from "@app/lib/actions/mcp_internal_actions/remote_servers";
 import { getDefaultRemoteMCPServerByName } from "@app/lib/actions/mcp_internal_actions/remote_servers";
 import type { MCPServerType } from "@app/lib/api/mcp";
+import { compareStrings } from "@app/lib/i18n/format";
 import { filterMCPServer } from "@app/lib/mcp";
 import { useAvailableMCPServers } from "@app/lib/swr/mcp_servers";
 import {
@@ -11,7 +12,9 @@ import {
   trackEvent,
   withTracking,
 } from "@app/lib/tracking";
+import { getMCPServerDisplayDescription } from "@app/lib/uday_provided_descriptions";
 import type { WorkspaceType } from "@app/types/user";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   ActionCard,
   Button,
@@ -32,18 +35,22 @@ interface AddToolCardProps {
   onClick: () => void;
 }
 
-const AddToolCard = ({ mcpServer, isPending, onClick }: AddToolCardProps) => (
-  <ActionCard
-    icon={getIcon(mcpServer.icon)}
-    label={getMcpServerDisplayName(mcpServer)}
-    description={mcpServer.description}
-    canAdd={false}
-    disabled={isPending}
-    onClick={onClick}
-    cardContainerClassName="h-28"
-    descriptionLineClamp={3}
-  />
-);
+const AddToolCard = ({ mcpServer, isPending, onClick }: AddToolCardProps) => {
+  const { t } = useLingui();
+
+  return (
+    <ActionCard
+      icon={getIcon(mcpServer.icon)}
+      label={getMcpServerDisplayName(mcpServer)}
+      description={getMCPServerDisplayDescription(t, mcpServer)}
+      canAdd={false}
+      disabled={isPending}
+      onClick={onClick}
+      cardContainerClassName="h-28"
+      descriptionLineClamp={3}
+    />
+  );
+};
 
 interface AddToolsButtonProps {
   onClick: () => void;
@@ -53,15 +60,19 @@ interface AddToolsButtonProps {
 export const AddToolsButton = ({
   onClick,
   variant = "primary",
-}: AddToolsButtonProps) => (
-  <Button
-    label="Add Tools"
-    variant={variant}
-    icon={Plus}
-    size="sm"
-    onClick={withTracking(TRACKING_AREAS.TOOLS, "add_tools_menu", onClick)}
-  />
-);
+}: AddToolsButtonProps) => {
+  const { t } = useLingui();
+
+  return (
+    <Button
+      label={t`Add tools`}
+      variant={variant}
+      icon={Plus}
+      size="sm"
+      onClick={withTracking(TRACKING_AREAS.TOOLS, "add_tools_menu", onClick)}
+    />
+  );
+};
 
 interface AddToolsDialogProps {
   owner: WorkspaceType;
@@ -82,6 +93,7 @@ export const AddToolsDialog = ({
   createInternalMCPServer,
   createRemoteMCPServer,
 }: AddToolsDialogProps) => {
+  const { t } = useLingui();
   // Latched on first open: keeps the SWR data mounted while the dialog
   // animates closed, otherwise the grid flashes the empty state.
   const [hasOpened, setHasOpened] = useState(false);
@@ -126,7 +138,7 @@ export const AddToolsDialog = ({
             filterMCPServer(mcpServer, searchText)
         )
         .sort((a, b) =>
-          getMcpServerDisplayName(a).localeCompare(getMcpServerDisplayName(b))
+          compareStrings(getMcpServerDisplayName(a), getMcpServerDisplayName(b))
         ),
     [availableMCPServers, enabledServerNames, searchText]
   );
@@ -157,7 +169,9 @@ export const AddToolsDialog = ({
         }}
       >
         <DialogHeader>
-          <DialogTitle>Add tools</DialogTitle>
+          <DialogTitle>
+            <Trans>Add tools</Trans>
+          </DialogTitle>
         </DialogHeader>
         <DialogContainer
           fixedContent={
@@ -165,7 +179,7 @@ export const AddToolsDialog = ({
               <SearchInput
                 ref={searchInputRef}
                 name="search"
-                placeholder="Search tools..."
+                placeholder={t`Search tools...`}
                 value={searchText}
                 onChange={setSearchText}
                 disabled={isAvailableMCPServersLoading}
@@ -173,7 +187,7 @@ export const AddToolsDialog = ({
               />
               <Button
                 icon={Plus}
-                label="Add MCP Server"
+                label={t`Add MCP server`}
                 variant="outline"
                 onClick={withTracking(
                   TRACKING_AREAS.TOOLS,
@@ -194,10 +208,10 @@ export const AddToolsDialog = ({
               <div className="flex flex-1 items-center justify-center py-8">
                 <div className="px-4 text-center">
                   <div className="mb-2 text-lg font-medium text-foreground">
-                    No tool matches your search
+                    <Trans>No tool matches your search</Trans>
                   </div>
                   <div className="max-w-sm text-muted-foreground">
-                    No tools found. Try a different search term.
+                    <Trans>No tools found. Try a different search term.</Trans>
                   </div>
                 </div>
               </div>

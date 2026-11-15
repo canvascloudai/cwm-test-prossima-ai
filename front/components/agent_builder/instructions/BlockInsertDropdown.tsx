@@ -2,6 +2,7 @@ import type {
   BlockSuggestion,
   BlockInsertDropdownView as DropdownView,
 } from "@app/components/agent_builder/instructions/useBlockInsertDropdown";
+import { Trans } from "@lingui/react/macro";
 import {
   cn,
   DropdownMenu,
@@ -51,7 +52,6 @@ export const BlockInsertDropdown = ({
     }
   }, [triggerRect]);
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: ignored using `--suppress`
   useEffect(() => {
     updateTriggerPosition();
   }, [triggerRect, updateTriggerPosition]);
@@ -79,12 +79,12 @@ export const BlockInsertDropdown = ({
       >
         <div className="px-2 pb-0.5 pt-1">
           <span className="text-xs font-medium text-muted-foreground">
-            Insert
+            <Trans context="dropdown header, insert a block">Insert</Trans>
           </span>
         </div>
         {suggestions.length === 0 ? (
           <div className="flex h-12 w-full items-center justify-center text-sm text-muted-foreground">
-            No matching blocks
+            <Trans>No matching blocks</Trans>
           </div>
         ) : (
           <>

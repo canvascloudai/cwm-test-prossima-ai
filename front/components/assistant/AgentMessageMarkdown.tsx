@@ -1,5 +1,11 @@
 import { actionCardDirective } from "@app/components/markdown/ActionCardDirective";
 import {
+  buildAgentDirective,
+  buildSkillDirective,
+  getBuildAgentDirectivePlugin,
+  getBuildSkillDirectivePlugin,
+} from "@app/components/markdown/BuildEntityDirectives";
+import {
   CiteBlock,
   getCiteDirective,
 } from "@app/components/markdown/CiteBlock";
@@ -15,6 +21,11 @@ import {
 } from "@app/components/markdown/InstructionBlock";
 import { quickReplyDirective } from "@app/components/markdown/QuickReplyBlock";
 import {
+  batchSuggestionDirective,
+  getBatchSuggestionPlugin,
+} from "@app/components/markdown/suggestion/BatchSuggestionDirective";
+import { extractBatchIds } from "@app/components/markdown/suggestion/suggestion_directives";
+import {
   getTaskDirectiveBlock,
   taskDirective,
 } from "@app/components/markdown/TaskDirectiveBlock";
@@ -27,7 +38,8 @@ import {
   userMentionDirective,
 } from "@app/lib/mentions/markdown/plugin";
 import type { WorkspaceType } from "@app/types/user";
-import { Markdown, type StreamingState } from "@uday-tt/sparkle";
+import type { StreamingState } from "@uday-tt/sparkle";
+import { Markdown } from "@uday-tt/sparkle";
 import React from "react";
 import type { Components } from "react-markdown";
 import type { PluggableList } from "react-markdown/lib/react-markdown";
@@ -62,6 +74,11 @@ export const AgentMessageMarkdown = ({
     return isInstructions ? preprocessInstructionBlocks(content) : content;
   }, [content, isInstructions]);
 
+  const previewBatchId = React.useMemo(() => {
+    const batchIds = extractBatchIds(content);
+    return batchIds.size === 1 ? [...batchIds][0] : undefined;
+  }, [content]);
+
   const markdownComponents: Components = React.useMemo(
     () => ({
       sup: CiteBlock,
@@ -72,9 +89,12 @@ export const AgentMessageMarkdown = ({
       udayimg: getImgPlugin(owner),
       file_preview: getFilePreviewPlugin(),
       instruction_block: InstructionBlock,
+      build_skill: getBuildSkillDirectivePlugin(previewBatchId),
+      build_agent: getBuildAgentDirectivePlugin(owner, previewBatchId),
+      batch_edit: getBatchSuggestionPlugin(owner),
       ...additionalMarkdownComponents,
     }),
-    [owner, additionalMarkdownComponents]
+    [owner, previewBatchId, additionalMarkdownComponents]
   );
 
   const markdownPlugins = React.useMemo(() => {
@@ -89,6 +109,9 @@ export const AgentMessageMarkdown = ({
       toolDirective,
       quickReplyDirective,
       actionCardDirective,
+      buildSkillDirective,
+      buildAgentDirective,
+      batchSuggestionDirective,
       ...additionalMarkdownPlugins,
     ];
 
@@ -109,6 +132,8 @@ export const AgentMessageMarkdown = ({
       compactSpacing={compactSpacing}
       forcedTextSize={forcedTextSize}
       canCopyQuotes={canCopyQuotes}
+      // Agent output is read-only, so task lists render as step badges rather than checkboxes.
+      taskListVariant="step"
     />
   );
 };

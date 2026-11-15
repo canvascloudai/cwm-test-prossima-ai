@@ -159,6 +159,9 @@ export type SlackUserInfo = {
   tz: string | null;
   image_512: string | null;
   name: string | null;
+  // IETF language tag of the user's Slack language, e.g. `fr-FR`. Optional: entries cached before
+  // it was fetched lack it.
+  locale?: string | null;
 };
 
 export const getSlackUserInfoMemoized = cacheWithRedis(
@@ -184,7 +187,7 @@ async function _getSlackUserInfo(
       RATE_LIMITS["users.info"],
       `${connectorId}-users-info`,
       { canBeIgnored: false },
-      () => slackClient.users.info({ user: userId }),
+      () => slackClient.users.info({ user: userId, include_locale: true }),
       { source: "getSlackUserInfo" }
     );
 
@@ -215,6 +218,7 @@ async function _getSlackUserInfo(
       tz: res.user?.tz || null,
       image_512: res.user?.profile?.image_512 || null,
       name: res.user?.name || null,
+      locale: res.user?.locale || null,
     };
   } catch (err) {
     if (isSlackWebAPIPlatformError(err)) {
@@ -226,11 +230,16 @@ async function _getSlackUserInfo(
   }
 }
 
+/**
+ * @cc [owner:rfrenoy,label:product] nameless-bot-is-no-result
+ * When `bots.info` resolves `botId` but the returned bot has no `name`, the function MUST return
+ * `null` rather than throw, so callers can fall back to another source of the bot's name.
+ */
 export async function getSlackBotInfo(
   connectorId: ModelId,
   slackClient: WebClient,
   botId: string
-): Promise<SlackUserInfo> {
+): Promise<SlackUserInfo | null> {
   reportSlackUsage({
     connectorId,
     method: "bots.info",
@@ -239,23 +248,37 @@ export async function getSlackBotInfo(
   if (slackBot.error) {
     throw slackBot.error;
   }
-  if (!slackBot.bot?.name) {
-    throw new Error(`Slack bot with id ${botId} has no name`);
+  const username = slackBot.bot?.name?.trim();
+  if (!username) {
+    return null;
   }
 
+  return makeSlackBotUserInfo({
+    username,
+    imageUrl: slackBot.bot?.icons?.image_72 || null,
+  });
+}
+
+export function makeSlackBotUserInfo({
+  username,
+  imageUrl,
+}: {
+  username: string;
+  imageUrl: string | null;
+}): SlackUserInfo {
   return {
-    display_name: slackBot.bot?.name,
-    real_name: slackBot.bot.name,
+    display_name: username,
+    real_name: username,
     email: null,
     is_email_confirmed: false,
-    image_512: slackBot.bot?.icons?.image_72 || null,
+    image_512: imageUrl,
     tz: null,
     is_restricted: false,
     is_stranger: false,
     is_ultra_restricted: false,
     is_bot: true,
     teamId: null,
-    name: slackBot.bot?.name || null,
+    name: username,
   };
 }
 

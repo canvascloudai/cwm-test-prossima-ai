@@ -1,18 +1,12 @@
-import { MODELS_TIER_NAMES } from "@app/lib/api/assistant/token_pricing/tiers";
+import { MODELS_TIER_NAMES } from "@app/types/assistant/models/model_tiers";
 import { z } from "zod";
 
-export const ModelsTierNameSchema = z.enum(MODELS_TIER_NAMES);
-export type ModelsTierNameApiType = z.infer<typeof ModelsTierNameSchema>;
-
-export const ModelTierDefinitionSchema = z.object({
+const ModelsTierNameSchema = z.enum(MODELS_TIER_NAMES);
+const ModelTierDefinitionSchema = z.object({
   name: ModelsTierNameSchema,
   id: z.number(),
   description: z.string(),
 });
-export type ModelTierDefinitionApiType = z.infer<
-  typeof ModelTierDefinitionSchema
->;
-
 export const UserAllowedModelTiersSchema = z.object({
   userId: z.string(),
   maxTierName: ModelsTierNameSchema,
@@ -55,6 +49,15 @@ export const GetWorkspaceAllowedModelTiersResponseBodySchema = z.object({
 });
 export type GetWorkspaceAllowedModelTiersResponseBody = z.infer<
   typeof GetWorkspaceAllowedModelTiersResponseBodySchema
+>;
+
+export const GetPokeAllowedModelTiersResponseBodySchema = z.object({
+  users: z.array(UserAllowedModelTiersSchema),
+  groups: z.array(GroupAllowedModelTiersSchema),
+  maxTierName: ModelsTierNameSchema,
+});
+export type GetPokeAllowedModelTiersResponseBody = z.infer<
+  typeof GetPokeAllowedModelTiersResponseBodySchema
 >;
 
 export const AllowedModelTierBodySchema = z.object({

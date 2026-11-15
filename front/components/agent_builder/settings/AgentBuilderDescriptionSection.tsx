@@ -1,9 +1,13 @@
 import { useAgentBuilderContext } from "@app/components/agent_builder/AgentBuilderContext";
-import type { AgentBuilderFormData } from "@app/components/agent_builder/AgentBuilderFormContext";
+import type { AgentBuilderFormData } from "@app/components/agent_builder/agentBuilderFormSchema";
 import { BLUR_EVENT_NAME } from "@app/components/agent_builder/instructions/constants";
 import { getDescriptionSuggestion } from "@app/components/agent_builder/settings/utils";
 import { BaseFormFieldSection } from "@app/components/shared/BaseFormFieldSection";
-import { useSendNotification } from "@app/hooks/useNotification";
+import {
+  useSendApiErrorNotification,
+  useSendNotification,
+} from "@app/hooks/useNotification";
+import { useLingui } from "@lingui/react/macro";
 import { Button, Input, Spinner, Stars02 } from "@uday-tt/sparkle";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useFormContext, useWatch } from "react-hook-form";
@@ -18,9 +22,11 @@ interface AgentBuilderDescriptionSectionProps {
 export function AgentBuilderDescriptionSection({
   isCreatingNew,
 }: AgentBuilderDescriptionSectionProps) {
+  const { t } = useLingui();
   const { owner } = useAgentBuilderContext();
   const { setValue } = useFormContext<AgentBuilderFormData>();
   const sendNotification = useSendNotification();
+  const sendApiErrorNotification = useSendApiErrorNotification();
 
   const instructions = useWatch<AgentBuilderFormData, "instructions">({
     name: "instructions",
@@ -52,10 +58,9 @@ export function AgentBuilderDescriptionSection({
     });
 
     if (result.isErr()) {
-      sendNotification({
-        type: "error",
-        title: "Failed to generate description",
-        description: result.error.message,
+      sendApiErrorNotification({
+        title: t`Failed to generate description`,
+        error: result.error,
       });
       setIsGenerating(false);
       return;
@@ -73,13 +78,21 @@ export function AgentBuilderDescriptionSection({
     } else {
       sendNotification({
         type: "info",
-        title: "No description suggestions available",
-        description:
-          "Try adding more details to your instructions to get better suggestions.",
+        title: t`No description suggestions available`,
+        description: t`Try adding more details to your instructions to get better suggestions.`,
       });
     }
     setIsGenerating(false);
-  }, [instructions, isGenerating, name, owner, sendNotification, setValue]);
+  }, [
+    instructions,
+    isGenerating,
+    name,
+    owner,
+    sendApiErrorNotification,
+    sendNotification,
+    setValue,
+    t,
+  ]);
 
   useEffect(() => {
     const onInstructionsBlur = () => {
@@ -100,14 +113,14 @@ export function AgentBuilderDescriptionSection({
 
   return (
     <BaseFormFieldSection
-      title="Description"
+      title={t`Description`}
       fieldName={DESCRIPTION_FIELD_NAME}
     >
       {({ registerRef, registerProps, onChange, errorMessage, hasError }) => (
         <div className="relative">
           <Input
             ref={registerRef}
-            placeholder="Enter agent description"
+            placeholder={t`Enter agent description`}
             className="pr-10"
             onChange={(e) => {
               userSetDescriptionRef.current = true;
@@ -130,11 +143,11 @@ export function AgentBuilderDescriptionSection({
             onClick={handleGenerateDescription}
             tooltip={
               isGenerating
-                ? "Generating description..."
+                ? t`Generating description...`
                 : !instructions ||
                     instructions.length < MIN_INSTRUCTIONS_LENGTH_SUGGESTIONS
-                  ? `Add at least ${MIN_INSTRUCTIONS_LENGTH_SUGGESTIONS} characters to the instructions to get suggestions`
-                  : "Generate description"
+                  ? t`Add at least ${MIN_INSTRUCTIONS_LENGTH_SUGGESTIONS} characters to the instructions to get suggestions`
+                  : t`Generate description`
             }
           />
         </div>

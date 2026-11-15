@@ -31,7 +31,7 @@ makeScript({}, async ({ execute }, logger) => {
         status: "active",
       },
       // WORKSPACE_ISOLATION_BYPASS: Migration runs across all workspaces.
-      // biome-ignore lint/plugin/noUnverifiedWorkspaceBypass: WORKSPACE_ISOLATION_BYPASS verified
+      // oxlint-disable-next-line uday/noUnverifiedWorkspaceBypass -- WORKSPACE_ISOLATION_BYPASS verified
       dangerouslyBypassWorkspaceIsolationSecurity: true,
     });
 
@@ -54,7 +54,7 @@ makeScript({}, async ({ execute }, logger) => {
     }
 
     if (execute && agents.length > 0) {
-      // Single batched UPDATE instead of one query per row (GEN14). Scoped to
+      // Single batched UPDATE instead of one query per row (batch-database-queries). Scoped to
       // the exact ids gathered above, so no workspace isolation bypass is
       // needed (the cross-workspace scan happened in the findAll).
       await AgentConfigurationModelWithBypass.update(

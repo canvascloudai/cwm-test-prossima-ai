@@ -9,6 +9,7 @@ import { useUser } from "@app/lib/swr/user";
 import { classNames } from "@app/lib/utils";
 import type { SubscriptionType } from "@app/types/plan";
 import type { WorkspaceType } from "@app/types/user";
+import { useLingui } from "@lingui/react/macro";
 import { VisuallyHidden } from "@radix-ui/react-visually-hidden";
 import {
   Button,
@@ -53,6 +54,7 @@ export function Navigation({
   isFullScreen,
   isMobile,
 }: NavigationProps) {
+  const { t } = useLingui();
   const { sidebarOpen, setSidebarOpen } = useContext(SidebarContext);
 
   const { user } = useUser();
@@ -71,14 +73,14 @@ export function Navigation({
     >
       {isMobile ? (
         <Sheet open={sidebarOpen} onOpenChange={setSidebarOpen}>
-          <div className="fixed left-0 top-0 z-40 flex shrink-0 items-center px-2 pt-2">
+          <div className="fixed left-0 top-[var(--banner-height)] z-40 flex shrink-0 items-center px-2 pt-2">
             <SheetTrigger asChild>
               <Button
                 variant="ghost"
                 icon={Menu01}
                 className={MOBILE_NAV_MENU_BUTTON_CLASSES}
                 onClick={() => setSidebarOpen(true)}
-                aria-label="Open navigation"
+                aria-label={t`Open navigation`}
               />
             </SheetTrigger>
           </div>

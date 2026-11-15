@@ -8,6 +8,7 @@ import type {
   ModelId,
 } from "@connectors/types";
 import type { ConnectorProvider, Result } from "@uday-tt/client";
+import { Err } from "@uday-tt/client";
 
 export type CreateConnectorErrorCode = "INVALID_CONFIGURATION";
 
@@ -19,7 +20,9 @@ export type UpdateConnectorErrorCode =
 export type RetrievePermissionsErrorCode =
   | "INVALID_PARENT_INTERNAL_ID"
   | "INVALID_FILTER_PERMISSION"
+  | "CONTENT_NODE_NOT_FOUND"
   | "EXTERNAL_OAUTH_TOKEN_ERROR"
+  | "CONNECTOR_OAUTH_USER_MUST_BE_ADMIN"
   | "CONNECTOR_NOT_FOUND"
   | "RATE_LIMIT_ERROR";
 
@@ -49,7 +52,6 @@ export abstract class BaseConnectorManager<T extends ConnectorConfiguration> {
     this.connectorId = connectorId;
   }
 
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars
   static async create(params: {
     dataSourceConfig: DataSourceConfig;
     connectionId: string;
@@ -71,6 +73,18 @@ export abstract class BaseConnectorManager<T extends ConnectorConfiguration> {
   abstract sync(params: {
     fromTs: number | null;
   }): Promise<Result<string, Error>>;
+
+  /**
+   * Request a debounced on-demand incremental sync (e.g. after content changes).
+   * Default: not supported for this connector type.
+   */
+  async requestIncrementalSync(): Promise<Result<string, Error>> {
+    return new Err(
+      new Error(
+        `requestIncrementalSync is not implemented for connector provider ${this.provider}`
+      )
+    );
+  }
 
   abstract retrievePermissions(params: {
     parentInternalId: string | null;

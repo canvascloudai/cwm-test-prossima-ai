@@ -8,7 +8,7 @@ import type { AgentLoopExecutionData } from "@app/types/assistant/agent_run";
 import type { ConversationWithoutContentType } from "@app/types/assistant/conversation";
 
 /**
- * Get the common_utilities MCP server (random numbers, timers, etc.).
+ * Get the common_utilities MCP server (conversation helpers, random numbers, timers, etc.).
  */
 export async function getCommonUtilitiesServer(
   auth: Authenticator,
@@ -29,19 +29,19 @@ export async function getCommonUtilitiesServer(
     return null;
   }
 
-  const commonUtilitiesViewJSON = commonUtilitiesView.toJSON();
+  const serverDisplayMetadata = commonUtilitiesView.getServerDisplayMetadata();
   return {
     id: -1,
     sId: generateRandomModelSId(),
     type: "mcp_server_configuration",
     name:
-      commonUtilitiesViewJSON.name ??
-      commonUtilitiesViewJSON.server.name ??
+      commonUtilitiesView.name ??
+      serverDisplayMetadata.name ??
       "common_utilities",
     description:
-      commonUtilitiesViewJSON.description ??
-      commonUtilitiesViewJSON.server.description ??
-      "Common utilities such as random numbers and timers.",
+      commonUtilitiesView.description ??
+      serverDisplayMetadata.description ??
+      "Conversation helpers (titles, mark read), random numbers, timers, and other common utilities.",
     dataSources: null,
     tables: null,
     childAgentId: null,
@@ -50,7 +50,7 @@ export async function getCommonUtilitiesServer(
     secretName: null,
     udayProject: null,
     additionalConfiguration: {},
-    mcpServerViewId: commonUtilitiesViewJSON.sId,
+    mcpServerViewId: commonUtilitiesView.sId,
     udayAppConfiguration: null,
     internalMCPServerId: commonUtilitiesView.mcpServerId,
   };

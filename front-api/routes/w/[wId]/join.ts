@@ -1,11 +1,10 @@
+import { getWorkspaceCellRedirect } from "@app/lib/api/cells/lookup";
 import config from "@app/lib/api/config";
-import { getWorkspaceRegionRedirect } from "@app/lib/api/regions/lookup";
 import { fetchUsersFromWorkOSWithEmails } from "@app/lib/api/workos/user";
 import { MembershipInvitationResource } from "@app/lib/resources/membership_invitation_resource";
 import { WorkspaceResource } from "@app/lib/resources/workspace_resource";
 import type { GetJoinResponseBody, OnboardingType } from "@app/lib/signup";
 import { getSignInUrl } from "@app/lib/signup";
-import { renderLightWorkspaceType } from "@app/lib/workspace";
 import { isString } from "@app/types/shared/utils/general";
 import { createHono } from "@front-api/lib/hono";
 import { apiError, type HandlerResult } from "@front-api/middlewares/utils";
@@ -21,6 +20,13 @@ interface GetJoinErrorBody {
 }
 
 // Mounted at /api/w/:wId/join (no workspace auth — public endpoint).
+/**
+ * @cc [owner:ykmsd,label:product] join-locale-is-workspace-locale
+ * The visitor of the join page has no Uday session, so the `workspace.locale` of the response MUST
+ * be the locale of the workspace they are joining. It MUST NOT depend on the browser's locale, so
+ * that the page renders in the same locale as the invitation email (see
+ * `locale-of-the-notified-workspace`).
+ */
 const app = createHono();
 
 /** @ignoreswagger */
@@ -36,14 +42,14 @@ app.get(
 
     if (!workspaceResource || maintenance === "relocation-done") {
       // If workspace not found locally, lookup in other region.
-      const redirect = await getWorkspaceRegionRedirect(wId);
+      const redirect = await getWorkspaceCellRedirect(wId);
 
       if (redirect) {
         return ctx.json(
           {
             error: {
-              type: "workspace_in_different_region",
-              message: "Workspace is located in a different region",
+              type: "workspace_in_different_cell",
+              message: "Workspace is located in a different cell",
               redirect,
             },
           },
@@ -60,9 +66,7 @@ app.get(
       });
     }
 
-    const workspace = renderLightWorkspaceType({
-      workspace: workspaceResource,
-    });
+    const workspace = workspaceResource.toInviteeJSON();
     const workspaceDomains = await workspaceResource.getVerifiedDomains();
 
     const token = isString(t) ? t : null;
@@ -115,9 +119,17 @@ app.get(
           );
         }
 
-        if (result.value) {
-          invitationEmail = result.value.inviteEmail;
+        if (result.value?.workspaceId !== workspaceResource.id) {
+          return apiError(ctx, {
+            status_code: 404,
+            api_error: {
+              type: "workspace_not_found",
+              message: "The workspace was not found.",
+            },
+          });
         }
+
+        invitationEmail = result.value.inviteEmail;
         break;
       }
       case "domain_invite_link":

@@ -70,31 +70,33 @@ vi.mock("@app/lib/utils/cache", async (importOriginal) => {
   };
 });
 
-import type { Authenticator } from "@app/lib/auth";
-import {
-  BUILDER_GROUP_NAME,
-  GroupResource,
-  MANUAL_BUILDERS_GROUP_NAME,
-} from "@app/lib/resources/group_resource";
+import { Authenticator } from "@app/lib/auth";
+import { GroupPermissionResource } from "@app/lib/resources/group_permission_resource";
+import { GroupResource } from "@app/lib/resources/group_resource";
+import { MembershipResource } from "@app/lib/resources/membership_resource";
 import { frontSequelize } from "@app/lib/resources/storage";
 import { GroupMembershipModel } from "@app/lib/resources/storage/models/group_memberships";
+import { GroupPermissionModel } from "@app/lib/resources/storage/models/group_permissions";
 import { GroupModel } from "@app/lib/resources/storage/models/groups";
 import type { UserResource } from "@app/lib/resources/user_resource";
+import { GroupFactory } from "@app/tests/utils/GroupFactory";
 import { createResourceTest } from "@app/tests/utils/generic_resource_tests";
 import { KeyFactory } from "@app/tests/utils/KeyFactory";
 import { MembershipFactory } from "@app/tests/utils/MembershipFactory";
 import { UserFactory } from "@app/tests/utils/UserFactory";
+import { MANAGEABLE_GROUP_KINDS } from "@app/types/groups";
 import type { LightWorkspaceType } from "@app/types/user";
+import assert from "assert";
 
 function getCacheKeyForUser(userId: number, workspaceId: number): string {
   // The function name is empty because an anonymous arrow function is passed to cacheWithRedis
-  return `cacheWithRedis--groups:user:${userId}:workspace:${workspaceId}`;
+  return `cacheWithRedis--groups:v3:user:${userId}:workspace:${workspaceId}`;
 }
 
 function getCacheKeyForWorkspaceGroupsFromSystemKey(
   workspaceId: number
 ): string {
-  return `cacheWithRedis-_listWorkspaceGroupsFromSystemKeyUncached-workspace-groups-from-system-key:${workspaceId}`;
+  return `cacheWithRedis-_listWorkspaceGroupsFromSystemKeyUncached-workspace-groups-from-system-key-v2:${workspaceId}`;
 }
 
 describe("GroupResource", () => {
@@ -115,6 +117,169 @@ describe("GroupResource", () => {
     inMemoryCache.clear();
   });
 
+  it("grants group management on assigned groups without rename or provisioned membership access", async () => {
+    const delegate = await UserFactory.basic();
+    await MembershipFactory.associate(workspace, delegate, { role: "user" });
+    const manual = await GroupResource.makeNew({
+      name: "Manual team",
+      workspaceId: workspace.id,
+      kind: "regular_manual",
+    });
+    const provisioned = await GroupResource.makeNew({
+      name: "Directory team",
+      workspaceId: workspace.id,
+      kind: "provisioned",
+      workOSGroupId: "directory-team",
+    });
+    const other = await GroupResource.makeNew({
+      name: "Other team",
+      workspaceId: workspace.id,
+      kind: "regular_manual",
+    });
+
+    for (const group of [manual, provisioned]) {
+      const result = await GroupPermissionResource.grantToUser(authenticator, {
+        user: delegate.toJSON(),
+        grantType: "group_manager",
+        resourceType: "group",
+        resourceId: group.id,
+      });
+      expect(result.isOk()).toBe(true);
+    }
+
+    const auth = await Authenticator.fromUserIdAndWorkspaceId(
+      delegate.sId,
+      workspace.sId
+    );
+    expect(auth.can("write", manual)).toBe(true);
+    expect(auth.can("admin", manual)).toBe(false);
+    expect(auth.can("read_usage", manual)).toBe(true);
+    expect(auth.can("set_usage_limits", manual)).toBe(true);
+    expect(auth.can("write", provisioned)).toBe(false);
+    expect(auth.can("set_usage_limits", provisioned)).toBe(true);
+    expect(auth.can("set_usage_limits", other)).toBe(false);
+    expect((await manual.updateName(auth, "Renamed")).isErr()).toBe(true);
+  });
+
+  it.each([
+    "regular_manual",
+    "provisioned",
+  ] as const)("deleting a %s group removes its manager assignment and backing group", async (kind) => {
+    const delegate = await UserFactory.basic();
+    await MembershipFactory.associate(workspace, delegate, { role: "user" });
+    const target = await GroupResource.makeNew({
+      name: "Team to delete",
+      workspaceId: workspace.id,
+      kind,
+      ...(kind === "provisioned" ? { workOSGroupId: "directory-team" } : {}),
+    });
+    const other = await GroupResource.makeNew({
+      name: "Other team",
+      workspaceId: workspace.id,
+      kind: "regular_manual",
+    });
+    for (const group of [target, other]) {
+      const result = await GroupPermissionResource.grantToUser(authenticator, {
+        user: delegate.toJSON(),
+        grantType: "group_manager",
+        resourceType: "group",
+        resourceId: group.id,
+      });
+      expect(result.isOk()).toBe(true);
+    }
+    const backingGroup =
+      await GroupPermissionResource.findRegularAutoGroupForGrant(
+        authenticator,
+        {
+          grantType: "group_manager",
+          resourceType: "group",
+          resourceId: target.id,
+        }
+      );
+    assert(backingGroup);
+
+    await GroupResource.dangerouslyListUserGroupsForAuth({
+      user: delegate,
+      workspace,
+    });
+    const cacheKey = getCacheKeyForUser(delegate.id, workspace.id);
+    expect(inMemoryCache.has(cacheKey)).toBe(true);
+
+    const parentTransaction =
+      getNamespace("test-namespace")?.get("transaction");
+    const transaction = await frontSequelize.transaction({
+      transaction: parentTransaction,
+    });
+    const deleted = await target.delete(authenticator, { transaction });
+    expect(deleted.isOk()).toBe(true);
+    expect(inMemoryCache.has(cacheKey)).toBe(true);
+    await transaction.commit();
+
+    expect(inMemoryCache.has(cacheKey)).toBe(false);
+    expect(
+      await GroupPermissionModel.count({
+        where: {
+          workspaceId: workspace.id,
+          resourceType: "group",
+          resourceId: target.id,
+        },
+      })
+    ).toBe(0);
+    expect(
+      await GroupResource.dangerouslyFetchByModelIds(authenticator, [
+        target.id,
+        backingGroup.id,
+      ])
+    ).toEqual([]);
+    const delegateAuth = await Authenticator.fromUserIdAndWorkspaceId(
+      delegate.sId,
+      workspace.sId
+    );
+    expect(delegateAuth.can("set_usage_limits", target)).toBe(false);
+    expect(delegateAuth.can("set_usage_limits", other)).toBe(true);
+  });
+
+  describe("getActiveMembershipsForGroups", () => {
+    it("returns no memberships without querying for empty groups", async () => {
+      const onQuery = vi.fn();
+      frontSequelize.addHook("afterQuery", "empty-groups", onQuery);
+      try {
+        expect(
+          await GroupResource.getActiveMembershipsForGroups(authenticator, [])
+        ).toEqual({});
+        expect(onQuery).not.toHaveBeenCalled();
+      } finally {
+        frontSequelize.removeHook("afterQuery", "empty-groups");
+      }
+    });
+  });
+
+  describe("fetchByModelIds", () => {
+    it("filters on group kind when asked", async () => {
+      const autoGroup = await GroupResource.makeNew({
+        name: "Auto Group",
+        workspaceId: workspace.id,
+        kind: "regular_auto",
+      });
+      const ids = [autoGroup.id, globalGroup.id, systemGroup.id];
+
+      const all = await GroupResource.dangerouslyFetchByModelIds(
+        authenticator,
+        ids
+      );
+      expect(all.map((g) => g.id).sort()).toEqual([...ids].sort());
+
+      const autoOnly = await GroupResource.dangerouslyFetchByModelIds(
+        authenticator,
+        ids,
+        {
+          groupKinds: ["regular_auto"],
+        }
+      );
+      expect(autoOnly.map((g) => g.id)).toEqual([autoGroup.id]);
+    });
+  });
+
   describe("dangerouslyListUserGroupsForAuth", () => {
     it("returns global group and explicit groups for a workspace member", async () => {
       const regularGroup = await GroupResource.makeNew({
@@ -126,29 +291,44 @@ describe("GroupResource", () => {
         users: [user.toJSON()],
       });
 
-      const groupIds = await GroupResource.dangerouslyListUserGroupsForAuth({
-        user,
-        workspace,
-      });
+      const { globalGroupModelId, groupModelIds } =
+        await GroupResource.dangerouslyListUserGroupsForAuth({
+          user,
+          workspace,
+        });
 
-      expect(groupIds.length).toBe(2);
-      expect(groupIds).toContain(globalGroup.id);
-      expect(groupIds).toContain(regularGroup.id);
+      expect(groupModelIds.length).toBe(2);
+      expect(groupModelIds).toContain(globalGroup.id);
+      expect(groupModelIds).toContain(regularGroup.id);
+      expect(globalGroupModelId).toBe(globalGroup.id);
     });
 
     it("returns global group for non-member (no membership check)", async () => {
       const nonMember = await UserFactory.basic();
 
-      const groupIds = await GroupResource.dangerouslyListUserGroupsForAuth({
-        user: nonMember,
-        workspace,
-      });
+      const { globalGroupModelId, groupModelIds } =
+        await GroupResource.dangerouslyListUserGroupsForAuth({
+          user: nonMember,
+          workspace,
+        });
 
-      expect(groupIds.length).toBe(1);
-      expect(groupIds).toContain(globalGroup.id);
+      expect(groupModelIds.length).toBe(1);
+      expect(groupModelIds).toContain(globalGroup.id);
+      expect(globalGroupModelId).toBe(globalGroup.id);
     });
 
     it("throws when global group is missing", async () => {
+      // The global group now holds group_permissions rows (space grants); clear them first so the
+      // group can be deleted (group_permissions.groupId FK is ON DELETE RESTRICT).
+      const globalGroups = await GroupModel.findAll({
+        where: { workspaceId: workspace.id, kind: "global" },
+      });
+      await GroupPermissionModel.destroy({
+        where: {
+          workspaceId: workspace.id,
+          groupId: globalGroups.map((g) => g.id),
+        },
+      });
       await GroupModel.destroy({
         where: { workspaceId: workspace.id, kind: "global" },
       });
@@ -163,7 +343,7 @@ describe("GroupResource", () => {
   });
 
   describe("listGroupNamesByUserModelIdInWorkspace", () => {
-    it("returns regular + provisioned group names per user, sorted, excluding global", async () => {
+    it("returns regular manual + provisioned group names per user, sorted, excluding global", async () => {
       const user2 = await UserFactory.basic();
       await MembershipFactory.associate(workspace, user2, { role: "user" });
       const user3 = await UserFactory.basic();
@@ -172,7 +352,7 @@ describe("GroupResource", () => {
       const sales = await GroupResource.makeNew({
         name: "Sales",
         workspaceId: workspace.id,
-        kind: "regular_auto",
+        kind: "regular_manual",
       });
       await sales.dangerouslyAddMembers(authenticator, {
         users: [user.toJSON()],
@@ -190,8 +370,9 @@ describe("GroupResource", () => {
 
       const result = await GroupResource.listGroupNamesByUserModelIdInWorkspace(
         {
-          workspace,
+          auth: authenticator,
           userModelIds: [user.id, user2.id, user3.id],
+          groupKinds: [...MANAGEABLE_GROUP_KINDS],
         }
       );
 
@@ -204,12 +385,153 @@ describe("GroupResource", () => {
     it("returns an empty map when no user ids are given", async () => {
       const result = await GroupResource.listGroupNamesByUserModelIdInWorkspace(
         {
-          workspace,
+          auth: authenticator,
           userModelIds: [],
+          groupKinds: [...MANAGEABLE_GROUP_KINDS],
         }
       );
 
       expect(result.size).toBe(0);
+    });
+  });
+
+  describe("listUserGroupsInWorkspace with `at`", () => {
+    const JANUARY = new Date("2026-01-15T00:00:00Z");
+    const FEBRUARY = new Date("2026-02-15T00:00:00Z");
+    const MARCH = new Date("2026-03-15T00:00:00Z");
+
+    // Group memberships are historized by startAt/endAt, but no resource method
+    // lets a caller choose those values, so the window is backdated directly.
+    async function setGroupMembershipWindow(
+      group: GroupResource,
+      member: UserResource,
+      { startAt, endAt }: { startAt: Date; endAt: Date | null }
+    ) {
+      await GroupMembershipModel.update(
+        { startAt, endAt },
+        {
+          where: {
+            workspaceId: workspace.id,
+            groupId: group.id,
+            userId: member.id,
+          },
+        }
+      );
+    }
+
+    it("returns the groups the user was in at `at`, not today's groups", async () => {
+      const member = await UserFactory.basic();
+      await MembershipFactory.associate(workspace, member, {
+        role: "user",
+        startAt: JANUARY,
+      });
+
+      const sales = await GroupResource.makeNew({
+        name: "Sales",
+        workspaceId: workspace.id,
+        kind: "regular_manual",
+      });
+      await sales.dangerouslyAddMembers(authenticator, {
+        users: [member.toJSON()],
+      });
+      // In Sales from January until March.
+      await setGroupMembershipWindow(sales, member, {
+        startAt: JANUARY,
+        endAt: MARCH,
+      });
+
+      const inFebruary = await GroupResource.listUserGroupsInWorkspace({
+        auth: authenticator,
+        user: member,
+        groupKinds: ["regular_manual"],
+        at: FEBRUARY,
+      });
+      expect(inFebruary.map((g) => g.name)).toEqual(["Sales"]);
+
+      // Omitting `at` defaults to now, after the membership ended.
+      const today = await GroupResource.listUserGroupsInWorkspace({
+        auth: authenticator,
+        user: member,
+        groupKinds: ["regular_manual"],
+      });
+      expect(today).toEqual([]);
+    });
+
+    it("still resolves groups for a user who has since left the workspace", async () => {
+      const member = await UserFactory.basic();
+      await MembershipFactory.associate(workspace, member, {
+        role: "user",
+        startAt: JANUARY,
+      });
+
+      const sales = await GroupResource.makeNew({
+        name: "Sales",
+        workspaceId: workspace.id,
+        kind: "regular_manual",
+      });
+      await sales.dangerouslyAddMembers(authenticator, {
+        users: [member.toJSON()],
+      });
+      await setGroupMembershipWindow(sales, member, {
+        startAt: JANUARY,
+        endAt: null,
+      });
+
+      const revoked = await MembershipResource.revokeMembership({
+        user: member,
+        workspace,
+        endAt: MARCH,
+      });
+      expect(revoked.isOk()).toBe(true);
+
+      // The workspace membership gate is evaluated at `at` too, so a member who
+      // left in March is still resolvable in February. This is what analytics
+      // reindexing of their past messages depends on.
+      const inFebruary = await GroupResource.listUserGroupsInWorkspace({
+        auth: authenticator,
+        user: member,
+        groupKinds: ["regular_manual"],
+        at: FEBRUARY,
+      });
+      expect(inFebruary.map((g) => g.name)).toEqual(["Sales"]);
+
+      // Today they are no longer a workspace member.
+      const today = await GroupResource.listUserGroupsInWorkspace({
+        auth: authenticator,
+        user: member,
+        groupKinds: ["regular_manual"],
+      });
+      expect(today).toEqual([]);
+    });
+
+    it("excludes memberships that had not started yet at `at`", async () => {
+      const member = await UserFactory.basic();
+      await MembershipFactory.associate(workspace, member, {
+        role: "user",
+        startAt: JANUARY,
+      });
+
+      const sales = await GroupResource.makeNew({
+        name: "Sales",
+        workspaceId: workspace.id,
+        kind: "regular_manual",
+      });
+      await sales.dangerouslyAddMembers(authenticator, {
+        users: [member.toJSON()],
+      });
+      await setGroupMembershipWindow(sales, member, {
+        startAt: FEBRUARY,
+        endAt: null,
+      });
+
+      const inJanuary = await GroupResource.listUserGroupsInWorkspace({
+        auth: authenticator,
+        user: member,
+        groupKinds: ["regular_manual"],
+        at: JANUARY,
+      });
+
+      expect(inJanuary).toEqual([]);
     });
   });
 
@@ -224,14 +546,15 @@ describe("GroupResource", () => {
         users: [user.toJSON()],
       });
 
-      const groupIds = await GroupResource.dangerouslyListUserGroupsForAuth({
-        user,
-        workspace,
-      });
+      const { groupModelIds } =
+        await GroupResource.dangerouslyListUserGroupsForAuth({
+          user,
+          workspace,
+        });
 
-      expect(groupIds.length).toBe(2);
-      expect(groupIds).toContain(globalGroup.id);
-      expect(groupIds).toContain(regularGroup.id);
+      expect(groupModelIds.length).toBe(2);
+      expect(groupModelIds).toContain(globalGroup.id);
+      expect(groupModelIds).toContain(regularGroup.id);
     });
 
     it("populates cache on first call", async () => {
@@ -263,57 +586,196 @@ describe("GroupResource", () => {
     });
   });
 
-  describe("suspendMembers", () => {
-    it("suspends active members and returns affected user IDs", async () => {
-      const regularGroup = await GroupResource.makeNew({
-        name: "Suspend Test Group",
+  describe("dangerouslySetMembers", () => {
+    it("returns the diff of added and removed users", async () => {
+      const keptUser = await UserFactory.basic();
+      await MembershipFactory.associate(workspace, keptUser, { role: "user" });
+      const addedUser = await UserFactory.basic();
+      await MembershipFactory.associate(workspace, addedUser, { role: "user" });
+
+      const group = await GroupResource.makeNew({
+        name: "Set Members Test Group",
         workspaceId: workspace.id,
-        kind: "regular_auto",
+        kind: "regular_manual",
       });
-      await regularGroup.dangerouslyAddMembers(authenticator, {
-        users: [user.toJSON()],
+      await group.dangerouslyAddMembers(authenticator, {
+        users: [user.toJSON(), keptUser.toJSON()],
       });
 
-      const membership = await GroupMembershipModel.findOne({
-        where: {
-          groupId: regularGroup.id,
-          userId: user.id,
-          workspaceId: workspace.id,
-        },
+      const result = await group.dangerouslySetMembers(authenticator, {
+        users: [keptUser.toJSON(), addedUser.toJSON()],
       });
-      expect(membership?.status).toBe("active");
 
-      const affectedUserIds = await regularGroup.suspendMembers(authenticator);
+      if (result.isErr()) {
+        throw new Error(`dangerouslySetMembers failed: ${result.error}`);
+      }
+      expect(result.value.addedUsers.map((u) => u.sId)).toEqual([
+        addedUser.sId,
+      ]);
+      expect(result.value.removedUsers.map((u) => u.sId)).toEqual([user.sId]);
+    });
+  });
 
-      expect(affectedUserIds).toContain(user.id);
-
-      const updatedMembership = await GroupMembershipModel.findOne({
-        where: {
-          groupId: regularGroup.id,
-          userId: user.id,
-          workspaceId: workspace.id,
-        },
+  describe("manual groups keep at least one member", () => {
+    async function makeManualGroup(members: UserResource[]) {
+      const group = await GroupResource.makeNew({
+        name: "Last Member Test Group",
+        workspaceId: workspace.id,
+        kind: "regular_manual",
       });
-      expect(updatedMembership?.status).toBe("suspended");
+      await group.dangerouslyAddMembers(authenticator, {
+        users: members.map((m) => m.toJSON()),
+      });
+      return group;
+    }
+
+    it("refuses to remove the last member", async () => {
+      const group = await makeManualGroup([user]);
+
+      const res = await group.updateRegularManualGroupMembers(authenticator, {
+        addUserIds: [],
+        removeUserIds: [user.sId],
+      });
+
+      expect(res.isErr()).toBe(true);
+      if (res.isErr()) {
+        expect(res.error.code).toBe("last_group_member");
+      }
+      expect(
+        (await group.getActiveMembers(authenticator)).map((m) => m.sId)
+      ).toEqual([user.sId]);
     });
 
-    it("invalidates cache for all affected users", async () => {
-      const regularGroup = await GroupResource.makeNew({
-        name: "Cache Invalidation Test",
-        workspaceId: workspace.id,
-        kind: "regular_auto",
+    it("allows removing a member when others remain", async () => {
+      const other = await UserFactory.basic();
+      await MembershipFactory.associate(workspace, other, { role: "user" });
+      const group = await makeManualGroup([user, other]);
+
+      const res = await group.updateRegularManualGroupMembers(authenticator, {
+        addUserIds: [],
+        removeUserIds: [user.sId],
       });
-      await regularGroup.dangerouslyAddMembers(authenticator, {
+
+      expect(res.isOk()).toBe(true);
+      expect(
+        (await group.getActiveMembers(authenticator)).map((m) => m.sId)
+      ).toEqual([other.sId]);
+    });
+
+    it("allows swapping the last member out for a new one", async () => {
+      const other = await UserFactory.basic();
+      await MembershipFactory.associate(workspace, other, { role: "user" });
+      const group = await makeManualGroup([user]);
+
+      const res = await group.updateRegularManualGroupMembers(authenticator, {
+        addUserIds: [other.sId],
+        removeUserIds: [user.sId],
+      });
+
+      expect(res.isOk()).toBe(true);
+      expect(
+        (await group.getActiveMembers(authenticator)).map((m) => m.sId)
+      ).toEqual([other.sId]);
+    });
+
+    it("refuses to remove all members", async () => {
+      const group = await makeManualGroup([user]);
+
+      const res = await group.updateRegularManualGroupMembers(authenticator, {
+        addUserIds: [],
+        removeUserIds: [user.sId],
+      });
+
+      expect(res.isErr()).toBe(true);
+      if (res.isErr()) {
+        expect(res.error.code).toBe("last_group_member");
+      }
+
+      const refetched = await GroupResource.fetchById(authenticator, group.sId);
+      if (refetched.isErr()) {
+        throw refetched.error;
+      }
+      expect(
+        (await group.getActiveMembers(authenticator)).map((m) => m.sId)
+      ).toEqual([user.sId]);
+    });
+  });
+
+  // Nothing suspends memberships any more, so the tests below suspend the row by hand.
+  async function suspendMemberships(group: GroupResource) {
+    await GroupMembershipModel.update(
+      { status: "suspended" },
+      { where: { groupId: group.id, workspaceId: workspace.id } }
+    );
+  }
+
+  describe("makeNewRegularManual", () => {
+    it("creates the group with its members", async () => {
+      const res = await GroupResource.makeNewRegularManual(authenticator, {
+        name: "Sales",
+        memberIds: [user.sId],
+      });
+
+      expect(res.isOk()).toBe(true);
+      if (res.isOk()) {
+        expect(res.value.addedUsers.map((u) => u.sId)).toEqual([user.sId]);
+        expect(
+          (await res.value.group.getActiveMembers(authenticator)).map(
+            (m) => m.sId
+          )
+        ).toEqual([user.sId]);
+      }
+    });
+
+    it.each([
+      ["an unknown user", async () => "unknown"],
+      [
+        "a user outside the workspace",
+        async () => (await UserFactory.basic()).sId,
+      ],
+    ])("leaves no group behind when rejecting %s", async (_label, makeMemberId) => {
+      const res = await GroupResource.makeNewRegularManual(authenticator, {
+        name: "Sales",
+        memberIds: [await makeMemberId()],
+      });
+
+      expect(res.isErr()).toBe(true);
+      if (res.isErr()) {
+        expect(res.error.code).toBe("user_not_found");
+      }
+      expect(
+        await GroupModel.findOne({
+          where: { workspaceId: workspace.id, name: "Sales" },
+        })
+      ).toBeNull();
+    });
+  });
+
+  describe("updateRegularManualGroupMembers", () => {
+    it("rejects the whole update before writing when a removal is invalid", async () => {
+      const joining = await UserFactory.basic();
+      const outsider = await UserFactory.basic();
+      await MembershipFactory.associate(workspace, joining, { role: "user" });
+      await MembershipFactory.associate(workspace, outsider, { role: "user" });
+      const group = await GroupResource.makeNew({
+        name: "Sales",
+        workspaceId: workspace.id,
+        kind: "regular_manual",
+      });
+      await group.dangerouslyAddMembers(authenticator, {
         users: [user.toJSON()],
       });
 
-      await GroupResource.dangerouslyListUserGroupsForAuth({ user, workspace });
-      const cacheKey = getCacheKeyForUser(user.id, workspace.id);
-      expect(inMemoryCache.has(cacheKey)).toBe(true);
+      const res = await group.updateRegularManualGroupMembers(authenticator, {
+        addUserIds: [joining.sId],
+        // Not a group member, so the removal is invalid.
+        removeUserIds: [outsider.sId],
+      });
 
-      await regularGroup.suspendMembers(authenticator);
-
-      expect(inMemoryCache.has(cacheKey)).toBe(false);
+      expect(res.isErr()).toBe(true);
+      expect(
+        (await group.getActiveMembers(authenticator)).map((m) => m.sId)
+      ).toEqual([user.sId]);
     });
   });
 
@@ -328,7 +790,7 @@ describe("GroupResource", () => {
         users: [user.toJSON()],
       });
 
-      await regularGroup.suspendMembers(authenticator);
+      await suspendMemberships(regularGroup);
       const suspendedMembership = await GroupMembershipModel.findOne({
         where: {
           groupId: regularGroup.id,
@@ -338,7 +800,8 @@ describe("GroupResource", () => {
       });
       expect(suspendedMembership?.status).toBe("suspended");
 
-      const affectedUserIds = await regularGroup.restoreMembers(authenticator);
+      const affectedUserIds =
+        await regularGroup.dangerouslyRestoreMembers(authenticator);
 
       expect(affectedUserIds).toContain(user.id);
 
@@ -362,13 +825,13 @@ describe("GroupResource", () => {
         users: [user.toJSON()],
       });
 
-      await regularGroup.suspendMembers(authenticator);
+      await suspendMemberships(regularGroup);
 
       await GroupResource.dangerouslyListUserGroupsForAuth({ user, workspace });
       const cacheKey = getCacheKeyForUser(user.id, workspace.id);
       expect(inMemoryCache.has(cacheKey)).toBe(true);
 
-      await regularGroup.restoreMembers(authenticator);
+      await regularGroup.dangerouslyRestoreMembers(authenticator);
 
       expect(inMemoryCache.has(cacheKey)).toBe(false);
     });
@@ -399,10 +862,14 @@ describe("GroupResource", () => {
       });
       expect(membershipBefore).not.toBeNull();
 
-      await GroupResource.migrateUserMemberships(authenticator, {
-        primaryUser: user,
-        secondaryUser: secondaryUser,
-      });
+      const transferredCount = await GroupResource.migrateUserMemberships(
+        authenticator,
+        {
+          primaryUser: user,
+          secondaryUser: secondaryUser,
+        }
+      );
+      expect(transferredCount).toBe(1);
 
       const membershipAfter = await GroupMembershipModel.findOne({
         where: {
@@ -442,10 +909,15 @@ describe("GroupResource", () => {
         users: [secondaryUser.toJSON()],
       });
 
-      await GroupResource.migrateUserMemberships(authenticator, {
-        primaryUser: user,
-        secondaryUser: secondaryUser,
-      });
+      // The membership the primary already had is deleted, not transferred, so nothing is counted.
+      const transferredCount = await GroupResource.migrateUserMemberships(
+        authenticator,
+        {
+          primaryUser: user,
+          secondaryUser: secondaryUser,
+        }
+      );
+      expect(transferredCount).toBe(0);
 
       const primaryMembership = await GroupMembershipModel.findOne({
         where: {
@@ -559,8 +1031,15 @@ describe("GroupResource", () => {
       const cacheKey = getCacheKeyForUser(user.id, workspace.id);
       expect(inMemoryCache.has(cacheKey)).toBe(true);
 
-      await regularGroup.delete(authenticator);
-
+      const parentTransaction =
+        getNamespace("test-namespace")?.get("transaction");
+      const transaction = await frontSequelize.transaction({
+        transaction: parentTransaction,
+      });
+      const deleted = await regularGroup.delete(authenticator, { transaction });
+      expect(deleted.isOk()).toBe(true);
+      expect(inMemoryCache.has(cacheKey)).toBe(true);
+      await transaction.commit();
       expect(inMemoryCache.has(cacheKey)).toBe(false);
     });
 
@@ -631,11 +1110,11 @@ describe("GroupResource", () => {
       const regularGroup = await GroupResource.makeNew({
         name: "Pool Cap Group",
         workspaceId: workspace.id,
-        kind: "regular_auto",
+        kind: "regular_manual",
       });
       expect(regularGroup.poolCapAwuCredits).toBeNull();
 
-      const setResult = await regularGroup.updatePoolCap(authenticator, 5000);
+      const setResult = await regularGroup.updatePoolCap(5000);
       expect(setResult.isOk()).toBe(true);
 
       const afterSet = await GroupResource.fetchById(
@@ -647,7 +1126,7 @@ describe("GroupResource", () => {
       }
       expect(afterSet.value.poolCapAwuCredits).toBe(5000);
 
-      const clearResult = await regularGroup.updatePoolCap(authenticator, null);
+      const clearResult = await regularGroup.updatePoolCap(null);
       expect(clearResult.isOk()).toBe(true);
 
       const afterClear = await GroupResource.fetchById(
@@ -661,7 +1140,7 @@ describe("GroupResource", () => {
     });
   });
 
-  describe("listMaxPoolCapAwuCreditsByUserModelIdInWorkspace", () => {
+  describe("listMaxPoolCapGroupByUserModelIdInWorkspace", () => {
     it("returns the highest cap across a user's provisioned groups, ignoring uncapped and non-provisioned groups", async () => {
       const user2 = await UserFactory.basic();
       await MembershipFactory.associate(workspace, user2, { role: "user" });
@@ -676,7 +1155,7 @@ describe("GroupResource", () => {
         },
         { memberIds: [user.id] }
       );
-      await capped500.updatePoolCap(authenticator, 500);
+      await capped500.updatePoolCap(500);
 
       const capped800 = await GroupResource.makeNew(
         {
@@ -687,7 +1166,7 @@ describe("GroupResource", () => {
         },
         { memberIds: [user.id] }
       );
-      await capped800.updatePoolCap(authenticator, 800);
+      await capped800.updatePoolCap(800);
 
       // Uncapped group: user2 belongs only here, so they have no group cap.
       await GroupResource.makeNew(
@@ -710,20 +1189,63 @@ describe("GroupResource", () => {
         },
         { memberIds: [user.id, user2.id] }
       );
-      await regularGroup.updatePoolCap(authenticator, 10_000);
+      await regularGroup.updatePoolCap(10_000);
 
       const result =
-        await GroupResource.listMaxPoolCapAwuCreditsByUserModelIdInWorkspace({
+        await GroupResource.listMaxPoolCapGroupByUserModelIdInWorkspace({
           workspace,
           userModelIds: [user.id, user2.id],
         });
 
       // user is in both capped provisioned groups → the highest cap wins; the
       // regular group's higher cap is ignored.
-      expect(result.get(user.id)).toBe(800);
+      expect(result.get(user.id)).toEqual({
+        capAwuCredits: 800,
+        groupName: "Capped 800",
+        groupId: capped800.id,
+      });
       // user2 is only in uncapped/non-eligible groups → absent (falls back to
       // the workspace default).
       expect(result.has(user2.id)).toBe(false);
+    });
+
+    it("breaks equal-cap ties deterministically by lowest groupId", async () => {
+      const groupA = await GroupResource.makeNew(
+        {
+          name: "Tie A",
+          workspaceId: workspace.id,
+          kind: "provisioned",
+          workOSGroupId: "fake-tie-a",
+        },
+        { memberIds: [user.id] }
+      );
+      await groupA.updatePoolCap(500);
+
+      const groupB = await GroupResource.makeNew(
+        {
+          name: "Tie B",
+          workspaceId: workspace.id,
+          kind: "provisioned",
+          workOSGroupId: "fake-tie-b",
+        },
+        { memberIds: [user.id] }
+      );
+      await groupB.updatePoolCap(500);
+
+      const [lower, higher] = [groupA, groupB].sort((a, b) => a.id - b.id);
+
+      const result =
+        await GroupResource.listMaxPoolCapGroupByUserModelIdInWorkspace({
+          workspace,
+          userModelIds: [user.id],
+        });
+
+      expect(result.get(user.id)).toEqual({
+        capAwuCredits: 500,
+        groupName: lower.name,
+        groupId: lower.id,
+      });
+      expect(result.get(user.id)?.groupId).not.toEqual(higher.id);
     });
   });
 
@@ -803,9 +1325,17 @@ describe("GroupResource", () => {
       expect(before.map((g) => g.id)).toContain(regularGroup.id);
       expect(inMemoryCache.has(cacheKey)).toBe(true);
 
-      const deleteResult = await regularGroup.delete(authenticator);
+      const parentTransaction =
+        getNamespace("test-namespace")?.get("transaction");
+      const transaction = await frontSequelize.transaction({
+        transaction: parentTransaction,
+      });
+      const deleteResult = await regularGroup.delete(authenticator, {
+        transaction,
+      });
       expect(deleteResult.isOk()).toBe(true);
-
+      expect(inMemoryCache.has(cacheKey)).toBe(true);
+      await transaction.commit();
       expect(inMemoryCache.has(cacheKey)).toBe(false);
 
       const after = await GroupResource.listWorkspaceGroupsFromKey(key);
@@ -824,10 +1354,8 @@ describe("GroupResource", () => {
       await GroupResource.listWorkspaceGroupsFromKey(key);
       expect(inMemoryCache.has(cacheKey)).toBe(true);
 
-      const updateResult = await regularGroup.updateName(
-        authenticator,
-        "Name After"
-      );
+      const updateResult =
+        await regularGroup.dangerouslyUpdateName("Name After");
       expect(updateResult.isOk()).toBe(true);
 
       expect(inMemoryCache.has(cacheKey)).toBe(true);
@@ -870,127 +1398,668 @@ describe("GroupResource", () => {
     });
   });
 
-  describe("syncBuilderGroupMembership", () => {
-    it("creates a regular_manual Builders group with the user when they become a builder", async () => {
-      await GroupResource.syncBuilderGroupMembership({
-        workspace,
-        user,
-        isBuilder: true,
-      });
-
-      const group = await GroupResource.fetchByName(
-        authenticator,
-        MANUAL_BUILDERS_GROUP_NAME
-      );
-      expect(group).not.toBeNull();
-      expect(group?.kind).toBe("regular_manual");
-
-      const members = await group?.getActiveMembers(authenticator);
-      expect(members?.map((m) => m.id)).toEqual([user.id]);
-    });
-
-    it("does not create the group when the user is not a builder", async () => {
-      await GroupResource.syncBuilderGroupMembership({
-        workspace,
-        user,
-        isBuilder: false,
-      });
-
-      const group = await GroupResource.fetchByName(
-        authenticator,
-        MANUAL_BUILDERS_GROUP_NAME
-      );
-      expect(group).toBeNull();
-    });
-
-    it("adds then removes the user as the builder role comes and goes", async () => {
-      const group = await GroupResource.makeNew({
-        name: MANUAL_BUILDERS_GROUP_NAME,
+  describe("role-granting groups", () => {
+    async function makeRoleGroup(
+      name: string,
+      grantedRole: "admin" | "manager" | null,
+      kind: "provisioned" | "regular_manual" = "provisioned"
+    ) {
+      return GroupResource.makeNew({
+        name,
         workspaceId: workspace.id,
-        kind: "regular_manual",
+        kind,
+        ...(kind === "provisioned" ? { workOSGroupId: `workos-${name}` } : {}),
+        grantedRole,
+      });
+    }
+
+    async function roleOf(member: UserResource) {
+      const membership =
+        await MembershipResource.getActiveMembershipOfUserInWorkspace({
+          user: member,
+          workspace,
+        });
+      return membership?.role;
+    }
+
+    describe("computeUserRoleFromGroups", () => {
+      let member: UserResource;
+
+      beforeEach(async () => {
+        member = await UserFactory.basic();
+        await MembershipFactory.associate(workspace, member, { role: "user" });
       });
 
-      await GroupResource.syncBuilderGroupMembership({
-        workspace,
-        user,
-        isBuilder: true,
+      it("returns 'user' when in no role-granting group", async () => {
+        expect(
+          await GroupResource.computeUserRoleFromGroups(authenticator, member)
+        ).toBe("user");
       });
-      let members = await group.getActiveMembers(authenticator);
-      expect(members.map((m) => m.id)).toEqual([user.id]);
 
-      await GroupResource.syncBuilderGroupMembership({
-        workspace,
-        user,
-        isBuilder: false,
+      it("grants 'admin' from an admin-granting group", async () => {
+        const group = await makeRoleGroup("g-admin", "admin");
+        await group.dangerouslyAddMembers(authenticator, {
+          users: [member.toJSON()],
+          allowProvisionedGroups: true,
+        });
+
+        expect(
+          await GroupResource.computeUserRoleFromGroups(authenticator, member)
+        ).toBe("admin");
       });
-      members = await group.getActiveMembers(authenticator);
-      expect(members).toEqual([]);
+
+      it("grants 'manager' from a manager-granting group", async () => {
+        const group = await makeRoleGroup("g-manager", "manager");
+        await group.dangerouslyAddMembers(authenticator, {
+          users: [member.toJSON()],
+          allowProvisionedGroups: true,
+        });
+
+        expect(
+          await GroupResource.computeUserRoleFromGroups(authenticator, member)
+        ).toBe("manager");
+      });
+
+      it("prefers 'admin' over 'manager'", async () => {
+        const adminGroup = await makeRoleGroup("g-admin", "admin");
+        const managerGroup = await makeRoleGroup("g-manager", "manager");
+        await adminGroup.dangerouslyAddMembers(authenticator, {
+          users: [member.toJSON()],
+          allowProvisionedGroups: true,
+        });
+        await managerGroup.dangerouslyAddMembers(authenticator, {
+          users: [member.toJSON()],
+          allowProvisionedGroups: true,
+        });
+
+        expect(
+          await GroupResource.computeUserRoleFromGroups(authenticator, member)
+        ).toBe("admin");
+      });
     });
 
-    it("is idempotent", async () => {
-      await GroupResource.syncBuilderGroupMembership({
-        workspace,
-        user,
-        isBuilder: true,
-      });
-      await GroupResource.syncBuilderGroupMembership({
-        workspace,
-        user,
-        isBuilder: true,
+    describe("membership role sync", () => {
+      it("upgrades a member's role when added to a role-granting group", async () => {
+        const member = await UserFactory.basic();
+        await MembershipFactory.associate(workspace, member, { role: "user" });
+
+        const group = await makeRoleGroup("g-admin", "admin");
+        await group.dangerouslyAddMembers(authenticator, {
+          users: [member.toJSON()],
+          allowProvisionedGroups: true,
+        });
+
+        expect(await roleOf(member)).toBe("admin");
       });
 
-      const group = await GroupResource.fetchByName(
-        authenticator,
-        MANUAL_BUILDERS_GROUP_NAME
-      );
-      const membershipCount = await GroupMembershipModel.count({
-        where: {
-          groupId: group?.id,
-          userId: user.id,
+      it("downgrades a member's role when removed from a role-granting group", async () => {
+        const member = await UserFactory.basic();
+        await MembershipFactory.associate(workspace, member, { role: "user" });
+
+        const group = await makeRoleGroup("g-manager", "manager");
+        await group.dangerouslyAddMembers(authenticator, {
+          users: [member.toJSON()],
+          allowProvisionedGroups: true,
+        });
+        expect(await roleOf(member)).toBe("manager");
+
+        await group.dangerouslyRemoveMembers(authenticator, {
+          users: [member.toJSON()],
+          allowProvisionedGroups: true,
+        });
+        expect(await roleOf(member)).toBe("user");
+      });
+
+      it("does not change roles for groups that grant no role", async () => {
+        const member = await UserFactory.basic();
+        await MembershipFactory.associate(workspace, member, { role: "user" });
+
+        const group = await makeRoleGroup("g-none", null, "regular_manual");
+        await group.dangerouslyAddMembers(authenticator, {
+          users: [member.toJSON()],
+        });
+
+        expect(await roleOf(member)).toBe("user");
+      });
+    });
+
+    describe("setGrantedRole", () => {
+      it("backfills members' roles when a mapping is set", async () => {
+        const member = await UserFactory.basic();
+        await MembershipFactory.associate(workspace, member, { role: "user" });
+
+        const group = await makeRoleGroup("g-manual", null, "regular_manual");
+        await group.dangerouslyAddMembers(authenticator, {
+          users: [member.toJSON()],
+        });
+        expect(await roleOf(member)).toBe("user");
+
+        const setRes = await group.setGrantedRole(authenticator, "manager");
+        expect(setRes.isOk()).toBe(true);
+        expect(await roleOf(member)).toBe("manager");
+      });
+
+      it("does not downgrade members when the mapping is cleared (last group keeps the role)", async () => {
+        const member = await UserFactory.basic();
+        await MembershipFactory.associate(workspace, member, { role: "user" });
+
+        const group = await makeRoleGroup("g-manual", null, "regular_manual");
+        await group.dangerouslyAddMembers(authenticator, {
+          users: [member.toJSON()],
+        });
+
+        await group.setGrantedRole(authenticator, "manager");
+        expect(await roleOf(member)).toBe("manager");
+
+        // Clearing the only manager-granting group must not strip the role.
+        const clearRes = await group.setGrantedRole(authenticator, null);
+        expect(clearRes.isOk()).toBe(true);
+        expect(await roleOf(member)).toBe("manager");
+      });
+
+      it("downgrades members of a cleared group when another group still grants the role", async () => {
+        const user1 = await UserFactory.basic();
+        await MembershipFactory.associate(workspace, user1, { role: "user" });
+        const user2 = await UserFactory.basic();
+        await MembershipFactory.associate(workspace, user2, { role: "user" });
+
+        const groupA = await makeRoleGroup("g-a", "admin", "regular_manual");
+        await groupA.dangerouslyAddMembers(authenticator, {
+          users: [user1.toJSON()],
+        });
+        const groupB = await makeRoleGroup("g-b", "admin", "regular_manual");
+        await groupB.dangerouslyAddMembers(authenticator, {
+          users: [user2.toJSON()],
+        });
+        expect(await roleOf(user1)).toBe("admin");
+        expect(await roleOf(user2)).toBe("admin");
+
+        // Remove groupB from admin. groupA still grants admin, so user2 (only in
+        // groupB) is downgraded while user1 stays admin.
+        const res = await groupB.setGrantedRole(authenticator, null);
+        expect(res.isOk()).toBe(true);
+        expect(await roleOf(user1)).toBe("admin");
+        expect(await roleOf(user2)).toBe("user");
+      });
+
+      it("does not downgrade admins when the mapping is lowered to manager", async () => {
+        const member = await UserFactory.basic();
+        await MembershipFactory.associate(workspace, member, { role: "user" });
+
+        const group = await makeRoleGroup("g-manual", null, "regular_manual");
+        await group.dangerouslyAddMembers(authenticator, {
+          users: [member.toJSON()],
+        });
+
+        await group.setGrantedRole(authenticator, "admin");
+        expect(await roleOf(member)).toBe("admin");
+
+        const res = await group.setGrantedRole(authenticator, "manager");
+        expect(res.isOk()).toBe(true);
+        expect(await roleOf(member)).toBe("admin");
+      });
+
+      it("does not downgrade the acting admin, but downgrades other members", async () => {
+        // `user`/`authenticator` is the acting admin. Keep admin still granted by
+        // another group so the last-group protection does not apply, isolating the
+        // acting-admin protection.
+        const otherAdmin = await UserFactory.basic();
+        await MembershipFactory.associate(workspace, otherAdmin, {
+          role: "admin",
+        });
+        const adminGroupY = await makeRoleGroup(
+          "g-admin-y",
+          "admin",
+          "regular_manual"
+        );
+        await adminGroupY.dangerouslyAddMembers(authenticator, {
+          users: [otherAdmin.toJSON()],
+        });
+
+        const memberZ = await UserFactory.basic();
+        await MembershipFactory.associate(workspace, memberZ, { role: "user" });
+
+        const groupX = await makeRoleGroup("g-x", "admin", "regular_manual");
+        await groupX.dangerouslyAddMembers(authenticator, {
+          users: [user.toJSON(), memberZ.toJSON()],
+        });
+        expect(await roleOf(user)).toBe("admin");
+        expect(await roleOf(memberZ)).toBe("admin");
+
+        // Remap X to manager. Admin is still granted by Y, so only the acting
+        // admin (`user`) is kept; the other member is downgraded.
+        const res = await groupX.setGrantedRole(authenticator, "manager");
+        expect(res.isOk()).toBe(true);
+        expect(await roleOf(user)).toBe("admin");
+        expect(await roleOf(memberZ)).toBe("manager");
+      });
+
+      it("rejects mapping a non-manageable group kind", async () => {
+        const autoGroup = await GroupResource.makeNew({
+          name: "g-auto",
           workspaceId: workspace.id,
-        },
-      });
-      expect(membershipCount).toBe(1);
+          kind: "regular_auto",
+        });
 
-      await GroupResource.syncBuilderGroupMembership({
-        workspace,
-        user,
-        isBuilder: false,
+        const res = await autoGroup.setGrantedRole(authenticator, "admin");
+        expect(res.isErr()).toBe(true);
       });
-      await GroupResource.syncBuilderGroupMembership({
-        workspace,
-        user,
-        isBuilder: false,
-      });
-      const members = await group?.getActiveMembers(authenticator);
-      expect(members).toEqual([]);
     });
 
-    it("coexists with a provisioned uday-builders group", async () => {
-      const provisionedGroup = await GroupResource.makeNew({
-        name: BUILDER_GROUP_NAME,
+    describe("admin-granting group membership is admin-only", () => {
+      it("lets an admin add a member to an admin-granting group", async () => {
+        const member = await UserFactory.basic();
+        await MembershipFactory.associate(workspace, member, { role: "user" });
+
+        const group = await makeRoleGroup(
+          "g-admin-manual",
+          "admin",
+          "regular_manual"
+        );
+
+        const res = await group.updateRegularManualGroupMembers(authenticator, {
+          addUserIds: [member.sId],
+          removeUserIds: [],
+        });
+        expect(res.isOk()).toBe(true);
+        expect(await roleOf(member)).toBe("admin");
+      });
+
+      it("blocks a manager from adding a member to an admin-granting group", async () => {
+        const manager = await UserFactory.basic();
+        await MembershipFactory.associate(workspace, manager, {
+          role: "manager",
+        });
+        const managerAuth = await Authenticator.fromUserIdAndWorkspaceId(
+          manager.sId,
+          workspace.sId
+        );
+
+        const member = await UserFactory.basic();
+        await MembershipFactory.associate(workspace, member, { role: "user" });
+
+        const group = await makeRoleGroup(
+          "g-admin-manual",
+          "admin",
+          "regular_manual"
+        );
+
+        const res = await group.updateRegularManualGroupMembers(managerAuth, {
+          addUserIds: [member.sId],
+          removeUserIds: [],
+        });
+        expect(res.isErr()).toBe(true);
+        if (res.isErr()) {
+          expect(res.error.code).toBe("unauthorized");
+        }
+        expect(await roleOf(member)).toBe("user");
+      });
+
+      it("blocks a manager from adding a member to a group holding billing admin", async () => {
+        const manager = await UserFactory.basic();
+        await MembershipFactory.associate(workspace, manager, {
+          role: "manager",
+        });
+        const managerAuth = await Authenticator.fromUserIdAndWorkspaceId(
+          manager.sId,
+          workspace.sId
+        );
+        const member = await UserFactory.basic();
+        await MembershipFactory.associate(workspace, member, { role: "user" });
+
+        const created = await makeRoleGroup(
+          "g-billing",
+          null,
+          "regular_manual"
+        );
+        await GroupPermissionResource.grantTypeWide(authenticator, {
+          group: created,
+          grantType: "admin",
+          resourceType: "billing",
+        });
+        // Held grants are loaded when the group is fetched.
+        const groupRes = await GroupResource.fetchById(
+          managerAuth,
+          created.sId
+        );
+        assert(groupRes.isOk());
+
+        const res = await groupRes.value.updateRegularManualGroupMembers(
+          managerAuth,
+          { addUserIds: [member.sId], removeUserIds: [] }
+        );
+        expect(res.isErr()).toBe(true);
+        if (res.isErr()) {
+          expect(res.error.code).toBe("unauthorized");
+        }
+      });
+
+      it("lets a manager add a member to a manager-granting group", async () => {
+        const manager = await UserFactory.basic();
+        await MembershipFactory.associate(workspace, manager, {
+          role: "manager",
+        });
+        const managerAuth = await Authenticator.fromUserIdAndWorkspaceId(
+          manager.sId,
+          workspace.sId
+        );
+
+        const member = await UserFactory.basic();
+        await MembershipFactory.associate(workspace, member, { role: "user" });
+
+        const group = await makeRoleGroup(
+          "g-manager-manual",
+          "manager",
+          "regular_manual"
+        );
+
+        const res = await group.updateRegularManualGroupMembers(managerAuth, {
+          addUserIds: [member.sId],
+          removeUserIds: [],
+        });
+        expect(res.isOk()).toBe(true);
+        expect(await roleOf(member)).toBe("manager");
+      });
+
+      it("does not downgrade an admin who removes themselves from the last admin group", async () => {
+        // `authenticator`/`user` is the acting admin and the only member of the
+        // only admin-granting group.
+        const adminGroup = await makeRoleGroup(
+          "g-admin",
+          "admin",
+          "regular_manual"
+        );
+        await adminGroup.dangerouslyAddMembers(authenticator, {
+          users: [user.toJSON()],
+        });
+        expect(await roleOf(user)).toBe("admin");
+
+        // Removing themselves must not strip their own admin (no self-lockout).
+        await adminGroup.dangerouslyRemoveMembers(authenticator, {
+          users: [user.toJSON()],
+        });
+        expect(await roleOf(user)).toBe("admin");
+      });
+
+      it("lets another admin downgrade an admin by removing them from the admin group", async () => {
+        const otherAdmin = await UserFactory.basic();
+        await MembershipFactory.associate(workspace, otherAdmin, {
+          role: "admin",
+        });
+        const otherAdminAuth = await Authenticator.fromUserIdAndWorkspaceId(
+          otherAdmin.sId,
+          workspace.sId
+        );
+
+        const target = await UserFactory.basic();
+        await MembershipFactory.associate(workspace, target, { role: "user" });
+
+        const adminGroup = await makeRoleGroup(
+          "g-admin",
+          "admin",
+          "regular_manual"
+        );
+        await adminGroup.dangerouslyAddMembers(otherAdminAuth, {
+          users: [target.toJSON()],
+        });
+        expect(await roleOf(target)).toBe("admin");
+
+        // Another admin removing `target` (not the acting user) downgrades them.
+        await adminGroup.dangerouslyRemoveMembers(otherAdminAuth, {
+          users: [target.toJSON()],
+        });
+        expect(await roleOf(target)).toBe("user");
+      });
+
+      it("does not let a manager demote an admin via a manager-granting group", async () => {
+        const manager = await UserFactory.basic();
+        await MembershipFactory.associate(workspace, manager, {
+          role: "manager",
+        });
+        const managerAuth = await Authenticator.fromUserIdAndWorkspaceId(
+          manager.sId,
+          workspace.sId
+        );
+
+        const targetAdmin = await UserFactory.basic();
+        await MembershipFactory.associate(workspace, targetAdmin, {
+          role: "admin",
+        });
+
+        const group = await makeRoleGroup(
+          "g-manager-manual",
+          "manager",
+          "regular_manual"
+        );
+
+        // A manager may edit a manager-granting group, but adding an admin to it
+        // must not downgrade that admin to manager (would bypass the admin-role
+        // change guard).
+        const res = await group.updateRegularManualGroupMembers(managerAuth, {
+          addUserIds: [targetAdmin.sId],
+          removeUserIds: [],
+        });
+        expect(res.isOk()).toBe(true);
+        expect(await roleOf(targetAdmin)).toBe("admin");
+      });
+    });
+  });
+
+  describe("seat-granting groups", () => {
+    async function makeSeatGroup(
+      name: string,
+      grantedSeatType: "workspace" | "pro" | "max" | null,
+      kind: "provisioned" | "regular_manual" = "provisioned"
+    ) {
+      return GroupResource.makeNew({
+        name,
         workspaceId: workspace.id,
-        kind: "provisioned",
-        workOSGroupId: "workos-group-uday-builders",
+        kind,
+        ...(kind === "provisioned" ? { workOSGroupId: `workos-${name}` } : {}),
+        grantedSeatType,
+      });
+    }
+
+    describe("computeUserSeatFromGroups", () => {
+      let member: UserResource;
+
+      beforeEach(async () => {
+        member = await UserFactory.basic();
+        await MembershipFactory.associate(workspace, member, { role: "user" });
       });
 
-      await GroupResource.syncBuilderGroupMembership({
-        workspace,
-        user,
-        isBuilder: true,
+      it("returns null when in no seat-granting group", async () => {
+        expect(
+          await GroupResource.computeUserSeatFromGroups(authenticator, member)
+        ).toBeNull();
       });
 
-      const manualGroup = await GroupResource.fetchByName(
-        authenticator,
-        MANUAL_BUILDERS_GROUP_NAME
-      );
-      expect(manualGroup?.kind).toBe("regular_manual");
-      const members = await manualGroup?.getActiveMembers(authenticator);
-      expect(members?.map((m) => m.id)).toEqual([user.id]);
+      it("grants 'pro' from a pro-granting group", async () => {
+        const group = await makeSeatGroup("g-pro", "pro");
+        await group.dangerouslyAddMembers(authenticator, {
+          users: [member.toJSON()],
+          allowProvisionedGroups: true,
+        });
 
-      const provisionedMembers =
-        await provisionedGroup.getActiveMembers(authenticator);
-      expect(provisionedMembers).toEqual([]);
+        expect(
+          await GroupResource.computeUserSeatFromGroups(authenticator, member)
+        ).toBe("pro");
+      });
+
+      it("prefers the highest seat across groups (max over pro)", async () => {
+        const proGroup = await makeSeatGroup("g-pro", "pro");
+        const maxGroup = await makeSeatGroup("g-max", "max");
+        await proGroup.dangerouslyAddMembers(authenticator, {
+          users: [member.toJSON()],
+          allowProvisionedGroups: true,
+        });
+        await maxGroup.dangerouslyAddMembers(authenticator, {
+          users: [member.toJSON()],
+          allowProvisionedGroups: true,
+        });
+
+        expect(
+          await GroupResource.computeUserSeatFromGroups(authenticator, member)
+        ).toBe("max");
+      });
+
+      it("prefers 'workspace' over 'max'", async () => {
+        const maxGroup = await makeSeatGroup("g-max", "max");
+        const workspaceGroup = await makeSeatGroup("g-workspace", "workspace");
+        await maxGroup.dangerouslyAddMembers(authenticator, {
+          users: [member.toJSON()],
+          allowProvisionedGroups: true,
+        });
+        await workspaceGroup.dangerouslyAddMembers(authenticator, {
+          users: [member.toJSON()],
+          allowProvisionedGroups: true,
+        });
+
+        expect(
+          await GroupResource.computeUserSeatFromGroups(authenticator, member)
+        ).toBe("workspace");
+      });
     });
+
+    describe("listSeatGrantingGroupsForWorkspace", () => {
+      it("returns only groups with a non-null grantedSeatType", async () => {
+        await makeSeatGroup("g-none", null, "regular_manual");
+        await makeSeatGroup("g-pro", "pro");
+
+        const groups =
+          await GroupResource.listSeatGrantingGroupsForWorkspace(authenticator);
+
+        expect(groups.map((g) => g.name).sort()).toEqual(["g-pro"]);
+      });
+    });
+
+    describe("setGrantedSeatType", () => {
+      it("sets the mapping (admin)", async () => {
+        const group = await makeSeatGroup("g-manual", null, "regular_manual");
+
+        const setRes = await group.setGrantedSeatType(authenticator, "pro");
+        expect(setRes.isOk()).toBe(true);
+
+        const refetched = await GroupResource.fetchById(
+          authenticator,
+          group.sId
+        );
+        expect(refetched.isOk()).toBe(true);
+        if (refetched.isOk()) {
+          expect(refetched.value.grantedSeatType).toBe("pro");
+        }
+      });
+
+      it("clears the mapping with null", async () => {
+        const group = await makeSeatGroup("g-manual", "pro", "regular_manual");
+
+        const clearRes = await group.setGrantedSeatType(authenticator, null);
+        expect(clearRes.isOk()).toBe(true);
+
+        const refetched = await GroupResource.fetchById(
+          authenticator,
+          group.sId
+        );
+        if (refetched.isOk()) {
+          expect(refetched.value.grantedSeatType).toBeNull();
+        }
+      });
+
+      it("rejects a non-manageable group kind", async () => {
+        const res = await globalGroup.setGrantedSeatType(authenticator, "pro");
+        expect(res.isErr()).toBe(true);
+        if (res.isErr()) {
+          expect(res.error.code).toBe("invalid_group_kind");
+        }
+      });
+    });
+
+    describe("listMembersAffectedByGrantingSeat", () => {
+      // The tier resolution (monthly-default, include already-on-tier members,
+      // exclude higher-granted members) needs the Metronome contract's billed
+      // seats, so it is exercised end-to-end; here we cover the non-Metronome
+      // guard.
+      it("returns no members and a null target when the workspace is not Metronome seat-billed", async () => {
+        const member = await UserFactory.basic();
+        await MembershipFactory.associate(workspace, member, { role: "user" });
+
+        const group = await makeSeatGroup("g-target", null, "regular_manual");
+        await group.dangerouslyAddMembers(authenticator, {
+          users: [member.toJSON()],
+        });
+
+        const { members, targetSeatType } =
+          await group.listMembersAffectedByGrantingSeat(authenticator, "pro");
+        expect(members).toEqual([]);
+        expect(targetSeatType).toBeNull();
+      });
+    });
+  });
+});
+
+describe("GroupResource.canReadAnalyticsOfAllGroups", () => {
+  it("requires the manager role or a type-wide read_analytics grant", async () => {
+    const { workspace, authenticator: adminAuth } = await createResourceTest({
+      role: "admin",
+    });
+
+    async function authFor(role: "user" | "manager") {
+      const member = await UserFactory.basic();
+      await MembershipFactory.associate(workspace, member, { role });
+      return {
+        member,
+        auth: await Authenticator.fromUserIdAndWorkspaceId(
+          member.sId,
+          workspace.sId
+        ),
+      };
+    }
+
+    expect(GroupResource.canReadAnalyticsOfAllGroups(adminAuth)).toBe(true);
+    const { auth: managerAuth } = await authFor("manager");
+    expect(GroupResource.canReadAnalyticsOfAllGroups(managerAuth)).toBe(true);
+
+    // A grant on one group is not enough.
+    const manual = await GroupResource.makeNew({
+      name: "Manual",
+      workspaceId: workspace.id,
+      kind: "regular_manual",
+    });
+    const { member: scopedMember } = await authFor("user");
+    const grantRes = await GroupPermissionResource.grantToUser(adminAuth, {
+      user: scopedMember.toJSON(),
+      grantType: "analytics_reader",
+      resourceType: "group",
+      resourceId: manual.id,
+    });
+    assert(grantRes.isOk());
+    // The member's groups were cached when their authenticator was first built.
+    inMemoryCache.clear();
+    const scopedAuth = await Authenticator.fromUserIdAndWorkspaceId(
+      scopedMember.sId,
+      workspace.sId
+    );
+    expect(scopedAuth.can("read_analytics", manual)).toBe(true);
+    expect(GroupResource.canReadAnalyticsOfAllGroups(scopedAuth)).toBe(false);
+
+    // A type-wide grant is.
+    const readers = await GroupResource.makeNew({
+      name: "readers",
+      workspaceId: workspace.id,
+      kind: "regular_auto",
+    });
+    await GroupPermissionResource.grantTypeWide(adminAuth, {
+      group: readers,
+      grantType: "analytics_reader",
+      resourceType: "group",
+    });
+    const { member: reader } = await authFor("user");
+    await GroupFactory.withMembers(adminAuth, readers, [reader]);
+    inMemoryCache.clear();
+    const readerAuth = await Authenticator.fromUserIdAndWorkspaceId(
+      reader.sId,
+      workspace.sId
+    );
+    expect(GroupResource.canReadAnalyticsOfAllGroups(readerAuth)).toBe(true);
   });
 });

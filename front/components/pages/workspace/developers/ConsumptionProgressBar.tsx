@@ -1,4 +1,5 @@
-import { cn, Page } from "@uday-tt/sparkle";
+import { Trans } from "@lingui/react/macro";
+import { Page, ProgressBar } from "@uday-tt/sparkle";
 
 interface ConsumptionProgressBarProps {
   consumed: number;
@@ -12,15 +13,16 @@ export function ConsumptionProgressBar({
   const percentage = total > 0 ? Math.min((consumed / total) * 100, 100) : 0;
 
   return (
-    <div className="h-2 w-full overflow-hidden rounded-full bg-muted-foreground/10">
-      <div
-        className={cn(
-          "h-full rounded-full transition-all",
-          percentage > 80 ? "bg-warning-700" : "bg-primary"
-        )}
-        style={{ width: `${percentage}%` }}
-      />
-    </div>
+    <ProgressBar
+      className="h-2 w-full bg-muted-foreground/10"
+      values={[
+        {
+          value: percentage,
+          className: percentage > 80 ? "bg-warning-700" : "bg-primary",
+        },
+        { value: 100 - percentage, className: "bg-transparent" },
+      ]}
+    />
   );
 }
 
@@ -39,7 +41,9 @@ export function ConsumptionProgressBarWithNumbers({
 }: ConsumptionProgressBarWithNumbersProps) {
   return (
     <Page.Vertical>
-      <Page.P variant="secondary">Total consumed</Page.P>
+      <Page.P variant="secondary">
+        <Trans>Total consumed</Trans>
+      </Page.P>
       <div className="flex items-baseline gap-2">
         <span className="text-5xl font-bold">{consumedFormatted}</span>
         <span className="text-2xl text-muted-foreground">

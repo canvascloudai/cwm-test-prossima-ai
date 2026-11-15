@@ -103,7 +103,6 @@ export function useMultipleDataSourceViewsContentNodes({
     [dataSourceViewsAndInternalIds, owner.sId, viewType]
   );
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: fetchRequestKey encodes owner, viewType, and selection identity
   useEffect(() => {
     const fetchData = async () => {
       setIsNodesLoading(true);
@@ -144,7 +143,7 @@ export function useMultipleDataSourceViewsContentNodes({
               params.append("cursor", pageCursor);
             }
 
-            const url = `/api/w/${owner.sId}/spaces/${dataSourceView.spaceId}/data_source_views/${dataSourceView.sId}/content-nodes?${params}`;
+            const url = `/api/w/${owner.sId}/spaces/${encodeURIComponent(dataSourceView.spaceId)}/data_source_views/${encodeURIComponent(dataSourceView.sId)}/content-nodes?${params}`;
 
             const body = {
               internalIds,
@@ -189,9 +188,7 @@ export function useMultipleDataSourceViewsContentNodes({
               dsvIdToPageCursor.set(dsvId, nextPageCursor);
             }
           });
-          // eslint-disable-next-line @typescript-eslint/no-unused-vars
-          // biome-ignore lint/correctness/noUnusedVariables: ignored using `--suppress`
-        } catch (error) {
+        } catch {
           setIsNodesError(true);
           break;
         }
@@ -214,6 +211,7 @@ export function useMultipleDataSourceViewsContentNodes({
       setIsNodesLoading(false);
       setIsNodesError(false);
     }
+    // oxlint-disable-next-line react/exhaustive-deps -- not reported by the previous linter; deps kept as-is
   }, [fetchRequestKey, dataSourceViewsAndInternalIds, fetchGeneration]);
 
   const refetch = useCallback(() => {
@@ -251,6 +249,8 @@ export type FetchDataSourceViewContentNodesOptions = {
 export interface InfiniteContentNodesResult {
   isNodesLoading: boolean;
   isNodesValidating: boolean;
+  // True once at least one page has been fetched (even if it contains no nodes).
+  isNodesFetched: boolean;
   nodesError: unknown;
   nodes: GetDataSourceViewContentNodes["nodes"];
   nextPageCursor: string | null;
@@ -266,7 +266,7 @@ export type UseInfiniteContentNodes = (
   opts: FetchDataSourceViewContentNodesOptions
 ) => InfiniteContentNodesResult;
 
-export function processInfiniteContentNodesData({
+function processInfiniteContentNodesData({
   data,
   error,
   isLoading,
@@ -287,21 +287,19 @@ export function processInfiniteContentNodesData({
   return {
     isNodesLoading: isLoading && !data,
     isNodesValidating: isValidating,
+    isNodesFetched: data !== undefined,
     nodesError: error,
     nodes,
-    // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
     nextPageCursor: lastPage?.nextPageCursor || null,
     hasNextPage,
-    // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
     totalNodesCount: lastPage?.total || 0,
-    // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
     totalNodesCountIsAccurate: lastPage?.totalIsAccurate || true,
     isLoadingMore:
       isLoading || (size > 0 && data && typeof data[size - 1] === "undefined"),
   };
 }
 
-export type ContentNodesURLBuilder = (
+type ContentNodesURLBuilder = (
   opts: Required<
     Pick<FetchDataSourceViewContentNodesOptions, "owner" | "dataSourceView">
   >,
@@ -312,7 +310,7 @@ const makeURLDataSourceViewContentNodes: ContentNodesURLBuilder = (
   { owner, dataSourceView },
   searchParams
 ) => {
-  return `/api/w/${owner.sId}/spaces/${dataSourceView.spaceId}/data_source_views/${dataSourceView.sId}/content-nodes?${searchParams}`;
+  return `/api/w/${owner.sId}/spaces/${encodeURIComponent(dataSourceView.spaceId)}/data_source_views/${encodeURIComponent(dataSourceView.sId)}/content-nodes?${searchParams}`;
 };
 
 export function useDataSourceViewContentNodes({
@@ -387,7 +385,6 @@ export function useDataSourceViewContentNodes({
     nodes: data?.nodes ?? emptyArray(),
     totalNodesCount: data ? data.total : 0,
     totalNodesCountIsAccurate: data ? data.totalIsAccurate : true,
-    // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
     nextPageCursor: data?.nextPageCursor || null,
   };
 }
@@ -478,7 +475,7 @@ export function useDataSourceViewConnectorConfiguration({
   const { data, error, mutate } = useSWRWithDefaults(
     disabled
       ? null
-      : `/api/w/${owner.sId}/spaces/${dataSourceView.spaceId}/data_sources/${dataSourceView.dataSource.sId}/configuration`,
+      : `/api/w/${owner.sId}/spaces/${encodeURIComponent(dataSourceView.spaceId)}/data_sources/${encodeURIComponent(dataSourceView.dataSource.sId)}/configuration`,
     dataSourceViewDocumentFetcher
   );
 

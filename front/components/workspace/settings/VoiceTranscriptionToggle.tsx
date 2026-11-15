@@ -1,45 +1,30 @@
 import { GovernanceSettingRowLayout } from "@app/components/pages/workspace/governance/GovernanceSettingRowLayout";
 import { useVoiceTranscriptionToggle } from "@app/hooks/useVoiceTranscriptionToggle";
-import { useAuth, useFeatureFlags } from "@app/lib/auth/AuthContext";
+import { useAuth } from "@app/lib/auth/AuthContext";
 import type { WorkspaceType } from "@app/types/user";
-import { ContextItem, Microphone01, SliderToggle } from "@uday-tt/sparkle";
+import { useLingui } from "@lingui/react/macro";
+import { SliderToggle } from "@uday-tt/sparkle";
 
-const LABEL = "Voice transcription";
-const DESCRIPTION =
-  "Control whether members can use voice transcription in conversations.";
+interface VoiceTranscriptionToggleProps {
+  owner: WorkspaceType;
+}
 
-export function VoiceTranscriptionToggle({ owner }: { owner: WorkspaceType }) {
+export function VoiceTranscriptionToggle({
+  owner,
+}: VoiceTranscriptionToggleProps) {
+  const { t } = useLingui();
   const { isEnabled, isChanging, doToggleVoiceTranscription } =
     useVoiceTranscriptionToggle({ owner });
   const { subscription } = useAuth();
-  const { hasFeature } = useFeatureFlags();
 
   if (subscription.plan.isByok) {
     return null;
   }
 
-  if (hasFeature("admin_governance")) {
-    return (
-      <GovernanceSettingRowLayout
-        label={LABEL}
-        description={DESCRIPTION}
-        action={
-          <SliderToggle
-            selected={isEnabled}
-            disabled={isChanging}
-            onClick={doToggleVoiceTranscription}
-          />
-        }
-      />
-    );
-  }
-
   return (
-    <ContextItem
-      title={LABEL}
-      subElement="Allow voice transcription in Uday conversations"
-      visual={<Microphone01 className="h-6 w-6" />}
-      hasSeparatorIfLast={true}
+    <GovernanceSettingRowLayout
+      label={t`Voice transcription`}
+      description={t`Whether members can use voice transcription in conversations`}
       action={
         <SliderToggle
           selected={isEnabled}

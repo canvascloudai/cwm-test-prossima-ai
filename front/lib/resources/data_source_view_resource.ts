@@ -1,14 +1,12 @@
-// Attributes are marked as read-only to reflect the stateless nature of our Resource.
-// This design will be moved up to BaseResource once we transition away from Sequelize.
-
-import { getDataSourceViewUsage } from "@app/lib/api/agent_data_sources";
 import config from "@app/lib/api/config";
 import type { Authenticator } from "@app/lib/auth";
-import { isFolder, isWebsite } from "@app/lib/data_sources";
-import { AgentDataSourceConfigurationModel } from "@app/lib/models/agent/actions/data_sources";
-import { AgentMCPServerConfigurationModel } from "@app/lib/models/agent/actions/mcp";
-import { AgentTablesQueryConfigurationTableModel } from "@app/lib/models/agent/actions/tables_query";
+import {
+  getDisplayNameForDataSource,
+  isFolder,
+  isWebsite,
+} from "@app/lib/data_sources";
 import { SkillDataSourceConfigurationModel } from "@app/lib/models/skill";
+import { destroyAgentMCPServerConfigurationsForDataSourceView } from "@app/lib/resources/agent_mcp_server_views";
 import { DataSourceResource } from "@app/lib/resources/data_source_resource";
 import { GroupResource } from "@app/lib/resources/group_resource";
 import { ResourceWithSpace } from "@app/lib/resources/resource_with_space";
@@ -28,7 +26,10 @@ import { withTransaction } from "@app/lib/utils/sql_utils";
 import logger from "@app/logger/logger";
 import type { DataSourceViewCategory } from "@app/types/api/public/spaces";
 import { CoreAPI } from "@app/types/core/core_api";
-import type { DataSourceViewType } from "@app/types/data_source_view";
+import type {
+  DataSourceViewType,
+  KnowledgeDataSourceViewType,
+} from "@app/types/data_source_view";
 import type { ModelId } from "@app/types/shared/model_id";
 import type { Result } from "@app/types/shared/result";
 import { Err, Ok } from "@app/types/shared/result";
@@ -63,7 +64,7 @@ const getDataSourceCategory = (
   return "managed";
 };
 
-export type FetchDataSourceViewOptions = {
+type FetchDataSourceViewOptions = {
   includeDeleted?: boolean;
   includeEditedBy?: boolean;
   limit?: number;
@@ -80,10 +81,10 @@ function isAllowedSearchColumn(column: string): column is AllowedSearchColumns {
   );
 }
 
-// eslint-disable-next-line @typescript-eslint/no-unsafe-declaration-merging
+// Attributes are marked as read-only to reflect the stateless nature of our Resource.
+// This design will be moved up to BaseResource once we transition away from Sequelize.
 export interface DataSourceViewResource
   extends ReadonlyAttributesType<DataSourceViewModel> {}
-// eslint-disable-next-line @typescript-eslint/no-unsafe-declaration-merging
 export class DataSourceViewResource extends ResourceWithSpace<DataSourceViewModel> {
   static model: ModelStatic<DataSourceViewModel> = DataSourceViewModel;
 
@@ -160,7 +161,13 @@ export class DataSourceViewResource extends ResourceWithSpace<DataSourceViewMode
     dataSource: DataSourceResource,
     parentsIn: string[]
   ): Promise<Result<DataSourceViewResource, Error>> {
-    if (!dataSource.canAdministrate(auth)) {
+    if (space.isProject()) {
+      return new Err(
+        new Error("Data source views cannot be created in a Pod.")
+      );
+    }
+
+    if (!auth.can("admin", dataSource)) {
       return new Err(
         new Error(
           "You do not have the rights to create a view for this data source."
@@ -306,7 +313,9 @@ export class DataSourceViewResource extends ResourceWithSpace<DataSourceViewMode
       options
     );
 
-    return dataSourceViews.filter((dsv) => dsv.canReadOrAdministrate(auth));
+    return dataSourceViews.filter(
+      (dsv) => auth.can("read", dsv) || auth.can("admin", dsv)
+    );
   }
 
   static async listBySpace(
@@ -337,31 +346,23 @@ export class DataSourceViewResource extends ResourceWithSpace<DataSourceViewMode
     spaceIds: string[],
     { includeGlobalSpace = false }: { includeGlobalSpace?: boolean } = {}
   ) {
-    const spaceModelIds = removeNulls(spaceIds.map(getResourceIdFromSId));
+    // Resolve global space to a vaultId so we can filter with vaultId IN (...)
+    // (index-friendly) instead of joining vaults with (id IN OR kind = 'global').
+    const spaceModelIds = [
+      ...removeNulls(spaceIds.map(getResourceIdFromSId)),
+      ...(includeGlobalSpace
+        ? [(await SpaceResource.fetchWorkspaceGlobalSpace(auth)).id]
+        : []),
+    ];
 
-    if (spaceModelIds.length === 0 && !includeGlobalSpace) {
+    if (spaceModelIds.length === 0) {
       return [];
     }
 
     return this.baseFetch(auth, undefined, {
-      includes: [
-        {
-          model: SpaceResource.model,
-          as: "space",
-          attributes: [],
-          required: true,
-          where: {
-            workspaceId: auth.getNonNullableWorkspace().id,
-            deletedAt: null,
-            [Op.or]: [
-              { id: { [Op.in]: spaceModelIds } },
-              ...(includeGlobalSpace ? [{ kind: "global" }] : []),
-            ],
-          },
-        },
-      ],
       where: {
         workspaceId: auth.getNonNullableWorkspace().id,
+        vaultId: [...new Set(spaceModelIds)],
       },
     });
   }
@@ -615,7 +616,6 @@ export class DataSourceViewResource extends ResourceWithSpace<DataSourceViewMode
     parentsToAdd: string[] = [],
     parentsToRemove: string[] = []
   ): Promise<Result<undefined, Error>> {
-    // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
     const currentParents = this.parentsIn || [];
 
     if (this.kind === "default") {
@@ -777,41 +777,8 @@ export class DataSourceViewResource extends ResourceWithSpace<DataSourceViewMode
 
     const workspaceId = auth.getNonNullableWorkspace().id;
 
-    const agentDataSourceConfigurations =
-      await AgentDataSourceConfigurationModel.findAll({
-        where: {
-          dataSourceViewId: this.id,
-          workspaceId,
-        },
-      });
-
-    const agentTablesQueryConfigurations =
-      await AgentTablesQueryConfigurationTableModel.findAll({
-        where: {
-          dataSourceViewId: this.id,
-          workspaceId,
-        },
-      });
-
-    const mcpServerConfigurationIds = removeNulls(
-      [...agentDataSourceConfigurations, ...agentTablesQueryConfigurations].map(
-        (a) => a.mcpServerConfigurationId
-      )
-    );
-
-    await AgentDataSourceConfigurationModel.destroy({
-      where: {
-        dataSourceViewId: this.id,
-        workspaceId,
-      },
-      transaction,
-    });
-
-    await AgentTablesQueryConfigurationTableModel.destroy({
-      where: {
-        dataSourceViewId: this.id,
-        workspaceId,
-      },
+    await destroyAgentMCPServerConfigurationsForDataSourceView(auth, {
+      dataSourceViewId: this.id,
       transaction,
     });
 
@@ -822,19 +789,6 @@ export class DataSourceViewResource extends ResourceWithSpace<DataSourceViewMode
       },
       transaction,
     });
-
-    // Delete associated MCP server configurations.
-    if (mcpServerConfigurationIds.length > 0) {
-      await AgentMCPServerConfigurationModel.destroy({
-        where: {
-          id: {
-            [Op.in]: mcpServerConfigurationIds,
-          },
-          workspaceId,
-        },
-        transaction,
-      });
-    }
 
     const deletedCount = await DataSourceViewModel.destroy({
       where: {
@@ -882,10 +836,6 @@ export class DataSourceViewResource extends ResourceWithSpace<DataSourceViewMode
     return isResourceSId("data_source_view", sId);
   }
 
-  getUsagesByAgents = async (auth: Authenticator) => {
-    return getDataSourceViewUsage({ auth, dataSourceView: this });
-  };
-
   // Serialization.
 
   toJSON(): DataSourceViewType {
@@ -908,6 +858,19 @@ export class DataSourceViewResource extends ResourceWithSpace<DataSourceViewMode
       id: this.id,
       sId: this.sId,
       kind: this.kind,
+    };
+  }
+
+  // How the view is presented to agents building on it (the sidekick, reinforcement and the
+  // workspace_management servers).
+  toKnowledgeJSON(): KnowledgeDataSourceViewType {
+    const dataSource = this.dataSource.toJSON();
+    return {
+      dataSourceViewId: this.sId,
+      name: getDisplayNameForDataSource(dataSource),
+      connectorProvider: dataSource.connectorProvider,
+      category: getDataSourceCategory(this.dataSource),
+      spaceId: this.space.sId,
     };
   }
 

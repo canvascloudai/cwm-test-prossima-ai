@@ -7,10 +7,10 @@ import type { ContentNodesViewType } from "@app/types/connectors/content_nodes";
 import type { CoreAPIContentNode } from "@app/types/core/content_node";
 import type { DataSourceViewType } from "@app/types/data_source_view";
 import { assertNever } from "@app/types/shared/utils/assert_never";
-// biome-ignore lint/plugin/enforceClientTypesInPublicApi: existing usage
+// oxlint-disable-next-line uday/enforceClientTypesInPublicApi -- existing usage
 import { INTERNAL_MIME_TYPES } from "@uday-tt/client";
 
-export const NON_EXPANDABLE_NODES_MIME_TYPES = [
+const NON_EXPANDABLE_NODES_MIME_TYPES = [
   INTERNAL_MIME_TYPES.GITHUB.DISCUSSIONS,
   INTERNAL_MIME_TYPES.GITHUB.ISSUES,
   INTERNAL_MIME_TYPES.INTERCOM.TEAM,
@@ -33,20 +33,8 @@ export const FOLDERS_TO_HIDE_IF_EMPTY_MIME_TYPES = [
   INTERNAL_MIME_TYPES.GITHUB.ISSUES,
 ] as readonly string[];
 
-export const FOLDERS_SELECTION_PREVENTED_MIME_TYPES = [
+const FOLDERS_SELECTION_PREVENTED_MIME_TYPES = [
   INTERNAL_MIME_TYPES.NOTION.SYNCING_FOLDER,
-] as readonly string[];
-
-// Table-like mime types that are NOT remote databases (Snowflake/BigQuery).
-export const NON_REMOTE_DATABASE_TABLE_MIME_TYPES = [
-  INTERNAL_MIME_TYPES.NOTION.DATABASE,
-  INTERNAL_MIME_TYPES.GOOGLE_DRIVE.SPREADSHEET,
-  INTERNAL_MIME_TYPES.MICROSOFT.SPREADSHEET,
-  INTERNAL_MIME_TYPES.FOLDER.SPREADSHEET,
-  INTERNAL_MIME_TYPES.GENERIC.TABLE,
-  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-  "application/vnd.google-apps.spreadsheet",
-  "text/csv",
 ] as readonly string[];
 
 export const UNTITLED_TITLE = "Untitled Document";
@@ -76,7 +64,6 @@ export function getContentNodeInternalIdFromTableId(
     case "slack":
     case "webcrawler":
     case "zendesk":
-    case "discord_bot":
     case "uday_project":
       throw new Error(
         `Provider ${dataSource.connectorProvider} is not supported`

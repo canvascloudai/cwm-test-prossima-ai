@@ -31,6 +31,7 @@ export function _getGeminiProGlobalAgent({
 
   return {
     id: -1,
+    agentModelId: null,
     sId,
     version: 0,
     versionCreatedAt: null,
@@ -55,7 +56,7 @@ export function _getGeminiProGlobalAgent({
         mcpServerViews,
       }),
     ],
-    skills: ["frames"],
+    codeDefinedSkillIds: ["frames"],
     maxStepsPerRun: MAX_STEPS_USE_PER_RUN_LIMIT,
     templateId: null,
     requestedGroupIds: [],

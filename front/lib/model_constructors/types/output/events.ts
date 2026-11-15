@@ -1,4 +1,5 @@
 import type { EndpointMetadata } from "@app/lib/model_constructors/types/endpoint_metadata";
+import type { ServiceTier } from "@app/lib/model_constructors/types/input/configuration";
 import type { Lab } from "@app/lib/model_constructors/types/labs";
 
 export type ResponseIdContent = { responseId: string };
@@ -68,12 +69,15 @@ export interface ReasoningEvent {
 // Opaque provider-specific block (e.g. an Anthropic server-tool block) captured
 // for verbatim replay. The block stays opaque to the generic pipeline.
 // Passthrough blocks only originate from labs Uday talks to directly (Anthropic
-// only today). Fireworks-hosted labs (moonshot_ai, z_ai) and the noop lab never
-// produce one. xai reuses the OpenAI Responses converter, which tags its
-// passthrough blocks under the "openai" provider, so "xai" never appears as a
-// passthrough value either. All are excluded to keep the value mappable to the
-// persisted provider vocabulary.
-export type PassthroughLab = Exclude<Lab, "moonshot_ai" | "z_ai" | "xai">;
+// only today). Fireworks-hosted labs (moonshot_ai, thinking_machines, z_ai) and
+// the noop lab never produce one. xai reuses the OpenAI Responses converter,
+// which tags its passthrough blocks under the "openai" provider, so "xai" never
+// appears as a passthrough value either. All are excluded to keep the value
+// mappable to the persisted provider vocabulary.
+export type PassthroughLab = Exclude<
+  Lab,
+  "moonshot_ai" | "thinking_machines" | "z_ai" | "xai"
+>;
 
 export type ProviderPassthroughContent = {
   provider: PassthroughLab;
@@ -97,6 +101,9 @@ export type TokenUsageContent = {
   // Optional reasoning and thinking subset of totalOutput. Never add it to
   // totalOutput for persistence or billing.
   reasoning?: number;
+  // Processing tier the provider reports having served this response on, which
+  // is what it bills for. Absent for providers that do not report one.
+  serviceTier?: ServiceTier;
 };
 export interface TokenUsageEvent {
   type: "token_usage";
@@ -106,6 +113,7 @@ export interface TokenUsageEvent {
 
 export type SuccessContent = {
   aggregated: (TextEvent | ReasoningEvent | ToolCallEvent)[];
+  stopReason?: string;
 };
 export interface SuccessEvent {
   type: "success";
@@ -132,10 +140,16 @@ export const ERROR_TYPES = [
   "unknown_error",
 ] as const;
 export type ErrorType = (typeof ERROR_TYPES)[number];
+
+// Fault domain of the failure, not the code layer that happened to catch it.
+export const ERROR_SOURCES = ["provider", "uday", "unknown"] as const;
+export type ErrorSource = (typeof ERROR_SOURCES)[number];
+
 export type ErrorContent = {
   type: ErrorType;
   message: string;
   originalError?: unknown;
+  errorSource: ErrorSource;
 };
 export interface ErrorEvent {
   type: "error";

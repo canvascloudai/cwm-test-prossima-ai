@@ -1,9 +1,12 @@
 export const DEFAULT_ALLOW_MEMBER_UPGRADE_REQUESTS = true;
 export const DEFAULT_UPGRADE_REQUEST_EMAIL_ENABLED = true;
+export const DEFAULT_REQUIRE_UPGRADE_REQUEST_REASON = false;
 export const DEFAULT_AUTO_SEAT_UPGRADE_ENABLED = false;
 export const DEFAULT_TOP_UP_ENABLED = false;
 export const DEFAULT_AUTO_INVOICE_FINALIZATION_ENABLED = true;
+export const DEFAULT_CREDIT_SPEND_CHECKPOINT_ENABLED = true;
 
+import { CREDIT_SPEND_CHECKPOINT_THRESHOLD_AWU_CREDITS } from "@app/lib/constants/credits";
 import { frontSequelize } from "@app/lib/resources/storage";
 import { DataTypes } from "@app/lib/resources/storage/data_types";
 import { WorkspaceModel } from "@app/lib/resources/storage/models/workspace";
@@ -31,6 +34,8 @@ import type { CreationOptional } from "sequelize";
  *   Defaults to true.
  * - upgradeRequestEmailEnabled: Whether workspace admins are emailed when a
  *   member requests an upgrade. Defaults to true.
+ * - requireUpgradeRequestReason: Whether a member submitting an upgrade
+ *   request must provide a non-empty reason. Defaults to false.
  * - defaultPoolCapAwuCredits: Workspace-wide default per-user cap on
  *   workspace-pool AWU consumption, in AWU credits, excluding the seat
  *   allowance. Non-nullable, defaults to 0: 0 removes pool access; a positive
@@ -57,6 +62,12 @@ import type { CreationOptional } from "sequelize";
  * - autoInvoiceFinalizationEnabled: When false, `cleanAndFinalizeMetronomeDraftInvoice`
  *   skips the Stripe finalization step and leaves the invoice as a cleaned draft
  *   for manual review. Defaults to true (finalization is automatic).
+ * - creditSpendCheckpointThresholdAwuCredits: Whether the credit spend
+ *   checkpoint gate is active for the workspace. NULL means the gate is off,
+ *   any non-NULL value means it is on. The value is stored in AWU credits so
+ *   a per-workspace threshold can be added later, but today the gate always
+ *   pauses at the global threshold constant whatever the stored value.
+ *   Defaults to 600, so the gate is on unless a workspace explicitly clears it.
  *
  * The Metronome balance-threshold alert id (used by the webhook to match the
  * firing alert) is NOT stored here: it is a Metronome-generated value resolved
@@ -70,12 +81,16 @@ export class CreditUsageConfigurationModel extends WorkspaceAwareModel<CreditUsa
   declare usageCapCredits: number | null;
   declare allowMemberUpgradeRequests: CreationOptional<boolean>;
   declare upgradeRequestEmailEnabled: CreationOptional<boolean>;
+  declare requireUpgradeRequestReason: CreationOptional<boolean>;
   declare defaultPoolCapAwuCredits: CreationOptional<number>;
   declare programmaticMonthlyCapAwuCredits: CreationOptional<number>;
   declare autoSeatUpgradeEnabled: CreationOptional<boolean>;
   declare balanceThresholdAwuCredits: number | null;
   declare topUpEnabled: CreationOptional<boolean>;
   declare autoInvoiceFinalizationEnabled: CreationOptional<boolean>;
+  declare creditSpendCheckpointThresholdAwuCredits: CreationOptional<
+    number | null
+  >;
 }
 
 CreditUsageConfigurationModel.init(
@@ -128,6 +143,11 @@ CreditUsageConfigurationModel.init(
       allowNull: false,
       defaultValue: DEFAULT_UPGRADE_REQUEST_EMAIL_ENABLED,
     },
+    requireUpgradeRequestReason: {
+      type: DataTypes.BOOLEAN,
+      allowNull: false,
+      defaultValue: DEFAULT_REQUIRE_UPGRADE_REQUEST_REASON,
+    },
     defaultPoolCapAwuCredits: {
       type: DataTypes.INTEGER,
       allowNull: false,
@@ -157,6 +177,11 @@ CreditUsageConfigurationModel.init(
       type: DataTypes.BOOLEAN,
       allowNull: false,
       defaultValue: DEFAULT_AUTO_INVOICE_FINALIZATION_ENABLED,
+    },
+    creditSpendCheckpointThresholdAwuCredits: {
+      type: DataTypes.INTEGER,
+      allowNull: true,
+      defaultValue: CREDIT_SPEND_CHECKPOINT_THRESHOLD_AWU_CREDITS,
     },
   },
   {

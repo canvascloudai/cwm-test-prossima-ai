@@ -1,11 +1,17 @@
 import { getAgentsUsage } from "@app/lib/api/assistant/agent_usage";
+import { listAgentsForView } from "@app/lib/api/assistant/agent_views";
 import { createOrUpgradeAgentConfiguration } from "@app/lib/api/assistant/configuration/create_or_upgrade";
-import { getAgentConfigurationsForView } from "@app/lib/api/assistant/configuration/views";
 import { getAgentsEditors } from "@app/lib/api/assistant/editors";
 import { getAgentsRecentAuthors } from "@app/lib/api/assistant/recent_authors";
 import { runOnRedis } from "@app/lib/api/redis";
 import { AgentMessageFeedbackResource } from "@app/lib/resources/agent_message_feedback_resource";
+import {
+  enrichWithFavorites,
+  toAgentConfigurations,
+  toLightAgentConfigurations,
+} from "@app/lib/resources/agent_resource_serialization";
 import { KillSwitchResource } from "@app/lib/resources/kill_switch_resource";
+import { compareAgentsWithFavorites } from "@app/lib/utils";
 import {
   GetAgentConfigurationsQuerySchema,
   PostOrPatchAgentConfigurationRequestBodySchema,
@@ -22,14 +28,16 @@ import keyBy from "lodash/keyBy";
 import omit from "lodash/omit";
 
 import agent from "./[aId]";
+import archiveInactive from "./archive_inactive";
 import batchUpdateModel from "./batch_update_model";
 import batchUpdateScope from "./batch_update_scope";
 import batchUpdateTags from "./batch_update_tags";
 import createPending from "./create-pending";
 import deleteRoute from "./delete";
-import lookup from "./lookup";
 import nameAvailable from "./name_available";
 import newRoutes from "./new";
+import search from "./search";
+import similar from "./similar";
 import textAsCronRule from "./text_as_cron_rule";
 import webhookFilterGenerator from "./webhook_filter_generator";
 
@@ -58,7 +66,7 @@ const app = workspaceApp();
  *         description: Filter agents by view
  *         schema:
  *           type: string
- *           enum: [all, list, favorites, published, admin_internal, global, workspace]
+ *           enum: [all, analytics, list, favorites, published, admin_internal, manage_unrestricted, global, workspace]
  *       - in: query
  *         name: limit
  *         required: false
@@ -188,7 +196,6 @@ app.get("/", async (ctx): HandlerResult<GetAgentConfigurationsResponseBody> => {
     withEditors,
     sort,
   } = queryValidation.data;
-  // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
   let viewParam = view ? view : "all";
   // @ts-expect-error: added for backwards compatibility
   viewParam = viewParam === "assistant-search" ? "list" : viewParam;
@@ -201,18 +208,36 @@ app.get("/", async (ctx): HandlerResult<GetAgentConfigurationsResponseBody> => {
       },
     });
   }
-  let agentConfigurations = await getAgentConfigurationsForView({
+  if (viewParam === "manage_unrestricted" && !auth.isAdmin()) {
+    return apiError(ctx, {
+      status_code: 403,
+      api_error: {
+        type: "app_auth_error",
+        message: "Only admins can list all agents of the workspace.",
+      },
+    });
+  }
+  const agents = await listAgentsForView(
     auth,
-    agentsGetView:
-      viewParam === "workspace"
-        ? "published" // workspace is deprecated, return all visible agents
-        : viewParam,
-    variant: "light",
-    limit,
-    sort,
-    // Stripped to stay under Next.js' 4MB API response limit.
-    omitInstructions: true,
-  });
+    viewParam === "workspace"
+      ? "published" // workspace is deprecated, return all visible agents
+      : viewParam,
+    { sort: sort === "priority" ? undefined : sort }
+  );
+  // Sorted and limited after the permission filtering, so a limit never drops a readable agent.
+  const sortedAgents =
+    sort === "priority"
+      ? agents.toSorted(
+          compareAgentsWithFavorites(await enrichWithFavorites(auth, agents))
+        )
+      : agents;
+  const listedAgents = limit ? sortedAgents.slice(0, limit) : sortedAgents;
+  // Stripped to stay under Next.js' 4MB API response limit.
+  let agentConfigurations = await toLightAgentConfigurations(
+    auth,
+    listedAgents,
+    { withInstructions: false }
+  );
   if (withUsage === "true") {
     const mentionCounts = await runOnRedis(
       { origin: "agent_usage" },
@@ -240,7 +265,7 @@ app.get("/", async (ctx): HandlerResult<GetAgentConfigurationsResponseBody> => {
   if (withAuthors === "true") {
     const recentAuthors = await getAgentsRecentAuthors({
       auth,
-      agents: agentConfigurations,
+      agents: listedAgents,
     });
     agentConfigurations = agentConfigurations.map(
       (agentConfiguration, index) => ({
@@ -251,7 +276,7 @@ app.get("/", async (ctx): HandlerResult<GetAgentConfigurationsResponseBody> => {
   }
 
   if (withEditors === "true") {
-    const editors = await getAgentsEditors(auth, agentConfigurations);
+    const editors = await getAgentsEditors(auth, listedAgents);
     agentConfigurations = agentConfigurations.map((agentConfiguration) => ({
       ...agentConfiguration,
       editors: editors[agentConfiguration.sId],
@@ -262,7 +287,7 @@ app.get("/", async (ctx): HandlerResult<GetAgentConfigurationsResponseBody> => {
     const feedbacks =
       await AgentMessageFeedbackResource.getFeedbackCountForAssistants(
         auth,
-        agentConfigurations
+        listedAgents
           .filter((agent) => agent.scope !== "global")
           .map((agent) => agent.sId),
         30
@@ -325,20 +350,25 @@ app.post(
       });
     }
 
-    return ctx.json({ agentConfiguration: agentConfigurationRes.value });
+    const [agentConfiguration] = await toAgentConfigurations(auth, [
+      agentConfigurationRes.value.agent,
+    ]);
+    return ctx.json({ agentConfiguration });
   }
 );
 
 // Register static paths BEFORE `/:aId` so the param route does not swallow
 // these names as agent ids.
+app.route("/archive_inactive", archiveInactive);
 app.route("/batch_update_model", batchUpdateModel);
 app.route("/batch_update_scope", batchUpdateScope);
 app.route("/batch_update_tags", batchUpdateTags);
 app.route("/create-pending", createPending);
 app.route("/delete", deleteRoute);
-app.route("/lookup", lookup);
 app.route("/name_available", nameAvailable);
 app.route("/new", newRoutes);
+app.route("/search", search);
+app.route("/similar", similar);
 app.route("/text_as_cron_rule", textAsCronRule);
 app.route("/webhook_filter_generator", webhookFilterGenerator);
 app.route("/:aId", agent);

@@ -1,5 +1,6 @@
 import { useSendNotification } from "@app/hooks/useNotification";
 import type { MCPValidationOutputType } from "@app/lib/actions/constants";
+import type { CreditSpendCheckpointDecision } from "@app/lib/api/assistant/conversation/credit_spend_checkpoint_pause";
 import type {
   ResolveAuthenticationKind,
   ResolveAuthenticationOutcome,
@@ -8,6 +9,9 @@ import { useFetcher } from "@app/lib/swr/swr";
 import { isAPIErrorResponse } from "@app/types/error";
 import { assertNeverAndIgnore } from "@app/types/shared/utils/assert_never";
 import type { LightWorkspaceType } from "@app/types/user";
+import type { MessageDescriptor } from "@lingui/core";
+import { msg } from "@lingui/core/macro";
+import { useLingui } from "@lingui/react/macro";
 import { useCallback, useState } from "react";
 
 const ROUTE_FOR_KIND: Record<ResolveAuthenticationKind, string> = {
@@ -15,9 +19,18 @@ const ROUTE_FOR_KIND: Record<ResolveAuthenticationKind, string> = {
   file_authorization: "resolve-file-authorization",
 };
 
-const LABEL_FOR_KIND: Record<ResolveAuthenticationKind, string> = {
-  authentication: "authentication",
-  file_authorization: "file authorization",
+const RESOLVE_FAILURE_FOR_KIND: Record<
+  ResolveAuthenticationKind,
+  { title: MessageDescriptor; description: MessageDescriptor }
+> = {
+  authentication: {
+    title: msg`Failed to complete authentication`,
+    description: msg`The tool could not resume after authentication. Please try again.`,
+  },
+  file_authorization: {
+    title: msg`Failed to complete file authorization`,
+    description: msg`The tool could not resume after file authorization. Please try again.`,
+  },
 };
 
 function isAlreadyResolvedError(error: unknown): boolean {
@@ -74,7 +87,6 @@ function getResolveAuthenticationRequest(
         body: {
           actionId: request.actionId,
           outcome: request.outcome,
-          resumeAncestorConversations: true,
         },
       };
     case "sandbox_function":
@@ -88,17 +100,17 @@ function getResolveAuthenticationRequest(
   }
 }
 
-function getAuthenticationKindLabel(
+function getAuthenticationKind(
   request: ResolveAuthenticationRequest
-): string {
+): ResolveAuthenticationKind {
   switch (request.contextType) {
     case "agent_loop":
-      return LABEL_FOR_KIND[request.kind];
+      return request.kind;
     case "sandbox_function":
-      return LABEL_FOR_KIND.authentication;
+      return "authentication";
     default:
       assertNeverAndIgnore(request);
-      return LABEL_FOR_KIND.authentication;
+      return "authentication";
   }
 }
 
@@ -113,7 +125,6 @@ function getValidateActionRequest(
         body: {
           actionId: request.actionId,
           approved: request.approved,
-          resumeAncestorConversations: true,
         },
       };
     case "sandbox_function":
@@ -134,6 +145,7 @@ interface UseResolveAuthenticationParams {
 export function useResolveAuthentication({
   owner,
 }: UseResolveAuthenticationParams) {
+  const { t } = useLingui();
   const sendNotification = useSendNotification();
   const { fetcher } = useFetcher();
   const [isResolving, setIsResolving] = useState(false);
@@ -149,9 +161,7 @@ export function useResolveAuthentication({
         }
         await fetcher(request.url, {
           method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-          },
+          headers: { "Content-Type": "application/json" },
           body: JSON.stringify(request.body),
         });
 
@@ -161,18 +171,19 @@ export function useResolveAuthentication({
           return { success: true };
         }
 
-        const label = getAuthenticationKindLabel(resolution);
+        const failure =
+          RESOLVE_FAILURE_FOR_KIND[getAuthenticationKind(resolution)];
         sendNotification({
           type: "error",
-          title: `Failed to complete ${label}`,
-          description: `The tool could not resume after ${label}. Please try again.`,
+          title: t(failure.title),
+          description: t(failure.description),
         });
         return { success: false };
       } finally {
         setIsResolving(false);
       }
     },
-    [owner.sId, sendNotification, fetcher]
+    [owner.sId, sendNotification, fetcher, t]
   );
 
   return { resolveAuthentication, isResolving };
@@ -180,27 +191,29 @@ export function useResolveAuthentication({
 
 interface UseValidateActionParams {
   owner: LightWorkspaceType;
-  onError: (errorMessage: string) => void;
 }
 
-export function useValidateAction({ owner, onError }: UseValidateActionParams) {
+export function useValidateAction({ owner }: UseValidateActionParams) {
   const { fetcher } = useFetcher();
   const [isValidating, setIsValidating] = useState(false);
 
   const validateAction = useCallback(
-    async (validation: ValidateActionRequest) => {
+    async (
+      validation: ValidateActionRequest
+    ): Promise<{ success: true } | { success: false; error: unknown }> => {
       setIsValidating(true);
 
       try {
         const request = getValidateActionRequest(owner.sId, validation);
         if (!request) {
-          return { success: false };
+          return {
+            success: false,
+            error: new Error("Unsupported validation context."),
+          };
         }
         await fetcher(request.url, {
           method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-          },
+          headers: { "Content-Type": "application/json" },
           body: JSON.stringify(request.body),
         });
 
@@ -209,14 +222,63 @@ export function useValidateAction({ owner, onError }: UseValidateActionParams) {
         if (isAlreadyResolvedError(error)) {
           return { success: true };
         }
-        onError("Failed to assess action approval. Please try again.");
-        return { success: false };
+        return { success: false, error };
       } finally {
         setIsValidating(false);
       }
     },
-    [owner.sId, onError, fetcher]
+    [owner.sId, fetcher]
   );
 
   return { validateAction, isValidating };
+}
+
+interface UseResolveCreditSpendCheckpointParams {
+  owner: LightWorkspaceType;
+  onError: (errorMessage: string) => void;
+}
+
+// Not a tool action: the whole loop is paused on the message until the user decides.
+export function useResolveCreditSpendCheckpoint({
+  owner,
+  onError,
+}: UseResolveCreditSpendCheckpointParams) {
+  const { t } = useLingui();
+  const { fetcher } = useFetcher();
+  const [isResolving, setIsResolving] = useState(false);
+
+  const resolveCreditSpendCheckpoint = useCallback(
+    async ({
+      conversationId,
+      messageId,
+      decision,
+    }: {
+      conversationId: string;
+      messageId: string;
+      decision: CreditSpendCheckpointDecision;
+    }) => {
+      setIsResolving(true);
+
+      try {
+        await fetcher(
+          `/api/w/${owner.sId}/assistant/conversations/${conversationId}/messages/${messageId}/credit-spend-checkpoint`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ decision }),
+          }
+        );
+
+        return { success: true };
+      } catch {
+        onError(t`Failed to record your decision. Please try again.`);
+        return { success: false };
+      } finally {
+        setIsResolving(false);
+      }
+    },
+    [owner.sId, onError, fetcher, t]
+  );
+
+  return { resolveCreditSpendCheckpoint, isResolving };
 }

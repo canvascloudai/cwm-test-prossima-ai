@@ -2,20 +2,11 @@ import type {
   AgentContentItemType,
   AgentErrorContentType,
 } from "@app/types/assistant/agent_message_content";
+import type { ReasoningEffort } from "@app/types/assistant/models/types";
 
 /**
  * Model rendering of conversations.
  */
-
-export interface ModelMessageType {
-  role: "action" | "agent" | "user" | "content_fragment" | "compaction";
-  name: string;
-  content: string;
-}
-
-export interface ModelConversationType {
-  messages: ModelMessageType[];
-}
 
 export interface ImageContent {
   type: "image_url";
@@ -92,22 +83,27 @@ export interface CompactionMessageTypeModel {
   content: string;
 }
 
+// Reasoning effort an adjust_reasoning_effort call switched to, injected after its step. Sent as an
+// effort-only message, which the provider applies from the next user turn with new input: the next
+// user message at the latest.
+export interface EffortChangeMessageTypeModel {
+  role: "effort_change";
+  // Effort in effect when the call was made, for display only: it is not sent to the provider.
+  from: ReasoningEffort;
+  effort: ReasoningEffort;
+}
+
 export type ModelMessageTypeMultiActionsWithoutContentFragment =
   | UserMessageTypeModel
   | AssistantFunctionCallMessageTypeModel
   | AssistantContentMessageTypeModel
   | FunctionMessageTypeModel
-  | CompactionMessageTypeModel;
+  | CompactionMessageTypeModel
+  | EffortChangeMessageTypeModel;
 
 export type ModelMessageTypeMultiActions =
   | ModelMessageTypeMultiActionsWithoutContentFragment
   | ContentFragmentMessageTypeModel;
-
-export function isContentFragmentMessageTypeModel(
-  contentFragment: ModelMessageTypeMultiActions
-): contentFragment is ContentFragmentMessageTypeModel {
-  return contentFragment.role === "content_fragment";
-}
 
 export type ModelConversationTypeMultiActions = {
   messages: ModelMessageTypeMultiActionsWithoutContentFragment[];
@@ -137,31 +133,3 @@ export type GenerationTokensEvent = {
       delimiterClassification: TokensClassification;
     }
 );
-
-export type GenerationErrorEvent = {
-  type: "generation_error";
-  created: number;
-  configurationId: string;
-  messageId: string;
-  error: {
-    code: string;
-    message: string;
-  };
-};
-
-export type GenerationSuccessEvent = {
-  type: "generation_success";
-  created: number;
-  configurationId: string;
-  messageId: string;
-  text: string;
-  chainOfThought: string;
-  runId: string;
-};
-
-export type GenerationCancelEvent = {
-  type: "generation_cancel";
-  created: number;
-  configurationId: string;
-  messageId: string;
-};

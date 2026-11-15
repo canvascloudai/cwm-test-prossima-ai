@@ -6,7 +6,10 @@ use std::sync::Arc;
 
 use crate::api::api_state::APIState;
 use crate::{
-    databases::database::{execute_query, get_tables_schema, QueryDatabaseError},
+    databases::{
+        database::{execute_query, get_tables_schema, QueryDatabaseError},
+        remote_databases::remote_database::QueryIdentityContext,
+    },
     project,
     utils::{error_response, APIResponse},
 };
@@ -92,6 +95,8 @@ pub async fn databases_schema_retrieve(
 pub struct DatabaseQueryRunPayload {
     query: String,
     tables: Vec<(i64, String, String)>,
+    #[serde(default)]
+    query_identity: Option<QueryIdentityContext>,
 }
 
 pub async fn databases_query_run(
@@ -131,11 +136,16 @@ pub async fn databases_query_run(
                     None,
                 )
             } else {
+                let query_identity = payload
+                    .query_identity
+                    .as_ref()
+                    .filter(|identity| !identity.is_empty());
                 match execute_query(
                     tables,
                     &payload.query,
                     state.store.clone(),
                     state.databases_store.clone(),
+                    query_identity,
                 )
                 .await
                 {
@@ -145,6 +155,9 @@ pub async fn databases_query_run(
                         "The query returned too many rows",
                         None,
                     ),
+                    Err(QueryDatabaseError::ResultTooLarge(s)) => {
+                        error_response(StatusCode::BAD_REQUEST, "result_too_large", &s, None)
+                    }
                     Err(QueryDatabaseError::ExecutionError(s, _)) => {
                         error_response(StatusCode::BAD_REQUEST, "query_execution_error", &s, None)
                     }

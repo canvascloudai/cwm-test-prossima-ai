@@ -1,14 +1,12 @@
 import { DataSourceViewsProvider } from "@app/components/agent_builder/DataSourceViewsContext";
 import { PreviewPanelProvider } from "@app/components/agent_builder/PreviewPanelContext";
-import { SpacesProvider } from "@app/components/agent_builder/SpacesContext";
-import { SkillsProvider } from "@app/components/shared/skills/SkillsContext";
+import { SpacesProvider } from "@app/components/shared/SpacesContext";
 import { MCPServerViewsProvider } from "@app/components/shared/tools_picker/MCPServerViewsContext";
 import type { FetchAgentTemplateResponse } from "@app/lib/resources/template_resource";
 import type { TemplateActionPreset } from "@app/types/assistant/templates";
 import type { UserType, WorkspaceType } from "@app/types/user";
 import type { ReactNode } from "react";
-// biome-ignore lint/correctness/noUnusedImports: ignored using `--suppress`
-import React, { createContext, useContext, useMemo, useState } from "react";
+import { createContext, useContext, useMemo, useState } from "react";
 
 type AgentBuilderContextType = {
   owner: WorkspaceType;
@@ -58,11 +56,9 @@ export function AgentBuilderProvider({
       <PreviewPanelProvider>
         <SpacesProvider owner={owner}>
           <MCPServerViewsProvider owner={owner}>
-            <SkillsProvider owner={owner}>
-              <DataSourceViewsProvider owner={owner}>
-                {children}
-              </DataSourceViewsProvider>
-            </SkillsProvider>
+            <DataSourceViewsProvider owner={owner}>
+              {children}
+            </DataSourceViewsProvider>
           </MCPServerViewsProvider>
         </SpacesProvider>
       </PreviewPanelProvider>

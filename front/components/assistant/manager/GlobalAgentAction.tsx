@@ -1,8 +1,8 @@
 import { useAppRouter } from "@app/lib/platform";
 import type { LightAgentConfigurationType } from "@app/types/assistant/agent";
 import { GLOBAL_AGENTS_SID } from "@app/types/assistant/assistant";
-import type { WorkspaceType } from "@app/types/user";
-import { isAdmin } from "@app/types/user";
+import type { LightWorkspaceType } from "@app/types/user";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Dialog,
   DialogContainer,
@@ -14,10 +14,11 @@ import {
 } from "@uday-tt/sparkle";
 
 type GlobalAgentActionProps = {
-  agent: LightAgentConfigurationType;
-  owner: WorkspaceType;
+  agent: Pick<LightAgentConfigurationType, "sId" | "name" | "status">;
+  owner: LightWorkspaceType;
+  disabled?: boolean;
   handleToggleAgentStatus: (
-    agent: LightAgentConfigurationType
+    agent: Pick<LightAgentConfigurationType, "sId" | "name" | "status">
   ) => Promise<void>;
   showDisabledFreeWorkspacePopup: string | null;
   setShowDisabledFreeWorkspacePopup: (s: string | null) => void;
@@ -26,27 +27,44 @@ type GlobalAgentActionProps = {
 export function GlobalAgentAction({
   agent,
   owner,
+  disabled = false,
   handleToggleAgentStatus,
   showDisabledFreeWorkspacePopup,
   setShowDisabledFreeWorkspacePopup,
 }: GlobalAgentActionProps) {
+  const { t } = useLingui();
   const router = useAppRouter();
 
   const canBeDisabled = agent.sId !== GLOBAL_AGENTS_SID.HELPER;
+  const agentName = agent.name;
 
   if (canBeDisabled) {
     return (
       <>
-        <SliderToggle
+        <button
+          type="button"
+          role="switch"
+          aria-label={agent.name}
+          aria-checked={agent.status === "active"}
+          disabled={
+            disabled ||
+            owner.role !== "admin" ||
+            agent.status === "disabled_missing_datasource"
+          }
           onClick={(e) => {
             e.stopPropagation();
             void handleToggleAgentStatus(agent);
           }}
-          selected={agent.status === "active"}
-          disabled={
-            !isAdmin(owner) || agent.status === "disabled_missing_datasource"
-          }
-        />
+        >
+          <SliderToggle
+            selected={agent.status === "active"}
+            disabled={
+              disabled ||
+              owner.role !== "admin" ||
+              agent.status === "disabled_missing_datasource"
+            }
+          />
+        </button>
         <div className="whitespace-normal" onClick={(e) => e.stopPropagation()}>
           <Dialog
             open={showDisabledFreeWorkspacePopup === agent.sId}
@@ -58,19 +76,21 @@ export function GlobalAgentAction({
           >
             <DialogContent size="md">
               <DialogHeader hideButton={false}>
-                <DialogTitle>Free plan</DialogTitle>
+                <DialogTitle>
+                  <Trans>Free plan</Trans>
+                </DialogTitle>
               </DialogHeader>
               <DialogContainer>
-                {`@${agent.name} is only available on our paid plans.`}
+                <Trans>{agentName} is only available on our paid plans.</Trans>
               </DialogContainer>
               <DialogFooter
                 leftButtonProps={{
-                  label: "Cancel",
+                  label: t`Cancel`,
                   variant: "outline",
                   onClick: () => setShowDisabledFreeWorkspacePopup(null),
                 }}
                 rightButtonProps={{
-                  label: "Check Uday plans",
+                  label: t`Check Uday plans`,
                   variant: "primary",
                   onClick: () => {
                     void router.push(`/w/${owner.sId}/subscription`);

@@ -9,10 +9,8 @@ import type { Result } from "@uday-tt/client";
 import { Err, Ok } from "@uday-tt/client";
 import type { Attributes, ModelStatic, Transaction } from "sequelize";
 
-// eslint-disable-next-line @typescript-eslint/no-unsafe-declaration-merging
 export interface UdayProjectMountFileResource
   extends ReadonlyAttributesType<UdayProjectMountFileModel> {}
-// eslint-disable-next-line @typescript-eslint/no-unsafe-declaration-merging
 export class UdayProjectMountFileResource extends BaseResource<UdayProjectMountFileModel> {
   static model: ModelStatic<UdayProjectMountFileModel> =
     UdayProjectMountFileModel;

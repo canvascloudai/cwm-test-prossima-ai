@@ -6,21 +6,14 @@ import {
   toPlanType,
   useEditingPlan,
 } from "@app/components/poke/plans/form";
+import { NewPlanWarningDialog } from "@app/components/poke/plans/NewPlanWarningDialog";
 import { useSendNotification } from "@app/hooks/useNotification";
 import { clientFetch } from "@app/lib/egress/client";
 import { usePokePlans } from "@app/lib/swr/poke";
 import { usePokePageMetadata } from "@app/poke/swr/currentPage";
 import type { PlanTypeSchema } from "@app/types/api/poke/plans";
 import type { PlanType } from "@app/types/plan";
-import {
-  Button,
-  Check,
-  Edit04,
-  IconButton,
-  Plus,
-  Spinner,
-  XClose,
-} from "@uday-tt/sparkle";
+import { Button, Check, Edit04, Spinner, XClose } from "@uday-tt/sparkle";
 import React from "react";
 import { useSWRConfig } from "swr";
 import type { z } from "zod";
@@ -161,14 +154,26 @@ export function PlansPage() {
                   <td className="w-12 min-w-16 flex-none border px-4 py-2">
                     {plan.code === editingPlan?.code || plan.isNewPlan ? (
                       <div className="flex flex-row justify-center">
-                        <IconButton icon={Check} onClick={handleSavePlan} />
-                        <IconButton icon={XClose} onClick={resetEditingPlan} />
+                        <Button
+                          tooltip="Save"
+                          icon={Check}
+                          onClick={handleSavePlan}
+                          variant="ghost-secondary"
+                        />
+                        <Button
+                          tooltip="Cancel"
+                          icon={XClose}
+                          onClick={resetEditingPlan}
+                          variant="ghost-secondary"
+                        />
                       </div>
                     ) : (
                       <div className="flex flex-row justify-center">
-                        <IconButton
+                        <Button
+                          tooltip="Edit"
                           icon={Edit04}
                           onClick={() => setEditingPlan(plan)}
+                          variant="ghost-secondary"
                         />
                       </div>
                     )}
@@ -180,12 +185,8 @@ export function PlansPage() {
         </table>
       </div>
       <div>
-        <Button
-          icon={Plus}
-          label="Create a new plan"
-          variant="outline"
-          onClick={() => createNewPlan()}
-          // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
+        <NewPlanWarningDialog
+          onConfirm={() => createNewPlan()}
           disabled={editingPlan?.isNewPlan || !!editingPlan}
         />
       </div>

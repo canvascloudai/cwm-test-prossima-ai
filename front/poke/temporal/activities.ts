@@ -9,42 +9,39 @@ import { deleteWorksOSOrganizationWithWorkspace } from "@app/lib/api/workos/orga
 import { areAllSubscriptionsCanceled } from "@app/lib/api/workspace";
 import { Authenticator } from "@app/lib/auth";
 import { scheduleMetronomeContractEnd } from "@app/lib/metronome/client";
-import { ActivationNudgeModel } from "@app/lib/models/activation/activation_nudge";
-import { ActivationPodModel } from "@app/lib/models/activation/activation_pod";
-import { AgentDataSourceConfigurationModel } from "@app/lib/models/agent/actions/data_sources";
-import {
-  AgentChildAgentConfigurationModel,
-  AgentMCPServerConfigurationModel,
-} from "@app/lib/models/agent/actions/mcp";
 import { RemoteMCPServerToolMetadataModel } from "@app/lib/models/agent/actions/remote_mcp_server_tool_metadata";
-import { AgentTablesQueryConfigurationTableModel } from "@app/lib/models/agent/actions/tables_query";
 import {
-  AgentConfigurationModel,
   AgentUserRelationModel,
   GlobalAgentSettingsModel,
 } from "@app/lib/models/agent/agent";
 import { AgentDataRetentionModel } from "@app/lib/models/agent/agent_data_retention";
-import { TagAgentModel } from "@app/lib/models/agent/tag_agent";
 import { MembershipInvitationModel } from "@app/lib/models/membership_invitation";
 import { SubscriptionModel } from "@app/lib/models/plan";
 import { UdayAppSecretModel } from "@app/lib/models/uday_app_secret";
+import { ActivationPodResource } from "@app/lib/resources/activation_pod_resource";
+import { ActivationRecommendationResource } from "@app/lib/resources/activation_recommendation_resource";
+import { ActivationWorkAreaResource } from "@app/lib/resources/activation_work_area_resource";
 import { AgentMemoryResource } from "@app/lib/resources/agent_memory_resource";
+import { AgentResource } from "@app/lib/resources/agent_resource";
 import { AgentSuggestionResource } from "@app/lib/resources/agent_suggestion_resource";
 import { AppResource } from "@app/lib/resources/app_resource";
+import { BatchSuggestionResource } from "@app/lib/resources/batch_suggestion_resource";
 import { ConversationResource } from "@app/lib/resources/conversation_resource";
 import { CreditResource } from "@app/lib/resources/credit_resource";
 import { CreditUsageConfigurationResource } from "@app/lib/resources/credit_usage_configuration_resource";
 import { DataSourceResource } from "@app/lib/resources/data_source_resource";
 import { DataSourceViewResource } from "@app/lib/resources/data_source_view_resource";
+import { DfsTenantResource } from "@app/lib/resources/dfs_tenant_resource";
+import { DfsUserFolderResource } from "@app/lib/resources/dfs_user_folder_resource";
 import { ExtensionConfigurationResource } from "@app/lib/resources/extension";
 import { FeatureFlagResource } from "@app/lib/resources/feature_flag_resource";
 import { FileResource } from "@app/lib/resources/file_resource";
 import { GroupPermissionResource } from "@app/lib/resources/group_permission_resource";
-import { GroupResource } from "@app/lib/resources/group_resource";
 import { KeyResource } from "@app/lib/resources/key_resource";
 import { MCPServerConnectionResource } from "@app/lib/resources/mcp_server_connection_resource";
 import { MCPServerViewResource } from "@app/lib/resources/mcp_server_view_resource";
 import { MembershipResource } from "@app/lib/resources/membership_resource";
+import { MembershipUpgradeRequestResource } from "@app/lib/resources/membership_upgrade_request_resource";
 import { OnboardingTaskResource } from "@app/lib/resources/onboarding_task_resource";
 import { PluginRunResource } from "@app/lib/resources/plugin_run_resource";
 import { ProgrammaticUsageConfigurationResource } from "@app/lib/resources/programmatic_usage_configuration_resource";
@@ -54,18 +51,15 @@ import { ProjectTaskStateResource } from "@app/lib/resources/project_task_state_
 import { ProviderCredentialResource } from "@app/lib/resources/provider_credential_resource";
 import { RemoteMCPServerResource } from "@app/lib/resources/remote_mcp_servers_resource";
 import { RunResource } from "@app/lib/resources/run_resource";
-import { SandboxFunctionResource } from "@app/lib/resources/sandbox_function_resource";
+import { SandboxEnvVarResource } from "@app/lib/resources/sandbox_env_var_resource";
 import { SelfImprovingSkillsUsageResource } from "@app/lib/resources/self_improving_skills_usage_resource";
 import { SkillResource } from "@app/lib/resources/skill/skill_resource";
 import { SpaceResource } from "@app/lib/resources/space_resource";
 import { AgentMemoryModel } from "@app/lib/resources/storage/models/agent_memories";
 import { ProviderModel } from "@app/lib/resources/storage/models/apps";
 import { GroupMembershipModel } from "@app/lib/resources/storage/models/group_memberships";
+import { GroupPinnedItemModel } from "@app/lib/resources/storage/models/group_pinned_items";
 import { GroupModel } from "@app/lib/resources/storage/models/groups";
-import {
-  LabsTranscriptsConfigurationModel,
-  LabsTranscriptsHistoryModel,
-} from "@app/lib/resources/storage/models/labs_transcripts";
 import {
   UserMetadataModel,
   UserToolApprovalModel,
@@ -87,10 +81,10 @@ import { concurrentExecutor } from "@app/lib/utils/async_utils";
 import { renderLightWorkspaceType } from "@app/lib/workspace";
 import logger from "@app/logger/logger";
 import { deleteActivationWorkspaceSchedule } from "@app/temporal/activation_scheduler/client";
+import { launchDeleteWorkspaceAgentSearchWorkflow } from "@app/temporal/es_indexation/client";
 import { deleteAllConversations } from "@app/temporal/scrub_workspace/activities";
 import { CoreAPI } from "@app/types/core/core_api";
 import assert from "assert";
-import { Op } from "sequelize";
 
 const hardDeleteLogger = logger.child({ activity: "hard-delete" });
 
@@ -166,11 +160,8 @@ export async function scrubSpaceActivity({
   assert(space.isDeletable(), "Space cannot be deleted.");
 
   if (space.isProject()) {
-    const deleteSandboxFunctionsResult =
-      await SandboxFunctionResource.deleteAllForSpace(auth, space);
-    if (deleteSandboxFunctionsResult.isErr()) {
-      throw deleteSandboxFunctionsResult.error;
-    }
+    // Pod-scoped env vars.
+    await SandboxEnvVarResource.deleteAllForPod(auth, space);
 
     // Pod state (litestream replica) objects are never FileResources, so the
     // per-function deletes above cannot reach them — scrub the whole GCS
@@ -247,25 +238,22 @@ export async function scrubSpaceActivity({
     await UserProjectPreferencesResource.deleteAllBySpace(auth, space.id);
   }
 
-  // Delete activation nudges sent for this Pod. The FK to spaces is
-  // `onDelete: "RESTRICT"`, so these rows must be removed before the space
-  // can be hard-deleted.
-  await ActivationNudgeModel.destroy({
-    where: {
-      workspaceId: auth.getNonNullableWorkspace().id,
-      spaceId: space.id,
-    },
-  });
-
-  // Delete the activation pod record for this space. The FK to spaces is
-  // `onDelete: "RESTRICT"`, so this row must be removed before the space
-  // can be hard-deleted.
-  await ActivationPodModel.destroy({
-    where: {
-      workspaceId: auth.getNonNullableWorkspace().id,
-      spaceId: space.id,
-    },
-  });
+  const activationPod =
+    await ActivationPodResource.fetchBySpaceIncludingArchived(auth, space);
+  if (activationPod) {
+    await ActivationRecommendationResource.deleteAllForActivationPod(
+      auth,
+      activationPod
+    );
+    await ActivationWorkAreaResource.deleteAllForActivationPod(
+      auth,
+      activationPod
+    );
+    const deletePodRes = await activationPod.delete(auth, {});
+    if (deletePodRes.isErr()) {
+      throw deletePodRes.error;
+    }
+  }
 
   // Detach triggers from this Pod before hard-deleting the space. The trigger
   // FK is `onDelete: "RESTRICT"`, so references must be cleared first; the
@@ -354,88 +342,22 @@ export async function deleteAgentsActivity({
     throw new Error("Could not find the workspace.");
   }
 
-  const agents = await AgentConfigurationModel.findAll({
-    where: {
-      workspaceId: workspace.id,
-    },
-  });
-
   await AgentSuggestionResource.deleteAllForWorkspace(auth);
+  // Skill suggestions are deleted by `deleteSkillsActivity`, which runs before this one.
+  await BatchSuggestionResource.deleteAllForWorkspace(auth);
 
   await GlobalAgentSettingsModel.destroy({
     where: {
       workspaceId: workspace.id,
     },
   });
-  for (const agent of agents) {
-    const mcpServerConfigurations =
-      await AgentMCPServerConfigurationModel.findAll({
-        where: {
-          agentConfigurationId: agent.id,
-          workspaceId: workspace.id,
-        },
-      });
-    await AgentDataSourceConfigurationModel.destroy({
-      where: {
-        mcpServerConfigurationId: {
-          [Op.in]: mcpServerConfigurations.map((r) => r.id),
-        },
-      },
-    });
-    await AgentTablesQueryConfigurationTableModel.destroy({
-      where: {
-        mcpServerConfigurationId: {
-          [Op.in]: mcpServerConfigurations.map((r) => r.id),
-        },
-      },
-    });
+  await AgentResource.dangerouslyDeleteAllForWorkspace(auth);
 
-    await AgentChildAgentConfigurationModel.destroy({
-      where: {
-        mcpServerConfigurationId: {
-          [Op.in]: mcpServerConfigurations.map((r) => `${r.id}`),
-        },
-        workspaceId: workspace.id,
-      },
-    });
-    await AgentMCPServerConfigurationModel.destroy({
-      where: {
-        agentConfigurationId: agent.id,
-        workspaceId: workspace.id,
-      },
-    });
-
-    await AgentUserRelationModel.destroy({
-      where: {
-        agentConfiguration: agent.sId,
-      },
-    });
-
-    await TagAgentModel.destroy({
-      where: {
-        agentConfigurationId: agent.id,
-        workspaceId: workspace.id,
-      },
-    });
-
-    await AgentMemoryModel.destroy({
-      where: {
-        agentConfigurationId: agent.sId,
-        workspaceId: workspace.id,
-      },
-    });
-
-    const group = await GroupResource.fetchByAgentConfiguration({
-      auth,
-      agentConfiguration: agent,
-      isDeletionFlow: true,
-    });
-    if (group) {
-      await group.delete(auth);
-    }
-
-    hardDeleteLogger.info({ agentId: agent.sId }, "Deleting agent");
-    await agent.destroy();
+  const deleteSearchResult = await launchDeleteWorkspaceAgentSearchWorkflow({
+    workspaceId: workspace.sId,
+  });
+  if (deleteSearchResult.isErr()) {
+    throw deleteSearchResult.error;
   }
 }
 
@@ -631,7 +553,10 @@ export async function deleteSkillsActivity({
 }) {
   const auth = await Authenticator.internalAdminForWorkspace(workspaceId);
 
-  await SkillResource.deleteAllForWorkspace(auth);
+  const deleteSkillsResult = await SkillResource.deleteAllForWorkspace(auth);
+  if (deleteSkillsResult.isErr()) {
+    throw deleteSkillsResult.error;
+  }
 
   hardDeleteLogger.info({ workspaceId }, "Deleted all skills");
 }
@@ -749,17 +674,24 @@ export async function deletePluginRunsActivity({
   await PluginRunResource.deleteAllForWorkspace(auth);
 }
 
+/**
+ * @cc [owner:Nils-Fedrigo,label:product;security] relocated-keeps-metronome-contract
+ * When `workspaceHasBeenRelocated` is true, the activity MUST NOT end or otherwise modify the
+ * workspace's Metronome contract: the relocated copy in the destination region shares the same
+ * `metronomeCustomerId` and `metronomeContractId`, and ending it would end the live tenant's
+ * subscription.
+ */
 export async function deleteWorkspaceActivity({
   workspaceId,
+  workspaceHasBeenRelocated = false,
 }: {
   workspaceId: string;
+  workspaceHasBeenRelocated?: boolean;
 }) {
   let auth: Authenticator;
   try {
     auth = await Authenticator.internalAdminForWorkspace(workspaceId);
-    // eslint-disable-next-line @typescript-eslint/no-unused-vars
-    // biome-ignore lint/correctness/noUnusedVariables: ignored using `--suppress`
-  } catch (err) {
+  } catch {
     hardDeleteLogger.warn(
       { workspaceId },
       "Workspace not found, nothing to delete."
@@ -768,8 +700,14 @@ export async function deleteWorkspaceActivity({
   }
   const workspace = auth.getNonNullableWorkspace();
 
-  // End the Metronome contract if one exists.
-  if (workspace.metronomeCustomerId) {
+  // End the Metronome contract if one exists. A relocated workspace shares its contract with the
+  // live copy in the destination region, so it must be left untouched.
+  if (workspaceHasBeenRelocated) {
+    hardDeleteLogger.info(
+      { workspaceId },
+      "Skipping Metronome contract end for workspace that has been relocated."
+    );
+  } else if (workspace.metronomeCustomerId) {
     const workspaceResource = await WorkspaceResource.fetchById(workspace.sId);
     const subscription = workspaceResource
       ? await SubscriptionResource.fetchActiveByWorkspaceModelId(
@@ -800,8 +738,12 @@ export async function deleteWorkspaceActivity({
   await FileResource.deleteAllForWorkspace(auth);
   await RunResource.deleteAllForWorkspace(auth);
   await MembershipResource.deleteAllForWorkspace(auth);
+  await MembershipUpgradeRequestResource.deleteAllForWorkspace(auth);
   await GroupPermissionResource.deleteAllForWorkspace(auth);
   await GroupMembershipModel.destroy({
+    where: { workspaceId: workspace.id },
+  });
+  await GroupPinnedItemModel.destroy({
     where: { workspaceId: workspace.id },
   });
   await GroupModel.destroy({
@@ -815,6 +757,10 @@ export async function deleteWorkspaceActivity({
   });
   await ExtensionConfigurationResource.deleteForWorkspace(auth, {});
   await ProviderCredentialResource.deleteAllForWorkspace(auth);
+  // dfs has no tenant deletion RPC: the tenant's data stays in dfs, unreachable without its key.
+  // TODO(dfs): scrub the tenant's data in dfs when the workspace is deleted, before dropping its key.
+  await DfsUserFolderResource.deleteAllForWorkspace(auth);
+  await DfsTenantResource.deleteAllForWorkspace(auth);
   await UdayAppSecretModel.destroy({
     where: {
       workspaceId: workspace.id,
@@ -823,6 +769,8 @@ export async function deleteWorkspaceActivity({
   await FeatureFlagResource.deleteAllForWorkspace(auth);
   await AgentMemoryResource.deleteAllForWorkspace(auth);
   await OnboardingTaskResource.deleteAllForWorkspace(auth);
+  await ActivationRecommendationResource.deleteAllForWorkspace(auth);
+  await ActivationWorkAreaResource.deleteAllForWorkspace(auth);
   await RemoteMCPServerToolMetadataModel.destroy({
     where: { workspaceId: workspace.id },
   });
@@ -832,6 +780,7 @@ export async function deleteWorkspaceActivity({
   await SelfImprovingSkillsUsageResource.deleteAllForWorkspace(auth);
   await WorkspaceVerificationAttemptResource.deleteAllForWorkspace(auth);
   await WorkspaceSeatLimitResource.deleteAllForWorkspace({ workspace });
+  await WorkspaceResource.deleteAllPlanLimitOverridesForWorkspace(workspace.id);
 
   hardDeleteLogger.info({ workspaceId }, "Deleting Workspace");
 
@@ -848,46 +797,13 @@ export async function deleteWorkspaceActivity({
   }
 }
 
-export async function deleteTranscriptsActivity({
-  workspaceId,
-}: {
-  workspaceId: string;
-}) {
-  const auth = await Authenticator.internalAdminForWorkspace(workspaceId);
-  const workspace = auth.getNonNullableWorkspace();
-
-  const configs = await LabsTranscriptsConfigurationModel.findAll({
-    where: {
-      workspaceId: workspace.id,
-    },
-  });
-
-  await LabsTranscriptsHistoryModel.destroy({
-    where: {
-      workspaceId: workspace.id,
-      configurationId: {
-        [Op.in]: configs.map((c) => c.id),
-      },
-    },
-  });
-
-  await LabsTranscriptsConfigurationModel.destroy({
-    where: {
-      workspaceId: workspace.id,
-    },
-  });
-}
-
 export async function deleteTagsActivity({
   workspaceId,
 }: {
   workspaceId: string;
 }) {
   const auth = await Authenticator.internalAdminForWorkspace(workspaceId);
-  const tags = await TagResource.findAll(auth);
-  for (const tag of tags) {
-    await tag.delete(auth);
-  }
+  await TagResource.deleteAllForWorkspace(auth);
 }
 
 export async function deleteWorkspaceUserMetadataActivity({

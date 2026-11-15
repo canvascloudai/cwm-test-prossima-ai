@@ -7,15 +7,20 @@ import type {
   SeatPlanResponseBody,
   SeatTypeInfo,
 } from "@app/lib/api/credits/seat_plan";
+import { formatCurrency, formatNumber } from "@app/lib/i18n/format";
 import { formatCurrencyAmountCents } from "@app/lib/metronome/amounts";
 import { SEAT_PRODUCT_YEARLY_SUFFIX } from "@app/lib/metronome/constants";
 import type { SupportedCurrency } from "@app/types/currency";
-import { CURRENCY_SYMBOLS } from "@app/types/currency";
 import type { MembershipSeatType } from "@app/types/memberships";
-import { pluralize } from "@app/types/shared/utils/string_utils";
+import { assertNeverAndIgnore } from "@app/types/shared/utils/assert_never";
+import { ONE_DAY_MS } from "@app/types/shared/utils/date_utils";
+import type { MessageDescriptor } from "@lingui/core";
+import { msg, plural } from "@lingui/core/macro";
+import { Plural, Trans, useLingui } from "@lingui/react/macro";
 import {
   AlertCircle,
   Card,
+  CoinsStacked01,
   cn,
   Icon,
   LayerSingle,
@@ -43,7 +48,7 @@ export const SEAT_TYPE_ICONS: Record<
 
 // Display order when multiple seat tiers are returned by the endpoint. Seat
 // types not in this list are appended in the order they came in.
-export const SEAT_DISPLAY_ORDER: MembershipSeatType[] = [
+const SEAT_DISPLAY_ORDER: MembershipSeatType[] = [
   "free",
   "pro",
   "pro_yearly",
@@ -51,7 +56,7 @@ export const SEAT_DISPLAY_ORDER: MembershipSeatType[] = [
   "max_yearly",
 ];
 
-export const SEAT_BILLING_FREQUENCIES: SeatBillingFrequency[] = [
+const SEAT_BILLING_FREQUENCIES: SeatBillingFrequency[] = [
   "weekly",
   "monthly",
   "quarterly",
@@ -96,27 +101,37 @@ export function getAvailableFrequencies(
   return SEAT_BILLING_FREQUENCIES.filter((f) => byFrequency[f].length > 0);
 }
 
-// Shared across price formatting and invoice-impact messaging so both stay
-// consistent when a new cadence is added.
-export const BILLING_FREQUENCY_SUFFIX: Record<SeatBillingFrequency, string> = {
-  weekly: "/wk",
-  monthly: "/mo",
-  quarterly: "/qtr",
-  annual: "/yr",
-};
+export function formatSeatAmountCents(
+  cents: number,
+  currency: SupportedCurrency
+): string {
+  const fractionDigits = Math.round(cents) % 100 === 0 ? 0 : 2;
+  return formatCurrency(cents / 100, currency, {
+    minimumFractionDigits: fractionDigits,
+    maximumFractionDigits: fractionDigits,
+  });
+}
 
 export function formatPriceCents(
   cents: number,
   currency: SupportedCurrency,
-  billingFrequency: SeatBillingFrequency
+  billingFrequency: SeatBillingFrequency,
+  t: (descriptor: MessageDescriptor) => string
 ): string {
-  const symbol = CURRENCY_SYMBOLS[currency];
-  const amount = (cents / 100).toFixed(2).replace(/\.00$/, "");
-  // EUR is the only currency we render with a trailing symbol (e.g. "30€");
-  // USD and GBP are prefix currencies ("$30", "£30").
-  return currency === "eur"
-    ? `${amount}${symbol}${BILLING_FREQUENCY_SUFFIX[billingFrequency]}`
-    : `${symbol}${amount}${BILLING_FREQUENCY_SUFFIX[billingFrequency]}`;
+  const amount = formatSeatAmountCents(cents, currency);
+  switch (billingFrequency) {
+    case "weekly":
+      return t(msg`${amount}/wk`);
+    case "monthly":
+      return t(msg`${amount}/mo`);
+    case "quarterly":
+      return t(msg`${amount}/qtr`);
+    case "annual":
+      return t(msg`${amount}/yr`);
+    default:
+      assertNeverAndIgnore(billingFrequency);
+      return amount;
+  }
 }
 
 // Seats already committed in the plan's billing floor (`minSeats`) that aren't
@@ -127,20 +142,52 @@ export function includedSeatsOpen(info: SeatTypeInfo): number {
   return Math.max(0, info.minSeats - info.assignedCount);
 }
 
-export function formatAwuCredits(info: SeatTypeInfo): string {
-  const periodLabel: Record<SeatTypeInfo["awuCreditsPeriod"], string> = {
-    weekly: "per week",
-    monthly: "per month",
-    quarterly: "per quarter",
-    annual: "per year",
-    lifetime: "lifetime",
-  };
-  return `${info.awuCredits.toLocaleString("en-US")} credits ${
-    periodLabel[info.awuCreditsPeriod]
-  }`;
+function formatAwuCredits(
+  info: SeatTypeInfo,
+  t: (descriptor: MessageDescriptor) => string
+): string {
+  const credits = info.awuCredits;
+  switch (info.awuCreditsPeriod) {
+    case "weekly":
+      return t(
+        msg`${plural(credits, {
+          one: "# credit per week",
+          other: "# credits per week",
+        })}`
+      );
+    case "monthly":
+      return t(
+        msg`${plural(credits, {
+          one: "# credit per month",
+          other: "# credits per month",
+        })}`
+      );
+    case "quarterly":
+      return t(
+        msg`${plural(credits, {
+          one: "# credit per quarter",
+          other: "# credits per quarter",
+        })}`
+      );
+    case "annual":
+      return t(
+        msg`${plural(credits, {
+          one: "# credit per year",
+          other: "# credits per year",
+        })}`
+      );
+    case "lifetime":
+      return t(
+        msg`${plural(credits, {
+          one: "# credit lifetime",
+          other: "# credits lifetime",
+        })}`
+      );
+    default:
+      assertNeverAndIgnore(info.awuCreditsPeriod);
+      return formatNumber(credits);
+  }
 }
-
-const MS_PER_DAY = 24 * 60 * 60 * 1000;
 
 // Preview endpoints return a monthly-equivalent figure for every cadence
 // (e.g. annual price / 12), treating it as a steady-state run rate. Seats
@@ -156,17 +203,9 @@ const PERIOD_PRICE_MULTIPLIER: Record<SeatBillingFrequency, number> = {
   annual: 12,
 };
 
-// Human label for "your current X" in invoice-impact copy.
-const BILLING_PERIOD_LABEL: Record<SeatBillingFrequency, string> = {
-  weekly: "weekly term",
-  monthly: "monthly billing period",
-  quarterly: "quarterly term",
-  annual: "annual term",
-};
-
 // Prorates a full-period amount for the days remaining in the current
 // billing period, as of right now.
-export function prorateAmountForCurrentPeriod({
+function prorateAmountForCurrentPeriod({
   amountCents,
   currentBillingPeriod,
 }: {
@@ -175,18 +214,217 @@ export function prorateAmountForCurrentPeriod({
 }): { amountCents: number; daysRemaining: number } | null {
   const startMs = new Date(currentBillingPeriod.startsAt).getTime();
   const endMs = new Date(currentBillingPeriod.endsAt).getTime();
-  const totalDays = (endMs - startMs) / MS_PER_DAY;
+  const totalDays = (endMs - startMs) / ONE_DAY_MS;
   if (!(totalDays > 0)) {
     return null;
   }
   const daysRemaining = Math.min(
     totalDays,
-    Math.max(0, (endMs - Date.now()) / MS_PER_DAY)
+    Math.max(0, (endMs - Date.now()) / ONE_DAY_MS)
   );
   return {
     amountCents: Math.round(amountCents * (daysRemaining / totalDays)),
     daysRemaining: Math.round(daysRemaining),
   };
+}
+
+interface InvoiceChangeStartingNextPeriodProps {
+  amount: string;
+  billingFrequency: SeatBillingFrequency;
+}
+
+function InvoiceAdditionStartingNextPeriod({
+  amount,
+  billingFrequency,
+}: InvoiceChangeStartingNextPeriodProps) {
+  switch (billingFrequency) {
+    case "weekly":
+      return (
+        <Trans>
+          This will add an estimated{" "}
+          <span className="font-semibold text-foreground">{amount}/wk</span> to
+          your invoice starting next weekly term.
+        </Trans>
+      );
+    case "monthly":
+      return (
+        <Trans>
+          This will add an estimated{" "}
+          <span className="font-semibold text-foreground">{amount}/mo</span> to
+          your invoice starting next monthly billing period.
+        </Trans>
+      );
+    case "quarterly":
+      return (
+        <Trans>
+          This will add an estimated{" "}
+          <span className="font-semibold text-foreground">{amount}/qtr</span> to
+          your invoice starting next quarterly term.
+        </Trans>
+      );
+    case "annual":
+      return (
+        <Trans>
+          This will add an estimated{" "}
+          <span className="font-semibold text-foreground">{amount}/yr</span> to
+          your invoice starting next annual term.
+        </Trans>
+      );
+    default:
+      assertNeverAndIgnore(billingFrequency);
+      return null;
+  }
+}
+
+function InvoiceRemovalStartingNextPeriod({
+  amount,
+  billingFrequency,
+}: InvoiceChangeStartingNextPeriodProps) {
+  switch (billingFrequency) {
+    case "weekly":
+      return (
+        <Trans>
+          This will remove an estimated{" "}
+          <span className="font-semibold text-foreground">{amount}/wk</span>{" "}
+          from your invoice starting next weekly term.
+        </Trans>
+      );
+    case "monthly":
+      return (
+        <Trans>
+          This will remove an estimated{" "}
+          <span className="font-semibold text-foreground">{amount}/mo</span>{" "}
+          from your invoice starting next monthly billing period.
+        </Trans>
+      );
+    case "quarterly":
+      return (
+        <Trans>
+          This will remove an estimated{" "}
+          <span className="font-semibold text-foreground">{amount}/qtr</span>{" "}
+          from your invoice starting next quarterly term.
+        </Trans>
+      );
+    case "annual":
+      return (
+        <Trans>
+          This will remove an estimated{" "}
+          <span className="font-semibold text-foreground">{amount}/yr</span>{" "}
+          from your invoice starting next annual term.
+        </Trans>
+      );
+    default:
+      assertNeverAndIgnore(billingFrequency);
+      return null;
+  }
+}
+
+interface ProratedInvoiceAdditionProps {
+  proratedPrice: string;
+  daysRemaining: number;
+  price: string;
+  billingFrequency: SeatBillingFrequency;
+}
+
+function ProratedInvoiceAddition({
+  proratedPrice,
+  daysRemaining,
+  price,
+  billingFrequency,
+}: ProratedInvoiceAdditionProps) {
+  switch (billingFrequency) {
+    case "weekly":
+      return (
+        <Trans>
+          This will add an estimated{" "}
+          <span className="font-semibold text-foreground">{proratedPrice}</span>
+          , prorated for the{" "}
+          <Plural value={daysRemaining} one="# day" other="# days" /> left in
+          your current weekly term (full price: {price}/wk).
+        </Trans>
+      );
+    case "monthly":
+      return (
+        <Trans>
+          This will add an estimated{" "}
+          <span className="font-semibold text-foreground">{proratedPrice}</span>
+          , prorated for the{" "}
+          <Plural value={daysRemaining} one="# day" other="# days" /> left in
+          your current monthly billing period (full price: {price}/mo).
+        </Trans>
+      );
+    case "quarterly":
+      return (
+        <Trans>
+          This will add an estimated{" "}
+          <span className="font-semibold text-foreground">{proratedPrice}</span>
+          , prorated for the{" "}
+          <Plural value={daysRemaining} one="# day" other="# days" /> left in
+          your current quarterly term (full price: {price}/qtr).
+        </Trans>
+      );
+    case "annual":
+      return (
+        <Trans>
+          This will add an estimated{" "}
+          <span className="font-semibold text-foreground">{proratedPrice}</span>
+          , prorated for the{" "}
+          <Plural value={daysRemaining} one="# day" other="# days" /> left in
+          your current annual term (full price: {price}/yr).
+        </Trans>
+      );
+    default:
+      assertNeverAndIgnore(billingFrequency);
+      return null;
+  }
+}
+
+interface InvoiceAdditionUpToPeriodPriceProps {
+  price: string;
+  billingFrequency: SeatBillingFrequency;
+}
+
+function InvoiceAdditionUpToPeriodPrice({
+  price,
+  billingFrequency,
+}: InvoiceAdditionUpToPeriodPriceProps) {
+  switch (billingFrequency) {
+    case "weekly":
+      return (
+        <Trans>
+          This will add up to{" "}
+          <span className="font-semibold text-foreground">{price}/wk</span>,
+          prorated for the remainder of your current weekly term.
+        </Trans>
+      );
+    case "monthly":
+      return (
+        <Trans>
+          This will add up to{" "}
+          <span className="font-semibold text-foreground">{price}/mo</span>,
+          prorated for the remainder of your current monthly billing period.
+        </Trans>
+      );
+    case "quarterly":
+      return (
+        <Trans>
+          This will add up to{" "}
+          <span className="font-semibold text-foreground">{price}/qtr</span>,
+          prorated for the remainder of your current quarterly term.
+        </Trans>
+      );
+    case "annual":
+      return (
+        <Trans>
+          This will add up to{" "}
+          <span className="font-semibold text-foreground">{price}/yr</span>,
+          prorated for the remainder of your current annual term.
+        </Trans>
+      );
+    default:
+      assertNeverAndIgnore(billingFrequency);
+      return null;
+  }
 }
 
 // Renders the "this will add/remove $X" line shown under a seat picker or a
@@ -227,8 +465,10 @@ export function getInvoiceImpactMessage({
     return null;
   }
   const { billingFrequency, priceCents, currentBillingPeriod } = targetSeatInfo;
-  const periodSuffix = BILLING_FREQUENCY_SUFFIX[billingFrequency];
-  const periodLabel = BILLING_PERIOD_LABEL[billingFrequency];
+  const price = formatCurrencyAmountCents({
+    amountCents: priceCents,
+    currency,
+  });
 
   // A deferred move onto an annual seat commits to a fresh annual term,
   // billed as a lump sum at the next credit refresh. This is never framed
@@ -240,18 +480,18 @@ export function getInvoiceImpactMessage({
   // tiny, or even net negative, while a large one-time charge is coming.
   if (isDeferred && billingFrequency === "annual") {
     const extraCents = Math.round((priceCents * 11) / 12);
+    const extra = formatCurrencyAmountCents({
+      amountCents: extraCents,
+      currency,
+    });
     return (
-      <>
+      <Trans>
         This will add an estimated{" "}
-        <span className="font-semibold text-foreground">
-          {formatCurrencyAmountCents({ amountCents: extraCents, currency })}
-        </span>{" "}
-        to your next invoice — you&apos;ll be billed{" "}
-        <span className="font-semibold text-foreground">
-          {formatCurrencyAmountCents({ amountCents: priceCents, currency })}
-        </span>{" "}
-        upfront for the year starting next annual term.
-      </>
+        <span className="font-semibold text-foreground">{extra}</span> to your
+        next invoice — you&apos;ll be billed{" "}
+        <span className="font-semibold text-foreground">{price}</span> upfront
+        for the year starting next annual term.
+      </Trans>
     );
   }
 
@@ -266,39 +506,35 @@ export function getInvoiceImpactMessage({
     // applies, unconditionally, starting the next period.
     if (hasAnnualOrigin) {
       if (priceCents === 0) {
-        return "This will not change your invoice.";
+        return <Trans>This will not change your invoice.</Trans>;
       }
       return (
-        <>
-          This will add an estimated{" "}
-          <span className="font-semibold text-foreground">
-            {formatCurrencyAmountCents({ amountCents: priceCents, currency })}
-            {periodSuffix}
-          </span>{" "}
-          to your invoice starting next {periodLabel}.
-        </>
+        <InvoiceAdditionStartingNextPeriod
+          amount={price}
+          billingFrequency={billingFrequency}
+        />
       );
     }
 
     if (deltaCents === 0) {
-      return "This will not change your invoice.";
+      return <Trans>This will not change your invoice.</Trans>;
     }
-    const verb = deltaCents > 0 ? "add" : "remove";
     const deltaPeriodCents =
       Math.abs(deltaCents) * PERIOD_PRICE_MULTIPLIER[billingFrequency];
-    return (
-      <>
-        This will {verb} an estimated{" "}
-        <span className="font-semibold text-foreground">
-          {formatCurrencyAmountCents({
-            amountCents: deltaPeriodCents,
-            currency,
-          })}
-          {periodSuffix}
-        </span>{" "}
-        {deltaCents > 0 ? "to" : "from"} your invoice starting next{" "}
-        {periodLabel}.
-      </>
+    const delta = formatCurrencyAmountCents({
+      amountCents: deltaPeriodCents,
+      currency,
+    });
+    return deltaCents > 0 ? (
+      <InvoiceAdditionStartingNextPeriod
+        amount={delta}
+        billingFrequency={billingFrequency}
+      />
+    ) : (
+      <InvoiceRemovalStartingNextPeriod
+        amount={delta}
+        billingFrequency={billingFrequency}
+      />
     );
   }
 
@@ -312,14 +548,8 @@ export function getInvoiceImpactMessage({
     moveCount - includedSeatsOpen(targetSeatInfo)
   );
   if (chargeableCount === 0) {
-    return "This will not change your invoice.";
+    return <Trans>This will not change your invoice.</Trans>;
   }
-  const fullPrice = (
-    <>
-      {formatCurrencyAmountCents({ amountCents: priceCents, currency })}
-      {periodSuffix}
-    </>
-  );
   const proration = currentBillingPeriod
     ? prorateAmountForCurrentPeriod({
         amountCents: priceCents,
@@ -327,27 +557,24 @@ export function getInvoiceImpactMessage({
       })
     : null;
   if (proration) {
+    const proratedPrice = formatCurrencyAmountCents({
+      amountCents: proration.amountCents,
+      currency,
+    });
     return (
-      <>
-        This will add an estimated{" "}
-        <span className="font-semibold text-foreground">
-          {formatCurrencyAmountCents({
-            amountCents: proration.amountCents,
-            currency,
-          })}
-        </span>
-        , prorated for the {proration.daysRemaining} day
-        {pluralize(proration.daysRemaining)} left in your current {periodLabel}{" "}
-        (full price: {fullPrice}).
-      </>
+      <ProratedInvoiceAddition
+        proratedPrice={proratedPrice}
+        daysRemaining={proration.daysRemaining}
+        price={price}
+        billingFrequency={billingFrequency}
+      />
     );
   }
   return (
-    <>
-      This will add up to{" "}
-      <span className="font-semibold text-foreground">{fullPrice}</span>,
-      prorated for the remainder of your current {periodLabel}.
-    </>
+    <InvoiceAdditionUpToPeriodPrice
+      price={price}
+      billingFrequency={billingFrequency}
+    />
   );
 }
 
@@ -366,6 +593,9 @@ interface SeatCardProps {
   isSelected: boolean;
   badge: React.ReactNode;
   onClick: () => void;
+  // When set, the card can't be selected (e.g. the seat type is at its
+  // `maxSeats` cap). Clicks are ignored and the card is visually muted.
+  disabled?: boolean;
 }
 
 export function SeatCard({
@@ -374,7 +604,9 @@ export function SeatCard({
   isSelected,
   badge,
   onClick,
+  disabled = false,
 }: SeatCardProps) {
+  const { t } = useLingui();
   const seatIcon = SEAT_TYPE_ICONS[seatType];
   // Same treatment as PlanCard (SubscriptionPlans.tsx): seat tiers without a
   // colored bar track map to the muted track, which matches the card
@@ -389,32 +621,41 @@ export function SeatCard({
       variant="primary"
       size="sm"
       selected={isSelected}
-      onClick={onClick}
-      className="w-full flex-col items-stretch gap-2"
+      onClick={disabled ? undefined : onClick}
+      className={cn(
+        "w-full flex-col items-stretch gap-2 ring-0",
+        disabled && "cursor-not-allowed opacity-60"
+      )}
     >
-      <div className="flex w-full items-center justify-between">
-        <div className="flex min-w-0 basis-1/2 items-center gap-2">
-          <div
-            className={cn(
-              "flex h-7 w-7 items-center justify-center rounded-lg",
-              iconBackgroundClass
-            )}
-          >
-            <Icon
-              visual={seatIcon}
-              size="sm"
-              className={getSeatIconColorClass(seatType)}
-            />
-          </div>
-          <span className="text-base font-semibold text-foreground">
-            {stripYearlySuffix(info.name)}
-          </span>
+      <div className="flex w-full items-center gap-2">
+        <div
+          className={cn(
+            "flex h-7 w-7 shrink-0 items-center justify-center rounded-lg",
+            iconBackgroundClass
+          )}
+        >
+          <Icon
+            visual={seatIcon}
+            size="sm"
+            className={getSeatIconColorClass(seatType)}
+          />
         </div>
-        <div className="flex min-w-0 basis-1/2 justify-end">{badge}</div>
+        <span className="min-w-0 flex-1 truncate text-base font-semibold text-foreground">
+          {stripYearlySuffix(info.name)}
+        </span>
       </div>
+      {/* On its own row rather than beside the name: the price/included-seats
+          badge is often too long to share a row with the name at this card
+          width without wrapping onto (and overlapping) the icon. */}
+      <div>{badge}</div>
       {info.awuCredits > 0 && (
         <div className="flex items-center gap-2 text-muted-foreground">
-          <span className="text-xs">{formatAwuCredits(info)}</span>
+          <Icon
+            visual={CoinsStacked01}
+            size="xs"
+            className="text-muted-foreground"
+          />
+          <span className="text-xs">{formatAwuCredits(info, t)}</span>
         </div>
       )}
     </Card>

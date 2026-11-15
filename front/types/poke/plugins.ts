@@ -2,7 +2,7 @@ import type { PokeRole } from "@app/lib/poke/roles";
 import { z } from "zod";
 import type { LightWorkspaceType } from "../user";
 
-export interface DependsOnCondition {
+interface DependsOnCondition {
   field: string;
   // The value the dependency field must hold for this field to render. For a
   // boolean field this is the toggle state; for an enum field it's the value
@@ -27,6 +27,7 @@ export type EnumValue = {
   label: string;
   value: string;
   checked?: boolean;
+  disabled?: boolean;
 };
 
 export type EnumValues = AtLeastTwoElements<EnumValue>;
@@ -113,10 +114,6 @@ export type PluginArgDefinition =
   | FileArgDefinition
   | DateArgDefinition;
 
-export type StrictPluginArgs = {
-  [key: string]: PluginArgDefinition;
-};
-
 export type PluginArgs = Record<string, PluginArgDefinition>;
 
 // Utility types for async field detection.
@@ -155,7 +152,9 @@ interface PluginResourceScope {
 
 interface PluginWorkspaceResource extends PluginResourceScope {
   resourceId: string;
-  workspace: LightWorkspaceType;
+  // Only the sId is ever read, so pages that list workspaces they do not fully hydrate (e.g. the
+  // feature flag detail page) can target a plugin without shipping ModelIds to the client.
+  workspace: Pick<LightWorkspaceType, "sId">;
 }
 
 export type PluginResourceTarget =
@@ -229,6 +228,7 @@ export const supportedResourceTypes = [
   "conversations",
   "data_source_views",
   "data_sources",
+  "files",
   "mcp_server_views",
   "skills",
   "spaces",

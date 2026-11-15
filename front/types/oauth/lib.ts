@@ -1,6 +1,5 @@
 import type { ByokModelProviderIdType } from "@app/types/assistant/models/types";
-import type { ApiKeyCredentialsType } from "@app/types/provider_credential";
-import { assertNever } from "@app/types/shared/utils/assert_never";
+import { assertNeverAndIgnore } from "@app/types/shared/utils/assert_never";
 import { validateUrl } from "@app/types/shared/utils/url_utils";
 import { z } from "zod";
 
@@ -32,8 +31,6 @@ export function isOAuthUseCase(obj: unknown): obj is OAuthUseCase {
 export const OAUTH_PROVIDERS = [
   "confluence",
   "confluence_tools",
-  "databricks",
-  "discord",
   "fathom",
   "freshservice",
   "github",
@@ -45,6 +42,7 @@ export const OAUTH_PROVIDERS = [
   "monday",
   "notion",
   "productboard",
+  "shopify",
   "slack",
   "slack_tools",
   "gong",
@@ -64,8 +62,6 @@ export const OAUTH_PROVIDERS = [
 export const OAUTH_PROVIDER_NAMES: Record<OAuthProvider, string> = {
   confluence: "Confluence",
   confluence_tools: "Confluence Tools",
-  databricks: "Databricks",
-  discord: "Discord",
   fathom: "Fathom",
   freshservice: "Freshservice",
   github: "GitHub",
@@ -77,6 +73,7 @@ export const OAUTH_PROVIDER_NAMES: Record<OAuthProvider, string> = {
   monday: "Monday",
   notion: "Notion",
   productboard: "Productboard",
+  shopify: "Shopify",
   slack: "Slack",
   slack_tools: "Slack Tools",
   gong: "Gong",
@@ -107,6 +104,7 @@ const SUPPORTED_OAUTH_CREDENTIALS = [
   "freshservice_domain",
   "freshworks_org_url",
   "zendesk_subdomain",
+  "shopify_store_domain",
   "databricks_workspace_url",
   "servicenow_instance_url",
   "snowflake_account",
@@ -115,6 +113,9 @@ const SUPPORTED_OAUTH_CREDENTIALS = [
   "ukg_ready_company_id",
   "jira_cloud_url",
   "confluence_cloud_url",
+  // Lookup key to reuse an existing workspace MCP OAuth connection's metadata /
+  // credentials (personal inherit and admin Refresh). Never shown as a form field.
+  "mcp_server_id",
 ] as const;
 
 export type SupportedOAuthCredentials =
@@ -147,6 +148,89 @@ export type OAuthCredentialInputs = Partial<
 export type OAuthCredentials = Partial<
   Record<SupportedOAuthCredentials, string>
 >;
+
+// `mcp` is the only OAuth provider whose endpoints are discovered at runtime via
+// the MCP server's `.well-known` metadata (the dynamic OAuth flow).
+export function providerUsesWellKnownOAuthDiscovery(
+  provider: OAuthProvider
+): boolean {
+  return provider === "mcp";
+}
+// Customises the generic `mcp_static` OAuth flow for servers whose OAuth
+// endpoints and MCP URL are derived from a single host URL, instead of entering each endpoint URL manually.
+export type HostDerivedOAuthConfig = {
+  hostCredential: SupportedOAuthCredentials;
+  hostLabel: string;
+  hostHelpMessage: string;
+  authorizationEndpointPath: string;
+  tokenEndpointPath: string;
+  scope: string;
+  mcpUrlPathSuffix: string;
+};
+
+export function getHostDerivedOAuthCredentialInputs(
+  hostConfig: HostDerivedOAuthConfig
+): OAuthCredentialInputs {
+  return {
+    [hostConfig.hostCredential]: {
+      label: hostConfig.hostLabel,
+      value: undefined,
+      helpMessage: hostConfig.hostHelpMessage,
+      validator: isValidUrl,
+    },
+    client_id: {
+      label: "OAuth Client ID",
+      value: undefined,
+      helpMessage: "The client ID from your OAuth app.",
+      validator: isValidClientIdOrSecret,
+    },
+    client_secret: {
+      label: "OAuth Client Secret",
+      value: undefined,
+      helpMessage: "The client secret from your OAuth app.",
+      validator: isValidClientIdOrSecret,
+    },
+  };
+}
+
+export function getHostDerivedOAuthExtraConfig({
+  hostConfig,
+  authCredentials,
+}: {
+  hostConfig: HostDerivedOAuthConfig;
+  authCredentials: OAuthCredentials | null | undefined;
+}): ExtraConfigType | null {
+  const rawHost = authCredentials?.[hostConfig.hostCredential]?.trim();
+  if (!rawHost) {
+    return null;
+  }
+  const host = rawHost.replace(/\/$/, "");
+
+  const extraConfig: ExtraConfigType = {
+    client_id: authCredentials?.client_id ?? "",
+    authorization_endpoint: host + hostConfig.authorizationEndpointPath,
+    token_endpoint: host + hostConfig.tokenEndpointPath,
+    scope: hostConfig.scope,
+  };
+  if (authCredentials?.client_secret) {
+    extraConfig.client_secret = authCredentials.client_secret;
+  }
+  return extraConfig;
+}
+
+export function getHostDerivedMcpServerUrl({
+  hostConfig,
+  authCredentials,
+}: {
+  hostConfig: HostDerivedOAuthConfig;
+  authCredentials: OAuthCredentials | null | undefined;
+}): string | undefined {
+  const rawHost = authCredentials?.[hostConfig.hostCredential]?.trim();
+  if (!rawHost) {
+    return undefined;
+  }
+  return rawHost.replace(/\/$/, "") + hostConfig.mcpUrlPathSuffix;
+}
 
 export function getOverridablePersonalAuthInputs({
   provider,
@@ -233,7 +317,7 @@ export function getProviderRequiredOAuthCredentialInputs({
             label: "Freshworks Organization URL",
             value: undefined,
             helpMessage:
-              "Your Freshworks organization URL (e.g., yourcompany.myfreshservice.com).",
+              "Your Freshworks organization URL (e.g. yourcompany.myfreshworks.com, or a custom domain such as it.example.com).",
           },
           freshservice_domain: {
             label: "Freshservice Domain URL",
@@ -258,30 +342,29 @@ export function getProviderRequiredOAuthCredentialInputs({
         return result;
       }
       return null;
-    case "databricks":
-      if (useCase === "personal_actions" || useCase === "platform_actions") {
-        const result: OAuthCredentialInputs = {
-          databricks_workspace_url: {
-            label: "Databricks Workspace URL",
+    case "shopify":
+      if (useCase === "platform_actions") {
+        return {
+          shopify_store_domain: {
+            label: "Shopify store domain",
             value: undefined,
             helpMessage:
-              "Your Databricks workspace URL (e.g., https://your-workspace.cloud.databricks.com).",
-            validator: isValidUrl,
+              "Your store's permanent myshopify.com domain (e.g., my-store.myshopify.com).",
+            validator: isValidShopifyStoreDomain,
           },
           client_id: {
-            label: "OAuth Client ID",
+            label: "OAuth client ID",
             value: undefined,
-            helpMessage: "The client ID from your Databricks OAuth app.",
+            helpMessage: "The client ID from your Shopify app.",
             validator: isValidClientIdOrSecret,
           },
           client_secret: {
-            label: "OAuth Client Secret",
+            label: "OAuth client secret",
             value: undefined,
-            helpMessage: "The client secret from your Databricks OAuth app.",
+            helpMessage: "The client secret from your Shopify app.",
             validator: isValidClientIdOrSecret,
           },
         };
-        return result;
       }
       return null;
     case "servicenow":
@@ -383,7 +466,6 @@ export function getProviderRequiredOAuthCredentialInputs({
     case "intercom":
     case "linear":
     case "mcp":
-    case "discord":
     case "fathom":
     case "productboard":
       return null;
@@ -486,7 +568,7 @@ export function getProviderRequiredOAuthCredentialInputs({
             label: "Default Snowflake Role",
             value: undefined,
             helpMessage:
-              "The default Snowflake role (e.g., ANALYST). Users can override this during their personal authentication.",
+              'The default Snowflake role (e.g., ANALYST or test@company.com). Simple names like analyst are uppercased; wrap them in double quotes (e.g., "analyst") to keep their exact case. Users can override this during their personal authentication.',
             validator: isValidSnowflakeRole,
             overridableAtPersonalAuth: true,
             personalAuthLabel: "Snowflake Role",
@@ -505,7 +587,9 @@ export function getProviderRequiredOAuthCredentialInputs({
       // platform_actions uses static credentials via the registry.
       return null;
     default:
-      assertNever(provider);
+      // Reached on the client when the server knows a provider this build does not.
+      assertNeverAndIgnore(provider);
+      return null;
   }
 }
 
@@ -515,7 +599,7 @@ export function isOAuthProvider(obj: unknown): obj is OAuthProvider {
   return OAUTH_PROVIDERS.includes(obj as OAuthProvider);
 }
 
-export function isValidScope(obj: unknown): obj is string | undefined {
+function isValidScope(obj: unknown): obj is string | undefined {
   return !obj || typeof obj === "string";
 }
 
@@ -526,6 +610,9 @@ export type OAuthConnectionType = {
   provider: OAuthProvider;
   status: "pending" | "finalized";
   related_credential_id?: string | null;
+  // The finalize URI the connection was created with, absent on connections
+  // that predate its storage.
+  redirect_uri?: string | null;
 };
 
 export function isOAuthConnectionType(
@@ -549,6 +636,22 @@ export function isValidZendeskSubdomain(s: unknown): s is string {
   );
 }
 
+const SHOPIFY_STORE_DOMAIN_REGEX =
+  /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.myshopify\.com$/;
+
+export function normalizeShopifyStoreDomain(s: unknown): string | null {
+  if (typeof s !== "string") {
+    return null;
+  }
+
+  const domain = s.trim().toLowerCase();
+  return SHOPIFY_STORE_DOMAIN_REGEX.test(domain) ? domain : null;
+}
+
+export function isValidShopifyStoreDomain(s: unknown): s is string {
+  return normalizeShopifyStoreDomain(s) !== null;
+}
+
 const ATLASSIAN_CLOUD_URL_REGEX =
   /^https:\/\/[a-z0-9][a-z0-9-]*\.atlassian\.net$/i;
 
@@ -560,15 +663,6 @@ export function normalizeAtlassianCloudUrl(raw: string): string {
   return url.replace(/\/+$/, "");
 }
 
-export function isValidAtlassianCloudUrl(
-  cloudUrl: string | undefined
-): boolean {
-  if (!cloudUrl) {
-    return false;
-  }
-  return ATLASSIAN_CLOUD_URL_REGEX.test(normalizeAtlassianCloudUrl(cloudUrl));
-}
-
 export function isValidAtlassianCloudUrlOrEmpty(
   cloudUrl: string | undefined
 ): boolean {
@@ -578,11 +672,25 @@ export function isValidAtlassianCloudUrlOrEmpty(
   return ATLASSIAN_CLOUD_URL_REGEX.test(normalizeAtlassianCloudUrl(cloudUrl));
 }
 
+/**
+ * @cc [owner:PopDaph,label:security] salesforce-instance-url-origin
+ * The value MUST be accepted only when it is a bare https origin (no userinfo, port, path,
+ * query, fragment or trailing slash) whose parsed hostname ends with `.salesforce.com`. The instance URL
+ * is used as the base of every outbound Salesforce request, so a raw string suffix check is not
+ * sufficient: `https://evil.example/x.salesforce.com` MUST be rejected.
+ */
 export function isValidSalesforceDomain(s: unknown): s is string {
+  if (typeof s !== "string" || !URL.canParse(s)) {
+    return false;
+  }
+  const url = new URL(s);
+  // Comparing with origin rejects userinfo, path, query, fragment and
+  // trailing slash. Origin keeps non-default ports, hence the port check.
   return (
-    typeof s === "string" &&
-    s.startsWith("https://") &&
-    s.endsWith(".salesforce.com")
+    url.protocol === "https:" &&
+    url.hostname.endsWith(".salesforce.com") &&
+    url.port === "" &&
+    url.origin === s
   );
 }
 
@@ -590,7 +698,7 @@ export function isValidClientIdOrSecret(s: unknown): s is string {
   return typeof s === "string" && s.trim().length > 0;
 }
 
-export function isValidOptionalClientSecret(s: unknown): s is string {
+function isValidOptionalClientSecret(s: unknown): s is string {
   // Allow empty strings for optional client secrets (e.g., PKCE flows)
   return typeof s === "string";
 }
@@ -599,18 +707,24 @@ export function isValidUrl(s: unknown): s is string {
   return typeof s === "string" && validateUrl(s).valid;
 }
 
-export function isValidTokenEndpointAuthMethod(s: unknown): s is string {
+function isValidTokenEndpointAuthMethod(s: unknown): s is string {
   return (
     typeof s === "string" &&
     (s === "client_secret_post" || s === "client_secret_basic")
   );
 }
 
-export function isValidOptionalResource(s: unknown): s is string {
+function isValidOptionalResource(s: unknown): s is string {
   // Optional (RFC 8707): most OAuth servers do not require an audience/resource.
   return typeof s === "string";
 }
 
+/**
+ * @cc [owner:fontanierh,label:security] account-is-host-labels
+ * The trimmed value MUST be rejected unless it contains only ASCII letters, digits, `.`, `_` and
+ * `-`, with no empty dot-separated label. It is interpolated into Snowflake URL hosts, so any
+ * character that can end the host (`/`, `?`, `#`, `@`, `:`, `\`, whitespace) MUST be rejected.
+ */
 export function isValidSnowflakeAccount(s: unknown): s is string {
   // Snowflake account identifiers can be in formats like:
   // - abc123 (legacy locator)
@@ -654,17 +768,34 @@ export function isValidSnowflakeAccount(s: unknown): s is string {
   return /^[a-zA-Z0-9][a-zA-Z0-9._-]*[a-zA-Z0-9]$/.test(v);
 }
 
-export function isValidSnowflakeRole(s: unknown): s is string {
-  // Snowflake role names are uppercase identifiers
-  // Allow alphanumeric and underscores
-  return (
-    typeof s === "string" &&
-    s.trim().length > 0 &&
-    /^[A-Za-z_][A-Za-z0-9_]*$/.test(s.trim())
-  );
+const SNOWFLAKE_UNQUOTED_IDENTIFIER_REGEX = /^[A-Za-z_][A-Za-z0-9_$]*$/;
+const SNOWFLAKE_MAX_IDENTIFIER_LENGTH = 255;
+
+// Strips optional surrounding double quotes and unescapes `""` to `"`.
+function parseSnowflakeQuotedRole(role: string): string | null {
+  const match = /^"(.*)"$/.exec(role);
+  return match ? match[1].replace(/""/g, '"') : null;
 }
 
-export function isValidSnowflakeWarehouse(s: unknown): s is string {
+export function isValidSnowflakeRole(s: unknown): s is string {
+  if (typeof s !== "string") {
+    return false;
+  }
+  const trimmed = s.trim();
+  const name = parseSnowflakeQuotedRole(trimmed) ?? trimmed;
+  return name.length > 0 && name.length <= SNOWFLAKE_MAX_IDENTIFIER_LENGTH;
+}
+
+export function snowflakeRoleToOAuthScope(role: string): string {
+  const trimmed = role.trim();
+  const quoted = parseSnowflakeQuotedRole(trimmed);
+  if (quoted === null && SNOWFLAKE_UNQUOTED_IDENTIFIER_REGEX.test(trimmed)) {
+    return `session:role:${trimmed.toUpperCase()}`;
+  }
+  return `session:role-encoded:${encodeURIComponent(quoted ?? trimmed)}`;
+}
+
+function isValidSnowflakeWarehouse(s: unknown): s is string {
   // Snowflake warehouse names follow same rules as roles
   // Allow alphanumeric and underscores
   return (
@@ -682,19 +813,25 @@ export function validateOAuthCredentials({
   provider,
   useCase,
   authCredentials,
+  credentialInputs,
 }: {
   provider: OAuthProvider;
   useCase: OAuthUseCase | null;
   authCredentials: OAuthCredentials | null;
+  // When provided, validate against these inputs instead of the provider's
+  // default set (e.g. host-derived static-OAuth servers show custom fields).
+  credentialInputs?: OAuthCredentialInputs | null;
 }): string | null {
   if (!useCase) {
     return null;
   }
 
-  const inputs = getProviderRequiredOAuthCredentialInputs({
-    provider,
-    useCase,
-  });
+  const inputs =
+    credentialInputs ??
+    getProviderRequiredOAuthCredentialInputs({
+      provider,
+      useCase,
+    });
 
   if (!inputs) {
     return null;
@@ -726,30 +863,18 @@ export function validateOAuthCredentials({
 
 // Credentials Providers
 
-export const PROVIDERS_WITH_WORKSPACE_CONFIGURATIONS = ["gong"] as const;
-
-export type ProvidersWithWorkspaceConfigurations =
-  (typeof PROVIDERS_WITH_WORKSPACE_CONFIGURATIONS)[number];
-
 export const CREDENTIALS_PROVIDERS = [
   "snowflake",
   "bigquery",
   "salesforce",
   "notion",
   "slack",
+  "shopify",
 ] as const;
 export type CredentialsProvider = (typeof CREDENTIALS_PROVIDERS)[number];
 
 export function isCredentialProvider(obj: unknown): obj is CredentialsProvider {
   return CREDENTIALS_PROVIDERS.includes(obj as CredentialsProvider);
-}
-
-export function isProviderWithDefaultWorkspaceConfiguration(
-  obj: unknown
-): obj is ProvidersWithWorkspaceConfigurations {
-  return PROVIDERS_WITH_WORKSPACE_CONFIGURATIONS.includes(
-    obj as ProvidersWithWorkspaceConfigurations
-  );
 }
 
 // Credentials
@@ -835,7 +960,7 @@ export const ApiKeyCredentialsSchema = z.object({
 });
 export type LinearCredentials = z.infer<typeof ApiKeyCredentialsSchema>;
 
-export const HubspotCredentialsSchema = z.object({
+const HubspotCredentialsSchema = z.object({
   accessToken: z.string(),
   portalId: z.string(),
 });
@@ -852,6 +977,19 @@ export const NotionCredentialsSchema = z.object({
 });
 export type NotionCredentials = z.infer<typeof NotionCredentialsSchema>;
 
+// The dfs tenant key of a workspace (oauth provider `dfs`).
+export const DfsTenantCredentialsSchema = z.object({
+  tenant_key: z.string(),
+});
+export type DfsTenantCredentials = z.infer<typeof DfsTenantCredentialsSchema>;
+
+export type OauthAPIPostDfsTenantCredentialsResponse = {
+  credential: {
+    credential_id: string;
+    created: number;
+  };
+};
+
 export type ConnectionCredentials =
   | SnowflakeCredentials
   | BigQueryCredentialsWithLocation
@@ -859,11 +997,6 @@ export type ConnectionCredentials =
   | HubspotCredentials
   | LinearCredentials
   | NotionCredentials;
-
-export type ModelProviderPostCredentialsBody = {
-  provider: ByokModelProviderIdType;
-  credentials: ApiKeyCredentialsType;
-};
 
 export type OauthAPIPostConnectionCredentialsResponse = {
   credential: {

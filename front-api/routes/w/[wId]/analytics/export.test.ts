@@ -8,14 +8,6 @@ import { Ok } from "@app/types/shared/result";
 import { honoApp } from "@front-api/app";
 import { describe, expect, it, vi } from "vitest";
 
-// devModeConstants reads localStorage at module load. jsdom does not always
-// have localStorage initialized when mock factories evaluate, which crashes
-// any test whose mocked lib transitively imports AuthContext. Stub it here.
-vi.mock("@app/components/dev/devModeConstants", () => ({
-  DEV_MODE_STORAGE_KEY: "uday_dev_mode",
-  DEV_MODE_ACTIVE: false,
-}));
-
 vi.mock(import("@app/lib/api/analytics/export_tables"), async (orig) => {
   const mod = await orig();
   return {
@@ -25,7 +17,11 @@ vi.mock(import("@app/lib/api/analytics/export_tables"), async (orig) => {
   };
 });
 
-async function setupTest({ role = "admin" as MembershipRoleType } = {}) {
+async function setupTest({
+  role = "admin",
+}: {
+  role?: MembershipRoleType;
+} = {}) {
   const { workspace, ...rest } = await createPrivateApiMockRequest({ role });
   return { workspace, ...rest };
 }
@@ -104,6 +100,49 @@ describe("GET /api/w/:wId/analytics/export", () => {
     const { workspace } = await setupTest();
 
     const response = await exportRequest(workspace.sId, {});
+
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({
+      error: { type: "invalid_request_error" },
+    });
+    expect(vi.mocked(exportTable)).not.toHaveBeenCalled();
+  });
+
+  it("returns 400 for a startDate naming a non-existent calendar day", async () => {
+    const { workspace } = await setupTest();
+
+    const response = await exportRequest(workspace.sId, {
+      ...VALID_QUERY,
+      startDate: "2024-02-30",
+    });
+
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({
+      error: { type: "invalid_request_error" },
+    });
+    expect(vi.mocked(exportTable)).not.toHaveBeenCalled();
+  });
+
+  it("returns 400 for a messages export over 90 days", async () => {
+    const { workspace } = await setupTest();
+
+    const response = await exportRequest(workspace.sId, {
+      table: "messages",
+      startDate: "2026-01-01",
+      endDate: "2026-04-02",
+    });
+
+    expect(response.status).toBe(400);
+    expect(vi.mocked(exportTable)).not.toHaveBeenCalled();
+  });
+
+  it("returns 400 for an unrecognized timezone", async () => {
+    const { workspace } = await setupTest();
+
+    const response = await exportRequest(workspace.sId, {
+      ...VALID_QUERY,
+      timezone: "Not/AZone",
+    });
 
     expect(response.status).toBe(400);
     expect(await response.json()).toMatchObject({

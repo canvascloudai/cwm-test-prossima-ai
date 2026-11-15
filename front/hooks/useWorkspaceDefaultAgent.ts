@@ -1,11 +1,10 @@
-import { useSendNotification } from "@app/hooks/useNotification";
+import { useSendApiErrorNotification } from "@app/hooks/useNotification";
 import { clientFetch } from "@app/lib/egress/client";
+import { getErrorFromResponse } from "@app/lib/swr/swr";
 import { useAuthContext } from "@app/lib/swr/workspaces";
-import { normalizeError } from "@app/types/shared/utils/error_utils";
-import {
-  getWorkspaceDefaultAgentId,
-  type LightWorkspaceType,
-} from "@app/types/user";
+import type { LightWorkspaceType } from "@app/types/user";
+import { getWorkspaceDefaultAgentId } from "@app/types/user";
+import { useLingui } from "@lingui/react/macro";
 import { useState } from "react";
 
 interface UseWorkspaceDefaultAgentProps {
@@ -15,8 +14,9 @@ interface UseWorkspaceDefaultAgentProps {
 export function useWorkspaceDefaultAgent({
   owner,
 }: UseWorkspaceDefaultAgentProps) {
+  const { t } = useLingui();
   const [isChanging, setIsChanging] = useState(false);
-  const sendNotification = useSendNotification();
+  const sendApiErrorNotification = useSendApiErrorNotification();
   const { mutateAuthContext } = useAuthContext({ workspaceId: owner.sId });
 
   const workspaceDefaultAgentId = getWorkspaceDefaultAgentId(owner);
@@ -37,19 +37,10 @@ export function useWorkspaceDefaultAgent({
       });
 
       if (!res.ok) {
-        let description = "Failed to update the workspace default agent.";
-        try {
-          const body = await res.json();
-          if (body?.error?.message) {
-            description = body.error.message;
-          }
-        } catch {
-          // JSON parse failure — keep fallback.
-        }
-        sendNotification({
-          type: "error",
-          title: "Failed to update the workspace default agent",
-          description,
+        const errorData = await getErrorFromResponse(res);
+        sendApiErrorNotification({
+          title: t`Failed to update the workspace default agent`,
+          error: errorData,
         });
         return false;
       }
@@ -59,10 +50,9 @@ export function useWorkspaceDefaultAgent({
         // Non-critical — the update succeeded. Context will sync on next navigation.
       });
     } catch (error) {
-      sendNotification({
-        type: "error",
-        title: "Failed to update the workspace default agent",
-        description: normalizeError(error).message,
+      sendApiErrorNotification({
+        title: t`Failed to update the workspace default agent`,
+        error,
       });
       return false;
     } finally {

@@ -3,13 +3,16 @@ import {
   useUpdatePodNotificationPreference,
 } from "@app/lib/swr/pods";
 import { useUserMetadata } from "@app/lib/swr/user";
+import type { NotificationCondition } from "@app/types/notification_preferences";
 import {
   CONVERSATION_NOTIFICATION_METADATA_KEYS,
   DEFAULT_NOTIFICATION_CONDITION,
   isNotificationCondition,
-  type NotificationCondition,
 } from "@app/types/notification_preferences";
 import type { WorkspaceType } from "@app/types/user";
+import type { MessageDescriptor } from "@lingui/core";
+import { msg } from "@lingui/core/macro";
+import { useLingui } from "@lingui/react/macro";
 import {
   Bell01,
   DropdownMenuPortal,
@@ -21,10 +24,13 @@ import {
 } from "@uday-tt/sparkle";
 import { useEffect, useState } from "react";
 
-const NOTIFICATION_CONDITION_LABELS: Record<NotificationCondition, string> = {
-  all_messages: "All activity",
-  only_mentions: "Only when mentioned",
-  never: "Don't notify me",
+const NOTIFICATION_CONDITION_LABELS: Record<
+  NotificationCondition,
+  MessageDescriptor
+> = {
+  all_messages: msg`All activity`,
+  only_mentions: msg`Only when mentioned`,
+  never: msg`Don't notify me`,
 };
 
 interface PodNotificationMenuProps {
@@ -38,6 +44,7 @@ export function PodNotificationMenu({
   owner,
   shouldWaitBeforeFetching,
 }: PodNotificationMenuProps) {
+  const { t } = useLingui();
   const {
     metadata: defaultNotificationCondition,
     isMetadataLoading: isDefaultNotificationConditionLoading,
@@ -110,7 +117,7 @@ export function PodNotificationMenu({
       <DropdownMenuSubTrigger
         disabled={isLoading || shouldWaitBeforeFetching}
         icon={Bell01}
-        label="Notifications"
+        label={t`Notifications`}
       />
       <DropdownMenuPortal>
         <DropdownMenuSubContent>
@@ -118,7 +125,7 @@ export function PodNotificationMenu({
             {displayedPreferences.map((preference) => (
               <DropdownMenuRadioItem
                 key={preference}
-                label={NOTIFICATION_CONDITION_LABELS[preference]}
+                label={t(NOTIFICATION_CONDITION_LABELS[preference])}
                 value={preference}
                 onClick={() => handleNotificationPreferenceChange(preference)}
               />

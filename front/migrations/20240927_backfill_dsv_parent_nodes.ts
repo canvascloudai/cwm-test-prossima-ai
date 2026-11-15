@@ -6,8 +6,8 @@ import { Authenticator } from "@app/lib/auth";
 import { DataSourceViewResource } from "@app/lib/resources/data_source_view_resource";
 import { DataSourceViewModel } from "@app/lib/resources/storage/models/data_source_view";
 import { WorkspaceModel } from "@app/lib/resources/storage/models/workspace";
-import { makeScript } from "@app/scripts/helpers";
 import { WorkspaceResource } from "@app/lib/resources/workspace_resource";
+import { makeScript } from "@app/scripts/helpers";
 
 makeScript({}, async ({ execute }, logger) => {
   let revertScript = "";
@@ -32,13 +32,13 @@ makeScript({}, async ({ execute }, logger) => {
       continue;
     }
     const auth = await Authenticator.internalAdminForWorkspace(workspace.sId);
-    const dsvSId = DataSourceViewResource.modelIdToSId({
+    const dataSourceViewId = DataSourceViewResource.modelIdToSId({
       id: dataSourceView.id,
       workspaceId: workspace.id,
     });
     const dataSourceViewResource = await DataSourceViewResource.fetchById(
       auth,
-      dsvSId
+      dataSourceViewId
     );
 
     if (!dataSourceViewResource) {

@@ -15,6 +15,8 @@ import type {
 import type { ModelId } from "@app/types/shared/model_id";
 import type { Result } from "@app/types/shared/result";
 import { Err, Ok } from "@app/types/shared/result";
+import { assertNeverAndIgnore } from "@app/types/shared/utils/assert_never";
+import { normalizeError } from "@app/types/shared/utils/error_utils";
 import type {
   Attributes,
   CreationAttributes,
@@ -33,11 +35,9 @@ type CleanUpWorkspaceOptions = {
 
 // Attributes are marked as read-only to reflect the stateless nature of our Resource.
 // This design will be moved up to BaseResource once we transition away from Sequelize.
-// eslint-disable-next-line @typescript-eslint/no-unsafe-declaration-merging
 export interface WebhookRequestResource
   extends ReadonlyAttributesType<WebhookRequestModel> {}
 
-// eslint-disable-next-line @typescript-eslint/no-unsafe-declaration-merging
 export class WebhookRequestResource extends BaseResource<WebhookRequestModel> {
   static model: ModelStatic<WebhookRequestModel> = WebhookRequestModel;
 
@@ -231,7 +231,7 @@ export class WebhookRequestResource extends BaseResource<WebhookRequestModel> {
     webhookRequestTtl = WEBHOOK_REQUEST_TTL,
     maxWebhookRequestsToKeep = MAX_WEBHOOK_REQUESTS_TO_KEEP,
   }: Partial<CleanUpWorkspaceOptions> = {}): Promise<WorkspaceResource[]> {
-    // biome-ignore lint/plugin/noRawSql: automatic suppress
+    // oxlint-disable-next-line uday/noRawSql -- automatic suppress
     const rows = await frontSequelize.query<{
       workspaceId: ModelId;
       total_entries: number;
@@ -359,6 +359,7 @@ export class WebhookRequestResource extends BaseResource<WebhookRequestModel> {
       failed: number;
       notMatched: number;
       rateLimited: number;
+      creditsExhausted: number;
     }>;
   }> {
     const workspace = auth.getNonNullableWorkspace();
@@ -408,6 +409,7 @@ export class WebhookRequestResource extends BaseResource<WebhookRequestModel> {
         failed: number;
         notMatched: number;
         rateLimited: number;
+        creditsExhausted: number;
       }
     >();
     for (const row of dailyRows) {
@@ -421,6 +423,7 @@ export class WebhookRequestResource extends BaseResource<WebhookRequestModel> {
           failed: 0,
           notMatched: 0,
           rateLimited: 0,
+          creditsExhausted: 0,
         });
       }
       const entry = dailyMap.get(date)!;
@@ -437,6 +440,11 @@ export class WebhookRequestResource extends BaseResource<WebhookRequestModel> {
         case "rate_limited":
           entry.rateLimited += count;
           break;
+        case "credits_exhausted":
+          entry.creditsExhausted += count;
+          break;
+        default:
+          assertNeverAndIgnore(status);
       }
     }
 
@@ -453,16 +461,30 @@ export class WebhookRequestResource extends BaseResource<WebhookRequestModel> {
     };
   }
 
-  static getGcsPath({
+  static getGcsDirectory({
     workspaceId,
-    webhookSourceId,
-    webRequestId,
+    webhookSourceModelId,
   }: {
     workspaceId: string;
-    webhookSourceId: ModelId;
-    webRequestId: ModelId;
+    webhookSourceModelId: ModelId;
   }): string {
-    return `${workspaceId}/webhook_source_${webhookSourceId}/webhook_request_${webRequestId}.json`;
+    return `${workspaceId}/webhook_source_${webhookSourceModelId}`;
+  }
+
+  static getGcsPath({
+    workspaceId,
+    webhookSourceModelId,
+    webhookRequestModelId,
+  }: {
+    workspaceId: string;
+    webhookSourceModelId: ModelId;
+    webhookRequestModelId: ModelId;
+  }): string {
+    const directory = WebhookRequestResource.getGcsDirectory({
+      workspaceId,
+      webhookSourceModelId,
+    });
+    return `${directory}/webhook_request_${webhookRequestModelId}.json`;
   }
 
   private static async deleteMany(
@@ -514,7 +536,7 @@ export class WebhookRequestResource extends BaseResource<WebhookRequestModel> {
 
       return new Ok(affectedCount);
     } catch (error) {
-      return new Err(error as Error);
+      return new Err(normalizeError(error));
     }
   }
 

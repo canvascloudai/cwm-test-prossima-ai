@@ -1,15 +1,17 @@
+import { getGovernancePermissionMetadata } from "@app/components/pages/workspace/governance/capabilityMetadata";
 import { GovernanceSettingRowLayout } from "@app/components/pages/workspace/governance/GovernanceSettingRowLayout";
 import { GroupSelector } from "@app/components/pages/workspace/governance/GroupSelector";
-import {
-  type GovernancePermission,
-  type GovernancePermissionConfiguration,
-  type GrantType,
-  type GroupPermissionResourceType,
-  isValidPermissionConfigurationScope,
-  type PermissionConfigurationScope,
+import type {
+  GovernancePermission,
+  GovernancePermissionConfiguration,
+  PermissionConfigurationScope,
 } from "@app/types/group_permissions";
+import { isValidPermissionConfigurationScope } from "@app/types/group_permissions";
 import type { GroupType } from "@app/types/groups";
 import { removeNulls } from "@app/types/shared/utils/general";
+import type { MessageDescriptor } from "@lingui/core";
+import { msg } from "@lingui/core/macro";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   ButtonsSwitch,
   ButtonsSwitchList,
@@ -17,80 +19,14 @@ import {
 } from "@uday-tt/sparkle";
 import { useRef, useState } from "react";
 
-type GovernanceSettingMetadata = {
-  label: string;
-  description: string;
-  isGroupsOnly?: boolean;
-};
-
-const GOVERNANCE_SETTING_METADATA: Partial<
-  Record<
-    `${GrantType}:${GroupPermissionResourceType}`,
-    GovernanceSettingMetadata
-  >
-> = {
-  "create:agent": {
-    label: "Create agents",
-    description: "Control who can build agents in the Agent Builder.",
-  },
-  "publish:agent": {
-    label: "Publish agents",
-    description: "Control who can publish agents to the whole workspace.",
-  },
-  "create:skill": {
-    label: "Create skills",
-    description: "Control who can build custom skills.",
-  },
-  "publish:skill": {
-    label: "Publish skills",
-    description: "Control who can publish skills to the whole workspace.",
-  },
-  "invite:frame": {
-    label: "Invite people by email",
-    description:
-      "Control who can share frames by email with people outside your organization.",
-  },
-  "publish:frame": {
-    label: "Share by public link",
-    description: "Control who can create public links to frames.",
-  },
-  "admin:billing": {
-    label: "Billing access",
-    description:
-      "Control who can manage billing settings, invoices, and payment methods.",
-    isGroupsOnly: true,
-  },
-  "admin:security": {
-    label: "Security access",
-    description:
-      "Control who can manage user access, identities, and provisioning.",
-    isGroupsOnly: true,
-  },
-};
-
 const PERMISSION_SCOPE_OPTIONS: {
   value: PermissionConfigurationScope;
-  label: string;
+  label: MessageDescriptor;
 }[] = [
-  { value: "everyone", label: "Everyone" },
-  { value: "groups", label: "Groups" },
-  { value: "admins_only", label: "Admins only" },
+  { value: "everyone", label: msg`Everyone` },
+  { value: "groups", label: msg`Groups` },
+  { value: "admins_only", label: msg`Admins only` },
 ];
-
-function getGovernancePermissionMetadata(
-  permissions: GovernancePermission
-): GovernanceSettingMetadata | null {
-  const metadata =
-    GOVERNANCE_SETTING_METADATA[
-      `${permissions.grantType}:${permissions.resourceType}`
-    ];
-
-  if (!metadata) {
-    return null;
-  }
-
-  return metadata;
-}
 
 function getGroupSelection(
   configuration: GovernancePermissionConfiguration,
@@ -130,6 +66,7 @@ export const GovernanceSettingRow = ({
   groups,
   onChange,
 }: GovernanceSettingRowProps) => {
+  const { t } = useLingui();
   const [configuration, setConfiguration] =
     useState<GovernancePermissionConfiguration>(
       governancePermission.configuration
@@ -195,12 +132,14 @@ export const GovernanceSettingRow = ({
     return (
       <div className="w-full p-4">
         <ContentMessage
-          title="Invalid configuration"
+          title={t`Invalid configuration`}
           variant="warning"
           size="lg"
         >
-          This setting references groups that have not been found. Please reload
-          the page.
+          <Trans>
+            This setting references groups that have not been found. Please
+            reload the page.
+          </Trans>
         </ContentMessage>
       </div>
     );
@@ -208,8 +147,8 @@ export const GovernanceSettingRow = ({
 
   return (
     <GovernanceSettingRowLayout
-      label={metadata.label}
-      description={metadata.description}
+      label={t(metadata.label)}
+      description={t(metadata.description)}
       action={
         !metadata.isGroupsOnly ? (
           <ButtonsSwitchList
@@ -220,7 +159,7 @@ export const GovernanceSettingRow = ({
             }
           >
             {PERMISSION_SCOPE_OPTIONS.map(({ value, label }) => (
-              <ButtonsSwitch key={value} value={value} label={label} />
+              <ButtonsSwitch key={value} value={value} label={t(label)} />
             ))}
           </ButtonsSwitchList>
         ) : undefined

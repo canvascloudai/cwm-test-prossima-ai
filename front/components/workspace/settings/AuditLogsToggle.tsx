@@ -1,51 +1,17 @@
-import { GovernanceSettingRowLayout } from "@app/components/pages/workspace/governance/GovernanceSettingRowLayout";
-import { GovernanceSettingSection } from "@app/components/pages/workspace/governance/GovernanceSettingSection";
+import { AdminSectionAnchor } from "@app/components/layouts/AdminSectionAnchor";
 import { useAuditLogsToggle } from "@app/hooks/useAuditLogsToggle";
+import { ADMIN_SECTION_IDS } from "@app/lib/admin/adminSectionIds";
 import { useAuth, useFeatureFlags } from "@app/lib/auth/AuthContext";
 import type { WorkspaceType } from "@app/types/user";
-import {
-  ContextItem,
-  File04,
-  LayerSingle,
-  SliderToggle,
-} from "@uday-tt/sparkle";
+import { useLingui } from "@lingui/react/macro";
+import { SettingsList, SliderToggle } from "@uday-tt/sparkle";
 
 interface AuditLogsToggleProps {
   owner: WorkspaceType;
 }
 
-export function AuditLogsToggle({ owner }: AuditLogsToggleProps) {
-  const { subscription } = useAuth();
-  const { isEnabled, isChanging, doToggleAuditLogs } = useAuditLogsToggle({
-    owner,
-  });
-  const { hasFeature } = useFeatureFlags();
-
-  const hasAuditLogsAccess =
-    subscription.plan.isAuditLogsAllowed || hasFeature("audit_logs");
-
-  if (!hasAuditLogsAccess) {
-    return null;
-  }
-
-  return (
-    <ContextItem
-      title="Audit Logs"
-      subElement="Emit audit events to WorkOS and expose the audit logs section in workspace access. Turning this off stops emission and hides the section."
-      visual={<File04 className="h-6 w-6" />}
-      hasSeparatorIfLast={true}
-      action={
-        <SliderToggle
-          selected={isEnabled}
-          disabled={isChanging}
-          onClick={doToggleAuditLogs}
-        />
-      }
-    />
-  );
-}
-
 export function AuditLogsGovernanceSection({ owner }: AuditLogsToggleProps) {
+  const { t } = useLingui();
   const { subscription } = useAuth();
   const { isEnabled, isChanging, doToggleAuditLogs } = useAuditLogsToggle({
     owner,
@@ -60,18 +26,20 @@ export function AuditLogsGovernanceSection({ owner }: AuditLogsToggleProps) {
   }
 
   return (
-    <GovernanceSettingSection label="Audit" icon={LayerSingle}>
-      <GovernanceSettingRowLayout
-        label="Audit logs"
-        description="Control whether audit events are emitted to WorkOS and the audit logs section is shown in IT & Security."
-        action={
-          <SliderToggle
-            selected={isEnabled}
-            disabled={isChanging}
-            onClick={doToggleAuditLogs}
-          />
-        }
-      />
-    </GovernanceSettingSection>
+    <AdminSectionAnchor sectionId={ADMIN_SECTION_IDS.governance.audit}>
+      <SettingsList>
+        <SettingsList.Row
+          title={t`Audit logs`}
+          description={t`Whether audit events are emitted to WorkOS and the audit logs section is shown in Security`}
+          action={
+            <SliderToggle
+              selected={isEnabled}
+              disabled={isChanging}
+              onClick={doToggleAuditLogs}
+            />
+          }
+        />
+      </SettingsList>
+    </AdminSectionAnchor>
   );
 }

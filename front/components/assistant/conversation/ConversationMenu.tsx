@@ -6,6 +6,7 @@ import { ConfirmContext } from "@app/components/Confirm";
 import {
   useBranchConversation,
   useConversation,
+  useConversationMarkAsUnread,
   useConversationParticipants,
   useConversationParticipationOptions,
   useConversationUrlAccessMode,
@@ -32,13 +33,16 @@ import {
   getPodRoute,
   setQueryParam,
 } from "@app/lib/utils/router";
+import { arePrivateConversationUrlsDefault } from "@app/lib/workspace_policies";
+import type { ConversationListItemType } from "@app/types/assistant/conversation";
 import {
-  type ConversationListItemType,
   getConversationDisplayTitle,
   getConversationUrlAccessMode,
   isPodConversation,
 } from "@app/types/assistant/conversation";
+import type { SpaceType } from "@app/types/space";
 import type { WorkspaceType } from "@app/types/user";
+import { useLingui } from "@lingui/react/macro";
 import {
   ArrowRight,
   Avatar,
@@ -47,6 +51,7 @@ import {
   DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuPortal,
+  DropdownMenuSearchbar,
   DropdownMenuSeparator,
   DropdownMenuSub,
   DropdownMenuSubContent,
@@ -68,7 +73,7 @@ import {
 } from "@uday-tt/sparkle";
 import type React from "react";
 import type { ReactElement } from "react";
-import { useCallback, useContext, useEffect, useState } from "react";
+import { useCallback, useContext, useRef, useState } from "react";
 
 /**
  * Hook for handling right-click context menu with timing protection
@@ -80,25 +85,19 @@ import { useCallback, useContext, useEffect, useState } from "react";
  * while the menu is open still trigger our handlers. Due to React's async state updates,
  * when the menu closes, our right-click handler sees isMenuOpen as false and reopens the menu.
  */
+type MenuPhase = "closed" | "open" | "closing";
+
 export function useConversationMenu() {
-  const [isMenuOpen, setIsMenuOpen] = useState(false);
+  const [menuPhase, setMenuPhase] = useState<MenuPhase>("closed");
   const [menuTriggerPosition, setMenuTriggerPosition] = useState<
     { x: number; y: number } | undefined
   >();
+  const ignoreNextContextMenuRef = useRef(false);
 
-  // Tracks if the menu was just closed to prevent immediate reopening
-  // This flag creates a brief "cooldown" period after menu closure
-  const [wasMenuJustClosed, setWasMenuJustClosed] = useState(false);
-
-  const handleMenuOpenChange = useCallback((open: boolean) => {
-    setIsMenuOpen(open);
-    if (!open) {
-      // When menu closes, set the "just closed" flag for 100ms
-      // This prevents right-click handlers from immediately reopening the menu
-      setWasMenuJustClosed(true);
-      setTimeout(() => {
-        setWasMenuJustClosed(false);
-      }, 100);
+  const handleMenuPhaseChange = useCallback((phase: MenuPhase) => {
+    setMenuPhase(phase);
+    if (phase === "closed") {
+      setMenuTriggerPosition(undefined);
     }
   }, []);
 
@@ -107,34 +106,43 @@ export function useConversationMenu() {
       e.preventDefault();
       e.stopPropagation();
 
-      // Ignore right-clicks if menu is currently open OR was just closed
-      // This prevents the close -> immediate reopen behavior
-      if (isMenuOpen || wasMenuJustClosed) {
+      const shouldIgnore = ignoreNextContextMenuRef.current;
+      ignoreNextContextMenuRef.current = false;
+
+      // Prevent the menu from reopening while its closing animation is running.
+      if (shouldIgnore || menuPhase !== "closed") {
         return;
       }
 
       // Open menu at cursor position
       setMenuTriggerPosition({ x: e.clientX, y: e.clientY });
-      setIsMenuOpen(true);
+      setMenuPhase("open");
     },
-    [isMenuOpen, wasMenuJustClosed]
+    [menuPhase]
   );
 
-  // Clear the trigger position when menu closes to allow animations to complete
-  // The 150ms delay ensures smooth closing animation before position reset
-  useEffect(() => {
-    if (!isMenuOpen) {
-      setTimeout(() => {
-        setMenuTriggerPosition(undefined);
-      }, 150);
-    }
-  }, [isMenuOpen]);
+  const handleRightPointerDown = useCallback(
+    (e: React.PointerEvent<HTMLElement>) => {
+      const isContextMenuGesture =
+        e.button === 2 || (e.button === 0 && e.ctrlKey);
+      const target = e.target;
+
+      ignoreNextContextMenuRef.current =
+        isContextMenuGesture &&
+        target instanceof Node &&
+        e.currentTarget.contains(target) &&
+        menuPhase !== "closed";
+    },
+    [menuPhase]
+  );
 
   return {
-    isMenuOpen,
+    isMenuOpen: menuPhase === "open",
+    isMenuOpenOrClosing: menuPhase !== "closed",
     menuTriggerPosition,
     handleRightClick,
-    handleMenuOpenChange,
+    handleRightPointerDown,
+    handleMenuPhaseChange,
   };
 }
 
@@ -147,7 +155,8 @@ interface ConversationMenuProps {
     | (({ isPendingAction }: { isPendingAction: boolean }) => ReactElement);
   isConversationDisplayed: boolean;
   isOpen: boolean;
-  onOpenChange: (open: boolean) => void;
+  isOpenOrClosing: boolean;
+  onPhaseChange: (phase: MenuPhase) => void;
   triggerPosition?: { x: number; y: number };
   displayOpenInBrowser?: boolean;
   openDetailsInNewTab?: boolean;
@@ -160,11 +169,13 @@ export function ConversationMenu({
   trigger,
   isConversationDisplayed,
   isOpen,
-  onOpenChange,
+  isOpenOrClosing,
+  onPhaseChange,
   triggerPosition,
   displayOpenInBrowser,
   openDetailsInNewTab,
 }: ConversationMenuProps) {
+  const { t } = useLingui();
   const { user, providersHealth } = useAuth();
   const confirm = useContext(ConfirmContext);
 
@@ -218,7 +229,9 @@ export function ConversationMenu({
   };
 
   const shouldWaitBeforeFetching =
-    activeConversationId === null || user?.sId === undefined || !isOpen;
+    activeConversationId === null ||
+    user?.sId === undefined ||
+    !isOpenOrClosing;
   const { mutateConversation } = useConversation({
     conversationId: isConversationDisplayed ? activeConversationId : null,
     workspaceId: owner.sId,
@@ -243,9 +256,13 @@ export function ConversationMenu({
     options: { disabled: shouldWaitBeforeFetching },
   });
 
+  const [podSearchText, setPodSearchText] = useState<string>("");
   const filteredPods = summary
     .map(({ space }) => space)
-    .filter((space) => space.sId !== conversation?.spaceId);
+    .filter((space) => space.sId !== conversation?.spaceId)
+    .filter((space) =>
+      space.name.toLowerCase().includes(podSearchText.toLowerCase().trim())
+    );
 
   const conversationSpaceId =
     conversation && isPodConversation(conversation)
@@ -264,6 +281,16 @@ export function ConversationMenu({
   const moveConversationOutOfPod = useMoveConversationOutOfPod(
     owner,
     activeConversationId
+  );
+
+  const moveToPod = useCallback(
+    async (pod: SpaceType) => {
+      if (!conversation) {
+        return;
+      }
+      await moveConversationToPod(conversation, pod);
+    },
+    [conversation, moveConversationToPod]
   );
 
   const joinConversation = useJoinConversation({
@@ -297,6 +324,8 @@ export function ConversationMenu({
     config.getAppUrl()
   );
 
+  const markAsUnread = useConversationMarkAsUnread(owner);
+
   const doDelete = useDeleteConversation(owner);
   const leaveOrDelete = useCallback(
     async (forceDelete: boolean = false) => {
@@ -314,8 +343,8 @@ export function ConversationMenu({
 
   const copyConversationLink = useCallback(async () => {
     await navigator.clipboard.writeText(conversationLink ?? "");
-    sendNotification({ type: "success", title: "Link copied !" });
-  }, [conversationLink, sendNotification]);
+    sendNotification({ type: "success", title: t`Link copied!` });
+  }, [conversationLink, sendNotification, t]);
 
   const openConversationInBrowser = () => {
     window.open(conversationLink, "_blank");
@@ -336,7 +365,7 @@ export function ConversationMenu({
   const canLeave = conversationParticipationOptions.includes("leave");
   const canDelete = conversationParticipationOptions.includes("delete");
   const isPrivateConversationUrlsByDefaultEnabled =
-    owner.metadata?.privateConversationUrlsByDefault === true;
+    arePrivateConversationUrlsDefault(owner);
   const isPodConversationWithOwnUrl =
     conversation !== undefined && isPodConversation(conversation);
   const conversationUrlAccessMode = getConversationUrlAccessMode(
@@ -394,7 +423,11 @@ export function ConversationMenu({
         }}
         owner={owner}
       />
-      <DropdownMenu modal={false} open={isOpen} onOpenChange={onOpenChange}>
+      <DropdownMenu
+        modal={false}
+        open={isOpen}
+        onOpenChange={(open) => onPhaseChange(open ? "open" : "closing")}
+      >
         {triggerPosition ? (
           <>
             {menuTrigger}
@@ -414,34 +447,59 @@ export function ConversationMenu({
         ) : (
           <DropdownMenuTrigger asChild>{menuTrigger}</DropdownMenuTrigger>
         )}
-        <DropdownMenuContent onFocusOutside={(e) => e.preventDefault()}>
+        <DropdownMenuContent
+          onCloseAutoFocus={() => onPhaseChange("closed")}
+          onFocusOutside={(e) => e.preventDefault()}
+        >
           <DropdownMenuItem
-            label="Rename conversation"
+            label={t`Rename conversation`}
             onClick={() => setShowRenameDialog(true)}
             icon={Edit04}
           />
           <DropdownMenuItem
-            label="Branch conversation"
+            label={t`Branch conversation`}
             onClick={() => {
               void branchConversation();
             }}
             icon={GitBranch01}
             disabled={isBranching}
           />
+          {conversation && !isConversationDisplayed && !conversation.unread && (
+            <DropdownMenuItem
+              label={t`Mark as unread`}
+              onClick={() => void markAsUnread(conversation)}
+              icon={EyeOff}
+            />
+          )}
           <DropdownMenuSeparator />
-          <DropdownMenuSub>
+          <DropdownMenuSub
+            onOpenChange={(open) => {
+              if (!open) {
+                setPodSearchText("");
+              }
+            }}
+          >
             <DropdownMenuSubTrigger
               icon={ArrowRight}
-              label={canMoveOutOfPod ? "Move to..." : "Move to Pod"}
+              label={canMoveOutOfPod ? t`Move to...` : t`Move to Pod`}
             />
             <DropdownMenuPortal>
               <DropdownMenuSubContent
                 collisionPadding={16}
                 className="max-w-60"
+                dropdownHeaders={
+                  <DropdownMenuSearchbar
+                    name="pod-search"
+                    placeholder={t`Search Pods`}
+                    value={podSearchText}
+                    onChange={setPodSearchText}
+                    autoFocus
+                  />
+                }
               >
                 <DropdownMenuItem
                   icon={Plus}
-                  label="New Pod"
+                  label={t`New Pod`}
                   onClick={() => setIsCreatePodModalOpen(true)}
                 />
                 {canMoveOutOfPod && (
@@ -449,31 +507,30 @@ export function ConversationMenu({
                     <DropdownMenuSeparator />
                     <DropdownMenuItem
                       icon={MessageCircle01}
-                      label="Personal conversations"
+                      label={t`Personal conversations`}
                       onClick={async () =>
                         moveConversationOutOfPod(conversation)
                       }
                     />
                   </>
                 )}
-                {filteredPods.length > 0 && (
-                  <>
-                    <DropdownMenuSeparator />
-                    {canMoveOutOfPod && <DropdownMenuLabel label="Pods" />}
-                    {filteredPods.map((pod) => (
-                      <DropdownMenuItem
-                        key={pod.sId}
-                        icon={getSpaceIcon(pod)}
-                        label={pod.name}
-                        truncateText
-                        onClick={async () =>
-                          conversation
-                            ? moveConversationToPod(conversation, pod)
-                            : Promise.resolve(false)
-                        }
-                      />
-                    ))}
-                  </>
+                <DropdownMenuSeparator />
+                {canMoveOutOfPod && <DropdownMenuLabel label={t`Pods`} />}
+                {filteredPods.length > 0 ? (
+                  filteredPods.map((pod) => (
+                    <DropdownMenuItem
+                      key={pod.sId}
+                      icon={getSpaceIcon(pod)}
+                      label={pod.name}
+                      truncateText
+                      tooltip={pod.name}
+                      onClick={async () => moveToPod(pod)}
+                    />
+                  ))
+                ) : (
+                  <div className="px-3 py-4 text-center text-xs italic text-muted-foreground">
+                    {!!podSearchText ? t`No matches` : t`No Pods`}
+                  </div>
                 )}
               </DropdownMenuSubContent>
             </DropdownMenuPortal>
@@ -481,7 +538,7 @@ export function ConversationMenu({
           <DropdownMenuSub>
             <DropdownMenuSubTrigger
               icon={UserSquare}
-              label="Participants"
+              label={t`Participants`}
               disabled={
                 !conversationParticipants?.users.length &&
                 !conversationParticipants?.agents.length &&
@@ -493,7 +550,7 @@ export function ConversationMenu({
                 {canJoin && (
                   <>
                     <DropdownMenuItem
-                      label="Join"
+                      label={t({ message: "Join", context: "verb, menu item" })}
                       onClick={joinConversation}
                       icon={PlusCircle}
                     />
@@ -527,7 +584,7 @@ export function ConversationMenu({
                         isRounded
                       />
                     }
-                    // biome-ignore lint/plugin/noCssImportant: legacy [GEN12] — needs cleanup
+                    // oxlint-disable-next-line uday/noCssImportant -- legacy [no-css-important]
                     className="text-foreground!"
                   />
                 ))}
@@ -536,14 +593,14 @@ export function ConversationMenu({
           </DropdownMenuSub>
           {displayOpenInBrowser && conversationLink && (
             <DropdownMenuItem
-              label="Open in a browser tab"
+              label={t`Open in a browser tab`}
               onClick={openConversationInBrowser}
               icon={LinkExternal01}
             />
           )}
           {conversationLink && (
             <DropdownMenuItem
-              label="Copy link"
+              label={t`Copy link`}
               onClick={copyConversationLink}
               icon={Link01}
             />
@@ -552,8 +609,8 @@ export function ConversationMenu({
             <DropdownMenuItem
               label={
                 canRestrictUrlAccess
-                  ? "Restrict URL access"
-                  : "Make URL accessible"
+                  ? t`Restrict URL access`
+                  : t`Make URL accessible`
               }
               onClick={() => {
                 void updateConversationUrlAccessMode(
@@ -568,15 +625,14 @@ export function ConversationMenu({
           )}
           {canTurnIntoAgent && (
             <DropdownMenuItem
-              label="Convert to agent"
+              label={t`Convert to agent`}
               icon={Sidekick}
               disabled={!hasHealthyProviders(providersHealth)}
               onClick={async () => {
                 const confirmed = await confirm({
-                  title: "Shrink-wrap",
-                  message:
-                    "This will open the agent builder and launch Sidekick on this conversation so you can turn it into an agent.",
-                  validateLabel: "Continue",
+                  title: t`Shrink-wrap`,
+                  message: t`This will open the agent builder and launch Sidekick on this conversation so you can turn it into an agent.`,
+                  validateLabel: t`Continue`,
                 });
                 if (confirmed && conversation) {
                   const route = getAgentBuilderRoute(
@@ -591,14 +647,14 @@ export function ConversationMenu({
           )}
           {canLeave && (
             <DropdownMenuItem
-              label="Leave"
+              label={t({ message: "Leave", context: "verb, menu item" })}
               onClick={() => setShowLeaveDialog(true)}
               icon={XClose}
             />
           )}
           {canDelete && (
             <DropdownMenuItem
-              label="Delete"
+              label={t`Delete`}
               onClick={() => setShowDeleteDialog(true)}
               icon={Trash01}
               variant="warning"

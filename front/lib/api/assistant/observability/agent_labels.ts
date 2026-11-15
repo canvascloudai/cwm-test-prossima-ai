@@ -1,26 +1,34 @@
-import {
-  getAgentConfigurations,
-  getAgentLabelsByIds,
-} from "@app/lib/api/assistant/configuration/agent";
 import { getAgentModelDisplayName } from "@app/lib/api/assistant/observability/credit_labels";
 import type { Authenticator } from "@app/lib/auth";
+import { AgentResource } from "@app/lib/resources/agent_resource";
+import { UserResource } from "@app/lib/resources/user_resource";
+import type { AgentConfigurationScope } from "@app/types/assistant/agent";
+import { removeNulls } from "@app/types/shared/utils/general";
 
 export type AnalyticsAgentLabel = {
   name: string;
   pictureUrl: string | null;
+  modelId: string;
   modelDisplayName: string;
   description: string;
+  scope: AgentConfigurationScope;
 };
 
 const PRIVATE_AGENT_DESCRIPTION = "Private agent: description unavailable";
 
-export const UNKNOWN_AGENT_LABEL: AnalyticsAgentLabel = {
-  name: "Unknown agent",
-  pictureUrl: null,
-  modelDisplayName: getAgentModelDisplayName(undefined),
-  description: "",
-};
+function privateAgentDescription(authorEmail: string | null | undefined) {
+  return authorEmail
+    ? `Private agent owned by ${authorEmail}`
+    : PRIVATE_AGENT_DESCRIPTION;
+}
 
+// Agent ids that no longer resolve to a configuration are absent from the
+// returned map; callers drop them instead of surfacing a placeholder row.
+/**
+ * @cc [owner:sfriquet,label:security] analytics-labels-through-agent-resource
+ * Agents MUST be resolved through `AgentResource`. Without `read`, the description MUST be a
+ * placeholder, naming the author only if the caller holds `list`.
+ */
 export async function resolveAnalyticsAgentLabels(
   auth: Authenticator,
   agentIds: string[]
@@ -29,52 +37,37 @@ export async function resolveAnalyticsAgentLabels(
     return new Map();
   }
 
-  const agents = await getAgentConfigurations(auth, {
-    agentIds,
-    variant: "extra_light",
-  });
-  const agentsById = new Map(agents.map((agent) => [agent.sId, agent]));
+  const agents = await AgentResource.fetchByIds(auth, agentIds);
 
-  const missingAgentIds = agentIds.filter((id) => !agentsById.has(id));
-  const fallbackLabels =
-    missingAgentIds.length > 0
-      ? await getAgentLabelsByIds(auth, missingAgentIds)
+  const authorModelIds = removeNulls(
+    agents
+      .filter((agent) => !auth.can("read", agent) && auth.can("list", agent))
+      .map((agent) => agent.versionAuthorId)
+  );
+  const authors =
+    authorModelIds.length > 0
+      ? await UserResource.fetchByModelIds(authorModelIds)
       : [];
-  const fallbackById = new Map(
-    fallbackLabels.map((label) => [label.sId, label])
+  const authorEmailByModelId = new Map(
+    authors.map((author) => [author.id, author.email])
   );
 
-  return new Map(
-    agentIds.map((agentId) => {
-      const agent = agentsById.get(agentId);
-      if (agent) {
-        return [
-          agentId,
-          {
-            name: agent.name,
-            pictureUrl: agent.pictureUrl,
-            modelDisplayName: getAgentModelDisplayName(agent.model),
-            description: agent.canRead
-              ? agent.description
-              : PRIVATE_AGENT_DESCRIPTION,
-          },
-        ];
-      }
+  const labels = new Map<string, AnalyticsAgentLabel>();
+  for (const agent of agents) {
+    const authorEmail = agent.versionAuthorId
+      ? authorEmailByModelId.get(agent.versionAuthorId)
+      : null;
+    labels.set(agent.sId, {
+      name: agent.name,
+      pictureUrl: agent.pictureUrl,
+      modelId: agent.modelConfiguration.modelId,
+      modelDisplayName: getAgentModelDisplayName(agent.modelConfiguration),
+      description: auth.can("read", agent)
+        ? agent.description
+        : privateAgentDescription(authorEmail),
+      scope: agent.scope,
+    });
+  }
 
-      const fallback = fallbackById.get(agentId);
-      if (fallback) {
-        return [
-          agentId,
-          {
-            name: fallback.name,
-            pictureUrl: fallback.pictureUrl,
-            modelDisplayName: getAgentModelDisplayName(fallback.model),
-            description: PRIVATE_AGENT_DESCRIPTION,
-          },
-        ];
-      }
-
-      return [agentId, UNKNOWN_AGENT_LABEL];
-    })
-  );
+  return labels;
 }

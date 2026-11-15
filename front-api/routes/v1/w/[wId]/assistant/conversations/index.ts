@@ -11,6 +11,11 @@ import { getConversation } from "@app/lib/api/assistant/conversation/fetch";
 import { isUserMessageContextOverflowing } from "@app/lib/api/assistant/conversation/helper";
 import { postUserMessageAndWaitForCompletion } from "@app/lib/api/assistant/streaming/blocking";
 import {
+  isApiKeyBlocked,
+  isPoolDepleted,
+  isProgrammaticApiBlocked,
+} from "@app/lib/api/credits/access_control";
+import {
   checkProgrammaticUsageLimits,
   isProgrammaticUsage,
 } from "@app/lib/api/programmatic_usage/tracking";
@@ -19,11 +24,6 @@ import {
   addBackwardCompatibleConversationWithoutContentFields,
   normalizeConversationVisibility,
 } from "@app/lib/api/v1/backward_compatibility";
-import { isApiKeyCapped } from "@app/lib/metronome/api_key_block";
-import {
-  isApiBlocked,
-  isProgrammaticApiBlocked,
-} from "@app/lib/metronome/user_block";
 import { ConversationResource } from "@app/lib/resources/conversation_resource";
 import { MCPServerViewResource } from "@app/lib/resources/mcp_server_view_resource";
 import { SpaceResource } from "@app/lib/resources/space_resource";
@@ -42,13 +42,17 @@ import type {
 } from "@app/types/assistant/conversation";
 import type { ContentFragmentType } from "@app/types/content_fragment";
 import {
+  isFrameV2ContentType,
   isInteractiveContentType,
   isSandboxFunctionContentType,
 } from "@app/types/files";
 import { isCreditPricedPlan } from "@app/types/plan";
 import { isEmptyString } from "@app/types/shared/utils/general";
 import { apiErrorForConversation } from "@front-api/lib/api/assistant/conversation/helper";
-import { validatePublicModelSelection } from "@front-api/lib/api/assistant/conversation/model_selection";
+import {
+  apiErrorForModelSelection,
+  validatePublicModelSelection,
+} from "@front-api/lib/api/assistant/conversation/model_selection";
 import { publicApiApp } from "@front-api/middlewares/ctx";
 import type { HandlerResult } from "@front-api/middlewares/utils";
 import { apiError } from "@front-api/middlewares/utils";
@@ -108,6 +112,11 @@ const app = publicApiApp();
  *                 type: boolean
  *                 description: Whether to wait for the agent to generate the initial message. If true the query will wait for the agent's answer. If false (default), the API will return a conversation ID directly and you will need to use streaming events to get the messages.
  *                 example: true
+ *               depth:
+ *                 type: integer
+ *                 minimum: 0
+ *                 description: The depth of the conversation in a chain of sub-agent conversations (optional, defaults to 0)
+ *                 example: 0
  *               spaceId:
  *                 type: string
  *                 description: The sId of the space (project) in which to create the conversation (optional). If not provided, the conversation is created outside projects
@@ -155,10 +164,7 @@ app.post(
         const workspace = auth.getNonNullableWorkspace();
         const plan = auth.subscription()?.plan;
         if (plan && isCreditPricedPlan(plan)) {
-          if (
-            workspace.metronomeCustomerId &&
-            (await isApiBlocked(workspace.sId))
-          ) {
+          if (workspace.metronomeCustomerId && (await isPoolDepleted(auth))) {
             return apiError(ctx, {
               status_code: 429,
               api_error: {
@@ -168,9 +174,14 @@ app.post(
               },
             });
           }
+          // Mirrors the authoritative gate in postUserMessage, checked here to
+          // avoid creating an empty conversation when the initial message is
+          // blocked. `isProgrammaticApiBlocked` / `isApiKeyBlocked` are
+          // flag-aware (Redis rate-limiter counters when the flag is on, the
+          // Metronome-driven credit state otherwise).
           if (
             workspace.metronomeCustomerId &&
-            (await isProgrammaticApiBlocked(workspace.sId))
+            (await isProgrammaticApiBlocked(auth))
           ) {
             return apiError(ctx, {
               status_code: 429,
@@ -181,10 +192,11 @@ app.post(
               },
             });
           }
-          // Per-API-key credit cap: block when this key's credit state is
-          // "capped" (driven by the Metronome per-key cap alert / reconcile).
-          const key = auth.key();
-          if (key && (await isApiKeyCapped(workspace.sId, key.id))) {
+          // Same key as the authoritative gate in `postUserMessage`, or this
+          // precheck would let through a message that gate rejects — persisting
+          // the empty conversation it exists to avoid.
+          const key = auth.keyForUsageAttribution();
+          if (key && (await isApiKeyBlocked(auth, { keyModelId: key.id }))) {
             return apiError(ctx, {
               status_code: 429,
               api_error: {
@@ -432,7 +444,7 @@ app.post(
         message.modelSelection
       );
       if (modelSelectionRes.isErr()) {
-        return apiError(ctx, modelSelectionRes.error);
+        return apiErrorForModelSelection(ctx, modelSelectionRes.error);
       }
       const modelSelection = modelSelectionRes.value;
 
@@ -451,7 +463,8 @@ app.post(
 
         const mcpServerViews = await MCPServerViewResource.fetchByIds(
           auth,
-          message.context.selectedMCPServerViewIds
+          message.context.selectedMCPServerViewIds,
+          { isRestrictedToSkills: false }
         );
 
         const r = await ConversationResource.upsertMCPServerViews(auth, {
@@ -526,7 +539,7 @@ app.post(
       // created as well, so pulling the conversation again will allow to have an up to date view
       // of the conversation with agent messages included so that the user of the API can start
       // streaming events from these agent messages directly.
-      // biome-ignore lint/plugin/noExpensiveConversationFetch: intentional full conversation load
+      // oxlint-disable-next-line uday/noExpensiveConversationFetch -- intentional full conversation load
       const updatedRes = await getConversation(auth, conversationResource.sId);
 
       if (updatedRes.isErr()) {
@@ -540,6 +553,7 @@ app.post(
       message: newMessage ?? undefined,
       contentFragment:
         !newContentFragment ||
+        isFrameV2ContentType(newContentFragment.contentType) ||
         isInteractiveContentType(newContentFragment.contentType) ||
         isSandboxFunctionContentType(newContentFragment.contentType)
           ? undefined

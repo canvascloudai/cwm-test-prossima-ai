@@ -5,9 +5,10 @@ import {
 } from "@app/lib/actions/mcp_internal_actions/constants";
 import { DEFAULT_REMOTE_MCP_SERVERS } from "@app/lib/actions/mcp_internal_actions/remote_servers";
 import type { ServerMetadata } from "@app/lib/actions/mcp_internal_actions/tool_definition";
+import { getConnectorMetadata } from "@app/lib/connector_metadata";
 import { CONNECTOR_CONFIGURATIONS } from "@app/lib/connector_providers";
-import { CONNECTOR_UI_CONFIGURATIONS } from "@app/lib/connector_providers_ui";
 import type { ConnectorProvider } from "@app/types/data_source";
+import { WHITELISTABLE_FEATURES_CONFIG } from "@app/types/shared/feature_flags";
 
 export type IntegrationType = "mcp_server" | "connector" | "both";
 
@@ -59,19 +60,15 @@ const EXCLUDED_MCP_SERVERS = new Set([
   "toolsets",
   "skill_authoring",
   "skill_management",
-  "schedules_management",
+  "triggers_management",
   "common_utilities",
   "project_context_management",
   "files",
-  // Debug/dev only
-  "primitive_types_debugger",
-  "jit_testing",
   // Auto/core (not user-configurable, always available)
   "search",
   "query_tables_v2",
   "include_data",
   "extract_data",
-  "file_generation",
   "image_generation",
   "run_agent",
   "run_uday_app",
@@ -84,7 +81,6 @@ const EXCLUDED_MCP_SERVERS = new Set([
   "web_search_&_browse",
   // Feature-flagged/preview (not generally available)
   "slack_bot",
-  "openai_usage",
   "http_client",
   // Internal admin only
   "poke",
@@ -93,7 +89,6 @@ const EXCLUDED_MCP_SERVERS = new Set([
 // Connectors to exclude (hidden or bot-only or internal)
 const EXCLUDED_CONNECTORS = new Set<ConnectorProvider>([
   "slack_bot",
-  "discord_bot",
   "microsoft_bot",
   "uday_project", // Internal connector for Uday projects
 ]);
@@ -110,6 +105,7 @@ const MCP_CATEGORY_MAP: Record<string, IntegrationCategory> = {
   confluence: "development",
   val_town: "development",
   http_client: "development",
+  cursor_cloud_agents: "development",
   // CRM & Sales
   salesforce: "crm",
   hubspot: "crm",
@@ -144,8 +140,6 @@ const MCP_CATEGORY_MAP: Record<string, IntegrationCategory> = {
   snowflake: "data",
   // Security
   vanta: "security",
-  // AI
-  openai_usage: "ai",
   // Transcripts
   fathom: "transcripts",
 };
@@ -159,13 +153,42 @@ const REMOTE_MCP_CATEGORY_MAP: Record<string, IntegrationCategory> = {
   guru: "productivity",
   granola: "transcripts",
   praiz: "transcripts",
+  modjo: "transcripts",
   intercom: "support",
   attio: "crm",
   gitlab: "development",
   datadog: "development",
   "datadog europe": "development",
   canva: "productivity",
+  figma: "productivity",
   hex: "data",
+  spendesk: "productivity",
+  // StackOne is a multi-vertical gateway (HR, ATS, CRM, finance, IT) with no
+  // single fitting category — "productivity" is the closest general bucket.
+  stackone: "productivity",
+  qobra: "crm",
+  "qobra us": "crm",
+  lokalise: "productivity",
+  "lokalise software development": "development",
+  siit: "support",
+  "databricks sql": "data",
+  "databricks genie": "data",
+  qonto: "productivity",
+  clay: "crm",
+  clickup: "productivity",
+  fullenrich: "crm",
+  "superhuman docs (coda)": "productivity",
+  pandadoc: "productivity",
+  "pandadoc (europe)": "productivity",
+  airbyte: "data",
+  contentful: "productivity",
+  "contentful (europe)": "productivity",
+  n8n: "productivity",
+  ahrefs: "data",
+  webflow: "development",
+  "bright data": "data",
+  swarmia: "development",
+  fireflies: "transcripts",
 };
 
 // Category mapping for connectors
@@ -175,7 +198,6 @@ const CONNECTOR_CATEGORY_MAP: Record<ConnectorProvider, IntegrationCategory> = {
   google_drive: "storage",
   slack: "communication",
   slack_bot: "communication",
-  discord_bot: "communication",
   github: "development",
   intercom: "support",
   microsoft: "storage",
@@ -206,7 +228,6 @@ const MCP_DISPLAY_NAMES: Record<string, string> = {
   outlook_calendar: "Outlook Calendar",
   freshservice: "Freshservice",
   google_drive: "Google Drive",
-  openai_usage: "OpenAI Usage",
   confluence: "Confluence",
   microsoft_drive: "Microsoft OneDrive",
   microsoft_teams: "Microsoft Teams",
@@ -277,7 +298,6 @@ function getConnectorIcon(
     salesforce: "SalesforceLogo",
     gong: "GongLogo",
     webcrawler: "ActionGlobeAltIcon",
-    discord_bot: "ActionMegaphoneIcon",
   };
 
   return iconMap[provider] ?? "ActionCloudArrowLeftRightIcon";
@@ -334,6 +354,14 @@ export function buildPublicIntegrationRegistry(): IntegrationBase[] {
       continue;
     }
 
+    // Skip servers still gated behind a uday-only flag
+    if (
+      remote.featureFlag &&
+      WHITELISTABLE_FEATURES_CONFIG[remote.featureFlag].stage === "uday_only"
+    ) {
+      continue;
+    }
+
     const tools: IntegrationTool[] = Object.entries(
       remote.toolStakes ?? {}
     ).map(([name, level]) => ({
@@ -367,7 +395,11 @@ export function buildPublicIntegrationRegistry(): IntegrationBase[] {
       continue;
     }
 
-    const uiConfig = CONNECTOR_UI_CONFIGURATIONS[connectorProvider];
+    const connectorMetadata = getConnectorMetadata(connectorProvider);
+
+    if (!connectorMetadata) {
+      continue;
+    }
 
     const displayName =
       CONNECTOR_DISPLAY_NAMES[connectorProvider] ?? config.name;
@@ -378,17 +410,17 @@ export function buildPublicIntegrationRegistry(): IntegrationBase[] {
     if (existingIntegration) {
       // Merge: This integration has both MCP tools and connector capabilities
       existingIntegration.type = "both";
-      existingIntegration.connectorDescription = uiConfig.description;
-      existingIntegration.connectorGuideUrl = uiConfig.guideLink;
+      existingIntegration.connectorDescription = connectorMetadata.description;
+      existingIntegration.connectorGuideUrl = connectorMetadata.guideLink;
     } else {
       // New connector-only integration
       integrationMap.set(provider, {
         slug: provider,
         name: displayName,
         type: "connector",
-        description: uiConfig.description,
+        description: connectorMetadata.description,
         icon: getConnectorIcon(connectorProvider),
-        documentationUrl: uiConfig.guideLink,
+        documentationUrl: connectorMetadata.guideLink,
         authorizationRequired: true,
         tools: [], // Connectors don't expose tools the same way
         category: CONNECTOR_CATEGORY_MAP[connectorProvider] ?? "productivity",

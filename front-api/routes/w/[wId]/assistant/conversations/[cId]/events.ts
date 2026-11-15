@@ -15,7 +15,9 @@ const app = workspaceApp();
  * /api/w/{wId}/assistant/conversations/{cId}/events:
  *   get:
  *     summary: Stream conversation events
- *     description: Stream real-time conversation events using Server-Sent Events (SSE). This endpoint is redirected to /api/sse/ for SSE traffic routing.
+ *     description: |
+ *       Stream conversation events using Server-Sent Events (SSE). The request redirects to /api/sse/ for SSE traffic routing.
+ *       The stream starts with a `:connect` comment. Event frames carry JSON with `eventId` and `data` fields. A plain-text `data: done` frame ends the current connection; clients may reconnect with `lastEventId`.
  *     tags:
  *       - Private Events
  *     parameters:
@@ -31,17 +33,44 @@ const app = workspaceApp();
  *         description: ID of the conversation
  *         schema:
  *           type: string
+ *       - in: query
+ *         name: lastEventId
+ *         required: false
+ *         description: Redis stream ID of the last received conversation event. Omit or pass an empty value to start from the available history.
+ *         schema:
+ *           type: string
+ *       - in: query
+ *         name: transport
+ *         required: false
+ *         description: Use poll for JSON event batches with a wait of up to 25 seconds.
+ *         schema:
+ *           type: string
+ *           enum: [sse, poll]
+ *           default: sse
  *     security:
  *       - BearerAuth: []
  *     responses:
  *       200:
  *         description: |
- *           SSE event stream. Each event is sent as `data: {json}\n\n`.
- *           Events are discriminated by the `type` field.
+ *           SSE event stream with a `:connect` comment followed by conversation frames. Each conversation frame is sent as `data: {json}\n\n`. The `data` field inside the JSON wrapper is discriminated by `type`.
  *         content:
  *           text/event-stream:
  *             schema:
- *               $ref: '#/components/schemas/PrivateConversationEvent'
+ *               $ref: '#/components/schemas/PrivateConversationStreamEnvelope'
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               required: [events, lastEventId]
+ *               properties:
+ *                 events:
+ *                   type: array
+ *                   items:
+ *                     type: string
+ *                     description: Serialized event envelope containing eventId and data.
+ *                 lastEventId:
+ *                   type: string
+ *                   nullable: true
+ *                   description: Cursor of the last event read, including events filtered from the response. Pass it as lastEventId on the next poll. For an empty batch, preserves the supplied cursor, or null when no cursor was supplied.
  *       401:
  *         description: Unauthorized
  */

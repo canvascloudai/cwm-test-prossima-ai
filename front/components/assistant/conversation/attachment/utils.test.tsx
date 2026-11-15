@@ -1,6 +1,4 @@
 import { render, screen } from "@testing-library/react";
-// biome-ignore lint/correctness/noUnusedImports: ignored using `--suppress`
-import React from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { IconForAttachmentCitation } from "./utils";
@@ -177,6 +175,11 @@ describe("IconForAttachmentCitation", () => {
     expect(el).toBeInTheDocument();
     expect(el).toHaveAttribute("data-main", "File02");
     expect(el).toHaveAttribute("data-secondary", "ProviderLogo(github,false)");
+  });
+
+  it("renders a plain icon without provider overlay for pod files", () => {
+    render(<TestIcon provider="uday_project" nodeType="folder" />);
+    expect(screen.queryByTestId("double-icon")).toBeNull();
   });
 
   it("renders Image icon for image/* content types", () => {

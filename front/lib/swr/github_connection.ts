@@ -1,10 +1,13 @@
-import { useSendNotification } from "@app/hooks/useNotification";
-import { useRegionContext } from "@app/lib/auth/RegionContext";
+import {
+  useSendApiErrorNotification,
+  useSendNotification,
+} from "@app/hooks/useNotification";
+import { useCellContext } from "@app/lib/auth/CellContext";
 import type { GetGitHubConnectionResponseBody } from "@app/lib/skill_detection";
 import { useFetcher, useSWRWithDefaults } from "@app/lib/swr/swr";
-import { isAPIErrorResponse } from "@app/types/error";
 import { setupOAuthConnection } from "@app/types/oauth/client/setup";
 import type { LightWorkspaceType } from "@app/types/user";
+import { useLingui } from "@lingui/react/macro";
 import { useCallback, useState } from "react";
 import type { Fetcher } from "swr";
 
@@ -37,6 +40,8 @@ export function useDisconnectWorkspaceGitHub({
 }: {
   owner: LightWorkspaceType;
 }) {
+  const { t } = useLingui();
+  const sendApiErrorNotification = useSendApiErrorNotification();
   const { fetcher } = useFetcher();
   const sendNotification = useSendNotification();
   const [isDisconnectingGitHub, setIsDisconnectingGitHub] = useState(false);
@@ -49,22 +54,19 @@ export function useDisconnectWorkspaceGitHub({
       });
       sendNotification({
         type: "success",
-        title: "GitHub disconnected",
+        title: t`GitHub disconnected`,
       });
       return true;
     } catch (err) {
-      sendNotification({
-        type: "error",
-        title: "Failed to disconnect GitHub",
-        description: isAPIErrorResponse(err)
-          ? err.error.message
-          : "Could not disconnect the GitHub connection.",
+      sendApiErrorNotification({
+        title: t`Failed to disconnect GitHub`,
+        error: err,
       });
       return false;
     } finally {
       setIsDisconnectingGitHub(false);
     }
-  }, [fetcher, owner, sendNotification]);
+  }, [fetcher, owner, sendNotification, sendApiErrorNotification, t]);
 
   return { disconnectGitHub, isDisconnectingGitHub };
 }
@@ -74,8 +76,10 @@ export function useConnectWorkspaceGitHub({
 }: {
   owner: LightWorkspaceType;
 }) {
+  const { t } = useLingui();
+  const sendApiErrorNotification = useSendApiErrorNotification();
   const { fetcher } = useFetcher();
-  const { regionInfo } = useRegionContext();
+  const { cellInfo } = useCellContext();
   const sendNotification = useSendNotification();
   const [isConnectingGitHub, setIsConnectingGitHub] = useState(false);
 
@@ -87,13 +91,12 @@ export function useConnectWorkspaceGitHub({
         provider: "github",
         useCase: "platform_actions",
         extraConfig: {},
-        regionInfo,
+        cellInfo,
       });
       if (connectionResult.isErr()) {
-        sendNotification({
-          type: "error",
-          title: "Failed to connect GitHub",
-          description: connectionResult.error.message,
+        sendApiErrorNotification({
+          title: t`Failed to connect GitHub`,
+          error: connectionResult.error,
         });
         return false;
       }
@@ -107,26 +110,23 @@ export function useConnectWorkspaceGitHub({
           }),
         });
       } catch (err) {
-        sendNotification({
-          type: "error",
-          title: "Failed to connect GitHub",
-          description: isAPIErrorResponse(err)
-            ? err.error.message
-            : "Could not save the GitHub connection.",
+        sendApiErrorNotification({
+          title: t`Failed to connect GitHub`,
+          error: err,
         });
         return false;
       }
 
       sendNotification({
         type: "success",
-        title: "GitHub connected",
-        description: "All workspace members will share this connection.",
+        title: t`GitHub connected`,
+        description: t`All workspace members will share this connection.`,
       });
       return true;
     } finally {
       setIsConnectingGitHub(false);
     }
-  }, [fetcher, owner, regionInfo, sendNotification]);
+  }, [fetcher, owner, cellInfo, sendNotification, sendApiErrorNotification, t]);
 
   return { connectGitHub, isConnectingGitHub };
 }

@@ -1,6 +1,8 @@
 import { RootLayout } from "@app/components/app/RootLayout";
-import { RegionProvider } from "@app/lib/auth/RegionContext";
+import { SparkleLocaleProvider } from "@app/components/app/SparkleLocaleProvider";
+import { CellProvider, useCellContext } from "@app/lib/auth/CellContext";
 import { ClientTypeProvider } from "@app/lib/context/clientType";
+import { i18n } from "@app/lib/i18n/i18n";
 import { PortProvider } from "@extension/platforms/firefox/context/PortContext";
 import { FirefoxPlatformService } from "@extension/platforms/firefox/services/platform";
 import { AuthenticatedImage } from "@extension/shared/AuthenticatedImage";
@@ -10,15 +12,34 @@ import { ExtensionFetcherProvider } from "@extension/shared/lib/ExtensionFetcher
 import { ReactRouterLinkWrapper } from "@extension/shared/ReactRouterLinkWrapper";
 import { ExtensionAuthProvider } from "@extension/ui/components/auth/AuthProvider";
 import { routes } from "@extension/ui/pages/routes";
+import { I18nProvider } from "@lingui/react";
 import { SparkleContext } from "@uday-tt/sparkle";
 import { useMemo } from "react";
 import { createBrowserRouter, RouterProvider } from "react-router-dom";
 import { FirefoxExtensionWrapper } from "./FirefoxExtensionWrapper";
 
 export const FirefoxApp = () => {
-  const platformService = new FirefoxPlatformService();
-  platformService.useCaptureActions = useCaptureActions;
-  const router = createBrowserRouter(routes);
+  return (
+    <I18nProvider i18n={i18n}>
+      <SparkleLocaleProvider>
+        <ClientTypeProvider value="extension">
+          <CellProvider>
+            <FirefoxAppInner />
+          </CellProvider>
+        </ClientTypeProvider>
+      </SparkleLocaleProvider>
+    </I18nProvider>
+  );
+};
+
+const FirefoxAppInner = () => {
+  const { cells } = useCellContext();
+  const platformService = useMemo(() => {
+    const service = new FirefoxPlatformService(cells);
+    service.useCaptureActions = useCaptureActions;
+    return service;
+  }, [cells]);
+  const router = useMemo(() => createBrowserRouter(routes), []);
 
   const sparkleContextValue = useMemo(
     () => ({
@@ -31,24 +52,20 @@ export const FirefoxApp = () => {
   );
 
   return (
-    <ClientTypeProvider value="extension">
-      <PlatformProvider platformService={platformService}>
-        <PortProvider>
-          <RegionProvider>
-            <ExtensionAuthProvider>
-              <ExtensionFetcherProvider>
-                <SparkleContext.Provider value={sparkleContextValue}>
-                  <RootLayout>
-                    <FirefoxExtensionWrapper>
-                      <RouterProvider router={router} />
-                    </FirefoxExtensionWrapper>
-                  </RootLayout>
-                </SparkleContext.Provider>
-              </ExtensionFetcherProvider>
-            </ExtensionAuthProvider>
-          </RegionProvider>
-        </PortProvider>
-      </PlatformProvider>
-    </ClientTypeProvider>
+    <PlatformProvider platformService={platformService}>
+      <PortProvider>
+        <ExtensionAuthProvider>
+          <ExtensionFetcherProvider>
+            <SparkleContext.Provider value={sparkleContextValue}>
+              <RootLayout>
+                <FirefoxExtensionWrapper>
+                  <RouterProvider router={router} />
+                </FirefoxExtensionWrapper>
+              </RootLayout>
+            </SparkleContext.Provider>
+          </ExtensionFetcherProvider>
+        </ExtensionAuthProvider>
+      </PortProvider>
+    </PlatformProvider>
   );
 };

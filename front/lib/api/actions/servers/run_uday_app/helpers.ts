@@ -1,7 +1,4 @@
-import {
-  generateCSVFileAndSnippet,
-  uploadFileToConversationDataSource,
-} from "@app/lib/actions/action_file_helpers";
+import { generateCSVFileAndSnippet } from "@app/lib/actions/action_file_helpers";
 import { UDAY_CONVERSATION_HISTORY_MAGIC_INPUT_KEY } from "@app/lib/actions/constants";
 import type {
   LightServerSideMCPToolConfigurationType,
@@ -37,7 +34,7 @@ import { z } from "zod";
 
 const MIN_GENERATION_TOKENS = 2048;
 
-export interface UdayFileOutput {
+interface UdayFileOutput {
   __uday_file?: {
     type: string;
     content: unknown;
@@ -45,7 +42,7 @@ export interface UdayFileOutput {
   [key: string]: unknown;
 }
 
-export function getUdayAppRunResultsFileTitle({
+function getUdayAppRunResultsFileTitle({
   appName,
   resultsFileContentType,
 }: {
@@ -66,7 +63,6 @@ export function convertDatasetSchemaToZodRawShape(
   const shape: ZodRawShape = {};
   if (datasetSchema) {
     for (const entry of datasetSchema) {
-      // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
       const desc = entry.description || "";
       switch (entry.type) {
         case "string":
@@ -103,10 +99,8 @@ export async function prepareAppContext(
     logger.error(
       {
         workspaceId: auth.getNonNullableWorkspace().sId,
-        // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
         userId: auth.user()?.sId || "no_user",
         role: auth.role(),
-        groupIds: auth.groupIds(),
         actionConfig,
         udayAppConfiguration: actionConfig.udayAppConfiguration,
         appId: actionConfig.udayAppConfiguration?.appId,
@@ -124,10 +118,8 @@ export async function prepareAppContext(
     logger.error(
       {
         workspaceId: auth.getNonNullableWorkspace().sId,
-        // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
         userId: auth.user()?.sId || "no_user",
         role: auth.role(),
-        groupIds: auth.groupIds(),
         appId: actionConfig.udayAppConfiguration.appId,
         actionConfig,
       },
@@ -222,8 +214,6 @@ export async function processUdayFileOutput(
       results: sanitizedOutput.__uday_file?.content ?? [],
     });
 
-    await uploadFileToConversationDataSource({ auth, file: csvFile });
-
     content.push({
       type: "resource",
       resource: {
@@ -310,7 +300,11 @@ export async function prepareParamsWithHistory(
       });
 
       if (convoRes.isOk()) {
-        const messages = convoRes.value.modelConversation.messages;
+        // Effort change messages only drive Uday's own model calls, and core's chat block rejects
+        // unknown fields in the messages apps commonly forward to it.
+        const messages = convoRes.value.modelConversation.messages.filter(
+          (m) => m.role !== "effort_change"
+        );
         params[UDAY_CONVERSATION_HISTORY_MAGIC_INPUT_KEY] =
           JSON.stringify(messages);
       }

@@ -1,10 +1,7 @@
-import type { RegionType } from "@app/types/region";
-import { z } from "zod";
-
+import type { CellType } from "./cell";
 import type { MembershipSeatType } from "./memberships";
 import type { ModelId } from "./shared/model_id";
 import type { ActiveRoleType } from "./user";
-import { ActiveRoleSchema } from "./user";
 
 export type MembershipInvitationType = {
   sId: string;
@@ -29,14 +26,9 @@ export interface PendingInvitationOption {
   initialRole: ActiveRoleType;
   createdAt: number;
   isExpired: boolean;
-  region?: RegionType;
+  cell?: CellType;
 }
 
 // Types for the invite form in Poke.
 
-export const InviteMemberFormSchema = z.object({
-  email: z.string().min(1),
-  role: ActiveRoleSchema,
-});
-
-export type InviteMemberFormType = z.infer<typeof InviteMemberFormSchema>;
+export const MAX_UNCONSUMED_INVITATIONS_PER_WORKSPACE_PER_DAY = 300;

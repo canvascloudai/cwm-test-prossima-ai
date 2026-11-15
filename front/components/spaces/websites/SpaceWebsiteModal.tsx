@@ -1,6 +1,9 @@
 import { DeleteStaticDataSourceDialog } from "@app/components/data_source/DeleteStaticDataSourceDialog";
 import { SpaceWebsiteForm } from "@app/components/spaces/websites/SpaceWebsiteForm";
-import { useSendNotification } from "@app/hooks/useNotification";
+import {
+  useSendApiErrorNotification,
+  useSendNotification,
+} from "@app/hooks/useNotification";
 import { createWebsite, updateWebsite } from "@app/lib/api/website";
 import { clientFetch } from "@app/lib/egress/client";
 import { useAppRouter } from "@app/lib/platform";
@@ -19,6 +22,9 @@ import { validateUrl } from "@app/types/shared/utils/url_utils";
 import type { SpaceType } from "@app/types/space";
 import type { WorkspaceType } from "@app/types/user";
 import type { WebsiteFormAction, WebsiteFormState } from "@app/types/website";
+import type { MessageDescriptor } from "@lingui/core";
+import { msg } from "@lingui/core/macro";
+import { useLingui } from "@lingui/react/macro";
 import {
   Button,
   Sheet,
@@ -56,21 +62,23 @@ function getInitialFormState(
 function validateFormName(
   name: string,
   spaceDataSourceViews: DataSourceViewType[],
+  t: (descriptor: MessageDescriptor) => string,
   currentViewId?: string
 ) {
   if (!name.length) {
-    return "Please provide a name.";
+    return t(msg`Please provide a name.`);
   }
-  const nameValidation = isDataSourceNameValid(name);
-  if (nameValidation.isErr()) {
-    return nameValidation.error;
+  if (isDataSourceNameValid(name).isErr()) {
+    return t(msg`The name cannot be blank or start with "managed-".`);
   }
   const nameExists = spaceDataSourceViews.some(
     (view) =>
       view.dataSource.name.toLowerCase() === name.toLowerCase() &&
       view.sId !== currentViewId
   );
-  return nameExists ? "A website with this name already exists" : undefined;
+  return nameExists
+    ? t(msg`A website with this name already exists`)
+    : undefined;
 }
 
 type ValidationResult = {
@@ -81,14 +89,17 @@ type ValidationResult = {
 function validateFormState(
   state: WebsiteFormState,
   spaceDataSourceViews: DataSourceViewType[],
+  t: (descriptor: MessageDescriptor) => string,
   currentViewId?: string
 ): ValidationResult {
   const urlValidation = validateUrl(state.url);
   const errors: WebsiteFormState["errors"] = {
     url: !urlValidation.valid
-      ? "Please provide a valid URL (e.g. https://example.com or https://example.com/a/b/c))."
+      ? t(
+          msg`Please provide a valid URL (e.g. https://example.com or https://example.com/a/b/c).`
+        )
       : undefined,
-    name: validateFormName(state.name, spaceDataSourceViews, currentViewId),
+    name: validateFormName(state.name, spaceDataSourceViews, t, currentViewId),
   };
   return { isValid: urlValidation.valid && !errors.name, errors };
 }
@@ -99,7 +110,6 @@ function buildWebCrawlerConfig(
 ): WebCrawlerConfigurationType {
   return {
     url: validatedUrl.standardized,
-    // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
     maxPageToCrawl: state.maxPages || WEBCRAWLER_MAX_PAGES,
     depth: state.depth,
     crawlMode: state.crawlMode,
@@ -116,7 +126,7 @@ function buildWebCrawlerConfig(
   };
 }
 
-export interface SpaceWebsiteModalProps {
+interface SpaceWebsiteModalProps {
   dataSourceView: DataSourceViewType | null;
   isOpen: boolean;
   onClose: () => void;
@@ -133,8 +143,10 @@ export default function SpaceWebsiteModal({
   space,
   canWriteInSpace,
 }: SpaceWebsiteModalProps) {
+  const { t } = useLingui();
   const router = useAppRouter();
   const sendNotification = useSendNotification();
+  const sendApiErrorNotification = useSendApiErrorNotification();
   const [isSaving, setIsSaving] = useState(false);
   const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
 
@@ -185,6 +197,7 @@ export default function SpaceWebsiteModal({
         const result = validateFormState(
           state,
           spaceDataSourceViews,
+          t,
           dataSourceView?.sId
         );
         return { ...state, errors: result.errors };
@@ -215,6 +228,7 @@ export default function SpaceWebsiteModal({
     const validation = validateFormState(
       formState,
       spaceDataSourceViews,
+      t,
       dataSourceView?.sId
     );
     if (!validation.isValid) {
@@ -241,18 +255,21 @@ export default function SpaceWebsiteModal({
         await createWebsite(owner.sId, space.sId, formState.name, config);
       }
       sendNotification({
-        title: `Website ${dataSourceView ? "updated" : "created"}`,
+        title: dataSourceView ? t`Website updated` : t`Website created`,
         type: "success",
-        description: `The website has been successfully ${dataSourceView ? "updated" : "created"}.`,
+        description: dataSourceView
+          ? t`The website has been successfully updated.`
+          : t`The website has been successfully created.`,
       });
       void mutateSpaceDataSourceViews();
       onClose();
       dispatch({ type: "RESET", config: null });
     } catch (err) {
-      sendNotification({
-        title: `Error ${dataSourceView ? "updating" : "creating"} website`,
-        type: "error",
-        description: err instanceof Error ? err.message : "An error occurred",
+      sendApiErrorNotification({
+        title: dataSourceView
+          ? t`Error updating website`
+          : t`Error creating website`,
+        error: err,
       });
     } finally {
       setIsSaving(false);
@@ -266,12 +283,11 @@ export default function SpaceWebsiteModal({
     setIsSaving(true);
     try {
       const res = await clientFetch(
-        `/api/w/${owner.sId}/spaces/${space.sId}/data_sources/${dataSourceView.dataSource.sId}`,
+        `/api/w/${owner.sId}/spaces/${encodeURIComponent(space.sId)}/data_sources/${encodeURIComponent(dataSourceView.dataSource.sId)}`,
         { method: "DELETE" }
       );
       if (!res.ok) {
-        const errRes = await res.json();
-        throw new Error(errRes.error.message);
+        throw await res.json();
       }
       void mutateSpaceDataSourceViews();
       await router.push(
@@ -279,15 +295,16 @@ export default function SpaceWebsiteModal({
       );
       onClose();
     } catch (err) {
-      sendNotification({
-        title: "Error deleting website",
-        type: "error",
-        description: err instanceof Error ? err.message : "An error occurred",
+      sendApiErrorNotification({
+        title: t`Error deleting website`,
+        error: err,
       });
     } finally {
       setIsSaving(false);
     }
   };
+
+  const dataSourceName = dataSourceView?.dataSource.name;
 
   return (
     <Sheet
@@ -301,9 +318,7 @@ export default function SpaceWebsiteModal({
       <SheetContent size="xl">
         <SheetHeader>
           <SheetTitle>
-            {dataSourceView
-              ? `Edit ${dataSourceView.dataSource.name}`
-              : "Create a website"}
+            {dataSourceView ? t`Edit ${dataSourceName}` : t`Create a website`}
           </SheetTitle>
         </SheetHeader>
         <SheetContainer>
@@ -326,12 +341,12 @@ export default function SpaceWebsiteModal({
         </SheetContainer>
         <SheetFooter
           leftButtonProps={{
-            label: "Cancel",
+            label: t`Cancel`,
             variant: "outline",
             onClick: onClose,
           }}
           rightButtonProps={{
-            label: "Save",
+            label: t`Save`,
             onClick: async (event: React.MouseEvent<HTMLButtonElement>) => {
               event.preventDefault();
               await handleSubmit();
@@ -359,12 +374,14 @@ function DeleteSection({
   owner,
   dataSource,
 }: DeleteSectionProps) {
+  const { t } = useLingui();
+
   return (
     <div className="flex justify-end">
       <Button
         variant="warning"
         icon={Trash01}
-        label="Delete this website"
+        label={t`Delete this website`}
         onClick={() => onOpenChange(true)}
       />
       <DeleteStaticDataSourceDialog

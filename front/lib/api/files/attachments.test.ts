@@ -1,35 +1,15 @@
-import { getOrCreateConversationDataSourceFromFile } from "@app/lib/api/data_sources";
 import { maybeUpsertFileAttachment } from "@app/lib/api/files/attachments";
 import { generateSnippet } from "@app/lib/api/files/snippet";
-import {
-  CSV_UNSUPPORTED_ENCODING_ERROR_MESSAGE,
-  processAndUpsertToDataSource,
-} from "@app/lib/api/files/upsert";
-import type { Authenticator } from "@app/lib/auth";
-import { UdayError } from "@app/lib/error";
+import { Authenticator } from "@app/lib/auth";
 import { FileResource } from "@app/lib/resources/file_resource";
+import { WorkspaceResource } from "@app/lib/resources/workspace_resource";
+import { AUDIO_TRANSCRIPTION_UNAVAILABLE_MESSAGE } from "@app/lib/workspace_policies";
 import { FileFactory } from "@app/tests/utils/FileFactory";
 import { createResourceTest } from "@app/tests/utils/generic_resource_tests";
 import type { ConversationType } from "@app/types/assistant/conversation";
-import { Err, Ok } from "@app/types/shared/result";
+import { Ok } from "@app/types/shared/result";
 import type { WorkspaceType } from "@app/types/user";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-
-vi.mock(import("@app/lib/api/data_sources"), async (importOriginal) => {
-  const mod = await importOriginal();
-  return {
-    ...mod,
-    getOrCreateConversationDataSourceFromFile: vi.fn(),
-  };
-});
-
-vi.mock(import("@app/lib/api/files/upsert"), async (importOriginal) => {
-  const mod = await importOriginal();
-  return {
-    ...mod,
-    processAndUpsertToDataSource: vi.fn(),
-  };
-});
 
 vi.mock(import("@app/lib/api/files/snippet"), async (importOriginal) => {
   const mod = await importOriginal();
@@ -54,16 +34,10 @@ describe("maybeUpsertFileAttachment", () => {
       owner: workspace,
     } as unknown as ConversationType;
 
-    vi.mocked(getOrCreateConversationDataSourceFromFile).mockResolvedValue(
-      new Ok({} as any)
-    );
-    vi.mocked(processAndUpsertToDataSource).mockResolvedValue(
-      new Ok({} as any)
-    );
     vi.mocked(generateSnippet).mockResolvedValue(new Ok("pasted content"));
   });
 
-  it("stamps conversationId on files without useCaseMetadata and attempts upsert", async () => {
+  it("stamps conversationId on files without useCaseMetadata", async () => {
     const file = await FileFactory.create(auth, null, {
       contentType: "text/csv",
       fileName: "attachment.csv",
@@ -83,44 +57,16 @@ describe("maybeUpsertFileAttachment", () => {
     expect(reloaded?.useCaseMetadata).toEqual({
       conversationId: conversation.sId,
     });
-    expect(processAndUpsertToDataSource).toHaveBeenCalledOnce();
   });
 
-  it("merges conversationId while preserving a pre-existing skipDataSourceIndexing flag", async () => {
-    // Webhook bodies and pasted text are stamped with skipDataSourceIndexing at creation; the
-    // attach step must preserve that flag when adding conversationId, otherwise the indexing
-    // short-circuit in processAndUpsertToDataSource would be bypassed.
-    const file = await FileFactory.create(auth, null, {
-      contentType: "application/json",
-      fileName: "webhook_body_42_1000.json",
-      fileSize: 50,
-      status: "ready",
-      useCase: "conversation",
-      useCaseMetadata: { skipDataSourceIndexing: true },
-    });
-
-    const result = await maybeUpsertFileAttachment(auth, {
-      contentFragments: [{ fileId: file.sId }],
-      conversation,
-    });
-
-    expect(result.isOk()).toBe(true);
-
-    const reloaded = await FileResource.fetchById(auth, file.sId);
-    expect(reloaded?.useCaseMetadata).toEqual({
-      skipDataSourceIndexing: true,
-      conversationId: conversation.sId,
-    });
-  });
-
-  it("generates snippets for pasted files without indexing them", async () => {
+  it("generates snippets for pasted files", async () => {
     const file = await FileFactory.create(auth, null, {
       contentType: "text/vnd.uday.attachment.pasted",
       fileName: "pasted-text-1_2026-06-22_10-00-00.txt",
       fileSize: 500,
       status: "ready",
       useCase: "conversation",
-      useCaseMetadata: { skipDataSourceIndexing: true },
+      useCaseMetadata: {},
     });
 
     const result = await maybeUpsertFileAttachment(auth, {
@@ -131,12 +77,9 @@ describe("maybeUpsertFileAttachment", () => {
     expect(result.isOk()).toBe(true);
     expect(generateSnippet).toHaveBeenCalledOnce();
     expect(vi.mocked(generateSnippet).mock.calls[0][1].file.sId).toBe(file.sId);
-    expect(getOrCreateConversationDataSourceFromFile).not.toHaveBeenCalled();
-    expect(processAndUpsertToDataSource).not.toHaveBeenCalled();
 
     const reloaded = await FileResource.fetchById(auth, file.sId);
     expect(reloaded?.useCaseMetadata).toEqual({
-      skipDataSourceIndexing: true,
       conversationId: conversation.sId,
     });
     expect(reloaded?.snippet).toBe("pasted content");
@@ -150,7 +93,6 @@ describe("maybeUpsertFileAttachment", () => {
       status: "ready",
       useCase: "conversation",
       useCaseMetadata: {
-        skipDataSourceIndexing: true,
         conversationId: conversation.sId,
       },
       snippet: null,
@@ -164,61 +106,53 @@ describe("maybeUpsertFileAttachment", () => {
     expect(result.isOk()).toBe(true);
     expect(generateSnippet).toHaveBeenCalledOnce();
     expect(vi.mocked(generateSnippet).mock.calls[0][1].file.sId).toBe(file.sId);
-    expect(getOrCreateConversationDataSourceFromFile).not.toHaveBeenCalled();
-    expect(processAndUpsertToDataSource).not.toHaveBeenCalled();
 
     const reloaded = await FileResource.fetchById(auth, file.sId);
     expect(reloaded?.useCaseMetadata).toEqual({
-      skipDataSourceIndexing: true,
       conversationId: conversation.sId,
     });
     expect(reloaded?.snippet).toBe("pasted content");
   });
 
-  it("propagates upsert failures instead of swallowing them", async () => {
-    const file = await FileFactory.create(auth, null, {
-      contentType: "text/csv",
-      fileName: "report.csv",
+  it("refuses audio attachments when voice transcription is disabled", async () => {
+    await WorkspaceResource.updateMetadata(workspace.id, {
+      allowVoiceTranscription: false,
+    });
+    const disabledAuth = await Authenticator.internalAdminForWorkspace(
+      workspace.sId
+    );
+
+    const file = await FileFactory.create(disabledAuth, null, {
+      contentType: "audio/mpeg",
+      fileName: "meeting.mp3",
       fileSize: 100,
       status: "ready",
       useCase: "conversation",
     });
 
-    vi.mocked(processAndUpsertToDataSource).mockResolvedValue(
-      new Err(
-        new UdayError(
-          "invalid_csv_content",
-          CSV_UNSUPPORTED_ENCODING_ERROR_MESSAGE
-        )
-      )
-    );
-
-    const result = await maybeUpsertFileAttachment(auth, {
+    const result = await maybeUpsertFileAttachment(disabledAuth, {
       contentFragments: [{ fileId: file.sId }],
       conversation,
     });
 
     expect(result.isErr()).toBe(true);
-    if (result.isErr()) {
-      expect(result.error.message).toContain('"report.csv"');
-      expect(result.error.message).toContain(
-        CSV_UNSUPPORTED_ENCODING_ERROR_MESSAGE
-      );
-    }
+    expect(result.isErr() && result.error.message).toBe(
+      AUDIO_TRANSCRIPTION_UNAVAILABLE_MESSAGE
+    );
+
+    // The file is left untouched: no mount path is resolved for a missing transcript.
+    const reloaded = await FileResource.fetchById(disabledAuth, file.sId);
+    expect(reloaded?.useCaseMetadata?.conversationId).toBeUndefined();
   });
 
-  it("does not block the attachment on internal upsert errors", async () => {
+  it("stamps conversationId on audio attachments when transcription is available", async () => {
     const file = await FileFactory.create(auth, null, {
-      contentType: "text/csv",
-      fileName: "report.csv",
+      contentType: "audio/mpeg",
+      fileName: "meeting.mp3",
       fileSize: 100,
       status: "ready",
       useCase: "conversation",
     });
-
-    vi.mocked(processAndUpsertToDataSource).mockResolvedValue(
-      new Err(new UdayError("internal_error", "Failed to generate snippet."))
-    );
 
     const result = await maybeUpsertFileAttachment(auth, {
       contentFragments: [{ fileId: file.sId }],
@@ -228,7 +162,7 @@ describe("maybeUpsertFileAttachment", () => {
     expect(result.isOk()).toBe(true);
   });
 
-  it("does not re-run when conversationId is already set", async () => {
+  it("does not rewrite useCaseMetadata when conversationId is already set", async () => {
     const file = await FileFactory.create(auth, null, {
       contentType: "text/plain",
       fileName: "attachment.txt",
@@ -244,7 +178,6 @@ describe("maybeUpsertFileAttachment", () => {
     });
 
     expect(result.isOk()).toBe(true);
-    expect(processAndUpsertToDataSource).not.toHaveBeenCalled();
 
     const reloaded = await FileResource.fetchById(auth, file.sId);
     expect(reloaded?.useCaseMetadata).toEqual({

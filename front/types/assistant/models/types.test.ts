@@ -25,7 +25,6 @@ const MODEL_CONFIG = {
     high: true,
   },
   defaultReasoningEffort: "medium",
-  useNativeLightReasoning: true,
   supportsResponseFormat: true,
   supportsBatchProcessing: true,
   tokenizer: { type: "tiktoken", base: "r50k_base" },
@@ -35,6 +34,7 @@ const MODEL_CONFIG = {
     "europe-west1": true,
   },
   availableIfOneOf: {
+    creditPricedPlan: true,
     featureFlag: "custom_model_feature",
   },
   customAvailableIf: {
@@ -52,11 +52,30 @@ describe("ModelConfigurationSchema", () => {
       "europe-west1": true,
     });
     expect(result.availableIfOneOf).toEqual({
+      creditPricedPlan: true,
       featureFlag: "custom_model_feature",
     });
     expect(result.customAvailableIf).toEqual({
       featureFlag: "custom_model_feature",
     });
+  });
+
+  it("reads a legacy custom model config, with light as low", () => {
+    const result = ModelConfigurationSchema.parse({
+      ...MODEL_CONFIG,
+      defaultReasoningEffort: "light",
+    });
+
+    expect(result.supportedReasoningEfforts).toEqual({
+      none: true,
+      minimal: false,
+      low: true,
+      medium: true,
+      high: true,
+      xhigh: false,
+      maximal: false,
+    });
+    expect(result.defaultReasoningEffort).toBe("low");
   });
 
   it("rejects unknown availability feature flags", () => {

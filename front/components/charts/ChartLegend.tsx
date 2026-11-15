@@ -1,4 +1,5 @@
 import { LegendDot } from "@app/components/charts/ChartTooltip";
+import { cn } from "@uday-tt/sparkle";
 
 export type LegendEntry = {
   key: string;
@@ -9,7 +10,7 @@ export type LegendEntry = {
 export function legendFromConstant<K extends string>(
   legend: ReadonlyArray<{ key: K; label: string }>,
   palette: Readonly<Record<K, string>>,
-  options?: { includeVersionMarker?: boolean }
+  options?: { versionMarkerLabel?: string }
 ): LegendEntry[] {
   const base: LegendEntry[] = legend.map(({ key, label }) => ({
     key: String(key),
@@ -17,10 +18,10 @@ export function legendFromConstant<K extends string>(
     colorClassName: palette[key],
   }));
 
-  if (options?.includeVersionMarker) {
+  if (options?.versionMarkerLabel) {
     base.push({
       key: "versionMarkers",
-      label: "Version",
+      label: options.versionMarkerLabel,
       colorClassName: "text-primary-300",
     });
   }
@@ -34,31 +35,94 @@ export interface LegendItem {
   colorClassName: string;
   onClick?: () => void;
   isActive?: boolean;
+  isTrailing?: boolean;
 }
+
+export type ChartLegendAlignment = "left" | "center" | "right";
+
+const ALIGNMENT_CLASSES: Record<ChartLegendAlignment, string> = {
+  left: "justify-start",
+  center: "justify-center",
+  right: "justify-end",
+};
 
 interface ChartLegendProps {
   items: LegendItem[];
+  alignment?: ChartLegendAlignment;
 }
 
-export function ChartLegend({ items }: ChartLegendProps) {
+interface ChartLegendItemProps {
+  item: LegendItem;
+}
+
+/**
+ * @cc [owner:aubin-tchoi,label:react] accessible-legend-toggle
+ * Clickable entries must support keyboard activation and expose their active state.
+ */
+function ChartLegendItem({ item }: ChartLegendItemProps) {
+  const Component = item.onClick ? "button" : "div";
+
   return (
-    <div className="mt-3 flex flex-wrap items-center gap-x-6 gap-y-2">
-      {items.map((item) => (
-        <div
-          key={item.key}
-          className={`flex items-center gap-2 ${
-            item.onClick
-              ? "cursor-pointer transition-opacity hover:opacity-80"
-              : ""
-          } ${item.isActive === false ? "opacity-20" : ""}`}
-          onClick={item.onClick}
-        >
-          <LegendDot
-            className={item.colorClassName}
-            rounded={item.key === "versionMarkers" ? "full" : "sm"}
-          />
-          <span className="text-sm text-muted-foreground">{item.label}</span>
+    <Component
+      type={item.onClick ? "button" : undefined}
+      aria-pressed={item.onClick ? item.isActive !== false : undefined}
+      className={cn(
+        "flex items-center gap-2",
+        item.onClick &&
+          "cursor-pointer rounded-sm border border-transparent px-1 hover:border-border focus-visible:outline-highlight"
+      )}
+      onClick={item.onClick}
+    >
+      <LegendDot
+        className={item.colorClassName}
+        rounded={item.key === "versionMarkers" ? "full" : "sm"}
+      />
+      <span
+        className={cn(
+          "text-sm text-muted-foreground",
+          item.isActive === false && "line-through"
+        )}
+      >
+        {item.label}
+      </span>
+    </Component>
+  );
+}
+
+export function ChartLegend({ items, alignment = "left" }: ChartLegendProps) {
+  const trailingItems = items.filter((item) => item.isTrailing);
+
+  if (trailingItems.length > 0) {
+    const mainItems = items.filter((item) => !item.isTrailing);
+
+    return (
+      <div className="mt-3 flex items-center">
+        <span aria-hidden className="min-w-0 flex-1" />
+        <div className="flex min-w-0 flex-wrap items-center justify-center gap-x-6 gap-y-2">
+          {mainItems.map((item) => (
+            <ChartLegendItem key={item.key} item={item} />
+          ))}
         </div>
+        <span aria-hidden className="min-w-0 flex-1" />
+        <div className="flex shrink-0 items-center gap-x-6 gap-y-2">
+          {trailingItems.map((item) => (
+            <ChartLegendItem key={item.key} item={item} />
+          ))}
+        </div>
+        <span aria-hidden className="min-w-0 flex-1" />
+      </div>
+    );
+  }
+
+  return (
+    <div
+      className={cn(
+        "mt-3 flex flex-wrap items-center gap-x-6 gap-y-2",
+        ALIGNMENT_CLASSES[alignment]
+      )}
+    >
+      {items.map((item) => (
+        <ChartLegendItem key={item.key} item={item} />
       ))}
     </div>
   );

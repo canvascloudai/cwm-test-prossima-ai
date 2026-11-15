@@ -1,3 +1,4 @@
+import { forceTemperatureToZero } from "@app/lib/llms/stream/types/configuration";
 import { FIREWORKS_KIMI_K3_MODEL_CONFIG } from "@app/types/assistant/models/fireworks";
 
 export function WithUdayMoonshotAiKimiK3Config<
@@ -6,7 +7,7 @@ export function WithUdayMoonshotAiKimiK3Config<
   ) => object,
 >(Base: TBase) {
   abstract class UdayMoonshotAiKimiK3 extends Base {
-    static readonly displayName = "Kimi K3 (Fireworks)";
+    static readonly displayName = "Kimi K3";
     static readonly description =
       "Moonshot AI's flagship 2.8T Mixture-of-Experts model for complex coding and long-horizon agentic work, with 256k context and vision support (served via Fireworks).";
     // Uday caps usable context at 256k; the model itself supports 1040k.
@@ -21,6 +22,9 @@ export function WithUdayMoonshotAiKimiK3Config<
     // `ModelConfigurationType` off the endpoint without spreading its fields
     // onto the class statics.
     static readonly modelConfig = FIREWORKS_KIMI_K3_MODEL_CONFIG;
+
+    // Use the lowest Fireworks-supported temperature on every request.
+    static readonly configParsers = [forceTemperatureToZero];
   }
 
   return UdayMoonshotAiKimiK3;

@@ -1,12 +1,10 @@
-import { SpacesProvider } from "@app/components/agent_builder/SpacesContext";
+import { SpacesProvider } from "@app/components/shared/SpacesContext";
 import { MCPServerViewsProvider } from "@app/components/shared/tools_picker/MCPServerViewsContext";
-import { CAPABILITIES_SWR_OPTIONS } from "@app/lib/swr/capabilities";
-import { useSkills } from "@app/lib/swr/skill_configurations";
 import type { UserType, WorkspaceType } from "@app/types/user";
 import type { ReactNode } from "react";
 import { createContext, useContext, useMemo, useState } from "react";
 
-export type SkillBuilderContextType = {
+type SkillBuilderContextType = {
   owner: WorkspaceType;
   user: UserType;
   /** Id of the current skill being edited, or null if the skill is not yet created. */
@@ -18,9 +16,9 @@ export type SkillBuilderContextType = {
    * Accept instruction suggestion edits by calling the editor's acceptSuggestion
    * command directly (bypasses HTML roundtrip). Set by the editor component.
    */
-  acceptInstructionEdits: ((suggestionSId: string) => void) | null;
+  acceptInstructionEdits: ((suggestionId: string) => void) | null;
   setAcceptInstructionEdits: (
-    fn: ((suggestionSId: string) => void) | null
+    fn: ((suggestionId: string) => void) | null
   ) => void;
 };
 
@@ -40,19 +38,11 @@ export function SkillBuilderProvider({
   skillId,
   children,
 }: SkillBuilderProviderProps) {
-  // SpacesProvider and MCPServerViewsProvider preload the tools shown by the
-  // slash command. Preload active skills as well before its dropdown mounts.
-  useSkills({
-    owner,
-    status: "active",
-    swrOptions: CAPABILITIES_SWR_OPTIONS,
-  });
-
   const [selectedSuggestionId, setSelectedSuggestionId] = useState<
     string | null
   >(null);
   const [acceptInstructionEdits, setAcceptInstructionEdits] = useState<
-    ((suggestionSId: string) => void) | null
+    ((suggestionId: string) => void) | null
   >(null);
 
   const value = useMemo(
@@ -71,7 +61,7 @@ export function SkillBuilderProvider({
   return (
     <SkillBuilderContext.Provider value={value}>
       <SpacesProvider owner={owner}>
-        <MCPServerViewsProvider owner={owner}>
+        <MCPServerViewsProvider owner={owner} includeRestrictedToSkills>
           {children}
         </MCPServerViewsProvider>
       </SpacesProvider>

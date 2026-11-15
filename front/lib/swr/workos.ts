@@ -1,9 +1,11 @@
-import { useSendNotification } from "@app/hooks/useNotification";
+import {
+  useSendApiErrorNotification,
+  useSendNotification,
+} from "@app/hooks/useNotification";
 import type {
   AuditLogsPortal,
   AuditLogsPortalResponse,
 } from "@app/lib/api/audit/workos_audit";
-import type { GetProvisioningStatusResponseBody } from "@app/lib/api/workspace";
 import { clientFetch } from "@app/lib/egress/client";
 import {
   emptyArray,
@@ -14,8 +16,7 @@ import {
 import type { WorkOSConnectionSyncStatus } from "@app/lib/types/workos";
 import type { GetWorkspaceDomainsResponseBody } from "@app/types/api/workos/organization";
 import type { LightWorkspaceType } from "@app/types/user";
-import { useMemo } from "react";
-import type { Fetcher } from "swr";
+import { useLingui } from "@lingui/react/macro";
 
 /**
  * Workspace domains
@@ -51,6 +52,8 @@ export function useRemoveWorkspaceDomain({
   owner: LightWorkspaceType;
 }) {
   const { mutate } = useWorkspaceDomains({ owner, disabled: true });
+  const { t } = useLingui();
+  const sendApiErrorNotification = useSendApiErrorNotification();
   const sendNotification = useSendNotification();
 
   const doRemoveWorkspaceDomain = async (domain: string) => {
@@ -64,10 +67,9 @@ export function useRemoveWorkspaceDomain({
 
     if (!response.ok) {
       const errorData = await getErrorFromResponse(response);
-      sendNotification({
-        type: "error",
-        title: "Failed to remove domain",
-        description: errorData.message,
+      sendApiErrorNotification({
+        title: t`Failed to remove domain`,
+        error: errorData,
       });
 
       return null;
@@ -76,8 +78,8 @@ export function useRemoveWorkspaceDomain({
 
       sendNotification({
         type: "success",
-        title: "Domain removed",
-        description: "The domain has been removed from the workspace.",
+        title: t`Domain removed`,
+        description: t`The domain has been removed from the workspace.`,
       });
     }
   };
@@ -118,6 +120,8 @@ export function useDisableWorkOSSSOConnection({
   owner: LightWorkspaceType;
 }) {
   const { mutate } = useWorkOSSSOStatus({ owner, disabled: true });
+  const { t } = useLingui();
+  const sendApiErrorNotification = useSendApiErrorNotification();
   const sendNotification = useSendNotification();
 
   const doDisableWorkOSSSOConnection = async () => {
@@ -130,10 +134,9 @@ export function useDisableWorkOSSSOConnection({
 
     if (!response.ok) {
       const errorData = await getErrorFromResponse(response);
-      sendNotification({
-        type: "error",
-        title: "Failed to disable WorkOS SSO",
-        description: errorData.message,
+      sendApiErrorNotification({
+        title: t`Failed to disable WorkOS SSO`,
+        error: errorData,
       });
 
       return null;
@@ -142,8 +145,8 @@ export function useDisableWorkOSSSOConnection({
 
       sendNotification({
         type: "success",
-        title: "WorkOS SSO disabled",
-        description: "WorkOS SSO has been disabled for the workspace.",
+        title: t`WorkOS SSO disabled`,
+        description: t`WorkOS SSO has been disabled for the workspace.`,
       });
     }
   };
@@ -184,6 +187,8 @@ export function useDisableWorkOSDirectorySyncConnection({
   owner: LightWorkspaceType;
 }) {
   const { mutate } = useWorkOSDSyncStatus({ owner, disabled: true });
+  const { t } = useLingui();
+  const sendApiErrorNotification = useSendApiErrorNotification();
   const sendNotification = useSendNotification();
 
   const doDisableWorkOSDirectorySyncConnection = async () => {
@@ -196,10 +201,9 @@ export function useDisableWorkOSDirectorySyncConnection({
 
     if (!response.ok) {
       const errorData = await getErrorFromResponse(response);
-      sendNotification({
-        type: "error",
-        title: "Failed to disable WorkOS Directory Sync",
-        description: errorData.message,
+      sendApiErrorNotification({
+        title: t`Failed to disable WorkOS Directory Sync`,
+        error: errorData,
       });
 
       return null;
@@ -208,52 +212,14 @@ export function useDisableWorkOSDirectorySyncConnection({
 
       sendNotification({
         type: "success",
-        title: "WorkOS Directory Sync disabled",
-        description:
-          "WorkOS Directory Sync has been disabled for the workspace.",
+        title: t`WorkOS Directory Sync disabled`,
+        description: t`WorkOS Directory Sync has been disabled for the workspace.`,
       });
     }
   };
 
   return {
     doDisableWorkOSDirectorySyncConnection,
-  };
-}
-
-export function useProvisioningStatus({
-  workspaceId,
-  disabled,
-}: {
-  workspaceId: string;
-  disabled?: boolean;
-}) {
-  const { fetcher } = useFetcher();
-  const provisioningStatusFetcher: Fetcher<GetProvisioningStatusResponseBody> =
-    fetcher;
-
-  const { data, error } = useSWRWithDefaults(
-    `/api/w/${workspaceId}/provisioning-status`,
-    provisioningStatusFetcher,
-    {
-      disabled,
-    }
-  );
-
-  const roleProvisioningStatus = useMemo(() => {
-    if (!data) {
-      return {
-        hasAdminGroup: false,
-        hasManagerGroup: false,
-        hasBuilderGroup: false,
-      };
-    }
-    return data;
-  }, [data]);
-
-  return {
-    roleProvisioningStatus,
-    isProvisioningStatusLoading: !error && !data && !disabled,
-    isProvisioningStatusError: error,
   };
 }
 
@@ -266,7 +232,8 @@ export function useOpenAuditLogsPortal({
 }: {
   owner: LightWorkspaceType;
 }) {
-  const sendNotification = useSendNotification();
+  const { t } = useLingui();
+  const sendApiErrorNotification = useSendApiErrorNotification();
 
   const openPortal = async (portal: AuditLogsPortal) => {
     // Open a blank window synchronously to avoid popup blockers.
@@ -281,10 +248,9 @@ export function useOpenAuditLogsPortal({
     if (!response.ok) {
       newWindow?.close();
       const errorData = await getErrorFromResponse(response);
-      sendNotification({
-        type: "error",
-        title: "Failed to open audit logs portal",
-        description: errorData.message,
+      sendApiErrorNotification({
+        title: t`Failed to open audit logs portal`,
+        error: errorData,
       });
       return;
     }

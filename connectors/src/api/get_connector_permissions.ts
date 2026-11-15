@@ -108,6 +108,14 @@ const _getConnectorPermissions = async (
             message: pRes.error.message,
           },
         });
+      case "CONTENT_NODE_NOT_FOUND":
+        return apiError(req, res, {
+          status_code: 404,
+          api_error: {
+            type: "not_found",
+            message: pRes.error.message,
+          },
+        });
       case "CONNECTOR_NOT_FOUND":
         return apiError(req, res, {
           status_code: 404,
@@ -121,6 +129,14 @@ const _getConnectorPermissions = async (
           status_code: 401,
           api_error: {
             type: "connector_authorization_error",
+            message: pRes.error.message,
+          },
+        });
+      case "CONNECTOR_OAUTH_USER_MUST_BE_ADMIN":
+        return apiError(req, res, {
+          status_code: 403,
+          api_error: {
+            type: "connector_oauth_user_must_be_admin",
             message: pRes.error.message,
           },
         });

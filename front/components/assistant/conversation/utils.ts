@@ -1,26 +1,28 @@
-import { removeDiacritics, subFilter } from "@app/lib/utils";
+import { compareStrings } from "@app/lib/i18n/format";
+import type { RelativeDateBucket } from "@app/lib/utils/timestamps";
+import { makeRelativeDateBucketer } from "@app/lib/utils/timestamps";
 import type { PodConversationListItemType } from "@app/types/api/assistant/conversation/spaces";
 import type {
-  AgentMessageType,
   CompactionMessageType,
   ConversationForkedFromType,
   ConversationListItemType,
   ConversationWithoutContentType,
-  LightAgentMessageType,
-  UserMessageType,
-  UserMessageTypeWithContentFragments,
 } from "@app/types/assistant/conversation";
 import {
-  getConversationDisplayTitle,
+  isPodConversation,
   isReinforcedSkillNotificationMetadata,
 } from "@app/types/assistant/conversation";
-import type { ContentFragmentType } from "@app/types/content_fragment";
 import { truncate } from "@app/types/shared/utils/string_utils";
-import moment from "moment";
+import type { PodListItemType } from "@app/types/space";
+import type { MessageDescriptor } from "@lingui/core";
+import { msg } from "@lingui/core/macro";
 import type { VirtuosoMessage } from "./types";
+import { isZeroHeightMessage } from "./types";
 
 const MAX_SOURCE_CONVERSATION_TITLE_LENGTH = 50;
-const UNNAMED_PARENT_CONVERSATION_TITLE = "Unnamed parent conversation";
+const UNNAMED_PARENT_CONVERSATION_TITLE = msg`Unnamed parent conversation`;
+
+type Translate = (descriptor: MessageDescriptor) => string;
 
 function isReinforcedSkillConversation(
   conversation: ConversationListItemType
@@ -30,14 +32,6 @@ function isReinforcedSkillConversation(
   );
 }
 
-type GroupLabel =
-  | "Today"
-  | "Yesterday"
-  | "Last Week"
-  | "Last Month"
-  | "Last 12 Months"
-  | "Older";
-
 // We treat the conversations as unread if they are unread or have an action required
 // (note that action required conversations are never marked as unread).
 // Unread reinforced-skill-notification conversations are split out into their own bucket so
@@ -45,7 +39,7 @@ type GroupLabel =
 // read they fall back into the date-grouped Conversations list like any other read conversation.
 export function getGroupConversationsByUnreadAndActionRequired(
   conversations: ConversationListItemType[],
-  titleFilter: string
+  activeConversationId: string | null
 ) {
   return (
     conversations
@@ -53,21 +47,22 @@ export function getGroupConversationsByUnreadAndActionRequired(
       .toSorted((a, b) => b.updated - a.updated)
       .reduce(
         (acc, conversation) => {
-          if (
-            titleFilter &&
-            !subFilter(
-              removeDiacritics(titleFilter).toLowerCase(),
-              removeDiacritics(
-                getConversationDisplayTitle(conversation)
-              ).toLowerCase()
-            )
-          ) {
-            return acc;
-          }
-
           if (conversation.unread || conversation.actionRequired) {
             if (isReinforcedSkillConversation(conversation)) {
               acc.skillSuggestionConversations.push(conversation);
+            } else if (
+              conversation.triggerId !== null ||
+              conversation.nextWakeupAt !== null
+            ) {
+              acc.triggeredConversations.push(conversation);
+            } else if (
+              conversation.sId === activeConversationId &&
+              !conversation.actionRequired
+            ) {
+              // The conversation being viewed cannot be unread for its viewer: the server only
+              // reports it unread while the debounced mark-as-read has not landed yet. Keep it
+              // out of the inbox so it does not flash there while the agent responds.
+              acc.readConversations.push(conversation);
             } else {
               acc.inboxConversations.push(conversation);
             }
@@ -81,10 +76,12 @@ export function getGroupConversationsByUnreadAndActionRequired(
           readConversations: [],
           inboxConversations: [],
           skillSuggestionConversations: [],
+          triggeredConversations: [],
         } as {
           readConversations: ConversationListItemType[];
           inboxConversations: ConversationListItemType[];
           skillSuggestionConversations: ConversationListItemType[];
+          triggeredConversations: ConversationListItemType[];
         }
       )
   );
@@ -92,14 +89,8 @@ export function getGroupConversationsByUnreadAndActionRequired(
 
 export function getGroupConversationsByDate<
   T extends ConversationListItemType | PodConversationListItemType,
->({ conversations, titleFilter }: { conversations: T[]; titleFilter: string }) {
-  const today = moment().startOf("day");
-  const yesterday = moment().subtract(1, "days").startOf("day");
-  const lastWeek = moment().subtract(1, "weeks").startOf("day");
-  const lastMonth = moment().subtract(1, "months").startOf("day");
-  const lastYear = moment().subtract(1, "years").startOf("day");
-
-  const groups: Record<GroupLabel, T[]> = {
+>({ conversations }: { conversations: T[] }) {
+  const groups: Record<RelativeDateBucket, T[]> = {
     Today: [],
     Yesterday: [],
     "Last Week": [],
@@ -108,39 +99,17 @@ export function getGroupConversationsByDate<
     Older: [],
   };
 
-  conversations.forEach((conversation: T) => {
-    if (
-      titleFilter &&
-      !subFilter(
-        removeDiacritics(titleFilter).toLowerCase(),
-        removeDiacritics(
-          getConversationDisplayTitle(conversation)
-        ).toLowerCase()
-      )
-    ) {
-      return;
-    }
+  const bucketFor = makeRelativeDateBucketer();
 
-    const updatedAt = moment(conversation.updated ?? conversation.created);
-    if (updatedAt.isSameOrAfter(today)) {
-      groups["Today"].push(conversation);
-    } else if (updatedAt.isSameOrAfter(yesterday)) {
-      groups["Yesterday"].push(conversation);
-    } else if (updatedAt.isSameOrAfter(lastWeek)) {
-      groups["Last Week"].push(conversation);
-    } else if (updatedAt.isSameOrAfter(lastMonth)) {
-      groups["Last Month"].push(conversation);
-    } else if (updatedAt.isSameOrAfter(lastYear)) {
-      groups["Last 12 Months"].push(conversation);
-    } else {
-      groups["Older"].push(conversation);
-    }
+  conversations.forEach((conversation: T) => {
+    const bucket = bucketFor(conversation.updated ?? conversation.created);
+    groups[bucket].push(conversation);
   });
 
   return groups;
 }
 
-export function filterTriggeredConversations(
+export function filterReadTriggeredConversations(
   conversations: ConversationListItemType[],
   hideTriggered: boolean
 ): ConversationListItemType[] {
@@ -153,11 +122,92 @@ export function filterTriggeredConversations(
   );
 }
 
+/**
+ * Group unread conversations for the sidebar inbox sections:
+ * 1. Non-pod conversations first
+ * 2. Pod conversations grouped by pod name
+ * 3. Within each group, by updatedAt descending
+ */
+type UnreadConversationGroup =
+  | {
+      type: "non_pod";
+      conversations: ConversationListItemType[];
+    }
+  | {
+      type: "pod";
+      spaceId: string;
+      podName: string;
+      conversations: ConversationListItemType[];
+    };
+
+export function groupUnreadConversations(
+  conversations: ConversationListItemType[],
+  pods: PodListItemType[]
+): UnreadConversationGroup[] {
+  const podNameById = new Map(pods.map((pod) => [pod.sId, pod.name]));
+
+  const sorted = conversations.toSorted((a, b) => {
+    const aIsPod = isPodConversation(a);
+    const bIsPod = isPodConversation(b);
+
+    if (aIsPod !== bIsPod) {
+      return aIsPod ? 1 : -1;
+    }
+
+    if (aIsPod && bIsPod) {
+      const aName = podNameById.get(a.spaceId) ?? "";
+      const bName = podNameById.get(b.spaceId) ?? "";
+      const nameCmp = compareStrings(aName, bName);
+      if (nameCmp !== 0) {
+        return nameCmp;
+      }
+    }
+
+    return b.updated - a.updated;
+  });
+
+  const groups: UnreadConversationGroup[] = [];
+
+  for (const conversation of sorted) {
+    if (!isPodConversation(conversation)) {
+      const lastGroup = groups[groups.length - 1];
+      if (lastGroup?.type === "non_pod") {
+        lastGroup.conversations.push(conversation);
+      } else {
+        groups.push({ type: "non_pod", conversations: [conversation] });
+      }
+      continue;
+    }
+
+    const lastGroup = groups[groups.length - 1];
+    if (
+      lastGroup?.type === "pod" &&
+      lastGroup.spaceId === conversation.spaceId
+    ) {
+      lastGroup.conversations.push(conversation);
+    } else {
+      groups.push({
+        type: "pod",
+        spaceId: conversation.spaceId,
+        podName: podNameById.get(conversation.spaceId) ?? "",
+        conversations: [conversation],
+      });
+    }
+  }
+
+  return groups;
+}
+
 export function findFirstUnreadMessageIndex(
   messages: VirtuosoMessage[],
   lastReadMs: number
 ): number {
   return messages.findIndex((m) => {
+    // Zero-height rows deadlock VirtuosoMessageList when used as the initial
+    // scroll target. Scroll to the first unread message that actually renders instead.
+    if (isZeroHeightMessage(m)) {
+      return false;
+    }
     if (m.created > lastReadMs) {
       return true;
     }
@@ -166,31 +216,6 @@ export function findFirstUnreadMessageIndex(
     }
     return false;
   });
-}
-
-export function isMessageUnread(
-  message:
-    | UserMessageType
-    | AgentMessageType
-    | ContentFragmentType
-    | LightAgentMessageType
-    | UserMessageTypeWithContentFragments
-    | CompactionMessageType,
-  lastReadMs: number | null
-): boolean {
-  if (lastReadMs === null) {
-    return true;
-  }
-  if (message.created > lastReadMs) {
-    return true;
-  }
-  if (
-    message.type === "agent_message" &&
-    (message.completedTs ?? 0) > lastReadMs
-  ) {
-    return true;
-  }
-  return false;
 }
 
 type CompactionConversationInput = Pick<
@@ -202,11 +227,12 @@ export function getParentConversationTitleLabel(
   parentConversation: Pick<
     ConversationForkedFromType,
     "parentConversationTitle"
-  >
+  >,
+  t: Translate
 ): string {
   return (
     parentConversation.parentConversationTitle ??
-    UNNAMED_PARENT_CONVERSATION_TITLE
+    t(UNNAMED_PARENT_CONVERSATION_TITLE)
   );
 }
 
@@ -233,7 +259,8 @@ function getCompactionParentConversation(
 
 export function getCompactionInProgressLabel(
   message: CompactionMessageType,
-  conversation: CompactionConversationInput
+  conversation: CompactionConversationInput,
+  t: Translate
 ): string {
   const parentConversation = getCompactionParentConversation(
     message,
@@ -241,28 +268,33 @@ export function getCompactionInProgressLabel(
   );
 
   if (!parentConversation) {
-    return "Compacting context, this may take a moment…";
+    return t(msg`Compacting context, this may take a moment…`);
   }
 
-  const parentConversationTitle =
-    getParentConversationTitleLabel(parentConversation);
+  const parentConversationTitle = getParentConversationTitleLabel(
+    parentConversation,
+    t
+  );
   const truncatedParentConversationTitle = truncate(
     parentConversationTitle,
     MAX_SOURCE_CONVERSATION_TITLE_LENGTH
   );
 
-  return `Summarizing '${truncatedParentConversationTitle}', this may take a moment…`;
+  return t(
+    msg`Summarizing “${truncatedParentConversationTitle}”, this may take a moment…`
+  );
 }
 
 export function getCompactionSuccessLabel(
   message: CompactionMessageType,
-  conversation: CompactionConversationInput
+  conversation: CompactionConversationInput,
+  t: Translate
 ): string {
   if (
     !message.sourceConversationId ||
     message.sourceConversationId === conversation.sId
   ) {
-    return "Context compacted";
+    return t(msg`Context compacted`);
   }
 
   const parentConversation = getCompactionParentConversation(
@@ -270,15 +302,17 @@ export function getCompactionSuccessLabel(
     conversation
   );
   if (parentConversation) {
-    const parentConversationTitle =
-      getParentConversationTitleLabel(parentConversation);
+    const parentConversationTitle = getParentConversationTitleLabel(
+      parentConversation,
+      t
+    );
     const truncatedParentConversationTitle = truncate(
       parentConversationTitle,
       MAX_SOURCE_CONVERSATION_TITLE_LENGTH
     );
 
-    return `Summarized '${truncatedParentConversationTitle}' here`;
+    return t(msg`Summarized “${truncatedParentConversationTitle}” here`);
   }
 
-  return "Summarized another conversation here";
+  return t(msg`Summarized another conversation here`);
 }

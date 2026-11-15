@@ -1,13 +1,26 @@
 import type { MCPProgressNotificationType } from "@app/lib/actions/mcp_internal_actions/output_schemas";
 import type { FileResource } from "@app/lib/resources/file_resource";
+import { getFileDisplayName } from "@app/types/files";
 
 /**
  * Builds a progress notification for interactive content file operations.
+ *
+ * Panel refresh keys on `fileId@updatedAt`. Prefer (in order):
+ * - `contentRevision` when the caller must force a remount
+ * - active Frames v2 publication id
+ * - File.updatedAtMs
+ *
+ * Pass `autoOpen: false` to refresh an already open Frame panel without stealing
+ * focus from another panel (e.g. file explorer).
  */
 export function buildInteractiveContentFileNotification(
   progressToken: string | number,
   fileResource: FileResource,
-  label: string
+  label: string,
+  {
+    contentRevision,
+    autoOpen,
+  }: { contentRevision?: string; autoOpen?: boolean } = {}
 ): MCPProgressNotificationType {
   return {
     method: "notifications/progress",
@@ -22,8 +35,12 @@ export function buildInteractiveContentFileNotification(
             type: "interactive_content_file",
             fileId: fileResource.sId,
             mimeType: fileResource.contentType,
-            title: fileResource.fileName,
-            updatedAt: fileResource.updatedAtMs.toString(),
+            title: getFileDisplayName(fileResource),
+            updatedAt:
+              contentRevision ??
+              fileResource.useCaseMetadata?.activePublicationId ??
+              fileResource.updatedAtMs.toString(),
+            ...(autoOpen === false ? { autoOpen: false } : {}),
           },
         },
       },

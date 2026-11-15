@@ -1,11 +1,12 @@
-import { useSpacesContext } from "@app/components/agent_builder/SpacesContext";
+import { useSpacesContext } from "@app/components/shared/SpacesContext";
 import { SkillDetailsButtonBar } from "@app/components/skills/SkillDetailsButtonBar";
 import { SkillEditorsTab } from "@app/components/skills/SkillEditorsTab";
 import { SkillInfoTab } from "@app/components/skills/SkillInfoTab";
+import { formatTimestampToFriendlyDate } from "@app/lib/client/friendly_date";
 import { hasRelations } from "@app/lib/skill";
-import { formatTimestampToFriendlyDate } from "@app/lib/utils";
-import type { SkillWithRelationsType } from "@app/types/assistant/skill_configuration";
+import type { GetSkillWithRelationsResponseBody } from "@app/types/api/skills";
 import type { UserType, WorkspaceType } from "@app/types/user";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Avatar,
   InfoCircle,
@@ -15,13 +16,12 @@ import {
   TabsTrigger,
   Users01,
 } from "@uday-tt/sparkle";
-// biome-ignore lint/correctness/noUnusedImports: ignored using `--suppress`
-import React, { useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 
 type SkillTabType = "info" | "editors";
 
 interface SkillInfoPageProps {
-  skill: SkillWithRelationsType;
+  skill: GetSkillWithRelationsResponseBody["skill"];
   owner: WorkspaceType;
   user: UserType;
   onClose: () => void;
@@ -33,6 +33,7 @@ export function SkillInfoPage({
   user,
   onClose,
 }: SkillInfoPageProps) {
+  const { t } = useLingui();
   const [selectedTab, setSelectedTab] = useState<SkillTabType>("info");
   const showEditorsTabs = skill.canAdministrate;
 
@@ -53,13 +54,13 @@ export function SkillInfoPage({
           <TabsList border={false}>
             <TabsTrigger
               value="info"
-              label="Info"
+              label={t`Info`}
               icon={InfoCircle}
               onClick={() => setSelectedTab("info")}
             />
             <TabsTrigger
               value="editors"
-              label="Editors"
+              label={t`Editors`}
               icon={Users01}
               onClick={() => setSelectedTab("editors")}
             />
@@ -70,7 +71,12 @@ export function SkillInfoPage({
             </TabsContent>
             <TabsContent value="editors">
               {hasRelations(skill) && (
-                <SkillEditorsTab skill={skill} owner={owner} user={user} />
+                <SkillEditorsTab
+                  key={skill.sId}
+                  skill={skill}
+                  owner={owner}
+                  user={user}
+                />
               )}
             </TabsContent>
           </div>
@@ -87,7 +93,7 @@ function SkillInfoContent({
   skill,
 }: {
   owner: WorkspaceType;
-  skill: SkillWithRelationsType;
+  skill: GetSkillWithRelationsResponseBody["skill"];
 }) {
   const { spaces } = useSpacesContext();
 
@@ -129,7 +135,9 @@ function SkillInfoContent({
       {editedBy && editedAt && (
         <div className="flex items-center justify-between gap-3 text-sm text-muted-foreground">
           <div>
-            Last edited {editedAt} by {editedBy}
+            <Trans>
+              Last edited {editedAt} by {editedBy}
+            </Trans>
           </div>
           {editorAvatars.length > 0 && (
             <Avatar.Stack

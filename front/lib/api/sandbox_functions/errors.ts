@@ -1,5 +1,6 @@
 export type SandboxFunctionErrorCode =
   | "invalid_path"
+  | "not_found"
   | "sandbox_unavailable"
   | "build_failed"
   | "schema_extraction_failed"
@@ -17,4 +18,24 @@ export class SandboxFunctionError extends Error {
     super(message);
     this.name = "SandboxFunctionError";
   }
+}
+
+export type SandboxFunctionInvocationErrorCode =
+  | "user_authentication_required"
+  | "frame_runtime_unavailable";
+
+export class SandboxFunctionInvocationError extends Error {
+  constructor(
+    message: string,
+    readonly code: SandboxFunctionInvocationErrorCode = "user_authentication_required"
+  ) {
+    super(message);
+    this.name = "SandboxFunctionInvocationError";
+  }
+}
+
+export function isSandboxFunctionInvocationError(
+  error: Error
+): error is SandboxFunctionInvocationError {
+  return error instanceof SandboxFunctionInvocationError;
 }

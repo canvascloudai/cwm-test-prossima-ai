@@ -31,7 +31,7 @@ export class ProductboardOAuthProvider implements BaseOAuthStrategyProvider {
       `&scope=${encodeURIComponent(scopes.join(" "))}` +
       `&response_type=code` +
       `&state=${connection.connection_id}` +
-      `&redirect_uri=${encodeURIComponent(finalizeUriForProvider("productboard"))}`
+      `&redirect_uri=${encodeURIComponent(finalizeUriForProvider({ provider: "productboard", connection }))}`
     );
   }
 
@@ -50,6 +50,9 @@ export class ProductboardOAuthProvider implements BaseOAuthStrategyProvider {
       }
     }
     // Productboard doesn't require any extra configuration (like subdomain)
-    return Object.keys(extraConfig).length === 0;
+    return (
+      Object.keys(extraConfig).length === 0 ||
+      (Object.keys(extraConfig).length === 1 && "mcp_server_id" in extraConfig)
+    );
   }
 }

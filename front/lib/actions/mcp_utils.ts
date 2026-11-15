@@ -20,6 +20,7 @@ import type { ToolContext } from "@app/lib/actions/types";
 import { isAgentLoopRunContext } from "@app/lib/actions/types";
 import { isEnableSkillResultOutput } from "@app/lib/api/actions/servers/skill_management/rendering";
 import {
+  attachmentUsageHintsFor,
   makeFileAttachment,
   renderAttachmentXml,
 } from "@app/lib/api/assistant/conversation/attachments";
@@ -34,6 +35,7 @@ import type { Authenticator } from "@app/lib/auth";
 import { FileResource } from "@app/lib/resources/file_resource";
 import type { FileModel } from "@app/lib/resources/storage/models/files";
 import logger from "@app/logger/logger";
+import type { AttachmentCapabilityContext } from "@app/types/api/assistant/conversation/attachments";
 import type { SupportedImageContentType } from "@app/types/files";
 import { isSupportedFileContentType } from "@app/types/files";
 import type { ModelId } from "@app/types/shared/model_id";
@@ -42,7 +44,7 @@ import { Err, Ok } from "@app/types/shared/result";
 import { assertNever } from "@app/types/shared/utils/assert_never";
 import { hasNullUnicodeCharacter } from "@app/types/shared/utils/string_utils";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
-// biome-ignore lint/plugin/enforceClientTypesInPublicApi: existing usage
+// oxlint-disable-next-line uday/enforceClientTypesInPublicApi -- existing usage
 import { isSupportedImageContentType } from "@uday-tt/client";
 import assert from "assert";
 import { basename, extname } from "path";
@@ -101,7 +103,8 @@ export function hideFileFromActionOutput({
 }
 
 export function rewriteContentForModel(
-  content: CallToolResult["content"][number]
+  content: CallToolResult["content"][number],
+  capabilities: AttachmentCapabilityContext
 ): CallToolResult["content"][number] | null {
   // Only render tool generated files that are supported.
   if (
@@ -116,8 +119,12 @@ export function rewriteContentForModel(
       snippet: content.resource.snippet,
       isInProjectContext: content.resource.isInProjectContext ?? false,
       hideFromUser: false, // Model do not care.
+      capabilities,
     });
-    const xml = renderAttachmentXml({ attachment });
+    const xml = renderAttachmentXml({
+      attachment,
+      usage: attachmentUsageHintsFor(capabilities),
+    });
     let text = content.resource.text;
     if (text) {
       text += `\n`;
@@ -289,11 +296,18 @@ export async function handleBase64Upload(
       );
       break;
     case "sandbox_function":
-      writeResult = await writeToPodFolder(
-        auth,
-        runContext.invocation.sandboxFunction.space,
-        writeArgs
-      );
+      if (!runContext.pod) {
+        return {
+          content: {
+            type: "text",
+            text:
+              "This Frame does not run in a Pod, so there is nowhere to save the generated " +
+              "file.",
+          },
+          file: null,
+        };
+      }
+      writeResult = await writeToPodFolder(auth, runContext.pod, writeArgs);
       break;
     default:
       assertNever(runContext);
@@ -303,7 +317,6 @@ export async function handleBase64Upload(
     logger.error(
       {
         action: "mcp_tool",
-        tool: "generate_file",
         workspaceId: auth.getNonNullableWorkspace().sId,
         error: writeResult.error,
       },

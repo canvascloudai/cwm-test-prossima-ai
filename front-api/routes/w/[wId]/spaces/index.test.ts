@@ -79,6 +79,50 @@ describe("GET /api/w/:wId/spaces", () => {
     expect(metadataFetch).toHaveBeenCalledOnce();
   });
 
+  it("lists Pods to admins asking for them with the admin role", async () => {
+    const { workspace, user } = await createPrivateApiMockRequest({
+      role: "admin",
+    });
+    const projectSpace = await SpaceFactory.project(workspace, user.id);
+
+    const response = await honoApp.request(
+      `/api/w/${workspace.sId}/spaces?role=admin&kind=project&kind=regular`
+    );
+
+    expect(response.status).toBe(200);
+    const data: unknown = await response.json();
+    expect(data).toEqual({
+      spaces: expect.arrayContaining([
+        expect.objectContaining({ sId: projectSpace.sId }),
+      ]),
+    });
+    expect(data).not.toEqual({
+      spaces: expect.arrayContaining([
+        expect.objectContaining({ kind: "global" }),
+      ]),
+    });
+  });
+
+  it("does not list Pods to non-admins asking with the admin role", async () => {
+    const { workspace, user } = await createPrivateApiMockRequest({
+      role: "user",
+    });
+    const projectSpace = await SpaceFactory.project(workspace, user.id);
+
+    const response = await honoApp.request(
+      `/api/w/${workspace.sId}/spaces?role=admin&kind=project`
+    );
+
+    expect(response.status).toBe(200);
+    const data: unknown = await response.json();
+    expect(data).toEqual({ spaces: expect.any(Array) });
+    expect(data).not.toEqual({
+      spaces: expect.arrayContaining([
+        expect.objectContaining({ sId: projectSpace.sId }),
+      ]),
+    });
+  });
+
   it("rejects invalid kinds", async () => {
     const { workspace } = await createPrivateApiMockRequest();
 
@@ -105,7 +149,6 @@ describe("POST /api/w/:wId/spaces", () => {
       name: "Open project should fail",
       isRestricted: false,
       spaceKind: "project",
-      managementMode: "manual",
       memberIds: [],
     });
 
@@ -113,7 +156,7 @@ describe("POST /api/w/:wId/spaces", () => {
     expect(mockCreateSpaceAndGroup).not.toHaveBeenCalled();
     expect(await response.json()).toEqual({
       error: {
-        type: "invalid_request_error",
+        type: "open_pods_disabled",
         message:
           "Open projects are disabled by your workspace admin. Create a private project instead.",
       },
@@ -143,7 +186,6 @@ describe("POST /api/w/:wId/spaces", () => {
       name: "Open project is allowed",
       isRestricted: false,
       spaceKind: "project",
-      managementMode: "manual",
       memberIds: [],
     });
 
@@ -156,5 +198,22 @@ describe("POST /api/w/:wId/spaces", () => {
         isRestricted: false,
       })
     );
+  });
+
+  it("rejects a pod name longer than 256 characters", async () => {
+    mockCreateSpaceAndGroup.mockClear();
+    const { workspace } = await createPrivateApiMockRequest({
+      role: "admin",
+    });
+
+    const response = await postSpace(workspace, {
+      name: "p".repeat(257),
+      isRestricted: true,
+      spaceKind: "project",
+      memberIds: [],
+    });
+
+    expect(response.status).toBe(400);
+    expect(mockCreateSpaceAndGroup).not.toHaveBeenCalled();
   });
 });

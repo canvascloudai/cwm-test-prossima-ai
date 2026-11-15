@@ -1,18 +1,37 @@
 import { SpaceResource } from "@app/lib/resources/space_resource";
-import type { SpaceType } from "@app/types/space";
+import type { EnrichedSpaceType } from "@app/types/space";
 import { publicApiApp } from "@front-api/middlewares/ctx";
 import type { HandlerResult } from "@front-api/middlewares/utils";
+import { validate } from "@front-api/middlewares/validator";
+import { z } from "zod";
 
 import spaceId from "./[spaceId]";
+import groups from "./groups";
 
 export type GetPublicSpacesResponseBody = {
-  spaces: SpaceType[];
+  spaces: EnrichedSpaceType[];
 };
+
+// The kinds this endpoint returns when `kinds` is omitted.
+const DEFAULT_SPACE_KINDS = ["system", "global", "regular"] as const;
+
+// The kinds `kinds` can select. Projects are opt-in: they are noisy enough that
+// listing them by default would change what every existing caller sees.
+const SELECTABLE_SPACE_KINDS = [...DEFAULT_SPACE_KINDS, "project"] as const;
+
+const GetSpacesQuerySchema = z.object({
+  kinds: z
+    .string()
+    .optional()
+    .transform((value) => value?.split(","))
+    .pipe(z.array(z.enum(SELECTABLE_SPACE_KINDS)).optional()),
+});
 
 // Mounted at /api/v1/w/:wId/spaces. publicApiAuth is applied by the parent
 // v1 workspace sub-app, so ctx.get("auth") is always available here.
 const app = publicApiApp();
 
+app.route("/groups", groups);
 app.route("/:spaceId", spaceId);
 
 /**
@@ -30,6 +49,12 @@ app.route("/:spaceId", spaceId);
  *         name: wId
  *         required: true
  *         description: Unique string identifier for the workspace
+ *         schema:
+ *           type: string
+ *       - in: query
+ *         name: kinds
+ *         required: false
+ *         description: Comma-separated list of space kinds to filter on, among `system`, `global`, `regular` and `project`. Defaults to `system,global,regular` — projects must be requested explicitly.
  *         schema:
  *           type: string
  *     responses:
@@ -54,15 +79,21 @@ app.route("/:spaceId", spaceId);
  *         description: Internal Server Error.
  */
 
-app.get("/", async (ctx): HandlerResult<GetPublicSpacesResponseBody> => {
-  const auth = ctx.get("auth");
+app.get(
+  "/",
+  validate("query", GetSpacesQuerySchema),
+  async (ctx): HandlerResult<GetPublicSpacesResponseBody> => {
+    const auth = ctx.get("auth");
+    const { kinds } = ctx.req.valid("query");
 
-  const allSpaces = await SpaceResource.listWorkspaceSpacesAsMember(auth);
-  const spaces = allSpaces.filter((space) => space.kind !== "conversations");
+    const spaces = await SpaceResource.listWorkspaceSpacesAsMember(auth, {
+      kinds: kinds ?? [...DEFAULT_SPACE_KINDS],
+    });
 
-  return ctx.json({
-    spaces: spaces.map((space) => space.toJSON()),
-  });
-});
+    return ctx.json({
+      spaces: await SpaceResource.enrichSpacesWithAccess(auth, spaces),
+    });
+  }
+);
 
 export default app;

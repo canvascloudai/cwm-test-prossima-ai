@@ -4,17 +4,28 @@
  * files MCP tools.
  */
 
-import type { UdayFileSystem } from "@app/lib/api/file_system";
+import { UdayFileSystem } from "@app/lib/api/file_system";
 import {
-  SCOPED_PREFIX_CONVERSATION,
-  SCOPED_PREFIX_POD,
-  UdayFileSystemError,
-} from "@app/lib/api/file_system/types";
+  readFileWithRevision,
+  writeFileWithRevision,
+} from "@app/lib/api/files/revisions";
 import { decodeBuffer } from "@app/lib/api/files/utils";
+import type { MoveFrameV2SourceError } from "@app/lib/api/frames/move_source";
+import { moveFrameV2Source } from "@app/lib/api/frames/move_source";
 import type { Authenticator } from "@app/lib/auth";
 import { FileResource } from "@app/lib/resources/file_resource";
 import logger from "@app/logger/logger";
 import type { FileSystemEntry } from "@app/types/api/file_system/types";
+import {
+  FRAME_MANIFEST_FILE,
+  validateFrameV2Name,
+} from "@app/types/api/frame_manifest";
+import {
+  isUdayFileSystemError,
+  SCOPED_PREFIX_CONVERSATION,
+  SCOPED_PREFIX_POD,
+  UdayFileSystemError,
+} from "@app/types/file_system";
 import type { FileUseCase, FileUseCaseMetadata } from "@app/types/files";
 import {
   contentTypeFromFileName,
@@ -26,6 +37,7 @@ import {
 import { DocumentRenderer } from "@app/types/shared/document_renderer";
 import type { Result } from "@app/types/shared/result";
 import { Err, Ok } from "@app/types/shared/result";
+import { assertNever } from "@app/types/shared/utils/assert_never";
 import path from "path";
 import type { Readable } from "stream";
 
@@ -33,14 +45,14 @@ import type { Readable } from "stream";
 // Thumbnail streaming
 // ---------------------------------------------------------------------------
 
-export type ThumbnailStreamResult = {
+type ThumbnailStreamResult = {
   stream: Readable;
   contentType: string;
 };
 
-export type ThumbnailErrorCode = "not_found" | "not_image" | "internal";
+type ThumbnailErrorCode = "not_found" | "not_image" | "internal";
 
-export class ThumbnailError extends Error {
+class ThumbnailError extends Error {
   constructor(
     readonly code: ThumbnailErrorCode,
     message: string
@@ -138,7 +150,7 @@ export async function streamThumbnail(
 // ---------------------------------------------------------------------------
 
 /**
- * Enrich a list of file entries with their linked FileResource sId (fileId).
+ * Enrich file entries with their linked FileResource identity and semantic content type.
  * A single batch DB query covers all entries; pod files probe the legacy projects/ path too.
  *
  * Intended for endpoints that expose file listings to the client (conversation files,
@@ -176,11 +188,18 @@ export async function enrichListWithFileResourceIds(
     mountPaths
   );
 
-  // Map every known mountFilePath to its FileResource sId.
-  const byMountPath = new Map<string, string>();
+  // Keep raw GCS contentType for source previews. The linked resource can represent a higher-level
+  // object such as a registered Frame package, so expose its semantic type separately.
+  const byMountPath = new Map<
+    string,
+    { contentType: string; fileId: string }
+  >();
   for (const fr of fileResources) {
     if (fr.mountFilePath) {
-      byMountPath.set(fr.mountFilePath, fr.sId);
+      byMountPath.set(fr.mountFilePath, {
+        contentType: fr.contentType,
+        fileId: fr.sId,
+      });
     }
   }
 
@@ -193,9 +212,15 @@ export async function enrichListWithFileResourceIds(
       return entry;
     }
     const legacyPath = gcsPath.replace(/\/pods\//, "/projects/");
-    const fileId =
+    const linkedFile =
       byMountPath.get(gcsPath) ?? byMountPath.get(legacyPath) ?? null;
-    return { ...entry, fileId };
+    return linkedFile
+      ? {
+          ...entry,
+          fileId: linkedFile.fileId,
+          fileResourceContentType: linkedFile.contentType,
+        }
+      : entry;
   });
 }
 
@@ -264,6 +289,150 @@ function inferDestMountInfo(
 }
 
 /**
+ * @cc [owner:flvndvd,label:backend;product] registered-destination-refused-before-bytes-move
+ * A move or rename onto a path that a FileResource still claims MUST be refused before any bytes
+ * move, whether or not bytes exist there. Repointing the moved file's row would fail on the mount
+ * path unique index, and moving the bytes first would leave that row stranded at the source.
+ */
+/**
+ * @cc [owner:flvndvd,label:backend;product] registration-lookup-uses-resolved-path
+ * The lookup MUST use the destination as the file system will resolve it, control characters
+ * stripped and dot segments collapsed, so an unnormalized spelling of the same path cannot bypass
+ * the refusal.
+ */
+/**
+ * @cc [owner:flvndvd,label:backend;security] access-verified-before-registration-lookup
+ * The lookup MUST NOT run before the caller's write access to the destination mount is verified,
+ * so a refusal cannot reveal registrations in mounts the caller cannot reach.
+ */
+async function isDestinationRegistered(
+  auth: Authenticator,
+  udayFs: UdayFileSystem,
+  dest: string
+): Promise<boolean> {
+  const destGcsPath = udayFs.toMountFilePath(dest);
+  if (!destGcsPath) {
+    return false;
+  }
+  const [registered] = await FileResource.fetchByMountFilePaths(auth, [
+    destGcsPath,
+  ]);
+  return registered !== undefined;
+}
+
+function registeredDestinationError(): UdayFileSystemError {
+  return new UdayFileSystemError(
+    "already_exists",
+    "A registered file already uses the destination path."
+  );
+}
+
+/**
+ * @cc [owner:davidebbo,label:product;backend] frame-manifest-never-moves-alone
+ * A move or rename whose source is the manifest of a registered Frames v2 package MUST be refused
+ * with this error before any bytes move. The manifest is the Frame's `FileResource`: relocating it
+ * alone splits it from its package and repoints the Frame through the generic file path, which
+ * drops the publication its share link serves. The Frame moves only with its folder.
+ */
+function frameManifestMoveError(scopedPath: string): UdayFileSystemError {
+  return new UdayFileSystemError(
+    "frame_manifest_move",
+    `\`${scopedPath}\` is the manifest of a Frame and cannot be moved or renamed on its own. ` +
+      "Move or rename the Frame's folder instead."
+  );
+}
+
+function toUdayFileSystemError(
+  error: MoveFrameV2SourceError
+): UdayFileSystemError {
+  if (isUdayFileSystemError(error)) {
+    return error;
+  }
+
+  const { code } = error;
+  switch (code) {
+    case "conflict":
+      return new UdayFileSystemError("already_exists", error.message);
+    case "invalid_source":
+      return new UdayFileSystemError("invalid_path", error.message);
+    case "commit_failed":
+    case "copy_failed":
+      return new UdayFileSystemError("internal", error.message);
+    default:
+      assertNever(code);
+  }
+}
+
+/** The registered Frames v2 package rooted at `folderScopedPath`, or null if there is none. */
+async function fetchFrameV2PackageAt(
+  auth: Authenticator,
+  udayFs: UdayFileSystem,
+  folderScopedPath: string
+): Promise<FileResource | null> {
+  const manifestMountPath = udayFs.toMountFilePath(
+    path.posix.join(folderScopedPath, FRAME_MANIFEST_FILE)
+  );
+  if (!manifestMountPath) {
+    return null;
+  }
+
+  const [frame] = await FileResource.fetchByMountFilePaths(auth, [
+    manifestMountPath,
+  ]);
+  return frame?.isFrameV2 ? frame : null;
+}
+
+/**
+ * @cc [owner:davidebbo,label:product;backend] frame-folder-move-goes-through-the-frame-move
+ * Moving the source folder of a registered Frames v2 package — renaming included, since a rename
+ * is a move to a sibling path — MUST go through the Frame move. The package's `FileResource` is
+ * the manifest inside the folder, not the folder itself, so a generic folder move relocates the
+ * bytes and strands the registration, its publications and the Pod references addressing it.
+ * Every path that can relocate a folder has to consult this, not just the one a UI happens to use.
+ *
+ * Scope: this covers a folder that IS a package root. Relocating an ANCESTOR of one still strands
+ * the Frames beneath it, because `fetchFrameV2PackageAt` looks for a manifest directly inside the
+ * folder being moved and does not scan descendants. Closing that needs a descendant scan on every
+ * folder move plus a decision to repoint or refuse, so it is deliberately not promised here.
+ *
+ * Callers MUST branch on `fetchFrameV2PackageAt` before relocating a folder, and MUST NOT fall
+ * back to the ordinary path when this rejects: a Frame whose move was refused has to stay put,
+ * not be relocated by the generic code that would strand it.
+ */
+async function moveFrameV2PackageFolder(
+  auth: Authenticator,
+  udayFs: UdayFileSystem,
+  {
+    sourceDirectoryPath,
+    destinationDirectoryPath,
+  }: { sourceDirectoryPath: string; destinationDirectoryPath: string }
+): Promise<Result<{ sourceDeletionFailed: boolean }, UdayFileSystemError>> {
+  // The destination folder becomes the Frame's name, so it has to be a name a Frame can have.
+  // Move to the validated name rather than the requested one: validation trims, so passing the
+  // raw destination through would let trailing whitespace carry a name past its length bound.
+  const validated = validateFrameV2Name(
+    path.posix.basename(destinationDirectoryPath)
+  );
+  if (validated.isErr()) {
+    return new Err(new UdayFileSystemError("invalid_path", validated.error));
+  }
+
+  const moved = await moveFrameV2Source(auth, {
+    udayFs,
+    destinationDirectoryPath: path.posix.join(
+      path.posix.dirname(destinationDirectoryPath),
+      validated.value
+    ),
+    sourceDirectoryPath,
+  });
+  if (moved.isErr()) {
+    return new Err(toUdayFileSystemError(moved.error));
+  }
+
+  return new Ok({ sourceDeletionFailed: moved.value.sourceDeletionFailed });
+}
+
+/**
  * Rename a file at `scopedPath` to `newFileName` (same directory) and sync the
  * linked FileResource record if one exists.
  *
@@ -272,16 +441,81 @@ function inferDestMountInfo(
 export async function renameCanonicalFile(
   auth: Authenticator,
   udayFs: UdayFileSystem,
-  scopedPath: string,
+  requestedScopedPath: string,
   newFileName: string
 ): Promise<
   Result<{ dest: string; sourceDeletionFailed: boolean }, UdayFileSystemError>
 > {
+  const resolvedScopedPath =
+    UdayFileSystem.resolveScopedPath(requestedScopedPath);
+  if (resolvedScopedPath.isErr()) {
+    return resolvedScopedPath;
+  }
+  const scopedPath = resolvedScopedPath.value;
+
+  // Verify access before any lookup, so a refusal cannot reveal what is registered in a mount the
+  // caller cannot reach. The destination is a sibling, so it lives in the same mount.
+  const writable = udayFs.checkWriteAccess(scopedPath);
+  if (writable.isErr()) {
+    return writable;
+  }
+
+  // A Frames v2 package is a folder whose registered resource is the manifest inside it, so a
+  // plain folder rename would move the bytes and leave that resource pointing at nothing.
+  if (await fetchFrameV2PackageAt(auth, udayFs, scopedPath)) {
+    const validated = validateFrameV2Name(newFileName);
+    if (validated.isErr()) {
+      return new Err(new UdayFileSystemError("invalid_path", validated.error));
+    }
+
+    const destinationDirectoryPath = path.posix.join(
+      path.posix.dirname(scopedPath),
+      validated.value
+    );
+    const moved = await moveFrameV2PackageFolder(auth, udayFs, {
+      sourceDirectoryPath: scopedPath,
+      destinationDirectoryPath,
+    });
+
+    return moved.isErr()
+      ? moved
+      : new Ok({
+          dest: destinationDirectoryPath,
+          sourceDeletionFailed: moved.value.sourceDeletionFailed,
+        });
+  }
+
+  const validName = UdayFileSystem.validateFileName(newFileName);
+  if (validName.isErr()) {
+    return validName;
+  }
+
+  // Resolve the full destination the way the file system will, so the lookup and the row update
+  // agree with where the bytes land (control characters are stripped, `.` segments collapsed).
+  const resolvedDest = UdayFileSystem.resolveScopedPath(
+    path.posix.join(path.posix.dirname(scopedPath), newFileName)
+  );
+  if (resolvedDest.isErr()) {
+    return resolvedDest;
+  }
+  const dest = resolvedDest.value;
+  if (dest === scopedPath) {
+    return new Ok({ dest, sourceDeletionFailed: false });
+  }
+
+  const isDestRegistered = await isDestinationRegistered(auth, udayFs, dest);
+  if (isDestRegistered) {
+    return new Err(registeredDestinationError());
+  }
+
   const linkedFileResource = await fetchLinkedFileResource(
     auth,
     udayFs,
     scopedPath
   );
+  if (linkedFileResource?.isFrameV2) {
+    return new Err(frameManifestMoveError(scopedPath));
+  }
 
   const renameResult = await udayFs.rename(scopedPath, newFileName);
   if (renameResult.isErr()) {
@@ -289,13 +523,12 @@ export async function renameCanonicalFile(
   }
 
   if (linkedFileResource) {
-    const { dest } = renameResult.value;
     const destGcsPath = udayFs.toMountFilePath(dest);
     const destInfo = inferDestMountInfo(dest);
 
     if (destGcsPath && destInfo) {
       await linkedFileResource.updateMount({
-        destFileName: newFileName,
+        destFileName: path.posix.basename(dest),
         destMountFilePath: destGcsPath,
         destUseCase: destInfo.useCase,
         destUseCaseMetadata: destInfo.useCaseMetadata,
@@ -303,7 +536,10 @@ export async function renameCanonicalFile(
     }
   }
 
-  return renameResult;
+  return new Ok({
+    dest,
+    sourceDeletionFailed: renameResult.value.sourceDeletionFailed,
+  });
 }
 
 /**
@@ -315,11 +551,48 @@ export async function renameCanonicalFile(
 export async function moveCanonicalFile(
   auth: Authenticator,
   udayFs: UdayFileSystem,
-  src: string,
-  dest: string
+  requestedSrc: string,
+  requestedDest: string
 ): Promise<Result<{ sourceDeletionFailed: boolean }, UdayFileSystemError>> {
+  const resolvedSrc = UdayFileSystem.resolveScopedPath(requestedSrc);
+  if (resolvedSrc.isErr()) {
+    return resolvedSrc;
+  }
+  const resolvedDest = UdayFileSystem.resolveScopedPath(requestedDest);
+  if (resolvedDest.isErr()) {
+    return resolvedDest;
+  }
+  const src = resolvedSrc.value;
+  const dest = resolvedDest.value;
+
+  // Verify access before any lookup, so a refusal cannot reveal what is registered in a mount the
+  // caller cannot reach.
+  const srcWritable = udayFs.checkWriteAccess(src);
+  if (srcWritable.isErr()) {
+    return srcWritable;
+  }
+  const destWritable = udayFs.checkWriteAccess(dest);
+  if (destWritable.isErr()) {
+    return destWritable;
+  }
+
+  if (await fetchFrameV2PackageAt(auth, udayFs, src)) {
+    return moveFrameV2PackageFolder(auth, udayFs, {
+      sourceDirectoryPath: src,
+      destinationDirectoryPath: dest,
+    });
+  }
+
+  const isDestRegistered = await isDestinationRegistered(auth, udayFs, dest);
+  if (isDestRegistered) {
+    return new Err(registeredDestinationError());
+  }
+
   // Look up the linked FileResource before the bytes move.
   const linkedFileResource = await fetchLinkedFileResource(auth, udayFs, src);
+  if (linkedFileResource?.isFrameV2) {
+    return new Err(frameManifestMoveError(src));
+  }
 
   const moveResult = await udayFs.move({ src, dest });
   if (moveResult.isErr()) {
@@ -345,15 +618,59 @@ export async function moveCanonicalFile(
   return moveResult;
 }
 
+/**
+ * @cc [owner:flvndvd,label:security;concurrency] canonical-file-revision-read
+ * Reads MUST preserve mount permissions and path normalization. When a revision is
+ * available, it MUST identify exactly the streamed bytes. Other backends omit it.
+ */
+export async function readCanonicalFileContent(
+  udayFs: UdayFileSystem,
+  scopedPath: string
+): Promise<
+  Result<
+    { stream: Readable; contentType: string; revision?: string } | null,
+    UdayFileSystemError
+  >
+> {
+  const statResult = await udayFs.stat(scopedPath);
+  if (statResult.isErr()) {
+    return statResult;
+  }
+  if (statResult.value === null) {
+    return new Ok(null);
+  }
+
+  const normalizedPath = UdayFileSystem.normalizeScopedPath(scopedPath);
+  const mountFilePath =
+    normalizedPath && udayFs.toMountFilePath(normalizedPath);
+  if (mountFilePath) {
+    return readFileWithRevision(mountFilePath);
+  }
+
+  const readResult = await udayFs.read(scopedPath);
+  if (readResult.isErr()) {
+    return readResult;
+  }
+  if (readResult.value === null) {
+    return new Ok(null);
+  }
+  return new Ok({
+    stream: readResult.value,
+    contentType: statResult.value.contentType,
+  });
+}
+
 // ---------------------------------------------------------------------------
 // Content write
 // ---------------------------------------------------------------------------
 
 export const WRITE_CANONICAL_FILE_CONTENT_MAX_BYTES = 512 * 1024;
 
-export type WriteCanonicalFileContentErrorCode =
+type WriteCanonicalFileContentErrorCode =
   | "too_large"
-  | "unsupported_content_type";
+  | "unsupported_content_type"
+  | "revision_conflict"
+  | "revision_not_supported";
 
 export class WriteCanonicalFileContentError extends Error {
   constructor(
@@ -381,14 +698,17 @@ function resolvePathWriteContentType(
   return contentTypeFromFileName(fileName) ?? "text/plain";
 }
 
+export const isPathWritableContentType = (contentType: string) =>
+  contentType.startsWith("text/") || contentType === "application/json";
+
 function validatePathWritableContentType(
   contentType: string
 ): Result<void, WriteCanonicalFileContentError> {
-  if (!contentType.startsWith("text/")) {
+  if (!isPathWritableContentType(contentType)) {
     return new Err(
       new WriteCanonicalFileContentError(
         "unsupported_content_type",
-        "Only text files can be updated through this endpoint."
+        "Only text and JSON files can be updated through this endpoint."
       )
     );
   }
@@ -398,17 +718,25 @@ function validatePathWritableContentType(
 
 /**
  * Create or replace the text content of a file at `scopedPath`.
- * Only `text/*` content types are supported.
+ * Only `text/*` and `application/json` content types are supported.
+ */
+/**
+ * @cc [owner:flvndvd,label:security;concurrency] canonical-file-conditional-write
+ * Writes MUST preserve mount permissions and path normalization. A supplied revision
+ * MUST be checked atomically or rejected when storage cannot enforce it.
+ * A stale revision MUST leave the current file unchanged. Without a revision,
+ * the existing overwrite behavior MUST remain available.
  */
 export async function writeCanonicalFileContent(
   _auth: Authenticator,
   udayFs: UdayFileSystem,
   scopedPath: string,
   content: Uint8Array,
-  contentTypeFromRequest?: string
+  contentTypeFromRequest?: string,
+  revision?: string
 ): Promise<
   Result<
-    { created: boolean },
+    { created: boolean; revision?: string },
     UdayFileSystemError | WriteCanonicalFileContentError
   >
 > {
@@ -437,6 +765,42 @@ export async function writeCanonicalFileContent(
   const validationResult = validatePathWritableContentType(contentType);
   if (validationResult.isErr()) {
     return validationResult;
+  }
+
+  const writeAccess = udayFs.checkWriteAccess(scopedPath);
+  if (writeAccess.isErr()) {
+    return writeAccess;
+  }
+
+  const normalizedPath = UdayFileSystem.normalizeScopedPath(scopedPath);
+  const mountFilePath =
+    normalizedPath && udayFs.toMountFilePath(normalizedPath);
+  if (mountFilePath) {
+    const writeResult = await writeFileWithRevision(mountFilePath, {
+      content: contentBuffer,
+      contentType,
+      revision,
+    });
+    if (writeResult.isErr()) {
+      return new Err(
+        writeResult.error === "conflict"
+          ? new WriteCanonicalFileContentError(
+              "revision_conflict",
+              "This file changed since it was loaded. Reload it before saving."
+            )
+          : writeResult.error
+      );
+    }
+    return new Ok({ created: !exists, revision: writeResult.value });
+  }
+
+  if (revision !== undefined) {
+    return new Err(
+      new WriteCanonicalFileContentError(
+        "revision_not_supported",
+        "This storage does not support conditional file updates."
+      )
+    );
   }
 
   const writeResult = await udayFs.write(
@@ -476,14 +840,14 @@ async function readableToBuffer(stream: Readable): Promise<Buffer> {
 const OFFICE_PDF_MAX_SIZE_BYTES = 50 * 1024 * 1024; // 50 MB
 const OFFICE_PDF_CONVERSION_TIMEOUT_MS = 60_000;
 
-export type OfficePdfErrorCode =
+type OfficePdfErrorCode =
   | "not_found"
   | "too_large"
   | "unsupported_type"
   | "conversion_failed"
   | "internal";
 
-export class OfficePdfError extends Error {
+class OfficePdfError extends Error {
   constructor(
     readonly code: OfficePdfErrorCode,
     message: string
@@ -493,7 +857,7 @@ export class OfficePdfError extends Error {
   }
 }
 
-export type OfficePdfResult = {
+type OfficePdfResult = {
   pdfBuffer: Buffer;
   pdfFileName: string;
 };
@@ -581,11 +945,24 @@ export async function convertCanonicalFileToPdf(
  * created directly in the sandbox), falls back to deleting the raw GCS object.
  */
 // TODO(FILE_SYSTEM): Remove once no more dependencies on FileResource.
+/**
+ * @cc [owner:frankaloia,label:security] linked-delete-requires-write
+ * Deletion MUST fail with unauthorized, before any FileResource lookup, when the resolved mount's
+ * permissions.canWrite is false. A linked FileResource MUST be left unchanged: FileResource.delete
+ * performs no authorization of its own.
+ */
 export async function deleteCanonicalFile(
   auth: Authenticator,
   udayFs: UdayFileSystem,
   scopedPath: string
 ): Promise<Result<void, UdayFileSystemError>> {
+  // FileResource.delete does not check mount permissions. Refuse before the lookup so a
+  // read-only caller neither deletes the linked file nor learns that one is registered.
+  const writable = udayFs.checkWriteAccess(scopedPath);
+  if (writable.isErr()) {
+    return writable;
+  }
+
   const linkedFileResource = await fetchLinkedFileResource(
     auth,
     udayFs,

@@ -1,13 +1,16 @@
 import { internalFetch } from "@app/lib/api/internal_fetch";
+import { finalizeUriForProvider } from "@app/lib/api/oauth/utils";
 import type { ByokModelProviderIdType } from "@app/types/assistant/models/types";
 import type { ApiKeyCredentialsType } from "@app/types/provider_credential";
 import type {
   ConnectionCredentials,
   CredentialsProvider,
+  DfsTenantCredentials,
   OAuthConnectionType,
   OAuthProvider,
   OauthAPIGetCredentialsResponse,
   OauthAPIPostConnectionCredentialsResponse,
+  OauthAPIPostDfsTenantCredentialsResponse,
   OauthAPIPostModelProviderCredentialsResponse,
 } from "../oauth/lib";
 import type { LoggerInterface } from "../shared/logger";
@@ -51,6 +54,11 @@ export type ModelProviderPostCredentialsBody = {
   credentials: ApiKeyCredentialsType;
 };
 
+export type DfsTenantPostCredentialsBody = {
+  provider: "dfs";
+  credentials: DfsTenantCredentials;
+};
+
 export class OAuthAPI {
   _logger: LoggerInterface;
   _url: string;
@@ -72,11 +80,13 @@ export class OAuthAPI {
   async createConnection({
     provider,
     metadata,
+    redirectUri,
     migratedCredentials,
     relatedCredential,
   }: {
     provider: OAuthProvider;
     metadata: Record<string, unknown> | null;
+    redirectUri?: string;
     migratedCredentials?: MigratedCredentialsType;
     relatedCredential?: {
       content: Record<string, unknown>;
@@ -89,6 +99,7 @@ export class OAuthAPI {
     const body: {
       provider: OAuthProvider;
       metadata: Record<string, unknown> | null;
+      redirect_uri?: string;
       migrated_credentials?: MigratedCredentialsType;
       related_credential?: {
         content: Record<string, unknown>;
@@ -101,6 +112,10 @@ export class OAuthAPI {
       provider,
       metadata,
     };
+
+    if (redirectUri) {
+      body.redirect_uri = redirectUri;
+    }
 
     if (migratedCredentials) {
       body.migrated_credentials = migratedCredentials;
@@ -122,17 +137,16 @@ export class OAuthAPI {
 
   async finalizeConnection({
     provider,
-    connectionId,
+    connection,
     code,
-    redirectUri,
   }: {
     provider: OAuthProvider;
-    connectionId: string;
+    connection: OAuthConnectionType;
     code: string;
-    redirectUri: string;
   }): Promise<OAuthAPIResponse<{ connection: OAuthConnectionType }>> {
+    const redirectUri = finalizeUriForProvider({ provider, connection });
     const response = await this._fetchWithError(
-      `${this._url}/connections/${connectionId}/finalize`,
+      `${this._url}/connections/${encodeURIComponent(connection.connection_id)}/finalize`,
       {
         method: "POST",
         headers: {
@@ -168,7 +182,7 @@ export class OAuthAPI {
     }
     const query = params.toString();
     const response = await this._fetchWithError(
-      `${this._url}/connections/${connectionId}/access_token${
+      `${this._url}/connections/${encodeURIComponent(connectionId)}/access_token${
         query ? `?${query}` : ""
       }`
     );
@@ -185,7 +199,7 @@ export class OAuthAPI {
     }>
   > {
     const response = await this._fetchWithError(
-      `${this._url}/connections/${connectionId}/metadata`
+      `${this._url}/connections/${encodeURIComponent(connectionId)}/metadata`
     );
     return this._resultFromResponse(response);
   }
@@ -202,7 +216,7 @@ export class OAuthAPI {
     }>
   > {
     const response = await this._fetchWithError(
-      `${this._url}/connections/${connectionId}/metadata`,
+      `${this._url}/connections/${encodeURIComponent(connectionId)}/metadata`,
       {
         method: "PATCH",
         headers: {
@@ -238,14 +252,24 @@ export class OAuthAPI {
     userId,
     workspaceId,
     credentials,
+  }: CrendentialsMetadata & DfsTenantPostCredentialsBody): Promise<
+    OAuthAPIResponse<OauthAPIPostDfsTenantCredentialsResponse>
+  >;
+  async postCredentials({
+    provider,
+    userId,
+    workspaceId,
+    credentials,
   }: CrendentialsMetadata &
     (
       | { provider: CredentialsProvider; credentials: ConnectionCredentials }
       | ModelProviderPostCredentialsBody
+      | DfsTenantPostCredentialsBody
     )): Promise<
     OAuthAPIResponse<
       | OauthAPIPostConnectionCredentialsResponse
       | OauthAPIPostModelProviderCredentialsResponse
+      | OauthAPIPostDfsTenantCredentialsResponse
     >
   > {
     const response = await this._fetchWithError(`${this._url}/credentials`, {
@@ -271,7 +295,7 @@ export class OAuthAPI {
     credentialsId: string;
   }): Promise<OAuthAPIResponse<OauthAPIGetCredentialsResponse>> {
     const response = await this._fetchWithError(
-      `${this._url}/credentials/${credentialsId}`
+      `${this._url}/credentials/${encodeURIComponent(credentialsId)}`
     );
     return this._resultFromResponse(response);
   }
@@ -282,7 +306,7 @@ export class OAuthAPI {
     credentialsId: string;
   }): Promise<OAuthAPIResponse<void>> {
     const res = await this._fetchWithError(
-      `${this._url}/credentials/${credentialsId}`,
+      `${this._url}/credentials/${encodeURIComponent(credentialsId)}`,
       { method: "DELETE" }
     );
     if (res.isErr()) {

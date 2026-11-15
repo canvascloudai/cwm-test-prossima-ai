@@ -13,6 +13,7 @@ import type {
 } from "@app/components/assistant/conversation/types";
 import {
   getMessageDate,
+  hasMentionRequiringValidation,
   isAgentMessageWithStreaming,
   isCompactionMessage,
   isConversationForkNotice,
@@ -23,9 +24,14 @@ import { UserMessage } from "@app/components/assistant/conversation/UserMessage"
 import { WakeUpMessage } from "@app/components/assistant/conversation/WakeUpMessage";
 import { useMessageFeedback } from "@app/hooks/useMessageFeedback";
 import { useReaction } from "@app/hooks/useReaction";
+import { canCurrentUserRespondToParentUserMessage } from "@app/lib/api/assistant/conversation/can_current_user_respond";
 import { useSubmitFunction } from "@app/lib/client/utils";
+import { extractKnowledgeTagReferences } from "@app/lib/knowledge/format";
+import { isMentionRequiringValidation } from "@app/types/assistant/conversation";
+import { isContentNodeContentFragment } from "@app/types/content_fragment";
 import { isSupportedImageContentType } from "@app/types/files";
 import type { UserType } from "@app/types/user";
+import { useLingui } from "@lingui/react/macro";
 import { cn } from "@uday-tt/sparkle";
 import { useVirtuosoMethods } from "@virtuoso.dev/message-list";
 import React, { useMemo } from "react";
@@ -77,7 +83,6 @@ function getMessageTopMargin({
 }
 
 interface MessageItemProps {
-  allowBranchMessages?: boolean;
   data: VirtuosoMessage;
   context: VirtuosoMessageListContext;
   nextData: VirtuosoMessage | null;
@@ -91,7 +96,6 @@ interface MessageItemProps {
 export const MessageItem = React.forwardRef<HTMLDivElement, MessageItemProps>(
   function MessageItem(
     {
-      allowBranchMessages,
       data,
       context,
       prevData,
@@ -100,6 +104,7 @@ export const MessageItem = React.forwardRef<HTMLDivElement, MessageItemProps>(
     }: MessageItemProps,
     ref
   ) {
+    const { t } = useLingui();
     const sId = data.sId;
 
     const methods = useVirtuosoMethods<
@@ -155,11 +160,46 @@ export const MessageItem = React.forwardRef<HTMLDivElement, MessageItemProps>(
       isSubmittingThumb,
     };
 
+    const visibleContentFragments = useMemo(() => {
+      if (!isUserMessage(data)) {
+        return [];
+      }
+
+      if (!data.contentFragments.some(isContentNodeContentFragment)) {
+        return data.contentFragments;
+      }
+
+      const inlineKnowledgeReferences = extractKnowledgeTagReferences(
+        data.content
+      );
+
+      if (inlineKnowledgeReferences.length === 0) {
+        return data.contentFragments;
+      }
+
+      // no need to show the content fragment card if it's inlined
+      return data.contentFragments.filter(
+        (fragment) =>
+          !(
+            isContentNodeContentFragment(fragment) &&
+            fragment.nodeId &&
+            inlineKnowledgeReferences.some(
+              (reference) =>
+                reference.id === fragment.nodeId &&
+                (!reference.dataSourceViewId ||
+                  reference.dataSourceViewId === fragment.nodeDataSourceViewId)
+            )
+          )
+      );
+    }, [data]);
+
     const hasImageCitation =
       isUserMessage(data) &&
-      data.contentFragments.some((fragment) => {
-        const attachmentCitation =
-          contentFragmentToAttachmentCitation(fragment);
+      visibleContentFragments.some((fragment) => {
+        const attachmentCitation = contentFragmentToAttachmentCitation(
+          fragment,
+          t
+        );
         return (
           attachmentCitation.type === "file" &&
           isSupportedImageContentType(attachmentCitation.contentType)
@@ -167,10 +207,12 @@ export const MessageItem = React.forwardRef<HTMLDivElement, MessageItemProps>(
       });
 
     const citations =
-      isUserMessage(data) && data.contentFragments.length > 0
-        ? data.contentFragments.map((contentFragment, index) => {
-            const attachmentCitation =
-              contentFragmentToAttachmentCitation(contentFragment);
+      isUserMessage(data) && visibleContentFragments.length > 0
+        ? visibleContentFragments.map((contentFragment, index) => {
+            const attachmentCitation = contentFragmentToAttachmentCitation(
+              contentFragment,
+              t
+            );
 
             return (
               <AttachmentCitation
@@ -242,14 +284,6 @@ export const MessageItem = React.forwardRef<HTMLDivElement, MessageItemProps>(
       return messageUser;
     }, [isAgentMessage, parentMessageId, messageUser, methods.data]);
 
-    if (
-      !allowBranchMessages &&
-      data.branchId &&
-      !isConversationForkNotice(data)
-    ) {
-      return null;
-    }
-
     const topMargin = getMessageTopMargin({
       data,
       prevData,
@@ -273,9 +307,20 @@ export const MessageItem = React.forwardRef<HTMLDivElement, MessageItemProps>(
       );
     }
 
-    if (isHiddenMessage(data)) {
-      // This is hacky but in case of handover we generate a user message from the agent and we want
-      // to hide it in the conversation because it has no value to display.
+    // This is hacky but in case of handover we generate a user message from the agent and we want
+    // to hide it in the conversation because it has no value to display.
+    const isHidden = isHiddenMessage(data);
+    // But if it requires validation we still need to show the message and hide only user message.
+    if (
+      isHidden &&
+      !(
+        hasMentionRequiringValidation(data) &&
+        canCurrentUserRespondToParentUserMessage({
+          parentUserId: triggeringUser?.sId,
+          currentUserId: context.user.sId,
+        })
+      )
+    ) {
       return null;
     }
 
@@ -323,7 +368,7 @@ export const MessageItem = React.forwardRef<HTMLDivElement, MessageItemProps>(
 
     return (
       <>
-        {!areSameDate && <MessageDateIndicator message={data} />}
+        {!areSameDate && !isHidden && <MessageDateIndicator message={data} />}
         <div
           key={`message-id-${sId}`}
           ref={ref}
@@ -333,7 +378,7 @@ export const MessageItem = React.forwardRef<HTMLDivElement, MessageItemProps>(
             !nextData && "mb-10"
           )}
         >
-          {isUserMessage(data) && (
+          {isUserMessage(data) && !isHidden && (
             <UserMessage
               citations={citations}
               conversationId={context.conversation.sId}
@@ -345,6 +390,9 @@ export const MessageItem = React.forwardRef<HTMLDivElement, MessageItemProps>(
               message={data}
               owner={context.owner}
               onReactionToggle={(emoji: string) => onReactionToggle({ emoji })}
+              disableReactions={
+                context.agentBuilderContext?.disableReactions === true
+              }
               isProjectArchived={context.isProjectArchived}
               setLimitReachedCode={context.setLimitReachedCode}
             />
@@ -367,51 +415,62 @@ export const MessageItem = React.forwardRef<HTMLDivElement, MessageItemProps>(
                 context.additionalMarkdownComponents
               }
               additionalMarkdownPlugins={context.additionalMarkdownPlugins}
-              isAutoScrollEnabledRef={context.isAutoScrollEnabledRef}
               isProjectArchived={context.isProjectArchived}
               setLimitReachedCode={context.setLimitReachedCode}
+              onAgentMessageRetry={context.onAgentMessageRetry}
             />
           )}
           {data.visibility !== "deleted" &&
             !isCompactionMessage(data) &&
-            data.richMentions.map((mention, index) => {
-              // To please the type checker
-              if (!context.conversation) {
-                return null;
-              }
-
-              // :warning: make sure to use the index in the key, as the mention.id is the userId
-
-              if (
-                mention.status === "pending_conversation_access" ||
-                mention.status === "pending_project_membership"
-              ) {
+            data.richMentions
+              .filter((mention, index, mentions) => {
+                // Deduplicate restricted-agent cards: duplicate MentionModel rows for
+                // the same agent would otherwise render multiple pending approvals.
+                if (mention.status !== "agent_restricted_by_space_usage") {
+                  return true;
+                }
                 return (
-                  <MentionValidationRequired
-                    key={index}
-                    mention={mention}
-                    message={data}
-                    owner={context.owner}
-                    triggeringUser={triggeringUser}
-                    conversation={context.conversation}
-                  />
+                  mentions.findIndex(
+                    (m) =>
+                      m.status === "agent_restricted_by_space_usage" &&
+                      m.id === mention.id
+                  ) === index
                 );
-              } else if (
-                mention.status === "user_restricted_by_conversation_access" ||
-                mention.status === "agent_restricted_by_space_usage"
-              ) {
-                return (
-                  <MentionInvalid
-                    key={index}
-                    mention={mention}
-                    message={data}
-                    owner={context.owner}
-                    triggeringUser={triggeringUser}
-                    conversation={context.conversation}
-                  />
-                );
-              }
-            })}
+              })
+              .map((mention, index) => {
+                // To please the type checker
+                if (!context.conversation) {
+                  return null;
+                }
+
+                // :warning: make sure to use the index in the key, as the mention.id is the userId
+
+                if (isMentionRequiringValidation(mention)) {
+                  return (
+                    <MentionValidationRequired
+                      key={index}
+                      mention={mention}
+                      message={data}
+                      owner={context.owner}
+                      triggeringUser={triggeringUser}
+                      conversation={context.conversation}
+                    />
+                  );
+                } else if (
+                  mention.status === "user_restricted_by_conversation_access"
+                ) {
+                  return (
+                    <MentionInvalid
+                      key={index}
+                      mention={mention}
+                      message={data}
+                      owner={context.owner}
+                      triggeringUser={triggeringUser}
+                      conversation={context.conversation}
+                    />
+                  );
+                }
+              })}
         </div>
       </>
     );

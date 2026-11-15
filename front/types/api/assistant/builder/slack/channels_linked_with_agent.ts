@@ -7,6 +7,8 @@ export type GetSlackChannelsLinkedWithAgentResponseBody = {
     slackChannelName: string;
     agentConfigurationId: string;
     autoRespondWithoutMention: boolean;
+    autoRespondWithoutMentionSkipThreadReplies: boolean;
+    isPrivate: boolean;
   }[];
   slackDataSource?: DataSourceType;
 };

@@ -1,7 +1,6 @@
 export const CONNECTOR_PROVIDERS = [
   "bigquery",
   "confluence",
-  "discord_bot",
   "uday_project",
   "github",
   "gong",

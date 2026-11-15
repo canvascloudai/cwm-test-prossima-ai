@@ -1,5 +1,6 @@
 import type { Meta } from "@storybook/react";
 import React from "react";
+import { fn } from "storybook/test";
 
 import {
   RefreshCw02,
@@ -12,7 +13,7 @@ import {
   Clipboard,
   ConversationContainer,
   ConversationMessage,
-  GithubMonoLogo,
+  GithubLogo,
   ThumbsDown,
   ThumbsUp,
   Icon,
@@ -25,6 +26,7 @@ import {
 
 const meta = {
   title: "Product/Conversation/ConversationMessage",
+  tags: ["deprecated", "!manifest"],
   parameters: {
     docs: {
       description: {
@@ -71,12 +73,14 @@ export const ConversationExample = () => {
             pictureUrl="https://uday.prossimatech.com/static/droidavatar/Droid_Pink_3.jpg"
             buttons={[
               <Button
+                tooltip="Mark as helpful"
                 icon={ThumbsUp}
                 onClick={() => {}}
                 size="xs"
                 variant={"outline"}
               />,
               <Button
+                tooltip="Mark as not helpful"
                 icon={ThumbsDown}
                 onClick={() => {}}
                 size="xs"
@@ -94,7 +98,7 @@ export const ConversationExample = () => {
               </Citation>,
               <Citation href="https://www.google.com">
                 <CitationIcons>
-                  <Icon visual={GithubMonoLogo} size="sm" />
+                  <Icon visual={GithubLogo} size="sm" />
                 </CitationIcons>
                 <CitationTitle>Title</CitationTitle>
               </Citation>,
@@ -217,12 +221,14 @@ export const ConversationHandoffExample = () => {
             pictureUrl="https://avatars.githubusercontent.com/u/138893015?&v=4"
             buttons={[
               <Button
+                tooltip="Copy to clipboard"
                 icon={Clipboard}
                 onClick={() => {}}
                 size="xs"
                 variant={"outline"}
               />,
               <Button
+                tooltip="Retry"
                 icon={RefreshCw02}
                 onClick={() => {}}
                 size="xs"
@@ -256,7 +262,7 @@ export const ConversationHandoffExample = () => {
               </Citation>,
               <Citation href="https://www.google.com">
                 <CitationIcons>
-                  <Icon visual={GithubMonoLogo} size="sm" />
+                  <Icon visual={GithubLogo} size="sm" />
                 </CitationIcons>
                 <CitationTitle>PR from @henry</CitationTitle>
               </Citation>,
@@ -306,16 +312,12 @@ export const ConversationWithActions = () => {
             {
               icon: Edit04,
               label: "Edit",
-              onClick: () => {
-                console.log("Edit clicked");
-              },
+              onClick: fn(),
             },
             {
               icon: Trash01,
               label: "Delete",
-              onClick: () => {
-                console.log("Delete clicked");
-              },
+              onClick: fn(),
             },
           ]}
         >

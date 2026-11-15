@@ -1,0 +1,492 @@
+msgid ""
+msgstr ""
+"POT-Creation-Date: 2026-10-07 12:06+0200\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=utf-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"X-Generator: @lingui/cli\n"
+"Language: en-US\n"
+"Project-Id-Version: \n"
+"Report-Msgid-Bugs-To: \n"
+"PO-Revision-Date: \n"
+"Last-Translator: \n"
+"Language-Team: \n"
+"Plural-Forms: \n"
+
+#: front/components/editor/document/DocumentBlockMenu.tsx
+msgid "Add a paragraph"
+msgstr "Add a paragraph"
+
+#: front/components/editor/document/DocumentBlockMenu.tsx
+msgid "Back"
+msgstr "Back"
+
+#: front/components/editor/document/DocumentBlockMenu.tsx
+msgid "Loading files…"
+msgstr "Loading files…"
+
+#: front/components/editor/document/DocumentBlockMenu.tsx
+msgid "No matching files"
+msgstr "No matching files"
+
+#: front/components/editor/document/DocumentBlockMenu.tsx
+msgid "No matching paragraphs"
+msgstr "No matching paragraphs"
+
+#: front/components/editor/document/DocumentBlockMenu.tsx
+msgid "Navigate"
+msgstr "Navigate"
+
+#: front/components/editor/document/DocumentBlockMenu.tsx
+msgid "Insert"
+msgstr "Insert"
+
+#: front/components/editor/document/DocumentBlockMenu.tsx
+#: front/components/editor/document/DocumentCommentThread.tsx
+msgid "Close"
+msgstr "Close"
+
+#: front/components/editor/document/DocumentCommentInput.tsx
+#: front/components/editor/document/DocumentCommentThread.tsx
+msgid "Suggested change"
+msgstr "Suggested change"
+
+#: front/components/editor/document/DocumentCommentInput.tsx
+msgid "Suggest a change"
+msgstr "Suggest a change"
+
+#: front/components/editor/document/DocumentCommentInput.tsx
+msgid "Sending"
+msgstr "Sending"
+
+#: front/components/editor/document/DocumentCommentInput.tsx
+msgid "Send"
+msgstr "Send"
+
+#: front/components/editor/document/DocumentCommentMarkers.tsx
+#: front/components/editor/document/DocumentCommentThread.tsx
+msgid "Comment by {authorName}"
+msgstr "Comment by {authorName}"
+
+#: front/components/editor/document/DocumentCommentMarkers.tsx
+msgid "Show comment by {authorName}, {count, plural, one {# message} other {# messages}}"
+msgstr "Show comment by {authorName}, {count, plural, one {# message} other {# messages}}"
+
+#: front/components/editor/document/DocumentCommentThread.tsx
+msgid "Uday cannot confirm who wrote this message. It may come from an agent or an edit made outside the editor."
+msgstr "Uday cannot confirm who wrote this message. It may come from an agent or an edit made outside the editor."
+
+#: front/components/editor/document/DocumentCommentThread.tsx
+msgid "Unverified"
+msgstr "Unverified"
+
+#: front/components/editor/document/DocumentCommentThread.tsx
+#: front/components/editor/document/DocumentSelectionToolbar.tsx
+msgid "Apply"
+msgstr "Apply"
+
+#: front/components/editor/document/DocumentCommentThread.tsx
+msgid "Replaces:"
+msgstr "Replaces:"
+
+#: front/components/editor/document/DocumentCommentThread.tsx
+msgid "The commented text was removed."
+msgstr "The commented text was removed."
+
+#: front/components/editor/document/DocumentCommentThread.tsx
+msgid "With:"
+msgstr "With:"
+
+#: front/components/editor/document/DocumentCommentThread.tsx
+msgid "Deletes the text."
+msgstr "Deletes the text."
+
+#: front/components/editor/document/DocumentCommentThread.tsx
+msgid "New comment"
+msgstr "New comment"
+
+#: front/components/editor/document/DocumentCommentThread.tsx
+#: front/components/editor/document/DocumentSelectionToolbar.tsx
+msgid "Comment"
+msgstr "Comment"
+
+#: front/components/editor/document/DocumentCommentThread.tsx
+msgid "Comment or @mention…"
+msgstr "Comment or @mention…"
+
+#: front/components/editor/document/DocumentCommentThread.tsx
+msgid "Reopen"
+msgstr "Reopen"
+
+#: front/components/editor/document/DocumentCommentThread.tsx
+msgid "Resolve"
+msgstr "Resolve"
+
+#: front/components/editor/document/DocumentCommentThread.tsx
+msgid "Delete comment"
+msgstr "Delete comment"
+
+#. placeholder {0}: replies.length
+#: front/components/editor/document/DocumentCommentThread.tsx
+msgid "{0, plural, one {# reply} other {# replies}}"
+msgstr "{0, plural, one {# reply} other {# replies}}"
+
+#: front/components/editor/document/DocumentCommentThread.tsx
+msgid "Commented text:"
+msgstr "Commented text:"
+
+#: front/components/editor/document/DocumentCommentThread.tsx
+msgid "Reply"
+msgstr "Reply"
+
+#: front/components/editor/document/DocumentCommentThread.tsx
+msgid "Reply or @mention…"
+msgstr "Reply or @mention…"
+
+#: front/components/editor/document/DocumentCommentsList.tsx
+msgid "Comments"
+msgstr "Comments"
+
+#: front/components/editor/document/DocumentCommentsList.tsx
+msgid "Comments, {unresolvedCount, plural, one {# unresolved} other {# unresolved}}"
+msgstr "Comments, {unresolvedCount, plural, one {# unresolved} other {# unresolved}}"
+
+#: front/components/editor/document/DocumentCommentsList.tsx
+msgid "Close comments"
+msgstr "Close comments"
+
+#: front/components/editor/document/DocumentCommentsList.tsx
+msgid "No comments yet"
+msgstr "No comments yet"
+
+#: front/components/editor/document/DocumentCommentsList.tsx
+msgid "Select text to add a comment."
+msgstr "Select text to add a comment."
+
+#: front/components/editor/document/DocumentCommentsList.tsx
+msgid "Resolved ({resolvedCount})"
+msgstr "Resolved ({resolvedCount})"
+
+#: front/components/editor/document/DocumentCommentsList.tsx
+msgid "All comments"
+msgstr "All comments"
+
+#: front/components/editor/document/DocumentEditor.tsx
+msgid "Someone else changed this file while it was open here. Their version was saved as {conflictCopyName}."
+msgstr "Someone else changed this file while it was open here. Their version was saved as {conflictCopyName}."
+
+#: front/components/editor/document/DocumentFrameMenu.tsx
+msgctxt "toolbar over a hovered Frame embedded in a document"
+msgid "Frame"
+msgstr "Frame"
+
+#: front/components/editor/document/DocumentFrameMenu.tsx
+msgid "Frame height"
+msgstr "Frame height"
+
+#: front/components/editor/document/DocumentFrameMenu.tsx
+#: front/components/editor/document/DocumentImageMenu.tsx
+msgid "{value} px"
+msgstr "{value} px"
+
+#: front/components/editor/document/DocumentFrameMenu.tsx
+msgid "Remove Frame"
+msgstr "Remove Frame"
+
+#: front/components/editor/document/DocumentImageMenu.tsx
+msgctxt "toolbar over a hovered image"
+msgid "Image"
+msgstr "Image"
+
+#: front/components/editor/document/DocumentImageMenu.tsx
+msgid "Image width"
+msgstr "Image width"
+
+#: front/components/editor/document/DocumentImageMenu.tsx
+msgid "Original size"
+msgstr "Original size"
+
+#: front/components/editor/document/DocumentImageMenu.tsx
+msgid "Remove image"
+msgstr "Remove image"
+
+#: front/components/editor/document/DocumentMarkdownPreview.tsx
+msgid "This document can't be edited here because a table row has more cells than its header."
+msgstr "This document can't be edited here because a table row has more cells than its header."
+
+#: front/components/editor/document/DocumentMarkdownPreview.tsx
+msgid "This document can't be edited here yet because it has HTML."
+msgstr "This document can't be edited here yet because it has HTML."
+
+#: front/components/editor/document/DocumentMarkdownPreview.tsx
+msgid "This document can't be edited here yet because it has a task list."
+msgstr "This document can't be edited here yet because it has a task list."
+
+#: front/components/editor/document/DocumentMarkdownPreview.tsx
+msgid "This document can't be edited here yet because it has a code block fenced with ~~~."
+msgstr "This document can't be edited here yet because it has a code block fenced with ~~~."
+
+#: front/components/editor/document/DocumentMarkdownPreview.tsx
+msgid "This document can't be edited here yet because it has an indented code fence."
+msgstr "This document can't be edited here yet because it has an indented code fence."
+
+#: front/components/editor/document/DocumentMarkdownPreview.tsx
+msgid "This document can't be edited here yet because it has a reference link definition."
+msgstr "This document can't be edited here yet because it has a reference link definition."
+
+#: front/components/editor/document/DocumentMarkdownPreview.tsx
+msgid "This document uses formatting the editor doesn't support yet, so it can't be edited here."
+msgstr "This document uses formatting the editor doesn't support yet, so it can't be edited here."
+
+#: front/components/editor/document/DocumentSaveStatus.tsx
+msgid "Connecting…"
+msgstr "Connecting…"
+
+#: front/components/editor/document/DocumentSaveStatus.tsx
+msgid "Live"
+msgstr "Live"
+
+#: front/components/editor/document/DocumentSaveStatus.tsx
+msgid "Reconnecting…"
+msgstr "Reconnecting…"
+
+#: front/components/editor/document/DocumentSaveStatus.tsx
+msgid "Live editing unavailable"
+msgstr "Live editing unavailable"
+
+#: front/components/editor/document/DocumentSaveStatus.tsx
+msgid "reading…"
+msgstr "reading…"
+
+#: front/components/editor/document/DocumentSaveStatus.tsx
+msgid "{name} is reading"
+msgstr "{name} is reading"
+
+#: front/components/editor/document/DocumentSaveStatus.tsx
+msgid "writing…"
+msgstr "writing…"
+
+#: front/components/editor/document/DocumentSaveStatus.tsx
+msgid "{name} is writing"
+msgstr "{name} is writing"
+
+#: front/components/editor/document/DocumentSaveStatus.tsx
+msgid "Changes not saved"
+msgstr "Changes not saved"
+
+#: front/components/editor/document/DocumentSaveStatus.tsx
+msgid "Saving…"
+msgstr "Saving…"
+
+#: front/components/editor/document/DocumentSaveStatus.tsx
+msgid "Saved"
+msgstr "Saved"
+
+#: front/components/editor/document/DocumentSelectionToolbar.tsx
+msgid "Link"
+msgstr "Link"
+
+#: front/components/editor/document/DocumentSelectionToolbar.tsx
+msgid "Paste or type a link"
+msgstr "Paste or type a link"
+
+#: front/components/editor/document/DocumentSelectionToolbar.tsx
+msgid "Remove link"
+msgstr "Remove link"
+
+#: front/components/editor/document/DocumentSelectionToolbar.tsx
+msgid "Bold"
+msgstr "Bold"
+
+#: front/components/editor/document/DocumentSelectionToolbar.tsx
+msgid "Italic"
+msgstr "Italic"
+
+#: front/components/editor/document/DocumentSelectionToolbar.tsx
+msgid "Underline"
+msgstr "Underline"
+
+#: front/components/editor/document/DocumentSelectionToolbar.tsx
+msgid "Strikethrough"
+msgstr "Strikethrough"
+
+#: front/components/editor/document/DocumentSelectionToolbar.tsx
+msgid "Inline code"
+msgstr "Inline code"
+
+#: front/components/editor/document/DocumentSelectionToolbar.tsx
+msgid "Format selection"
+msgstr "Format selection"
+
+#: front/components/editor/document/DocumentSelectionToolbar.tsx
+msgid "Text style"
+msgstr "Text style"
+
+#: front/components/editor/document/DocumentSelectionToolbar.tsx
+msgid "Lists"
+msgstr "Lists"
+
+#: front/components/editor/document/DocumentSelectionToolbar.tsx
+msgid "Edit link"
+msgstr "Edit link"
+
+#: front/components/editor/document/blocks.ts
+msgctxt "document paragraph style"
+msgid "Text"
+msgstr "Text"
+
+#: front/components/editor/document/blocks.ts
+msgid "Start writing with plain text"
+msgstr "Start writing with plain text"
+
+#: front/components/editor/document/blocks.ts
+msgid "Heading 1"
+msgstr "Heading 1"
+
+#: front/components/editor/document/blocks.ts
+msgid "A big section heading"
+msgstr "A big section heading"
+
+#: front/components/editor/document/blocks.ts
+msgid "Heading 2"
+msgstr "Heading 2"
+
+#: front/components/editor/document/blocks.ts
+msgid "A medium section heading"
+msgstr "A medium section heading"
+
+#: front/components/editor/document/blocks.ts
+msgid "Heading 3"
+msgstr "Heading 3"
+
+#: front/components/editor/document/blocks.ts
+msgid "A small section heading"
+msgstr "A small section heading"
+
+#: front/components/editor/document/blocks.ts
+msgid "Bulleted list"
+msgstr "Bulleted list"
+
+#: front/components/editor/document/blocks.ts
+msgid "A simple list of ideas"
+msgstr "A simple list of ideas"
+
+#: front/components/editor/document/blocks.ts
+msgid "Numbered list"
+msgstr "Numbered list"
+
+#: front/components/editor/document/blocks.ts
+msgid "Keep things in order"
+msgstr "Keep things in order"
+
+#: front/components/editor/document/blocks.ts
+msgctxt "document paragraph style"
+msgid "Quote"
+msgstr "Quote"
+
+#: front/components/editor/document/blocks.ts
+msgid "Make a passage stand out"
+msgstr "Make a passage stand out"
+
+#: front/components/editor/document/blocks.ts
+msgctxt "document paragraph style"
+msgid "Code"
+msgstr "Code"
+
+#: front/components/editor/document/blocks.ts
+msgid "A code snippet"
+msgstr "A code snippet"
+
+#: front/components/editor/document/blocks.ts
+msgid "Divider"
+msgstr "Divider"
+
+#: front/components/editor/document/blocks.ts
+msgid "Separate sections"
+msgstr "Separate sections"
+
+#: front/components/editor/document/blocks.ts
+msgctxt "slash menu entry embedding a Frame"
+msgid "Frame"
+msgstr "Frame"
+
+#: front/components/editor/document/blocks.ts
+msgid "Embed a live Frame from the files"
+msgstr "Embed a live Frame from the files"
+
+#: front/components/editor/document/blocks.ts
+msgid "Choose a Frame"
+msgstr "Choose a Frame"
+
+#: front/components/editor/document/blocks.ts
+msgctxt "slash menu entry embedding an image"
+msgid "Image"
+msgstr "Image"
+
+#: front/components/editor/document/blocks.ts
+msgid "Show an image from the files"
+msgstr "Show an image from the files"
+
+#: front/components/editor/document/blocks.ts
+msgid "Choose an image"
+msgstr "Choose an image"
+
+#: front/components/editor/document/extensions.ts
+msgid "Untitled"
+msgstr "Untitled"
+
+#: front/components/editor/document/extensions.ts
+msgid "Heading"
+msgstr "Heading"
+
+#: front/components/editor/document/extensions.ts
+msgid "Start writing, or type / for elements…"
+msgstr "Start writing, or type / for elements…"
+
+#: front/components/editor/document/extensions.ts
+msgid "Type / for elements…"
+msgstr "Type / for elements…"
+
+#: front/components/editor/document/useDocumentComments.ts
+msgid "Commenting is unavailable."
+msgstr "Commenting is unavailable."
+
+#: front/components/editor/document/useDocumentComments.ts
+msgid "The selected text can no longer take a comment. Select other text to comment."
+msgstr "The selected text can no longer take a comment. Select other text to comment."
+
+#: front/components/editor/document/useDocumentComments.ts
+msgid "This comment can't be saved in this document. Try shortening or simplifying it."
+msgstr "This comment can't be saved in this document. Try shortening or simplifying it."
+
+#: front/components/editor/document/useDocumentComments.ts
+msgid "Suggestions can only replace text within one paragraph."
+msgstr "Suggestions can only replace text within one paragraph."
+
+#: front/components/editor/document/useDocumentComments.ts
+msgid "This suggestion can't replace the commented text. Another comment may cover part of it."
+msgstr "This suggestion can't replace the commented text. Another comment may cover part of it."
+
+#: front/components/editor/document/useDocumentComments.ts
+msgid "This comment was deleted."
+msgstr "This comment was deleted."
+
+#: front/components/editor/document/useDocumentComments.ts
+msgid "This thread changed while sending. Send again."
+msgstr "This thread changed while sending. Send again."
+
+#: front/components/editor/document/useDocumentComments.ts
+msgid "This text is too long or complex to suggest a change to."
+msgstr "This text is too long or complex to suggest a change to."
+
+#: front/components/editor/document/useDocumentComments.ts
+msgid "This suggestion can't be saved in this document."
+msgstr "This suggestion can't be saved in this document."
+
+#: front/components/editor/document/useDocumentComments.ts
+msgid "The suggestion was applied, but the comment couldn't be resolved. {reason}"
+msgstr "The suggestion was applied, but the comment couldn't be resolved. {reason}"
+
+#: front/components/editor/document/useDocumentEditor.ts
+msgid "Document content"
+msgstr "Document content"

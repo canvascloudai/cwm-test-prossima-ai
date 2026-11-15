@@ -3,11 +3,13 @@ import { UdayGoogleGeminiThreeDotOneFlashLiteGlobalGoogleAiStudioBatch } from "@
 import { UdayGoogleGeminiThreeDotOneProGlobalGoogleAiStudioBatch } from "@app/lib/llms/batch/endpoints/google_gemini_3_1_pro_global_google_ai_studio";
 import { UdayGoogleGeminiThreeDotFiveFlashGlobalGoogleAiStudioBatch } from "@app/lib/llms/batch/endpoints/google_gemini_3_5_flash_global_google_ai_studio";
 import { UdayGoogleGeminiThreeDotFiveFlashLiteGlobalGoogleAiStudioBatch } from "@app/lib/llms/batch/endpoints/google_gemini_3_5_flash_lite_global_google_ai_studio";
-import { UdayMistralMistralMedium35EuropeMistralBatch } from "@app/lib/llms/batch/endpoints/mistral_mistral_medium_3_5_eu_mistral";
+import { UdayMistralMistralMedium35GlobalMistralBatch } from "@app/lib/llms/batch/endpoints/mistral_mistral_medium_3_5_global_mistral";
 import { UdayOpenAIGptFiveDotFiveEuropeOpenAIResponsesBatch } from "@app/lib/llms/batch/endpoints/openai_gpt_five_dot_five_eu_openai_responses";
 import { UdayOpenAIGptFiveDotFiveGlobalOpenAIResponsesBatch } from "@app/lib/llms/batch/endpoints/openai_gpt_five_dot_five_global_openai_responses";
 import { UdayOpenAIGptFiveDotSixLunaEuropeOpenAIResponsesBatch } from "@app/lib/llms/batch/endpoints/openai_gpt_five_dot_six_luna_eu_openai_responses";
 import { UdayOpenAIGptFiveDotSixLunaGlobalOpenAIResponsesBatch } from "@app/lib/llms/batch/endpoints/openai_gpt_five_dot_six_luna_global_openai_responses";
+import { UdayOpenAIGptSixLunaEuropeOpenAIResponsesBatch } from "@app/lib/llms/batch/endpoints/openai_gpt_six_luna_eu_openai_responses";
+import { UdayOpenAIGptSixLunaGlobalOpenAIResponsesBatch } from "@app/lib/llms/batch/endpoints/openai_gpt_six_luna_global_openai_responses";
 import type { UdayBatchEndpointConstructor } from "@app/lib/llms/batch/uday_batch_endpoint";
 import { isEndpointAvailable } from "@app/lib/llms/batch/utils/is_endpoint_available";
 import type {
@@ -36,8 +38,12 @@ export const UDAY_BATCH_ENDPOINTS = {
     UdayOpenAIGptFiveDotSixLunaGlobalOpenAIResponsesBatch,
   [UdayOpenAIGptFiveDotSixLunaEuropeOpenAIResponsesBatch.id]:
     UdayOpenAIGptFiveDotSixLunaEuropeOpenAIResponsesBatch,
-  [UdayMistralMistralMedium35EuropeMistralBatch.id]:
-    UdayMistralMistralMedium35EuropeMistralBatch,
+  [UdayOpenAIGptSixLunaGlobalOpenAIResponsesBatch.id]:
+    UdayOpenAIGptSixLunaGlobalOpenAIResponsesBatch,
+  [UdayOpenAIGptSixLunaEuropeOpenAIResponsesBatch.id]:
+    UdayOpenAIGptSixLunaEuropeOpenAIResponsesBatch,
+  [UdayMistralMistralMedium35GlobalMistralBatch.id]:
+    UdayMistralMistralMedium35GlobalMistralBatch,
 } as const satisfies Record<BatchEndpointId, UdayBatchEndpointConstructor>;
 
 export function getBatchEndpoints(

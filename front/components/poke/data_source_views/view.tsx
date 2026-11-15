@@ -7,8 +7,8 @@ import {
   PokeTableHead,
   PokeTableRow,
 } from "@app/components/poke/shadcn/ui/table";
+import { formatTimestampToFriendlyDate } from "@app/lib/client/friendly_date";
 import { getDisplayNameForDataSource } from "@app/lib/data_sources";
-import { formatTimestampToFriendlyDate } from "@app/lib/utils";
 import type { PokeDataSourceViewType } from "@app/types/poke";
 import type { LightWorkspaceType } from "@app/types/user";
 
@@ -24,7 +24,7 @@ export function ViewDataSourceViewTable({
   return (
     <div className="flex flex-col space-y-8">
       <div className="flex justify-between gap-3">
-        <div className="border-material-200 my-4 flex flex-grow flex-col rounded-lg border p-4">
+        <div className="my-4 flex flex-grow flex-col rounded-lg border p-4">
           <div className="flex items-center justify-between gap-3">
             <h2 className="text-md flex-grow pb-4 font-bold">Overview</h2>
           </div>

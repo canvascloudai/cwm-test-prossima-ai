@@ -1,6 +1,6 @@
+import { LegacyButton as Button } from "@uday-tt/sparkle";
 import { TRACKING_AREAS, withTracking } from "@marketing/lib/tracking";
 import { appendUTMParams } from "@marketing/lib/utils/utm";
-import { LegacyButton as Button } from "@uday-tt/sparkle";
 
 interface SqCtaSectionProps {
   title: string;
@@ -36,7 +36,6 @@ export function SqCtaSection({
               TRACKING_AREAS.HOME,
               "sqagent_bottom_cta",
               () => {
-                // eslint-disable-next-line react-hooks/immutability
                 window.location.href = appendUTMParams(ctaLink);
               }
             )}

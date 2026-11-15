@@ -1,20 +1,31 @@
 import { Authenticator } from "@app/lib/auth";
 import { AgentSuggestionResource } from "@app/lib/resources/agent_suggestion_resource";
 import { AgentConfigurationFactory } from "@app/tests/utils/AgentConfigurationFactory";
+import { setupAgentOwner } from "@app/tests/utils/AgentOwnerFactory";
 import { AgentSuggestionFactory } from "@app/tests/utils/AgentSuggestionFactory";
+import { BatchSuggestionFactory } from "@app/tests/utils/BatchSuggestionFactory";
 import { createPrivateApiMockRequest } from "@app/tests/utils/generic_private_api_tests";
 import { MembershipFactory } from "@app/tests/utils/MembershipFactory";
+import { SkillFactory } from "@app/tests/utils/SkillFactory";
+import { SpaceFactory } from "@app/tests/utils/SpaceFactory";
+import { setupSkillInstructionsMarkdownPipeline } from "@app/tests/utils/skill_instructions_html";
 import { UserFactory } from "@app/tests/utils/UserFactory";
 import type { MembershipRoleType } from "@app/types/memberships";
 import type { AgentSuggestionState } from "@app/types/suggestions/agent_suggestion";
 import { honoApp } from "@front-api/app";
-import { describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
+
+beforeAll(() => {
+  setupSkillInstructionsMarkdownPipeline();
+});
 
 async function setupTest(options: { role?: MembershipRoleType } = {}) {
-  const role = options.role ?? "builder";
-  const { workspace, auth } = await createPrivateApiMockRequest({ role });
+  const role = options.role ?? "user";
+  const { workspace, auth, user } = await createPrivateApiMockRequest({
+    role,
+  });
   const agent = await AgentConfigurationFactory.createTestAgent(auth);
-  return { workspace, auth, agent };
+  return { workspace, auth, user, agent };
 }
 
 function getSuggestions(
@@ -56,7 +67,7 @@ function patchSuggestions(
 describe("PATCH /api/w/:wId/assistant/agent_configurations/:aId/suggestions", () => {
   it("returns 404 for non-existent agent", async () => {
     const { workspace } = await createPrivateApiMockRequest({
-      role: "builder",
+      role: "user",
     });
 
     const response = await patchSuggestions(workspace, "non-existent-agent", {
@@ -162,10 +173,38 @@ describe("PATCH /api/w/:wId/assistant/agent_configurations/:aId/suggestions", ()
 
     expect(response.status).toBe(400);
     const data = await response.json();
-    expect(data.error.type).toBe("invalid_request_error");
+    expect(data.error.type).toBe("agent_suggestion_not_found");
     expect(data.error.message).toContain(
       "do not belong to the specified agent configuration"
     );
+  });
+
+  it("returns 400 for a conversational suggestion", async () => {
+    const { workspace, auth, agent } = await setupTest();
+    const batch = await BatchSuggestionFactory.createEmpty(auth);
+    const suggestion = await AgentSuggestionFactory.createInstructions(
+      auth,
+      agent,
+      { source: "conversational", state: "pending", batchModelId: batch.id }
+    );
+
+    const response = await patchSuggestions(workspace, agent.sId, {
+      suggestionIds: [suggestion.sId],
+      state: "rejected",
+    });
+
+    expect(response.status).toBe(400);
+    const data = await response.json();
+    expect(data.error.type).toBe("sidekick_suggestion_required");
+    expect(data.error.message).toContain(
+      "Only Sidekick suggestions can be reviewed here"
+    );
+
+    const fetchedSuggestion = await AgentSuggestionResource.fetchById(
+      auth,
+      suggestion.sId
+    );
+    expect(fetchedSuggestion?.state).toBe("pending");
   });
 
   it.each<Exclude<AgentSuggestionState, "pending">>([
@@ -260,12 +299,28 @@ describe("PATCH /api/w/:wId/assistant/agent_configurations/:aId/suggestions", ()
     expect((await response.json()).suggestions[0].state).toBe("approved");
   });
 
+  it("returns 403 for a non-editor admin", async () => {
+    const { workspace } = await createPrivateApiMockRequest({ role: "admin" });
+    const { agentOwnerAuth } = await setupAgentOwner(workspace, "user");
+    const agent = await AgentConfigurationFactory.createTestAgent(
+      agentOwnerAuth,
+      { scope: "hidden" }
+    );
+
+    const response = await patchSuggestions(workspace, agent.sId, {
+      suggestionIds: ["sug_does_not_matter"],
+      state: "approved",
+    });
+
+    expect(response.status).toBe(403);
+  });
+
   it("returns 403 for non-editor of the agent", async () => {
     const { workspace } = await setupTest();
 
     const agentOwner = await UserFactory.basic();
     await MembershipFactory.associate(workspace, agentOwner, {
-      role: "builder",
+      role: "user",
     });
     const ownerAuth = await Authenticator.fromUserIdAndWorkspaceId(
       agentOwner.sId,
@@ -336,6 +391,68 @@ describe("PATCH /api/w/:wId/assistant/agent_configurations/:aId/suggestions", ()
 });
 
 describe("GET /api/w/:wId/assistant/agent_configurations/:aId/suggestions", () => {
+  it("includes readable skill references but not unreadable skill metadata", async () => {
+    const { workspace, auth, agent } = await setupTest();
+    const readable = await SkillFactory.create(auth, {
+      name: "Readable reference",
+      availability: "editors",
+      addCurrentUserAsEditor: false,
+    });
+    const privateSpace = await SpaceFactory.regular(workspace);
+    const unreadable = await SkillFactory.create(auth, {
+      name: "Unreadable reference",
+      requestedSpaceIds: [privateSpace.id],
+    });
+    const readableSuggestion = await AgentSuggestionFactory.createSkills(
+      auth,
+      agent,
+      {
+        suggestion: { action: "add", skillId: readable.sId },
+      }
+    );
+    const unreadableSuggestion = await AgentSuggestionFactory.createSkills(
+      auth,
+      agent,
+      {
+        suggestion: { action: "add", skillId: unreadable.sId },
+      }
+    );
+
+    const response = await getSuggestions(workspace, agent.sId);
+    expect(response.status).toBe(200);
+    const { suggestions } = await response.json();
+    expect(suggestions).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          sId: readableSuggestion.sId,
+          skill: expect.objectContaining({
+            sId: readable.sId,
+            canWrite: false,
+          }),
+        }),
+        expect.objectContaining({ sId: unreadableSuggestion.sId }),
+      ])
+    );
+    expect(
+      suggestions.find(
+        (s: { sId: string }) => s.sId === unreadableSuggestion.sId
+      )
+    ).not.toHaveProperty("skill");
+  });
+
+  it("returns 403 for a non-editor admin", async () => {
+    const { workspace } = await createPrivateApiMockRequest({ role: "admin" });
+    const { agentOwnerAuth } = await setupAgentOwner(workspace, "user");
+    const agent = await AgentConfigurationFactory.createTestAgent(
+      agentOwnerAuth,
+      { scope: "hidden" }
+    );
+
+    const response = await getSuggestions(workspace, agent.sId);
+
+    expect(response.status).toBe(403);
+  });
+
   it("returns agent's suggestions", async () => {
     const { workspace, auth, agent } = await setupTest();
 
@@ -351,6 +468,26 @@ describe("GET /api/w/:wId/assistant/agent_configurations/:aId/suggestions", () =
     const responseData = await response.json();
     expect(responseData.suggestions).toHaveLength(1);
     expect(responseData.suggestions[0].sId).toBe(suggestion.sId);
+  });
+
+  it("only returns Sidekick suggestions", async () => {
+    const { workspace, auth, agent } = await setupTest();
+    const sidekick = await AgentSuggestionFactory.createInstructions(
+      auth,
+      agent,
+      { state: "pending", source: "sidekick" }
+    );
+    await AgentSuggestionFactory.createInstructions(auth, agent, {
+      state: "pending",
+      source: "conversational",
+    });
+
+    const response = await getSuggestions(workspace, agent.sId);
+
+    expect(response.status).toBe(200);
+    expect(
+      (await response.json()).suggestions.map((s: { sId: string }) => s.sId)
+    ).toEqual([sidekick.sId]);
   });
 
   it("should not return other agent's suggestions", async () => {
@@ -430,7 +567,7 @@ describe("GET /api/w/:wId/assistant/agent_configurations/:aId/suggestions", () =
 
     const agentOwner = await UserFactory.basic();
     await MembershipFactory.associate(workspace, agentOwner, {
-      role: "builder",
+      role: "user",
     });
     const ownerAuth = await Authenticator.fromUserIdAndWorkspaceId(
       agentOwner.sId,

@@ -11,6 +11,7 @@ import {
 } from "@app/lib/data_sources";
 import type { AppRouter } from "@app/lib/platform";
 import { setQueryParam } from "@app/lib/utils/router";
+import { getSafeSourceUrl, openSourceUrl } from "@app/lib/utils/source_urls";
 import type {
   DataSourceViewContentNode,
   DataSourceViewType,
@@ -23,14 +24,10 @@ import {
 } from "@app/types/sheets";
 import type { SpaceType } from "@app/types/space";
 import type { WorkspaceType } from "@app/types/user";
-import {
-  Edit04,
-  Eye,
-  File04,
-  LinkExternal01,
-  type MenuItem,
-  Trash01,
-} from "@uday-tt/sparkle";
+import type { MessageDescriptor } from "@lingui/core";
+import { msg } from "@lingui/core/macro";
+import type { MenuItem } from "@uday-tt/sparkle";
+import { Edit04, Eye, File04, LinkExternal01, Trash01 } from "@uday-tt/sparkle";
 import capitalize from "lodash/capitalize";
 import type { MouseEvent as ReactMouseEvent, RefObject } from "react";
 import React, { useCallback, useImperativeHandle, useState } from "react";
@@ -44,7 +41,7 @@ export type ContentActionKey =
   | "MultipleFilesUpload"
   | "DeleteContentNode";
 
-export type ContentAction = {
+type ContentAction = {
   action?: ContentActionKey;
   contentNode?: DataSourceViewContentNode;
 };
@@ -52,7 +49,6 @@ export type ContentAction = {
 const isUploadOrEditAction = (
   action: ContentActionKey | undefined
 ): action is UploadOrEditContentActionKey =>
-  // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
   ["DocumentUploadOrEdit", "TableUploadOrEdit"].includes(action || "");
 
 type ContentActionsProps = {
@@ -164,6 +160,7 @@ export const ContentActions = React.forwardRef<
 ContentActions.displayName = "ContentActions";
 
 export const getMenuItems = (
+  t: (descriptor: MessageDescriptor) => string,
   canReadInSpace: boolean,
   canWriteInSpace: boolean,
   dataSourceView: DataSourceViewType,
@@ -173,7 +170,7 @@ export const getMenuItems = (
   dataSourceViews: DataSourceViewType[],
   addDataToSpace: (
     contentNode: DataSourceViewContentNode,
-    spaceSId: string
+    spaceId: string
   ) => void,
   router: AppRouter,
   onOpenDocument?: (node: DataSourceViewContentNode) => void,
@@ -183,13 +180,13 @@ export const getMenuItems = (
 
   if (contentNode.sourceUrl) {
     actions.push({
-      ...makeViewSourceUrlContentAction(contentNode, dataSourceView),
+      ...makeViewSourceUrlContentAction(t, contentNode, dataSourceView),
     });
   }
 
   if (canReadInSpace && contentNode.type === "document") {
     actions.push({
-      ...makeViewRawContentAction(contentNode, router, onOpenDocument),
+      ...makeViewRawContentAction(t, contentNode, router, onOpenDocument),
     });
   }
 
@@ -200,7 +197,9 @@ export const getMenuItems = (
   ) {
     actions.push({
       kind: "item",
-      label: "Edit",
+      label: t(
+        msg({ message: "Edit", context: "menu item, edit a document or table" })
+      ),
       icon: Edit04,
       onClick: (e: ReactMouseEvent) => {
         e.stopPropagation();
@@ -214,7 +213,7 @@ export const getMenuItems = (
     });
     actions.push({
       kind: "item",
-      label: "Delete",
+      label: t(msg`Delete`),
       icon: Trash01,
       onClick: (e: ReactMouseEvent) => {
         e.stopPropagation();
@@ -267,7 +266,7 @@ export const getMenuItems = (
     actions.push({
       disabled: availableSpaces.length === 0,
       kind: "submenu",
-      label: "Add to space",
+      label: t(msg`Add to space`),
       items: availableSpaces.map((s) => ({
         id: s.sId,
         name: s.name,
@@ -282,7 +281,7 @@ export const getMenuItems = (
   ) {
     actions.push({
       kind: "item",
-      label: "Copy DataSource ID",
+      label: t(msg`Copy data source ID`),
       icon: File04,
       onClick: (e: ReactMouseEvent) => {
         e.stopPropagation();
@@ -295,37 +294,40 @@ export const getMenuItems = (
 };
 
 const makeViewSourceUrlContentAction = (
+  t: (descriptor: MessageDescriptor) => string,
   contentNode: DataSourceViewContentNode,
   dataSourceView: DataSourceViewType
 ): MenuItem => {
   const dataSource = dataSourceView.dataSource;
+  const dataSourceName = capitalize(getDisplayNameForDataSource(dataSource));
   const label =
     isFolder(dataSource) || isWebsite(dataSource)
-      ? "View associated URL"
-      : `View in ${capitalize(getDisplayNameForDataSource(dataSource))}`;
+      ? t(msg`View associated URL`)
+      : t(msg`View in ${dataSourceName}`);
+
+  const sourceUrl = getSafeSourceUrl(contentNode.sourceUrl);
 
   return {
     kind: "item",
     label,
     icon: LinkExternal01,
-    disabled: contentNode.sourceUrl === null,
+    disabled: sourceUrl === null,
     onClick: (e: ReactMouseEvent) => {
       e.stopPropagation();
-      if (contentNode.sourceUrl) {
-        window.open(contentNode.sourceUrl, "_blank");
-      }
+      openSourceUrl(sourceUrl);
     },
   };
 };
 
 const makeViewRawContentAction = (
+  t: (descriptor: MessageDescriptor) => string,
   contentNode: DataSourceViewContentNode,
   router: AppRouter,
   onOpenDocument?: (node: DataSourceViewContentNode) => void
 ): MenuItem => {
   return {
     kind: "item",
-    label: "View raw content",
+    label: t(msg`View raw content`),
     icon: Eye,
     onClick: (e: ReactMouseEvent) => {
       e.stopPropagation();

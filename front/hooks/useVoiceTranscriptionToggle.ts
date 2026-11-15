@@ -1,6 +1,8 @@
 import { useSendNotification } from "@app/hooks/useNotification";
 import { clientFetch } from "@app/lib/egress/client";
+import { isVoiceTranscriptionAllowed } from "@app/lib/workspace_policies";
 import type { LightWorkspaceType } from "@app/types/user";
+import { useLingui } from "@lingui/react/macro";
 import { useState } from "react";
 
 interface UseVoiceTranscriptionToggleProps {
@@ -10,10 +12,11 @@ interface UseVoiceTranscriptionToggleProps {
 export function useVoiceTranscriptionToggle({
   owner,
 }: UseVoiceTranscriptionToggleProps) {
+  const { t } = useLingui();
   const [isChanging, setIsChanging] = useState(false);
   const sendNotification = useSendNotification();
   const [isEnabled, setIsEnabled] = useState(
-    owner.metadata?.allowVoiceTranscription !== false
+    isVoiceTranscriptionAllowed(owner)
   );
 
   const doToggleVoiceTranscription = async () => {
@@ -33,13 +36,11 @@ export function useVoiceTranscriptionToggle({
       if (!res.ok) {
         throw new Error("Failed to update Voice transcription setting");
       }
-      // eslint-disable-next-line @typescript-eslint/no-unused-vars
-      // biome-ignore lint/correctness/noUnusedVariables: ignored using `--suppress`
-    } catch (error) {
+    } catch {
       sendNotification({
         type: "error",
-        title: "Failed to update Voice transcription setting",
-        description: "Could not update the Voice transcription setting.",
+        title: t`Failed to update the voice transcription setting`,
+        description: t`Could not update the voice transcription setting.`,
       });
     }
     setIsChanging(false);

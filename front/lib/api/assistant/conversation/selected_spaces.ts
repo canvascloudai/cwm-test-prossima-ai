@@ -3,19 +3,20 @@ import {
   emitAuditLogEvent,
 } from "@app/lib/api/audit/workos_audit";
 import type { AuditLogContext } from "@app/lib/api/workos/organization";
-import { type Authenticator, getFeatureFlags } from "@app/lib/auth";
+import type { Authenticator } from "@app/lib/auth";
+import { getFeatureFlags } from "@app/lib/auth";
 import type { ConversationSelectedSpaceOrigin } from "@app/lib/models/agent/conversation_selected_space";
 import { ConversationResource } from "@app/lib/resources/conversation_resource";
 import { ConversationSelectedSpaceResource } from "@app/lib/resources/conversation_selected_space_resource";
 import { SpaceResource } from "@app/lib/resources/space_resource";
 import { getResourceIdFromSId } from "@app/lib/resources/string_ids";
 import { withTransaction } from "@app/lib/utils/sql_utils";
-import {
-  type ConversationSelectedSpacesResponse,
-  type ConversationWithoutContentType,
-  isPodConversation,
-  type SelectableConversationSpaceType,
+import type {
+  ConversationSelectedSpacesResponse,
+  ConversationWithoutContentType,
+  SelectableConversationSpaceType,
 } from "@app/types/assistant/conversation";
+import { isPodConversation } from "@app/types/assistant/conversation";
 import type { Result } from "@app/types/shared/result";
 import { Err, Ok } from "@app/types/shared/result";
 import { removeNulls } from "@app/types/shared/utils/general";
@@ -67,7 +68,7 @@ export async function listSelectableSpaces(
   }
 
   const [spaces, selectedSpaces] = await Promise.all([
-    SpaceResource.listWorkspaceSpacesAsMember(auth),
+    SpaceResource.listWorkspaceSpacesAsMember(auth, { kinds: ["regular"] }),
     ConversationSelectedSpaceResource.listActiveSpacesByConversation(auth, {
       conversation,
     }),
@@ -76,13 +77,19 @@ export async function listSelectableSpaces(
     selectedSpaces.map((selectedSpace) => selectedSpace.sId)
   );
 
-  const selectableSpaces = spaces
+  const selectableSpaceResources = spaces
     .filter((space) => space.isRegular())
-    .sort((a, b) => a.name.localeCompare(b.name))
-    .map((space) => ({
-      ...space.toJSON(),
-      selected: selectedSpaceIds.has(space.sId),
-    }));
+    .sort((a, b) => a.name.localeCompare(b.name));
+
+  const enriched = await SpaceResource.enrichSpacesWithAccess(
+    auth,
+    selectableSpaceResources
+  );
+
+  const selectableSpaces = selectableSpaceResources.map((space, i) => ({
+    ...enriched[i],
+    selected: selectedSpaceIds.has(space.sId),
+  }));
 
   return new Ok(selectableSpaces);
 }
@@ -133,7 +140,7 @@ export async function validateSelectableSpaces(
     );
   }
 
-  if (spaces.some((space) => !space.canRead(auth))) {
+  if (spaces.some((space) => !auth.can("read", space))) {
     return new Err(
       new SelectedConversationSpacesError(
         "space_not_found",
@@ -199,9 +206,14 @@ export async function addSelectedConversationSpaces(
         }
       );
 
+    const enriched = await SpaceResource.enrichSpacesWithAccess(
+      auth,
+      selectedSpaces
+    );
+
     return new Ok({
-      selectedSpaces: selectedSpaces.map((space) => ({
-        ...space.toJSON(),
+      selectedSpaces: selectedSpaces.map((_space, i) => ({
+        ...enriched[i],
         selected: true,
       })),
       effectiveAcl: {
@@ -305,9 +317,14 @@ export async function addSelectedConversationSpaces(
         }
       );
 
+    const enriched = await SpaceResource.enrichSpacesWithAccess(
+      auth,
+      allSelectedSpaces
+    );
+
     return new Ok({
-      selectedSpaces: allSelectedSpaces.map((space) => ({
-        ...space.toJSON(),
+      selectedSpaces: allSelectedSpaces.map((_space, i) => ({
+        ...enriched[i],
         selected: true,
       })),
       effectiveAcl: {
@@ -376,7 +393,7 @@ export async function getEffectiveSpaceIdsForAgentRun(
  * Selector provenance is audit history, not an ongoing authorization grant;
  * system-key runs intentionally preserve selections materialized in the ACL.
  */
-export async function getValidSelectedSpaceIdsForAgentRun(
+async function getValidSelectedSpaceIdsForAgentRun(
   auth: Authenticator,
   {
     conversation,
@@ -410,7 +427,7 @@ export async function getValidSelectedSpaceIdsForAgentRun(
     );
 
   return selectedSpaces
-    .filter((space) => space.canRead(auth) && space.isRegular())
+    .filter((space) => auth.can("read", space) && space.isRegular())
     .map((space) => space.sId);
 }
 

@@ -3,14 +3,14 @@ import {
   emitAuditLogEvent,
   getAuditLogContext,
 } from "@app/lib/api/audit/workos_audit";
-import config from "@app/lib/api/config";
 import {
   getMembers,
   getWorkspaceAdministrationVersionLock,
 } from "@app/lib/api/workspace";
 import type { Authenticator } from "@app/lib/auth";
-import { MAX_UNCONSUMED_INVITATIONS_PER_WORKSPACE_PER_DAY } from "@app/lib/invitations";
-import { MembershipInvitationModel } from "@app/lib/models/membership_invitation";
+import type { EmailRecipient } from "@app/lib/notifications/transactional_emails";
+import { emailRecipientsFromAddresses } from "@app/lib/notifications/transactional_emails";
+import { notifyWorkspaceInvitation } from "@app/lib/notifications/triggers/workspace-invitation";
 import { MembershipResource } from "@app/lib/resources/membership_resource";
 import { isEmailValid } from "@app/lib/utils";
 import { concurrentExecutor } from "@app/lib/utils/async_utils";
@@ -19,12 +19,12 @@ import { withTransaction } from "@app/lib/utils/sql_utils";
 import logger from "@app/logger/logger";
 import type { APIErrorWithContentfulStatusCode } from "@app/types/error";
 import type { MembershipInvitationType } from "@app/types/membership_invitation";
+import { MAX_UNCONSUMED_INVITATIONS_PER_WORKSPACE_PER_DAY } from "@app/types/membership_invitation";
 import type { MembershipSeatType } from "@app/types/memberships";
 import type { SubscriptionType } from "@app/types/plan";
 import type { ModelId } from "@app/types/shared/model_id";
 import type { Result } from "@app/types/shared/result";
 import { Err, Ok } from "@app/types/shared/result";
-import { normalizeError } from "@app/types/shared/utils/error_utils";
 import { sanitizeString } from "@app/types/shared/utils/string_utils";
 import type {
   ActiveRoleType,
@@ -32,78 +32,38 @@ import type {
   UserType,
   WorkspaceType,
 } from "@app/types/user";
-import sgMail from "@sendgrid/mail";
-import { escape } from "html-escaper";
-import type { Transaction } from "sequelize";
-import { Op } from "sequelize";
 
 import { MembershipInvitationResource } from "../resources/membership_invitation_resource";
 
 const EMAIL_CONCURRENCY = 8;
 
-export async function getInvitation(
-  auth: Authenticator,
-  {
-    invitationId,
-  }: {
-    invitationId: string;
-  }
-): Promise<MembershipInvitationType | null> {
-  const owner = auth.workspace();
-  if (!owner || !auth.isManager()) {
-    return null;
-  }
-
-  const invitation = await MembershipInvitationResource.fetchById(
-    auth,
-    invitationId
-  );
-
-  if (!invitation) {
-    return null;
-  }
-
-  return invitation.toJSON();
-}
-
-export async function sendWorkspaceInvitationEmail(
+function sendWorkspaceInvitationEmail(
   owner: WorkspaceType,
   user: UserType,
-  invitation: MembershipInvitationType
-) {
-  // Send invite email.
-  const message = {
-    to: invitation.inviteEmail,
-    from: config.getSupportEmailAddress(),
-    templateId: config.getInvitationEmailTemplate(),
-    dynamic_template_data: {
-      inviteLink: getMembershipInvitationUrl(owner, invitation),
-      // Escape the name to prevent XSS attacks via injected script elements.
-      inviterName: escape(user.fullName),
-      workspaceName: owner.name,
-    },
-  };
-
-  sgMail.setApiKey(config.getSendgridApiKey());
-  await sgMail.send(message);
+  invitation: MembershipInvitationType,
+  recipient: EmailRecipient
+): Promise<Result<void, Error>> {
+  return notifyWorkspaceInvitation(recipient, {
+    workspaceId: owner.sId,
+    workspaceName: owner.name,
+    inviterName: user.fullName,
+    inviteLink: getMembershipInvitationUrl(owner, invitation),
+    isReminder: false,
+  });
 }
 
-export async function sendWorkspaceInvitationReminderEmail(
+export function sendWorkspaceInvitationReminderEmail(
   owner: LightWorkspaceType,
-  invitation: MembershipInvitationType
-) {
-  const message = {
-    to: invitation.inviteEmail,
-    from: config.getSupportEmailAddress(),
-    templateId: config.getInvitationReminderEmailTemplate(),
-    dynamic_template_data: {
-      inviteLink: getMembershipInvitationUrl(owner, invitation),
-      workspaceName: owner.name,
-    },
-  };
-
-  sgMail.setApiKey(config.getSendgridApiKey());
-  await sgMail.send(message);
+  invitation: MembershipInvitationType,
+  recipient: EmailRecipient
+): Promise<Result<void, Error>> {
+  return notifyWorkspaceInvitation(recipient, {
+    workspaceId: owner.sId,
+    workspaceName: owner.name,
+    inviterName: null,
+    inviteLink: getMembershipInvitationUrl(owner, invitation),
+    isReminder: true,
+  });
 }
 
 /**
@@ -112,34 +72,6 @@ export async function sendWorkspaceInvitationReminderEmail(
  * @param auth Authenticator
  * @returns MenbershipInvitation[] members of the workspace
  */
-
-export async function batchUnrevokeInvitations(
-  auth: Authenticator,
-  invitationIds: string[],
-  transaction?: Transaction
-) {
-  const owner = auth.workspace();
-  if (!owner || !auth.isManager()) {
-    throw new Error(
-      "Only users that can manage members for the current workspace can see membership invitations or modify them."
-    );
-  }
-
-  await MembershipInvitationModel.update(
-    {
-      status: "pending",
-    },
-    {
-      where: {
-        sId: {
-          [Op.in]: invitationIds,
-        },
-        workspaceId: owner.id,
-      },
-      transaction,
-    }
-  );
-}
 
 interface MembershipInvitationBlob {
   email: string;
@@ -184,7 +116,7 @@ export async function handleMembershipInvitations(
   const { maxUsers } = subscription.plan.limits.users;
 
   // Emails are sent after the transaction commits so the DB transaction is
-  // not held open during SendGrid calls.
+  // not held open during Novu calls.
   const transactionResult = await withTransaction(
     async (
       t
@@ -234,7 +166,7 @@ export async function handleMembershipInvitations(
         return new Err({
           status_code: 400,
           api_error: {
-            type: "invalid_request_error",
+            type: "invalid_email_address",
             message: "Invalid email address(es): " + invalidEmails.join(", "),
           },
         });
@@ -257,7 +189,7 @@ export async function handleMembershipInvitations(
         return new Err({
           status_code: 400,
           api_error: {
-            type: "invalid_request_error",
+            type: "pending_invitations_limit_exceeded",
             message: `Too many pending invitations. Please ask your members to consume their invitations before sending more.`,
           },
         });
@@ -282,6 +214,9 @@ export async function handleMembershipInvitations(
                 r.email.toLowerCase().trim()
               )
           );
+      const emailToRequestedRole = new Map(
+        invitationRequests.map((r) => [r.email.toLowerCase().trim(), r.role])
+      );
       const invitationsToUnrevoke = force
         ? []
         : unconsumedInvitations.revoked.filter((i) =>
@@ -303,11 +238,15 @@ export async function handleMembershipInvitations(
         });
       }
 
-      await batchUnrevokeInvitations(
-        auth,
-        invitationsToUnrevoke.map((i) => i.sId),
-        t
-      );
+      await MembershipInvitationResource.bulkUnrevoke(auth, {
+        invitations: invitationsToUnrevoke.map((i) => ({
+          invitationId: i.sId,
+          role:
+            emailToRequestedRole.get(i.inviteEmail.toLowerCase().trim()) ??
+            i.initialRole,
+        })),
+        transaction: t,
+      });
 
       const resultsWithoutEmail: HandleMembershipInvitationResult[] =
         invitationsToUnrevoke.map((i) => ({
@@ -418,27 +357,31 @@ export async function handleMembershipInvitations(
 
   const { resultsWithoutEmail, invitationsToEmail } = transactionResult.value;
 
+  const recipients = await emailRecipientsFromAddresses(
+    owner,
+    invitationsToEmail.map(({ invitation }) => invitation.inviteEmail)
+  );
   const emailResults = await concurrentExecutor(
     invitationsToEmail,
-    async ({ invitation, email }) => {
-      try {
-        await sendWorkspaceInvitationEmail(owner, user, invitation);
-        return { success: true, email };
-      } catch (e) {
+    async ({ invitation, email }, index) => {
+      const result = await sendWorkspaceInvitationEmail(
+        owner,
+        user,
+        invitation,
+        recipients[index]
+      );
+      if (result.isErr()) {
         logger.error(
-          {
-            error: e,
-            message: "Failed to send invitation email",
-            email,
-          },
+          { error: result.error, email },
           "Failed to send invitation email"
         );
         return {
           success: false,
           email,
-          error_message: normalizeError(e).message,
+          error_message: result.error.message,
         };
       }
+      return { success: true, email };
     },
     { concurrency: EMAIL_CONCURRENCY }
   );

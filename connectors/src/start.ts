@@ -6,9 +6,9 @@ import { runMicrosoftWorker } from "@connectors/connectors/microsoft/temporal/wo
 import { runSalesforceWorker } from "@connectors/connectors/salesforce/temporal/worker";
 import { runSnowflakeWorker } from "@connectors/connectors/snowflake/temporal/worker";
 import { runUdayProjectWorker } from "@connectors/connectors/uday_project/temporal/worker";
+import { normalizeError } from "@connectors/types";
 import minimist from "minimist";
 
-import { initializeDiscordCommands } from "./api/webhooks/discord/startup";
 import { runGithubWorker } from "./connectors/github/temporal/worker";
 import { runGoogleWorkers } from "./connectors/google_drive/temporal/worker";
 import { runIntercomWorker } from "./connectors/intercom/temporal/worker";
@@ -16,7 +16,6 @@ import { runNotionWorker } from "./connectors/notion/temporal/worker";
 import { runSlackWorker } from "./connectors/slack/temporal/worker";
 import { runWebCrawlerWorker } from "./connectors/webcrawler/temporal/worker";
 import { runZendeskWorkers } from "./connectors/zendesk/temporal/worker";
-import { errorFromAny } from "./lib/error";
 import logger from "./logger/logger";
 
 const argv = minimist(process.argv.slice(2));
@@ -28,50 +27,48 @@ const port = argv.p;
 startServer(port);
 
 runConfluenceWorker().catch((err) =>
-  logger.error(errorFromAny(err), "Error running confluence worker")
+  logger.error(normalizeError(err), "Error running confluence worker")
 );
 runSlackWorker().catch((err) =>
-  logger.error(errorFromAny(err), "Error running slack worker")
+  logger.error(normalizeError(err), "Error running slack worker")
 );
 runNotionWorker().catch((err) =>
-  logger.error(errorFromAny(err), "Error running notion worker")
+  logger.error(normalizeError(err), "Error running notion worker")
 );
 // Disabled on purpose to avoid heavy load on Notion API in dev
 // runNotionGarbageCollectWorker().catch((err) =>
-//   logger.error(errorFromAny(err), "Error running notion gc worker")
+//   logger.error(normalizeError(err), "Error running notion gc worker")
 // );
 runGithubWorker().catch((err) =>
-  logger.error(errorFromAny(err), "Error running github worker")
+  logger.error(normalizeError(err), "Error running github worker")
 );
 runGoogleWorkers().catch((err) =>
-  logger.error(errorFromAny(err), "Error running google worker")
+  logger.error(normalizeError(err), "Error running google worker")
 );
 runIntercomWorker().catch((err) =>
-  logger.error(errorFromAny(err), "Error running intercom worker")
+  logger.error(normalizeError(err), "Error running intercom worker")
 );
 runZendeskWorkers().catch((err) =>
-  logger.error(errorFromAny(err), "Error running zendesk worker")
+  logger.error(normalizeError(err), "Error running zendesk worker")
 );
 runWebCrawlerWorker().catch((err) =>
-  logger.error(errorFromAny(err), "Error running webcrawler worker")
+  logger.error(normalizeError(err), "Error running webcrawler worker")
 );
 runMicrosoftWorker().catch((err) =>
-  logger.error(errorFromAny(err), "Error running microsoft worker")
+  logger.error(normalizeError(err), "Error running microsoft worker")
 );
 runSnowflakeWorker().catch((err) =>
-  logger.error(errorFromAny(err), "Error running snowflake worker")
+  logger.error(normalizeError(err), "Error running snowflake worker")
 );
 runBigQueryWorker().catch((err) =>
-  logger.error(errorFromAny(err), "Error running bigquery worker")
+  logger.error(normalizeError(err), "Error running bigquery worker")
 );
 runSalesforceWorker().catch((err) =>
-  logger.error(errorFromAny(err), "Error running salesforce worker")
+  logger.error(normalizeError(err), "Error running salesforce worker")
 );
 runGongWorker().catch((err) =>
-  logger.error(errorFromAny(err), "Error running gong worker")
+  logger.error(normalizeError(err), "Error running gong worker")
 );
 runUdayProjectWorker().catch((err) =>
-  logger.error(errorFromAny(err), "Error running uday project worker")
+  logger.error(normalizeError(err), "Error running uday project worker")
 );
-
-initializeDiscordCommands();

@@ -1,18 +1,19 @@
 import { ConfirmContext } from "@app/components/Confirm";
 import { GroupDialog } from "@app/components/groups/GroupDialog";
-import { LinkedSectionNotice } from "@app/components/workspace/LinkedSectionNotice";
-import { useAuth, useFeatureFlags } from "@app/lib/auth/AuthContext";
-import { isSCIMEnabled } from "@app/lib/plans/scim";
-import { useAppRouter } from "@app/lib/platform";
+import { getGroupKindChip } from "@app/components/groups/GroupKinds";
+import { ProvisionedGroupDialog } from "@app/components/groups/ProvisionedGroupDialog";
+import { ROLE_LABELS, ROLES_DATA } from "@app/components/members/Roles";
+import { useAuth } from "@app/lib/auth/AuthContext";
 import { useDeleteGroup, useGroups } from "@app/lib/swr/groups";
+import type { GroupGrantableRole, GroupKind } from "@app/types/groups";
 import {
-  type GroupKind,
   isRegularManualGroupKind,
   MANAGEABLE_GROUP_KINDS,
 } from "@app/types/groups";
-import { pluralize } from "@app/types/shared/utils/string_utils";
 import type { WorkspaceType } from "@app/types/user";
-import type { ColumnDef } from "@tanstack/react-table";
+import { plural } from "@lingui/core/macro";
+import { useLingui } from "@lingui/react/macro";
+import type { ColumnDef, PaginationState } from "@tanstack/react-table";
 import {
   Button,
   Chip,
@@ -24,6 +25,7 @@ import {
   DropdownMenuPortal,
   DropdownMenuTrigger,
   EmptyCTA,
+  Page,
   Plus,
   SearchInput,
   Spinner,
@@ -32,25 +34,16 @@ import {
 } from "@uday-tt/sparkle";
 import { useCallback, useContext, useMemo, useState } from "react";
 
-type ChipColor = NonNullable<React.ComponentProps<typeof Chip>["color"]>;
-
-function getGroupKindChip(kind: GroupKind): {
-  label: string;
-  color: ChipColor;
-} {
-  switch (kind) {
-    case "provisioned":
-      return { label: "Provisioned", color: "success" };
-    default:
-      return { label: "Manual", color: "info" };
-  }
-}
+const DEFAULT_PAGE_SIZE = 25;
+const MAX_VISIBLE_MANAGERS = 3;
 
 type GroupRowData = {
   groupId: string;
   name: string;
   memberCount: number;
+  managers: { fullName: string; image: string | null }[];
   kind: GroupKind;
+  grantedRole: GroupGrantableRole | null;
   onClick?: () => void;
   onDelete?: () => void;
 };
@@ -59,93 +52,146 @@ interface WorkspaceGroupsListProps {
   owner: WorkspaceType;
 }
 
-const columns: ColumnDef<GroupRowData>[] = [
-  {
-    id: "name",
-    accessorKey: "name",
-    header: "Name",
-    meta: { className: "w-full" },
-    cell: ({ row }) => {
-      const { name, memberCount } = row.original;
-      return (
-        <DataTable.CellContent
-          icon={Users01}
-          description={`${memberCount} member${pluralize(memberCount)}`}
-        >
-          {name}
-        </DataTable.CellContent>
-      );
-    },
-  },
-  {
-    id: "kind",
-    header: "",
-    meta: { className: "w-[160px]" },
-    cell: ({ row }) => {
-      const { label, color } = getGroupKindChip(row.original.kind);
-      return (
-        <DataTable.CellContent>
-          <Chip size="xs" color={color} label={label} />
-        </DataTable.CellContent>
-      );
-    },
-  },
-  {
-    id: "actions",
-    header: "",
-    meta: { className: "w-12" },
-    cell: ({ row }) => {
-      const { onDelete } = row.original;
-      if (!onDelete) {
-        return null;
-      }
-      return (
-        <DataTable.CellContent>
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button
-                icon={DotsHorizontal}
-                size="mini"
-                variant="ghost-secondary"
-                onClick={(e) => e.stopPropagation()}
-              />
-            </DropdownMenuTrigger>
-            <DropdownMenuPortal>
-              <DropdownMenuContent
-                align="end"
-                onClick={(e) => e.stopPropagation()}
-              >
-                <DropdownMenuItem
-                  label="Delete"
-                  icon={Trash01}
-                  variant="warning"
-                  onClick={onDelete}
-                />
-              </DropdownMenuContent>
-            </DropdownMenuPortal>
-          </DropdownMenu>
-        </DataTable.CellContent>
-      );
-    },
-  },
-];
-
 export function WorkspaceGroupsList({ owner }: WorkspaceGroupsListProps) {
+  const { t } = useLingui();
+  const { isManager } = useAuth();
   const { groups, isGroupsLoading } = useGroups({
     owner,
     kinds: MANAGEABLE_GROUP_KINDS,
+    withManagers: true,
+    managedOnly: !isManager,
   });
 
-  const router = useAppRouter();
-  const { subscription } = useAuth();
-  const { featureFlags } = useFeatureFlags();
-  const isScimAllowed = isSCIMEnabled(subscription.plan, featureFlags);
   const [searchTerm, setSearchTerm] = useState("");
+  const [pagination, setPagination] = useState<PaginationState>({
+    pageIndex: 0,
+    pageSize: DEFAULT_PAGE_SIZE,
+  });
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [editedGroupId, setEditedGroupId] = useState<string | null>(null);
+  const [isProvisionedDialogOpen, setIsProvisionedDialogOpen] = useState(false);
+  const [viewedProvisionedGroup, setViewedProvisionedGroup] = useState<{
+    groupId: string;
+    name: string;
+  } | null>(null);
 
   const confirm = useContext(ConfirmContext);
   const { doDeleteGroup } = useDeleteGroup({ owner });
+
+  const columns: ColumnDef<GroupRowData>[] = useMemo(
+    () => [
+      {
+        id: "name",
+        accessorKey: "name",
+        header: t`Name`,
+        meta: { className: "w-full" },
+        cell: ({ row }) => {
+          const { name, memberCount } = row.original;
+          return (
+            <DataTable.CellContent
+              icon={Users01}
+              description={t`${plural(memberCount, {
+                one: "# member",
+                other: "# members",
+              })}`}
+            >
+              {name}
+            </DataTable.CellContent>
+          );
+        },
+      },
+      {
+        id: "managers",
+        header: t`Group manager`,
+        meta: { className: "w-[240px]" },
+        cell: ({ row }) => {
+          const { managers } = row.original;
+          if (managers.length === 0) {
+            return <DataTable.CellContent>-</DataTable.CellContent>;
+          }
+          return (
+            <DataTable.CellContent
+              className="gap-2"
+              avatarStack={{
+                items: managers.map(({ fullName, image }) => ({
+                  name: fullName,
+                  visual: image ?? undefined,
+                  isRounded: true,
+                })),
+                maxVisibleAvatars: MAX_VISIBLE_MANAGERS,
+                hasMagnifier: false,
+              }}
+            >
+              {managers.length === 1 && managers[0].fullName}
+            </DataTable.CellContent>
+          );
+        },
+      },
+      {
+        id: "kind",
+        header: "",
+        meta: { className: "w-[240px]" },
+        cell: ({ row }) => {
+          const { kind, grantedRole } = row.original;
+          const { label, color } = getGroupKindChip(kind);
+          return (
+            <DataTable.CellContent>
+              <div className="flex flex-row items-center gap-1">
+                <Chip size="xs" color={color} label={t(label)} />
+                {grantedRole && (
+                  <Chip
+                    size="xs"
+                    color={ROLES_DATA[grantedRole].color}
+                    label={t(ROLE_LABELS[grantedRole])}
+                  />
+                )}
+              </div>
+            </DataTable.CellContent>
+          );
+        },
+      },
+      {
+        id: "actions",
+        header: "",
+        meta: { className: "w-12" },
+        cell: ({ row }) => {
+          const { onDelete } = row.original;
+          if (!onDelete) {
+            return null;
+          }
+          return (
+            <DataTable.CellContent>
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button
+                    aria-label={t`More options`}
+                    icon={DotsHorizontal}
+                    size="mini"
+                    variant="ghost-secondary"
+                    onClick={(e) => e.stopPropagation()}
+                  />
+                </DropdownMenuTrigger>
+                <DropdownMenuPortal>
+                  <DropdownMenuContent
+                    align="end"
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    <DropdownMenuItem
+                      label={t`Delete`}
+                      icon={Trash01}
+                      variant="warning"
+                      onClick={onDelete}
+                    />
+                  </DropdownMenuContent>
+                </DropdownMenuPortal>
+              </DropdownMenu>
+            </DataTable.CellContent>
+          );
+        },
+      },
+    ],
+    [t]
+  );
 
   const openCreateDialog = () => {
     setEditedGroupId(null);
@@ -155,16 +201,16 @@ export function WorkspaceGroupsList({ owner }: WorkspaceGroupsListProps) {
   const handleDeleteGroup = useCallback(
     async (groupId: string, groupName: string) => {
       const confirmed = await confirm({
-        title: "Delete group",
-        message: `Are you sure you want to delete ${groupName}? This action cannot be undone.`,
-        validateLabel: "Delete",
+        title: t`Delete group`,
+        message: t`Are you sure you want to delete ${groupName}? This action cannot be undone.`,
+        validateLabel: t`Delete`,
         validateVariant: "warning",
       });
       if (confirmed) {
         await doDeleteGroup({ groupId, groupName });
       }
     },
-    [confirm, doDeleteGroup]
+    [confirm, doDeleteGroup, t]
   );
 
   const rows = useMemo<GroupRowData[]>(() => {
@@ -175,31 +221,32 @@ export function WorkspaceGroupsList({ owner }: WorkspaceGroupsListProps) {
         groupId: group.sId,
         name: group.name,
         memberCount: group.memberCount,
+        managers: group.managers ?? [],
         kind: group.kind,
+        grantedRole: group.grantedRole,
         onClick: isManual
           ? () => {
               setEditedGroupId(group.sId);
               setIsDialogOpen(true);
             }
-          : undefined,
-        onDelete: isManual
-          ? () => handleDeleteGroup(group.sId, group.name)
-          : undefined,
+          : // Provisioned groups open a read-only member list.
+            () => {
+              setViewedProvisionedGroup({
+                groupId: group.sId,
+                name: group.name,
+              });
+              setIsProvisionedDialogOpen(true);
+            },
+        onDelete:
+          isManual && group.allowedActions?.canEditDetails
+            ? () => handleDeleteGroup(group.sId, group.name)
+            : undefined,
       };
     });
   }, [groups, handleDeleteGroup]);
 
   return (
-    <div className="flex flex-col gap-4">
-      {isScimAllowed && (
-        <LinkedSectionNotice
-          description="User provisioning is configured in"
-          linkLabel="IT & Security → User provisioning"
-          onLinkClick={() =>
-            void router.push(`/w/${owner.sId}/identity-and-provisioning`)
-          }
-        />
-      )}
+    <Page.Vertical gap="sm" align="stretch">
       {isGroupsLoading && (
         <div className="flex items-center justify-center py-8">
           <Spinner size="lg" />
@@ -210,35 +257,41 @@ export function WorkspaceGroupsList({ owner }: WorkspaceGroupsListProps) {
           <>
             <div className="flex flex-row gap-2">
               <SearchInput
-                placeholder="Search groups"
+                placeholder={t`Search groups`}
                 value={searchTerm}
                 name="search"
                 onChange={setSearchTerm}
                 className="w-full"
               />
-              <Button
-                icon={Plus}
-                label="Create group"
-                onClick={openCreateDialog}
-              />
+              {isManager && (
+                <Button
+                  icon={Plus}
+                  label={t`Create group`}
+                  onClick={openCreateDialog}
+                />
+              )}
             </div>
             <DataTable
               data={rows}
               columns={columns}
               filter={searchTerm}
               filterColumn="name"
+              pagination={pagination}
+              setPagination={setPagination}
             />
           </>
         ) : (
           <EmptyCTA
             action={
-              <Button
-                icon={Plus}
-                label="Create group"
-                onClick={openCreateDialog}
-              />
+              isManager ? (
+                <Button
+                  icon={Plus}
+                  label={t`Create group`}
+                  onClick={openCreateDialog}
+                />
+              ) : undefined
             }
-            message="You don’t have any groups yet."
+            message={t`You don’t have any groups yet.`}
           />
         ))}
       <GroupDialog
@@ -247,6 +300,13 @@ export function WorkspaceGroupsList({ owner }: WorkspaceGroupsListProps) {
         onOpenChange={setIsDialogOpen}
         groupId={editedGroupId}
       />
-    </div>
+      <ProvisionedGroupDialog
+        owner={owner}
+        isOpen={isProvisionedDialogOpen}
+        onOpenChange={setIsProvisionedDialogOpen}
+        groupId={viewedProvisionedGroup?.groupId ?? null}
+        groupName={viewedProvisionedGroup?.name ?? ""}
+      />
+    </Page.Vertical>
   );
 }

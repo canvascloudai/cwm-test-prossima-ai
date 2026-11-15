@@ -1,15 +1,17 @@
+import type { MCPServerFormValues } from "@app/components/actions/mcp/forms/mcpServerFormSchema";
 import {
   encodeMCPToolNameForForm,
   getMCPServerFormDefaults,
   getMCPServerFormSchema,
-  type MCPServerFormValues,
 } from "@app/components/actions/mcp/forms/mcpServerFormSchema";
 import { ToolsList } from "@app/components/actions/mcp/ToolsList";
 import { LightWorkspaceFactory } from "@app/tests/utils/LightWorkspaceFactory";
 import { MCPServerViewTypeFactory } from "@app/tests/utils/MCPServerViewTypeFactory";
 import { zodResolver } from "@hookform/resolvers/zod";
+import { useLingui } from "@lingui/react/macro";
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import { FormProvider, type UseFormReturn, useForm } from "react-hook-form";
+import type { UseFormReturn } from "react-hook-form";
+import { FormProvider, useForm } from "react-hook-form";
 import { describe, expect, it, vi } from "vitest";
 
 // Stub Sparkle UI primitives so they render plain DOM and let us click the checkbox.
@@ -147,6 +149,7 @@ function renderToolsList({
   let form!: UseFormReturn<MCPServerFormValues>;
 
   function Harness({ currentView }: { currentView: typeof mcpServerView }) {
+    const { t } = useLingui();
     const defaults = getMCPServerFormDefaults(currentView);
     const currentForm = useForm<MCPServerFormValues>({
       values: defaults,
@@ -156,7 +159,7 @@ function renderToolsList({
         keepDirtyValues,
       },
       resolver: zodResolver(
-        getMCPServerFormSchema(currentView, { existingViewNames: [] })
+        getMCPServerFormSchema(currentView, t, { existingViewNames: [] })
       ),
     });
 
@@ -179,6 +182,16 @@ function renderToolsList({
 }
 
 describe("ToolsList", () => {
+  it("uses the MCP server view's skills restriction as the form default", () => {
+    const restrictedView = MCPServerViewTypeFactory.build({
+      isRestrictedToSkills: true,
+    });
+
+    expect(getMCPServerFormDefaults(restrictedView).isRestrictedToSkills).toBe(
+      true
+    );
+  });
+
   it("keeps persisted medium selected but hides it from unscoped options", () => {
     const defaults = getMCPServerFormDefaults(unscopedMediumMcpServerView);
     expect(

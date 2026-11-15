@@ -1,5 +1,9 @@
 import type { Environment } from "@extension/config/env";
 import { getImportMetaEnv } from "@extension/config/webpack_env";
+import {
+  linguiCatalogRule,
+  linguiMacroLoader,
+} from "@extension/config/webpack_lingui";
 import { execSync } from "child_process";
 import Dotenv from "dotenv-webpack";
 import fs from "fs";
@@ -43,15 +47,19 @@ export const getConfig = ({ env }: { env: Environment }) => {
       rules: [
         {
           test: /\.tsx?$/,
-          use: {
-            loader: "ts-loader",
-            options: {
-              configFile: path.resolve(__dirname, "../../tsconfig.json"),
-              transpileOnly: true,
+          use: [
+            {
+              loader: "ts-loader",
+              options: {
+                configFile: path.resolve(__dirname, "../../tsconfig.json"),
+                transpileOnly: true,
+              },
             },
-          },
+            linguiMacroLoader,
+          ],
           exclude: /node_modules/,
         },
+        linguiCatalogRule,
         {
           test: /\.woff2$/i,
           type: "asset/resource",
@@ -131,7 +139,7 @@ export const getConfig = ({ env }: { env: Environment }) => {
       }),
       new webpack.DefinePlugin({
         // Expose VITE_* vars on `import.meta.env` so the shared `front`
-        // RegionContext can resolve the regional API base URL in the webpack
+        // CellProvider can resolve the cell API base URL in the webpack
         // build (Vite only injects these in the SPA).
         "import.meta.env": JSON.stringify(
           getImportMetaEnv(
@@ -153,11 +161,6 @@ export const getConfig = ({ env }: { env: Environment }) => {
         NEXT_PUBLIC_UDAY_API_URL: process.env.NEXT_PUBLIC_UDAY_API_URL || "",
         NEXT_PUBLIC_UDAY_STATIC_WEBSITE_URL:
           process.env.NEXT_PUBLIC_UDAY_STATIC_WEBSITE_URL || "",
-        NEXT_PUBLIC_NOVU_API_URL: process.env.NEXT_PUBLIC_NOVU_API_URL || "",
-        NEXT_PUBLIC_NOVU_APPLICATION_IDENTIFIER:
-          process.env.NEXT_PUBLIC_NOVU_APPLICATION_IDENTIFIER || "",
-        NEXT_PUBLIC_NOVU_WEBSOCKET_API_URL:
-          process.env.NEXT_PUBLIC_NOVU_WEBSOCKET_API_URL || "",
         NEXT_PUBLIC_VIRTUOSO_LICENSE_KEY:
           process.env.NEXT_PUBLIC_VIRTUOSO_LICENSE_KEY || "",
         VIZ_PUBLIC_URL: process.env.VIZ_PUBLIC_URL || "",

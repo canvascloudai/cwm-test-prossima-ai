@@ -1,6 +1,8 @@
+// @ts-nocheck
+
+import type { Logger } from "@app/logger/logger";
 import assert from "assert";
 import chunk from "lodash/chunk";
-import type { Logger } from "pino";
 
 import type { ServerSideMCPServerConfigurationType } from "@app/lib/actions/mcp";
 import { INTERNAL_MCP_SERVERS } from "@app/lib/actions/mcp_internal_actions/constants";
@@ -8,6 +10,7 @@ import { createAgentActionConfiguration } from "@app/lib/api/assistant/configura
 import { getAgentConfigurations } from "@app/lib/api/assistant/configuration/agent";
 import { Authenticator } from "@app/lib/auth";
 import { AgentConfigurationModel } from "@app/lib/models/agent/agent";
+import { AgentResource } from "@app/lib/resources/agent_resource";
 import { MCPServerViewResource } from "@app/lib/resources/mcp_server_view_resource";
 import { concurrentExecutor } from "@app/lib/utils/async_utils";
 import { makeScript } from "@app/scripts/helpers";
@@ -98,6 +101,15 @@ async function updateLegacyVizByFrame(
             INTERNAL_MCP_SERVERS["interactive_content"].metadata;
 
           if (execute) {
+            const frameAgentResource = await AgentResource.fetchById(
+              auth,
+              agentConfiguration.sId
+            );
+            if (!frameAgentResource) {
+              throw new Error(
+                `Agent ${agentConfiguration.sId} not found while adding frame action`
+              );
+            }
             // Create the action for interactive_content.
             await createAgentActionConfiguration(
               auth,
@@ -117,7 +129,7 @@ async function updateLegacyVizByFrame(
                 timeFrame: null,
                 jsonSchema: null,
               } as ServerSideMCPServerConfigurationType,
-              agentConfiguration
+              frameAgentResource
             );
           }
 

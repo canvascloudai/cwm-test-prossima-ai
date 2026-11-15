@@ -46,6 +46,7 @@ export function _getGPT35TurboGlobalAgent({
 
   return {
     id: -1,
+    agentModelId: null,
     sId,
     version: 0,
     versionCreatedAt: null,
@@ -69,7 +70,7 @@ export function _getGPT35TurboGlobalAgent({
         mcpServerViews,
       }),
     ],
-    skills: ["frames"],
+    codeDefinedSkillIds: ["frames"],
     maxStepsPerRun: MAX_STEPS_USE_PER_RUN_LIMIT,
     templateId: null,
     requestedGroupIds: [],
@@ -103,6 +104,7 @@ export function _getGPT4GlobalAgent({
 
   return {
     id: -1,
+    agentModelId: null,
     sId,
     version: 0,
     versionCreatedAt: null,
@@ -126,7 +128,7 @@ export function _getGPT4GlobalAgent({
         mcpServerViews,
       }),
     ],
-    skills: ["frames"],
+    codeDefinedSkillIds: ["frames"],
     maxStepsPerRun: MAX_STEPS_USE_PER_RUN_LIMIT,
     templateId: null,
     requestedGroupIds: [],
@@ -160,6 +162,7 @@ export function _getGPT5GlobalAgent({
 
   return {
     id: -1,
+    agentModelId: null,
     sId,
     version: 0,
     versionCreatedAt: null,
@@ -187,7 +190,7 @@ export function _getGPT5GlobalAgent({
         mcpServerViews,
       }),
     ],
-    skills: ["frames"],
+    codeDefinedSkillIds: ["frames"],
     maxStepsPerRun: MAX_STEPS_USE_PER_RUN_LIMIT,
     templateId: null,
     requestedGroupIds: [],
@@ -224,6 +227,7 @@ export function _getGPT5ThinkingGlobalAgent({
 
   return {
     id: -1,
+    agentModelId: null,
     sId,
     version: 0,
     versionCreatedAt: null,
@@ -251,7 +255,7 @@ export function _getGPT5ThinkingGlobalAgent({
         mcpServerViews,
       }),
     ],
-    skills: ["frames"],
+    codeDefinedSkillIds: ["frames"],
     maxStepsPerRun: MAX_STEPS_USE_PER_RUN_LIMIT,
     templateId: null,
     requestedGroupIds: [],
@@ -285,6 +289,7 @@ export function _getGPT5MiniGlobalAgent({
 
   return {
     id: -1,
+    agentModelId: null,
     sId,
     version: 0,
     versionCreatedAt: null,
@@ -312,7 +317,7 @@ export function _getGPT5MiniGlobalAgent({
         mcpServerViews,
       }),
     ],
-    skills: ["frames"],
+    codeDefinedSkillIds: ["frames"],
     maxStepsPerRun: MAX_STEPS_USE_PER_RUN_LIMIT,
     templateId: null,
     requestedGroupIds: [],
@@ -341,6 +346,7 @@ export function _getGPT5NanoGlobalAgent({
 
   return {
     id: -1,
+    agentModelId: null,
     sId,
     version: 0,
     versionCreatedAt: null,
@@ -368,7 +374,7 @@ export function _getGPT5NanoGlobalAgent({
         mcpServerViews,
       }),
     ],
-    skills: ["frames"],
+    codeDefinedSkillIds: ["frames"],
     maxStepsPerRun: MAX_STEPS_USE_PER_RUN_LIMIT,
     templateId: null,
     requestedGroupIds: [],
@@ -398,6 +404,7 @@ export function _getO3MiniGlobalAgent({
 
   return {
     id: -1,
+    agentModelId: null,
     sId,
     version: 0,
     versionCreatedAt: null,
@@ -422,7 +429,7 @@ export function _getO3MiniGlobalAgent({
         mcpServerViews,
       }),
     ],
-    skills: ["frames"],
+    codeDefinedSkillIds: ["frames"],
     maxStepsPerRun: MAX_STEPS_USE_PER_RUN_LIMIT,
     templateId: null,
     requestedGroupIds: [],
@@ -452,6 +459,7 @@ export function _getO1GlobalAgent({
 
   return {
     id: -1,
+    agentModelId: null,
     sId,
     version: 0,
     versionCreatedAt: null,
@@ -475,7 +483,7 @@ export function _getO1GlobalAgent({
         mcpServerViews,
       }),
     ],
-    skills: ["frames"],
+    codeDefinedSkillIds: ["frames"],
     maxStepsPerRun: MAX_STEPS_USE_PER_RUN_LIMIT,
     templateId: null,
     requestedGroupIds: [],
@@ -503,6 +511,7 @@ export function _getO1MiniGlobalAgent({
 
   return {
     id: -1,
+    agentModelId: null,
     sId,
     version: 0,
     versionCreatedAt: null,
@@ -550,6 +559,7 @@ export function _getO1HighReasoningGlobalAgent({
 
   return {
     id: -1,
+    agentModelId: null,
     sId,
     version: 0,
     versionCreatedAt: null,
@@ -574,7 +584,7 @@ export function _getO1HighReasoningGlobalAgent({
         mcpServerViews,
       }),
     ],
-    skills: ["frames"],
+    codeDefinedSkillIds: ["frames"],
     maxStepsPerRun: MAX_STEPS_USE_PER_RUN_LIMIT,
     templateId: null,
     requestedGroupIds: [],
@@ -604,6 +614,7 @@ export function _getO3GlobalAgent({
 
   return {
     id: -1,
+    agentModelId: null,
     sId,
     version: 0,
     versionCreatedAt: null,
@@ -627,7 +638,7 @@ export function _getO3GlobalAgent({
         mcpServerViews,
       }),
     ],
-    skills: ["frames"],
+    codeDefinedSkillIds: ["frames"],
     maxStepsPerRun: MAX_STEPS_USE_PER_RUN_LIMIT,
     templateId: null,
     requestedGroupIds: [],

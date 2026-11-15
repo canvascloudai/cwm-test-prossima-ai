@@ -8,8 +8,10 @@
 
 import { MentionDropdown } from "@app/components/mentions/MentionDropdown";
 import { useAuth } from "@app/lib/auth/AuthContext";
+import { getAgentDisplayDescription } from "@app/lib/uday_provided_descriptions";
 import type { RichMention } from "@app/types/assistant/mentions";
 import type { WorkspaceType } from "@app/types/user";
+import { useLingui } from "@lingui/react/macro";
 import {
   cn,
   TooltipContent,
@@ -17,14 +19,13 @@ import {
   TooltipRoot,
   TooltipTrigger,
 } from "@uday-tt/sparkle";
-// biome-ignore lint/correctness/noUnusedImports: ignored using `--suppress`
-import React from "react";
 
 interface MentionDisplayProps {
   mention: RichMention;
   interactive?: boolean;
   owner: WorkspaceType;
   showTooltip?: boolean;
+  onSeeAgentDetails?: () => void;
 }
 
 interface MentionTriggerProps {
@@ -60,8 +61,14 @@ export function MentionDisplay({
   interactive = false,
   owner,
   showTooltip = true,
+  onSeeAgentDetails,
 }: MentionDisplayProps) {
+  const { t } = useLingui();
   const { user } = useAuth();
+  const description = getAgentDisplayDescription(t, {
+    sId: mention.id,
+    description: mention.description,
+  });
   const isCurrentUserMentioned = mention.id === user?.sId;
   // If interactive and owner is provided, wrap with dropdown.
   if (interactive && owner) {
@@ -71,14 +78,18 @@ export function MentionDisplay({
         <TooltipProvider>
           <TooltipRoot>
             <TooltipTrigger asChild>
-              <MentionDropdown mention={mention} owner={owner}>
+              <MentionDropdown
+                mention={mention}
+                owner={owner}
+                onSeeAgentDetails={onSeeAgentDetails}
+              >
                 <MentionTrigger
                   mention={mention}
                   isCurrentUserMentioned={isCurrentUserMentioned}
                 />
               </MentionDropdown>
             </TooltipTrigger>
-            <TooltipContent>{mention.description}</TooltipContent>
+            <TooltipContent>{description}</TooltipContent>
           </TooltipRoot>
         </TooltipProvider>
       );
@@ -86,7 +97,11 @@ export function MentionDisplay({
 
     return (
       <div className="inline-flex">
-        <MentionDropdown mention={mention} owner={owner}>
+        <MentionDropdown
+          mention={mention}
+          owner={owner}
+          onSeeAgentDetails={onSeeAgentDetails}
+        >
           <MentionTrigger
             mention={mention}
             isCurrentUserMentioned={isCurrentUserMentioned}
@@ -107,7 +122,7 @@ export function MentionDisplay({
               isCurrentUserMentioned={isCurrentUserMentioned}
             />
           </TooltipTrigger>
-          <TooltipContent>{mention.description}</TooltipContent>
+          <TooltipContent>{description}</TooltipContent>
         </TooltipRoot>
       </TooltipProvider>
     );

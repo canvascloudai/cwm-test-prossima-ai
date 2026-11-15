@@ -1,172 +1,14 @@
-import { TOOL_OUTPUTS_FOLDER_NAME } from "@app/lib/api/files/mount_path";
+import { compareStrings } from "@app/lib/i18n/format";
 import type { FileSystemEntry } from "@app/types/api/file_system/types";
+import { getFilePreviewConfig } from "@app/types/file_preview";
 import {
   frameSlideshowContentType,
-  getFileFormatCategory,
+  isFrameV2ContentType,
   isInteractiveContentType,
-  isMarkdownContentType,
-  isPdfContentType,
-  isSandboxFunctionContentType,
-  stripMimeParameters,
 } from "@app/types/files";
-
-const VIEWER_CONTENT_TYPES = new Set<string>([
-  "application/msword",
-  "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-  "application/vnd.ms-powerpoint",
-  "application/vnd.openxmlformats-officedocument.presentationml.presentation",
-  "application/vnd.ms-excel",
-  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-]);
-
-const CODE_PREVIEW_CONTENT_TYPES = new Set<string>([
-  "application/javascript",
-  "application/typescript",
-]);
-
-const TEXT_PREVIEW_CONTENT_TYPES = new Set<string>([
-  "application/json",
-  "application/vnd.uday.section.json",
-  "application/x-ndjson",
-  "application/xml",
-  "application/yaml",
-  "message/rfc822",
-]);
-
-function isViewerCompatible(contentType: string): boolean {
-  return VIEWER_CONTENT_TYPES.has(contentType);
-}
-
-export type FilePreviewCategory =
-  | "frame"
-  | "code"
-  | "text"
-  | "pdf"
-  | "viewer"
-  | "audio"
-  | "markdown"
-  | "delimited"
-  | "image"
-  | "unsupported";
-
-export interface FilePreviewConfig {
-  category: FilePreviewCategory;
-  needsProcessedVersion: boolean;
-  supportsExternalViewer: boolean;
-  supportsCopyContent: boolean;
-}
-
-function isTextPreviewContentType(contentType: string): boolean {
-  return (
-    contentType.startsWith("text/") ||
-    contentType.endsWith("+json") ||
-    contentType.endsWith("+xml") ||
-    TEXT_PREVIEW_CONTENT_TYPES.has(contentType)
-  );
-}
-
-export function getFilePreviewConfig(
-  rawContentType: string
-): FilePreviewConfig {
-  const contentType = stripMimeParameters(rawContentType);
-  const category = getFileFormatCategory(contentType);
-
-  if (isInteractiveContentType(contentType)) {
-    return {
-      category: "frame",
-      needsProcessedVersion: false,
-      supportsExternalViewer: false,
-      supportsCopyContent: false,
-    };
-  }
-
-  if (isPdfContentType(contentType)) {
-    return {
-      category: "pdf",
-      needsProcessedVersion: true,
-      supportsExternalViewer: true,
-      supportsCopyContent: false,
-    };
-  }
-
-  if (isViewerCompatible(contentType)) {
-    return {
-      category: "viewer",
-      needsProcessedVersion: true,
-      supportsExternalViewer: true,
-      supportsCopyContent: false,
-    };
-  }
-
-  if (isMarkdownContentType(contentType)) {
-    return {
-      category: "markdown",
-      needsProcessedVersion: false,
-      supportsExternalViewer: false,
-      supportsCopyContent: true,
-    };
-  }
-
-  if (
-    category === "code" ||
-    isSandboxFunctionContentType(contentType) ||
-    CODE_PREVIEW_CONTENT_TYPES.has(contentType)
-  ) {
-    return {
-      category: "code",
-      needsProcessedVersion: false,
-      supportsExternalViewer: false,
-      supportsCopyContent: true,
-    };
-  }
-
-  if (isTextPreviewContentType(contentType)) {
-    return {
-      category: "text",
-      needsProcessedVersion: false,
-      supportsExternalViewer: false,
-      supportsCopyContent: true,
-    };
-  }
-
-  if (category === "audio") {
-    return {
-      category: "audio",
-      needsProcessedVersion: true,
-      supportsExternalViewer: false,
-      supportsCopyContent: false,
-    };
-  }
-
-  if (category === "delimited") {
-    return {
-      category: "delimited",
-      needsProcessedVersion: false,
-      supportsExternalViewer: false,
-      supportsCopyContent: false,
-    };
-  }
-
-  if (category === "image") {
-    return {
-      category: "image",
-      needsProcessedVersion: false,
-      supportsExternalViewer: false,
-      supportsCopyContent: false,
-    };
-  }
-
-  return {
-    category: "unsupported",
-    needsProcessedVersion: false,
-    supportsExternalViewer: false,
-    supportsCopyContent: false,
-  };
-}
-
-export function isFilePreviewableContentType(contentType: string): boolean {
-  return getFilePreviewConfig(contentType).category !== "unsupported";
-}
+import { TOOL_OUTPUTS_FOLDER_NAME } from "@app/types/mount_path";
+import type { MessageDescriptor } from "@lingui/core";
+import { msg } from "@lingui/core/macro";
 
 import type {
   FileEntry,
@@ -174,32 +16,45 @@ import type {
   FileExplorerEntry,
   FileExplorerPathEntry,
   FileExplorerSortMode,
+  FileExplorerVirtualScopeRoot,
   FilePanelCategory,
+  FileSystemDirectoryTreeNode,
   FileSystemTreeNode,
+  FramePackageEntry,
 } from "./types";
 
 export const MIN_FILES_FOR_SEARCH = 10;
 
-export const ROOT_FOLDER_LABEL = "All files";
+export const ROOT_FOLDER_LABEL = msg`All files`;
 
 /**
  * Category display configuration, ordered by priority.
  */
 export const CATEGORY_CONFIG: {
   value: FilePanelCategory;
-  singular: string;
-  plural: string;
+  singular: MessageDescriptor;
+  plural: MessageDescriptor;
 }[] = [
-  { value: "frame", singular: "Frame", plural: "Frames" },
-  { value: "slideshow", singular: "Slideshow", plural: "Slideshows" },
-  { value: "image", singular: "Image", plural: "Images" },
-  { value: "document", singular: "Document", plural: "Documents" },
-  { value: "pdf", singular: "PDF", plural: "PDFs" },
-  { value: "table", singular: "Table", plural: "Tables" },
-  { value: "audio", singular: "Audio", plural: "Audio" },
-  { value: "knowledge", singular: "Knowledge", plural: "Knowledge" },
-  { value: "other", singular: "File", plural: "Other" },
+  { value: "frame", singular: msg`Frame`, plural: msg`Frames` },
+  { value: "slideshow", singular: msg`Slideshow`, plural: msg`Slideshows` },
+  { value: "image", singular: msg`Image`, plural: msg`Images` },
+  { value: "document", singular: msg`Document`, plural: msg`Documents` },
+  { value: "pdf", singular: msg`PDF`, plural: msg`PDFs` },
+  { value: "table", singular: msg`Table`, plural: msg`Tables` },
+  {
+    value: "audio",
+    singular: msg({ message: "Audio", context: "file category" }),
+    plural: msg({ message: "Audio", context: "file category, plural" }),
+  },
+  { value: "knowledge", singular: msg`Knowledge`, plural: msg`Knowledge` },
+  {
+    value: "other",
+    singular: msg`File`,
+    plural: msg({ message: "Other", context: "file category" }),
+  },
 ];
+
+const DEFAULT_FILE_CATEGORY_LABEL = msg`File`;
 
 /**
  * Maps a tree node (file or folder) to its explorer filter bucket. Audio files (and any other
@@ -217,7 +72,10 @@ export function getFileExplorerBucket(
     return null;
   }
 
-  if (isInteractiveContentType(contentType)) {
+  if (
+    isInteractiveContentType(contentType) ||
+    isFrameV2ContentType(contentType)
+  ) {
     return "frames";
   }
 
@@ -305,10 +163,10 @@ export function compareTreeNodesForSort(
 
   switch (sortMode) {
     case "name-asc":
-      return a.name.localeCompare(b.name);
+      return compareStrings(a.name, b.name);
 
     case "name-desc":
-      return b.name.localeCompare(a.name);
+      return compareStrings(b.name, a.name);
 
     case "last-modified": {
       // Folders have no timestamp on the tree (they're inferred from file paths). Among files,
@@ -319,7 +177,7 @@ export function compareTreeNodesForSort(
         return tb - ta;
       }
 
-      return a.name.localeCompare(b.name);
+      return compareStrings(a.name, b.name);
     }
 
     default:
@@ -332,7 +190,8 @@ export function compareTreeNodesForSort(
  * Aligns with {@link getCategoryFromContentType}.
  */
 export function getSingularFileCategoryLabelForContentType(
-  contentType: string
+  contentType: string,
+  t: (descriptor: MessageDescriptor) => string
 ): string {
   const category: FilePanelCategory = isInteractiveContentType(contentType)
     ? contentType === frameSlideshowContentType
@@ -340,7 +199,7 @@ export function getSingularFileCategoryLabelForContentType(
       : "frame"
     : getCategoryFromContentType(contentType);
   const config = CATEGORY_CONFIG.find((c) => c.value === category);
-  return config?.singular ?? "File";
+  return t(config?.singular ?? DEFAULT_FILE_CATEGORY_LABEL);
 }
 
 /**
@@ -378,7 +237,8 @@ function ensureDirectoryNode(
   nodeMap: Map<string, FileSystemTreeNode>,
   root: FileSystemTreeNode[],
   path: string,
-  name: string
+  name: string,
+  canonicalPath: string
 ): void {
   if (nodeMap.has(path)) {
     return;
@@ -388,6 +248,7 @@ function ensureDirectoryNode(
     name,
     path,
     isDirectory: true,
+    canonicalPath,
     contentType: null,
     fileId: null,
     children: [],
@@ -427,26 +288,29 @@ export function withVirtualExplorerPath(
 /** Top-level scope folders shown at the virtual root (includes empty scopes). */
 export function getVirtualScopeRootNodes(
   tree: FileSystemTreeNode[],
-  scopeRoots: readonly string[]
-): FileSystemTreeNode[] {
-  const topLevelDirs = new Map<string, FileSystemTreeNode>();
+  scopeRoots: readonly FileExplorerVirtualScopeRoot[]
+): FileSystemDirectoryTreeNode[] {
+  const topLevelDirs = new Map<string, FileSystemDirectoryTreeNode>();
   for (const node of tree) {
     if (node.isDirectory && !node.path.includes("/")) {
       topLevelDirs.set(node.path, node);
     }
   }
 
-  return scopeRoots.map(
-    (label) =>
-      topLevelDirs.get(label) ?? {
-        name: label,
-        path: label,
-        isDirectory: true,
-        contentType: null,
-        fileId: null,
-        children: [],
-      }
-  );
+  return scopeRoots.map((scopeRoot) => {
+    const existingNode = topLevelDirs.get(scopeRoot.path);
+    return existingNode
+      ? { ...existingNode, canonicalPath: scopeRoot.canonicalPath }
+      : {
+          name: scopeRoot.path,
+          path: scopeRoot.path,
+          canonicalPath: scopeRoot.canonicalPath,
+          isDirectory: true,
+          contentType: null,
+          fileId: null,
+          children: [],
+        };
+  });
 }
 
 /** Search result card title: explorer path with the current folder prefix stripped. */
@@ -468,11 +332,22 @@ export function getFileExplorerSearchResultTitle(
 }
 
 /** All file leaves in a tree (folders excluded). */
-export function collectAllFileTreeNodes(
+function collectAllFileTreeNodes(
   nodes: FileSystemTreeNode[]
 ): FileSystemTreeNode[] {
   return nodes.flatMap((node) =>
     node.isDirectory ? collectAllFileTreeNodes(node.children) : [node]
+  );
+}
+
+/** All directory nodes in a tree (recursive). */
+function collectAllDirectoryTreeNodes(
+  nodes: FileSystemTreeNode[]
+): FileSystemTreeNode[] {
+  return nodes.flatMap((node) =>
+    node.isDirectory
+      ? [node, ...collectAllDirectoryTreeNodes(node.children)]
+      : []
   );
 }
 
@@ -488,6 +363,23 @@ export function collectFileTreeNodesAtOrBelow(
 
   const prefix = `${folderPath}/`;
   return allFiles.filter((node) => node.path.startsWith(prefix));
+}
+
+/**
+ * Directory nodes at `folderPath` and in descendant folders (empty path = entire tree).
+ * Does not include the `folderPath` node itself — only directories under it.
+ */
+export function collectDirectoryTreeNodesAtOrBelow(
+  tree: FileSystemTreeNode[],
+  folderPath: string
+): FileSystemTreeNode[] {
+  if (!folderPath) {
+    return collectAllDirectoryTreeNodes(tree);
+  }
+
+  return collectAllDirectoryTreeNodes(
+    getChildrenAtFolderPath(tree, folderPath)
+  );
 }
 
 export function isFileExplorerNodeHidden(node: FileSystemTreeNode): boolean {
@@ -509,7 +401,7 @@ export function fileExplorerNodeMatchesSearch(
  * Uses `virtualPath` when set; otherwise strips the scoped prefix from `path`.
  */
 export function buildFileSystemTree(
-  entries: FileExplorerPathEntry[]
+  entries: (FileExplorerPathEntry | FramePackageEntry)[]
 ): FileSystemTreeNode[] {
   const root: FileSystemTreeNode[] = [];
   const nodeMap = new Map<string, FileSystemTreeNode>();
@@ -522,6 +414,15 @@ export function buildFileSystemTree(
     }
 
     const parts = relativePath.split("/");
+    const canonicalPath =
+      "sourceFolderCanonicalPath" in entry
+        ? entry.sourceFolderCanonicalPath
+        : entry.path;
+    const canonicalParts = canonicalPath.split("/");
+    const canonicalPartOffset = canonicalParts.length - parts.length;
+
+    const getCanonicalPathAtDepth = (depth: number): string =>
+      canonicalParts.slice(0, canonicalPartOffset + depth).join("/");
 
     if (entry.isDirectory) {
       if (nodeMap.has(relativePath)) {
@@ -531,7 +432,13 @@ export function buildFileSystemTree(
       let currentPath = "";
       for (let i = 0; i < parts.length; i++) {
         currentPath = currentPath ? `${currentPath}/${parts[i]!}` : parts[i]!;
-        ensureDirectoryNode(nodeMap, root, currentPath, parts[i]!);
+        ensureDirectoryNode(
+          nodeMap,
+          root,
+          currentPath,
+          parts[i]!,
+          getCanonicalPathAtDepth(i + 1)
+        );
       }
       continue;
     }
@@ -539,13 +446,20 @@ export function buildFileSystemTree(
     let currentPath = "";
     for (let i = 0; i < parts.length - 1; i++) {
       currentPath = currentPath ? `${currentPath}/${parts[i]!}` : parts[i]!;
-      ensureDirectoryNode(nodeMap, root, currentPath, parts[i]!);
+      ensureDirectoryNode(
+        nodeMap,
+        root,
+        currentPath,
+        parts[i]!,
+        getCanonicalPathAtDepth(i + 1)
+      );
     }
 
     const fileNode: FileSystemTreeNode = {
       name: parts[parts.length - 1]!,
       path: relativePath,
       isDirectory: false,
+      canonicalPath,
       contentType: entry.contentType,
       fileId: entry.fileId,
       children: [],
@@ -612,13 +526,15 @@ export function countFoldersInTree(nodes: FileSystemTreeNode[]): number {
 /** Human-readable breadcrumb for a folder path in the move dialog. */
 export function formatFolderDestinationLabel(
   folderPath: string,
-  folderTree: FileSystemTreeNode[]
+  folderTree: FileSystemTreeNode[],
+  t: (descriptor: MessageDescriptor) => string
 ): string {
+  const rootLabel = t(ROOT_FOLDER_LABEL);
   if (!folderPath) {
-    return ROOT_FOLDER_LABEL;
+    return rootLabel;
   }
 
-  const labels = [ROOT_FOLDER_LABEL];
+  const labels = [rootLabel];
   let nodes = folderTree;
   let current = "";
   for (const part of folderPath.split("/")) {

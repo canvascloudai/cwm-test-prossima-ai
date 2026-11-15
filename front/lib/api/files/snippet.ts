@@ -14,7 +14,7 @@ import {
 } from "@app/types/files";
 import type { Result } from "@app/types/shared/result";
 import { Err, Ok } from "@app/types/shared/result";
-// biome-ignore lint/plugin/enforceClientTypesInPublicApi: existing usage
+// oxlint-disable-next-line uday/enforceClientTypesInPublicApi -- existing usage
 import { isSupportedPlainTextContentType } from "@uday-tt/client";
 
 export const TRUNCATED_SUFFIX = "... (truncated)";

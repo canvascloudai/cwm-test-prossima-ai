@@ -1,3 +1,4 @@
+import { formatNumber, useFormatLocale } from "@sparkle/lib/i18n/format";
 import { cn } from "@sparkle/lib/utils";
 import { cva, type VariantProps } from "class-variance-authority";
 import * as React from "react";
@@ -7,7 +8,7 @@ export const COUNTER_SIZES = ["xs", "sm", "md"] as const;
 const pillShadow =
   "drop-shadow-[0px_1px_0.75px_rgba(0,0,0,0.08)] [text-shadow:0px_1px_1.5px_rgba(0,0,0,0.08)]";
 
-const counterVariants = cva(
+export const counterVariants = cva(
   "inline-flex items-center justify-center rounded-full",
   {
     variants: {
@@ -125,9 +126,17 @@ const counterVariants = cva(
 export interface CounterProps
   extends React.HTMLAttributes<HTMLDivElement>,
     VariantProps<typeof counterVariants> {
+  /** The count to display. Cap large values for legibility (e.g. show "99+"). */
   value: number;
 }
 
+/**
+ * A small numeric badge that communicates a count — unread items, pending
+ * actions, or results — in several sizes and variants. Use it to show a count
+ * attached to an item, tab, or button (via isInButton); use it for counts,
+ * not arbitrary text.
+ * @summary Numeric count badge.
+ */
 export const Counter = React.forwardRef<HTMLDivElement, CounterProps>(
   (
     {
@@ -140,6 +149,7 @@ export const Counter = React.forwardRef<HTMLDivElement, CounterProps>(
     },
     ref
   ) => {
+    const formatLocale = useFormatLocale();
     return (
       <div
         ref={ref}
@@ -149,7 +159,7 @@ export const Counter = React.forwardRef<HTMLDivElement, CounterProps>(
         )}
         {...props}
       >
-        {value}
+        {formatNumber(value, undefined, formatLocale)}
       </div>
     );
   }

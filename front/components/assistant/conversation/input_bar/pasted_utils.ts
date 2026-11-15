@@ -1,13 +1,37 @@
-import dayjs from "dayjs";
+import { formatDateTime } from "@app/lib/i18n/format";
+import { formatDate } from "@app/lib/utils/timestamps";
+import type { MessageDescriptor } from "@lingui/core";
+import { msg } from "@lingui/core/macro";
 
 export { isPastedFile } from "@app/lib/files";
 
-export const getDisplayNameFromPastedFileId = (id: string): string => {
-  const match = id.match(/^pasted-text-(\d+)_/);
+type Translate = (descriptor: MessageDescriptor) => string;
+
+const PASTED_FILE_COUNT_REGEX = /^pasted-text-(\d+)_/;
+
+/**
+ * @cc [owner:sfriquet,label:product] untranslated-pasted-chip-title
+ * The result MUST NOT depend on the UI locale: it is persisted in the message content as the
+ * `:pasted_content[title]` directive and sent to models.
+ */
+export const getPastedAttachmentChipTitle = (id: string): string => {
+  const match = id.match(PASTED_FILE_COUNT_REGEX);
   if (match) {
     return `Pasted (${match[1]})`;
   }
   return "Pasted";
+};
+
+export const getDisplayNameFromPastedFileId = (
+  id: string,
+  t: Translate
+): string => {
+  const match = id.match(PASTED_FILE_COUNT_REGEX);
+  if (match) {
+    const count = match[1];
+    return t(msg`Pasted (${count})`);
+  }
+  return t(msg`Pasted`);
 };
 
 export const getDisplayDateFromPastedFileId = (
@@ -21,7 +45,7 @@ export const getDisplayDateFromPastedFileId = (
       .replace("_", " ")
       // convert the "-" in time part into ":" to make it a valid date
       .replace(/-(\d{2})-(\d{2})$/, ":$1:$2");
-    return new Date(datePart).toLocaleString(undefined, {
+    return formatDateTime(new Date(datePart), {
       dateStyle: "short",
       timeStyle: "short",
     });
@@ -30,5 +54,5 @@ export const getDisplayDateFromPastedFileId = (
 };
 
 export const getPastedFileName = (count: number): string => {
-  return `pasted-text-${count}_${dayjs().format("YYYY-MM-DD_HH-mm-ss")}.txt`;
+  return `pasted-text-${count}_${formatDate(new Date(), "yyyy-MM-dd_HH-mm-ss")}.txt`;
 };

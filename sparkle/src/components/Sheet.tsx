@@ -1,3 +1,4 @@
+import { useLingui } from "@lingui/react/macro";
 import * as SheetPrimitive from "@radix-ui/react-dialog";
 import { FocusScope } from "@radix-ui/react-focus-scope";
 import { Button } from "@sparkle/components/Button";
@@ -9,6 +10,16 @@ import { cn } from "@sparkle/lib/utils";
 import { cva } from "class-variance-authority";
 import * as React from "react";
 
+/**
+ * A panel that slides in from an edge of the screen, built on Radix Dialog. Compose it
+ * from `SheetTrigger`, `SheetContent` (with a `side` and `size`), `SheetHeader`
+ * (`SheetTitle`, `SheetDescription`), `SheetContainer` for the scrollable body, and
+ * `SheetFooter`. Use it for secondary tasks, detail views, or forms that need more room
+ * than a popover but shouldn't navigate away. For a multi-step flow use `MultiPageSheet`;
+ * for a focus-blocking centered modal, use `Dialog`.
+ *
+ * @summary Edge-anchored sliding panel.
+ */
 const Sheet = SheetPrimitive.Root;
 
 const SheetTrigger = SheetPrimitive.Trigger;
@@ -27,6 +38,7 @@ const SheetOverlay = React.forwardRef<
       "bg-muted-foreground/75 dark:bg-muted-background/75",
       "data-[state=open]:animate-in data-[state=closed]:animate-out",
       "data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0",
+      "duration-300 ease-out-quint",
       className
     )}
     {...props}
@@ -55,7 +67,7 @@ const sheetVariants = cva(
   cn(
     "fixed z-50 overflow-hidden flex flex-col h-full w-full",
     "bg-modal-background",
-    "transition ease-in-out data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:duration-300 data-[state=open]:duration-500"
+    "data-[state=open]:animate-in data-[state=closed]:animate-out duration-300 ease-out-quint"
   ),
   {
     variants: {
@@ -88,13 +100,43 @@ const sheetVariants = cva(
 
 interface SheetContentProps
   extends React.ComponentPropsWithoutRef<typeof SheetPrimitive.Content> {
+  /** Maximum width of the panel: "md" | "lg" | "xl" | "2xl" | "3xl" (defaults to "md"). */
   size?: SheetSizeType;
+  /** Traps keyboard focus inside the sheet while it is open. */
   trapFocusScope?: boolean;
+  /** Edge the panel slides in from: "top" | "bottom" | "left" | "right" (defaults to "right"). */
   side?: SheetSideType;
+  /** Prevents Radix from moving focus back to the trigger when the sheet closes (defaults to true). */
   preventAutoFocusOnClose?: boolean;
+  /** Prevents Radix from auto-focusing the first focusable element when the sheet opens (defaults to true). */
   preventAutoFocusOnOpen?: boolean;
 }
 
+type PointerDownOutsideEvent = Parameters<
+  NonNullable<SheetContentProps["onPointerDownOutside"]>
+>[0];
+
+type InteractOutsideEvent = Parameters<
+  NonNullable<SheetContentProps["onInteractOutside"]>
+>[0];
+
+// Notifications are rendered by sonner in their own portal, outside of the sheet: interacting with
+// a toast (typically dismissing it) must not be treated as an interaction outside the sheet.
+function isEventInsideNotification(event: {
+  detail: { originalEvent: Event };
+}): boolean {
+  const target = event.detail.originalEvent.target;
+  return target instanceof Element && !!target.closest("[data-sonner-toaster]");
+}
+
+/**
+ * The sliding panel itself, rendered in a portal over a dimming overlay. Pick the edge
+ * with `side` and the width with `size`; always give it a `SheetHeader` with a
+ * `SheetTitle` for context and accessibility. Cmd/Ctrl+Enter triggers the footer button
+ * marked `data-sheet-save`.
+ *
+ * @summary Sheet panel content.
+ */
 const SheetContent = React.forwardRef<
   React.ElementRef<typeof SheetPrimitive.Content>,
   SheetContentProps
@@ -110,6 +152,8 @@ const SheetContent = React.forwardRef<
       preventAutoFocusOnOpen = true,
       onCloseAutoFocus,
       onOpenAutoFocus,
+      onPointerDownOutside,
+      onInteractOutside,
       ...props
     },
     ref
@@ -132,6 +176,28 @@ const SheetContent = React.forwardRef<
         onOpenAutoFocus?.(event);
       },
       [preventAutoFocusOnOpen, onOpenAutoFocus]
+    );
+
+    const handlePointerDownOutside = React.useCallback(
+      (event: PointerDownOutsideEvent) => {
+        if (isEventInsideNotification(event)) {
+          event.preventDefault();
+          return;
+        }
+        onPointerDownOutside?.(event);
+      },
+      [onPointerDownOutside]
+    );
+
+    const handleInteractOutside = React.useCallback(
+      (event: InteractOutsideEvent) => {
+        if (isEventInsideNotification(event)) {
+          event.preventDefault();
+          return;
+        }
+        onInteractOutside?.(event);
+      },
+      [onInteractOutside]
     );
 
     const onKeyDownCapture = React.useCallback(
@@ -163,6 +229,8 @@ const SheetContent = React.forwardRef<
             )}
             onCloseAutoFocus={handleCloseAutoFocus}
             onOpenAutoFocus={handleOpenAutoFocus}
+            onPointerDownOutside={handlePointerDownOutside}
+            onInteractOutside={handleInteractOutside}
             onKeyDownCapture={onKeyDownCapture}
             {...props}
           >
@@ -176,6 +244,7 @@ const SheetContent = React.forwardRef<
 SheetContent.displayName = SheetPrimitive.Content.displayName;
 
 interface SheetHeaderProps extends React.HTMLAttributes<HTMLDivElement> {
+  /** Hides the close (X) button in the top-right corner. */
   hideButton?: boolean;
 }
 
@@ -184,25 +253,37 @@ const SheetHeader = ({
   children,
   hideButton = false,
   ...props
-}: SheetHeaderProps) => (
-  <div
-    className={cn(
-      "z-50 flex flex-none flex-col p-5 text-left",
-      "bg-modal-background",
-      className
-    )}
-    {...props}
-  >
-    {children}
-    <SheetClose asChild className="absolute right-3 top-4">
-      {!hideButton && <Button icon={XClose} variant="ghost" size="sm" />}
-    </SheetClose>
-  </div>
-);
+}: SheetHeaderProps) => {
+  const { t } = useLingui();
+  return (
+    <div
+      className={cn(
+        "z-50 flex flex-none flex-col p-5 text-left",
+        "bg-modal-background",
+        className
+      )}
+      {...props}
+    >
+      {children}
+      {!hideButton && (
+        <SheetClose asChild className="absolute right-3 top-4">
+          <Button
+            icon={XClose}
+            aria-label={t`Close`}
+            variant="ghost"
+            size="sm"
+          />
+        </SheetClose>
+      )}
+    </div>
+  );
+};
 SheetHeader.displayName = "SheetHeader";
 
 interface SheetContainerProps extends React.HTMLAttributes<HTMLDivElement> {
+  /** Renders a plain flex column instead of wrapping children in a ScrollArea. */
   noScroll?: boolean;
+  /** Removes the default gap and horizontal padding, for full-width list content. */
   isListSelector?: boolean;
 }
 
@@ -264,9 +345,13 @@ const SheetContainer = ({
 SheetContainer.displayName = "SheetContainer";
 
 interface SheetFooterProps extends React.HTMLAttributes<HTMLDivElement> {
+  /** Props for the left-aligned button (typically Cancel); closes the sheet unless disabled. */
   leftButtonProps?: React.ComponentProps<typeof Button>;
+  /** Props for the right-aligned primary button (typically Save); triggered by Cmd/Ctrl+Enter. */
   rightButtonProps?: React.ComponentProps<typeof Button>;
+  /** Props for an extra button rendered after the right button. */
   rightEndButtonProps?: React.ComponentProps<typeof Button>;
+  /** className applied to the SheetClose wrappers around the footer buttons. */
   sheetCloseClassName?: string;
 }
 

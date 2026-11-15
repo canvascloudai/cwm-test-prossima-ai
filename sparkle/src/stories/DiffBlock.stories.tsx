@@ -1,5 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react";
 import React from "react";
+import { fn } from "storybook/test";
 
 import { Button, DiffBlock, Eye } from "../index_with_tw_base";
 
@@ -17,6 +18,7 @@ const meta = {
 
 **Guidelines**
 - Group related edits into one \`changes\` array; multi-line hunks collapse automatically into a preview.
+- Pick the box with \`variant\`: \`borderless\` or \`plain\` when the diff already sits inside a bordered section, and pass \`isCollapsible={false}\` when the whole diff must stay visible.
 - Use the \`actions\` slot for affordances like opening the full file rather than embedding controls in the diff body.
 - For plain (non-diff) code rendering, use **CodeBlock**.`,
       },
@@ -71,6 +73,12 @@ const longDiffExample = [
   },
 ];
 
+/**
+ * A short diff of single-line edits, with the `actions` slot holding a
+ * "view changes" button — the shape of an agent's proposed code edit in a
+ * conversation.
+ * @summary Short diff with an actions-slot button.
+ */
 export const Default: Story = {
   args: {
     changes: diffExample,
@@ -80,14 +88,40 @@ export const Default: Story = {
         size="xs"
         icon={Eye}
         tooltip="View changes"
-        onClick={() => {}}
+        onClick={fn()}
       />
     ),
   },
 };
 
+/**
+ * A diff tall enough to collapse: when the rendered content exceeds 6
+ * lines, the block clamps to a preview and shows an expand control.
+ * @summary Long diff collapsed to a preview.
+ */
 export const CollapsedPreview: Story = {
   args: {
     changes: longDiffExample,
   },
+};
+
+/**
+ * A long diff that never collapses and blends into its container: with
+ * `isCollapsible={false}` the whole diff shows, and `variant="plain"` drops
+ * the border and background, for diffs embedded in an existing section.
+ * @summary Full-height diff without border or background.
+ */
+export const PlainFullHeight: Story = {
+  args: {
+    changes: longDiffExample,
+    isCollapsible: false,
+    variant: "plain",
+  },
+  decorators: [
+    (Story) => (
+      <div className="rounded-xl bg-background p-3">
+        <Story />
+      </div>
+    ),
+  ],
 };

@@ -4,7 +4,6 @@ export * from "./configuration";
 export * from "./confluence";
 export * from "./content_nodes";
 export * from "./data_source_config";
-export * from "./discord_bot";
 export * from "./google_drive";
 export * from "./intercom";
 export * from "./microsoft";
@@ -18,7 +17,7 @@ export * from "./shared/env";
 export * from "./shared/headers";
 export * from "./shared/internal_mime_types";
 export * from "./shared/model_id";
-// biome-ignore lint/suspicious/noImportCycles: ignored using `--suppress`
+// oxlint-disable-next-line import/no-cycle -- ignored using `--suppress`
 export * from "./shared/rate_limiter";
 export * from "./shared/retries";
 export * from "./shared/text_extraction";

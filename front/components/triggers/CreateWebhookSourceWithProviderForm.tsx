@@ -1,12 +1,16 @@
-import { useSendNotification } from "@app/hooks/useNotification";
-import { useRegionContext } from "@app/lib/auth/RegionContext";
+import {
+  useSendApiErrorNotification,
+  useSendNotification,
+} from "@app/hooks/useNotification";
+import { useCellContext } from "@app/lib/auth/CellContext";
+import { WEBHOOK_PRESETS } from "@app/lib/triggers/webhook_presets";
+import { CLIENT_SIDE_WEBHOOK_PRESETS } from "@app/lib/triggers/webhooks_client_side";
 import { setupOAuthConnection } from "@app/types/oauth/client/setup";
 import type { OAuthConnectionType } from "@app/types/oauth/lib";
 import { normalizeError } from "@app/types/shared/utils/error_utils";
 import type { WebhookProvider } from "@app/types/triggers/webhooks";
-import { WEBHOOK_PRESETS } from "@app/types/triggers/webhooks";
-import { CLIENT_SIDE_WEBHOOK_PRESETS } from "@app/types/triggers/webhooks_client_side";
 import type { LightWorkspaceType } from "@app/types/user";
+import { Trans, useLingui } from "@lingui/react/macro";
 import { Button, CloudArrowLeftRight, Label, Spinner } from "@uday-tt/sparkle";
 import { useState } from "react";
 
@@ -31,8 +35,10 @@ export function CreateWebhookSourceWithProviderForm({
   onDataToCreateWebhookChange,
   onReadyToSubmitChange,
 }: CreateWebhookSourceWithProviderFormProps) {
+  const { t } = useLingui();
   const sendNotification = useSendNotification();
-  const regionContext = useRegionContext();
+  const sendApiErrorNotification = useSendApiErrorNotification();
+  const cellContext = useCellContext();
   const [connection, setConnection] = useState<OAuthConnectionType | null>(
     null
   );
@@ -43,6 +49,7 @@ export function CreateWebhookSourceWithProviderForm({
   const preset = WEBHOOK_PRESETS[provider];
   const presetUI = CLIENT_SIDE_WEBHOOK_PRESETS[provider];
   const OAuthExtraConfigInput = presetUI.components.oauthExtraConfigInput;
+  const presetName = preset.name;
 
   const handleConnectToProvider = async () => {
     if (!owner) {
@@ -56,27 +63,26 @@ export function CreateWebhookSourceWithProviderForm({
         provider,
         useCase: "webhooks",
         extraConfig,
-        regionInfo: regionContext.regionInfo,
+        cellInfo: cellContext.cellInfo,
       });
 
       if (connectionRes.isErr()) {
-        sendNotification({
-          type: "error",
-          title: `Failed to connect to ${preset.name}`,
-          description: connectionRes.error.message,
+        sendApiErrorNotification({
+          title: t`Failed to connect to ${presetName}`,
+          error: connectionRes.error,
         });
       } else {
         setConnection(connectionRes.value);
         sendNotification({
           type: "success",
-          title: `Connected to ${preset.name}`,
-          description: "Fetching additional data for configuration...",
+          title: t`Connected to ${presetName}`,
+          description: t`Fetching additional data for configuration...`,
         });
       }
     } catch (error) {
       sendNotification({
         type: "error",
-        title: `Failed to connect to ${preset.name}`,
+        title: t`Failed to connect to ${presetName}`,
         description: normalizeError(error).message,
       });
     } finally {
@@ -86,16 +92,18 @@ export function CreateWebhookSourceWithProviderForm({
   const hasConnectionPage = !!preset.webhookPageUrl;
   const buttonLabel = connection
     ? hasConnectionPage
-      ? `Edit connection`
-      : `Connected`
-    : `Connect`;
+      ? t`Edit connection`
+      : t`Connected`
+    : t`Connect`;
 
   return (
     <div className="flex flex-col space-y-4">
       <div>
-        <Label>{preset.name} Connection</Label>
+        <Label>
+          <Trans>{presetName} connection</Trans>
+        </Label>
         <p className="text-sm text-muted-foreground">
-          {preset.name} connection is required
+          <Trans>{presetName} connection is required</Trans>
         </p>
         {OAuthExtraConfigInput && (
           <div className="mt-4">

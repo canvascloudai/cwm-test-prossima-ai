@@ -1,3 +1,4 @@
+import { useLingui } from "@lingui/react/macro";
 import {
   cn,
   TooltipContent,
@@ -10,13 +11,16 @@ interface LockedSectionProps {
   locked: boolean;
   children: React.ReactNode;
   className?: string;
+  tooltipContent?: React.ReactNode;
 }
 
 export function LockedSection({
   locked,
   children,
   className,
+  tooltipContent,
 }: LockedSectionProps) {
+  const { t } = useLingui();
   if (!locked) {
     return <>{children}</>;
   }
@@ -37,7 +41,8 @@ export function LockedSection({
           </TooltipTrigger>
         </div>
         <TooltipContent>
-          Top up your credit pool to enable these settings
+          {tooltipContent ??
+            t`Top up your credit pool to enable these settings`}
         </TooltipContent>
       </TooltipRoot>
     </TooltipProvider>

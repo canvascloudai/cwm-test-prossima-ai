@@ -2,6 +2,7 @@ import type { ConfirmDataType } from "@app/components/Confirm";
 import { ConfirmContext } from "@app/components/Confirm";
 import type { ContentNodeTreeItemStatus } from "@app/components/ContentNodeTree";
 import { ContentNodeTree } from "@app/components/ContentNodeTree";
+import { getContentNodeParents } from "@app/components/contentNodeTreeSelection";
 import { CreateOrUpdateConnectionBigQueryModal } from "@app/components/data_source/CreateOrUpdateConnectionBigQueryModal";
 import { CreateOrUpdateConnectionSnowflakeModal } from "@app/components/data_source/CreateOrUpdateConnectionSnowflakeModal";
 import { RequestDataSourceModal } from "@app/components/data_source/RequestDataSourceModal";
@@ -11,9 +12,13 @@ import { setupConnection } from "@app/components/spaces/AddConnectionMenu";
 import { AdvancedNotionManagement } from "@app/components/spaces/AdvancedNotionManagement";
 import { ConnectorDataUpdatedModal } from "@app/components/spaces/ConnectorDataUpdatedModal";
 import { useTheme } from "@app/components/sparkle/ThemeContext";
-import { useSendNotification } from "@app/hooks/useNotification";
+import {
+  useSendApiErrorNotification,
+  useSendNotification,
+} from "@app/hooks/useNotification";
 import { useAuth, useFeatureFlags } from "@app/lib/auth/AuthContext";
-import { useRegionContext } from "@app/lib/auth/RegionContext";
+import { useCellContext } from "@app/lib/auth/CellContext";
+import { formatTimestampToFriendlyDate } from "@app/lib/client/friendly_date";
 import { CONNECTOR_CONFIGURATIONS } from "@app/lib/connector_providers";
 import {
   CONNECTOR_UI_CONFIGURATIONS,
@@ -28,12 +33,13 @@ import { clientFetch } from "@app/lib/egress/client";
 import {
   useConnectorConfig,
   useConnectorPermissions,
+  useFetchConnectorPermissions,
   useOAuthMetadata,
 } from "@app/lib/swr/connectors";
 import { useSlackIsLegacy } from "@app/lib/swr/oauth";
 import { useSpaceDataSourceViews, useSystemSpace } from "@app/lib/swr/spaces";
 import { useWorkspaceActiveSubscription } from "@app/lib/swr/workspaces";
-import { formatTimestampToFriendlyDate } from "@app/lib/utils";
+import type { CellInfo } from "@app/types/cell";
 import type {
   ConnectorPermission,
   ContentNode,
@@ -46,13 +52,18 @@ import type {
   DataSourceType,
 } from "@app/types/data_source";
 import type { DataSourceViewType } from "@app/types/data_source_view";
-import type { APIError } from "@app/types/error";
 import { isOAuthProvider } from "@app/types/oauth/lib";
-import type { RegionInfo } from "@app/types/region";
 import { assertNeverAndIgnore } from "@app/types/shared/utils/assert_never";
 import { isString } from "@app/types/shared/utils/general";
-import type { LightWorkspaceType, WorkspaceType } from "@app/types/user";
-import { InformationCircleIcon } from "@heroicons/react/20/solid";
+import type {
+  EditedByUser,
+  LightWorkspaceType,
+  WorkspaceType,
+} from "@app/types/user";
+import type { MessageDescriptor } from "@lingui/core";
+import { msg, plural } from "@lingui/core/macro";
+import { Trans, useLingui } from "@lingui/react/macro";
+import type { NotificationType } from "@uday-tt/sparkle";
 import {
   Avatar,
   Button,
@@ -70,8 +81,8 @@ import {
   DialogTrigger,
   Hoverable,
   Icon,
+  InfoCircle,
   Lock01,
-  type NotificationType,
   Page,
   Sheet,
   SheetContainer,
@@ -98,13 +109,15 @@ const getUseResourceHook =
       viewType: "all",
     });
 
-export async function handleUpdatePermissions(
+async function handleUpdatePermissions(
   connector: ConnectorType,
   dataSource: DataSourceType,
   owner: LightWorkspaceType,
   extraConfig: Record<string, string>,
   sendNotification: (notification: NotificationType) => void,
-  regionInfo: RegionInfo | null
+  sendApiErrorNotification: (args: { title: string; error: unknown }) => void,
+  cellInfo: CellInfo | null,
+  t: (descriptor: MessageDescriptor) => string
 ) {
   const provider = connector.type;
 
@@ -112,13 +125,12 @@ export async function handleUpdatePermissions(
     owner,
     provider,
     extraConfig,
-    regionInfo,
+    cellInfo,
   });
   if (connectionRes.isErr()) {
-    sendNotification({
-      type: "error",
-      title: "Failed to update the permissions",
-      description: connectionRes.error.message,
+    sendApiErrorNotification({
+      title: t(msg`Failed to update the permissions`),
+      error: connectionRes.error,
     });
     return;
   }
@@ -128,12 +140,13 @@ export async function handleUpdatePermissions(
     extraConfig,
     provider,
     dataSource,
-    owner
+    owner,
+    t
   );
   if (updateRes.error) {
     sendNotification({
       type: "error",
-      title: "Failed to update the connection",
+      title: t(msg`Failed to update the connection`),
       description: updateRes.error,
     });
     return;
@@ -157,9 +170,10 @@ export async function handleUpdatePermissions(
     if (!credentialRes.ok) {
       sendNotification({
         type: "error",
-        title: "Failed to update the connection",
-        description:
-          "The connection was updated but the credential could not be set.",
+        title: t(msg`Failed to update the connection`),
+        description: t(
+          msg`The connection was updated but the credential could not be set.`
+        ),
       });
       return;
     }
@@ -167,8 +181,8 @@ export async function handleUpdatePermissions(
 
   sendNotification({
     type: "success",
-    title: "Successfully updated connection",
-    description: "The connection was successfully updated.",
+    title: t(msg`Successfully updated connection`),
+    description: t(msg`The connection was successfully updated.`),
   });
 }
 
@@ -177,7 +191,8 @@ export async function updateConnectorConnectionId(
   newExtraConfig: Record<string, string>,
   provider: ConnectorProvider,
   dataSource: DataSourceType,
-  owner: LightWorkspaceType
+  owner: LightWorkspaceType,
+  t: (descriptor: MessageDescriptor) => string
 ) {
   const res = await clientFetch(
     `/api/w/${owner.sId}/data_sources/${dataSource.sId}/managed/update`,
@@ -203,20 +218,23 @@ export async function updateConnectorConnectionId(
   if (error.type === "connector_oauth_target_mismatch") {
     return {
       success: false,
-      error: CONNECTOR_UI_CONFIGURATIONS[provider].mismatchError,
+      error: t(CONNECTOR_UI_CONFIGURATIONS[provider].mismatchError),
     };
   }
   if (error.type === "connector_oauth_user_missing_rights") {
     return {
       success: false,
-      error:
-        "The authenticated user needs higher permissions from your service provider.",
+      error: t(
+        msg`The authenticated user needs higher permissions from your service provider.`
+      ),
     };
   }
 
   return {
     success: false,
-    error: `Failed to update the permissions of the Data Source. Please retry to reconnect, or contact ashish@prossimatech.com for assistance if the problem persists.`,
+    error: t(
+      msg`Failed to update the permissions of the data source. Please retry to reconnect, or contact ashish@prossimatech.com for assistance if the problem persists.`
+    ),
   };
 }
 
@@ -242,11 +260,49 @@ function DataSourceManagementModal({
     >
       <SheetContent>
         <SheetHeader>
-          <SheetTitle>Manage Connection</SheetTitle>
+          <SheetTitle>
+            <Trans>Manage connection</Trans>
+          </SheetTitle>
         </SheetHeader>
         <SheetContainer>{children}</SheetContainer>
       </SheetContent>
     </Sheet>
+  );
+}
+
+function ConnectionSetupDescription({
+  editedByUser,
+  isDataSourceOwner,
+}: {
+  editedByUser: EditedByUser | null | undefined;
+  isDataSourceOwner: boolean;
+}) {
+  const ownerFullName = editedByUser?.fullName;
+  const setupDate = editedByUser?.editedAt
+    ? formatTimestampToFriendlyDate(editedByUser.editedAt)
+    : null;
+
+  if (isDataSourceOwner) {
+    return setupDate ? (
+      <Trans>
+        <span className="font-bold">You</span> set it up on {setupDate}
+      </Trans>
+    ) : (
+      <Trans>
+        <span className="font-bold">You</span> set it up.
+      </Trans>
+    );
+  }
+
+  return setupDate ? (
+    <Trans>
+      <span className="font-bold">{ownerFullName}</span> set it up on{" "}
+      {setupDate}
+    </Trans>
+  ) : (
+    <Trans>
+      <span className="font-bold">{ownerFullName}</span> set it up.
+    </Trans>
   );
 }
 
@@ -265,6 +321,7 @@ function UpdateConnectionOAuthModal({
   onEditPermissionsClick,
   owner,
 }: UpdateConnectionOAuthModalProps) {
+  const { t } = useLingui();
   const { isDark } = useTheme();
   const [extraConfig, setExtraConfig] = useState<Record<string, string>>({});
   const [isExtraConfigValid, setIsExtraConfigValid] = useState(true);
@@ -288,7 +345,6 @@ function UpdateConnectionOAuthModal({
 
   // Populate extraConfig from metadata on first load only
   // This preserves user's unsaved changes when closing/reopening the modal
-  // biome-ignore lint/correctness/useExhaustiveDependencies: ignored using `--suppress`
   useEffect(() => {
     if (isOpen && !isMetadataLoading && isMicrosoft) {
       if (metadata?.client_id) {
@@ -357,8 +413,14 @@ function UpdateConnectionOAuthModal({
 
   const isDataSourceOwner = editedByUser?.userId === user.sId;
 
+  const connectedAccount = metadata?.connected_account;
+  const microsoftAccount =
+    isMicrosoft && isString(connectedAccount) ? connectedAccount : null;
+
   const permissionsConfigurable =
     getConnectorPermissionsConfigurableBlocked(connectorProvider);
+
+  const connectorName = connectorConfiguration.name;
 
   return (
     <DataSourceManagementModal isOpen={isOpen} onClose={onClose}>
@@ -370,7 +432,7 @@ function UpdateConnectionOAuthModal({
               size="md"
             />
             <Page.SectionHeader
-              title={`${connectorConfiguration.name} data & permissions`}
+              title={t`${connectorName} data & permissions`}
             />
           </div>
 
@@ -379,26 +441,30 @@ function UpdateConnectionOAuthModal({
               <ContentMessage
                 size="md"
                 variant="warning"
-                title="Migration required"
-                icon={InformationCircleIcon}
+                title={t`Migration required`}
+                icon={InfoCircle}
               >
-                You are using a legacy way to connect your Slack workspace to
-                Uday. Starting December 2025, all Slack connections require
-                customers to create their own Slack app. This change ensures
-                optimal performance and reliable real-time syncing.
+                <Trans>
+                  You are using a legacy way to connect your Slack workspace to
+                  Uday. Starting December 2025, all Slack connections require
+                  customers to create their own Slack app. This change ensures
+                  optimal performance and reliable real-time syncing.
+                </Trans>
                 <br />
                 <br />
-                Please follow the instructions of the section{" "}
-                <b>"Setting up the Connection"</b> in our{" "}
-                <Hoverable
-                  href="https://uday.prossimatech.com/docs/slack-connection#setting-up-the-connection"
-                  target="_blank"
-                  variant="highlight"
-                >
-                  official documentation
-                </Hoverable>{" "}
-                and enter your credentials below to{" "}
-                <b>complete the migration before March 3, 2026</b>.
+                <Trans>
+                  Please follow the instructions of the section{" "}
+                  <b>"Setting up the Connection"</b> in our{" "}
+                  <Hoverable
+                    href="https://uday.prossimatech.com/docs/slack-connection#setting-up-the-connection"
+                    target="_blank"
+                    variant="highlight"
+                  >
+                    official documentation
+                  </Hoverable>{" "}
+                  and enter your credentials below to{" "}
+                  <b>complete the migration before March 3, 2026</b>.
+                </Trans>
               </ContentMessage>
             </div>
           )}
@@ -406,25 +472,29 @@ function UpdateConnectionOAuthModal({
           {isDataSourceOwner && (
             <div className="mb-4 mt-8 w-full rounded-lg bg-info-50 p-3">
               <div className="flex items-center gap-2 font-medium text-info-800">
-                <Icon visual={InformationCircleIcon} />
-                Important
+                <Icon visual={InfoCircle} />
+                <Trans>Important</Trans>
               </div>
               <div className="copy-sm p-4 text-info-900">
-                <b>Editing</b> can break the existing data structure in Uday and
-                Agents using them.
+                <Trans>
+                  <b>Editing</b> can break the existing data structure in Uday
+                  and agents using them.
+                </Trans>
               </div>
 
               {connectorUIConfiguration.guideLink && (
                 <div className="copy-sm pl-4 text-info-800">
-                  Read our{" "}
-                  <a
-                    href={connectorUIConfiguration.guideLink}
-                    className="text-highlight-600"
-                    target="_blank"
-                  >
-                    Playbook
-                  </a>
-                  .
+                  <Trans>
+                    Read our{" "}
+                    <a
+                      href={connectorUIConfiguration.guideLink}
+                      className="text-highlight-600"
+                      target="_blank"
+                    >
+                      Playbook
+                    </a>
+                    .
+                  </Trans>
                 </div>
               )}
             </div>
@@ -432,19 +502,24 @@ function UpdateConnectionOAuthModal({
         </div>
 
         <div className="flex flex-col gap-2 border-t pb-4 pt-4">
-          <Page.SectionHeader title="Connection Owner" />
+          <Page.SectionHeader title={t`Connection owner`} />
           <div className="flex items-center gap-2">
             <Avatar visual={editedByUser?.imageUrl} size="sm" isRounded />
             <div>
-              <span className="font-bold">
-                {isDataSourceOwner ? "You" : editedByUser?.fullName}
-              </span>{" "}
-              set it up
-              {editedByUser?.editedAt
-                ? ` on ${formatTimestampToFriendlyDate(editedByUser?.editedAt)}`
-                : "."}
+              <ConnectionSetupDescription
+                editedByUser={editedByUser}
+                isDataSourceOwner={isDataSourceOwner}
+              />
             </div>
           </div>
+          {microsoftAccount && (
+            <div className="copy-sm text-muted-foreground">
+              <Trans>
+                Authorized with Microsoft account{" "}
+                <span className="font-bold">{microsoftAccount}</span>.
+              </Trans>
+            </div>
+          )}
           {!isDataSourceOwner && (
             <div className="flex items-center justify-center gap-2">
               <RequestDataSourceModal
@@ -457,26 +532,30 @@ function UpdateConnectionOAuthModal({
 
         {!isDataSourceOwner && (
           <div className="item flex flex-col gap-2 border-t pt-4">
-            <Page.SectionHeader title="Editing permissions" />
+            <Page.SectionHeader title={t`Editing permissions`} />
             <ContentMessage
               size="md"
               variant="warning"
-              title="You are not the owner of this connection."
-              icon={InformationCircleIcon}
+              title={t`You are not the owner of this connection.`}
+              icon={InfoCircle}
             >
-              Editing permission rights with a different account will likely
-              break the existing data structure in Uday and Agents using them.
+              <Trans>
+                Editing permission rights with a different account will likely
+                break the existing data structure in Uday and agents using them.
+              </Trans>
               {connectorUIConfiguration.guideLink && (
                 <div>
-                  Read our{" "}
-                  <Hoverable
-                    href={connectorUIConfiguration.guideLink}
-                    variant="primary"
-                    target="_blank"
-                  >
-                    Playbook
-                  </Hoverable>
-                  .
+                  <Trans>
+                    Read our{" "}
+                    <Hoverable
+                      href={connectorUIConfiguration.guideLink}
+                      variant="primary"
+                      target="_blank"
+                    >
+                      Playbook
+                    </Hoverable>
+                    .
+                  </Trans>
                 </div>
               )}
             </ContentMessage>
@@ -496,7 +575,7 @@ function UpdateConnectionOAuthModal({
           <Dialog>
             <DialogTrigger>
               <Button
-                label="Edit Permissions"
+                label={t`Edit permissions`}
                 icon={Lock01}
                 variant="warning"
                 disabled={
@@ -505,32 +584,38 @@ function UpdateConnectionOAuthModal({
               />
               {permissionsConfigurable.blocked && (
                 <ContentMessage
-                  title="Editing permissions is temporarily disabled"
+                  title={t`Editing permissions is temporarily disabled`}
                   variant="info"
-                  icon={InformationCircleIcon}
+                  icon={InfoCircle}
                 >
                   <ReactMarkdown>
-                    {permissionsConfigurable.placeholder ?? ""}
+                    {permissionsConfigurable.placeholder
+                      ? t(permissionsConfigurable.placeholder)
+                      : ""}
                   </ReactMarkdown>
                 </ContentMessage>
               )}
             </DialogTrigger>
             <DialogContent>
               <DialogHeader>
-                <DialogTitle>Are you sure?</DialogTitle>
+                <DialogTitle>
+                  <Trans>Are you sure?</Trans>
+                </DialogTitle>
               </DialogHeader>
               <DialogContainer>
-                The changes you are about to make may break existing{" "}
-                {connectorConfiguration.name} Data sources and the agents using
-                them. Are you sure you want to continue?
+                <Trans>
+                  The changes you are about to make may break existing{" "}
+                  {connectorName} data sources and the agents using them. Are
+                  you sure you want to continue?
+                </Trans>
               </DialogContainer>
               <DialogFooter
                 leftButtonProps={{
-                  label: "Cancel",
+                  label: t`Cancel`,
                   variant: "outline",
                 }}
                 rightButtonProps={{
-                  label: "Continue",
+                  label: t`Continue`,
                   variant: "warning",
                   onClick: async () => {
                     void onEditPermissionsClick(extraConfig);
@@ -559,6 +644,8 @@ function DataSourceDeletionModal({
   onClose,
   owner,
 }: DataSourceDeletionModalProps) {
+  const { t } = useLingui();
+  const sendApiErrorNotification = useSendApiErrorNotification();
   const { isDark } = useTheme();
   const [isLoading, setIsLoading] = useState(false);
   const sendNotification = useSendNotification();
@@ -582,6 +669,7 @@ function DataSourceDeletionModal({
   const connectorConfiguration = CONNECTOR_CONFIGURATIONS[connectorProvider];
   const connectorUIConfiguration =
     CONNECTOR_UI_CONFIGURATIONS[connectorProvider];
+  const connectorName = connectorConfiguration.name;
 
   const handleDelete = async () => {
     setIsLoading(true);
@@ -593,18 +681,17 @@ function DataSourceDeletionModal({
     );
     if (res.ok) {
       sendNotification({
-        title: "Successfully deleted connection",
+        title: t`Successfully deleted connection`,
         type: "success",
-        description: "The connection has been successfully deleted.",
+        description: t`The connection has been successfully deleted.`,
       });
       await mutateSpaceDataSourceViews();
       onClose();
     } else {
-      const err = (await res.json()) as { error: APIError };
-      sendNotification({
-        title: "Error deleting connection",
-        type: "error",
-        description: err.error.message,
+      const err: unknown = await res.json();
+      sendApiErrorNotification({
+        title: t`Error deleting connection`,
+        error: err,
       });
     }
     setIsLoading(false);
@@ -620,50 +707,51 @@ function DataSourceDeletionModal({
               size="md"
             />
             <Page.SectionHeader
-              title={`Deleting ${connectorConfiguration.name} connection`}
+              title={t`Deleting ${connectorName} connection`}
             />
           </div>
           {isDeletable ? (
             <div className="mb-4 mt-8 w-full rounded-lg bg-info-50 p-3">
               <div className="flex items-center gap-2 font-medium text-info-800">
-                <Icon visual={InformationCircleIcon} />
-                Important
+                <Icon visual={InfoCircle} />
+                <Trans>Important</Trans>
               </div>
               <div className="p-4 text-sm text-info-900">
-                <b>Deleting</b> will break Agents using this data.
+                <Trans>
+                  <b>Deleting</b> will break agents using this data.
+                </Trans>
               </div>
             </div>
           ) : (
             <ContentMessage
               className="mb-4 mt-8"
-              title="Connection removal requires support"
+              title={t`Connection removal requires support`}
               variant="warning"
-              icon={InformationCircleIcon}
+              icon={InfoCircle}
             >
-              Removing a connection permanently deletes its synced data and may
-              break agents or spaces that rely on it. Contact{" "}
-              <Hoverable
-                href="mailto:ashish@prossimatech.com"
-                variant="highlight"
-              >
-                ashish@prossimatech.com
-              </Hoverable>{" "}
-              to be assisted with the removal of this connection.
+              <Trans>
+                Removing a connection permanently deletes its synced data and
+                may break agents or spaces that rely on it. Contact{" "}
+                <Hoverable
+                  href="mailto:ashish@prossimatech.com"
+                  variant="highlight"
+                >
+                  ashish@prossimatech.com
+                </Hoverable>{" "}
+                to be assisted with the removal of this connection.
+              </Trans>
             </ContentMessage>
           )}
         </div>
         <div className="flex flex-col gap-2 border-t pb-4 pt-4">
-          <Page.SectionHeader title="Connection Owner" />
+          <Page.SectionHeader title={t`Connection owner`} />
           <div className="flex items-center gap-2">
             <Avatar visual={editedByUser?.imageUrl} size="sm" isRounded />
             <div>
-              <span className="font-bold">
-                {isDataSourceOwner ? "You" : editedByUser?.fullName}
-              </span>{" "}
-              set it up
-              {editedByUser?.editedAt
-                ? ` on ${formatTimestampToFriendlyDate(editedByUser?.editedAt)}`
-                : "."}
+              <ConnectionSetupDescription
+                editedByUser={editedByUser}
+                isDataSourceOwner={isDataSourceOwner}
+              />
             </div>
           </div>
         </div>
@@ -672,14 +760,16 @@ function DataSourceDeletionModal({
             <Dialog>
               <DialogTrigger>
                 <Button
-                  label="Delete Connection"
+                  label={t`Delete connection`}
                   icon={Lock01}
                   variant="warning"
                 />
               </DialogTrigger>
               <DialogContent>
                 <DialogHeader>
-                  <DialogTitle>Are you sure?</DialogTitle>
+                  <DialogTitle>
+                    <Trans>Are you sure?</Trans>
+                  </DialogTitle>
                 </DialogHeader>
                 {isLoading ? (
                   <div className="flex justify-center py-8">
@@ -688,17 +778,19 @@ function DataSourceDeletionModal({
                 ) : (
                   <>
                     <DialogContainer>
-                      The changes you are about to make will break existing
-                      agents using {connectorConfiguration.name}. Are you sure
-                      you want to continue?
+                      <Trans>
+                        The changes you are about to make will break existing
+                        agents using {connectorName}. Are you sure you want to
+                        continue?
+                      </Trans>
                     </DialogContainer>
                     <DialogFooter
                       leftButtonProps={{
-                        label: "Cancel",
+                        label: t`Cancel`,
                         variant: "outline",
                       }}
                       rightButtonProps={{
-                        label: "Delete",
+                        label: t`Delete`,
                         variant: "warning",
                         onClick: async () => {
                           await handleDelete();
@@ -736,6 +828,11 @@ interface ConnectorPermissionsModalProps {
   readOnly: boolean;
 }
 
+/**
+ * @cc [owner:frankaloia,label:product;react] wait-for-bulk-selection-before-save
+ * Saving connector permissions MUST remain unavailable while a bulk selection
+ * operation is still loading descendants.
+ */
 export function ConnectorPermissionsModal({
   connector,
   dataSourceView,
@@ -747,13 +844,15 @@ export function ConnectorPermissionsModal({
   owner,
   readOnly,
 }: ConnectorPermissionsModalProps) {
+  const { t } = useLingui();
   const { mutate } = useSWRConfig();
-  const regionContext = useRegionContext();
+  const cellContext = useCellContext();
 
   const confirm = useContext(ConfirmContext);
   const [selectedNodes, setSelectedNodes] = useState<
     Record<string, ContentNodeTreeItemStatus>
   >({});
+  const [isBulkSelectionLoading, setIsBulkSelectionLoading] = useState(false);
 
   const dataSource = dataSourceView.dataSource;
 
@@ -796,14 +895,12 @@ export function ConnectorPermissionsModal({
     dataSource.connectorProvider === "notion" &&
     featureFlags.includes("advanced_notion_management");
 
-  const getNodeParents = (node: ContentNodeWithParent) => {
-    if (node.parentInternalId) {
-      return [node.parentInternalId];
-    }
-    return node.parentInternalIds ?? [];
-  };
+  const fetchChildResources = useFetchConnectorPermissions({
+    owner,
+    dataSource,
+    viewType: "all",
+  });
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: ignored using `--suppress`
   const initialTreeSelectionModel = useMemo(
     () =>
       allSelectedResources.reduce<
@@ -814,7 +911,7 @@ export function ConnectorPermissionsModal({
           [r.internalId]: {
             isSelected: true,
             node: r,
-            parents: getNodeParents(r),
+            parents: getContentNodeParents(r),
           },
         }),
         {}
@@ -837,6 +934,7 @@ export function ConnectorPermissionsModal({
   const plan = activeSubscription ? activeSubscription.plan : null;
 
   const [saving, setSaving] = useState(false);
+  const sendApiErrorNotification = useSendApiErrorNotification();
   const sendNotification = useSendNotification();
   const { user } = useAuth();
   const sensitivityLabelsController = useSensitivityLabelsController({
@@ -859,6 +957,9 @@ export function ConnectorPermissionsModal({
   }
 
   async function save() {
+    if (isBulkSelectionLoading) {
+      return;
+    }
     if (!isUnchanged) {
       if (
         !(await confirmPrivateNodesSync({
@@ -866,6 +967,7 @@ export function ConnectorPermissionsModal({
             .filter((sn) => sn.isSelected)
             .map((sn) => sn.node),
           confirm,
+          t,
         }))
       ) {
         return;
@@ -895,18 +997,9 @@ export function ConnectorPermissionsModal({
         );
 
         if (!r.ok) {
-          const error: {
-            error: {
-              type: string;
-              message: string;
-              connectors_error: { type: string; message: string };
-            };
-          } = await r.json();
-          console.log(JSON.stringify(error, null, 2));
-          sendNotification({
-            type: "error",
-            title: error.error.message,
-            description: error.error.connectors_error.message,
+          sendApiErrorNotification({
+            title: t`Failed to update the permissions`,
+            error: await r.json(),
           });
           return;
         } else {
@@ -937,9 +1030,8 @@ export function ConnectorPermissionsModal({
     } catch (e) {
       sendNotification({
         type: "error",
-        title: "Error saving connector configuration",
-        description:
-          "An unexpected error occurred while saving connector configuration.",
+        title: t`Error saving connector configuration`,
+        description: t`An unexpected error occurred while saving connector configuration.`,
       });
       console.error(e);
     } finally {
@@ -962,7 +1054,6 @@ export function ConnectorPermissionsModal({
     [selectedNodes, initialTreeSelectionModel]
   );
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: ignored using `--suppress`
   useEffect(() => {
     if (isOpen) {
       setModalToShow(initialModalState);
@@ -982,12 +1073,14 @@ export function ConnectorPermissionsModal({
     connector.type
   );
 
+  const dataSourceDisplayName = getDisplayNameForDataSource(dataSource);
+
   return (
     <>
       {onManageButtonClick && (
         <Button
           size="sm"
-          label={`Manage ${getDisplayNameForDataSource(dataSource)}`}
+          label={t`Manage ${dataSourceDisplayName}`}
           icon={CloudArrowLeftRight}
           variant="primary"
           disabled={readOnly || !isAdmin}
@@ -1010,7 +1103,7 @@ export function ConnectorPermissionsModal({
             <>
               <SheetHeader>
                 <SheetTitle>
-                  Manage {getDisplayNameForDataSource(dataSource)} connection
+                  <Trans>Manage {dataSourceDisplayName} connection</Trans>
                 </SheetTitle>
                 <div className="flex flex-row justify-end gap-2 py-1">
                   {(isOAuthProvider(connector.type) ||
@@ -1018,8 +1111,8 @@ export function ConnectorPermissionsModal({
                     <Button
                       label={
                         !isRemoteDatabase(dataSource)
-                          ? "Edit permissions"
-                          : "Edit connection"
+                          ? t`Edit permissions`
+                          : t`Edit connection`
                       }
                       variant="outline"
                       icon={Lock01}
@@ -1032,14 +1125,14 @@ export function ConnectorPermissionsModal({
                   {dataSource.connectorProvider === "notion" &&
                     featureFlags.includes("notion_private_integration") && (
                       <Button
-                        label="Setup Private Integration"
+                        label={t`Setup private integration`}
                         variant="outline"
                         icon={Lock01}
                         onClick={() => setModalToShow("private_integration")}
                       />
                     )}
                   <Button
-                    label="Delete connection"
+                    label={t`Delete connection`}
                     variant="warning"
                     icon={Trash01}
                     onClick={() => {
@@ -1053,18 +1146,22 @@ export function ConnectorPermissionsModal({
                 <div className="dd-privacy-mask flex w-full flex-col gap-4">
                   {permissionsConfigurable.blocked && (
                     <ContentMessage
-                      title="Editing permissions is temporarily disabled"
+                      title={t`Editing permissions is temporarily disabled`}
                       variant="info"
-                      icon={InformationCircleIcon}
+                      icon={InfoCircle}
                     >
                       <ReactMarkdown>
-                        {permissionsConfigurable.placeholder ?? ""}
+                        {permissionsConfigurable.placeholder
+                          ? t(permissionsConfigurable.placeholder)
+                          : ""}
                       </ReactMarkdown>
                     </ContentMessage>
                   )}
                   {OptionsComponent && plan && (
                     <>
-                      <div className="heading-xl p-1">Connection options</div>
+                      <div className="heading-xl p-1">
+                        <Trans>Connection options</Trans>
+                      </div>
                       <div className="p-1">
                         <div className="border-y border-border">
                           <OptionsComponent
@@ -1078,7 +1175,8 @@ export function ConnectorPermissionsModal({
                     <>
                       <div className="flex items-center justify-between p-1">
                         <div className="heading-xl">
-                          {connectorUIConfiguration.selectLabel}
+                          {connectorUIConfiguration.selectLabel &&
+                            t(connectorUIConfiguration.selectLabel)}
                         </div>
                       </div>
                       <ContentNodeTree
@@ -1088,6 +1186,8 @@ export function ConnectorPermissionsModal({
                         }
                         isRoundedBackground={true}
                         useResourcesHook={useResourcesHook}
+                        fetchChildResources={fetchChildResources}
+                        onSelectAllLoadingChange={setIsBulkSelectionLoading}
                         selectedNodes={
                           canUpdatePermissions ? selectedNodes : undefined
                         }
@@ -1097,7 +1197,11 @@ export function ConnectorPermissionsModal({
                             : undefined
                         }
                         showExpand={connectorUIConfiguration?.isNested}
-                        emptyComponent={connectorUIConfiguration.emptyNodeLabel}
+                        emptyComponent={
+                          connectorUIConfiguration.emptyNodeLabel
+                            ? t(connectorUIConfiguration.emptyNodeLabel)
+                            : undefined
+                        }
                       />
                     </>
                   )}
@@ -1105,7 +1209,9 @@ export function ConnectorPermissionsModal({
                     featureFlags.includes("sensitivity_labels") && (
                       <Collapsible className="mb-4">
                         <CollapsibleTrigger>
-                          <div className="heading-lg">Advanced</div>
+                          <div className="heading-lg">
+                            <Trans>Advanced</Trans>
+                          </div>
                         </CollapsibleTrigger>
                         <CollapsibleContent>
                           <div className="mt-4">
@@ -1131,15 +1237,17 @@ export function ConnectorPermissionsModal({
               {!connectorUIConfiguration.isResourceSelectionDisabled && (
                 <SheetFooter
                   leftButtonProps={{
-                    label: "Cancel",
+                    label: t`Cancel`,
                     variant: "outline",
                     onClick: () => closeModal(false),
                   }}
                   rightButtonProps={{
-                    label: saving ? "Saving..." : "Save",
+                    label: saving ? t`Saving...` : t`Save`,
                     variant: "primary",
                     disabled:
-                      (isUnchanged && !advancedOptionsHasChanges) || saving,
+                      (isUnchanged && !advancedOptionsHasChanges) ||
+                      saving ||
+                      isBulkSelectionLoading,
                     onClick: save,
                   }}
                 />
@@ -1222,7 +1330,9 @@ export function ConnectorPermissionsModal({
                     owner,
                     extraConfig,
                     sendNotification,
-                    regionContext.regionInfo
+                    sendApiErrorNotification,
+                    cellContext.cellInfo,
+                    t
                   );
                   closeModal(false);
                 }}
@@ -1230,8 +1340,6 @@ export function ConnectorPermissionsModal({
             );
           case "slack_bot":
           case "microsoft_bot":
-            return null;
-          case "discord_bot":
             return null;
           case "uday_project":
             return null;
@@ -1261,9 +1369,11 @@ export function ConnectorPermissionsModal({
 export async function confirmPrivateNodesSync({
   selectedNodes,
   confirm,
+  t,
 }: {
   selectedNodes: ContentNode[];
   confirm: (n: ConfirmDataType) => Promise<boolean>;
+  t: (descriptor: MessageDescriptor) => string;
 }): Promise<boolean> {
   // confirmation in case there are private nodes
   const privateNodes = selectedNodes.filter(
@@ -1271,14 +1381,29 @@ export async function confirmPrivateNodesSync({
   );
 
   if (privateNodes.length > 0) {
-    const warnNodes = privateNodes.slice(0, 3).map((node) => node.title);
-    if (privateNodes.length > 3) {
-      warnNodes.push(` and ${privateNodes.length - 3} more...`);
-    }
+    const privateNodeCount = privateNodes.length;
+    const privateNodeTitles = privateNodes
+      .slice(0, 3)
+      .map((node) => node.title)
+      .join(", ");
+    const hiddenPrivateNodeCount = privateNodeCount - 3;
 
     return confirm({
-      title: "Sensitive data synchronization",
-      message: `You are synchronizing data from private source(s): ${warnNodes.join(", ")}. Is this okay?`,
+      title: t(msg`Sensitive data synchronization`),
+      message:
+        hiddenPrivateNodeCount > 0
+          ? t(
+              msg`${plural(hiddenPrivateNodeCount, {
+                one: `You are synchronizing data from private sources: ${privateNodeTitles} and # more. Is this okay?`,
+                other: `You are synchronizing data from private sources: ${privateNodeTitles} and # more. Is this okay?`,
+              })}`
+            )
+          : t(
+              msg`${plural(privateNodeCount, {
+                one: `You are synchronizing data from a private source: ${privateNodeTitles}. Is this okay?`,
+                other: `You are synchronizing data from private sources: ${privateNodeTitles}. Is this okay?`,
+              })}`
+            ),
       validateVariant: "warning",
     });
   }

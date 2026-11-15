@@ -14,25 +14,28 @@ import type { Result } from "@app/types/shared/result";
 import { Err, Ok } from "@app/types/shared/result";
 import { normalizeError } from "@app/types/shared/utils/error_utils";
 
-export interface SearchProjectConversationsOptions {
+interface SearchProjectConversationsOptions {
   query: string;
   spaceIds: string[];
   topK: number;
 }
 
-export interface ConversationSearchResult {
+interface ConversationSearchResult {
   conversationId: string;
   score: number;
   spaceId: string;
 }
 
+// TODO(2026-09-01 SEARCH): sub-conversations (depth > 0) are indexed and consume
+// the topK budget; callers filter them out post-fetch. Exclude them at sync time
+// instead (listSpaceConversationsForSync) and clean up already-indexed documents.
 export async function searchProjectConversations(
   auth: Authenticator,
   options: SearchProjectConversationsOptions
 ): Promise<
   Result<
     ConversationSearchResult[],
-    UdayError<"core_api_error" | "invalid_request_error">
+    UdayError<"core_api_error" | "embedding_api_key_missing">
   >
 > {
   const { query, spaceIds, topK } = options;
@@ -42,7 +45,7 @@ export async function searchProjectConversations(
   }
 
   const spaces = (await SpaceResource.fetchByIds(auth, spaceIds)).filter(
-    (space) => space.canRead(auth)
+    (space) => auth.can("read", space)
   );
 
   if (spaces.length === 0) {
@@ -85,7 +88,7 @@ export async function searchProjectConversations(
     );
     return new Err(
       new UdayError(
-        "invalid_request_error",
+        "embedding_api_key_missing",
         MISSING_EMBEDDING_API_KEY_ERROR_MESSAGE
       )
     );

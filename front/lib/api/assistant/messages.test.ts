@@ -1,5 +1,10 @@
-import { batchRenderMessages } from "@app/lib/api/assistant/messages";
-import type { Authenticator } from "@app/lib/auth";
+import { AGENT_DELEGATION_SERVER_NAME } from "@app/lib/api/actions/servers/agent_delegation/metadata";
+import { RUN_AGENT_SERVER_NAME } from "@app/lib/api/actions/servers/run_agent/metadata";
+import {
+  batchRenderMessages,
+  getCompletionDuration,
+} from "@app/lib/api/assistant/messages";
+import { Authenticator } from "@app/lib/auth";
 import {
   AgentMessageModel,
   MentionModel,
@@ -17,6 +22,7 @@ import { DataSourceViewFactory } from "@app/tests/utils/DataSourceViewFactory";
 import { createResourceTest } from "@app/tests/utils/generic_resource_tests";
 import { MembershipFactory } from "@app/tests/utils/MembershipFactory";
 import { UserFactory } from "@app/tests/utils/UserFactory";
+import type { AgentMCPActionWithOutputType } from "@app/types/actions";
 import type { LightAgentConfigurationType } from "@app/types/assistant/agent";
 import type {
   AgentMessageType,
@@ -28,6 +34,144 @@ import {
 } from "@app/types/assistant/mentions";
 import { Op } from "sequelize";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const FOUR_MIN_54_SEC_MS = (4 * 60 + 54) * 1000;
+const FIFTEEN_MIN_MS = 15 * 60 * 1000;
+
+function makeDurationAction(
+  overrides: Partial<AgentMCPActionWithOutputType>
+): AgentMCPActionWithOutputType {
+  return {
+    id: 1,
+    sId: "act_1",
+    createdAt: 0,
+    updatedAt: FIFTEEN_MIN_MS,
+    agentMessageId: 1,
+    internalMCPServerName: null,
+    toolName: "websearch",
+    mcpServerId: null,
+    functionCallName: "websearch",
+    functionCallId: "call_1",
+    params: {},
+    citationsAllocated: 0,
+    status: "succeeded",
+    step: 0,
+    executionDurationMs: FOUR_MIN_54_SEC_MS,
+    displayLabels: null,
+    generatedFiles: [],
+    output: null,
+    citations: null,
+    ...overrides,
+  };
+}
+
+describe("getCompletionDuration", () => {
+  it("returns wall-clock time when there are no actions", () => {
+    expect(getCompletionDuration(0, FIFTEEN_MIN_MS, [])).toBe(FIFTEEN_MIN_MS);
+  });
+
+  it("returns null when the message is not completed", () => {
+    expect(getCompletionDuration(0, null, [])).toBeNull();
+  });
+
+  it("subtracts queue/approval wait for ordinary tools", () => {
+    expect(
+      getCompletionDuration(0, FIFTEEN_MIN_MS, [makeDurationAction({})])
+    ).toBe(FOUR_MIN_54_SEC_MS);
+  });
+
+  it("includes nested run_agent time even when executionDurationMs is only the last attempt", () => {
+    expect(
+      getCompletionDuration(0, FIFTEEN_MIN_MS, [
+        makeDurationAction({
+          internalMCPServerName: RUN_AGENT_SERVER_NAME,
+          toolName: "run_agent",
+        }),
+      ])
+    ).toBe(FIFTEEN_MIN_MS);
+  });
+
+  it("includes agent_delegation time the same way as run_agent", () => {
+    expect(
+      getCompletionDuration(0, FIFTEEN_MIN_MS, [
+        makeDurationAction({
+          internalMCPServerName: AGENT_DELEGATION_SERVER_NAME,
+          toolName: "agent_delegation",
+        }),
+      ])
+    ).toBe(FIFTEEN_MIN_MS);
+  });
+
+  it("still subtracts wait from non-nested tools alongside a nested agent", () => {
+    const webSearchWaitMs = 30_000;
+    expect(
+      getCompletionDuration(0, FIFTEEN_MIN_MS, [
+        makeDurationAction({
+          createdAt: 0,
+          updatedAt: 60_000,
+          executionDurationMs: 60_000 - webSearchWaitMs,
+          toolName: "websearch",
+        }),
+        makeDurationAction({
+          id: 2,
+          sId: "act_2",
+          internalMCPServerName: RUN_AGENT_SERVER_NAME,
+          toolName: "run_agent",
+          createdAt: 60_000,
+          updatedAt: FIFTEEN_MIN_MS,
+          executionDurationMs: FOUR_MIN_54_SEC_MS,
+        }),
+      ])
+    ).toBe(FIFTEEN_MIN_MS - webSearchWaitMs);
+  });
+
+  it("does not subtract ordinary-tool wait that overlaps nested-agent occupancy", () => {
+    expect(
+      getCompletionDuration(0, FIFTEEN_MIN_MS, [
+        makeDurationAction({
+          internalMCPServerName: RUN_AGENT_SERVER_NAME,
+          toolName: "run_agent",
+          createdAt: 0,
+          updatedAt: FIFTEEN_MIN_MS,
+          executionDurationMs: FOUR_MIN_54_SEC_MS,
+        }),
+        makeDurationAction({
+          id: 2,
+          sId: "act_2",
+          toolName: "websearch",
+          createdAt: 5 * 60 * 1000,
+          updatedAt: 6 * 60 * 1000,
+          executionDurationMs: 30_000,
+        }),
+      ])
+    ).toBe(FIFTEEN_MIN_MS);
+  });
+
+  it("subtracts only the ordinary-tool wait that falls outside nested occupancy", () => {
+    const nestedStartMs = 60_000;
+    const waitStartMs = 0;
+    const waitEndMs = 90_000;
+    expect(
+      getCompletionDuration(0, FIFTEEN_MIN_MS, [
+        makeDurationAction({
+          createdAt: waitStartMs,
+          updatedAt: waitEndMs + 30_000,
+          executionDurationMs: 30_000,
+          toolName: "websearch",
+        }),
+        makeDurationAction({
+          id: 2,
+          sId: "act_2",
+          internalMCPServerName: RUN_AGENT_SERVER_NAME,
+          toolName: "run_agent",
+          createdAt: nestedStartMs,
+          updatedAt: FIFTEEN_MIN_MS,
+          executionDurationMs: FOUR_MIN_54_SEC_MS,
+        }),
+      ])
+    ).toBe(FIFTEEN_MIN_MS - (nestedStartMs - waitStartMs));
+  });
+});
 
 describe("batchRenderMessages", () => {
   let auth: Authenticator;
@@ -366,6 +510,57 @@ describe("batchRenderMessages", () => {
     });
   });
 
+  it("omits the instructions of an agent the viewer cannot read", async () => {
+    const hiddenAgent = await AgentConfigurationFactory.createTestAgent(auth, {
+      name: "Hidden Agent",
+      scope: "hidden",
+      instructions: "Secret instructions",
+    });
+    const conversation = await ConversationFactory.create(auth, {
+      agentConfigurationId: hiddenAgent.sId,
+      messagesCreatedAt: [new Date()],
+    });
+    const viewer = await UserFactory.basic();
+    await MembershipFactory.associate(workspace, viewer, { role: "user" });
+    const viewerAuth = await Authenticator.fromUserIdAndWorkspaceId(
+      viewer.sId,
+      workspace.sId
+    );
+    const conversationResource = await ConversationResource.fetchById(
+      viewerAuth,
+      conversation.sId
+    );
+    expect(conversationResource).not.toBeNull();
+    const agentMessageModel = await MessageModel.findOne({
+      where: {
+        conversationId: conversation.id,
+        workspaceId: workspace.id,
+        agentMessageId: { [Op.ne]: null },
+      },
+      include: [{ model: AgentMessageModel, as: "agentMessage" }],
+    });
+    expect(agentMessageModel).not.toBeNull();
+
+    for (const [renderAuth, expected] of [
+      [auth, { canRead: true, instructions: "Secret instructions" }],
+      [viewerAuth, { canRead: false, instructions: null }],
+    ] as const) {
+      const result = await batchRenderMessages(
+        renderAuth,
+        conversationResource!,
+        [agentMessageModel!],
+        "full"
+      );
+      expect(result.isOk()).toBe(true);
+      const renderedAgentMessage = result.isOk()
+        ? result.value.find((m) => m.type === "agent_message")
+        : undefined;
+      expect(
+        (renderedAgentMessage as AgentMessageType | undefined)?.configuration
+      ).toMatchObject(expected);
+    }
+  });
+
   it("batch fetches data source views for multiple content-node fragments", async () => {
     const conversation = await ConversationFactory.create(auth, {
       agentConfigurationId: agentConfig.sId,
@@ -383,13 +578,13 @@ describe("batchRenderMessages", () => {
       globalSpace,
       user
     );
-    const firstContentFragmentSId = generateRandomModelSId("cf");
-    const secondContentFragmentSId = generateRandomModelSId("cf");
-    const firstMessageSId = generateRandomModelSId();
-    const secondMessageSId = generateRandomModelSId();
+    const firstContentFragmentId = generateRandomModelSId("cf");
+    const secondContentFragmentId = generateRandomModelSId("cf");
+    const firstMessageId = generateRandomModelSId();
+    const secondMessageId = generateRandomModelSId();
 
     const firstContentFragment = await ContentFragmentModel.create({
-      sId: firstContentFragmentSId,
+      sId: firstContentFragmentId,
       version: "latest",
       workspaceId: workspace.id,
       title: "First content node",
@@ -408,7 +603,7 @@ describe("batchRenderMessages", () => {
       expiredReason: null,
     });
     const secondContentFragment = await ContentFragmentModel.create({
-      sId: secondContentFragmentSId,
+      sId: secondContentFragmentId,
       version: "latest",
       workspaceId: workspace.id,
       title: "Second content node",
@@ -429,7 +624,7 @@ describe("batchRenderMessages", () => {
 
     await MessageModel.bulkCreate([
       {
-        sId: firstMessageSId,
+        sId: firstMessageId,
         rank: 0,
         conversationId: conversation.id,
         parentId: null,
@@ -437,7 +632,7 @@ describe("batchRenderMessages", () => {
         workspaceId: workspace.id,
       },
       {
-        sId: secondMessageSId,
+        sId: secondMessageId,
         rank: 1,
         conversationId: conversation.id,
         parentId: null,

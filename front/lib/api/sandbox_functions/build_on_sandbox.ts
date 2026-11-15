@@ -1,11 +1,17 @@
 import { randomUUID } from "node:crypto";
 import path from "node:path";
-import { ensurePodSandboxReady } from "@app/lib/api/sandbox/lifecycle";
 import { shellEscape } from "@app/lib/api/sandbox/shell";
 import type { SandboxFunctionErrorCode } from "@app/lib/api/sandbox_functions/errors";
 import { SandboxFunctionError } from "@app/lib/api/sandbox_functions/errors";
+import {
+  splitStagingStdout,
+  stagingHashCaptureLines,
+  verifyStagingContent,
+} from "@app/lib/api/sandbox_functions/staging_integrity";
 import type { Authenticator } from "@app/lib/auth";
-import type { SpaceResource } from "@app/lib/resources/space_resource";
+import type { SandboxResource } from "@app/lib/resources/sandbox_resource";
+import type { SandboxFunctionUserIdentityPolicy } from "@app/types/api/sandbox_functions";
+import { SANDBOX_FUNCTION_USER_IDENTITY_POLICIES } from "@app/types/api/sandbox_functions";
 import type { Result } from "@app/types/shared/result";
 import { Err, Ok } from "@app/types/shared/result";
 import { normalizeError } from "@app/types/shared/utils/error_utils";
@@ -13,12 +19,18 @@ import type { JSONSchema7 as JSONSchema } from "json-schema";
 import { z } from "zod";
 
 const DSBX_BIN_PATH = "/opt/bin/dsbx";
-// Non-mounted scratch root, so a build never writes into the pod files mount.
+// Non-mounted scratch root, so a build never writes into the owner's files mount.
 const BUILD_STAGING_ROOT = "/tmp/uday-sandbox-function-builds";
 const BUILD_EXEC_TIMEOUT_MS = 2 * 60 * 1000;
+// Read-back bounds for the build artifacts. The function's top-level code runs in the build exec
+// and owns the staging dir, so without a bound it could make front buffer a multi-GB file before
+// the hash pin is checked. Both are far above any real bundle or schema.
+const BUILD_BUNDLE_MAX_BYTES = 64 * 1024 * 1024;
+const BUILD_SCHEMA_MAX_BYTES = 4 * 1024 * 1024;
 
 export interface SandboxFunctionBuildResult {
   bundleCode: string;
+  userIdentity: SandboxFunctionUserIdentityPolicy;
   inputSchema: JSONSchema;
   outputSchema: JSONSchema;
 }
@@ -42,6 +54,7 @@ const jsonSchemaValue = z.custom<JSONSchema>(
 const functionSchemaFileSchema = z.object({
   name: z.string(),
   description: z.string().nullable(),
+  userIdentity: z.enum(SANDBOX_FUNCTION_USER_IDENTITY_POLICIES),
   input_schema: jsonSchemaValue.nullable(),
   output_schema: jsonSchemaValue.nullable(),
 });
@@ -59,34 +72,23 @@ function mapBuildErrorKind(kind: string): SandboxFunctionErrorCode {
 }
 
 /**
- * Build a sandbox function on the pod sandbox: ensure the pod's sandbox is up, bundle the source at
- * `srcSandboxPath` (absolute, under the pod mount) via `dsbx function build`, then read back the
- * bundle and its extracted I/O contract from a non-mounted scratch dir.
+ * Build a sandbox function: bundle the source at `srcSandboxPath` (absolute, under the owner's
+ * mount) via `dsbx function build`, then read back the bundle and its extracted I/O contract from
+ * a non-mounted scratch dir.
  *
  * Runs as `agent-proxied` (the egress-controlled invocation user) because extracting the schema
  * imports the module and runs its untrusted top-level code.
  */
-export async function buildSandboxFunctionOnSandbox(
+export async function buildSandboxFunctionOnReadySandbox(
   auth: Authenticator,
   {
-    space,
+    sandbox,
     srcSandboxPath,
   }: {
-    space: SpaceResource;
+    sandbox: SandboxResource;
     srcSandboxPath: string;
   }
 ): Promise<Result<SandboxFunctionBuildResult, SandboxFunctionError>> {
-  const ensureResult = await ensurePodSandboxReady(auth, space);
-  if (ensureResult.isErr()) {
-    return new Err(
-      new SandboxFunctionError(
-        "sandbox_unavailable",
-        ensureResult.error.message
-      )
-    );
-  }
-  const { sandbox } = ensureResult.value;
-
   const buildDir = path.posix.join(BUILD_STAGING_ROOT, randomUUID());
   const bundlePath = path.posix.join(buildDir, "bundle.js");
   const schemaPath = path.posix.join(buildDir, "schema.json");
@@ -97,6 +99,9 @@ export async function buildSandboxFunctionOnSandbox(
     `mkdir -p -- ${shellEscape(buildDir)}`,
     // `--` stops the model-supplied source path from being read as a dsbx flag.
     `${DSBX_BIN_PATH} function build -- ${shellEscape(srcSandboxPath)} ${shellEscape(bundlePath)} ${shellEscape(schemaPath)}`,
+    // Pin the artifact hashes in the same exec; verified after the provider read-back
+    // below, so an artifact swapped after the build cannot be read back in its place.
+    ...stagingHashCaptureLines([bundlePath, schemaPath]),
   ].join("\n");
 
   const execResult = await sandbox.exec(auth, command, {
@@ -109,7 +114,8 @@ export async function buildSandboxFunctionOnSandbox(
     );
   }
 
-  const envelope = parseBuildEnvelope(execResult.value.stdout);
+  const { dsbxStdout, hashes } = splitStagingStdout(execResult.value.stdout);
+  const envelope = parseBuildEnvelope(dsbxStdout);
   if (envelope.isErr()) {
     return envelope;
   }
@@ -119,17 +125,41 @@ export async function buildSandboxFunctionOnSandbox(
   }
 
   // Success means dsbx wrote both files.
-  const bundleResult = await sandbox.readFile(auth, bundlePath);
+  const bundleResult = await sandbox.readFile(auth, bundlePath, {
+    user: "agent-proxied",
+    maxBytes: BUILD_BUNDLE_MAX_BYTES,
+  });
   if (bundleResult.isErr()) {
     return new Err(
       new SandboxFunctionError("internal", bundleResult.error.message)
     );
   }
-  const schemaResult = await sandbox.readFile(auth, schemaPath);
+  const bundleIntegrity = verifyStagingContent(
+    bundlePath,
+    bundleResult.value,
+    hashes,
+    { execStderr: execResult.value.stderr }
+  );
+  if (bundleIntegrity.isErr()) {
+    return bundleIntegrity;
+  }
+  const schemaResult = await sandbox.readFile(auth, schemaPath, {
+    user: "agent-proxied",
+    maxBytes: BUILD_SCHEMA_MAX_BYTES,
+  });
   if (schemaResult.isErr()) {
     return new Err(
       new SandboxFunctionError("internal", schemaResult.error.message)
     );
+  }
+  const schemaIntegrity = verifyStagingContent(
+    schemaPath,
+    schemaResult.value,
+    hashes,
+    { execStderr: execResult.value.stderr }
+  );
+  if (schemaIntegrity.isErr()) {
+    return schemaIntegrity;
   }
 
   return parseSchemaFile(
@@ -205,8 +235,11 @@ function parseSchemaFile(
     );
   }
 
-  const { input_schema: inputSchema, output_schema: outputSchema } =
-    parsed.data;
+  const {
+    userIdentity,
+    input_schema: inputSchema,
+    output_schema: outputSchema,
+  } = parsed.data;
   if (inputSchema === null || outputSchema === null) {
     return new Err(
       new SandboxFunctionError(
@@ -216,5 +249,5 @@ function parseSchemaFile(
     );
   }
 
-  return new Ok({ bundleCode, inputSchema, outputSchema });
+  return new Ok({ bundleCode, userIdentity, inputSchema, outputSchema });
 }

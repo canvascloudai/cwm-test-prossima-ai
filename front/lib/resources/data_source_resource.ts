@@ -1,9 +1,8 @@
-import { getDataSourceUsage } from "@app/lib/api/agent_data_sources";
 import { default as config } from "@app/lib/api/config";
 import type { Authenticator } from "@app/lib/auth";
-import { AgentDataSourceConfigurationModel } from "@app/lib/models/agent/actions/data_sources";
-import { AgentTablesQueryConfigurationTableModel } from "@app/lib/models/agent/actions/tables_query";
 import { SkillDataSourceConfigurationModel } from "@app/lib/models/skill";
+import { destroyAgentMCPServerConfigurationsForDataSource } from "@app/lib/resources/agent_mcp_server_views";
+import type { ConversationResource } from "@app/lib/resources/conversation_resource";
 import { ResourceWithSpace } from "@app/lib/resources/resource_with_space";
 import type { SpaceResource } from "@app/lib/resources/space_resource";
 import { DataSourceModel } from "@app/lib/resources/storage/models/data_source";
@@ -36,7 +35,7 @@ import { Op } from "sequelize";
 
 import { DataSourceViewModel } from "./storage/models/data_source_view";
 
-export type FetchDataSourceOrigin =
+type FetchDataSourceOrigin =
   | "registry_lookup"
   | "v1_data_sources_search"
   | "v1_data_sources_check_upsert_queue"
@@ -51,7 +50,7 @@ export type FetchDataSourceOrigin =
   | "v1_data_sources_tables_table_rows_row"
   | "v1_data_sources_tokenize";
 
-export type FetchDataSourceOptions = {
+type FetchDataSourceOptions = {
   includeDeleted?: boolean;
   includeEditedBy?: boolean;
   limit?: number;
@@ -61,10 +60,8 @@ export type FetchDataSourceOptions = {
 
 // Attributes are marked as read-only to reflect the stateless nature of our Resource.
 // This design will be moved up to BaseResource once we transition away from Sequelize.
-// eslint-disable-next-line @typescript-eslint/no-unsafe-declaration-merging
 export interface DataSourceResource
   extends ReadonlyAttributesType<DataSourceModel> {}
-// eslint-disable-next-line @typescript-eslint/no-unsafe-declaration-merging
 export class DataSourceResource extends ResourceWithSpace<DataSourceModel> {
   static model: ModelStatic<DataSourceModel> = DataSourceModel;
 
@@ -273,7 +270,7 @@ export class DataSourceResource extends ResourceWithSpace<DataSourceModel> {
 
   static async fetchByConversation(
     auth: Authenticator,
-    conversation: ConversationWithoutContentType,
+    conversation: ConversationWithoutContentType | ConversationResource,
     options?: FetchDataSourceOptions
   ): Promise<DataSourceResource | null> {
     const [dataSource] = await this.baseFetch(auth, options, {
@@ -369,7 +366,7 @@ export class DataSourceResource extends ResourceWithSpace<DataSourceModel> {
       },
       // WORKSPACE_ISOLATION_BYPASS: `udayAPIProjectId` is globally unique, so this lookup is
       // intentionally cross-workspace. Permissions are still enforced by `canFetch` after fetch.
-      // biome-ignore lint/plugin/noUnverifiedWorkspaceBypass: WORKSPACE_ISOLATION_BYPASS verified
+      // oxlint-disable-next-line uday/noUnverifiedWorkspaceBypass -- WORKSPACE_ISOLATION_BYPASS verified
       dangerouslyBypassWorkspaceIsolationSecurity: true,
     });
 
@@ -524,19 +521,8 @@ export class DataSourceResource extends ResourceWithSpace<DataSourceModel> {
       );
     }
 
-    await AgentDataSourceConfigurationModel.destroy({
-      where: {
-        dataSourceId: this.id,
-        workspaceId,
-      },
-      transaction,
-    });
-
-    await AgentTablesQueryConfigurationTableModel.destroy({
-      where: {
-        dataSourceId: this.id,
-        workspaceId,
-      },
+    await destroyAgentMCPServerConfigurationsForDataSource(auth, {
+      dataSourceId: this.id,
       transaction,
     });
 
@@ -618,10 +604,6 @@ export class DataSourceResource extends ResourceWithSpace<DataSourceModel> {
     return this.update({
       connectorId,
     });
-  }
-
-  getUsagesByAgents(auth: Authenticator) {
-    return getDataSourceUsage({ auth, dataSource: this });
   }
 
   // sId logic.

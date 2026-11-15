@@ -18,11 +18,17 @@ import { WebsitesHeaderMenu } from "@app/components/spaces/WebsitesHeaderMenu";
 import { useActionButtonsPortal } from "@app/hooks/useActionButtonsPortal";
 import { useCursorPaginationForDataTable } from "@app/hooks/useCursorPaginationForDataTable";
 import { useHashParam } from "@app/hooks/useHashParams";
-import { useSendNotification } from "@app/hooks/useNotification";
+import {
+  useSendApiErrorNotification,
+  useSendNotification,
+} from "@app/hooks/useNotification";
 import { usePeriodicRefresh } from "@app/hooks/usePeriodicRefresh";
+import { formatTimestampToFriendlyDate } from "@app/lib/client/friendly_date";
 import { getVisualForDataSourceViewContentNode } from "@app/lib/content_nodes";
 import { isFolder, isManaged, isWebsite } from "@app/lib/data_sources";
 import { clientFetch } from "@app/lib/egress/client";
+import { getActiveLocale } from "@app/lib/i18n/active_locale";
+import { compareStrings, formatList } from "@app/lib/i18n/format";
 import { useAppRouter } from "@app/lib/platform";
 import { getDisplayTitleForDataSourceViewContentNode } from "@app/lib/providers/content_nodes_display";
 import {
@@ -30,7 +36,6 @@ import {
   useDataSourceViews,
 } from "@app/lib/swr/data_source_views";
 import { useSpaces } from "@app/lib/swr/spaces";
-import { formatTimestampToFriendlyDate } from "@app/lib/utils";
 import type { ContentNodesViewType } from "@app/types/connectors/content_nodes";
 import { isValidContentNodesViewType } from "@app/types/connectors/content_nodes";
 import type { ConnectorType } from "@app/types/data_source";
@@ -38,11 +43,13 @@ import type {
   DataSourceViewContentNode,
   DataSourceViewType,
 } from "@app/types/data_source_view";
-import type { APIError } from "@app/types/error";
 import type { FileUseCase } from "@app/types/files";
 import type { PlanType } from "@app/types/plan";
 import type { SpaceType } from "@app/types/space";
 import type { LightWorkspaceType, WorkspaceType } from "@app/types/user";
+import type { MessageDescriptor } from "@lingui/core";
+import { msg } from "@lingui/core/macro";
+import { Trans, useLingui } from "@lingui/react/macro";
 import type {
   CellContext,
   ColumnDef,
@@ -86,15 +93,17 @@ const columnsBreakpoints = {
 };
 
 const getTableColumns = ({
+  t,
   showSpaceUsage,
   isTopLevelInView,
 }: {
+  t: (descriptor: MessageDescriptor) => string;
   showSpaceUsage: boolean;
   isTopLevelInView: boolean;
 }): ColumnDef<RowData>[] => {
   const columns: ColumnDef<RowData, any>[] = [];
   columns.push({
-    header: "Name",
+    header: t(msg`Name`),
     id: "title",
     accessorFn: (row) =>
       getDisplayTitleForDataSourceViewContentNode(row, {
@@ -103,7 +112,7 @@ const getTableColumns = ({
     sortingFn: (a, b, columnId) => {
       const aValue = a.getValue(columnId) as string;
       const bValue = b.getValue(columnId) as string;
-      return aValue.localeCompare(bValue) > 0 ? -1 : 1;
+      return compareStrings(aValue, bValue) > 0 ? -1 : 1;
     },
     cell: (info: CellContext<RowData, string>) => (
       <DataTable.CellContent icon={info.row.original.icon}>
@@ -125,41 +134,37 @@ const getTableColumns = ({
       header: () => {
         return (
           <div className="flex w-full justify-end">
-            <p>Available to</p>
+            <p>{t(msg`Available to`)}</p>
           </div>
         );
       },
-      cell: (info: CellContext<RowData, SpaceType[]>) => (
-        <DataTable.BasicCellContent
-          className="justify-end"
-          label={
-            info.getValue().length > 0
-              ? info
-                  .getValue()
-                  .map((v) => v.name)
-                  .join(", ")
-              : "-"
-          }
-          tooltip={
-            info.getValue().length > 0
-              ? info
-                  .getValue()
-                  .map((v) => v.name)
-                  .join(", ")
-              : "-"
-          }
-        />
-      ),
+      cell: (info: CellContext<RowData, SpaceType[]>) => {
+        const spaceNames =
+          info.getValue().length > 0
+            ? formatList(
+                info.getValue().map((v) => v.name),
+                { type: "conjunction" },
+                getActiveLocale()
+              )
+            : "-";
+        return (
+          <DataTable.BasicCellContent
+            className="justify-end"
+            label={spaceNames}
+            tooltip={spaceNames}
+          />
+        );
+      },
     });
   }
 
   columns.push({
-    header: "Last updated",
+    header: t(msg`Last updated`),
     id: "lastUpdatedAt",
     accessorKey: "lastUpdatedAt",
     enableSorting: true,
     meta: {
-      className: "w-24",
+      className: "w-44",
     },
     cell: (info: CellContext<RowData, number>) => (
       <DataTable.BasicCellContent
@@ -254,6 +259,8 @@ export const SpaceDataSourceViewContentList = ({
   systemSpace,
   useCaseForDocument,
 }: SpaceDataSourceViewContentListProps) => {
+  const { t } = useLingui();
+  const sendApiErrorNotification = useSendApiErrorNotification();
   const [showConnectorPermissionsModal, setShowConnectorPermissionsModal] =
     useState(false);
   const [sorting, setSorting] = useState<SortingState>([]);
@@ -295,7 +302,6 @@ export const SpaceDataSourceViewContentList = ({
   const sortingAsString = useMemo(() => JSON.stringify(sorting), [sorting]);
 
   // Reset pagination when sorting changes
-  // biome-ignore lint/correctness/useExhaustiveDependencies: ignored using `--suppress`
   useEffect(() => {
     resetPagination();
   }, [sortingAsString, resetPagination]);
@@ -331,10 +337,11 @@ export const SpaceDataSourceViewContentList = ({
   const columns = useMemo(
     () =>
       getTableColumns({
+        t,
         showSpaceUsage,
         isTopLevelInView,
       }),
-    [showSpaceUsage, isTopLevelInView]
+    [t, showSpaceUsage, isTopLevelInView]
   );
 
   const { startPeriodicRefresh } = usePeriodicRefresh(mutateContentNodes);
@@ -361,10 +368,10 @@ export const SpaceDataSourceViewContentList = ({
   }, [childrenNodes.length, setIsSearchDisabled]);
 
   const addToSpace = useCallback(
-    async (contentNode: DataSourceViewContentNode, spaceSId: string) => {
+    async (contentNode: DataSourceViewContentNode, spaceId: string) => {
       const existingViewForSpace = dataSourceViews.find(
         (d) =>
-          d.spaceId === spaceSId &&
+          d.spaceId === spaceId &&
           d.dataSource.sId === dataSourceView.dataSource.sId
       );
 
@@ -372,7 +379,7 @@ export const SpaceDataSourceViewContentList = ({
         let res;
         if (existingViewForSpace) {
           res = await clientFetch(
-            `/api/w/${owner.sId}/spaces/${spaceSId}/data_source_views/${existingViewForSpace.sId}`,
+            `/api/w/${owner.sId}/spaces/${spaceId}/data_source_views/${existingViewForSpace.sId}`,
             {
               method: "PATCH",
               headers: {
@@ -385,7 +392,7 @@ export const SpaceDataSourceViewContentList = ({
           );
         } else {
           res = await clientFetch(
-            `/api/w/${owner.sId}/spaces/${spaceSId}/data_source_views`,
+            `/api/w/${owner.sId}/spaces/${spaceId}/data_source_views`,
             {
               method: "POST",
               headers: {
@@ -400,23 +407,23 @@ export const SpaceDataSourceViewContentList = ({
         }
 
         if (!res.ok) {
-          const rawError: { error: APIError } = await res.json();
-          sendNotification({
-            title: "Error while adding data to space",
-            description: rawError.error.message,
-            type: "error",
+          const rawError: unknown = await res.json();
+          sendApiErrorNotification({
+            title: t`Error while adding data to space`,
+            error: rawError,
           });
         } else {
           sendNotification({
-            title: "Data added to space",
+            title: t`Data added to space`,
             type: "success",
           });
           await mutateDataSourceViews();
         }
       } catch (e) {
+        const errorMessage = `${e}`;
         sendNotification({
-          title: "Error while adding data to space",
-          description: `An Unknown error ${e} occurred while adding data to space.`,
+          title: t`Error while adding data to space`,
+          description: t`An unknown error ${errorMessage} occurred while adding data to space.`,
           type: "error",
         });
       }
@@ -427,12 +434,13 @@ export const SpaceDataSourceViewContentList = ({
       mutateDataSourceViews,
       owner.sId,
       sendNotification,
+      t,
+      sendApiErrorNotification,
     ]
   );
 
   const rows: RowData[] = useMemo(
     () =>
-      // eslint-disable-next-line react-hooks/refs
       childrenNodes?.map((contentNode) => ({
         ...contentNode,
         icon: getVisualForDataSourceViewContentNode(contentNode),
@@ -462,6 +470,7 @@ export const SpaceDataSourceViewContentList = ({
           modal: false,
         },
         menuItems: getMenuItems(
+          t,
           canReadInSpace,
           canWriteInSpace,
           dataSourceView,
@@ -483,6 +492,7 @@ export const SpaceDataSourceViewContentList = ({
       addToSpace,
       router,
       onSelect,
+      t,
     ]
   );
 
@@ -513,7 +523,7 @@ export const SpaceDataSourceViewContentList = ({
     isManaged(dataSourceView.dataSource) && space.kind !== "system" ? (
       isAdmin ? (
         <Button
-          label="Manage Data"
+          label={t`Manage data`}
           icon={Settings01}
           onClick={() => {
             if (systemSpace) {
@@ -537,7 +547,13 @@ export const SpaceDataSourceViewContentList = ({
     containerId: ACTION_BUTTONS_CONTAINER_ID,
   });
 
-  const emptyContent = parentId ? <div>No content</div> : emptySpaceContent;
+  const emptyContent = parentId ? (
+    <div>
+      <Trans>No content</Trans>
+    </div>
+  ) : (
+    emptySpaceContent
+  );
   const isEmpty = rows.length === 0 && !isNodesLoading;
 
   const actionButtons = (
@@ -550,22 +566,29 @@ export const SpaceDataSourceViewContentList = ({
               <DropdownMenuTrigger asChild>
                 <Button
                   size="sm"
-                  label={viewType === "document" ? "document" : "table"}
+                  label={
+                    viewType === "document"
+                      ? t({
+                          message: "Document",
+                          context: "content type filter",
+                        })
+                      : t({ message: "Table", context: "content type filter" })
+                  }
                   variant="outline"
                   isSelect
                 />
               </DropdownMenuTrigger>
               <DropdownMenuContent>
                 <DropdownMenuItem
-                  label="Documents"
+                  label={t`Documents`}
                   onClick={() => handleViewTypeChange("document")}
                 />
                 <DropdownMenuItem
-                  label="Tables"
+                  label={t`Tables`}
                   onClick={() => handleViewTypeChange("table")}
                 />
                 <DropdownMenuItem
-                  label="All"
+                  label={t({ message: "All", context: "all content types" })}
                   onClick={() => handleViewTypeChange("all")}
                 />
               </DropdownMenuContent>
@@ -603,7 +626,11 @@ export const SpaceDataSourceViewContentList = ({
         !parentId &&
         space.kind === "system" && (
           <div className="flex flex-col items-center gap-2 text-sm text-muted-foreground">
-            {isEmpty && <div>Connection ready. Select the data to sync.</div>}
+            {isEmpty && (
+              <div>
+                <Trans>Connection ready. Select the data to sync.</Trans>
+              </div>
+            )}
 
             <ConnectorPermissionsModal
               owner={owner}
@@ -631,8 +658,8 @@ export const SpaceDataSourceViewContentList = ({
     // MultipleFilesUpload listens to the file drop context and uploads the files.
     <FileDropProvider>
       <DropzoneContainer
-        description="Drag and drop your files here."
-        title="Add Files"
+        description={t`Drag and drop your files here.`}
+        title={t`Add files`}
         disabled={!canWriteInSpace || !isFolder(dataSourceView.dataSource)}
       >
         {isEmpty && (

@@ -1,14 +1,21 @@
 import {
+  buildInteractiveContentInstructions,
   INTERACTIVE_CONTENT_INSTRUCTIONS,
-  INTERACTIVE_CONTENT_INSTRUCTIONS_COMPUTER_FIRST,
-  INTERACTIVE_CONTENT_INSTRUCTIONS_FILES_FIRST,
 } from "@app/lib/api/actions/servers/interactive_content/instructions";
 import type { Authenticator } from "@app/lib/auth";
-import { getFeatureFlags } from "@app/lib/auth";
+import { getFeatureFlags, hasFeatureFlag } from "@app/lib/auth";
+import { FRAME_SKILL_FILES } from "@app/lib/resources/skill/code_defined/global/frames/files";
+import { buildFramesV2Instructions } from "@app/lib/resources/skill/code_defined/global/frames_v2";
 import type { GlobalSkillDefinition } from "@app/lib/resources/skill/code_defined/shared";
 import type { AgentLoopExecutionData } from "@app/types/assistant/agent_run";
-import { isComputerFeatureEnabled } from "@app/types/shared/feature_flags";
+import { isPodConversation } from "@app/types/assistant/conversation";
+import { isFramesV2FunctionsEnabled } from "@app/types/shared/feature_flags";
 
+/**
+ * @cc [owner:davidebbo,label:product] frame-functions-disclosure
+ * Under frames_v2, function, database and persistent-file authoring guidance MUST be included
+ * only when Frame functions are enabled (see isFramesV2FunctionsEnabled).
+ */
 export const framesSkill = {
   sId: "frames",
   kind: "global",
@@ -28,21 +35,35 @@ export const framesSkill = {
   // the Frame's source by path. Legacy conversations (created before the file system defaulted
   // on) keep the retrieve and file-id edit flow. Without a conversation at hand, assume the
   // file system is on since every new conversation has it.
+  //
+  // In a Pod, legacy Frames are Pod apps: they live in the Pod's shared file system. Frames v2
+  // start in the conversation and only go to the Pod when they belong there. Both only make sense
+  // with a conversation to check, so a Pod-less agent loop keeps the conversation-scoped guidance.
   fetchInstructions: async (
     auth: Authenticator,
     params: { spaceIds: string[]; agentLoopData?: AgentLoopExecutionData }
   ) => {
+    const flags = await getFeatureFlags(auth);
     const conversation = params.agentLoopData?.conversation;
+    const isPod = conversation ? isPodConversation(conversation) : false;
+    if (flags.includes("frames_v2")) {
+      return buildFramesV2Instructions({
+        hasFunctions: isFramesV2FunctionsEnabled(flags),
+        isPod,
+      });
+    }
+
     if (conversation && conversation.metadata?.useFileSystem !== true) {
       return INTERACTIVE_CONTENT_INSTRUCTIONS;
     }
 
-    const flags = await getFeatureFlags(auth);
-    return isComputerFeatureEnabled(flags)
-      ? INTERACTIVE_CONTENT_INSTRUCTIONS_COMPUTER_FIRST
-      : INTERACTIVE_CONTENT_INSTRUCTIONS_FILES_FIRST;
+    return buildInteractiveContentInstructions({ isPod });
   },
   mcpServers: [{ name: "interactive_content" }],
-  version: 3,
+  files: FRAME_SKILL_FILES,
+  // Frames v2 authoring runs entirely through the Computer.
+  warmsConversationSandbox: (auth: Authenticator) =>
+    hasFeatureFlag(auth, "frames_v2"),
+  version: 16,
   icon: "ActionFrameIcon",
 } as const satisfies GlobalSkillDefinition;

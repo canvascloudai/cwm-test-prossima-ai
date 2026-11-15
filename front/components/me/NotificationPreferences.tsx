@@ -1,4 +1,5 @@
-import { useSendNotification } from "@app/hooks/useNotification";
+import { MODAL_SETTINGS_LIST_CLASSES } from "@app/components/me/modalSettingsList";
+import { useSendApiErrorNotification } from "@app/hooks/useNotification";
 import { useFeatureFlags } from "@app/lib/auth/AuthContext";
 import { useConversationNotificationPreferences } from "@app/lib/swr/notifications";
 import { useSlackNotifications, useUserMetadata } from "@app/lib/swr/user";
@@ -17,15 +18,20 @@ import {
   NOTIFICATION_CONDITION_OPTIONS,
   NOTIFICATION_DELAY_OPTIONS,
 } from "@app/types/notification_preferences";
-import { normalizeError } from "@app/types/shared/utils/error_utils";
 import type { LightWorkspaceType } from "@app/types/user";
 import { zodResolver } from "@hookform/resolvers/zod";
+import type { MessageDescriptor } from "@lingui/core";
+import { msg } from "@lingui/core/macro";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Button,
+  ContentMessageInline,
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
+  InfoCircle,
+  Lock01,
   SettingsList,
   SliderToggle,
 } from "@uday-tt/sparkle";
@@ -37,20 +43,23 @@ import { z } from "zod";
 
 const NOTIFICATION_PREFERENCES_DELAY_LABELS: Record<
   NotificationPreferencesDelay,
-  string
+  MessageDescriptor
 > = {
-  "5_minutes": "Every 5 minutes",
-  "15_minutes": "Every 15 minutes",
-  "30_minutes": "Every 30 minutes",
-  "1_hour": "Every hour",
-  daily: "Once a day",
-  weekly: "Once a week",
+  "5_minutes": msg`Every 5 minutes`,
+  "15_minutes": msg`Every 15 minutes`,
+  "30_minutes": msg`Every 30 minutes`,
+  "1_hour": msg`Every hour`,
+  daily: msg`Once a day`,
+  weekly: msg`Once a week`,
 };
 
-const NOTIFICATION_CONDITION_LABELS: Record<NotificationCondition, string> = {
-  all_messages: "All activity",
-  only_mentions: "Mentions only",
-  never: "Nothing",
+const NOTIFICATION_CONDITION_LABELS: Record<
+  NotificationCondition,
+  MessageDescriptor
+> = {
+  all_messages: msg`All activity`,
+  only_mentions: msg`Mentions only`,
+  never: msg`Nothing`,
 };
 
 const NotificationPreferencesFormSchema = z.object({
@@ -72,7 +81,8 @@ export function useNotificationPreferencesForm({
   owner: LightWorkspaceType;
   disabled: boolean;
 }) {
-  const sendNotification = useSendNotification();
+  const { t } = useLingui();
+  const sendApiErrorNotification = useSendApiErrorNotification();
   const { hasFeature } = useFeatureFlags();
 
   const hasSlackNotificationsFeature = hasFeature(
@@ -163,10 +173,9 @@ export function useNotificationPreferencesForm({
         form.reset(data);
         succeeded = true;
       } catch (error) {
-        sendNotification({
-          type: "error",
-          title: "Error updating notification preferences",
-          description: normalizeError(error).message,
+        sendApiErrorNotification({
+          title: t`Error updating notification preferences`,
+          error,
         });
       }
     })();
@@ -188,13 +197,16 @@ interface NotificationPreferencesProps {
   control: Control<NotificationPreferencesFormValues>;
   displaySlackOption: boolean;
   workflowEnabled: boolean;
+  conversationExternalNotificationsEnabled: boolean;
 }
 
 export function NotificationPreferences({
   control,
   displaySlackOption,
   workflowEnabled,
+  conversationExternalNotificationsEnabled,
 }: NotificationPreferencesProps) {
+  const { t } = useLingui();
   const { field: notifyConditionField } = useController({
     name: "notifyCondition",
     control,
@@ -212,107 +224,128 @@ export function NotificationPreferences({
   );
 
   const notificationsDisabled = notifyConditionField.value === "never";
+  const externalChannelsDisabled = !conversationExternalNotificationsEnabled;
   const isInAppEnabled = inAppField.value && workflowEnabled;
-  const isSlackEnabled = slackField.value && workflowEnabled;
-  const isEmailEnabled = emailField.value && workflowEnabled;
-  const isEmailFrequencyEnabled = isEmailEnabled && !notificationsDisabled;
+  const isSlackEnabled =
+    slackField.value && workflowEnabled && !externalChannelsDisabled;
+  const isEmailEnabled =
+    emailField.value && workflowEnabled && !externalChannelsDisabled;
+  const isEmailFrequencyEnabled =
+    isEmailEnabled && !notificationsDisabled && !externalChannelsDisabled;
+  const slackEmailDisabled = notificationsDisabled || externalChannelsDisabled;
 
   return (
-    <SettingsList>
-      <SettingsList.Row
-        title="Notify me about"
-        description="Choose which activity sends you a notification"
-        action={
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button
-                variant="outline"
-                size="sm"
-                isSelect
-                label={
-                  NOTIFICATION_CONDITION_LABELS[notifyConditionField.value]
-                }
-              />
-            </DropdownMenuTrigger>
-            <DropdownMenuContent mountPortalContainer={portalContainer}>
-              {NOTIFICATION_CONDITION_OPTIONS.map((condition) => (
-                <DropdownMenuItem
-                  key={condition}
-                  label={NOTIFICATION_CONDITION_LABELS[condition]}
-                  onClick={() => notifyConditionField.onChange(condition)}
-                />
-              ))}
-            </DropdownMenuContent>
-          </DropdownMenu>
-        }
-      />
-
-      <SettingsList.Row
-        title="In-app popup"
-        description="Show a popup inside Uday"
-        action={
-          <SliderToggle
-            selected={isInAppEnabled}
-            disabled={notificationsDisabled}
-            onClick={() => inAppField.onChange(!isInAppEnabled)}
-          />
-        }
-      />
-
-      {displaySlackOption && (
+    <div className="flex flex-col gap-3">
+      <SettingsList className={MODAL_SETTINGS_LIST_CLASSES}>
         <SettingsList.Row
-          title="Slack"
-          description="A direct message in Slack"
+          title={t`Notify me about`}
+          description={t`Applies to in-app popups, email, and Slack`}
+          action={
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  isSelect
+                  label={t(
+                    NOTIFICATION_CONDITION_LABELS[notifyConditionField.value]
+                  )}
+                />
+              </DropdownMenuTrigger>
+              <DropdownMenuContent mountPortalContainer={portalContainer}>
+                {NOTIFICATION_CONDITION_OPTIONS.map((condition) => (
+                  <DropdownMenuItem
+                    key={condition}
+                    label={t(NOTIFICATION_CONDITION_LABELS[condition])}
+                    onClick={() => notifyConditionField.onChange(condition)}
+                  />
+                ))}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          }
+        />
+
+        <SettingsList.Row
+          title={t`In-app popup`}
+          description={t`Show a popup inside Uday`}
           action={
             <SliderToggle
-              selected={isSlackEnabled}
+              selected={isInAppEnabled}
               disabled={notificationsDisabled}
-              onClick={() => slackField.onChange(!isSlackEnabled)}
+              onClick={() => inAppField.onChange(!isInAppEnabled)}
             />
           }
         />
+      </SettingsList>
+
+      {externalChannelsDisabled && (
+        <ContentMessageInline variant="info" icon={InfoCircle}>
+          <Trans>
+            Email and Slack notifications are turned off for this workspace by
+            an admin.
+          </Trans>
+        </ContentMessageInline>
       )}
 
-      <SettingsList.Row
-        title="Email"
-        description="Receive a summary by email"
-        action={
-          <SliderToggle
-            selected={isEmailEnabled}
-            disabled={notificationsDisabled}
-            onClick={() => emailField.onChange(!isEmailEnabled)}
-          />
-        }
-      />
-
-      <SettingsList.Row
-        title="Email frequency"
-        description="We'll never email you more often than this"
-        action={
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button
-                variant="outline"
-                size="sm"
-                isSelect
-                disabled={!isEmailFrequencyEnabled}
-                label={
-                  NOTIFICATION_PREFERENCES_DELAY_LABELS[emailDelayField.value]
-                }
+      <SettingsList className={MODAL_SETTINGS_LIST_CLASSES}>
+        {displaySlackOption && (
+          <SettingsList.Row
+            title="Slack"
+            description={t`A direct message in Slack`}
+            action={
+              <SliderToggle
+                selected={isSlackEnabled}
+                disabled={slackEmailDisabled}
+                icon={externalChannelsDisabled ? Lock01 : undefined}
+                onClick={() => slackField.onChange(!isSlackEnabled)}
               />
-            </DropdownMenuTrigger>
-            <DropdownMenuContent mountPortalContainer={portalContainer}>
-              {NOTIFICATION_DELAY_OPTIONS.map((delay) => (
-                <DropdownMenuItem
-                  key={delay}
-                  label={NOTIFICATION_PREFERENCES_DELAY_LABELS[delay]}
-                  onClick={() => emailDelayField.onChange(delay)}
+            }
+          />
+        )}
+
+        <SettingsList.Row
+          title={t`Email`}
+          description={t`Receive a summary by email`}
+          action={
+            <SliderToggle
+              selected={isEmailEnabled}
+              disabled={slackEmailDisabled}
+              icon={externalChannelsDisabled ? Lock01 : undefined}
+              onClick={() => emailField.onChange(!isEmailEnabled)}
+            />
+          }
+        />
+
+        <SettingsList.Row
+          title={t`Email frequency`}
+          description={t`How often to send email notification summaries`}
+          action={
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild disabled={!isEmailFrequencyEnabled}>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  isSelect
+                  disabled={!isEmailFrequencyEnabled}
+                  icon={externalChannelsDisabled ? Lock01 : undefined}
+                  label={t(
+                    NOTIFICATION_PREFERENCES_DELAY_LABELS[emailDelayField.value]
+                  )}
                 />
-              ))}
-            </DropdownMenuContent>
-          </DropdownMenu>
-        }
-      />
-    </SettingsList>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent mountPortalContainer={portalContainer}>
+                {NOTIFICATION_DELAY_OPTIONS.map((delay) => (
+                  <DropdownMenuItem
+                    key={delay}
+                    label={t(NOTIFICATION_PREFERENCES_DELAY_LABELS[delay])}
+                    onClick={() => emailDelayField.onChange(delay)}
+                  />
+                ))}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          }
+        />
+      </SettingsList>
+    </div>
   );
 }

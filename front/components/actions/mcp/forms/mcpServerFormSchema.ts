@@ -13,10 +13,15 @@ import {
   INTERNAL_MCP_SERVERS,
   isInternalMCPServerName,
 } from "@app/lib/actions/mcp_internal_actions/constants";
+import { getDefaultRemoteMCPServerByURL } from "@app/lib/actions/mcp_internal_actions/remote_servers";
 import type { MCPServerViewType } from "@app/lib/api/mcp";
 import type { HeaderRow, MetaRow } from "@app/types/shared/utils/http_headers";
 import { sanitizeHeadersArray } from "@app/types/shared/utils/http_headers";
+import type { MessageDescriptor } from "@lingui/core";
+import { msg } from "@lingui/core/macro";
 import { z } from "zod";
+
+type Translate = (descriptor: MessageDescriptor) => string;
 
 // Tool settings for a single tool.
 export type ToolSettings = {
@@ -30,7 +35,7 @@ export function encodeMCPToolNameForForm(toolName: string): string {
   return encodeURIComponent(toolName).replaceAll(".", "%2E");
 }
 
-export function decodeMCPToolNameFromForm(encodedToolName: string): string {
+function decodeMCPToolNameFromForm(encodedToolName: string): string {
   return decodeURIComponent(encodedToolName);
 }
 
@@ -60,6 +65,7 @@ function decodeToolSettingsFromForm(
 export type ServerSettings = {
   name: string;
   description: string;
+  isRestrictedToSkills: boolean;
   icon?: string;
   sharedSecret?: string;
   customHeaders?: HeaderRow[] | null;
@@ -75,11 +81,18 @@ export type MCPServerFormValues = ServerSettings & {
   sharingSettings: Record<string, boolean>;
 };
 
-export function getDefaultInternalToolStakeLevel(
+export function getDefaultToolStakeLevel(
   server: MCPServerViewType["server"],
   toolName: string
 ): MCPToolStakeLevelType {
-  if (isRemoteMCPServerType(server) || !isInternalMCPServerName(server.name)) {
+  if (isRemoteMCPServerType(server)) {
+    return (
+      getDefaultRemoteMCPServerByURL(server.url)?.toolStakes?.[toolName] ??
+      FALLBACK_MCP_TOOL_STAKE_LEVEL
+    );
+  }
+
+  if (!isInternalMCPServerName(server.name)) {
     return FALLBACK_MCP_TOOL_STAKE_LEVEL;
   }
 
@@ -94,6 +107,28 @@ export function getDefaultInternalToolStakeLevel(
       ? FALLBACK_MCP_TOOL_STAKE_LEVEL
       : FALLBACK_INTERNAL_AUTO_SERVERS_TOOL_STAKE_LEVEL)
   );
+}
+
+/**
+ * @cc [owner:adrsimon,label:product] admin-stake-overrides-default
+ * The returned stake MUST be the admin-configured `toolsMetadata` permission for `toolName` when
+ * one exists, and the server default only in its absence. A surface that reads the default alone
+ * shows a stake the tool does not run at.
+ */
+export function getEffectiveToolSettings(
+  mcpServerView: MCPServerViewType,
+  toolName: string
+): ToolSettings {
+  const metadata = mcpServerView.toolsMetadata?.find(
+    (m) => m.toolName === toolName
+  );
+
+  return {
+    enabled: metadata?.enabled ?? true,
+    permission:
+      metadata?.permission ??
+      getDefaultToolStakeLevel(mcpServerView.server, toolName),
+  };
 }
 
 export function canToolUseMediumStakeLevel(
@@ -120,14 +155,7 @@ export function getMCPServerFormDefaults(
   // Tool settings defaults.
   const toolSettings: Record<string, ToolSettings> = {};
   for (const tool of view.server.tools ?? []) {
-    const metadata = view.toolsMetadata?.find((m) => m.toolName === tool.name);
-    const defaultPermission =
-      metadata?.permission ??
-      getDefaultInternalToolStakeLevel(view.server, tool.name);
-    toolSettings[tool.name] = {
-      enabled: metadata?.enabled ?? true,
-      permission: defaultPermission,
-    };
+    toolSettings[tool.name] = getEffectiveToolSettings(view, tool.name);
   }
 
   // Sharing settings defaults - which spaces have this server.
@@ -161,6 +189,7 @@ export function getMCPServerFormDefaults(
   const defaults: MCPServerFormValues = {
     name: view.name ?? view.server.name,
     description: getMcpServerViewDescription(view),
+    isRestrictedToSkills: view.isRestrictedToSkills,
     toolSettings: encodeToolSettingsForForm(toolSettings),
     sharingSettings,
   };
@@ -187,6 +216,7 @@ export function getMCPServerFormDefaults(
 
 export function getMCPServerFormSchema(
   view: MCPServerViewType,
+  t: Translate,
   options?: {
     existingViewNames?: string[];
     initialName?: string;
@@ -197,7 +227,7 @@ export function getMCPServerFormSchema(
   let schema = z.object({
     name: z
       .string()
-      .min(1, "Name is required.")
+      .min(1, t(msg`Name is required.`))
       .refine(
         (val) => {
           const trimmed = val.trim();
@@ -206,9 +236,10 @@ export function getMCPServerFormSchema(
           }
           return !existingViewNames.includes(trimmed);
         },
-        { message: "This name is already in use." }
+        { message: t(msg`This name is already in use.`) }
       ),
-    description: z.string().min(1, "Description is required."),
+    description: z.string().min(1, t(msg`Description is required.`)),
+    isRestrictedToSkills: z.boolean(),
     toolSettings: z.record(
       z.object({
         enabled: z.boolean(),
@@ -248,6 +279,7 @@ export function getMCPServerFormSchema(
 
 type FormDiffType = {
   serverView?: { name: string; description: string };
+  isRestrictedToSkills?: boolean;
   icon?: string;
   authSharedSecret?: string;
   authCustomHeaders?: HeaderRow[] | null;
@@ -285,6 +317,10 @@ export function diffMCPServerForm(
       name: current.name,
       description: current.description,
     };
+  }
+
+  if (current.isRestrictedToSkills !== initial.isRestrictedToSkills) {
+    out.isRestrictedToSkills = current.isRestrictedToSkills;
   }
 
   // Check remote-specific changes.

@@ -10,7 +10,6 @@ import {
 } from "@app/components/agent_builder/sidekick/SidekickHighlightContext";
 import { getSuggestionPosition } from "@app/components/editor/extensions/agent_builder/InstructionSuggestionExtension";
 import { stripHtmlAttributes } from "@app/components/editor/input_bar/cleanupPastedHTML";
-import { useSkillsContext } from "@app/components/shared/skills/SkillsContext";
 import { useMCPServerViewsContext } from "@app/components/shared/tools_picker/MCPServerViewsContext";
 import type { MCPServerViewType } from "@app/lib/api/mcp";
 import { getModelConfigByModelId } from "@app/lib/llms/model_configurations";
@@ -18,6 +17,7 @@ import {
   useAgentSuggestions,
   usePatchAgentSuggestions,
 } from "@app/lib/swr/agent_suggestions";
+import type { GetSuggestionsResponseBody } from "@app/types/api/assistant/agent_suggestion";
 import type { DataSourceViewType } from "@app/types/data_source_view";
 import { assertNeverAndIgnore } from "@app/types/shared/utils/assert_never";
 import type {
@@ -37,7 +37,7 @@ import {
   useState,
 } from "react";
 
-export interface SidekickSuggestionsContextType {
+interface SidekickSuggestionsContextType {
   getSuggestionWithRelations: (
     sId: string
   ) => AgentSuggestionWithRelationsType | null;
@@ -124,7 +124,6 @@ function SidekickSuggestionsProviderContent({
   disabled = false,
 }: SidekickSuggestionsProviderProps) {
   const { owner } = useAgentBuilderContext();
-  const { skills } = useSkillsContext();
   const { mcpServerViews, mcpServerViewsWithKnowledge } =
     useMCPServerViewsContext();
   const { supportedDataSourceViews: dataSourceViews } =
@@ -138,18 +137,13 @@ function SidekickSuggestionsProviderContent({
 
   // We need to keep track of the suggestions that have been processed locally (accepted/rejected/outdated),
   // and put in ref to prevent re-render cascades.
-  const processedSuggestionsRef = useRef<Map<string, AgentSuggestionType>>(
-    new Map()
-  );
+  const processedSuggestionsRef = useRef<
+    Map<string, GetSuggestionsResponseBody["suggestions"][number]>
+  >(new Map());
 
   const hasAttemptedRefetch = useCallback(
     (sId: string) => refetchAttemptedRef.current.has(sId),
     []
-  );
-
-  const skillsMap = useMemo(
-    () => new Map(skills.map((s) => [s.sId, s])),
-    [skills]
   );
 
   const mcpServerViewsMap = useMemo(
@@ -225,33 +219,16 @@ function SidekickSuggestionsProviderContent({
       }
 
       switch (suggestion.kind) {
-        case "tools":
-        case "sub_agent": {
-          const tool = mcpServerViewsMap.get(suggestion.suggestion.toolId);
-          if (!tool) {
-            return null;
-          }
-
-          return { ...suggestion, relations: { tool } };
-        }
-
-        case "skills": {
-          const skill = skillsMap.get(suggestion.suggestion.skillId);
-          if (!skill) {
-            return null;
-          }
-
-          return { ...suggestion, relations: { skill } };
-        }
-
-        case "model": {
-          const model = getModelConfigByModelId(suggestion.suggestion.modelId);
-          if (!model) {
-            return null;
-          }
-
-          return { ...suggestion, relations: { model } };
-        }
+        case "create":
+        case "delete":
+        case "description":
+        case "editors":
+        case "instructions":
+        case "name":
+        case "scope":
+        case "structured_output":
+        case "tags":
+          return { ...suggestion, relations: null };
 
         case "knowledge": {
           const dataSourceView = dataSourceViewsMap.get(
@@ -273,8 +250,33 @@ function SidekickSuggestionsProviderContent({
           };
         }
 
-        case "instructions":
-          return { ...suggestion, relations: null };
+        case "model": {
+          const model = getModelConfigByModelId(suggestion.suggestion.modelId);
+          if (!model) {
+            return null;
+          }
+
+          return { ...suggestion, relations: { model } };
+        }
+
+        case "skills": {
+          const { skill } = suggestion;
+          if (!skill) {
+            return null;
+          }
+
+          return { ...suggestion, relations: { skill } };
+        }
+
+        case "sub_agent":
+        case "tools": {
+          const tool = mcpServerViewsMap.get(suggestion.suggestion.toolId);
+          if (!tool) {
+            return null;
+          }
+
+          return { ...suggestion, relations: { tool } };
+        }
 
         default:
           assertNeverAndIgnore(suggestion);
@@ -283,7 +285,6 @@ function SidekickSuggestionsProviderContent({
     },
     [
       suggestions,
-      skillsMap,
       mcpServerViewsMap,
       dataSourceViewsMap,
       knowledgeServerViewByMethod,
@@ -334,11 +335,11 @@ function SidekickSuggestionsProviderContent({
   // (250ms) completes first, ensuring the instructions field is up-to-date
   // when the description/avatar auto-generation reads it.
   const BLUR_DISPATCH_DELAY_MS = INSTRUCTIONS_DEBOUNCE_MS + 50;
-  // biome-ignore lint/correctness/useExhaustiveDependencies: ignored using `--suppress`
   const dispatchDelayedBlur = useCallback(() => {
     setTimeout(() => {
       window.dispatchEvent(new CustomEvent(BLUR_EVENT_NAME));
     }, BLUR_DISPATCH_DELAY_MS);
+    // oxlint-disable-next-line react/exhaustive-deps -- not reported by the previous linter; deps kept as-is
   }, []);
 
   // Apply pending instruction suggestions to the editor when they arrive from backend.

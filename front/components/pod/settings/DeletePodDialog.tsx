@@ -4,6 +4,7 @@ import { useDeleteSpace } from "@app/lib/swr/spaces";
 import { getConversationRoute } from "@app/lib/utils/router";
 import type { PodType } from "@app/types/space";
 import type { LightWorkspaceType } from "@app/types/user";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Button,
   Dialog,
@@ -17,7 +18,8 @@ import {
   Spinner,
   Trash01,
 } from "@uday-tt/sparkle";
-import { type ChangeEvent, useCallback, useState } from "react";
+import type { ChangeEvent } from "react";
+import { useCallback, useState } from "react";
 
 interface DeletePodDialogProps {
   owner: LightWorkspaceType;
@@ -25,9 +27,15 @@ interface DeletePodDialogProps {
 }
 
 export function DeletePodDialog({ owner, pod }: DeletePodDialogProps) {
+  const { t } = useLingui();
+  const podName = pod.name;
   const router = useAppRouter();
   const [isDeleting, setIsDeleting] = useState(false);
   const [confirmText, setConfirmText] = useState("");
+  const confirmKeyword = t({
+    message: "delete",
+    context: "keyword the user types to confirm a deletion",
+  });
   const doDelete = useDeleteSpace({ owner, force: true });
   const { mutate: mutatePodConversationsSummary } = usePodConversationsSummary({
     workspaceId: owner.sId,
@@ -54,12 +62,12 @@ export function DeletePodDialog({ owner, pod }: DeletePodDialogProps) {
     >
       <DialogTrigger asChild>
         <div className="flex w-full flex-col items-start">
-          <Button icon={Trash01} variant="warning" label="Delete Pod" />
+          <Button icon={Trash01} variant="warning" label={t`Delete Pod`} />
         </div>
       </DialogTrigger>
       <DialogContent size="md">
         <DialogHeader>
-          <DialogTitle>{`Delete ${pod.name}?`}</DialogTitle>
+          <DialogTitle>{t`Delete ${podName}?`}</DialogTitle>
         </DialogHeader>
         {isDeleting ? (
           <div className="flex justify-center py-8">
@@ -69,8 +77,10 @@ export function DeletePodDialog({ owner, pod }: DeletePodDialogProps) {
           <>
             <DialogContainer className="flex flex-col gap-4">
               <p className="text-sm text-muted-foreground">
-                Type <strong>delete</strong> below to confirm. This permanently
-                removes all Pod content and cannot be undone.
+                <Trans>
+                  Type <strong>{confirmKeyword}</strong> below to confirm. This
+                  permanently removes all Pod content and cannot be undone.
+                </Trans>
               </p>
               <Input
                 name="delete-confirm"
@@ -78,19 +88,21 @@ export function DeletePodDialog({ owner, pod }: DeletePodDialogProps) {
                 onChange={(e: ChangeEvent<HTMLInputElement>) =>
                   setConfirmText(e.target.value)
                 }
-                placeholder="Type delete to confirm"
+                placeholder={t`Type ${confirmKeyword} to confirm`}
                 containerClassName="w-full"
               />
             </DialogContainer>
             <DialogFooter
               leftButtonProps={{
-                label: "Cancel",
+                label: t`Cancel`,
                 variant: "outline",
               }}
               rightButtonProps={{
-                label: "Delete permanently",
+                label: t`Delete permanently`,
                 variant: "warning",
-                disabled: confirmText.trim().toLowerCase() !== "delete",
+                disabled:
+                  confirmText.trim().toLowerCase() !==
+                  confirmKeyword.toLowerCase(),
                 onClick: async () => {
                   void onDelete();
                 },

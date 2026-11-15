@@ -1,3 +1,4 @@
+import { isCreditPricedPlanPrefix } from "@app/lib/plans/plan_codes";
 import { getInvoicePaymentUrl } from "@app/lib/plans/stripe";
 import { CreditResource } from "@app/lib/resources/credit_resource";
 import { concurrentExecutor } from "@app/lib/utils/async_utils";
@@ -9,7 +10,10 @@ import type {
 import { workspaceApp } from "@front-api/middlewares/ctx";
 import { ensureIsAdmin } from "@front-api/middlewares/ensure_role";
 
+import awuPoolCurrentCycle from "./awu-pool-current-cycle";
+import awuPoolCycleHistory from "./awu-pool-cycle-history";
 import awuPoolSummary from "./awu-pool-summary";
+import groupsUsage from "./groups-usage";
 import membersSeats from "./members-seats";
 import membersUsage from "./members-usage";
 import myTopConversations from "./my-top-conversations";
@@ -24,6 +28,9 @@ import usageConfiguration from "./usage-configuration";
 const app = workspaceApp();
 
 app.route("/awu-pool-summary", awuPoolSummary);
+app.route("/awu-pool-current-cycle", awuPoolCurrentCycle);
+app.route("/awu-pool-cycle-history", awuPoolCycleHistory);
+app.route("/groups-usage", groupsUsage);
 app.route("/members-seats", membersSeats);
 app.route("/members-usage", membersUsage);
 app.route("/my-top-conversations", myTopConversations);
@@ -45,6 +52,38 @@ app.get("/", ensureIsAdmin(), async (ctx) => {
   const creditsData: CreditDisplayData[] = credits
     .filter((credit) => credit.startDate !== null && credit.type !== "excess")
     .map((credit) => credit.toJSON());
+
+  const nowMs = Date.now();
+  const recurringFreeCreditRenewalDateMs = credits.reduce<number | null>(
+    (earliestExpirationDateMs, credit) => {
+      if (
+        credit.type !== "free" ||
+        !credit.invoiceOrLineItemId?.startsWith("free-renewal-") ||
+        !credit.startDate ||
+        credit.startDate.getTime() > nowMs ||
+        !credit.expirationDate ||
+        credit.expirationDate.getTime() <= nowMs
+      ) {
+        return earliestExpirationDateMs;
+      }
+
+      const expirationDateMs = credit.expirationDate.getTime();
+      return earliestExpirationDateMs === null ||
+        expirationDateMs < earliestExpirationDateMs
+        ? expirationDateMs
+        : earliestExpirationDateMs;
+    },
+    null
+  );
+
+  // Credit-priced plans renew AWU allocations, not legacy USD free credits.
+  // Migrated workspaces can retain active `free-renewal-*` rows, so only use
+  // those rows as the renewal source while the workspace is on a legacy plan.
+  const freeCreditRenewalDateMs = isCreditPricedPlanPrefix(
+    auth.getNonNullablePlan().code
+  )
+    ? null
+    : recurringFreeCreditRenewalDateMs;
 
   const pendingCommittedCredits = credits.filter(
     (credit) =>
@@ -74,6 +113,7 @@ app.get("/", ensureIsAdmin(), async (ctx) => {
     credits: creditsData,
     pendingCredits:
       pendingCreditsData.length > 0 ? pendingCreditsData : undefined,
+    freeCreditRenewalDateMs: freeCreditRenewalDateMs ?? undefined,
   };
   return ctx.json(body);
 });

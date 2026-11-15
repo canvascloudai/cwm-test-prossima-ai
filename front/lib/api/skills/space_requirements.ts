@@ -1,11 +1,13 @@
+import { listUsersWithoutAccessToSpaceResources } from "@app/lib/api/spaces/access";
 import type { Authenticator } from "@app/lib/auth";
-import { SkillResource } from "@app/lib/resources/skill/skill_resource";
+import type { SkillResource } from "@app/lib/resources/skill/skill_resource";
 import { SpaceResource } from "@app/lib/resources/space_resource";
-import { extractUniqueSkillReferenceIds } from "@app/lib/skills/format";
+import type { UserResource } from "@app/lib/resources/user_resource";
 import type { ModelId } from "@app/types/shared/model_id";
 import type { Result } from "@app/types/shared/result";
 import { Err, Ok } from "@app/types/shared/result";
 import uniq from "lodash/uniq";
+import uniqBy from "lodash/uniqBy";
 
 export async function resolveAdditionalRequestedSpaceModelIds(
   auth: Authenticator,
@@ -20,7 +22,7 @@ export async function resolveAdditionalRequestedSpaceModelIds(
   const spaces = await SpaceResource.fetchByIds(auth, requestedSpaceIds);
   const readableSpacesById = new Map(
     spaces
-      .filter((space) => space.canRead(auth))
+      .filter((space) => auth.can("read", space))
       .map((space) => [space.sId, space])
   );
 
@@ -47,29 +49,73 @@ export async function resolveAdditionalRequestedSpaceModelIds(
   return new Ok(additionalRequestedSpaceModelIds);
 }
 
-export async function getReferencedSkillSpaceModelIds(
+/**
+ * Checks that every editor can read every restricted space the skill requires, and describes the
+ * ones that cannot.
+ *
+ * A skill is only usable by someone who can read all of its requested spaces, so an editor without
+ * that access cannot open the skill they are supposed to maintain. Both sides can drift into that
+ * state — adding a restricted space to the skill, or adding an editor — so both write paths call
+ * this. Non-restricted spaces are readable workspace-wide and never constrain anyone.
+ *
+ * Returns `null` when every editor is fine, or a human-readable explanation naming who is missing
+ * what. Callers turn that into their own error shape.
+ */
+export async function findSkillEditorsWithoutSpaceAccess(
   auth: Authenticator,
-  instructions: string,
-  excludedSkillId?: string
-): Promise<ModelId[]> {
-  const referencedSkillIds = extractUniqueSkillReferenceIds(
-    instructions
-  ).filter((skillId) => skillId !== excludedSkillId);
-
-  if (referencedSkillIds.length === 0) {
-    return [];
+  {
+    editors,
+    requestedSpaces,
+  }: { editors: UserResource[]; requestedSpaces: SpaceResource[] }
+): Promise<string | null> {
+  if (editors.length === 0 || requestedSpaces.length === 0) {
+    return null;
   }
 
-  // fetchByIds applies skill visibility. Unreadable references stay unavailable
-  // during tag normalization instead of silently expanding the parent skill.
-  const referencedSkills = await SkillResource.fetchByIds(
+  const openIds = await SpaceResource.listOpenSpaceModelIds(
     auth,
-    referencedSkillIds
+    requestedSpaces
+  );
+  const restrictedSpaces = requestedSpaces.filter(
+    (space) =>
+      (space.isRegular() || space.isProject()) && !openIds.has(space.id)
   );
 
-  return uniq(
-    referencedSkills
-      .filter((skill) => skill.status === "active")
-      .flatMap((skill) => skill.requestedSpaceIds)
+  const editorsWithoutAccess = await listUsersWithoutAccessToSpaceResources(
+    auth,
+    { spaces: restrictedSpaces, users: editors }
   );
+
+  if (editorsWithoutAccess.length === 0) {
+    return null;
+  }
+
+  const details = editorsWithoutAccess
+    .map(
+      ({ user, spaces: missingSpaces }) =>
+        `${user.fullName()} (${missingSpaces.map((space) => space.name).join(", ")})`
+    )
+    .join("; ");
+
+  return (
+    `Some editors do not have access to the spaces this skill requires: ${details}. ` +
+    `Add them to those spaces, remove the spaces from the skill, or remove them from the editors.`
+  );
+}
+
+export async function findSkillEditorsWithoutAccessToSpaceIds(
+  auth: Authenticator,
+  skill: SkillResource,
+  requestedSpaceIds: ModelId[]
+): Promise<string | null> {
+  const editors = (await skill.listEditors(auth)) ?? [];
+  const requestedSpaces = await SpaceResource.fetchByModelIds(
+    auth,
+    requestedSpaceIds
+  );
+
+  return findSkillEditorsWithoutSpaceAccess(auth, {
+    editors: uniqBy([...editors, auth.getNonNullableUser()], "id"),
+    requestedSpaces,
+  });
 }

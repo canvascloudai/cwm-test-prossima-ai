@@ -1,8 +1,9 @@
 import { ManageUsersPanel } from "@app/components/assistant/conversation/space/ManageUsersPanel";
 import { BecomeEditorButton } from "@app/components/shared/BecomeEditorButton";
 import { useSkillBuilderContext } from "@app/components/skill_builder/SkillBuilderContext";
-import type { SkillBuilderFormData } from "@app/components/skill_builder/SkillBuilderFormContext";
-import { useFeatureFlags } from "@app/lib/auth/AuthContext";
+import type { SkillBuilderFormData } from "@app/components/skill_builder/skillBuilderFormSchema";
+import { plural } from "@lingui/core/macro";
+import { useLingui } from "@lingui/react/macro";
 import { Button, Users01 } from "@uday-tt/sparkle";
 import { useState } from "react";
 import { useController } from "react-hook-form";
@@ -18,8 +19,8 @@ export function SkillEditorsSheetWithButton({
   isAddingSelfAsEditor,
   onAddSelfAsEditor,
 }: SkillEditorsSheetWithButtonProps) {
+  const { t } = useLingui();
   const { owner } = useSkillBuilderContext();
-  const { hasFeature } = useFeatureFlags();
   const [isOpen, setIsOpen] = useState(false);
 
   const {
@@ -38,8 +39,11 @@ export function SkillEditorsSheetWithButton({
     );
   }
 
+  const editorsCount = editors.length;
   const buttonLabel =
-    editors.length <= 1 ? "Add editors" : `${editors.length} editors`;
+    editorsCount <= 1
+      ? t`Add editors`
+      : t`${plural(editorsCount, { one: "# editor", other: "# editors" })}`;
 
   return (
     <>
@@ -59,9 +63,6 @@ export function SkillEditorsSheetWithButton({
         mode="editors-only"
         editors={editors || []}
         onEditorsChange={onChange}
-        // `builder` is deprecated under admin governance; keep restricting
-        // editors to builders only while the feature flag is off.
-        buildersOnly={!hasFeature("admin_governance")}
       />
     </>
   );

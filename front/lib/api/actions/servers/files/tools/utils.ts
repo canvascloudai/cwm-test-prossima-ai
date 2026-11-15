@@ -11,11 +11,6 @@ import {
   PUBLISH_INTERACTIVE_CONTENT_FILE_TOOL_NAME,
 } from "@app/lib/api/actions/servers/interactive_content/metadata";
 import { getGCSPathFromScopedPath } from "@app/lib/api/files/gcs_mount/files";
-import {
-  getConversationFilesBasePath,
-  getPodFilesBasePath,
-  parseScopedFilePath,
-} from "@app/lib/api/files/mount_path";
 import type { Authenticator } from "@app/lib/auth";
 import { getPrivateUploadBucket } from "@app/lib/file_storage";
 import type { StorageFileHandle } from "@app/lib/file_storage/backend";
@@ -27,6 +22,11 @@ import {
   frameSlideshowContentType,
   stripMimeParameters,
 } from "@app/types/files";
+import {
+  getConversationFilesBasePath,
+  getPodFilesBasePath,
+  parseScopedFilePath,
+} from "@app/types/mount_path";
 import type { Result } from "@app/types/shared/result";
 import { Err, Ok } from "@app/types/shared/result";
 import { normalizeError } from "@app/types/shared/utils/error_utils";
@@ -79,7 +79,7 @@ export async function resolveFile(
       );
     }
     const space = await SpaceResource.fetchById(auth, conversation.spaceId);
-    if (!space || !space.canRead(auth)) {
+    if (!space || !auth.can("read", space)) {
       return new Err(
         new MCPError("You do not have read permissions for this pod.", {
           tracked: false,

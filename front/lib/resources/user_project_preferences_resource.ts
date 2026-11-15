@@ -4,18 +4,17 @@ import type { ReadonlyAttributesType } from "@app/lib/resources/storage/types";
 import type { ResourceFindOptions } from "@app/lib/resources/types";
 import type { NotificationCondition } from "@app/types/notification_preferences";
 import type { ModelId } from "@app/types/shared/model_id";
-import { Err, Ok, type Result } from "@app/types/shared/result";
+import type { Result } from "@app/types/shared/result";
+import { Err, Ok } from "@app/types/shared/result";
 import { normalizeError } from "@app/types/shared/utils/error_utils";
 import { Op } from "sequelize";
 import { SpaceResource } from "./space_resource";
 import { UserProjectPreferencesModel } from "./storage/models/user_project_preferences";
 import { makeSId } from "./string_ids";
 
-// eslint-disable-next-line @typescript-eslint/no-unsafe-declaration-merging
 export interface UserProjectPreferencesResource
   extends ReadonlyAttributesType<UserProjectPreferencesModel> {}
 
-// eslint-disable-next-line @typescript-eslint/no-unsafe-declaration-merging
 export class UserProjectPreferencesResource extends BaseResource<UserProjectPreferencesModel> {
   static model: typeof UserProjectPreferencesModel =
     UserProjectPreferencesModel;

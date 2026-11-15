@@ -1,78 +1,53 @@
 import type { DataSourceListItem } from "@app/components/agent_builder/capabilities/knowledge/DataSourceList";
-import { DataSourceList } from "@app/components/agent_builder/capabilities/knowledge/DataSourceList";
+import {
+  DataSourceList,
+  toDataSourceListItem,
+} from "@app/components/agent_builder/capabilities/knowledge/DataSourceList";
 import { ConfirmContext } from "@app/components/Confirm";
+import {
+  buildSpaceItems,
+  KNOWLEDGE_BROWSER_GROUP_LABELS,
+} from "@app/components/data_source_view/browser/knowledgeBrowserItems";
 import { useDataSourceBuilderContext } from "@app/components/data_source_view/context/DataSourceBuilderContext";
-import { getSpaceIcon } from "@app/lib/spaces";
-import type { SpaceType } from "@app/types/space";
-import { SPACE_KINDS } from "@app/types/space";
+import type { EnrichedSpaceType } from "@app/types/space";
+import { useLingui } from "@lingui/react/macro";
 import { useCallback, useContext, useMemo } from "react";
 
-export interface DataSourceSpaceSelectorProps {
-  spaces: SpaceType[];
+interface DataSourceSpaceSelectorProps {
+  spaces: EnrichedSpaceType[];
 }
 
 export function DataSourceSpaceSelector({
   spaces,
 }: DataSourceSpaceSelectorProps) {
+  const { t } = useLingui();
   const { removeNode, setSpaceEntry } = useDataSourceBuilderContext();
 
   const confirm = useContext(ConfirmContext);
 
   const { spaceItems, projectItems } = useMemo(() => {
-    const sortedSpaces = spaces.toSorted((a, b) => {
-      // First, sort by kind according to the specified order
-      const aKindIndex = SPACE_KINDS.indexOf(a.kind);
-      const bKindIndex = SPACE_KINDS.indexOf(b.kind);
-
-      // If kinds are different, sort by kind order
-      if (aKindIndex !== bKindIndex) {
-        return aKindIndex - bKindIndex;
-      }
-
-      // If kinds are the same, sort by isRestricted (non-restricted first)
-      if (a.isRestricted !== b.isRestricted) {
-        return a.isRestricted ? 1 : -1;
-      }
-
-      // If kinds and isRestricted are the same, sort by name alphabetically
-      return a.name.localeCompare(b.name);
-    });
-
-    const spaceItems = sortedSpaces
-      .filter((space) => space.kind !== "project")
-      .map((space) => ({
-        id: space.sId,
-        title: space.name,
-        icon: getSpaceIcon(space),
-        onClick: () => setSpaceEntry(space),
-        entry: {
-          type: "space" as const,
-          space: space,
-        },
-      }));
-    const projectItems = sortedSpaces
-      .filter((space) => space.kind === "project")
-      .map((space) => ({
-        id: space.sId,
-        title: space.name,
-        icon: getSpaceIcon(space),
-        onClick: () => setSpaceEntry(space),
-        entry: {
-          type: "space" as const,
-          space: space,
-        },
-      }));
-    return { spaceItems, projectItems };
+    const items = buildSpaceItems(spaces);
+    const toListItem = (item: (typeof items)[number]) =>
+      toDataSourceListItem(item, () => setSpaceEntry(item.space));
+    return {
+      spaceItems: items
+        .filter((item) => item.group === "spaces")
+        .map(toListItem),
+      projectItems: items
+        .filter((item) => item.group === "pods")
+        .map(toListItem),
+    };
   }, [spaces, setSpaceEntry]);
 
   const handleSpaceSelectionChange = useCallback(
     async (item: DataSourceListItem, selectionState: boolean | "partial") => {
       // Spaces only show checkboxes for partial selections to unselect all
       if (selectionState === "partial") {
+        const itemTitle = item.title;
         const confirmed = await confirm({
-          title: "Are you sure?",
-          message: `Do you want to unselect all of "${item.title}"?`,
-          validateLabel: "Unselect all",
+          title: t`Are you sure?`,
+          message: t`Do you want to unselect all of "${itemTitle}"?`,
+          validateLabel: t`Unselect all`,
           validateVariant: "warning",
         });
         if (confirmed) {
@@ -80,13 +55,16 @@ export function DataSourceSpaceSelector({
         }
       }
     },
-    [confirm, removeNode]
+    [confirm, removeNode, t]
   );
+
+  const spacesLabel = t(KNOWLEDGE_BROWSER_GROUP_LABELS.spaces);
+  const podsLabel = t(KNOWLEDGE_BROWSER_GROUP_LABELS.pods);
 
   return (
     <div className="flex h-full flex-col">
       <div className="heading-sm bg-muted-background p-2 text-foreground">
-        From spaces:
+        {t`${spacesLabel}:`}
       </div>
       <DataSourceList
         items={spaceItems}
@@ -96,7 +74,7 @@ export function DataSourceSpaceSelector({
       {projectItems.length > 0 && (
         <>
           <div className="heading-sm bg-muted-background p-2 text-foreground">
-            From Pods:
+            {t`${podsLabel}:`}
           </div>
           <DataSourceList
             items={projectItems}

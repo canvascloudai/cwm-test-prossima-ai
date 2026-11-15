@@ -6,14 +6,21 @@ export const AGENT_ACTIONS_SIDE_PANEL_TYPE = "actions";
 export const INTERACTIVE_CONTENT_SIDE_PANEL_TYPE = "interactive_content";
 export const FILE_PREVIEW_SIDE_PANEL_TYPE = "file_preview";
 export const FILES_SIDE_PANEL_TYPE = "files";
+export const CREDITS_SIDE_PANEL_TYPE = "credits";
 export const PLAN_SIDE_PANEL_TYPE = "plan";
-// eslint-disable-next-line @typescript-eslint/no-unused-vars
+export const SKILL_SIDE_PANEL_TYPE = "skill";
+export const TOOL_SIDE_PANEL_TYPE = "tool";
+export const AGENT_SIDE_PANEL_TYPE = "agent";
 const SIDE_PANEL_TYPES = [
   AGENT_ACTIONS_SIDE_PANEL_TYPE,
   INTERACTIVE_CONTENT_SIDE_PANEL_TYPE,
   FILE_PREVIEW_SIDE_PANEL_TYPE,
   FILES_SIDE_PANEL_TYPE,
+  CREDITS_SIDE_PANEL_TYPE,
   PLAN_SIDE_PANEL_TYPE,
+  SKILL_SIDE_PANEL_TYPE,
+  TOOL_SIDE_PANEL_TYPE,
+  AGENT_SIDE_PANEL_TYPE,
 ] as const;
 
 export type ConversationSidePanelType =

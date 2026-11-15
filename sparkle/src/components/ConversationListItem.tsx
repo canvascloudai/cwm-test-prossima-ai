@@ -1,6 +1,9 @@
+import { plural } from "@lingui/core/macro";
+import { Trans, useLingui } from "@lingui/react/macro";
 import { AnimatedText } from "@sparkle/components/AnimatedText";
 import { Avatar } from "@sparkle/components/Avatar";
 import { ListItem } from "@sparkle/components/ListItem";
+import { formatNumber, useFormatLocale } from "@sparkle/lib/i18n/format";
 import { cn } from "@sparkle/lib/utils";
 import React, { type ReactNode } from "react";
 
@@ -8,6 +11,7 @@ export interface ReplySectionProps {
   replyCount: number;
   unreadCount: number;
   mentionCount?: number;
+  /** Participant avatars shown as a stacked Avatar.Stack (up to 3 visible). */
   avatars: Array<{
     name?: string;
     emoji?: string;
@@ -15,9 +19,11 @@ export interface ReplySectionProps {
     isRounded?: boolean;
     backgroundColor?: string;
   }>;
+  /** Name of the author of the last message ("Last by X."). */
   lastMessageBy: string;
 }
 
+/** Summary line of reply, unread, and mention counts with participant avatars, for the replySection slot of ConversationListItem. */
 export function ReplySection({
   replyCount,
   unreadCount,
@@ -25,6 +31,12 @@ export function ReplySection({
   avatars,
   lastMessageBy,
 }: ReplySectionProps) {
+  const { t } = useLingui();
+  const formatLocale = useFormatLocale();
+  // Plural forms are picked with the counts, but `#` would format them in the catalog's locale.
+  const replies = formatNumber(replyCount, undefined, formatLocale);
+  const unreads = formatNumber(unreadCount, undefined, formatLocale);
+  const mentions = formatNumber(mentionCount, undefined, formatLocale);
   return (
     <div className="flex items-center gap-2 pt-2">
       {replyCount > 0 && (
@@ -39,46 +51,53 @@ export function ReplySection({
         {mentionCount > 0 ? (
           <>
             <span className="heading-xs text-highlight">
-              {mentionCount} {mentionCount === 1 ? "Mention" : "Mentions"}
+              {t`${plural(mentionCount, { one: `${mentions} mention`, other: `${mentions} mentions` })}`}
             </span>
             {unreadCount !== mentionCount && (
               <span className="heading-xs  text-highlight">
                 {" "}
-                in {unreadCount} {unreadCount === 1 ? "unread" : "unreads"}
+                {t({
+                  message: plural(unreadCount, {
+                    one: `in ${unreads} unread`,
+                    other: `in ${unreads} unreads`,
+                  }),
+                  context:
+                    "follows the mention count, e.g. 2 Mentions in 5 unreads",
+                })}
               </span>
             )}
             {replyCount !== unreadCount && (
               <span className="heading-xs">
                 {" "}
-                ({replyCount} {replyCount === 1 ? "reply" : "replies"})
+                {t`(${plural(replyCount, { one: `${replies} reply`, other: `${replies} replies` })})`}
               </span>
             )}
           </>
         ) : unreadCount === 0 ? (
           <span className="heading-xs">
-            {replyCount} {replyCount === 1 ? "Reply" : "Replies"}
+            {t`${plural(replyCount, { one: `${replies} reply`, other: `${replies} replies` })}`}
           </span>
         ) : unreadCount === replyCount ? (
           <span className="heading-xs text-highlight">
-            {unreadCount} Unread
+            {t`${plural(unreadCount, { one: `${unreads} unread`, other: `${unreads} unread` })}`}
           </span>
         ) : (
           <>
             <span className="heading-xs text-highlight">
-              {unreadCount} Unread
+              {t`${plural(unreadCount, { one: `${unreads} unread`, other: `${unreads} unread` })}`}
             </span>
             {replyCount > 0 && (
               <span className="heading-xs">
                 {" "}
-                ({replyCount} {replyCount === 1 ? "reply" : "replies"}).
+                {t`(${plural(replyCount, { one: `${replies} reply`, other: `${replies} replies` })}).`}
               </span>
             )}
           </>
         )}{" "}
         {replyCount > 0 && (
-          <>
+          <Trans>
             Last by <span className="heading-xs">{lastMessageBy}</span>.
-          </>
+          </Trans>
         )}
       </div>
     </div>
@@ -86,12 +105,16 @@ export function ReplySection({
 }
 
 export interface ConversationListItemProps {
+  /** Marks the row as unread: shows a highlight dot and colors the timestamp. */
+  unread: boolean;
+  /** The conversation to summarise (title, optional description, last update). */
   conversation: {
     id: string;
     title: string;
     description?: string;
     updatedAt: Date;
   };
+  /** Leading avatar for direct conversations — pass either this or creator, not both. */
   avatar?: {
     name?: string;
     emoji?: string;
@@ -99,20 +122,36 @@ export interface ConversationListItemProps {
     isRounded?: boolean;
     backgroundColor?: string;
   };
+  /** Creator portrait and name for group conversations — pass either this or avatar, not both. */
   creator?: {
     fullName: string;
     portrait?: string;
+    isRounded?: boolean;
   };
+  /** Formatted timestamp displayed on the right of the title. */
   time: string;
+  /** Slot for reply/unread/mention counts — use the ReplySection component. */
   replySection?: ReactNode;
+  /** Called when the row is clicked (e.g. to open the thread). */
   onClick?: () => void;
+  /** Briefly flashes a highlight background on the row when it becomes true. */
   showFocus?: boolean;
+  /** "streaming" animates the title and description as if being generated. */
   textAnimation?: "none" | "streaming";
   className?: string;
 }
 
+/**
+ * A list row summarising a conversation: title and description, a timestamp,
+ * and a leading avatar (direct) or creator portrait (group), with an optional
+ * replySection for reply/unread/mention counts. Use it to render an inbox or
+ * activity feed of conversations, grouping rows inside ListGroup so dividers
+ * and spacing stay consistent.
+ * @summary Conversation summary row for inbox lists.
+ */
 export function ConversationListItem({
   conversation,
+  unread,
   avatar,
   creator,
   time,
@@ -163,7 +202,7 @@ export function ConversationListItem({
           name={creator.fullName}
           visual={creator.portrait}
           size="sm"
-          isRounded={true}
+          isRounded={creator.isRounded ?? true}
         />
       ) : avatar ? (
         <Avatar
@@ -194,7 +233,16 @@ export function ConversationListItem({
             )}
           </div>
           <div className="flex shrink-0 items-center gap-2 text-xs text-muted-foreground">
-            <span className="font-normal">{time}</span>
+            {unread && (
+              <div
+                className={cn(
+                  "heading-xs flex flex-shrink-0 items-center justify-center rounded-full h-2 w-2 m-1 bg-highlight-500"
+                )}
+              />
+            )}
+            <span className={cn("font-normal", unread && "text-highlight")}>
+              {time}
+            </span>
           </div>
         </div>
         {conversation.description && (

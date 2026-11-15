@@ -1,7 +1,8 @@
+import type { AttachmentUsageHints } from "@app/lib/api/assistant/conversation/attachments";
 import {
+  attachmentUsageHintsFor,
   conversationAttachmentId,
   getAttachmentFromContentFragment,
-  isContentNodeAttachmentType,
   isFileAttachmentType,
   renderAttachmentXml,
   renderLargePasteXml,
@@ -9,7 +10,6 @@ import {
 import appConfig from "@app/lib/api/config";
 import config from "@app/lib/api/config";
 import { SCOPED_PREFIX_CONVERSATION } from "@app/lib/api/file_system";
-import { getConversationFilesBasePath } from "@app/lib/api/files/mount_path";
 import {
   isPastedContentOverInlineLimit,
   TRUNCATED_SNIPPET_SIZE,
@@ -28,10 +28,8 @@ import { isPastedFile } from "@app/lib/files";
 import type { MessageModel } from "@app/lib/models/agent/conversation";
 import { BaseResource } from "@app/lib/resources/base_resource";
 import { DataSourceViewResource } from "@app/lib/resources/data_source_view_resource";
-import {
-  FileResource,
-  type FileVersion,
-} from "@app/lib/resources/file_resource";
+import type { FileVersion } from "@app/lib/resources/file_resource";
+import { FileResource } from "@app/lib/resources/file_resource";
 import type { SpaceResource } from "@app/lib/resources/space_resource";
 import { frontSequelize } from "@app/lib/resources/storage";
 import { ContentFragmentModel } from "@app/lib/resources/storage/models/content_fragment";
@@ -40,7 +38,10 @@ import { getResourceNameAndIdFromSId } from "@app/lib/resources/string_ids";
 import { generateRandomModelSId } from "@app/lib/resources/string_ids_server";
 import { concurrentExecutor } from "@app/lib/utils/async_utils";
 import logger from "@app/logger/logger";
-import type { ConversationAttachmentType } from "@app/types/api/assistant/conversation/attachments";
+import type {
+  AttachmentCapabilityContext,
+  ConversationAttachmentType,
+} from "@app/types/api/assistant/conversation/attachments";
 import type { ContentFragmentMessageTypeModel } from "@app/types/assistant/generation";
 import type { ModelConfigurationType } from "@app/types/assistant/models/types";
 import type {
@@ -54,11 +55,11 @@ import type {
 import type { ContentNodeType } from "@app/types/core/content_node";
 import { CoreAPI } from "@app/types/core/core_api";
 import { isLLMVisionSupportedImageContentType } from "@app/types/files";
+import { getConversationFilesBasePath } from "@app/types/mount_path";
 import type { ModelId } from "@app/types/shared/model_id";
 import type { Result } from "@app/types/shared/result";
 import { Err, Ok } from "@app/types/shared/result";
 import { assertNever } from "@app/types/shared/utils/assert_never";
-import { normalizeError } from "@app/types/shared/utils/error_utils";
 import { removeNulls } from "@app/types/shared/utils/general";
 import assert from "assert";
 import type {
@@ -70,7 +71,7 @@ import type {
 import { Op } from "sequelize";
 
 /** How to build the message envelope and resolve the file when rendering a DB fragment to {@link ContentFragmentType}. */
-export type RenderContentFragmentToTypeSource =
+type RenderContentFragmentToTypeSource =
   | {
       kind: "conversation_message";
       conversationId: string;
@@ -110,10 +111,8 @@ function getConversationFilePath({
 
 // Attributes are marked as read-only to reflect the stateless nature of our Resource.
 // This design will be moved up to BaseResource once we transition away from Sequelize.
-// eslint-disable-next-line @typescript-eslint/no-unsafe-declaration-merging
 export interface ContentFragmentResource
   extends ReadonlyAttributesType<ContentFragmentModel> {}
-// eslint-disable-next-line @typescript-eslint/no-unsafe-declaration-merging
 export class ContentFragmentResource extends BaseResource<ContentFragmentModel> {
   static model: ModelStatic<ContentFragmentModel> = ContentFragmentModel;
 
@@ -681,54 +680,11 @@ export class ContentFragmentResource extends BaseResource<ContentFragmentModel> 
   }
 
   /**
-   * Temporary workaround until we can call this method from the MessageResource.
-   * @deprecated use the destroy method.
+   * Content fragment GCS + DB cleanup lives in destroyConversation (one
+   * conversation-level GCS prefix delete, then batched DB deletes).
    */
   delete(): Promise<Result<undefined, Error>> {
     throw new Error("Method not implemented.");
-  }
-
-  async destroy(
-    {
-      conversationId,
-      messageId,
-      workspaceId,
-    }: { conversationId: string; messageId: string; workspaceId: string },
-    transaction?: Transaction
-  ): Promise<Result<undefined, Error>> {
-    try {
-      const { filePath: textFilePath } = fileAttachmentLocation({
-        conversationId,
-        workspaceId,
-        messageId,
-        contentFormat: "text",
-      });
-
-      const { filePath: rawFilePath } = fileAttachmentLocation({
-        conversationId,
-        workspaceId,
-        messageId,
-        contentFormat: "raw",
-      });
-
-      const privateUploadGcs = getPrivateUploadBucket();
-
-      // First, we delete the doc from the file storage.
-      await privateUploadGcs.delete(textFilePath, { ignoreNotFound: true });
-      await privateUploadGcs.delete(rawFilePath, { ignoreNotFound: true });
-
-      // Then, we delete the record from the DB.
-      await this.model.destroy({
-        where: {
-          id: this.id,
-        },
-        transaction,
-      });
-
-      return new Ok(undefined);
-    } catch (err) {
-      return new Err(normalizeError(err));
-    }
   }
 
   async setSourceUrl(sourceUrl: string | null) {
@@ -767,7 +723,6 @@ export class ContentFragmentResource extends BaseResource<ContentFragmentModel> 
             visibility: source.message.visibility,
             version: source.message.version,
             rank: source.message.rank,
-            branchId: source.message.getBranchId(),
             sourceUrl: fr.sourceUrl,
             title: fr.title,
             contentType: fr.contentType,
@@ -789,7 +744,6 @@ export class ContentFragmentResource extends BaseResource<ContentFragmentModel> 
             visibility: "visible",
             version: 0,
             rank: 0,
-            branchId: null,
             sourceUrl: fr.sourceUrl,
             title: fr.title,
             contentType: fr.contentType,
@@ -811,7 +765,7 @@ export class ContentFragmentResource extends BaseResource<ContentFragmentModel> 
           contentFragmentType: "file",
           expiredReason: fr.expiredReason,
           path: null,
-          skipDataSourceIndexing: false,
+          processedPath: null,
           skipFileProcessing: false,
           fileId: null,
           snippet: null,
@@ -870,7 +824,7 @@ export class ContentFragmentResource extends BaseResource<ContentFragmentModel> 
       let isInProjectContext = false;
       let hidden = true;
       let path: string | null = null;
-      let skipDataSourceIndexing = false;
+      let processedPath: string | null = null;
       let skipFileProcessing = false;
 
       if (fileResource) {
@@ -882,14 +836,17 @@ export class ContentFragmentResource extends BaseResource<ContentFragmentModel> 
         sourceIcon = fileResource.useCaseMetadata?.sourceIcon ?? null;
         isInProjectContext = !!fileResource.useCaseMetadata?.spaceId;
         hidden = !!fileResource.useCaseMetadata?.hideFromUser;
-        skipDataSourceIndexing =
-          fileResource.useCaseMetadata?.skipDataSourceIndexing === true;
         skipFileProcessing =
           fileResource.useCaseMetadata?.skipFileProcessing === true;
         path = getConversationFilePath({
           workspaceId: workspace.sId,
           conversationId: fileResource.useCaseMetadata?.conversationId,
           mountFilePath: fileResource.mountFilePath,
+        });
+        processedPath = getConversationFilePath({
+          workspaceId: workspace.sId,
+          conversationId: fileResource.useCaseMetadata?.conversationId,
+          mountFilePath: fileResource.getTextProcessedMountFilePath(),
         });
       }
 
@@ -906,7 +863,7 @@ export class ContentFragmentResource extends BaseResource<ContentFragmentModel> 
         contentFragmentType: "file",
         expiredReason: null,
         path,
-        skipDataSourceIndexing,
+        processedPath,
         skipFileProcessing,
         fileId: fileStringId,
         snippet,
@@ -1048,6 +1005,10 @@ async function getSignedUrlForVersion(
   });
 }
 
+/**
+ * Retrieves an attachment's content for the `cat` tool. The rendered XML therefore never carries a
+ * usage line: the content is already here, and the caller slices offset/limit over this text.
+ */
 export async function getContentFragmentFromAttachmentFile(
   auth: Authenticator,
   {
@@ -1088,7 +1049,7 @@ export async function getContentFragmentFromAttachmentFile(
         content: [
           {
             type: "text",
-            text: renderAttachmentXml({ attachment }),
+            text: renderAttachmentXml({ attachment, usage: null }),
           },
         ],
       });
@@ -1159,6 +1120,7 @@ export async function getContentFragmentFromAttachmentFile(
           text: renderAttachmentXml({
             attachment,
             content: document.document.text ?? null,
+            usage: null,
           }),
         },
       ],
@@ -1205,6 +1167,7 @@ export async function getContentFragmentFromAttachmentFile(
           text: renderAttachmentXml({
             attachment,
             content,
+            usage: null,
           }),
         },
       ],
@@ -1221,20 +1184,29 @@ function renderFileOrAttachmentXml(
   {
     content,
     isNewFileExplorer,
+    usage,
   }: {
     content?: string | null;
     isNewFileExplorer: boolean;
+    usage: AttachmentUsageHints;
   }
 ): string {
   if (isNewFileExplorer) {
     const path = "path" in attachment ? attachment.path : null;
     const pathAttr = path ? ` path="${path}"` : "";
+    // Binary originals with a text processed version (audio transcripts) are mounted next to the
+    // original. Point the model at the sibling: no tool of ours can read the original.
+    const processedPath =
+      "processedPath" in attachment ? attachment.processedPath : null;
+    const processedPathAttr = processedPath
+      ? ` processedPath="${processedPath}"`
+      : "";
     return content
-      ? `<file name="${attachment.title}"${pathAttr}>${content}\n</file>`
-      : `<file name="${attachment.title}"${pathAttr}/>`;
+      ? `<file name="${attachment.title}"${pathAttr}${processedPathAttr}>${content}\n</file>`
+      : `<file name="${attachment.title}"${pathAttr}${processedPathAttr}/>`;
   }
 
-  return renderAttachmentXml({ attachment, content: content ?? null });
+  return renderAttachmentXml({ attachment, content: content ?? null, usage });
 }
 
 // Render only a tag to specify that a content fragment was injected at a given position except for
@@ -1245,10 +1217,10 @@ export async function renderLightContentFragmentForModel(
   model: ModelConfigurationType,
   {
     excludeImages,
-    useFileSystem,
+    capabilities,
   }: {
     excludeImages: boolean;
-    useFileSystem: boolean;
+    capabilities: AttachmentCapabilityContext;
   }
 ): Promise<ContentFragmentMessageTypeModel | null> {
   const { contentType } = message;
@@ -1266,7 +1238,10 @@ export async function renderLightContentFragmentForModel(
     };
   }
 
-  const rawAttachment = getAttachmentFromContentFragment(message);
+  const rawAttachment = getAttachmentFromContentFragment({
+    cf: message,
+    capabilities,
+  });
   if (!rawAttachment) {
     return null;
   }
@@ -1276,7 +1251,13 @@ export async function renderLightContentFragmentForModel(
   const fileStringId =
     message.contentFragmentType === "file" ? message.fileId : null;
 
-  const isNewFileExplorer = fileStringId ? useFileSystem : false;
+  // Whether this specific attachment lives on the file mount. Content nodes never do, even in a
+  // file system conversation, so they keep the attachment XML rendering.
+  const isNewFileExplorer = fileStringId
+    ? capabilities.isNewFileExplorer
+    : false;
+  // Tool availability is conversation-wide, so it follows the context and not the attachment.
+  const usage = attachmentUsageHintsFor(capabilities);
 
   // Pasted content is always inlined regardless of feature flags.
   if (fileStringId && isPastedFile(contentType)) {
@@ -1319,6 +1300,7 @@ export async function renderLightContentFragmentForModel(
             type: "text",
             text: renderFileOrAttachmentXml(attachment, {
               isNewFileExplorer,
+              usage,
               content:
                 "[Image content interpreted by a vision-enabled model. " +
                 "Description not available in this context.",
@@ -1347,21 +1329,20 @@ export async function renderLightContentFragmentForModel(
         },
         {
           type: "text" as const,
-          text: renderFileOrAttachmentXml(attachment, { isNewFileExplorer }),
+          text: renderFileOrAttachmentXml(attachment, {
+            isNewFileExplorer,
+            usage,
+          }),
         },
       ],
     };
   }
 
-  // When the conversation uses the new file system, regular file attachments are accessible via
-  // the `files` server (path-based). Emit a slim <file> tag so the model knows the file exists
-  // and how to reach it. Queryable tables and content nodes are excluded: they rely on legacy
-  // attachment XML for query_tables_v2 and include_file wiring.
-  if (
-    isNewFileExplorer &&
-    !attachment.isQueryable &&
-    !isContentNodeAttachmentType(attachment)
-  ) {
+  // When the conversation uses the new file system, every regular file attachment is reached by
+  // path through the `files` server, tabular ones included (the Computer analyzes those). Emit a
+  // slim <file> tag so the model knows the file exists and how to reach it. `isNewFileExplorer` is
+  // already false for content nodes, which have no path and keep the attachment XML below.
+  if (isNewFileExplorer) {
     return {
       role: "content_fragment",
       name: `attach_${contentType}`,
@@ -1370,6 +1351,7 @@ export async function renderLightContentFragmentForModel(
           type: "text",
           text: renderFileOrAttachmentXml(attachment, {
             isNewFileExplorer,
+            usage,
             content: attachment.snippet,
           }),
         },
@@ -1387,6 +1369,7 @@ export async function renderLightContentFragmentForModel(
           // Use fileId as contentFragmentId to provide a consistent identifier for the model
           // to reference content fragments across different actions like include_file.
           attachment,
+          usage,
         }),
       },
     ],

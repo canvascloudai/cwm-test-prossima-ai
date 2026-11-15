@@ -7,20 +7,21 @@ import { useCurrentPage } from "@app/poke/swr/currentPage";
 import type { PokeFavorite, PokeFavoriteType } from "@app/poke/swr/favorites";
 import { POKE_FAVORITE_TYPES, usePokeFavorites } from "@app/poke/swr/favorites";
 import {
+  Button,
   Chip,
   Collapsible,
   CollapsibleContent,
   CollapsibleTrigger,
   Icon,
-  IconButton,
   LinkWrapper,
   Star01,
+  StarFilled,
   XClose,
 } from "@uday-tt/sparkle";
 import type { ComponentProps } from "react";
 import { useCallback, useEffect, useState } from "react";
 
-export function getFavoriteChipColor(
+function getFavoriteChipColor(
   type: PokeFavoriteType
 ): ComponentProps<typeof Chip>["color"] {
   switch (type) {
@@ -92,11 +93,11 @@ export function PokeFavoriteButton() {
   }
 
   return (
-    <IconButton
-      icon={isCurrentlyFavorite ? Star01 : Star01}
+    <Button
+      icon={isCurrentlyFavorite ? StarFilled : Star01}
       onClick={handleToggle}
       disabled={currentForPath === null}
-      variant="outline"
+      variant="ghost-secondary"
       size="sm"
       tooltip={
         currentForPath === null
@@ -137,11 +138,11 @@ function PokeNavItemRow({ item, onRemove }: PokeNavItemRowProps) {
       )}
       {onRemove && (
         <div className="shrink-0 opacity-0 transition-opacity group-hover:opacity-100">
-          <IconButton
+          <Button
             icon={XClose}
             onClick={() => onRemove(item.url)}
             size="xs"
-            variant="outline"
+            variant="ghost-secondary"
             tooltip="Remove from favorites"
           />
         </div>
@@ -261,10 +262,12 @@ function PokeNavCommandItem({
 }
 
 interface PokeFavoritesCommandGroupsProps {
+  indexOffset: number;
   onNavigate: () => void;
 }
 
 export function PokeFavoritesCommandGroups({
+  indexOffset,
   onNavigate,
 }: PokeFavoritesCommandGroupsProps) {
   const { favorites } = usePokeFavorites();
@@ -279,7 +282,7 @@ export function PokeFavoritesCommandGroups({
         <PokeNavCommandItem
           key={item.url}
           item={item}
-          index={index}
+          index={indexOffset + index}
           onNavigate={onNavigate}
         />
       ))}

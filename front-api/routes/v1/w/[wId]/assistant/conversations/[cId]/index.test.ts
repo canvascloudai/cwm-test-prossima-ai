@@ -2,6 +2,7 @@ import type { ToolGeneratedFilePathType } from "@app/lib/actions/mcp_internal_ac
 import { Authenticator } from "@app/lib/auth";
 import { MessageModel } from "@app/lib/models/agent/conversation";
 import { WorkspaceResource } from "@app/lib/resources/workspace_resource";
+import { AgentConfigurationFactory } from "@app/tests/utils/AgentConfigurationFactory";
 import { AgentMCPActionFactory } from "@app/tests/utils/AgentMCPActionFactory";
 import { ConversationFactory } from "@app/tests/utils/ConversationFactory";
 import { createPublicApiMockRequest } from "@app/tests/utils/generic_public_api_tests";
@@ -11,15 +12,7 @@ import { UserFactory } from "@app/tests/utils/UserFactory";
 import { GLOBAL_AGENTS_SID } from "@app/types/assistant/assistant";
 import { honoApp } from "@front-api/app";
 import { INTERNAL_MIME_TYPES } from "@uday-tt/client";
-import { assert, describe, expect, it, vi } from "vitest";
-
-// devModeConstants reads localStorage at module load. jsdom does not always
-// have localStorage initialized when mock factories evaluate, which crashes
-// tests whose mocked libs transitively import AuthContext. Stub it here.
-vi.mock("@app/components/dev/devModeConstants", () => ({
-  DEV_MODE_STORAGE_KEY: "uday_dev_mode",
-  DEV_MODE_ACTIVE: false,
-}));
+import { assert, describe, expect, it } from "vitest";
 
 async function setupGetRequest() {
   const { workspace, key } = await createPublicApiMockRequest({
@@ -27,7 +20,7 @@ async function setupGetRequest() {
   });
 
   const user = await UserFactory.basic();
-  await MembershipFactory.associate(workspace, user, { role: "builder" });
+  await MembershipFactory.associate(workspace, user, { role: "user" });
   const userAuth = await Authenticator.fromUserIdAndWorkspaceId(
     user.sId,
     workspace.sId
@@ -139,13 +132,55 @@ describe("GET /api/v1/w/[wId]/assistant/conversations/[cId]", () => {
     expect(response.status).toBe(200);
   });
 
+  it.each([
+    { scope: "visible", instructions: "Agent instructions" },
+    { scope: "hidden", instructions: null },
+  ] as const)("returns the instructions of a $scope agent only when the caller can read it", async ({
+    scope,
+    instructions,
+  }) => {
+    const { workspace, key } = await createPublicApiMockRequest({
+      method: "GET",
+    });
+
+    const user = await UserFactory.basic();
+    await MembershipFactory.associate(workspace, user, { role: "user" });
+    const userAuth = await Authenticator.fromUserIdAndWorkspaceId(
+      user.sId,
+      workspace.sId
+    );
+    const agent = await AgentConfigurationFactory.createTestAgent(userAuth, {
+      scope,
+      instructions: "Agent instructions",
+    });
+    const conversation = await ConversationFactory.create(userAuth, {
+      agentConfigurationId: agent.sId,
+      messagesCreatedAt: [new Date()],
+    });
+
+    const response = await getConversation(workspace, key, conversation.sId);
+    const data = await response.json();
+
+    expect(response.status, JSON.stringify(data)).toBe(200);
+    const agentMessage = data.conversation.content
+      .flat()
+      .find((message: { type: string }) => message.type === "agent_message");
+    expect(agentMessage.configuration).toMatchObject({
+      sId: agent.sId,
+      canRead: scope === "visible",
+      instructions,
+      actions: [],
+      instructionsHtml: null,
+    });
+  });
+
   it("returns path-backed generated files on agent message actions", async () => {
     const { workspace, key } = await createPublicApiMockRequest({
       method: "GET",
     });
 
     const user = await UserFactory.basic();
-    await MembershipFactory.associate(workspace, user, { role: "builder" });
+    await MembershipFactory.associate(workspace, user, { role: "user" });
     const userAuth = await Authenticator.fromUserIdAndWorkspaceId(
       user.sId,
       workspace.sId
@@ -236,5 +271,15 @@ describe("PATCH /api/v1/w/[wId]/assistant/conversations/[cId]", () => {
 
     expect(getResponse.status, JSON.stringify(getData)).toBe(200);
     expect(getData.conversation.title).toBe("Updated Conversation Title");
+  });
+
+  it("rejects a conversation title longer than 512 characters", async () => {
+    const { workspace, key, conversation } = await setupGetRequest();
+
+    const response = await patchConversation(workspace, key, conversation.sId, {
+      title: "a".repeat(513),
+    });
+
+    expect(response.status).toBe(400);
   });
 });

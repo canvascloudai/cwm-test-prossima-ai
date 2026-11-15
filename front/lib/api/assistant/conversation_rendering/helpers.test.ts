@@ -1,16 +1,30 @@
 import { makeEnableSkillResultOutput } from "@app/lib/api/actions/servers/skill_management/rendering";
-import { renderEquippedSkillsUserMessage } from "@app/lib/api/assistant/skills_rendering";
+import {
+  renderEquippedSkillsUserMessage,
+  renderFavoriteSkillsUserMessage,
+} from "@app/lib/api/assistant/skills_rendering";
 import { getSupportedModelConfig } from "@app/lib/llms/model_configurations";
 import { AgentConfigurationFactory } from "@app/tests/utils/AgentConfigurationFactory";
 import { ConversationFactory } from "@app/tests/utils/ConversationFactory";
-import { mockFullAgentMessage } from "@app/tests/utils/conversation_test_factories";
+import {
+  mockFullAgentMessage,
+  mockUserMessage,
+} from "@app/tests/utils/conversation_test_factories";
 import { createResourceTest } from "@app/tests/utils/generic_resource_tests";
 import { SkillFactory } from "@app/tests/utils/SkillFactory";
+import type { AttachmentCapabilityContext } from "@app/types/api/assistant/conversation/attachments";
 import type { TextContent } from "@app/types/assistant/generation";
+import { isTextContent } from "@app/types/assistant/generation";
 import { INTERNAL_MIME_TYPES } from "@uday-tt/client";
 import assert from "assert";
 import { describe, expect, it } from "vitest";
 import { getSteps, renderUserMessage } from "./helpers";
+
+// These cases render tool results that carry no attachment, so the mode does not matter.
+const LEGACY_CAPABILITIES: AttachmentCapabilityContext = {
+  isNewFileExplorer: false,
+  hasSandboxTools: false,
+};
 
 describe("renderUserMessage", () => {
   async function buildMessage(overrides: Partial<any> = {}) {
@@ -132,6 +146,24 @@ Hello!`);
     );
   });
 
+  it("renders sent at metadata instead of throwing on an unknown timezone", async () => {
+    const { conversation } = await buildMessage();
+    const baseMessage = mockUserMessage("Ping");
+    const userMessage = {
+      ...baseMessage,
+      created: Date.UTC(2025, 0, 15, 12, 34, 56),
+      context: { ...baseMessage.context, timezone: "Not/AZone" },
+    };
+
+    const res = renderUserMessage(conversation, userMessage);
+    const [content] = res.content;
+    assert(isTextContent(content), "Expected a text content block.");
+
+    expect(
+      content.text.split("\n").some((l) => l.startsWith("- Sent at: "))
+    ).toBe(true);
+  });
+
   it("adds trigger source metadata and previous run when origin is 'triggered'", async () => {
     const { conversation, userMessage } = await buildMessage({
       content: "Scheduled report",
@@ -218,12 +250,91 @@ describe("skill rendering helpers", () => {
           text: `<uday_system>
 The following skills are available for use with the skill_management__enable_skill tool:
 
-- **commit**: Create a git commit with a descriptive message.
-- **review-pr**: Review a pull request for code quality and correctness.
+- \`commit\`: Create a git commit with a descriptive message.
+- \`review-pr\`: Review a pull request for code quality and correctness.
+
+Pass \`skillName\` exactly as written between backticks above, character for character: same case, same spacing, same punctuation, same prefixes and suffixes. Copy the name rather than retyping it, and do not adjust it to match how other skills in the list are named. Names are matched exactly, so a modified name will not be found.
 </uday_system>`,
         },
       ],
     });
+  });
+
+  it("renders favorite skills as a separate non-cacheable user message", async () => {
+    const { authenticator } = await createResourceTest({ role: "admin" });
+    const favoriteSkill = await SkillFactory.create(authenticator, {
+      name: "favorite-skill",
+      agentFacingDescription: "Use my favorite skill.",
+    });
+
+    const message = renderFavoriteSkillsUserMessage([favoriteSkill]);
+
+    expect(message).toEqual({
+      role: "user",
+      name: "user",
+      content: [
+        {
+          type: "text",
+          text: `<uday_system>
+The following skills were set as favorites by the user and are also available for use with the skill_management__enable_skill tool:
+
+- \`favorite-skill\`: Use my favorite skill.
+</uday_system>`,
+        },
+      ],
+    });
+  });
+
+  it("folds user-edited tool inputs into the tool result content", async () => {
+    const { authenticator } = await createResourceTest({ role: "admin" });
+    const agentConfig = await AgentConfigurationFactory.createTestAgent(
+      authenticator,
+      {
+        name: "Test Agent",
+        description: "A test agent for editable tool input rendering",
+      }
+    );
+    const model = getSupportedModelConfig(agentConfig.model);
+    assert(model, "Expected a supported model configuration.");
+
+    const message = mockFullAgentMessage({
+      configuration: agentConfig,
+      actions: [
+        {
+          functionCallName: "gmail__send_mail",
+          functionCallId: "toolu_send_mail",
+          internalMCPServerName: "gmail",
+          toolName: "send_mail",
+          params: {
+            to: "recipient@example.com",
+            subject: "Old subject",
+            body: "Old body",
+          },
+          userEditedInputs: {
+            subject: "New subject",
+            body: "New body",
+          },
+          status: "succeeded",
+          output: "Email sent.",
+        },
+      ],
+    });
+
+    const steps = await getSteps(authenticator, {
+      enabledSkillById: new Map(),
+      model,
+      message,
+      workspaceId: "workspace_123",
+      conversationId: "conv_1",
+      onMissingAction: "skip",
+      capabilities: LEGACY_CAPABILITIES,
+    });
+
+    expect(steps).toHaveLength(1);
+    expect(steps[0].actions).toHaveLength(1);
+    expect(steps[0].actions[0].result.content).toBe(
+      `The tool was executed with these user-edited input values:\n- body: "New body"\n- subject: "New subject".\nEmail sent.`
+    );
   });
 
   it("renders enabled skills as user messages", async () => {
@@ -270,6 +381,7 @@ The following skills are available for use with the skill_management__enable_ski
       workspaceId: "workspace_123",
       conversationId: "conv_1",
       onMissingAction: "skip",
+      capabilities: LEGACY_CAPABILITIES,
     });
 
     expect(steps).toHaveLength(1);
@@ -359,6 +471,7 @@ describe("vision image rendering in getSteps", () => {
       conversationId,
       enabledSkillById: new Map(),
       onMissingAction: "skip",
+      capabilities: LEGACY_CAPABILITIES,
     });
 
     expect(steps).toHaveLength(1);
@@ -387,6 +500,7 @@ describe("vision image rendering in getSteps", () => {
       conversationId,
       enabledSkillById: new Map(),
       onMissingAction: "skip",
+      capabilities: LEGACY_CAPABILITIES,
     });
 
     const result = steps[0].actions[0].result;
@@ -418,6 +532,7 @@ describe("vision image rendering in getSteps", () => {
       conversationId,
       enabledSkillById: new Map(),
       onMissingAction: "skip",
+      capabilities: LEGACY_CAPABILITIES,
     });
 
     const result = steps[0].actions[0].result;
@@ -497,6 +612,7 @@ describe("websearch resource array compaction in getSteps", () => {
       conversationId: "conv_1",
       enabledSkillById: new Map(),
       onMissingAction: "skip",
+      capabilities: LEGACY_CAPABILITIES,
     });
 
     const result = steps[0].actions[0].result;

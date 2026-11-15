@@ -60,8 +60,8 @@ app.post(
     const owner = auth.getNonNullableWorkspace();
 
     if (
-      !space.canWrite(auth) ||
-      !(await auth.hasWorkspacePermission("admin", "uday_app"))
+      !auth.can("write", space) ||
+      !auth.hasWorkspacePermission("admin", "uday_app")
     ) {
       return apiError(ctx, {
         status_code: 403,
@@ -78,7 +78,7 @@ app.post(
       return apiError(ctx, {
         status_code: 400,
         api_error: {
-          type: "invalid_request_error",
+          type: "app_name_invalid",
           message:
             "The app name is invalid, expects a string with a length of 1-64 characters, containing only alphanumeric characters, underscores, and dashes.",
         },

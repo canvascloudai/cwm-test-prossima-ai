@@ -1,9 +1,11 @@
+import { compareStrings } from "@app/lib/i18n/format";
 import {
   getSpaceIcon,
   getSpaceName,
   groupSpacesForDisplay,
 } from "@app/lib/spaces";
-import type { SpaceType } from "@app/types/space";
+import type { EnrichedSpaceType, SpaceType } from "@app/types/space";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   cn,
   Dialog,
@@ -23,7 +25,7 @@ import React, { useState } from "react";
 interface SpaceSelectorProps {
   allowedSpaces?: SpaceType[];
   defaultSpace: string | undefined;
-  spaces: SpaceType[];
+  spaces: EnrichedSpaceType[];
   renderChildren: (space?: SpaceType) => React.ReactNode;
 }
 export function SpaceSelector({
@@ -32,6 +34,7 @@ export function SpaceSelector({
   renderChildren,
   spaces,
 }: SpaceSelectorProps) {
+  const { t } = useLingui();
   const [selectedSpace, setSelectedSpace] = useState<string | undefined>(
     defaultSpace
   );
@@ -52,7 +55,7 @@ export function SpaceSelector({
     .filter((i) => i.section !== "system")
     .map((i) =>
       i.spaces.sort((a, b) => {
-        return a.name.localeCompare(b.name);
+        return compareStrings(a.name, b.name);
       })
     )
     .flat();
@@ -136,15 +139,19 @@ export function SpaceSelector({
       >
         <DialogContent size="md" isAlertDialog>
           <DialogHeader hideButton>
-            <DialogTitle>Changing source selection</DialogTitle>
+            <DialogTitle>
+              <Trans>Changing source selection</Trans>
+            </DialogTitle>
           </DialogHeader>
           <DialogContainer>
-            An agent can access one source of data only. The other tools are
-            using a different source.
+            <Trans>
+              An agent can access one source of data only. The other tools are
+              using a different source.
+            </Trans>
           </DialogContainer>
           <DialogFooter
             rightButtonProps={{
-              label: "Ok",
+              label: t`Ok`,
               variant: "outline",
               onClick: () => setAlertIsDialogOpen(false),
             }}

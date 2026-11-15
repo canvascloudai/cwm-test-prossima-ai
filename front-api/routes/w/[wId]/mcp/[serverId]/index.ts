@@ -50,16 +50,19 @@ app.get(
     const { serverType, id } = getServerTypeAndIdFromSId(serverId);
     switch (serverType) {
       case "internal": {
+        // Admin management surface: surface an installed-but-restricted server
+        // so it can be inspected and removed even with its flag off.
         const server = await InternalMCPServerInMemoryResource.fetchById(
           auth,
-          serverId
+          serverId,
+          { includeCredentials: true, includeRestricted: true }
         );
 
         if (!server) {
           return apiError(ctx, {
             status_code: 404,
             api_error: {
-              type: "data_source_not_found",
+              type: "mcp_server_not_found",
               message: "Internal MCP Server not found",
             },
           });
@@ -82,7 +85,7 @@ app.get(
           return apiError(ctx, {
             status_code: 404,
             api_error: {
-              type: "data_source_not_found",
+              type: "mcp_server_not_found",
               message: "Remote MCP Server not found",
             },
           });
@@ -136,7 +139,8 @@ app.patch(
 
     const internalServer = await InternalMCPServerInMemoryResource.fetchById(
       auth,
-      serverId
+      serverId,
+      { includeCredentials: true, includeRestricted: true }
     );
     if (!internalServer) {
       return apiError(ctx, {
@@ -164,13 +168,15 @@ app.delete(
     const server =
       serverType === "remote"
         ? await RemoteMCPServerResource.fetchById(auth, serverId)
-        : await InternalMCPServerInMemoryResource.fetchById(auth, serverId);
+        : await InternalMCPServerInMemoryResource.fetchById(auth, serverId, {
+            includeRestricted: true,
+          });
 
     if (!server) {
       return apiError(ctx, {
         status_code: 404,
         api_error: {
-          type: "data_source_not_found",
+          type: "mcp_server_not_found",
           message: "Remote MCP Server not found",
         },
       });
@@ -206,13 +212,7 @@ async function enrichServer(
 ): Promise<MCPServerTypeWithViews> {
   const [views, workspaceConnection] = await Promise.all([
     MCPServerViewResource.listByMCPServer(auth, json.sId, {
-      includeHeavyAttributes: [
-        "authorization",
-        "cachedTools",
-        "customHeaders",
-        "lastError",
-        "sharedSecret",
-      ],
+      mode: "configuration",
     }),
     MCPServerConnectionResource.findByMCPServer(auth, {
       mcpServerId: json.sId,
@@ -290,7 +290,7 @@ async function handleInternalPatch(
     return apiError(ctx, {
       status_code: 400,
       api_error: {
-        type: "invalid_request_error",
+        type: "mcp_server_icon_not_editable",
         message: "Internal MCP server does not support editing icon.",
       },
     });
@@ -300,7 +300,7 @@ async function handleInternalPatch(
     return apiError(ctx, {
       status_code: 400,
       api_error: {
-        type: "invalid_request_error",
+        type: "mcp_server_bearer_token_not_supported",
         message:
           "This internal MCP server does not support bearer token credentials.",
       },

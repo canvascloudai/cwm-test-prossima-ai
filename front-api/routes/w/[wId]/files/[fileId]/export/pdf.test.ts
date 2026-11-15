@@ -1,7 +1,11 @@
+import { renderLightWorkspaceType } from "@app/lib/workspace";
 import { ConversationFactory } from "@app/tests/utils/ConversationFactory";
 import { FileFactory } from "@app/tests/utils/FileFactory";
 import { createPrivateApiMockRequest } from "@app/tests/utils/generic_private_api_tests";
-import { frameContentType } from "@app/types/files";
+import { fileStorageMock } from "@app/tests/utils/mocks/file_storage";
+import { SpaceFactory } from "@app/tests/utils/SpaceFactory";
+import { getFramePublicationUiBundlePath } from "@app/types/api/frame_storage";
+import { frameContentType, frameV2ContentType } from "@app/types/files";
 import { honoApp } from "@front-api/app";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -85,7 +89,7 @@ describe("POST /api/w/:wId/files/:fileId/export/pdf", () => {
     expect(response.status).toBe(400);
     expect(await response.json()).toEqual({
       error: {
-        type: "invalid_request_error",
+        type: "file_not_frame",
         message: "Only Frame files can be exported as PDF.",
       },
     });
@@ -117,6 +121,31 @@ describe("POST /api/w/:wId/files/:fileId/export/pdf", () => {
         message: "File not found.",
       },
     });
+  });
+
+  it("requires Pod access to export a Pod Frame", async () => {
+    const { auth, user, workspace } = await createPrivateApiMockRequest({
+      method: "POST",
+      role: "user",
+    });
+    const space = await SpaceFactory.project(workspace, user.id);
+    const file = await FileFactory.create(auth, user, {
+      contentType: frameContentType,
+      fileName: "private-frame.frame",
+      fileSize: 1024,
+      status: "ready",
+      useCase: "project_context",
+      useCaseMetadata: { spaceId: space.sId },
+    });
+
+    const memberResponse = await postPdf(workspace, file.sId);
+    expect(memberResponse.status).toBe(200);
+
+    const outsider = await createPrivateApiMockRequest({ workspace });
+    expect(outsider.auth.can("read", space)).toBe(false);
+
+    const outsiderResponse = await postPdf(workspace, file.sId);
+    expect(outsiderResponse.status).toBe(404);
   });
 
   it("should return 400 for invalid orientation value", async () => {
@@ -178,6 +207,47 @@ describe("POST /api/w/:wId/files/:fileId/export/pdf", () => {
     expect(response.headers.get("content-disposition")).toContain(
       'attachment; filename="test.pdf"'
     );
+  });
+
+  it("exports a Frames v2 publication", async () => {
+    const { auth, user, workspace } = await createPrivateApiMockRequest({
+      method: "POST",
+      role: "user",
+    });
+    const conversation = await ConversationFactory.create(auth, {
+      agentConfigurationId: "test-agent",
+      messagesCreatedAt: [new Date()],
+    });
+    const publicationId = "active-publication";
+    const uiBundleCode = "export default function App() {}";
+    const file = await FileFactory.create(auth, user, {
+      contentType: frameV2ContentType,
+      fileName: "manifest.json",
+      fileSize: 1024,
+      status: "ready",
+      useCase: "conversation",
+      useCaseMetadata: {
+        activePublicationId: publicationId,
+        conversationId: conversation.sId,
+      },
+    });
+    fileStorageMock.setObject(
+      getFramePublicationUiBundlePath({
+        workspaceId: workspace.sId,
+        frameId: file.sId,
+        publicationId,
+      }),
+      uiBundleCode
+    );
+
+    expect(
+      await file.getRenderableContent(renderLightWorkspaceType({ workspace }))
+    ).toBe(uiBundleCode);
+
+    const response = await postPdf(workspace, file.sId);
+
+    expect(response.status).toBe(200);
+    expect(response.headers.get("content-type")).toBe("application/pdf");
   });
 
   it("should export PDF successfully with landscape orientation", async () => {

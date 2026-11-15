@@ -1,11 +1,12 @@
 import { getDataSources } from "@app/lib/api/data_sources";
+import { countActiveSeatsForWorkspace } from "@app/lib/api/workspace_seats";
 import type { Authenticator } from "@app/lib/auth";
 import { doesConnectorProviderCountTowardConnectionsLimit } from "@app/lib/data_sources";
-import { MembershipResource } from "@app/lib/resources/membership_resource";
 import { SpaceResource } from "@app/lib/resources/space_resource";
+import { WorkspaceResource } from "@app/lib/resources/workspace_resource";
 import type { PlanType } from "@app/types/plan";
 
-export type PlanFitResult = {
+type PlanFitResult = {
   fits: boolean;
   // Human-readable reasons the workspace exceeds the plan; empty when it fits.
   violations: string[];
@@ -20,6 +21,10 @@ export type PlanFitResult = {
  * migration: active seats, regular spaces, and data sources. A limit of -1
  * (unlimited) is never a violation. Feature gates (SSO/SCIM/audit logs) are
  * intentionally not checked here.
+ *
+ * The workspace's plan-limit overrides apply to `plan` as well (they are
+ * workspace-scoped, not plan-scoped), so every overridable limit is checked
+ * against its effective value.
  */
 export async function checkWorkspaceFitsPlanLimits(
   auth: Authenticator,
@@ -29,46 +34,56 @@ export async function checkWorkspaceFitsPlanLimits(
   const { limits } = plan;
   const violations: string[] = [];
 
-  if (limits.users.maxUsers !== -1) {
-    const activeSeats = await MembershipResource.countActiveSeatsInWorkspace(
-      workspace.sId
-    );
-    if (activeSeats > limits.users.maxUsers) {
+  const planLimitOverride = await WorkspaceResource.fetchPlanLimitOverride(
+    workspace.id
+  );
+  const maxUsers =
+    planLimitOverride?.maxUsersInWorkspace ?? limits.users.maxUsers;
+  const maxVaults =
+    planLimitOverride?.maxVaultsInWorkspace ?? limits.vaults.maxVaults;
+  const maxDataSourcesCount =
+    planLimitOverride?.maxDataSourcesCount ?? limits.dataSources.count;
+  const maxConnectionsCount =
+    planLimitOverride?.maxConnectionsCount ?? limits.connections.count;
+
+  if (maxUsers !== -1) {
+    const activeSeats = await countActiveSeatsForWorkspace(workspace.sId);
+    if (activeSeats > maxUsers) {
       violations.push(
-        `active seats (${activeSeats}) exceed plan maxUsers (${limits.users.maxUsers})`
+        `active seats (${activeSeats}) exceed plan maxUsers (${maxUsers})`
       );
     }
   }
 
-  if (limits.vaults.maxVaults !== -1) {
+  if (maxVaults !== -1) {
     const spaces = await SpaceResource.listWorkspaceSpaces(auth);
     const regularSpaceCount = spaces.filter((s) => s.kind === "regular").length;
-    if (regularSpaceCount > limits.vaults.maxVaults) {
+    if (regularSpaceCount > maxVaults) {
       violations.push(
-        `regular spaces (${regularSpaceCount}) exceed plan maxVaults (${limits.vaults.maxVaults})`
+        `regular spaces (${regularSpaceCount}) exceed plan maxVaults (${maxVaults})`
       );
     }
   }
 
-  if (limits.dataSources.count !== -1) {
+  if (maxDataSourcesCount !== -1) {
     const dataSources = await getDataSources(auth);
-    if (dataSources.length > limits.dataSources.count) {
+    if (dataSources.length > maxDataSourcesCount) {
       violations.push(
-        `data sources (${dataSources.length}) exceed plan maxDataSourcesCount (${limits.dataSources.count})`
+        `data sources (${dataSources.length}) exceed plan maxDataSourcesCount (${maxDataSourcesCount})`
       );
     }
   }
 
-  if (limits.connections.count !== -1) {
+  if (maxConnectionsCount !== -1) {
     const dataSources = await getDataSources(auth);
     const connectionsCount = dataSources.filter(
       (ds) =>
         ds.connectorProvider !== null &&
         doesConnectorProviderCountTowardConnectionsLimit(ds.connectorProvider)
     ).length;
-    if (connectionsCount > limits.connections.count) {
+    if (connectionsCount > maxConnectionsCount) {
       violations.push(
-        `connected data sources (${connectionsCount}) exceed plan maxConnectionsCount (${limits.connections.count})`
+        `connected data sources (${connectionsCount}) exceed plan maxConnectionsCount (${maxConnectionsCount})`
       );
     }
   }

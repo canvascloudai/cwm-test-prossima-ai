@@ -19,7 +19,6 @@ export const CREDIT_PRICED_ENTERPRISE_DEFAULT_PLAN_CODE = "CP_ENT_DEFAULT_PLAN";
 export const CREDIT_PRICED_UDAY_COMPANY_PLAN_CODE = "CP_UDAY_COMPANY";
 
 // BYOK plan:
-export const FREE_BYOK_TRANSITIONING_PLAN_CODE = "FREE_BYOK_TRANSITIONING";
 export const FREE_BYOK_PLAN_CODE = "FREE_BYOK";
 
 /**
@@ -55,9 +54,6 @@ export const isProPlanPrefix = (planCode: string) =>
 export const isFriendsAndFamilyPlan = (planCode: string) =>
   planCode === "FREE_FRIENDSAMILY";
 
-export const isCreditPricedBusinessPlan = (planCode: string) =>
-  planCode === CREDIT_PRICED_BUSINESS_PLAN_CODE;
-
 export const isBusinessPlanPrefix = (planCode: string) =>
   planCode.startsWith("CP_BUSINESS_");
 
@@ -65,7 +61,7 @@ export const isBusinessPlanPrefix = (planCode: string) =>
 export const isFreePlan = (planCode: string) =>
   !isEnterprisePlanPrefix(planCode) &&
   !isProPlanPrefix(planCode) &&
-  !isCreditPricedBusinessPlan(planCode);
+  !isBusinessPlanPrefix(planCode);
 
 export const isFreeTrialPhonePlan = (planCode: string) =>
   planCode === FREE_TRIAL_PHONE_PLAN_CODE;
@@ -103,9 +99,6 @@ export function isProPlan(plan?: PlanType) {
     plan?.code === PRO_PLAN_LARGE_FILES_CODE
   );
 }
-
-export const isByokTransitioningPlan = (plan?: PlanType) =>
-  plan?.code === FREE_BYOK_TRANSITIONING_PLAN_CODE;
 
 export function isBusinessPlan(plan?: PlanType) {
   return plan?.code === PRO_PLAN_SEAT_39_CODE;

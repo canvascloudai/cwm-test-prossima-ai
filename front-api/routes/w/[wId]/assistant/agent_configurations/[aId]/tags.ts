@@ -1,11 +1,15 @@
-import { getAgentConfiguration } from "@app/lib/api/assistant/configuration/agent";
+import { AgentResource } from "@app/lib/resources/agent_resource";
+import { KillSwitchResource } from "@app/lib/resources/kill_switch_resource";
 import { TagResource } from "@app/lib/resources/tags_resource";
-import { concurrentExecutor } from "@app/lib/utils/async_utils";
 import type { PatchAgentTagsResponseBody } from "@app/types/api/assistant/configuration/agent_tags";
 import { workspaceApp } from "@front-api/middlewares/ctx";
 import type { HandlerResult } from "@front-api/middlewares/utils";
 import { apiError } from "@front-api/middlewares/utils";
 import { validate } from "@front-api/middlewares/validator";
+import {
+  ARCHIVED_AGENT_API_ERROR,
+  isArchivedAgent,
+} from "@front-api/routes/w/[wId]/assistant/agent_configurations/guards";
 import { z } from "zod";
 
 const ParamsSchema = z.object({
@@ -38,10 +42,20 @@ app.patch(
     const auth = ctx.get("auth");
     const { aId } = ctx.req.valid("param");
 
-    const agent = await getAgentConfiguration(auth, {
-      agentId: aId,
-      variant: "light",
-    });
+    const isSaveAgentConfigurationsDisabled =
+      await KillSwitchResource.isKillSwitchEnabled("save_agent_configurations");
+    if (isSaveAgentConfigurationsDisabled) {
+      return apiError(ctx, {
+        status_code: 400,
+        api_error: {
+          type: "app_auth_error",
+          message:
+            "Saving agent configurations is temporarily disabled, try again later.",
+        },
+      });
+    }
+
+    const agent = await AgentResource.fetchById(auth, aId);
     if (!agent) {
       return apiError(ctx, {
         status_code: 404,
@@ -52,7 +66,7 @@ app.patch(
       });
     }
 
-    if (!agent.canEdit && !auth.isAdmin()) {
+    if (!auth.can("write", agent) && !auth.isAdmin()) {
       return apiError(ctx, {
         status_code: 403,
         api_error: {
@@ -61,6 +75,10 @@ app.patch(
             "Only editors of the agent or workspace admins can modify agent.",
         },
       });
+    }
+
+    if (isArchivedAgent(agent)) {
+      return apiError(ctx, ARCHIVED_AGENT_API_ERROR);
     }
 
     const { addTagIds = [], removeTagIds = [] } = ctx.req.valid("json");
@@ -75,38 +93,40 @@ app.patch(
       return apiError(ctx, {
         status_code: 404,
         api_error: {
-          type: "invalid_request_error",
+          type: "tag_not_found",
           message: "Invalid tag ids",
         },
       });
     }
 
     if (
-      !(await auth.hasWorkspacePermission("publish", "agent")) &&
+      !auth.hasWorkspacePermission("publish", "agent") &&
       (tagsToAdd.some((tag) => tag.kind === "protected") ||
         tagsToRemove.some((tag) => tag.kind === "protected"))
     ) {
       return apiError(ctx, {
         status_code: 400,
         api_error: {
-          type: "invalid_request_error",
+          type: "tag_change_not_allowed",
           message: "Protected tags cannot be added or removed.",
         },
       });
     }
 
-    await Promise.all([
-      concurrentExecutor(tagsToAdd, (tag) => tag.addToAgent(auth, agent), {
-        concurrency: 10,
-      }),
-      concurrentExecutor(
-        tagsToRemove,
-        (tag) => tag.removeFromAgent(auth, agent),
-        { concurrency: 10 }
-      ),
-    ]);
+    // The tag change is persisted as a new agent version through `AgentResource.bulkUpdate` (the
+    // single agent-mutation path, which invalidates the cache and reindexes): each delta resolves
+    // against the current tag set, so the other tags are kept, and the write is gated on
+    // `write`/`admin` per the `tags-change-requires-edit` contract.
+    await AgentResource.bulkUpdate(auth, [agent.sId], {
+      addTags: tagsToAdd,
+      removeTags: tagsToRemove,
+    });
 
-    const tags = await TagResource.listForAgent(auth, agent.id);
+    // Re-read the current version to return the tags of the version just created (tag associations
+    // are per-version, so `agent.agentConfigurationModelId` above points at the previous version's
+    // row).
+    const updatedAgent = await AgentResource.fetchById(auth, aId);
+    const tags = updatedAgent ? await updatedAgent.listTags(auth) : [];
 
     return ctx.json({ tags: tags.map((t) => t.toJSON()) });
   }

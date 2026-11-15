@@ -1,13 +1,14 @@
+import { getIcon } from "@app/components/resources/resources_icons";
 import type {
   CustomResourceIconType,
   InternalAllowedIconType,
-} from "@app/components/resources/resources_icon_names";
+} from "@app/types/resources_icon_names";
 import {
   isCustomResourceIconType,
   isInternalAllowedIcon,
-} from "@app/components/resources/resources_icon_names";
-import { getIcon } from "@app/components/resources/resources_icons";
+} from "@app/types/resources_icon_names";
 import { assertNeverAndIgnore } from "@app/types/shared/utils/assert_never";
+import { useLingui } from "@lingui/react/macro";
 import { ActionCardBlock, Avatar } from "@uday-tt/sparkle";
 import type { ReactNode } from "react";
 import { useMemo, useState } from "react";
@@ -76,7 +77,8 @@ function ActionCard({
   isLastMessage = true,
   onSend,
 }: ActionCardProps) {
-  const applyLabel = cta ?? "Accept";
+  const { t } = useLingui();
+  const applyLabel = cta ?? t`Accept`;
   const [status, setStatus] = useState<ActionCardStatus>("active");
 
   const resolvedIconName: InternalAllowedIconType | CustomResourceIconType =
@@ -124,7 +126,7 @@ function ActionCard({
           }
           collapsibleLabel={collapsibleContent ? collapsibleLabel : undefined}
           applyLabel={applyLabel}
-          rejectLabel={dismiss ?? "Dismiss"}
+          rejectLabel={dismiss ?? t`Dismiss`}
           acceptedTitle={title}
           rejectedTitle={title}
           visual={visual}
@@ -132,11 +134,11 @@ function ActionCard({
           actionsPosition="header"
           onClickAccept={() => {
             setStatus("actioned");
-            void onSend?.(actionMessage ?? "Accept");
+            void onSend?.(actionMessage ?? t`Accept`);
           }}
           onClickReject={() => {
             setStatus("dismissed");
-            void onSend?.(dismissMessage ?? "Dismiss");
+            void onSend?.(dismissMessage ?? t`Dismiss`);
           }}
         />
       );

@@ -23,7 +23,7 @@ export class FathomOAuthProvider implements BaseOAuthStrategyProvider {
     return (
       `https://fathom.video/external/v1/oauth2/authorize` +
       `?client_id=${config.getOAuthFathomClientId()}` +
-      `&redirect_uri=${encodeURIComponent(finalizeUriForProvider("fathom"))}` +
+      `&redirect_uri=${encodeURIComponent(finalizeUriForProvider({ provider: "fathom", connection }))}` +
       `&scope=${encodeURIComponent(scopes.join(" "))}` +
       `&state=${connection.connection_id}` +
       `&response_type=code`
@@ -44,6 +44,9 @@ export class FathomOAuthProvider implements BaseOAuthStrategyProvider {
         Object.keys(extraConfig).length === 1 && "mcp_server_id" in extraConfig
       );
     }
-    return Object.keys(extraConfig).length === 0;
+    return (
+      Object.keys(extraConfig).length === 0 ||
+      (Object.keys(extraConfig).length === 1 && "mcp_server_id" in extraConfig)
+    );
   }
 }

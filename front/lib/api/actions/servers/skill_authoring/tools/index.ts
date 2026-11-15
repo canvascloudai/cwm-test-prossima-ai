@@ -1,8 +1,3 @@
-import { extractKnowledgeTagSignatures } from "@app/components/editor/extensions/skill_builder/KnowledgeNodeConstants";
-import {
-  isCustomResourceIconType,
-  isInternalAllowedIcon,
-} from "@app/components/resources/resources_icon_names";
 import { MCPError } from "@app/lib/actions/mcp_errors";
 import type { ToolHandlers } from "@app/lib/actions/mcp_internal_actions/tool_definition";
 import { buildTools } from "@app/lib/actions/mcp_internal_actions/tool_definition";
@@ -19,18 +14,25 @@ import { getUpdatedContentAndOccurrences } from "@app/lib/api/files/utils";
 import { getSimilarSkills } from "@app/lib/api/skills/existing_skill_checker";
 import { getSkillIconSuggestion } from "@app/lib/api/skills/icon_suggestion";
 import type { Authenticator } from "@app/lib/auth";
-import { getFeatureFlags } from "@app/lib/auth";
-import { convertMarkdownToBlockHtml } from "@app/lib/reinforcement/skill_instructions_html";
+import { extractKnowledgeTagSignatures } from "@app/lib/editor/knowledge_node_constants";
+import { getMarkdownPipeline } from "@app/lib/editor/server_markdown_pipeline";
+import { convertMarkdownToBlockHtml } from "@app/lib/editor/skill_instructions_html";
 import { pruneOutdatedSkillEditSuggestions } from "@app/lib/reinforcement/skill_suggestion_pruning";
 import { SkillResource } from "@app/lib/resources/skill/skill_resource";
+import { SpaceResource } from "@app/lib/resources/space_resource";
 import { isResourceSId } from "@app/lib/resources/string_ids";
 import type { UserResource } from "@app/lib/resources/user_resource";
 import { extractUniqueSkillReferenceIds } from "@app/lib/skills/format";
 import { extractToolTags, serializeToolTag } from "@app/lib/tools/format";
 import logger from "@app/logger/logger";
-import { getDefaultSkillAvailability } from "@app/types/assistant/skill_configuration";
+import { DEFAULT_SKILL_AVAILABILITY } from "@app/types/assistant/skill_configuration";
+import {
+  isCustomResourceIconType,
+  isInternalAllowedIcon,
+} from "@app/types/resources_icon_names";
 import type { Result } from "@app/types/shared/result";
 import { Err, Ok } from "@app/types/shared/result";
+import { pluralize } from "@app/types/shared/utils/string_utils";
 
 function requireInteractiveUser(
   auth: Authenticator
@@ -38,18 +40,16 @@ function requireInteractiveUser(
   const user = auth.user();
   if (!user) {
     return new Err(
-      new MCPError(
-        "Skill authoring requires an interactive builder user context."
-      )
+      new MCPError("Skill authoring requires an interactive user context.")
     );
   }
 
   return new Ok(user);
 }
 
-async function requireCreateSkillPermission(
+function requireCreateSkillPermission(
   auth: Authenticator
-): Promise<Result<UserResource, MCPError>> {
+): Result<UserResource, MCPError> {
   const user = auth.user();
   if (!user) {
     return new Err(
@@ -57,7 +57,7 @@ async function requireCreateSkillPermission(
     );
   }
 
-  if (!(await auth.hasWorkspacePermission("create", "skill"))) {
+  if (!auth.hasWorkspacePermission("create", "skill")) {
     return new Err(new MCPError("Creating skills is restricted."));
   }
 
@@ -244,7 +244,7 @@ export async function createSkill(
     userFacingDescription,
   }: CreateSkillArgs
 ): Promise<Result<SkillResource, MCPError>> {
-  const user = await requireCreateSkillPermission(auth);
+  const user = requireCreateSkillPermission(auth);
   if (user.isErr()) {
     return new Err(user.error);
   }
@@ -311,8 +311,7 @@ export async function createSkill(
     }
   }
 
-  const featureFlags = await getFeatureFlags(auth);
-
+  const globalSpace = await SpaceResource.fetchWorkspaceGlobalSpace(auth);
   const skill = await SkillResource.makeNew(
     auth,
     {
@@ -321,13 +320,16 @@ export async function createSkill(
       agentFacingDescription,
       userFacingDescription,
       instructions,
-      instructionsHtml: convertMarkdownToBlockHtml(instructions),
+      instructionsHtml: convertMarkdownToBlockHtml(
+        instructions,
+        getMarkdownPipeline("skill")
+      ),
       editedBy: user.value.id,
-      requestedSpaceIds: [],
+      requestedSpaceIds: [globalSpace.id],
       icon: resolvedIcon,
       source: "agent",
       sourceMetadata: null,
-      availability: getDefaultSkillAvailability(featureFlags),
+      availability: DEFAULT_SKILL_AVAILABILITY,
       reinforcement: "on",
     },
     {
@@ -363,26 +365,33 @@ const handlers: ToolHandlers<typeof SKILL_AUTHORING_TOOLS_METADATA> = {
       });
       skills =
         resolvedFilter === "writable"
-          ? allSkills.filter((skill) => skill.canWrite(auth))
+          ? allSkills.filter((skill) => auth.can("write", skill))
           : allSkills;
     }
 
+    skills = [...skills].sort((a, b) => a.sId.localeCompare(b.sId));
+
     const pageSize = Math.min(limit ?? 20, 50);
-    const offset = cursor
-      ? parseInt(Buffer.from(cursor, "base64").toString(), 10)
-      : 0;
+    const offset = cursor ?? 0;
+
+    if (offset >= skills.length && offset > 0) {
+      return new Err(
+        new MCPError(
+          `cursor ${offset} is out of range (total: ${skills.length})`,
+          { tracked: false }
+        )
+      );
+    }
+
     const page = skills.slice(offset, offset + pageSize);
     const nextOffset = offset + pageSize;
-    const nextCursor =
-      nextOffset < skills.length
-        ? Buffer.from(String(nextOffset)).toString("base64")
-        : null;
+    const nextCursor = nextOffset < skills.length ? nextOffset : null;
 
     const summaries = page.map((skill) => ({
       sId: skill.sId,
       name: skill.name,
       agentFacingDescription: skill.agentFacingDescription,
-      canWrite: skill.canWrite(auth),
+      canWrite: auth.can("write", skill),
     }));
 
     return new Ok([
@@ -409,7 +418,7 @@ const handlers: ToolHandlers<typeof SKILL_AUTHORING_TOOLS_METADATA> = {
     if (!skill) {
       return new Err(new MCPError("Skill not found."));
     }
-    if (!skill.canWrite(auth)) {
+    if (!auth.can("write", skill)) {
       return new Err(new MCPError("Skill not found."));
     }
 
@@ -528,11 +537,18 @@ const handlers: ToolHandlers<typeof SKILL_AUTHORING_TOOLS_METADATA> = {
       return new Err(new MCPError("Skill not found."));
     }
 
-    if (!skill.canWrite(auth)) {
+    if (!auth.can("write", skill)) {
       return new Err(
         new MCPError(
           "You need to be added as an editor of this skill before you can make changes."
         )
+      );
+    }
+
+    // An archived skill is frozen: restoring it is the only change it accepts.
+    if (skill.status === "archived") {
+      return new Err(
+        new MCPError("This skill is archived and cannot be updated.")
       );
     }
 
@@ -561,8 +577,8 @@ const handlers: ToolHandlers<typeof SKILL_AUTHORING_TOOLS_METADATA> = {
       if (occurrences !== expected) {
         return new Err(
           new MCPError(
-            `Expected ${expected} replacement${expected === 1 ? "" : "s"}, but ` +
-              `\`old_string\` matched ${occurrences} time${occurrences === 1 ? "" : "s"}. ` +
+            `Expected ${expected} replacement${pluralize(expected)}, but ` +
+              `\`old_string\` matched ${occurrences} time${pluralize(occurrences)}. ` +
               "Add more surrounding context to target a single occurrence, or set " +
               "`expected_replacements`."
           )
@@ -617,10 +633,14 @@ const handlers: ToolHandlers<typeof SKILL_AUTHORING_TOOLS_METADATA> = {
       instructions: resolvedInstructions ?? skill.instructions,
       instructionsHtml:
         resolvedInstructions !== undefined
-          ? convertMarkdownToBlockHtml(resolvedInstructions)
+          ? convertMarkdownToBlockHtml(
+              resolvedInstructions,
+              getMarkdownPipeline("skill")
+            )
           : skill.instructionsHtml,
       mcpServerViews: skill.mcpServerViews,
       name: trimmedName,
+      manuallyRequestedSpaceIds: skill.manuallyRequestedSpaceIds,
       requestedSpaceIds: skill.requestedSpaceIds,
       userFacingDescription:
         userFacingDescription ?? skill.userFacingDescription,

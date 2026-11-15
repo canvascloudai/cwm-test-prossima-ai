@@ -1,4 +1,7 @@
+import { validateAzureOpenAIEndpoint } from "@app/lib/api/url_safety";
+import { untrustedFetch } from "@app/lib/egress/server";
 import type { GetProvidersCheckResponseBody } from "@app/types/api/provider_credentials";
+import { AzureOpenAIErrorResponseSchema } from "@app/types/provider";
 import { workspaceApp } from "@front-api/middlewares/ctx";
 import { ensureIsAdmin } from "@front-api/middlewares/ensure_role";
 import { apiError, type HandlerResult } from "@front-api/middlewares/utils";
@@ -31,7 +34,6 @@ app.post(
 
     switch (pId) {
       case "openai": {
-        // eslint-disable-next-line no-restricted-globals
         const modelsRes = await fetch("https://api.openai.com/v1/models", {
           method: "GET",
           headers: {
@@ -56,24 +58,18 @@ app.post(
             },
           });
         }
+        const endpointError = validateAzureOpenAIEndpoint(config.endpoint);
+        if (endpointError) {
+          return apiError(ctx, {
+            status_code: 400,
+            api_error: {
+              type: "provider_endpoint_error",
+              message: endpointError,
+            },
+          });
+        }
         try {
-          const parsed = new URL(config.endpoint);
-          if (
-            !parsed.hostname.endsWith(".openai.azure.com") &&
-            !parsed.hostname.endsWith(".cognitive.microsoft.com")
-          ) {
-            return apiError(ctx, {
-              status_code: 400,
-              api_error: {
-                type: "invalid_request_error",
-                message:
-                  "The endpoint is invalid (expecting `openai.azure.com` or `cognitive.microsoft.com`).",
-              },
-            });
-          }
-
-          // eslint-disable-next-line no-restricted-globals
-          const deploymentsRes = await fetch(
+          const deploymentsRes = await untrustedFetch(
             `${config.endpoint}openai/deployments?api-version=2022-12-01`,
             {
               method: "GET",
@@ -83,22 +79,26 @@ app.post(
             }
           );
           if (!deploymentsRes.ok) {
-            const err = await deploymentsRes.json();
+            const err = AzureOpenAIErrorResponseSchema.parse(
+              await deploymentsRes.json()
+            );
             return ctx.json({ ok: false, error: err.error.message }, 400);
           }
           await deploymentsRes.json();
           return ctx.json({ ok: true });
-          // biome-ignore lint/correctness/noUnusedVariables: ignored using `--suppress`
-        } catch (e) {
+        } catch {
           return ctx.json(
-            { ok: false, error: "Invalid Azure endpoint URL" },
+            {
+              ok: false,
+              error:
+                "Could not list deployments from the Azure OpenAI endpoint.",
+            },
             400
           );
         }
       }
 
       case "anthropic": {
-        // eslint-disable-next-line no-restricted-globals
         const testCountTokens = await fetch(
           "https://api.anthropic.com/v1/messages/count_tokens",
           {
@@ -137,7 +137,6 @@ app.post(
       }
 
       case "mistral": {
-        // eslint-disable-next-line no-restricted-globals
         const mistralModelsRes = await fetch(
           "https://api.mistral.ai/v1/models",
           {
@@ -152,7 +151,6 @@ app.post(
           return ctx.json(
             {
               ok: false,
-              // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
               error: err.message ? err.message : JSON.stringify(err),
             },
             400
@@ -163,7 +161,6 @@ app.post(
       }
 
       case "serpapi": {
-        // eslint-disable-next-line no-restricted-globals
         const testSearch = await fetch(
           `https://serpapi.com/search?engine=google&q=Coffee&api_key=${config.api_key}`,
           {
@@ -179,7 +176,6 @@ app.post(
       }
 
       case "serper": {
-        // eslint-disable-next-line no-restricted-globals
         const testSearchSerper = await fetch(
           `https://google.serper.dev/search`,
           {
@@ -202,7 +198,6 @@ app.post(
       }
 
       case "browserlessapi": {
-        // eslint-disable-next-line no-restricted-globals
         const testScrape = await fetch(
           `https://chrome.browserless.io/scrape?token=${config.api_key}`,
           {
@@ -237,7 +232,6 @@ app.post(
             },
           },
         };
-        // eslint-disable-next-line no-restricted-globals
         const rGoogleAIStudio = await fetch(testUrlGoogleAIStudio, {
           method: "POST",
           headers: {
@@ -254,7 +248,6 @@ app.post(
       }
 
       case "deepseek": {
-        // eslint-disable-next-line no-restricted-globals
         const testDeepseek = await fetch(`https://api.deepseek.com/models`, {
           method: "GET",
           headers: {
@@ -270,7 +263,6 @@ app.post(
       }
 
       case "fireworks": {
-        // eslint-disable-next-line no-restricted-globals
         const testFireworks = await fetch(
           `https://api.fireworks.ai/inference/v1/chat/completions`,
           {

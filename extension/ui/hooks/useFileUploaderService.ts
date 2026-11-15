@@ -4,20 +4,17 @@ import type {
   CaptureOptions,
   CaptureService,
 } from "@extension/shared/services/capture";
-// biome-ignore lint/plugin/noDirectSparkleNotification: existing usage
+import { useLingui } from "@lingui/react/macro";
+// oxlint-disable-next-line uday/noDirectSparkleNotification -- existing usage
 import { useSendNotification } from "@uday-tt/sparkle";
 import { useCallback, useMemo, useState } from "react";
-
-export const MAX_FILE_SIZES: Record<"plainText" | "image", number> = {
-  plainText: 30 * 1024 * 1024, // 30MB.
-  image: 5 * 1024 * 1024, // 5 MB
-};
 
 export function useFileUploaderService(
   captureService: CaptureService | undefined,
   conversationId: string | null
 ) {
   const [isCapturing, setIsCapturing] = useState(false);
+  const { t } = useLingui();
   const sendNotification = useSendNotification();
   const { workspace } = useAuth();
 
@@ -31,6 +28,7 @@ export function useFileUploaderService(
   }, [conversationId]);
 
   const {
+    acceptedFileExtensions,
     handleFilesUpload,
     resetUpload,
     fileBlobs,
@@ -41,7 +39,7 @@ export function useFileUploaderService(
     getFileBlobs,
     isProcessingFiles,
   } = useFrontFileUploaderService({
-    hasSandboxTools: false,
+    hasSandboxTools: true,
     owner: workspace,
     useCase: "conversation",
     useCaseMetadata,
@@ -85,7 +83,7 @@ export function useFileUploaderService(
 
         if (contentRes && contentRes.isErr()) {
           sendNotification({
-            title: "Cannot get page content",
+            title: t`Cannot get page content`,
             description: contentRes.error.message,
             type: "error",
           });
@@ -100,8 +98,8 @@ export function useFileUploaderService(
         if (includeContent) {
           if (!tabContent?.content) {
             sendNotification({
-              title: "Cannot get page content",
-              description: "No content found.",
+              title: t`Cannot get page content`,
+              description: t`No content found.`,
               type: "error",
             });
             return;
@@ -147,8 +145,8 @@ export function useFileUploaderService(
         if (includeCapture) {
           if (!tabContent?.captures) {
             sendNotification({
-              title: "Cannot get page content",
-              description: "No content found.",
+              title: t`Cannot get page content`,
+              description: t`No content found.`,
               type: "error",
             });
             return;
@@ -181,8 +179,8 @@ export function useFileUploaderService(
       } catch (err) {
         console.log(err);
         sendNotification({
-          title: "Cannot get page content",
-          description: "Something wrong happened.",
+          title: t`Cannot get page content`,
+          description: t`Something went wrong.`,
           type: "error",
         });
         setIsCapturing(false);
@@ -194,11 +192,13 @@ export function useFileUploaderService(
       findAvailableTitle,
       handleFilesUpload,
       sendNotification,
+      t,
     ]
   );
 
   const value = useMemo(
     () => ({
+      acceptedFileExtensions,
       isCapturing,
       fileBlobs,
       handleFileChange,
@@ -212,6 +212,7 @@ export function useFileUploaderService(
       uploadContentTab,
     }),
     [
+      acceptedFileExtensions,
       isCapturing,
       fileBlobs,
       handleFileChange,
@@ -228,5 +229,3 @@ export function useFileUploaderService(
 
   return value;
 }
-
-export type FileUploaderService = ReturnType<typeof useFileUploaderService>;

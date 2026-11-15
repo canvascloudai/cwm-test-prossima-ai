@@ -3,6 +3,7 @@ import { resolveLegacyDataSourceSpaceId } from "@app/lib/api/data_sources";
 import { DataSourceResource } from "@app/lib/resources/data_source_resource";
 import logger from "@app/logger/logger";
 import { CoreAPI } from "@app/types/core/core_api";
+import { parseSourceUrlParam } from "@front-api/lib/api/source_url";
 import { publicApiApp } from "@front-api/middlewares/ctx";
 import { ensureIsSystemKey } from "@front-api/middlewares/ensure_role";
 import type { HandlerResult } from "@front-api/middlewares/utils";
@@ -47,7 +48,7 @@ app.get(
       !dataSource ||
       dataSource.space.sId !== spaceId ||
       dataSource.space.isConversations() ||
-      !dataSource.canReadOrAdministrate(auth)
+      !(auth.can("read", dataSource) || auth.can("admin", dataSource))
     ) {
       return apiError(ctx, {
         status_code: 404,
@@ -102,7 +103,7 @@ app.post(
       !dataSource ||
       dataSource.space.sId !== spaceId ||
       dataSource.space.isConversations() ||
-      !dataSource.canReadOrAdministrate(auth)
+      !(auth.can("read", dataSource) || auth.can("admin", dataSource))
     ) {
       return apiError(ctx, {
         status_code: 404,
@@ -113,8 +114,8 @@ app.post(
       });
     }
 
-    // To write we must have canWrite or be a systemAPIKey
-    if (!(dataSource.canWrite(auth) || auth.isSystemKey())) {
+    // To write we must have the write verb or be a system API key
+    if (!(auth.can("write", dataSource) || auth.isSystemKey())) {
       return apiError(ctx, {
         status_code: 403,
         api_error: {
@@ -133,6 +134,13 @@ app.post(
       source_url,
       provider_visibility,
     } = ctx.req.valid("json");
+
+    const sourceUrlRes = parseSourceUrlParam(source_url);
+    if (sourceUrlRes.isErr()) {
+      return apiError(ctx, sourceUrlRes.error);
+    }
+    const sourceUrl = sourceUrlRes.value;
+
     if (parentId && parents && parents[1] !== parentId) {
       return apiError(ctx, {
         status_code: 400,
@@ -186,14 +194,12 @@ app.post(
       folderId: fId,
 
       timestamp: timestamp || null,
-      // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
       parentId: parentId || null,
-      // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
       parents: parents || [fId],
 
       title: title.trim() || "Untitled Folder",
       mimeType: mime_type,
-      sourceUrl: source_url ?? null,
+      sourceUrl,
       providerVisibility: provider_visibility,
     });
 
@@ -234,7 +240,7 @@ app.delete(
       !dataSource ||
       dataSource.space.sId !== spaceId ||
       dataSource.space.isConversations() ||
-      !dataSource.canReadOrAdministrate(auth)
+      !(auth.can("read", dataSource) || auth.can("admin", dataSource))
     ) {
       return apiError(ctx, {
         status_code: 404,
@@ -245,8 +251,8 @@ app.delete(
       });
     }
 
-    // To write we must have canWrite or be a systemAPIKey
-    if (!(dataSource.canWrite(auth) || auth.isSystemKey())) {
+    // To write we must have the write verb or be a system API key
+    if (!(auth.can("write", dataSource) || auth.isSystemKey())) {
       return apiError(ctx, {
         status_code: 403,
         api_error: {

@@ -1,7 +1,5 @@
+import type { DatadogLogContext } from "@app/logger/logger";
 import { datadogLogs } from "@datadog/browser-logs";
-
-// Keep the exported Logger type for compatibility with existing imports.
-export type { Logger } from "pino";
 
 // Benign error messages that should not be forwarded to Datadog.
 // - ResizeObserver: https://github.com/DataDog/browser-sdk/issues/1616
@@ -87,7 +85,7 @@ function toMessageAndContext(
 
 type LogContext = Record<string, unknown>;
 type LogMessage = string;
-type LogArg = LogContext | LogMessage;
+type LogArg = DatadogLogContext | LogMessage;
 
 function makeLogger(baseBindings?: LogContext) {
   const call = (level: Level, arg1?: LogArg, arg2?: LogArg) => {
@@ -95,9 +93,7 @@ function makeLogger(baseBindings?: LogContext) {
 
     // Merge child bindings with per-call context
     const mergedContext = {
-      // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
       ...(baseBindings || {}),
-      // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
       ...(context || {}),
     };
 
@@ -135,8 +131,7 @@ function makeLogger(baseBindings?: LogContext) {
     error: (a?: LogArg, b?: LogArg) => call("error", a, b),
 
     // Pino-like child logger to bind persistent context
-    child: (bindings?: LogContext) =>
-      // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
+    child: (bindings?: DatadogLogContext) =>
       makeLogger({ ...(baseBindings || {}), ...(bindings || {}) }),
   };
 }

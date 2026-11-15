@@ -1,17 +1,19 @@
 import { clientFetch } from "@app/lib/egress/client";
+import { formatDateTime, formatTime } from "@app/lib/i18n/format";
 import { useNotionLastSyncedUrls } from "@app/lib/swr/data_sources";
 import { GetPostNotionSyncResponseBodySchema } from "@app/types/api/spaces";
 import type { DataSourceType } from "@app/types/data_source";
 import type { WorkspaceType } from "@app/types/user";
+import { plural } from "@lingui/core/macro";
+import { Trans, useLingui } from "@lingui/react/macro";
 import type { CellContext } from "@tanstack/react-table";
+import type { DropdownMenu, NotificationType } from "@uday-tt/sparkle";
 import {
   Button,
   CheckCircle,
   DataTable,
-  type DropdownMenu,
   Icon,
   Input,
-  type NotificationType,
   RefreshCw02,
   TextArea,
   Tooltip,
@@ -20,9 +22,9 @@ import {
 } from "@uday-tt/sparkle";
 import { useCallback, useState } from "react";
 
-// Notion content can be reached through several domains: the classic notion.so,
-// published sites on notion.site, and the newer notion.com (e.g. app.notion.com).
-const VALID_NOTION_HOSTS = ["notion.so", "notion.site", "notion.com"];
+// Notion content can be reached through the legacy app domain, the current app domain,
+// and published sites.
+const VALID_NOTION_HOSTS = ["notion.so", "notion.site", "app.notion.com"];
 
 function isValidNotionUrl(url: string): boolean {
   if (!URL.canParse(url)) {
@@ -53,6 +55,7 @@ export function AdvancedNotionManagement({
   dataSource: DataSourceType;
   sendNotification: (notification: NotificationType) => void;
 }) {
+  const { t } = useLingui();
   const [urls, setUrls] = useState<string[]>([]);
   const [error, setError] = useState<string | undefined>(undefined);
   const [syncing, setSyncing] = useState(false);
@@ -80,19 +83,16 @@ export function AdvancedNotionManagement({
   const validateUrls = useCallback(
     (urls: string[]) => {
       if (urls.length > 10) {
-        setError("You can only enter up to 10 URLs");
+        setError(t`You can only enter up to 10 URLs`);
         return false;
       }
       if (urls.filter((url) => url.trim()).length === 0) {
-        setError("You must enter at least one URL");
+        setError(t`You must enter at least one URL`);
         return false;
       }
       if (!urls.every((url) => isValidNotionUrl(url))) {
-        setError(
-          `Invalid Notion URL format: ${
-            urls.filter((url) => !isValidNotionUrl(url))[0]
-          }`
-        );
+        const invalidUrl = urls.filter((url) => !isValidNotionUrl(url))[0];
+        setError(t`Invalid Notion URL format: ${invalidUrl}`);
         return false;
       }
       const urlsSyncedLessThan20MinutesAgo = lastSyncedUrls.filter(
@@ -104,22 +104,22 @@ export function AdvancedNotionManagement({
           urlsSyncedLessThan20MinutesAgo.some((l) => l.url === url)
         )
       ) {
-        setError("One or more URL(s) were synced less than 20 minutes ago");
+        setError(t`One or more URLs were synced less than 20 minutes ago`);
         return false;
       }
       setError(undefined);
       return true;
     },
-    [lastSyncedUrls]
+    [lastSyncedUrls, t]
   );
 
   const columns = [
     {
-      header: "Time",
+      header: t`Time`,
       accessorKey: "timestamp",
       cell: (info: CellContext<TableData, string>) => (
         <DataTable.CellContent>
-          {new Date(info.row.original.timestamp).toLocaleTimeString("en-US", {
+          {formatTime(new Date(info.row.original.timestamp), {
             hour: "2-digit",
             minute: "2-digit",
             hour12: false,
@@ -130,9 +130,9 @@ export function AdvancedNotionManagement({
         className: "w-16",
       },
     },
-    { header: "URL", accessorKey: "url" },
+    { header: t`URL`, accessorKey: "url" },
     {
-      header: "Status",
+      header: t`Status`,
       accessorKey: "success",
       cell: (info: CellContext<TableData, boolean>) => (
         <DataTable.CellContent>
@@ -160,7 +160,7 @@ export function AdvancedNotionManagement({
       },
     },
     {
-      header: "Error",
+      header: t`Error`,
       accessorKey: "error_message",
       cell: (info: CellContext<TableData, string>) => (
         <DataTable.CellContent>
@@ -184,8 +184,8 @@ export function AdvancedNotionManagement({
     if (!statusUrl.trim()) {
       sendNotification({
         type: "error",
-        title: "Invalid URL",
-        description: "Please enter a URL to check",
+        title: t`Invalid URL`,
+        description: t`Please enter a URL to check`,
       });
       return;
     }
@@ -193,8 +193,8 @@ export function AdvancedNotionManagement({
     if (!isValidNotionUrl(statusUrl)) {
       sendNotification({
         type: "error",
-        title: "Invalid URL",
-        description: "Please enter a valid Notion URL",
+        title: t`Invalid URL`,
+        description: t`Please enter a valid Notion URL`,
       });
       return;
     }
@@ -224,14 +224,11 @@ export function AdvancedNotionManagement({
         uday: data.uday,
         summary: data.summary,
       });
-      // eslint-disable-next-line @typescript-eslint/no-unused-vars
-      // biome-ignore lint/correctness/noUnusedVariables: ignored using `--suppress`
-    } catch (e) {
+    } catch {
       sendNotification({
         type: "error",
-        title: "Error checking URL status",
-        description:
-          "An unexpected error occurred while checking the URL status",
+        title: t`Error checking URL status`,
+        description: t`An unexpected error occurred while checking the URL status`,
       });
     }
     setCheckingStatus(false);
@@ -259,8 +256,7 @@ export function AdvancedNotionManagement({
         );
 
         if (!r.ok) {
-          const error: { error: { message: string } } = await r.json();
-          throw new Error(error.error.message);
+          throw new Error("Failed to sync Notion URLs.");
         }
         const response = GetPostNotionSyncResponseBodySchema.safeParse(
           await r.json()
@@ -268,9 +264,8 @@ export function AdvancedNotionManagement({
         if (!response.success) {
           sendNotification({
             type: "error",
-            title: "Error syncing Notion URLs",
-            description:
-              "An unexpected error occurred while syncing Notion URLs.",
+            title: t`Error syncing Notion URLs`,
+            description: t`An unexpected error occurred while syncing Notion URLs.`,
           });
           return;
         }
@@ -280,55 +275,77 @@ export function AdvancedNotionManagement({
         const successCount = syncResults.filter(
           (result) => result.success
         ).length;
+        const totalCount = syncResults.length;
 
         if (successCount === syncResults.length) {
           sendNotification({
             type: "success",
-            title: "Sync started",
-            description: `The Notion URLs should be ${method === "delete" ? "deleted" : "synced"} shortly.`,
+            title: t`Sync started`,
+            description:
+              method === "delete"
+                ? t`The Notion URLs should be deleted shortly.`
+                : t`The Notion URLs should be synced shortly.`,
           });
         } else {
           sendNotification({
             type: "error",
-            title: `Synced ${successCount} of ${syncResults.length} URLs`,
-            description: `Some URLs were not ${method === "delete" ? "deleted" : "synced"} due to errors.`,
+            title: t`${plural(totalCount, {
+              one: `Synced ${successCount} of # URL`,
+              other: `Synced ${successCount} of # URLs`,
+            })}`,
+            description:
+              method === "delete"
+                ? t`Some URLs were not deleted due to errors.`
+                : t`Some URLs were not synced due to errors.`,
           });
         }
         await mutate();
       }
-      // eslint-disable-next-line @typescript-eslint/no-unused-vars
-      // biome-ignore lint/correctness/noUnusedVariables: ignored using `--suppress`
-    } catch (e) {
+    } catch {
       sendNotification({
         type: "error",
-        title: "Error syncing Notion URLs",
-        description: `An unexpected error occurred while ${method === "delete" ? "deleted" : "synced"} Notion URLs.`,
+        title: t`Error syncing Notion URLs`,
+        description:
+          method === "delete"
+            ? t`An unexpected error occurred while deleting Notion URLs.`
+            : t`An unexpected error occurred while syncing Notion URLs.`,
       });
     }
     setSyncing(false);
   }
 
+  const notionType = urlStatus?.notion.type;
+  const lastSyncDate = urlStatus?.uday.lastSync
+    ? formatDateTime(new Date(urlStatus.uday.lastSync))
+    : null;
+
   return (
     <>
-      <div className="heading-xl p-1">Advanced Notion Management</div>
+      <div className="heading-xl p-1">
+        <Trans>Advanced Notion management</Trans>
+      </div>
 
       {/* URL Status Check Section */}
       <div className="mb-8 border-b pb-6">
-        <div className="heading-md p-1">Check Notion URL Status</div>
+        <div className="heading-md p-1">
+          <Trans>Check Notion URL status</Trans>
+        </div>
         <div className="text-element-700 p-1 text-sm">
-          Check if a URL exists in Notion and whether it's synced to Uday
+          <Trans>
+            Check if a URL exists in Notion and whether it's synced to Uday
+          </Trans>
         </div>
 
         <div className="p-1">
           <Input
-            placeholder="https://www.notion.so/..."
+            placeholder="https://app.notion.com/p/..."
             value={statusUrl}
             onChange={(e) => setStatusUrl(e.target.value)}
             className="w-full"
           />
           <div className="mt-2">
             <Button
-              label="Check Status"
+              label={t`Check status`}
               variant="primary"
               onClick={checkUrlStatus}
               disabled={checkingStatus}
@@ -341,7 +358,9 @@ export function AdvancedNotionManagement({
             <div className="mb-2 font-medium">{urlStatus.summary}</div>
             <div className="space-y-1 text-sm">
               <div>
-                <span className="font-medium">Notion:</span>{" "}
+                <span className="font-medium">
+                  <Trans>Notion:</Trans>
+                </span>{" "}
                 {urlStatus.notion.exists ? (
                   <>
                     <Icon
@@ -349,7 +368,7 @@ export function AdvancedNotionManagement({
                       size="xs"
                       className="inline text-success-500"
                     />{" "}
-                    Exists ({urlStatus.notion.type})
+                    <Trans>Exists ({notionType})</Trans>
                   </>
                 ) : (
                   <>
@@ -358,12 +377,14 @@ export function AdvancedNotionManagement({
                       size="xs"
                       className="inline text-warning-500"
                     />{" "}
-                    Not found
+                    <Trans>Not found</Trans>
                   </>
                 )}
               </div>
               <div>
-                <span className="font-medium">Uday:</span>{" "}
+                <span className="font-medium">
+                  <Trans>Uday:</Trans>
+                </span>{" "}
                 {urlStatus.uday.synced ? (
                   <>
                     <Icon
@@ -371,12 +392,11 @@ export function AdvancedNotionManagement({
                       size="xs"
                       className="inline text-success-500"
                     />{" "}
-                    Synced
-                    {urlStatus.uday.lastSync && (
+                    <Trans>Synced</Trans>
+                    {lastSyncDate && (
                       <span className="text-element-600">
                         {" "}
-                        (last sync:{" "}
-                        {new Date(urlStatus.uday.lastSync).toLocaleString()})
+                        <Trans>(last sync: {lastSyncDate})</Trans>
                       </span>
                     )}
                   </>
@@ -387,7 +407,7 @@ export function AdvancedNotionManagement({
                       size="xs"
                       className="inline text-warning-500"
                     />{" "}
-                    Not synced
+                    <Trans>Not synced</Trans>
                   </>
                 )}
               </div>
@@ -395,7 +415,9 @@ export function AdvancedNotionManagement({
                 urlStatus.uday.breadcrumbs &&
                 urlStatus.uday.breadcrumbs.length > 0 && (
                   <div className="mt-2">
-                    <span className="font-medium">Location:</span>{" "}
+                    <span className="font-medium">
+                      <Trans>Location:</Trans>
+                    </span>{" "}
                     <span className="text-element-600">
                       {urlStatus.uday.breadcrumbs.map((crumb, index) => (
                         <span key={crumb.id}>
@@ -412,12 +434,14 @@ export function AdvancedNotionManagement({
       </div>
 
       {/* Manual URL Sync Section */}
-      <div className="heading-md p-1">Manual URL Sync</div>
+      <div className="heading-md p-1">
+        <Trans>Manual URL sync</Trans>
+      </div>
       <div className="p-1">
-        Enter up to 10 Notion URLs to sync (one per line)
+        <Trans>Enter up to 10 Notion URLs to sync (one per line)</Trans>
       </div>
       <TextArea
-        placeholder="https://www.notion.so/..."
+        placeholder="https://app.notion.com/p/..."
         value={urls.join("\n")}
         onChange={(e) => {
           setUrls(e.target.value.split("\n").map((url) => url.trim()));
@@ -427,13 +451,13 @@ export function AdvancedNotionManagement({
       />
       <div className="flex justify-end gap-2 border-t pt-4">
         <Button
-          label="Sync URL(s)"
+          label={t`Sync URLs`}
           variant="primary"
           onClick={() => syncURLs("sync")}
           disabled={syncing}
         />
         <Button
-          label="Delete URL(s)"
+          label={t`Delete URLs`}
           variant="primary"
           onClick={() => syncURLs("delete")}
           disabled={syncing}
@@ -442,16 +466,20 @@ export function AdvancedNotionManagement({
       {/* List of the last 50 synced URLs */}
       {!isLoading && lastSyncedUrls.length > 0 && (
         <>
-          <div className="p-1 font-bold">Recent operations</div>
+          <div className="p-1 font-bold">
+            <Trans>Recent operations</Trans>
+          </div>
           <div className="p-1 text-xs">
-            An{" "}
-            <Icon
-              visual={CheckCircle}
-              size="xs"
-              className="inline-block text-success-500"
-            />{" "}
-            icon indicates operation successfully started, but URLs may take up
-            to 20 minutes to sync fully.
+            <Trans>
+              An{" "}
+              <Icon
+                visual={CheckCircle}
+                size="xs"
+                className="inline-block text-success-500"
+              />{" "}
+              icon indicates operation successfully started, but URLs may take
+              up to 20 minutes to sync fully.
+            </Trans>
           </div>
 
           <DataTable

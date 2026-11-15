@@ -1,7 +1,12 @@
 import { getConnectorProviderLogoWithFallback } from "@app/lib/connector_providers_ui";
 import { getVisualForDataSourceViewContentNode } from "@app/lib/content_nodes";
-import { isFolder, isWebsite } from "@app/lib/data_sources";
+import {
+  isFolder,
+  isPodFilesDataSource,
+  isWebsite,
+} from "@app/lib/data_sources";
 import type { DataSourceViewContentNode } from "@app/lib/swr/search";
+import { getSafeSourceUrl } from "@app/lib/utils/source_urls";
 import {
   AlertCircle,
   AttachmentChip,
@@ -33,7 +38,8 @@ export function KnowledgeChip({
 }: KnowledgeChipProps) {
   const icon =
     isWebsite(node.dataSourceView.dataSource) ||
-    isFolder(node.dataSourceView.dataSource)
+    isFolder(node.dataSourceView.dataSource) ||
+    isPodFilesDataSource(node.dataSourceView.dataSource)
       ? getVisualForDataSourceViewContentNode(node)
       : () => (
           <DoubleIcon
@@ -50,7 +56,7 @@ export function KnowledgeChip({
       label={title}
       icon={{ visual: icon }}
       target="_blank"
-      href={node.sourceUrl ?? undefined}
+      href={getSafeSourceUrl(node.sourceUrl) ?? undefined}
       color={color}
       onRemove={onRemove}
       size="xs"
@@ -72,7 +78,8 @@ interface InlineKnowledgeIconProps {
 function InlineKnowledgeIcon({ node }: InlineKnowledgeIconProps) {
   if (
     isWebsite(node.dataSourceView.dataSource) ||
-    isFolder(node.dataSourceView.dataSource)
+    isFolder(node.dataSourceView.dataSource) ||
+    isPodFilesDataSource(node.dataSourceView.dataSource)
   ) {
     return (
       <Icon visual={getVisualForDataSourceViewContentNode(node)} size="xs" />
@@ -97,16 +104,18 @@ export function InlineKnowledgeChip({
   onRemove,
 }: InlineKnowledgeChipProps) {
   const children = <InlineKnowledgeIcon node={node} />;
+  const sourceUrl = getSafeSourceUrl(node.sourceUrl);
 
-  if (node.sourceUrl) {
+  if (sourceUrl) {
     return (
       <Chip
         label={title}
-        href={node.sourceUrl}
+        href={sourceUrl}
         target="_blank"
         color={color}
         onRemove={onRemove}
         size="xs"
+        className="max-w-44"
       >
         {children}
       </Chip>
@@ -114,7 +123,13 @@ export function InlineKnowledgeChip({
   }
 
   return (
-    <Chip label={title} color={color} onRemove={onRemove} size="xs">
+    <Chip
+      label={title}
+      color={color}
+      onRemove={onRemove}
+      size="xs"
+      className="max-w-44"
+    >
       {children}
     </Chip>
   );
@@ -137,6 +152,7 @@ export function KnowledgeErrorChip({
       color="primary"
       onRemove={onRemove}
       size="xs"
+      className="max-w-44"
     />
   );
 }

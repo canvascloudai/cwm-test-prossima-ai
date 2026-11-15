@@ -1,11 +1,10 @@
 import { GovernanceSettingRowLayout } from "@app/components/pages/workspace/governance/GovernanceSettingRowLayout";
-import { useFrameSharingToggle } from "@app/hooks/useFrameSharingToggle";
-import { useFeatureFlags } from "@app/lib/auth/AuthContext";
-import type { WorkspaceSharingPolicy, WorkspaceType } from "@app/types/user";
+import type { WorkspaceSharingPolicy } from "@app/types/user";
+import type { MessageDescriptor } from "@lingui/core";
+import { msg } from "@lingui/core/macro";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
-  ActionFrame,
   Button,
-  ContextItem,
   Dialog,
   DialogContent,
   DialogDescription,
@@ -21,50 +20,26 @@ import {
 import { useState } from "react";
 
 const SHARING_POLICY_OPTIONS: {
-  description: string;
-  label: string;
+  description: MessageDescriptor;
+  label: MessageDescriptor;
   value: WorkspaceSharingPolicy;
 }[] = [
   {
-    label: "Workspace members only",
-    description: "Frames can only be viewed by workspace members",
+    label: msg`Workspace members only`,
+    description: msg`Frames can only be viewed by workspace members`,
     value: "workspace_only",
   },
   {
-    label: "Members + email invites",
-    description:
-      "Frames can be shared with workspace members or via email invite",
+    label: msg`Members + email invites`,
+    description: msg`Frames can be shared with workspace members or via email invite`,
     value: "workspace_and_emails",
   },
   {
-    label: "No restrictions",
-    description:
-      "Members can share Frames publicly, with the workspace, or via email invite",
+    label: msg`No restrictions`,
+    description: msg`Members can share frames publicly, with the workspace, or via email invite`,
     value: "all_scopes",
   },
 ];
-
-const LABEL = "Frame access";
-const DESCRIPTION = "Control who can access frames in this workspace.";
-
-interface InteractiveContentSharingToggleProps {
-  owner: WorkspaceType;
-}
-
-export function InteractiveContentSharingToggle({
-  owner,
-}: InteractiveContentSharingToggleProps) {
-  const { sharingPolicy, doUpdateSharingPolicy, isChanging } =
-    useFrameSharingToggle({ owner });
-
-  return (
-    <InteractiveContentSharing
-      sharingPolicy={sharingPolicy}
-      doUpdateSharingPolicy={doUpdateSharingPolicy}
-      isChanging={isChanging}
-    />
-  );
-}
 
 interface InteractiveContentSharingProps {
   isChanging: boolean;
@@ -77,7 +52,7 @@ export function InteractiveContentSharing({
   sharingPolicy,
   doUpdateSharingPolicy,
 }: InteractiveContentSharingProps) {
-  const { hasFeature } = useFeatureFlags();
+  const { t } = useLingui();
   const [pendingPolicy, setPendingPolicy] =
     useState<WorkspaceSharingPolicy | null>(null);
 
@@ -104,35 +79,18 @@ export function InteractiveContentSharing({
 
   return (
     <>
-      {hasFeature("admin_governance") ? (
-        <GovernanceSettingRowLayout
-          label={LABEL}
-          description={DESCRIPTION}
-          action={
-            <InteractiveContentSharingDropdown
-              selectedOption={selectedOption}
-              onPolicyChange={handlePolicyChange}
-              isChanging={isChanging}
-              sharingPolicy={sharingPolicy}
-            />
-          }
-        />
-      ) : (
-        <ContextItem
-          title="Frame sharing policy"
-          subElement="Control how Frames can be shared in this workspace"
-          visual={<ActionFrame className="h-6 w-6" />}
-          hasSeparatorIfLast={true}
-          action={
-            <InteractiveContentSharingDropdown
-              selectedOption={selectedOption}
-              onPolicyChange={handlePolicyChange}
-              isChanging={isChanging}
-              sharingPolicy={sharingPolicy}
-            />
-          }
-        />
-      )}
+      <GovernanceSettingRowLayout
+        label={t`Frame sharing`}
+        description={t`Whether frames are shareable outside the workspace`}
+        action={
+          <InteractiveContentSharingDropdown
+            selectedOption={selectedOption}
+            onPolicyChange={handlePolicyChange}
+            isChanging={isChanging}
+            sharingPolicy={sharingPolicy}
+          />
+        }
+      />
 
       <Dialog
         open={!!pendingPolicy}
@@ -146,36 +104,42 @@ export function InteractiveContentSharing({
           <DialogHeader hideButton>
             <DialogTitle>
               {isRestrictingToWorkspaceOnly
-                ? "Block external access"
-                : "Restrict Frame sharing"}
+                ? t`Block external access`
+                : t`Restrict Frame sharing`}
             </DialogTitle>
             <DialogDescription>
               {isRestrictingToWorkspaceOnly ? (
                 <>
-                  Non-workspace members with email invites will lose access to
-                  all frames in this workspace. Their invites are preserved and
-                  will resume if you change this setting later.
-                  {isDowngradingFromAllScopes &&
-                    " Public links will also stop working."}
+                  <Trans>
+                    Non-workspace members with email invites will lose access to
+                    all frames in this workspace. Their invites are preserved
+                    and will resume if you change this setting later.
+                  </Trans>
+                  {isDowngradingFromAllScopes && (
+                    <>
+                      {" "}
+                      <Trans>Public links will also stop working.</Trans>
+                    </>
+                  )}
                 </>
               ) : (
-                <>
+                <Trans>
                   This will revoke public access to all currently shared frames
                   in this workspace. Existing public links will stop working.
-                </>
+                </Trans>
               )}
             </DialogDescription>
           </DialogHeader>
           <DialogFooter
             leftButtonProps={{
-              label: "Cancel",
+              label: t`Cancel`,
               disabled: isChanging,
               variant: "outline",
             }}
             rightButtonProps={{
               label: isRestrictingToWorkspaceOnly
-                ? "Block external access"
-                : "Restrict sharing",
+                ? t`Block external access`
+                : t`Restrict sharing`,
               disabled: isChanging,
               variant: "warning",
               onClick: async () => {
@@ -194,7 +158,7 @@ export function InteractiveContentSharing({
 
 interface InteractiveContentSharingDropdownProps {
   selectedOption?: {
-    label: string;
+    label: MessageDescriptor;
   };
   isChanging: boolean;
   sharingPolicy: WorkspaceSharingPolicy;
@@ -207,6 +171,8 @@ const InteractiveContentSharingDropdown = ({
   sharingPolicy,
   onPolicyChange,
 }: InteractiveContentSharingDropdownProps) => {
+  const { t } = useLingui();
+
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -214,7 +180,7 @@ const InteractiveContentSharingDropdown = ({
           variant="outline"
           size="sm"
           isSelect
-          label={selectedOption?.label}
+          label={selectedOption ? t(selectedOption.label) : undefined}
           disabled={isChanging}
           className="grid grid-cols-[auto_1fr_auto] truncate"
         />
@@ -225,8 +191,8 @@ const InteractiveContentSharingDropdown = ({
             <DropdownMenuRadioItem
               key={option.value}
               value={option.value}
-              label={option.label}
-              description={option.description}
+              label={t(option.label)}
+              description={t(option.description)}
               onClick={() => onPolicyChange(option.value)}
             />
           ))}

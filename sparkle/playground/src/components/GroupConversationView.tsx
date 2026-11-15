@@ -1,31 +1,16 @@
 import {
-  AnimatedText,
-  Archive,
-  Download01,
   ArrowRight,
-  Upload01,
   Avatar,
   Button,
   ButtonsSwitch,
   ButtonsSwitchList,
-  MessageChatSquare,
-  CheckDouble,
   Check,
-  Chip,
-  CloudArrowLeftRight,
-  UploadCloud02,
-  ContentMessage,
-  ConversationListItem,
-  Dialog,
-  DialogContainer,
-  DialogContent,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-  File02,
+  CheckDouble,
+  DotsHorizontal,
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuLabel,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
   DropdownMenuSearchbar,
@@ -33,37 +18,32 @@ import {
   DropdownMenuSubContent,
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
-  EmptyCTA,
-  EmptyCTAButton,
-  Folder,
   Icon,
-  Input,
-  CheckDone01,
   ListGroup,
-  List,
   ListItemSection,
-  DotsHorizontal,
+  MagicWand02,
+  MessageChatSquare,
+  MessageCircle01,
   ReplySection,
+  Robot,
   SearchInput,
   SearchInputWithPopover,
-  Separator,
   Sheet,
   SheetContainer,
   SheetContent,
   SheetHeader,
   SheetTitle,
-  SliderToggle,
-  Stars02,
   Tabs,
   TabsContent,
   Trash01,
   TypingAnimation,
+  Umbrella03,
+  User01,
   Users01,
-  XClose,
+  Zap,
 } from "@uday-tt/sparkle";
 import { UniversalSearchItem } from "@uday-tt/sparkle/components/UniversalSearchItem";
 import { cn } from "@sparkle/lib/utils";
-import type { ColumnDef } from "@tanstack/react-table";
 import {
   Fragment,
   useCallback,
@@ -75,43 +55,66 @@ import {
   type ReactNode,
 } from "react";
 
-import { getAgentById } from "../data/agents";
-import {
-  getDataSourceChildren,
-  getDataSourceIcon,
-  getDataSourcesBySpaceId,
-  getDataSourcesInFolderTree,
-  getFolderPath,
-  getItemTypeLabel,
-  isDataSourceFolder,
-  moveDataSource,
-  sortDataSourcesForDisplay,
-} from "../data/dataSources";
-import {
-  enrichMyPodConversationParticipants,
-  matchesMyPodConversationFilter,
-  type MyPodConversationFilter,
-} from "../data/myPod";
 import type {
   Agent,
   Conversation,
   DataSource,
   Space,
+  Trigger,
   User,
 } from "../data/types";
-import { getRandomGreetingForName } from "../data/greetings";
+import type { PodTabCustomizationItem } from "./PodCustomizationSection";
+import { getAgentById } from "../data/agents";
+import {
+  getDataSourcesBySpaceId,
+  isDataSourceFolder,
+  moveDataSource,
+} from "../data/dataSources";
+import {
+  enrichMyPodConversationParticipants,
+  isMyPodGroupConversation,
+  isMyPodMineConversation,
+  isTriggeredConversation,
+} from "../data/myPod";
+import {
+  DEFAULT_POD_NOTIFICATION_CONDITION,
+  type PodNotificationCondition,
+} from "../data/podSettings";
+import { formatRowTime } from "../data/time";
+import { getTriggerById } from "../data/triggers";
 import { getUserById } from "../data/users";
+import { ConversationListItem } from "./ConversationListItem";
+import { EmptyState } from "./EmptyState";
+import { FilePreviewPanel } from "./FilePreviewPanel";
+import { FilesBrowser } from "./FilesBrowser";
+import {
+  collectAgents,
+  collectUsers,
+  FilterMenu,
+  type FilterGroup,
+  type FilterSelection,
+} from "./FilterMenu";
+import { FrameSheetHeader } from "./FrameSheetHeader";
 import {
   DATA_SOURCE_FILE_DRAG_MIME,
   DATA_SOURCE_FILE_NAME_DRAG_MIME,
 } from "./FreeButtonSwitch";
-import { Breadcrumbs, type BreadcrumbsItem } from "./BreadcrumbsDnd";
-import { DataTable } from "./DataTableDnd";
-import { FilePreviewPanel } from "./FilePreviewPanel";
 import { InputBar, type InputBarTaskCommand } from "./InputBar";
+import { NewConversation } from "./NewConversation";
+import { PodSettingsSection } from "./PodSettingsSection";
 import { SuggestionBox } from "./SuggestionBox";
 import { TaskItem } from "./TaskItem";
 import { TodoInputBar } from "./TodoInputBar";
+import { TriggerRunAvatar } from "./TriggerRunAvatar";
+import { buildConversationRowMenuItems } from "./conversationRowMenu";
+
+/** Mirrors the Inbox clear menu, cut the way a pod's conversations are. */
+const MARK_READ_ACTIONS = [
+  { id: "all", label: "All conversations", icon: MessageChatSquare },
+  { id: "automated", label: "All automated", icon: Zap },
+  { id: "group", label: "All group conversations", icon: Users01 },
+  { id: "personal", label: "All personal conversations", icon: User01 },
+] as const;
 
 interface GroupConversationViewProps {
   space: Space;
@@ -126,6 +129,11 @@ interface GroupConversationViewProps {
   onUpdateSpaceName?: (spaceId: string, newName: string) => void;
   onUpdateSpacePublic?: (spaceId: string, isPublic: boolean) => void;
   spacePublicSettings?: Map<string, boolean>;
+  onUpdateSpaceNotifications?: (
+    spaceId: string,
+    condition: PodNotificationCondition
+  ) => void;
+  spaceNotificationSettings?: Map<string, PodNotificationCondition>;
   isProjectJoined?: boolean;
   onJoinProject?: () => void;
   onLeaveProject?: () => void;
@@ -134,11 +142,43 @@ interface GroupConversationViewProps {
   onTabChange?: (tab: string) => void;
   dynamicFileTabIds?: string[];
   onAddFileToTopbar?: (fileId: string) => void;
+  /** When set, opening a file calls this instead of the built-in sheet. */
+  onFileOpen?: (dataSource: DataSource) => void;
   onFileDragChange?: (fileId: string | null, fileName?: string | null) => void;
   fileToRevealInKnowledge?: string | null;
   onFileToRevealInKnowledgeHandled?: () => void;
   podVariant?: "shared" | "personal";
+  showComposer?: boolean;
+  /**
+   * Shows a "New" button next to "Mark all as read", and turns an empty
+   * Conversations tab into the New conversation screen.
+   */
+  onNewConversation?: () => void;
+  hideConversationFilters?: boolean;
   currentUserId?: string;
+  /** The rows read elsewhere, which stop calling for attention here too. */
+  readRowIds?: Set<string>;
+  /** Reports rows as read, from a row's menu. */
+  onRowsRead?: (rowIds: string[]) => void;
+  /** The rows put back to unread from a row's menu, dot and all. */
+  unreadRowIds?: Set<string>;
+  /** Reports rows as unread, from a row's menu. */
+  onRowsUnread?: (rowIds: string[]) => void;
+  /** Leaves a conversation, which is the end of it in every list. */
+  onLeaveConversation?: (conversationId: string) => void;
+  /** The conversations already left, kept out of the list. */
+  leftConversationIds?: Set<string>;
+  /** The triggers behind automated rows, which name their agent and type. */
+  triggers?: Trigger[];
+  podTabCustomization?: {
+    tabs: PodTabCustomizationItem[];
+    addableFiles: DataSource[];
+    onReorder: (draggedValue: string, targetValue: string) => void;
+    onChangeIcon: (tabValue: string, iconName: string) => void;
+    onRename: (tabValue: string, title: string) => void;
+    onRemove: (tabValue: string) => void;
+    onAdd: (file: DataSource) => void;
+  };
 }
 
 interface Member {
@@ -227,64 +267,6 @@ function getRandomCreator(
       )
     ];
   return getUserById(creatorId) || null;
-}
-
-type ConversationInitiator = {
-  name: string;
-  portrait?: string;
-  emoji?: string;
-  backgroundColor?: string;
-  isRounded?: boolean;
-};
-
-function getConversationInitiator(
-  conversation: Conversation,
-  _users: User[],
-  _agents: Agent[]
-): ConversationInitiator | null {
-  const preferUser = seededRandom(`${conversation.id}-initiator`, 0) < 0.5;
-
-  const pickUser = (): ConversationInitiator | null => {
-    if (conversation.userParticipants.length === 0) return null;
-    const userId =
-      conversation.userParticipants[
-        Math.floor(
-          seededRandom(`${conversation.id}-initiator-user`, 0) *
-            conversation.userParticipants.length
-        )
-      ];
-    const user = getUserById(userId);
-    if (!user) return null;
-    return {
-      name: user.fullName,
-      portrait: user.portrait,
-      isRounded: true,
-    };
-  };
-
-  const pickAgent = (): ConversationInitiator | null => {
-    if (conversation.agentParticipants.length === 0) return null;
-    const agentId =
-      conversation.agentParticipants[
-        Math.floor(
-          seededRandom(`${conversation.id}-initiator-agent`, 0) *
-            conversation.agentParticipants.length
-        )
-      ];
-    const agent = getAgentById(agentId);
-    if (!agent) return null;
-    return {
-      name: agent.name,
-      emoji: agent.emoji,
-      backgroundColor: agent.backgroundColor,
-      isRounded: false,
-    };
-  };
-
-  if (preferUser) {
-    return pickUser() ?? pickAgent();
-  }
-  return pickAgent() ?? pickUser();
 }
 
 // Convert participants to Avatar props format for Avatar.Stack
@@ -381,55 +363,69 @@ function generateConversationsWithDates(
   const now = new Date();
   const generated: Conversation[] = [];
 
-  // Duplicate and vary existing conversations
-  for (let i = 0; i < count; i++) {
-    const baseConversation = conversations[i % conversations.length];
-    const rowSeed = `${seed}-${baseConversation.id}-${i}`;
-    const daysAgo = Math.floor(seededRandom(rowSeed, 0) * 35); // Up to 35 days ago
-    const hoursAgo = Math.floor(seededRandom(rowSeed, 1) * 24);
-    const minutesAgo = Math.floor(seededRandom(rowSeed, 2) * 60);
-    const title =
-      GENERATED_CONVERSATION_TITLES[
-        Math.floor(
-          seededRandom(rowSeed, 3) * GENERATED_CONVERSATION_TITLES.length
-        )
-      ];
-    const descriptionTemplate =
-      GENERATED_CONVERSATION_DESCRIPTION_TEMPLATES[
-        Math.floor(
-          seededRandom(rowSeed, 4) *
-            GENERATED_CONVERSATION_DESCRIPTION_TEMPLATES.length
-        )
-      ];
+  // Duplicate and vary existing conversations. Each copy is seeded by the
+  // conversation it comes from rather than its rank in the list, so dropping
+  // one conversation leaves every other row exactly as it was.
+  const copiesPerConversation = Math.ceil(count / conversations.length);
 
-    const updatedAt = new Date(now);
-    updatedAt.setDate(updatedAt.getDate() - daysAgo);
-    updatedAt.setHours(updatedAt.getHours() - hoursAgo);
-    updatedAt.setMinutes(updatedAt.getMinutes() - minutesAgo);
+  for (const baseConversation of conversations) {
+    for (let copy = 0; copy < copiesPerConversation; copy++) {
+      const rowSeed = `${seed}-${baseConversation.id}-${copy}`;
+      const daysAgo = Math.floor(seededRandom(rowSeed, 0) * 35); // Up to 35 days ago
+      const hoursAgo = Math.floor(seededRandom(rowSeed, 1) * 24);
+      const minutesAgo = Math.floor(seededRandom(rowSeed, 2) * 60);
+      const title =
+        GENERATED_CONVERSATION_TITLES[
+          Math.floor(
+            seededRandom(rowSeed, 3) * GENERATED_CONVERSATION_TITLES.length
+          )
+        ];
+      const descriptionTemplate =
+        GENERATED_CONVERSATION_DESCRIPTION_TEMPLATES[
+          Math.floor(
+            seededRandom(rowSeed, 4) *
+              GENERATED_CONVERSATION_DESCRIPTION_TEMPLATES.length
+          )
+        ];
 
-    const createdAt = new Date(updatedAt);
-    createdAt.setDate(
-      createdAt.getDate() - Math.floor(seededRandom(rowSeed, 5) * 5)
-    );
+      const updatedAt = new Date(now);
+      updatedAt.setDate(updatedAt.getDate() - daysAgo);
+      updatedAt.setHours(updatedAt.getHours() - hoursAgo);
+      updatedAt.setMinutes(updatedAt.getMinutes() - minutesAgo);
 
-    generated.push({
-      ...baseConversation,
-      id: `${baseConversation.id}-${i}`,
-      updatedAt,
-      createdAt,
-      title,
-      description: descriptionTemplate.replace("{title}", title.toLowerCase()),
-    });
+      const createdAt = new Date(updatedAt);
+      createdAt.setDate(
+        createdAt.getDate() - Math.floor(seededRandom(rowSeed, 5) * 5)
+      );
+
+      // A run is named by the trigger that started it, so repeats of the same
+      // automation keep that name instead of borrowing a human thread's.
+      const isRun = baseConversation.triggerId !== undefined;
+
+      generated.push({
+        ...baseConversation,
+        id: `${baseConversation.id}-${copy}`,
+        updatedAt,
+        createdAt,
+        title: isRun ? baseConversation.title : title,
+        description: isRun
+          ? baseConversation.description
+          : descriptionTemplate.replace("{title}", title.toLowerCase()),
+      });
+    }
   }
 
   return generated;
 }
 
-// Seeded random function for deterministic randomness
+// Seeded random function for deterministic randomness. The hash folds in the
+// position of each character, so seeds that share the same letters — two
+// conversation ids apart only in their digits — don't land on the same row.
 function seededRandom(seed: string, index: number): number {
-  const hash = seed
-    .split("")
-    .reduce((acc, char) => acc + char.charCodeAt(0), 0);
+  let hash = 5381;
+  for (let i = 0; i < seed.length; i++) {
+    hash = (hash * 33 + seed.charCodeAt(i)) | 0;
+  }
   const x = Math.sin((hash + index) * 12.9898) * 43758.5453;
   return x - Math.floor(x);
 }
@@ -1268,13 +1264,38 @@ function GroupConversationTabContent({
   value,
   contentClassName,
   fullBleed = false,
+  topBox,
   children,
 }: {
   value: string;
   contentClassName?: string;
   fullBleed?: boolean;
+  topBox?: ReactNode;
   children: ReactNode;
 }) {
+  // When `topBox` is provided, mirror the NewConversation layout: a tall top
+  // region holding the header + input, with the rest of the content scrolling
+  // below as the whole page scrolls.
+  if (topBox) {
+    return (
+      <TabsContent value={value}>
+        <div className="flex h-full min-h-0 w-full flex-1 flex-col overflow-y-auto px-4">
+          <div
+            className={cn(
+              // flex-1 so an empty state below the input centers on what is
+              // left of the panel instead of hugging it.
+              "mx-auto flex w-full max-w-4xl flex-1 flex-col gap-3 py-8",
+              contentClassName
+            )}
+          >
+            {topBox}
+            {children}
+          </div>
+        </div>
+      </TabsContent>
+    );
+  }
+
   return (
     <TabsContent value={value}>
       <div
@@ -1303,21 +1324,21 @@ function ProjectSetupEmptyState({
   onSetupProject: () => void;
 }) {
   return (
-    <div className="flex h-full w-full flex-col items-center justify-center gap-0 text-center">
-      <h3 className="heading-lg text-foreground">It's quiet in here.</h3>
-      <p className="text-muted-foreground textbase mb-3">
-        Your Pod is ready but empty! Let us help you invite people, add key
-        data, and more.
-      </p>
-      <Button
-        label="Let's go"
-        icon={Stars02}
-        size="md"
-        variant="highlight"
-        onClick={onSetupProject}
-        isPulsing
-      />
-    </div>
+    <EmptyState
+      icon={Umbrella03}
+      title="It's quiet in here."
+      description="Your Pod is ready but empty! Let us help you invite people, add key data, and more."
+      action={
+        <Button
+          label="Let's go"
+          icon={MagicWand02}
+          size="md"
+          variant="highlight"
+          onClick={onSetupProject}
+          isPulsing
+        />
+      }
+    />
   );
 }
 
@@ -1334,6 +1355,8 @@ export function GroupConversationView({
   onUpdateSpaceName,
   onUpdateSpacePublic,
   spacePublicSettings,
+  onUpdateSpaceNotifications,
+  spaceNotificationSettings,
   isProjectJoined = false,
   onJoinProject = () => {},
   onLeaveProject = () => {},
@@ -1342,23 +1365,28 @@ export function GroupConversationView({
   onTabChange,
   dynamicFileTabIds = [],
   onAddFileToTopbar,
+  onFileOpen,
   onFileDragChange,
   fileToRevealInKnowledge = null,
   onFileToRevealInKnowledgeHandled,
   podVariant = "shared",
+  showComposer = true,
+  onNewConversation,
+  hideConversationFilters = false,
   currentUserId,
+  readRowIds,
+  onRowsRead,
+  unreadRowIds,
+  onRowsUnread,
+  onLeaveConversation,
+  leftConversationIds,
+  triggers = [],
+  podTabCustomization,
 }: GroupConversationViewProps) {
   const [searchText, setSearchText] = useState("");
   const [isSearchOpen, setIsSearchOpen] = useState(false);
-  const currentUserFirstName = currentUserId
-    ? (getUserById(currentUserId)?.firstName ?? "there")
-    : "there";
-  const [greeting, setGreeting] = useState<string>("");
-  useEffect(() => {
-    setGreeting(getRandomGreetingForName(currentUserFirstName));
-  }, [currentUserFirstName]);
-  const [personalConversationFilter, setPersonalConversationFilter] =
-    useState<MyPodConversationFilter>("all");
+  const [hideTriggeredConversations, setHideTriggeredConversations] =
+    useState(false);
   const [selectedConversationRow, setSelectedConversationRow] = useState<{
     rowId: string;
     conversationId: string;
@@ -1366,6 +1394,8 @@ export function GroupConversationView({
   const [goodToKnowFilter, setGoodToKnowFilter] = useState<
     "all" | "shared" | "mine"
   >("all");
+  const [conversationFilter, setConversationFilter] =
+    useState<FilterSelection>(null);
   const [todoSearchText, setTodoSearchText] = useState("");
   const [todoReassignSearchText, setTodoReassignSearchText] = useState("");
   const [todoSuggestionStatus, setTodoSuggestionStatus] =
@@ -1436,29 +1466,6 @@ export function GroupConversationView({
   const pendingFocusTodoItemKeyRef = useRef<string | null>(null);
   const todoItemEditorRefs = useRef<Map<string, HTMLDivElement>>(new Map());
 
-  // Settings state
-  const [roomName, setRoomName] = useState(space.name);
-  const [isEditingName, setIsEditingName] = useState(false);
-  const [roomDescription, setRoomDescription] = useState(
-    space.description ?? ""
-  );
-  const [isEditingDescription, setIsEditingDescription] = useState(false);
-  const [editorIds, setEditorIds] = useState<string[]>(editorUserIds);
-  const [isPublic, setIsPublic] = useState(
-    spacePublicSettings?.get(space.id) ?? space.isPublic ?? true
-  );
-  const [showNameSaveDialog, setShowNameSaveDialog] = useState(false);
-  const [showPublicToggleDialog, setShowPublicToggleDialog] = useState(false);
-  const [pendingPublicValue, setPendingPublicValue] = useState<boolean | null>(
-    null
-  );
-
-  const [isProjectArchived, setIsProjectArchived] = useState(false);
-  const [archivedAt, setArchivedAt] = useState<Date | null>(null);
-  const [archivedByName, setArchivedByName] = useState<string | null>(null);
-  const [showDeleteProjectDialog, setShowDeleteProjectDialog] = useState(false);
-  const [deleteConfirmDraft, setDeleteConfirmDraft] = useState("");
-
   // Active tab — controlled externally if activeTab/onTabChange props are provided
   const [internalActiveTab, setInternalActiveTab] = useState("conversations");
   const activeTab = controlledActiveTab ?? internalActiveTab;
@@ -1474,15 +1481,7 @@ export function GroupConversationView({
   const [dataSources, setDataSources] = useState<DataSource[]>(() =>
     getDataSourcesBySpaceId(space.id)
   );
-  const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
-  const [selectedDataSourceId, setSelectedDataSourceId] = useState<
-    string | null
-  >(null);
   const [knowledgeSearchText, setKnowledgeSearchText] = useState("");
-  const [filesViewMode, setFilesViewMode] = useState<"list" | "grid">("list");
-  const [filesSearchScope, setFilesSearchScope] = useState<"folder" | "all">(
-    "folder"
-  );
   const [currentFolderId, setCurrentFolderId] = useState<string | null>(null);
   const [revealedFileIdInKnowledge, setRevealedFileIdInKnowledge] = useState<
     string | null
@@ -1494,15 +1493,14 @@ export function GroupConversationView({
   const [selectedDataSource, setSelectedDataSource] =
     useState<DataSource | null>(null);
   const [isDocumentSheetOpen, setIsDocumentSheetOpen] = useState(false);
+  const [isFrameFullscreen, setIsFrameFullscreen] = useState(false);
+  const [pinnedBannerFileId, setPinnedBannerFileId] = useState<string | null>(
+    null
+  );
 
   // Members tab state
-  const [membersSearchText, setMembersSearchText] = useState("");
   const [selectedMember, setSelectedMember] = useState<User | null>(null);
   const [isMemberSheetOpen, setIsMemberSheetOpen] = useState(false);
-  const [removeMemberDialogOpen, setRemoveMemberDialogOpen] = useState(false);
-  const [selectedMemberIdToRemove, setSelectedMemberIdToRemove] = useState<
-    string | null
-  >(null);
   const [conversationIdToShowFocus, setConversationIdToShowFocus] = useState<
     string | null
   >(null);
@@ -1526,7 +1524,11 @@ export function GroupConversationView({
   }, [conversations, space.id]);
 
   const myPodEnrichedConversations = useMemo(() => {
-    if (podVariant !== "personal" || !currentUserId) {
+    if (
+      podVariant !== "personal" ||
+      !currentUserId ||
+      hideConversationFilters
+    ) {
       return expandedConversations;
     }
     return expandedConversations.map((conversation) =>
@@ -1537,28 +1539,101 @@ export function GroupConversationView({
         agents
       )
     );
-  }, [agents, currentUserId, expandedConversations, podVariant, users]);
+  }, [
+    agents,
+    currentUserId,
+    expandedConversations,
+    hideConversationFilters,
+    podVariant,
+    users,
+  ]);
 
-  const searchableConversations =
+  // The conversations the tab holds before the filter narrows them, so the
+  // options never drop out of the menu they were picked from.
+  const filterSourceConversations =
     podVariant === "personal"
       ? myPodEnrichedConversations
       : expandedConversations;
 
+  const conversationFilterGroups = useMemo(
+    (): FilterGroup[] => [
+      {
+        kind: "member",
+        label: "Member",
+        icon: User01,
+        options: collectUsers(
+          filterSourceConversations.flatMap(
+            (conversation) => conversation.userParticipants
+          )
+        ),
+      },
+      {
+        kind: "agent",
+        label: "Agent",
+        icon: Robot,
+        options: collectAgents(
+          filterSourceConversations.flatMap(
+            (conversation) => conversation.agentParticipants
+          )
+        ),
+      },
+    ],
+    [filterSourceConversations]
+  );
+
   const visibleConversations = useMemo(() => {
-    if (podVariant !== "personal") return expandedConversations;
-    if (!currentUserId) return myPodEnrichedConversations;
-    return myPodEnrichedConversations.filter((conversation) =>
-      matchesMyPodConversationFilter(
-        conversation,
-        personalConversationFilter,
-        currentUserId
-      )
-    );
+    const source =
+      podVariant === "personal"
+        ? myPodEnrichedConversations
+        : expandedConversations;
+
+    return source.filter((conversation) => {
+      if (leftConversationIds?.has(conversation.id)) {
+        return false;
+      }
+      if (conversationFilter) {
+        const matches =
+          conversationFilter.kind === "member"
+            ? conversation.userParticipants.includes(conversationFilter.value)
+            : conversation.agentParticipants.includes(conversationFilter.value);
+        if (!matches) {
+          return false;
+        }
+      }
+      if (podVariant === "personal" && !hideConversationFilters) {
+        if (isTriggeredConversation(conversation)) {
+          return false;
+        }
+      } else if (
+        hideTriggeredConversations &&
+        isTriggeredConversation(conversation)
+      ) {
+        return false;
+      }
+      if (
+        hideConversationFilters ||
+        podVariant !== "personal" ||
+        !currentUserId
+      ) {
+        return true;
+      }
+      if (goodToKnowFilter === "mine") {
+        return isMyPodMineConversation(conversation, currentUserId);
+      }
+      if (goodToKnowFilter === "shared") {
+        return isMyPodGroupConversation(conversation);
+      }
+      return true;
+    });
   }, [
+    conversationFilter,
     currentUserId,
     expandedConversations,
+    goodToKnowFilter,
+    hideConversationFilters,
+    hideTriggeredConversations,
+    leftConversationIds,
     myPodEnrichedConversations,
-    personalConversationFilter,
     podVariant,
   ]);
 
@@ -1592,7 +1667,7 @@ export function GroupConversationView({
       []
     );
 
-    const conversationResults = searchableConversations.reduce<
+    const conversationResults = visibleConversations.reduce<
       UniversalSearchItem[]
     >((acc, conversation) => {
       const creator = getRandomCreator(conversation, users);
@@ -1620,7 +1695,7 @@ export function GroupConversationView({
       }
       return a.title.localeCompare(b.title);
     });
-  }, [dataSources, searchText, searchableConversations, users]);
+  }, [dataSources, searchText, users, visibleConversations]);
 
   const handleSearchItemSelect = (item: UniversalSearchItem) => {
     if (item.type === "document") {
@@ -1629,6 +1704,8 @@ export function GroupConversationView({
         setCurrentFolderId(item.dataSource.id);
         setKnowledgeSearchText("");
         setRevealedFileIdInKnowledge(null);
+      } else if (onFileOpen) {
+        onFileOpen(item.dataSource);
       } else {
         setSelectedDataSource(item.dataSource);
         setIsDocumentSheetOpen(true);
@@ -1785,11 +1862,6 @@ export function GroupConversationView({
   }, [space.id, isNew, spaceMemberIds, users, avatarCount]);
 
   const hasHistory = expandedConversations.length > 0;
-  const projectPageTitlePrefix = space.name.endsWith("s")
-    ? `${space.name}'`
-    : `${space.name}'s`;
-  const getProjectPageTitle = (pageTitle: string) =>
-    `${projectPageTitlePrefix} ${pageTitle}`;
 
   const conversationTitleById = useMemo(() => {
     const titleMap = new Map<string, string>();
@@ -1805,11 +1877,12 @@ export function GroupConversationView({
       {
         avatarProps: ReturnType<typeof participantsToAvatarProps>;
         creator: User | null;
-        initiator: ConversationInitiator | null;
         mentionCount: number;
         messageCount: number;
         replyCount: number;
         time: string;
+        unread: boolean;
+        trigger?: Trigger;
       }
     >();
 
@@ -1823,31 +1896,68 @@ export function GroupConversationView({
         seededRandom(rowSeed, 2) * (messageCount + 1)
       );
 
+      // A thread you have not read yet is most often a recent one, so age
+      // weights the odds rather than deciding them outright.
+      const ageInDays =
+        (Date.now() - conversation.updatedAt.getTime()) / (24 * 60 * 60 * 1000);
+      const unreadOdds = ageInDays < 1 ? 0.6 : ageInDays < 7 ? 0.4 : 0.25;
+
       itemMap.set(conversation.id, {
         avatarProps: participantsToAvatarProps(participants),
-        creator:
-          podVariant === "personal"
-            ? null
-            : getRandomCreator(conversation, users),
-        initiator:
-          podVariant === "personal"
-            ? getConversationInitiator(conversation, users, agents)
-            : null,
+        creator: getRandomCreator(conversation, users),
         mentionCount,
         messageCount,
         replyCount,
-        time: conversation.updatedAt
-          .toLocaleTimeString("en-US", {
-            hour: "2-digit",
-            minute: "2-digit",
-            hour12: false,
-          })
-          .replace("24:", "00:"),
+        time: formatRowTime(conversation.updatedAt),
+        unread: seededRandom(rowSeed, 3) < unreadOdds,
+        trigger: conversation.triggerId
+          ? getTriggerById(triggers, conversation.triggerId)
+          : undefined,
       });
     });
 
     return itemMap;
-  }, [agents, podVariant, space.id, users, visibleConversations]);
+  }, [agents, space.id, triggers, users, visibleConversations]);
+
+  // What each entry of the mark-as-read menu would take, so an entry with
+  // nothing left to mark reads as disabled, as it does in the Inbox.
+  const markableIds = useMemo(() => {
+    const unread = visibleConversations.filter((conversation) => {
+      const baseId = getBaseConversationId(conversation, conversations);
+      if (unreadRowIds?.has(baseId)) {
+        return true;
+      }
+      return (
+        (conversationListItemsById.get(conversation.id)?.unread ?? false) &&
+        !readRowIds?.has(baseId)
+      );
+    });
+    const idsOf = (list: Conversation[]) =>
+      list.map((conversation) =>
+        getBaseConversationId(conversation, conversations)
+      );
+
+    // Automated, group and personal split the list three ways, in that order.
+    const automated = unread.filter(isTriggeredConversation);
+    const rest = unread.filter(
+      (conversation) => !isTriggeredConversation(conversation)
+    );
+
+    return {
+      all: idsOf(unread),
+      automated: idsOf(automated),
+      group: idsOf(rest.filter(isMyPodGroupConversation)),
+      personal: idsOf(
+        rest.filter((conversation) => !isMyPodGroupConversation(conversation))
+      ),
+    };
+  }, [
+    conversationListItemsById,
+    conversations,
+    readRowIds,
+    unreadRowIds,
+    visibleConversations,
+  ]);
 
   const getAutoCheckRationales = (
     summary: OngoingSummary,
@@ -2029,54 +2139,6 @@ export function GroupConversationView({
     };
   }, []);
 
-  // Handle room name save confirmation
-  const handleNameSaveConfirm = () => {
-    onUpdateSpaceName?.(space.id, roomName);
-    setIsEditingName(false);
-    setShowNameSaveDialog(false);
-  };
-
-  // Handle public toggle confirmation
-  const handlePublicToggleConfirm = () => {
-    if (pendingPublicValue !== null) {
-      setIsPublic(pendingPublicValue);
-      onUpdateSpacePublic?.(space.id, pendingPublicValue);
-      setPendingPublicValue(null);
-    }
-    setShowPublicToggleDialog(false);
-  };
-
-  const handleArchiveProject = () => {
-    setIsProjectArchived(true);
-    setArchivedAt(new Date());
-    setArchivedByName(users[0]?.fullName ?? users[0]?.email ?? "Unknown");
-  };
-
-  const handleUnarchiveProject = () => {
-    setIsProjectArchived(false);
-    setArchivedAt(null);
-    setArchivedByName(null);
-  };
-
-  // Reset room name when space changes
-  useEffect(() => {
-    setRoomName(space.name);
-    setIsEditingName(false);
-    setRoomDescription(space.description ?? "");
-    setIsEditingDescription(false);
-    setEditorIds(editorUserIds);
-    setIsPublic(spacePublicSettings?.get(space.id) ?? space.isPublic ?? true);
-    setIsProjectArchived(false);
-    setArchivedAt(null);
-    setArchivedByName(null);
-    setShowDeleteProjectDialog(false);
-    setDeleteConfirmDraft("");
-  }, [space.id, space.name, spacePublicSettings, space.isPublic]);
-
-  useEffect(() => {
-    setEditorIds(editorUserIds);
-  }, [editorUserIds]);
-
   useEffect(() => {
     if (!hasHistory) {
       setOngoingSummary(null);
@@ -2251,7 +2313,6 @@ export function GroupConversationView({
     setRevealedFileIdInKnowledge(null);
     setDraggingFileId(null);
     setDropHoverTargetId(null);
-    setFilesSearchScope("folder");
   }, [space.id]);
 
   useEffect(() => {
@@ -2270,7 +2331,6 @@ export function GroupConversationView({
     setActiveTab("knowledge");
     setCurrentFolderId(file.parentId);
     setKnowledgeSearchText("");
-    setFilesSearchScope("folder");
     setRevealedFileIdInKnowledge(file.id);
     onFileToRevealInKnowledgeHandled?.();
   }, [
@@ -2279,20 +2339,6 @@ export function GroupConversationView({
     onFileToRevealInKnowledgeHandled,
     setActiveTab,
   ]);
-
-  useEffect(() => {
-    setFilesSearchScope("folder");
-  }, [currentFolderId]);
-
-  const isKnowledgeSearchActive = knowledgeSearchText.trim().length > 0;
-
-  const currentFolder = useMemo(
-    () =>
-      currentFolderId
-        ? dataSources.find((item) => item.id === currentFolderId)
-        : undefined,
-    [currentFolderId, dataSources]
-  );
 
   const handleFileDragEnd = useCallback(() => {
     setDraggingFileId(null);
@@ -2379,155 +2425,6 @@ export function GroupConversationView({
     },
     [dataSources, draggingFileId, handleFileDragEnd, handleMoveFile]
   );
-
-  const visibleItems = useMemo(
-    () =>
-      sortDataSourcesForDisplay(
-        getDataSourceChildren(dataSources, currentFolderId)
-      ),
-    [dataSources, currentFolderId]
-  );
-
-  const folderBreadcrumbItems = useMemo((): BreadcrumbsItem[] => {
-    const path = getFolderPath(dataSources, currentFolderId);
-    const isDragActive = draggingFileId !== null;
-
-    const getDropProps = (
-      targetId: string,
-      targetParentId: string | null
-    ): Pick<
-      BreadcrumbsItem,
-      "isPulsing" | "isDropHighlight" | "onDragOver" | "onDragLeave" | "onDrop"
-    > => ({
-      isPulsing: isDragActive,
-      isDropHighlight: dropHoverTargetId === targetId,
-      onDragOver: (event) => handleDragOverTarget(targetId, event),
-      onDragLeave: (event) => {
-        event.preventDefault();
-      },
-      onDrop: (event) => handleDropOnTarget(targetId, targetParentId, event),
-    });
-
-    const items: BreadcrumbsItem[] = [
-      currentFolderId === null
-        ? { label: "Files", icon: Folder }
-        : {
-            label: "Files",
-            icon: Folder,
-            onClick: () => {
-              setCurrentFolderId(null);
-              setKnowledgeSearchText("");
-              setRevealedFileIdInKnowledge(null);
-            },
-            ...getDropProps("root", null),
-          },
-    ];
-
-    path.forEach((folder, index) => {
-      const isLast = index === path.length - 1;
-      if (isLast) {
-        items.push({ label: folder.fileName, icon: Folder });
-        return;
-      }
-
-      items.push({
-        label: folder.fileName,
-        icon: Folder,
-        onClick: () => {
-          setCurrentFolderId(folder.id);
-          setRevealedFileIdInKnowledge(null);
-        },
-        ...getDropProps(folder.id, folder.id),
-      });
-    });
-
-    return items;
-  }, [
-    currentFolderId,
-    dataSources,
-    draggingFileId,
-    dropHoverTargetId,
-    handleDragOverTarget,
-    handleDropOnTarget,
-  ]);
-
-  const tableItems = useMemo(() => {
-    const searchLower = knowledgeSearchText.trim().toLowerCase();
-    const searchSource =
-      searchLower && filesSearchScope === "folder" && currentFolderId
-        ? getDataSourcesInFolderTree(dataSources, currentFolderId)
-        : dataSources;
-
-    const base = searchLower
-      ? sortDataSourcesForDisplay(
-          searchSource.filter((dataSource) =>
-            dataSource.fileName.toLowerCase().includes(searchLower)
-          )
-        )
-      : visibleItems;
-
-    return base.map((dataSource) => {
-      const item = {
-        ...dataSource,
-        onClick: () => {
-          if (isDataSourceFolder(dataSource)) {
-            setCurrentFolderId(dataSource.id);
-            setKnowledgeSearchText("");
-            setRevealedFileIdInKnowledge(null);
-            return;
-          }
-
-          setSelectedDataSource(dataSource);
-          setIsDocumentSheetOpen(true);
-          setRevealedFileIdInKnowledge(null);
-        },
-      };
-
-      if (isKnowledgeSearchActive) {
-        return item;
-      }
-
-      if (isDataSourceFolder(dataSource)) {
-        return {
-          ...item,
-          onDragOver: (event: DragEvent<HTMLTableRowElement>) =>
-            handleDragOverTarget(dataSource.id, event),
-          onDragLeave: (event: DragEvent<HTMLTableRowElement>) => {
-            event.preventDefault();
-          },
-          onDrop: (event: DragEvent<HTMLTableRowElement>) =>
-            handleDropOnTarget(dataSource.id, dataSource.id, event),
-          isDropHighlight: dropHoverTargetId === dataSource.id,
-        };
-      }
-
-      return {
-        ...item,
-        draggable: true,
-        onDragStart: (event: DragEvent<HTMLTableRowElement>) =>
-          handleFileDragStart(dataSource.id, dataSource.fileName, event),
-        onDragEnd: handleFileDragEnd,
-        isDragging: draggingFileId === dataSource.id,
-        isDropHighlight:
-          dropHoverTargetId === dataSource.id ||
-          revealedFileIdInKnowledge === dataSource.id,
-      };
-    });
-  }, [
-    dataSources,
-    draggingFileId,
-    dropHoverTargetId,
-    handleDragOverTarget,
-    handleDropOnTarget,
-    handleFileDragEnd,
-    handleFileDragStart,
-    isKnowledgeSearchActive,
-    knowledgeSearchText,
-    filesSearchScope,
-    currentFolderId,
-    visibleItems,
-    revealedFileIdInKnowledge,
-  ]);
 
   // Transform spaceMemberIds into Member objects with joinedAt dates
   const members: Member[] = useMemo(() => {
@@ -3230,321 +3127,12 @@ export function GroupConversationView({
     };
   }, [checkedSummaryItems, handleCleanTodoItems]);
 
-  // Handle delete confirmation
-  const handleDeleteConfirm = () => {
-    if (selectedDataSourceId) {
-      setDataSources((prev) =>
-        prev.filter((ds) => ds.id !== selectedDataSourceId)
-      );
-      setSelectedDataSourceId(null);
-    }
-    setDeleteDialogOpen(false);
-  };
-
-  // Handle remove member confirmation
-  const handleRemoveMemberConfirm = () => {
-    if (selectedMemberIdToRemove) {
-      // For prototyping, we'll just filter from the members list
-      // In a real app, this would call a callback prop
-      setSelectedMemberIdToRemove(null);
-    }
-    setRemoveMemberDialogOpen(false);
-  };
-
-  const toggleMemberEditor = (userId: string) => {
-    setEditorIds((prev) => {
-      if (prev.includes(userId)) {
-        return prev.filter((id) => id !== userId);
-      }
-      return [...prev, userId];
-    });
-  };
-
-  // Format date for display
-  const formatDate = (date: Date): string => {
-    return date.toLocaleDateString("en-US", {
-      month: "short",
-      day: "numeric",
-      year: "numeric",
-    });
-  };
-
-  // Create table columns
-  const columns: ColumnDef<DataSource & { onClick?: () => void }>[] = useMemo(
-    () => [
-      {
-        accessorKey: "fileName",
-        header: "File name",
-        id: "fileName",
-        sortingFn: (rowA, rowB) => {
-          const a = rowA.original;
-          const b = rowB.original;
-          if (a.kind !== b.kind) {
-            return a.kind === "folder" ? -1 : 1;
-          }
-          return a.fileName.localeCompare(b.fileName);
-        },
-        meta: {
-          className: "w-full",
-        },
-        cell: (info) => {
-          const icon = getDataSourceIcon(info.row.original);
-          return (
-            <DataTable.CellContent>
-              <div className="flex items-center gap-2">
-                {icon && <Icon visual={icon} size="sm" />}
-                <span>{info.getValue() as string}</span>
-              </div>
-            </DataTable.CellContent>
-          );
-        },
-      },
-      {
-        accessorKey: "source",
-        header: "Source",
-        id: "source",
-        meta: {
-          className: "w-[84px]",
-        },
-        cell: (info) => {
-          const source = info.getValue() as DataSource["source"];
-          if (source !== "company") {
-            return <DataTable.BasicCellContent label="" />;
-          }
-
-          return (
-            <DataTable.CellContent>
-              <Icon
-                visual={CloudArrowLeftRight}
-                size="sm"
-                className="text-muted-foreground"
-              />
-            </DataTable.CellContent>
-          );
-        },
-      },
-      {
-        accessorKey: "fileType",
-        header: "Type",
-        id: "fileType",
-        sortingFn: (rowA, rowB) =>
-          getItemTypeLabel(rowA.original).localeCompare(
-            getItemTypeLabel(rowB.original)
-          ),
-        meta: {
-          className: "w-[84px]",
-        },
-        cell: (info) => (
-          <DataTable.BasicCellContent
-            label={getItemTypeLabel(info.row.original)}
-          />
-        ),
-      },
-      {
-        accessorKey: "createdBy",
-        header: "Created by",
-        id: "createdBy",
-        meta: {
-          className: "w-[140px]",
-        },
-        cell: (info) => {
-          const userId = info.getValue() as string;
-          const user = getUserById(userId);
-          if (!user) return <DataTable.BasicCellContent label="Unknown" />;
-          return (
-            <DataTable.CellContent>
-              <div className="flex items-center gap-2">
-                <Avatar
-                  name={user.fullName}
-                  visual={user.portrait}
-                  size="xs"
-                  isRounded={true}
-                />
-                <span className="text-sm">{user.fullName}</span>
-              </div>
-            </DataTable.CellContent>
-          );
-        },
-      },
-      {
-        accessorKey: "updatedAt",
-        header: "Last Updated",
-        id: "lastUpdated",
-        meta: {
-          className: "w-[100px]",
-        },
-        cell: (info) => {
-          const date = info.getValue() as Date;
-          return <DataTable.BasicCellContent label={formatDate(date)} />;
-        },
-      },
-      {
-        id: "actions",
-        header: "",
-        meta: {
-          className: "w-12",
-        },
-        cell: (info) => {
-          const dataSource = info.row.original;
-          const menuItems = [
-            ...(onAddFileToTopbar && dataSource.kind === "file"
-              ? [
-                  {
-                    kind: "item" as const,
-                    label: "Add to Topbar",
-                    icon: File02,
-                    onClick: () => onAddFileToTopbar(dataSource.id),
-                  },
-                ]
-              : []),
-            {
-              kind: "item" as const,
-              label: "Delete",
-              icon: Trash01,
-              variant: "warning" as const,
-              onClick: () => {
-                setSelectedDataSourceId(dataSource.id);
-                setDeleteDialogOpen(true);
-              },
-            },
-          ];
-
-          return <DataTable.MoreButton menuItems={menuItems} />;
-        },
-      },
-    ],
-    [onAddFileToTopbar]
-  );
-
-  // Create member table columns
-  const memberColumns: ColumnDef<Member>[] = useMemo(
-    () => [
-      {
-        accessorKey: "userId",
-        header: "Name",
-        id: "name",
-        sortingFn: "text",
-        meta: {
-          className: "w-full",
-        },
-        cell: (info) => {
-          const userId = info.getValue() as string;
-          const user = getUserById(userId);
-          if (!user) return <DataTable.BasicCellContent label="Unknown" />;
-          return (
-            <DataTable.CellContent>
-              <div className="flex items-center gap-2">
-                <Avatar
-                  name={user.fullName}
-                  visual={user.portrait}
-                  size="xs"
-                  isRounded={true}
-                />
-                <span className="text-sm">{user.fullName}</span>
-              </div>
-            </DataTable.CellContent>
-          );
-        },
-      },
-      {
-        accessorKey: "userId",
-        header: "Email",
-        id: "email",
-        meta: {
-          className: "w-[200px]",
-        },
-        cell: (info) => {
-          const userId = info.getValue() as string;
-          const user = getUserById(userId);
-          if (!user) return <DataTable.BasicCellContent label="Unknown" />;
-          return <DataTable.BasicCellContent label={user.email} />;
-        },
-      },
-      {
-        accessorKey: "userId",
-        header: "Role",
-        id: "role",
-        meta: {
-          className: "w-[120px]",
-        },
-        cell: (info) => {
-          const userId = info.getValue() as string;
-          return editorIds.includes(userId) ? (
-            <DataTable.CellContent>
-              <Chip size="xs" color="green" label="editor" />
-            </DataTable.CellContent>
-          ) : (
-            <DataTable.BasicCellContent label="" />
-          );
-        },
-      },
-      {
-        accessorKey: "joinedAt",
-        header: "Joined at",
-        id: "joinedAt",
-        meta: {
-          className: "w-[140px]",
-        },
-        cell: (info) => {
-          const date = info.getValue() as Date;
-          return <DataTable.BasicCellContent label={formatDate(date)} />;
-        },
-      },
-      {
-        id: "actions",
-        header: "",
-        meta: {
-          className: "w-12",
-        },
-        cell: (info) => (
-          <DataTable.MoreButton
-            menuItems={[
-              {
-                kind: "item",
-                icon: editorIds.includes(info.row.original.userId)
-                  ? XClose
-                  : Check,
-                label: editorIds.includes(info.row.original.userId)
-                  ? "Remove from editors"
-                  : "Set as editor",
-                onClick: () => {
-                  toggleMemberEditor(info.row.original.userId);
-                },
-              },
-              {
-                kind: "item",
-                label: "Remove from the Pod",
-                icon: Trash01,
-                variant: "warning",
-                onClick: () => {
-                  setSelectedMemberIdToRemove(info.row.original.userId);
-                  setRemoveMemberDialogOpen(true);
-                },
-              },
-            ]}
-          />
-        ),
-      },
-    ],
-    [editorIds]
-  );
-
-  // Filter members based on search text
-  const filteredMembers = useMemo(() => {
-    if (!membersSearchText.trim()) {
-      return members;
-    }
-    const searchLower = membersSearchText.toLowerCase();
-    return members.filter((member) => {
-      const user = getUserById(member.userId);
-      if (!user) return false;
-      return (
-        user.fullName.toLowerCase().includes(searchLower) ||
-        user.email.toLowerCase().includes(searchLower)
-      );
-    });
-  }, [members, membersSearchText]);
   const isShowingTodoSuggestions = todoSuggestionStatus !== "idle";
+  const showMineGroupAll =
+    !hideConversationFilters &&
+    (podVariant === "personal" || spaceMemberIds.length > 1);
+  const canHideTriggered =
+    !hideConversationFilters && podVariant !== "personal";
 
   return (
     <div className="flex h-full w-full h-full flex-col bg-background">
@@ -3555,70 +3143,40 @@ export function GroupConversationView({
         className="flex min-h-0 flex-1 flex-col"
       >
         {/* Conversations Tab */}
-        <GroupConversationTabContent value="conversations">
-          {/* New conversation section */}
-          {greeting && (
-            <h2 className="heading-2xl text-foreground">{greeting}</h2>
-          )}
-          <InputBar placeholder={`Start a conversation in ${space.name}`} />
-
-          {!hasHistory && (
-            <ProjectSetupEmptyState onSetupProject={handleSetupProject} />
-          )}
-          {/* Conversations list */}
-          {hasHistory &&
-            podVariant !== "personal" &&
-            ongoingSummary &&
-            ongoingSummary.projectPulse.length > 0 && (
-              <>
-                <h3 className="heading-lg text-foreground">
-                  {isSummaryUpdating ? (
-                    <AnimatedText
-                      variant="primary"
-                      className="text-muted-foreground"
-                    >
-                      Catching-up
-                    </AnimatedText>
-                  ) : (
-                    "Catching-up"
-                  )}
-                </h3>
-                <div className="text-sm text-muted-foreground">
-                  {ongoingSummary.projectPulse.map((item, index) => {
-                    const itemKey = getSummaryItemKey("projectPulse", item);
-                    const relatedConversationIds =
-                      summaryRelatedConversations[itemKey] ?? [];
-                    const shouldTypePulseItem =
-                      typingItemKeys.has(itemKey) &&
-                      (summaryItemDiffByKey[itemKey] === "modified" ||
-                        summaryItemDiffByKey[itemKey] === "added");
-
-                    return (
-                      <span key={itemKey}>
-                        {shouldTypePulseItem ? (
-                          <TypingAnimation
-                            key={`${itemKey}-${typingVersion}`}
-                            text={item.segments
-                              .map((segment) => segment.text)
-                              .join("")}
-                            duration={16}
-                          />
-                        ) : (
-                          renderProjectPulseItemWithInlineLinks(
-                            item,
-                            relatedConversationIds,
-                            false
-                          )
-                        )}
-                        {index < ongoingSummary.projectPulse.length - 1
-                          ? " "
-                          : null}
-                      </span>
-                    );
-                  })}
-                </div>
-                <div className="@container w-full">
-                  <div className="flex w-full flex-row items-center gap-2">
+        {onNewConversation && !hasHistory ? (
+          <TabsContent value="conversations">
+            <NewConversation
+              greeting={`Start the first conversation in ${space.name}`}
+              podName={space.name}
+            />
+          </TabsContent>
+        ) : (
+          <GroupConversationTabContent
+            value="conversations"
+            topBox={
+              showComposer ? (
+                <InputBar
+                  autoFocus
+                  placeholder="What are we working on?"
+                  className="w-full"
+                  isFloating={false}
+                />
+              ) : undefined
+            }
+          >
+            {!hasHistory && showComposer && podVariant !== "personal" && (
+              <ProjectSetupEmptyState onSetupProject={handleSetupProject} />
+            )}
+            {!hasHistory && (podVariant === "personal" || !showComposer) && (
+              <EmptyState
+                title="No conversations"
+                description="Start a conversation from New, or pick one from Recent."
+              />
+            )}
+            {hasHistory && (
+              <div className="flex w-full flex-wrap items-center gap-2">
+                {showMineGroupAll && (
+                  <div className="flex flex-none flex-nowrap items-center gap-2">
                     <ButtonsSwitchList
                       defaultValue={goodToKnowFilter}
                       onValueChange={(value) => {
@@ -3634,7 +3192,7 @@ export function GroupConversationView({
                       <ButtonsSwitch
                         value="mine"
                         label="Mine"
-                        tooltip="Conversations you started"
+                        tooltip="Conversations where you have sent a message."
                       />
                       <ButtonsSwitch
                         value="shared"
@@ -3644,263 +3202,236 @@ export function GroupConversationView({
                       <ButtonsSwitch
                         value="all"
                         label="All"
-                        tooltip="Every conversation in this project"
+                        tooltip="Every conversation in this Pod."
                       />
                     </ButtonsSwitchList>
-                    {hasHistory && (
-                      <div className="min-w-0 flex-1">
-                        <SearchInputWithPopover
-                          name="conversation-search"
-                          value={searchText}
-                          onChange={(value) => {
-                            setSearchText(value);
-                            if (!value.trim()) {
-                              setIsSearchOpen(false);
-                            }
-                          }}
-                          open={isSearchOpen}
-                          onOpenChange={setIsSearchOpen}
-                          placeholder={`Search in ${space.name}`}
-                          className="w-full"
-                          items={searchResults}
-                          availableHeight
-                          noResults={
-                            searchText.trim()
-                              ? "No results found"
-                              : "Start typing to search"
-                          }
-                          onItemSelect={handleSearchItemSelect}
-                          renderItem={(item, selected) => (
-                            <SearchResultItem item={item} selected={selected} />
-                          )}
-                        />
-                      </div>
-                    )}
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      icon={CheckDouble}
-                      className="@sm:hidden"
-                      tooltip="Mark all as read"
-                      onClick={() => {
-                        setCheckedSummaryItems((previous) => ({
-                          ...previous,
-                          ...Object.fromEntries(
-                            ongoingSummary.projectPulse.map((item) => [
-                              getSummaryItemKey("projectPulse", item),
-                              true,
-                            ])
-                          ),
-                        }));
+                  </div>
+                )}
+                <div className="flex min-w-[20rem] flex-1 items-center gap-2">
+                  <div className="min-w-0 max-w-80 flex-1">
+                    <SearchInputWithPopover
+                      name="conversation-search"
+                      value={searchText}
+                      onChange={(value) => {
+                        setSearchText(value);
+                        if (!value.trim()) {
+                          setIsSearchOpen(false);
+                        }
                       }}
-                    />
-                    <Button
-                      size="sm"
-                      className="hidden @sm:inline-flex"
-                      variant="outline"
-                      icon={CheckDouble}
-                      label="Mark all as read"
-                      onClick={() => {
-                        setCheckedSummaryItems((previous) => ({
-                          ...previous,
-                          ...Object.fromEntries(
-                            ongoingSummary.projectPulse.map((item) => [
-                              getSummaryItemKey("projectPulse", item),
-                              true,
-                            ])
-                          ),
-                        }));
-                      }}
+                      open={isSearchOpen}
+                      onOpenChange={setIsSearchOpen}
+                      placeholder="Search..."
+                      items={searchResults}
+                      availableHeight
+                      noResults={
+                        searchText.trim()
+                          ? "No results found"
+                          : "Start typing to search"
+                      }
+                      onItemSelect={handleSearchItemSelect}
+                      renderItem={(item, selected) => (
+                        <SearchResultItem item={item} selected={selected} />
+                      )}
                     />
                   </div>
+                  <FilterMenu
+                    filter={conversationFilter}
+                    groups={conversationFilterGroups}
+                    onFilterChange={setConversationFilter}
+                    toggles={
+                      canHideTriggered
+                        ? [
+                            {
+                              id: "hide-triggered",
+                              label: "Hide triggered",
+                              checked: hideTriggeredConversations,
+                              onChange: setHideTriggeredConversations,
+                            },
+                          ]
+                        : []
+                    }
+                    searchName="conversation-filter-search"
+                    searchPlaceholder="Filter by member or agent"
+                  />
+                  <div className="ml-auto flex shrink-0 items-center gap-2">
+                    <DropdownMenu>
+                      <DropdownMenuTrigger asChild>
+                        <Button
+                          icon={CheckDouble}
+                          size="sm"
+                          variant="outline"
+                          tooltip="Mark conversations as read."
+                          isSelect
+                        />
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent align="end">
+                        <DropdownMenuLabel label="Mark as read" />
+                        {MARK_READ_ACTIONS.map(({ id, label, icon }) => (
+                          <DropdownMenuItem
+                            key={id}
+                            label={label}
+                            icon={icon}
+                            disabled={markableIds[id].length === 0}
+                            onClick={() => onRowsRead?.(markableIds[id])}
+                          />
+                        ))}
+                      </DropdownMenuContent>
+                    </DropdownMenu>
+                    {onNewConversation && (
+                      <Button
+                        variant="highlight"
+                        size="sm"
+                        icon={MessageCircle01}
+                        label="New"
+                        tooltip="Create a new conversation"
+                        onClick={() => onNewConversation()}
+                      />
+                    )}
+                  </div>
+                </div>
+              </div>
+            )}
+            {visibleConversations.length > 0 && (
+              <>
+                <div className="flex flex-col">
+                  {(
+                    ["Today", "Yesterday", "Last Week", "Last Month"] as const
+                  ).map((bucketKey) => {
+                    const bucketConversations =
+                      conversationsByBucket[bucketKey];
+                    if (bucketConversations.length === 0) return null;
+
+                    return (
+                      <Fragment key={bucketKey}>
+                        <ListItemSection className="pl-4">
+                          {bucketKey}
+                        </ListItemSection>
+                        <ListGroup className="border-transparent! gap-0.5">
+                          {bucketConversations.map((conversation) => {
+                            const listItem = conversationListItemsById.get(
+                              conversation.id
+                            );
+                            if (!listItem) {
+                              return null;
+                            }
+
+                            const baseConversationId = getBaseConversationId(
+                              conversation,
+                              conversations
+                            );
+
+                            const conversationForLookup = {
+                              ...conversation,
+                              id: baseConversationId,
+                            };
+
+                            // The row that opened what is on screen, rather than
+                            // every row of that conversation: the same thread can
+                            // appear more than once in this list.
+                            const isSelected =
+                              selectedConversationRow?.rowId ===
+                              conversation.id;
+
+                            // Read state belongs to the thread, not to the row
+                            // that shows it, and what the row's menu says of it
+                            // outranks whether anything new came in.
+                            const isForcedUnread =
+                              unreadRowIds?.has(baseConversationId) ?? false;
+                            const isUnread =
+                              isForcedUnread ||
+                              (listItem.unread &&
+                                !readRowIds?.has(baseConversationId));
+
+                            return (
+                              <div
+                                id={getConversationRowDomId(conversation.id)}
+                                key={conversation.id}
+                              >
+                                <ConversationListItem
+                                  conversation={conversation}
+                                  creator={listItem.creator || undefined}
+                                  leadingVisual={
+                                    listItem.trigger ? (
+                                      <TriggerRunAvatar
+                                        trigger={listItem.trigger}
+                                      />
+                                    ) : undefined
+                                  }
+                                  className={cn(
+                                    "border-t-0 border-b-0 rounded-2xl hover:bg-hover",
+                                    isSelected && "bg-highlight-50"
+                                  )}
+                                  time={listItem.time}
+                                  unread={isUnread}
+                                  showFocus={
+                                    conversationIdToShowFocus ===
+                                    conversation.id
+                                  }
+                                  replySection={
+                                    // A trigger's run is not a thread you reply
+                                    // to, so it reads as it does in the Inbox.
+                                    listItem.trigger ? undefined : (
+                                      <ReplySection
+                                        replyCount={listItem.replyCount}
+                                        unreadCount={
+                                          isUnread ? listItem.messageCount : 0
+                                        }
+                                        mentionCount={
+                                          isUnread ? listItem.mentionCount : 0
+                                        }
+                                        avatars={listItem.avatarProps}
+                                        lastMessageBy={
+                                          listItem.avatarProps[0]?.name ||
+                                          "Unknown"
+                                        }
+                                      />
+                                    )
+                                  }
+                                  menuItems={buildConversationRowMenuItems({
+                                    isUnread,
+                                    onMarkRead: () =>
+                                      onRowsRead?.([baseConversationId]),
+                                    onMarkUnread: () =>
+                                      onRowsUnread?.([baseConversationId]),
+                                    // Leaving takes out the row you clicked, not
+                                    // every row sharing its base conversation.
+                                    onLeave: () =>
+                                      onLeaveConversation?.(conversation.id),
+                                  })}
+                                  onClick={() => {
+                                    setSelectedConversationRow({
+                                      rowId: conversation.id,
+                                      conversationId: conversationForLookup.id,
+                                    });
+                                    onConversationClick?.(
+                                      conversationForLookup
+                                    );
+                                  }}
+                                />
+                              </div>
+                            );
+                          })}
+                        </ListGroup>
+                      </Fragment>
+                    );
+                  })}
                 </div>
               </>
             )}
-          {hasHistory && podVariant === "personal" && (
-            <div className="@container w-full">
-              <div className="flex w-full flex-row items-center gap-2">
-                <ButtonsSwitchList
-                  defaultValue={personalConversationFilter}
-                  onValueChange={(value) => {
-                    if (
-                      value === "all" ||
-                      value === "mine" ||
-                      value === "group" ||
-                      value === "triggered"
-                    ) {
-                      setPersonalConversationFilter(value);
-                    }
-                  }}
-                >
-                  <ButtonsSwitch
-                    value="all"
-                    label="All"
-                    tooltip="All conversations"
-                  />
-                  <ButtonsSwitch
-                    value="mine"
-                    label="Mine"
-                    tooltip="Conversations with just you and an agent"
-                  />
-                  <ButtonsSwitch
-                    value="group"
-                    label="Group"
-                    tooltip="Conversations with multiple people"
-                  />
-                  <Separator orientation="vertical" />
-                  <ButtonsSwitch
-                    value="triggered"
-                    label="Triggered"
-                    tooltip="Agent-owned conversations"
-                  />
-                </ButtonsSwitchList>
-                <div className="min-w-0 flex-1">
-                  <SearchInputWithPopover
-                    name="conversation-search"
-                    value={searchText}
-                    onChange={(value) => {
-                      setSearchText(value);
-                      if (!value.trim()) {
-                        setIsSearchOpen(false);
-                      }
-                    }}
-                    open={isSearchOpen}
-                    onOpenChange={setIsSearchOpen}
-                    placeholder={`Search in ${space.name}`}
-                    className="w-full"
-                    items={searchResults}
-                    availableHeight
-                    noResults={
-                      searchText.trim()
-                        ? "No results found"
-                        : "Start typing to search"
-                    }
-                    onItemSelect={handleSearchItemSelect}
-                    renderItem={(item, selected) => (
-                      <SearchResultItem item={item} selected={selected} />
-                    )}
-                  />
-                </div>
-              </div>
-            </div>
-          )}
-          {visibleConversations.length > 0 && (
-            <>
-              <div className="flex flex-col">
-                {(
-                  ["Today", "Yesterday", "Last Week", "Last Month"] as const
-                ).map((bucketKey) => {
-                  const bucketConversations = conversationsByBucket[bucketKey];
-                  if (bucketConversations.length === 0) return null;
-
-                  return (
-                    <Fragment key={bucketKey}>
-                      <ListItemSection className="pl-4">
-                        {bucketKey}
-                      </ListItemSection>
-                      <ListGroup className="border-transparent! gap-0.5">
-                        {bucketConversations.map((conversation) => {
-                          const listItem = conversationListItemsById.get(
-                            conversation.id
-                          );
-                          if (!listItem) {
-                            return null;
-                          }
-
-                          const baseConversationId = getBaseConversationId(
-                            conversation,
-                            conversations
-                          );
-
-                          const conversationForLookup = {
-                            ...conversation,
-                            id: baseConversationId,
-                          };
-                          const isSelectedConversation =
-                            selectedConversationRow?.rowId === conversation.id;
-
-                          return (
-                            <div
-                              id={getConversationRowDomId(conversation.id)}
-                              key={conversation.id}
-                            >
-                              <ConversationListItem
-                                conversation={conversation}
-                                avatar={
-                                  podVariant === "personal" &&
-                                  listItem.initiator
-                                    ? {
-                                        name: listItem.initiator.name,
-                                        visual: listItem.initiator.portrait,
-                                        emoji: listItem.initiator.emoji,
-                                        backgroundColor:
-                                          listItem.initiator.backgroundColor,
-                                        isRounded:
-                                          listItem.initiator.isRounded ?? true,
-                                      }
-                                    : undefined
-                                }
-                                creator={
-                                  podVariant === "personal"
-                                    ? undefined
-                                    : listItem.creator || undefined
-                                }
-                                className={cn(
-                                  "px-3 rounded-2xl",
-                                  isSelectedConversation && "bg-highlight-50"
-                                )}
-                                time={listItem.time}
-                                showFocus={
-                                  conversationIdToShowFocus === conversation.id
-                                }
-                                replySection={
-                                  <ReplySection
-                                    replyCount={listItem.replyCount}
-                                    unreadCount={
-                                      bucketKey === "Today"
-                                        ? listItem.messageCount
-                                        : 0
-                                    }
-                                    mentionCount={
-                                      bucketKey === "Today"
-                                        ? listItem.mentionCount
-                                        : 0
-                                    }
-                                    avatars={listItem.avatarProps}
-                                    lastMessageBy={
-                                      listItem.avatarProps[0]?.name || "Unknown"
-                                    }
-                                  />
-                                }
-                                onClick={() => {
-                                  setSelectedConversationRow({
-                                    rowId: conversation.id,
-                                    conversationId: conversationForLookup.id,
-                                  });
-                                  onConversationClick?.(conversationForLookup);
-                                }}
-                              />
-                            </div>
-                          );
-                        })}
-                      </ListGroup>
-                    </Fragment>
-                  );
-                })}
-              </div>
-            </>
-          )}
-        </GroupConversationTabContent>
+          </GroupConversationTabContent>
+        )}
 
         {/* Tasks Tab */}
-        <GroupConversationTabContent value="todos" contentClassName="gap-4">
-          <div className="flex flex-col gap-3">
+        <GroupConversationTabContent
+          value="todos"
+          contentClassName="gap-4"
+          topBox={
             <TodoInputBar
               placeholder="Describe the tasks to create"
               onCreateTasks={handleCreateTodoSuggestions}
             />
-          </div>
-
+          }
+        >
           {isShowingTodoSuggestions && (
             <SuggestionBox
               status={todoSuggestionStatus}
@@ -4007,7 +3538,7 @@ export function GroupConversationView({
                   value={todoSearchText}
                   onChange={setTodoSearchText}
                   placeholder="Search tasks..."
-                  className="w-full"
+                  className="w-full min-w-0 max-w-80"
                 />
               </div>
               {hasDisplayedTodoItems ? (
@@ -4327,127 +3858,36 @@ export function GroupConversationView({
 
         {/* Files Tab */}
         <GroupConversationTabContent value="knowledge" contentClassName="gap-3">
-          {dataSources.length === 0 ? (
-            <EmptyCTA
-              message="No files in this room yet."
-              action={<EmptyCTAButton icon={Download01} label="Add files" />}
-            />
-          ) : (
-            <>
-              <div className="flex gap-2">
-                <SearchInput
-                  name="knowledge-search"
-                  value={knowledgeSearchText}
-                  onChange={setKnowledgeSearchText}
-                  placeholder="Search files..."
-                  className="flex-1"
-                />
-                <DropdownMenu modal={false}>
-                  <DropdownMenuTrigger asChild>
-                    <Button
-                      variant="outline"
-                      icon={filesViewMode === "list" ? CheckDone01 : List}
-                      isSelect
-                    />
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent align="end">
-                    <DropdownMenuRadioGroup
-                      value={filesViewMode}
-                      onValueChange={(value) => {
-                        if (value === "list" || value === "grid") {
-                          setFilesViewMode(value);
-                        }
-                      }}
-                    >
-                      <DropdownMenuRadioItem
-                        value="list"
-                        label="List"
-                        icon={CheckDone01}
-                      />
-                      <DropdownMenuRadioItem
-                        value="grid"
-                        label="Grid"
-                        icon={List}
-                      />
-                    </DropdownMenuRadioGroup>
-                  </DropdownMenuContent>
-                </DropdownMenu>
-                <DropdownMenu modal={false}>
-                  <DropdownMenuTrigger asChild>
-                    <Button
-                      variant="outline"
-                      icon={Download01}
-                      label="Add files"
-                      isSelect
-                    />
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent align="end">
-                    <DropdownMenuItem
-                      icon={CloudArrowLeftRight}
-                      label="From Company Data"
-                      onClick={() => {}}
-                    />
-                    <DropdownMenuItem
-                      icon={Folder}
-                      label="New folder"
-                      onClick={() => {}}
-                    />
-                    <DropdownMenuItem
-                      icon={UploadCloud02}
-                      label="Upload file"
-                      onClick={() => {}}
-                    />
-                  </DropdownMenuContent>
-                </DropdownMenu>
-              </div>
-              {!isKnowledgeSearchActive && currentFolderId !== null && (
-                <div className="flex items-center gap-2">
-                  {draggingFileId !== null && (
-                    <AnimatedText variant="muted" className="text-sm italic">
-                      Move to
-                    </AnimatedText>
-                  )}
-                  <Breadcrumbs
-                    items={folderBreadcrumbItems}
-                    size="sm"
-                    hasLighterFont
-                  />
-                </div>
-              )}
-              {isKnowledgeSearchActive && currentFolderId !== null && (
-                <ButtonsSwitchList
-                  key={currentFolderId}
-                  defaultValue={filesSearchScope}
-                  size="xs"
-                  className="w-fit self-start"
-                  onValueChange={(value) => {
-                    if (value === "folder" || value === "all") {
-                      setFilesSearchScope(value);
-                    }
-                  }}
-                >
-                  <ButtonsSwitch
-                    value="folder"
-                    label={`In ${currentFolder?.fileName ?? "folder"}`}
-                  />
-                  <ButtonsSwitch value="all" label="All files" />
-                </ButtonsSwitchList>
-              )}
-              {tableItems.length === 0 && !isKnowledgeSearchActive ? (
-                <div className="flex w-full flex-col items-center justify-center gap-2 rounded-xl border border-border bg-muted-background p-12">
-                  <p className="text-center text-sm text-muted-foreground">
-                    This folder is empty.
-                  </p>
-                </div>
-              ) : (
-                <DataTable
-                  columns={columns}
-                  data={tableItems}
-                  sorting={[{ id: "fileName", desc: false }]}
-                />
-              )}
-            </>
-          )}
+          <FilesBrowser
+            dataSources={dataSources}
+            searchText={knowledgeSearchText}
+            onSearchTextChange={setKnowledgeSearchText}
+            currentFolderId={currentFolderId}
+            onCurrentFolderIdChange={setCurrentFolderId}
+            revealedFileId={revealedFileIdInKnowledge}
+            onClearRevealedFile={() => setRevealedFileIdInKnowledge(null)}
+            emptyMessage="No files in this room yet."
+            onAddFileToTopbar={onAddFileToTopbar}
+            onFileOpen={(dataSource) => {
+              if (onFileOpen) {
+                onFileOpen(dataSource);
+              } else {
+                setSelectedDataSource(dataSource);
+                setIsDocumentSheetOpen(true);
+              }
+            }}
+            onDeleteFile={(fileId) =>
+              setDataSources((prev) => prev.filter((ds) => ds.id !== fileId))
+            }
+            dnd={{
+              draggingFileId,
+              dropHoverTargetId,
+              onDragOverTarget: handleDragOverTarget,
+              onDropOnTarget: handleDropOnTarget,
+              onFileDragStart: handleFileDragStart,
+              onFileDragEnd: handleFileDragEnd,
+            }}
+          />
         </GroupConversationTabContent>
 
         {dynamicFileTabIds.map((dataSourceId) => {
@@ -4477,228 +3917,25 @@ export function GroupConversationView({
         )}
 
         {/* Settings Tab */}
-        <GroupConversationTabContent value="settings" contentClassName="gap-8">
-          {/* pod Name Section */}
-          <div className="flex gap-2">
-            <h3 className="heading-lg flex-1">
-              {getProjectPageTitle("settings")}
-            </h3>
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button variant="outline" icon={DotsHorizontal} />
-              </DropdownMenuTrigger>
-              <DropdownMenuContent>
-                {isProjectArchived ? (
-                  <DropdownMenuItem
-                    icon={Upload01}
-                    label="Unarchive project"
-                    onClick={handleUnarchiveProject}
-                  />
-                ) : (
-                  <DropdownMenuItem
-                    icon={Archive}
-                    label="Archive project"
-                    variant="warning"
-                    onClick={handleArchiveProject}
-                  />
-                )}
-              </DropdownMenuContent>
-            </DropdownMenu>
-          </div>
-          {isProjectArchived && (
-            <ContentMessage variant="info" size="lg">
-              This project has been archived.
-            </ContentMessage>
-          )}
-          <div className="flex w-full flex-col gap-2">
-            <h3 className="heading-lg">Name</h3>
-            <div className="flex w-full min-w-0 gap-2">
-              <Input
-                value={roomName}
-                onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
-                  setRoomName(e.target.value);
-                  setIsEditingName(e.target.value !== space.name);
-                }}
-                placeholder="Enter room name"
-                containerClassName="flex-1"
-              />
-              {isEditingName && (
-                <>
-                  <Button
-                    label="Save"
-                    variant="highlight"
-                    onClick={() => setShowNameSaveDialog(true)}
-                  />
-                  <Button
-                    label="Cancel"
-                    variant="outline"
-                    onClick={() => {
-                      setRoomName(space.name);
-                      setIsEditingName(false);
-                    }}
-                  />
-                </>
-              )}
-            </div>
-          </div>
-          <div className="flex w-full flex-col gap-2">
-            <h3 className="heading-lg">Description</h3>
-            <div className="flex w-full min-w-0 gap-2">
-              <Input
-                value={roomDescription}
-                onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
-                  setRoomDescription(e.target.value);
-                  setIsEditingDescription(
-                    e.target.value !== (space.description ?? "")
-                  );
-                }}
-                placeholder="Enter room description"
-                containerClassName="flex-1"
-              />
-              {isEditingDescription && (
-                <>
-                  <Button
-                    label="Save"
-                    variant="highlight"
-                    onClick={() => {
-                      setIsEditingDescription(false);
-                    }}
-                  />
-                  <Button
-                    label="Cancel"
-                    variant="outline"
-                    onClick={() => {
-                      setRoomDescription(space.description ?? "");
-                      setIsEditingDescription(false);
-                    }}
-                  />
-                </>
-              )}
-            </div>
-          </div>
-          {/* Open to Everyone Section */}
-
-          <div className="flex w-full flex-col gap-2">
-            <h3 className="heading-lg">Visibility</h3>
-            <div className="flex items-start items-center justify-between gap-4 border-y border-border py-4">
-              <div className="flex flex-col">
-                <div className="heading-sm text-foreground">
-                  Opened to everyone
-                </div>
-                <div className="text-sm text-muted-foreground">
-                  Anyone in the workspace can find and join the room.
-                </div>
-              </div>
-              <SliderToggle
-                size="xs"
-                selected={isPublic}
-                onClick={() => {
-                  const nextValue = !isPublic;
-                  setShowPublicToggleDialog(true);
-                  // Store the intended new value temporarily
-                  setPendingPublicValue(nextValue);
-                }}
-              />
-            </div>
-          </div>
-          {/* Members Section */}
-          <div className="flex flex-col gap-3">
-            <div className="flex items-center gap-2">
-              <h3 className="heading-lg flex-1">Members & Editors</h3>
-              <Button
-                label="Manage"
-                variant="outline"
-                icon={Users01}
-                onClick={() => onInviteMembers?.()}
-              />
-            </div>
-            {members.length === 0 ? (
-              <EmptyCTA
-                message="Feeling lonely? Invite participants!."
-                action={
-                  <EmptyCTAButton
-                    icon={Users01}
-                    label="Invite"
-                    onClick={() => onInviteMembers?.()}
-                  />
-                }
-              />
-            ) : (
-              <>
-                <SearchInput
-                  name="members-search"
-                  value={membersSearchText}
-                  onChange={setMembersSearchText}
-                  placeholder="Search members..."
-                  className="w-full"
-                />
-                <DataTable
-                  columns={memberColumns}
-                  data={filteredMembers}
-                  sorting={[{ id: "name", desc: false }]}
-                />
-              </>
-            )}
-          </div>
-
-          <div className="flex w-full flex-col gap-8 border-t border-border pt-8">
-            <div className="flex w-full flex-col gap-3">
-              <h3 className="heading-lg">Danger Zone</h3>
-              <h4 className="heading-base">Archive</h4>
-              {!isProjectArchived && (
-                <p className="text-sm text-muted-foreground">
-                  This project will be removed from the sidebar. Its data stays
-                  intact and can still be used as a data source.
-                </p>
-              )}
-              {isProjectArchived ? (
-                <div className="flex flex-col gap-3">
-                  {archivedAt && archivedByName && (
-                    <p className="text-sm text-foreground">
-                      Archived on{" "}
-                      <span className="font-medium">
-                        {formatDate(archivedAt)} ·{" "}
-                        {archivedAt.toLocaleTimeString("en-US", {
-                          hour: "numeric",
-                          minute: "2-digit",
-                        })}
-                      </span>{" "}
-                      by <span className="font-medium">{archivedByName}</span>.
-                    </p>
-                  )}
-                  <div className="flex w-full flex-col items-start">
-                    <Button
-                      icon={Upload01}
-                      variant="outline"
-                      label="Unarchive"
-                      onClick={handleUnarchiveProject}
-                    />
-                  </div>
-                </div>
-              ) : (
-                <div className="flex w-full flex-col items-start">
-                  <Button
-                    icon={Archive}
-                    variant="warning-secondary"
-                    label="Archive"
-                    onClick={handleArchiveProject}
-                  />
-                </div>
-              )}
-              <h4 className="heading-base">Delete</h4>
-              <p className="text-sm text-muted-foreground">
-                {`This permanently removes all content—conversations, folders, websites, and data sources. Assistants using this project's tools will be impacted. This cannot be undone.`}
-              </p>
-              <div className="flex w-full flex-col items-start">
-                <Button
-                  icon={Trash01}
-                  variant="warning"
-                  label="Delete project"
-                  onClick={() => setShowDeleteProjectDialog(true)}
-                />
-              </div>
-            </div>
-          </div>
+        <GroupConversationTabContent value="settings" fullBleed>
+          <PodSettingsSection
+            key={space.id}
+            space={space}
+            members={members}
+            editorUserIds={editorUserIds}
+            isPublic={
+              spacePublicSettings?.get(space.id) ?? space.isPublic ?? true
+            }
+            notificationCondition={
+              spaceNotificationSettings?.get(space.id) ??
+              DEFAULT_POD_NOTIFICATION_CONDITION
+            }
+            onUpdateSpaceName={onUpdateSpaceName}
+            onUpdateSpacePublic={onUpdateSpacePublic}
+            onUpdateSpaceNotifications={onUpdateSpaceNotifications}
+            onInviteMembers={onInviteMembers}
+            podTabCustomization={podTabCustomization}
+          />
         </GroupConversationTabContent>
       </Tabs>
 
@@ -4723,216 +3960,6 @@ export function GroupConversationView({
         </div>
       )}
 
-      {/* Confirmation Dialogs */}
-      {/* Name Save Dialog */}
-      <Dialog
-        open={showNameSaveDialog}
-        onOpenChange={(open: boolean) => {
-          if (!open) {
-            setShowNameSaveDialog(false);
-          }
-        }}
-      >
-        <DialogContent size="md">
-          <DialogHeader>
-            <DialogTitle>Change name to "{roomName}"?</DialogTitle>
-          </DialogHeader>
-          <DialogContainer>
-            This updates the name for everyone and may impact Agents set to post
-            here.
-          </DialogContainer>
-          <DialogFooter
-            leftButtonProps={{
-              label: "Cancel",
-              variant: "outline",
-              onClick: () => setShowNameSaveDialog(false),
-            }}
-            rightButtonProps={{
-              label: "Rename",
-              variant: "warning",
-              onClick: handleNameSaveConfirm,
-            }}
-          />
-        </DialogContent>
-      </Dialog>
-
-      {/* Delete project (playground mockup) */}
-      <Dialog
-        open={showDeleteProjectDialog}
-        onOpenChange={(open: boolean) => {
-          setShowDeleteProjectDialog(open);
-          if (!open) {
-            setDeleteConfirmDraft("");
-          }
-        }}
-      >
-        <DialogContent size="md">
-          <DialogHeader>
-            <DialogTitle>Delete {space.name}?</DialogTitle>
-          </DialogHeader>
-          <DialogContainer className="flex flex-col gap-4">
-            <p className="text-sm text-muted-foreground">
-              Type <span className="font-semibold text-foreground">delete</span>{" "}
-              below to confirm. This permanently removes all project content and
-              cannot be undone.
-            </p>
-            <Input
-              name="delete-confirm"
-              value={deleteConfirmDraft}
-              onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
-                setDeleteConfirmDraft(e.target.value)
-              }
-              placeholder="Type delete to confirm"
-              containerClassName="w-full"
-            />
-          </DialogContainer>
-          <DialogFooter
-            leftButtonProps={{
-              label: "Cancel",
-              variant: "outline",
-              onClick: () => {
-                setShowDeleteProjectDialog(false);
-                setDeleteConfirmDraft("");
-              },
-            }}
-            rightButtonProps={{
-              label: "Delete permanently",
-              variant: "warning",
-              disabled: deleteConfirmDraft.trim().toLowerCase() !== "delete",
-              onClick: () => {
-                setShowDeleteProjectDialog(false);
-                setDeleteConfirmDraft("");
-              },
-            }}
-          />
-        </DialogContent>
-      </Dialog>
-
-      {/* Public Toggle Dialog */}
-      <Dialog
-        open={showPublicToggleDialog}
-        onOpenChange={(open: boolean) => {
-          if (!open) {
-            setShowPublicToggleDialog(false);
-            setPendingPublicValue(null);
-          }
-        }}
-      >
-        <DialogContent size="md">
-          <DialogHeader>
-            <DialogTitle>
-              {pendingPublicValue === true
-                ? "Switch to public?"
-                : "Switch to restricted?"}
-            </DialogTitle>
-          </DialogHeader>
-          <DialogContainer>
-            {pendingPublicValue === true
-              ? "Everyone in the workspace will be able to see and join this room."
-              : "Access will be limited to invited members only."}
-          </DialogContainer>
-          <DialogFooter
-            leftButtonProps={{
-              label: "Cancel",
-              variant: "outline",
-              onClick: () => {
-                setShowPublicToggleDialog(false);
-                setPendingPublicValue(null);
-              },
-            }}
-            rightButtonProps={{
-              label: "Confirm",
-              variant: "warning",
-              onClick: handlePublicToggleConfirm,
-            }}
-          />
-        </DialogContent>
-      </Dialog>
-
-      {/* Delete DataSource Dialog */}
-      <Dialog
-        open={deleteDialogOpen}
-        onOpenChange={(open: boolean) => {
-          if (!open) {
-            setDeleteDialogOpen(false);
-            setSelectedDataSourceId(null);
-          }
-        }}
-      >
-        <DialogContent size="md">
-          <DialogHeader>
-            <DialogTitle>Delete file?</DialogTitle>
-          </DialogHeader>
-          <DialogContainer>
-            {selectedDataSourceId && (
-              <div>
-                Are you sure you want to delete "
-                {dataSources.find((ds) => ds.id === selectedDataSourceId)
-                  ?.fileName || "this file"}
-                "? This action cannot be undone.
-              </div>
-            )}
-          </DialogContainer>
-          <DialogFooter
-            leftButtonProps={{
-              label: "Cancel",
-              variant: "outline",
-              onClick: () => {
-                setDeleteDialogOpen(false);
-                setSelectedDataSourceId(null);
-              },
-            }}
-            rightButtonProps={{
-              label: "Delete",
-              variant: "warning",
-              onClick: handleDeleteConfirm,
-            }}
-          />
-        </DialogContent>
-      </Dialog>
-
-      {/* Remove Member Dialog */}
-      <Dialog
-        open={removeMemberDialogOpen}
-        onOpenChange={(open: boolean) => {
-          if (!open) {
-            setRemoveMemberDialogOpen(false);
-            setSelectedMemberIdToRemove(null);
-          }
-        }}
-      >
-        <DialogContent size="md">
-          <DialogHeader>
-            <DialogTitle>Remove member from room?</DialogTitle>
-          </DialogHeader>
-          <DialogContainer>
-            {selectedMemberIdToRemove && (
-              <div>
-                Are you sure you want to remove "
-                {getUserById(selectedMemberIdToRemove)?.fullName ||
-                  "this member"}
-                " from this room?
-              </div>
-            )}
-          </DialogContainer>
-          <DialogFooter
-            leftButtonProps={{
-              label: "Cancel",
-              variant: "outline",
-              onClick: () => {
-                setRemoveMemberDialogOpen(false);
-                setSelectedMemberIdToRemove(null);
-              },
-            }}
-            rightButtonProps={{
-              label: "Remove",
-              variant: "warning",
-              onClick: handleRemoveMemberConfirm,
-            }}
-          />
-        </DialogContent>
-      </Dialog>
-
       {/* Document View Sheet */}
       <Sheet
         open={isDocumentSheetOpen}
@@ -4940,15 +3967,71 @@ export function GroupConversationView({
           setIsDocumentSheetOpen(open);
           if (!open) {
             setSelectedDataSource(null);
+            setIsFrameFullscreen(false);
           }
         }}
       >
-        <SheetContent size="3xl" side="right">
-          <SheetContainer>
-            {selectedDataSource ? (
-              <FilePreviewPanel dataSource={selectedDataSource} />
-            ) : null}
-          </SheetContainer>
+        <SheetContent
+          size="3xl"
+          side="right"
+          className={cn(
+            selectedDataSource?.fileType === "frame" &&
+              isFrameFullscreen &&
+              "inset-0 sm:max-w-none"
+          )}
+          onEscapeKeyDown={(event) => {
+            if (selectedDataSource?.fileType === "frame" && isFrameFullscreen) {
+              event.preventDefault();
+              setIsFrameFullscreen(false);
+            }
+          }}
+        >
+          {selectedDataSource?.fileType === "frame" ? (
+            <>
+              <FrameSheetHeader
+                title={selectedDataSource.fileName}
+                isFullscreen={isFrameFullscreen}
+                isPinnedAsBanner={pinnedBannerFileId === selectedDataSource.id}
+                onToggleFullscreen={() =>
+                  setIsFrameFullscreen((previous) => !previous)
+                }
+                onAddToTopBar={
+                  onAddFileToTopbar
+                    ? () => onAddFileToTopbar(selectedDataSource.id)
+                    : undefined
+                }
+                onAddAsBanner={() =>
+                  setPinnedBannerFileId((previous) =>
+                    previous === selectedDataSource.id
+                      ? null
+                      : selectedDataSource.id
+                  )
+                }
+              />
+              <SheetContainer isListSelector noScroll>
+                <FilePreviewPanel
+                  dataSource={selectedDataSource}
+                  variant="document"
+                />
+              </SheetContainer>
+            </>
+          ) : (
+            <>
+              <SheetHeader>
+                <SheetTitle>
+                  {selectedDataSource?.fileName ?? "File"}
+                </SheetTitle>
+              </SheetHeader>
+              <SheetContainer isListSelector noScroll>
+                {selectedDataSource ? (
+                  <FilePreviewPanel
+                    dataSource={selectedDataSource}
+                    variant="document"
+                  />
+                ) : null}
+              </SheetContainer>
+            </>
+          )}
         </SheetContent>
       </Sheet>
 

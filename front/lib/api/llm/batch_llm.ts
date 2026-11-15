@@ -1,10 +1,8 @@
 import { getConversation } from "@app/lib/api/assistant/conversation/fetch";
 import { renderConversationForModel } from "@app/lib/api/assistant/conversation_rendering";
 import { categorizeConversationRenderErrorMessage } from "@app/lib/api/assistant/errors";
-import {
-  type EnabledSkill,
-  renderEquippedSkillsUserMessage,
-} from "@app/lib/api/assistant/skills_rendering";
+import type { EnabledSkill } from "@app/lib/api/assistant/skills_rendering";
+import { renderEquippedSkillsUserMessage } from "@app/lib/api/assistant/skills_rendering";
 import type { LLM } from "@app/lib/api/llm/llm";
 import type { LLMEvent } from "@app/lib/api/llm/types/events";
 import { EventError } from "@app/lib/api/llm/types/events";
@@ -26,17 +24,18 @@ import { generateRandomModelSId } from "@app/lib/resources/string_ids_server";
 import { withTransaction } from "@app/lib/utils/sql_utils";
 import logger from "@app/logger/logger";
 import type { AgentContentItemType } from "@app/types/assistant/agent_message_content";
-import {
-  type AgentMessageStatus,
-  ConversationError,
-  type ConversationMetadata,
-  type ConversationVisibility,
-  type UserMessageOrigin,
+import type {
+  AgentMessageStatus,
+  ConversationMetadata,
+  ConversationVisibility,
+  UserMessageOrigin,
 } from "@app/types/assistant/conversation";
+import { ConversationError } from "@app/types/assistant/conversation";
 import type { ModelMessageTypeMultiActionsWithoutContentFragment } from "@app/types/assistant/generation";
 import { isTextContent } from "@app/types/assistant/generation";
 import type { ModelId } from "@app/types/shared/model_id";
-import { Err, Ok, type Result } from "@app/types/shared/result";
+import type { Result } from "@app/types/shared/result";
+import { Err, Ok } from "@app/types/shared/result";
 import { assertNever } from "@app/types/shared/utils/assert_never";
 import { removeNulls } from "@app/types/shared/utils/general";
 import type { Transaction } from "sequelize";
@@ -163,7 +162,7 @@ export async function writeBatchUserMessages(
  * - Creates a `MessageModel` at the next rank, parented to the last user message.
  * - Creates `AgentStepContentModel` entries for text, tool calls, reasoning, errors.
  */
-export interface StoreLlmResultInfo {
+interface StoreLlmResultInfo {
   agentMessageModelId: ModelId;
   agentMessageId: string;
   userMessageId: string;
@@ -253,21 +252,25 @@ export async function storeLlmResult(
     });
 
   // Create step content entries from LLM events.
-  let index = 0;
-  for (const event of events) {
+  const stepContentBlobs = events.flatMap((event) => {
     const stepContent = eventToStoredStepContent(event);
-    if (stepContent) {
-      await AgentStepContentResource.createNewVersion({
+    if (!stepContent) {
+      return [];
+    }
+    return [
+      {
         agentMessageId: agentMessageModel.id,
         workspaceId: workspace.id,
         step: 0,
-        index,
         type: stepContent.type,
         value: stepContent,
-      });
-      index++;
-    }
-  }
+      },
+    ];
+  });
+
+  await AgentStepContentResource.createNewVersions(
+    stepContentBlobs.map((blob, index) => ({ ...blob, index }))
+  );
 
   return {
     agentMessageModelId: agentMessageModel.id,
@@ -313,7 +316,7 @@ export async function sendBatchCallToLlm(
     const conversationResource = writeBatchResult.value;
 
     // Reconstruct the full conversation from DB.
-    // biome-ignore lint/plugin/noExpensiveConversationFetch: intentional full conversation load
+    // oxlint-disable-next-line uday/noExpensiveConversationFetch -- intentional full conversation load
     const conversationRes = await getConversation(
       auth,
       conversationResource.sId
@@ -383,7 +386,7 @@ export async function sendBatchCallToLlm(
   return new Ok({ batchId, conversationIds });
 }
 
-export interface BatchDownloadResult {
+interface BatchDownloadResult {
   events: Map<string, LLMEvent[]>;
   storedResultInfo: Map<string, StoreLlmResultInfo>;
 }
@@ -483,7 +486,9 @@ function eventToStoredStepContent(
         type: "reasoning",
         value: {
           reasoning: event.content.text,
-          metadata: event.metadata.encrypted_content ?? "",
+          // Same JSON shape as the streaming path (get_output_from_llm.ts), so
+          // replay can extract `id` / `encrypted_content` from it.
+          metadata: JSON.stringify(event.metadata),
           tokens: 0,
           provider: event.metadata.clientId,
         },

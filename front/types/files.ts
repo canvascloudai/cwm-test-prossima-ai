@@ -1,5 +1,6 @@
 // Types.
 import type { UdayError } from "@app/lib/error";
+import { getFrameV2NameFromManifestPath } from "@app/types/api/frame_manifest";
 import { z } from "zod";
 
 import { assertNever } from "./shared/utils/assert_never";
@@ -9,7 +10,18 @@ import type { UserType } from "./user";
 const uniq = <T>(arr: T[]): T[] => Array.from(new Set(arr));
 
 export const TABLE_PREFIX = "TABLE:";
+export const UDAY_FILE_CAN_WRITE_HEADER = "X-Uday-File-Can-Write";
+export const UDAY_FILE_REVISION_HEADER = "X-Uday-File-Revision";
+export const UDAY_IF_REVISION_MATCH_HEADER = "X-Uday-If-Revision-Match";
 export const UDAY_FILE_ID_HEADER = "X-Uday-File-Id";
+export const UDAY_FILE_CONTENT_TYPE_HEADER = "X-Uday-File-Content-Type";
+
+/**
+ * @cc [owner:flvndvd,label:api;concurrency] file-revision-token
+ * File revisions MUST preserve the exact positive storage generation as a string,
+ * independently of HTTP ETags. Missing or invalid revisions MUST NOT enable Frame writes.
+ */
+export const FileRevisionSchema = z.string().regex(/^[1-9][0-9]*$/);
 
 export type FileStatus = "created" | "failed" | "ready";
 
@@ -46,11 +58,8 @@ export type FileUseCaseMetadata = {
   sourceProvider?: string;
   sourceIcon?: string;
   hideFromUser?: boolean;
-  // `skipDataSourceIndexing` means "do not write this file to Qdrant / data source"
-  // (audio/webm, pasted, Slack threads, Chrome captures, tool-output offloads).
   // `skipFileProcessing` means "do not run upload-time processing (Tika / resize / transcribe)";
   // only the original blob exists. Stamped together for sandbox-mounted raw delimited files.
-  skipDataSourceIndexing?: boolean;
   skipFileProcessing?: boolean;
   // Which branding asset this file was uploaded for (workspace_branding use case only).
   asset?: string;
@@ -64,6 +73,12 @@ export type FileUseCaseMetadata = {
   // record of what the entry actually is. Live edits (no model in the loop, triggered by a UI
   // click) reuse it to know what to rebuild from, rather than guessing from fileName.
   frameEntryRelPath?: string;
+  // Immutable Frames v2 publication currently served by the Frame.
+  activePublicationId?: string;
+  // Description from the manifest of the active publication, refreshed on every activation, so
+  // it describes what is served rather than what the source folder currently says. The Frame's
+  // name is not stored: it is derived from the folder holding the manifest.
+  frameDescription?: string;
 };
 
 export function isConversationFileUseCase(
@@ -72,7 +87,7 @@ export function isConversationFileUseCase(
   return ["conversation", "tool_output"].includes(useCase);
 }
 
-export const MAX_EMAILS_PER_INVITE = 20;
+export const MAX_EMAILS_OR_DOMAINS_PER_INVITE = 20;
 
 export const fileShareScopeSchema = z.enum([
   "emails_only",
@@ -84,6 +99,14 @@ export const fileShareScopeSchema = z.enum([
 export type FileShareScope = z.infer<typeof fileShareScopeSchema>;
 
 /**
+ * Whether a share scope makes the file visible to every workspace member holding its link.
+ * "workspace" is the legacy spelling of "workspace_and_emails".
+ */
+export function isWorkspaceVisibleShareScope(scope: FileShareScope): boolean {
+  return scope === "workspace_and_emails" || scope === "workspace";
+}
+
+/**
  * Allowlist of files a shared Frame may load via useFile().
  * AuthorizedFileAccessModel stores one row per authorized file ref for the
  * current frame version (replaced on recompute).
@@ -91,6 +114,7 @@ export type FileShareScope = z.infer<typeof fileShareScopeSchema>;
 export const authorizedFileAccessKindSchema = z.enum([
   "file_id",
   "canonical_path",
+  "frame_relative_path",
   "unverifiable",
 ]);
 
@@ -123,6 +147,16 @@ const authorizedCanonicalPathAccessEntrySchema = z
   })
   .strict();
 
+const authorizedFrameRelativePathAccessEntrySchema = z
+  .object({
+    kind: z.literal("frame_relative_path"),
+    /** Portable package path, always `./…` (e.g. `./data.csv`). */
+    ref: z.string(),
+    fileName: z.string().optional(),
+    ...authorizedFileAccessEntryBaseSchema,
+  })
+  .strict();
+
 const authorizedUnverifiableAccessEntrySchema = z
   .object({
     kind: z.literal("unverifiable"),
@@ -134,10 +168,11 @@ const authorizedUnverifiableAccessEntrySchema = z
 export const authorizedFileAccessEntrySchema = z.discriminatedUnion("kind", [
   authorizedFileIdAccessEntrySchema,
   authorizedCanonicalPathAccessEntrySchema,
+  authorizedFrameRelativePathAccessEntrySchema,
   authorizedUnverifiableAccessEntrySchema,
 ]);
 
-export type AuthorizedFileAccessEntry = z.infer<
+type AuthorizedFileAccessEntry = z.infer<
   typeof authorizedFileAccessEntrySchema
 >;
 
@@ -158,9 +193,19 @@ const authorizedCanonicalPathRefSchema = z
   })
   .strict();
 
+const authorizedFrameRelativePathRefSchema = z
+  .object({
+    kind: z.literal("frame_relative_path"),
+    /** Portable package path, always `./…` (e.g. `./data.csv`). */
+    ref: z.string(),
+    fileName: z.string().optional(),
+  })
+  .strict();
+
 export const authorizedFileRefSchema = z.discriminatedUnion("kind", [
   authorizedFileIdRefSchema,
   authorizedCanonicalPathRefSchema,
+  authorizedFrameRelativePathRefSchema,
 ]);
 
 export type AuthorizedFileRef = z.infer<typeof authorizedFileRefSchema>;
@@ -172,7 +217,9 @@ export function getAuthorizedFileRefLabel(ref: AuthorizedFileRef): string {
   if (ref.kind === "file_id") {
     return ref.ref;
   }
-  return ref.ref.split("/").pop() ?? ref.ref;
+  // `./data.csv` → `data.csv`; scoped paths → basename.
+  const trimmed = ref.ref.startsWith("./") ? ref.ref.slice(2) : ref.ref;
+  return trimmed.split("/").pop() ?? trimmed;
 }
 
 export function entryToAuthorizedFileRef(
@@ -192,6 +239,12 @@ export function entryToAuthorizedFileRef(
         kind: "canonical_path",
         ref: entry.ref,
         ...(entry.legacyPath ? { legacyPath: entry.legacyPath } : {}),
+        ...(entry.fileName ? { fileName: entry.fileName } : {}),
+      };
+    case "frame_relative_path":
+      return {
+        kind: "frame_relative_path",
+        ref: entry.ref,
         ...(entry.fileName ? { fileName: entry.fileName } : {}),
       };
     default:
@@ -218,18 +271,18 @@ export function parseAuthorizedFileAccessEntry(
 }
 
 export type AuthorizedFileAccessShareError = Omit<UdayError, "code"> & {
-  code: "invalid_request_error" | "internal_error";
+  code: "frame_files_unverifiable" | "frame_user_required" | "internal_error";
   unverifiableRefs?: string[];
 };
 
 export function isUnverifiableFrameFileRefsShareError(
   error: AuthorizedFileAccessShareError
 ): error is AuthorizedFileAccessShareError & {
-  code: "invalid_request_error";
+  code: "frame_files_unverifiable";
   unverifiableRefs: string[];
 } {
   return (
-    error.code === "invalid_request_error" &&
+    error.code === "frame_files_unverifiable" &&
     Array.isArray(error.unverifiableRefs) &&
     error.unverifiableRefs.length > 0
   );
@@ -273,15 +326,10 @@ export type FileTypeWithMetadata = FileType & {
   useCaseMetadata: FileUseCaseMetadata;
 };
 
-export type FileFormatCategory =
-  | "image"
-  | "data"
-  | "code"
-  | "delimited"
-  | "audio";
+type FileFormatCategory = "image" | "data" | "code" | "delimited" | "audio";
 
 // Define max sizes for each category.
-export const MAX_FILE_SIZES_DEFAULT: Record<FileFormatCategory, number> = {
+const MAX_FILE_SIZES_DEFAULT: Record<FileFormatCategory, number> = {
   data: 50 * 1024 * 1024, // 50MB.
   code: 50 * 1024 * 1024, // 50MB.
   delimited: 50 * 1024 * 1024, // 50MB.
@@ -294,10 +342,7 @@ export const MAX_FILE_SIZES = MAX_FILE_SIZES_DEFAULT;
 // Conversations: large delimited files (CSV/XLSX) are mounted into the sandbox and read as-is by
 // the agent's code rather than loaded into its context, so they can be much larger than regular
 // uploads.
-export const MAX_FILE_SIZES_LARGE_DELIMITED: Record<
-  FileFormatCategory,
-  number
-> = {
+const MAX_FILE_SIZES_LARGE_DELIMITED: Record<FileFormatCategory, number> = {
   ...MAX_FILE_SIZES_DEFAULT,
   delimited: 350 * 1024 * 1024,
 };
@@ -305,7 +350,7 @@ export const MAX_FILE_SIZES_LARGE_DELIMITED: Record<
 // Skill attachments: tabular files (CSV/XLSX -> delimited) AND documents (PDF/DOCX/PPTX -> data)
 // are mounted into the sandbox and read as-is, so both categories can be much larger than regular
 // uploads.
-export const MAX_FILE_SIZES_LARGE_SKILL: Record<FileFormatCategory, number> = {
+const MAX_FILE_SIZES_LARGE_SKILL: Record<FileFormatCategory, number> = {
   ...MAX_FILE_SIZES_DEFAULT,
   delimited: 350 * 1024 * 1024,
   data: 350 * 1024 * 1024,
@@ -375,22 +420,6 @@ export function resolveMaxFileSizes({
   }
 }
 
-export function fileSizeToHumanReadable(size: number, decimals = 0) {
-  if (size < 1024) {
-    return `${size.toFixed(decimals)} B`;
-  }
-
-  if (size < 1024 * 1024) {
-    return `${(size / 1024).toFixed(decimals)} KB`;
-  }
-
-  if (size < 1024 * 1024 * 1024) {
-    return `${(size / (1024 * 1024)).toFixed(decimals)} MB`;
-  }
-
-  return `${(size / (1024 * 1024 * 1024)).toFixed(decimals)} GB`;
-}
-
 const BIG_FILE_SIZE = 5_000_000;
 
 export function isBigFileSize(size: number) {
@@ -451,14 +480,6 @@ type FileFormat = {
    * - Any file type that could contain executable code
    */
   isSafeToDisplay: boolean;
-  /**
-   * When true, this format opens in the resizable conversation side panel
-   * (like frames) rather than the cramped file preview modal. This is the
-   * source of truth for the open-in-side-panel behavior per content type.
-   * Note: the side panel preview relies on the path-based conversion route, so
-   * a file path is still required at the call site.
-   */
-  opensInSidePanel?: boolean;
   // When set, restricts which upload use cases expose this format in their file picker.
   // Possible values: conversation, avatar, tool_output, skill_attachment, upsert_document,
   // folders_document, upsert_table, project_context. Omit to allow in all contexts.
@@ -559,13 +580,11 @@ export const FILE_FORMATS = {
     cat: "data",
     exts: [".ppt", ".pptx"],
     isSafeToDisplay: true,
-    opensInSidePanel: true,
   },
   "application/vnd.openxmlformats-officedocument.presentationml.presentation": {
     cat: "data",
     exts: [".ppt", ".pptx"],
     isSafeToDisplay: true,
-    opensInSidePanel: true,
   },
   "application/pdf": { cat: "data", exts: [".pdf"], isSafeToDisplay: true },
   "application/vnd.google-apps.document": {
@@ -716,6 +735,7 @@ export const FILE_FORMATS = {
 export type SupportedFileContentType = keyof typeof FILE_FORMATS;
 
 export const frameContentType = "application/vnd.uday.frame";
+export const frameV2ContentType = "application/vnd.uday.frame.v2+json";
 export const frameSlideshowContentType = "application/vnd.uday.frame.slideshow";
 export const sandboxFunctionContentType =
   "application/vnd.uday.sandbox.function";
@@ -741,7 +761,21 @@ export const INTERACTIVE_CONTENT_FILE_FORMATS = {
 export type InteractiveContentFileContentType =
   keyof typeof INTERACTIVE_CONTENT_FILE_FORMATS;
 
-export const SANDBOX_FUNCTION_FILE_FORMATS = {
+const FRAME_V2_FILE_FORMATS = {
+  [frameV2ContentType]: {
+    cat: "code",
+    exts: [".json"],
+    isSafeToDisplay: true,
+  },
+} as const satisfies Record<string, FileFormat>;
+
+type FrameV2FileContentType = keyof typeof FRAME_V2_FILE_FORMATS;
+
+export type FrameFileContentType =
+  | InteractiveContentFileContentType
+  | FrameV2FileContentType;
+
+const SANDBOX_FUNCTION_FILE_FORMATS = {
   [sandboxFunctionContentType]: {
     cat: "code",
     exts: [".ts"],
@@ -754,12 +788,14 @@ export type SandboxFunctionFileContentType =
 
 export const ALL_FILE_FORMATS = {
   ...INTERACTIVE_CONTENT_FILE_FORMATS,
+  ...FRAME_V2_FILE_FORMATS,
   ...SANDBOX_FUNCTION_FILE_FORMATS,
   ...FILE_FORMATS,
 };
 // Union type for all supported content types.
 export type AllSupportedFileContentType =
   | InteractiveContentFileContentType
+  | FrameV2FileContentType
   | SandboxFunctionFileContentType
   | SupportedFileContentType;
 
@@ -777,7 +813,7 @@ export type SupportedImageContentType = {
     : never;
 }[keyof typeof FILE_FORMATS];
 
-export type SupportedDelimitedTextContentType = {
+type SupportedDelimitedTextContentType = {
   [K in keyof typeof FILE_FORMATS]: (typeof FILE_FORMATS)[K] extends {
     cat: "delimited";
   }
@@ -793,7 +829,7 @@ export type SupportedNonImageContentType = {
     : K;
 }[keyof typeof FILE_FORMATS];
 
-export type SupportedAudioContentType = {
+type SupportedAudioContentType = {
   [K in keyof typeof FILE_FORMATS]: (typeof FILE_FORMATS)[K] extends {
     cat: "audio";
   }
@@ -801,16 +837,13 @@ export type SupportedAudioContentType = {
     : never;
 }[keyof typeof FILE_FORMATS];
 
-// All the ones listed above
-export const supportedUploadableContentType = Object.keys(FILE_FORMATS);
-
 export const DEFAULT_FILE_CONTENT_TYPE: SupportedFileContentType =
   "application/octet-stream";
 
 export function isSupportedFileContentType(
   contentType: string
 ): contentType is SupportedFileContentType {
-  return !!FILE_FORMATS[contentType as SupportedFileContentType];
+  return Object.hasOwn(FILE_FORMATS, contentType);
 }
 
 export function isInteractiveContentType(
@@ -829,11 +862,45 @@ export function isSandboxFunctionContentType(
   ];
 }
 
+export function isFrameV2ContentType(
+  contentType: string
+): contentType is FrameV2FileContentType {
+  return contentType === frameV2ContentType;
+}
+
+export function isFrameContentType(
+  contentType: string
+): contentType is FrameFileContentType {
+  return (
+    isInteractiveContentType(contentType) || isFrameV2ContentType(contentType)
+  );
+}
+
+/**
+ * A Frames v2 file is its manifest, so `fileName` is always `manifest.json`. Its display name is
+ * the folder holding that manifest; see the `frame-name-is-the-source-folder` contract.
+ */
+export function getFileDisplayName(file: {
+  contentType: string;
+  fileName: string;
+  mountFilePath?: string | null;
+}): string {
+  if (isFrameV2ContentType(file.contentType) && file.mountFilePath) {
+    const frameName = getFrameV2NameFromManifestPath(file.mountFilePath);
+    if (frameName) {
+      return frameName;
+    }
+  }
+
+  return file.fileName;
+}
+
 export function isAllSupportedFileContentType(
   contentType: string
 ): contentType is AllSupportedFileContentType {
   return (
     isInteractiveContentType(contentType) ||
+    isFrameV2ContentType(contentType) ||
     isSandboxFunctionContentType(contentType) ||
     isSupportedFileContentType(contentType)
   );
@@ -894,7 +961,7 @@ export function isSupportedAudioContentType(
   return false;
 }
 
-export type SupportedFontContentType =
+type SupportedFontContentType =
   | "font/woff"
   | "font/woff2"
   | "font/otf"
@@ -1024,6 +1091,14 @@ export function stripMimeParameters(contentType: string): string {
   return contentType.split(";")[0];
 }
 
+/**
+ * MIME types are case-insensitive per RFC 2045. Use this at every upload and
+ * serving boundary so mixed-case values like TEXT/HTML cannot bypass content-type safety gating.
+ */
+export function normalizeMimeType(contentType: string): string {
+  return stripMimeParameters(contentType).toLowerCase();
+}
+
 export function stripFileExtension(fileName: string): string {
   return fileName.replace(/\.[^.]+$/, "");
 }
@@ -1051,10 +1126,6 @@ export function isPdfContentType(contentType: string): boolean {
 
 export function isMarkdownContentType(contentType: string): boolean {
   return contentType === "text/markdown";
-}
-
-export function opensInSidePanel(contentType: string): boolean {
-  return getFileFormat(contentType)?.opensInSidePanel ?? false;
 }
 
 /**

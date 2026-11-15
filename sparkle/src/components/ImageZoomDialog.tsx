@@ -1,3 +1,4 @@
+import { useLingui } from "@lingui/react/macro";
 import { Button } from "@sparkle/components/Button";
 import { Dialog, DialogClose, DialogContent } from "@sparkle/components/Dialog";
 import { ImageWrapper } from "@sparkle/components/ImageWrapper";
@@ -12,6 +13,14 @@ import { cn } from "@sparkle/lib/utils";
 import React, { useCallback, useState } from "react";
 
 function downloadFile(url: string, filename: string) {
+  if (
+    !url.startsWith("https://") &&
+    !url.startsWith("http://") &&
+    !url.startsWith("blob:") &&
+    !url.startsWith("data:")
+  ) {
+    return;
+  }
   const link = document.createElement("a");
   link.href = url;
   link.download = filename;
@@ -22,7 +31,9 @@ function downloadFile(url: string, filename: string) {
 
 interface ImageZoomDialogProps {
   open: boolean;
+  /** Invoked when the dialog requests an open-state change (close button, overlay click, Escape). */
   onOpenChange: (open: boolean) => void;
+  /** The image to display: `title` doubles as the download filename, `downloadUrl` enables the download button, `isLoading` shows a spinner. */
   image: {
     src: string;
     alt?: string;
@@ -30,6 +41,7 @@ interface ImageZoomDialogProps {
     downloadUrl?: string;
     isLoading?: boolean;
   };
+  /** Gallery navigation callbacks; previous/next buttons render only when `hasPrevious`/`hasNext` are true. */
   navigation?: {
     onPrevious: () => void;
     onNext: () => void;
@@ -38,12 +50,21 @@ interface ImageZoomDialogProps {
   };
 }
 
+/**
+ * A full-screen overlay for viewing an image at a larger size, controlled via
+ * `open` / `onOpenChange`, with an optional download affordance and optional
+ * previous/next gallery navigation. Use it to let users inspect an image at
+ * full resolution; for non-image modal content, use Dialog or Sheet instead.
+ *
+ * @summary Full-screen image zoom dialog.
+ */
 function ImageZoomDialog({
   open,
   onOpenChange,
   image,
   navigation,
 }: ImageZoomDialogProps) {
+  const { t } = useLingui();
   const [imageLoaded, setImageLoaded] = useState(false);
 
   const handleDownload = useCallback(
@@ -56,7 +77,6 @@ function ImageZoomDialog({
     [image.downloadUrl, image.title]
   );
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: open and image.src are props that should trigger the reset
   React.useEffect(() => {
     setImageLoaded(false);
   }, [open, image.src]);
@@ -71,6 +91,7 @@ function ImageZoomDialog({
               variant="ghost"
               size="sm"
               icon={ChevronLeft}
+              tooltip={t`Previous image`}
               onClick={(e) => {
                 e.stopPropagation();
                 navigation.onPrevious();
@@ -103,6 +124,7 @@ function ImageZoomDialog({
                     variant="outline"
                     size="xs"
                     icon={XClose}
+                    aria-label={t`Close`}
                     className="absolute right-2 top-2"
                   />
                 </DialogClose>
@@ -111,7 +133,7 @@ function ImageZoomDialog({
                     variant="outline"
                     size="xs"
                     icon={Download01}
-                    tooltip="Download"
+                    tooltip={t`Download`}
                     className="absolute bottom-2 right-2"
                     onClick={handleDownload}
                   />
@@ -126,6 +148,7 @@ function ImageZoomDialog({
               variant="ghost"
               size="sm"
               icon={ChevronRight}
+              tooltip={t`Next image`}
               onClick={(e) => {
                 e.stopPropagation();
                 navigation.onNext();

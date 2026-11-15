@@ -56,14 +56,8 @@ export const apiConfig = {
       ) === "true"
     );
   },
-  getDiscordAppPublicKey: (): string => {
-    return EnvironmentConfig.getEnvVariable("DISCORD_APP_PUBLIC_KEY");
-  },
-  getDiscordBotToken: (): string => {
-    return EnvironmentConfig.getEnvVariable("DISCORD_BOT_TOKEN");
-  },
-  getDiscordApplicationId: (): string => {
-    return EnvironmentConfig.getEnvVariable("DISCORD_APP_ID");
+  getProfilerSecret: (): string | undefined => {
+    return EnvironmentConfig.getOptionalEnvVariable("DEBUG_PROFILER_SECRET");
   },
   // Self-hosted Temporal (e.g. on ECS, TICKET-C5) overrides the server address;
   // unset → getConnectionOptions derives it from the namespace (Temporal Cloud,

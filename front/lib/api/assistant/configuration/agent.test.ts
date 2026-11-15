@@ -1,20 +1,19 @@
-import {
-  archiveAgentConfiguration,
-  cleanupAgentScopedResourcesForHardDeletion,
-  createAgentConfiguration,
-  createPendingAgentConfiguration,
-  getAgentConfiguration,
-  restoreAgentConfiguration,
-  updateAgentConfigurationsScope,
-} from "@app/lib/api/assistant/configuration/agent";
-import { setAgentUserFavorite } from "@app/lib/api/assistant/user_relation";
+import { updateAgentConfigurationsScope } from "@app/lib/api/assistant/configuration/agent";
+import { getEditors } from "@app/lib/api/assistant/editors";
 import { Authenticator } from "@app/lib/auth";
-import { AgentConfigurationModel } from "@app/lib/models/agent/agent";
+import {
+  AgentConfigurationModel,
+  AgentModel,
+} from "@app/lib/models/agent/agent";
+import { AgentMemoryResource } from "@app/lib/resources/agent_memory_resource";
+import { AgentResource } from "@app/lib/resources/agent_resource";
 import { AgentSuggestionResource } from "@app/lib/resources/agent_suggestion_resource";
 import { AgentUserRelationResource } from "@app/lib/resources/agent_user_relation_resource";
+import { DiscoveryItemResource } from "@app/lib/resources/discovery_item_resource";
 import { GroupPermissionResource } from "@app/lib/resources/group_permission_resource";
-import { GroupResource } from "@app/lib/resources/group_resource";
+import { MembershipResource } from "@app/lib/resources/membership_resource";
 import { GroupMembershipModel } from "@app/lib/resources/storage/models/group_memberships";
+import { GroupPinnedItemModel } from "@app/lib/resources/storage/models/group_pinned_items";
 import { generateRandomModelSId } from "@app/lib/resources/string_ids_server";
 import { TriggerResource } from "@app/lib/resources/trigger_resource";
 import { WakeUpResource } from "@app/lib/resources/wakeup_resource";
@@ -26,28 +25,246 @@ import { ConversationFactory } from "@app/tests/utils/ConversationFactory";
 import { GroupFactory } from "@app/tests/utils/GroupFactory";
 import { createResourceTest } from "@app/tests/utils/generic_resource_tests";
 import { MembershipFactory } from "@app/tests/utils/MembershipFactory";
+import { saveAgentConfiguration } from "@app/tests/utils/saveAgentConfiguration";
+import { TemplateFactory } from "@app/tests/utils/TemplateFactory";
 import { TriggerFactory } from "@app/tests/utils/TriggerFactory";
 import { UserFactory } from "@app/tests/utils/UserFactory";
 import { WakeUpFactory } from "@app/tests/utils/WakeUpFactory";
 import { Err, Ok } from "@app/types/shared/result";
-import { describe, expect, it, vi } from "vitest";
+import assert from "assert";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
-describe("createAgentConfiguration with pending agent", () => {
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+describe("stable agent identities", () => {
+  it("reuses one identity across agent versions", async () => {
+    const { authenticator, workspace } = await createResourceTest({
+      role: "admin",
+    });
+    const firstVersion =
+      await AgentConfigurationFactory.createTestAgent(authenticator);
+    await AgentConfigurationFactory.updateTestAgent(
+      authenticator,
+      firstVersion.sId
+    );
+
+    const versions = await AgentConfigurationModel.findAll({
+      where: { sId: firstVersion.sId, workspaceId: workspace.id },
+      attributes: ["agentId"],
+    });
+    const agentModelIds = new Set(versions.map((version) => version.agentId));
+
+    expect(versions).toHaveLength(2);
+    expect(agentModelIds.size).toBe(1);
+    expect([...agentModelIds][0]).not.toBeNull();
+  });
+
+  it("mirrors the current configuration's head fields onto the identity", async () => {
+    const test = await createResourceTest({ role: "admin" });
+    const { workspace } = test;
+    // Changing scope needs the `publish` capability, which the test harness does not seed.
+    await GroupPermissionResource.setForEverybody(
+      await Authenticator.internalAdminForWorkspace(workspace.sId),
+      { grantType: "publish", resourceType: "agent" }
+    );
+    const authenticator = await Authenticator.fromUserIdAndWorkspaceId(
+      test.user.sId,
+      workspace.sId
+    );
+    const headFields = async (sId: string) => {
+      const identity = await AgentModel.findOne({
+        where: { sId, workspaceId: workspace.id },
+      });
+      assert(identity);
+      return {
+        name: identity.name,
+        status: identity.status,
+        scope: identity.scope,
+        reinforcement: identity.reinforcement,
+        templateId: identity.templateId,
+      };
+    };
+
+    const template = await TemplateFactory.published();
+    const agent = await AgentConfigurationFactory.createTestAgent(
+      authenticator,
+      {
+        name: "Before rename",
+        scope: "hidden",
+        templateId: template.sId,
+        reinforcement: "off",
+      }
+    );
+    expect(await headFields(agent.sId)).toEqual({
+      name: "Before rename",
+      status: "active",
+      scope: "hidden",
+      reinforcement: "off",
+      templateId: template.id,
+    });
+
+    // An upgrade moves the pointer and re-mirrors whatever the new current version holds: the
+    // factory clears `templateId` explicitly, and omits `reinforcement`, which a partial update
+    // carries over.
+    await AgentConfigurationFactory.updateTestAgent(authenticator, agent.sId, {
+      name: "After rename",
+    });
+    expect(await headFields(agent.sId)).toEqual({
+      name: "After rename",
+      status: "active",
+      scope: "hidden",
+      reinforcement: "off",
+      templateId: null,
+    });
+
+    // In-place writers on the current row update the identity as well.
+    const scopeResult = await updateAgentConfigurationsScope(
+      authenticator,
+      [agent.sId],
+      "visible"
+    );
+    assert(scopeResult.isOk());
+    expect((await headFields(agent.sId)).scope).toBe("visible");
+
+    const resource = await AgentResource.fetchById(authenticator, agent.sId);
+    assert(resource);
+    const archiveResult = await resource.archive(authenticator);
+    assert(archiveResult.isOk());
+    expect((await headFields(agent.sId)).status).toBe("archived");
+
+    const archived = await AgentResource.fetchById(authenticator, agent.sId);
+    assert(archived);
+    const restoreResult = await archived.restore(authenticator);
+    assert(restoreResult.isOk());
+    expect((await headFields(agent.sId)).status).toBe("active");
+  });
+
+  it("stores a draft agent as hidden on both the identity and its configuration", async () => {
+    const { authenticator, workspace } = await createResourceTest({
+      role: "admin",
+    });
+    const user = authenticator.getNonNullableUser();
+
+    // A builder "try" preview is saved as a draft: whatever scope the form carries, it is persisted
+    // hidden so an unpublished agent is never visible (see `agent-publish-capability`).
+    const result = await AgentResource.makeNew(authenticator, {
+      name: "Draft preview",
+      description: "Draft preview description",
+      instructions: "Draft instructions",
+      instructionsHtml: null,
+      pictureUrl:
+        "https://uday.prossimatech.com/static/systemavatar/test_avatar_1.png",
+      status: "draft",
+      scope: "visible",
+      model: {
+        providerId: "openai",
+        modelId: "gpt-5-mini",
+        temperature: 0.7,
+      },
+      templateId: null,
+      requestedSpaceIds: [],
+      tags: [],
+      editors: [user.toJSON()],
+      authorId: user.id,
+    });
+    assert(result.isOk());
+
+    const configuration = await AgentConfigurationModel.findOne({
+      where: { sId: result.value.sId, workspaceId: workspace.id },
+    });
+    const identity = await AgentModel.findOne({
+      where: { sId: result.value.sId, workspaceId: workspace.id },
+    });
+    assert(configuration && identity);
+
+    expect(configuration.scope).toBe("hidden");
+    expect(identity.scope).toBe("hidden");
+    expect(identity.status).toBe("draft");
+  });
+
+  it("keeps a pending identity at version 0 through activation", async () => {
+    const { authenticator, workspace } = await createResourceTest({
+      role: "admin",
+    });
+    const pending = await AgentResource.createPending(authenticator);
+    assert(pending.isOk());
+    const identityBefore = await AgentModel.findOne({
+      where: { sId: pending.value.sId, workspaceId: workspace.id },
+    });
+    expect(identityBefore?.currentVersion).toBe(0);
+    expect(identityBefore?.status).toBe("pending");
+    expect(identityBefore?.name).toBe("__PENDING__");
+    expect(identityBefore?.scope).toBe("hidden");
+
+    // Activation updates the pending row in place, so the version does not move.
+    const activated = await AgentConfigurationFactory.updateTestAgent(
+      authenticator,
+      pending.value.sId,
+      { name: "Activated" }
+    );
+    const identityAfter = await AgentModel.findOne({
+      where: { sId: pending.value.sId, workspaceId: workspace.id },
+    });
+    expect(activated.version).toBe(0);
+    expect(identityAfter?.currentVersion).toBe(0);
+    // The in-place activation does not move the pointer, so the head fields have to be mirrored on
+    // their own. `scope` stays `hidden`: the factory updates the definition without publishing.
+    expect(identityAfter?.status).toBe("active");
+    expect(identityAfter?.name).toBe("Activated");
+    expect(identityAfter?.scope).toBe("hidden");
+  });
+});
+
+describe("saveAgentConfiguration with pending agent", () => {
   it("converts pending agent to active when agentConfigurationId points to a pending agent", async () => {
     const { authenticator, workspace, user } = await createResourceTest({
       role: "admin",
     });
+    const newEditor = await UserFactory.basic();
+    await MembershipFactory.associate(workspace, newEditor, { role: "user" });
 
     // Create a pending agent using the helper function
-    const pendingAgentRes =
-      await createPendingAgentConfiguration(authenticator);
+    const pendingAgentRes = await AgentResource.createPending(authenticator);
     if (pendingAgentRes.isErr()) {
       throw pendingAgentRes.error;
     }
     const { sId: pendingId } = pendingAgentRes.value;
 
+    const pendingAgent = await AgentConfigurationModel.findOne({
+      where: { sId: pendingId, workspaceId: workspace.id },
+    });
+    if (!pendingAgent) {
+      throw new Error("Pending agent was not created");
+    }
+    const [pendingAgentResource] =
+      await AgentResource.dangerouslyFromConfigurationModels(authenticator, [
+        pendingAgent,
+      ]);
+    if (!pendingAgentResource.id) {
+      throw new Error("Pending agent identity was not created");
+    }
+    const pendingGrantGroup =
+      await GroupPermissionResource.findRegularAutoGroupForGrant(
+        authenticator,
+        {
+          grantType: "editor",
+          resourceType: "agent",
+          resourceId: pendingAgentResource.id,
+        }
+      );
+    expect(pendingGrantGroup).not.toBeNull();
+    if (!pendingGrantGroup) {
+      throw new Error("Pending agent editor grant was not created");
+    }
+    expect(
+      (await pendingGrantGroup.getActiveMembers(authenticator)).map(
+        (editor) => editor.sId
+      )
+    ).toEqual([user.sId]);
     // Convert the pending agent to active by passing its sId as agentConfigurationId
-    const result = await createAgentConfiguration(authenticator, {
+    const result = await saveAgentConfiguration(authenticator, {
       name: "My New Agent",
       description: "A test agent",
       instructions: "Test instructions",
@@ -65,7 +282,7 @@ describe("createAgentConfiguration with pending agent", () => {
       templateId: null,
       requestedSpaceIds: [],
       tags: [],
-      editors: [user.toJSON()],
+      editors: [user.toJSON(), newEditor.toJSON()],
       authorId: user.id,
     });
 
@@ -81,19 +298,132 @@ describe("createAgentConfiguration with pending agent", () => {
       where: { sId: pendingId, workspaceId: workspace.id },
     });
     expect(agent).not.toBeNull();
-    expect(agent!.status).toBe("active");
-    expect(agent!.name).toBe("My New Agent");
-    expect(agent!.version).toBe(0); // Version should remain 0 (updated in place)
+    if (!agent) {
+      throw new Error("Pending agent was not converted");
+    }
+    expect(agent.status).toBe("active");
+    expect(agent.name).toBe("My New Agent");
+    expect(agent.version).toBe(0); // Version should remain 0 (updated in place)
+    expect(
+      new Set(
+        (await pendingGrantGroup.getActiveMembers(authenticator)).map(
+          (editor) => editor.sId
+        )
+      )
+    ).toEqual(new Set([user.sId, newEditor.sId]));
+
+    await AgentConfigurationFactory.updateTestAgent(authenticator, pendingId);
+    expect(
+      (await pendingGrantGroup.getActiveMembers(authenticator)).map(
+        (editor) => editor.sId
+      )
+    ).toEqual([user.sId]);
   });
 
-  it("creates new agent if agentConfigurationId does not exist", async () => {
+  it("rejects changing a pending agent's scope", async () => {
+    const { authenticator, workspace } = await createResourceTest({
+      role: "admin",
+    });
+    const pending = await AgentResource.createPending(authenticator);
+    assert(pending.isOk());
+    const resource = await AgentResource.fetchById(
+      authenticator,
+      pending.value.sId
+    );
+    assert(resource?.canViewContent);
+
+    const result = await resource.updateConfiguration(authenticator, {
+      scope: "visible",
+    });
+
+    assert(result.isErr());
+    expect(result.error.message).toBe("Only active agents can change scope.");
+    const row = await AgentConfigurationModel.findOne({
+      where: { sId: pending.value.sId, workspaceId: workspace.id },
+    });
+    expect(row?.scope).toBe("hidden");
+  });
+
+  it("requires publish to activate a legacy visible pending agent", async () => {
+    const { authenticator: adminAuth, workspace } = await createResourceTest({
+      role: "admin",
+    });
+    const group = await GroupFactory.regularAuto(
+      workspace,
+      "pending-agent-creators"
+    );
+    await GroupPermissionResource.grantTypeWide(adminAuth, {
+      group,
+      grantType: "create",
+      resourceType: "agent",
+    });
+    const user = await UserFactory.basic();
+    await MembershipFactory.associate(workspace, user, { role: "user" });
+    const internalAuth = await Authenticator.internalAdminForWorkspace(
+      workspace.sId
+    );
+    await GroupFactory.withMembers(internalAuth, group, [user]);
+    const authenticator = await Authenticator.fromUserIdAndWorkspaceId(
+      user.sId,
+      workspace.sId
+    );
+    expect(authenticator.hasWorkspacePermission("publish", "agent")).toBe(
+      false
+    );
+    const pending = await AgentResource.createPending(authenticator);
+    assert(pending.isOk());
+
+    // Simulate a pending agent made visible before non-active scopes were restricted.
+    await AgentConfigurationModel.update(
+      { scope: "visible" },
+      {
+        where: { sId: pending.value.sId, workspaceId: workspace.id },
+      }
+    );
+    await AgentResource.invalidateCache(workspace.id, pending.value.sId);
+
+    const result = await saveAgentConfiguration(authenticator, {
+      name: "My New Agent",
+      description: "A test agent",
+      instructions: "Test instructions",
+      instructionsHtml: null,
+      pictureUrl:
+        "https://uday.prossimatech.com/static/systemavatar/test_avatar_1.png",
+      status: "active",
+      scope: "visible",
+      model: {
+        providerId: "anthropic",
+        modelId: "claude-sonnet-4-5-20250929",
+        temperature: 0.5,
+      },
+      agentConfigurationId: pending.value.sId,
+      templateId: null,
+      requestedSpaceIds: [],
+      tags: [],
+      editors: [user.toJSON()],
+      authorId: user.id,
+    });
+
+    assert(result.isErr());
+    expect(result.error.message).toBe(
+      "You don't have permission to publish agents."
+    );
+    const row = await AgentConfigurationModel.findOne({
+      where: { sId: pending.value.sId, workspaceId: workspace.id },
+    });
+    expect(row).toMatchObject({ status: "pending", scope: "visible" });
+  });
+
+  it("returns an error when agentConfigurationId does not exist", async () => {
     const { authenticator, user } = await createResourceTest({
       role: "admin",
     });
 
     const nonExistentId = generateRandomModelSId();
 
-    const result = await createAgentConfiguration(authenticator, {
+    // `updateConfiguration` is an instance method reached through a read-gated fetch, so an id that
+    // resolves to no agent cannot be saved (it no longer falls through to creating a new agent).
+    const result = await saveAgentConfiguration(authenticator, {
       name: "Fallback Agent",
       description: "Test",
       instructions: null,
@@ -115,12 +445,9 @@ describe("createAgentConfiguration with pending agent", () => {
       authorId: user.id,
     });
 
-    expect(result.isOk()).toBe(true);
-    if (result.isOk()) {
-      // Should have created a new agent with the provided sId
-      expect(result.value.sId).toBe(nonExistentId);
-      expect(result.value.name).toBe("Fallback Agent");
-      expect(result.value.status).toBe("active");
+    expect(result.isErr()).toBe(true);
+    if (result.isErr()) {
+      expect(result.error.message).toContain("Agent configuration not found.");
     }
   });
 
@@ -143,14 +470,14 @@ describe("createAgentConfiguration with pending agent", () => {
 
     // Create a pending agent owned by the other user using the helper function
     const otherPendingAgentRes =
-      await createPendingAgentConfiguration(otherAuthenticator);
+      await AgentResource.createPending(otherAuthenticator);
     if (otherPendingAgentRes.isErr()) {
       throw otherPendingAgentRes.error;
     }
     const { sId: pendingId } = otherPendingAgentRes.value;
 
     // Should return an error because pending agents owned by other users cannot be updated
-    const result = await createAgentConfiguration(authenticator, {
+    const result = await saveAgentConfiguration(authenticator, {
       name: "My Agent",
       description: "Test",
       instructions: null,
@@ -172,11 +499,11 @@ describe("createAgentConfiguration with pending agent", () => {
       authorId: user.id,
     });
 
+    // The caller is not the author, an editor, nor a reader of the other user's (hidden) pending
+    // agent, so the read-gated fetch in front of `updateConfiguration` rejects the save.
     expect(result.isErr()).toBe(true);
     if (result.isErr()) {
-      expect(result.error.message).toContain(
-        "Cannot update a pending agent owned by another user."
-      );
+      expect(result.error.message).toContain("Agent configuration not found.");
     }
   });
 
@@ -189,7 +516,7 @@ describe("createAgentConfiguration with pending agent", () => {
     const existingAgent =
       await AgentConfigurationFactory.createTestAgent(authenticator);
 
-    const result = await createAgentConfiguration(authenticator, {
+    const result = await saveAgentConfiguration(authenticator, {
       name: "Updated Agent",
       description: "Test",
       instructions: null,
@@ -197,7 +524,9 @@ describe("createAgentConfiguration with pending agent", () => {
       pictureUrl:
         "https://uday.prossimatech.com/static/systemavatar/test_avatar_1.png",
       status: "active",
-      scope: "hidden",
+      // Keep the agent's current scope: this test is about a definition change bumping the version,
+      // not about (un)publishing (which would need the `publish` capability the caller lacks).
+      scope: "visible",
       model: {
         providerId: "anthropic",
         modelId: "claude-sonnet-4-5-20250929",
@@ -226,19 +555,18 @@ describe("createAgentConfiguration with pending agent", () => {
     const { authenticator, user } = await createResourceTest({
       role: "admin",
     });
-    const pendingAgentRes =
-      await createPendingAgentConfiguration(authenticator);
+    const pendingAgentRes = await AgentResource.createPending(authenticator);
     if (pendingAgentRes.isErr()) {
       throw pendingAgentRes.error;
     }
     const { sId: pendingId } = pendingAgentRes.value;
-    const pendingAgent = await getAgentConfiguration(authenticator, {
-      agentId: pendingId,
-      variant: "light",
-    });
+    const pendingAgent = await AgentConfigurationFactory.refetch(
+      authenticator,
+      pendingId
+    );
     expect(pendingAgent).not.toBeNull();
 
-    const originalAgentId = pendingAgent!.id;
+    const originalAgentId = pendingAgent!.agentConfigurationModelId;
 
     await AgentSuggestionFactory.createInstructions(
       authenticator,
@@ -252,7 +580,7 @@ describe("createAgentConfiguration with pending agent", () => {
       }
     );
 
-    const result = await createAgentConfiguration(authenticator, {
+    const result = await saveAgentConfiguration(authenticator, {
       name: "Agent From Pending With Suggestions",
       description: "Test agent",
       instructions: "Test instructions",
@@ -314,7 +642,7 @@ describe("create agent capability", () => {
     const { workspace } = await createResourceTest({ role: "admin" });
     const { authenticator, user } = await memberAuthInGroup(workspace);
 
-    const result = await createAgentConfiguration(authenticator, {
+    const result = await saveAgentConfiguration(authenticator, {
       name: "Unauthorized Agent",
       description: "Test",
       instructions: null,
@@ -345,7 +673,7 @@ describe("create agent capability", () => {
     const { workspace } = await createResourceTest({ role: "admin" });
     const { authenticator, user } = await memberAuthInGroup(workspace);
 
-    const result = await createAgentConfiguration(authenticator, {
+    const result = await saveAgentConfiguration(authenticator, {
       name: "Unauthorized Agent",
       description: "Test",
       instructions: null,
@@ -359,7 +687,9 @@ describe("create agent capability", () => {
         modelId: "claude-sonnet-4-5-20250929",
         temperature: 0.7,
       },
-      // Doesn't match any real row, so this would otherwise take the "create new" branch.
+      // Doesn't match any real row. The read-gated fetch in front of `updateConfiguration` returns
+      // nothing, so the save is rejected before it could reach the create branch — the id cannot be
+      // used to bypass the create-agent capability.
       agentConfigurationId: generateRandomModelSId(),
       templateId: null,
       requestedSpaceIds: [],
@@ -370,7 +700,7 @@ describe("create agent capability", () => {
 
     expect(result.isErr()).toBe(true);
     if (result.isErr()) {
-      expect(result.error.message).toBe("Creating agents is restricted.");
+      expect(result.error.message).toContain("Agent configuration not found.");
     }
   });
 
@@ -386,7 +716,7 @@ describe("create agent capability", () => {
     });
     const { authenticator, user } = await memberAuthInGroup(workspace, group);
 
-    const result = await createAgentConfiguration(authenticator, {
+    const result = await saveAgentConfiguration(authenticator, {
       name: "Authorized Agent",
       description: "Test",
       instructions: null,
@@ -420,17 +750,25 @@ describe("create agent capability", () => {
     );
     const { authenticator, user } = await memberAuthInGroup(workspace);
     // No capability grant for this user; only editing rights on the existing agent matter here.
-    const editorGroupRes = await GroupResource.findEditorGroupForAgent(
+    // Grant the agent's `editor` role (read + write + admin) so the user can read the agent — a
+    // prerequisite for saving it — and is authorized to edit it without the create capability.
+    const editResource = await AgentResource.fetchById(
       adminAuth,
-      existingAgent
+      existingAgent.sId
     );
-    if (editorGroupRes.isErr()) {
-      throw editorGroupRes.error;
+    assert(editResource !== null);
+    const grantRes = await GroupPermissionResource.grantToUser(adminAuth, {
+      user: user.toJSON(),
+      resourceType: "agent",
+      resourceId: editResource.id,
+      grantType: "editor",
+    });
+    if (grantRes.isErr()) {
+      throw grantRes.error;
     }
-    await GroupFactory.withMembers(adminAuth, editorGroupRes.value, [user]);
     await authenticator.refresh();
 
-    const result = await createAgentConfiguration(authenticator, {
+    const result = await saveAgentConfiguration(authenticator, {
       name: "Updated Agent",
       description: "Test",
       instructions: null,
@@ -459,7 +797,7 @@ describe("create agent capability", () => {
     const { workspace } = await createResourceTest({ role: "admin" });
     const { authenticator } = await memberAuthInGroup(workspace);
 
-    const result = await createPendingAgentConfiguration(authenticator);
+    const result = await AgentResource.createPending(authenticator);
 
     expect(result.isErr()).toBe(true);
     if (result.isErr()) {
@@ -479,31 +817,44 @@ describe("create agent capability", () => {
     });
     const { authenticator } = await memberAuthInGroup(workspace, group);
 
-    const result = await createPendingAgentConfiguration(authenticator);
+    const result = await AgentResource.createPending(authenticator);
 
     expect(result.isOk()).toBe(true);
   });
 });
 
-describe("archiveAgentConfiguration and restoreAgentConfiguration", () => {
-  it("suspends editor group memberships when archiving and restores them when restoring", async () => {
-    const { authenticator, workspace } = await createResourceTest({
+describe("AgentResource.archive and AgentResource.restore", () => {
+  it("keeps editor grants active while archiving and restoring", async () => {
+    const { authenticator, globalGroup, workspace } = await createResourceTest({
       role: "admin",
     });
 
     const agent =
       await AgentConfigurationFactory.createTestAgent(authenticator);
-    const editorGroupRes = await GroupResource.findEditorGroupForAgent(
+    const agentResource = await AgentResource.fetchById(
       authenticator,
-      agent
+      agent.sId
     );
-    expect(editorGroupRes.isOk()).toBe(true);
-    const editorGroup = editorGroupRes.isOk() ? editorGroupRes.value : null;
-    expect(editorGroup).not.toBeNull();
+    assert(agentResource !== null);
+    if (agentResource.id === null) {
+      throw new Error("Agent identity was not created");
+    }
+    const editorGroup =
+      await GroupPermissionResource.findRegularAutoGroupForGrant(
+        authenticator,
+        {
+          grantType: "editor",
+          resourceType: "agent",
+          resourceId: agentResource.id,
+        }
+      );
+    if (!editorGroup) {
+      throw new Error("Agent editor grant was not created");
+    }
 
     const membershipsBeforeArchive = await GroupMembershipModel.findAll({
       where: {
-        groupId: editorGroup!.id,
+        groupId: editorGroup.id,
         workspaceId: workspace.id,
       },
     });
@@ -512,29 +863,50 @@ describe("archiveAgentConfiguration and restoreAgentConfiguration", () => {
       true
     );
 
-    const archived = await archiveAgentConfiguration(authenticator, agent.sId);
-    expect(archived).toBe(true);
+    const replaceResult = await DiscoveryItemResource.setPinnedForGroup(
+      authenticator,
+      {
+        groupModelId: globalGroup.id,
+        item: { type: "agent", itemId: agent.sId, position: 0 },
+      }
+    );
+    expect(replaceResult.isOk()).toBe(true);
+
+    const archived = await (await AgentResource.fetchById(
+      authenticator,
+      agent.sId
+    ))!.archive(authenticator);
+    expect(archived).toEqual(new Ok(true));
+    expect(
+      await DiscoveryItemResource.listPinnedForAuth(authenticator)
+    ).toHaveLength(0);
 
     const membershipsAfterArchive = await GroupMembershipModel.findAll({
       where: {
-        groupId: editorGroup!.id,
+        groupId: editorGroup.id,
         workspaceId: workspace.id,
       },
     });
-    expect(membershipsAfterArchive.every((m) => m.status === "suspended")).toBe(
+    expect(membershipsAfterArchive.every((m) => m.status === "active")).toBe(
       true
     );
 
-    const restoreResult = await restoreAgentConfiguration(
+    const editorsAfterArchive =
+      await editorGroup.getActiveMembers(authenticator);
+    expect(editorsAfterArchive.map((editor) => editor.id)).toEqual([
+      authenticator.getNonNullableUser().id,
+    ]);
+
+    const restoreResult = await (await AgentResource.fetchById(
       authenticator,
       agent.sId
-    );
+    ))!.restore(authenticator);
     expect(restoreResult.isOk()).toBe(true);
     expect(restoreResult.isOk() && restoreResult.value.restored).toBe(true);
 
     const membershipsAfterRestore = await GroupMembershipModel.findAll({
       where: {
-        groupId: editorGroup!.id,
+        groupId: editorGroup.id,
         workspaceId: workspace.id,
       },
     });
@@ -548,16 +920,45 @@ describe("archiveAgentConfiguration and restoreAgentConfiguration", () => {
     const agent =
       await AgentConfigurationFactory.createTestAgent(authenticator);
 
-    const restoreResult = await restoreAgentConfiguration(
+    const restoreResult = await (await AgentResource.fetchById(
       authenticator,
       agent.sId
-    );
+    ))!.restore(authenticator);
     expect(restoreResult.isErr()).toBe(true);
     if (restoreResult.isErr()) {
       expect(restoreResult.error.message).toBe(
         "Agent configuration is not archived"
       );
     }
+  });
+
+  it("does not combine restoring an archived agent with a scope change", async () => {
+    const { authenticator, workspace } = await createResourceTest({
+      role: "admin",
+    });
+    const agent = await AgentConfigurationFactory.createTestAgent(
+      authenticator,
+      { scope: "visible" }
+    );
+    expect(
+      await (await AgentResource.fetchById(authenticator, agent.sId))!.archive(
+        authenticator
+      )
+    ).toEqual(new Ok(true));
+    const archived = await AgentResource.fetchById(authenticator, agent.sId);
+    assert(archived?.canViewContent);
+
+    const result = await archived.updateConfiguration(authenticator, {
+      status: "active",
+      scope: "hidden",
+    });
+
+    assert(result.isErr());
+    expect(result.error.message).toBe("Only active agents can change scope.");
+    const row = await AgentConfigurationModel.findOne({
+      where: { sId: agent.sId, workspaceId: workspace.id },
+    });
+    expect(row).toMatchObject({ status: "archived", scope: "visible" });
   });
 
   it("cancels scheduled wake-ups when archiving", async () => {
@@ -585,8 +986,11 @@ describe("archiveAgentConfiguration and restoreAgentConfiguration", () => {
       }
     );
 
-    const archived = await archiveAgentConfiguration(authenticator, agent.sId);
-    expect(archived).toBe(true);
+    const archived = await (await AgentResource.fetchById(
+      authenticator,
+      agent.sId
+    ))!.archive(authenticator);
+    expect(archived).toEqual(new Ok(true));
 
     expect(cancelSpy).toHaveBeenCalled();
     const refetched = await WakeUpResource.fetchById(authenticator, wakeUp.sId);
@@ -629,8 +1033,11 @@ describe("archiveAgentConfiguration and restoreAgentConfiguration", () => {
     // Only count the Temporal calls made by archiving.
     cancelSpy.mockClear();
 
-    const archived = await archiveAgentConfiguration(authenticator, agent.sId);
-    expect(archived).toBe(true);
+    const archived = await (await AgentResource.fetchById(
+      authenticator,
+      agent.sId
+    ))!.archive(authenticator);
+    expect(archived).toEqual(new Ok(true));
 
     // Archive must reconcile the leaked schedule even though the row is already
     // terminal (it used to skip non-scheduled wake-ups entirely).
@@ -641,7 +1048,7 @@ describe("archiveAgentConfiguration and restoreAgentConfiguration", () => {
   });
 });
 
-describe("cleanupAgentScopedResourcesForHardDeletion", () => {
+describe("AgentResource.delete scoped-resource cleanup", () => {
   it("removes triggers, wake-ups and favorites for the agent", async () => {
     const mockCreateSchedule = vi
       .spyOn(scheduleClient, "createOrUpdateAgentSchedule")
@@ -679,14 +1086,20 @@ describe("cleanupAgentScopedResourcesForHardDeletion", () => {
       reason: "Daily wake-up",
     });
 
-    const favoriteResult = await setAgentUserFavorite({
-      auth: authenticator,
-      agentId: agent.sId,
-      userFavorite: true,
-    });
+    const favoriteResource = await AgentResource.fetchById(
+      authenticator,
+      agent.sId
+    );
+    assert(favoriteResource !== null);
+    const favoriteResult = await favoriteResource.setUserFavorite(
+      authenticator,
+      true
+    );
     expect(favoriteResult.isOk()).toBe(true);
 
-    await cleanupAgentScopedResourcesForHardDeletion(authenticator, agent.sId);
+    await (await AgentResource.fetchById(authenticator, agent.sId))!.delete(
+      authenticator
+    );
 
     const remainingTriggers = await TriggerResource.listByAgentConfigurationId(
       authenticator,
@@ -734,7 +1147,9 @@ describe("cleanupAgentScopedResourcesForHardDeletion", () => {
       reason: "Daily wake-up",
     });
 
-    await cleanupAgentScopedResourcesForHardDeletion(authenticator, agent.sId);
+    await (await AgentResource.fetchById(authenticator, agent.sId))!.delete(
+      authenticator
+    );
 
     // The Temporal schedule could not be deleted, so the row must survive to
     // keep the wake-up id available for a retry / the reconciler.
@@ -748,13 +1163,86 @@ describe("cleanupAgentScopedResourcesForHardDeletion", () => {
     launchSpy.mockRestore();
     cancelSpy.mockRestore();
   });
+
+  it("removes the agent's memories", async () => {
+    const { authenticator } = await createResourceTest({
+      role: "admin",
+    });
+    const agent =
+      await AgentConfigurationFactory.createTestAgent(authenticator);
+
+    // Agent memories are keyed by the stable `sId` and have no FK to `agents`, so they must be
+    // cleaned up explicitly by the hard-delete.
+    await AgentMemoryResource.makeNew(authenticator, {
+      agentConfigurationId: agent.sId,
+      content: "Remember this",
+      userId: authenticator.getNonNullableUser().id,
+    });
+
+    const agentResource = await AgentResource.fetchById(
+      authenticator,
+      agent.sId
+    );
+    assert(agentResource);
+    await agentResource.delete(authenticator);
+
+    const remainingMemories =
+      await AgentMemoryResource.findByAgentForCurrentUser(authenticator, {
+        agent: agentResource,
+      });
+    expect(remainingMemories).toHaveLength(0);
+  });
+
+  it("removes the agent's group discovery pins", async () => {
+    const { authenticator, globalGroup, workspace } = await createResourceTest({
+      role: "admin",
+    });
+    const agent =
+      await AgentConfigurationFactory.createTestAgent(authenticator);
+
+    // Discovery pins reference the agent by its stable `sId` with no FK to cascade, so they must be
+    // cleaned up explicitly by the hard-delete.
+    const pinResult = await DiscoveryItemResource.setPinnedForGroup(
+      authenticator,
+      {
+        groupModelId: globalGroup.id,
+        item: { type: "agent", itemId: agent.sId, position: 0 },
+      }
+    );
+    expect(pinResult.isOk()).toBe(true);
+
+    await (await AgentResource.fetchById(authenticator, agent.sId))!.delete(
+      authenticator
+    );
+
+    const remainingPins = await GroupPinnedItemModel.count({
+      where: { workspaceId: workspace.id, type: "agent", itemId: agent.sId },
+    });
+    expect(remainingPins).toBe(0);
+  });
 });
 
 describe("updateAgentConfigurationsScope", () => {
+  // Production seeds the "publish agents" capability to everybody (see governance_seeding); the test
+  // harness does not. Grant it and rebuild the authenticator so it resolves the new grant — only
+  // callers who hold `publish` on an agent may change its scope.
+  async function withPublishCapability(
+    test: Awaited<ReturnType<typeof createResourceTest>>
+  ): Promise<Authenticator> {
+    await GroupPermissionResource.setForEverybody(
+      await Authenticator.internalAdminForWorkspace(test.workspace.sId),
+      { grantType: "publish", resourceType: "agent" }
+    );
+    return Authenticator.fromUserIdAndWorkspaceId(
+      test.user.sId,
+      test.workspace.sId
+    );
+  }
+
   it("updates the scope of a single agent", async () => {
-    const { authenticator, workspace } = await createResourceTest({
-      role: "admin",
-    });
+    const test = await createResourceTest({ role: "admin" });
+    const { workspace } = test;
+    const authenticator = await withPublishCapability(test);
     const agent = await AgentConfigurationFactory.createTestAgent(
       authenticator,
       { scope: "hidden" }
@@ -774,9 +1262,9 @@ describe("updateAgentConfigurationsScope", () => {
   });
 
   it("updates the scope of multiple agents in a single call", async () => {
-    const { authenticator, workspace } = await createResourceTest({
-      role: "admin",
-    });
+    const test = await createResourceTest({ role: "admin" });
+    const { workspace } = test;
+    const authenticator = await withPublishCapability(test);
     const agents = await Promise.all([
       AgentConfigurationFactory.createTestAgent(authenticator, {
         name: "A1",
@@ -819,7 +1307,7 @@ describe("updateAgentConfigurationsScope", () => {
 
   it("skips agents the caller cannot edit and is not admin of", async () => {
     const { authenticator: ownerAuth, workspace } = await createResourceTest({
-      role: "builder",
+      role: "user",
     });
     const ownedAgent = await AgentConfigurationFactory.createTestAgent(
       ownerAuth,
@@ -828,7 +1316,7 @@ describe("updateAgentConfigurationsScope", () => {
 
     // Another builder who has no editing rights on the agent.
     const outsider = await UserFactory.basic();
-    await MembershipFactory.associate(workspace, outsider, { role: "builder" });
+    await MembershipFactory.associate(workspace, outsider, { role: "user" });
     const outsiderAuth = await Authenticator.fromUserIdAndWorkspaceId(
       outsider.sId,
       workspace.sId
@@ -847,34 +1335,44 @@ describe("updateAgentConfigurationsScope", () => {
     expect(row!.scope).toBe("hidden");
   });
 
-  it("disables triggers of non-editors when transitioning visible → hidden", async () => {
-    const { authenticator, workspace, user } = await createResourceTest({
+  it("disables non-editor triggers when hiding an agent", async () => {
+    const test = await createResourceTest({
+      plan: "creditPriced",
       role: "admin",
     });
+    const { workspace, user } = test;
+    const authenticator = await withPublishCapability(test);
 
     const agent = await AgentConfigurationFactory.createTestAgent(
       authenticator,
       { scope: "visible" }
     );
 
-    // A workspace member who is not in the agent's editor group.
+    // A workspace member who does not have an editor grant on the agent.
     const nonEditor = await UserFactory.basic();
     await MembershipFactory.associate(workspace, nonEditor, {
-      role: "builder",
+      role: "user",
     });
 
-    // Trigger owned by the admin (member of the editor group).
+    const agentResource = await AgentResource.fetchById(
+      authenticator,
+      agent.sId
+    );
+    assert(agentResource);
+
+    // Trigger owned by the admin (an agent editor).
     const editorTriggerRes = await TriggerResource.makeNew(authenticator, {
       workspaceId: workspace.id,
       name: "editor-trigger",
       kind: "webhook",
-      agentConfigurationId: agent.sId,
+      agent: agentResource,
       editor: user.id,
       customPrompt: null,
       status: "enabled",
       configuration: { includePayload: true },
       webhookSourceViewId: null,
       origin: "user",
+      executionMode: "user_pool",
     });
     expect(editorTriggerRes.isOk()).toBe(true);
     const editorTrigger = editorTriggerRes.isOk()
@@ -886,19 +1384,28 @@ describe("updateAgentConfigurationsScope", () => {
       workspaceId: workspace.id,
       name: "non-editor-trigger",
       kind: "webhook",
-      agentConfigurationId: agent.sId,
+      agent: agentResource,
       editor: nonEditor.id,
       customPrompt: null,
       status: "enabled",
       configuration: { includePayload: true },
       webhookSourceViewId: null,
       origin: "user",
+      executionMode: "user_pool",
     });
     expect(nonEditorTriggerRes.isOk()).toBe(true);
     const nonEditorTrigger = nonEditorTriggerRes.isOk()
       ? nonEditorTriggerRes.value
       : null;
 
+    expect(
+      (
+        await MembershipResource.revokeMembership({
+          user: nonEditor,
+          workspace,
+        })
+      ).isOk()
+    ).toBe(true);
     const result = await updateAgentConfigurationsScope(
       authenticator,
       [agent.sId],
@@ -940,14 +1447,17 @@ describe("publish agent capability", () => {
     const user = await UserFactory.basic();
     await MembershipFactory.associate(workspace, user, { role: "user" });
 
-    const editorGroupRes = await GroupResource.findEditorGroupForAgent(
+    const agentResourceToSeed = await AgentResource.fetchById(
       adminAuth,
-      agent
+      agent.sId
     );
-    if (editorGroupRes.isErr()) {
-      throw editorGroupRes.error;
-    }
-    await GroupFactory.withMembers(adminAuth, editorGroupRes.value, [user]);
+    assert(agentResourceToSeed);
+    const seedEditors =
+      (await agentResourceToSeed.listEditors(adminAuth)) ?? [];
+    const result = await agentResourceToSeed.updateConfiguration(adminAuth, {
+      editors: [...seedEditors.map((u) => u.toJSON()), user.toJSON()],
+    });
+    assert(result.isOk());
 
     if (withPublishCapability) {
       const group = await GroupFactory.regularAuto(workspace, "publishers");
@@ -973,7 +1483,7 @@ describe("publish agent capability", () => {
     user: Awaited<ReturnType<typeof UserFactory.basic>>,
     scope: "hidden" | "visible"
   ) {
-    return createAgentConfiguration(auth, {
+    return saveAgentConfiguration(auth, {
       name: agent.name,
       description: "Test",
       instructions: null,
@@ -1101,7 +1611,7 @@ describe("publish agent capability", () => {
     expect(result.isOk()).toBe(true);
   });
 
-  it("rejects a bulk scope change to visible without the publish capability", async () => {
+  it("skips a bulk scope change to visible without the publish capability", async () => {
     const { workspace, authenticator: adminAuth } = await createResourceTest({
       role: "admin",
     });
@@ -1110,20 +1620,22 @@ describe("publish agent capability", () => {
     });
     const { authenticator } = await editorAuthFor(workspace, agent);
 
+    // The editor can edit the agent but lacks the publish capability, so the resource skips it and
+    // the scope is left unchanged.
     const result = await updateAgentConfigurationsScope(
       authenticator,
       [agent.sId],
       "visible"
     );
-    expect(result.isErr()).toBe(true);
-    if (result.isErr()) {
-      expect(result.error.message).toBe(
-        "You don't have permission to publish agents."
-      );
-    }
+    expect(result.isOk()).toBe(true);
+
+    const row = await AgentConfigurationModel.findOne({
+      where: { sId: agent.sId, workspaceId: workspace.id },
+    });
+    expect(row!.scope).toBe("hidden");
   });
 
-  it("rejects a bulk scope change to hidden without the publish capability", async () => {
+  it("skips a bulk scope change to hidden without the publish capability", async () => {
     const { workspace, authenticator: adminAuth } = await createResourceTest({
       role: "admin",
     });
@@ -1132,17 +1644,19 @@ describe("publish agent capability", () => {
     });
     const { authenticator } = await editorAuthFor(workspace, agent);
 
+    // The editor can edit the agent but lacks the publish capability, so the resource skips it and
+    // the scope is left unchanged.
     const result = await updateAgentConfigurationsScope(
       authenticator,
       [agent.sId],
       "hidden"
     );
-    expect(result.isErr()).toBe(true);
-    if (result.isErr()) {
-      expect(result.error.message).toBe(
-        "You don't have permission to publish agents."
-      );
-    }
+    expect(result.isOk()).toBe(true);
+
+    const row = await AgentConfigurationModel.findOne({
+      where: { sId: agent.sId, workspaceId: workspace.id },
+    });
+    expect(row!.scope).toBe("visible");
   });
 
   it("allows a bulk scope change for an editor granted the publish capability", async () => {
@@ -1168,4 +1682,41 @@ describe("publish agent capability", () => {
     });
     expect(row!.scope).toBe("visible");
   });
+});
+
+it("revokes grant-only editors when saving the complete editor set", async () => {
+  const { authenticator: auth, workspace } = await createResourceTest({
+    role: "user",
+  });
+  const agent = await AgentConfigurationFactory.createTestAgent(auth);
+  const editor = await UserFactory.basic();
+  await MembershipFactory.associate(workspace, editor, { role: "user" });
+  const resource = await AgentResource.fetchById(auth, agent.sId);
+  assert(resource !== null);
+  assert(resource.id !== null);
+  assert(
+    (
+      await GroupPermissionResource.grantToUser(auth, {
+        user: editor.toJSON(),
+        resourceType: "agent",
+        resourceId: resource.id,
+        grantType: "editor",
+      })
+    ).isOk()
+  );
+  await AgentConfigurationFactory.updateTestAgent(auth, agent.sId);
+  expect((await getEditors(auth, agent)).map((user) => user.id)).not.toContain(
+    editor.id
+  );
+  const editorAuth = await Authenticator.fromUserIdAndWorkspaceId(
+    editor.sId,
+    workspace.sId
+  );
+  const editorAgent = await AgentConfigurationFactory.refetch(
+    editorAuth,
+    agent.sId
+  );
+  expect(editorAgent !== null && editorAuth.can("write", editorAgent)).toBe(
+    false
+  );
 });

@@ -1,5 +1,5 @@
 import { useAgentBuilderContext } from "@app/components/agent_builder/AgentBuilderContext";
-import type { MCPFormData } from "@app/components/agent_builder/AgentBuilderFormContext";
+import type { MCPFormData } from "@app/components/agent_builder/agentBuilderFormSchema";
 import { CapabilitiesFooter } from "@app/components/agent_builder/capabilities/capabilities_sheet/CapabilitiesFooter";
 import { CapabilitiesSelectionPageContent } from "@app/components/agent_builder/capabilities/capabilities_sheet/CapabilitiesSelectionPage";
 import {
@@ -10,11 +10,7 @@ import { SkillInfoPage } from "@app/components/agent_builder/capabilities/capabi
 import type { CapabilitiesSheetContentProps } from "@app/components/agent_builder/capabilities/capabilities_sheet/types";
 import { MCPServerConfigurationPage } from "@app/components/agent_builder/capabilities/mcp/MCPServerConfigurationPage";
 import { MCPServerInfoPage } from "@app/components/agent_builder/capabilities/mcp/MCPServerInfoPage";
-import {
-  generateUniqueActionName,
-  nameToStorageFormat,
-} from "@app/components/agent_builder/capabilities/mcp/utils/actionNameUtils";
-import { getDefaultFormValues } from "@app/components/agent_builder/capabilities/mcp/utils/formDefaults";
+import { generateUniqueActionName } from "@app/components/agent_builder/capabilities/mcp/utils/actionNameUtils";
 import { getMCPConfigurationFormSchema } from "@app/components/agent_builder/capabilities/mcp/utils/formValidation";
 import {
   getInfoPageDescription,
@@ -23,17 +19,26 @@ import {
 } from "@app/components/agent_builder/capabilities/mcp/utils/infoPageUtils";
 import type { ConfigurationState } from "@app/components/agent_builder/skills/types";
 import { isConfigurationState } from "@app/components/agent_builder/skills/types";
+import { getDefaultFormValues } from "@app/components/shared/tools_picker/formDefaults";
+import { SkillLoadError } from "@app/components/skills/SkillDetailsBody";
+import { nameToStorageFormat } from "@app/lib/actions/default_mcp_action";
 import { getAvatar } from "@app/lib/actions/mcp_icons";
 import { getSkillIcon } from "@app/lib/skill";
+import { useSkill } from "@app/lib/swr/skill_configurations";
+import { getSkillDisplayDescription } from "@app/lib/uday_provided_descriptions";
 import { assertNever } from "@app/types/shared/utils/assert_never";
 import { zodResolver } from "@hookform/resolvers/zod";
+import { plural } from "@lingui/core/macro";
+import { Trans, useLingui } from "@lingui/react/macro";
 import type { ButtonProps, MultiPageSheetPage } from "@uday-tt/sparkle";
+import { Spinner } from "@uday-tt/sparkle";
 import type React from "react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { UseFormReturn } from "react-hook-form";
 import { useForm } from "react-hook-form";
 
 export function useCapabilitiesPageAndFooter({
+  isOpen,
   sheetState,
   onStateChange,
   onClose,
@@ -47,17 +52,31 @@ export function useCapabilitiesPageAndFooter({
   leftButton?: ButtonProps & React.RefAttributes<HTMLButtonElement>;
   rightButton?: ButtonProps & React.RefAttributes<HTMLButtonElement>;
 } {
+  const { t } = useLingui();
   const { owner, user } = useAgentBuilderContext();
   const [searchQuery, setSearchQuery] = useState("");
 
   const skillSelection = useSkillSelection({
+    owner,
+    disabled: !isOpen || sheetState.state !== "selection",
     alreadyAddedSkillIds,
     searchQuery,
+  });
+  const skillInfoId =
+    sheetState.state === "info" && sheetState.kind === "skill"
+      ? sheetState.skillId
+      : null;
+  const { skill, isSkillError, mutateSkill } = useSkill({
+    workspaceId: owner.sId,
+    skillId: skillInfoId,
+    withRelations: true,
+    disabled: !isOpen || !skillInfoId,
   });
   const toolSelection = useToolSelection({
     selectedActions,
     onStateChange,
-    searchQuery,
+    // Filter local tools with the query belonging to the displayed skills.
+    searchQuery: skillSelection.resolvedSearchQuery,
   });
 
   const resetSheetState = useCallback(() => {
@@ -112,9 +131,9 @@ export function useCapabilitiesPageAndFooter({
   const formSchema = useMemo(
     () =>
       isConfigurationState(sheetState)
-        ? getMCPConfigurationFormSchema(sheetState.mcpServerView)
+        ? getMCPConfigurationFormSchema(sheetState.mcpServerView, t)
         : null,
-    [sheetState]
+    [sheetState, t]
   );
 
   const form = useForm<MCPFormData>({
@@ -148,7 +167,7 @@ export function useCapabilitiesPageAndFooter({
     case "selection":
       return {
         page: {
-          title: "Add capabilities",
+          title: t`Add capabilities`,
           id: sheetState.state,
           content: (
             <CapabilitiesSelectionPageContent
@@ -174,15 +193,18 @@ export function useCapabilitiesPageAndFooter({
             ) : null,
         },
         leftButton: {
-          label: "Cancel",
+          label: t`Cancel`,
           variant: "outline",
           onClick: onClose,
         },
         rightButton: {
           label:
             selectedCapabilitiesCount > 0
-              ? `Add ${selectedCapabilitiesCount} ${selectedCapabilitiesCount === 1 ? "capability" : "capabilities"}`
-              : "Add capabilities",
+              ? t`${plural(selectedCapabilitiesCount, {
+                  one: "Add # capability",
+                  other: "Add # capabilities",
+                })}`
+              : t`Add capabilities`,
           disabled: selectedCapabilitiesCount === 0,
           onClick: handleCapabilitiesSelectionSave,
           variant: "primary",
@@ -197,29 +219,37 @@ export function useCapabilitiesPageAndFooter({
 
         return {
           page: {
-            title: sheetState.capability.name,
-            description: sheetState.capability.userFacingDescription,
+            title: skill?.name ?? "",
+            description: skill
+              ? getSkillDisplayDescription(t, skill)
+              : undefined,
             id: sheetState.state,
-            icon: getSkillIcon(sheetState.capability.icon),
-            content: (
+            icon: skill ? getSkillIcon(skill.icon) : undefined,
+            content: skill ? (
               <SkillInfoPage
-                skill={sheetState.capability}
+                skill={skill}
                 owner={owner}
                 user={user}
                 onClose={handleClose}
               />
+            ) : isSkillError ? (
+              <SkillLoadError onRetry={mutateSkill} />
+            ) : (
+              <div className="flex h-full w-full items-center justify-center">
+                <Spinner size="lg" />
+              </div>
             ),
           },
           leftButton: sheetState.hasPreviousPage
             ? {
-                label: "Back",
+                label: t`Back`,
                 variant: "outline",
                 onClick: () => {
                   onStateChange({ state: "selection" });
                 },
               }
             : {
-                label: "Close",
+                label: t`Close`,
                 variant: "primary",
                 onClick: onClose,
               },
@@ -234,28 +264,28 @@ export function useCapabilitiesPageAndFooter({
 
         return {
           page: {
-            title: getInfoPageTitle(mcpServerView),
-            description: getInfoPageDescription(mcpServerView),
+            title: getInfoPageTitle(mcpServerView, t),
+            description: getInfoPageDescription(mcpServerView, t),
             icon: getInfoPageIcon(mcpServerView),
             id: sheetState.state,
             content: mcpServerView ? (
               <MCPServerInfoPage infoMCPServerView={mcpServerView} />
             ) : (
               <div className="p-4 text-muted-foreground">
-                Tool information not available.
+                <Trans>Tool information not available.</Trans>
               </div>
             ),
           },
           leftButton: sheetState.hasPreviousPage
             ? {
-                label: "Back",
+                label: t`Back`,
                 variant: "outline",
                 onClick: () => {
                   onStateChange({ state: "selection" });
                 },
               }
             : {
-                label: "Close",
+                label: t`Close`,
                 variant: "primary",
                 onClick: onClose,
               },
@@ -265,9 +295,10 @@ export function useCapabilitiesPageAndFooter({
     case "configuration":
       // index === null means new configuration, index !== null means edit
       if (sheetState.index === null) {
+        const serverLabel = sheetState.mcpServerView.label;
         return {
           page: {
-            title: `Configure ${sheetState.mcpServerView.label}`,
+            title: t`Configure ${serverLabel}`,
             icon: () => getAvatar(sheetState.mcpServerView.server),
             id: sheetState.state,
             content: (
@@ -280,14 +311,14 @@ export function useCapabilitiesPageAndFooter({
             ),
           },
           leftButton: {
-            label: "Cancel",
+            label: t`Cancel`,
             variant: "outline",
             onClick: () => {
               onStateChange({ state: "selection" });
             },
           },
           rightButton: {
-            label: "Save",
+            label: t`Save`,
             variant: "primary",
             onClick: form.handleSubmit(
               toolSelection.handleToolConfigurationSave(sheetState)
@@ -296,9 +327,10 @@ export function useCapabilitiesPageAndFooter({
         };
       } else {
         // edit mode
+        const serverLabel = sheetState.mcpServerView.label;
         return {
           page: {
-            title: `Edit ${sheetState.mcpServerView.label} Configuration`,
+            title: t`Edit ${serverLabel} configuration`,
             icon: () => getAvatar(sheetState.mcpServerView.server),
             id: sheetState.state,
             content: (
@@ -311,12 +343,12 @@ export function useCapabilitiesPageAndFooter({
             ),
           },
           leftButton: {
-            label: "Close",
+            label: t`Close`,
             variant: "outline",
             onClick: onClose,
           },
           rightButton: {
-            label: "Save",
+            label: t`Save`,
             variant: "primary",
             onClick: form.handleSubmit(handleToolEditSave(sheetState)),
           },

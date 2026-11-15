@@ -9,6 +9,10 @@ export interface RequestInput {
   headers: Record<string, string>;
   body?: string;
   encoding: Encoding;
+  // Sha256 hex of the bundle the publisher expects to run. The warm server
+  // refuses to serve an import that does not match (see serve.ts); the cold
+  // runner ignores it, since a cold run reads the bundle straight from disk.
+  bundleSha256?: string;
 }
 
 export const RUNNER_ERROR_CODES = [
@@ -19,6 +23,18 @@ export const RUNNER_ERROR_CODES = [
   "bad_return",
   "http_error",
   "invalid_output",
+  // Emitted by the warm server's admission layer (serve.ts), never by
+  // invoke(): the function is at its concurrency limit and the invocation
+  // was refused before anything executed.
+  "overloaded",
+  // Minted by dsbx (src/commands/function/run.rs), never by this runner: the
+  // runner's stdout envelope was cut mid-JSON in transit, so the function ran
+  // but its result was lost. Listed here so front's mirror of the wire enum
+  // stays a single aligned list.
+  "output_truncated",
+  // The serialized result exceeds the hard size cap; the function must store
+  // large data in a pod file or database and return a pointer instead.
+  "output_too_large",
 ] as const;
 
 export type ErrorCode = (typeof RUNNER_ERROR_CODES)[number];
@@ -76,7 +92,12 @@ export function parseInput(raw: string): RequestInput {
   if (encoding !== "utf8" && encoding !== "base64") {
     throw new BadInputError('input.encoding must be "utf8" or "base64"');
   }
-  return { method, url, headers, body, encoding };
+  if (obj.bundleSha256 !== undefined && typeof obj.bundleSha256 !== "string") {
+    throw new BadInputError("input.bundleSha256 must be a string");
+  }
+  const bundleSha256 =
+    typeof obj.bundleSha256 === "string" ? obj.bundleSha256 : undefined;
+  return { method, url, headers, body, encoding, bundleSha256 };
 }
 
 export function decodeRequestBody(input: RequestInput): Uint8Array | undefined {

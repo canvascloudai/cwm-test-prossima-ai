@@ -1,0 +1,63 @@
+# The front image only builds these workspaces. Keeping this as an allowlist
+# prevents unrelated projects and local artifacts from entering its context.
+**
+
+!package.json
+!package-lock.json
+!lingui.config.ts
+
+!sdks/
+!sdks/js/
+!sdks/js/**
+
+!sparkle/
+!sparkle/**
+
+!front/
+!front/**
+
+!front-spa/
+!front-spa/**
+
+!front-api/
+!front-api/**
+
+!scripts/
+!scripts/db/
+!scripts/db/**
+
+# The dfs protocol definition, read at runtime by front's dfs client.
+!dfs/
+!dfs/protocol/
+!dfs/protocol/proto/
+!dfs/protocol/proto/**
+
+# Generated files within the included workspaces.
+**/node_modules
+**/target
+**/dist
+**/build
+**/coverage
+**/.next
+**/out
+**/.cache
+**/.vite
+**/.eslintcache
+**/storybook-static
+**/__pycache__
+**/*.pyc
+**/*.tsbuildinfo
+**/.DS_Store
+**/*.pem
+**/.env
+**/.env*.local
+**/.pnp
+**/.pnp.js
+**/npm-debug.log*
+**/yarn-debug.log*
+**/yarn-error.log*
+**/.pnpm-debug.log*
+**/next-env.d.ts
+
+# Static SPA assets are deployed separately and are not used by workers or front-api.
+front/public

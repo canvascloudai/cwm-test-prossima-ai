@@ -1,12 +1,12 @@
 import config from "@app/lib/api/config";
 import {
   getContentNodeFromCoreNode,
-  NON_REMOTE_DATABASE_TABLE_MIME_TYPES,
   NON_SEARCHABLE_NODES_MIME_TYPES,
 } from "@app/lib/api/content_nodes";
 import { getCursorPaginationParams } from "@app/lib/api/pagination";
 import type { Authenticator } from "@app/lib/auth";
 import { normalizeUrlForSourceUrlSearch } from "@app/lib/connectors";
+import { NON_REMOTE_DATABASE_TABLE_MIME_TYPES } from "@app/lib/content_nodes_constants";
 import { DataSourceViewResource } from "@app/lib/resources/data_source_view_resource";
 import { SpaceResource } from "@app/lib/resources/space_resource";
 import { getSearchFilterFromDataSourceViews } from "@app/lib/search";
@@ -19,6 +19,7 @@ import { DATA_SOURCE_NODE_ID } from "@app/types/core/content_node";
 import type { SearchWarningCode } from "@app/types/core/core_api";
 import { CoreAPI } from "@app/types/core/core_api";
 import type { APIError } from "@app/types/error";
+import type { ModelId } from "@app/types/shared/model_id";
 import type { Result } from "@app/types/shared/result";
 import { Err, Ok } from "@app/types/shared/result";
 import { removeNulls } from "@app/types/shared/utils/general";
@@ -37,28 +38,35 @@ type SearchError = {
   error: APIError;
 };
 
-function getSpaceAccessPriority(space: SpaceResource) {
+function getSpaceAccessPriority(
+  space: SpaceResource,
+  isOpen: boolean,
+  hasAttachedGroups: boolean
+) {
   // Global spaces have highest priority.
   if (space.isGlobal()) {
     return 3;
   }
 
   // Open spaces have second highest priority.
-  if (space.isRegularAndOpen()) {
+  if (space.isRegular() && isOpen) {
     return 2;
   }
 
-  // For restricted spaces: provisioned groups get higher priority than manual membership.
-  if (space.groups.some((g) => g.isProvisioned())) {
+  // For restricted spaces: access through a directory group (provisioned or manual) gets higher
+  // priority than a hand-picked member list.
+  if (hasAttachedGroups) {
     return 1;
   }
 
-  // Restricted spaces with manual membership have the lowest priority.
+  // Restricted spaces with manual membership only have the lowest priority.
   return 0;
 }
 
 function selectHighestPriorityDataSourceView(
-  views: DataSourceViewResource[]
+  views: DataSourceViewResource[],
+  openSpaceIds: Set<ModelId>,
+  spaceIdsWithAttachedGroups: Set<ModelId>
 ): DataSourceViewResource {
   if (views.length <= 1) {
     return views[0];
@@ -66,7 +74,11 @@ function selectHighestPriorityDataSourceView(
 
   const viewsWithPriority = views.map((view) => ({
     view,
-    priority: getSpaceAccessPriority(view.space),
+    priority: getSpaceAccessPriority(
+      view.space,
+      openSpaceIds.has(view.space.id),
+      spaceIdsWithAttachedGroups.has(view.space.id)
+    ),
     spaceName: view.space.name,
   }));
 
@@ -97,9 +109,11 @@ export async function handleSearch(
 ): Promise<Result<SearchResult, SearchError>> {
   let spaces;
   if (allowAdminSearch) {
-    const allWorkspaceSpaces = await SpaceResource.listWorkspaceSpaces(auth);
+    const allWorkspaceSpaces = await SpaceResource.listWorkspaceSpaces(auth, {
+      includeProjectSpaces: false,
+    });
     spaces = allWorkspaceSpaces.filter(
-      (s) => s.canAdministrate(auth) || s.canRead(auth)
+      (space) => auth.can("admin", space) || auth.can("read", space)
     );
   } else {
     spaces = await SpaceResource.listWorkspaceSpacesAsMember(auth);
@@ -109,7 +123,7 @@ export async function handleSearch(
     return new Err({
       status: 400,
       error: {
-        type: "invalid_request_error",
+        type: "no_searchable_space",
         message: "No accessible spaces found.",
       },
     });
@@ -130,14 +144,31 @@ export async function handleSearch(
     (s) => !spaceIds || spaceIds.includes(s.sId)
   );
 
+  const openSpaceIds = await SpaceResource.listOpenSpaceModelIds(
+    auth,
+    spacesToSearch
+  );
+  const spaceIdsWithAttachedGroups =
+    await SpaceResource.listSpaceModelIdsWithAttachedGroups(
+      auth,
+      spacesToSearch
+    );
+
   const allDatasourceViews = await DataSourceViewResource.listBySpaces(
     auth,
     spacesToSearch
   );
 
-  // If we don't have any data source views, we return an empty result without
-  // failing, allowing the caller to still use other search sources
-  if (!allDatasourceViews.length) {
+  const filteredDatasourceViews = dataSourceViewIdsBySpaceId
+    ? allDatasourceViews.filter((dsv) =>
+        dataSourceViewIdsBySpaceId[dsv.space.sId]?.includes(dsv.sId)
+      )
+    : allDatasourceViews;
+
+  // If we don't have any data source views (none in the workspace,
+  // or none after filtering), we return an empty result without
+  // failing, allowing the caller to still use other search sources.
+  if (!filteredDatasourceViews.length) {
     return new Ok({
       nodes: [],
       resultsCount: 0,
@@ -145,12 +176,6 @@ export async function handleSearch(
       nextPageCursor: null,
     });
   }
-
-  const filteredDatasourceViews = dataSourceViewIdsBySpaceId
-    ? allDatasourceViews.filter((dsv) =>
-        dataSourceViewIdsBySpaceId[dsv.space.sId]?.includes(dsv.sId)
-      )
-    : allDatasourceViews;
 
   const excludedNodeMimeTypes = [
     ...(nodeIds || searchSourceUrls ? [] : NON_SEARCHABLE_NODES_MIME_TYPES),
@@ -235,7 +260,13 @@ export async function handleSearch(
       }
 
       const selectedViews = prioritizeSpaceAccess
-        ? [selectHighestPriorityDataSourceView(matchingViews)]
+        ? [
+            selectHighestPriorityDataSourceView(
+              matchingViews,
+              openSpaceIds,
+              spaceIdsWithAttachedGroups
+            ),
+          ]
         : matchingViews;
 
       return {

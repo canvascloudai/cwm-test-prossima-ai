@@ -1,3 +1,4 @@
+import { useLingui } from "@lingui/react/macro";
 import {
   Dialog,
   DialogContainer,
@@ -13,7 +14,7 @@ export type ConfirmDataType = {
   title: string | ReactNode;
   message: string | ReactNode;
   validateLabel?: string;
-  validateVariant?: "primary" | "warning";
+  validateVariant?: "primary" | "warning" | "highlight";
   validateDisabled?: boolean;
   cancelLabel?: string;
 };
@@ -39,7 +40,6 @@ export function ConfirmPopupArea({ children }: { children: ReactNode }) {
       {children}
       <ConfirmDialog
         confirmData={confirmData}
-        // eslint-disable-next-line react-hooks/refs
         resolveConfirm={resolveConfirmRef.current}
         clearConfirmData={() => setConfirmData(null)}
       />
@@ -53,11 +53,12 @@ interface ConfirmDialogProps {
   resolveConfirm: (result: boolean) => void;
 }
 
-export function ConfirmDialog({
+function ConfirmDialog({
   confirmData,
   resolveConfirm,
   clearConfirmData,
 }: ConfirmDialogProps) {
+  const { t } = useLingui();
   const [isDialogOpen, setIsDialogOpen] = useState(false);
 
   useEffect(() => {
@@ -91,12 +92,12 @@ export function ConfirmDialog({
         </DialogContainer>
         <DialogFooter
           leftButtonProps={{
-            label: confirmData?.cancelLabel ?? "Cancel",
+            label: confirmData?.cancelLabel ?? t`Cancel`,
             variant: "outline",
             onClick: () => resolveConfirm(false),
           }}
           rightButtonProps={{
-            label: confirmData?.validateLabel ?? "OK",
+            label: confirmData?.validateLabel ?? t`OK`,
             variant: confirmData?.validateVariant ?? "warning",
             disabled: confirmData?.validateDisabled ?? false,
             onClick: () => resolveConfirm(true),

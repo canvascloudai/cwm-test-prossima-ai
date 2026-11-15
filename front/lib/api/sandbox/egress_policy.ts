@@ -11,7 +11,8 @@ import {
   normalizeEgressPolicyDomain,
   parseEgressPolicy,
 } from "@app/types/sandbox/egress_policy";
-import { Err, Ok, type Result } from "@app/types/shared/result";
+import type { Result } from "@app/types/shared/result";
+import { Err, Ok } from "@app/types/shared/result";
 import { normalizeError } from "@app/types/shared/utils/error_utils";
 
 const INVALIDATION_TIMEOUT_MS = 5_000;
@@ -27,23 +28,49 @@ const SANDBOX_POLICY_MAX_DOMAINS = 100;
 //
 // Owner files are keyed by the sandbox's stable owner, not the ephemeral
 // provider id, so they survive sandbox destroy/recreate cycles.
-function getWorkspacePolicyPath(auth: Authenticator): string {
-  return `w/${auth.getNonNullableWorkspace().sId}/sandbox-egress-policy.json`;
+//
+// Relocation copies this whole prefix verbatim to the destination cell's
+// bucket: workspace, conversation and space sIds are stable across cells.
+export function getWorkspaceEgressPolicyPrefix(workspaceId: string): string {
+  return `w/${workspaceId}/`;
 }
 
-// TODO(2026-08-15 EGRESS_RELAYOUT): drop the legacy path (reads fall back to
-// it, writes dual-write it for front rollback safety) once the backfill has
-// run and legacy objects are deleted.
-function getLegacyWorkspacePolicyPath(auth: Authenticator): string {
-  return `workspaces/${auth.getNonNullableWorkspace().sId}.json`;
+function getWorkspacePolicyPath(auth: Authenticator): string {
+  const workspaceId = auth.getNonNullableWorkspace().sId;
+  return `${getWorkspaceEgressPolicyPrefix(workspaceId)}sandbox-egress-policy.json`;
 }
 
 function getOwnerPolicyPath(auth: Authenticator, ownerId: string): string {
-  return `w/${auth.getNonNullableWorkspace().sId}/sandboxes/${ownerId}.json`;
+  const workspaceId = auth.getNonNullableWorkspace().sId;
+  return `${getWorkspaceEgressPolicyPrefix(workspaceId)}sandboxes/${ownerId}.json`;
 }
 
 function getPolicyBucket() {
   return getBucketInstance(config.getEgressPolicyBucket());
+}
+
+// Pod ids that have their own egress policy file. Pods store policies at
+// w/{wId}/sandboxes/{podId}.json; the `vlt_` prefix (spaces' sId prefix)
+// isolates Pod (space) policies from the conversation-owned files sharing that
+// directory. One prefix list instead of a read per Pod, so the admin surfaces
+// scale with the Pods that actually diverged from the workspace baseline, not
+// the total Pod count.
+export async function listPodIdsWithEgressPolicy(
+  auth: Authenticator
+): Promise<Result<string[], Error>> {
+  const workspaceId = auth.getNonNullableWorkspace().sId;
+  const prefix = `${getWorkspaceEgressPolicyPrefix(workspaceId)}sandboxes/vlt_`;
+  try {
+    const { files } = await getPolicyBucket().getAllFilesByPrefix({ prefix });
+    return new Ok(
+      files.flatMap((file) => {
+        const match = file.name.match(/\/sandboxes\/(vlt_[^/]+)\.json$/);
+        return match ? [match[1]] : [];
+      })
+    );
+  } catch (error) {
+    return new Err(normalizeError(error));
+  }
 }
 
 // Reads a policy file, distinguishing "absent" (Ok(null)) from real errors so
@@ -76,23 +103,32 @@ export async function readWorkspacePolicy(
   if (current.isErr()) {
     return current;
   }
-  if (current.value !== null) {
-    return new Ok(current.value);
-  }
 
-  const legacy = await fetchPolicyAtPath(getLegacyWorkspacePolicyPath(auth));
-  if (legacy.isErr()) {
-    return legacy;
-  }
-
-  return new Ok(legacy.value ?? EMPTY_EGRESS_POLICY);
+  return new Ok(current.value ?? EMPTY_EGRESS_POLICY);
 }
 
 export async function writeWorkspacePolicy(
   auth: Authenticator,
   { policy }: { policy: EgressPolicy }
 ): Promise<Result<EgressPolicy, Error>> {
-  const normalizedPolicy = normalizeEgressPolicy(policy);
+  // Mirror writeOwnerPolicy: a caller replacing the allowlist without stating
+  // the requestedDomains section must not wipe pending requests. No producer
+  // writes workspace requests yet, so this preserves nothing today — but it
+  // keeps both write paths symmetric so a future workspace-request flow does
+  // not have to re-discover this footgun.
+  let effectivePolicy = policy;
+  if (policy.requestedDomains === undefined) {
+    const current = await readWorkspacePolicy(auth);
+    if (current.isErr()) {
+      return current;
+    }
+    effectivePolicy = {
+      ...policy,
+      requestedDomains: current.value.requestedDomains,
+    };
+  }
+
+  const normalizedPolicy = normalizeEgressPolicy(effectivePolicy);
 
   if (normalizedPolicy.isErr()) {
     return normalizedPolicy;
@@ -108,25 +144,6 @@ export async function writeWorkspacePolicy(
     return new Err(normalizeError(error));
   }
 
-  // Dual-write the legacy path so a front rollback keeps seeing (and safely
-  // editing) the same policy. Best-effort: the new path is canonical and the
-  // proxy prefers it.
-  try {
-    await getPolicyBucket().uploadRawContentToBucket({
-      content: JSON.stringify(normalizedPolicy.value),
-      contentType: "application/json",
-      filePath: getLegacyWorkspacePolicyPath(auth),
-    });
-  } catch (error) {
-    logger.warn(
-      {
-        error: normalizeError(error),
-        workspaceId: auth.getNonNullableWorkspace().sId,
-      },
-      "Failed to dual-write legacy workspace egress policy path"
-    );
-  }
-
   await invalidateWorkspacePolicyCache(auth);
 
   return new Ok(normalizedPolicy.value);
@@ -136,13 +153,6 @@ export async function deleteWorkspacePolicy(
   auth: Authenticator
 ): Promise<Result<void, Error>> {
   try {
-    // Legacy first: if the new-path delete succeeded but the legacy delete
-    // failed, reads would fall back to the still-present legacy file and the
-    // "deleted" policy would resurrect. Deleting legacy first leaves the
-    // (canonical) new path authoritative in every partial-failure state.
-    await getPolicyBucket().delete(getLegacyWorkspacePolicyPath(auth), {
-      ignoreNotFound: true,
-    });
     await getPolicyBucket().delete(getWorkspacePolicyPath(auth), {
       ignoreNotFound: true,
     });
@@ -188,16 +198,32 @@ export async function readOwnerPolicy(
 // (Shared Computer) policies: like the workspace policy — and unlike the
 // agent tool's exact-domain appends — wildcard entries such as
 // `*.github.com` are supported, and there is no domain-count cap (also
-// mirroring the workspace policy). Note the asymmetry with
-// addOwnerPolicyDomain, which caps at SANDBOX_POLICY_MAX_DOMAINS and writes
-// the same pod files (tool approvals from a Pod's conversations are
-// Pod-scoped): an admin list over the cap makes every tool append in that
-// Pod fail its cap check.
+// mirroring the workspace policy). Tool approvals never touch pod files
+// (they land in the conversation's own policy file), so an over-cap admin
+// list does not interfere with addOwnerPolicyDomain's cap check.
 export async function writeOwnerPolicy(
   auth: Authenticator,
   { ownerId, policy }: { ownerId: string; policy: EgressPolicy }
 ): Promise<Result<EgressPolicy, Error>> {
-  const normalizedPolicyRes = normalizeEgressPolicy(policy);
+  // Callers replacing the allowlist (the admin settings PUT) don't carry the
+  // requestedDomains section — preserve the file's pending requests unless
+  // the caller states them explicitly. Combined with normalizeEgressPolicy
+  // dropping requests whose domain is now allowed, this makes "append the
+  // domain and PUT" an atomic approve: one write moves it from requested to
+  // allowed.
+  let effectivePolicy = policy;
+  if (policy.requestedDomains === undefined) {
+    const current = await readOwnerPolicy(auth, ownerId);
+    if (current.isErr()) {
+      return current;
+    }
+    effectivePolicy = {
+      ...policy,
+      requestedDomains: current.value.requestedDomains,
+    };
+  }
+
+  const normalizedPolicyRes = normalizeEgressPolicy(effectivePolicy);
 
   if (normalizedPolicyRes.isErr()) {
     return normalizedPolicyRes;
@@ -244,13 +270,11 @@ export async function addOwnerPolicyDomain(
     parsedDomain.value
   );
   const addedDomain = alreadyAllowed ? null : parsedDomain.value;
-  const policy: EgressPolicy = {
-    allowedDomains: alreadyAllowed
-      ? currentPolicy.value.allowedDomains
-      : [...currentPolicy.value.allowedDomains, parsedDomain.value],
-  };
+  const allowedDomains = alreadyAllowed
+    ? currentPolicy.value.allowedDomains
+    : [...currentPolicy.value.allowedDomains, parsedDomain.value];
 
-  if (policy.allowedDomains.length > SANDBOX_POLICY_MAX_DOMAINS) {
+  if (allowedDomains.length > SANDBOX_POLICY_MAX_DOMAINS) {
     return new Err(
       new Error(
         `Sandbox egress policy cannot exceed ${SANDBOX_POLICY_MAX_DOMAINS} domains.`
@@ -258,40 +282,303 @@ export async function addOwnerPolicyDomain(
     );
   }
 
-  try {
-    // Last-writer-wins is acceptable here because sandbox policy updates are user-approved and rare.
-    await getPolicyBucket().uploadRawContentToBucket({
-      content: JSON.stringify(policy),
-      contentType: "application/json",
-      filePath: getOwnerPolicyPath(auth, ownerId),
-    });
-
-    await invalidateOwnerPolicyCache(auth, ownerId);
-
-    return new Ok({ policy, addedDomain });
-  } catch (error) {
-    return new Err(normalizeError(error));
+  // Write through writeOwnerPolicy so the file's pending requestedDomains are
+  // preserved (and a now-allowed request is resolved) rather than overwritten
+  // with an allowlist-only policy.
+  const written = await writeOwnerPolicy(auth, {
+    ownerId,
+    policy: { allowedDomains },
+  });
+  if (written.isErr()) {
+    return written;
   }
+
+  return new Ok({ policy: written.value, addedDomain });
 }
 
-// Deletes the legacy per-providerId policy file written before the
-// owner-keyed layout. Still called on sandbox destroy so pre-migration files
-// get cleaned up as their sandboxes die. No proxy cache invalidation: the
-// sandbox (and its token) is gone, so the cached entry just ages out with
-// the TTL.
-// TODO(2026-08-15 EGRESS_RELAYOUT): remove with the legacy layout.
-export async function deleteLegacySandboxPolicy(
-  sandboxProviderId: string
-): Promise<Result<void, Error>> {
-  try {
-    await getPolicyBucket().delete(`sandboxes/${sandboxProviderId}.json`, {
-      ignoreNotFound: true,
-    });
-
-    return new Ok(undefined);
-  } catch (error) {
-    return new Err(normalizeError(error));
+// Workspace-scoped counterpart of addOwnerPolicyDomain: exact-domain append
+// with the same dedupe and cap, but on the workspace policy file.
+export async function addWorkspacePolicyDomain(
+  auth: Authenticator,
+  { domain }: { domain: string }
+): Promise<
+  Result<{ policy: EgressPolicy; addedDomain: string | null }, Error>
+> {
+  const parsedDomain = parseExactEgressDomain(domain);
+  if (parsedDomain.isErr()) {
+    return new Err(parsedDomain.error);
   }
+
+  const currentPolicy = await readWorkspacePolicy(auth);
+  if (currentPolicy.isErr()) {
+    return new Err(currentPolicy.error);
+  }
+
+  const alreadyAllowed = currentPolicy.value.allowedDomains.includes(
+    parsedDomain.value
+  );
+  const addedDomain = alreadyAllowed ? null : parsedDomain.value;
+  const allowedDomains = alreadyAllowed
+    ? currentPolicy.value.allowedDomains
+    : [...currentPolicy.value.allowedDomains, parsedDomain.value];
+
+  if (allowedDomains.length > SANDBOX_POLICY_MAX_DOMAINS) {
+    return new Err(
+      new Error(
+        `Sandbox egress policy cannot exceed ${SANDBOX_POLICY_MAX_DOMAINS} domains.`
+      )
+    );
+  }
+
+  const written = await writeWorkspacePolicy(auth, {
+    policy: { allowedDomains },
+  });
+  if (written.isErr()) {
+    return new Err(written.error);
+  }
+
+  return new Ok({ policy: written.value, addedDomain });
+}
+
+// Removes an exact domain from a pod's allowlist. No cap check (removal only
+// shrinks the list); removedDomain is null when the domain was not present.
+export async function removeOwnerPolicyDomain(
+  auth: Authenticator,
+  { ownerId, domain }: { ownerId: string; domain: string }
+): Promise<
+  Result<{ policy: EgressPolicy; removedDomain: string | null }, Error>
+> {
+  const currentPolicy = await readOwnerPolicy(auth, ownerId);
+  if (currentPolicy.isErr()) {
+    return new Err(currentPolicy.error);
+  }
+
+  // Match the stored entry as-is: the domain comes straight from the existing
+  // allowlist, so there's nothing to validate or normalize — and matching as-is
+  // is what lets wildcards (`*.example.com`) be removed, which the exact-domain
+  // add parser rejects. A domain that isn't present is a no-op: never create an
+  // owner policy file for it, which would make an unconfigured Pod look
+  // configured to listPodIdsWithEgressPolicy (file-existence based).
+  if (!currentPolicy.value.allowedDomains.includes(domain)) {
+    return new Ok({ policy: currentPolicy.value, removedDomain: null });
+  }
+
+  const allowedDomains = currentPolicy.value.allowedDomains.filter(
+    (allowed) => allowed !== domain
+  );
+
+  const written = await writeOwnerPolicy(auth, {
+    ownerId,
+    policy: { allowedDomains },
+  });
+  if (written.isErr()) {
+    return new Err(written.error);
+  }
+
+  return new Ok({ policy: written.value, removedDomain: domain });
+}
+
+// Workspace-scoped counterpart of removeOwnerPolicyDomain.
+export async function removeWorkspacePolicyDomain(
+  auth: Authenticator,
+  { domain }: { domain: string }
+): Promise<
+  Result<{ policy: EgressPolicy; removedDomain: string | null }, Error>
+> {
+  const currentPolicy = await readWorkspacePolicy(auth);
+  if (currentPolicy.isErr()) {
+    return new Err(currentPolicy.error);
+  }
+
+  // Match the stored entry as-is (see removeOwnerPolicyDomain): the domain comes
+  // from the existing allowlist, so there's nothing to normalize, and matching
+  // as-is lets wildcards be removed. Absent domain is a no-op.
+  if (!currentPolicy.value.allowedDomains.includes(domain)) {
+    return new Ok({ policy: currentPolicy.value, removedDomain: null });
+  }
+
+  const allowedDomains = currentPolicy.value.allowedDomains.filter(
+    (allowed) => allowed !== domain
+  );
+
+  const written = await writeWorkspacePolicy(auth, {
+    policy: { allowedDomains },
+  });
+  if (written.isErr()) {
+    return new Err(written.error);
+  }
+
+  return new Ok({ policy: written.value, removedDomain: domain });
+}
+
+// Caps the pending-request section: the proxy re-reads this file on every
+// cache miss, so an agent must not be able to grow it unboundedly.
+const SANDBOX_POLICY_MAX_REQUESTED_DOMAINS = 50;
+
+export type RequestOwnerPolicyDomainOutcome =
+  | "requested"
+  | "already_allowed"
+  | "already_requested";
+
+// Records an agent's pod-scoped domain request in the policy file's
+// requestedDomains section for admin review — never grants anything. Exact
+// domains only (same rule as tool approvals: no agent-supplied wildcards).
+// The read/write pair a scope's request/dismiss helpers operate on, plus a
+// label for the cap error. Pod requests use the owner file, workspace
+// requests the workspace file — the logic is otherwise identical.
+type PolicyDomainScope = {
+  read: () => Promise<Result<EgressPolicy, Error>>;
+  write: (policy: EgressPolicy) => Promise<Result<EgressPolicy, Error>>;
+  label: string;
+};
+
+async function requestPolicyDomain(
+  scope: PolicyDomainScope,
+  { domain }: { domain: string }
+): Promise<
+  Result<
+    { policy: EgressPolicy; outcome: RequestOwnerPolicyDomainOutcome },
+    Error
+  >
+> {
+  // Wildcards are accepted (unlike the conversation add): every request is
+  // reviewed by an admin before it grants, the same trust boundary as the
+  // admin settings PUT, which also allows them.
+  const parsedDomain = normalizeEgressPolicyDomain(domain);
+  if (parsedDomain.isErr()) {
+    return new Err(parsedDomain.error);
+  }
+
+  const currentPolicy = await scope.read();
+  if (currentPolicy.isErr()) {
+    return new Err(currentPolicy.error);
+  }
+
+  // Exact-string membership on the normalized pattern: a domain covered by
+  // an existing wildcard still records a request and surfaces to the admin,
+  // who resolves it by approving (redundant entry) or dismissing.
+  if (currentPolicy.value.allowedDomains.includes(parsedDomain.value)) {
+    return new Ok({ policy: currentPolicy.value, outcome: "already_allowed" });
+  }
+  const pending = currentPolicy.value.requestedDomains ?? [];
+  if (pending.some((request) => request.domain === parsedDomain.value)) {
+    return new Ok({
+      policy: currentPolicy.value,
+      outcome: "already_requested",
+    });
+  }
+  if (pending.length >= SANDBOX_POLICY_MAX_REQUESTED_DOMAINS) {
+    return new Err(
+      new Error(
+        `This ${scope.label} already has ${SANDBOX_POLICY_MAX_REQUESTED_DOMAINS} pending domain requests. Ask an admin to review them before requesting more.`
+      )
+    );
+  }
+
+  const written = await scope.write({
+    allowedDomains: currentPolicy.value.allowedDomains,
+    requestedDomains: [
+      ...pending,
+      {
+        domain: parsedDomain.value,
+        requestedAtMs: Date.now(),
+      },
+    ],
+  });
+  if (written.isErr()) {
+    return written;
+  }
+
+  return new Ok({ policy: written.value, outcome: "requested" });
+}
+
+async function dismissRequestedPolicyDomain(
+  scope: PolicyDomainScope,
+  domain: string
+): Promise<Result<EgressPolicy, Error>> {
+  const parsedDomain = normalizeEgressPolicyDomain(domain);
+  if (parsedDomain.isErr()) {
+    return new Err(parsedDomain.error);
+  }
+
+  const currentPolicy = await scope.read();
+  if (currentPolicy.isErr()) {
+    return currentPolicy;
+  }
+
+  const pending = currentPolicy.value.requestedDomains ?? [];
+  const remaining = pending.filter(
+    (request) => request.domain !== parsedDomain.value
+  );
+  if (remaining.length === pending.length) {
+    return new Ok(currentPolicy.value);
+  }
+
+  return scope.write({
+    allowedDomains: currentPolicy.value.allowedDomains,
+    requestedDomains: remaining,
+  });
+}
+
+function ownerScope(auth: Authenticator, ownerId: string): PolicyDomainScope {
+  return {
+    read: () => readOwnerPolicy(auth, ownerId),
+    write: (policy) => writeOwnerPolicy(auth, { ownerId, policy }),
+    label: "Pod",
+  };
+}
+
+function workspaceScope(auth: Authenticator): PolicyDomainScope {
+  return {
+    read: () => readWorkspacePolicy(auth),
+    write: (policy) => writeWorkspacePolicy(auth, { policy }),
+    label: "workspace",
+  };
+}
+
+// Records a pod-scoped domain request (in the owner file's requestedDomains
+// section) for admin review — never grants.
+export async function requestOwnerPolicyDomain(
+  auth: Authenticator,
+  { ownerId, domain }: { ownerId: string; domain: string }
+): Promise<
+  Result<
+    { policy: EgressPolicy; outcome: RequestOwnerPolicyDomainOutcome },
+    Error
+  >
+> {
+  return requestPolicyDomain(ownerScope(auth, ownerId), { domain });
+}
+
+// Records a workspace-scoped domain request (in the workspace policy file's
+// requestedDomains section) for admin review — never grants.
+export async function requestWorkspacePolicyDomain(
+  auth: Authenticator,
+  { domain }: { domain: string }
+): Promise<
+  Result<
+    { policy: EgressPolicy; outcome: RequestOwnerPolicyDomainOutcome },
+    Error
+  >
+> {
+  return requestPolicyDomain(workspaceScope(auth), { domain });
+}
+
+// Removes a pending request without granting it. Approval needs no
+// dedicated helper: appending the domain to allowedDomains and writing the
+// policy resolves the request atomically (see writeOwnerPolicy).
+export async function dismissRequestedOwnerPolicyDomain(
+  auth: Authenticator,
+  { ownerId, domain }: { ownerId: string; domain: string }
+): Promise<Result<EgressPolicy, Error>> {
+  return dismissRequestedPolicyDomain(ownerScope(auth, ownerId), domain);
+}
+
+export async function dismissRequestedWorkspacePolicyDomain(
+  auth: Authenticator,
+  { domain }: { domain: string }
+): Promise<Result<EgressPolicy, Error>> {
+  return dismissRequestedPolicyDomain(workspaceScope(auth), domain);
 }
 
 // Owner files outlive individual sandboxes by design; they are deleted when

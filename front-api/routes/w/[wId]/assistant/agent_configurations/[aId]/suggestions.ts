@@ -1,29 +1,25 @@
-import { getAgentConfiguration } from "@app/lib/api/assistant/configuration/agent";
+import { AgentResource } from "@app/lib/resources/agent_resource";
 import { AgentSuggestionResource } from "@app/lib/resources/agent_suggestion_resource";
+import { SkillResource } from "@app/lib/resources/skill/skill_resource";
 import type {
   GetSuggestionsResponseBody,
   PatchSuggestionResponseBody,
 } from "@app/types/api/assistant/agent_suggestion";
+import { PatchSuggestionRequestBodySchema } from "@app/types/api/assistant/agent_suggestion";
+import { isString, removeNulls } from "@app/types/shared/utils/general";
 import { workspaceApp } from "@front-api/middlewares/ctx";
 import type { HandlerResult } from "@front-api/middlewares/utils";
 import { apiError } from "@front-api/middlewares/utils";
 import { validate } from "@front-api/middlewares/validator";
 import { z } from "zod";
 
-const PatchSuggestionRequestBodySchema = z.object({
-  suggestionIds: z.array(z.string()).min(1),
-  state: z.enum(["approved", "rejected", "outdated"]),
-});
-
 const StateSchema = z.enum(["pending", "approved", "rejected", "outdated"]);
 
-const stringOrArrayToArray = z.preprocess(
-  (v) => (typeof v === "string" ? [v] : v),
-  z.array(StateSchema)
-);
+const stringOrArrayToArray = <T extends z.ZodTypeAny>(schema: T) =>
+  z.preprocess((v) => (isString(v) ? [v] : v), z.array(schema));
 
 const GetSuggestionsQuerySchema = z.object({
-  states: stringOrArrayToArray.optional(),
+  states: stringOrArrayToArray(StateSchema).optional(),
   kind: z.enum(["instructions", "tools", "skills", "model"]).optional(),
   limit: z.string().optional(),
 });
@@ -44,10 +40,7 @@ app.get(
     const auth = ctx.get("auth");
     const { aId } = ctx.req.valid("param");
 
-    const agent = await getAgentConfiguration(auth, {
-      agentId: aId,
-      variant: "light",
-    });
+    const agent = await AgentResource.fetchById(auth, aId);
     if (!agent) {
       return apiError(ctx, {
         status_code: 404,
@@ -57,13 +50,13 @@ app.get(
         },
       });
     }
-    if (!agent.canEdit && !auth.isAdmin()) {
+    // Suggestions carry instruction replacements, so admins get no bypass: they must be editors.
+    if (!auth.can("write", agent)) {
       return apiError(ctx, {
         status_code: 403,
         api_error: {
           type: "agent_group_permission_error",
-          message:
-            "Only editors of the agent or workspace admins can view suggestions.",
+          message: "Only editors of the agent can view suggestions.",
         },
       });
     }
@@ -85,10 +78,30 @@ app.get(
       await AgentSuggestionResource.listByAgentConfigurationId(auth, aId, {
         states,
         kind,
+        sources: ["sidekick"],
         limit: parsedLimit,
       });
 
-    return ctx.json({ suggestions: suggestions.map((s) => s.toJSON()) });
+    const skills = await SkillResource.fetchByIds(
+      auth,
+      removeNulls(
+        suggestions.map((suggestion) => suggestion.referencedSkillId)
+      ),
+      {
+        onlyActive: true,
+        withInstructions: false,
+        withTools: false,
+        withFileAttachments: false,
+      }
+    );
+    const skillsById = new Map(skills.map((skill) => [skill.sId, skill]));
+
+    return ctx.json({
+      suggestions: suggestions.map((suggestion) => ({
+        ...suggestion.toJSON(),
+        skill: skillsById.get(suggestion.referencedSkillId ?? "")?.toJSON(auth),
+      })),
+    });
   }
 );
 
@@ -100,10 +113,7 @@ app.patch(
     const auth = ctx.get("auth");
     const { aId } = ctx.req.valid("param");
 
-    const agent = await getAgentConfiguration(auth, {
-      agentId: aId,
-      variant: "light",
-    });
+    const agent = await AgentResource.fetchById(auth, aId);
     if (!agent) {
       return apiError(ctx, {
         status_code: 404,
@@ -113,13 +123,13 @@ app.patch(
         },
       });
     }
-    if (!agent.canEdit && !auth.isAdmin()) {
+    // Suggestions carry instruction replacements, so admins get no bypass: they must be editors.
+    if (!auth.can("write", agent)) {
       return apiError(ctx, {
         status_code: 403,
         api_error: {
           type: "agent_group_permission_error",
-          message:
-            "Only editors of the agent or workspace admins can view suggestions.",
+          message: "Only editors of the agent can view suggestions.",
         },
       });
     }
@@ -146,12 +156,25 @@ app.patch(
         return apiError(ctx, {
           status_code: 400,
           api_error: {
-            type: "invalid_request_error",
+            type: "agent_suggestion_not_found",
             message:
               "One or more agent suggestions do not belong to the specified agent configuration.",
           },
         });
       }
+    }
+
+    const nonSidekickSuggestionIds = suggestions
+      .filter((suggestion) => suggestion.source !== "sidekick")
+      .map((suggestion) => suggestion.sId);
+    if (nonSidekickSuggestionIds.length > 0) {
+      return apiError(ctx, {
+        status_code: 400,
+        api_error: {
+          type: "sidekick_suggestion_required",
+          message: `Only Sidekick suggestions can be reviewed here: ${nonSidekickSuggestionIds.join(", ")}.`,
+        },
+      });
     }
 
     await AgentSuggestionResource.bulkUpdateState(auth, suggestions, state);

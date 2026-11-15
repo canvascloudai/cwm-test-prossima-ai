@@ -1,4 +1,3 @@
-import { isMessageUnread } from "@app/components/assistant/conversation/utils";
 import type { AgentActionSpecification } from "@app/lib/actions/types/agent";
 import { runMultiActionsAgent } from "@app/lib/api/assistant/call_llm";
 import { getLightConversation } from "@app/lib/api/assistant/conversation/fetch";
@@ -8,12 +7,13 @@ import {
 } from "@app/lib/api/assistant/conversation/render_as_text";
 import { getSmallWhitelistedModel } from "@app/lib/api/assistant/models";
 import type { LLMTraceContext } from "@app/lib/api/llm/traces/types";
-import { Authenticator } from "@app/lib/auth";
+import type { Authenticator } from "@app/lib/auth";
 import {
   getAgentsDataRetention,
   getConversationsDataRetention,
 } from "@app/lib/data_retention";
 import { UdayError } from "@app/lib/error";
+import { getActiveSubscriberAuth } from "@app/lib/notifications";
 import {
   conversationUsesAgentsWithRetention,
   conversationWithoutContentForResource,
@@ -22,15 +22,14 @@ import {
   fetchUserMessageOriginBySId,
   getUnreadNotificationFlags,
 } from "@app/lib/notifications/conversation_fetch";
-import { ActivationRecommendationResource } from "@app/lib/resources/activation_recommendation_resource";
 import { ConversationResource } from "@app/lib/resources/conversation_resource";
 import { SpaceResource } from "@app/lib/resources/space_resource";
-import logger from "@app/logger/logger";
 import {
   ConversationError,
   getConversationDisplayTitle,
   isCompactionMessageType,
   isLightAgentMessageType,
+  isMessageUnread,
   isPodConversation,
   isUserMessageType,
 } from "@app/types/assistant/conversation";
@@ -118,10 +117,14 @@ export const getConversationDetails = async ({
         isNewProjectConversation: false,
       });
     }
-    auth = await Authenticator.fromUserIdAndWorkspaceId(
+    const subscriberAuth = await getActiveSubscriberAuth(
       subscriberId,
       payload.workspaceId
     );
+    if (!subscriberAuth) {
+      return new Err(new ConversationError("conversation_access_restricted"));
+    }
+    auth = subscriberAuth;
   }
 
   const resource = await ConversationResource.fetchById(
@@ -213,9 +216,7 @@ export const getConversationDetails = async ({
       .filter((m) => isRichUserMention(m) && m.status === "approved")
       .map((m) => m.id);
   } else if (isLightAgentMessageType(message)) {
-    author = message.configuration.name
-      ? `@${message.configuration.name}`
-      : "An agent";
+    author = message.configuration.name || "An agent";
     authorIsAgent = true;
   } else {
     assertNever(message);
@@ -355,20 +356,22 @@ const UNREAD_SUMMARY_FUNCTION_NAME = "write_summary";
 
 const unreadSummarySpecification: AgentActionSpecification = {
   name: UNREAD_SUMMARY_FUNCTION_NAME,
-  description: "Write a summary of the conversation",
+  description:
+    "Write a 1-2 sentence summary of the unread messages, addressed to the recipient in the second person.",
   inputSchema: {
     type: "object",
     properties: {
       conversation_summary: {
         type: "string",
-        description: "A short summary of the conversation.",
+        description:
+          'A 1-2 sentence summary of the unread messages only, addressed to the recipient as "you". Start with the substance (e.g. "@Uday answered your question: ..."), never with "You received". Never "the user", never narrate who asked what.',
       },
     },
     required: ["conversation_summary"],
   },
 };
 
-const generateUnreadMessagesSummary = async ({
+export const generateUnreadMessagesSummary = async ({
   subscriberId,
   payload,
 }: {
@@ -391,12 +394,14 @@ const generateUnreadMessagesSummary = async ({
     return new Ok("");
   }
 
-  const auth = await Authenticator.fromUserIdAndWorkspaceId(
-    subscriberId,
-    payload.workspaceId
-  );
+  const auth = await getActiveSubscriberAuth(subscriberId, payload.workspaceId);
+  if (!auth) {
+    return new Err(
+      new UdayError("user_not_found", "User is not a member of the workspace")
+    );
+  }
 
-  // biome-ignore lint/plugin/noExpensiveConversationFetch: message content is needed to compute unread messages.
+  // oxlint-disable-next-line uday/noExpensiveConversationFetch -- message content is needed to compute unread messages.
   const conversationRes = await getLightConversation(
     auth,
     payload.conversationId
@@ -422,9 +427,10 @@ const generateUnreadMessagesSummary = async ({
 
   const owner = auth.getNonNullableWorkspace();
 
-  const userFullName = auth.user()?.fullName();
+  const user = auth.user();
+  const userFullName = user?.fullName();
 
-  if (!userFullName) {
+  if (!user || !userFullName) {
     return new Err(
       new UdayError("user_not_found", "User not found for summary generation")
     );
@@ -435,11 +441,12 @@ const generateUnreadMessagesSummary = async ({
     `Write a 1-2 sentence summary of unread messages for ${userFullName} to quickly understand what happened while they were away and what action (if any) is needed from them.\n\n` +
     `CRITICAL RULE: You are writing to ${userFullName}. NEVER write their name "${userFullName}" in the summary. Always use "you/your/yours" instead.\n\n` +
     `# Input Format\n` +
-    `You'll receive a JSON array of UNREAD messages (not the full conversation history, only what ${userFullName} hasn't seen yet). Each message has:\n` +
-    `- "role": "user" (human) or "assistant" (AI agent)\n` +
-    `- "name": sender's display name (e.g., "Sarah Chen", "uday")\n` +
-    `- "content": message text (human messages start with <uday_system> block with sender details)\n\n` +
-    `Use "role", "name", and <uday_system> to attribute senders correctly. Use message text for what happened. Never guess.\n\n` +
+    `You'll receive a header (title, dates, flags) followed by the conversation as plain text. Each message starts with a header line:\n` +
+    `- \`>> User (Name, email) [timestamp]\`: a message written by a human. "User" is only a label, not a name.\n` +
+    `- \`>> Agent (Name) [timestamp]\`: a message written by an AI agent.\n` +
+    `- \`>> Content Fragment [timestamp]\`: a file or document attached to the conversation.\n` +
+    `Headers ending with \`(unread)\` are messages ${userFullName} has NOT seen yet. Messages without \`(unread)\` were already read: use them only as context, never summarize them.\n\n` +
+    `Messages from \`${user.email}\` were written by ${userFullName} (the recipient): refer to them as "you" (e.g. "your question", "the CSV you asked for"). Attribute other senders by the name in their header. Never guess.\n\n` +
     `# Writing Rules\n` +
     `1. **Length**: 1-2 sentences maximum\n` +
     `2. **Second person**: Use "you/your/yours" when referring to ${userFullName} - NEVER write "${userFullName}"\n` +
@@ -448,7 +455,9 @@ const generateUnreadMessagesSummary = async ({
     `5. **No chat narration**: NEVER write "X asked", "assistant provided", "then Y replied"\n` +
     `6. **Result phrasing**: Use neutral outcomes - "Draft is ready", "Meeting scheduled", "Sarah needs..."\n` +
     `7. **Use names**: Refer to other participants by name, never "the user"\n` +
-    `8. **Accurate attribution**: Only include information actually in the messages\n\n` +
+    `8. **Accurate attribution**: Only include information actually in the messages\n` +
+    `9. **Narrator voice**: You are not a participant. Never write "I" or speak for the agent: write "@Uday can add it as a tab", not "I can add it"\n` +
+    `10. **No filler openers**: Never start with "You received", "You got", or "Here is". Start with the substance\n\n` +
     `# Examples\n\n` +
     `## Action Needed (someone waiting on the recipient)\n` +
     `"Sarah needs your approval on the Q1 hiring budget ($450K) by end of week to finalize headcount."\n` +
@@ -461,6 +470,9 @@ const generateUnreadMessagesSummary = async ({
     `## Mixed (update + action)\n` +
     `"Hiring budget spreadsheet is ready for Q1. Emily needs your review by Wednesday."\n` +
     `"Three design mockups are ready with Sarah's feedback. She's waiting on your approval to move forward."\n\n` +
+    `## Agent replies (the recipient asked an agent something and left before it answered)\n` +
+    `"@analyst explained where to find the summary Google Sheet you couldn't see. The enriched CSV is ready with Net Sales of $723,548.60."\n` +
+    `"@Uday listed the steps to open the Copilot pane in Excel, with example prompts and a fix if the Copilot button is missing."\n\n` +
     `# Your Task\n` +
     `Read the UNREAD messages below and write a 1-2 sentence summary following ALL rules above.\n` +
     `Prioritize any actions needed from the recipient first, then updates. Include key specifics.\n` +
@@ -511,254 +523,4 @@ const generateUnreadMessagesSummary = async ({
   return new Err(
     new UdayError("generation_failed", "No conversation summary generated")
   );
-};
-
-export const getEmailSummary = async ({
-  details,
-  subscriberId,
-  payload,
-}: {
-  details: ConversationDetailsType;
-  subscriberId: string;
-  payload: ConversationDetailsPayload;
-}): Promise<string | null> => {
-  if (details.hasConversationRetentionPolicy) {
-    return "Summary not generated due to data retention policy on conversations in this workspace.";
-  }
-
-  if (details.hasAgentRetentionPolicies) {
-    return "Summary not generated due to data retention policy on agents in this conversation.";
-  }
-
-  // Generate summary of unread messages
-  const summaryResult = await generateUnreadMessagesSummary({
-    subscriberId,
-    payload,
-  });
-
-  if (summaryResult.isErr()) {
-    switch (summaryResult.error.code) {
-      case "generation_failed":
-      case "conversation_not_found":
-      case "no_unread_messages_found":
-      case "internal_error":
-      case "no_whitelisted_model_found":
-      case "user_not_found":
-        break;
-      default:
-        assertNever(summaryResult.error.code);
-    }
-    return null;
-  }
-  return summaryResult.value;
-};
-
-const ACTIVATION_RECOMMENDATION_FUNCTION_NAME = "write_recommendation";
-
-const activationRecommendationSpecification: AgentActionSpecification = {
-  name: ACTIVATION_RECOMMENDATION_FUNCTION_NAME,
-  description:
-    "Write the intro purpose phrase and summary for a proactive recommendation email",
-  inputSchema: {
-    type: "object",
-    properties: {
-      purpose: {
-        type: "string",
-        description:
-          'A short phrase completing the sentence " We put something together to help ...". Start with a lowercase verb, no trailing period, at most ~12 words. Example: "help your team simplify weekly reporting".',
-      },
-      summary: {
-        type: "string",
-        description:
-          "A 1-2 sentence summary of what the recommendation covers and what the reader can try first.",
-      },
-    },
-    required: ["purpose", "summary"],
-  },
-};
-
-// A proactive recommendation email surfaces a conversation a Uday agent
-// prepared for the user. We generate two pieces in a single LLM call: a short
-// "purpose" phrase for the intro line and a 1-2 sentence "summary" of the
-// recommendation content.
-const generateActivationRecommendation = async ({
-  subscriberId,
-  payload,
-}: {
-  subscriberId?: string;
-  payload: ConversationDetailsPayload;
-}): Promise<
-  Result<
-    { purpose: string; summary: string },
-    UdayError<
-      | "conversation_not_found"
-      | "no_whitelisted_model_found"
-      | "generation_failed"
-      | "user_not_found"
-    >
-  >
-> => {
-  const auth = await Authenticator.fromUserIdAndWorkspaceId(
-    subscriberId ?? "",
-    payload.workspaceId
-  );
-
-  // biome-ignore lint/plugin/noExpensiveConversationFetch: message content is needed to render the conversation for summary generation.
-  const conversationRes = await getLightConversation(
-    auth,
-    payload.conversationId
-  );
-
-  if (conversationRes.isErr()) {
-    return new Err(
-      new UdayError("conversation_not_found", "Failed to get conversation")
-    );
-  }
-
-  const conversation = conversationRes.value;
-
-  const owner = auth.getNonNullableWorkspace();
-
-  const userFullName = auth.user()?.fullName();
-
-  if (!userFullName) {
-    return new Err(
-      new UdayError("user_not_found", "User not found for summary generation")
-    );
-  }
-
-  const recommendations =
-    await ActivationRecommendationResource.fetchByConversationSId(
-      auth,
-      conversation.sId
-    );
-
-  const recommendationCardSection =
-    recommendations.length > 0
-      ? `# Recommendation card shown to the user\n` +
-        `Base the purpose and summary primarily on this card; use the conversation below only for supporting context.\n` +
-        recommendations
-          .map((rec) => `- ${rec.title}: ${rec.content}`)
-          .join("\n") +
-        `\n\n`
-      : "";
-
-  const prompt =
-    `# Task\n` +
-    `A Uday agent proactively prepared a recommendation for ${userFullName}. Based on the recommendation card and conversation below, produce two things: a short "purpose" phrase and a 1-2 sentence "summary".\n\n` +
-    `# purpose\n` +
-    `- Completes the sentence: "We put something together to help ___."\n` +
-    `- Start with a lowercase verb, no trailing period, at most ~12 words.\n` +
-    `- Example: "your team simplify weekly reporting".\n\n` +
-    `# summary\n` +
-    `- 1-2 sentences describing what the recommendation covers and what ${userFullName} can try first.\n` +
-    `- Write in second person ("you/your"); NEVER write "${userFullName}".\n` +
-    `- No chat narration ("the agent said", "it then explained"). Describe the content directly.\n` +
-    `- Only include information actually present in the conversation.\n\n` +
-    `# Example\n` +
-    `purpose: "help your team simplify weekly reporting"\n` +
-    `summary: "It covers three practical workflows you can try first, including where Uday can gather information, summarize updates, and prepare a report for review."`;
-
-  const renderedMessages = renderConversationAsText(conversation, {
-    includeTimestamps: true,
-    includeEmail: true,
-    includeUnread: false,
-    truncateTotalChars: MAX_CONVERSATION_SNIPPET_LENGTH,
-  });
-
-  const preamble = [
-    `Conversation: ${conversation.sId}`,
-    `Title: ${getConversationDisplayTitle(conversation)}`,
-    `Created: ${new Date(conversation.created).toISOString()}`,
-    `Message Count: ${countConversationMessages(conversation)}`,
-    `URL: /w/${owner.sId}/assistant/${conversation.sId}`,
-  ].join("\n");
-
-  const conversationSnippet = `${preamble}\n\n${recommendationCardSection}${renderedMessages}`;
-
-  const res = await runConversationSummaryToolCall(auth, {
-    userFullName,
-    conversationId: conversation.sId,
-    conversationSnippet,
-    prompt,
-    specification: activationRecommendationSpecification,
-    functionName: ACTIVATION_RECOMMENDATION_FUNCTION_NAME,
-    operationType: "activation_recommendation",
-  });
-
-  if (res.isErr()) {
-    return new Err(res.error);
-  }
-
-  const { purpose, summary } = res.value;
-  if (
-    typeof purpose === "string" &&
-    purpose.length > 0 &&
-    typeof summary === "string" &&
-    summary.length > 0
-  ) {
-    return new Ok({
-      purpose: stripMarkdown(purpose),
-      summary: stripMarkdown(summary),
-    });
-  }
-
-  return new Err(
-    new UdayError("generation_failed", "No recommendation content generated")
-  );
-};
-
-export const getActivationRecommendation = async ({
-  details,
-  subscriberId,
-  payload,
-}: {
-  details: ConversationDetailsType;
-  subscriberId: string;
-  payload: ConversationDetailsPayload;
-}): Promise<{ purpose: string | null; summary: string | null }> => {
-  if (
-    details.hasConversationRetentionPolicy ||
-    details.hasAgentRetentionPolicies
-  ) {
-    logger.info(
-      {
-        conversationId: payload.conversationId,
-        workspaceId: payload.workspaceId,
-        hasConversationRetentionPolicy: details.hasConversationRetentionPolicy,
-        hasAgentRetentionPolicies: details.hasAgentRetentionPolicies,
-      },
-      "[activation] Skipping recommendation generation due to data retention policy; email falls back to static copy."
-    );
-    return { purpose: null, summary: null };
-  }
-
-  const result = await generateActivationRecommendation({
-    subscriberId,
-    payload,
-  });
-
-  if (result.isErr()) {
-    switch (result.error.code) {
-      case "generation_failed":
-      case "conversation_not_found":
-      case "no_whitelisted_model_found":
-      case "user_not_found":
-        break;
-      default:
-        assertNever(result.error.code);
-    }
-    logger.warn(
-      {
-        conversationId: payload.conversationId,
-        workspaceId: payload.workspaceId,
-        code: result.error.code,
-        message: result.error.message,
-      },
-      "[activation] Recommendation generation failed; email falls back to static copy."
-    );
-    return { purpose: null, summary: null };
-  }
-
-  return result.value;
 };

@@ -1,5 +1,15 @@
-import type { SkillAvailability } from "@app/types/assistant/skill_configuration";
-import { pluralize } from "@app/types/shared/utils/string_utils";
+import { BulkSelectionBar } from "@app/components/shared/BulkSelectionBar";
+import type { ArchivableSkill } from "@app/components/skills/ArchiveSkillsDialog";
+import { ArchiveSkillsDialog } from "@app/components/skills/ArchiveSkillsDialog";
+import { getSkillIcon, SKILL_AVATAR_BACKGROUND_COLOR } from "@app/lib/skill";
+import type {
+  SkillAvailability,
+  SkillListItemType,
+} from "@app/types/assistant/skill_configuration";
+import type { LightWorkspaceType } from "@app/types/user";
+import type { MessageDescriptor } from "@lingui/core";
+import { msg, plural } from "@lingui/core/macro";
+import { useLingui } from "@lingui/react/macro";
 import {
   Button,
   Dialog,
@@ -12,95 +22,154 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
-  XClose,
 } from "@uday-tt/sparkle";
 
 export type BatchAvailabilityAction = {
-  label: string;
+  label: MessageDescriptor;
+  description?: MessageDescriptor;
   availability: SkillAvailability;
-  getDialogTitle: (count: number) => string;
-  dialogDescription: string;
-  confirmLabel: string;
-  confirmVariant: "primary" | "warning";
+  getDialogTitle: (count: number) => MessageDescriptor;
+  dialogDescription: (count: number) => MessageDescriptor;
 };
 
 const BATCH_AVAILABILITY_ACTIONS: BatchAvailabilityAction[] = [
   {
-    label: "Editor only",
+    label: msg`Editors only`,
     availability: "editors",
     getDialogTitle: (count) =>
-      `Make ${count} skill${pluralize(count)} editor only`,
-    dialogDescription:
-      "Non-editors won't see these skills as options in the builder. Agents and skills that already use them won't lose access.",
-    confirmLabel: "Make editor only",
-    confirmVariant: "warning",
+      msg`${plural(count, {
+        one: "Make # skill editors only",
+        other: "Make # skills editors only",
+      })}`,
+    dialogDescription: (count) =>
+      msg`${plural(count, {
+        one: "Only editors can find it via the composer and agent builder. The skill remains available through agents and skills that use it.",
+        other:
+          "Only editors can find them via the composer and agent builder. The skills remain available through agents and skills that use them.",
+      })}`,
   },
   {
-    label: "Workspace members",
+    label: msg`Members`,
     availability: "workspace_users",
     getDialogTitle: (count) =>
-      `Make ${count} skill${pluralize(count)} available to workspace members`,
-    dialogDescription:
-      "Every workspace member can add them to agents, other skills and use them directly.",
-    confirmLabel: "Make available",
-    confirmVariant: "primary",
+      msg`${plural(count, {
+        one: "Make # skill available to all members",
+        other: "Make # skills available to all members",
+      })}`,
+    dialogDescription: (count) =>
+      msg`${plural(count, {
+        one: "All members can find it via the composer and agent builder.",
+        other: "All members can find them via the composer and agent builder.",
+      })}`,
   },
   {
-    label: "Auto-discoverable",
+    label: msg`Members and agents`,
+    description: msg`Available to all members and agents with Discover Skills`,
     availability: "users_and_agents",
-    getDialogTitle: (count) =>
-      `Make ${count} skill${pluralize(count)} auto-discoverable`,
-    dialogDescription:
-      "Auto-discoverable skills are available to workspace members and can be automatically activated by agents with Discover Skills tools enabled.",
-    confirmLabel: "Make auto-discoverable",
-    confirmVariant: "primary",
+    getDialogTitle: () => msg`This affects your entire workspace`,
+    dialogDescription: (count) =>
+      msg`${plural(count, {
+        one: "All members can find it via the composer and agent builder. Agents with Discover Skills, including Uday, can use it automatically.",
+        other:
+          "All members can find them via the composer and agent builder. Agents with Discover Skills, including Uday, can use them automatically.",
+      })}`,
   },
 ];
 
+export type BatchEditableSkill = ArchivableSkill &
+  Pick<SkillListItemType, "canAdministrate" | "name" | "icon">;
+
 interface SkillsBatchEditBarProps {
-  selectedCount: number;
+  selectedSkills: BatchEditableSkill[];
+  totalCount: number;
   isUpdating: boolean;
-  onClose: () => void;
+  canSetAvailability?: boolean;
+  canMakeSkillAutoDiscoverable: boolean;
+  owner: LightWorkspaceType;
+  onClear: () => void;
+  onSelectAll: () => void;
   onSelectAction: (action: BatchAvailabilityAction) => void;
 }
 
 export function SkillsBatchEditBar({
-  selectedCount,
+  selectedSkills,
+  totalCount,
   isUpdating,
-  onClose,
+  canSetAvailability = true,
+  canMakeSkillAutoDiscoverable,
+  owner,
+  onClear,
+  onSelectAll,
   onSelectAction,
 }: SkillsBatchEditBarProps) {
+  const { t } = useLingui();
+  const selectedCount = selectedSkills.length;
+  const canArchiveSelection = selectedSkills.every(
+    (skill) => skill.canAdministrate
+  );
+
   return (
-    <div className="flex flex-row items-center justify-between gap-2 rounded-xl bg-muted-background px-2 py-2 dark:bg-muted-background-night">
-      <Button
-        variant="outline"
-        size="sm"
-        icon={XClose}
-        label="Close edition"
-        onClick={onClose}
-      />
-      <DropdownMenu>
-        <DropdownMenuTrigger asChild>
-          <Button
-            variant="outline"
-            size="sm"
-            label="Set access"
-            isSelect
-            isLoading={isUpdating}
-            disabled={selectedCount === 0 || isUpdating}
-          />
-        </DropdownMenuTrigger>
-        <DropdownMenuContent>
-          {BATCH_AVAILABILITY_ACTIONS.map((action) => (
-            <DropdownMenuItem
-              key={action.availability}
-              label={action.label}
-              onClick={() => onSelectAction(action)}
+    <BulkSelectionBar
+      selectedCount={selectedCount}
+      selectedLabel={t({
+        message: plural(selectedCount, {
+          one: "# selected",
+          other: "# selected",
+        }),
+        context: "selected skills",
+      })}
+      selectAllLabel={t`Select all ${plural(totalCount, { one: "# skill", other: "# skills" })}`}
+      canSelectAll={totalCount > selectedCount}
+      onSelectAll={onSelectAll}
+      onClear={onClear}
+      disabled={isUpdating}
+      isLoading={isUpdating}
+      selectedAvatars={selectedSkills.map((skill) => ({
+        name: skill.name,
+        icon: getSkillIcon(skill.icon),
+        backgroundColor: SKILL_AVATAR_BACKGROUND_COLOR,
+      }))}
+    >
+      {canSetAvailability && (
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button
+              variant="primary"
+              size="sm"
+              label={t`Set availability`}
+              isSelect
+              disabled={isUpdating}
             />
-          ))}
-        </DropdownMenuContent>
-      </DropdownMenu>
-    </div>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            {BATCH_AVAILABILITY_ACTIONS.map((action) => {
+              const isActionDisabled =
+                action.availability === "users_and_agents" &&
+                !canMakeSkillAutoDiscoverable;
+              return (
+                <DropdownMenuItem
+                  key={action.availability}
+                  label={t(action.label)}
+                  description={
+                    isActionDisabled
+                      ? t`You don’t have permission to make skills auto-discoverable`
+                      : action.description && t(action.description)
+                  }
+                  disabled={isActionDisabled}
+                  onClick={() => onSelectAction(action)}
+                />
+              );
+            })}
+          </DropdownMenuContent>
+        </DropdownMenu>
+      )}
+      <ArchiveSkillsDialog
+        skills={selectedSkills}
+        disabled={isUpdating || !canArchiveSelection}
+        owner={owner}
+        onSave={onClear}
+      />
+    </BulkSelectionBar>
   );
 }
 
@@ -119,6 +188,8 @@ export function BatchAvailabilityDialog({
   onConfirm,
   onCancel,
 }: BatchAvailabilityDialogProps) {
+  const { t } = useLingui();
+
   return (
     <Dialog
       open
@@ -130,18 +201,19 @@ export function BatchAvailabilityDialog({
     >
       <DialogContent size="md" isAlertDialog>
         <DialogHeader hideButton>
-          <DialogTitle>{action.getDialogTitle(selectedCount)}</DialogTitle>
+          <DialogTitle>{t(action.getDialogTitle(selectedCount))}</DialogTitle>
         </DialogHeader>
-        <DialogContainer>{action.dialogDescription}</DialogContainer>
+        <DialogContainer className="text-sm">
+          {t(action.dialogDescription(selectedCount))}
+        </DialogContainer>
         <DialogFooter
           leftButtonProps={{
-            label: "Cancel",
+            label: t`Cancel`,
             variant: "outline",
             disabled: isUpdating,
           }}
           rightButtonProps={{
-            label: action.confirmLabel,
-            variant: action.confirmVariant,
+            label: t`Update`,
             disabled: isUpdating,
             isLoading: isUpdating,
             onClick: async (e: React.MouseEvent) => {

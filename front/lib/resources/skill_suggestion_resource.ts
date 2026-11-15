@@ -1,3 +1,4 @@
+import { isAuthorizedForSkillSuggestion } from "@app/lib/api/skills/suggestion_authorization";
 import type { Authenticator } from "@app/lib/auth";
 import { ConversationModel } from "@app/lib/models/agent/conversation";
 import { SkillConfigurationModel } from "@app/lib/models/skill";
@@ -9,6 +10,8 @@ import { UserModel } from "@app/lib/resources/storage/models/user";
 import type { ReadonlyAttributesType } from "@app/lib/resources/storage/types";
 import { getResourceIdFromSId, makeSId } from "@app/lib/resources/string_ids";
 import type { ResourceFindOptions } from "@app/lib/resources/types";
+import { extractUniqueSkillReferenceIds } from "@app/lib/skills/format";
+import { SKILL_STATUSES } from "@app/types/assistant/skill_configuration_constants";
 import type { ModelId } from "@app/types/shared/model_id";
 import type { Result } from "@app/types/shared/result";
 import { Err, Ok } from "@app/types/shared/result";
@@ -20,30 +23,40 @@ import type {
   SkillSuggestionType,
   SkillSuggestionUpdatedBy,
 } from "@app/types/suggestions/skill_suggestion";
-import { parseSkillSuggestionData } from "@app/types/suggestions/skill_suggestion";
+import {
+  isEditSkillSuggestion,
+  parseSkillSuggestionData,
+  SkillSuggestionDataSchema,
+} from "@app/types/suggestions/skill_suggestion";
+import uniq from "lodash/uniq";
 import type {
   Attributes,
   CreationAttributes,
   ModelStatic,
+  Transaction,
   WhereOptions,
 } from "sequelize";
 import { Op } from "sequelize";
 
-// eslint-disable-next-line @typescript-eslint/no-unsafe-declaration-merging
+// Sources that are never listed unless explicitly requested: `synthetic` rows are reinforcement
+// intermediates, and `conversational` rows have no reviewing UI yet.
+const HIDDEN_BY_DEFAULT_SOURCES: SkillSuggestionSource[] = [
+  "synthetic",
+  "conversational",
+];
+
 export interface SkillSuggestionResource
   extends ReadonlyAttributesType<SkillSuggestionModel> {}
 
 /**
  * Resource for managing skill suggestions.
  *
- * IMPORTANT: Access to suggestions requires edit permissions on the associated skill.
- * Users can only create, read, update, or delete suggestions for skills they can edit.
+ * IMPORTANT: Creating, reading, updating and deleting a suggestion requires what its kind needs on
+ * the associated skill, see `isAuthorizedForSkillSuggestion`.
  */
-// eslint-disable-next-line @typescript-eslint/no-unsafe-declaration-merging
 export class SkillSuggestionResource extends BaseResource<SkillSuggestionModel> {
   static model: ModelStatic<SkillSuggestionModel> = SkillSuggestionModel;
 
-  readonly editorsGroupId: ModelId | null;
   readonly skillConfigurationSId: string;
   readonly updatedBy: SkillSuggestionUpdatedBy | null;
   readonly notificationConversationId: string | null;
@@ -53,29 +66,28 @@ export class SkillSuggestionResource extends BaseResource<SkillSuggestionModel> 
   constructor(
     model: ModelStatic<SkillSuggestionModel>,
     blob: Attributes<SkillSuggestionModel>,
-    editorsGroupId: ModelId | null,
     skillConfigurationSId: string,
     updatedBy: SkillSuggestionUpdatedBy | null,
     notificationConversationId: string | null
   ) {
     super(SkillSuggestionModel, blob);
-    this.editorsGroupId = editorsGroupId;
     this.skillConfigurationSId = skillConfigurationSId;
     this.updatedBy = updatedBy;
     this.notificationConversationId = notificationConversationId;
   }
 
-  /**
-   * Check if the user has permission to write (edit/delete) this suggestion's skill.
-   */
-  canWrite(auth: Authenticator): boolean {
+  private hasWriteAccess(auth: Authenticator): boolean {
     if (auth.isAdmin()) {
       return true;
     }
-    if (this.editorsGroupId === null) {
-      return false;
-    }
-    return auth.hasGroupByModelId(this.editorsGroupId);
+    // Editors of a skill hold its `editor` grant, which resolves to write (see ROLE_REGISTRY).
+    return auth
+      .getGovernanceGrantVerbs(
+        "skill",
+        this.skillConfigurationId,
+        this.workspaceId
+      )
+      .includes("write");
   }
 
   static async createSuggestionForSkill(
@@ -86,25 +98,47 @@ export class SkillSuggestionResource extends BaseResource<SkillSuggestionModel> 
       "workspaceId" | "skillConfigurationId"
     >
   ): Promise<SkillSuggestionResource> {
+    const [suggestion] = await this.createSuggestionsForSkill(auth, skill, [
+      blob,
+    ]);
+    return suggestion;
+  }
+
+  /**
+   * Same as `createSuggestionForSkill`, batched: every suggestion is inserted in a single query.
+   * Throws, without inserting anything, if the caller lacks the verb any of the kinds requires.
+   */
+  static async createSuggestionsForSkill(
+    auth: Authenticator,
+    skill: SkillResource,
+    blobs: Omit<
+      CreationAttributes<SkillSuggestionModel>,
+      "workspaceId" | "skillConfigurationId"
+    >[]
+  ): Promise<SkillSuggestionResource[]> {
+    if (blobs.length === 0) {
+      return [];
+    }
+
     const owner = auth.getNonNullableWorkspace();
 
-    if (!skill.canWrite(auth)) {
+    if (
+      !blobs.every((blob) => isAuthorizedForSkillSuggestion(auth, skill, blob))
+    ) {
       throw new Error("User does not have permission to edit this skill");
     }
 
-    const suggestion = await SkillSuggestionModel.create({
-      ...blob,
-      skillConfigurationId: skill.id,
-      workspaceId: owner.id,
-    });
+    const suggestions = await SkillSuggestionModel.bulkCreate(
+      blobs.map((blob) => ({
+        ...blob,
+        skillConfigurationId: skill.id,
+        workspaceId: owner.id,
+      }))
+    );
 
-    return new this(
-      SkillSuggestionModel,
-      suggestion.get(),
-      skill.editorGroup?.id ?? null,
-      skill.sId,
-      null,
-      null
+    return suggestions.map(
+      (suggestion) =>
+        new this(SkillSuggestionModel, suggestion.get(), skill.sId, null, null)
     );
   }
 
@@ -113,7 +147,21 @@ export class SkillSuggestionResource extends BaseResource<SkillSuggestionModel> 
     options?: ResourceFindOptions<SkillSuggestionModel> & {
       dangerouslyBypassConversationsVisibilityCheck?: boolean;
     }
-  ) {
+  ): Promise<SkillSuggestionResource[]> {
+    const { resources } = await this.baseFetchWithAccess(auth, options);
+    return resources;
+  }
+
+  // Also returns the matching rows dropped because the caller is not authorized for their kind.
+  private static async baseFetchWithAccess(
+    auth: Authenticator,
+    options?: ResourceFindOptions<SkillSuggestionModel> & {
+      dangerouslyBypassConversationsVisibilityCheck?: boolean;
+    }
+  ): Promise<{
+    resources: SkillSuggestionResource[];
+    inaccessible: SkillSuggestionModel[];
+  }> {
     const {
       where,
       dangerouslyBypassConversationsVisibilityCheck,
@@ -131,6 +179,8 @@ export class SkillSuggestionResource extends BaseResource<SkillSuggestionModel> 
           model: SkillConfigurationModel,
           as: "skillConfiguration",
           required: true,
+          // Only used for the required inner join's existence check: the skill is fetched below.
+          attributes: [],
         },
         {
           model: UserModel,
@@ -149,53 +199,40 @@ export class SkillSuggestionResource extends BaseResource<SkillSuggestionModel> 
     });
 
     if (suggestions.length === 0) {
-      return [];
+      return { resources: [], inaccessible: [] };
     }
 
-    // Get unique skill configuration IDs to check permissions.
-    const skillConfigIds = [
-      ...new Set(suggestions.map((s) => s.skillConfigurationId)),
-    ];
-
-    const skillResources = await SkillResource.fetchByModelIds(
+    const skillsById = await this.getSkillsByModelId(
       auth,
-      skillConfigIds
+      suggestions.map((s) => s.skillConfigurationId)
     );
 
-    const skillResourceByModelId = new Map(
-      skillResources.map((s) => [s.id, s])
-    );
-
-    // Filter suggestions to only include those for skills the user can
-    // administrate.
-    const resources = removeNulls(
-      suggestions.map((suggestion) => {
-        const skillResource = skillResourceByModelId.get(
-          suggestion.skillConfigurationId
-        );
-        if (!skillResource || !skillResource.canAdministrate(auth)) {
-          return null;
-        }
-        const user = suggestion.updatedByUser;
-        const updatedBy = user
-          ? {
-              sId: user.sId,
-              fullName: [user.firstName, user.lastName]
-                .filter(Boolean)
-                .join(" "),
-              email: user.email,
-            }
-          : null;
-        return new this(
+    const resources: SkillSuggestionResource[] = [];
+    const inaccessible: SkillSuggestionModel[] = [];
+    for (const suggestion of suggestions) {
+      const skill = skillsById.get(suggestion.skillConfigurationId);
+      if (!skill || !this.isAuthorizedForKind(auth, skill, suggestion)) {
+        inaccessible.push(suggestion);
+        continue;
+      }
+      const user = suggestion.updatedByUser;
+      const updatedBy = user
+        ? {
+            sId: user.sId,
+            fullName: [user.firstName, user.lastName].filter(Boolean).join(" "),
+            email: user.email,
+          }
+        : null;
+      resources.push(
+        new this(
           SkillSuggestionModel,
           suggestion.get(),
-          skillResource.editorGroup?.id ?? null,
-          skillResource.sId,
+          skill.sId,
           updatedBy,
           suggestion.notificationConversation?.sId ?? null
-        );
-      })
-    );
+        )
+      );
+    }
 
     // Enrich resources with visible source conversation IDs.
     const allConversationModelIds = [
@@ -231,7 +268,39 @@ export class SkillSuggestionResource extends BaseResource<SkillSuggestionModel> 
       }
     }
 
-    return resources;
+    return { resources, inaccessible };
+  }
+
+  // Admins get the skills they cannot read too (redacted): they can still apply the kinds
+  // that only need `admin`, e.g. availability.
+  private static async getSkillsByModelId(
+    auth: Authenticator,
+    skillModelIds: ModelId[]
+  ): Promise<Map<ModelId, SkillResource>> {
+    const skills = await SkillResource.fetchByModelIds(
+      auth,
+      [...new Set(skillModelIds)],
+      {
+        status: [...SKILL_STATUSES],
+        withTools: false,
+        permissionFiltering: auth.isAdmin() ? "redact_unreadable" : "strict",
+      }
+    );
+    return new Map(skills.map((skill) => [skill.id, skill]));
+  }
+
+  private static isAuthorizedForKind(
+    auth: Authenticator,
+    skill: SkillResource,
+    suggestion: SkillSuggestionModel
+  ): boolean {
+    const parsed = SkillSuggestionDataSchema.safeParse({
+      kind: suggestion.kind,
+      suggestion: suggestion.suggestion,
+    });
+    return (
+      parsed.success && isAuthorizedForSkillSuggestion(auth, skill, parsed.data)
+    );
   }
 
   static async fetchByIds(
@@ -259,7 +328,7 @@ export class SkillSuggestionResource extends BaseResource<SkillSuggestionModel> 
 
   /**
    * Lists all suggestions for a skill identified by its sId.
-   * Optionally filter by state, source, and kind.
+   * Optionally filter by state, source, kinds, and source conversation.
    */
   static async listBySkillConfigurationId(
     auth: Authenticator,
@@ -267,7 +336,8 @@ export class SkillSuggestionResource extends BaseResource<SkillSuggestionModel> 
     filters?: {
       states?: SkillSuggestionState[];
       sources?: SkillSuggestionSource[];
-      kind?: SkillSuggestionKind;
+      kinds?: readonly SkillSuggestionKind[];
+      sourceConversationModelId?: ModelId;
       limit?: number;
       dangerouslyBypassConversationsVisibilityCheck?: boolean;
     }
@@ -278,19 +348,25 @@ export class SkillSuggestionResource extends BaseResource<SkillSuggestionModel> 
     }
 
     // Build the where clause with optional filters.
-    // By default, exclude synthetic suggestions unless an explicit sources
-    // filter is provided.
+    // By default, exclude hidden sources unless an explicit sources filter is
+    // provided.
     const sourceFilter =
       filters?.sources && filters.sources.length > 0
         ? { source: filters.sources }
-        : { source: { [Op.ne]: "synthetic" } };
+        : { source: { [Op.notIn]: HIDDEN_BY_DEFAULT_SOURCES } };
 
     const whereClause: WhereOptions<SkillSuggestionModel> = {
       skillConfigurationId: skillModelId,
       ...(filters?.states &&
         filters.states.length > 0 && { state: filters.states }),
       ...sourceFilter,
-      ...(filters?.kind && { kind: filters.kind }),
+      ...(filters?.kinds &&
+        filters.kinds.length > 0 && { kind: [...filters.kinds] }),
+      ...(filters?.sourceConversationModelId !== undefined && {
+        sourceConversationIds: {
+          [Op.contains]: [filters.sourceConversationModelId],
+        },
+      }),
     };
 
     return this.baseFetch(auth, {
@@ -306,6 +382,35 @@ export class SkillSuggestionResource extends BaseResource<SkillSuggestionModel> 
   }
 
   /**
+   * Lists the suggestions belonging to the given batches (by batch model id), whatever their
+   * source, along with the batches holding a suggestion the caller cannot access: its skill cannot
+   * be fetched, or the caller lacks what the suggestion's kind requires on it.
+   */
+  static async listByBatchModelIds(
+    auth: Authenticator,
+    batchModelIds: ModelId[]
+  ): Promise<{
+    suggestions: SkillSuggestionResource[];
+    inaccessibleBatchModelIds: Set<ModelId>;
+  }> {
+    if (batchModelIds.length === 0) {
+      return { suggestions: [], inaccessibleBatchModelIds: new Set() };
+    }
+
+    const { resources, inaccessible } = await this.baseFetchWithAccess(auth, {
+      where: { batchId: batchModelIds },
+      order: [["id", "ASC"]],
+    });
+
+    return {
+      suggestions: resources,
+      inaccessibleBatchModelIds: new Set(
+        removeNulls(inaccessible.map((s) => s.batchId))
+      ),
+    };
+  }
+
+  /**
    * Lists suggestions across the workspace, optionally filtered by state and source.
    */
   static async listByWorkspace(
@@ -313,7 +418,7 @@ export class SkillSuggestionResource extends BaseResource<SkillSuggestionModel> 
     filters?: {
       states?: SkillSuggestionState[];
       sources?: SkillSuggestionSource[];
-      kind?: SkillSuggestionKind;
+      kinds?: readonly SkillSuggestionKind[];
       limit?: number;
       createdAfter?: Date;
       dangerouslyBypassConversationsVisibilityCheck?: boolean;
@@ -322,13 +427,14 @@ export class SkillSuggestionResource extends BaseResource<SkillSuggestionModel> 
     const sourceFilter =
       filters?.sources && filters.sources.length > 0
         ? { source: filters.sources }
-        : { source: { [Op.ne]: "synthetic" } };
+        : { source: { [Op.notIn]: HIDDEN_BY_DEFAULT_SOURCES } };
 
     const whereClause: WhereOptions<SkillSuggestionModel> = {
       ...(filters?.states &&
         filters.states.length > 0 && { state: filters.states }),
       ...sourceFilter,
-      ...(filters?.kind && { kind: filters.kind }),
+      ...(filters?.kinds &&
+        filters.kinds.length > 0 && { kind: [...filters.kinds] }),
       ...(filters?.createdAfter && {
         createdAt: { [Op.gte]: filters.createdAfter },
       }),
@@ -390,36 +496,73 @@ export class SkillSuggestionResource extends BaseResource<SkillSuggestionModel> 
     return count > 0;
   }
 
+  /**
+   * @cc [owner:fabiencelier,label:product] batched-state-only-through-batch
+   * `bulkUpdateState` MUST throw, without updating anything, when one of the suggestions belongs to
+   * a batch.
+   */
   static async bulkUpdateState(
     auth: Authenticator,
     suggestions: SkillSuggestionResource[],
-    state: SkillSuggestionState
+    state: SkillSuggestionState,
+    { transaction }: { transaction?: Transaction } = {}
   ): Promise<void> {
     if (suggestions.length === 0) {
       return;
     }
 
-    // Track the user who accepted/rejected. Do not set for "outdated"
-    // (suggestion became obsolete) or "pending" (reset).
-    const updates: { state: SkillSuggestionState; updatedByUserId?: ModelId } =
-      { state };
-    if (state === "approved" || state === "rejected") {
-      const user = auth.user();
-      if (user) {
-        updates.updatedByUserId = user.id;
-      }
+    if (suggestions.some((s) => s.batchId !== null)) {
+      throw new Error(
+        "Suggestions that belong to a batch can only change state through their batch."
+      );
     }
 
-    await this.model.update(updates, {
+    await this.model.update(this.stateUpdate(auth, state), {
       where: {
         workspaceId: auth.getNonNullableWorkspace().id,
         id: { [Op.in]: suggestions.map((s) => s.id) },
       },
+      transaction,
     });
   }
 
+  /**
+   * Sets the state of every suggestion of the given batches.
+   */
+  static async updateStateOfBatchMembers(
+    auth: Authenticator,
+    batchModelIds: ModelId[],
+    state: SkillSuggestionState,
+    { transaction }: { transaction?: Transaction } = {}
+  ): Promise<void> {
+    if (batchModelIds.length === 0) {
+      return;
+    }
+
+    await this.model.update(this.stateUpdate(auth, state), {
+      where: {
+        workspaceId: auth.getNonNullableWorkspace().id,
+        batchId: batchModelIds,
+      },
+      transaction,
+    });
+  }
+
+  // Track the user who accepted/rejected. Do not set for "outdated" (suggestion became obsolete)
+  // or "pending" (reset).
+  private static stateUpdate(
+    auth: Authenticator,
+    state: SkillSuggestionState
+  ): { state: SkillSuggestionState; updatedByUserId?: ModelId } {
+    const user = auth.user();
+    if ((state === "approved" || state === "rejected") && user) {
+      return { state, updatedByUserId: user.id };
+    }
+    return { state };
+  }
+
   async delete(auth: Authenticator): Promise<Result<undefined, Error>> {
-    if (!this.canWrite(auth)) {
+    if (!this.hasWriteAccess(auth)) {
       return new Err(
         new Error("User does not have permission to edit this skill")
       );
@@ -447,7 +590,7 @@ export class SkillSuggestionResource extends BaseResource<SkillSuggestionModel> 
       return new Ok(0);
     }
 
-    const nonWritable = suggestions.filter((s) => !s.canWrite(auth));
+    const nonWritable = suggestions.filter((s) => !s.hasWriteAccess(auth));
     if (nonWritable.length > 0) {
       return new Err(
         new Error(
@@ -516,6 +659,19 @@ export class SkillSuggestionResource extends BaseResource<SkillSuggestionModel> 
     });
   }
 
+  // Skills referenced inline by the instruction edits of this suggestion.
+  getReferencedSkillIds(): string[] {
+    if (!isEditSkillSuggestion(this)) {
+      return [];
+    }
+
+    return uniq(
+      (this.suggestion.instructionEdits ?? []).flatMap((edit) =>
+        extractUniqueSkillReferenceIds(edit.content)
+      )
+    );
+  }
+
   toJSON(): SkillSuggestionType {
     const suggestionData = parseSkillSuggestionData({
       kind: this.kind,
@@ -535,6 +691,12 @@ export class SkillSuggestionResource extends BaseResource<SkillSuggestionModel> 
       visibleSourceConversationIds: this.visibleConversationIds,
       notificationConversationId: this.notificationConversationId,
       updatedBy: this.updatedBy,
+      batchId: this.batchId
+        ? makeSId("batch_suggestion", {
+            id: this.batchId,
+            workspaceId: this.workspaceId,
+          })
+        : null,
       ...suggestionData,
     };
   }

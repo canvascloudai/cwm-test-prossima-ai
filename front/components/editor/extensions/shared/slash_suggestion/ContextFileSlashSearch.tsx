@@ -2,6 +2,7 @@ import { matchesSlashCommandCapabilityQuery } from "@app/components/editor/exten
 import { getSingularFileCategoryLabelForContentType } from "@app/components/file_explorer/utils";
 import { useConversationAttachments } from "@app/hooks/conversations/useConversationAttachments";
 import { isFileAttachmentType } from "@app/lib/api/assistant/conversation/attachments";
+import { compareStrings } from "@app/lib/i18n/format";
 import { usePodFiles } from "@app/lib/swr/pods";
 import type { ProjectFileSearchResult } from "@app/lib/swr/search";
 import { useSpaces } from "@app/lib/swr/spaces";
@@ -9,6 +10,7 @@ import type { FileAttachmentType } from "@app/types/api/assistant/conversation/a
 import { MIN_SEARCH_QUERY_SIZE } from "@app/types/core/utils";
 import { removeNulls } from "@app/types/shared/utils/general";
 import type { LightWorkspaceType } from "@app/types/user";
+import { useLingui } from "@lingui/react/macro";
 import { useMemo } from "react";
 
 export type ContextFileSlashSearchSelection = {
@@ -61,7 +63,7 @@ function sortContextFileItemsByLabel(
   items: ContextFileSlashSearchItem[]
 ): ContextFileSlashSearchItem[] {
   return items.toSorted((a, b) =>
-    a.label.localeCompare(b.label, undefined, { sensitivity: "base" })
+    compareStrings(a.label, b.label, { sensitivity: "base" })
   );
 }
 
@@ -78,6 +80,7 @@ export function useContextFileSlashSearchItems({
   owner: LightWorkspaceType;
   spaceId?: string | null;
 }) {
+  const { t } = useLingui();
   const shouldSearchFiles =
     includeFiles && normalizedQuery.length >= MIN_SEARCH_QUERY_SIZE;
 
@@ -122,6 +125,8 @@ export function useContextFileSlashSearchItems({
         query: normalizedQuery,
       });
 
+    const conversationFileDescription = t`Conversation file`;
+
     const conversationFiles = attachments
       .filter(isFileAttachmentType)
       .filter((attachment) => !attachment.hidden)
@@ -131,10 +136,10 @@ export function useContextFileSlashSearchItems({
           attachment.path !== null
       )
       .filter((attachment) =>
-        matchesQuery(attachment.title, "Conversation file")
+        matchesQuery(attachment.title, conversationFileDescription)
       )
       .map((attachment) => ({
-        description: "Conversation file",
+        description: conversationFileDescription,
         file: attachment,
         fileId: attachment.fileId,
         id: `conversation-${attachment.fileId}`,
@@ -156,11 +161,12 @@ export function useContextFileSlashSearchItems({
         };
 
         const fileKind = getSingularFileCategoryLabelForContentType(
-          podFile.contentType
+          podFile.contentType,
+          t
         );
         const description = projectName
-          ? `${fileKind} in "${projectName}" knowledge`
-          : `${fileKind} in Pod knowledge`;
+          ? t`${fileKind} in "${projectName}" knowledge`
+          : t`${fileKind} in Pod knowledge`;
 
         if (!matchesQuery(podFile.title, description)) {
           return null;
@@ -182,7 +188,14 @@ export function useContextFileSlashSearchItems({
       ...sortContextFileItemsByLabel(conversationFiles),
       ...sortContextFileItemsByLabel(podContextFiles),
     ];
-  }, [attachments, podFiles, projectName, shouldSearchFiles, normalizedQuery]);
+  }, [
+    attachments,
+    podFiles,
+    projectName,
+    shouldSearchFiles,
+    normalizedQuery,
+    t,
+  ]);
 
   const isFileItemsLoading =
     shouldSearchFiles &&

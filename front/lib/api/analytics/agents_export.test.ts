@@ -5,9 +5,9 @@ import {
   toAgentExportCsvRow,
 } from "@app/lib/api/analytics/agents_export";
 import { rowsToCsv } from "@app/lib/api/analytics/csv_utils";
-import { searchAnalytics } from "@app/lib/api/elasticsearch";
+import { searchConsumptionAnalytics } from "@app/lib/api/elasticsearch";
 import { Authenticator } from "@app/lib/auth";
-import { GroupResource } from "@app/lib/resources/group_resource";
+import { AgentResource } from "@app/lib/resources/agent_resource";
 import { AgentConfigurationFactory } from "@app/tests/utils/AgentConfigurationFactory";
 import { createResourceTest } from "@app/tests/utils/generic_resource_tests";
 import { MembershipFactory } from "@app/tests/utils/MembershipFactory";
@@ -20,7 +20,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("@app/lib/api/elasticsearch", async (importActual) => {
   const actual =
     await importActual<typeof import("@app/lib/api/elasticsearch")>();
-  return { ...actual, searchAnalytics: vi.fn() };
+  return { ...actual, searchConsumptionAnalytics: vi.fn() };
 });
 
 // The export reads from the read replica; in tests there is no replica so point
@@ -35,7 +35,7 @@ vi.mock("@app/lib/resources/storage", async (importActual) => {
 });
 
 function mockEmptyEsMetrics() {
-  vi.mocked(searchAnalytics).mockResolvedValue(
+  vi.mocked(searchConsumptionAnalytics).mockResolvedValue(
     new Ok({
       took: 1,
       timed_out: false,
@@ -73,21 +73,25 @@ describe("fetchAgentExportRows", () => {
       name: "Multi-author agent",
     });
 
-    const editorGroupResult = await GroupResource.findEditorGroupForAgent(
+    // Make B an editor through the production path so B receives the grant that confers `write`.
+    const agentResourceToSeed = await AgentResource.fetchById(
       authorAAuth,
-      agent
+      agent.sId
     );
-    expect(editorGroupResult.isOk()).toBe(true);
-    if (editorGroupResult.isErr()) {
-      throw editorGroupResult.error;
+    if (!agentResourceToSeed) {
+      throw new Error("Agent not found");
     }
-    const addAuthorBResult =
-      await editorGroupResult.value.dangerouslyAddMembers(authorAAuth, {
-        users: [authorB.toJSON()],
-      });
-    expect(addAuthorBResult.isOk()).toBe(true);
-    if (addAuthorBResult.isErr()) {
-      throw addAuthorBResult.error;
+    const seedEditors =
+      (await agentResourceToSeed.listEditors(authorAAuth)) ?? [];
+    const addEditorResult = await agentResourceToSeed.updateConfiguration(
+      authorAAuth,
+      {
+        editors: [...seedEditors.map((u) => u.toJSON()), authorB.toJSON()],
+      }
+    );
+    expect(addEditorResult.isOk()).toBe(true);
+    if (addEditorResult.isErr()) {
+      throw addEditorResult.error;
     }
     await authorBAuth.refresh();
 

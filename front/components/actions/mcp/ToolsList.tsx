@@ -5,14 +5,20 @@ import type {
 import {
   canToolUseMediumStakeLevel,
   encodeMCPToolNameForForm,
-  getDefaultInternalToolStakeLevel,
+  getEffectiveToolSettings,
 } from "@app/components/actions/mcp/forms/mcpServerFormSchema";
 import type { MCPToolStakeLevelType } from "@app/lib/actions/constants";
 import { MCP_TOOL_STAKE_LEVELS } from "@app/lib/actions/constants";
+import {
+  MCP_TOOL_STAKE_DESCRIPTIONS,
+  MCP_TOOL_STAKE_LABELS,
+  MCP_TOOL_STAKE_SHORT_LABELS,
+} from "@app/lib/actions/tool_stakes_descriptions";
 import type { MCPServerViewType } from "@app/lib/api/mcp";
 import { asDisplayName } from "@app/types/shared/utils/string_utils";
 import type { LightWorkspaceType } from "@app/types/user";
 import { isAdmin } from "@app/types/user";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Button,
   Card,
@@ -53,6 +59,7 @@ function ToolItem({
   settings,
   onChange,
 }: ToolItemProps) {
+  const { t } = useLingui();
   const toolPermission = settings.permission;
   const toolEnabled = settings.enabled;
 
@@ -70,13 +77,6 @@ function ToolItem({
     });
   };
 
-  const toolPermissionLabel: Record<MCPToolStakeLevelType, string> = {
-    high: "High (always ask for confirmation)",
-    medium: "Medium (allows input-scoped confirmation save)",
-    low: "Low (allows user-global confirmation save)",
-    never_ask: "Never ask (automatic execution)",
-  };
-
   return (
     <div className="flex flex-col gap-1 pb-2">
       <div className="flex items-center gap-2">
@@ -87,7 +87,7 @@ function ToolItem({
       </div>
       {tool.description && (
         <Collapsible>
-          <CollapsibleTrigger label="Description" variant="secondary" />
+          <CollapsibleTrigger label={t`Description`} variant="secondary" />
           <CollapsibleContent>
             <p className="whitespace-pre-wrap break-words pt-1 text-sm text-muted-foreground">
               {tool.description}
@@ -98,7 +98,7 @@ function ToolItem({
       {toolEnabled && (
         <Card variant="primary" className="flex-col">
           <div className="heading-sm text-muted-foreground">
-            Tool stake setting
+            <Trans>Tool stake setting</Trans>
           </div>
           <div className="flex justify-end">
             <DropdownMenu>
@@ -108,7 +108,7 @@ function ToolItem({
               >
                 <Button
                   variant="outline"
-                  label={toolPermissionLabel[toolPermission]}
+                  label={MCP_TOOL_STAKE_LABELS[toolPermission]}
                   isSelect
                 />
               </DropdownMenuTrigger>
@@ -117,7 +117,7 @@ function ToolItem({
                   <DropdownMenuItem
                     key={permission}
                     onClick={() => handlePermissionChange(permission)}
-                    label={toolPermissionLabel[permission]}
+                    label={MCP_TOOL_STAKE_LABELS[permission]}
                     disabled={!toolEnabled}
                   />
                 ))}
@@ -130,56 +130,29 @@ function ToolItem({
   );
 }
 
-function getDefaultToolSettings({
-  tool,
-  toolMetadataByName,
-  mcpServerView,
-}: {
-  tool: ToolDefinition;
-  toolMetadataByName: Record<string, ToolSettings>;
-  mcpServerView: MCPServerViewType;
-}): ToolSettings {
-  const metadata = toolMetadataByName[tool.name];
-  const defaultPermission = getDefaultInternalToolStakeLevel(
-    mcpServerView.server,
-    tool.name
-  );
-
-  return {
-    enabled: metadata?.enabled ?? true,
-    permission: metadata?.permission ?? defaultPermission,
-  };
-}
-
 const noop = () => {};
 
 // We disable buttons for agent builder view because it would feel like
 // you can configure per agent
 export const ToolsList = memo(
   ({ owner, mcpServerView, disableUpdates }: ToolsListProps) => {
+    const { t } = useLingui();
     const formContext = useFormContext<MCPServerFormValues>();
     const mayUpdate = !disableUpdates && isAdmin(owner);
     const { tools } = mcpServerView.server;
-    const toolMetadataByName = Object.fromEntries(
-      (mcpServerView.toolsMetadata ?? []).map(
-        (metadata): [string, ToolSettings] => [
-          metadata.toolName,
-          {
-            enabled: metadata.enabled,
-            permission: metadata.permission,
-          },
-        ]
-      )
-    );
 
     if (!tools || tools.length === 0) {
       return null;
     }
 
+    const toolCount = tools.length;
+
     return (
-      <Collapsible defaultOpen={tools.length <= 5}>
+      <Collapsible defaultOpen={toolCount <= 5}>
         <CollapsibleTrigger>
-          <div className="heading-lg">Available Tools ({tools.length})</div>
+          <div className="heading-lg">
+            <Trans>Available tools ({toolCount})</Trans>
+          </div>
         </CollapsibleTrigger>
         <CollapsibleContent>
           <>
@@ -188,23 +161,15 @@ export const ToolsList = memo(
               variant="blue"
               size="lg"
               icon={InfoCircle}
-              title="User Approval Settings"
+              title={t`User approval settings`}
             >
               <ul>
-                <li>
-                  <b>High stake</b> tools need explicit user approval.
-                </li>
-                <li>
-                  <b>Medium stake</b> tools allow users to save confirmations
-                  for specific tool inputs.
-                </li>
-                <li>
-                  Users can completely disable confirmations for{" "}
-                  <b>low stake</b> tools.
-                </li>
-                <li>
-                  <b>Never ask</b> tools run automatically.
-                </li>
+                {MCP_TOOL_STAKE_LEVELS.map((stakeLevel) => (
+                  <li key={stakeLevel}>
+                    <b>{MCP_TOOL_STAKE_SHORT_LABELS[stakeLevel]}</b>:{" "}
+                    {MCP_TOOL_STAKE_DESCRIPTIONS[stakeLevel]}
+                  </li>
+                ))}
               </ul>
             </ContentMessage>
 
@@ -215,11 +180,10 @@ export const ToolsList = memo(
                     stakeLevel !== "medium" ||
                     canToolUseMediumStakeLevel(mcpServerView.server, tool.name)
                 );
-                const defaultSettings = getDefaultToolSettings({
-                  tool,
-                  toolMetadataByName,
+                const defaultSettings = getEffectiveToolSettings(
                   mcpServerView,
-                });
+                  tool.name
+                );
 
                 if (disableUpdates) {
                   return (

@@ -1,8 +1,9 @@
-// biome-ignore-all lint/plugin/noRawSql: test file uses raw SQL for setup and verification
+/* oxlint-disable uday/noRawSql -- test file uses raw SQL for setup and verification */
 import { loadAllModels } from "@app/admin/db";
 import type { LightMCPToolConfigurationType } from "@app/lib/actions/mcp";
 import { Authenticator } from "@app/lib/auth";
 import { AgentMCPActionModel } from "@app/lib/models/agent/actions/mcp";
+import { AgentMessageConsumptionItemModel } from "@app/lib/models/agent/agent_message_consumption_item";
 import {
   AgentMessageModel,
   ConversationModel,
@@ -13,15 +14,12 @@ import {
 } from "@app/lib/models/agent/conversation";
 import { ConversationSelectedSpaceModel } from "@app/lib/models/agent/conversation_selected_space";
 import { getReinforcedSkillsMetadata } from "@app/lib/reinforcement/types";
-import { ConversationBranchResource } from "@app/lib/resources/conversation_branch_resource";
+import { AgentMessageConsumptionItemResource } from "@app/lib/resources/agent_message_consumption_item_resource";
 import { ConversationForkResource } from "@app/lib/resources/conversation_fork_resource";
 import { ConversationResource } from "@app/lib/resources/conversation_resource";
 import { GroupResource } from "@app/lib/resources/group_resource";
 import { MCPServerViewResource } from "@app/lib/resources/mcp_server_view_resource";
-import {
-  createResourcePermissionsFromSpacesWithMap,
-  createSpaceIdToGroupsMap,
-} from "@app/lib/resources/permission_utils";
+import { canReadRequestedSpaces } from "@app/lib/resources/permission_utils";
 import { SpaceResource } from "@app/lib/resources/space_resource";
 import { frontSequelize } from "@app/lib/resources/storage";
 import { generateRandomModelSId } from "@app/lib/resources/string_ids_server";
@@ -35,7 +33,9 @@ import { createResourceTest } from "@app/tests/utils/generic_resource_tests";
 import { KeyFactory } from "@app/tests/utils/KeyFactory";
 import { MembershipFactory } from "@app/tests/utils/MembershipFactory";
 import { RemoteMCPServerFactory } from "@app/tests/utils/RemoteMCPServerFactory";
+import { RunFactory } from "@app/tests/utils/RunFactory";
 import { SpaceFactory } from "@app/tests/utils/SpaceFactory";
+import { TriggerFactory } from "@app/tests/utils/TriggerFactory";
 import { UserFactory } from "@app/tests/utils/UserFactory";
 import { WorkspaceFactory } from "@app/tests/utils/WorkspaceFactory";
 import type { LightAgentConfigurationType } from "@app/types/assistant/agent";
@@ -107,20 +107,20 @@ const dateFromDaysAgo = (days: number) => {
 describe("ConversationResource", () => {
   describe("sumSubAgentCostCreditsByMessageId", () => {
     // Creates a sub-agent: a user message in `conversation` whose
-    // agenticOriginMessageId points at `originSid`, plus its agent reply with
+    // agenticOriginMessageId points at `originId`, plus its agent reply with
     // the given costCredits. Returns the reply's sId (the origin for any deeper
     // sub-agents).
     async function createSubAgent({
       auth,
       conversation,
       agentConfigurationId,
-      originSid,
+      originId,
       costCredits,
     }: {
       auth: Authenticator;
       conversation: ConversationWithoutContentType;
       agentConfigurationId: string;
-      originSid: string;
+      originId: string;
       costCredits: number;
     }): Promise<string> {
       const workspace = auth.getNonNullableWorkspace();
@@ -131,7 +131,7 @@ describe("ConversationResource", () => {
           conversation,
           content: "sub-agent trigger",
           agenticMessageType: "run_agent",
-          agenticOriginMessageId: originSid,
+          agenticOriginMessageId: originId,
         });
 
       const replyRow = await ConversationFactory.createAgentMessageWithRank({
@@ -180,11 +180,11 @@ describe("ConversationResource", () => {
         agentConfigurationId: agent.sId,
         messagesCreatedAt: [],
       });
-      const childReplySid = await createSubAgent({
+      const childReplyId = await createSubAgent({
         auth,
         conversation: childConversation,
         agentConfigurationId: agent.sId,
-        originSid: originMessage.sId,
+        originId: originMessage.sId,
         costCredits: 100,
       });
 
@@ -196,7 +196,7 @@ describe("ConversationResource", () => {
         auth,
         conversation: grandChildConversation,
         agentConfigurationId: agent.sId,
-        originSid: childReplySid,
+        originId: childReplyId,
         costCredits: 50,
       });
 
@@ -209,7 +209,7 @@ describe("ConversationResource", () => {
         auth,
         conversation: unrelatedConversation,
         agentConfigurationId: agent.sId,
-        originSid: "msg_unrelated_origin",
+        originId: "msg_unrelated_origin",
         costCredits: 999,
       });
 
@@ -379,38 +379,27 @@ describe("ConversationResource", () => {
       });
 
       const childConversationWithoutContent =
-        await ConversationResource.fetchConversationWithoutContent(
-          auth,
-          childConversation.sId
-        );
-      expect(childConversationWithoutContent.isOk()).toBe(true);
-
-      if (childConversationWithoutContent.isOk()) {
-        expect(
-          childConversationWithoutContent.value.forkingData
-        ).toBeUndefined();
-      }
+        await ConversationResource.fetchById(auth, childConversation.sId);
+      expect(childConversationWithoutContent).not.toBeNull();
+      expect(
+        childConversationWithoutContent!.toJSON().forkingData
+      ).toBeUndefined();
 
       const childConversationWithForkingData =
-        await ConversationResource.fetchConversationWithoutContent(
-          auth,
-          childConversation.sId,
-          { includeForkingData: true }
-        );
-      expect(childConversationWithForkingData.isOk()).toBe(true);
-
-      if (childConversationWithForkingData.isOk()) {
-        expect(childConversationWithForkingData.value.forkingData).toEqual({
-          forkedFrom: {
-            parentConversationId: parentConversation.sId,
-            parentConversationTitle,
-            sourceMessageId: sourceMessage.sId,
-            branchedAt: branchedAt.getTime(),
-            user: auth.getNonNullableUser().toJSON(),
-            fileCopyStatus: "pending",
-          },
+        await ConversationResource.fetchById(auth, childConversation.sId, {
+          includeForkingData: true,
         });
-      }
+      expect(childConversationWithForkingData).not.toBeNull();
+      expect(childConversationWithForkingData!.toJSON().forkingData).toEqual({
+        forkedFrom: {
+          parentConversationId: parentConversation.sId,
+          parentConversationTitle,
+          sourceMessageId: sourceMessage.sId,
+          branchedAt: branchedAt.getTime(),
+          user: auth.getNonNullableUser().toJSON(),
+          fileCopyStatus: "pending",
+        },
+      });
     });
 
     it("should expose forkedFrom title even when the parent conversation is unreadable", async () => {
@@ -689,7 +678,7 @@ describe("destroyConversation", () => {
     expect(stillThere).not.toBeNull();
   });
 
-  it("does not scrub the Pod's egress policy file when destroying a pod conversation", async () => {
+  it("deletes the conversation's own policy file, never the Pod's, when destroying a pod conversation", async () => {
     mockDeleteOwnerPolicy.mockResolvedValue(new Ok(undefined));
     const workspace = auth.getNonNullableWorkspace();
     const user = auth.getNonNullableUser();
@@ -723,9 +712,17 @@ describe("destroyConversation", () => {
 
     await destroyConversation(podAuth, { conversation });
 
-    // Pod conversations never own a policy file — the Pod's file is scrubbed
-    // by hardDeleteSpace, not conversation destruction.
-    expect(mockDeleteOwnerPolicy).not.toHaveBeenCalled();
+    // Pod conversations own their own policy file (on-the-fly approvals land
+    // there) — destroying the conversation deletes it. The Pod's own file is
+    // untouched: the delete targets the conversation sId, never the pod's.
+    expect(mockDeleteOwnerPolicy).toHaveBeenCalledWith(
+      expect.anything(),
+      conversation.sId
+    );
+    expect(mockDeleteOwnerPolicy).not.toHaveBeenCalledWith(
+      expect.anything(),
+      pod.sId
+    );
   });
 
   it("should delete batched message resources chunk by chunk", async () => {
@@ -768,6 +765,7 @@ describe("destroyConversation", () => {
   });
 
   it("should delete MCP actions with a missing step content link", async () => {
+    mockDeleteOwnerPolicy.mockResolvedValue(new Ok(undefined));
     const conversationType = await ConversationFactory.create(auth, {
       agentConfigurationId,
       messagesCreatedAt: [new Date()],
@@ -817,7 +815,7 @@ describe("destroyConversation", () => {
       mcpServerName: "test_server",
     };
 
-    await AgentMCPActionModel.create({
+    const action = await AgentMCPActionModel.create({
       workspaceId: auth.getNonNullableWorkspace().id,
       agentMessageId,
       mcpServerConfigurationId: generateRandomModelSId(),
@@ -834,6 +832,23 @@ describe("destroyConversation", () => {
       },
     });
 
+    const { runUsageModelId } = await RunFactory.createWithUsage(auth);
+    await AgentMessageConsumptionItemModel.create({
+      workspaceId: auth.getNonNullableWorkspace().id,
+      conversationId: conversation.id,
+      agentMessageId,
+      runUsageId: runUsageModelId,
+      agentMCPActionId: action.id,
+      itemKey: `tool-action:${action.id}`,
+      itemType: "tool",
+      attributionVersion: 1,
+      inputTokensCount: null,
+      outputTokensCount: null,
+      grossAttributedCreditAmountMicro: 0,
+      directCreditAmountMicro: null,
+      completedAt: null,
+    });
+
     const result = await destroyConversation(auth, { conversation });
 
     expect(result.isOk()).toBe(true);
@@ -845,6 +860,12 @@ describe("destroyConversation", () => {
         },
       })
     ).resolves.toBe(0);
+    await expect(
+      AgentMessageConsumptionItemResource.listByAgentMessageModelIds(auth, {
+        agentMessageModelIds: [agentMessageId],
+        maxAttributionVersion: 1,
+      })
+    ).resolves.toHaveLength(0);
   });
 
   it("should delete selected spaces before deleting a conversation", async () => {
@@ -1316,68 +1337,33 @@ describe("fetchMCPServerViews", () => {
   });
 });
 
-describe("createResourcePermissionsFromSpacesWithMap", () => {
+describe("canReadRequestedSpaces", () => {
   let auth: Authenticator;
   let globalSpace: SpaceResource;
-  let regularSpace: SpaceResource;
-  let spaceIdToGroupsMap: Map<number, string[]>;
+  let spaceById: Map<number, SpaceResource>;
 
   beforeEach(async () => {
-    const {
-      authenticator,
-      globalSpace: gs,
-      workspace,
-    } = await createResourceTest({
+    const { authenticator, globalSpace: gs } = await createResourceTest({
       role: "admin",
     });
 
     auth = authenticator;
     globalSpace = gs;
-    regularSpace = await SpaceFactory.regular(workspace);
-
-    const allSpaces = [globalSpace, regularSpace];
-    spaceIdToGroupsMap = createSpaceIdToGroupsMap(auth, allSpaces);
+    spaceById = new Map([[globalSpace.id, globalSpace]]);
   });
 
-  it("should resolve space ids to group permissions", () => {
-    const permissions = createResourcePermissionsFromSpacesWithMap(
-      spaceIdToGroupsMap,
-      [globalSpace.id]
+  it("returns true when the caller can read every requested space", () => {
+    expect(canReadRequestedSpaces(auth, spaceById, [globalSpace.id])).toBe(
+      true
     );
-
-    expect(permissions).toBeDefined();
-    expect(Array.isArray(permissions)).toBe(true);
-    expect(permissions.length).toBeGreaterThan(0);
-    expect(permissions[0]).toHaveProperty("groups");
   });
 
-  it("should handle multiple space ids", () => {
-    const permissions = createResourcePermissionsFromSpacesWithMap(
-      spaceIdToGroupsMap,
-      [globalSpace.id, regularSpace.id]
-    );
-
-    expect(permissions).toBeDefined();
-    expect(permissions.length).toBeGreaterThan(0);
+  it("treats a requested space missing from the map as not readable", () => {
+    expect(canReadRequestedSpaces(auth, spaceById, [99999])).toBe(false);
   });
 
-  it("should throw assertion error for missing spaces", () => {
-    expect(() =>
-      createResourcePermissionsFromSpacesWithMap(
-        spaceIdToGroupsMap,
-        [99999] // Non-existent space Id.
-      )
-    ).toThrow("No group IDs found for space ID 99999");
-  });
-
-  it("should handle empty space ids array", () => {
-    const permissions = createResourcePermissionsFromSpacesWithMap(
-      spaceIdToGroupsMap,
-      []
-    );
-
-    expect(permissions).toBeDefined();
-    expect(permissions).toEqual([]);
+  it("returns true for an empty requested-space list", () => {
+    expect(canReadRequestedSpaces(auth, spaceById, [])).toBe(true);
   });
 });
 
@@ -1799,7 +1785,6 @@ describe("baseFetchWithAuthorization with space-based permissions", () => {
         isSSO: false,
         workspaceId: workspace.sId,
         organizationId: workspace.workOSOrganizationId ?? undefined,
-        region: "us-central1",
       },
       workspace.sId
     );
@@ -1810,6 +1795,7 @@ describe("baseFetchWithAuthorization with space-based permissions", () => {
         cId: participantRequiredConversation.sId,
         uId: sessionUser.sId,
         aId: agents[0].sId,
+        aV: agents[0].version,
         mId: "test-message-id-user",
         sbId: "test-sandbox-id-user",
         execId: "test-exec-id-user",
@@ -1870,7 +1856,6 @@ describe("baseFetchWithAuthorization with space-based permissions", () => {
         isSSO: false,
         workspaceId: workspace.sId,
         organizationId: workspace.workOSOrganizationId ?? undefined,
-        region: "us-central1",
       },
       workspace.sId
     );
@@ -1881,6 +1866,7 @@ describe("baseFetchWithAuthorization with space-based permissions", () => {
         cId: participantRequiredConversation.sId,
         uId: sessionAdminUser.sId,
         aId: agents[0].sId,
+        aV: agents[0].version,
         mId: "test-message-id-admin",
         sbId: "test-sandbox-id-admin",
         execId: "test-exec-id-admin",
@@ -1952,6 +1938,7 @@ describe("baseFetchWithAuthorization with space-based permissions", () => {
         wId: workspace.sId,
         cId: participantRequiredConversation.sId,
         aId: agents[0].sId,
+        aV: agents[0].version,
         mId: "test-message-id-userless",
         sbId: "test-sandbox-id-userless",
         execId: "test-exec-id-userless",
@@ -1985,10 +1972,7 @@ describe("baseFetchWithAuthorization with space-based permissions", () => {
     assert(updateResult.isOk(), "Failed to enable private conversation URLs");
 
     const apiKey = await KeyFactory.regular(globalGroup);
-    const { workspaceAuth: apiKeyAuth } = await Authenticator.fromKey(
-      apiKey,
-      workspace.sId
-    );
+    const apiKeyAuth = await Authenticator.fromKey(apiKey, workspace.sId);
 
     const conversation = await ConversationFactory.create(apiKeyAuth, {
       agentConfigurationId: agents[0].sId,
@@ -2097,7 +2081,6 @@ describe("baseFetchWithAuthorization with space-based permissions", () => {
         isSSO: false,
         workspaceId: workspace.sId,
         organizationId: workspace.workOSOrganizationId ?? undefined,
-        region: "us-central1",
       },
       workspace.sId
     );
@@ -3011,10 +2994,10 @@ describe("listPrivateConversationsForUser", () => {
     ]);
     expect(page2.hasMore).toBe(false);
 
-    const returnedSIds = [...page1.conversations, ...page2.conversations].map(
+    const returnedIds = [...page1.conversations, ...page2.conversations].map(
       (c) => c.sId
     );
-    expect(returnedSIds).not.toContain(poisoned.sId);
+    expect(returnedIds).not.toContain(poisoned.sId);
   });
 
   it("should return conversations with populated participation data", async () => {
@@ -3415,6 +3398,65 @@ describe("listSpaceUnreadConversationsForUser", () => {
     ].map((c) => c.sId);
     expect(allConversationIds).toContain(conversationIds[0]);
     expect(allConversationIds).not.toContain(subConversation.sId);
+  });
+
+  it("hydrates nextWakeupAt on unread space conversations", async () => {
+    vi.spyOn(
+      wakeUpTemporalClient,
+      "launchOrScheduleWakeUpTemporalWorkflow"
+    ).mockResolvedValue(new Ok(undefined));
+
+    const agentConfiguration =
+      await AgentConfigurationFactory.createTestAgent(adminAuth);
+    const conversationResource = await ConversationResource.fetchById(
+      userAuth,
+      conversationIds[0]
+    );
+    assert(conversationResource, "Conversation not found");
+    const conversation = conversationResource.toJSON();
+
+    const scheduledFireAt = new Date("2030-01-01T12:00:00.000Z");
+    const cancelledFireAt = new Date("2029-01-01T12:00:00.000Z");
+
+    const cancelledWakeUpResult = await WakeUpResource.makeNew(
+      adminAuth,
+      {
+        scheduleType: "one_shot",
+        fireAt: cancelledFireAt,
+        cronExpression: null,
+        cronTimezone: null,
+        reason: "Cancelled wake-up",
+      },
+      conversation,
+      agentConfiguration
+    );
+    assert(cancelledWakeUpResult.isOk(), "Failed to create cancelled wake-up.");
+    await cancelledWakeUpResult.value.markCancelled(adminAuth);
+
+    const scheduledWakeUpResult = await WakeUpResource.makeNew(
+      adminAuth,
+      {
+        scheduleType: "one_shot",
+        fireAt: scheduledFireAt,
+        cronExpression: null,
+        cronTimezone: null,
+        reason: "Scheduled wake-up",
+      },
+      conversation,
+      agentConfiguration
+    );
+    assert(scheduledWakeUpResult.isOk(), "Failed to create scheduled wake-up.");
+
+    const userConversations =
+      await ConversationResource.listSpaceUnreadConversationsAndActivityForUser(
+        userAuth,
+        spaceModelIds
+      );
+    const item = userConversations.unreadConversations.find(
+      (c) => c.sId === conversationIds[0]
+    );
+
+    expect(item?.toJSON().nextWakeupAt).toBe(scheduledFireAt.getTime());
   });
 });
 
@@ -4000,7 +4042,10 @@ describe("Space Handling", () => {
     });
   });
 
-  describe("restricted project space access", () => {
+  // Pod conversation ACL (`spaceId` set): access is gated on read permission for the
+  // project space only. Extra `requestedSpaceIds` must not lock out pod members — that
+  // is the contract that lets a follow-up stop stripping agent/skill space requirements.
+  describe("pod conversation access", () => {
     it(
       "should not allow a user not in a restricted project space to fetch a conversation in that space",
       async () => {
@@ -4057,6 +4102,165 @@ describe("Space Handling", () => {
 
         // The conversation should not be accessible to the non-member user
         expect(fetchedConversation).toBeNull();
+        expect(
+          await ConversationResource.canAccess(nonMemberAuth, conversation.sId)
+        ).toBe("conversation_access_restricted");
+      },
+      RESTRICTED_PROJECT_SPACE_ACCESS_TEST_TIMEOUT_MS
+    );
+
+    it(
+      "should allow a project member to access a pod conversation even when requestedSpaceIds includes a restricted space they cannot read",
+      async () => {
+        const {
+          authenticator: adminAuth,
+          user: adminUser,
+          workspace,
+        } = await createResourceTest({ role: "admin" });
+
+        const memberUser = await UserFactory.basic();
+        await MembershipFactory.associate(workspace, memberUser, {
+          role: "user",
+        });
+
+        const projectSpace = await SpaceFactory.project(
+          workspace,
+          adminUser.id
+        );
+        const restrictedSpace = await SpaceFactory.regular(workspace);
+
+        // Restricted space: admin only. Project: admin + member.
+        const addRestrictedRes = await restrictedSpace.addMembers(adminAuth, {
+          userIds: [adminUser.sId],
+        });
+        assert(
+          addRestrictedRes.isOk(),
+          "Failed to add admin to restricted space"
+        );
+        const addProjectRes = await projectSpace.addMembers(adminAuth, {
+          userIds: [adminUser.sId, memberUser.sId],
+        });
+        assert(addProjectRes.isOk(), "Failed to add members to project space");
+
+        const memberAuth = await Authenticator.fromUserIdAndWorkspaceId(
+          memberUser.sId,
+          workspace.sId
+        );
+        const refreshedAdminAuth = await Authenticator.fromUserIdAndWorkspaceId(
+          adminUser.sId,
+          workspace.sId
+        );
+
+        const conversation = await ConversationResource.makeNew(
+          refreshedAdminAuth,
+          {
+            title: "Pod conversation with extra restricted requirement",
+            sId: generateRandomModelSId(),
+            spaceId: projectSpace.id,
+            requestedSpaceIds: [],
+          },
+          projectSpace
+        );
+
+        // Simulate accumulated agent/skill requirements (write path still strips these
+        // today; set them directly so this test locks the read ACL independently).
+        const updateRes = await ConversationResource.updateRequirements(
+          refreshedAdminAuth,
+          conversation.sId,
+          [projectSpace.id, restrictedSpace.id]
+        );
+        assert(updateRes.isOk(), "Failed to update conversation requirements");
+
+        // Under the old conjunctive ACL this would be denied; pod ACL only checks the project.
+        expect(
+          await ConversationResource.canAccess(memberAuth, conversation.sId)
+        ).toBe("allowed");
+        expect(
+          await ConversationResource.fetchById(memberAuth, conversation.sId)
+        ).not.toBeNull();
+        expect(
+          (await ConversationResource.listAll(memberAuth)).map((c) => c.sId)
+        ).toContain(conversation.sId);
+
+        // Non-member still denied even though they share the workspace.
+        const nonMemberUser = await UserFactory.basic();
+        await MembershipFactory.associate(workspace, nonMemberUser, {
+          role: "user",
+        });
+        const nonMemberAuth = await Authenticator.fromUserIdAndWorkspaceId(
+          nonMemberUser.sId,
+          workspace.sId
+        );
+        expect(
+          await ConversationResource.canAccess(nonMemberAuth, conversation.sId)
+        ).toBe("conversation_access_restricted");
+        expect(
+          await ConversationResource.fetchById(nonMemberAuth, conversation.sId)
+        ).toBeNull();
+      },
+      RESTRICTED_PROJECT_SPACE_ACCESS_TEST_TIMEOUT_MS
+    );
+
+    it(
+      "should deny access to a pod conversation when its project space is deleted",
+      async () => {
+        const {
+          authenticator: adminAuth,
+          user: adminUser,
+          workspace,
+        } = await createResourceTest({ role: "admin" });
+
+        const projectSpace = await SpaceFactory.project(
+          workspace,
+          adminUser.id
+        );
+        const addMemberRes = await projectSpace.addMembers(adminAuth, {
+          userIds: [adminUser.sId],
+        });
+        assert(addMemberRes.isOk(), "Failed to add admin to project space");
+
+        const refreshedAdminAuth = await Authenticator.fromUserIdAndWorkspaceId(
+          adminUser.sId,
+          workspace.sId
+        );
+
+        const conversation = await ConversationResource.makeNew(
+          refreshedAdminAuth,
+          {
+            title: "Pod conversation whose space will be deleted",
+            sId: generateRandomModelSId(),
+            spaceId: projectSpace.id,
+            requestedSpaceIds: [],
+          },
+          projectSpace
+        );
+
+        expect(
+          await ConversationResource.canAccess(
+            refreshedAdminAuth,
+            conversation.sId
+          )
+        ).toBe("allowed");
+
+        await projectSpace.delete(refreshedAdminAuth, { hardDelete: false });
+
+        expect(
+          await ConversationResource.canAccess(
+            refreshedAdminAuth,
+            conversation.sId
+          )
+        ).toBe("conversation_access_restricted");
+        expect(
+          await ConversationResource.fetchById(
+            refreshedAdminAuth,
+            conversation.sId
+          )
+        ).toBeNull();
+        expect(
+          (await ConversationResource.listAll(refreshedAdminAuth)).map(
+            (c) => c.sId
+          )
+        ).not.toContain(conversation.sId);
       },
       RESTRICTED_PROJECT_SPACE_ACCESS_TEST_TIMEOUT_MS
     );
@@ -4784,20 +4988,14 @@ describe("Space Handling", () => {
   describe("getMessageByIdInConversation", () => {
     let workspace: Awaited<ReturnType<typeof WorkspaceFactory.basic>>;
     let ownerAuth: Authenticator;
-    let otherAuth: Authenticator;
     let conversation: ConversationWithoutContentType;
 
     beforeEach(async () => {
       workspace = await WorkspaceFactory.basic();
       const ownerUser = await UserFactory.basic();
-      const otherUser = await UserFactory.basic();
 
       ownerAuth = await Authenticator.fromUserIdAndWorkspaceId(
         ownerUser.sId,
-        workspace.sId
-      );
-      otherAuth = await Authenticator.fromUserIdAndWorkspaceId(
-        otherUser.sId,
         workspace.sId
       );
 
@@ -4881,74 +5079,6 @@ describe("Space Handling", () => {
         expect(result.error.message).toBe("Message not found");
       }
     });
-
-    it("enforces branch read permissions based on auth", async () => {
-      const conversationResource = await ConversationResource.fetchById(
-        ownerAuth,
-        conversation.sId
-      );
-      assert(conversationResource, "Conversation resource not found");
-
-      const ownerUser = ownerAuth.getNonNullableUser();
-
-      const [mainMessage] = await MessageModel.findAll({
-        where: {
-          conversationId: conversationResource.id,
-          workspaceId: workspace.id,
-        },
-        limit: 1,
-      });
-      assert(mainMessage, "No main message found");
-
-      const branch = await ConversationBranchResource.makeNew(ownerAuth, {
-        state: "open",
-        previousMessageId: mainMessage.id,
-        conversationId: conversationResource.id,
-        userId: ownerUser.id,
-      });
-
-      const branchUserMessageRow = await UserMessageModel.create({
-        userId: ownerUser.id,
-        conversationId: conversationResource.id,
-        workspaceId: workspace.id,
-        content: "Branch message",
-        userContextUsername: "testuser",
-        userContextTimezone: "UTC",
-        userContextFullName: "Test User",
-        userContextEmail: "test@example.com",
-        userContextProfilePictureUrl: null,
-        userContextOrigin: "web",
-        clientSideMCPServerIds: [],
-      });
-
-      const branchMessage = await MessageModel.create({
-        sId: generateRandomModelSId(),
-        rank: 1,
-        conversationId: conversationResource.id,
-        parentId: mainMessage.id,
-        userMessageId: branchUserMessageRow.id,
-        workspaceId: workspace.id,
-        branchId: branch.id,
-      });
-
-      const okResult = await ConversationResource.getMessageByIdInConversation(
-        ownerAuth,
-        conversation,
-        branchMessage.sId
-      );
-      expect(okResult.isOk()).toBe(true);
-
-      const forbiddenResult =
-        await ConversationResource.getMessageByIdInConversation(
-          otherAuth,
-          conversation,
-          branchMessage.sId
-        );
-      expect(forbiddenResult.isOk()).toBe(false);
-      if (forbiddenResult.isErr()) {
-        expect(forbiddenResult.error.message).toBe("Message not found");
-      }
-    });
   });
 
   describe("getPendingUserMessagesInConversation", () => {
@@ -4974,8 +5104,7 @@ describe("Space Handling", () => {
 
     async function createPendingUserMessage(
       conversationModelId: number,
-      rank: number,
-      branchId: number | null = null
+      rank: number
     ) {
       const user = auth.getNonNullableUser();
       const userMessageRow = await UserMessageModel.create({
@@ -5000,11 +5129,10 @@ describe("Space Handling", () => {
         userMessageId: userMessageRow.id,
         workspaceId: workspace.id,
         visibility: "pending",
-        branchId,
       });
     }
 
-    it("returns pending messages with null branchId when conversation has no branch", async () => {
+    it("returns pending messages", async () => {
       const conversationResource = await ConversationResource.fetchById(
         auth,
         conversation.sId
@@ -5021,141 +5149,6 @@ describe("Space Handling", () => {
 
       expect(pending).toHaveLength(2);
       expect(pending.map((m) => m.id)).toEqual([msg1.id, msg2.id]);
-    });
-
-    it("excludes pending messages that belong to a different branch", async () => {
-      const conversationResource = await ConversationResource.fetchById(
-        auth,
-        conversation.sId
-      );
-      assert(conversationResource, "Conversation resource not found");
-
-      const user = auth.getNonNullableUser();
-
-      // Create a main-thread message to anchor the branch.
-      const anchorUserMessageRow = await UserMessageModel.create({
-        userId: user.id,
-        conversationId: conversationResource.id,
-        workspaceId: workspace.id,
-        content: "Anchor message",
-        userContextUsername: "testuser",
-        userContextTimezone: "UTC",
-        userContextFullName: "Test User",
-        userContextEmail: "test@example.com",
-        userContextProfilePictureUrl: null,
-        userContextOrigin: "web",
-        clientSideMCPServerIds: [],
-      });
-      const anchorMessage = await MessageModel.create({
-        sId: generateRandomModelSId(),
-        rank: 0,
-        conversationId: conversationResource.id,
-        parentId: null,
-        userMessageId: anchorUserMessageRow.id,
-        workspaceId: workspace.id,
-      });
-
-      // Create two branches.
-      const branchA = await ConversationBranchResource.makeNew(auth, {
-        state: "open",
-        previousMessageId: anchorMessage.id,
-        conversationId: conversationResource.id,
-        userId: user.id,
-      });
-      const branchB = await ConversationBranchResource.makeNew(auth, {
-        state: "open",
-        previousMessageId: anchorMessage.id,
-        conversationId: conversationResource.id,
-        userId: user.id,
-      });
-
-      // Create a pending message on branchA.
-      const msgOnA = await createPendingUserMessage(
-        conversationResource.id,
-        10,
-        branchA.id
-      );
-      // Create a pending message on branchB.
-      await createPendingUserMessage(conversationResource.id, 11, branchB.id);
-      // Create a pending message with no branch.
-      const msgNoBranch = await createPendingUserMessage(
-        conversationResource.id,
-        12
-      );
-
-      // Query with conversation scoped to branchA.
-      const conversationOnBranchA: ConversationWithoutContentType = {
-        ...conversation,
-        branchId: branchA.sId,
-      };
-
-      const pending =
-        await ConversationResource.getPendingUserMessagesInConversation(auth, {
-          conversation: conversationOnBranchA,
-        });
-
-      // Should include the message on branchA and the one with null branchId,
-      // but NOT the message on branchB.
-      expect(pending).toHaveLength(2);
-      expect(pending.map((m) => m.id)).toEqual([msgOnA.id, msgNoBranch.id]);
-    });
-
-    it("excludes all branched pending messages when conversation has no branch", async () => {
-      const conversationResource = await ConversationResource.fetchById(
-        auth,
-        conversation.sId
-      );
-      assert(conversationResource, "Conversation resource not found");
-
-      const user = auth.getNonNullableUser();
-
-      // Create a main-thread anchor message.
-      const anchorUserMessageRow = await UserMessageModel.create({
-        userId: user.id,
-        conversationId: conversationResource.id,
-        workspaceId: workspace.id,
-        content: "Anchor",
-        userContextUsername: "testuser",
-        userContextTimezone: "UTC",
-        userContextFullName: "Test User",
-        userContextEmail: "test@example.com",
-        userContextProfilePictureUrl: null,
-        userContextOrigin: "web",
-        clientSideMCPServerIds: [],
-      });
-      const anchorMessage = await MessageModel.create({
-        sId: generateRandomModelSId(),
-        rank: 0,
-        conversationId: conversationResource.id,
-        parentId: null,
-        userMessageId: anchorUserMessageRow.id,
-        workspaceId: workspace.id,
-      });
-
-      const branch = await ConversationBranchResource.makeNew(auth, {
-        state: "open",
-        previousMessageId: anchorMessage.id,
-        conversationId: conversationResource.id,
-        userId: user.id,
-      });
-
-      // A pending message on the branch.
-      await createPendingUserMessage(conversationResource.id, 10, branch.id);
-      // A pending message with no branch.
-      const msgNoBranch = await createPendingUserMessage(
-        conversationResource.id,
-        11
-      );
-
-      // Query with the main conversation (branchId: null).
-      const pending =
-        await ConversationResource.getPendingUserMessagesInConversation(auth, {
-          conversation,
-        });
-
-      // Only the null-branch message is returned.
-      expect(pending).toHaveLength(1);
-      expect(pending[0].id).toBe(msgNoBranch.id);
     });
 
     it("returns pending messages ordered by rank", async () => {
@@ -5712,85 +5705,6 @@ describe("Space Handling", () => {
       ).length;
       expect(nonCfCount).toBe(2);
     });
-
-    it("should exclude branch messages from pagination and allow duplicate ranks across branches", async () => {
-      const conversationResource = await ConversationResource.fetchById(
-        auth,
-        conversation.sId
-      );
-      assert(conversationResource, "Conversation resource not found");
-
-      const workspace = auth.getNonNullableWorkspace();
-      const user = auth.getNonNullableUser();
-
-      // Create a main-thread user message at rank 0
-      const mainUserMessageRow = await UserMessageModel.create({
-        userId: user.id,
-        conversationId: conversationResource.id,
-        workspaceId: workspace.id,
-        content: "Main thread message",
-        userContextUsername: "testuser",
-        userContextTimezone: "UTC",
-        userContextFullName: "Test User",
-        userContextEmail: "test@example.com",
-        userContextProfilePictureUrl: null,
-        userContextOrigin: "web",
-        clientSideMCPServerIds: [],
-      });
-
-      const mainMessage = await MessageModel.create({
-        sId: generateRandomModelSId(),
-        rank: 0,
-        conversationId: conversationResource.id,
-        parentId: null,
-        userMessageId: mainUserMessageRow.id,
-        workspaceId: workspace.id,
-      });
-
-      // Create a branch from that message
-      const branch = await ConversationBranchResource.makeNew(auth, {
-        state: "open",
-        previousMessageId: mainMessage.id,
-        conversationId: conversationResource.id,
-        userId: user.id,
-      });
-
-      // Create a branch user message at the same rank, attached to the branch
-      const branchUserMessageRow = await UserMessageModel.create({
-        userId: user.id,
-        conversationId: conversationResource.id,
-        workspaceId: workspace.id,
-        content: "Branch message",
-        userContextUsername: "testuser",
-        userContextTimezone: "UTC",
-        userContextFullName: "Test User",
-        userContextEmail: "test@example.com",
-        userContextProfilePictureUrl: null,
-        userContextOrigin: "web",
-        clientSideMCPServerIds: [],
-      });
-
-      await MessageModel.create({
-        sId: generateRandomModelSId(),
-        rank: 0,
-        conversationId: conversationResource.id,
-        parentId: null,
-        userMessageId: branchUserMessageRow.id,
-        workspaceId: workspace.id,
-        branchId: branch.id,
-      });
-
-      const page = await conversationResource.fetchMessagesForPage(auth, {
-        limit: 10,
-      });
-
-      // Only the main-thread message should be included in pagination
-      expect(page.hasMore).toBe(false);
-      expect(page.messages).toHaveLength(1);
-      expect(page.messages[0].id).toBe(mainMessage.id);
-      expect(page.messages[0].rank).toBe(0);
-      expect(page.messages[0].branchId).toBeNull();
-    });
   });
 });
 
@@ -5862,7 +5776,7 @@ describe("markAsActionRequired", () => {
     expect(participantAfter.actionRequired).toBe(true);
   });
 
-  it("should update actionRequired even when it's already true", async () => {
+  it("should no-op when actionRequired is already true", async () => {
     const { ConversationParticipantModel } = await import(
       "@app/lib/models/agent/conversation"
     );
@@ -5899,8 +5813,8 @@ describe("markAsActionRequired", () => {
 
     expect(result.isOk()).toBe(true);
     if (result.isOk()) {
-      // Should still update 1 row (even though value is already true)
-      expect(result.value[0]).toBe(1);
+      // Already at target value: skip the write to avoid a no-op row lock.
+      expect(result.value[0]).toBe(0);
     }
 
     // Verify actionRequired remains true
@@ -7179,14 +7093,51 @@ describe("ConversationResource.listConversationsInSpacePaginated", () => {
 
     expect(counts.get(convo.id)).toBe(2);
   });
+
+  it("excludeTriggered omits conversations with a triggerId", async () => {
+    const humanConvo = await createConvoWithUpdatedAt(1);
+    const triggeredConvo = await createConvoWithUpdatedAt(0);
+
+    const trigger = await TriggerFactory.webhook(adminAuth, {
+      agentConfigurationId: agents[0].sId,
+      spaceId: space.id,
+    });
+    await ConversationFactory.setTriggerIdForTest(
+      triggeredConvo.id,
+      workspace.id,
+      trigger.id
+    );
+
+    const included =
+      await ConversationResource.listConversationsInSpacePaginated(adminAuth, {
+        spaceId: space.sId,
+        pagination: { limit: 10 },
+      });
+    expect(included.conversations.map((c) => c.sId)).toEqual(
+      expect.arrayContaining([humanConvo.sId, triggeredConvo.sId])
+    );
+
+    const excluded =
+      await ConversationResource.listConversationsInSpacePaginated(adminAuth, {
+        spaceId: space.sId,
+        excludeTriggered: true,
+        pagination: { limit: 10 },
+      });
+    const excludedIds = excluded.conversations.map((c) => c.sId);
+    expect(excludedIds).toContain(humanConvo.sId);
+    expect(excludedIds).not.toContain(triggeredConvo.sId);
+  });
 });
 
 const KNOWN_CONVERSATION_RELATED_MODELS = [
+  "agent_message_consumption_item",
   "agent_message_skills",
   "agent_message_feedback",
   "agent_step_content_tool_execution",
   "agent_suggestion",
-  "conversation_branch",
+  // batch_suggestion.sourceConversationModelId is ON DELETE SET NULL, so no
+  // explicit cleanup is needed in destroyConversation — the DB clears it.
+  "batch_suggestion",
   "conversation_fork",
   "conversation_mcp_server_view",
   "conversation_participant",
@@ -7211,7 +7162,6 @@ const KNOWN_CONVERSATION_RELATED_MODELS = [
 
 const KNOWN_MESSAGE_RELATED_MODELS = [
   // Tables that have a foreign key to the `message` table.
-  "conversation_branch",
   "conversation_fork",
   "message",
   "message_reaction",
@@ -7678,5 +7628,127 @@ describe("filterVisibleConversations", () => {
     );
 
     expect(visible).toHaveLength(0);
+  });
+});
+
+describe("getContextFromLatestNonWakeUpUserMessage", () => {
+  async function setupConversation() {
+    const { authenticator: auth, workspace } = await createResourceTest({
+      role: "admin",
+    });
+    const agent = await AgentConfigurationFactory.createTestAgent(auth, {
+      name: "Wake-up context agent",
+      description: "agent",
+    });
+    const conversation = await ConversationFactory.create(auth, {
+      agentConfigurationId: agent.sId,
+      messagesCreatedAt: [],
+    });
+    const resource = await ConversationResource.fetchById(
+      auth,
+      conversation.sId
+    );
+    assert(resource);
+
+    return { auth, workspace, conversation, resource };
+  }
+
+  it("returns the client-side MCP servers and requested model of the last user turn", async () => {
+    const { auth, workspace, conversation, resource } =
+      await setupConversation();
+
+    await ConversationFactory.createUserMessage({
+      auth,
+      workspace,
+      conversation,
+      content: "first",
+      rank: 0,
+      clientSideMCPServerIds: ["ims_old"],
+      requestedModel: {
+        providerId: "openai",
+        modelId: "gpt-5",
+        reasoningEffort: "medium",
+      },
+    });
+    await ConversationFactory.createUserMessage({
+      auth,
+      workspace,
+      conversation,
+      content: "second",
+      rank: 1,
+      clientSideMCPServerIds: ["ims_latest"],
+      requestedModel: {
+        providerId: "anthropic",
+        modelId: "claude-haiku-4-5-20251001",
+        reasoningEffort: "low",
+      },
+    });
+
+    const context =
+      await resource.getContextFromLatestNonWakeUpUserMessage(auth);
+
+    expect(context).toEqual({
+      clientSideMCPServerIds: ["ims_latest"],
+      requestedProviderId: "anthropic",
+      requestedModelId: "claude-haiku-4-5-20251001",
+      requestedReasoningEffort: "low",
+    });
+  });
+
+  it("ignores wake-up user messages", async () => {
+    const { auth, workspace, conversation, resource } =
+      await setupConversation();
+
+    await ConversationFactory.createUserMessage({
+      auth,
+      workspace,
+      conversation,
+      content: "human turn",
+      rank: 0,
+      requestedModel: {
+        providerId: "openai",
+        modelId: "gpt-5",
+        reasoningEffort: "medium",
+      },
+    });
+    await ConversationFactory.createUserMessage({
+      auth,
+      workspace,
+      conversation,
+      content: "wake-up turn",
+      rank: 1,
+      origin: "wakeup",
+      requestedModel: null,
+    });
+
+    const context =
+      await resource.getContextFromLatestNonWakeUpUserMessage(auth);
+
+    expect(context.requestedProviderId).toBe("openai");
+    expect(context.requestedModelId).toBe("gpt-5");
+    expect(context.requestedReasoningEffort).toBe("medium");
+  });
+
+  it("returns nulls when no model was requested", async () => {
+    const { auth, workspace, conversation, resource } =
+      await setupConversation();
+
+    await ConversationFactory.createUserMessage({
+      auth,
+      workspace,
+      conversation,
+      content: "human turn",
+      rank: 0,
+    });
+
+    const context =
+      await resource.getContextFromLatestNonWakeUpUserMessage(auth);
+
+    expect(context).toEqual({
+      clientSideMCPServerIds: [],
+      requestedProviderId: null,
+      requestedModelId: null,
+      requestedReasoningEffort: null,
+    });
   });
 });

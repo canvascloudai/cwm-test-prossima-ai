@@ -2,19 +2,29 @@ import { LinkWrapper } from "@app/lib/platform";
 import { getSkillAvatarIcon } from "@app/lib/skill";
 import type { SkillWithoutInstructionsAndToolsType } from "@app/types/assistant/skill_configuration";
 import type { LightWorkspaceType } from "@app/types/user";
+import { useLingui } from "@lingui/react/macro";
 import { Icon, LinkExternal01, Spinner } from "@uday-tt/sparkle";
 
 interface SimilarSkillsDisplayProps {
   owner: LightWorkspaceType;
   similarSkills: SkillWithoutInstructionsAndToolsType[];
   isLoading: boolean;
+  loadingLabel?: string;
+  title?: string;
 }
 
 export function SimilarSkillsDisplay({
   owner,
   similarSkills,
   isLoading,
+  loadingLabel,
+  title,
 }: SimilarSkillsDisplayProps) {
+  const { t } = useLingui();
+  const displayedLoadingLabel =
+    loadingLabel ?? t`Checking for similar skills...`;
+  const displayedTitle = title ?? t`Similar skills found`;
+
   if (similarSkills.length === 0 && !isLoading) {
     return null;
   }
@@ -23,7 +33,7 @@ export function SimilarSkillsDisplay({
     return (
       <div className="flex items-center gap-2 text-sm text-muted-foreground">
         <Spinner size="xs" />
-        <span>Checking for similar skills...</span>
+        <span>{displayedLoadingLabel}</span>
       </div>
     );
   }
@@ -31,7 +41,7 @@ export function SimilarSkillsDisplay({
   return (
     <div className="space-y-3">
       <div className="flex items-center gap-2">
-        <span className="heading-sm text-foreground">Similar skills found</span>
+        <span className="heading-sm text-foreground">{displayedTitle}</span>
         {isLoading && <Spinner size="xs" />}
       </div>
       <div className="space-y-3">

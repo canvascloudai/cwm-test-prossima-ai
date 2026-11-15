@@ -1,8 +1,3 @@
-import {
-  getPodFilesBasePath,
-  isResolveMountFilePathError,
-  resolveScopedMountFilePath,
-} from "@app/lib/api/files/mount_path";
 import { MoveMountFileRequestBodySchema } from "@app/lib/api/files/mount_schemas";
 import {
   deleteProjectFile,
@@ -14,15 +9,25 @@ import { getPrivateUploadBucket } from "@app/lib/file_storage";
 import type { SpaceResource } from "@app/lib/resources/space_resource";
 import logger from "@app/logger/logger";
 import type { APIErrorResponse } from "@app/types/error";
+import {
+  getPodFilesBasePath,
+  isResolveMountFilePathError,
+  resolveScopedMountFilePath,
+} from "@app/types/mount_path";
 import { normalizeError } from "@app/types/shared/utils/error_utils";
 import { isString } from "@app/types/shared/utils/general";
 import { readableToReadableStream } from "@app/types/shared/utils/streams";
+import {
+  contentDispositionAttachment,
+  isContentTypeSafeToDisplay,
+} from "@front-api/lib/file_serving";
 import { workspaceApp } from "@front-api/middlewares/ctx";
 import type { HandlerResult } from "@front-api/middlewares/utils";
 import { apiError } from "@front-api/middlewares/utils";
 import { validate } from "@front-api/middlewares/validator";
 import { withSpace } from "@front-api/middlewares/with_space";
 import type { Context, TypedResponse } from "hono";
+import path from "path";
 import { z } from "zod";
 
 const ParamsSchema = z.object({
@@ -57,7 +62,7 @@ async function buildContext(
       error: apiError(ctx, {
         status_code: 400,
         api_error: {
-          type: "invalid_request_error",
+          type: "project_space_required",
           message: "Files are only available for Pod spaces.",
         },
       }),
@@ -135,9 +140,15 @@ app.get(
         "Error streaming project file (GCS)"
       )
     );
+    const headers: Record<string, string> = { "Content-Type": contentType };
+    if (!isContentTypeSafeToDisplay(contentType)) {
+      headers["Content-Disposition"] = contentDispositionAttachment(
+        path.posix.basename(normalizedGcsPath)
+      );
+    }
     return new Response(readableToReadableStream(readStream), {
       status: 200,
-      headers: { "Content-Type": contentType },
+      headers,
     });
   }
 );
@@ -154,7 +165,7 @@ app.patch(
     }
     const { auth, space, normalizedRelative } = built;
 
-    if (!space.canWrite(auth)) {
+    if (!auth.can("write", space)) {
       return apiError(ctx, {
         status_code: 403,
         api_error: {
@@ -175,7 +186,7 @@ app.patch(
       return apiError(ctx, {
         status_code: 400,
         api_error: {
-          type: "invalid_request_error",
+          type: "file_name_invalid",
           message:
             "fileName is required and must be a non-empty string without path separators.",
         },
@@ -213,7 +224,7 @@ app.delete(
     }
     const { auth, space, normalizedRelative } = built;
 
-    if (!space.canWrite(auth)) {
+    if (!auth.can("write", space)) {
       return apiError(ctx, {
         status_code: 403,
         api_error: {
@@ -255,13 +266,13 @@ app.post(
       return apiError(c, {
         status_code: 400,
         api_error: {
-          type: "invalid_request_error",
+          type: "project_space_required",
           message: "Files are only available for project spaces.",
         },
       });
     }
 
-    if (!space.canWrite(auth)) {
+    if (!auth.can("write", space)) {
       return apiError(c, {
         status_code: 403,
         api_error: {

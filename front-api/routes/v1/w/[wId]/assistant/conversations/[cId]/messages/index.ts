@@ -11,7 +11,10 @@ import { MCPServerViewResource } from "@app/lib/resources/mcp_server_view_resour
 import { concurrentExecutor } from "@app/lib/utils/async_utils";
 import type { UserMessageContext } from "@app/types/assistant/conversation";
 import { isEmptyString } from "@app/types/shared/utils/general";
-import { validatePublicModelSelection } from "@front-api/lib/api/assistant/conversation/model_selection";
+import {
+  apiErrorForModelSelection,
+  validatePublicModelSelection,
+} from "@front-api/lib/api/assistant/conversation/model_selection";
 import { publicApiApp } from "@front-api/middlewares/ctx";
 import type { HandlerResult } from "@front-api/middlewares/utils";
 import { apiError } from "@front-api/middlewares/utils";
@@ -117,7 +120,7 @@ app.post(
       rawModelSelection
     );
     if (modelSelectionRes.isErr()) {
-      return apiError(ctx, modelSelectionRes.error);
+      return apiErrorForModelSelection(ctx, modelSelectionRes.error);
     }
     const modelSelection = modelSelectionRes.value;
 
@@ -191,7 +194,8 @@ app.post(
 
       const mcpServerViews = await MCPServerViewResource.fetchByIds(
         auth,
-        context.selectedMCPServerViewIds
+        context.selectedMCPServerViewIds,
+        { isRestrictedToSkills: false }
       );
 
       const upsertRes = await ConversationResource.upsertMCPServerViews(auth, {

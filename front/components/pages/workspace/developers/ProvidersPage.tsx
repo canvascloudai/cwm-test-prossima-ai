@@ -1,9 +1,10 @@
+import { AdminSectionAnchor } from "@app/components/layouts/AdminSectionAnchor";
 import {
   MODEL_PROVIDER_CONFIGS,
   ProviderSetup,
   SERVICE_PROVIDER_CONFIGS,
 } from "@app/components/providers/ProviderSetup";
-import { useWorkspace } from "@app/lib/auth/AuthContext";
+import { ADMIN_SECTION_IDS } from "@app/lib/admin/adminSectionIds";
 import {
   APP_MODEL_PROVIDER_IDS,
   modelProviders,
@@ -12,7 +13,8 @@ import {
 import { useProviders } from "@app/lib/swr/apps";
 import { redactString } from "@app/types/shared/utils/string_utils";
 import type { WorkspaceType } from "@app/types/user";
-import { Button, Chip, Container, cn, Page, Shapes } from "@uday-tt/sparkle";
+import { Trans, useLingui } from "@lingui/react/macro";
+import { Button, Chip, Container, cn, Page } from "@uday-tt/sparkle";
 import { useState } from "react";
 
 interface ProvidersProps {
@@ -20,6 +22,7 @@ interface ProvidersProps {
 }
 
 export function Providers({ owner }: ProvidersProps) {
+  const { t } = useLingui();
   const { providers, isProvidersLoading, isProvidersError } = useProviders({
     owner,
   });
@@ -71,7 +74,6 @@ export function Providers({ owner }: ProvidersProps) {
       : false;
 
   const configForSelected =
-    // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
     (selectedProviderId && configs[selectedProviderId]) || {};
 
   return (
@@ -92,47 +94,55 @@ export function Providers({ owner }: ProvidersProps) {
 
       <Container className="h-full w-full" noPadding>
         <div className="space-y-8">
-          <div>
-            <Page.SectionHeader
-              title="Model Providers"
-              description="Model providers available to your Uday apps."
-            />
-            <ul role="list" className="divide-y divide-separator pt-4">
-              {filteredProviders.map((provider) => (
-                <ProviderListItem
-                  key={provider.providerId}
-                  name={provider.name}
-                  isEnabled={!!configs[provider.providerId]}
-                  apiKey={configs[provider.providerId]?.redactedApiKey}
-                  onAction={() => {
-                    setIsModelProvider(true);
-                    setSelectedProviderId(provider.providerId);
-                  }}
-                />
-              ))}
-            </ul>
-          </div>
+          <AdminSectionAnchor
+            sectionId={ADMIN_SECTION_IDS.appCredentials.modelProviders}
+          >
+            <div>
+              <Page.SectionHeader
+                title={t`Model providers`}
+                description={t`Model providers available to your Uday apps.`}
+              />
+              <ul role="list" className="divide-y divide-separator pt-4">
+                {filteredProviders.map((provider) => (
+                  <ProviderListItem
+                    key={provider.providerId}
+                    name={provider.name}
+                    isEnabled={!!configs[provider.providerId]}
+                    apiKey={configs[provider.providerId]?.redactedApiKey}
+                    onAction={() => {
+                      setIsModelProvider(true);
+                      setSelectedProviderId(provider.providerId);
+                    }}
+                  />
+                ))}
+              </ul>
+            </div>
+          </AdminSectionAnchor>
 
-          <div>
-            <Page.SectionHeader
-              title="Service Providers"
-              description="Service providers enable your Uday Apps to query external data or write to external services."
-            />
-            <ul role="list" className="divide-y divide-separator pt-4">
-              {serviceProviders.map((provider) => (
-                <ProviderListItem
-                  key={provider.providerId}
-                  name={provider.name}
-                  isEnabled={!!configs[provider.providerId]}
-                  apiKey={configs[provider.providerId]?.redactedApiKey}
-                  onAction={() => {
-                    setIsModelProvider(false);
-                    setSelectedProviderId(provider.providerId);
-                  }}
-                />
-              ))}
-            </ul>
-          </div>
+          <AdminSectionAnchor
+            sectionId={ADMIN_SECTION_IDS.appCredentials.serviceProviders}
+          >
+            <div>
+              <Page.SectionHeader
+                title={t`Service providers`}
+                description={t`Service providers enable your Uday Apps to query external data or write to external services.`}
+              />
+              <ul role="list" className="divide-y divide-separator pt-4">
+                {serviceProviders.map((provider) => (
+                  <ProviderListItem
+                    key={provider.providerId}
+                    name={provider.name}
+                    isEnabled={!!configs[provider.providerId]}
+                    apiKey={configs[provider.providerId]?.redactedApiKey}
+                    onAction={() => {
+                      setIsModelProvider(false);
+                      setSelectedProviderId(provider.providerId);
+                    }}
+                  />
+                ))}
+              </ul>
+            </div>
+          </AdminSectionAnchor>
         </div>
       </Container>
     </>
@@ -152,6 +162,7 @@ function ProviderListItem({
   apiKey,
   onAction,
 }: ProviderListItemProps) {
+  const { t } = useLingui();
   return (
     <li className="py-4">
       <div className="flex items-center justify-between gap-4">
@@ -167,13 +178,15 @@ function ProviderListItem({
             </p>
             <Chip
               size="xs"
-              label={isEnabled ? "enabled" : "disabled"}
+              label={isEnabled ? t`enabled` : t`disabled`}
               color={isEnabled ? "success" : "primary"}
             />
           </div>
           {apiKey && (
             <div className="flex items-center gap-1 font-mono text-xs text-muted-foreground">
-              <span className="shrink-0">API Key:</span>
+              <span className="shrink-0">
+                <Trans>API key:</Trans>
+              </span>
               <div className="dd-privacy-mask max-w-72 truncate">
                 {redactString(apiKey, 4)}
               </div>
@@ -182,27 +195,10 @@ function ProviderListItem({
         </div>
         <Button
           variant={isEnabled ? "primary" : "outline"}
-          label={isEnabled ? "Edit" : "Set up"}
+          label={isEnabled ? t`Edit` : t`Set up`}
           onClick={onAction}
         />
       </div>
     </li>
-  );
-}
-
-export function ProvidersPage() {
-  const owner = useWorkspace();
-
-  return (
-    <Page.Vertical gap="xl" align="stretch">
-      <Page.Header
-        title="App Credentials"
-        icon={Shapes}
-        description="Configure model and service providers to enable advanced capabilities in your Apps. Note: These providers are not used by Uday agents at all, but are required for running your own custom Uday Apps."
-      />
-      <Page.Vertical align="stretch" gap="md">
-        <Providers owner={owner} />
-      </Page.Vertical>
-    </Page.Vertical>
   );
 }

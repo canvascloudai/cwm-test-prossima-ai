@@ -1,8 +1,8 @@
-import type { MCPFormData } from "@app/components/agent_builder/AgentBuilderFormContext";
+import type { MCPFormData } from "@app/components/agent_builder/agentBuilderFormSchema";
 import { ConfigurationSectionContainer } from "@app/components/agent_builder/capabilities/shared/ConfigurationSectionContainer";
 import type { MCPServerRequirements } from "@app/lib/actions/mcp_internal_actions/input_configuration";
 import { asDisplayName } from "@app/types/shared/utils/string_utils";
-import { InformationCircleIcon } from "@heroicons/react/20/solid";
+import { useLingui } from "@lingui/react/macro";
 import {
   Button,
   Checkbox,
@@ -11,13 +11,13 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
   Icon,
+  InfoCircle,
   Input,
   Label,
   SearchInput,
   Tooltip,
 } from "@uday-tt/sparkle";
-// biome-ignore lint/correctness/noUnusedImports: ignored using `--suppress`
-import React, { useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { useController } from "react-hook-form";
 
 function formatKeyForDisplay(key: string): string {
@@ -73,7 +73,7 @@ function BooleanConfigurationInput({
           <Tooltip
             trigger={
               <Icon
-                visual={InformationCircleIcon}
+                visual={InfoCircle}
                 size="xs"
                 className="cursor-help text-primary-400 hover:text-primary-600"
               />
@@ -119,9 +119,11 @@ function NumberConfigurationInput({
   configKey,
   description,
 }: NumberConfigurationInputProps) {
+  const { t } = useLingui();
   const { field, fieldState } = useController<MCPFormData>({
     name: `configuration.additionalConfiguration.${configKey}`,
   });
+  const keyLabel = formatKeyForDisplay(configKey);
 
   return (
     <div key={configKey} className="mb-2 flex items-center gap-4">
@@ -133,7 +135,7 @@ function NumberConfigurationInput({
           <Tooltip
             trigger={
               <Icon
-                visual={InformationCircleIcon}
+                visual={InfoCircle}
                 size="xs"
                 className="cursor-help text-primary-400 hover:text-primary-600"
               />
@@ -147,9 +149,8 @@ function NumberConfigurationInput({
           id={`number-${configKey}`}
           type="number"
           {...field}
-          // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
           value={field.value || null}
-          placeholder={`Enter value for ${formatKeyForDisplay(configKey)}`}
+          placeholder={t`Enter value for ${keyLabel}`}
           isError={!!fieldState.error}
           message={fieldState.error?.message}
         />
@@ -186,9 +187,11 @@ function StringConfigurationInput({
   configKey,
   description,
 }: StringConfigurationInputProps) {
+  const { t } = useLingui();
   const { field, fieldState } = useController<MCPFormData>({
     name: `configuration.additionalConfiguration.${configKey}`,
   });
+  const keyLabel = formatKeyForDisplay(configKey);
 
   return (
     <div key={configKey} className="mb-2 flex items-center gap-4">
@@ -200,7 +203,7 @@ function StringConfigurationInput({
           <Tooltip
             trigger={
               <Icon
-                visual={InformationCircleIcon}
+                visual={InfoCircle}
                 size="xs"
                 className="cursor-help text-primary-400 hover:text-primary-600"
               />
@@ -214,9 +217,8 @@ function StringConfigurationInput({
           id={`string-${configKey}`}
           type="text"
           {...field}
-          // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
           value={field.value || null}
-          placeholder={`Enter value for ${formatKeyForDisplay(configKey)}`}
+          placeholder={t`Enter value for ${keyLabel}`}
           isError={!!fieldState.error}
           message={fieldState.error?.message}
         />
@@ -255,11 +257,13 @@ function EnumConfigurationInput({
   enumOptions,
   description,
 }: EnumConfigurationInputProps) {
+  const { t } = useLingui();
   const { field, fieldState } = useController<MCPFormData>({
     name: `configuration.additionalConfiguration.${configKey}`,
   });
 
-  const displayLabel = `Select ${formatKeyForDisplay(configKey)}`;
+  const keyLabel = formatKeyForDisplay(configKey);
+  const displayLabel = t`Select ${keyLabel}`;
   const currentValue = field.value?.toString();
   const currentOption = currentValue
     ? enumOptions.find((option) => option.value === currentValue)
@@ -278,7 +282,7 @@ function EnumConfigurationInput({
             <Tooltip
               trigger={
                 <Icon
-                  visual={InformationCircleIcon}
+                  visual={InfoCircle}
                   size="xs"
                   className="cursor-help text-primary-400 hover:text-primary-600"
                 />
@@ -357,6 +361,7 @@ function ListConfigurationInput({
   listOptions,
   description,
 }: ListConfigurationInputProps) {
+  const { t } = useLingui();
   const [searchQuery, setSearchQuery] = useState("");
   const { field, fieldState } = useController<MCPFormData>({
     name: `configuration.additionalConfiguration.${configKey}`,
@@ -365,6 +370,8 @@ function ListConfigurationInput({
   const currentValue: string[] = useMemo(() => {
     return Array.isArray(field.value) ? field.value : [];
   }, [field.value]);
+
+  const keyLabel = formatKeyForDisplay(configKey).toLowerCase();
 
   const filteredOptions = useMemo(() => {
     if (searchQuery.trim() === "") {
@@ -386,7 +393,7 @@ function ListConfigurationInput({
       <div className="space-y-2">
         <SearchInput
           name={`search-${configKey}`}
-          placeholder={`Search ${formatKeyForDisplay(configKey).toLowerCase()}...`}
+          placeholder={t`Search ${keyLabel}...`}
           value={searchQuery}
           onChange={setSearchQuery}
         />
@@ -394,8 +401,8 @@ function ListConfigurationInput({
           {filteredOptions.length === 0 ? (
             <div className="py-4 text-center text-sm text-muted-foreground">
               {searchQuery.trim() === ""
-                ? "No options available"
-                : `No options match "${searchQuery}"`}
+                ? t`No options available`
+                : t`No options match "${searchQuery}"`}
             </div>
           ) : (
             filteredOptions.map((option) => (
@@ -529,6 +536,7 @@ export function AdditionalConfigurationSection({
   requiredEnums,
   requiredLists,
 }: AdditionalConfigurationSectionProps) {
+  const { t } = useLingui();
   // Group configuration fields by prefix.
   const groupedStrings = useMemo(
     () => groupKeysByPrefix(requiredStrings),
@@ -602,8 +610,8 @@ export function AdditionalConfigurationSection({
 
   return (
     <ConfigurationSectionContainer
-      title="Additional configuration"
-      description="Configure additional parameters required by this action."
+      title={t`Additional configuration`}
+      description={t`Configure additional parameters required by this action.`}
     >
       {allPrefixes.map((prefix) => (
         <GroupedConfigurationSection

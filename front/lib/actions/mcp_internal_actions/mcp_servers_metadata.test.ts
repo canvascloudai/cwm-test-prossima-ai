@@ -18,18 +18,18 @@
  *   Example: `UPDATE_MCP_METADATA_SNAPSHOT=1 NODE_ENV=test npm test lib/actions/mcp_internal_actions/mcp_servers_metadata.test.ts`
  *
  * Note: This test uses a mock authenticator and does not require database access for the
- * metadata extraction itself. The auth is only used during server instantiation, not during
- * tool registration.
+ * metadata extraction itself. Some servers gate tool registration on auth methods, so the
+ * mock must include those (isAdmin, isManager, user, etc.).
  */
 
 import type { MCPToolStakeLevelType } from "@app/lib/actions/constants";
 import { internalMCPServerNameToSId } from "@app/lib/actions/mcp_helper";
+import type { InternalMCPServerNameType } from "@app/lib/actions/mcp_internal_actions/constants";
 import {
   AVAILABLE_INTERNAL_MCP_SERVER_NAMES,
   getInternalMCPServerMetadata,
   getInternalMCPServerToolArgumentsRequiringApproval,
   INTERNAL_MCP_SERVERS,
-  type InternalMCPServerNameType,
 } from "@app/lib/actions/mcp_internal_actions/constants";
 import { InMemoryWithAuthTransport } from "@app/lib/actions/mcp_internal_actions/in_memory_with_auth_transport";
 import { getInternalMCPServer } from "@app/lib/actions/mcp_internal_actions/servers";
@@ -39,7 +39,11 @@ import type { Authenticator } from "@app/lib/auth";
 import { getToolBillingInfo } from "@app/lib/metronome/events";
 import { LEGACY_REGION_BIT } from "@app/lib/resources/string_ids";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
+
+// Each internal MCP server is loaded through a dynamic import, so the first collection transforms
+// and imports every server module and its vendor SDKs, which exceeds the default test timeout.
+const COLLECT_METADATA_TIMEOUT_MS = 60_000;
 
 interface ServerMetadataSnapshot {
   name: string;
@@ -109,11 +113,10 @@ function sortToolsStakes(
 
 /**
  * Creates a minimal mock authenticator for testing.
- * This mock is only used to instantiate MCP servers - the auth is not
- * actually used during tool registration, only during tool execution.
- *
- * Note: We include a mock user because some servers (e.g., agent_memory)
- * have conditional tool registration based on user presence.
+ * Used to instantiate MCP servers so we can list registered tools. Some servers
+ * gate registration on auth (e.g. agent_memory on user presence,
+ * workspace_management's list_workspace_members on isManager), so the mock must include those
+ * methods.
  */
 function createMockAuthenticator(): Authenticator {
   const mockWorkspace = {
@@ -133,7 +136,7 @@ function createMockAuthenticator(): Authenticator {
     getNonNullableWorkspace: () => mockWorkspace,
     workspace: () => mockWorkspace,
     isAdmin: () => true,
-    isBuilder: () => true,
+    isManager: () => true,
     isUser: () => true,
     isUdaySuperUser: () => true,
     role: () => "admin",
@@ -146,7 +149,7 @@ function createMockAuthenticator(): Authenticator {
     _user: mockUser,
     _subscription: null,
     _role: "admin",
-    _groupModelIds: [],
+    _requestedGroupModelIds: null,
     _authMethod: "internal",
   } as unknown as Authenticator;
 }
@@ -235,9 +238,13 @@ async function collectAllServersMetadata(): Promise<ServerMetadataSnapshot[]> {
 }
 
 describe("MCP Servers Metadata Snapshot", () => {
-  it("should have all servers accounted for", async () => {
-    const currentMetadata = await collectAllServersMetadata();
+  let currentMetadata: ServerMetadataSnapshot[];
 
+  beforeAll(async () => {
+    currentMetadata = await collectAllServersMetadata();
+  }, COLLECT_METADATA_TIMEOUT_MS);
+
+  it("should have all servers accounted for", () => {
     // Check that we have entries for all known servers
     const serverNames = currentMetadata.map((s) => s.name);
     for (const expectedName of AVAILABLE_INTERNAL_MCP_SERVER_NAMES) {
@@ -245,9 +252,7 @@ describe("MCP Servers Metadata Snapshot", () => {
     }
   });
 
-  it("should not have any servers with extraction errors", async () => {
-    const currentMetadata = await collectAllServersMetadata();
-
+  it("should not have any servers with extraction errors", () => {
     const serversWithErrors = currentMetadata.filter((s) =>
       s.tools.some((t) => t.name === "__ERROR__")
     );

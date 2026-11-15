@@ -1,15 +1,23 @@
 /** @ignoreswagger */
 
 import { createConnectionAndGetSetupUrl } from "@app/lib/api/oauth";
+import {
+  OAUTH_FINALIZE_NONCE_MAX_AGE_SECONDS,
+  oauthFinalizeNonceCookieName,
+  oauthFinalizeNonceCookieOptions,
+} from "@app/lib/api/oauth/finalize_binding";
+import { isTrustedUdayOpenerOrigin } from "@app/lib/oauth/opener_origin";
 import type { GetOAuthSetupResponseBody } from "@app/types/api/oauth";
 import {
   ExtraConfigTypeSchema,
   OAUTH_PROVIDERS,
   OAUTH_USE_CASES,
 } from "@app/types/oauth/lib";
+import { assertNever } from "@app/types/shared/utils/assert_never";
 import { workspaceApp } from "@front-api/middlewares/ctx";
 import { apiError, type HandlerResult } from "@front-api/middlewares/utils";
 import { validate } from "@front-api/middlewares/validator";
+import { setCookie } from "hono/cookie";
 import { z } from "zod";
 
 const ProviderParamSchema = z.object({
@@ -19,7 +27,12 @@ const ProviderParamSchema = z.object({
 const SetupQuerySchema = z.object({
   useCase: z.enum(OAUTH_USE_CASES),
   extraConfig: z.string().optional(),
-  openerOrigin: z.string().optional(),
+  openerOrigin: z
+    .string()
+    .refine(isTrustedUdayOpenerOrigin, {
+      message: "must be an explicitly trusted Uday origin",
+    })
+    .optional(),
 });
 
 // Mounted at /api/w/:wId/oauth/:provider/setup.
@@ -70,16 +83,46 @@ app.get(
     );
 
     if (!urlRes.isOk()) {
-      return apiError(ctx, {
-        status_code: 500,
-        api_error: {
-          type: "internal_server_error",
-          message: urlRes.error.message,
-        },
-      });
+      switch (urlRes.error.code) {
+        case "mcp_server_connection_not_found":
+          // The message is user-facing, crafted in `verifyWorkspaceOAuthConnectionForMCPServer`.
+          return apiError(ctx, {
+            status_code: 404,
+            api_error: {
+              type: "mcp_server_connection_not_found",
+              message: urlRes.error.message,
+            },
+          });
+        case "connection_creation_failed":
+        case "connection_not_implemented":
+        case "connection_finalization_failed":
+        case "connection_ownership_mismatch":
+        case "credential_retrieval_failed":
+          return apiError(ctx, {
+            status_code: 500,
+            api_error: {
+              type: "internal_server_error",
+              message: urlRes.error.message,
+            },
+          });
+        default:
+          return assertNever(urlRes.error.code);
+      }
     }
 
-    return ctx.json({ redirectUrl: urlRes.value });
+    // Bind the OAuth state (connection id) to this browser via an HttpOnly
+    // nonce cookie. Finalize rejects when the cookie is missing or mismatched.
+    setCookie(
+      ctx,
+      oauthFinalizeNonceCookieName(urlRes.value.connectionId),
+      urlRes.value.finalizeNonce,
+      {
+        ...oauthFinalizeNonceCookieOptions(),
+        maxAge: OAUTH_FINALIZE_NONCE_MAX_AGE_SECONDS,
+      }
+    );
+
+    return ctx.json({ redirectUrl: urlRes.value.setupUrl });
   }
 );
 

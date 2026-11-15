@@ -1,5 +1,4 @@
 import type { Authenticator } from "@app/lib/auth";
-import { getBillingCycle } from "@app/lib/client/subscription";
 import {
   computeAwuInvoiceUnitPrice,
   resolveAwuPurchaseCurrency,
@@ -9,6 +8,7 @@ import {
   recordAwuPurchaseAttemptSyncFailure,
   setAwuPurchaseAttemptPending,
 } from "@app/lib/credits/awu_purchase_status";
+import { formatNumber } from "@app/lib/i18n/format";
 import {
   addPaymentGatedCommitToContract,
   floorToHourISO,
@@ -27,6 +27,7 @@ import {
   oneYearAfter,
 } from "@app/lib/metronome/constants";
 import { USAGE_TAG } from "@app/lib/metronome/setup_common";
+import { getBillingCycle } from "@app/lib/plans/billing_cycle";
 import { isEnterprisePlanPrefix } from "@app/lib/plans/plan_codes";
 import { getStripeClient } from "@app/lib/plans/stripe";
 import { CreditUsageConfigurationResource } from "@app/lib/resources/credit_usage_configuration_resource";
@@ -65,7 +66,7 @@ export type AwuPurchaseInfo =
         | null;
     };
 
-export type AwuPurchaseResult = {
+type AwuPurchaseResult = {
   amountCredits: number;
 };
 
@@ -75,7 +76,7 @@ export type PostAwuPurchaseResponseBody = {
   amountCredits: number;
 };
 
-export type AwuPurchaseError =
+type AwuPurchaseError =
   | { code: "not_metronome_billed" }
   | { code: "legacy_plan" }
   | { code: "enterprise_plan" }
@@ -271,7 +272,7 @@ export async function purchaseAwuCredits(
   if (amountCredits < MIN_AWU_PURCHASE_CREDITS) {
     return new Err({
       code: "invalid_amount",
-      message: `Minimum purchase is ${MIN_AWU_PURCHASE_CREDITS.toLocaleString()} credits.`,
+      message: `Minimum purchase is ${formatNumber(MIN_AWU_PURCHASE_CREDITS)} credits.`,
     });
   }
 
@@ -300,7 +301,7 @@ export async function purchaseAwuCredits(
   if (amountCredits > remaining) {
     return new Err({
       code: "invalid_amount",
-      message: `Purchase would exceed the cycle limit. You can purchase up to ${remaining.toLocaleString()} more credits this cycle.`,
+      message: `Purchase would exceed the cycle limit. You can purchase up to ${formatNumber(remaining)} more credits this cycle.`,
     });
   }
 
@@ -357,8 +358,8 @@ export async function purchaseAwuCredits(
     applicableProducTags: [USAGE_TAG],
     name:
       discountPercent > 0
-        ? `Credit top-up: ${amountCredits.toLocaleString()} credits (${discountPercent}% discount)`
-        : `Credit top-up: ${amountCredits.toLocaleString()} credits`,
+        ? `Credit top-up: ${formatNumber(amountCredits)} credits (${discountPercent}% discount)`
+        : `Credit top-up: ${formatNumber(amountCredits)} credits`,
     uniquenessKey,
     customFields: {
       [CARRY_ON_RENEWAL_CUSTOM_FIELD_KEY]: floorToHourISO(accessEndingBefore),

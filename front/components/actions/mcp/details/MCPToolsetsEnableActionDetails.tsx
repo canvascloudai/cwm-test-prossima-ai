@@ -5,6 +5,7 @@ import { getMcpServerViewDisplayName } from "@app/lib/actions/mcp_helper";
 import { useMCPServerViews } from "@app/lib/swr/mcp_servers";
 import { useSpaces } from "@app/lib/swr/spaces";
 import { isString } from "@app/types/shared/utils/general";
+import { useLingui } from "@lingui/react/macro";
 import { Zap } from "@uday-tt/sparkle";
 
 export function MCPToolsetsEnableActionDetails({
@@ -12,6 +13,7 @@ export function MCPToolsetsEnableActionDetails({
   toolParams,
   displayContext,
 }: ToolExecutionDetailsProps) {
+  const { t } = useLingui();
   const { toolsetId } = toolParams;
   const resolvedToolsetId = isString(toolsetId) ? toolsetId : null;
 
@@ -33,7 +35,7 @@ export function MCPToolsetsEnableActionDetails({
     ? getMcpServerViewDisplayName(mcpServerView)
     : null;
   const visual = mcpServerView ? getIcon(mcpServerView.server.icon) : Zap;
-  const actionName = toolName ? `Enable ${toolName} tool` : "Enable tool";
+  const actionName = toolName ? t`Enable ${toolName} tool` : t`Enable tool`;
 
   return (
     <ActionDetailsWrapper

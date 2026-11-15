@@ -1,6 +1,3 @@
-// Attributes are marked as read-only to reflect the stateless nature of our Resource.
-// This design will be moved up to BaseResource once we transition away from Sequelize.
-
 import type {
   AllPlugins,
   InferPluginArgsAtExecution,
@@ -25,8 +22,6 @@ import { normalizeError } from "@app/types/shared/utils/error_utils";
 import { safeParseJSON } from "@app/types/shared/utils/json_utils";
 import type { LightWorkspaceType } from "@app/types/user";
 import type { Attributes, ModelStatic, Transaction } from "sequelize";
-
-import type { UserResource } from "./user_resource";
 
 function redactPluginArgs(
   plugin: AllPlugins,
@@ -61,10 +56,10 @@ function trimPluginRunResultOrError(result: PluginResponse | string): string {
   return stringResult.slice(0, POKE_PLUGIN_RUN_MAX_RESULT_AND_ERROR_LENGTH);
 }
 
-// eslint-disable-next-line @typescript-eslint/no-unsafe-declaration-merging
+// Attributes are marked as read-only to reflect the stateless nature of our Resource.
+// This design will be moved up to BaseResource once we transition away from Sequelize.
 export interface PluginRunResource
   extends ReadonlyAttributesType<PluginRunModel> {}
-// eslint-disable-next-line @typescript-eslint/no-unsafe-declaration-merging
 export class PluginRunResource extends BaseResource<PluginRunModel> {
   static model: ModelStatic<PluginRunModel> = PluginRunModel;
 
@@ -78,7 +73,7 @@ export class PluginRunResource extends BaseResource<PluginRunModel> {
   static async makeNew(
     plugin: AllPlugins,
     args: InferPluginArgsAtExecution<PluginArgs>,
-    author: UserResource,
+    authorEmail: string,
     workspace: LightWorkspaceType | null,
     pluginResourceTarget: PluginResourceTarget
   ) {
@@ -89,7 +84,7 @@ export class PluginRunResource extends BaseResource<PluginRunModel> {
         0,
         POKE_PLUGIN_RUN_MAX_ARGS_LENGTH
       ),
-      author: author.email,
+      author: authorEmail,
       pluginId: plugin.manifest.id,
       status: "pending",
       workspaceId: workspace?.id,

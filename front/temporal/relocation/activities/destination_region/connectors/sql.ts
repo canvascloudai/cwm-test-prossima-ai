@@ -1,4 +1,4 @@
-// biome-ignore-all lint/plugin/noRawSql: relocation SQL file requires raw SQL
+/* oxlint-disable uday/noRawSql -- relocation SQL file requires raw SQL */
 import { getConnectorsPrimaryDbConnection } from "@app/lib/production_checks/utils";
 import logger from "@app/logger/logger";
 import type { RelocationBlob } from "@app/temporal/relocation/activities/types";
@@ -12,22 +12,22 @@ import { QueryTypes } from "sequelize";
 export async function processConnectorsTableChunk({
   connectorId,
   dataPath,
-  destRegion,
-  sourceRegion,
+  destCell,
+  sourceCell,
   tableName,
   workspaceId,
 }: {
   connectorId?: ModelId;
   dataPath: string;
-  destRegion: string;
-  sourceRegion: string;
+  destCell: string;
+  sourceCell: string;
   tableName: string;
   workspaceId: string;
 }) {
   const localLogger = logger.child({
     connectorId,
-    destRegion,
-    sourceRegion,
+    destCell,
+    sourceCell,
     tableName,
     workspaceId,
   });

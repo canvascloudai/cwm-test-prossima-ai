@@ -83,9 +83,7 @@ export function NotionRequestsPage() {
     if (method === "POST" && body.trim()) {
       try {
         JSON.parse(body);
-        // eslint-disable-next-line @typescript-eslint/no-unused-vars
-        // biome-ignore lint/correctness/noUnusedVariables: ignored using `--suppress`
-      } catch (e) {
+      } catch {
         setError("Invalid JSON in request body");
         return;
       }
@@ -117,9 +115,7 @@ export function NotionRequestsPage() {
       if (!res.ok) {
         const errorData = await res.json();
         throw new Error(
-          // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
           errorData.error?.connectors_error?.message ||
-            // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
             errorData.error?.message ||
             "Failed to execute request"
         );
@@ -151,7 +147,7 @@ export function NotionRequestsPage() {
 
       <div className="mt-6 flex flex-col gap-6">
         {/* Request Configuration */}
-        <div className="border-material-200 rounded-lg border p-4">
+        <div className="rounded-lg border p-4">
           <h4 className="mb-3 text-lg font-semibold">Request</h4>
 
           {/* Method Selector */}
@@ -231,7 +227,7 @@ export function NotionRequestsPage() {
 
         {/* Response Display */}
         {response && (
-          <div className="border-material-200 rounded-lg border p-4">
+          <div className="rounded-lg border p-4">
             <h4 className="mb-3 text-lg font-semibold">Response</h4>
             <div className="mb-3 flex items-center gap-2">
               <span className="text-sm font-medium">Status:</span>

@@ -1,28 +1,39 @@
 import { DisableProviderDialog } from "@app/components/pages/workspace/model_providers/DisableProviderDialog";
 import { ProviderToggleContextItem } from "@app/components/pages/workspace/model_providers/ProviderToggleContextItem";
-import type { ModelProviderIdType } from "@app/types/assistant/models/types";
+import { RegionalModelsOnlyToggle } from "@app/components/pages/workspace/model_providers/RegionalModelsOnlyToggle";
+import type { WhitelistableModelMakerIdType } from "@app/types/assistant/models/types";
 import type { ProvidersSelection } from "@app/types/provider_selection";
-import { ContextItem } from "@uday-tt/sparkle";
+import type { LightWorkspaceType } from "@app/types/user";
+import { Trans } from "@lingui/react/macro";
+import { SettingsList, SliderToggle } from "@uday-tt/sparkle";
 import { useCallback, useState } from "react";
 
 interface ProvidersToggleListProps {
+  workspace: LightWorkspaceType;
   providersSelection: ProvidersSelection;
-  onToggleProvider: (provider: ModelProviderIdType) => void;
+  onToggleProvider: (provider: WhitelistableModelMakerIdType) => void;
+  onSelectAll: () => void;
   isWorkspaceValidating: boolean;
-  modelsDescriptionByProvider: Partial<Record<ModelProviderIdType, string>>;
+  modelsDescriptionByMaker: Partial<
+    Record<WhitelistableModelMakerIdType, string>
+  >;
 }
 
 export function ProvidersToggleList({
+  workspace,
   providersSelection,
   onToggleProvider,
+  onSelectAll,
   isWorkspaceValidating,
-  modelsDescriptionByProvider,
+  modelsDescriptionByMaker,
 }: ProvidersToggleListProps) {
   const [pendingDisableProvider, setPendingDisableProvider] =
-    useState<ModelProviderIdType | null>(null);
+    useState<WhitelistableModelMakerIdType | null>(null);
+
+  const allSelected = Object.values(providersSelection).every(Boolean);
 
   const handleToggle = useCallback(
-    (providerId: ModelProviderIdType) => {
+    (providerId: WhitelistableModelMakerIdType) => {
       if (providersSelection[providerId]) {
         setPendingDisableProvider(providerId);
       } else {
@@ -41,10 +52,22 @@ export function ProvidersToggleList({
 
   return (
     <>
-      <ContextItem.List>
+      <SettingsList>
+        <RegionalModelsOnlyToggle workspace={workspace} />
+        <SettingsList.Row
+          title={<Trans>Make all providers available</Trans>}
+          action={
+            <SliderToggle
+              selected={allSelected}
+              disabled={allSelected}
+              onClick={onSelectAll}
+            />
+          }
+        />
+
         {(
-          Object.entries(modelsDescriptionByProvider) as [
-            ModelProviderIdType,
+          Object.entries(modelsDescriptionByMaker) as [
+            WhitelistableModelMakerIdType,
             string,
           ][]
         ).map(([providerId, description]) => (
@@ -57,7 +80,7 @@ export function ProvidersToggleList({
             disabled={isWorkspaceValidating}
           />
         ))}
-      </ContextItem.List>
+      </SettingsList>
       <DisableProviderDialog
         providerId={pendingDisableProvider}
         onConfirm={handleConfirmDisable}

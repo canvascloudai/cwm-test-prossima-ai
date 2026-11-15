@@ -1,7 +1,3 @@
-import {
-  CUSTOM_RESOURCE_ALLOWED,
-  INTERNAL_ALLOWED_ICONS,
-} from "@app/components/resources/resources_icon_names";
 import { MCP_TOOL_STAKE_LEVELS } from "@app/lib/actions/constants";
 import { UserQuestionSchema } from "@app/lib/actions/types";
 import type {
@@ -15,6 +11,10 @@ import {
 import { CONNECTOR_PROVIDERS } from "@app/types/data_source";
 import type { AllSupportedFileContentType } from "@app/types/files";
 import { ALL_FILE_FORMATS } from "@app/types/files";
+import {
+  CUSTOM_RESOURCE_ALLOWED,
+  INTERNAL_ALLOWED_ICONS,
+} from "@app/types/resources_icon_names";
 import type {
   CallToolResult,
   Notification,
@@ -140,7 +140,7 @@ const ModelVisionImageSchema = z
       .transform((v) => v)
   );
 
-export type ModelVisionImageType = z.infer<typeof ModelVisionImageSchema>;
+type ModelVisionImageType = z.infer<typeof ModelVisionImageSchema>;
 
 export function isModelVisionImage(
   outputBlock: CallToolResult["content"][number] | null
@@ -172,25 +172,6 @@ export function isThinkingOutput(
 }
 
 // Final output of the reasoning when successful with the non-CoT tokens.
-
-export const ReasoningSuccessOutputSchema = z.object({
-  mimeType: z.literal(INTERNAL_MIME_TYPES.TOOL_OUTPUT.REASONING_SUCCESS),
-  text: z.string(),
-  uri: z.literal(""),
-});
-
-export type ReasoningSuccessOutputType = z.infer<
-  typeof ReasoningSuccessOutputSchema
->;
-
-export function isReasoningSuccessOutput(
-  outputBlock: CallToolResult["content"][number]
-): outputBlock is { type: "resource"; resource: ReasoningSuccessOutputType } {
-  return (
-    outputBlock.type === "resource" &&
-    ReasoningSuccessOutputSchema.safeParse(outputBlock.resource).success
-  );
-}
 
 // SQL query generated during the tool execution.
 
@@ -257,19 +238,6 @@ export type QueryWritingInstructionsResourceType = z.infer<
   typeof QueryWritingInstructionsResourceSchema
 >;
 
-export const isQueryWritingInstructionsResourceType = (
-  outputBlock: CallToolResult["content"][number]
-): outputBlock is {
-  type: "resource";
-  resource: QueryWritingInstructionsResourceType;
-} => {
-  return (
-    outputBlock.type === "resource" &&
-    QueryWritingInstructionsResourceSchema.safeParse(outputBlock.resource)
-      .success
-  );
-};
-
 export const ExampleRowsResourceSchema = z.object({
   mimeType: z.literal(INTERNAL_MIME_TYPES.TOOL_OUTPUT.EXAMPLE_ROWS),
   text: z.string(),
@@ -309,38 +277,10 @@ export function isToolMarkerResourceType(
 
 export const GET_DATABASE_SCHEMA_MARKER = "get_database_schema_marker" as const;
 
-export function isGetDatabaseSchemaMarkerResourceType(
-  outputBlock: CallToolResult["content"][number]
-): outputBlock is {
-  type: "resource";
-  resource: ToolMarkerResourceType & {
-    text: typeof GET_DATABASE_SCHEMA_MARKER;
-  };
-} {
-  return (
-    isToolMarkerResourceType(outputBlock) &&
-    outputBlock.resource.text === GET_DATABASE_SCHEMA_MARKER
-  );
-}
-
 export const EXECUTE_TABLES_QUERY_MARKER =
   "execute_tables_query_marker" as const;
 
-export function isExecuteTablesQueryMarkerResourceType(
-  outputBlock: CallToolResult["content"][number]
-): outputBlock is {
-  type: "resource";
-  resource: ToolMarkerResourceType & {
-    text: typeof EXECUTE_TABLES_QUERY_MARKER;
-  };
-} {
-  return (
-    isToolMarkerResourceType(outputBlock) &&
-    outputBlock.resource.text === EXECUTE_TABLES_QUERY_MARKER
-  );
-}
-
-export const ExecuteTablesQueryErrorResourceSchema = z.object({
+const ExecuteTablesQueryErrorResourceSchema = z.object({
   mimeType: z.literal(
     INTERNAL_MIME_TYPES.TOOL_OUTPUT.EXECUTE_TABLES_QUERY_ERROR
   ),
@@ -596,28 +536,6 @@ export const isRunAgentResultResourceType = (
   );
 };
 
-export const RunAgentHandoverResourceSchema = z.object({
-  mimeType: z.literal(INTERNAL_MIME_TYPES.TOOL_OUTPUT.RUN_AGENT_HANDOVER),
-  text: z.string(),
-  uri: z.string(),
-});
-
-export type RunAgentHandoverResourceType = z.infer<
-  typeof RunAgentHandoverResourceSchema
->;
-
-export const isRunAgentHandoverResourceType = (
-  outputBlock: CallToolResult["content"][number]
-): outputBlock is {
-  type: "resource";
-  resource: RunAgentHandoverResourceType;
-} => {
-  return (
-    outputBlock.type === "resource" &&
-    RunAgentHandoverResourceSchema.safeParse(outputBlock.resource).success
-  );
-};
-
 // Extract data outputs: query and results.
 
 export const ExtractQueryResourceSchema = z.object({
@@ -823,6 +741,9 @@ const NotificationInteractiveContentFileContentSchema = z.object({
   mimeType: z.string(),
   title: z.string(),
   updatedAt: z.string(),
+  // When false, refresh an already-open Frame panel but do not steal focus from
+  // another panel (e.g. file explorer). Omitted / true = open as today.
+  autoOpen: z.boolean().optional(),
 });
 
 type InteractiveContentFileContentProgressOutput = z.infer<
@@ -833,6 +754,22 @@ export function isInteractiveContentFileContentOutput(
   output: ProgressNotificationOutput
 ): output is InteractiveContentFileContentProgressOutput {
   return output !== undefined && output.type === "interactive_content_file";
+}
+
+const NotificationSidePanelControlSchema = z.object({
+  type: z.literal("side_panel_control"),
+  panel: z.enum(["files"]),
+  action: z.enum(["open", "close"]),
+});
+
+type SidePanelControlProgressOutput = z.infer<
+  typeof NotificationSidePanelControlSchema
+>;
+
+export function isSidePanelControlOutput(
+  output: ProgressNotificationOutput
+): output is SidePanelControlProgressOutput {
+  return output !== undefined && output.type === "side_panel_control";
 }
 
 const InternalAllowedIconSchema = z.enum([...INTERNAL_ALLOWED_ICONS]);
@@ -918,6 +855,7 @@ export const ProgressNotificationOutputSchema = z
   .union([
     NotificationImageContentSchema,
     NotificationInteractiveContentFileContentSchema,
+    NotificationSidePanelControlSchema,
     NotificationRunAgentContentSchema,
     NotificationStoreResourceContentSchema,
     NotificationTextContentSchema,
@@ -1067,10 +1005,6 @@ export const UserAnswerRequiredOutputResourceSchema = z.object({
   uri: z.string(),
 });
 
-export type UserAnswerRequiredOutputResourceType = z.infer<
-  typeof UserAnswerRequiredOutputResourceSchema
->;
-
 export const AgentPauseOutputResourceSchema = z.union([
   AuthRequiredOutputResourceSchema,
   BlockedAwaitingInputOutputResourceSchema,
@@ -1107,7 +1041,7 @@ const OutlookFolderItemSchema = z.object({
   totalItemCount: z.number().optional(),
 });
 
-export const OutlookMailFolderListResourceSchema = z.object({
+const OutlookMailFolderListResourceSchema = z.object({
   mimeType: z.literal(OUTLOOK_MAIL_FOLDER_LIST_MIME_TYPE),
   uri: z.literal(""),
   text: z.string(),
@@ -1119,24 +1053,12 @@ export type OutlookMailFolderListResourceType = z.infer<
   typeof OutlookMailFolderListResourceSchema
 >;
 
-export const isOutlookMailFolderListResource = (
-  outputBlock: CallToolResult["content"][number]
-): outputBlock is {
-  type: "resource";
-  resource: OutlookMailFolderListResourceType;
-} => {
-  return (
-    outputBlock.type === "resource" &&
-    OutlookMailFolderListResourceSchema.safeParse(outputBlock.resource).success
-  );
-};
-
 // Clari Copilot tool outputs.
 
 export const CLARI_CALL_LIST_MIME_TYPE =
   "application/vnd.uday.tool-output.clari-call-list" as const;
 
-export const ClariCallListResourceSchema = z.object({
+const ClariCallListResourceSchema = z.object({
   mimeType: z.literal(CLARI_CALL_LIST_MIME_TYPE),
   uri: z.literal(""),
   text: z.string(),
@@ -1152,21 +1074,14 @@ export const ClariCallListResourceSchema = z.object({
 
 export type ClariCallListResourceType = z.infer<
   typeof ClariCallListResourceSchema
-> & { calls: ClariCall[] };
-
-export const isClariCallListResource = (
-  outputBlock: CallToolResult["content"][number]
-): outputBlock is { type: "resource"; resource: ClariCallListResourceType } => {
-  return (
-    outputBlock.type === "resource" &&
-    ClariCallListResourceSchema.safeParse(outputBlock.resource).success
-  );
+> & {
+  calls: ClariCall[];
 };
 
 export const CLARI_CALL_DETAILS_MIME_TYPE =
   "application/vnd.uday.tool-output.clari-call-details" as const;
 
-export const ClariCallDetailsResourceSchema = z.object({
+const ClariCallDetailsResourceSchema = z.object({
   mimeType: z.literal(CLARI_CALL_DETAILS_MIME_TYPE),
   uri: z.string(),
   text: z.string(),
@@ -1176,15 +1091,3 @@ export const ClariCallDetailsResourceSchema = z.object({
 export type ClariCallDetailsResourceType = z.infer<
   typeof ClariCallDetailsResourceSchema
 > & { call: ClariCallDetails };
-
-export const isClariCallDetailsResource = (
-  outputBlock: CallToolResult["content"][number]
-): outputBlock is {
-  type: "resource";
-  resource: ClariCallDetailsResourceType;
-} => {
-  return (
-    outputBlock.type === "resource" &&
-    ClariCallDetailsResourceSchema.safeParse(outputBlock.resource).success
-  );
-};

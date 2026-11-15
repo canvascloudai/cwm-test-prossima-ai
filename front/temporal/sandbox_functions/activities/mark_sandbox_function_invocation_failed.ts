@@ -1,0 +1,46 @@
+import type { AuthenticatorType } from "@app/lib/auth";
+import { Authenticator } from "@app/lib/auth";
+import { SandboxFunctionInvocationResource } from "@app/lib/resources/sandbox_function_invocation_resource";
+import { SandboxFunctionResource } from "@app/lib/resources/sandbox_function_resource";
+
+export async function markSandboxFunctionInvocationFailedActivity(
+  authType: AuthenticatorType,
+  {
+    errorMessage,
+    sandboxFunctionId,
+    invocationId,
+  }: {
+    errorMessage: string;
+    sandboxFunctionId: string;
+    invocationId: string;
+  }
+): Promise<void> {
+  const auth = await Authenticator.fromJsonWithRefrehedGroups(authType);
+  // Execution-side resolution: the serialized auth cannot carry the invoker's original grant
+  // (e.g. a frame share token). The ids come from workflow args our own launch code minted after
+  // the caller-facing gates passed, so the space filter is deliberately skipped.
+  const sandboxFunction = await SandboxFunctionResource.fetchByIdForExecution(
+    auth,
+    {
+      sandboxFunctionId,
+      invocationId,
+    }
+  );
+  if (!sandboxFunction) {
+    throw new Error(`Frame function not found: ${sandboxFunctionId}`);
+  }
+
+  const invocation = await SandboxFunctionInvocationResource.fetchById(auth, {
+    sandboxFunction,
+    invocationId,
+    access: "system",
+  });
+  if (!invocation) {
+    throw new Error(`Frame function invocation not found: ${invocationId}`);
+  }
+
+  await invocation.markCreatedAsErrored({
+    code: "invocation_failed",
+    message: errorMessage,
+  });
+}

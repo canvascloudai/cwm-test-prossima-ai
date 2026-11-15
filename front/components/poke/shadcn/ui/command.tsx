@@ -105,7 +105,6 @@ const CommandDialog = ({
   }, [open, onOpenChange, selectedIndex]);
 
   // Reset selection when dialog opens/closes.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: ignored using `--suppress`
   React.useEffect(() => {
     setSelectedIndex(0);
   }, [open]);
@@ -259,23 +258,6 @@ const CommandItem = React.forwardRef<
 
 CommandItem.displayName = CommandPrimitive.Item.displayName;
 
-const CommandShortcut = ({
-  className,
-  ...props
-}: React.HTMLAttributes<HTMLSpanElement>) => {
-  return (
-    <span
-      className={cn(
-        "ml-auto text-xs tracking-widest text-muted-foreground",
-        "",
-        className
-      )}
-      {...props}
-    />
-  );
-};
-CommandShortcut.displayName = "CommandShortcut";
-
 export {
   Command as PokeCommand,
   CommandDialog as PokeCommandDialog,
@@ -285,5 +267,4 @@ export {
   CommandItem as PokeCommandItem,
   CommandList as PokeCommandList,
   CommandSeparator as PokeCommandSeparator,
-  CommandShortcut as PokeCommandShortcut,
 };

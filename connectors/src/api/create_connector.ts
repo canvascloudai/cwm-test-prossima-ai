@@ -3,7 +3,6 @@ import type {
   ConnectorManagerError,
   CreateConnectorErrorCode,
 } from "@connectors/connectors/interface";
-import { errorFromAny } from "@connectors/lib/error";
 import logger from "@connectors/logger/logger";
 import { apiError, withLogging } from "@connectors/logger/withlogging";
 import { ConnectorResource } from "@connectors/resources/connector_resource";
@@ -13,7 +12,6 @@ import type {
 } from "@connectors/types";
 import {
   ConnectorConfigurationTypeSchema,
-  DiscordBotConfigurationTypeSchema,
   normalizeError,
   SlackConfigurationTypeSchema,
   WebCrawlerConfigurationTypeSchema,
@@ -136,35 +134,6 @@ const _createConnectorAPIHandler = async (
         break;
       }
 
-      case "discord_bot": {
-        const configurationRes = zodParsePayload(
-          configuration,
-          DiscordBotConfigurationTypeSchema
-        );
-        if (configurationRes.isErr()) {
-          return apiError(req, res, {
-            status_code: 400,
-            api_error: {
-              type: "invalid_request_error",
-              message: `Invalid request body: ${configurationRes.error}`,
-            },
-          });
-        }
-        connectorRes = await createConnector({
-          connectorProvider: req.params.connector_provider,
-          params: {
-            dataSourceConfig: {
-              workspaceId,
-              workspaceAPIKey,
-              dataSourceId,
-            },
-            connectionId,
-            configuration: configurationRes.value,
-          },
-        });
-        break;
-      }
-
       case "github":
       case "notion":
       case "confluence":
@@ -228,7 +197,8 @@ const _createConnectorAPIHandler = async (
 
     return res.status(200).json(connector.toJSON());
   } catch (e) {
-    logger.error(errorFromAny(e), "Error in createConnectorAPIHandler");
+    const error = normalizeError(e);
+    logger.error(error, "Error in createConnectorAPIHandler");
 
     const errorMessage = `An unexpected error occured while creating the ${req.params.connector_provider} connector`;
 
@@ -242,7 +212,7 @@ const _createConnectorAPIHandler = async (
           message: errorMessage,
         },
       },
-      normalizeError(e)
+      error
     );
   }
 };

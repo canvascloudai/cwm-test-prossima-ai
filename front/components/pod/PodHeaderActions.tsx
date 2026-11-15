@@ -7,6 +7,7 @@ import type {
   SpaceUserType,
   UserType,
 } from "@app/types/user";
+import { useLingui } from "@lingui/react/macro";
 import {
   Avatar,
   Button,
@@ -40,6 +41,7 @@ export function PodHeaderActions({
   podName,
   user,
 }: PodHeaderActionsProps) {
+  const { t } = useLingui();
   const router = useAppRouter();
 
   const handleLeaveSuccess = useCallback(() => {
@@ -62,13 +64,13 @@ export function PodHeaderActions({
   const podEditors = members.filter((member) => member.isEditor);
   const isPodEditor = podEditors.some((member) => member.sId === user.sId);
   const canLeavePod =
-    (isMember && !isPodEditor) || // regular members can leave the pod
+    (isMember && !isPodEditor) || // regular members can leave
     (isPodEditor && podEditors.length > 1); // editors can leave if there's at least another editor
   return (
     <>
       <div className="flex items-center gap-2">
         {members.length > 0 && (
-          <div className="hidden sm:flex sm:h-9 sm:items-center">
+          <div className="hidden md:flex md:h-9 md:items-center">
             <Avatar.Stack
               avatars={members.map((member) => ({
                 name: member.fullName ?? member.username,
@@ -87,24 +89,24 @@ export function PodHeaderActions({
                 icon={DotsHorizontal}
                 variant="ghost"
                 size="sm"
-                tooltip="Pod options"
+                tooltip={t`Pod options`}
               />
             </DropdownMenuTrigger>
             <DropdownMenuContent collisionPadding={8}>
               {!canLeavePod ? (
                 <DropdownTooltipTrigger
-                  description="You are the last editor of this Pod and cannot leave it."
+                  description={t`You are the last editor of this Pod and cannot leave it.`}
                   side="left"
                 >
                   <DropdownMenuItem
-                    label="Leave the Pod"
+                    label={t`Leave the Pod`}
                     icon={XClose}
                     disabled={true}
                   />
                 </DropdownTooltipTrigger>
               ) : (
                 <DropdownMenuItem
-                  label="Leave the Pod"
+                  label={t`Leave the Pod`}
                   icon={XClose}
                   onClick={openLeaveDialog}
                 />

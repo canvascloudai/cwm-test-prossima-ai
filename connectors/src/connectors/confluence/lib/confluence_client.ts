@@ -1,12 +1,13 @@
 import { setTimeoutAsync } from "@connectors/lib/async_utils";
 import { ExternalOAuthTokenError } from "@connectors/lib/error";
+import { createProxyAgent, http1Agent } from "@connectors/lib/proxy";
 import logger from "@connectors/logger/logger";
 import { ConfluenceClientError, EnvironmentConfig } from "@connectors/types";
 import { isLeft } from "fp-ts/Either";
 import * as t from "io-ts";
 import * as reporter from "io-ts-reporters";
-import type { Headers } from "undici";
-import { ProxyAgent, fetch as undiciFetch } from "undici";
+import type { Headers, ProxyAgent } from "undici";
+import { fetch as undiciFetch } from "undici";
 
 const CatchAllCodec = t.record(t.string, t.unknown); // Catch-all for unknown properties.
 
@@ -273,6 +274,10 @@ const MAX_RATE_LIMIT_RETRY_COUNT = 5;
 const MAX_RETRY_AFTER_DELAY = 300_000; // 5 minutes
 // If Confluence indicates that we are approaching the rate limit, we delay by this value.
 const NEAR_RATE_LIMIT_DELAY = 60_000; // 1 minute
+const DEFAULT_REQUEST_TIMEOUT_MS = 30_000;
+// Confluence renders the page body before answering, which can take more than 30 seconds for
+// large pages.
+const PAGE_WITH_BODY_REQUEST_TIMEOUT_MS = 90_000;
 
 // Space types that we support indexing in Uday.
 export const CONFLUENCE_SUPPORTED_SPACE_TYPES = [
@@ -339,6 +344,10 @@ function getRateLimitHeaders(headers: Headers) {
   return rateLimitHeaders;
 }
 
+function escapeCqlString(value: string): string {
+  return value.replace(/["\\]/g, "\\$&");
+}
+
 export class ConfluenceClient {
   private readonly apiUrl = "https://api.atlassian.com";
   private readonly restApiBaseUrl: string;
@@ -358,7 +367,7 @@ export class ConfluenceClient {
     this.restApiBaseUrl = `/ex/confluence/${cloudId}/wiki/api/v2`;
     this.legacyRestApiBaseUrl = `/ex/confluence/${cloudId}/wiki/rest/api`;
     if (useProxy) {
-      this.proxyAgent = new ProxyAgent(
+      this.proxyAgent = createProxyAgent(
         `http://${EnvironmentConfig.getEnvVariable(
           "PROXY_USER_NAME"
         )}:${EnvironmentConfig.getEnvVariable(
@@ -376,7 +385,12 @@ export class ConfluenceClient {
     {
       retryCount = 0,
       bypassThrottle = false,
-    }: { retryCount?: number; bypassThrottle?: boolean } = {}
+      timeoutMs = DEFAULT_REQUEST_TIMEOUT_MS,
+    }: {
+      retryCount?: number;
+      bypassThrottle?: boolean;
+      timeoutMs?: number;
+    } = {}
   ): Promise<T> {
     const response = await (async () => {
       try {
@@ -385,9 +399,8 @@ export class ConfluenceClient {
             Authorization: `Bearer ${this.authToken}`,
             "Content-Type": "application/json",
           },
-          // Timeout after 30 seconds.
-          signal: AbortSignal.timeout(30000),
-          dispatcher: this.proxyAgent,
+          signal: AbortSignal.timeout(timeoutMs),
+          dispatcher: this.proxyAgent ?? http1Agent,
         });
       } catch (e) {
         if (
@@ -401,6 +414,7 @@ export class ConfluenceClient {
               url: `${this.apiUrl}${endpoint}`,
               message: e.message,
               error: e,
+              timeoutMs,
             },
           });
         }
@@ -468,6 +482,7 @@ export class ConfluenceClient {
             return this.request(endpoint, codec, {
               retryCount: retryCount + 1,
               bypassThrottle,
+              timeoutMs,
             });
           }
         }
@@ -573,7 +588,7 @@ export class ConfluenceClient {
           body: JSON.stringify(data),
           // Timeout after 30 seconds.
           signal: AbortSignal.timeout(30000),
-          dispatcher: this.proxyAgent,
+          dispatcher: this.proxyAgent ?? http1Agent,
         });
       } catch (e) {
         if (
@@ -651,6 +666,12 @@ export class ConfluenceClient {
     };
   }
 
+  /**
+   * @cc [owner:tdraier,label:security] cql-values-are-data
+   * `spaceKey` MUST be escaped as a CQL string literal so no value can alter the query grammar.
+   * Callers MUST only pass a numeric Confluence id in `parentContentId`, which is interpolated
+   * unquoted.
+   */
   async getChildContent({
     limit,
     pageCursor,
@@ -663,7 +684,7 @@ export class ConfluenceClient {
     spaceKey: string;
   }) {
     // Build CQL query to get pages with specific IDs.
-    const cqlQuery = `type IN (page, folder) AND space="${spaceKey}" AND parent=${parentContentId}`;
+    const cqlQuery = `type IN (page, folder) AND space="${escapeCqlString(spaceKey)}" AND parent=${parentContentId}`;
 
     const params = new URLSearchParams({
       cql: cqlQuery,
@@ -769,6 +790,11 @@ export class ConfluenceClient {
     };
   }
 
+  /**
+   * @cc [owner:tdraier,label:security] cql-values-are-data
+   * `spaceKey` MUST be escaped as a CQL string literal so no value can alter the query grammar.
+   * Callers MUST only pass numeric Confluence ids in `pageIds`, which are interpolated unquoted.
+   */
   async getPagesByIdsInSpace({
     spaceKey,
     pageIds,
@@ -780,7 +806,7 @@ export class ConfluenceClient {
   }) {
     // Build CQL query to get pages with specific IDs.
     const idClause = pageIds?.length ? ` AND id in (${pageIds.join(",")})` : "";
-    const cqlQuery = `type=page AND space="${spaceKey}"${idClause}`;
+    const cqlQuery = `type=page AND space="${escapeCqlString(spaceKey)}"${idClause}`;
 
     const params = new URLSearchParams({
       cql: cqlQuery,
@@ -801,6 +827,12 @@ export class ConfluenceClient {
     );
   }
 
+  /**
+   * @cc [owner:philipperolet,label:error-handling] throws-504-when-unavailable
+   * When Confluence does not answer in time, is unreachable, or answers with a 504, `getPageById`
+   * MUST throw a `ConfluenceClientError` with `status` 504. Callers MAY catch it, as an exception
+   * to `no-catching-own-errors`.
+   */
   async getPageById(pageId: string) {
     const params = new URLSearchParams({
       "body-format": "view", // Returns HTML.
@@ -810,7 +842,8 @@ export class ConfluenceClient {
     try {
       return await this.request(
         `${this.restApiBaseUrl}/pages/${pageId}?${params.toString()}`,
-        ConfluencePageWithBodyCodec
+        ConfluencePageWithBodyCodec,
+        { timeoutMs: PAGE_WITH_BODY_REQUEST_TIMEOUT_MS }
       );
     } catch (err) {
       if (err instanceof ConfluenceClientError && err.status === 404) {

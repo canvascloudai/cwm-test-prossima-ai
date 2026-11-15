@@ -1,21 +1,21 @@
 import type {
   AgentBuilderFormData,
   AgentBuilderTriggerType,
-} from "@app/components/agent_builder/AgentBuilderFormContext";
-import { DROID_AVATAR_URLS } from "@app/components/agent_builder/settings/avatar_picker/types";
+} from "@app/components/agent_builder/agentBuilderFormSchema";
 import {
   expandFoldersToTables,
   getTableIdForContentNode,
 } from "@app/components/agent_builder/shared/tables";
-import type { AdditionalConfigurationInBuilderType } from "@app/components/shared/tools_picker/types";
+import { processAdditionalConfiguration } from "@app/lib/actions/additional_configuration";
+import { pickRandomDroidAvatarUrl } from "@app/lib/agent_builder/avatars";
 import type { TableDataSourceConfiguration } from "@app/lib/api/assistant/configuration/types";
 import type {
   GetContentNodesOrChildrenRequestBodyType,
   GetDataSourceViewContentNodes,
 } from "@app/lib/api/data_source_view";
 import { clientFetch } from "@app/lib/egress/client";
-import type { AdditionalConfigurationType } from "@app/lib/models/agent/actions/mcp";
 import type { FetcherWithBodyFn } from "@app/lib/swr/fetcher";
+import { getErrorFromResponse } from "@app/lib/swr/swr";
 import {
   TRACKING_ACTIONS,
   TRACKING_AREAS,
@@ -36,6 +36,8 @@ import type {
   LightAgentConfigurationType,
 } from "@app/types/assistant/agent";
 import type { DataSourceViewSelectionConfigurations } from "@app/types/data_source_view";
+import type { APIError } from "@app/types/error";
+import { isAPIErrorResponse } from "@app/types/error";
 import type { Result } from "@app/types/shared/result";
 import { Err, Ok } from "@app/types/shared/result";
 import { assertNever } from "@app/types/shared/utils/assert_never";
@@ -177,33 +179,6 @@ async function processTableSelection(
   return allTables.length > 0 ? allTables : null;
 }
 
-export function processAdditionalConfiguration(
-  additionalConfiguration: AdditionalConfigurationInBuilderType
-): AdditionalConfigurationType {
-  // In agent builder v2, the additional configuration can be nested.
-  // However, in the database, we store the additional configuration as a flat object with the nested objects flattened using the dot notation.
-  // We need to flatten the additional configuration back into a nested object.
-
-  const flattenConfig = (
-    config: AdditionalConfigurationInBuilderType,
-    output: AdditionalConfigurationType,
-    prefix?: string
-  ): AdditionalConfigurationType => {
-    for (const [key, value] of Object.entries(config)) {
-      const path = prefix ? `${prefix}.${key}` : key;
-      if (typeof value === "object" && !Array.isArray(value)) {
-        output = flattenConfig(value, output, path);
-      } else {
-        output[path] = value;
-      }
-    }
-
-    return output;
-  };
-
-  return flattenConfig(additionalConfiguration, {});
-}
-
 function serializeTrigger(
   trigger: AgentBuilderTriggerType
 ): PostTriggersRequestBody["triggers"][number] {
@@ -223,6 +198,7 @@ function serializeTrigger(
         configuration: trigger.configuration,
         kind: trigger.kind,
         executionPerDayLimitOverride: trigger.executionPerDayLimitOverride,
+        executionMode: trigger.executionMode,
         webhookSourceViewId: trigger.webhookSourceViewId,
         spaceId: trigger.spaceId ?? null,
       };
@@ -235,6 +211,7 @@ function serializeTrigger(
         naturalLanguageDescription: trigger.naturalLanguageDescription,
         configuration: trigger.configuration,
         kind: trigger.kind,
+        executionMode: trigger.executionMode,
         spaceId: trigger.spaceId ?? null,
       };
     default:
@@ -266,7 +243,7 @@ async function processTriggers({
   // 1. Batch delete triggers
   if (formData.triggersToDelete.length > 0) {
     const deleteRes = await clientFetch(
-      `/api/w/${owner.sId}/assistant/agent_configurations/${agentConfigurationId}/triggers`,
+      `/api/w/${owner.sId}/triggers?aId=${agentConfigurationId}`,
       {
         method: "DELETE",
         headers: {
@@ -285,7 +262,6 @@ async function processTriggers({
           workspaceId: owner.sId,
           agentConfigurationId,
           triggerIds: formData.triggersToDelete,
-          // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
           errorMessage: error?.api_error?.message || error?.error?.message,
         },
         "[Agent builder] - Failed to delete triggers"
@@ -297,7 +273,7 @@ async function processTriggers({
   // 2. Batch update existing triggers
   if (formData.triggersToUpdate.length > 0) {
     const updateRes = await clientFetch(
-      `/api/w/${owner.sId}/assistant/agent_configurations/${agentConfigurationId}/triggers`,
+      `/api/w/${owner.sId}/triggers?aId=${agentConfigurationId}`,
       {
         method: "PATCH",
         headers: {
@@ -324,7 +300,6 @@ async function processTriggers({
           workspaceId: owner.sId,
           agentConfigurationId,
           triggersCount: formData.triggersToUpdate.length,
-          // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
           errorMessage: error?.api_error?.message || error?.error?.message,
         },
         "[Agent builder] - Failed to update triggers"
@@ -336,7 +311,7 @@ async function processTriggers({
   // 3. Batch create new triggers
   if (formData.triggersToCreate.length > 0) {
     const createRes = await clientFetch(
-      `/api/w/${owner.sId}/assistant/agent_configurations/${agentConfigurationId}/triggers`,
+      `/api/w/${owner.sId}/triggers?aId=${agentConfigurationId}`,
       {
         method: "POST",
         headers: {
@@ -355,7 +330,6 @@ async function processTriggers({
           workspaceId: owner.sId,
           agentConfigurationId,
           triggersCount: formData.triggersToCreate.length,
-          // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
           errorMessage: error?.api_error?.message || error?.error?.message,
         },
         "[Agent builder] - Failed to create triggers"
@@ -367,6 +341,18 @@ async function processTriggers({
   return new Ok(undefined);
 }
 
+// The saved configuration returned to the caller, plus out-of-band markers about the save that are
+// not part of the configuration itself: `_warning` for a partial success (Slack linking still
+// running) and `_updated` (false when the save was a no-op — nothing changed; true also for an
+// in-place scope/editor change that creates no new version).
+type SubmittedAgentConfiguration = (
+  | LightAgentConfigurationType
+  | AgentConfigurationType
+) & {
+  _warning?: "slack_channel_linking_in_progress";
+  _updated?: boolean;
+};
+
 export async function submitAgentBuilderForm({
   user,
   formData,
@@ -374,6 +360,7 @@ export async function submitAgentBuilderForm({
   agentConfigurationId = null,
   isDraft = false,
   areSlackChannelsChanged,
+  areSuggestedPromptsChanged,
   fetcherWithBody,
 }: {
   user: UserType;
@@ -382,15 +369,11 @@ export async function submitAgentBuilderForm({
   agentConfigurationId?: string | null;
   isDraft?: boolean;
   areSlackChannelsChanged?: boolean;
+  areSuggestedPromptsChanged?: boolean;
   fetcherWithBody: FetcherWithBodyFn;
-}): Promise<
-  Result<LightAgentConfigurationType | AgentConfigurationType, Error>
-> {
-  const allDefaultAvatars = [...DROID_AVATAR_URLS];
-  const getRandomDefaultAvatar = () =>
-    allDefaultAvatars[Math.floor(Math.random() * allDefaultAvatars.length)];
+}): Promise<Result<SubmittedAgentConfiguration, Error | APIError>> {
   const pictureUrlToUse =
-    formData.agentSettings.pictureUrl ?? getRandomDefaultAvatar();
+    formData.agentSettings.pictureUrl ?? pickRandomDroidAvatarUrl();
 
   if (!formData.generationSettings.modelSettings) {
     return new Err(new Error("Model settings are required"));
@@ -465,7 +448,9 @@ export async function submitAgentBuilderForm({
       instructionsHtml: formData.instructionsHtml ?? null,
       pictureUrl: pictureUrlToUse,
       status: isDraft ? "draft" : "active",
-      scope: formData.agentSettings.scope,
+      scope: isDraft ? "hidden" : formData.agentSettings.scope,
+      ignoreCreditSpendThresholdAlert:
+        formData.agentSettings.ignoreCreditSpendThresholdAlert,
       model: {
         modelId: formData.generationSettings.modelSettings.modelId,
         providerId: formData.generationSettings.modelSettings.providerId,
@@ -517,8 +502,9 @@ export async function submitAgentBuilderForm({
           "[Agent builder] - Form submission failed"
         );
         return new Err(
-          // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
-          new Error(error.error?.message || "Failed to save agent")
+          isAPIErrorResponse(error)
+            ? error.error
+            : new Error("Failed to save agent")
         );
       } catch {
         datadogLogger.error(
@@ -537,9 +523,15 @@ export async function submitAgentBuilderForm({
 
     const result: {
       agentConfiguration: LightAgentConfigurationType | AgentConfigurationType;
+      updated?: boolean;
     } = await response.json();
 
-    const agentConfiguration = result.agentConfiguration;
+    // A create always persists a change; only the PATCH (update) endpoint reports no-op saves.
+    const updated = result.updated ?? true;
+    const agentConfiguration: SubmittedAgentConfiguration = {
+      ...result.agentConfiguration,
+      _updated: updated,
+    };
 
     // Track agent creation (only for new agents, not updates)
     if (!agentConfigurationId && !isDraft) {
@@ -571,16 +563,20 @@ export async function submitAgentBuilderForm({
     // Make the call even if slackChannels is empty, since if the user deselects all channels,
     // the call need to be made to unlink them.
     if (slackProvider && areSlackChannelsChanged) {
-      const autoRespondWithoutMention =
-        slackChannels.length > 0
-          ? slackChannels[0].autoRespondWithoutMention
-          : false;
+      const autoRespondWithoutMention = slackChannels.some(
+        (channel) => channel.autoRespondWithoutMention
+      );
+      const autoRespondWithoutMentionSkipThreadReplies = slackChannels.some(
+        (channel) => channel.autoRespondWithoutMentionSkipThreadReplies
+      );
       const slackRequestBody = JSON.stringify({
         provider: slackProvider,
         slack_channel_internal_ids: slackChannels.map(
           ({ slackChannelId }) => slackChannelId
         ),
         auto_respond_without_mention: autoRespondWithoutMention,
+        auto_respond_without_mention_skip_thread_replies:
+          autoRespondWithoutMentionSkipThreadReplies,
       });
       const slackLinkRes = await clientFetch(
         `/api/w/${owner.sId}/assistant/agent_configurations/${agentConfiguration.sId}/linked_slack_channels`,
@@ -634,6 +630,29 @@ export async function submitAgentBuilderForm({
         );
         return new Err(
           new Error("An error occurred while linking Slack channels.")
+        );
+      }
+    }
+
+    if (areSuggestedPromptsChanged) {
+      const suggestedPromptsRes = await clientFetch(
+        `/api/w/${owner.sId}/assistant/agent_configurations/${agentConfiguration.sId}/suggested_prompts`,
+        {
+          method: "PUT",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            suggestedPrompts: formData.suggestedPrompts
+              .map(({ prompt }) => prompt.trim())
+              .filter((prompt) => prompt.length > 0),
+          }),
+        }
+      );
+      if (!suggestedPromptsRes.ok) {
+        const { message } = await getErrorFromResponse(suggestedPromptsRes);
+        return new Err(
+          new Error(`Failed to save the suggested prompts: ${message}`)
         );
       }
     }

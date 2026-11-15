@@ -1,27 +1,24 @@
-import { getAgentConfigurationsForView } from "@app/lib/api/assistant/configuration/views";
+import { searchAgents } from "@app/lib/api/agents/search";
 import { getLastUserMessageMentions } from "@app/lib/api/assistant/conversation";
 import { fetchConversationParticipants } from "@app/lib/api/assistant/participants";
 import type { Authenticator } from "@app/lib/auth";
 import {
-  filterAndSortEditorSuggestionAgents,
   SUGGESTION_DISPLAY_LIMIT,
   SUGGESTION_PRIORITY,
   sortEditorSuggestionUsers,
 } from "@app/lib/mentions/editor/suggestion";
+import { AgentResource } from "@app/lib/resources/agent_resource";
 import { ConversationResource } from "@app/lib/resources/conversation_resource";
 import { SpaceResource } from "@app/lib/resources/space_resource";
 import { UserResource } from "@app/lib/resources/user_resource";
+import { subFilter } from "@app/lib/utils";
 import { concurrentExecutor } from "@app/lib/utils/async_utils";
-import { GLOBAL_AGENTS_SID } from "@app/types/assistant/assistant";
 import type {
   RichAgentMentionInConversation,
   RichMention,
   RichUserMentionInConversation,
 } from "@app/types/assistant/mentions";
-import {
-  toRichAgentMentionType,
-  toRichUserMentionType,
-} from "@app/types/assistant/mentions";
+import { toRichUserMentionType } from "@app/types/assistant/mentions";
 
 export function interleaveMentionsPreservingAgentOrder(
   agents: RichAgentMentionInConversation[],
@@ -167,7 +164,14 @@ export function parseMentionSelectParam(
   };
 }
 
-export const suggestionsOfMentions = async (
+/**
+ * @cc [owner:aubin-tchoi,label:product;security] empty-query-favorite-mentions
+ * With agents selected, a blank query MUST return only active,
+ * readable favorites in alphabetical order when any exist, without searching. No favorites
+ * or a nonblank query MUST retain the existing suggestions behavior.
+ * Every agent suggestion MUST carry userFavorite, true iff the agent is a favorite of the caller.
+ */
+export async function suggestionsOfMentions(
   auth: Authenticator,
   {
     query,
@@ -188,10 +192,22 @@ export const suggestionsOfMentions = async (
     };
     current?: boolean; // Include current user in suggestions
   }
-): Promise<RichMention[]> => {
+): Promise<RichMention[]> {
   const normalizedQuery = query.toLowerCase();
   // can be called from the public API, so user may be null
   const currentUser = auth.user();
+
+  if (select.agents && !query.trim()) {
+    const favorites = await AgentResource.listFavoritesForCurrentUser(auth);
+    const favoriteSuggestions = favorites
+      .filter((agent) => agent.status === "active" && auth.can("read", agent))
+      .toSorted((a, b) => a.name.localeCompare(b.name))
+      .slice(0, SUGGESTION_DISPLAY_LIMIT)
+      .map((agent) => agent.toMentionSuggestionJSON({ userFavorite: true }));
+    if (favoriteSuggestions.length > 0) {
+      return favoriteSuggestions;
+    }
+  }
 
   // Id of the last user or agent mentioned by the current user in the conversation
   let lastMentionedId: string | null = null;
@@ -205,16 +221,15 @@ export const suggestionsOfMentions = async (
   // Get conversation participants if conversationId is provided
   // This aims to prioritize them in the suggestions
   if (conversationId) {
-    const conversationRes =
-      await ConversationResource.fetchConversationWithoutContent(
-        auth,
-        conversationId
-      );
+    const conversation = await ConversationResource.fetchById(
+      auth,
+      conversationId
+    );
 
-    if (conversationRes.isOk()) {
+    if (conversation) {
       const participantsRes = await fetchConversationParticipants(
         auth,
-        conversationRes.value
+        conversation
       );
 
       if (participantsRes.isOk()) {
@@ -227,7 +242,7 @@ export const suggestionsOfMentions = async (
             type: "user" as const,
             id: u.sId,
             label: u.fullName ?? u.username,
-            pictureUrl: u.pictureUrl ?? "/static/humanavatar/anonymous.png",
+            pictureUrl: u.pictureUrl ?? "",
             description: u.username,
             lastActivityAt: u.lastActivityAt,
             isParticipant: true,
@@ -247,7 +262,7 @@ export const suggestionsOfMentions = async (
         // If yes, it will be prioritized in the suggestions.
         const lastUserMessageMentions = await getLastUserMessageMentions(
           auth,
-          conversationRes.value
+          conversation
         );
         if (
           lastUserMessageMentions.isOk() &&
@@ -263,11 +278,11 @@ export const suggestionsOfMentions = async (
   // This aims to prioritize them in the suggestions
   if (spaceId) {
     const conversationSpace = await SpaceResource.fetchById(auth, spaceId);
-    const groupReferences =
-      conversationSpace?.groups.filter((group) => !group.isGlobal()) ?? [];
-    const conversationGroups = conversationSpace
-      ? await conversationSpace.fetchGroupResources(auth, { groupReferences })
-      : [];
+    // Only prioritize members of a space the caller can read (and thus post in).
+    const conversationGroups =
+      conversationSpace && auth.can("read", conversationSpace)
+        ? await conversationSpace.fetchMembershipGroups(auth)
+        : [];
 
     const allMembers = await concurrentExecutor(
       conversationGroups,
@@ -279,36 +294,73 @@ export const suggestionsOfMentions = async (
   }
 
   if (select.agents) {
-    const agentConfigurations = await getAgentConfigurationsForView({
-      auth,
-      agentsGetView: "list",
-      variant: "light",
+    const result = await searchAgents(auth, {
+      searchTerm: query,
+      limit: SUGGESTION_DISPLAY_LIMIT,
+      sortBy: query.trim() ? "relevance" : "name",
+      permissionFiltering: "strict",
     });
-
-    const activeAgents: RichAgentMentionInConversation[] = agentConfigurations
-      .filter((a) => a.status === "active")
-      .map((a) => ({
-        ...toRichAgentMentionType(a),
-        isParticipant: participantAgents.some((pa) => pa.id === a.sId),
-        lastActivityAt:
-          participantAgents.find((pa) => pa.id === a.sId)?.lastActivityAt ?? 0,
-      }));
-
-    // The sidekick agent is excluded from default global agent listings but should
-    // be mentionable when it's a conversation participant.
-    const sidekickParticipant = participantAgents.find(
-      (pa) => pa.id === GLOBAL_AGENTS_SID.SIDEKICK
-    );
-    if (sidekickParticipant) {
-      activeAgents.push(sidekickParticipant);
+    if (result.isErr()) {
+      throw result.error;
     }
-
-    const filteredAgents = filterAndSortEditorSuggestionAgents(
-      normalizedQuery,
-      activeAgents
+    const favoriteIds = new Set(
+      await AgentResource.listFavoriteIdsForCurrentUser(auth)
     );
+    const searchResults: RichAgentMentionInConversation[] =
+      result.value.agents.map((agent) => ({
+        type: "agent",
+        id: agent.sId,
+        label: agent.name,
+        pictureUrl: agent.pictureUrl,
+        description: agent.description,
+        userFavorite: favoriteIds.has(agent.sId),
+      }));
+    const searchResultsById = new Map(
+      searchResults.map((agent) => [agent.id, agent])
+    );
+    const participantIds = new Set(participantAgents.map((agent) => agent.id));
 
-    agentSuggestions.push(...filteredAgents);
+    // Participants must be considered even when absent from the first search page.
+    const participantConfigurations = await AgentResource.fetchByIds(auth, [
+      ...participantIds,
+    ]);
+    const mentionableParticipantIds = new Set(
+      participantConfigurations
+        .filter((agent) => agent.status === "active" && auth.can("read", agent))
+        .map((agent) => agent.sId)
+    );
+    const matchingParticipants = participantAgents
+      .filter(
+        (agent) =>
+          mentionableParticipantIds.has(agent.id) &&
+          (searchResultsById.has(agent.id) ||
+            subFilter(normalizedQuery, agent.label.toLowerCase()))
+      )
+      .toSorted(
+        (a, b) =>
+          Number(b.id === lastMentionedId) - Number(a.id === lastMentionedId) ||
+          (b.lastActivityAt ?? 0) - (a.lastActivityAt ?? 0)
+      );
+
+    agentSuggestions.push(
+      ...matchingParticipants.map((participant) => {
+        const searchResult = searchResultsById.get(participant.id);
+        return searchResult
+          ? {
+              ...searchResult,
+              isParticipant: true,
+              lastActivityAt: participant.lastActivityAt ?? 0,
+            }
+          : { ...participant, userFavorite: favoriteIds.has(participant.id) };
+      }),
+      ...searchResults
+        .filter((agent) => !participantIds.has(agent.id))
+        .map((agent) => ({
+          ...agent,
+          isParticipant: false,
+          lastActivityAt: 0,
+        }))
+    );
   }
 
   if (select.users) {
@@ -372,4 +424,4 @@ export const suggestionsOfMentions = async (
     lastMentionedId,
     conversationId
   );
-};
+}

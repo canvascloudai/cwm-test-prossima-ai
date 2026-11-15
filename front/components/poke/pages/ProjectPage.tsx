@@ -1,10 +1,10 @@
 import { DataSourceViewsDataTable } from "@app/components/poke/data_source_views/table";
+import { GroupPermissionsDataTable } from "@app/components/poke/group_permissions/table";
 import { MembersDataTable } from "@app/components/poke/members/table";
 import { PluginList } from "@app/components/poke/plugins/PluginList";
 import { ProjectConnectorKnowledgeDataTable } from "@app/components/poke/projects/connector_knowledge/table";
-import { ProjectPodFunctionDataTable } from "@app/components/poke/projects/pod_functions/table";
+import { ProjectConversationDataTable } from "@app/components/poke/projects/conversations/table";
 import { ProjectTasksDataTable } from "@app/components/poke/projects/tasks/table";
-import { ViewProjectWorkflowTable } from "@app/components/poke/projects/workflow/view";
 import { ViewSpaceViewTable } from "@app/components/poke/spaces/view";
 import type { PokeGetSpaceDetails } from "@app/lib/api/poke/spaces";
 import { useWorkspace } from "@app/lib/auth/AuthContext";
@@ -51,14 +51,18 @@ export function ProjectPage({ details }: ProjectPageProps) {
               workspace: owner,
             }}
           />
-          <ViewProjectWorkflowTable owner={owner} projectId={space.sId} />
+          <ProjectConversationDataTable owner={owner} projectId={space.sId} />
           <ProjectConnectorKnowledgeDataTable
             owner={owner}
             projectId={space.sId}
           />
           <ProjectTasksDataTable owner={owner} projectId={space.sId} />
           <DataSourceViewsDataTable owner={owner} spaceId={space.sId} />
-          <ProjectPodFunctionDataTable owner={owner} projectId={space.sId} />
+          <GroupPermissionsDataTable
+            owner={owner}
+            resourceType="space"
+            resourceId={space.sId}
+          />
         </div>
       </div>
     </>

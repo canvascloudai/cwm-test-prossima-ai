@@ -4,16 +4,19 @@ import { AgentMessageMarkdown } from "@app/components/assistant/AgentMessageMark
 import { AgentHandle } from "@app/components/assistant/conversation/AgentHandle";
 import { AgentMessageInteractiveContentGeneratedFiles } from "@app/components/assistant/conversation/AgentMessageGeneratedFiles";
 import { InlineActivitySteps } from "@app/components/assistant/conversation/actions/inline/InlineActivitySteps";
+import { getAgentMessageHeaderTimestampMs } from "@app/components/assistant/conversation/agentMessageTiming";
 import { AttachmentCitation } from "@app/components/assistant/conversation/attachment/AttachmentCitation";
 import { markdownCitationToAttachmentCitation } from "@app/components/assistant/conversation/attachment/utils";
 import { BlockedAction } from "@app/components/assistant/conversation/BlockedAction";
 import { useBlockedActionsContext } from "@app/components/assistant/conversation/BlockedActionsProvider";
+import { CreditCostPopover } from "@app/components/assistant/conversation/CreditCostPopover";
+import { CreditSpendCheckpointPausedCard } from "@app/components/assistant/conversation/CreditSpendCheckpointPausedCard";
 import { DeletedMessage } from "@app/components/assistant/conversation/DeletedMessage";
 import { ErrorMessage } from "@app/components/assistant/conversation/ErrorMessage";
 import type { FeedbackSelectorBaseProps } from "@app/components/assistant/conversation/FeedbackSelector";
 import { FeedbackSelector } from "@app/components/assistant/conversation/FeedbackSelector";
 import { useGenerationContext } from "@app/components/assistant/conversation/GenerationContextProvider";
-import { getModelWithReasoningEffortLabel } from "@app/components/assistant/conversation/input_bar/modelPickerUtils";
+import { InputBarContext } from "@app/components/assistant/conversation/input_bar/InputBarContext";
 import type {
   AgentMessageStateWithControlEvent,
   AgentMessageWithStreaming,
@@ -27,10 +30,6 @@ import {
   makeInitialMessageStreamState,
 } from "@app/components/assistant/conversation/types";
 import { useAutoOpenSidePanel } from "@app/components/assistant/conversation/useAutoOpenSidePanel";
-import {
-  CREDIT_COST_ITEM_CLASS_NAME,
-  useCreditCostMenuItem,
-} from "@app/components/assistant/conversation/useCreditCostMenuItem";
 import { ConfirmContext } from "@app/components/Confirm";
 import { getActionCardPlugin } from "@app/components/markdown/ActionCardDirective";
 import {
@@ -39,15 +38,19 @@ import {
 } from "@app/components/markdown/CiteBlock";
 import type { MCPReferenceCitation } from "@app/components/markdown/MCPReferenceCitation";
 import { getQuickReplyPlugin } from "@app/components/markdown/QuickReplyBlock";
+import { ConversationSuggestionPile } from "@app/components/markdown/suggestion/SuggestionPile";
+import { extractSuggestionPile } from "@app/components/markdown/suggestion/suggestion_directives";
 import { getToolSetupPlugin } from "@app/components/markdown/tool/tool";
 import {
   getVisualizationPlugin,
   sanitizeVisualizationContent,
 } from "@app/components/markdown/VisualizationBlock";
+import { getModelWithReasoningEffortLabel } from "@app/components/model_picker/modelPickerUtils";
 import {
+  CONVERSATION_MESSAGES_PAGE_LIMIT,
   useBranchConversation,
   useCancelMessage,
-  useConversationMessage,
+  useConversationMessages,
   usePostOnboardingFollowUp,
 } from "@app/hooks/conversations";
 import { useConversationAttachments } from "@app/hooks/conversations/useConversationAttachments";
@@ -56,19 +59,29 @@ import { useConversationSandboxStatus } from "@app/hooks/conversations/useConver
 import { planFileKey } from "@app/hooks/conversations/usePlanFile";
 import { useAgentMessageStream } from "@app/hooks/useAgentMessageStream";
 import { useDeleteAgentMessage } from "@app/hooks/useDeleteAgentMessage";
-import { useSendNotification } from "@app/hooks/useNotification";
+import {
+  useSendApiErrorNotification,
+  useSendNotification,
+} from "@app/hooks/useNotification";
 import { useRetryMessage } from "@app/hooks/useRetryMessage";
+import { isFileWritingInternalTool } from "@app/lib/actions/file_writing_tools";
 import { isImageProgressOutput } from "@app/lib/actions/mcp_internal_actions/output_schemas";
+import { OpenUserAnalyticsEvent } from "@app/lib/analytics/events";
 import { CONTEXT_WINDOW_DOC_URL } from "@app/lib/api/assistant/errors";
 import config from "@app/lib/api/config";
 import { useAuth, useFeatureFlags } from "@app/lib/auth/AuthContext";
+import { formatCredits, roundCredits } from "@app/lib/client/credits";
+import { eventSourceManager } from "@app/lib/client/event_source_manager";
 import { clientFetch } from "@app/lib/egress/client";
 import type { UdayError } from "@app/lib/error";
 import { FILE_ID_PATTERN } from "@app/lib/files";
 import { getSupportedModelConfig } from "@app/lib/llms/model_configurations";
 import { getFilePreviewDirectivePaths } from "@app/lib/markdown/file_preview";
 import { extractFromString } from "@app/lib/mentions/format";
+import { LinkWrapper } from "@app/lib/platform";
 import { useUnifiedAgentConfigurations } from "@app/lib/swr/assistants";
+import { getFilePathViewUrl } from "@app/lib/swr/files";
+import { useModels } from "@app/lib/swr/models";
 import { getConversationRoute } from "@app/lib/utils/router";
 import { formatTimestring } from "@app/lib/utils/timestamps";
 import datadogLogger from "@app/logger/datadogLogger";
@@ -78,7 +91,11 @@ import {
   isGlobalAgentId,
   isGlobalAgentWithFeedback,
 } from "@app/types/assistant/assistant";
-import { isLightAgentMessageType } from "@app/types/assistant/conversation";
+import type { AgentMessageType } from "@app/types/assistant/conversation";
+import {
+  isLightAgentMessageType,
+  isUserMessageType,
+} from "@app/types/assistant/conversation";
 import type {
   RichAgentMention,
   RichMention,
@@ -87,35 +104,40 @@ import {
   isAgentMention,
   toRichAgentMentionType,
 } from "@app/types/assistant/mentions";
+import { isModelStreamId } from "@app/types/assistant/models/auto";
+import type { ModelSelectionType } from "@app/types/assistant/models/types";
 import type { ContentFragmentsType } from "@app/types/content_fragment";
 import {
-  isInteractiveContentType,
+  isFrameContentType,
   isSupportedImageContentType,
 } from "@app/types/files";
 import type { Result } from "@app/types/shared/result";
 import { assertNeverAndIgnore } from "@app/types/shared/utils/assert_never";
+import { isString } from "@app/types/shared/utils/general";
 import type {
   LightWorkspaceType,
   UserType,
   WorkspaceType,
 } from "@app/types/user";
+import { plural } from "@lingui/core/macro";
+import { Trans, useLingui } from "@lingui/react/macro";
+import type { DropdownMenuItemProps } from "@uday-tt/sparkle";
 import {
   Button,
-  ButtonGroup,
   ButtonGroupDropdown,
   Chip,
   Clipboard,
   ClipboardCheck,
+  CoinsStacked01,
   ConversationMessageAvatar,
   ConversationMessageContainer,
   ConversationMessageContent,
   ConversationMessageTitle,
+  cn,
   DotsHorizontal,
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
-  type DropdownMenuItemProps,
-  DropdownMenuSeparator,
   DropdownMenuTrigger,
   GitBranch01,
   InfoCircle,
@@ -132,88 +154,114 @@ import {
   useCopyToClipboard,
 } from "@uday-tt/sparkle";
 import { useVirtuosoMethods } from "@virtuoso.dev/message-list";
-import { marked } from "marked";
-import {
-  type MutableRefObject,
-  type ReactElement,
-  useCallback,
-  useContext,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import { Marked } from "marked";
+import type { ReactElement, ReactNode } from "react";
+import { useCallback, useContext, useEffect, useMemo, useState } from "react";
 import type { Components } from "react-markdown";
 import type { PluggableList } from "react-markdown/lib/react-markdown";
 import { mutate } from "swr";
 
-const RUN_AGENT_TOOL_NAME = "run_agent";
+const messageMarked = new Marked();
 
-// Popover (not Tooltip) so the "Learn more" link inside stays reachable.
-function PrunedContextChip() {
+interface MessageInfoChipProps {
+  children: ReactNode;
+  label: string;
+  title?: string | null;
+}
+
+// Popover, not Tooltip: on touch there is no hover, and links inside must stay reachable.
+function MessageInfoChip({ children, label, title }: MessageInfoChipProps) {
+  const { t } = useLingui();
+
   return (
     <PopoverRoot>
       <PopoverTrigger asChild>
         <button
           type="button"
-          className="cursor-pointer rounded-lg border-0 bg-transparent p-0 outline-hidden ring-offset-background transition focus-visible:ring-2 focus-visible:ring-highlight-300 focus-visible:ring-offset-1"
-          aria-label="Context limit reached. Open details."
+          className={cn(
+            "cursor-pointer rounded-lg border-0 bg-transparent p-0 transition",
+            "outline-hidden ring-offset-background",
+            "focus-visible:ring-2 focus-visible:ring-highlight-300 focus-visible:ring-offset-1"
+          )}
+          aria-label={t`${label}. Open details.`}
         >
-          <Chip
-            label="Context limit reached"
-            size="xs"
-            color="primary"
-            icon={InfoCircle}
-          />
+          <Chip label={label} size="xs" color="primary" icon={InfoCircle} />
         </button>
       </PopoverTrigger>
       <PopoverContent
         align="start"
         className="flex w-[min(24rem,calc(100vw-1.5rem))] flex-col gap-2"
       >
-        <div className="font-semibold">
-          This conversation reached its size limit
-        </div>
+        {title && <div className="font-semibold">{title}</div>}
         <div className="flex flex-col gap-2 text-justify text-sm text-muted-foreground">
-          <p>
-            Uday had to trim part of the tool output used to generate this
-            message to fit the model&apos;s context window. This usually happens
-            when a search or other tool returns more data than the model can
-            process at once.
-          </p>
-          <p>
-            For best accuracy, first use <code>/compact</code> to summarize this
-            conversation and free up context. If needed, start a fresh
-            conversation or narrow your request.
-          </p>
-          <p>
-            <a
-              href={CONTEXT_WINDOW_DOC_URL}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="underline hover:text-foreground"
-            >
-              Learn more
-            </a>
-          </p>
+          {children}
         </div>
       </PopoverContent>
     </PopoverRoot>
   );
 }
 
-function hasMessageSpawnedSubAgent(
-  agentMessage: AgentMessageWithStreaming
-): boolean {
+function PremiumDowngradeChip() {
+  const { t } = useLingui();
+
   return (
-    agentMessage.actions.some(
-      (action) => action.internalMCPServerName === RUN_AGENT_TOOL_NAME
-    ) ||
-    agentMessage.activitySteps.some(
-      (step) =>
-        step.type === "action" &&
-        step.internalMCPServerName === RUN_AGENT_TOOL_NAME
-    )
+    <MessageInfoChip label={t`Auto-switched to Standard`}>
+      <p>
+        <Trans>
+          You have reached your Premium model limit for the current 7-day
+          window, so Uday ran this message on a Standard model instead.
+        </Trans>
+      </p>
+      <p>
+        <Trans>
+          <LinkWrapper
+            href="#personal-usage"
+            className="underline hover:text-foreground"
+            onClick={() => window.dispatchEvent(new OpenUserAnalyticsEvent())}
+          >
+            View your Premium model usage in Analytics
+          </LinkWrapper>
+          .
+        </Trans>
+      </p>
+    </MessageInfoChip>
+  );
+}
+
+function PrunedContextChip() {
+  const { t } = useLingui();
+
+  return (
+    <MessageInfoChip
+      label={t`Context limit reached`}
+      title={t`This conversation reached its size limit`}
+    >
+      <p>
+        <Trans>
+          Uday had to trim part of the tool output used to generate this message
+          to fit the model&apos;s context window. This usually happens when a
+          search or other tool returns more data than the model can process at
+          once.
+        </Trans>
+      </p>
+      <p>
+        <Trans>
+          For best accuracy, first use <code>/compact</code> to summarize this
+          conversation and free up context. If needed, start a fresh
+          conversation or narrow your request.
+        </Trans>
+      </p>
+      <p>
+        <a
+          href={CONTEXT_WINDOW_DOC_URL}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="underline hover:text-foreground"
+        >
+          <Trans>Learn more</Trans>
+        </a>
+      </p>
+    </MessageInfoChip>
   );
 }
 
@@ -236,9 +284,9 @@ interface AgentMessageProps {
   ) => Promise<Result<undefined, UdayError>>;
   additionalMarkdownComponents?: Components;
   additionalMarkdownPlugins?: PluggableList;
-  isAutoScrollEnabledRef: MutableRefObject<boolean>;
   isProjectArchived?: boolean;
   setLimitReachedCode?: (code: WorkspaceLimit) => void;
+  onAgentMessageRetry: (message: AgentMessageType) => void;
 }
 
 export function AgentMessage({
@@ -256,14 +304,16 @@ export function AgentMessage({
   handleSubmit,
   additionalMarkdownComponents,
   additionalMarkdownPlugins,
-  isAutoScrollEnabledRef,
   isProjectArchived = false,
   setLimitReachedCode,
+  onAgentMessageRetry,
 }: AgentMessageProps) {
+  const { t } = useLingui();
   const sId = agentMessage.sId;
   const [streamId, setStreamId] = useState<string>(`message-${sId}`);
   const { hasFeature } = useFeatureFlags();
   const isCollapsibleEnabled = hasFeature("collapsible_messages");
+  const hasConsumptionDetails = hasFeature("conversation_consumption_details");
 
   const [isRetryHandlerProcessing, setIsRetryHandlerProcessing] =
     useState<boolean>(false);
@@ -272,64 +322,8 @@ export function AgentMessage({
     { index: number; document: MCPReferenceCitation }[]
   >([]);
   const [isCopied, copy] = useCopyToClipboard();
-  const [isMenuOpen, setIsMenuOpen] = useState(false);
-  // Latches to true the first time the menu opens. We use this rather than
-  // `isMenuOpen` to gate the cost fetch so the query stays enabled after the
-  // menu closes: otherwise disabling it nulls the SWR key, dropping
-  // `refreshedMessage` back to the prop values (which never carry
-  // `subAgentCostCredits`) and flickering the displayed total during the close
-  // animation.
-  const [hasOpenedMenu, setHasOpenedMenu] = useState(false);
-  // Set once this message finishes a run live in this session (terminal stream
-  // event). Credits are computed in the finalize activity *after* the terminal
-  // event is published, so the streamed `costCredits` is never the authoritative
-  // total: it is `null` on a first run, and the *previous* run's total after an
-  // `ask_user` resume. So we keep the authoritative single-message fetch enabled
-  // and revalidate it when the menu opens (see below), rather than trusting the
-  // streamed value. Never reset: flipping `needsCostFetch` back to false would
-  // null the SWR key and revert the display to the stale streamed prop.
-  const [hasCompletedRunThisSession, setHasCompletedRunThisSession] =
-    useState(false);
-  // Owed revalidation, consumed on menu open: set on each terminal event,
-  // cleared once the mutate is fired, so reopening the menu with no new run in
-  // between does not refetch.
-  const pendingCostRevalidationRef = useRef(false);
-  // Re-fetch (on menu open) if a cost we want to show is still missing or may be
-  // stale:
-  // - Own cost: null until the agentic loop finishes; absent while streaming/listed.
-  // - Sub-agent cost: only aggregated by the single-message fetch, and only exists
-  //   when a `run_agent` action is present (it triggers both run_agent and handover).
-  // - Live completion: the streamed cost is pre-recompute (see above), so any
-  //   message that completed a run this session needs the authoritative fetch.
-  const needsCostFetch =
-    hasCompletedRunThisSession ||
-    agentMessage.costCredits == null ||
-    (hasMessageSpawnedSubAgent(agentMessage) &&
-      agentMessage.subAgentCostCredits == null);
-  const {
-    message: refreshedMessage,
-    isMessageLoading,
-    mutateMessage,
-  } = useConversationMessage({
-    conversationId,
-    workspaceId: owner.sId,
-    messageId: agentMessage.sId,
-    options: {
-      disabled: !hasOpenedMenu || !needsCostFetch,
-    },
-  });
-  const refreshedAgentMessage =
-    refreshedMessage?.type === "agent_message" ? refreshedMessage : null;
-  const creditCostItem = useCreditCostMenuItem({
-    credits: refreshedAgentMessage?.costCredits ?? agentMessage.costCredits,
-    subAgentCredits:
-      refreshedAgentMessage?.subAgentCostCredits ??
-      agentMessage.subAgentCostCredits,
-  });
-  // Keep the cost section visible while the fetch is in flight (showing a
-  // loader) rather than popping it in once it resolves.
-  const isCreditCostLoading = needsCostFetch && isMessageLoading;
   const sendNotification = useSendNotification();
+  const sendApiErrorNotification = useSendApiErrorNotification();
   const confirm = useContext(ConfirmContext);
 
   const { enqueueBlockedAction, removeAllBlockedActionsForMessage } =
@@ -351,10 +345,28 @@ export function AgentMessage({
     options: { disabled: true },
   });
 
+  /**
+   * @cc [owner:Nils-Fedrigo,label:product] degradations-refresh-after-agent-error
+   * An `agent_error` event MUST revalidate the model catalog, so the degraded
+   * models the picker warns about include the incident this message just ran
+   * into instead of waiting out the catalog's periodic refresh.
+   */
+  const { mutateModels } = useModels({
+    owner,
+    disabled: true, // We only use the hook to mutate the cache.
+  });
+
   const methods = useVirtuosoMethods<
     VirtuosoMessage,
     VirtuosoMessageListContext
   >();
+
+  const { mutateMessages } = useConversationMessages({
+    conversationId,
+    workspaceId: owner.sId,
+    limit: CONVERSATION_MESSAGES_PAGE_LIMIT,
+    disabled: true,
+  });
 
   const { agentConfigurations } = useUnifiedAgentConfigurations({
     workspaceId: owner.sId,
@@ -368,7 +380,6 @@ export function AgentMessage({
   const { shouldStream, streamError } = useAgentMessageStream({
     agentMessage: agentMessage,
     conversationId,
-    isAutoScrollEnabledRef,
     owner,
     onEventCallback: useCallback(
       (eventPayload: {
@@ -387,6 +398,7 @@ export function AgentMessage({
                 conversationId: eventPayload.data.conversationId,
                 created: eventPayload.data.created,
                 inputs: eventPayload.data.inputs,
+                editableArguments: eventPayload.data.editableArguments,
                 messageId: eventPayload.data.messageId,
                 metadata: eventPayload.data.metadata,
                 stake: eventPayload.data.stake,
@@ -470,20 +482,20 @@ export function AgentMessage({
 
           case "agent_message_success":
           case "agent_message_gracefully_stopped":
-            // A run finished live: its terminal event carries a pre-recompute
-            // cost (credits are computed in the finalize activity after the event
-            // is published), so mark the cost for revalidation on the next menu
-            // open.
-            setHasCompletedRunThisSession(true);
-            pendingCostRevalidationRef.current = true;
             // We can remove all blocked actions for this message (especially useful to let other users see the message updates)
             void removeAllBlockedActionsForMessage({
               messageId: sId,
               conversationId,
             });
             break;
-          case "agent_generation_cancelled":
           case "agent_error":
+            void mutateModels();
+            void removeAllBlockedActionsForMessage({
+              messageId: sId,
+              conversationId,
+            });
+            break;
+          case "agent_generation_cancelled":
           case "generation_tokens":
             // We can remove all blocked actions for this message (especially useful to let other users see the message updates)
             void removeAllBlockedActionsForMessage({
@@ -505,6 +517,30 @@ export function AgentMessage({
             ) {
               void mutateSandboxFiles();
             }
+            // An agent wrote a file; an open preview or editor of it must learn now rather
+            // than on the next window focus. The editor reopens when clean and holds its
+            // draft otherwise. Same reliable per-message stream as the plan revalidation.
+            if (
+              isFileWritingInternalTool(
+                action.internalMCPServerName,
+                action.toolName
+              )
+            ) {
+              // The tools name the canonical scoped path every preview keys on.
+              const paths = [
+                action.params.path,
+                action.params.source,
+                action.params.dest,
+              ].filter(isString);
+              for (const path of paths) {
+                void mutate(getFilePathViewUrl(owner, path));
+              }
+            } else if (action.internalMCPServerName === "sandbox") {
+              // A shell command names no files; anything under the mount may have changed.
+              void mutate(
+                (key) => typeof key === "string" && key.includes("/files/path/")
+              );
+            }
             if (action.internalMCPServerName === "plan_mode") {
               // The conversation-channel `plan_updated` event can be lost (flaky SSE + small replay
               // buffer), leaving the plan card/panel stale until turn end. The tool action rides the
@@ -521,6 +557,7 @@ export function AgentMessage({
           case "tool_notification":
           case "tool_params":
           case "agent_context_pruned":
+          case "agent_credit_spend_checkpoint_updated":
             break;
           default:
             assertNeverAndIgnore(eventPayload.data);
@@ -533,6 +570,7 @@ export function AgentMessage({
         conversationId,
         owner,
         mutateConversationAttachments,
+        mutateModels,
         mutateSandboxStatus,
         mutateSandboxFiles,
       ]
@@ -622,7 +660,7 @@ export function AgentMessage({
         {
           messageId: agentMessage.sId,
           conversationId,
-          status: agentMessage.status,
+          messageStatus: agentMessage.status,
         },
         "handleCopyToClipboard: message content is null"
       );
@@ -681,7 +719,8 @@ export function AgentMessage({
     }
 
     const markdownText = processedMessageContent + footnotesMarkdown;
-    const htmlContent = (await marked(processedMessageContent)) + footnotesHtml;
+    const htmlContent =
+      (await messageMarked.parse(processedMessageContent)) + footnotesHtml;
 
     await copy(
       new ClipboardItem({
@@ -701,7 +740,7 @@ export function AgentMessage({
     void navigator.clipboard.writeText(messageUrl);
     sendNotification({
       type: "success",
-      title: "Message link copied to clipboard",
+      title: t`Message link copied to clipboard`,
     });
   }
 
@@ -711,7 +750,6 @@ export function AgentMessage({
   });
 
   const alwaysVisibleButtons: ReactElement[] = [];
-  const hoverButtons: ReactElement[] = [];
 
   const hasMultiAgents =
     getConversationGeneratingMessages(conversationId).length > 1;
@@ -721,7 +759,7 @@ export function AgentMessage({
     alwaysVisibleButtons.push(
       <Button
         key="stop-msg-button"
-        label="Stop agent"
+        label={t`Stop agent`}
         variant="ghost-secondary"
         size="xs"
         onClick={async () => {
@@ -758,10 +796,9 @@ export function AgentMessage({
     }
 
     const confirmed = await confirm({
-      title: "Delete message",
-      message:
-        "Are you sure you want to delete this message? This action cannot be undone.",
-      validateLabel: "Delete",
+      title: t`Delete message`,
+      message: t`Are you sure you want to delete this message? This action cannot be undone.`,
+      validateLabel: t`Delete`,
       validateVariant: "warning",
     });
 
@@ -788,6 +825,7 @@ export function AgentMessage({
     deleteAgentMessage,
     agentMessage.sId,
     methods.data,
+    t,
   ]);
 
   const shouldShowMessageActions =
@@ -818,29 +856,67 @@ export function AgentMessage({
     owner,
     conversationId,
   });
+  const { setStickyModelOverride } = useContext(InputBarContext);
 
   const retryHandler = useCallback(
     async ({
       conversationId,
       messageId,
       blockedOnly = false,
+      modelSelection,
     }: {
       conversationId: string;
       messageId: string;
       blockedOnly?: boolean;
+      modelSelection?: ModelSelectionType;
     }) => {
+      if (modelSelection && isModelStreamId(modelSelection.modelId)) {
+        const parentMessageId = agentMessage.parentMessageId;
+        methods.data.map((m) =>
+          isUserMessage(m) && m.sId === parentMessageId
+            ? { ...m, requestedModel: modelSelection }
+            : m
+        );
+        setStickyModelOverride(modelSelection);
+        void mutateMessages(
+          (pages) =>
+            pages?.map((page) => ({
+              ...page,
+              messages: page.messages.map((m) =>
+                isUserMessageType(m) && m.sId === parentMessageId
+                  ? { ...m, requestedModel: modelSelection }
+                  : m
+              ),
+            })),
+          { revalidate: false }
+        );
+      }
+
       setIsRetryHandlerProcessing(true);
       const result = await retryMessage({
         conversationId,
         messageId,
         blockedOnly,
+        modelSelection,
       });
       setIsRetryHandlerProcessing(false);
       if (result.isErr()) {
         setLimitReachedCode?.(result.error);
+        return;
+      }
+      if (!blockedOnly && result.value) {
+        onAgentMessageRetry(result.value);
       }
     },
-    [retryMessage, setLimitReachedCode]
+    [
+      agentMessage.parentMessageId,
+      methods.data,
+      mutateMessages,
+      onAgentMessageRetry,
+      retryMessage,
+      setLimitReachedCode,
+      setStickyModelOverride,
+    ]
   );
 
   const reloadMessage = useCallback(
@@ -874,21 +950,7 @@ export function AgentMessage({
     [owner.sId, methods.data]
   );
 
-  useEffect(() => {
-    if (!!streamError) {
-      // Hook to the focus event of the document to try reloading the message automatically
-      const handleFocus = () => {
-        void reloadMessage({ conversationId, messageId: agentMessage.sId });
-        window.removeEventListener("focus", handleFocus);
-      };
-      window.addEventListener("focus", handleFocus);
-      return () => {
-        window.removeEventListener("focus", handleFocus);
-      };
-    }
-  }, [streamError, reloadMessage, conversationId, agentMessage.sId]);
-
-  // Add feedback buttons (always visible)
+  // Add feedback buttons.
   if (shouldShowFeedback) {
     alwaysVisibleButtons.push(
       <FeedbackSelector
@@ -902,18 +964,18 @@ export function AgentMessage({
     );
   }
 
-  // Add copy button or split button with dropdown (hover only)
+  // Add the remaining footer actions.
   if (shouldShowMessageActions) {
     const dropdownItems: DropdownMenuItemProps[] = [
       {
-        label: "Copy message link",
+        label: t`Copy message link`,
         icon: Link01,
         onSelect: handleCopyMessageLink,
       },
     ];
 
     dropdownItems.push({
-      label: "Branch from here",
+      label: t`Branch from here`,
       icon: GitBranch01,
       onSelect: () => {
         void branchConversation(agentMessage.sId);
@@ -923,7 +985,7 @@ export function AgentMessage({
 
     if (shouldShowRetry) {
       dropdownItems.push({
-        label: "Retry",
+        label: t`Retry`,
         icon: RefreshCw02,
         onSelect: () => {
           void retryHandler({
@@ -937,7 +999,7 @@ export function AgentMessage({
 
     if (canDeleteAgentMessage) {
       dropdownItems.push({
-        label: "Delete message",
+        label: t`Delete message`,
         icon: Trash01,
         onSelect: handleDeleteAgentMessage,
         disabled: isDeleting,
@@ -945,64 +1007,78 @@ export function AgentMessage({
       });
     }
 
-    hoverButtons.push(
-      <ButtonGroup key="split-button-group">
+    alwaysVisibleButtons.push(
+      <Button
+        key="copy-message"
+        tooltip={isCopied ? t`Copied!` : t`Copy to clipboard`}
+        variant="ghost-secondary"
+        size="xs"
+        onClick={handleCopyToClipboard}
+        icon={isCopied ? ClipboardCheck : Clipboard}
+      />
+    );
+
+    if (agentMessage.costCredits !== null && agentMessage.costCredits > 0) {
+      const formattedCredits = formatCredits(agentMessage.costCredits);
+      const creditCount = roundCredits(agentMessage.costCredits);
+      const creditCostTrigger = (
         <Button
-          tooltip={isCopied ? "Copied!" : "Copy to clipboard"}
-          variant="outline"
+          variant="ghost-secondary"
           size="xs"
-          onClick={handleCopyToClipboard}
-          icon={isCopied ? ClipboardCheck : Clipboard}
-          className="text-muted-foreground"
+          label={formattedCredits}
+          iconRight={CoinsStacked01}
+          className="gap-1 px-1 tracking-normal"
+          aria-label={t`${plural(creditCount, {
+            one: `${formattedCredits} credit used for this message. View consumption breakdown`,
+            other: `${formattedCredits} credits used for this message. View consumption breakdown`,
+          })}`}
         />
-        <DropdownMenu
-          onOpenChange={(open) => {
-            setIsMenuOpen(open);
-            if (open) {
-              setHasOpenedMenu(true);
-              // The streamed cost is stale after a live completion (computed
-              // post-event). Revalidate the authoritative value once per
-              // completion so the total (e.g. summed across an `ask_user`
-              // resume) is correct without a page refresh.
-              if (pendingCostRevalidationRef.current) {
-                pendingCostRevalidationRef.current = false;
-                void mutateMessage();
-              }
-            }
-          }}
-        >
-          <DropdownMenuTrigger asChild>
-            <Button
-              variant="outline"
-              size="xs"
-              icon={DotsHorizontal}
-              className="text-muted-foreground"
-            />
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end">
-            {(creditCostItem || isCreditCostLoading) && (
-              <>
-                {creditCostItem ? (
-                  <DropdownMenuItem {...creditCostItem} />
-                ) : (
-                  <DropdownMenuItem
-                    label="Credit cost"
-                    endComponent={
-                      <div className="h-3 w-8 animate-pulse rounded bg-muted-foreground/20" />
-                    }
-                    className={CREDIT_COST_ITEM_CLASS_NAME}
-                    onSelect={(e) => e.preventDefault()}
-                  />
-                )}
-                <DropdownMenuSeparator />
-              </>
-            )}
-            {dropdownItems.map((item, index) => (
-              <DropdownMenuItem key={index} {...item} />
-            ))}
-          </DropdownMenuContent>
-        </DropdownMenu>
-      </ButtonGroup>
+      );
+
+      alwaysVisibleButtons.push(
+        hasConsumptionDetails ? (
+          <CreditCostPopover
+            key="message-credit-cost"
+            credits={agentMessage.costCredits}
+            subAgentCredits={agentMessage.subAgentCostCredits}
+            conversationId={conversationId}
+            messageId={agentMessage.sId}
+            workspaceId={owner.sId}
+            trigger={creditCostTrigger}
+          />
+        ) : (
+          <span
+            key="message-credit-cost"
+            role="status"
+            aria-label={t`${plural(creditCount, {
+              one: `${formattedCredits} credit used for this message`,
+              other: `${formattedCredits} credits used for this message`,
+            })}`}
+            className="inline-flex h-6 items-center gap-1 rounded-lg px-1 text-sm font-medium leading-5 text-muted-foreground"
+          >
+            {formattedCredits}
+            <CoinsStacked01 className="h-4 w-4" />
+          </span>
+        )
+      );
+    }
+
+    alwaysVisibleButtons.push(
+      <DropdownMenu key="message-actions">
+        <DropdownMenuTrigger asChild>
+          <Button
+            variant="ghost-secondary"
+            size="xs"
+            icon={DotsHorizontal}
+            aria-label={t`More message actions`}
+          />
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end">
+          {dropdownItems.map((item, index) => (
+            <DropdownMenuItem key={index} {...item} />
+          ))}
+        </DropdownMenuContent>
+      </DropdownMenu>
     );
   }
 
@@ -1041,10 +1117,9 @@ export function AgentMessage({
       });
 
       if (result.isErr()) {
-        sendNotification({
-          type: "error",
-          title: "Message not sent",
-          description: result.error.message,
+        sendApiErrorNotification({
+          title: t`Message not sent`,
+          error: result.error,
         });
       }
     },
@@ -1052,7 +1127,8 @@ export function AgentMessage({
       agentConfigurations,
       agentMessage.configuration,
       handleSubmit,
-      sendNotification,
+      sendApiErrorNotification,
+      t,
     ]
   );
 
@@ -1067,38 +1143,44 @@ export function AgentMessage({
       : null;
   const perMessageModelLabel =
     perMessageModel && agentMessage.resolvedModel
-      ? getModelWithReasoningEffortLabel({
+      ? getModelWithReasoningEffortLabel(t, {
           kind: "model",
           model: perMessageModel,
           effort: agentMessage.resolvedModel.reasoningEffort,
         })
       : null;
 
-  const renderName = useCallback(
-    () => (
+  const isFairUseDowngrade =
+    agentMessage.modelResolutionMethod === "fair_use_downgrade";
+
+  const renderName = useCallback(() => {
+    const agentName = agentConfiguration.name;
+    const parentAgentName = parentAgent?.name;
+
+    return (
       <span className="inline-flex items-center">
         <AgentHandle
           agent={{
             sId: agentConfiguration.sId,
-            name: agentConfiguration.name + (isArchived ? " (archived)" : ""),
+            name: isArchived ? t`${agentName} (archived)` : agentName,
           }}
           canMention={canMention}
           isDisabled={isArchived}
         />
         {perMessageModelLabel && (
           <Tooltip
-            label="Model was overridden for this message using the model picker."
+            label={t`Model was overridden for this message using the model picker.`}
             tooltipTriggerAsChild
             trigger={
               <span className="pl-1 font-normal text-muted-foreground">
-                with {perMessageModelLabel}
+                <Trans>with {perMessageModelLabel}</Trans>
               </span>
             }
           />
         )}
         {parentAgent && (
           <Chip
-            label={`handoff from @${parentAgent.name}`}
+            label={t`Handoff from ${parentAgentName}`}
             size="xs"
             className="ml-1"
             color="primary"
@@ -1106,21 +1188,34 @@ export function AgentMessage({
           />
         )}
       </span>
-    ),
-    [
-      agentConfiguration.name,
-      agentConfiguration.sId,
-      canMention,
-      isArchived,
-      perMessageModelLabel,
-      parentAgent,
-      agentMessage.status,
-    ]
-  );
+    );
+  }, [
+    agentConfiguration.name,
+    agentConfiguration.sId,
+    canMention,
+    isArchived,
+    perMessageModelLabel,
+    parentAgent,
+    agentMessage.status,
+    t,
+  ]);
 
-  const timestamp = parentAgent
-    ? undefined
-    : formatTimestring(agentMessage.completedTs ?? agentMessage.created);
+  const timestampMs = getAgentMessageHeaderTimestampMs({
+    created: agentMessage.created,
+    completedTs: agentMessage.completedTs,
+    messageId: agentMessage.sId,
+    parentAgentVisible: !!parentAgent,
+    messages: methods.data
+      .get()
+      .filter(isAgentMessageWithStreaming)
+      .map((m) => ({
+        sId: m.sId,
+        parentAgentMessageId: m.parentAgentMessageId,
+        completedTs: m.completedTs,
+      })),
+  });
+  const timestamp =
+    timestampMs !== undefined ? formatTimestring(timestampMs) : undefined;
 
   const messageContent = (
     <ConversationMessageContent
@@ -1157,17 +1252,8 @@ export function AgentMessage({
 
   const footerButtons = !isDeleted &&
     !isGracefullyStopped &&
-    (alwaysVisibleButtons.length > 0 || hoverButtons.length > 0) && (
-      <div className="flex items-center gap-2">
-        {alwaysVisibleButtons}
-        {hoverButtons.length > 0 && (
-          <div
-            className={`flex gap-2 transition-opacity duration-150 ${isMenuOpen ? "opacity-100" : "@xs:opacity-0 @xs:group-hover:opacity-100"}`}
-          >
-            {hoverButtons}
-          </div>
-        )}
-      </div>
+    alwaysVisibleButtons.length > 0 && (
+      <div className="flex items-center gap-1">{alwaysVisibleButtons}</div>
     );
 
   const renderMessageContent = () => {
@@ -1207,7 +1293,11 @@ export function AgentMessage({
             name={agentConfiguration.name}
             timestamp={timestamp}
             infoChip={
-              agentMessage.prunedContext ? <PrunedContextChip /> : undefined
+              isFairUseDowngrade ? (
+                <PremiumDowngradeChip />
+              ) : agentMessage.prunedContext ? (
+                <PrunedContextChip />
+              ) : undefined
             }
             completionStatus={undefined}
             renderName={renderName}
@@ -1253,6 +1343,7 @@ function AgentMessageContent({
     conversationId: string;
     messageId: string;
     blockedOnly?: boolean;
+    modelSelection?: ModelSelectionType;
   }) => Promise<void>;
   reloadMessage: (params: {
     conversationId: string;
@@ -1280,6 +1371,7 @@ function AgentMessageContent({
     VirtuosoMessageListContext
   >();
 
+  const { t } = useLingui();
   const { vizUrl } = useAuth();
   const { sId, configuration: agentConfiguration } = agentMessage;
 
@@ -1291,6 +1383,30 @@ function AgentMessageContent({
   const { getFirstBlockedActionForMessage } = useBlockedActionsContext();
 
   const blockedAction = getFirstBlockedActionForMessage(sId);
+
+  // Shown while the loop waits on the user, and kept once the user declined so the transcript
+  // says why the message ended there. An acknowledged pause leaves no trace.
+  const creditSpendCheckpointStatus =
+    agentMessage.creditSpendCheckpointStatus === "paused" &&
+    agentMessage.status !== "created"
+      ? null
+      : agentMessage.creditSpendCheckpointStatus;
+  const creditSpendCheckpointPausedElement =
+    creditSpendCheckpointStatus === "paused" ||
+    creditSpendCheckpointStatus === "stopped" ? (
+      <CreditSpendCheckpointPausedCard
+        owner={owner}
+        conversationId={conversationId}
+        messageId={sId}
+        status={creditSpendCheckpointStatus}
+        triggeringUser={triggeringUser}
+        creditsUsed={
+          agentMessage.costCredits !== null
+            ? agentMessage.costCredits + (agentMessage.subAgentCostCredits ?? 0)
+            : null
+        }
+      />
+    ) : null;
 
   const retryHandlerWithResetState = useCallback(
     // Conversation and message might be different than the current ones in case of subagents.
@@ -1386,10 +1502,18 @@ function AgentMessageContent({
     ]
   );
 
-  const { interactiveFiles } = useAutoOpenSidePanel({
+  useAutoOpenSidePanel({
     agentMessage,
     isLastMessage,
   });
+
+  // The answer only renders once the agent is done, so it is not parsed while streaming.
+  const answer =
+    agentMessage.content && agentMessage.streaming.agentState === "done"
+      ? extractSuggestionPile(
+          sanitizeVisualizationContent(agentMessage.content)
+        )
+      : null;
 
   const blockedActionElement = blockedAction ? (
     <BlockedAction
@@ -1406,18 +1530,20 @@ function AgentMessageContent({
     />
   ) : null;
 
-  if (agentMessage.status === "created" && !!streamError) {
+  if (agentMessage.status === "created" && !!streamError && !blockedAction) {
     return (
       <ErrorMessage
+        owner={owner}
         error={{
-          message:
-            "Connection lost while generating message. Please try again.",
+          message: t`Connection lost while generating message. Reconnect to check its progress.`,
           code: "stream_error",
-          metadata: {},
+          metadata: { errorTitle: t`Connection lost` },
         }}
-        retryHandler={() =>
-          reloadMessage({ conversationId, messageId: agentMessage.sId })
-        }
+        retryLabel={t`Reconnect`}
+        retryHandler={() => {
+          eventSourceManager.reconnect(`message-${agentMessage.sId}`);
+          return reloadMessage({ conversationId, messageId: agentMessage.sId });
+        }}
       />
     );
   }
@@ -1475,18 +1601,21 @@ function AgentMessageContent({
       title: image.title,
       isLoading: false,
     })),
-    ...Array.from({ length: inProgressImageCount }, (_, i) => ({
-      imageUrl: "",
-      alt: `Generating image ${i + 1}`,
-      title: `Generating image ${i + 1}`,
-      isGenerating: true,
-    })),
+    ...Array.from({ length: inProgressImageCount }, (_, i) => {
+      const imageNumber = i + 1;
+      return {
+        imageUrl: "",
+        alt: t`Generating image ${imageNumber}`,
+        title: t`Generating image ${imageNumber}`,
+        isGenerating: true,
+      };
+    }),
   ];
 
   const generatedFiles = filesFromMessage.filter(
     (file) =>
       !isSupportedImageContentType(file.contentType) &&
-      !isInteractiveContentType(file.contentType) &&
+      !isFrameContentType(file.contentType) &&
       (file.filePath === undefined || !referencedFilePaths.has(file.filePath))
   );
 
@@ -1504,30 +1633,37 @@ function AgentMessageContent({
           pendingToolCalls={agentMessage.streaming.pendingToolCalls}
           onOpenDetails={onOpenDetails}
           owner={owner}
+          conversationId={conversationId}
           isLastMessage={isLastMessage}
         />
         {blockedActionElement}
-        <AgentMessageInteractiveContentGeneratedFiles
-          files={interactiveFiles}
-        />
+        {creditSpendCheckpointPausedElement}
         {allImages.length > 0 && <InteractiveImageGrid images={allImages} />}
 
-        {agentMessage.content !== null &&
-          agentMessage.content !== "" &&
-          agentMessage.streaming.agentState === "done" && (
-            <div>
-              <AgentMessageMarkdown
-                content={sanitizeVisualizationContent(agentMessage.content)}
+        {answer && (
+          // The agent's answer is the only surface that follows the user's
+          // conversation font (Settings > Customization); thinking, user
+          // messages and the input bar stay in the app font.
+          <div className="font-conversation">
+            <AgentMessageMarkdown
+              content={answer.content}
+              owner={owner}
+              streamingState={
+                agentMessage.status === "cancelled" ? "cancelled" : "none"
+              }
+              isLastMessage={isLastMessage}
+              additionalMarkdownComponents={additionalMarkdownComponents}
+              additionalMarkdownPlugins={additionalMarkdownPlugins}
+            />
+            {answer.pileBatchIds.length > 0 && (
+              <ConversationSuggestionPile
                 owner={owner}
-                streamingState={
-                  agentMessage.status === "cancelled" ? "cancelled" : "none"
-                }
-                isLastMessage={isLastMessage}
-                additionalMarkdownComponents={additionalMarkdownComponents}
-                additionalMarkdownPlugins={additionalMarkdownPlugins}
+                batchIds={answer.pileBatchIds}
+                recap={answer.recap}
               />
-            </div>
-          )}
+            )}
+          </div>
+        )}
         {generatedFiles.length > 0 && (
           <div className="mt-2 grid grid-cols-2 gap-2 @xs:grid-cols-3 @sm:grid-cols-4 @md:grid-cols-5">
             {generatedFiles.map((file) => (
@@ -1541,22 +1677,29 @@ function AgentMessageContent({
             ))}
           </div>
         )}
+        <AgentMessageInteractiveContentGeneratedFiles
+          agentMessage={agentMessage}
+        />
         {/*
          * Cancelled messages render the standard message footer (feedback + full menu,
          * including Retry), so we only show the "Generation stopped." note here.
          */}
-        {agentMessage.status === "cancelled" && (
-          <div className="text-sm text-faint">Generation stopped.</div>
-        )}
+        {agentMessage.status === "cancelled" &&
+          creditSpendCheckpointStatus !== "stopped" && (
+            <div className="text-sm text-faint">
+              <Trans>Generation stopped.</Trans>
+            </div>
+          )}
         {agentMessage.status === "interrupted" && (
           <div className="flex flex-col gap-2">
             <div className="text-sm text-faint">
-              Skipped. Running your next message.
+              <Trans>Skipped. Running your next message.</Trans>
             </div>
             <div>
               <ButtonGroupDropdown
                 trigger={
                   <Button
+                    aria-label={t`More options`}
                     variant="outline"
                     size="xs"
                     icon={DotsHorizontal}
@@ -1565,7 +1708,7 @@ function AgentMessageContent({
                 }
                 items={[
                   {
-                    label: "Retry",
+                    label: t`Retry`,
                     icon: RefreshCw02,
                     onSelect: () => {
                       void retryHandler({
@@ -1583,15 +1726,22 @@ function AgentMessageContent({
         )}
         {agentMessage.status === "failed" && (
           <ErrorMessage
+            owner={owner}
             error={
               agentMessage.error ?? {
-                message: "Unexpected Error",
+                message: t`Unexpected error`,
                 code: "unexpected_error",
                 metadata: {},
               }
             }
-            retryHandler={async () =>
-              retryHandler({ conversationId, messageId: agentMessage.sId })
+            failedModel={agentMessage.resolvedModel ?? undefined}
+            modelResolutionMethod={agentMessage.modelResolutionMethod}
+            retryHandler={async (modelSelection) =>
+              retryHandler({
+                conversationId,
+                messageId: agentMessage.sId,
+                modelSelection,
+              })
             }
           />
         )}

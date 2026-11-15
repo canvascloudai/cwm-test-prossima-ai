@@ -1,4 +1,5 @@
 import type { CacheableFunction, JsonSerializable } from "@app/lib/utils/cache";
+import type { Result } from "@app/types/shared/result";
 import type { Transaction } from "sequelize";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -6,15 +7,19 @@ const inMemoryCache = vi.hoisted(() => new Map<string, string>());
 const deletedKeys = vi.hoisted(() => [] as string[]);
 
 vi.mock("@app/lib/utils/cache", () => ({
+  cacheManyWithRedis: (fn: unknown) => fn,
+  buildCacheWithRedisKey: (cacheId: string, resolverKey: string) =>
+    `cacheWithRedis-${cacheId}-${resolverKey}`,
   cacheWithRedis: vi
     .fn()
     .mockImplementation(
       <T, Args extends unknown[]>(
         fn: CacheableFunction<JsonSerializable<T>, Args>,
-        resolver: (...args: Args) => string
+        resolver: (...args: Args) => string,
+        options?: { cacheId?: string }
       ) => {
         return async (...args: Args): Promise<JsonSerializable<T>> => {
-          const key = `cacheWithRedis-${fn.name}-${resolver(...args)}`;
+          const key = `cacheWithRedis-${options?.cacheId ?? fn.name}-${resolver(...args)}`;
           const cached = inMemoryCache.get(key);
           if (cached) {
             return JSON.parse(cached) as JsonSerializable<T>;
@@ -25,15 +30,29 @@ vi.mock("@app/lib/utils/cache", () => ({
         };
       }
     ),
+  cacheWithRedisResult: vi
+    .fn()
+    .mockImplementation(
+      <T, E, Args extends unknown[]>(
+        fn: (...args: Args) => Promise<Result<JsonSerializable<T>, E>>
+      ) => {
+        return async (
+          ...args: Args
+        ): Promise<Result<JsonSerializable<T>, E>> => {
+          return fn(...args);
+        };
+      }
+    ),
   invalidateCacheWithRedis: vi
     .fn()
     .mockImplementation(
       <T, Args extends unknown[]>(
         fn: CacheableFunction<JsonSerializable<T>, Args>,
-        resolver: (...args: Args) => string
+        resolver: (...args: Args) => string,
+        options?: { cacheId?: string }
       ) => {
         return async (...args: Args): Promise<void> => {
-          const key = `cacheWithRedis-${fn.name}-${resolver(...args)}`;
+          const key = `cacheWithRedis-${options?.cacheId ?? fn.name}-${resolver(...args)}`;
           inMemoryCache.delete(key);
           deletedKeys.push(key);
         };
@@ -78,8 +97,10 @@ vi.mock("@app/lib/utils/cache", () => ({
     ),
 }));
 
+import { countActiveSeatsForWorkspace } from "@app/lib/api/workspace_seats";
 import { Authenticator } from "@app/lib/auth";
 import { MembershipResource } from "@app/lib/resources/membership_resource";
+import { frontSequelize } from "@app/lib/resources/storage";
 import { renderLightWorkspaceType } from "@app/lib/workspace";
 import { createResourceTest } from "@app/tests/utils/generic_resource_tests";
 import { MembershipFactory } from "@app/tests/utils/MembershipFactory";
@@ -91,7 +112,93 @@ function getCacheKeyForWorkspace(workspaceId: string): string {
   return `cacheWithRedis-_countActiveSeatsInWorkspaceUncached-count-active-seats-in-workspace:${workspaceId}`;
 }
 
+function getActiveRoleCacheKey(userModelId: number, workspaceModelId: number) {
+  return `cacheWithRedis-active-membership-role-v2-role:user:${userModelId}:workspace:${workspaceModelId}`;
+}
+
 describe("MembershipResource", () => {
+  describe("getActiveMemberships", () => {
+    it("returns no memberships without querying for empty users, including pagination", async () => {
+      const workspace = await WorkspaceFactory.basic();
+      const onQuery = vi.fn();
+      frontSequelize.addHook("afterQuery", "empty-membership-users", onQuery);
+      try {
+        const expected = {
+          memberships: [],
+          total: 0,
+          nextPageParams: undefined,
+        };
+        expect(
+          await MembershipResource.getActiveMemberships({
+            workspace,
+            users: [],
+          })
+        ).toEqual(expected);
+        expect(
+          await MembershipResource.getActiveMemberships({
+            workspace,
+            users: [],
+            paginationParams: {
+              limit: 1,
+              orderColumn: "createdAt",
+              orderDirection: "asc",
+            },
+          })
+        ).toEqual(expected);
+        expect(onQuery).not.toHaveBeenCalled();
+      } finally {
+        frontSequelize.removeHook("afterQuery", "empty-membership-users");
+      }
+    });
+
+    it("returns workspace memberships when users are omitted", async () => {
+      const { workspace, user } = await createResourceTest({ role: "admin" });
+      const { memberships, total } =
+        await MembershipResource.getActiveMemberships({ workspace });
+      expect(memberships.map((m) => m.userId)).toEqual([user.id]);
+      expect(total).toBe(1);
+    });
+
+    it("still requires a workspace or non-empty users", async () => {
+      await expect(
+        MembershipResource.getActiveMemberships({ users: [] })
+      ).rejects.toThrow(
+        "At least one of workspace or userIds must be provided."
+      );
+    });
+  });
+
+  describe("filterActiveMembers", () => {
+    it("keeps only active members of the workspace, in input order", async () => {
+      const workspace = await WorkspaceFactory.basic();
+      const otherWorkspace = await WorkspaceFactory.basic();
+      const [first, revoked, outsider, second] = await Promise.all([
+        UserFactory.basic(),
+        UserFactory.basic(),
+        UserFactory.basic(),
+        UserFactory.basic(),
+      ]);
+      await MembershipFactory.associate(workspace, first, { role: "user" });
+      await MembershipFactory.associate(workspace, revoked, { role: "user" });
+      await MembershipFactory.associate(otherWorkspace, outsider, {
+        role: "user",
+      });
+      await MembershipFactory.associate(workspace, second, { role: "user" });
+      const revokeResult = await MembershipResource.revokeMembership({
+        user: revoked,
+        workspace,
+      });
+      expect(revokeResult.isOk()).toBe(true);
+
+      const activeMembers = await MembershipResource.filterActiveMembers({
+        users: [second, revoked, outsider, first],
+        workspace,
+      });
+
+      expect(activeMembers.map((u) => u.id)).toEqual([second.id, first.id]);
+    });
+  });
+
   describe("caching behavior", () => {
     let authenticator: Authenticator;
     let workspace: LightWorkspaceType;
@@ -108,17 +215,17 @@ describe("MembershipResource", () => {
         const cacheKey = getCacheKeyForWorkspace(workspace.sId);
 
         expect(inMemoryCache.has(cacheKey)).toBe(false);
-        await MembershipResource.countActiveSeatsInWorkspace(workspace.sId);
+        await countActiveSeatsForWorkspace(workspace.sId);
         expect(inMemoryCache.has(cacheKey)).toBe(true);
       });
 
       it("serves from cache on second call", async () => {
         const cacheKey = getCacheKeyForWorkspace(workspace.sId);
 
-        await MembershipResource.countActiveSeatsInWorkspace(workspace.sId);
+        await countActiveSeatsForWorkspace(workspace.sId);
         expect(inMemoryCache.has(cacheKey)).toBe(true);
 
-        await MembershipResource.countActiveSeatsInWorkspace(workspace.sId);
+        await countActiveSeatsForWorkspace(workspace.sId);
         expect(inMemoryCache.has(cacheKey)).toBe(true);
       });
     });
@@ -132,7 +239,7 @@ describe("MembershipResource", () => {
         });
 
         const cacheKey = getCacheKeyForWorkspace(workspace.sId);
-        await MembershipResource.countActiveSeatsInWorkspace(workspace.sId);
+        await countActiveSeatsForWorkspace(workspace.sId);
         expect(inMemoryCache.has(cacheKey)).toBe(true);
 
         await membership.markFirstUse();
@@ -149,7 +256,7 @@ describe("MembershipResource", () => {
         });
 
         const cacheKey = getCacheKeyForWorkspace(workspace.sId);
-        await MembershipResource.countActiveSeatsInWorkspace(workspace.sId);
+        await countActiveSeatsForWorkspace(workspace.sId);
         expect(inMemoryCache.has(cacheKey)).toBe(true);
 
         await membership.delete(authenticator, {});
@@ -161,7 +268,7 @@ describe("MembershipResource", () => {
     describe("deleteAllForWorkspace()", () => {
       it("invalidates cache for the workspace", async () => {
         const cacheKey = getCacheKeyForWorkspace(workspace.sId);
-        await MembershipResource.countActiveSeatsInWorkspace(workspace.sId);
+        await countActiveSeatsForWorkspace(workspace.sId);
         expect(inMemoryCache.has(cacheKey)).toBe(true);
 
         await MembershipResource.deleteAllForWorkspace(authenticator);
@@ -173,7 +280,7 @@ describe("MembershipResource", () => {
     describe("createMembership()", () => {
       it("invalidates cache when new membership created", async () => {
         const cacheKey = getCacheKeyForWorkspace(workspace.sId);
-        await MembershipResource.countActiveSeatsInWorkspace(workspace.sId);
+        await countActiveSeatsForWorkspace(workspace.sId);
         expect(inMemoryCache.has(cacheKey)).toBe(true);
 
         const newUser = await UserFactory.basic();
@@ -195,7 +302,7 @@ describe("MembershipResource", () => {
         });
 
         const cacheKey = getCacheKeyForWorkspace(workspace.sId);
-        await MembershipResource.countActiveSeatsInWorkspace(workspace.sId);
+        await countActiveSeatsForWorkspace(workspace.sId);
         expect(inMemoryCache.has(cacheKey)).toBe(true);
 
         await MembershipResource.revokeMembership({
@@ -215,13 +322,13 @@ describe("MembershipResource", () => {
         });
 
         const cacheKey = getCacheKeyForWorkspace(workspace.sId);
-        await MembershipResource.countActiveSeatsInWorkspace(workspace.sId);
+        await countActiveSeatsForWorkspace(workspace.sId);
         expect(inMemoryCache.has(cacheKey)).toBe(true);
 
         await MembershipResource.updateMembershipRole({
           user,
           workspace,
-          newRole: "builder",
+          newRole: "admin",
           author: "no-author",
         });
 
@@ -256,6 +363,38 @@ describe("MembershipResource", () => {
           });
 
         expect(seatType).toBeNull();
+      });
+
+      it("returns the seat type held at `at`, not today's", async () => {
+        const user = await UserFactory.basic();
+        await MembershipFactory.associate(workspace, user, {
+          role: "user",
+          seatType: "free",
+          startAt: new Date("2026-01-15T00:00:00Z"),
+        });
+        const revoked = await MembershipResource.revokeMembership({
+          user,
+          workspace,
+          endAt: new Date("2026-03-15T00:00:00Z"),
+        });
+        expect(revoked.isOk()).toBe(true);
+
+        // Mid-window: the seat the user actually held then.
+        expect(
+          await MembershipResource.getActiveSeatTypeForUserModelId({
+            workspace,
+            userModelId: user.id,
+            at: new Date("2026-02-15T00:00:00Z"),
+          })
+        ).toBe("free");
+
+        // Defaulting to now, after revocation: no membership.
+        expect(
+          await MembershipResource.getActiveSeatTypeForUserModelId({
+            workspace,
+            userModelId: user.id,
+          })
+        ).toBeNull();
       });
     });
   });
@@ -537,7 +676,7 @@ describe("MembershipResource", () => {
         await MembershipResource.createMembership({
           user,
           workspace: lightWorkspace,
-          role: "builder",
+          role: "admin",
         });
 
         const role = await MembershipResource.getActiveRoleForUserInWorkspace({
@@ -545,7 +684,7 @@ describe("MembershipResource", () => {
           workspace: lightWorkspace,
         });
 
-        expect(role).toBe("builder");
+        expect(role).toBe("admin");
       });
 
       it("should return 'none' when no membership exists", async () => {
@@ -555,6 +694,19 @@ describe("MembershipResource", () => {
           workspace: lightWorkspace,
         });
         expect(role).toBe("none");
+      });
+
+      it("rejects an unsupported role read from cache", async () => {
+        const user = await UserFactory.withoutLastLogin();
+        const roleCacheKey = getActiveRoleCacheKey(user.id, workspace.id);
+        inMemoryCache.set(roleCacheKey, JSON.stringify("unsupported"));
+
+        await expect(
+          MembershipResource.getActiveRoleForUserInWorkspace({
+            user,
+            workspace: lightWorkspace,
+          })
+        ).rejects.toThrow("Invalid membership role: unsupported");
       });
     });
 
@@ -568,17 +720,13 @@ describe("MembershipResource", () => {
           origin: "invited",
         });
 
-        const count = await MembershipResource.countActiveSeatsInWorkspace(
-          workspace.sId
-        );
+        const count = await countActiveSeatsForWorkspace(workspace.sId);
 
         expect(count).toBe(1);
       });
 
       it("should return 0 for empty workspace", async () => {
-        const count = await MembershipResource.countActiveSeatsInWorkspace(
-          workspace.sId
-        );
+        const count = await countActiveSeatsForWorkspace(workspace.sId);
         expect(count).toBe(0);
       });
     });
@@ -596,8 +744,8 @@ describe("MembershipResource", () => {
           role: "user",
         });
 
-        const roleCacheKey = `cacheWithRedis-_getActiveRoleForUserInWorkspaceUncached-role:user:${user.id}:workspace:${workspace.id}`;
-        const seatsCacheKey = `cacheWithRedis-_countActiveSeatsInWorkspaceUncached-count-active-seats-in-workspace:${workspace.sId}`;
+        const roleCacheKey = getActiveRoleCacheKey(user.id, workspace.id);
+        const seatsCacheKey = getCacheKeyForWorkspace(workspace.sId);
 
         expect(deletedKeys).toContain(roleCacheKey);
         expect(deletedKeys).toContain(seatsCacheKey);
@@ -618,8 +766,8 @@ describe("MembershipResource", () => {
           workspace: lightWorkspace,
         });
 
-        const roleCacheKey = `cacheWithRedis-_getActiveRoleForUserInWorkspaceUncached-role:user:${user.id}:workspace:${workspace.id}`;
-        const seatsCacheKey = `cacheWithRedis-_countActiveSeatsInWorkspaceUncached-count-active-seats-in-workspace:${workspace.sId}`;
+        const roleCacheKey = getActiveRoleCacheKey(user.id, workspace.id);
+        const seatsCacheKey = getCacheKeyForWorkspace(workspace.sId);
 
         expect(deletedKeys).toContain(roleCacheKey);
         expect(deletedKeys).toContain(seatsCacheKey);
@@ -643,7 +791,7 @@ describe("MembershipResource", () => {
           });
         await membership?.markFirstUse();
 
-        const seatsCacheKey = `cacheWithRedis-_countActiveSeatsInWorkspaceUncached-count-active-seats-in-workspace:${workspace.sId}`;
+        const seatsCacheKey = getCacheKeyForWorkspace(workspace.sId);
 
         expect(deletedKeys).toContain(seatsCacheKey);
       });
@@ -660,7 +808,7 @@ describe("MembershipResource", () => {
 
         await MembershipResource.deleteAllForWorkspace(auth);
 
-        const seatsCacheKey = `cacheWithRedis-_countActiveSeatsInWorkspaceUncached-count-active-seats-in-workspace:${workspace.sId}`;
+        const seatsCacheKey = getCacheKeyForWorkspace(workspace.sId);
 
         expect(deletedKeys).toContain(seatsCacheKey);
       });
@@ -679,8 +827,8 @@ describe("MembershipResource", () => {
 
         await membership.delete(auth, {});
 
-        const roleCacheKey = `cacheWithRedis-_getActiveRoleForUserInWorkspaceUncached-role:user:${user.id}:workspace:${workspace.id}`;
-        const seatsCacheKey = `cacheWithRedis-_countActiveSeatsInWorkspaceUncached-count-active-seats-in-workspace:${workspace.sId}`;
+        const roleCacheKey = getActiveRoleCacheKey(user.id, workspace.id);
+        const seatsCacheKey = getCacheKeyForWorkspace(workspace.sId);
 
         expect(deletedKeys).toContain(roleCacheKey);
         expect(deletedKeys).toContain(seatsCacheKey);
@@ -773,6 +921,163 @@ describe("MembershipResource", () => {
       expect(future[0].seatType).toBe("workspace");
       expect(future[0].creditState).toBe("on_pool");
     });
+
+    describe("followed by updateMembershipRole", () => {
+      it.each([
+        { role: "admin", newRole: "user" },
+        { role: "manager", newRole: "user" },
+        { role: "user", newRole: "admin" },
+      ] as const)("writes the $role to $newRole change on the scheduled row", async ({
+        role,
+        newRole,
+      }) => {
+        const otherAdmin = await UserFactory.basic();
+        await MembershipFactory.associate(workspace, otherAdmin, {
+          role: "admin",
+        });
+        const user = await UserFactory.basic();
+        await MembershipFactory.associate(workspace, user, {
+          role,
+          seatType: "max",
+        });
+        const active =
+          await MembershipResource.getActiveMembershipOfUserInWorkspace({
+            user,
+            workspace: lightWorkspace,
+          });
+        if (!active) {
+          throw new Error("Expected an active membership");
+        }
+
+        await active.scheduleSeatChange({
+          user,
+          workspace: lightWorkspace,
+          newSeatType: "workspace",
+          scheduledAt,
+          author: "no-author",
+          transaction: outerTransaction,
+        });
+
+        const result = await MembershipResource.updateMembershipRole({
+          user,
+          workspace: lightWorkspace,
+          newRole,
+          author: "no-author",
+        });
+        expect(result.isOk()).toBe(true);
+
+        const current =
+          await MembershipResource.getActiveMembershipOfUserInWorkspace({
+            user,
+            workspace: lightWorkspace,
+          });
+        expect(current?.role).toBe(newRole);
+
+        const future = await MembershipResource.getScheduledFutureMemberships({
+          workspace: lightWorkspace,
+        });
+        expect(future).toHaveLength(1);
+        expect(future[0].role).toBe(newRole);
+
+        const afterSwitch =
+          await MembershipResource.getActiveMembershipOfUserInWorkspace({
+            user,
+            workspace: lightWorkspace,
+            at: new Date(scheduledAt.getTime() + 1000),
+          });
+        expect(afterSwitch?.role).toBe(newRole);
+        expect(afterSwitch?.seatType).toBe("workspace");
+      });
+    });
+  });
+
+  describe("cancelScheduledSeatChange", () => {
+    let workspace: WorkspaceType;
+    let lightWorkspace: LightWorkspaceType;
+    let outerTransaction: Transaction;
+    const scheduledAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
+
+    beforeEach(async (ctx) => {
+      outerTransaction = (ctx as any)["transaction"] as Transaction;
+      workspace = await WorkspaceFactory.basic();
+      lightWorkspace = renderLightWorkspaceType({ workspace });
+    });
+
+    async function setupScheduledRemoval() {
+      const user = await UserFactory.basic();
+      await MembershipResource.createMembership({
+        user,
+        workspace: lightWorkspace,
+        role: "user",
+        seatType: "pro",
+        origin: "invited",
+      });
+      const active =
+        await MembershipResource.getActiveMembershipOfUserInWorkspace({
+          user,
+          workspace: lightWorkspace,
+        });
+      if (!active) {
+        throw new Error("Expected an active membership");
+      }
+      await active.scheduleSeatChange({
+        user,
+        workspace: lightWorkspace,
+        newSeatType: "none",
+        scheduledAt,
+        author: "no-author",
+        transaction: outerTransaction,
+      });
+      return { user, active };
+    }
+
+    it("drops the future row and reopens the current seat (lookup path)", async () => {
+      const { user, active } = await setupScheduledRemoval();
+
+      await active.cancelScheduledSeatChange({
+        user,
+        workspace: lightWorkspace,
+        author: "no-author",
+        transaction: outerTransaction,
+      });
+
+      expect(
+        await MembershipResource.getScheduledFutureMemberships({
+          workspace: lightWorkspace,
+        })
+      ).toHaveLength(0);
+      const reopened =
+        await MembershipResource.getActiveMembershipOfUserInWorkspace({
+          user,
+          workspace: lightWorkspace,
+        });
+      expect(reopened?.seatType).toBe("pro");
+      expect(reopened?.endAt).toBeNull();
+    });
+
+    it("drops the future row when given a prefetched scheduled row (batch path, workspace-scoped)", async () => {
+      const { user, active } = await setupScheduledRemoval();
+      const [scheduledRow] =
+        await MembershipResource.getScheduledFutureMemberships({
+          workspace: lightWorkspace,
+        });
+
+      // Regression: the prefetched-row path must scope its DELETE by
+      // workspaceId, or the workspace-aware model rejects the query.
+      await active.cancelScheduledSeatChange({
+        user,
+        workspace: lightWorkspace,
+        author: "no-author",
+        scheduledRow,
+        transaction: outerTransaction,
+      });
+
+      expect(
+        await MembershipResource.getScheduledFutureMemberships({
+          workspace: lightWorkspace,
+        })
+      ).toHaveLength(0);
+    });
   });
 
   describe("resetAllSeatsToNoneForWorkspace", () => {
@@ -850,7 +1155,7 @@ describe("MembershipResource", () => {
         workspace: lightWorkspace,
       });
 
-      const seatsCacheKey = `cacheWithRedis-_countActiveSeatsInWorkspaceUncached-count-active-seats-in-workspace:${workspace.sId}`;
+      const seatsCacheKey = getCacheKeyForWorkspace(workspace.sId);
       expect(deletedKeys).toContain(seatsCacheKey);
     });
   });

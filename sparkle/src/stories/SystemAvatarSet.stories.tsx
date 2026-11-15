@@ -4,6 +4,7 @@ import { Avatar } from "../index_with_tw_base";
 
 export default {
   title: "Assets/Avatars/SystemAvatarSet",
+  tags: ["!manifest"],
   parameters: {
     docs: {
       description: {

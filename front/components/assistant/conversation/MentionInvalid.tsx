@@ -8,6 +8,7 @@ import type {
 } from "@app/types/assistant/conversation";
 import { isPodConversation } from "@app/types/assistant/conversation";
 import type { LightWorkspaceType, UserType } from "@app/types/user";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   AlertCircle,
   Button,
@@ -23,9 +24,7 @@ interface MentionInvalidProps {
   mention: Extract<
     RichMentionWithStatus,
     {
-      status:
-        | "user_restricted_by_conversation_access"
-        | "agent_restricted_by_space_usage";
+      status: "user_restricted_by_conversation_access";
     }
   >;
   conversation: ConversationWithoutContentType;
@@ -39,6 +38,7 @@ export function MentionInvalid({
   conversation,
   message,
 }: MentionInvalidProps) {
+  const { t } = useLingui();
   const { user } = useAuth();
   const [isSubmitting, setIsSubmitting] = useState(false);
 
@@ -70,62 +70,40 @@ export function MentionInvalid({
     return null;
   }
 
-  switch (mention.status) {
-    case "user_restricted_by_conversation_access": {
-      // Show warning message without approve/reject buttons
-      // Different message for project conversations (non-editor can't add members)
-      const isPodConv = isPodConversation(conversation);
-      const message = isPodConv
-        ? "is not a member of this Pod and only Pod editors can add new members."
-        : "doesn't have access to this conversation's spaces and won't be able to view it nor be invited.";
+  // Show warning message without approve/reject buttons
+  // Different message for project conversations (non-editor can't add members)
+  const isPodConv = isPodConversation(conversation);
+  const mentionLabel = mention.label;
 
-      return (
-        <ContentMessage variant="warning" className="my-3 w-full max-w-full">
-          <div className="flex items-center gap-2">
-            <Icon visual={AlertCircle} className="hidden sm:block" />
-            <div>
-              <span className="font-semibold">{mention.label}</span> {message}
-            </div>
-            <div className="ml-auto">
-              <Button
-                label="Dismiss"
-                variant="outline"
-                size="xs"
-                icon={XClose}
-                disabled={isSubmitting}
-                onClick={handleDismiss}
-              />
-            </div>
-          </div>
-        </ContentMessage>
-      );
-      break;
-    }
-    case "agent_restricted_by_space_usage": {
-      return (
-        <ContentMessage variant="warning" className="my-3 w-full max-w-full">
-          <div className="flex items-center gap-2">
-            <Icon visual={AlertCircle} className="hidden sm:block" />
-            <div>
-              <span className="font-semibold">{mention.label}</span> can't be
-              invoked as it is configured to use at least one space that the
-              conversation cannot use. Pods conversations cannot use private
-              spaces.
-            </div>
-            <div className="ml-auto">
-              <Button
-                label="Dismiss"
-                variant="outline"
-                size="xs"
-                icon={XClose}
-                disabled={isSubmitting}
-                onClick={handleDismiss}
-              />
-            </div>
-          </div>
-        </ContentMessage>
-      );
-      break;
-    }
-  }
+  return (
+    <ContentMessage variant="warning" className="my-3 w-full max-w-full">
+      <div className="flex items-center gap-2">
+        <Icon visual={AlertCircle} className="hidden sm:block" />
+        <div>
+          {isPodConv ? (
+            <Trans>
+              <span className="font-semibold">{mentionLabel}</span> is not a
+              member of this Pod and only Pod editors can add new members.
+            </Trans>
+          ) : (
+            <Trans>
+              <span className="font-semibold">{mentionLabel}</span> doesn't have
+              access to this conversation's spaces and won't be able to view it
+              nor be invited.
+            </Trans>
+          )}
+        </div>
+        <div className="ml-auto">
+          <Button
+            label={t`Dismiss`}
+            variant="outline"
+            size="xs"
+            icon={XClose}
+            disabled={isSubmitting}
+            onClick={handleDismiss}
+          />
+        </div>
+      </div>
+    </ContentMessage>
+  );
 }

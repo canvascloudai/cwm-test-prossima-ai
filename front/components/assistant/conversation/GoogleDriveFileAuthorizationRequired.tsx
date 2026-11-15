@@ -7,12 +7,13 @@ import type {
 } from "@app/lib/actions/mcp";
 import { canCurrentUserRespondToParentUserMessage } from "@app/lib/api/assistant/conversation/can_current_user_respond";
 import { useAuth } from "@app/lib/auth/AuthContext";
-import { useRegionContext } from "@app/lib/auth/RegionContext";
+import { useCellContext } from "@app/lib/auth/CellContext";
 import { useClientType } from "@app/lib/context/clientType";
 import { clientFetch } from "@app/lib/egress/client";
 import { useResolveAuthentication } from "@app/lib/swr/tool_actions";
 import type { PickerTokenResponseType } from "@app/types/api/google_drive";
 import type { LightWorkspaceType, UserType } from "@app/types/user";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Button,
   CheckCircle,
@@ -40,9 +41,10 @@ export function GoogleDriveFileAuthorizationRequired({
   mcpServerId,
   retryHandler,
 }: GoogleDriveFileAuthorizationRequiredProps) {
+  const { t } = useLingui();
   const { user } = useAuth();
   const clientType = useClientType();
-  const { regionInfo } = useRegionContext();
+  const { cellInfo } = useCellContext();
   const [isAuthorized, setIsAuthorized] = useState(false);
   const [isOpeningPicker, setIsOpeningPicker] = useState(false);
   const [pickerCredentials, setPickerCredentials] = useState<{
@@ -92,7 +94,7 @@ export function GoogleDriveFileAuthorizationRequired({
         const data: PickerTokenResponseType = await response.json();
         setPickerCredentials(data);
       } catch {
-        setCredentialsError("Failed to load picker credentials");
+        setCredentialsError(t`Failed to load picker credentials`);
       }
     };
 
@@ -103,6 +105,7 @@ export function GoogleDriveFileAuthorizationRequired({
     owner.sId,
     mcpServerId,
     pickerCredentials,
+    t,
   ]);
 
   const handleFilesSelected = useCallback(
@@ -181,18 +184,19 @@ export function GoogleDriveFileAuthorizationRequired({
     blockedAction.messageId,
   ]);
 
-  const webAppConversationUrl = `${regionInfo.url}/w/${owner.sId}/conversation/${blockedAction.conversationId}`;
+  const webAppConversationUrl = `${cellInfo.url}/w/${owner.sId}/conversation/${blockedAction.conversationId}`;
 
   const handleOpenInWebApp = () => {
     window.open(webAppConversationUrl, "_blank");
   };
 
+  const triggeringUserName = triggeringUser?.fullName;
   const isReady = pickerCredentials && isPickerLoaded;
   const isButtonLoading = isOpeningPicker || (!isReady && !credentialsError);
 
   return (
     <ContentMessage
-      title={isAuthorized ? "File authorized" : "Authorization required"}
+      title={isAuthorized ? t`File authorized` : t`Authorization required`}
       variant={isAuthorized ? "success" : "primary"}
       icon={isAuthorized ? CheckCircle : File04}
       className="flex w-80 min-w-[300px] flex-col gap-3 sm:min-w-[500px]"
@@ -201,14 +205,14 @@ export function GoogleDriveFileAuthorizationRequired({
         <>
           <div className="font-sm whitespace-normal break-words text-foreground">
             {isAuthorized ? (
-              ` your file is now accessible. Continuing...`
+              <Trans>Your file is now accessible. Continuing...</Trans>
             ) : isExtension ? (
-              <>
+              <Trans>
                 File authorization is not available in the extension. Please
                 open this conversation in the web app to authorize the file.
-              </>
+              </Trans>
             ) : (
-              <>To access your file, please authorize it once.</>
+              <Trans>To access your file, please authorize it once.</Trans>
             )}
           </div>
           {!isAuthorized && (
@@ -216,14 +220,14 @@ export function GoogleDriveFileAuthorizationRequired({
               <Button
                 variant="outline"
                 size="xs"
-                label="Skip"
+                label={t`Skip`}
                 icon={XClose}
                 disabled={isResolving || isOpeningPicker}
                 onClick={() => void handleSkip()}
               />
               {isExtension ? (
                 <Button
-                  label="Open in Web App"
+                  label={t`Open in web app`}
                   variant="highlight"
                   size="xs"
                   icon={LinkExternal01}
@@ -231,7 +235,7 @@ export function GoogleDriveFileAuthorizationRequired({
                 />
               ) : (
                 <Button
-                  label={isButtonLoading ? "Loading..." : "Open File Picker"}
+                  label={isButtonLoading ? t`Loading...` : t`Open file picker`}
                   variant="highlight"
                   size="xs"
                   icon={File04}
@@ -249,15 +253,17 @@ export function GoogleDriveFileAuthorizationRequired({
           {!isExtension && (error ?? credentialsError) && (
             <div className="text-sm text-warning-500">
               {credentialsError ??
-                "Failed to load file picker. Please try again."}
+                t`Failed to load file picker. Please try again.`}
             </div>
           )}
         </>
       ) : (
         <div className="font-sm whitespace-normal break-words text-foreground">
-          {triggeringUser?.fullName} needs to authorize a file.
+          <Trans>{triggeringUserName} needs to authorize a file.</Trans>
           <br />
-          <span className="font-semibold">Waiting for them to continue...</span>
+          <span className="font-semibold">
+            <Trans>Waiting for them to continue...</Trans>
+          </span>
         </div>
       )}
     </ContentMessage>

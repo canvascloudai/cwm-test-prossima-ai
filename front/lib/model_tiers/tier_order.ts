@@ -1,10 +1,7 @@
-import {
-  MODELS_TIER_NAMES,
-  type ModelsTierName,
-} from "@app/lib/api/assistant/token_pricing/tiers";
-import { formatAsDisplayName } from "@app/types/shared/utils/string_utils";
+import type { ModelsTierName } from "@app/types/assistant/models/model_tiers";
+import { MODELS_TIER_NAMES } from "@app/types/assistant/models/model_tiers";
 
-export const DEFAULT_MAX_MODEL_TIER: ModelsTierName = "premium";
+export const DEFAULT_MAX_MODEL_TIER: ModelsTierName = "ultra";
 
 export function getTierIndex(tierName: ModelsTierName): number {
   return MODELS_TIER_NAMES.indexOf(tierName);
@@ -43,13 +40,15 @@ export function isTierWithinMax(
   return getTierIndex(tierName) <= getTierIndex(maxTierName);
 }
 
-export function formatMaxTierDescription(
-  maxTierName: ModelsTierName
-): string | undefined {
-  const lowerTiers = expandTiersUpTo(maxTierName).slice(0, -1);
-  if (lowerTiers.length === 0) {
-    return undefined;
-  }
+export function isTierAtLeast(
+  tierName: ModelsTierName,
+  minTierName: ModelsTierName
+): boolean {
+  return getTierIndex(tierName) >= getTierIndex(minTierName);
+}
 
-  return `Includes ${lowerTiers.map(formatAsDisplayName).join(", ")}`;
+// The floor of the legacy-plan lock and of the weekly premium allowance. A null
+// tier (an effort the model does not support) is below it.
+export function isPremiumOrAboveTier(tierName: ModelsTierName | null): boolean {
+  return tierName !== null && isTierAtLeast(tierName, "premium");
 }

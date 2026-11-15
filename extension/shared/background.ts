@@ -37,9 +37,12 @@ import type {
   TypeTextResponse,
 } from "@extension/shared/messages";
 import type { OAuthAuthorizeResponse } from "@extension/shared/services/auth";
+import {
+  postWorkOSAuthenticate,
+  revokeWorkOSSession,
+} from "@extension/shared/services/auth";
 import type { FileData } from "@extension/shared/services/capture";
 import type { PlatformService } from "@extension/shared/services/platform";
-import { jwtDecode } from "jwt-decode";
 
 const log = console.error;
 
@@ -91,11 +94,79 @@ const toTabInfo = (tabs: chrome.tabs.Tab[]): TabInfo[] =>
       : []
   );
 
+const BLACKLISTED_TAB_INTERACTION_ERROR =
+  "You are not allowed to interact with this tab: its domain is blocked for this workspace.";
+
+// Keeps a blacklisted tab listable while dropping everything that reveals its content.
+const redactBlacklistedTab = (tab: TabInfo): TabInfo => ({
+  tabId: tab.tabId,
+  title: "",
+  url: new URL(tab.url).origin,
+  active: tab.active,
+});
+
 // Tabs captured at send time so tab tools stay anchored to what the user saw
 // when they sent, not where they navigated while the agent was processing.
 let currentTurnTabSnapshot: TabInfo[] | null = null;
 
-const shouldDisableContextMenuForDomain = async (
+const getBlacklistedDomains = async (
+  platform: PlatformService
+): Promise<string[]> => {
+  const token = await platform.auth.getAccessToken();
+  const cellInfo = await platform.auth.getCellInfoFromStorage();
+  const selectedWorkspace = await platform.auth.getSelectedWorkspace();
+
+  if (!token || !cellInfo || !selectedWorkspace) {
+    return [];
+  }
+
+  try {
+    const storageKey = `${EXTENSION_CONFIG_CACHE_PREFIX}${cellInfo.url}:${selectedWorkspace}`;
+
+    const cached = await platform.storage.get<ExtensionConfigCache>(storageKey);
+
+    if (
+      cached &&
+      Date.now() - cached.timestampMs < EXTENSION_CONFIG_CACHE_TTL_MS
+    ) {
+      return cached.blacklistedDomains;
+    }
+
+    const res = await fetch(
+      `${cellInfo.url}/api/w/${selectedWorkspace}/extension/config`,
+      {
+        headers: { Authorization: `Bearer ${token}` },
+        credentials: "omit",
+      }
+    );
+    if (!res.ok) {
+      return [];
+    }
+    const data = await res.json();
+    const blacklistedDomains: string[] = data.blacklistedDomains ?? [];
+    await platform.storage.set<ExtensionConfigCache>(storageKey, {
+      blacklistedDomains,
+      timestampMs: Date.now(),
+    });
+    return blacklistedDomains;
+  } catch {
+    return [];
+  }
+};
+
+const isUrlBlacklisted = (
+  url: string,
+  blacklistedDomains: string[]
+): boolean => {
+  const hostname = new URL(url).hostname;
+  return blacklistedDomains.some((d) =>
+    d.startsWith("http://") || d.startsWith("https://")
+      ? url.startsWith(d)
+      : hostname.endsWith(d)
+  );
+};
+
+const isUrlBlacklistedForWorkspace = async (
   url: string,
   platform: PlatformService
 ): Promise<boolean> => {
@@ -107,53 +178,7 @@ const shouldDisableContextMenuForDomain = async (
     return true;
   }
 
-  const token = await platform.auth.getAccessToken();
-  const regionInfo = await platform.auth.getRegionInfoFromStorage();
-  const selectedWorkspace = await platform.auth.getSelectedWorkspace();
-
-  if (!token || !regionInfo || !selectedWorkspace) {
-    return false;
-  }
-
-  try {
-    const storageKey = `${EXTENSION_CONFIG_CACHE_PREFIX}${regionInfo.url}:${selectedWorkspace}`;
-    let blacklistedDomains: string[];
-
-    const cached = await platform.storage.get<ExtensionConfigCache>(storageKey);
-
-    if (
-      cached &&
-      Date.now() - cached.timestampMs < EXTENSION_CONFIG_CACHE_TTL_MS
-    ) {
-      blacklistedDomains = cached.blacklistedDomains;
-    } else {
-      const res = await fetch(
-        `${regionInfo.url}/api/w/${selectedWorkspace}/extension/config`,
-        {
-          headers: { Authorization: `Bearer ${token}` },
-          credentials: "omit",
-        }
-      );
-      if (!res.ok) {
-        return false;
-      }
-      const data = await res.json();
-      blacklistedDomains = data.blacklistedDomains ?? [];
-      await platform.storage.set<ExtensionConfigCache>(storageKey, {
-        blacklistedDomains,
-        timestampMs: Date.now(),
-      });
-    }
-
-    const hostname = new URL(url).hostname;
-    return blacklistedDomains.some((d) =>
-      d.startsWith("http://") || d.startsWith("https://")
-        ? url.startsWith(d)
-        : hostname.endsWith(d)
-    );
-  } catch {
-    return false;
-  }
+  return isUrlBlacklisted(url, await getBlacklistedDomains(platform));
 };
 
 const toggleContextMenus = (isDisabled: boolean) => {
@@ -187,10 +212,7 @@ export const registerContextMenuTabListeners = (
 ): void => {
   chrome.tabs.onUpdated.addListener(async (tabId, changeInfo, tab) => {
     if (changeInfo.status === "complete" && tab.url) {
-      const isDisabled = await shouldDisableContextMenuForDomain(
-        tab.url,
-        platform
-      );
+      const isDisabled = await isUrlBlacklistedForWorkspace(tab.url, platform);
       toggleContextMenus(isDisabled);
     }
   });
@@ -198,10 +220,7 @@ export const registerContextMenuTabListeners = (
   chrome.tabs.onActivated.addListener(async (activeInfo) => {
     const tab = await chrome.tabs.get(activeInfo.tabId);
     if (tab.url) {
-      const isDisabled = await shouldDisableContextMenuForDomain(
-        tab.url,
-        platform
-      );
+      const isDisabled = await isUrlBlacklistedForWorkspace(tab.url, platform);
       toggleContextMenus(isDisabled);
     }
   });
@@ -371,53 +390,32 @@ const refreshToken = async (
   if (!authState.refreshingToken) {
     authState.refreshingToken = true;
     try {
-      const tokenParams: Record<string, string> = {
-        grant_type: "refresh_token",
-        refresh_token: refreshToken,
-      };
-
-      const regionInfo = await platform.auth.getRegionInfoFromStorage();
-      if (!regionInfo) {
-        log("No region info found for token refresh.");
+      const cellInfo = await platform.auth.getCellInfoFromStorage();
+      if (!cellInfo) {
+        log("No cell info found for token refresh.");
         const handlers = authState.refreshRequests;
         authState.refreshRequests = [];
         handlers.forEach((sendResponse) => {
           sendResponse({
             success: false,
-            error: "No region info found for token refresh.",
+            error: "No cell info found for token refresh.",
           });
         });
         return;
       }
 
-      const response = await fetch(
-        `${regionInfo.url}/api/workos/authenticate`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/x-www-form-urlencoded" },
-          body: new URLSearchParams(tokenParams),
-        }
-      );
-
-      if (!response.ok) {
-        const data = await response.json();
-        throw new Error(
-          `Token refresh failed: ${data.error} - ${data.error_description}`
-        );
+      const tokensRes = await postWorkOSAuthenticate(cellInfo.url, {
+        grant_type: "refresh_token",
+        refresh_token: refreshToken,
+      });
+      if (tokensRes.isErr()) {
+        throw new Error(`Token refresh failed: ${tokensRes.error.message}`);
       }
-
-      const data = await response.json();
 
       const handlers = authState.refreshRequests;
       authState.refreshRequests = [];
       handlers.forEach((sendResponse) => {
-        sendResponse({
-          success: true,
-          accessToken: data.accessToken,
-          refreshToken: data.refreshToken || refreshToken,
-          expirationDate: data.expirationDate,
-          authentication_method: data.authenticationMethod,
-        });
+        sendResponse(tokensRes.value);
       });
     } catch (error) {
       log("Token refresh failed", error);
@@ -442,39 +440,19 @@ const exchangeCodeForTokens = async (
   code: string,
   codeVerifier: string
 ): Promise<OAuthAuthorizeResponse | AuthBackgroundResponseError> => {
-  try {
-    const tokenParams: Record<string, string> = {
-      code_verifier: codeVerifier,
-      code,
-    };
-
-    const response = await fetch(`${UDAY_US_URL}/api/workos/authenticate`, {
-      method: "POST",
-      headers: { "Content-Type": "application/x-www-form-urlencoded" },
-      body: new URLSearchParams(tokenParams),
-    });
-
-    if (!response.ok) {
-      const data = await response.json();
-      throw new Error(
-        `Token exchange failed: ${data.error} - ${data.error_description}`
-      );
-    }
-
-    const data = await response.json();
-
+  const tokensRes = await postWorkOSAuthenticate(UDAY_US_URL, {
+    code,
+    code_verifier: codeVerifier,
+  });
+  if (tokensRes.isErr()) {
+    log(`Token exchange failed: ${tokensRes.error.message}`);
     return {
-      success: true,
-      accessToken: data.accessToken,
-      refreshToken: data.refreshToken,
-      expirationDate: data.expirationDate,
-      authentication_method: data.authenticationMethod,
+      success: false,
+      error: `Token exchange failed: ${tokensRes.error.message}`,
     };
-  } catch (error) {
-    const message = error instanceof Error ? error.message : "Unknown error.";
-    log(`Token exchange failed: ${message}`, error);
-    return { success: false, error: `Token exchange failed: ${message}` };
   }
+
+  return tokensRes.value;
 };
 
 /**
@@ -493,42 +471,14 @@ const logout = async (
     return;
   }
 
-  const decodedPayload = jwtDecode<Record<string, string>>(accessToken);
-  const sessionId = decodedPayload?.sid;
-  if (!sessionId) {
-    log("No session ID found in access token.");
-    sendResponse({ success: false, error: "No session ID found." });
+  const revokeRes = await revokeWorkOSSession(UDAY_US_URL, accessToken);
+  if (revokeRes.isErr()) {
+    log("Revoke session failed:", revokeRes.error.message);
+    sendResponse({ success: false, error: revokeRes.error.message });
     return;
   }
 
-  try {
-    const response = await fetch(`${UDAY_US_URL}/api/workos/revoke-session`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${accessToken}`,
-      },
-      credentials: "omit",
-      body: JSON.stringify({ session_id: sessionId }),
-    });
-
-    if (!response.ok) {
-      log("Revoke session failed:", response.status);
-      sendResponse({
-        success: false,
-        error: `Revoke session failed: ${response.status}`,
-      });
-      return;
-    }
-
-    sendResponse({ success: true });
-  } catch (error) {
-    log("Revoke session failed:", error);
-    sendResponse({
-      success: false,
-      error: `Revoke session failed: ${error}`,
-    });
-  }
+  sendResponse({ success: true });
 };
 
 function capture(
@@ -622,7 +572,7 @@ export const registerMessageListener = (platform: PlatformService) => {
 
             if (
               tab.url &&
-              (await shouldDisableContextMenuForDomain(tab.url, platform))
+              (await isUrlBlacklistedForWorkspace(tab.url, platform))
             ) {
               sendResponse({
                 url: tab.url || "",
@@ -885,9 +835,15 @@ export const registerMessageListener = (platform: PlatformService) => {
 
         case "LIST_TABS":
           void (async () => {
-            const tabs =
+            const allTabs =
               currentTurnTabSnapshot ??
               toTabInfo(await chrome.tabs.query({ currentWindow: true }));
+            const blacklistedDomains = await getBlacklistedDomains(platform);
+            const tabs = allTabs.map((t) =>
+              isUrlBlacklisted(t.url, blacklistedDomains)
+                ? redactBlacklistedTab(t)
+                : t
+            );
             sendResponse({ success: true, tabs });
           })();
           return true;
@@ -965,6 +921,16 @@ export const registerMessageListener = (platform: PlatformService) => {
         case "GET_ELEMENTS":
           chrome.tabs.query({ currentWindow: true }, async (tabs) => {
             const tab = tabs.find((t) => t.id === message.tabId);
+            if (
+              tab?.url &&
+              (await isUrlBlacklistedForWorkspace(tab.url, platform))
+            ) {
+              sendResponse({
+                elements: "",
+                error: BLACKLISTED_TAB_INTERACTION_ERROR,
+              });
+              return;
+            }
             try {
               const result = await getPageElements(tab);
 
@@ -995,6 +961,16 @@ export const registerMessageListener = (platform: PlatformService) => {
         case "CLICK_ELEMENT":
           chrome.tabs.query({ currentWindow: true }, async (tabs) => {
             const tab = tabs.find((t) => t.id === message.tabId);
+            if (
+              tab?.url &&
+              (await isUrlBlacklistedForWorkspace(tab.url, platform))
+            ) {
+              sendResponse({
+                success: false,
+                error: BLACKLISTED_TAB_INTERACTION_ERROR,
+              });
+              return;
+            }
             try {
               const result = await clickPageElement(tab, message.elementId);
 
@@ -1040,6 +1016,16 @@ export const registerMessageListener = (platform: PlatformService) => {
         case "TYPE_TEXT":
           chrome.tabs.query({ currentWindow: true }, async (tabs) => {
             const tab = tabs.find((t) => t.id === message.tabId);
+            if (
+              tab?.url &&
+              (await isUrlBlacklistedForWorkspace(tab.url, platform))
+            ) {
+              sendResponse({
+                success: false,
+                error: BLACKLISTED_TAB_INTERACTION_ERROR,
+              });
+              return;
+            }
             try {
               const result = await typeText(
                 tab,
@@ -1090,6 +1076,16 @@ export const registerMessageListener = (platform: PlatformService) => {
         case "DELETE_TEXT":
           chrome.tabs.query({ currentWindow: true }, async (tabs) => {
             const tab = tabs.find((t) => t.id === message.tabId);
+            if (
+              tab?.url &&
+              (await isUrlBlacklistedForWorkspace(tab.url, platform))
+            ) {
+              sendResponse({
+                success: false,
+                error: BLACKLISTED_TAB_INTERACTION_ERROR,
+              });
+              return;
+            }
             try {
               const result = await typeText(
                 tab,

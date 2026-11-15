@@ -1,7 +1,8 @@
+import { describeWakeUpSchedule } from "@app/lib/client/wakeup_schedule";
 import { useCancelWakeUp } from "@app/lib/swr/wakeups";
-import { describeWakeUpSchedule } from "@app/lib/utils/wakeup_description";
 import type { WakeUpType } from "@app/types/assistant/wakeups";
 import type { LightWorkspaceType } from "@app/types/user";
+import { useLingui } from "@lingui/react/macro";
 import {
   Clock,
   ContentMessageAction,
@@ -14,7 +15,7 @@ interface WakeUpBannerProps {
   wakeUp: WakeUpType;
   owner: LightWorkspaceType;
   conversationId: string;
-  isOwner: boolean;
+  canDelete: boolean;
 }
 
 // TODO(wake-up): PR 7 will add an owner-only overflow DropdownMenu alongside
@@ -25,10 +26,11 @@ export const WakeUpBanner = ({
   wakeUp,
   owner,
   conversationId,
-  isOwner,
+  canDelete,
 }: WakeUpBannerProps) => {
+  const { t } = useLingui();
   const { cancelWakeUp } = useCancelWakeUp({ owner, conversationId });
-  const scheduleDescription = describeWakeUpSchedule(wakeUp);
+  const scheduleDescription = describeWakeUpSchedule(wakeUp, t);
 
   return (
     <ContentMessageInline
@@ -52,12 +54,12 @@ export const WakeUpBanner = ({
         />
         <span className="shrink-0">{scheduleDescription}</span>
       </div>
-      {isOwner && (
+      {canDelete && (
         <ContentMessageAction
           icon={Trash04}
           variant="ghost"
           size="xs"
-          tooltip="Cancel wake-up"
+          tooltip={t`Cancel wake-up`}
           className="text-muted-foreground"
           onClick={() => {
             void cancelWakeUp(wakeUp.sId);

@@ -1,7 +1,8 @@
+import { additionalConfigurationSchema } from "@app/lib/actions/additional_configuration";
 import { DEFAULT_MCP_ACTION_NAME } from "@app/lib/actions/constants";
 import { MODEL_IDS } from "@app/types/assistant/models/models";
 import { MODEL_PROVIDER_IDS } from "@app/types/assistant/models/providers";
-import { ORDERED_REASONING_EFFORTS } from "@app/types/assistant/models/reasoning";
+import { ReasoningEffortSchema } from "@app/types/assistant/models/reasoning";
 import type {
   DataSourceViewContentNode,
   DataSourceViewType,
@@ -9,11 +10,13 @@ import type {
 import type { JSONSchema7 as JSONSchema } from "json-schema";
 import { z } from "zod";
 
+export type { AdditionalConfigurationInBuilderType } from "@app/lib/actions/additional_configuration";
+
 export type CapabilityFilterType = "all" | "skills" | "tools";
 
 const modelIdSchema = z.enum(MODEL_IDS);
 const providerIdSchema = z.enum(MODEL_PROVIDER_IDS);
-const reasoningEffortSchema = z.enum(ORDERED_REASONING_EFFORTS);
+const reasoningEffortSchema = ReasoningEffortSchema;
 
 const supportedModelSchema = z.object({
   modelId: modelIdSchema,
@@ -30,25 +33,6 @@ export const generationSettingsSchema = z.object({
 export const mcpServerViewIdSchema = z.string();
 
 export const childAgentIdSchema = z.string().nullable();
-
-export const additionalConfigurationSchema = z.record(
-  z.string(),
-  z.union([
-    z.boolean(),
-    z.number(),
-    z.string(),
-    z.array(z.string()),
-    // Allow only one level of nesting
-    z.record(
-      z.string(),
-      z.union([z.boolean(), z.number(), z.string(), z.array(z.string())])
-    ),
-  ])
-);
-
-export type AdditionalConfigurationInBuilderType = z.infer<
-  typeof additionalConfigurationSchema
->;
 
 export const udayAppConfigurationSchema = z
   .object({

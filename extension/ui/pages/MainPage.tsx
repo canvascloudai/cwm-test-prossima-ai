@@ -10,13 +10,16 @@ import { useActiveConversationId } from "@app/hooks/useActiveConversationId";
 import { useSetupNotifications } from "@app/hooks/useSetupNotifications";
 import { useAuth } from "@app/lib/auth/AuthContext";
 import { getPodRoute } from "@app/lib/utils/router";
+import { usePanelStateListener } from "@extension/shared/hooks/usePanelStateListener";
 import { ConversationLayout } from "@extension/ui/components/conversation/ConversationLayout";
 import { UserDropdownMenu } from "@extension/ui/components/navigation/UserDropdownMenu";
+import { useLingui } from "@lingui/react/macro";
 import { Attachment01, Button, DotsHorizontal } from "@uday-tt/sparkle";
 import { useMemo } from "react";
 import { ConversationContainer } from "../components/conversation/ConversationContainer";
 
 export const MainPage = () => {
+  const { t } = useLingui();
   const { user, workspace, subscription } = useAuth();
   useSetupNotifications();
   const isMac = /macintosh|mac os x/i.test(navigator.userAgent);
@@ -31,8 +34,19 @@ export const MainPage = () => {
       workspaceId: workspace.sId,
     });
 
-  const { isMenuOpen, menuTriggerPosition, handleMenuOpenChange } =
-    useConversationMenu();
+  usePanelStateListener({
+    workspaceId: workspace.sId,
+    conversationId,
+    podId: conversation?.spaceId ?? null,
+    isLoading: !!conversationId && isConversationLoading,
+  });
+
+  const {
+    isMenuOpen,
+    isMenuOpenOrClosing,
+    menuTriggerPosition,
+    handleMenuPhaseChange,
+  } = useConversationMenu();
 
   const headerTitle = useMemo(() => {
     if (!conversationId) {
@@ -42,10 +56,16 @@ export const MainPage = () => {
       return "...";
     }
     if (conversationError) {
-      return "Error loading conversation";
+      return t`Error loading conversation`;
     }
-    return conversation?.title || "Conversation";
-  }, [conversation, isConversationLoading, conversationId, conversationError]);
+    return conversation?.title || t`Conversation`;
+  }, [
+    conversation,
+    isConversationLoading,
+    conversationId,
+    conversationError,
+    t,
+  ]);
 
   return (
     <ConversationLayout
@@ -60,7 +80,7 @@ export const MainPage = () => {
           <div className="flex items-center gap-2">
             <Button
               size="sm"
-              label="Files"
+              label={t`Files`}
               icon={Attachment01}
               variant="ghost"
               onClick={() => openPanel({ type: "files" })}
@@ -74,12 +94,13 @@ export const MainPage = () => {
                   size="sm"
                   variant="ghost"
                   icon={DotsHorizontal}
-                  aria-label="Conversation menu"
+                  aria-label={t`Conversation menu`}
                 />
               }
               isConversationDisplayed={true}
               isOpen={isMenuOpen}
-              onOpenChange={handleMenuOpenChange}
+              isOpenOrClosing={isMenuOpenOrClosing}
+              onPhaseChange={handleMenuPhaseChange}
               triggerPosition={menuTriggerPosition}
               displayOpenInBrowser
               openDetailsInNewTab

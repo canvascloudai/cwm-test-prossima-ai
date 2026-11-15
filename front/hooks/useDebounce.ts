@@ -19,7 +19,6 @@ export function useDebounce(
   const [isDebouncing, setIsDebouncing] = useState(false);
 
   // Create debounced function
-  // eslint-disable-next-line react-hooks/refs
   const debouncedUpdate = useRef(
     debounce((value: string) => {
       setDebouncedValue(value);
@@ -38,10 +37,17 @@ export function useDebounce(
         debouncedUpdate.cancel();
         return;
       }
+      // delay <= 0: apply immediately (caller already debounced, or wants sync).
+      if (delay <= 0) {
+        setDebouncedValue(value);
+        setIsDebouncing(false);
+        debouncedUpdate.cancel();
+        return;
+      }
       setIsDebouncing(true);
       debouncedUpdate(value);
     },
-    [debouncedUpdate, minLength]
+    [debouncedUpdate, delay, minLength]
   );
 
   // Cleanup on unmount.
@@ -51,15 +57,12 @@ export function useDebounce(
     };
   }, [debouncedUpdate]);
 
-  // eslint-disable-next-line react-hooks/refs
   return {
     inputValue,
     debouncedValue,
     isDebouncing,
     setValue,
-    // eslint-disable-next-line react-hooks/refs
     flush: debouncedUpdate.flush,
-    // eslint-disable-next-line react-hooks/refs
     cancel: debouncedUpdate.cancel,
   };
 }
@@ -151,4 +154,23 @@ export function useDebounceWithAbort<T = string>(
   }, []);
 
   return trigger;
+}
+
+// Debounces a value that lives outside the hook (a prop, a derived string) rather than an input.
+export function useDebouncedValue<T>(value: T, delayMs: number) {
+  const [debouncedValue, setDebouncedValue] = useState(value);
+
+  useEffect(() => {
+    if (Object.is(value, debouncedValue)) {
+      return;
+    }
+
+    const timeout = setTimeout(() => setDebouncedValue(value), delayMs);
+    return () => clearTimeout(timeout);
+  }, [debouncedValue, delayMs, value]);
+
+  return {
+    debouncedValue,
+    isDebouncing: !Object.is(value, debouncedValue),
+  };
 }

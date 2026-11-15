@@ -1,20 +1,12 @@
 import { redeemFreeAccessCoupon } from "@app/lib/api/coupons";
 import { redeemPoolTopupCoupon } from "@app/lib/metronome/coupons";
 import { CouponResource } from "@app/lib/resources/coupon_resource";
-import type { CouponType } from "@app/types/coupon";
 import { assertNever } from "@app/types/shared/utils/assert_never";
 import { workspaceApp } from "@front-api/middlewares/ctx";
 import { ensureHasWorkspacePermission } from "@front-api/middlewares/ensure_role";
 import { apiError } from "@front-api/middlewares/utils";
 import { validate } from "@front-api/middlewares/validator";
 import { z } from "zod";
-
-// `coupon` JSON-serializes to the wire (Date -> ISO string); the response type
-// mirrors `CouponType` but is what the handler actually returns via ctx.json.
-export type PostCouponRedeemResponseBody = {
-  coupon: CouponType;
-  redemptionId: string;
-};
 
 const PostCouponRedeemBodySchema = z.object({
   code: z.string().min(1),
@@ -81,7 +73,7 @@ app.post(
           return apiError(ctx, {
             status_code: 400,
             api_error: {
-              type: "invalid_request_error",
+              type: "metronome_billing_not_configured",
               message:
                 "Credit coupons are not available for this workspace. Please contact support.",
             },

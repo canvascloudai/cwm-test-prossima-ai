@@ -1,3 +1,5 @@
+import { msg } from "@lingui/core/macro";
+import { useLingui } from "@lingui/react/macro";
 import type { AvatarProps, AvatarStackProps } from "@sparkle/components/Avatar";
 import { Button } from "@sparkle/components/Button";
 import { Card, type CardVariantType } from "@sparkle/components/Card";
@@ -12,10 +14,10 @@ import { cn } from "@sparkle/lib/utils";
 import { cva } from "class-variance-authority";
 import React, { useState } from "react";
 
-const DEFAULT_APPLY_LABEL = "Apply";
-const DEFAULT_REJECT_LABEL = "Reject";
-const DEFAULT_CHECK_LABEL = "Always allow";
-const DEFAULT_COLLAPSIBLE_LABEL = "Details";
+const DEFAULT_APPLY_LABEL = msg`Apply`;
+const DEFAULT_REJECT_LABEL = msg`Reject`;
+const DEFAULT_CHECK_LABEL = msg`Always allow`;
+const DEFAULT_COLLAPSIBLE_LABEL = msg`Details`;
 
 export type ActionCardState = "active" | "disabled" | "accepted" | "rejected";
 export type ActionCardBlockSize = "compact" | "default";
@@ -81,38 +83,67 @@ type ActionButtonPosition = "header" | "footer";
 export interface ActionCardBlockProps {
   // Visual
   title: string;
+  /** Avatar (or AvatarStack) element displayed next to the title; resized to match `size`. */
   visual?:
     | React.ReactElement<AvatarProps>
     | React.ReactElement<AvatarStackProps>;
 
   // Content
   subtitle?: string;
+  /** Short info at the end of the title row; hidden once resolved. */
+  titleAside?: React.ReactNode;
+  /** Body text of the proposal; hidden (moved to a tooltip) once the card is resolved. */
   description?: React.ReactNode;
+  /** Optional detail tucked behind a Collapsible instead of crowding the description; render rich detail with Markdown. */
   collapsibleContent?: React.ReactElement;
+  /** Trigger label for `collapsibleContent` (defaults to "Details"). */
   collapsibleLabel?: string;
 
   // Actions
+  /** Custom action element replacing the default accept/reject buttons. */
   actions?: React.ReactElement;
+  /** Where the accept/reject buttons render: "header" or "footer" (default). */
   actionsPosition?: ActionButtonPosition;
+  /** Label for the accept button (defaults to "Apply"); name the action rather than a generic "OK". */
   applyLabel?: string;
+  /** Label for the reject button (defaults to "Reject"). */
   rejectLabel?: string;
+  /** When true, shows an "always allow" checkbox in the footer for permission requests. */
   hasCheck?: boolean;
+  /** Text next to the `hasCheck` checkbox (defaults to "Always allow"). */
   checkLabel?: string;
+  /** Called when the user accepts; wire it to advance `state` to "accepted". */
   onClickAccept?: () => void;
+  /** Called when the user rejects; wire it to advance `state` to "rejected". */
   onClickReject?: () => void;
 
   // State & appearance
+  /** Lifecycle state: "active" (default), "disabled", "accepted", or "rejected". */
   state?: ActionCardState;
+  /** Title swapped in once `state` is "accepted". */
   acceptedTitle?: string;
+  /** Title swapped in once `state` is "rejected". */
   rejectedTitle?: string;
+  /** Card visual variant (e.g. "highlight", "warning" for destructive proposals, "secondary"). */
   cardVariant?: CardVariantType;
+  /** "default" or "compact" for dense conversation contexts. */
   size?: ActionCardBlockSize;
 }
+
+/**
+ * Inline, actionable card rendered inside an agent message to propose a change
+ * and let the user accept or reject it — e.g. enable a tool, rename an agent,
+ * or grant a permission (optionally with an "always allow" checkbox). Tracks a
+ * `state` (`active`, `disabled`, `accepted`, `rejected`) and swaps in
+ * `acceptedTitle` / `rejectedTitle` once resolved.
+ * @summary Accept/reject proposal card in agent messages.
+ */
 
 export function ActionCardBlock({
   title,
   visual,
   subtitle,
+  titleAside,
   description,
   collapsibleContent,
   collapsibleLabel,
@@ -130,6 +161,7 @@ export function ActionCardBlock({
   cardVariant,
   size = "default",
 }: ActionCardBlockProps) {
+  const { t } = useLingui();
   const [isChecked, setIsChecked] = useState(false);
   const isCompact = size === "compact";
 
@@ -176,14 +208,14 @@ export function ActionCardBlock({
       <Button
         variant="outline"
         size={elementSize}
-        label={rejectLabel ?? DEFAULT_REJECT_LABEL}
+        label={rejectLabel ?? t(DEFAULT_REJECT_LABEL)}
         disabled={isDisabled}
         onClick={handleRejectClick}
       />
       <Button
         variant={applyVariant}
         size={elementSize}
-        label={applyLabel ?? DEFAULT_APPLY_LABEL}
+        label={applyLabel ?? t(DEFAULT_APPLY_LABEL)}
         disabled={isDisabled}
         onClick={handleAcceptClick}
       />
@@ -194,12 +226,13 @@ export function ActionCardBlock({
 
   const showHeader = resolvedVisual || resolvedTitle;
   const showActionsInHeader = !isResolved && actionsPosition === "header";
+  const showTitleAside = !isResolved && !!titleAside;
   const showActionsInFooter = !isResolved && actionsPosition === "footer";
   const tooltipLabel = isResolved ? description : undefined;
 
   const card = (
     <Card
-      variant="primary"
+      variant={cardVariant ?? "primary"}
       size={isCompact ? "sm" : "md"}
       disabled={isDisabled}
       containerClassName={isResolved ? "max-w-lg w-fit" : "max-w-lg w-full"}
@@ -207,11 +240,23 @@ export function ActionCardBlock({
     >
       {showHeader && (
         <div className="flex min-h-6 flex-wrap items-start justify-between gap-2">
-          <div className="flex min-w-0 items-center gap-2">
+          <div
+            className={cn(
+              "flex min-w-0 items-center gap-2",
+              showTitleAside && "flex-1"
+            )}
+          >
             {resolvedVisual}
-            <div className="flex min-w-0 flex-col">
+            <div className="flex min-w-0 flex-1 flex-col">
               {resolvedTitle && (
-                <div className={titleClasses}>{resolvedTitle}</div>
+                <div className="flex items-baseline justify-between gap-2">
+                  <div className={titleClasses}>{resolvedTitle}</div>
+                  {showTitleAside && (
+                    <div className="shrink-0 text-xs text-muted-foreground">
+                      {titleAside}
+                    </div>
+                  )}
+                </div>
               )}
               {!isResolved && subtitle && (
                 <div className={subtitleClasses}>{subtitle}</div>
@@ -232,7 +277,7 @@ export function ActionCardBlock({
         <Collapsible>
           <CollapsibleTrigger
             className="mb-1"
-            label={collapsibleLabel ?? DEFAULT_COLLAPSIBLE_LABEL}
+            label={collapsibleLabel ?? t(DEFAULT_COLLAPSIBLE_LABEL)}
             variant="secondary"
           />
           <CollapsibleContent
@@ -252,7 +297,7 @@ export function ActionCardBlock({
         >
           {hasCheck && (
             <CheckboxWithText
-              text={checkLabel ?? DEFAULT_CHECK_LABEL}
+              text={checkLabel ?? t(DEFAULT_CHECK_LABEL)}
               checked={isChecked}
               disabled={isDisabled}
               onCheckedChange={(value) => setIsChecked(value === true)}

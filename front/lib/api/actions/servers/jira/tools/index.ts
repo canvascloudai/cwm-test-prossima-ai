@@ -3,17 +3,15 @@ import type { ToolHandlers } from "@app/lib/actions/mcp_internal_actions/tool_de
 import { buildTools } from "@app/lib/actions/mcp_internal_actions/tool_definition";
 import { processAttachment } from "@app/lib/actions/mcp_internal_actions/utils/attachment_processing";
 import { getFileFromConversationAttachment } from "@app/lib/actions/mcp_internal_actions/utils/file_utils";
-import {
-  type AgentLoopRunContext,
-  isAgentLoopRunContext,
-} from "@app/lib/actions/types";
+import type { AgentLoopRunContext } from "@app/lib/actions/types";
+import { isAgentLoopRunContext } from "@app/lib/actions/types";
 import {
   createComment,
   createIssue,
   createIssueLink,
   deleteIssueLink,
+  downloadAttachmentContent,
   extractTextFromAttachment,
-  getAttachmentContent,
   getConnectionInfo,
   getIssue,
   getIssueAttachments,
@@ -595,18 +593,12 @@ const handlers: ToolHandlers<typeof JIRA_TOOLS_METADATA> = {
                 attachmentId,
                 mimeType: targetAttachment.mimeType,
               }),
-            downloadContent: async () => {
-              const result = await getAttachmentContent({
+            downloadContent: async () =>
+              downloadAttachmentContent({
                 baseUrl,
                 accessToken,
                 attachmentId,
-                mimeType: targetAttachment.mimeType,
-              });
-              if (result.isErr()) {
-                return result;
-              }
-              return new Ok(Buffer.from(result.value.content, "base64"));
-            },
+              }),
           });
         } catch (error) {
           logger.error(`Error in read_attachment:`, {

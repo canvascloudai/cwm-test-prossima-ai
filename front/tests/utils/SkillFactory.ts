@@ -1,19 +1,28 @@
 import type { Authenticator } from "@app/lib/auth";
 import { AgentSkillModel } from "@app/lib/models/agent/agent_skill";
+import type { FileResource } from "@app/lib/resources/file_resource";
 import type { MCPServerViewResource } from "@app/lib/resources/mcp_server_view_resource";
+import { GLOBAL_SKILLS_ARRAY } from "@app/lib/resources/skill/code_defined/global";
 import type { GlobalSkillId } from "@app/lib/resources/skill/code_defined/global_registry";
+import { SYSTEM_SKILLS_ARRAY } from "@app/lib/resources/skill/code_defined/system";
 import type { SystemSkillId } from "@app/lib/resources/skill/code_defined/system_registry";
 import type { SkillAttachedKnowledge } from "@app/lib/resources/skill/skill_resource";
 import { SkillResource } from "@app/lib/resources/skill/skill_resource";
-import { SKILL_ICON } from "@app/lib/skill";
+import { SpaceResource } from "@app/lib/resources/space_resource";
+import { UserResource } from "@app/lib/resources/user_resource";
+import { CODE_DEFINED_SKILLS_WORKSPACE_ID } from "@app/lib/skill_search/constants";
 import { serializeSkillTag } from "@app/lib/skills/format";
+import { grantWorkspacePermission } from "@app/tests/utils/permissions";
 import type {
   SkillAvailability,
   SkillStatus,
 } from "@app/types/assistant/skill_configuration";
 import { DEFAULT_SKILL_AVAILABILITY } from "@app/types/assistant/skill_configuration";
 import type { ModelId } from "@app/types/shared/model_id";
+import { removeNulls } from "@app/types/shared/utils/general";
+import type { SkillSearchDocument } from "@app/types/skill_search/skill_search";
 import assert from "assert";
+import uniq from "lodash/uniq";
 
 type CreateSkillOverrides = Partial<{
   availability: SkillAvailability;
@@ -25,18 +34,106 @@ type CreateSkillOverrides = Partial<{
   status: SkillStatus;
   version: number;
   requestedSpaceIds: ModelId[];
+  manuallyRequestedSpaceIds: ModelId[];
   addCurrentUserAsEditor: boolean;
   attachedKnowledge: SkillAttachedKnowledge[];
-  mcpServerViews: MCPServerViewResource[];
+  mcpServerViews: MCPServerViewResource<"configuration">[];
+  fileAttachments: FileResource[];
 }>;
 
 export class SkillFactory {
+  static createCodeDefinedSearchDocuments(): SkillSearchDocument[] {
+    return [...GLOBAL_SKILLS_ARRAY, ...SYSTEM_SKILLS_ARRAY].map((skill) => ({
+      workspace_id: CODE_DEFINED_SKILLS_WORKSPACE_ID,
+      skill_id: skill.sId,
+      status: "active",
+      availability:
+        skill.kind === "global" ? "users_and_agents" : "workspace_users",
+      name: skill.name,
+      description: skill.userFacingDescription,
+      icon: skill.icon,
+      last_edited_by_user_id: null,
+      editor_ids: [],
+      requested_space_ids: [],
+      mcp_server_view_ids: [],
+      child_skill_ids: [],
+      active_users_count: null,
+      favorite_count: 0,
+      created_at: null,
+      updated_at: null,
+    }));
+  }
+
+  static async createSearchDocuments(
+    auth: Authenticator,
+    skills: SkillResource[]
+  ): Promise<SkillSearchDocument[]> {
+    const editors = await SkillResource.batchListEditors(auth, skills);
+    const childSkillIds = await SkillResource.batchFetchChildSkillIds(
+      auth,
+      skills
+    );
+    const lastEditors = await UserResource.fetchByModelIds(
+      uniq(removeNulls(skills.map((skill) => skill.editedBy)))
+    );
+    const lastEditorByModelId = new Map(
+      lastEditors.map((user) => [user.id, user])
+    );
+    return skills.map((skill) =>
+      skill.toSearchDocument(auth, {
+        editors: editors.get(skill.sId) ?? [],
+        childSkillIds: childSkillIds.get(skill.sId) ?? [],
+        lastEditedByUser:
+          skill.editedBy === null
+            ? null
+            : (lastEditorByModelId.get(skill.editedBy) ?? null),
+        activeUsersCount: 0,
+      })
+    );
+  }
+
   static async create(
     auth: Authenticator,
     overrides: CreateSkillOverrides = {}
   ): Promise<SkillResource> {
     const user = auth.user();
     assert(user, "User is required");
+
+    const availability = overrides.availability ?? DEFAULT_SKILL_AVAILABILITY;
+
+    if (!auth.hasWorkspacePermission("create", "skill")) {
+      await grantWorkspacePermission(auth.getNonNullableWorkspace(), user, {
+        grantType: "create",
+        resourceType: "skill",
+      });
+      await auth.refresh();
+    }
+
+    // Any availability beyond "editors" requires the publish capability; grant it so the factory
+    // can set up any availability.
+    if (
+      availability !== "editors" &&
+      !auth.hasWorkspacePermission("publish", "skill")
+    ) {
+      await grantWorkspacePermission(auth.getNonNullableWorkspace(), user, {
+        grantType: "publish",
+        resourceType: "skill",
+      });
+      await auth.refresh();
+    }
+
+    // Auto-discoverable skills additionally require the make_discoverable capability when
+    // admin governance is enabled; grant it so the factory can set up any availability.
+    if (
+      availability === "users_and_agents" &&
+      !auth.hasWorkspacePermission("make_discoverable", "skill")
+    ) {
+      await grantWorkspacePermission(auth.getNonNullableWorkspace(), user, {
+        grantType: "make_discoverable",
+        resourceType: "skill",
+      });
+      await auth.refresh();
+    }
 
     const name = overrides.name ?? "Test Skill";
     const agentFacingDescription =
@@ -46,7 +143,9 @@ export class SkillFactory {
     const instructions = overrides.instructions ?? "Test skill instructions";
     const status = overrides.status ?? "active";
     const editedBy = overrides.status === "suggested" ? null : user.id;
-    const requestedSpaceIds = overrides.requestedSpaceIds ?? [];
+    const globalSpace = await SpaceResource.fetchWorkspaceGlobalSpace(auth);
+    const requestedSpaceIds = overrides.requestedSpaceIds ?? [globalSpace.id];
+    const manuallyRequestedSpaceIds = overrides.manuallyRequestedSpaceIds ?? [];
     const attachedKnowledge = overrides.attachedKnowledge ?? [];
     const mcpServerViews = overrides.mcpServerViews ?? [];
 
@@ -60,14 +159,16 @@ export class SkillFactory {
         instructionsHtml: overrides.instructionsHtml,
         name,
         requestedSpaceIds,
+        manuallyRequestedSpaceIds,
         status,
-        icon: SKILL_ICON.name,
-        availability: overrides.availability ?? DEFAULT_SKILL_AVAILABILITY,
+        icon: null,
+        availability,
       },
       {
         mcpServerViews,
         addCurrentUserAsEditor: overrides.addCurrentUserAsEditor,
         attachedKnowledge,
+        fileAttachments: overrides.fileAttachments,
       }
     );
 
@@ -139,6 +240,7 @@ export class SkillFactory {
       icon: parentSkill.icon,
       mcpServerViews: parentSkill.mcpServerViews,
       attachedKnowledge: await parentSkill.getAttachedKnowledge(auth),
+      manuallyRequestedSpaceIds: parentSkill.manuallyRequestedSpaceIds,
       requestedSpaceIds: parentSkill.requestedSpaceIds,
     });
 

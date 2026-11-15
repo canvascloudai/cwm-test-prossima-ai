@@ -20,9 +20,8 @@
 
   html {
     touch-action: manipulation;
-    font-feature-settings:
-      "rlig" 1,
-      "calt" 0;
+    /* Geist ships contextual alternates; keep them off. `rlig` is on by default. */
+    font-variant-ligatures: no-contextual;
     text-rendering: optimizeLegibility;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
@@ -81,6 +80,9 @@ main {
 body {
   overflow-x: hidden;
   overscroll-behavior: none;
+  /* Pages rely on the browser's default canvas otherwise — gray or black in
+     dark-mode/embedded viewers. Paint the theme background explicitly. */
+  @apply bg-background;
 }
 
 #__next {

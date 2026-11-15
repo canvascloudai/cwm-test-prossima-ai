@@ -1,28 +1,21 @@
-import {
-  isFullUserType,
-  type SearchMemberWithWorkspaceType,
-} from "@app/components/members/MemberSelectionTable";
-import {
-  displayRole,
-  normalizeDisplayRole,
-  ROLES_DATA,
-} from "@app/components/members/Roles";
+import type { SearchMemberWithWorkspaceType } from "@app/components/members/MemberSelectionTable";
+import { isFullUserType } from "@app/components/members/MemberSelectionTable";
+import { ROLE_LABELS, ROLES_DATA } from "@app/components/members/Roles";
 import type { SearchMembersAdminResponseBody } from "@app/lib/api/workspace";
-import { useFeatureFlags } from "@app/lib/auth/AuthContext";
 import assert from "@app/lib/utils/assert";
 import type { MembershipOriginType } from "@app/types/memberships";
+import { assertNeverAndIgnore } from "@app/types/shared/utils/assert_never";
 import type { RoleType, UserType } from "@app/types/user";
+import { Trans, useLingui } from "@lingui/react/macro";
 import type { CellContext, PaginationState } from "@tanstack/react-table";
 import {
+  Button,
   Chip,
   DataTable,
-  IconButton,
   LoadingBlock,
   XClose,
 } from "@uday-tt/sparkle";
-import capitalize from "lodash/capitalize";
-// biome-ignore lint/correctness/noUnusedImports: ignored using `--suppress`
-import React, { useMemo } from "react";
+import { useMemo } from "react";
 import type { KeyedMutator } from "swr";
 
 type RowData = {
@@ -34,6 +27,7 @@ type RowData = {
   status: "Active" | "Unregistered";
   groups: string[];
   isCurrentUser: boolean;
+  canRemove: boolean;
   onClick: () => void;
   onRemoveMemberClick?: () => void;
   origin?: MembershipOriginType;
@@ -42,26 +36,48 @@ type RowData = {
 type Info = CellContext<RowData, string>;
 
 function RoleCell({ role }: { role: RoleType }) {
-  const { hasFeature } = useFeatureFlags();
-  // `builder` is deprecated under admin governance: display it as a regular
-  // member.
-  const displayedRole = normalizeDisplayRole(
-    role,
-    hasFeature("admin_governance")
-  );
-
+  const { t } = useLingui();
   return (
     <DataTable.CellContent>
       <Chip
-        label={capitalize(displayRole(displayedRole))}
-        color={
-          displayedRole !== "none"
-            ? ROLES_DATA[displayedRole]["color"]
-            : undefined
-        }
+        label={t(ROLE_LABELS[role])}
+        color={role !== "none" ? ROLES_DATA[role]["color"] : undefined}
       />
     </DataTable.CellContent>
   );
+}
+
+interface StatusCellProps {
+  status: RowData["status"];
+  origin: MembershipOriginType | undefined;
+}
+
+function StatusCell({ status, origin }: StatusCellProps) {
+  const { t } = useLingui();
+  const isActive = status === "Active";
+  let label: string;
+  switch (origin) {
+    case undefined:
+      label = isActive ? t`Active` : t`Unregistered`;
+      break;
+    case "provisioned":
+      label = isActive
+        ? t`Active (provisioned)`
+        : t`Unregistered (provisioned)`;
+      break;
+    case "invited":
+      label = isActive ? t`Active (invited)` : t`Unregistered (invited)`;
+      break;
+    case "auto-joined":
+      label = isActive
+        ? t`Active (auto-joined)`
+        : t`Unregistered (auto-joined)`;
+      break;
+    default:
+      assertNeverAndIgnore(origin);
+      label = isActive ? t`Active` : t`Unregistered`;
+  }
+  return <DataTable.CellContent>{label}</DataTable.CellContent>;
 }
 
 function getTableRows({
@@ -69,14 +85,18 @@ function getTableRows({
   onClick,
   onRemoveMemberClick,
   currentUserId,
+  allowRemoveSelfAndProvisionedUsers,
 }: {
   allUsers: SearchMemberWithWorkspaceType[];
   onClick: (user: SearchMemberWithWorkspaceType) => void;
   onRemoveMemberClick?: (user: SearchMemberWithWorkspaceType) => void;
   currentUserId: string;
+  allowRemoveSelfAndProvisionedUsers: boolean;
 }): RowData[] {
   return allUsers.map((user) => {
     const fullUser = isFullUserType(user);
+    const isCurrentUser = user.sId === currentUserId;
+    const origin = fullUser ? user.origin : undefined;
     return {
       icon: user.image ?? "",
       name: user.fullName,
@@ -85,10 +105,13 @@ function getTableRows({
       role: user.workspace.role ?? "none",
       status: fullUser && user.lastLoginAt === null ? "Unregistered" : "Active",
       groups: user.workspace.groups ?? [],
-      isCurrentUser: user.sId === currentUserId,
+      isCurrentUser,
+      canRemove:
+        allowRemoveSelfAndProvisionedUsers ||
+        (!isCurrentUser && origin !== "provisioned"),
       onClick: () => onClick(user),
       onRemoveMemberClick: () => onRemoveMemberClick?.(user),
-      origin: fullUser ? user.origin : undefined,
+      origin,
     };
   });
 }
@@ -102,83 +125,8 @@ type MembersData = {
     | (() => void);
 };
 
-const memberColumns = [
-  {
-    id: "name" as const,
-    header: "Name",
-    cell: (info: Info) => (
-      <DataTable.CellContent avatarUrl={info.row.original.icon} roundedAvatar>
-        {info.row.original.name}
-        {info.row.original.isCurrentUser && (
-          <span className="ml-3 text-muted-foreground">(you)</span>
-        )}
-      </DataTable.CellContent>
-    ),
-    enableSorting: false,
-  },
-  {
-    id: "email" as const,
-    accessorKey: "email",
-    header: "Email",
-    cell: (info: Info) => (
-      <DataTable.CellContent>{info.row.original.email}</DataTable.CellContent>
-    ),
-  },
-  {
-    id: "role" as const,
-    header: "Role",
-    accessorFn: (row: RowData) => row.role,
-    cell: (info: Info) => <RoleCell role={info.row.original.role} />,
-    meta: {
-      className: "w-32",
-    },
-  },
-  {
-    id: "remove" as const,
-    header: "",
-    cell: (info: Info) => (
-      <DataTable.CellContent>
-        {info.row.original.isCurrentUser ||
-        info.row.original.origin === "provisioned" ? (
-          <></>
-        ) : (
-          <IconButton
-            icon={XClose}
-            onClick={info.row.original.onRemoveMemberClick}
-          />
-        )}
-      </DataTable.CellContent>
-    ),
-    meta: {
-      className: "w-12",
-    },
-  },
-  {
-    id: "status" as const,
-    header: "Status",
-    cell: (info: Info) => {
-      return (
-        <DataTable.CellContent>
-          {info.row.original.status +
-            (info.row.original.origin
-              ? ` (${capitalize(info.row.original.origin)})`
-              : "")}
-        </DataTable.CellContent>
-      );
-    },
-  },
-  {
-    id: "groups" as const,
-    header: "Groups",
-    cell: (info: Info) => (
-      <DataTable.CellContent className="max-w-40 truncate capitalize">
-        {info.row.original.groups.join(", ")}
-      </DataTable.CellContent>
-    ),
-  },
-];
-
 interface MembersListProps {
+  allowRemoveSelfAndProvisionedUsers?: boolean;
   currentUser: UserType | null;
   membersData: MembersData;
   onRowClick: (user: SearchMemberWithWorkspaceType) => void;
@@ -189,6 +137,7 @@ interface MembersListProps {
 }
 
 export function MembersList({
+  allowRemoveSelfAndProvisionedUsers = false,
   currentUser,
   membersData,
   onRowClick,
@@ -197,12 +146,95 @@ export function MembersList({
   pagination,
   setPagination,
 }: MembersListProps) {
+  const { t } = useLingui();
   assert(
     !showColumns.includes("remove") || onRemoveMemberClick,
     "onRemoveMemberClick is required if remove column is shown"
   );
 
   const { members, totalMembersCount, isLoading } = membersData;
+
+  const memberColumns = useMemo(
+    () => [
+      {
+        id: "name" as const,
+        header: t`Name`,
+        cell: (info: Info) => (
+          <DataTable.CellContent
+            avatarName={info.row.original.name}
+            avatarUrl={info.row.original.icon ?? undefined}
+            roundedAvatar
+          >
+            {info.row.original.name}
+            {info.row.original.isCurrentUser && (
+              <span className="ml-3 text-muted-foreground">
+                <Trans>(you)</Trans>
+              </span>
+            )}
+          </DataTable.CellContent>
+        ),
+        enableSorting: false,
+      },
+      {
+        id: "email" as const,
+        accessorKey: "email",
+        header: t`Email`,
+        cell: (info: Info) => (
+          <DataTable.CellContent>
+            {info.row.original.email}
+          </DataTable.CellContent>
+        ),
+      },
+      {
+        id: "role" as const,
+        header: t`Role`,
+        accessorFn: (row: RowData) => row.role,
+        cell: (info: Info) => <RoleCell role={info.row.original.role} />,
+        meta: {
+          className: "w-32",
+        },
+      },
+      {
+        id: "remove" as const,
+        header: "",
+        cell: (info: Info) => (
+          <DataTable.CellContent>
+            {info.row.original.canRemove && (
+              <Button
+                tooltip={t`Remove member`}
+                icon={XClose}
+                onClick={info.row.original.onRemoveMemberClick}
+                variant="ghost-secondary"
+              />
+            )}
+          </DataTable.CellContent>
+        ),
+        meta: {
+          className: "w-12",
+        },
+      },
+      {
+        id: "status" as const,
+        header: t`Status`,
+        cell: (info: Info) => (
+          <StatusCell
+            status={info.row.original.status}
+            origin={info.row.original.origin}
+          />
+        ),
+      },
+      {
+        id: "groups" as const,
+        header: t`Groups`,
+        cell: (info: Info) => (
+          <DataTable.CellContent className="max-w-40 truncate capitalize">
+            {info.row.original.groups.join(", ")}
+          </DataTable.CellContent>
+        ),
+      },
+    ],
+    [t]
+  );
 
   const columns = memberColumns.filter((c) => showColumns.includes(c.id));
 
@@ -213,8 +245,15 @@ export function MembersList({
       onClick: onRowClick,
       onRemoveMemberClick,
       currentUserId: currentUser?.sId ?? "current-user-not-loaded",
+      allowRemoveSelfAndProvisionedUsers,
     });
-  }, [members, onRowClick, onRemoveMemberClick, currentUser?.sId]);
+  }, [
+    members,
+    onRowClick,
+    onRemoveMemberClick,
+    currentUser?.sId,
+    allowRemoveSelfAndProvisionedUsers,
+  ]);
 
   return (
     <>

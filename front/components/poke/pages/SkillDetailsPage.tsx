@@ -1,11 +1,12 @@
 import { SelfImprovingSkillsConversationDataTable } from "@app/components/poke/conversation/self_improving_skills_table";
+import { GroupPermissionsDataTable } from "@app/components/poke/group_permissions/table";
 import { PluginList } from "@app/components/poke/plugins/PluginList";
 import { SkillSuggestionDataTable } from "@app/components/poke/skill_suggestions/table";
 import { SkillOverviewTable } from "@app/components/poke/skills/SkillOverviewTable";
 import { useTheme } from "@app/components/sparkle/ThemeContext";
 import { useWorkspace } from "@app/lib/auth/AuthContext";
+import { formatTimestampToFriendlyDate } from "@app/lib/client/friendly_date";
 import { useRequiredPathParam } from "@app/lib/platform";
-import { formatTimestampToFriendlyDate } from "@app/lib/utils";
 import { usePokePageMetadata } from "@app/poke/swr/currentPage";
 import {
   usePokeSkillDetails,
@@ -65,7 +66,7 @@ export function SkillDetailsPage() {
     );
   }
 
-  const { skill, editedByUser, spaces, agentsUsage, usedBySkills } =
+  const { skill, kind, editedByUser, spaces, agentsUsage, usedBySkills } =
     skillDetails;
 
   return (
@@ -91,11 +92,20 @@ export function SkillDetailsPage() {
               workspace: owner,
             }}
           />
+          {/* Code-defined skills only carry type-wide grants, and their sIds do not encode a
+              resource id the group permissions endpoint can decode. */}
+          {kind === "custom" && (
+            <GroupPermissionsDataTable
+              owner={owner}
+              resourceType="skill"
+              resourceId={skill.sId}
+            />
+          )}
         </div>
       </div>
 
       <div className="mt-4 flex flex-row gap-4">
-        <div className="border-material-200 flex-1 rounded-lg border p-4">
+        <div className="flex-1 rounded-lg border p-4">
           <h2 className="text-md pb-4 font-bold">User-facing description</h2>
           <TextArea
             value={skill.userFacingDescription}
@@ -105,7 +115,7 @@ export function SkillDetailsPage() {
             isDisplay
           />
         </div>
-        <div className="border-material-200 flex-1 rounded-lg border p-4">
+        <div className="flex-1 rounded-lg border p-4">
           <h2 className="text-md pb-4 font-bold">Agent-facing description</h2>
           <TextArea
             value={skill.agentFacingDescription}
@@ -118,7 +128,7 @@ export function SkillDetailsPage() {
       </div>
 
       <div className="mt-4">
-        <div className="border-material-200 rounded-lg border p-4">
+        <div className="rounded-lg border p-4">
           <h2 className="text-md pb-4 font-bold">Instructions</h2>
           <TextArea
             value={skill.instructions ?? ""}
@@ -130,7 +140,7 @@ export function SkillDetailsPage() {
       </div>
 
       <div className="mt-4">
-        <div className="border-material-200 rounded-lg border p-4">
+        <div className="rounded-lg border p-4">
           <h2 className="text-md pb-4 font-bold">Instructions HTML</h2>
           <TextArea
             value={skill.instructionsHtml ?? ""}
@@ -142,7 +152,7 @@ export function SkillDetailsPage() {
       </div>
 
       <div className="mt-4">
-        <div className="border-material-200 rounded-lg border p-4">
+        <div className="rounded-lg border p-4">
           <h2 className="text-md pb-4 font-bold">
             Tools ({skill.tools.length})
           </h2>
@@ -161,7 +171,7 @@ export function SkillDetailsPage() {
       </div>
 
       <div className="mt-4">
-        <div className="border-material-200 rounded-lg border p-4">
+        <div className="rounded-lg border p-4">
           <Collapsible defaultOpen={false}>
             <CollapsibleTrigger>
               <h2 className="text-md font-bold">
@@ -230,7 +240,7 @@ export function SkillDetailsPage() {
       <SkillSuggestionDataTable owner={owner} skillId={sId} />
 
       <div className="mt-4">
-        <div className="border-material-200 rounded-lg border p-4">
+        <div className="rounded-lg border p-4">
           <Collapsible defaultOpen={false}>
             <CollapsibleTrigger>
               <h2 className="text-md font-bold">
@@ -251,7 +261,7 @@ export function SkillDetailsPage() {
                   {versions.map((version) => (
                     <div
                       key={version.version}
-                      className="border-material-200 rounded-lg border p-4"
+                      className="rounded-lg border p-4"
                     >
                       <div className="mb-2 flex items-center gap-2">
                         <span className="font-bold">v{version.version}</span>

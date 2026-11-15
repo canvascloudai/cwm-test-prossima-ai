@@ -2,7 +2,6 @@ import type { Authenticator } from "@app/lib/auth";
 import type { ResourceWithId } from "@app/lib/resources/base_resource";
 import { BaseResource } from "@app/lib/resources/base_resource";
 import { SpaceResource } from "@app/lib/resources/space_resource";
-import { GroupSpaceModel } from "@app/lib/resources/storage/models/group_spaces";
 import { SpaceModel } from "@app/lib/resources/storage/models/spaces";
 import type { WorkspaceModel } from "@app/lib/resources/storage/models/workspace";
 import type {
@@ -30,6 +29,13 @@ interface ModelWithSpace extends ResourceWithId {
   space: NonAttribute<SpaceModel>;
 }
 
+/**
+ * @cc [owner:tdraier,label:security;backend] space-verbs-inherited
+ * A resource living in a space (data source, data source view, app, MCP or webhook server view)
+ * holds exactly the verbs the caller holds on its space (see `space-verbs` on `SpaceResource`):
+ * `read`, `write` and `admin` on the resource are `read`, `write` and `admin` on its space. A
+ * subclass MUST NOT add or remove verbs of its own.
+ */
 export abstract class ResourceWithSpace<
   M extends SoftDeletableWorkspaceAwareModel & ModelWithSpace,
 > extends BaseResource<M> {
@@ -97,37 +103,28 @@ export abstract class ResourceWithSpace<
         id: blobs.map((b) => b.vaultId),
         workspaceId: blobWorkspaceIds,
       },
-      include: [
-        {
-          as: "groupSpaces",
-          model: GroupSpaceModel,
-          // A where on an include implies required: true;
-          // pass this required: false to keep the original behavior intact
-          required: false,
-          where: {
-            workspaceId: blobWorkspaceIds,
-          },
-        },
-      ],
       includeDeleted,
       transaction,
       // WORKSPACE_ISOLATION_BYPASS: The where clause is scoped to the blobs' workspaces, which
       // may span multiple workspaces when the blob query ran with the bypass (e.g.
       // unsafeFetchByUdayAPIProjectId); the static check only accepts a single workspaceId.
       // Permissions are enforced by canFetch below.
-      // biome-ignore lint/plugin/noUnverifiedWorkspaceBypass: WORKSPACE_ISOLATION_BYPASS verified
+      // oxlint-disable-next-line uday/noUnverifiedWorkspaceBypass -- WORKSPACE_ISOLATION_BYPASS verified
       dangerouslyBypassWorkspaceIsolationSecurity: true,
     });
+
+    // Resolve each blob's space through an index: `spaces` can hold thousands of rows and every
+    // Sequelize attribute read allocates, so the per-blob lookup has to stay O(1).
+    const spacesById = new Map(spaces.map((space) => [space.id, space]));
 
     return (
       blobs
         .map((b) => {
-          const space = spaces.find((space) => space.id === b.vaultId);
+          const space = spacesById.get(b.vaultId);
           if (!space) {
             throw new Error("Unreachable: space not found.");
           }
 
-          // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
           const includedResults = (includes || []).reduce<IncludeType>(
             (acc, current) => {
               if (
@@ -192,34 +189,27 @@ export abstract class ResourceWithSpace<
 
   // Permissions.
 
-  requestedPermissions() {
-    return this.space.requestedPermissions();
+  getAllowedVerbs(auth: Authenticator) {
+    return this.space.getAllowedVerbs(auth);
   }
 
-  canAdministrate(auth: Authenticator) {
-    return this.space.canAdministrate(auth);
-  }
-
-  canReadOrAdministrate(auth: Authenticator) {
-    return this.space.canReadOrAdministrate(auth);
-  }
-
-  canRead(auth: Authenticator) {
-    return this.space.canRead(auth);
-  }
-
-  canWrite(auth: Authenticator) {
-    return this.space.canWrite(auth);
-  }
-
-  // This method determines if the authenticated user can fetch data, based on workspace ownership.
-  // Changes to this logic can impact data security, so they must be reviewed and tested carefully
-  // to prevent unauthorized access.
-  private canFetch(auth: Authenticator) {
+  // TODO: Make `canFetch` use `BaseResource.canFetch` and remove this caller-side exception after
+  // adding permission-filtering coverage for the `ResourceWithSpace` fetch and list methods.
+  /**
+   * @cc [owner:philipperolet,label:security;backend] space-verbs-checked-by-callers
+   * Because `canFetch` here checks only the workspace, a fetch result may hold resources living in
+   * spaces where the caller has no verb. Code that exposes or changes such a resource MUST first
+   * check the verb it needs with `auth.can(...)` (or the matching `with_*` middleware option)
+   * rather than rely on the fetch having done it.
+   */
+  /**
+   * @cc [owner:tdraier,label:security] workspace-scoped-fetch
+   * Superusers may fetch any resource. Otherwise the caller MUST NOT fetch a resource whose
+   * `workspaceId` differs from `auth.getNonNullableWorkspace().id`.
+   */
+  canFetch(auth: Authenticator) {
     return (
-      // Superusers can fetch any resource.
       auth.isUdaySuperUser() ||
-      // Others, can only fetch resources from their workspace spaces.
       this.workspaceId === auth.getNonNullableWorkspace().id
     );
   }

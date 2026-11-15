@@ -1,0 +1,95 @@
+{
+  "name": "uday-dev",
+  "build": {
+    "dockerfile": "../dev/Dockerfile",
+    "context": ".."
+  },
+  "workspaceFolder": "/workspace",
+  "workspaceMount": "source=${localWorkspaceFolder},target=/workspace,type=bind,consistency=cached",
+  "remoteUser": "root",
+  "forwardPorts": [
+    3000,
+    3007,
+    3010,
+    3011,
+    5432,
+    8233
+  ],
+  "runArgs": [
+    "--init"
+  ],
+  "otherPortsAttributes": {
+    "onAutoForward": "ignore"
+  },
+  "remoteEnv": {
+    "UDAY_IN_CONTAINER": "1",
+    "OP_SERVICE_ACCOUNT_TOKEN": "${localEnv:OP_SERVICE_ACCOUNT_TOKEN}",
+    "OP_ENVIRONMENT_ID": "${localEnv:OP_ENVIRONMENT_ID}",
+    "DEV_WORKOS_USER_EMAIL": "${localEnv:DEV_WORKOS_USER_EMAIL}",
+    "DEV_WORKOS_USER_ID": "${localEnv:DEV_WORKOS_USER_ID}",
+    "DEV_WORKOS_USER_PASSWORD": "${localEnv:DEV_WORKOS_USER_PASSWORD}",
+    "SHELL": "/bin/zsh",
+    "SSH_AUTH_SOCK": "/ssh-agent"
+  },
+  "mounts": [
+    "source=uday-dev-node-modules,target=/workspace/node_modules,type=volume",
+    "source=uday-dev-cargo-target,target=/workspace/core/target,type=volume",
+    "source=uday-dev-cargo-registry,target=/usr/local/cargo/registry,type=volume",
+    "source=uday-dev-cargo-git,target=/usr/local/cargo/git,type=volume",
+    "source=uday-dev-front-spa-vite,target=/workspace/front-spa/.vite,type=volume",
+    "source=uday-dev-front-api-cache,target=/workspace/front-api/.cache,type=volume",
+    "source=uday-dev-front-api-dist,target=/workspace/front-api/dist,type=volume",
+    "source=uday-dev-sparkle-dist,target=/workspace/sparkle/dist,type=volume",
+    "source=uday-dev-data,target=/var/lib/uday-dev,type=volume",
+    "source=uday-dev-gcloud-config,target=/root/.config/gcloud,type=volume",
+    "source=uday-dev-git-spice-config,target=/root/.config/git-spice,type=volume",
+    "source=/run/host-services/ssh-auth.sock,target=/ssh-agent,type=bind"
+  ],
+  "postCreateCommand": "bash dev/scripts/install.sh",
+  "postStartCommand": "UDAY_OFFER_START_APPS=1 bash dev/scripts/infra.sh",
+  "shutdownAction": "none",
+  "customizations": {
+    "vscode": {
+      "extensions": [
+        "oxc.oxc-vscode",
+        "rust-lang.rust-analyzer",
+        "typescriptteam.native-preview",
+        "dbaeumer.vscode-eslint",
+        "eamodio.gitlens"
+      ],
+      "settings": {
+        "remote.autoForwardPorts": false,
+        "remote.restoreForwardedPorts": false,
+        "terminal.integrated.defaultProfile.linux": "zsh",
+        "terminal.integrated.profiles.linux": {
+          "zsh": {
+            "path": "/bin/zsh",
+            "args": [
+              "-l"
+            ]
+          }
+        }
+      }
+    }
+  },
+  "portsAttributes": {
+    "3000": {
+      "label": "Api"
+    },
+    "3007": {
+      "label": "Viz"
+    },
+    "3010": {
+      "label": "Poke"
+    },
+    "3011": {
+      "label": "App"
+    },
+    "5432": {
+      "label": "Database"
+    },
+    "8233": {
+      "label": "Temporal"
+    }
+  }
+}

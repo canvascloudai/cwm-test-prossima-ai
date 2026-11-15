@@ -27,7 +27,7 @@ import type {
 } from "sequelize";
 import { Op } from "sequelize";
 
-export type ConversationForkType = {
+type ConversationForkType = {
   id: ModelId;
   sId: string;
   parentConversationId: string;
@@ -45,11 +45,9 @@ type ConversationForkResourceIds = Pick<
   | "sourceMessageId"
 >;
 
-// eslint-disable-next-line @typescript-eslint/no-unsafe-declaration-merging
 export interface ConversationForkResource
   extends ReadonlyAttributesType<ConversationForkModel> {}
 
-// eslint-disable-next-line @typescript-eslint/no-unsafe-declaration-merging
 export class ConversationForkResource extends BaseResource<ConversationForkModel> {
   static model: ModelStaticWorkspaceAware<ConversationForkModel> =
     ConversationForkModel;
@@ -242,16 +240,16 @@ export class ConversationForkResource extends BaseResource<ConversationForkModel
 
   static async markFileCopiedByDestSId(
     auth: Authenticator,
-    { childConversationSId }: { childConversationSId: string }
+    { childConversationId }: { childConversationId: string }
   ): Promise<void> {
     const owner = auth.getNonNullableWorkspace();
     const conv = await ConversationModel.findOne({
-      where: { sId: childConversationSId, workspaceId: owner.id },
+      where: { sId: childConversationId, workspaceId: owner.id },
       attributes: ["id"],
     });
     if (!conv) {
       logger.warn(
-        { childConversationSId, workspaceId: owner.id },
+        { childConversationId, workspaceId: owner.id },
         "[conversation_fork_queue] markFileCopiedByDestSId: conversation not found, fork may remain blocked."
       );
       return;

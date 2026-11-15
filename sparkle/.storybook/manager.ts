@@ -1,3 +1,7 @@
+import {
+  defaultConfig,
+  type TagBadgeParameters,
+} from "storybook-addon-tag-badges/manager-helpers";
 import { addons } from "storybook/manager-api";
 import { create } from "storybook/theming/create";
 
@@ -14,4 +18,22 @@ const udayTheme = create({
   fontCode: "'Geist Mono', monospace",
 });
 
-addons.setConfig({ theme: udayTheme });
+addons.setConfig({
+  theme: udayTheme,
+  tagBadges: [
+    {
+      tags: "needs-work",
+      badge: {
+        text: "WIP",
+        style: { backgroundColor: "#FEF3C7", color: "#92400E" },
+        tooltip: "Stories are AI-generated and not yet reviewed",
+      },
+      display: {
+        sidebar: [{ type: "component", skipInherited: false }],
+        toolbar: false,
+        mdx: true,
+      },
+    },
+    ...defaultConfig,
+  ] satisfies TagBadgeParameters,
+});

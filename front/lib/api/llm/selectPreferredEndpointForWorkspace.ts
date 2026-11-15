@@ -49,6 +49,7 @@ export async function selectPreferredEndpointForWorkspace<
       featureFlags,
       isEnterprise: isEnterpriseOrUday(plan),
       isCreditPriced: isCreditPricedPlanPrefix(plan.code),
+      isAdvancedModels: plan.hasAdvancedModelAccess,
     },
     {
       and: [getWorkspaceFilter(auth), filter],

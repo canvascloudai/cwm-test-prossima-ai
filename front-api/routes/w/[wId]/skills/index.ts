@@ -1,27 +1,21 @@
 import { getSkillIconSuggestion } from "@app/lib/api/skills/icon_suggestion";
-import { AttachedKnowledgeSchema } from "@app/lib/api/skills/schemas";
 import {
-  getReferencedSkillSpaceModelIds,
-  resolveAdditionalRequestedSpaceModelIds,
-} from "@app/lib/api/skills/space_requirements";
-import { getFeatureFlags } from "@app/lib/auth";
+  AttachedKnowledgeSchema,
+  SkillNameSchema,
+} from "@app/lib/api/skills/schemas";
+import { resolveAdditionalRequestedSpaceModelIds } from "@app/lib/api/skills/space_requirements";
 import { DataSourceViewResource } from "@app/lib/resources/data_source_view_resource";
 import { FileResource } from "@app/lib/resources/file_resource";
 import { MCPServerViewResource } from "@app/lib/resources/mcp_server_view_resource";
 import { SkillResource } from "@app/lib/resources/skill/skill_resource";
 import logger from "@app/logger/logger";
-import type {
-  GetSkillsResponseBody,
-  GetSkillsWithRelationsResponseBody,
-  PostSkillResponseBody,
-} from "@app/types/api/skills";
+import type { PostSkillResponseBody } from "@app/types/api/skills";
 import {
   availabilityFromIsDefault,
-  getDefaultSkillAvailability,
+  DEFAULT_SKILL_AVAILABILITY,
   SKILL_AVAILABILITIES,
   SKILL_REINFORCEMENT_MODES,
   type SkillAvailability,
-  type SkillWithoutInstructionsAndToolsWithRelationsType,
 } from "@app/types/assistant/skill_configuration";
 import { workspaceApp } from "@front-api/middlewares/ctx";
 import { ensureHasWorkspacePermission } from "@front-api/middlewares/ensure_role";
@@ -31,25 +25,20 @@ import { validate } from "@front-api/middlewares/validator";
 import uniq from "lodash/uniq";
 import { z } from "zod";
 import skill from "./[sId]";
+import archive from "./archive";
 import availability from "./availability";
 import detect from "./detect";
 import importRoute from "./import";
 import reinforcementDailySpend from "./reinforcement_daily_spend";
+import reinforcementSettings from "./reinforcement_settings";
 import reinforcementSpend from "./reinforcement_spend";
+import search from "./search";
 import similar from "./similar";
-
-const SkillStatusSchema = z
-  .enum(["active", "archived", "suggested"])
-  .optional();
-
-const SkillAvailabilitiesSchema = z
-  .array(z.enum(SKILL_AVAILABILITIES))
-  .optional();
 
 // Request body schema for POST.
 const PostSkillRequestBodySchema = z.intersection(
   z.object({
-    name: z.string(),
+    name: SkillNameSchema,
     agentFacingDescription: z.string(),
     userFacingDescription: z.string(),
     instructions: z.string(),
@@ -109,170 +98,17 @@ function resolveRequestedAvailability({
 const app = workspaceApp();
 
 // Static sub-paths must be registered before the param sub-app.
+app.route("/archive", archive);
 app.route("/availability", availability);
 app.route("/detect", detect);
 app.route("/import", importRoute);
 app.route("/reinforcement_daily_spend", reinforcementDailySpend);
+app.route("/reinforcement_settings", reinforcementSettings);
 app.route("/reinforcement_spend", reinforcementSpend);
+app.route("/search", search);
 app.route("/similar", similar);
 
 /** @ignoreswagger */
-app.get(
-  "/",
-  async (
-    ctx
-  ): HandlerResult<
-    GetSkillsResponseBody | GetSkillsWithRelationsResponseBody
-  > => {
-    const auth = ctx.get("auth");
-
-    // @deprecated viewType query param is ignored — instructions and tools
-    // are never returned from the list endpoint. Use GET /skills/:sId for full details.
-    const withRelations = ctx.req.query("withRelations");
-    const status = ctx.req.query("status");
-    const globalSpaceOnly = ctx.req.query("globalSpaceOnly");
-    const onlyCustom = ctx.req.query("onlyCustom");
-    // @deprecated Use availability instead. Kept while old clients still send it.
-    const isDefault = ctx.req.query("isDefault");
-    const bypassEditorVisibility =
-      ctx.req.query("bypassEditorVisibility") === "true";
-    // Repeatable: ?availability=workspace_users&availability=users_and_agents.
-    const availabilityParams = ctx.req.queries("availability");
-
-    const statusValidation = SkillStatusSchema.safeParse(status);
-    if (!statusValidation.success) {
-      return apiError(ctx, {
-        status_code: 400,
-        api_error: {
-          type: "invalid_request_error",
-          message: `Invalid status: ${status}. Expected "active", "archived", or "suggested".`,
-        },
-      });
-    }
-    const skillStatus = statusValidation.data;
-
-    const availabilityValidation =
-      SkillAvailabilitiesSchema.safeParse(availabilityParams);
-    if (!availabilityValidation.success) {
-      return apiError(ctx, {
-        status_code: 400,
-        api_error: {
-          type: "invalid_request_error",
-          message: `Invalid availability: ${availabilityParams}. Expected "editors", "workspace_users", or "users_and_agents".`,
-        },
-      });
-    }
-    // An explicit availability takes priority over the deprecated isDefault alias.
-    const availability =
-      availabilityValidation.data && availabilityValidation.data.length > 0
-        ? availabilityValidation.data
-        : isDefault === "true"
-          ? ["users_and_agents" as const]
-          : undefined;
-
-    // Only admins may list unpublished skills they don't edit (e.g. for governance views).
-    if (bypassEditorVisibility && !auth.isAdmin()) {
-      return apiError(ctx, {
-        status_code: 403,
-        api_error: {
-          type: "app_auth_error",
-          message: "Only admins can bypass editor visibility.",
-        },
-      });
-    }
-
-    const allSkills = await SkillResource.listByWorkspace(auth, {
-      status: skillStatus,
-      globalSpaceOnly: globalSpaceOnly === "true",
-      onlyCustom: onlyCustom === "true",
-      availability,
-      withInstructions: false,
-      withTools: false,
-      withFileAttachments: false,
-    });
-
-    // Skills with editors-only availability (unpublished) are only listed for members of
-    // their editor group.
-    const skills = bypassEditorVisibility
-      ? allSkills
-      : allSkills.filter(
-          (skill) => skill.availability !== "editors" || skill.canWrite(auth)
-        );
-
-    if (withRelations === "true") {
-      const usageMap = await SkillResource.batchFetchUsage(auth, skills);
-      const editorsMap = await SkillResource.batchListEditors(auth, skills);
-      const editedByUsersMap = await SkillResource.batchFetchEditedByUsers(
-        auth,
-        skills
-      );
-      const childSkillsMap = await SkillResource.batchFetchChildSkills(
-        auth,
-        skills
-      );
-      const usedBySkillsMap = await SkillResource.batchFetchUsedBySkills(
-        auth,
-        skills
-      );
-
-      const skillsWithRelations = skills.map((sc) => {
-        const {
-          instructions,
-          instructionsHtml,
-          tools,
-          ...skillWithoutInstructionsAndTools
-        } = sc.toJSON(auth);
-
-        const usage = usageMap.get(sc.sId) ?? { count: 0, agents: [] };
-        const editors = editorsMap.get(sc.sId) ?? null;
-        const editedByUser = editedByUsersMap.get(sc.sId) ?? null;
-        const usedBySkills = usedBySkillsMap.get(sc.sId) ?? [];
-        const usageWithSkills = {
-          ...usage,
-          count: usage.count + usedBySkills.length,
-          skills: usedBySkills,
-        };
-
-        return {
-          ...skillWithoutInstructionsAndTools,
-          relations: {
-            usage: usageWithSkills,
-            editors: editors ? editors.map((e) => e.toJSON()) : null,
-            editedByUser: editedByUser ? editedByUser.toJSON() : null,
-            childSkills: (childSkillsMap.get(sc.sId) ?? []).map(
-              (childSkill) => {
-                const {
-                  instructions,
-                  instructionsHtml,
-                  tools,
-                  ...childSkillWithoutInstructionsAndTools
-                } = childSkill.toJSON(auth);
-
-                return childSkillWithoutInstructionsAndTools;
-              }
-            ),
-          },
-        } satisfies SkillWithoutInstructionsAndToolsWithRelationsType;
-      });
-
-      return ctx.json({ skills: skillsWithRelations });
-    }
-
-    return ctx.json({
-      skills: skills.map((sc) => {
-        const {
-          instructions,
-          instructionsHtml,
-          tools,
-          ...skillWithoutInstructionsAndTools
-        } = sc.toJSON(auth);
-
-        return skillWithoutInstructionsAndTools;
-      }),
-    });
-  }
-);
-
 app.post(
   "/",
   validate("json", PostSkillRequestBodySchema),
@@ -294,52 +130,46 @@ app.post(
       return apiError(ctx, {
         status_code: 400,
         api_error: {
-          type: "invalid_request_error",
+          type: "skill_name_empty",
           message: "Skill name cannot be empty.",
-        },
-      });
-    }
-
-    const featureFlags = await getFeatureFlags(auth);
-    const hasSkillPublicationGovernance = featureFlags.includes(
-      "admin_governance_skill_publication"
-    );
-
-    // Without skill publication governance, keep the previous behavior: only the two
-    // legacy availability values are accepted.
-    if (!hasSkillPublicationGovernance && body.availability === "editors") {
-      return apiError(ctx, {
-        status_code: 400,
-        api_error: {
-          type: "invalid_request_error",
-          message:
-            'Availability "editors" requires skill publication governance to be enabled.',
         },
       });
     }
 
     const requestedAvailability = resolveRequestedAvailability(body);
 
-    // With skill publication governance, explicitly creating a skill already published
-    // (anything other than editors-only) requires the workspace-level permission to publish
-    // skills. The default availability is exempt so plain creation keeps working.
+    // Explicitly creating a skill already published (anything other than editors-only) requires
+    // the workspace-level permission to publish skills. The default availability is exempt so
+    // plain creation keeps working.
     if (
-      hasSkillPublicationGovernance &&
       requestedAvailability !== undefined &&
       requestedAvailability !== "editors" &&
-      !(await auth.hasWorkspacePermission("publish", "skill"))
+      !auth.hasWorkspacePermission("publish", "skill")
     ) {
       return apiError(ctx, {
         status_code: 403,
         api_error: {
           type: "app_auth_error",
-          message: "You don't have permission to publish skills.",
+          message:
+            "You don't have permission to change this skill's availability.",
+        },
+      });
+    }
+    if (
+      requestedAvailability === "users_and_agents" &&
+      !auth.hasWorkspacePermission("make_discoverable", "skill")
+    ) {
+      return apiError(ctx, {
+        status_code: 403,
+        api_error: {
+          type: "app_auth_error",
+          message:
+            "You don't have permission to create a skill with that availability.",
         },
       });
     }
 
-    const availability =
-      requestedAvailability ?? getDefaultSkillAvailability(featureFlags);
+    const availability = requestedAvailability ?? DEFAULT_SKILL_AVAILABILITY;
 
     const existingSkill = await SkillResource.fetchByName(auth, name);
 
@@ -347,7 +177,7 @@ app.post(
       return apiError(ctx, {
         status_code: 400,
         api_error: {
-          type: "invalid_request_error",
+          type: "skill_already_exists",
           message: `A skill with the name "${name}" already exists.`,
         },
       });
@@ -356,25 +186,17 @@ app.post(
     // Validate all MCP server views exist before creating anything. The views end up on the
     // created skill, whose serialized response includes their tools — fetch the heavy attributes.
     const mcpServerViewIds = uniq(body.tools.map((t) => t.mcpServerViewId));
-    const mcpServerViews = await MCPServerViewResource.fetchByIds(
-      auth,
-      mcpServerViewIds,
-      {
-        includeHeavyAttributes: [
-          "authorization",
-          "cachedTools",
-          "customHeaders",
-          "lastError",
-          "sharedSecret",
-        ],
-      }
-    );
+    const mcpServerViews = (
+      await MCPServerViewResource.fetchByIds(auth, mcpServerViewIds, {
+        mode: "configuration",
+      })
+    ).filter((view) => auth.can("read", view));
 
     if (mcpServerViewIds.length !== mcpServerViews.length) {
       return apiError(ctx, {
         status_code: 404,
         api_error: {
-          type: "invalid_request_error",
+          type: "mcp_server_view_not_found",
           message: `MCP server views not all found, ${mcpServerViews.length} found, ${mcpServerViewIds.length} requested`,
         },
       });
@@ -386,15 +208,14 @@ app.post(
       attachedKnowledge.map((attachment) => attachment.dataSourceViewId)
     );
 
-    const dataSourceViews = await DataSourceViewResource.fetchByIds(
-      auth,
-      dataSourceViewIds
-    );
+    const dataSourceViews = (
+      await DataSourceViewResource.fetchByIds(auth, dataSourceViewIds)
+    ).filter((dsv) => auth.can("read", dsv));
     if (dataSourceViews.length !== dataSourceViewIds.length) {
       return apiError(ctx, {
         status_code: 404,
         api_error: {
-          type: "invalid_request_error",
+          type: "data_source_view_not_found",
           message: `Data source views not all found, ${dataSourceViews.length} found, ${dataSourceViewIds.length} requested`,
         },
       });
@@ -411,16 +232,6 @@ app.post(
       })
     );
 
-    const computedRequestedSpaceIds =
-      await SkillResource.computeRequestedSpaceIds(auth, {
-        mcpServerViews,
-        attachedKnowledge: attachedKnowledgeWithDataSourceViews,
-      });
-    const referencedSkillSpaceIds = await getReferencedSkillSpaceModelIds(
-      auth,
-      body.instructions
-    );
-
     const additionalRequestedSpaceIdsRes =
       await resolveAdditionalRequestedSpaceModelIds(
         auth,
@@ -431,17 +242,21 @@ app.post(
       return apiError(ctx, {
         status_code: 400,
         api_error: {
-          type: "invalid_request_error",
+          type: "space_not_found",
           message: additionalRequestedSpaceIdsRes.error.message,
         },
       });
     }
 
-    const requestedSpaceIds = uniq([
-      ...computedRequestedSpaceIds,
-      ...referencedSkillSpaceIds,
-      ...additionalRequestedSpaceIdsRes.value,
-    ]);
+    const requestedSpaceIds = await SkillResource.computeRequestedSpaceIds(
+      auth,
+      {
+        attachedKnowledge: attachedKnowledgeWithDataSourceViews,
+        instructions: body.instructions,
+        manuallyRequestedSpaceIds: additionalRequestedSpaceIdsRes.value,
+        mcpServerViews,
+      }
+    );
 
     // Validate file attachments if provided.
     let files: FileResource[] | undefined;
@@ -452,7 +267,7 @@ app.post(
         return apiError(ctx, {
           status_code: 404,
           api_error: {
-            type: "invalid_request_error",
+            type: "file_not_found",
             message: `File attachments not all found, ${files.length} found, ${fileAttachmentIds.length} requested`,
           },
         });
@@ -463,7 +278,7 @@ app.post(
           return apiError(ctx, {
             status_code: 400,
             api_error: {
-              type: "invalid_request_error",
+              type: "skill_attachment_file_invalid",
               message: `File ${file.sId} is not ready or not a skill_attachment.`,
             },
           });
@@ -501,6 +316,7 @@ app.post(
         instructionsHtml: body.instructionsHtml,
         editedBy: user.id,
         requestedSpaceIds,
+        manuallyRequestedSpaceIds: additionalRequestedSpaceIdsRes.value,
         icon,
         source: body.source ?? "web_app",
         sourceMetadata: body.sourceMetadata ?? null,

@@ -1,10 +1,12 @@
-import { getDefaultMCPAction } from "@app/components/agent_builder/types";
-import type { SkillBuilderFormData } from "@app/components/skill_builder/SkillBuilderFormContext";
+import { getDefaultMCPAction } from "@app/components/shared/tools_picker/formDefaults";
 import { useSkillVersionComparisonContext } from "@app/components/skill_builder/SkillBuilderVersionContext";
+import type { SkillBuilderFormData } from "@app/components/skill_builder/skillBuilderFormSchema";
+import { useLingui } from "@lingui/react/macro";
 import { Button, ReverseLeft, Separator } from "@uday-tt/sparkle";
 import { useFormContext, useFormState } from "react-hook-form";
 
 export function SkillBuilderVersionComparisonFooter() {
+  const { t } = useLingui();
   const { compareVersion, exitDiffMode } = useSkillVersionComparisonContext();
   const { setValue } = useFormContext<SkillBuilderFormData>();
   const { disabled: isReadOnly } = useFormState<SkillBuilderFormData>();
@@ -29,6 +31,14 @@ export function SkillBuilderVersionComparisonFooter() {
     setValue("fileAttachments", compareVersion.fileAttachments, {
       shouldDirty: true,
     });
+    // The version's hand-picked spaces.
+    // The spaces the current knowledge/tools/skills require are recomputed on save
+    // and are unaffected by this.
+    setValue(
+      "additionalSpaces",
+      compareVersion.manuallyRequestedSpaceIds ?? [],
+      { shouldDirty: true }
+    );
     exitDiffMode();
   };
 
@@ -41,7 +51,7 @@ export function SkillBuilderVersionComparisonFooter() {
           size="sm"
           icon={ReverseLeft}
           onClick={restoreAll}
-          label="Restore all fields from this version"
+          label={t`Restore all fields from this version`}
           disabled={isReadOnly}
         />
       </div>

@@ -8,7 +8,7 @@ import { registerSlackWebhookRouterEntry } from "@app/lib/api/data_sources";
 import { deleteNovuSlackChannelSetup } from "@app/lib/notifications";
 import { DataSourceResource } from "@app/lib/resources/data_source_resource";
 import { ServerSideTracking } from "@app/lib/tracking/server";
-import { isDisposableEmailDomain } from "@app/lib/utils/disposable_email_domains";
+import { isNonBusinessEmailDomain } from "@app/lib/utils/non_business_email_domains";
 import logger from "@app/logger/logger";
 import {
   ConnectorsAPI,
@@ -20,7 +20,7 @@ import { workspaceApp } from "@front-api/middlewares/ctx";
 import type { HandlerResult } from "@front-api/middlewares/utils";
 import { apiError } from "@front-api/middlewares/utils";
 import { validate } from "@front-api/middlewares/validator";
-// biome-ignore lint/plugin/enforceClientTypesInPublicApi: existing usage
+// oxlint-disable-next-line uday/enforceClientTypesInPublicApi -- existing usage
 import { isConnectorsAPIError } from "@uday-tt/client";
 import { z } from "zod";
 
@@ -67,7 +67,7 @@ app.post(
       });
     }
 
-    if (!dataSource.canAdministrate(auth) || !auth.isAdmin()) {
+    if (!auth.can("admin", dataSource) || !auth.isAdmin()) {
       return apiError(ctx, {
         status_code: 403,
         api_error: {
@@ -89,7 +89,7 @@ app.post(
       connectionId: body.connectionId,
     });
     const email = user.email;
-    if (email && !isDisposableEmailDomain(email)) {
+    if (email && !isNonBusinessEmailDomain(email)) {
       void sendUserOperationMessage({
         logger,
         message:

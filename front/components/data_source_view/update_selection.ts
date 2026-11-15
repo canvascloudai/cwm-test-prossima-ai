@@ -4,7 +4,7 @@ import type {
   DataSourceViewSelectionConfigurations,
 } from "@app/types/data_source_view";
 import { defaultSelectionConfiguration } from "@app/types/data_source_view";
-// biome-ignore lint/plugin/enforceClientTypesInPublicApi: existing usage
+// oxlint-disable-next-line uday/enforceClientTypesInPublicApi -- existing usage
 import { DATA_SOURCE_MIME_TYPE } from "@uday-tt/client";
 import cloneDeep from "lodash/cloneDeep";
 import omit from "lodash/omit";
@@ -147,7 +147,6 @@ export function updateSelection({
           {
             ...item,
             dataSourceView: dsv,
-            // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
             parentInternalIds: item.parentInternalIds || [],
           },
         ],
@@ -165,7 +164,6 @@ export function updateSelection({
         {
           ...item,
           dataSourceView: dsv,
-          // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
           parentInternalIds: item.parentInternalIds || [],
         },
       ];

@@ -1,7 +1,6 @@
-import type { WorkspaceLimit } from "@app/components/app/ReachedLimitPopup";
-import { ReachedLimitPopup } from "@app/components/app/ReachedLimitPopup";
 import { ConfirmContext } from "@app/components/Confirm";
-import { InviteEmailButtonWithModal } from "@app/components/members/InviteEmailButtonWithModal";
+import { AdminPageContainer } from "@app/components/layouts/AdminPageContainer";
+import { AdminSectionAnchor } from "@app/components/layouts/AdminSectionAnchor";
 import { BulkChangeSeatModal } from "@app/components/workspace/BulkChangeSeatModal";
 import { BulkEditSpendLimitModal } from "@app/components/workspace/BulkEditSpendLimitModal";
 import { BuyAwuCreditsDialog } from "@app/components/workspace/BuyAwuCreditsDialog";
@@ -11,46 +10,53 @@ import {
   seatTypeDisplayName,
 } from "@app/components/workspace/billing/seatTypeUtils";
 import { ChangeSeatModal } from "@app/components/workspace/ChangeSeatModal";
-import { EditSpendLimitModal } from "@app/components/workspace/EditSpendLimitModal";
+import { EditMemberSpendLimitModal } from "@app/components/workspace/EditMemberSpendLimitModal";
 import { GroupModelTierPickerDropdown } from "@app/components/workspace/GroupModelTierPickerDropdown";
 import { GroupsUsageTable } from "@app/components/workspace/GroupsUsageTable";
 import { MembersSelectionBanner } from "@app/components/workspace/MembersSelectionBanner";
 import { MembersUsageTable } from "@app/components/workspace/MembersUsageTable";
 import { getSeatIconColorClass } from "@app/components/workspace/seat_styles";
 import { TopUpsHistoryTable } from "@app/components/workspace/TopUpsHistoryTable";
-import { UpgradeRequestsTable } from "@app/components/workspace/UpgradeRequestsTable";
+import { UpgradeRequests } from "@app/components/workspace/UpgradeRequests";
+import { UsageMembersSection } from "@app/components/workspace/UsageMembersSection";
 import { LockedSection } from "@app/components/workspace/usage/LockedSection";
-import { ModelTiersSettingsCard } from "@app/components/workspace/usage/ModelTiersSettingsCard";
 import { UsageNotificationsCard } from "@app/components/workspace/usage/UsageNotificationsCard";
 import { UsageProgrammaticLimitCard } from "@app/components/workspace/usage/UsageProgrammaticLimitCard";
 import { UsageSettingsCard } from "@app/components/workspace/usage/UsageSettingsCard";
-import { useMembersSelection } from "@app/hooks/useMembersSelection";
-import type { ModelsTierName } from "@app/lib/api/assistant/token_pricing/tiers";
+import { CreditPoolCards } from "@app/components/workspace/WorkspaceCreditPoolCards";
+import type { DefaultUserSpendLimitState } from "@app/components/workspace/WorkspaceDefaultLimitInput";
+import { useConsumptionOverview } from "@app/hooks/useConsumptionOverview";
+import { useSharedUsageLimitGroupColumn } from "@app/hooks/useGroupsUsage";
+import { useQueryParams } from "@app/hooks/useQueryParams";
+import { useTableRowsSelection } from "@app/hooks/useTableRowsSelection";
+import { ADMIN_SECTION_IDS } from "@app/lib/admin/adminSectionIds";
+import {
+  cycleElapsedPercent,
+  DEFAULT_CONSUMPTION_PERIOD,
+  formatConsumptionDate,
+} from "@app/lib/analytics/consumption_period";
 import type { MemberUsageType } from "@app/lib/api/credits/members_usage";
 import {
   useAuth,
   useFeatureFlags,
   useWorkspace,
 } from "@app/lib/auth/AuthContext";
-import { formatCredits } from "@app/lib/client/credits";
+import { formatCredits, roundCredits } from "@app/lib/client/credits";
 import type { UserModelTierSelection } from "@app/lib/client/model_tier_options";
 import { INHERIT_MODEL_TIER } from "@app/lib/client/model_tier_options";
 import {
   buildModelTierDefinitionByName,
   expandMaxTierName,
 } from "@app/lib/client/model_tiers";
+import { getActiveLocale } from "@app/lib/i18n/active_locale";
+import { formatNumber } from "@app/lib/i18n/format";
 import { DEFAULT_MAX_MODEL_TIER } from "@app/lib/model_tiers/tier_order";
+import { isCreditPricedFreePlan, isFreePlan } from "@app/lib/plans/plan_codes";
+import { useSearchParam } from "@app/lib/platform";
 import {
-  isCreditPricedFreePlan,
-  isEnterprisePlanPrefix,
-  isFreePlan,
-  isUpgraded,
-} from "@app/lib/plans/plan_codes";
-import { useAppRouter, useSearchParam } from "@app/lib/platform";
-import {
-  useAwuPoolSummary,
+  useAwuPoolCurrentCycle,
+  useAwuPoolCycleHistory,
   useAwuPurchaseInfo,
-  useCreditPurchaseInfo,
   useMyUsage,
   useSeatPlan,
 } from "@app/lib/swr/credits";
@@ -70,49 +76,48 @@ import {
   useUserAllowedModelTiers,
   useWorkspaceAllowedModelTiers,
 } from "@app/lib/swr/model_tiers";
+import { useUpgradeRequests } from "@app/lib/swr/upgrade_requests";
 import {
-  useResolveUpgradeRequest,
-  useUpgradeRequests,
-} from "@app/lib/swr/upgrade_requests";
-import { useUsageSettings } from "@app/lib/swr/usage_settings";
+  useDefaultUserSpendLimit,
+  useUsageSettings,
+} from "@app/lib/swr/usage_settings";
+import type { UserSpendLimit } from "@app/types/api/users/spend_limit";
+import type { ModelsTierName } from "@app/types/assistant/models/model_tiers";
+import type { GroupGrantableSeatType } from "@app/types/groups";
 import {
-  useAwuUsageFromAnalytics,
-  usePerSeatPricing,
-  useWorkspaceSeatAvailability,
-} from "@app/lib/swr/workspaces";
-import { CAP_ELIGIBLE_GROUP_KINDS } from "@app/types/groups";
-import type {
-  MembershipSeatType,
-  MembershipUpgradeRequestType,
-  PaidSeatType,
-} from "@app/types/memberships";
+  CAP_ELIGIBLE_GROUP_KINDS,
+  isGroupGrantableSeatType,
+} from "@app/types/groups";
+import type { MembershipSeatType, PaidSeatType } from "@app/types/memberships";
 import {
   isMembershipSeatType,
+  isPaidSeatType,
   SEAT_TYPE_ORDER,
   toBaseSeatType,
 } from "@app/types/memberships";
 import {
-  isCreditPricedPlan,
   isSubscriptionCancellationScheduled,
+  isSubscriptionMetronomeBilled,
 } from "@app/types/plan";
-import { isAdmin } from "@app/types/user";
+import { isAdmin, isManager } from "@app/types/user";
+import { plural } from "@lingui/core/macro";
+import { Trans, useLingui } from "@lingui/react/macro";
 import type { PaginationState, SortingState } from "@tanstack/react-table";
 import {
   AlertCircle,
-  ArrowUp,
   Button,
-  ButtonsSwitch,
-  ButtonsSwitchList,
+  Chip,
   ContentMessage,
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
   Icon,
+  LoadingBlock,
   Page,
-  PieChart01,
-  SearchInput,
-  Spinner,
+  Plus,
+  ProgressBar,
+  Separator,
   Tabs,
   TabsContent,
   TabsList,
@@ -120,51 +125,71 @@ import {
 } from "@uday-tt/sparkle";
 import { useCallback, useContext, useEffect, useMemo, useState } from "react";
 
-// Build a minimal member from an upgrade request to feed the reused seat / spend
-// limit modals.
-function memberFromUpgradeRequest(
-  request: MembershipUpgradeRequestType
-): MemberUsageType {
-  return {
-    sId: request.requester.sId,
-    name: request.requester.name,
-    email: request.requester.email,
-    image: request.requester.image,
-    groups: [],
-    seatType: request.requester.seatType,
-    memberUsageLimit: null,
-    seatBalanceAwu: null,
-    consumedAwuCredits: 0,
-    consumedFromAllowanceAwuCredits: 0,
-    consumedFromPoolAwuCredits: 0,
-    billingFrequency: null,
-    nextCreditResetAt: null,
-    scheduledSeatType: null,
-    scheduledSeatChangeAt: null,
-    spendLimitAwuCredits: null,
-    spendLimitSource: "none",
-    spendLimitAlertId: null,
-    spendLimitWarningAlertId: null,
-    freeCreditLowAlert: null,
-    freeCreditEmptyAlert: null,
-    creditState: "capped",
-    nearLimit: false,
-  };
+interface CreditPoolProgressBarProps {
+  projectedPercentage: number;
+  target: "on_target" | "off_target" | null;
+  usedPercentage: number;
+}
+
+function CreditPoolProgressBar({
+  projectedPercentage,
+  target,
+  usedPercentage,
+}: CreditPoolProgressBarProps) {
+  const { t } = useLingui();
+  const clampedUsedPercentage = Math.min(Math.max(usedPercentage, 0), 100);
+  const clampedProjectedPercentage = Math.min(
+    Math.max(projectedPercentage, clampedUsedPercentage),
+    100
+  );
+  const projectedRemainderPercentage =
+    clampedProjectedPercentage - clampedUsedPercentage;
+  const unusedPercentage = 100 - clampedProjectedPercentage;
+
+  return (
+    <ProgressBar
+      aria-label={t`Workspace credit usage`}
+      aria-valuenow={clampedUsedPercentage}
+      className="h-2 w-full bg-background"
+      values={[
+        {
+          value: clampedUsedPercentage,
+          className:
+            target === "off_target" ? "bg-warning-500" : "bg-highlight-500",
+        },
+        {
+          value: projectedRemainderPercentage,
+          className:
+            target === "off_target" ? "bg-warning-100" : "bg-highlight-100",
+        },
+        {
+          value: unusedPercentage,
+          className: "bg-muted-background",
+        },
+      ]}
+      radius="xs"
+    />
+  );
 }
 
 const DEFAULT_PAGE_SIZE = 25;
 
+// Keep every tab panel at least as tall as the scrolling panel so switching to a
+// shorter (or still loading) tab never shrinks the page and clamps the scroll offset.
+// Sparkle renders TabsContent as `contents`, so `block` is required for the min-height to apply.
+const TAB_CONTENT_CLASS = "block min-h-panel";
+
+/**
+ * Credits admin page for credit-priced workspaces. Non–credit-priced workspaces
+ * use NonCreditPricedUsagePage instead (selected at the /credits route).
+ */
 export function UsagePage() {
+  const { t } = useLingui();
   const owner = useWorkspace();
   const { subscription } = useAuth();
-  const router = useAppRouter();
   const { hasFeature } = useFeatureFlags();
-  const isCreditPriced = isCreditPricedPlan(subscription.plan);
-  // Legacy-contract workspaces can view this page in read-only mode behind a
-  // flag: analytics and member spend render as usual, but every action (top up,
-  // invite, seat changes, spend limits, settings) is disabled.
-  const isReadOnly = !isCreditPriced && hasFeature("usage_page_read_only");
-  const canViewUsage = isCreditPriced || isReadOnly;
+  const groupSeatProvisioningEnabled = hasFeature("group_seat_provisioning");
+  const groupBudgetsEnabled = hasFeature("group_limits");
   // A cancelled subscription already has its end date scheduled with
   // Metronome; scheduling a seat change on top of it can land past that end
   // date and get rejected. Block seat changes until the subscription is
@@ -180,9 +205,7 @@ export function UsagePage() {
     pageIndex: 0,
     pageSize: DEFAULT_PAGE_SIZE,
   });
-  const [sorting, setSorting] = useState<SortingState>([
-    { id: "name", desc: false },
-  ]);
+  const [sorting, setSorting] = useState<SortingState>([]);
 
   // Members are sorted server-side; reset to the first page when the sort
   // changes so the user lands on the start of the new ordering.
@@ -213,14 +236,22 @@ export function UsagePage() {
     setPagination((prev) => ({ ...prev, pageIndex: 0 }));
   }, []);
 
-  const sort = sorting[0];
+  const effectiveSorting: SortingState =
+    sorting.length === 0
+      ? [{ id: "consumedFromPoolAwuCredits", desc: true }]
+      : sorting;
+  const sort = effectiveSorting[0];
   const membersOrderColumn =
-    sort?.id === "email" || sort?.id === "consumedAwuCredits"
+    sort?.id === "email" ||
+    sort?.id === "seatUsage" ||
+    sort?.id === "consumedFromPoolAwuCredits"
       ? sort.id
       : "name";
   const membersOrderDirection = sort?.desc ? "desc" : "asc";
 
-  const { myUsage } = useMyUsage({ workspaceId: owner.sId });
+  const { myUsage } = useMyUsage({
+    workspaceId: owner.sId,
+  });
   const openChangeMySeatParam = useSearchParam("openChangeMySeat");
   const [showBuyCreditDialog, setShowBuyCreditDialog] = useState(false);
   const [changeSeatMember, setChangeSeatMember] =
@@ -242,8 +273,28 @@ export function UsagePage() {
       }),
     []
   );
-  const [editSpendLimitMember, setEditSpendLimitMember] =
+  const [spendLimitRecapMember, setSpendLimitRecapMember] =
     useState<MemberUsageType | null>(null);
+  const [isBulkSpendLimitOpen, setIsBulkSpendLimitOpen] = useState(false);
+  const hasMetronomeContract = isSubscriptionMetronomeBilled(subscription);
+  const { defaultUserSpendLimit, isDefaultUserSpendLimitError } =
+    useDefaultUserSpendLimit({
+      workspaceId: owner.sId,
+      disabled:
+        (spendLimitRecapMember === null && !isBulkSpendLimitOpen) ||
+        !hasMetronomeContract,
+    });
+  // Same availability rule as the workspace read endpoint and poke's
+  // PoolUsagePage: the default pool limit only exists for Metronome-billed
+  // workspaces.
+  const defaultUserSpendLimitState: DefaultUserSpendLimitState =
+    !hasMetronomeContract
+      ? { status: "unavailable" }
+      : defaultUserSpendLimit
+        ? { status: "ready", awuCredits: defaultUserSpendLimit.awuCredits }
+        : isDefaultUserSpendLimitError
+          ? { status: "error" }
+          : { status: "loading" };
   const [
     totalAllowedUsagePendingMemberIds,
     setTotalAllowedUsagePendingMemberIds,
@@ -258,142 +309,58 @@ export function UsagePage() {
     []
   );
   const isWorkspaceAdmin = isAdmin(owner);
-  const modelsPickerEnabled = hasFeature("models_picker") && isWorkspaceAdmin;
   const [membersTab, setMembersTab] = useState<"members" | "requests">(
     "members"
   );
-  const { upgradeRequests, isUpgradeRequestsLoading } = useUpgradeRequests({
-    workspaceId: owner.sId,
-  });
-
-  const filteredUpgradeRequests = useMemo(() => {
-    const normalizedSearch = searchTerm.trim().toLowerCase();
-    return upgradeRequests.filter((request) => {
-      if (request.status !== "pending") {
-        return false;
-      }
-      if (!normalizedSearch) {
-        return true;
-      }
-      const { name, email } = request.requester;
-      return (
-        name.toLowerCase().includes(normalizedSearch) ||
-        (email?.toLowerCase().includes(normalizedSearch) ?? false)
-      );
+  const { tab: tabParam } = useQueryParams(["tab"]);
+  const usageTab: "members" | "groups" | "top-ups" | "settings" = (() => {
+    const value = tabParam.value;
+    if (value === "groups") {
+      return "groups";
+    }
+    if (value === "top-ups" && isWorkspaceAdmin) {
+      return "top-ups";
+    }
+    if (value === "settings" && isWorkspaceAdmin) {
+      return "settings";
+    }
+    return "members";
+  })();
+  const setUsageTab = (next: "members" | "groups" | "top-ups" | "settings") => {
+    tabParam.setParam(next === "members" ? undefined : next);
+  };
+  const { upgradeRequests, isUpgradeRequestsLoading, isUpgradeRequestsError } =
+    useUpgradeRequests({
+      workspaceId: owner.sId,
+      searchTerm,
+      groupId: groupFilter ?? undefined,
     });
-  }, [upgradeRequests, searchTerm]);
-  const { doResolveUpgradeRequest } = useResolveUpgradeRequest({
-    workspaceId: owner.sId,
-  });
-  const [resolvingRequestIds, setResolvingRequestIds] = useState<
-    ReadonlySet<string>
-  >(() => new Set());
-  const setRequestResolving = useCallback(
-    (requestId: string, isResolving: boolean) =>
-      setResolvingRequestIds((prev) => {
-        const next = new Set(prev);
-        next[isResolving ? "add" : "delete"](requestId);
-        return next;
-      }),
-    []
-  );
-  // When a seat / spend-limit modal was opened to resolve a request, this holds
-  // the request to mark approved once the modal saves. Null when the modal was
-  // opened from the members table.
-  const [pendingApproveRequestId, setPendingApproveRequestId] = useState<
-    string | null
-  >(null);
+
   const handleChangeSeatFromTable = useCallback((member: MemberUsageType) => {
-    setPendingApproveRequestId(null);
     setChangeSeatMember(member);
   }, []);
   const handleEditSpendLimitFromTable = useCallback(
     (member: MemberUsageType) => {
-      setPendingApproveRequestId(null);
-      setEditSpendLimitMember(member);
+      setSpendLimitRecapMember(member);
     },
     []
   );
   const { setUserAllowedModelTier, clearUserAllowedModelTier } =
     useUserAllowedModelTierMutations({ owner });
   const handleSetUserModelTier = useCallback(
-    (member: MemberUsageType, selection: UserModelTierSelection) => {
+    async (member: MemberUsageType, selection: UserModelTierSelection) => {
       if (selection === INHERIT_MODEL_TIER) {
-        void clearUserAllowedModelTier({ userId: member.sId });
+        await clearUserAllowedModelTier({ userId: member.sId });
         return;
       }
 
-      void setUserAllowedModelTier({
+      await setUserAllowedModelTier({
         userId: member.sId,
         tierName: selection,
       });
     },
     [clearUserAllowedModelTier, setUserAllowedModelTier]
   );
-  const handleUpgradePlanRequest = useCallback(
-    (request: MembershipUpgradeRequestType) => {
-      setPendingApproveRequestId(request.sId);
-      setChangeSeatMember(memberFromUpgradeRequest(request));
-    },
-    []
-  );
-  const handleEditLimitRequest = useCallback(
-    (request: MembershipUpgradeRequestType) => {
-      setPendingApproveRequestId(request.sId);
-      setEditSpendLimitMember(memberFromUpgradeRequest(request));
-    },
-    []
-  );
-  const handleApproveOnModalSaved = useCallback(() => {
-    if (!pendingApproveRequestId) {
-      return;
-    }
-    const requestId = pendingApproveRequestId;
-    const request = upgradeRequests.find((r) => r.sId === requestId);
-    setRequestResolving(requestId, true);
-    void doResolveUpgradeRequest({
-      requestId,
-      requesterName: request?.requester.name ?? "Member",
-      status: "approved",
-    }).finally(() => setRequestResolving(requestId, false));
-  }, [
-    pendingApproveRequestId,
-    upgradeRequests,
-    doResolveUpgradeRequest,
-    setRequestResolving,
-  ]);
-  const handleDenyRequest = useCallback(
-    async (request: MembershipUpgradeRequestType) => {
-      const confirmed = await confirm({
-        title: "Deny upgrade request",
-        message: `Deny ${request.requester.name}'s request to increase their spend limit?`,
-        validateLabel: "Deny",
-        validateVariant: "warning",
-      });
-      if (!confirmed) {
-        return;
-      }
-      setRequestResolving(request.sId, true);
-      try {
-        await doResolveUpgradeRequest({
-          requestId: request.sId,
-          requesterName: request.requester.name,
-          status: "denied",
-        });
-      } finally {
-        setRequestResolving(request.sId, false);
-      }
-    },
-    [confirm, doResolveUpgradeRequest, setRequestResolving]
-  );
-
-  const [inviteBlockedPopupReason, setInviteBlockedPopupReason] =
-    useState<WorkspaceLimit | null>(null);
-  useEffect(() => {
-    if (!canViewUsage) {
-      void router.push(`/w/${owner.sId}/members`);
-    }
-  }, [canViewUsage, router, owner.sId]);
 
   // Auto-open the "change my seat" modal when arriving from a blocked-state
   useEffect(() => {
@@ -403,14 +370,34 @@ export function UsagePage() {
   }, [openChangeMySeatParam, myUsage]);
 
   const {
-    totalRemainingCredits,
-    totalActiveCredits,
-    overageCredits,
-    isAwuPoolSummaryLoading,
-    isAwuPoolSummaryError,
-    mutateAwuPoolSummary,
-  } = useAwuPoolSummary({
+    awuPoolCurrentCycle,
+    isAwuPoolCurrentCycleLoading,
+    mutateAwuPoolCurrentCycle,
+  } = useAwuPoolCurrentCycle({
     workspaceId: owner.sId,
+  });
+  const totalRemainingCredits = awuPoolCurrentCycle?.totalRemainingCredits ?? 0;
+  const totalActiveCredits = awuPoolCurrentCycle?.totalActiveCredits ?? 0;
+  const overageCredits = awuPoolCurrentCycle?.overageCredits ?? null;
+
+  // Cycle history is only rendered by CreditPoolCards, which owns its own
+  // (paginated) fetch; borrow its mutate so a purchase revalidates it too.
+  const { mutateAwuPoolCycleHistory } = useAwuPoolCycleHistory({
+    workspaceId: owner.sId,
+    disabled: true,
+  });
+
+  // TODO(2026-08-24): add back logic to show consumption here.
+  const showConsumptionAnalytics = false;
+
+  const {
+    overview: consumptionOverview,
+    isOverviewLoading,
+    isOverviewError,
+  } = useConsumptionOverview({
+    workspaceId: owner.sId,
+    period: DEFAULT_CONSUMPTION_PERIOD,
+    disabled: !showConsumptionAnalytics,
   });
 
   const { awuPurchaseInfo, isAwuPurchaseInfoLoading, isAwuPurchaseInfoError } =
@@ -418,47 +405,6 @@ export function UsagePage() {
       workspaceId: owner.sId,
       disabled: !showBuyCreditDialog,
     });
-
-  const { billingCycleStartDay } = useCreditPurchaseInfo({
-    workspaceId: owner.sId,
-    disabled: !isReadOnly,
-  });
-
-  // Legacy contracts have no pool credits or commits, so the pool summary's
-  // overage figure is meaningless. In read-only mode we instead show the
-  // period's raw consumption from the AWU usage analytics endpoint (the same
-  // ES-backed data the usage charts use), summing its ungrouped "total" series
-  // over the current billing cycle.
-  const daysSinceCycleStart = useMemo(() => {
-    const now = new Date();
-    // Clamp the cycle day to 28 to avoid short-month edge cases — this only
-    // feeds a read-only estimate of the period's consumption.
-    const startDay = Math.min(billingCycleStartDay ?? 1, 28);
-    const start = new Date(
-      Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), startDay)
-    );
-    if (start.getTime() > now.getTime()) {
-      start.setUTCMonth(start.getUTCMonth() - 1);
-    }
-    return Math.max(
-      1,
-      Math.ceil((now.getTime() - start.getTime()) / (1000 * 60 * 60 * 24))
-    );
-  }, [billingCycleStartDay]);
-  const { awuUsageData } = useAwuUsageFromAnalytics({
-    workspaceId: owner.sId,
-    granularity: "day",
-    days: daysSinceCycleStart,
-    disabled: !isReadOnly,
-  });
-  const periodSpendCredits = useMemo(
-    () =>
-      (awuUsageData?.points ?? []).reduce(
-        (sum, point) => sum + (point.values.total ?? 0),
-        0
-      ),
-    [awuUsageData]
-  );
 
   const {
     membersUsage,
@@ -475,30 +421,43 @@ export function UsagePage() {
     orderDirection: membersOrderDirection,
     seatType: seatTypeFilter ?? undefined,
     groupId: groupFilter ?? undefined,
+    // Only the Members tab renders this data — skip the fetch (and its Metronome
+    // per-user credit read) while another tab is active.
+    disabled: usageTab !== "members",
+  });
+
+  const {
+    showSharedUsageLimitGroupColumn,
+    sharedUsageLimitUsageByGroupId,
+    isSharedUsageLimitUsageLoading,
+  } = useSharedUsageLimitGroupColumn({
+    owner,
+    enabled: groupBudgetsEnabled,
+    disabled: usageTab !== "members",
   });
 
   const { groups } = useGroups({
     owner,
     kinds: [...CAP_ELIGIBLE_GROUP_KINDS],
+    // Only feeds the Members tab (group filter + Groups column); the Groups tab
+    // self-fetches via GroupsUsageTable.
+    disabled: usageTab !== "members",
   });
-  const selectedGroupName =
-    groups.find((g) => g.sId === groupFilter)?.name ?? null;
-
   const { tiers: modelTiersCatalog } = useModelTiers({
     owner,
-    disabled: !modelsPickerEnabled,
+    disabled: !isWorkspaceAdmin,
   });
   const { users: userAllowedModelTiers } = useUserAllowedModelTiers({
     owner,
-    disabled: !modelsPickerEnabled,
+    disabled: !isWorkspaceAdmin,
   });
   const { groups: groupAllowedModelTiers } = useGroupAllowedModelTiers({
     owner,
-    disabled: !modelsPickerEnabled,
+    disabled: !isWorkspaceAdmin,
   });
   const { maxTierName: workspaceMaxTierName } = useWorkspaceAllowedModelTiers({
     owner,
-    disabled: !modelsPickerEnabled,
+    disabled: !isWorkspaceAdmin,
   });
   const modelTierDefinitionByName = useMemo(
     () => buildModelTierDefinitionByName(modelTiersCatalog),
@@ -537,13 +496,30 @@ export function UsagePage() {
     return map;
   }, [groups]);
 
+  // Names of groups that grant a seat: a member of any of these has their seat
+  // managed by group membership, so manual seat changes are locked for them.
+  const seatGrantingGroupNames = useMemo(
+    () =>
+      new Set(
+        groups.filter((g) => g.grantedSeatType !== null).map((g) => g.name)
+      ),
+    [groups]
+  );
+  const isSeatManagedByGroup = useCallback(
+    (member: MemberUsageType | null): boolean =>
+      groupSeatProvisioningEnabled &&
+      member !== null &&
+      member.groups.some((name) => seatGrantingGroupNames.has(name)),
+    [groupSeatProvisioningEnabled, seatGrantingGroupNames]
+  );
+
   // Cross-page selection for batch actions on the members table. Resets when the
   // filter identity changes (the "all matching" set is no longer the same).
   const pageItemIds = useMemo(
     () => membersUsage.map((m) => m.sId),
     [membersUsage]
   );
-  const selection = useMembersSelection({
+  const selection = useTableRowsSelection({
     pageItemIds,
     totalCount: totalMembersUsage,
     resetKey: `${searchTerm}|${seatTypeFilter ?? ""}|${groupFilter ?? ""}`,
@@ -553,11 +529,6 @@ export function UsagePage() {
   const { doBulkSetSpendLimit } = useBulkSetUserSpendLimit({
     workspaceId: owner.sId,
   });
-  const [isBulkSpendLimitOpen, setIsBulkSpendLimitOpen] = useState(false);
-
-  const handleBatchEditSpendLimit = useCallback(() => {
-    setIsBulkSpendLimitOpen(true);
-  }, []);
 
   const { doBulkChangeSeatType } = useBulkChangeSeatType({
     workspaceId: owner.sId,
@@ -567,24 +538,73 @@ export function UsagePage() {
   });
   const [isBulkChangeSeatOpen, setIsBulkChangeSeatOpen] = useState(false);
 
-  const handleBatchChangeSeat = useCallback(() => {
-    setIsBulkChangeSeatOpen(true);
-  }, []);
-
-  // Selected members visible on the current page, for the bulk seat modal's
-  // avatar row (with an "all across pages" selection this is the visible
-  // subset only).
-  const selectedVisibleMembers = useMemo(
-    () => membersUsage.filter((m) => selection.rowSelection[m.sId]),
-    [membersUsage, selection.rowSelection]
+  // Remember loaded members so picks from other pages keep their avatar.
+  const [loadedMembersById, setLoadedMembersById] = useState(
+    () => new Map(membersUsage.map((m) => [m.sId, m]))
   );
+  const [prevMembersUsage, setPrevMembersUsage] = useState(membersUsage);
+  if (membersUsage !== prevMembersUsage) {
+    setPrevMembersUsage(membersUsage);
+    setLoadedMembersById((prev) => {
+      const next = new Map(prev);
+      for (const m of membersUsage) {
+        next.set(m.sId, m);
+      }
+      return next;
+    });
+  }
+
+  // In pick order so avatars stay put. A "select all" spans members never
+  // loaded, so its members are only shown once the loaded page holds the whole
+  // selection, rather than a misleading subset.
+  const selectedVisibleMembers = useMemo(() => {
+    const descriptor = selection.descriptor();
+    if (descriptor.mode === "ids") {
+      return descriptor.ids.flatMap((id) => loadedMembersById.get(id) ?? []);
+    }
+    const excludedIds = new Set(descriptor.excludedIds);
+    const selectedOnPage = membersUsage.filter((m) => !excludedIds.has(m.sId));
+    return selectedOnPage.length === selection.selectedCount
+      ? selectedOnPage
+      : [];
+    // oxlint-disable-next-line react/exhaustive-deps -- not reported by the previous linter; deps kept as-is
+  }, [
+    loadedMembersById,
+    membersUsage,
+    selection.descriptor,
+    selection.selectedCount,
+  ]);
+
+  // A single selected member gets the individual modals
+  const singleSelectedMember =
+    selection.selectedCount === 1 && selectedVisibleMembers.length === 1
+      ? selectedVisibleMembers[0]
+      : null;
+  const handleBatchChangeSeat = useCallback(() => {
+    if (singleSelectedMember) {
+      handleChangeSeatFromTable(singleSelectedMember);
+      return;
+    }
+    setIsBulkChangeSeatOpen(true);
+  }, [singleSelectedMember, handleChangeSeatFromTable]);
+
+  const handleBatchEditSpendLimit = useCallback(() => {
+    if (
+      isMembershipSeatType(singleSelectedMember?.seatType) &&
+      isPaidSeatType(singleSelectedMember.seatType)
+    ) {
+      handleEditSpendLimitFromTable(singleSelectedMember);
+      return;
+    }
+    setIsBulkSpendLimitOpen(true);
+  }, [singleSelectedMember, handleEditSpendLimitFromTable]);
 
   // Translate the cross-page selection into the descriptor the bulk member
   // endpoints expect: explicit ids, or the current filter minus exclusions.
   const buildBulkSelectionBody = useCallback((): BulkMemberSelectionBody => {
     const descriptor = selection.descriptor();
     return descriptor.mode === "ids"
-      ? descriptor
+      ? { mode: "ids" as const, userIds: descriptor.ids }
       : {
           mode: "all" as const,
           filter: {
@@ -592,7 +612,7 @@ export function UsagePage() {
             groupId: groupFilter ?? undefined,
             search: searchTerm.trim() || undefined,
           },
-          excludeUserIds: descriptor.excludeUserIds,
+          excludeUserIds: descriptor.excludedIds,
         };
   }, [selection, seatTypeFilter, groupFilter, searchTerm]);
 
@@ -601,15 +621,17 @@ export function UsagePage() {
       // Free seats carry no renewing allowance to preserve, so removing one is
       // immediate; paid seats keep access until the end of the current billing
       // period.
+      const memberName = member.name;
       const message =
         member.seatType === "free"
-          ? `Are you sure you want to remove ${member.name}'s seat? They will immediately lose the ability to send messages, and the Free seat cannot be re-granted.`
-          : `Are you sure you want to remove ${member.name}'s seat? They will keep access until the end of the current billing period, then lose the ability to send messages.`;
+          ? t`Are you sure you want to remove ${memberName}'s seat? They will immediately lose the ability to send messages, and the Free seat cannot be re-granted.`
+          : t`Are you sure you want to remove ${memberName}'s seat? They will keep access until the end of the current billing period, then lose the ability to send messages.`;
       const confirmed = await confirm({
-        title: "Remove seat",
+        title: t`Remove seat`,
         message,
-        validateLabel: "Remove seat",
+        validateLabel: t`Remove seat`,
         validateVariant: "warning",
+        cancelLabel: t`Cancel`,
       });
       if (!confirmed) {
         return;
@@ -630,7 +652,13 @@ export function UsagePage() {
         handleSeatChangePendingChange(member.sId, false);
       }
     },
-    [confirm, doUpdateSeatType, handleSeatChangePendingChange, clearSelection]
+    [
+      confirm,
+      doUpdateSeatType,
+      handleSeatChangePendingChange,
+      clearSelection,
+      t,
+    ]
   );
 
   const handleSeatMutationSaved = useCallback(() => {
@@ -638,8 +666,13 @@ export function UsagePage() {
     // (for example with the seat filter), which makes the cross-page selection
     // stale.
     clearSelection();
-    handleApproveOnModalSaved();
-  }, [handleApproveOnModalSaved, clearSelection]);
+  }, [clearSelection]);
+
+  const handleSpendLimitSaved = useCallback(() => {
+    // A single-member selection can be routed to this modal, so clear the
+    // selection on save like the other selection-driven mutations do.
+    clearSelection();
+  }, [clearSelection]);
 
   // Rows to spin while a bulk update runs — the request returns once the bulk
   // workflow has completed. For an "all matching" selection only the current
@@ -647,14 +680,12 @@ export function UsagePage() {
   const getBulkPendingMemberIds = useCallback((): string[] => {
     const descriptor = selection.descriptor();
     return descriptor.mode === "ids"
-      ? descriptor.userIds
-      : pageItemIds.filter((id) => !descriptor.excludeUserIds.includes(id));
+      ? descriptor.ids
+      : pageItemIds.filter((id) => !descriptor.excludedIds.includes(id));
   }, [selection, pageItemIds]);
 
   const handleBulkSpendLimitValidate = useCallback(
-    async (
-      limit: { kind: "unlimited" } | { kind: "limited"; awuCredits: number }
-    ): Promise<boolean> => {
+    async (limit: UserSpendLimit): Promise<boolean> => {
       const pendingMemberIds = getBulkPendingMemberIds();
       setTotalAllowedUsagePendingMemberIds((prev) => {
         const next = new Set(prev);
@@ -667,12 +698,7 @@ export function UsagePage() {
           selection: buildBulkSelectionBody(),
           limit,
         });
-        if (!body) {
-          return false;
-        }
-
-        selection.clearSelection();
-        return true;
+        return body !== null;
       } finally {
         setTotalAllowedUsagePendingMemberIds((prev) => {
           const next = new Set(prev);
@@ -681,12 +707,7 @@ export function UsagePage() {
         });
       }
     },
-    [
-      selection,
-      buildBulkSelectionBody,
-      getBulkPendingMemberIds,
-      doBulkSetSpendLimit,
-    ]
+    [buildBulkSelectionBody, getBulkPendingMemberIds, doBulkSetSpendLimit]
   );
 
   const handleBulkSeatChangePreview = useCallback(
@@ -701,11 +722,9 @@ export function UsagePage() {
   const handleBulkChangeSeatValidate = useCallback(
     async ({
       seatType,
-      seatName,
       hasDeferredChanges,
     }: {
       seatType: PaidSeatType;
-      seatName: string;
       hasDeferredChanges: boolean;
     }): Promise<boolean> => {
       const pendingMemberIds = getBulkPendingMemberIds();
@@ -719,7 +738,6 @@ export function UsagePage() {
         const body = await doBulkChangeSeatType({
           selection: buildBulkSelectionBody(),
           seatType,
-          seatName,
           hasDeferredChanges,
         });
         if (!body) {
@@ -746,19 +764,21 @@ export function UsagePage() {
     ]
   );
 
-  const { hasAvailableSeats } = useWorkspaceSeatAvailability({
-    workspaceId: owner.sId,
-  });
-
-  const { seatPlans } = useSeatPlan({
-    workspaceId: owner.sId,
-  });
-
-  const { perSeatPricing } = usePerSeatPricing({
+  const { seatPlans, isSeatPlanLoading, isSeatPlanError } = useSeatPlan({
     workspaceId: owner.sId,
   });
 
   const isSeatBased = Object.keys(seatPlans).length > 1;
+
+  const canUpgradeSeat = useCallback(
+    (member: MemberUsageType) =>
+      isSeatBased &&
+      !isSubscriptionCancelled &&
+      !!member.seatType &&
+      member.seatType !== "none" &&
+      toBaseSeatType(member.seatType) !== "workspace",
+    [isSeatBased, isSubscriptionCancelled]
+  );
 
   // Seat-type filter options derived from the seats available to this
   // workspace, collapsed to base tiers (monthly/yearly share one entry) and
@@ -775,67 +795,82 @@ export function UsagePage() {
     );
   }, [seatPlans]);
 
-  const { usageSettings } = useUsageSettings({ workspaceId: owner.sId });
-
-  const plan = subscription.plan;
-  const isEnterprise = isEnterprisePlanPrefix(plan.code);
-  const isFreePlanWorkspace = isFreePlan(plan.code);
-
-  const isManualInvitationsEnabled =
-    owner.metadata?.disableManualInvitations !== true;
-
-  const onInviteClick = useCallback(
-    (event: React.MouseEvent<HTMLButtonElement>) => {
-      if (!isUpgraded(plan)) {
-        setInviteBlockedPopupReason("cant_invite_free_plan");
-        event.preventDefault();
-      } else if (subscription.paymentFailingSince) {
-        setInviteBlockedPopupReason("cant_invite_payment_failure");
-        event.preventDefault();
-      } else if (!hasAvailableSeats) {
-        setInviteBlockedPopupReason("cant_invite_no_seats_available");
-        event.preventDefault();
-      }
-    },
-    [plan, subscription.paymentFailingSince, hasAvailableSeats]
+  // Grantable seat tiers the contract bills — one entry per tier
+  // (workspace/pro/max), regardless of cadence, ordered by tier. Derived from the
+  // already-ordered `seatFilterOptions` (base tiers), so cadences are collapsed:
+  // a Pro row shows whether the contract bills pro, pro_yearly, or both.
+  const grantableSeatTypes: GroupGrantableSeatType[] = seatFilterOptions.filter(
+    isGroupGrantableSeatType
   );
 
-  const totalConsumedCredits = Math.max(
+  const { usageSettings } = useUsageSettings({
+    workspaceId: owner.sId,
+  });
+
+  const plan = subscription.plan;
+  const isFreePlanWorkspace = isFreePlan(plan.code);
+  const seatsHaveBuiltInAllowance = Object.values(seatPlans).some(
+    (info) => (info?.awuCredits ?? 0) > 0
+  );
+
+  const poolConsumedCredits = Math.max(
     0,
     totalActiveCredits - totalRemainingCredits
   );
-  const initialTotalCredits = totalActiveCredits;
+
+  const creditUsage = consumptionOverview?.creditUsage ?? null;
+  const creditUsageDisplayTarget =
+    creditUsage &&
+    (creditUsage.status.target === "on_target" ? "on_target" : "off_target");
+
+  const totalConsumedCredits = showConsumptionAnalytics
+    ? (consumptionOverview?.totalCredits ?? poolConsumedCredits)
+    : poolConsumedCredits;
+
+  const initialTotalCredits = creditUsage?.capCredits ?? totalActiveCredits;
   const hasPool = totalActiveCredits > 0;
 
-  if (!canViewUsage) {
-    return null;
-  }
+  const usedPercentage =
+    creditUsage?.status.usedPercentage ??
+    (initialTotalCredits > 0
+      ? Math.round(
+          Math.min(totalConsumedCredits / initialTotalCredits, 1) * 100
+        )
+      : 0);
 
-  const showPoolSection =
-    !isAwuPoolSummaryLoading &&
-    (!!isAwuPoolSummaryError || hasPool || isReadOnly);
+  const usedPercent = formatNumber(usedPercentage / 100, { style: "percent" });
 
-  const searchAndInviteRow = (
-    <div className="flex flex-row gap-2">
-      <SearchInput
-        placeholder="Search members"
-        value={searchTerm}
-        name="search"
-        onChange={handleSetSearchTerm}
-        className="w-full"
-      />
-      {isManualInvitationsEnabled && (
-        <InviteEmailButtonWithModal
-          owner={owner}
-          prefillText=""
-          perSeatPricing={perSeatPricing}
-          onInviteClick={onInviteClick}
-          disabled={isReadOnly}
-          isFreePlan={isFreePlanWorkspace}
-        />
-      )}
-    </div>
-  );
+  const cycleElapsedPercentage = consumptionOverview
+    ? cycleElapsedPercent(consumptionOverview.period)
+    : 0;
+  const projectedPercentage =
+    cycleElapsedPercentage > 0
+      ? Math.min((usedPercentage / cycleElapsedPercentage) * 100, 100)
+      : usedPercentage;
+
+  const resetAt =
+    creditUsage?.status.resetAt ??
+    creditsResetAt ??
+    consumptionOverview?.period.endDate ??
+    null;
+  const resetAtFormatted = resetAt
+    ? formatConsumptionDate(resetAt, getActiveLocale())
+    : null;
+  const initialTotalCreditsFormatted = formatCredits(initialTotalCredits);
+  const initialTotalCreditCount = roundCredits(initialTotalCredits);
+  const overageCreditsFormatted =
+    overageCredits !== null ? formatCredits(overageCredits) : null;
+
+  const topUpButton = isWorkspaceAdmin ? (
+    <Button
+      label={t`Add credits`}
+      icon={Plus}
+      size="sm"
+      variant="outline"
+      disabled={!usageSettings.topUpEnabled}
+      onClick={() => setShowBuyCreditDialog(true)}
+    />
+  ) : null;
 
   const seatFilterDropdown = (
     <DropdownMenu>
@@ -844,10 +879,10 @@ export function UsagePage() {
           variant="outline"
           label={
             seatTypeFilter === "none"
-              ? "No seat"
+              ? t`No seat`
               : seatTypeFilter
-                ? seatTypeDisplayName(seatTypeFilter)
-                : "All seats"
+                ? seatTypeDisplayName(seatTypeFilter, t)
+                : t`All seats`
           }
           size="sm"
           isSelect
@@ -855,11 +890,11 @@ export function UsagePage() {
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
         <DropdownMenuItem
-          label="All seats"
+          label={t`All seats`}
           onClick={() => handleSetSeatTypeFilter(null)}
         />
         <DropdownMenuItem
-          label="No seat"
+          label={t`No seat`}
           icon={
             <Icon
               visual={SEAT_TYPE_ICONS["none"]}
@@ -872,7 +907,7 @@ export function UsagePage() {
         {seatFilterOptions.map((seatType) => (
           <DropdownMenuItem
             key={seatType}
-            label={seatTypeDisplayName(seatType)}
+            label={seatTypeDisplayName(seatType, t)}
             icon={
               <Icon
                 visual={SEAT_TYPE_ICONS[seatType]}
@@ -887,42 +922,15 @@ export function UsagePage() {
     </DropdownMenu>
   );
 
-  const groupsFilterDropdown = groups.length > 0 && (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <Button
-          variant="outline"
-          label={selectedGroupName ?? "All groups"}
-          size="sm"
-          isSelect
-        />
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="end">
-        <DropdownMenuItem
-          label="All groups"
-          onClick={() => handleSetGroupFilter(null)}
-        />
-        {groups.map((group) => (
-          <DropdownMenuItem
-            key={group.sId}
-            label={group.name}
-            onClick={() => handleSetGroupFilter(group.sId)}
-          />
-        ))}
-      </DropdownMenuContent>
-    </DropdownMenu>
-  );
-
   const membersTable = (
     <MembersUsageTable
       members={membersUsage}
-      creditsResetAt={creditsResetAt}
       isLoading={isMembersUsageLoading}
       isRefreshing={isMembersUsageRefreshing}
-      readOnly={isReadOnly}
+      showSeatAndCredits
       seatActionsDisabled={isSubscriptionCancelled}
       showSpendLimit={!isFreePlanWorkspace}
-      showModelTiersColumn={modelsPickerEnabled}
+      showModelTiersColumn={isWorkspaceAdmin}
       userModelTierSelectionByUserId={userModelTierSelectionByUserId}
       userAllowedModelTiersByUserId={userAllowedModelTiersByUserId}
       groupModelTiersByGroupId={groupModelTiersByGroupId}
@@ -935,25 +943,32 @@ export function UsagePage() {
       onChangeSeat={handleChangeSeatFromTable}
       onRemoveSeat={onRemoveSeat}
       onEditSpendLimit={handleEditSpendLimitFromTable}
+      onOpenChangeSeatRecap={handleChangeSeatFromTable}
+      onOpenSpendLimitRecap={handleEditSpendLimitFromTable}
+      canUpgradeSeat={canUpgradeSeat}
       onSetUserModelTier={handleSetUserModelTier}
       pagination={pagination}
       setPagination={setPagination}
       totalRowCount={totalMembersUsage}
-      sorting={sorting}
+      sorting={effectiveSorting}
       setSorting={handleSetSorting}
       showGroupsColumn={groups.length > 0}
-      enableSelection={!isReadOnly}
+      showSharedUsageLimitGroupColumn={showSharedUsageLimitGroupColumn}
+      sharedUsageLimitUsageByGroupId={sharedUsageLimitUsageByGroupId}
+      isSharedUsageLimitUsageLoading={isSharedUsageLimitUsageLoading}
+      creditsResetAt={creditsResetAt}
+      enableSelection
       rowSelection={selection.rowSelection}
       onRowSelectionChange={selection.onRowSelectionChange}
+      hasPool={hasPool}
     />
   );
 
   const selectionBanner = (
     <MembersSelectionBanner
       selectedCount={selection.selectedCount}
-      pageCount={membersUsage.length}
+      selectedMembers={selectedVisibleMembers}
       totalCount={totalMembersUsage}
-      isAllAcrossPagesSelected={selection.isAllAcrossPagesSelected}
       hasMorePagesToSelect={selection.hasMorePagesToSelect}
       onSelectAllAcrossPages={selection.selectAllAcrossPages}
       onClear={selection.clearSelection}
@@ -963,289 +978,403 @@ export function UsagePage() {
           ? handleBatchChangeSeat
           : undefined
       }
-      disabled={isReadOnly}
     />
   );
 
   return (
-    <>
-      <BuyAwuCreditsDialog
-        isOpen={showBuyCreditDialog}
-        onClose={() => setShowBuyCreditDialog(false)}
-        onPurchaseSuccess={() => {
-          void mutateAwuPoolSummary();
-        }}
-        workspaceId={owner.sId}
-        awuPurchaseInfo={awuPurchaseInfo}
-        isAwuPurchaseInfoLoading={isAwuPurchaseInfoLoading}
-        isAwuPurchaseInfoError={!!isAwuPurchaseInfoError}
-        currentTotalPoolCredits={totalActiveCredits}
-      />
+    <AdminPageContainer>
+      <>
+        <BuyAwuCreditsDialog
+          isOpen={showBuyCreditDialog}
+          onClose={() => setShowBuyCreditDialog(false)}
+          onPurchaseSuccess={() => {
+            void mutateAwuPoolCurrentCycle();
+            void mutateAwuPoolCycleHistory();
+          }}
+          workspaceId={owner.sId}
+          awuPurchaseInfo={awuPurchaseInfo}
+          isAwuPurchaseInfoLoading={isAwuPurchaseInfoLoading}
+          isAwuPurchaseInfoError={!!isAwuPurchaseInfoError}
+          currentTotalPoolCredits={totalActiveCredits}
+        />
 
-      <div className="flex flex-col items-stretch gap-10 pb-20">
-        <div className="flex items-center justify-between">
-          <Page.Header title="Usage" icon={PieChart01} />
-          {!isReadOnly && usageSettings.topUpEnabled && isWorkspaceAdmin && (
-            <Button
-              label="Top up"
-              icon={ArrowUp}
-              size="sm"
-              variant="outline"
-              onClick={() => setShowBuyCreditDialog(true)}
+        <Page.Vertical align="stretch" gap="xl">
+          {showConsumptionAnalytics ? (
+            <Page.Header
+              title={
+                <div className="flex w-full items-center justify-between gap-4">
+                  <Page.H variant="h3">
+                    <Trans>Credits</Trans>
+                  </Page.H>
+                  {isWorkspaceAdmin ? (
+                    <AdminSectionAnchor
+                      sectionId={ADMIN_SECTION_IDS.usage.addCredits}
+                    >
+                      <div className="flex justify-end">{topUpButton}</div>
+                    </AdminSectionAnchor>
+                  ) : null}
+                </div>
+              }
+              description={t`Control credit consumption across your workspace.`}
+            />
+          ) : (
+            <Page.Header
+              title={
+                <div className="flex w-full items-center justify-between gap-4">
+                  <Page.H variant="h3">
+                    <Trans>Credits</Trans>
+                  </Page.H>
+                  <div className="flex items-center gap-4">
+                    {isWorkspaceAdmin ? (
+                      <AdminSectionAnchor
+                        sectionId={ADMIN_SECTION_IDS.usage.addCredits}
+                      >
+                        <div className="flex justify-end">{topUpButton}</div>
+                      </AdminSectionAnchor>
+                    ) : null}
+                  </div>
+                </div>
+              }
+              description={t`Control credit consumption across your workspace.`}
             />
           )}
-        </div>
 
-        {!isReadOnly && isCreditPricedFreePlan(subscription.plan.code) && (
-          <FreePlanUpgradeSection
-            action={
-              <Button
-                label="Change my seat"
-                variant="highlight"
-                size="sm"
-                onClick={() => setChangeSeatMember(myUsage)}
-              />
-            }
-          />
-        )}
+          {isCreditPricedFreePlan(subscription.plan.code) && (
+            <FreePlanUpgradeSection
+              action={
+                <Button
+                  label={t`Change my seat`}
+                  variant="highlight"
+                  size="sm"
+                  onClick={() => setChangeSeatMember(myUsage)}
+                />
+              }
+            />
+          )}
 
-        {showPoolSection && (
-          <Page.Vertical gap="xs" align="stretch">
-            <Page.H variant="h4">Workspace credit pool</Page.H>
-
-            {isAwuPoolSummaryError && (
-              <ContentMessage
-                title="Failed to load Workspace Credits Pool"
-                icon={AlertCircle}
-                variant="warning"
-              >
-                An error occurred while loading your Workspace Credits Pool
-                data. Please refresh the page or contact support if the issue
-                persists.
-              </ContentMessage>
-            )}
-
-            {isAwuPoolSummaryLoading && (
-              <div className="flex justify-center py-8">
-                <Spinner />
-              </div>
-            )}
-
-            {!isAwuPoolSummaryLoading && !isAwuPoolSummaryError && (
-              <>
-                <div className="flex items-baseline gap-1">
-                  <span className="heading-mono-4xl text-foreground">
-                    {formatCredits(totalConsumedCredits)}
-                  </span>
-                  <span className="copy-sm text-muted-foreground">
-                    /{formatCredits(initialTotalCredits)}
-                  </span>
-                </div>
-                {hasPool && (
-                  <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted-foreground/20">
-                    <div
-                      className="h-full rounded-full bg-foreground/80 transition-all"
-                      style={{
-                        width: `${Math.min(100, initialTotalCredits > 0 ? (totalConsumedCredits / initialTotalCredits) * 100 : 0)}%`,
-                      }}
-                    />
-                  </div>
-                )}
-                <div className="flex items-center gap-2">
-                  {isReadOnly ? (
-                    <span className="copy-sm text-muted-foreground">
-                      {formatCredits(periodSpendCredits)} credits spent this
-                      period
-                    </span>
-                  ) : (
-                    <>
-                      {overageCredits !== null && overageCredits > 0 && (
-                        <span className="copy-sm text-muted-foreground">
-                          {formatCredits(overageCredits)} overage credits
-                        </span>
-                      )}
-                      {isEnterprise && (
-                        <span className="copy-sm text-muted-foreground">
-                          Contact your Uday sales representative to buy credits
-                        </span>
-                      )}
-                    </>
-                  )}
-                </div>
-              </>
-            )}
-          </Page.Vertical>
-        )}
-
-        <Tabs defaultValue="members">
-          <TabsList className="mb-4">
-            <TabsTrigger value="members" label="Members" />
-            {isWorkspaceAdmin && <TabsTrigger value="groups" label="Groups" />}
-            {isWorkspaceAdmin && isCreditPriced && (
-              <TabsTrigger value="top-ups" label="Top-ups history" />
-            )}
-            {isWorkspaceAdmin && (
-              <TabsTrigger value="settings" label="Settings" />
-            )}
-          </TabsList>
-
-          <TabsContent value="members">
-            <Page.Vertical gap="sm" align="stretch">
-              {searchAndInviteRow}
+          {showConsumptionAnalytics ? (
+            <div className="flex flex-col gap-4">
+              <h2 className="heading-sm text-foreground">
+                <Trans>Credit pool</Trans>
+              </h2>
               <div className="flex flex-col gap-2">
-                <div className="flex flex-row items-center justify-between gap-2">
-                  <ButtonsSwitchList
-                    size="xs"
-                    defaultValue="members"
-                    onValueChange={(v: string) =>
-                      setMembersTab(v === "requests" ? "requests" : "members")
-                    }
+                {isOverviewLoading ? (
+                  <div
+                    aria-label={t`Loading credit pool`}
+                    className="flex flex-col gap-2"
+                    role="status"
                   >
-                    <ButtonsSwitch value="members" label="Members" />
-                    <ButtonsSwitch
-                      value="requests"
-                      label="Requests"
-                      isCounter
-                      counterValue={
-                        filteredUpgradeRequests.length > 0
-                          ? String(filteredUpgradeRequests.length)
-                          : undefined
-                      }
+                    <div className="flex items-center justify-between gap-4">
+                      <div className="flex items-center gap-1">
+                        <LoadingBlock className="h-7.5 w-32" />
+                        <LoadingBlock className="h-4 w-36" />
+                      </div>
+                      <LoadingBlock className="h-5 w-16 rounded-full" />
+                    </div>
+                    <LoadingBlock className="h-2 w-full rounded-xs" />
+                    <div className="flex items-center justify-between gap-4">
+                      <LoadingBlock className="h-5 w-12" />
+                      <LoadingBlock className="h-5 w-20" />
+                    </div>
+                  </div>
+                ) : isOverviewError ? (
+                  <ContentMessage
+                    title={t`Failed to load workspace credit pool`}
+                    icon={AlertCircle}
+                    variant="warning"
+                  >
+                    <Trans>
+                      An error occurred while loading your workspace credit pool
+                      data. Please refresh the page or contact support if the
+                      issue persists.
+                    </Trans>
+                  </ContentMessage>
+                ) : consumptionOverview !== null &&
+                  (creditUsage !== null || hasPool) ? (
+                  <>
+                    <div className="flex items-center justify-between gap-4">
+                      <div className="flex items-baseline gap-1">
+                        <span className="heading-2xl text-foreground">
+                          {formatCredits(totalConsumedCredits)}
+                        </span>
+                        <span className="copy-sm text-muted-foreground">
+                          {t`${plural(initialTotalCreditCount, {
+                            one: `/${initialTotalCreditsFormatted} credit`,
+                            other: `/${initialTotalCreditsFormatted} credits`,
+                          })}`}
+                        </span>
+                      </div>
+                      {creditUsage && (
+                        <Chip
+                          size="mini"
+                          color={
+                            creditUsageDisplayTarget === "on_target"
+                              ? "highlight"
+                              : "warning"
+                          }
+                          label={
+                            creditUsageDisplayTarget === "on_target"
+                              ? t`On target`
+                              : t`Off target`
+                          }
+                        />
+                      )}
+                    </div>
+                    <CreditPoolProgressBar
+                      projectedPercentage={projectedPercentage}
+                      target={creditUsageDisplayTarget}
+                      usedPercentage={usedPercentage}
                     />
-                  </ButtonsSwitchList>
-                  {membersTab === "members" && (
-                    <div className="flex flex-row items-center gap-2">
-                      {groupsFilterDropdown}
-                      {modelsPickerEnabled && groupFilter && (
+                    <div className="flex items-center justify-between gap-4 text-sm text-muted-foreground">
+                      <span>
+                        <Trans>{usedPercent} used</Trans>
+                      </span>
+                      {resetAt && (
+                        <span>
+                          <Trans>Resets {resetAtFormatted}</Trans>
+                        </span>
+                      )}
+                    </div>
+                  </>
+                ) : null}
+              </div>
+              <Separator />
+              <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
+                <div className="flex min-w-0 flex-1 flex-col gap-1 text-sm text-foreground">
+                  {!isOverviewError &&
+                    consumptionOverview !== null &&
+                    (creditUsage !== null || hasPool) && (
+                      <>
+                        {creditUsageDisplayTarget === "on_target" ? (
+                          <span>
+                            <Trans>
+                              At your current rate, you have enough credits to
+                              finish the cycle.
+                            </Trans>
+                          </span>
+                        ) : resetAt ? (
+                          <span>
+                            <Trans>
+                              At this rate, you're expected to consume your full
+                              credits by{" "}
+                              <span className="font-semibold">
+                                {resetAtFormatted}
+                              </span>
+                              .
+                            </Trans>
+                          </span>
+                        ) : null}
+                        {overageCredits !== null && overageCredits > 0 && (
+                          <span className="text-muted-foreground">
+                            {t`${plural(overageCredits, {
+                              one: `${overageCreditsFormatted} overage credit`,
+                              other: `${overageCreditsFormatted} overage credits`,
+                            })}`}
+                          </span>
+                        )}
+                      </>
+                    )}
+                </div>
+                {topUpButton}
+              </div>
+            </div>
+          ) : null}
+
+          <CreditPoolCards owner={owner} disabled={false} />
+
+          <Tabs
+            value={usageTab}
+            onValueChange={(v) =>
+              setUsageTab(
+                v === "groups" || v === "top-ups" || v === "settings"
+                  ? v
+                  : "members"
+              )
+            }
+            className="flex flex-col gap-4"
+          >
+            <TabsList>
+              <TabsTrigger value="members" label={t`Members`} />
+              <TabsTrigger value="groups" label={t`Groups`} />
+              {isWorkspaceAdmin && (
+                <TabsTrigger value="top-ups" label={t`Top-ups history`} />
+              )}
+              {isWorkspaceAdmin && (
+                <TabsTrigger value="settings" label={t`Settings`} />
+              )}
+            </TabsList>
+
+            <TabsContent
+              value="members"
+              forceMount
+              className={usageTab === "members" ? TAB_CONTENT_CLASS : "hidden"}
+            >
+              <AdminSectionAnchor sectionId={ADMIN_SECTION_IDS.usage.members}>
+                <UsageMembersSection
+                  searchTerm={searchTerm}
+                  onSearchChange={handleSetSearchTerm}
+                  groups={groups}
+                  groupId={groupFilter}
+                  onGroupChange={handleSetGroupFilter}
+                  extraFilters={
+                    <>
+                      {isWorkspaceAdmin && groupFilter && (
                         <GroupModelTierPickerDropdown
                           owner={owner}
                           groupId={groupFilter}
-                          readOnly={isReadOnly}
                         />
                       )}
                       {seatFilterDropdown}
-                    </div>
-                  )}
-                </div>
-                <div className="flex flex-col gap-2 pt-2">
-                  {membersTab === "members" ? (
-                    <>
-                      {selectionBanner}
-                      {membersTable}
                     </>
-                  ) : (
-                    <UpgradeRequestsTable
-                      requests={filteredUpgradeRequests}
-                      isLoading={isUpgradeRequestsLoading}
-                      seatPlans={seatPlans}
-                      pendingRequestIds={resolvingRequestIds}
-                      onUpgradePlan={handleUpgradePlanRequest}
-                      onEditLimit={handleEditLimitRequest}
-                      onDeny={handleDenyRequest}
-                    />
-                  )}
-                </div>
-              </div>
-            </Page.Vertical>
-          </TabsContent>
-
-          {isWorkspaceAdmin && (
-            <TabsContent value="groups">
-              <GroupsUsageTable
-                owner={owner}
-                readOnly={isReadOnly}
-                showModelTiersColumn={modelsPickerEnabled}
-              />
-            </TabsContent>
-          )}
-
-          {isWorkspaceAdmin && isCreditPriced && (
-            <TabsContent value="top-ups">
-              <TopUpsHistoryTable owner={owner} />
-            </TabsContent>
-          )}
-
-          {isWorkspaceAdmin && (
-            <TabsContent value="settings">
-              <div className="flex flex-col gap-10">
-                <UsageSettingsCard
-                  workspaceId={owner.sId}
-                  readOnly={isReadOnly}
-                  hasPool={hasPool}
+                  }
+                  membersTable={membersTable}
+                  selectionBanner={selectionBanner}
+                  requests={{
+                    count: upgradeRequests.length,
+                    activeTab: membersTab,
+                    onTabChange: setMembersTab,
+                    table: (
+                      <UpgradeRequests
+                        owner={owner}
+                        requests={upgradeRequests}
+                        isLoading={isUpgradeRequestsLoading}
+                        isError={isUpgradeRequestsError}
+                        groups={groups}
+                        seatUpgrade={{
+                          plans: seatPlans,
+                          isLoading: isSeatPlanLoading,
+                          isError: !!isSeatPlanError,
+                          isManagedByGroup: isSeatManagedByGroup,
+                          onSavingChange: handleSeatChangePendingChange,
+                        }}
+                        onSpendLimitSavingChange={handleUsagePendingChange}
+                        onSaved={clearSelection}
+                      />
+                    ),
+                  }}
                 />
-                {modelsPickerEnabled && (
-                  <ModelTiersSettingsCard owner={owner} readOnly={isReadOnly} />
-                )}
-                <LockedSection
-                  locked={!isAwuPoolSummaryLoading && !hasPool}
-                  className="flex flex-col gap-10"
-                >
-                  <UsageProgrammaticLimitCard
-                    workspaceId={owner.sId}
-                    readOnly={isReadOnly}
-                  />
-                  <UsageNotificationsCard
-                    workspaceId={owner.sId}
-                    readOnly={isReadOnly}
-                  />
-                </LockedSection>
-              </div>
+              </AdminSectionAnchor>
             </TabsContent>
-          )}
-        </Tabs>
-      </div>
+            <TabsContent value="groups" className={TAB_CONTENT_CLASS}>
+              <AdminSectionAnchor sectionId={ADMIN_SECTION_IDS.usage.groups}>
+                <GroupsUsageTable
+                  owner={owner}
+                  showSpendLimitColumn
+                  showModelTiersColumn={isWorkspaceAdmin}
+                  showSharedUsageLimitColumn={groupBudgetsEnabled}
+                  canEditSharedUsageLimit
+                  seatOptions={
+                    isWorkspaceAdmin &&
+                    groupSeatProvisioningEnabled &&
+                    grantableSeatTypes.length > 0
+                      ? { grantableSeatTypes, seatPlans }
+                      : undefined
+                  }
+                />
+              </AdminSectionAnchor>
+            </TabsContent>
 
-      {inviteBlockedPopupReason && (
-        <ReachedLimitPopup
-          isAdmin={isAdmin(owner)}
-          isOpened={!!inviteBlockedPopupReason}
-          onClose={() => setInviteBlockedPopupReason(null)}
-          subscription={subscription}
+            {isWorkspaceAdmin && (
+              <TabsContent value="top-ups" className={TAB_CONTENT_CLASS}>
+                <AdminSectionAnchor sectionId={ADMIN_SECTION_IDS.usage.topUps}>
+                  <TopUpsHistoryTable owner={owner} />
+                </AdminSectionAnchor>
+              </TabsContent>
+            )}
+
+            {isWorkspaceAdmin && (
+              <TabsContent
+                value="settings"
+                forceMount
+                className={
+                  usageTab === "settings" ? TAB_CONTENT_CLASS : "hidden"
+                }
+              >
+                <Page.Vertical align="stretch" gap="xl">
+                  <AdminSectionAnchor
+                    sectionId={ADMIN_SECTION_IDS.usage.spendingPolicies}
+                  >
+                    <UsageSettingsCard
+                      workspaceId={owner.sId}
+                      hasPool={hasPool}
+                      seatsHaveBuiltInAllowance={seatsHaveBuiltInAllowance}
+                    />
+                  </AdminSectionAnchor>
+                  <LockedSection
+                    locked={!isAwuPoolCurrentCycleLoading && !hasPool}
+                    className="flex flex-col gap-8"
+                  >
+                    <AdminSectionAnchor
+                      sectionId={ADMIN_SECTION_IDS.usage.programmatic}
+                    >
+                      <div className="flex flex-col gap-8">
+                        <UsageProgrammaticLimitCard owner={owner} />
+                      </div>
+                    </AdminSectionAnchor>
+                    <AdminSectionAnchor
+                      sectionId={ADMIN_SECTION_IDS.usage.notifications}
+                    >
+                      <UsageNotificationsCard workspaceId={owner.sId} />
+                    </AdminSectionAnchor>
+                  </LockedSection>
+                </Page.Vertical>
+              </TabsContent>
+            )}
+          </Tabs>
+        </Page.Vertical>
+
+        <ChangeSeatModal
+          isOpen={changeSeatMember !== null}
+          onClose={() => {
+            setChangeSeatMember(null);
+          }}
+          member={changeSeatMember}
           owner={owner}
-          code={inviteBlockedPopupReason}
+          seatPlans={seatPlans}
+          isSeatPlanLoading={isSeatPlanLoading}
+          isSeatPlanError={!!isSeatPlanError}
+          onSavingChange={handleSeatChangePendingChange}
+          onSaved={handleSeatMutationSaved}
+          seatManagedByGroup={isSeatManagedByGroup(changeSeatMember)}
         />
-      )}
 
-      <ChangeSeatModal
-        isOpen={changeSeatMember !== null}
-        onClose={() => {
-          setChangeSeatMember(null);
-          setPendingApproveRequestId(null);
-        }}
-        member={changeSeatMember}
-        owner={owner}
-        seatPlans={seatPlans}
-        onSavingChange={handleSeatChangePendingChange}
-        onSaved={handleSeatMutationSaved}
-      />
+        <EditMemberSpendLimitModal
+          isOpen={spendLimitRecapMember !== null}
+          onClose={() => {
+            setSpendLimitRecapMember(null);
+          }}
+          member={spendLimitRecapMember}
+          owner={owner}
+          groups={groups}
+          readOnly={!isManager(owner)}
+          canEditDefaultLimit={isWorkspaceAdmin}
+          defaultUserSpendLimit={defaultUserSpendLimitState}
+          onSavingChange={handleUsagePendingChange}
+          onSaved={handleSpendLimitSaved}
+        />
 
-      <EditSpendLimitModal
-        isOpen={editSpendLimitMember !== null}
-        onClose={() => {
-          setEditSpendLimitMember(null);
-          setPendingApproveRequestId(null);
-        }}
-        member={editSpendLimitMember}
-        owner={owner}
-        onSavingChange={handleUsagePendingChange}
-        onSaved={handleApproveOnModalSaved}
-      />
-
-      <BulkEditSpendLimitModal
-        isOpen={isBulkSpendLimitOpen}
-        onClose={() => setIsBulkSpendLimitOpen(false)}
-        memberCount={selection.selectedCount}
-        onValidate={handleBulkSpendLimitValidate}
-      />
-      <BulkChangeSeatModal
-        isOpen={isBulkChangeSeatOpen}
-        onClose={() => setIsBulkChangeSeatOpen(false)}
-        memberCount={selection.selectedCount}
-        selectedMembers={selectedVisibleMembers}
-        seatPlans={seatPlans}
-        onFetchPreview={handleBulkSeatChangePreview}
-        onValidate={handleBulkChangeSeatValidate}
-      />
-    </>
+        <BulkEditSpendLimitModal
+          isOpen={isBulkSpendLimitOpen}
+          onClose={() => setIsBulkSpendLimitOpen(false)}
+          memberCount={selection.selectedCount}
+          selectedMembers={selectedVisibleMembers}
+          owner={owner}
+          seatsHaveBuiltInAllowance={seatsHaveBuiltInAllowance}
+          canEditDefaultLimit={isWorkspaceAdmin}
+          defaultUserSpendLimit={defaultUserSpendLimitState}
+          onValidate={handleBulkSpendLimitValidate}
+          onSaved={clearSelection}
+        />
+        <BulkChangeSeatModal
+          isOpen={isBulkChangeSeatOpen}
+          onClose={() => setIsBulkChangeSeatOpen(false)}
+          memberCount={selection.selectedCount}
+          selectedMembers={selectedVisibleMembers}
+          seatPlans={seatPlans}
+          onFetchPreview={handleBulkSeatChangePreview}
+          onValidate={handleBulkChangeSeatValidate}
+        />
+      </>
+    </AdminPageContainer>
   );
 }

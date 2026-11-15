@@ -1,13 +1,13 @@
 import type { SandboxMountAdapter } from "@app/lib/api/file_system/sandbox/sandbox_mount_adapter";
 import type {
-  FileSystemMount,
-  SandboxOnlyMount,
-  UdayFileSystemError,
-} from "@app/lib/api/file_system/types";
-import type {
   FileSystemDirectoryEntry,
   FileSystemEntry,
 } from "@app/types/api/file_system/types";
+import type {
+  FileSystemMount,
+  SandboxOnlyMount,
+  UdayFileSystemError,
+} from "@app/types/file_system";
 import type { Result } from "@app/types/shared/result";
 import type { Readable } from "stream";
 
@@ -80,7 +80,7 @@ export interface FileSystemBackend {
    */
   mkdir(
     scopedPath: string
-  ): Promise<Result<FileSystemDirectoryEntry, UdayFileSystemError>>;
+  ): Promise<Result<{ entry: FileSystemDirectoryEntry }, UdayFileSystemError>>;
 
   /**
    * Returns `Err("not_found")` when the path does not exist and `ignoreNotFound` is false.
@@ -100,9 +100,19 @@ export interface FileSystemBackend {
     dest: string;
   }): Promise<Result<void, UdayFileSystemError>>;
 
+  /** Move one entry while preserving the backend's native identity rules. */
+  move({
+    src,
+    dest,
+  }: {
+    src: string;
+    dest: string;
+  }): Promise<Result<{ sourceDeletionFailed: boolean }, UdayFileSystemError>>;
+
   /**
    * Returns a short-lived signed URL for unauthenticated download.
    * `fileName` overrides the Content-Disposition filename hint.
+   * Returns `Err("not_found")` when the file does not exist.
    */
   getDownloadUrl(
     scopedPath: string,

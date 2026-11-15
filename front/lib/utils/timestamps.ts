@@ -1,4 +1,34 @@
-import { format, isToday, isTomorrow, isYesterday } from "date-fns";
+import {
+  formatList,
+  formatDate as formatLocaleDate,
+  formatNumber,
+  formatTime,
+} from "@app/lib/i18n/format";
+import {
+  format,
+  isValid,
+  startOfDay,
+  subDays,
+  subMonths,
+  subWeeks,
+  subYears,
+  toDate,
+} from "date-fns";
+
+// What moment renders for an invalid date; kept so migrated call sites never throw mid-render.
+export const INVALID_DATE_LABEL = "Invalid date";
+
+/**
+ * Formats a date with a date-fns pattern, rendering invalid input as a sentinel string
+ * instead of throwing.
+ */
+export const formatDate = (
+  date: Date | number | string,
+  pattern: string
+): string => {
+  const dateObj = toDate(date);
+  return isValid(dateObj) ? format(dateObj, pattern) : INVALID_DATE_LABEL;
+};
 
 /**
  * Returns a Date that is `days` days before the given reference date (defaults to now).
@@ -35,7 +65,7 @@ export const cleanTimestamp = (
 
 export const formatTimestring = (timestamp: number): string => {
   const date = new Date(timestamp);
-  return date.toLocaleTimeString(undefined, {
+  return formatTime(date, {
     hour: "2-digit",
     minute: "2-digit",
   });
@@ -50,18 +80,31 @@ export const formatDurationString = (durationMs: number): string => {
   const totalSeconds = Math.floor(durationMs / 1000);
   const minutes = Math.floor(totalSeconds / 60);
   const seconds = totalSeconds % 60;
+  const formatUnit = (value: number, unit: "minute" | "second") =>
+    formatNumber(value, { style: "unit", unit, unitDisplay: "short" });
 
   if (minutes > 0) {
     if (seconds === 0) {
-      return `${minutes} min`;
+      return formatUnit(minutes, "minute");
     }
-    return `${minutes} min ${seconds} sec`;
+    return formatList(
+      [formatUnit(minutes, "minute"), formatUnit(seconds, "second")],
+      { type: "unit", style: "narrow" }
+    );
   }
   if (totalSeconds === 0) {
-    return "< 1 sec";
+    return `< ${formatUnit(1, "second")}`;
   }
-  return `${seconds} sec`;
+  return formatUnit(seconds, "second");
 };
+
+/**
+ * @cc [owner:avervaet,label:coding] precise-unlocalized-duration
+ * Renders `340ms` under one second, `1.2s` otherwise. MUST NOT be localized or rounded into
+ * larger units.
+ */
+export const formatDurationMs = (durationMs: number): string =>
+  durationMs >= 1000 ? `${(durationMs / 1000).toFixed(1)}s` : `${durationMs}ms`;
 
 /**
  * Formats a timestamp to a short date string (e.g., "Jan 15").
@@ -69,42 +112,54 @@ export const formatDurationString = (durationMs: number): string => {
  * @returns A formatted string like "Jan 15"
  */
 export const formatShortDate = (timestamp: number | string): string => {
-  return new Date(timestamp).toLocaleDateString(undefined, {
+  return formatLocaleDate(new Date(timestamp), {
     month: "short",
     day: "numeric",
   });
 };
 
+export type RelativeDateBucket =
+  | "Today"
+  | "Yesterday"
+  | "Last Week"
+  | "Last Month"
+  | "Last 12 Months"
+  | "Older";
+
 /**
- * Formats a date in a calendar-relative way.
- * @param date - The date to format (Date object or timestamp)
- * @returns A formatted string like "Today", "Yesterday", "Last Monday", or "13/10/2025"
+ * Builds a bucketing function with the thresholds computed once, for callers that
+ * classify many dates against the same reference point.
  */
-export const formatCalendarDate = (date: Date | number): string => {
-  const dateObj = typeof date === "number" ? new Date(date) : date;
+export const makeRelativeDateBucketer = (
+  now: Date = new Date()
+): ((date: Date | number) => RelativeDateBucket) => {
+  const thresholds: [number, RelativeDateBucket][] = [
+    [startOfDay(now).getTime(), "Today"],
+    [startOfDay(subDays(now, 1)).getTime(), "Yesterday"],
+    [startOfDay(subWeeks(now, 1)).getTime(), "Last Week"],
+    [startOfDay(subMonths(now, 1)).getTime(), "Last Month"],
+    [startOfDay(subYears(now, 1)).getTime(), "Last 12 Months"],
+  ];
 
-  if (isToday(dateObj)) {
-    return "Today";
-  }
-  if (isTomorrow(dateObj)) {
-    return "Tomorrow";
-  }
-  if (isYesterday(dateObj)) {
-    return "Yesterday";
-  }
+  return (date) => {
+    const dateObj = toDate(date);
+    if (!isValid(dateObj)) {
+      // An invalid date silently sorts as "Older" rather than throwing mid-render,
+      // for consistency with the other formatters in this module.
+      return "Older";
+    }
 
-  const now = new Date();
-  const diffInDays = Math.floor(
-    (now.getTime() - dateObj.getTime()) / (1000 * 60 * 60 * 24)
-  );
-
-  if (diffInDays > 0 && diffInDays <= 7) {
-    return `Last ${format(dateObj, "EEEE")}`;
-  }
-
-  if (diffInDays < 0 && diffInDays >= -7) {
-    return format(dateObj, "EEEE");
-  }
-
-  return format(dateObj, "dd/MM/yyyy");
+    const timeMs = dateObj.getTime();
+    for (const [thresholdMs, bucket] of thresholds) {
+      if (timeMs >= thresholdMs) {
+        return bucket;
+      }
+    }
+    return "Older";
+  };
 };
+
+export const getRelativeDateBucket = (
+  date: Date | number,
+  now: Date = new Date()
+): RelativeDateBucket => makeRelativeDateBucketer(now)(date);

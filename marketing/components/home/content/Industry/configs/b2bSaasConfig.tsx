@@ -1,6 +1,6 @@
+import { Building04 } from "@uday-tt/sparkle";
 import type { IndustryPageConfig } from "@marketing/components/home/content/Industry/configs/utils";
 import { createLayoutConfig } from "@marketing/components/home/content/Industry/configs/utils";
-import { Building04 } from "@uday-tt/sparkle";
 
 export const b2bSaasConfig: IndustryPageConfig = {
   seo: {
@@ -71,7 +71,7 @@ export const b2bSaasConfig: IndustryPageConfig = {
   },
   trustedBy: {
     title: "Trusted by SaaS leaders",
-    logoSet: "b2bSaas",
+    logoSet: "b2b-saas",
   },
   painPoints: {
     title: "Transform how you work",

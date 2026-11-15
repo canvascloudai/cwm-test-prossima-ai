@@ -1,5 +1,5 @@
 import { createPlugin } from "@app/lib/api/poke/types";
-import { upsertPerUserCreditBalanceAlerts } from "@app/lib/metronome/alerts/per_user_credit_balance";
+import { formatNumber } from "@app/lib/i18n/format";
 import {
   editCustomerCreditSegmentAmount,
   findPerUserCustomerCreditSegment,
@@ -38,8 +38,7 @@ export const grantUserFreeCreditsPlugin = createPlugin({
     description:
       "Grant additional free AWU credits to a specific workspace member on a " +
       "free seat. Raises the granted amount of the member's existing per-user " +
-      "free-seat credit (no invoice, no second credit) and refreshes their " +
-      "balance alerts.",
+      "free-seat credit (no invoice, no second credit).",
     resourceTypes: ["workspaces"],
     args: {
       userId: {
@@ -160,29 +159,9 @@ export const grantUserFreeCreditsPlugin = createPlugin({
       return new Err(editResult.error);
     }
 
-    // Best-effort: refresh the per-user balance alerts so the low-balance
-    // threshold tracks the new total allowance. A failure here does not undo the
-    // grant.
-    const alertResult = await upsertPerUserCreditBalanceAlerts({
-      metronomeCustomerId,
-      workspaceId: workspace.sId,
-      userId: metronomeUserId,
-      allowanceAwu: newAllowanceAwu,
-    });
-    if (alertResult.isErr()) {
-      logger.warn(
-        {
-          workspaceId: workspace.sId,
-          userId,
-          error: alertResult.error.message,
-        },
-        "[Poke Plugin] Granted free credits but failed to refresh balance alerts"
-      );
-    }
-
     return new Ok({
       display: "text",
-      value: `Granted ${amountCredits.toLocaleString()} free AWU credits to ${user.email ?? userId}. New total free allowance: ${newAllowanceAwu.toLocaleString()} credits.`,
+      value: `Granted ${formatNumber(amountCredits)} free AWU credits to ${user.email ?? userId}. New total free allowance: ${formatNumber(newAllowanceAwu)} credits.`,
     });
   },
 });

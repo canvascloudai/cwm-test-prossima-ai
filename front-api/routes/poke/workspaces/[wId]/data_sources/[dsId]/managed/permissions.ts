@@ -10,10 +10,6 @@ import { apiError, type HandlerResult } from "@front-api/middlewares/utils";
 import { validate } from "@front-api/middlewares/validator";
 import { z } from "zod";
 
-export type {
-  ManagedPermissionsResponse as PokeGetDataSourcePermissionsResponseBody,
-};
-
 const ParamsSchema = z.object({
   dsId: z.string(),
 });
@@ -74,6 +70,22 @@ app.get(
               type: "data_source_auth_error",
               message:
                 "Authorization error while retrieving the data source permissions.",
+            },
+          });
+        case "connector_document_not_found":
+          return apiError(ctx, {
+            status_code: 404,
+            api_error: {
+              type: "data_source_document_not_found",
+              message: "The requested data source location could not be found.",
+            },
+          });
+        case "connector_oauth_user_must_be_admin":
+          return apiError(ctx, {
+            status_code: 403,
+            api_error: {
+              type: "connector_oauth_user_must_be_admin",
+              message: result.error.message,
             },
           });
         case "internal_error":

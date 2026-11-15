@@ -1,28 +1,23 @@
 import { DEFAULT_MCP_ACTION_DESCRIPTION } from "@app/lib/actions/constants";
-import type {
-  MCPServerConfigurationType,
-  ServerSideMCPServerConfigurationType,
-} from "@app/lib/actions/mcp";
+import type { ServerSideMCPServerConfigurationType } from "@app/lib/actions/mcp";
 import { pruneSuggestionsForAgent } from "@app/lib/api/assistant/agent_suggestion_pruning";
-import { createAgentActionConfiguration } from "@app/lib/api/assistant/configuration/actions";
-import {
-  createAgentConfiguration,
-  restoreAgentConfiguration,
-  unsafeHardDeleteAgentConfiguration,
-} from "@app/lib/api/assistant/configuration/agent";
+import { resolveAgentRequestedSpaces } from "@app/lib/api/assistant/configuration/requested_spaces";
 import { getAgentConfigurationRequirementsFromCapabilities } from "@app/lib/api/assistant/permissions";
 import type { Authenticator } from "@app/lib/auth";
-import { getFeatureFlags } from "@app/lib/auth";
 import { getSupportedModelConfig } from "@app/lib/llms/model_configurations";
 import { getModelTierAccessErrorForAgentConfiguration } from "@app/lib/model_tiers/access";
+import { getTieredDefaultReasoningEffort } from "@app/lib/model_tiers/enabled_models";
+import type { AgentAuditOptions } from "@app/lib/resources/agent_resource";
+import { AgentResource } from "@app/lib/resources/agent_resource";
+import { AppResource } from "@app/lib/resources/app_resource";
+import { MCPServerViewResource } from "@app/lib/resources/mcp_server_view_resource";
 import { SkillResource } from "@app/lib/resources/skill/skill_resource";
 import { SpaceResource } from "@app/lib/resources/space_resource";
-import { getResourceIdFromSId } from "@app/lib/resources/string_ids";
 import { UserResource } from "@app/lib/resources/user_resource";
 import { ServerSideTracking } from "@app/lib/tracking/server";
 import logger from "@app/logger/logger";
-import type { PostOrPatchAgentConfigurationRequestBody } from "@app/types/api/agent_configuration";
-import type { AgentConfigurationType } from "@app/types/assistant/agent";
+import type { AgentConfigurationAssistantPayload } from "@app/types/api/agent_configuration";
+import { isStaticModelId } from "@app/types/assistant/models/models";
 import type { ModelId } from "@app/types/shared/model_id";
 import type { Result } from "@app/types/shared/result";
 import { Err, Ok } from "@app/types/shared/result";
@@ -35,18 +30,58 @@ import uniq from "lodash/uniq";
  * agentConfigurationId is created. Otherwise a brand-new agent configuration
  * is created. In both cases the new agent configuration is returned.
  */
+/**
+ * @cc [owner:rfrenoy,label:security;product] requested-spaces-readable-by-caller
+ * Unless `dangerouslySkipPermissionFiltering` is set, the call MUST return an `Err` and persist
+ * nothing when any space of the new version's `requestedSpaceIds` (collected from the actions'
+ * MCP server views, data source views, Uday apps and Pods, from the skills, and from
+ * `additionalRequestedSpaceIds`) is not readable by `auth` (`auth.can("read", space)`), through
+ * `resolveAgentRequestedSpaces`. Agent visibility is gated on the same predicate, so a
+ * version saved through a space the caller cannot read would lock the caller out of the agent.
+ */
+/**
+ * @cc [owner:rfrenoy,label:security;product] uday-apps-readable-by-caller
+ * Unless `dangerouslySkipPermissionFiltering` is set, the call MUST return an `Err` and persist
+ * nothing when an action's `udayAppConfiguration.appId` does not resolve to a Uday app readable by
+ * `auth`. `AppResource` fetchers drop unreadable apps, so without this check such an app would add
+ * no space requirement and its id would still be persisted on the action.
+ */
+/**
+ * @cc [owner:Nils-Fedrigo,label:product] unspecified-effort-is-pinned
+ * When `assistant.model.reasoningEffort` is not set, the saved version MUST store the effort
+ * returned by `getTieredDefaultReasoningEffort` for the model, never a null effort.
+ */
 export async function createOrUpgradeAgentConfiguration({
   auth,
   assistant,
   agentConfigurationId,
   authorId,
+  dangerouslySkipPermissionFiltering,
+  skipSuggestionPruning,
+  auditMetadata,
 }: {
   auth: Authenticator;
-  assistant: PostOrPatchAgentConfigurationRequestBody["assistant"];
+  assistant: AgentConfigurationAssistantPayload;
   agentConfigurationId?: string;
   authorId?: ModelId;
-}): Promise<Result<AgentConfigurationType, Error>> {
-  const { actions } = assistant;
+  // Keeps the requested spaces and the skills of an agent being re-saved even when the caller
+  // cannot read them. Only for callers that re-save an existing agent as-is (admin batch model
+  // updates): without it those spaces are rejected and those skills silently dropped, which would
+  // unrestrict the agent and strip its skills. It grants no access to what the spaces protect.
+  dangerouslySkipPermissionFiltering?: boolean;
+  skipSuggestionPruning?: boolean;
+} & AgentAuditOptions): Promise<
+  Result<{ agent: AgentResource; changed: boolean }, Error>
+> {
+  const skillsOnlyViews = await MCPServerViewResource.fetchByIds(
+    auth,
+    assistant.actions.map((action) => action.mcpServerViewId),
+    { isRestrictedToSkills: true }
+  );
+  const skillsOnlyViewIds = new Set(skillsOnlyViews.map((view) => view.sId));
+  const actions = assistant.actions.filter(
+    (action) => !skillsOnlyViewIds.has(action.mcpServerViewId)
+  );
 
   // Tools mode:
   // Enforce that every action has a name and a description and that every name is unique.
@@ -92,8 +127,31 @@ export async function createOrUpgradeAgentConfiguration({
   if (assistant.skills && assistant.skills.length > 0) {
     skills = await SkillResource.fetchByIds(
       auth,
-      assistant.skills.map((s) => s.sId)
+      assistant.skills.map((s) => s.sId),
+      {
+        permissionFiltering: dangerouslySkipPermissionFiltering
+          ? "dangerously_skip"
+          : "strict",
+      }
     );
+  }
+
+  if (!dangerouslySkipPermissionFiltering) {
+    const udayAppIds = uniq(
+      removeNulls(actions.map((action) => action.udayAppConfiguration?.appId))
+    );
+    const udayApps = await AppResource.fetchByIds(auth, udayAppIds);
+    const foundUdayAppIds = new Set(udayApps.map((app) => app.sId));
+    const inaccessibleUdayAppIds = udayAppIds.filter(
+      (appId) => !foundUdayAppIds.has(appId)
+    );
+    if (inaccessibleUdayAppIds.length > 0) {
+      return new Err(
+        new Error(
+          `User does not have access to the following Uday apps: ${inaccessibleUdayAppIds.join(", ")}`
+        )
+      );
+    }
   }
 
   const requirements = await getAgentConfigurationRequirementsFromCapabilities(
@@ -104,41 +162,29 @@ export async function createOrUpgradeAgentConfiguration({
     }
   );
 
-  let allRequestedSpaceIds = requirements.requestedSpaceIds;
-
-  // Collect additional requestedSpaceIds
-  if (
-    assistant.additionalRequestedSpaceIds &&
-    assistant.additionalRequestedSpaceIds.length > 0
-  ) {
-    const additionalSpaces = await SpaceResource.fetchByIds(
-      auth,
-      assistant.additionalRequestedSpaceIds
-    );
-
-    // Validate that all requested spaces were found and user can read them
-    const readableSpaceIds = new Set(
-      additionalSpaces.filter((s) => s.canRead(auth)).map((s) => s.sId)
-    );
-    const inaccessibleSpaces = assistant.additionalRequestedSpaceIds.filter(
-      (sId) => !readableSpaceIds.has(sId)
-    );
-    if (inaccessibleSpaces.length > 0) {
-      return new Err(
-        new Error(
-          `User does not have access to the following spaces: ${inaccessibleSpaces.join(", ")}`
-        )
-      );
-    }
-
-    const additionalSpaceModelIds = removeNulls(
-      additionalSpaces.map((s) => getResourceIdFromSId(s.sId))
-    );
-
-    allRequestedSpaceIds = uniq(
-      allRequestedSpaceIds.concat(additionalSpaceModelIds)
-    );
+  // Pods are referenced by sId: resolving them here reports a malformed or unknown id instead of
+  // dropping it when the requirements are computed.
+  const podIds = removeNulls(
+    actions.map((action) => action.udayProject?.projectId ?? null)
+  );
+  const capabilitySpaces = await SpaceResource.fetchByModelIds(
+    auth,
+    requirements.requestedSpaceIds
+  );
+  const requestedSpacesRes = await resolveAgentRequestedSpaces(auth, {
+    capabilitySpaces,
+    requestedSpaceIds: [
+      ...(assistant.additionalRequestedSpaceIds ?? []),
+      ...podIds,
+    ],
+    dangerouslySkipPermissionFiltering,
+  });
+  if (requestedSpacesRes.isErr()) {
+    return requestedSpacesRes;
   }
+  const allRequestedSpaceIds = requestedSpacesRes.value.map(
+    (space) => space.id
+  );
 
   const resolvedAuthorId = authorId ?? auth.user()?.id;
   if (!resolvedAuthorId) {
@@ -147,7 +193,6 @@ export async function createOrUpgradeAgentConfiguration({
     );
   }
 
-  const featureFlags = await getFeatureFlags(auth);
   const modelConfig = getSupportedModelConfig(assistant.model);
   if (!modelConfig) {
     return new Err(
@@ -158,43 +203,41 @@ export async function createOrUpgradeAgentConfiguration({
     );
   }
 
+  // Custom models are only reachable through the global agents bound to them.
+  if (!isStaticModelId(modelConfig.modelId)) {
+    return new Err(
+      new Error(`Model "${modelConfig.modelId}" cannot be used by an agent.`)
+    );
+  }
+
+  // An agent saved without an effort is pinned to the effort it would run at today, so it does
+  // not drift when the model's default changes.
+  const reasoningEffort =
+    assistant.model.reasoningEffort ??
+    (await getTieredDefaultReasoningEffort(auth, { model: modelConfig }));
+  if (!modelConfig.supportedReasoningEfforts[reasoningEffort]) {
+    return new Err(
+      new Error(
+        `Model "${modelConfig.modelId}" does not support the "${reasoningEffort}" ` +
+          "reasoning effort."
+      )
+    );
+  }
+
   const accessError = await getModelTierAccessErrorForAgentConfiguration(auth, {
     agentName: assistant.name,
     model: modelConfig,
-    reasoningEffort: assistant.model.reasoningEffort,
-    featureFlags,
+    reasoningEffort,
   });
   if (accessError) {
     return new Err(new Error(accessError.message));
   }
 
-  const agentConfigurationRes = await createAgentConfiguration(auth, {
-    name: assistant.name,
-    description: assistant.description,
-    instructions: assistant.instructions ?? null,
-    instructionsHtml: assistant.instructionsHtml ?? null,
-    pictureUrl: assistant.pictureUrl,
-    status: assistant.status,
-    scope: assistant.scope,
-    model: assistant.model,
-    agentConfigurationId,
-    templateId: assistant.templateId ?? null,
-    requestedSpaceIds: allRequestedSpaceIds,
-    tags: assistant.tags,
-    editors,
-    authorId: resolvedAuthorId,
-  });
+  const owner = auth.getNonNullableWorkspace();
 
-  if (agentConfigurationRes.isErr()) {
-    return agentConfigurationRes;
-  }
-
-  const actionConfigs: MCPServerConfigurationType[] = [];
-
-  for (const action of actions) {
-    const res = await createAgentActionConfiguration(
-      auth,
-      {
+  const actionConfigs: ServerSideMCPServerConfigurationType[] = actions.map(
+    (action) =>
+      ({
         type: "mcp_server_configuration",
         name: action.name,
         description: action.description ?? DEFAULT_MCP_ACTION_DESCRIPTION,
@@ -208,62 +251,9 @@ export async function createOrUpgradeAgentConfiguration({
         timeFrame: action.timeFrame,
         jsonSchema: action.jsonSchema,
         udayProject: action.udayProject,
-      } as ServerSideMCPServerConfigurationType,
-      agentConfigurationRes.value
-    );
-    if (res.isErr()) {
-      logger.error(
-        {
-          error: res.error,
-          agentConfigurationId: agentConfigurationRes.value.sId,
-          workspaceId: auth.getNonNullableWorkspace().sId,
-          mcpServerViewId: action.mcpServerViewId,
-        },
-        "Failed to create agent action configuration."
-      );
-      // If we fail to create an action, we should delete the agent configuration
-      // we just created and re-throw the error.
-      await unsafeHardDeleteAgentConfiguration(
-        auth,
-        agentConfigurationRes.value
-      );
-      // If we were upgrading an existing agent (i.e., creating a new
-      // version for an existing `agentConfigurationId`), we archived the
-      // previous version just before creating this one. Since creation of
-      // an action failed and we are cleaning up the new version, restore
-      // the previous version back to `active` status so the agent remains
-      // available.
-      if (agentConfigurationId) {
-        const restoredResult = await restoreAgentConfiguration(
-          auth,
-          agentConfigurationRes.value.sId
-        );
-        if (restoredResult.isErr()) {
-          logger.error(
-            {
-              error: restoredResult.error,
-              workspaceId: auth.getNonNullableWorkspace().sId,
-              agentConfigurationId: agentConfigurationRes.value.sId,
-            },
-            "Error while restoring previous agent version after rollback"
-          );
-        } else if (!restoredResult.value.restored) {
-          logger.error(
-            {
-              workspaceId: auth.getNonNullableWorkspace().sId,
-              agentConfigurationId: agentConfigurationRes.value.sId,
-            },
-            "Failed to restore previous agent version after action creation error"
-          );
-        }
-      }
-      return res;
-    }
-    actionConfigs.push(res.value);
-  }
+      }) as ServerSideMCPServerConfigurationType
+  );
 
-  // Create skill associations.
-  const owner = auth.getNonNullableWorkspace();
   const skillById = new Map(skills.map((skill) => [skill.sId, skill]));
   const skillsToAdd = removeNulls(
     (assistant.skills ?? []).map((skill) => {
@@ -272,7 +262,6 @@ export async function createOrUpgradeAgentConfiguration({
         logger.warn(
           {
             workspaceId: owner.sId,
-            agentConfigurationId: agentConfigurationRes.value.sId,
             skillId: skill.sId,
           },
           "Skill not found when creating agent configuration, skipping"
@@ -283,31 +272,87 @@ export async function createOrUpgradeAgentConfiguration({
       return skillResource;
     })
   );
-  await SkillResource.addManyToAgent(auth, {
-    agentConfiguration: agentConfigurationRes.value,
-    skills: skillsToAdd,
-  });
 
-  const agentConfiguration: AgentConfigurationType = {
-    ...agentConfigurationRes.value,
+  const saveParams = {
+    name: assistant.name,
+    description: assistant.description,
+    instructions: assistant.instructions ?? null,
     instructionsHtml: assistant.instructionsHtml ?? null,
+    pictureUrl: assistant.pictureUrl,
+    status: assistant.status,
+    scope: assistant.scope,
+    model: { ...assistant.model, reasoningEffort },
+    templateId: assistant.templateId ?? null,
+    requestedSpaceIds: allRequestedSpaceIds,
+    tags: assistant.tags,
+    editors,
+    authorId: resolvedAuthorId,
+    ignoreCreditSpendThresholdAlert: assistant.ignoreCreditSpendThresholdAlert,
     actions: actionConfigs,
+    skills: skillsToAdd,
   };
 
-  // Prune outdated suggestions after saving an existing agent.
-  // This must happen after skills/tools are added to the new version.
+  let savedResource: AgentResource;
+  // Whether the save actually persisted a change. A brand-new agent always does; an update may be a
+  // no-op (incoming configuration identical to the current version, and no scope/editor change).
+  let changed: boolean;
   if (agentConfigurationId) {
-    await pruneSuggestionsForAgent(auth, agentConfiguration);
+    const agentResource = await AgentResource.fetchById(
+      auth,
+      agentConfigurationId
+    );
+    // `updateConfiguration` gates each kind of change on its own permission (definition -> `write`,
+    // model -> `write`/`admin`, scope -> publish + `write`/`admin`, editors -> `admin`; see
+    // `agent-edit-in-place`), so we only confirm the agent exists here. `fetchById` returns null when
+    // the caller holds no verb at all, which also hides a hidden agent's existence.
+    if (!agentResource) {
+      return new Err(new Error("Agent configuration not found."));
+    }
+    const updateRes = await agentResource.updateConfiguration(
+      auth,
+      saveParams,
+      { auditMetadata }
+    );
+    if (updateRes.isErr()) {
+      return updateRes;
+    }
+    savedResource = updateRes.value.resource;
+    changed = updateRes.value.changed;
+  } else {
+    const makeNewRes = await AgentResource.makeNew(auth, saveParams, {
+      auditMetadata,
+    });
+    if (makeNewRes.isErr()) {
+      return makeNewRes;
+    }
+    savedResource = makeNewRes.value;
+    changed = true;
+  }
+
+  // The save (configuration row + actions + skills) is atomic (see `agent-save-atomic`), so a
+  // returned Ok means everything committed. The saved resource is built for the caller: serializing
+  // it redacts the content like any read when the caller holds `write` without `read` (e.g. an admin
+  // API key editing a hidden agent, see `unreadable-agent-content-hidden`).
+
+  // Prune outdated suggestions after saving an existing agent.
+  // This must happen after skills/tools are added to the new version. Pruning compares suggestions
+  // against the new content, so it only runs for a caller who can view it.
+  if (
+    agentConfigurationId &&
+    !skipSuggestionPruning &&
+    savedResource.canViewContent
+  ) {
+    await pruneSuggestionsForAgent(auth, savedResource);
   }
 
   // We are not tracking draft agents
-  if (agentConfigurationRes.value.status === "active") {
+  if (savedResource.status === "active") {
     void ServerSideTracking.trackAssistantCreated({
       user: auth.user() ?? undefined,
       workspace: auth.workspace() ?? undefined,
-      assistant: agentConfiguration,
+      assistant: savedResource,
     });
   }
 
-  return new Ok(agentConfiguration);
+  return new Ok({ agent: savedResource, changed });
 }

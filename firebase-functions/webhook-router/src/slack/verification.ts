@@ -2,13 +2,11 @@ import crypto from "crypto";
 import type { Request, RequestHandler } from "express";
 import { error, log } from "firebase-functions/logger";
 import rawBody from "raw-body";
+import { z } from "zod";
 
 import type { SecretManager } from "../secrets.js";
-import type {
-  Region,
-  WebhookRouterConfigManager,
-} from "../webhook-router-config.js";
-import { ALL_REGIONS } from "../webhook-router-config.js";
+import type { WebhookRouterConfigManager } from "../webhook-router-config.js";
+import { ALL_CELLS } from "../webhook-router-config.js";
 
 class ReceiverAuthenticityError extends Error {
   constructor(message: string) {
@@ -82,6 +80,35 @@ async function parseExpressRequestRawBody(req: Request): Promise<string> {
   return (await rawBody(req)).toString();
 }
 
+const SlackInteractionPayloadTeamSchema = z.object({
+  team: z.object({ id: z.string() }),
+});
+
+function parseSlackTeamIdFromPayload(payload: string): string | undefined {
+  const parsed = SlackInteractionPayloadTeamSchema.safeParse(
+    JSON.parse(payload)
+  );
+  return parsed.success ? parsed.data.team.id : undefined;
+}
+
+/**
+ * @cc [owner:tdraier,label:security] signing-team-matches-forwarded-team
+ * The team whose signing secret verifies the request MUST be the team connectors resolves the
+ * connector from: `payload.team.id` when the body carries a `payload` field (interactions),
+ * `team_id` otherwise (events). A body carrying both fields MUST be rejected, and a form-encoded
+ * body carrying any field other than a single `payload` MUST be rejected.
+ */
+function getSlackTeamId(body: Record<string, unknown>): string | undefined {
+  const { payload, team_id: teamId } = body;
+  if (payload !== undefined && teamId !== undefined) {
+    return undefined;
+  }
+  if (typeof payload === "string") {
+    return parseSlackTeamIdFromPayload(payload);
+  }
+  return typeof teamId === "string" ? teamId : undefined;
+}
+
 function isUrlVerification(body: any): boolean {
   return (
     body !== null &&
@@ -98,7 +125,7 @@ export function createSlackVerificationMiddleware(
 ): RequestHandler {
   return async (req, res, next): Promise<void> => {
     let teamId: string | undefined;
-    let connectorIdsByRegion: Record<string, number[]> | undefined;
+    let connectorIdsByCell: Record<string, number[]> | undefined;
 
     try {
       if (isUrlVerification(req.body)) {
@@ -112,15 +139,29 @@ export function createSlackVerificationMiddleware(
 
       const rawBody = await parseExpressRequestRawBody(req);
 
+      const isUrlEncoded =
+        req.headers["content-type"] === "application/x-www-form-urlencoded";
+      const formFields = isUrlEncoded ? new URLSearchParams(rawBody) : null;
+      const bodyFields: Record<string, unknown> = formFields
+        ? Object.fromEntries(formFields)
+        : req.body;
+
       // Functions-framework parses body as json by default, keep raw for interactions.
-      if (req.headers["content-type"] === "application/x-www-form-urlencoded") {
+      if (isUrlEncoded) {
         req.body = rawBody;
       }
 
       let signingSecret: string;
 
       if (useClientCredentials) {
-        teamId = req.body.team_id;
+        // Connectors decodes forms with `qs`, which reads aliases such as `payload[]` as `payload`.
+        if (formFields && [...formFields.keys()].join() !== "payload") {
+          throw new ReceiverAuthenticityError(
+            "Slack request signing verification failed. Unexpected form fields."
+          );
+        }
+
+        teamId = getSlackTeamId(bodyFields);
         if (!teamId) {
           throw new ReceiverAuthenticityError(
             "Slack request signing verification failed. Some data in the payload is invalid."
@@ -131,12 +172,12 @@ export function createSlackVerificationMiddleware(
           "slack",
           teamId
         );
-        // Set the regions for the forwarder
-        req.regions = Object.keys(slackWebhookConfig.regions).filter(
-          (key): key is Region => ALL_REGIONS.includes(key as Region)
+        // Set the cells for the forwarder
+        req.cells = ALL_CELLS.filter(
+          (cell) => cell in slackWebhookConfig.cells
         );
-        // Extract connectorIds by region for potential error logging
-        connectorIdsByRegion = slackWebhookConfig.regions;
+        // Extract connectorIds by cell for potential error logging
+        connectorIdsByCell = slackWebhookConfig.cells;
         signingSecret = slackWebhookConfig.signingSecret;
       } else {
         const secrets = await secretManager.getSecrets();
@@ -157,7 +198,7 @@ export function createSlackVerificationMiddleware(
           component: "slack-verification",
           error: e.message,
           ...(teamId && { teamId }),
-          ...(connectorIdsByRegion && { connectorIdsByRegion }),
+          ...(connectorIdsByCell && { connectorIdsByCell }),
         });
         res.status(401).send();
         return;
@@ -167,7 +208,7 @@ export function createSlackVerificationMiddleware(
         component: "slack-verification",
         error: e instanceof Error ? e.message : String(e),
         ...(teamId && { teamId }),
-        ...(connectorIdsByRegion && { connectorIdsByRegion }),
+        ...(connectorIdsByCell && { connectorIdsByCell }),
       });
       res.status(400).send();
       return;

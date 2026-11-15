@@ -1,6 +1,8 @@
 import { computeTokensCostForUsageInMicroUsd } from "@app/lib/api/assistant/token_pricing";
 import apiConfig from "@app/lib/api/config";
+import { usesWorkspaceProvidedCredentials } from "@app/lib/api/provider_credentials";
 import type { Authenticator } from "@app/lib/auth";
+import { USAGE_TYPE_PROGRAMMATIC } from "@app/lib/metronome/constants";
 import type { RunUsageType } from "@app/lib/resources/run_resource";
 import { RunResource } from "@app/lib/resources/run_resource";
 import logger from "@app/logger/logger";
@@ -15,11 +17,11 @@ import type { ModelId } from "@app/types/shared/model_id";
 import { createParser } from "eventsource-parser";
 import fs from "fs";
 import path from "path";
-import peg from "pegjs";
+import peggy from "peggy";
 
 import { recomputeIndents, restoreTripleBackticks } from "../specification";
 
-export type RunTrace = [[BlockType, string], TraceType[][]];
+type RunTrace = [[BlockType, string], TraceType[][]];
 
 export type {
   GetRunBlockResponseBody,
@@ -27,14 +29,13 @@ export type {
   GetRunStatusResponseBody,
   GetRunsResponseBody,
   PostRunCancelResponseBody,
-  PostRunsResponseBody,
 } from "@app/types/api/apps";
 
 /**
  * Walks an app-run's `block_execution` traces and emits one `RunUsageType` per trace that carries
  * `meta.token_usage`, attaching the block's provider/model and the computed cost in micro-USD.
  */
-export function extractUsageFromExecutions(
+function extractUsageFromExecutions(
   block: { provider_id: ModelProviderIdType; model_id: ModelIdType },
   traces: TraceType[][]
 ): RunUsageType[] {
@@ -59,6 +60,7 @@ export function extractUsageFromExecutions(
         if (token_usage) {
           const promptTokens = token_usage.prompt_tokens;
           const completionTokens = token_usage.completion_tokens;
+          const reasoningTokens = token_usage.reasoning_tokens;
           const cachedTokens = token_usage.cached_tokens;
           const cacheCreationTokens = token_usage.cache_creation_input_tokens;
 
@@ -75,6 +77,7 @@ export function extractUsageFromExecutions(
             modelId: block.model_id,
             promptTokens,
             completionTokens,
+            reasoningTokens: reasoningTokens ?? null,
             cachedTokens: cachedTokens ?? null,
             cacheCreationTokens: cacheCreationTokens ?? null,
             costMicroUsd: usageCostMicroUsd,
@@ -176,7 +179,16 @@ export async function consumeRunStream({
     useWorkspaceCredentials: !useUdayCredentials,
   });
 
-  await run.recordRunUsage(auth, usages);
+  // App runs are invoked through the public API, so their usage is programmatic.
+  await run.recordRunUsage(auth, usages, {
+    inferenceProvider: null,
+    region: null,
+    usageType: USAGE_TYPE_PROGRAMMATIC,
+    // A BYOK workspace reaches the provider on its own keys even when the app run asked for
+    // Uday-managed credentials, because that is all `getLlmCredentials` can hand it.
+    useWorkspaceCredentials:
+      !useUdayCredentials || usesWorkspaceProvidedCredentials(auth),
+  });
   return { usages, traces, udayRunId };
 }
 
@@ -197,7 +209,7 @@ export async function getSpecification(
   // TODO(spolu): check type compatibility at run time.
   const libDir = path.join(process.cwd(), "lib");
   const udayPegJs = fs.readFileSync(libDir + "/uday.pegjs", "utf8");
-  const specParser = peg.generate(udayPegJs);
+  const specParser = peggy.generate(udayPegJs);
 
   const spec = specParser.parse(
     s.value.specification.data

@@ -1,4 +1,3 @@
-import { useSpacesContext } from "@app/components/agent_builder/SpacesContext";
 import {
   InlineKnowledgeChip,
   KnowledgeErrorChip,
@@ -6,9 +5,11 @@ import {
 import type { KnowledgeNodeAttributes } from "@app/components/editor/extensions/skill_builder/KnowledgeNode";
 import type { KnowledgeItem } from "@app/components/editor/extensions/skill_builder/KnowledgeNodeTypes";
 import { isFullKnowledgeItem } from "@app/components/editor/extensions/skill_builder/KnowledgeNodeTypes";
+import { useAuth } from "@app/lib/auth/AuthContext";
 import { useDataSourceViewContentNodes } from "@app/lib/swr/data_source_views";
 import { useSpaceDataSourceView } from "@app/lib/swr/spaces";
 import type { LightWorkspaceType } from "@app/types/user";
+import { useLingui } from "@lingui/react/macro";
 import type { NodeViewProps } from "@tiptap/react";
 import { NodeViewWrapper } from "@tiptap/react";
 import { Chip, Spinner } from "@uday-tt/sparkle";
@@ -17,36 +18,31 @@ import { useCallback, useEffect, useLayoutEffect } from "react";
 
 // Re-exports for existing consumers that import these from KnowledgeNodeView.
 // The canonical home is now KnowledgeNodeTypes.ts (React-free).
-export type {
-  BaseKnowledgeItem,
-  FullKnowledgeItem,
-  KnowledgeItem,
-} from "@app/components/editor/extensions/skill_builder/KnowledgeNodeTypes";
-export {
-  computeHasChildren,
-  isFullKnowledgeItem,
-} from "@app/components/editor/extensions/skill_builder/KnowledgeNodeTypes";
+export type { KnowledgeItem } from "@app/components/editor/extensions/skill_builder/KnowledgeNodeTypes";
+export { isFullKnowledgeItem } from "@app/components/editor/extensions/skill_builder/KnowledgeNodeTypes";
 
 interface KnowledgeDisplayProps {
   item: KnowledgeItem;
   owner: LightWorkspaceType;
-  isSpacesLoading?: boolean;
   onRemove?: () => void;
   updateAttributes: (attrs: Partial<KnowledgeNodeAttributes>) => void;
 }
 
-export function KnowledgeDisplayComponent({
+// Fetches the content node for base items (e.g. restored from a draft's
+// serialized <knowledge> tag) and hydrates the node attrs so the chip gets its
+// icon back; full items render directly.
+function KnowledgeDisplayComponent({
   item,
   owner,
-  isSpacesLoading = false,
   onRemove,
   updateAttributes,
 }: KnowledgeDisplayProps) {
+  const { t } = useLingui();
   const needsFetch = !isFullKnowledgeItem(item);
 
   const { dataSourceView, isDataSourceViewError } = useSpaceDataSourceView({
     dataSourceViewId: item.dataSourceViewId,
-    disabled: !needsFetch || isSpacesLoading,
+    disabled: !needsFetch,
     owner,
     spaceId: item.spaceId,
   });
@@ -93,7 +89,9 @@ export function KnowledgeDisplayComponent({
         title={item.label}
         onRemove={onRemove}
         errorMessage={
-          isDataSourceViewError ? "Data source not found" : "Content not found"
+          isDataSourceViewError
+            ? t`Data source not found`
+            : t`Content not found`
         }
       />
     );
@@ -101,7 +99,7 @@ export function KnowledgeDisplayComponent({
 
   if (isFetchingNode || (needsFetch && !isFullKnowledgeItem(item))) {
     return (
-      <Chip label={item.label} color="primary" size="xs">
+      <Chip label={item.label} color="primary" size="xs" className="max-w-44">
         <Spinner size="xs" />
       </Chip>
     );
@@ -122,7 +120,7 @@ export const KnowledgeNodeView: React.FC<NodeViewProps> = ({
   node,
   updateAttributes,
 }) => {
-  const { owner, isSpacesLoading } = useSpacesContext();
+  const { workspace } = useAuth();
   const { selectedItems } = node.attrs as KnowledgeNodeAttributes;
 
   const handleRemove = useCallback(
@@ -133,6 +131,9 @@ export const KnowledgeNodeView: React.FC<NodeViewProps> = ({
     [deleteNode]
   );
 
+  // Clean up empty knowledge nodes (e.g. a dismissed search state or malformed
+  // paste): an empty node renders as null and isn't serialized, so drop it from
+  // the editable doc rather than leaving an invisible orphan.
   useLayoutEffect(() => {
     if (selectedItems.length === 0 && editor.isEditable) {
       deleteNode();
@@ -147,8 +148,7 @@ export const KnowledgeNodeView: React.FC<NodeViewProps> = ({
     <NodeViewWrapper className="inline-flex align-middle" data-drag-handle="">
       <KnowledgeDisplayComponent
         item={selectedItems[0]}
-        owner={owner}
-        isSpacesLoading={isSpacesLoading}
+        owner={workspace}
         onRemove={editor.isEditable ? handleRemove : undefined}
         updateAttributes={updateAttributes}
       />

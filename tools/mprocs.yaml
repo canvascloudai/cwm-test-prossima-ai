@@ -2,6 +2,7 @@
 # Requirements:
 # * mprocs (`brew install mprocs`)
 # * bacon (`cargo install bacon`)
+# * FoundationDB client library for dfs-api (`tools/install-fdb-client.sh`)
 
 # ⚠️⚠️⚠️⚠️⚠️⚠️⚠️⚠️⚠️⚠️⚠️⚠️⚠️⚠️⚠️⚠️⚠️⚠️⚠️⚠️⚠️⚠️⚠️⚠️⚠️⚠️⚠️⚠️⚠️⚠️⚠️⚠️⚠️⚠️⚠️⚠️⚠️⚠️⚠️⚠️⚠️⚠️⚠️⚠️⚠️⚠️⚠️⚠️⚠️⚠️⚠️
 # you need to restart front-workers after sdks-js is loaded: select front-workers in the mprocs window and press r
@@ -9,35 +10,10 @@
 
 procs:
   _check-start-script:
-    shell: |
-      if [ -z "$UDAY_USE_START_MPROCS" ]; then
-        echo ""
-        echo "ERROR: Run tools/start-mprocs.sh instead of invoking mprocs directly."
-        echo "       It sets up nvm, clears stale build artifacts, and installs dependencies."
-        echo ""
-        exit 1
-      fi
-      echo "OK"
-    autostart: true
-
-  docker-infra:
     cwd: "<CONFIG_DIR>/.."
-    shell: |
-      docker compose up -d db redis qdrant_primary qdrant_secondary elasticsearch
-      docker compose logs -f db redis qdrant_primary qdrant_secondary elasticsearch
-    autostart: false
-
-  temporal-infra:
-    cwd: "<CONFIG_DIR>/../temporal"
-    shell: |
-      docker compose up -d
-      until nc -z localhost 7233 2>/dev/null; do sleep 2; done
-      docker compose exec -T temporal-admin-tools temporal operator search-attribute create \
-        --name connectorId --type Int \
-        --name conversationId --type Text \
-        --name workspaceId --type Text 2>/dev/null || true
-      docker compose logs -f
-    autostart: false
+    cmd: ["bash", "tools/check-start-mprocs.sh"]
+    autostart: true
+    autorestart: false
 
   core:
     cwd: "<CONFIG_DIR>/../core"
@@ -56,6 +32,11 @@ procs:
     cwd: "<CONFIG_DIR>/../core"
     shell: "RUST_BACKTRACE=1 bacon oauth"
 
+  dfs-api:
+    cwd: "<CONFIG_DIR>/../dfs/server"
+    shell: "bacon dfs-api"
+    autostart: true
+
   sparkle:
     cwd: "<CONFIG_DIR>/../sparkle"
     shell: |
@@ -70,21 +51,19 @@ procs:
     cwd: "<CONFIG_DIR>/.."
     env:
       READY_FILE: "sdks/js/dist/client.esm.js.map"
-    shell: |
-      echo "Waiting for sdks-js to compile..."
-      echo "Expecting file: $READY_FILE"
-      while [ ! -f "$READY_FILE" ]; do sleep 1; done
-      echo "sdks-js ready. Starting migrations."
-      npm -w front run migration:apply
-      npm -w connectors run migration:apply
+    shell: "bash tools/run-migrations.sh"
 
   front-api-hono:
     cwd: "<CONFIG_DIR>/../front-api"
     env:
       NODE_ENV: "development"
+      HOSTNAME: "0.0.0.0"
       # Guard: throw if anything tries to load `next` at runtime.
       NODE_OPTIONS: "--require=./forbid-next.cjs"
       READY_FILE: "../sdks/js/dist/client.esm.js.map"
+      COLLAB_INTERNAL_URL: "http://localhost:3013"
+      COLLAB_INTERNAL_SECRET: "dev-collab-secret"
+      COLLAB_PUBLIC_URL: "ws://localhost:3013/api/collab"
     shell: |
       echo "Waiting for sdks-js to compile..."
       echo "Expecting file: $READY_FILE"
@@ -92,48 +71,69 @@ procs:
       echo "sdks-js ready. Starting front-api (Hono only, no Next)."
       npm run dev
 
-  front-workers:
-    cwd: "<CONFIG_DIR>/../front"
+  # collab: co-edition live session server (dev only), reached by front-spa through
+  # VITE_UDAY_COLLAB_URL. In a workspace with co_edition, Markdown files wait on it to be editable.
+  # front-api-hono and front-workers reach it through COLLAB_INTERNAL_URL with the same secret.
+  collab:
+    cwd: "<CONFIG_DIR>/../front-api"
+    env:
+      NODE_ENV: "development"
+      COLLAB_HOSTNAME: "localhost"
+      COLLAB_PORT: "3013"
+      COLLAB_INTERNAL_SECRET: "dev-collab-secret"
+      READY_FILE: "../sdks/js/dist/client.esm.js.map"
     shell: |
-      echo "Waiting for front to be ready..."
-      until curl -sf http://localhost:3000/api/healthz; do sleep 1; done
-      echo "front ready. Starting front-workers."
-      ./admin/dev_worker.sh
+      echo "Waiting for sdks-js to compile..."
+      while [ ! -f "$READY_FILE" ]; do sleep 1; done
+      npm run dev:collab
+    autostart: false
+
+  front-workers:
+    cwd: "<CONFIG_DIR>/.."
+    env:
+      COLLAB_INTERNAL_URL: "http://localhost:3013"
+      COLLAB_INTERNAL_SECRET: "dev-collab-secret"
+    shell: "bash tools/wait-for-front-api.sh"
 
   connectors:
     cwd: "<CONFIG_DIR>/../connectors"
     env:
       READY_FILE: "../sdks/js/dist/client.esm.js.map"
     shell: |
+      bash ../tools/wait-for-temporal.sh
       echo "Waiting for sdks-js to compile..."
       while [ ! -f "$READY_FILE" ]; do sleep 1; done
       echo "sdks-js ready. Starting connectors."
       ./admin/dev.sh
+    autostart: false
 
   front-spa:
     cwd: "<CONFIG_DIR>/../front-spa"
     env:
-      READY_FILE: "../sparkle/dist/cjs/index.js"
+      READY_FILE: "../sparkle/dist/.build-complete"
+      VITE_UDAY_COLLAB_URL: "ws://localhost:3013"
     shell: |
       echo "Waiting for sparkle to compile..."
       echo "Expecting file: $READY_FILE"
       while [ ! -f "$READY_FILE" ]; do sleep 1; done
+      bash ../tools/wait-for-front-api-ready.sh
       npm run dev:app
 
   front-poke:
     cwd: "<CONFIG_DIR>/../front-spa"
     env:
-      READY_FILE: "../sparkle/dist/cjs/index.js"
+      READY_FILE: "../sparkle/dist/.build-complete"
     shell: |
       echo "Waiting for sparkle to compile..."
       echo "Expecting file: $READY_FILE"
       while [ ! -f "$READY_FILE" ]; do sleep 1; done
+      bash ../tools/wait-for-front-api-ready.sh
       npm run dev:poke
 
   marketing-site:
     cwd: "<CONFIG_DIR>/../marketing"
     env:
-      READY_FILE: "../sparkle/dist/cjs/index.js"
+      READY_FILE: "../sparkle/dist/.build-complete"
     shell: |
       echo "Waiting for sparkle to compile..."
       echo "Expecting file: $READY_FILE"
@@ -156,9 +156,14 @@ procs:
 
   viz:
     cwd: "<CONFIG_DIR>/../viz"
+    env:
+      READY_FILE: "../sparkle/dist/.build-complete"
     shell: |
+      echo "Waiting for sparkle to compile..."
+      echo "Expecting file: $READY_FILE"
+      while [ ! -f "$READY_FILE" ]; do sleep 1; done
       npm run dev
-    autostart: false
+    autostart: true
 
   extension-chrome:
     cwd: "<CONFIG_DIR>/../extension"
@@ -172,41 +177,87 @@ procs:
       npm run dev:firefox
     autostart: false
 
-  ngrok:
-    # Doc: https://www.notion.so/uday-tt/Runbook-Local-Setup-Slack-2ad003fc529d4144bb0ee61b7fd797c9?source=copy_link#2a728599d941807fb71dccb4addc0234
-    shell: "ngrok start localhost-via-https"
+  extension-excel:
+    cwd: "<CONFIG_DIR>/../extension"
+    shell: |
+      npm run dev:excel
     autostart: false
 
   firebase-webhook-router:
     cwd: "<CONFIG_DIR>/../firebase-functions/webhook-router"
-    shell: "docker-compose up --build"
+    shell: |
+      if [ -f /.dockerenv ] || [ "${UDAY_IN_CONTAINER:-}" = 1 ]; then
+        echo "Skipping firebase-webhook-router compose: no Docker socket in shared dev container."
+        exit 0
+      fi
+      docker-compose up --build
     autostart: false
 
   # apache-tika: Document text extraction. TIKA_URL=http://localhost:9998.
   apache-tika:
     cwd: "<CONFIG_DIR>/.."
-    shell: "docker compose up apache-tika"
+    shell: |
+      if [ -f /.dockerenv ] || [ "${UDAY_IN_CONTAINER:-}" = 1 ]; then
+        echo "Skipping apache-tika compose: no Docker socket in shared dev container."
+        exit 0
+      fi
+      docker compose up apache-tika
     autostart: false
 
   # kibana: Elasticsearch UI. kibana_settings runs first as a docker-compose dep.
   kibana:
     cwd: "<CONFIG_DIR>/.."
-    shell: "docker compose up kibana_settings kibana"
+    shell: |
+      if [ -f /.dockerenv ] || [ "${UDAY_IN_CONTAINER:-}" = 1 ]; then
+        echo "Skipping kibana compose: no Docker socket in shared dev container."
+        exit 0
+      fi
+      docker compose up kibana_settings kibana
     autostart: false
 
   # Gotenberg: Office/PDF document preview conversion (LibreOffice route).
   # front-api reads its URL from DOCUMENT_RENDERER_URL (set to http://localhost:3100).
   gotenberg:
     cwd: "<CONFIG_DIR>/.."
-    shell: "docker compose --profile gotenberg up gotenberg"
+    shell: |
+      if [ -f /.dockerenv ] || [ "${UDAY_IN_CONTAINER:-}" = 1 ]; then
+        echo "Skipping gotenberg compose: no Docker socket in shared dev container."
+        exit 0
+      fi
+      docker compose --profile gotenberg up gotenberg
     autostart: false
 
   novu:
     # Doc: https://docs.novu.co/framework/studio
-    shell: "npx novu@latest dev --port 3000"
+    shell: "npx --yes novu@latest dev --port 3000"
     autostart: false
 
   stripe:
-    # Doc: https://www.notion.so/uday-tt/Runbook-Local-Dev-setup-720bffc7d67a447184cb957e9471380c?source=copy_link#5814f227351d4d258422e21e8de39c82/
+    # Doc: https://app.notion.com/p/uday-tt/Runbook-Local-Dev-setup-720bffc7d67a447184cb957e9471380c?source=copy_link#5814f227351d4d258422e21e8de39c82/
     shell: "stripe listen --forward-to localhost:3000/api/stripe/webhook"
     autostart: false
+
+  metronome:
+      shell: |
+        #!/bin/bash
+        set -e
+        URL_FILE="${UDAY_INFRA_LOG_DIR}/sbx-dev-front-url"
+        if [ ! -f "$URL_FILE" ]; then
+          echo "🔗 Metronome webhook URL not available (file $URL_FILE not found). Run ensure-ngrok.sh and try again."
+          exit 1
+        fi
+        WEBHOOK_URL="$(cat "$URL_FILE" | tr -d '\n')/api/metronome/webhook"
+        echo "🔗 Register this as the Metronome webhook URL:"
+        echo "    $WEBHOOK_URL"
+        echo "   on https://app.metronome.com/sandbox/developer/notifications?tab=webhooks"
+        echo ""
+        if echo "${METRONOME_WEBHOOK_SECRET:-}" | grep -q "MISSING"; then
+          echo
+          echo "❌ ERROR: METRONOME_WEBHOOK_SECRET env var not set (still contains 'MISSING')."
+          echo "   Get the real secret from Metronome when registering the webhook."
+          exit 1
+        else
+          echo "✅ OK: METRONOME_WEBHOOK_SECRET env var set. 👉 Make sure it matches the one from the webhook."
+        fi
+      autostart: false
+

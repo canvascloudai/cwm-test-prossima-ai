@@ -69,10 +69,75 @@ describe("/api/w/[wId]/credits/usage-configuration", () => {
     const { configuration } = await response.json();
     expect(configuration.allowMemberUpgradeRequests).toBe(true);
     expect(configuration.upgradeRequestEmailEnabled).toBe(true);
+    expect(configuration.requireUpgradeRequestReason).toBe(false);
     expect(configuration.autoSeatUpgradeEnabled).toBe(false);
     // The default mock workspace is on a free (non-Metronome) plan, so
     // auto-upgrade is not available — the UI disables the toggle.
     expect(configuration.autoSeatUpgradeAvailable).toBe(false);
+    expect(configuration.creditSpendCheckpointEnabled).toBe(true);
+  });
+
+  it("PATCH returns 403 for a manager writing creditSpendCheckpointEnabled", async () => {
+    const { workspace } = await createPrivateApiMockRequest({
+      method: "PATCH",
+      role: "manager",
+      plan: "creditPriced",
+    });
+
+    const response = await honoApp.request(
+      usageConfigurationUrl(workspace.sId),
+      {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ creditSpendCheckpointEnabled: true }),
+      }
+    );
+
+    expect(response.status).toBe(403);
+  });
+
+  it("PATCH persists creditSpendCheckpointEnabled and GET reflects it", async () => {
+    const { workspace } = await createPrivateApiMockRequest({
+      method: "PATCH",
+      role: "admin",
+      plan: "creditPriced",
+    });
+
+    const patchCheckpoint = async (enabled: boolean) => {
+      const response = await honoApp.request(
+        usageConfigurationUrl(workspace.sId),
+        {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ creditSpendCheckpointEnabled: enabled }),
+        }
+      );
+      expect(response.status).toBe(200);
+      return (await response.json()).configuration;
+    };
+
+    const readCheckpoint = async () => {
+      await createPrivateApiMockRequest({
+        method: "GET",
+        role: "admin",
+        workspace,
+      });
+      const response = await honoApp.request(
+        usageConfigurationUrl(workspace.sId)
+      );
+      return (await response.json()).configuration;
+    };
+
+    // The gate is on by default, so turning it off is what has to persist.
+    expect((await patchCheckpoint(false)).creditSpendCheckpointEnabled).toBe(
+      false
+    );
+    expect((await readCheckpoint()).creditSpendCheckpointEnabled).toBe(false);
+
+    expect((await patchCheckpoint(true)).creditSpendCheckpointEnabled).toBe(
+      true
+    );
+    expect((await readCheckpoint()).creditSpendCheckpointEnabled).toBe(true);
   });
 
   it("PATCH persists the upgrade-request toggles and GET reflects them", async () => {
@@ -112,6 +177,38 @@ describe("/api/w/[wId]/credits/usage-configuration", () => {
     const getBody = await getResponse.json();
     expect(getBody.configuration.allowMemberUpgradeRequests).toBe(false);
     expect(getBody.configuration.upgradeRequestEmailEnabled).toBe(false);
+  });
+
+  it("PATCH persists requireUpgradeRequestReason and GET reflects it", async () => {
+    const { workspace } = await createPrivateApiMockRequest({
+      method: "PATCH",
+      role: "admin",
+    });
+
+    const patchResponse = await honoApp.request(
+      usageConfigurationUrl(workspace.sId),
+      {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ requireUpgradeRequestReason: true }),
+      }
+    );
+
+    expect(patchResponse.status).toBe(200);
+    const { configuration } = await patchResponse.json();
+    expect(configuration.requireUpgradeRequestReason).toBe(true);
+
+    await createPrivateApiMockRequest({
+      method: "GET",
+      role: "admin",
+      workspace,
+    });
+
+    const getResponse = await honoApp.request(
+      usageConfigurationUrl(workspace.sId)
+    );
+    const getBody = await getResponse.json();
+    expect(getBody.configuration.requireUpgradeRequestReason).toBe(true);
   });
 
   it("PATCH persists autoSeatUpgradeEnabled and GET reflects it", async () => {

@@ -1,9 +1,9 @@
-import { useSendNotification } from "@app/hooks/useNotification";
+import { useSendApiErrorNotification } from "@app/hooks/useNotification";
 import { clientFetch } from "@app/lib/egress/client";
 import { useConnectorConfig } from "@app/lib/swr/connectors";
 import type { DataSourceType } from "@app/types/data_source";
-import type { APIError } from "@app/types/error";
 import type { WorkspaceType } from "@app/types/user";
+import { Trans, useLingui } from "@lingui/react/macro";
 import { ContextItem, GithubLogo, SliderToggle } from "@uday-tt/sparkle";
 import { useState } from "react";
 
@@ -18,6 +18,8 @@ export function GithubCodeEnableView({
   isAdmin: boolean;
   dataSource: DataSourceType;
 }) {
+  const { t } = useLingui();
+  const sendApiErrorNotification = useSendApiErrorNotification();
   const { configValue, mutateConfig } = useConnectorConfig({
     owner,
     dataSource,
@@ -25,7 +27,6 @@ export function GithubCodeEnableView({
   });
   const codeSyncEnabled = configValue === "true";
 
-  const sendNotification = useSendNotification();
   const [loading, setLoading] = useState(false);
 
   const handleSetCodeSyncEnabled = async (codeSyncEnabled: boolean) => {
@@ -45,11 +46,10 @@ export function GithubCodeEnableView({
       setLoading(false);
     } else {
       setLoading(false);
-      const err = (await res.json()) as { error: APIError };
-      sendNotification({
-        type: "error",
-        title: "Failed to enable GitHub code sync",
-        description: err.error.message,
+      const err: unknown = await res.json();
+      sendApiErrorNotification({
+        title: t`Failed to enable GitHub code sync`,
+        error: err,
       });
     }
     return true;
@@ -58,7 +58,7 @@ export function GithubCodeEnableView({
   return (
     <ContextItem.List>
       <ContextItem
-        title="Code Synchronization"
+        title={t`Code synchronization`}
         visual={<ContextItem.Visual visual={GithubLogo} />}
         action={
           <div className="relative">
@@ -74,7 +74,9 @@ export function GithubCodeEnableView({
       >
         <ContextItem.Description>
           <div className="text-muted-foreground">
-            Your GitHub repositories code is synced with Uday every 8h.
+            <Trans>
+              Your GitHub repositories code is synced with Uday every 8h.
+            </Trans>
           </div>
         </ContextItem.Description>
       </ContextItem>

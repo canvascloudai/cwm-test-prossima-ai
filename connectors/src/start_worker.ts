@@ -3,20 +3,23 @@ import {
   ALL_WORKERS,
   workerFunctions,
 } from "@connectors/temporal/worker_registry";
-import { isDevelopment, setupGlobalErrorHandler } from "@connectors/types";
+import {
+  isDevelopment,
+  normalizeError,
+  setupGlobalErrorHandler,
+} from "@connectors/types";
 import { closeRedisClients } from "@connectors/types/shared/redis_client";
 import type { Logger, LogLevel } from "@temporalio/common/lib/logger";
 import { Runtime } from "@temporalio/worker/lib/runtime";
 import yargs from "yargs";
 import { hideBin } from "yargs/helpers";
 
-import { errorFromAny } from "./lib/error";
 import logger from "./logger/logger";
 
 setupGlobalErrorHandler(logger);
 
 const pinoAdapter: Logger = {
-  log: (level: LogLevel, msg: string, meta: object) =>
+  log: (level: LogLevel, msg: string, meta: Record<string, unknown>) =>
     ({
       TRACE: logger.trace,
       DEBUG: logger.debug,
@@ -24,11 +27,16 @@ const pinoAdapter: Logger = {
       WARN: logger.warn,
       ERROR: logger.error,
     })[level](meta ?? {}, msg),
-  info: (msg: string, meta: object) => logger.info(meta ?? {}, msg),
-  warn: (msg: string, meta: object) => logger.warn(meta ?? {}, msg),
-  error: (msg: string, meta: object) => logger.error(meta ?? {}, msg),
-  debug: (msg: string, meta: object) => logger.debug(meta ?? {}, msg),
-  trace: (msg: string, meta: object) => logger.trace(meta ?? {}, msg),
+  info: (msg: string, meta: Record<string, unknown>) =>
+    logger.info(meta ?? {}, msg),
+  warn: (msg: string, meta: Record<string, unknown>) =>
+    logger.warn(meta ?? {}, msg),
+  error: (msg: string, meta: Record<string, unknown>) =>
+    logger.error(meta ?? {}, msg),
+  debug: (msg: string, meta: Record<string, unknown>) =>
+    logger.debug(meta ?? {}, msg),
+  trace: (msg: string, meta: Record<string, unknown>) =>
+    logger.trace(meta ?? {}, msg),
 };
 
 // Install once per process — before creating Worker/Client
@@ -43,14 +51,14 @@ async function runWorkers(workers: WorkerName[]) {
       Promise.resolve()
         .then(() => workerFunctions[worker]())
         .catch((err) => {
-          logger.error(errorFromAny(err), `Error running ${worker} worker.`);
+          logger.error(normalizeError(err), `Error running ${worker} worker.`);
         })
     );
 
     // Wait for all workers to complete
     await Promise.all(promises);
   } catch (e) {
-    logger.error(errorFromAny(e), "Unexpected error during worker startup.");
+    logger.error(normalizeError(e), "Unexpected error during worker startup.");
   }
 
   // Shutdown Temporal native runtime *once*
@@ -78,6 +86,6 @@ yargs(hideBin(process.argv))
   .parseAsync()
   .then(async (args) => runWorkers(args.workers as WorkerName[]))
   .catch((err) => {
-    logger.error(errorFromAny(err), "Error running workers");
+    logger.error(normalizeError(err), "Error running workers");
     process.exit(1);
   });

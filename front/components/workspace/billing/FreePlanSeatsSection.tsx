@@ -1,7 +1,9 @@
 import { useFreeSeatCounts } from "@app/lib/swr/memberships";
 import type { SubscriptionType } from "@app/types/plan";
 import type { LightWorkspaceType } from "@app/types/user";
-import { Icon, InfoSquare, Spinner } from "@uday-tt/sparkle";
+import { plural } from "@lingui/core/macro";
+import { useLingui } from "@lingui/react/macro";
+import { Icon, InfoSquare, ProgressBar, Spinner } from "@uday-tt/sparkle";
 
 interface FreePlanSeatsSectionProps {
   owner: LightWorkspaceType;
@@ -12,6 +14,7 @@ export function FreePlanSeatsSection({
   owner,
   subscription,
 }: FreePlanSeatsSectionProps) {
+  const { t } = useLingui();
   const { freeSeatCounts, isFreeSeatCountsLoading } = useFreeSeatCounts({
     workspaceId: owner.sId,
   });
@@ -34,12 +37,22 @@ export function FreePlanSeatsSection({
   const fillPercent = Math.min((lifetimeCount / maxLifetimeSeats) * 100, 100);
 
   const heading = isAtCapacity
-    ? `You've used all ${maxLifetimeSeats} free seats`
-    : `${lifetimeCount} of ${maxLifetimeSeats} free seats used`;
+    ? t`${plural(maxLifetimeSeats, {
+        one: "You've used your # free seat",
+        other: "You've used all # free seats",
+      })}`
+    : t`${plural(maxLifetimeSeats, {
+        one: `${lifetimeCount} of # free seat used`,
+        other: `${lifetimeCount} of # free seats used`,
+      })}`;
 
   const description = isAtCapacity
-    ? "Your workspace has reached its free seat limit. Upgrade a member to a Pro or Max seat on the Members page to add more, the cap lifts instantly."
-    : `Free workspaces include ${maxLifetimeSeats} free seats. Once used, free seats are permanent. Upgrade a member to a Pro or Max seat anytime to go beyond the cap.`;
+    ? t`Your workspace has reached its free seat limit. Upgrade a member to a Pro or Max seat on the Members page to add more, the cap lifts instantly.`
+    : t`${plural(maxLifetimeSeats, {
+        one: "Free workspaces include # free seat. Once used, free seats are permanent. Upgrade a member to a Pro or Max seat anytime to go beyond the cap.",
+        other:
+          "Free workspaces include # free seats. Once used, free seats are permanent. Upgrade a member to a Pro or Max seat anytime to go beyond the cap.",
+      })}`;
 
   return (
     <div className="flex flex-col gap-3 rounded-2xl bg-muted-background p-4">
@@ -53,17 +66,13 @@ export function FreePlanSeatsSection({
         <p className="text-sm text-foreground">{description}</p>
       </div>
 
-      <div className="flex h-1 w-full gap-0.5">
-        {fillPercent > 0 && (
-          <div
-            className="h-full shrink-0 rounded-lg bg-foreground"
-            style={{ width: `${fillPercent}%` }}
-          />
-        )}
-        {!isAtCapacity && (
-          <div className="h-full min-w-0 flex-1 rounded-lg bg-black/[0.08]" />
-        )}
-      </div>
+      <ProgressBar
+        className="h-1 w-full"
+        values={[
+          { value: fillPercent, className: "bg-foreground" },
+          { value: 100 - fillPercent, className: "bg-black/[0.08]" },
+        ]}
+      />
     </div>
   );
 }

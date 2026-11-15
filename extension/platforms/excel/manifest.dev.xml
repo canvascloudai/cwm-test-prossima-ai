@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<OfficeApp
+  xmlns="http://schemas.microsoft.com/office/appforoffice/1.1"
+  xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+  xmlns:bt="http://schemas.microsoft.com/office/officeappbasictypes/1.0"
+  xsi:type="TaskPaneApp">
+  <Id>2e7ea4d8-8dea-4d0a-b674-c783bf76c981</Id>
+  <Version>1.0</Version>
+  <ProviderName>Uday</ProviderName>
+  <DefaultLocale>en-US</DefaultLocale>
+  <DisplayName DefaultValue="Uday"/>
+  <Description DefaultValue="Uday in Excel."/>
+  <Hosts>
+    <Host Name="Workbook"/>
+  </Hosts>
+  <DefaultSettings>
+    <SourceLocation DefaultValue="https://localhost:3014/taskpane.html"/>
+  </DefaultSettings>
+  <Permissions>ReadWriteDocument</Permissions>
+  <VersionOverrides xmlns="http://schemas.microsoft.com/office/taskpaneappversionoverrides" xsi:type="VersionOverridesV1_0">
+    <Hosts>
+      <Host xsi:type="Workbook">
+        <DesktopFormFactor>
+          <ExtensionPoint xsi:type="PrimaryCommandSurface">
+            <OfficeTab id="TabHome">
+              <Group id="Uday.Group">
+                <Label resid="Uday.Label"/>
+                <Icon>
+                  <bt:Image size="16" resid="Uday.Icon16"/>
+                  <bt:Image size="32" resid="Uday.Icon32"/>
+                  <bt:Image size="80" resid="Uday.Icon80"/>
+                </Icon>
+                <Control xsi:type="Button" id="Uday.Button">
+                  <Label resid="Uday.Label"/>
+                  <Supertip>
+                    <Title resid="Uday.Label"/>
+                    <Description resid="Uday.Tooltip"/>
+                  </Supertip>
+                  <Icon>
+                    <bt:Image size="16" resid="Uday.Icon16"/>
+                    <bt:Image size="32" resid="Uday.Icon32"/>
+                    <bt:Image size="80" resid="Uday.Icon80"/>
+                  </Icon>
+                  <Action xsi:type="ShowTaskpane">
+                    <SourceLocation resid="Uday.Taskpane"/>
+                  </Action>
+                </Control>
+              </Group>
+            </OfficeTab>
+          </ExtensionPoint>
+        </DesktopFormFactor>
+      </Host>
+    </Hosts>
+    <Resources>
+      <bt:Images>
+        <bt:Image id="Uday.Icon16" DefaultValue="https://uday.prossimatech.com/static/favicon.png"/>
+        <bt:Image id="Uday.Icon32" DefaultValue="https://uday.prossimatech.com/static/favicon@2x.png"/>
+        <bt:Image id="Uday.Icon80" DefaultValue="https://uday.prossimatech.com/static/favicon@3x.png"/>
+      </bt:Images>
+      <bt:Urls>
+        <bt:Url id="Uday.Taskpane" DefaultValue="https://localhost:3014/taskpane.html"/>
+      </bt:Urls>
+      <bt:ShortStrings>
+        <bt:String id="Uday.Label" DefaultValue="Uday"/>
+      </bt:ShortStrings>
+      <bt:LongStrings>
+        <bt:String id="Uday.Tooltip" DefaultValue="Open Uday."/>
+      </bt:LongStrings>
+    </Resources>
+  </VersionOverrides>
+</OfficeApp>

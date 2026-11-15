@@ -3,6 +3,8 @@ import type {
   ConversationVisibility,
   ConversationWithoutContentType,
 } from "@app/types/assistant/conversation";
+import type { WakeUpType } from "@app/types/assistant/wakeups";
+import type { PokeSandboxType } from "@app/types/poke";
 
 export type PokeListConversationItem = ConversationWithoutContentType & {
   visibility?: ConversationVisibility;
@@ -10,11 +12,20 @@ export type PokeListConversationItem = ConversationWithoutContentType & {
 
 export type PokeListConversations = {
   conversations: PokeListConversationItem[];
+  // Upper bound on the agent listing: counted before visibility and permission
+  // filtering. Equal to the returned length on the trigger and reinforced-skill
+  // listings, which are not paged.
+  totalCount: number;
+};
+
+export type PokeListConversationWakeUps = {
+  wakeUps: WakeUpType[];
 };
 
 export type PokeGetConversationConfig = {
   conversationDataSourceId: string | null;
   langfuseUiBaseUrl: string | null;
+  sandbox: PokeSandboxType | null;
   temporalWorkspace: string;
 };
 
@@ -50,7 +61,7 @@ export interface ReinforcementTestCaseMockSkillConfig {
   tools?: ReinforcementTestCaseMockSkillTool[];
 }
 
-export interface ReinforcementTestCaseWorkspaceContext {
+interface ReinforcementTestCaseWorkspaceContext {
   tools: AvailableTool[];
 }
 

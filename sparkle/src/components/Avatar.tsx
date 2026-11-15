@@ -2,11 +2,13 @@ import { ImageWrapper } from "@sparkle/components/ImageWrapper";
 import { Tooltip } from "@sparkle/components/Tooltip";
 import { User01 } from "@sparkle/icons/v2-stroke";
 import { getEmojiAndBackgroundFromUrl } from "@sparkle/lib/avatar/utils";
+import { formatNumber, useFormatLocale } from "@sparkle/lib/i18n/format";
 import { cn } from "@sparkle/lib/utils";
 import { cva } from "class-variance-authority";
 import React, { useState } from "react";
 
 export const AVATAR_SIZES = [
+  "3xs",
   "xxs",
   "xs",
   "sm",
@@ -26,6 +28,7 @@ const avatarVariants = cva(
   {
     variants: {
       size: {
+        "3xs": "h-4 w-4",
         xxs: "h-5 w-5",
         xs: "h-7 w-7",
         sm: "h-9 w-9",
@@ -49,8 +52,13 @@ const avatarVariants = cva(
     compoundVariants: [
       {
         rounded: false,
-        size: "xxs",
+        size: "3xs",
         className: "rounded",
+      },
+      {
+        rounded: false,
+        size: "xxs",
+        className: "rounded-sm",
       },
       {
         rounded: false,
@@ -75,16 +83,17 @@ const avatarVariants = cva(
       {
         rounded: false,
         size: "xl",
-        className: "rounded-[22px]",
+        className: "rounded-3xl",
       },
       {
         rounded: false,
         size: "2xl",
-        className: "rounded-[32px]",
+        className: "rounded-4xl",
       },
       {
         rounded: false,
         size: "auto",
+        // Keep the corner proportional when the avatar has no fixed dimensions.
         className: "rounded-[24%]",
       },
     ],
@@ -99,6 +108,7 @@ const avatarVariants = cva(
 const textVariants = cva("select-none font-semibold", {
   variants: {
     size: {
+      "3xs": "text-[8px]",
       xxs: "text-[10px]",
       xs: "text-xs",
       sm: "text-sm",
@@ -114,8 +124,13 @@ const textVariants = cva("select-none font-semibold", {
   },
 });
 
+// AvatarStack's remaining-count labels ("+3", "9+") are rendered as is. A name like
+// "jane+eu Doe" contains "+" too but has letters, so it still gets its initial.
+const isCounterLabel = (name: string) =>
+  /\+/.test(name) && !/\p{L}/u.test(name);
+
 const getColor = (name: string) => {
-  if (/\+/.test(name)) {
+  if (isCounterLabel(name)) {
     return "bg-primary-300";
   }
   let hash = 0;
@@ -136,7 +151,7 @@ const getColor = (name: string) => {
 };
 
 const getTextVariant = (name: string) => {
-  if (/\+/.test(name)) {
+  if (isCounterLabel(name)) {
     return "text-muted-foreground";
   }
   let hash = 0;
@@ -158,21 +173,41 @@ const getTextVariant = (name: string) => {
 
 export interface AvatarProps {
   size?: AvatarSizeType;
-  name?: string;
+  /** Entity name; used for the initials fallback, its color, and the image alt text. */
+  name?: string | null;
+  /** Emoji to display instead of an image or initials. */
   emoji?: string;
+  /** Image URL (including emoji URLs) or an arbitrary React node to render. */
   visual?: string | React.ReactNode;
+  /** Invoked on click; its presence also applies the clickable hover style. */
   onClick?: () => void;
+  /** Apply the clickable hover style without providing an `onClick`. */
   clickable?: boolean;
+  /** Show a breathing animation, e.g. while the entity is working. */
   busy?: boolean;
+  /** Render as a circle instead of the size-proportional rounded square. */
   isRounded?: boolean;
+  /** Background Tailwind class used behind initials, emoji, or icons. */
   backgroundColor?: string;
+  /** Background as a raw hex color, taking precedence over `backgroundColor`. */
   hexBgColor?: string;
   className?: string;
   disabled?: boolean;
+  /** Icon component to display instead of an image, emoji, or initials. */
   icon?: React.ComponentType<{ className?: string }>;
+  /** Tailwind text-color class for the `icon` (default `text-foreground`). */
   iconColor?: string;
+  lazyLoad?: boolean;
 }
 
+/**
+ * Represents a user, agent, or entity with an image, emoji, icon, or initials
+ * fallback, in a range of sizes with busy and clickable states. Use it to identify
+ * the author of a message, a workspace member, or an agent; always provide a `name`
+ * for a sensible fallback. For a group of entities, use Avatar.Stack (AvatarSet)
+ * rather than several loose avatars.
+ * @summary Entity avatar with fallbacks.
+ */
 export function Avatar({
   size,
   name,
@@ -188,6 +223,7 @@ export function Avatar({
   className,
   icon,
   iconColor = "text-foreground",
+  lazyLoad = false,
 }: AvatarProps) {
   const normalizedVisual = visual === "" ? null : visual;
   const emojiInfos =
@@ -235,7 +271,10 @@ export function Avatar({
       {typeof visualToUse === "string" ? (
         <ImageWrapper
           src={visualToUse}
-          alt={name}
+          alt={name ?? undefined}
+          title={name ?? undefined}
+          loading={lazyLoad ? "lazy" : undefined}
+          decoding={lazyLoad ? "async" : undefined}
           className={cn(avatarVariants({ size }), "object-cover object-center")}
         />
       ) : visualToUse ? (
@@ -248,7 +287,7 @@ export function Avatar({
         <span className={textVariants({ size })}>{emojiToUse}</span>
       ) : name ? (
         <span className={cn(textVariants({ size }), getTextVariant(name))}>
-          {/\+/.test(name) ? name : name[0].toUpperCase()}
+          {isCounterLabel(name) ? name : name[0].toUpperCase()}
         </span>
       ) : (
         <User01 className="h-1/2 w-1/2 text-foreground opacity-20" />
@@ -262,11 +301,17 @@ type AvatarStackSizeType = (typeof AVATAR_STACK_SIZES)[number];
 
 export interface AvatarStackProps {
   avatars: AvatarProps[];
+  /** Max avatars shown before collapsing the rest into a "+N" counter (default 3). */
   nbVisibleItems?: number;
+  /** Maximum picture avatars before a "+N" counter; overrides nbVisibleItems. */
+  maxVisibleAvatars?: number;
   size?: AvatarStackSizeType;
+  /** Slightly scale down avatars deeper in the stack for a depth effect (default true). */
   hasMagnifier?: boolean;
+  /** Forwarded to the Tooltip's `tooltipTriggerAsChild`. */
   tooltipTriggerAsChild?: boolean;
   orientation?: "horizontal" | "vertical";
+  /** Which end of the list renders on top of the overlap: `first` or `last`. */
   onTop?: "first" | "last";
 }
 
@@ -276,9 +321,15 @@ const sizeClassesPx: Record<AvatarStackSizeType, number> = {
   md: 40,
 };
 
+/**
+ * An overlapping stack of Avatars that expands on hover, collapsing extras into a
+ * "+N" counter and listing all names in a tooltip.
+ * @summary Overlapping avatar stack.
+ */
 Avatar.Stack = function ({
   avatars,
-  nbVisibleItems,
+  nbVisibleItems = 3,
+  maxVisibleAvatars,
   size = "sm",
   hasMagnifier = true,
   tooltipTriggerAsChild = false,
@@ -286,23 +337,33 @@ Avatar.Stack = function ({
   onTop = "last",
 }: AvatarStackProps) {
   const [isHovered, setIsHovered] = useState(false);
+  const formatLocale = useFormatLocale();
 
   // Get visible avatars and calculate remaining count
-  const shouldShowAll = !nbVisibleItems || avatars.length <= nbVisibleItems;
+  const shouldShowAll = avatars.length <= (maxVisibleAvatars ?? nbVisibleItems);
   const isFirstOnTop = onTop === "first";
 
   const maxVisible = shouldShowAll
     ? avatars.length
-    : isFirstOnTop
-      ? nbVisibleItems
-      : nbVisibleItems - 1;
+    : (maxVisibleAvatars ??
+      (isFirstOnTop ? nbVisibleItems : nbVisibleItems - 1));
 
   const visibleAvatars = isFirstOnTop
     ? avatars.slice(0, maxVisible).reverse()
     : avatars.slice(0, maxVisible);
 
   const remainingCount =
-    shouldShowAll || isFirstOnTop ? 0 : avatars.length - maxVisible;
+    shouldShowAll || (isFirstOnTop && maxVisibleAvatars === undefined)
+      ? 0
+      : avatars.length - maxVisible;
+  // Avatar renders a name containing "+" as is (instead of its initial).
+  const remainingCountLabel =
+    remainingCount < 10
+      ? formatNumber(remainingCount, { signDisplay: "always" }, formatLocale)
+      : `${formatNumber(9, undefined, formatLocale)}+`;
+
+  // The counter matches the shape of the avatars it stands for.
+  const isCounterRounded = visibleAvatars.every((avatar) => avatar.isRounded);
 
   // Get all names for tooltip
   const avatarNames = avatars
@@ -440,19 +501,15 @@ Avatar.Stack = function ({
                   >
                     <Avatar
                       size={size}
-                      name={
-                        Number(remainingCount) < 10
-                          ? `+${remainingCount}`
-                          : "9+"
-                      }
+                      isRounded={isCounterRounded}
+                      name={remainingCountLabel}
                     />
                   </div>
                 ) : (
                   <Avatar
                     size={size}
-                    name={
-                      Number(remainingCount) < 10 ? `+${remainingCount}` : "9+"
-                    }
+                    isRounded={isCounterRounded}
+                    name={remainingCountLabel}
                   />
                 )}
               </div>

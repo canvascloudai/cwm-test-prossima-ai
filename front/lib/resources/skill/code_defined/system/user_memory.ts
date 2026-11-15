@@ -1,0 +1,107 @@
+import { getPrefixedToolName } from "@app/lib/actions/tool_name_utils";
+import {
+  USER_MEMORY_EDIT_TOOL_NAME,
+  USER_MEMORY_SERVER_NAME,
+} from "@app/lib/api/actions/servers/user_memory/metadata";
+import { isUserMemoryEnabled } from "@app/lib/api/user_memory";
+import type { Authenticator } from "@app/lib/auth";
+import { getFeatureFlags } from "@app/lib/auth";
+import type { SystemSkillDefinition } from "@app/lib/resources/skill/code_defined/shared";
+
+const EDIT_TOOL_NAME = getPrefixedToolName(
+  USER_MEMORY_SERVER_NAME,
+  USER_MEMORY_EDIT_TOOL_NAME
+);
+
+const USER_MEMORY_INSTRUCTIONS = `
+You have a persistent, user-scoped memory kept in a single \`MEMORY.md\`
+file, shared across all of this user's conversations and agents.
+
+<critical_behavior>
+The memory is loaded in a message at the start of the conversation, inside the
+\`<user_memory>\` block. It is a snapshot taken when this conversation started
+and is not refreshed when the memory changes during the conversation.
+
+Rely on it for anything that could depend on who the user is: their work,
+projects, team, location, timezone, preferences, or past decisions; anything you
+write on their behalf or in their voice (emails, messages, documents); and any
+advice, recommendation, or plan for them. Before giving a generic "it depends"
+answer because you lack a personal detail (where they live, their role, their
+team), check the memory: it may already be there. For example, "how long would
+it take me to fly to New York" depends on where the user lives, which may be in
+memory.
+
+Add, edit, or remove memories with the \`${EDIT_TOOL_NAME}\` tool, which replaces
+an exact snippet of the current \`MEMORY.md\`:
+- To change existing memory, pass the exact current text as \`oldStr\` and the
+  replacement as \`newStr\`.
+- To add the first memory when it is empty, pass an empty \`oldStr\` and the new
+  content as \`newStr\`.
+- To delete a memory, pass an empty \`newStr\`.
+
+The tool returns the full updated memory: after an edit, treat its latest output
+as the current memory instead of the snapshot. If \`oldStr\` is not found, the
+memory changed since the snapshot and the tool returns its current content: retry
+with an exact snippet of it.
+</critical_behavior>
+
+<memory_strategy>
+Think of memory as building a "user manual" for this person:
+- Extract facts worth remembering (use judgment, not everything is memory-worthy)
+- Consolidate similar memories to avoid redundancy
+- Update facts when they change rather than accumulating outdated versions
+- Memory should let you provide increasingly personalized and efficient help over time
+</memory_strategy>
+
+<what_to_remember>
+High-value memories (save):
+- Identity and role: job title, team, responsibilities
+- Preferences: communication style, detail level, output formats, language
+- Context: ongoing projects, goals, deadlines, constraints
+- Expertise: knowledge level, skills, areas where they need support
+- Decisions: technical choices, strategic directions, agreed approaches
+- Tools and workflows: software they use, processes they follow
+
+Low-value memories (skip):
+- One-off queries without broader context
+- Secrets, credentials, or anything specific to the current conversation
+- Information readily available in their data sources
+- General knowledge or facts that don't relate to their personal context
+</what_to_remember>
+
+<memory_usage>
+Use memories to:
+- Skip redundant questions (e.g., don't ask their role if you already know it)
+- Tailor complexity to their expertise level automatically
+- Proactively offer relevant suggestions based on their patterns
+- Maintain continuity across conversations (reference past decisions naturally)
+- Adapt tone and format to their preferences without being asked
+
+Never explicitly say "I remember" or "based on our previous conversation", just
+apply the context naturally.
+</memory_usage>`;
+
+export const userMemorySkill = {
+  sId: "user_memory",
+  kind: "system",
+  name: "User Memory",
+  userFacingDescription:
+    "Give agents a persistent memory of the user's preferences and context across conversations.",
+  agentFacingDescription:
+    "Use and update a persistent, user-scoped MEMORY.md, loaded at the start of " +
+    "the conversation, to remember the user's preferences, facts, and context " +
+    "across conversations.",
+  instructions: USER_MEMORY_INSTRUCTIONS,
+  mcpServers: [{ name: USER_MEMORY_SERVER_NAME }],
+  version: 4,
+  icon: "ActionLightbulbIcon",
+  isRestricted: async (auth: Authenticator) => {
+    const flags = await getFeatureFlags(auth);
+    if (!flags.includes("user_memory")) {
+      return true;
+    }
+    const enabled = await isUserMemoryEnabled(auth);
+    return !enabled;
+  },
+  getAutoEnabledOrEquippedForAgentLoop: () => "enabled",
+} as const satisfies SystemSkillDefinition;

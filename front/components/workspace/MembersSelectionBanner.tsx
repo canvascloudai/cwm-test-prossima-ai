@@ -1,14 +1,13 @@
-import {
-  ContentMessageAction,
-  ContentMessageInline,
-  Hoverable,
-} from "@uday-tt/sparkle";
+import { BulkSelectionBar } from "@app/components/shared/BulkSelectionBar";
+import type { MemberUsageType } from "@app/lib/api/credits/members_usage";
+import { plural } from "@lingui/core/macro";
+import { useLingui } from "@lingui/react/macro";
+import { Button } from "@uday-tt/sparkle";
 
 interface MembersSelectionBannerProps {
   selectedCount: number;
-  pageCount: number;
+  selectedMembers: MemberUsageType[];
   totalCount: number;
-  isAllAcrossPagesSelected: boolean;
   hasMorePagesToSelect: boolean;
   onSelectAllAcrossPages: () => void;
   onClear: () => void;
@@ -18,15 +17,10 @@ interface MembersSelectionBannerProps {
   disabled?: boolean;
 }
 
-function membersLabel(count: number): string {
-  return count === 1 ? "member" : "members";
-}
-
 export function MembersSelectionBanner({
   selectedCount,
-  pageCount,
+  selectedMembers,
   totalCount,
-  isAllAcrossPagesSelected,
   hasMorePagesToSelect,
   onSelectAllAcrossPages,
   onClear,
@@ -34,53 +28,37 @@ export function MembersSelectionBanner({
   onBatchChangeSeat,
   disabled = false,
 }: MembersSelectionBannerProps) {
-  if (selectedCount === 0) {
-    return null;
-  }
-
+  const { t } = useLingui();
   return (
-    <ContentMessageInline variant="info">
-      <div className="flex flex-row flex-wrap items-center gap-x-2 gap-y-1">
-        {isAllAcrossPagesSelected ? (
-          <span>
-            {selectedCount} {membersLabel(selectedCount)} are selected.
-          </span>
-        ) : hasMorePagesToSelect ? (
-          <>
-            <span>
-              All {pageCount} {membersLabel(pageCount)} on this page are
-              selected.
-            </span>
-            <Hoverable variant="highlight" onClick={onSelectAllAcrossPages}>
-              Select all {totalCount} {membersLabel(totalCount)}
-            </Hoverable>
-          </>
-        ) : (
-          <span>
-            {selectedCount} {membersLabel(selectedCount)} selected
-          </span>
-        )}
-      </div>
-      <ContentMessageAction
-        variant="ghost"
-        label="Clear"
-        onClick={onClear}
-        disabled={disabled}
-      />
+    <BulkSelectionBar
+      selectedCount={selectedCount}
+      selectAllLabel={t`Select all ${plural(totalCount, { one: "# member", other: "# members" })}`}
+      canSelectAll={hasMorePagesToSelect}
+      onSelectAll={onSelectAllAcrossPages}
+      onClear={onClear}
+      disabled={disabled}
+      selectedAvatars={selectedMembers.map((member) => ({
+        name: member.name,
+        visual: member.image ?? undefined,
+        isRounded: true,
+      }))}
+    >
       {onBatchChangeSeat && (
-        <ContentMessageAction
+        <Button
+          size="sm"
           variant="primary"
-          label="Batch change seat"
+          label={t`Change seat`}
           onClick={onBatchChangeSeat}
           disabled={disabled}
         />
       )}
-      <ContentMessageAction
+      <Button
+        size="sm"
         variant="primary"
-        label="Batch edit spend limit"
+        label={t`Edit spend limit`}
         onClick={onBatchEditSpendLimit}
         disabled={disabled}
       />
-    </ContentMessageInline>
+    </BulkSelectionBar>
   );
 }

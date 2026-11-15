@@ -9,7 +9,7 @@ import { INTERNAL_MIME_TYPES } from "@uday-tt/client";
  * the Uday app configuration. The "run_uday_app" tool here is used for the
  * configuration flow where users select which Uday app to run.
  */
-export const RUN_UDAY_APP_TOOLS_METADATA = [
+const RUN_UDAY_APP_TOOLS_METADATA = [
   {
     name: "run_uday_app",
     description: "Run a Uday App with specified parameters.",

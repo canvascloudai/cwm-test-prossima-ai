@@ -1,30 +1,30 @@
-import { FairUseCreditsUsage } from "@app/components/app/FairUseCreditsUsage";
 import { TrialMessageUsage } from "@app/components/app/TrialMessageUsage";
 import { useWelcomeTourGuide } from "@app/components/assistant/WelcomeTourGuideProvider";
-import { SidebarBanners } from "@app/components/navigation/AppStatusBanner";
+import { AdminSettingsSearchNav } from "@app/components/navigation/AdminSettingsSearchNav";
 import type { SidebarNavigation } from "@app/components/navigation/config";
-import { getTopNavigationTabs } from "@app/components/navigation/config";
+import {
+  getAdminSectionHref,
+  getTopNavigationTabs,
+} from "@app/components/navigation/config";
 import { useDesktopNavigation } from "@app/components/navigation/DesktopNavigationContext";
+import { SidebarUserMenu } from "@app/components/navigation/SidebarUserMenu";
 import { SidebarContext } from "@app/components/sparkle/SidebarContext";
-import { UserMenu } from "@app/components/UserMenu";
-import { useFeatureFlags } from "@app/lib/auth/AuthContext";
+import { useAuth, useFeatureFlags } from "@app/lib/auth/AuthContext";
 import { FREE_TRIAL_PHONE_PLAN_CODE } from "@app/lib/plans/plan_codes";
 import { useAppRouter } from "@app/lib/platform";
 import { useWorkspacePermissions } from "@app/lib/swr/permissions";
-import type {
-  ConcreteResourceType,
-  GrantVerb,
-} from "@app/types/group_permissions";
+import { hasGroupManagementScope } from "@app/types/api/auth_context";
 import type { SubscriptionType } from "@app/types/plan";
 import type { UserTypeWithWorkspaces, WorkspaceType } from "@app/types/user";
-import { isAdmin, isManager } from "@app/types/user";
+import { isAdmin } from "@app/types/user";
+import { useLingui } from "@lingui/react/macro";
 import {
   CollapseButton,
   cn,
   LayoutLeft,
   NavigationList,
+  NavigationListCompactLabel,
   NavigationListItem,
-  NavigationListLabel,
   NavTabPill,
   NavTabPillContent,
   NavTabPillList,
@@ -32,25 +32,6 @@ import {
   XClose,
 } from "@uday-tt/sparkle";
 import React, { useCallback, useContext, useMemo } from "react";
-
-function getAdminSectionHref(
-  owner: WorkspaceType,
-  hasPermission: (
-    verb: GrantVerb,
-    resourceType: ConcreteResourceType
-  ) => boolean
-): string | null {
-  if (isManager(owner)) {
-    return `/w/${owner.sId}/members`;
-  }
-  if (hasPermission("admin", "billing")) {
-    return `/w/${owner.sId}/billing`;
-  }
-  if (hasPermission("admin", "security")) {
-    return `/w/${owner.sId}/identity-and-provisioning`;
-  }
-  return null;
-}
 
 interface NavigationSidebarProps {
   children: React.ReactNode;
@@ -76,6 +57,7 @@ export const NavigationSidebar = React.forwardRef<
   }: NavigationSidebarProps,
   ref
 ) {
+  const { t } = useLingui();
   const router = useAppRouter();
   const activePath = useMemo(() => {
     if (router.isReady && router.pathname) {
@@ -85,9 +67,15 @@ export const NavigationSidebar = React.forwardRef<
   }, [router.isReady, router.pathname]);
 
   const { hasFeature } = useFeatureFlags();
+  const { groupManagement } = useAuth();
   const { hasPermission } = useWorkspacePermissions();
 
-  const adminSectionHref = getAdminSectionHref(owner, hasPermission);
+  const hasManagedGroups = hasGroupManagementScope(groupManagement?.read_usage);
+  const adminSectionHref = getAdminSectionHref(
+    owner,
+    hasPermission,
+    hasManagedGroups
+  );
 
   const showAdminSection = adminSectionHref !== null;
 
@@ -100,9 +88,10 @@ export const NavigationSidebar = React.forwardRef<
         owner,
         spaceMenuButtonRef,
         showAdminSection,
-        adminSectionHref
+        adminSectionHref,
+        t
       ),
-    [owner, spaceMenuButtonRef, showAdminSection, adminSectionHref]
+    [owner, spaceMenuButtonRef, showAdminSection, adminSectionHref, t]
   );
 
   const currentTab = useMemo(
@@ -113,12 +102,11 @@ export const NavigationSidebar = React.forwardRef<
   const { setSidebarOpen } = useContext(SidebarContext);
   const { setIsNavigationBarOpen } = useDesktopNavigation();
 
+  const isAdminTab = currentTab?.id === "settings";
+
   return (
-    <div ref={ref} className="flex min-w-0 grow flex-col">
+    <div ref={ref} className="flex min-w-0 grow flex-col pt-2">
       <div className={cn("flex flex-col gap-3")}>
-        <div className={cn("flex flex-col gap-2")}>
-          <SidebarBanners />
-        </div>
         {navs.length > 1 && (
           <NavTabPill value={currentTab?.id ?? "conversations"}>
             <NavTabPillList className="mx-sidebar-side-spacing">
@@ -151,55 +139,65 @@ export const NavigationSidebar = React.forwardRef<
               </div>
             </NavTabPillList>
             {navs.map((tab) => (
-              <NavTabPillContent
-                key={tab.id}
-                value={tab.id}
-                className="mx-sidebar-side-spacing"
-              >
-                <NavigationList>
+              // NavTabPillContent is display:contents, so it generates no box
+              // and margins set on it do nothing — the side spacing has to go
+              // on the list itself, as the other tabs' menus already do.
+              <NavTabPillContent key={tab.id} value={tab.id}>
+                <div className="mx-sidebar-side-spacing pt-sidebar-side-spacing">
                   {subNavigation &&
                     tab.isCurrent(activePath) &&
-                    subNavigation.map((nav) => (
-                      <React.Fragment key={`nav-${nav.label}`}>
-                        {nav.label && <NavigationListLabel label={nav.label} />}
-                        {nav.menus
-                          .filter(
-                            (menu) =>
-                              !menu.featureFlag || hasFeature(menu.featureFlag)
-                          )
-                          .map((menu) => (
-                            <NavigationListItem
-                              key={menu.id}
-                              selected={menu.current}
-                              disabled={menu.disabled}
-                              label={menu.label}
-                              icon={menu.icon}
-                              href={menu.href}
-                              target={menu.target}
-                            />
-                          ))}
-                      </React.Fragment>
+                    (isAdminTab ? (
+                      <AdminSettingsSearchNav
+                        subNavigation={subNavigation}
+                        hasFeature={hasFeature}
+                      />
+                    ) : (
+                      <NavigationList>
+                        {subNavigation.map((nav) => (
+                          <React.Fragment key={`nav-${nav.id}`}>
+                            {nav.label && (
+                              <NavigationListCompactLabel label={nav.label} />
+                            )}
+                            {nav.menus
+                              .filter(
+                                (menu) =>
+                                  !menu.featureFlag ||
+                                  hasFeature(menu.featureFlag)
+                              )
+                              .map((menu) => (
+                                <NavigationListItem
+                                  key={menu.id}
+                                  selected={menu.current}
+                                  disabled={menu.disabled}
+                                  label={menu.label}
+                                  icon={menu.icon}
+                                  href={menu.href}
+                                  target={menu.target}
+                                />
+                              ))}
+                          </React.Fragment>
+                        ))}
+                      </NavigationList>
                     ))}
-                </NavigationList>
+                </div>
               </NavTabPillContent>
             ))}
           </NavTabPill>
         )}
       </div>
       <div className="flex grow flex-col">{children}</div>
-      {subscription.plan.code === FREE_TRIAL_PHONE_PLAN_CODE ? (
+      {subscription.plan.code === FREE_TRIAL_PHONE_PLAN_CODE && (
         <div className="mx-3 mb-3">
           <TrialMessageUsage isAdmin={isAdmin(owner)} workspaceId={owner.sId} />
         </div>
-      ) : (
-        // Only mount when the plan has a fair-use credits limit so that the
-        // fair-use-credits endpoint is never called for unlimited plans.
-        subscription.plan.limits.assistant.maxAwuCredits !== -1 && (
-          <FairUseCreditsUsage workspaceId={owner.sId} />
-        )
       )}
       {user && (
-        <UserMenu user={user} owner={owner} subscription={subscription} />
+        <SidebarUserMenu
+          user={user}
+          owner={owner}
+          subscription={subscription}
+          isFairUseAwuLimitDisabled={hasFeature("disable_fair_use_awu_limit")}
+        />
       )}
     </div>
   );

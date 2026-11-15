@@ -1,24 +1,31 @@
 import type { CreateMCPServerDialogFormValues } from "@app/components/actions/mcp/forms/types";
 import { requiresBearerTokenConfiguration } from "@app/lib/actions/mcp_helper";
+import { getDefaultRemoteMCPServerById } from "@app/lib/actions/mcp_internal_actions/remote_servers";
 import type { AuthorizationInfo } from "@app/lib/actions/mcp_metadata_extraction";
 import type {
   CreateMCPServerResponseBody,
   MCPServerType,
+  MCPServerViewNameConflict,
+  MCPServerViewNameConflictDetails,
 } from "@app/lib/api/mcp";
-import {
-  isMCPCreateServerError,
-  type MCPConnectionType,
-} from "@app/lib/swr/mcp_servers";
+import { isMCPServerViewNameConflict } from "@app/lib/api/mcp";
+import type { MCPConnectionType } from "@app/lib/swr/mcp_servers";
+import { isMCPCreateServerError } from "@app/lib/swr/mcp_servers";
 import type { DiscoverOAuthMetadataResponseBody } from "@app/types/api/oauth/providers/mcp";
+import type { CellInfo } from "@app/types/cell";
+import type { APIError } from "@app/types/error";
 import { setupOAuthConnection } from "@app/types/oauth/client/setup";
 import type { MCPOAuthUseCase } from "@app/types/oauth/lib";
-import type { RegionInfo } from "@app/types/region";
+import {
+  getHostDerivedMcpServerUrl,
+  getHostDerivedOAuthExtraConfig,
+} from "@app/types/oauth/lib";
 import type { Result } from "@app/types/shared/result";
 import { Err, Ok } from "@app/types/shared/result";
 import { sanitizeHeadersArray } from "@app/types/shared/utils/http_headers";
 import type { WorkspaceType } from "@app/types/user";
 
-export type CreateMCPServerDialogSubmitResult =
+type CreateMCPServerDialogSubmitResult =
   | {
       type: "oauth_required";
       authorization: AuthorizationInfo;
@@ -29,14 +36,23 @@ export type CreateMCPServerDialogSubmitResult =
       type: "server_created";
       server: MCPServerType;
       remoteMCPServerOAuthDiscoveryDone: boolean;
+    }
+  | {
+      type: "name_conflict";
+      name: string;
+      conflictDetails?: MCPServerViewNameConflictDetails;
+      oauthConnectionId: string | null;
+      remoteMCPServerOAuthDiscoveryDone: boolean;
     };
 
-export type CreateMCPServerDialogSubmitErrorKind =
+type CreateMCPServerDialogSubmitErrorKind =
   | "discover_oauth_metadata"
   | "missing_use_case"
   | "oauth_connection"
   | "create_server";
 
+// `cause` holds the underlying error (an API error when the server returned one), to display
+// through `formatError`.
 export class CreateMCPServerDialogSubmitError extends Error {
   readonly kind: CreateMCPServerDialogSubmitErrorKind;
   readonly remoteMCPServerOAuthDiscoveryDone: boolean;
@@ -45,15 +61,17 @@ export class CreateMCPServerDialogSubmitError extends Error {
   constructor({
     kind,
     message,
+    cause,
     remoteMCPServerOAuthDiscoveryDone,
     isRemoteServerError = false,
   }: {
     kind: CreateMCPServerDialogSubmitErrorKind;
     message: string;
+    cause?: unknown;
     remoteMCPServerOAuthDiscoveryDone: boolean;
     isRemoteServerError?: boolean;
   }) {
-    super(message);
+    super(message, { cause });
     this.kind = kind;
     this.remoteMCPServerOAuthDiscoveryDone = remoteMCPServerOAuthDiscoveryDone;
     this.isRemoteServerError = isRemoteServerError;
@@ -72,7 +90,7 @@ export function isCreateServerError(
 type DiscoverOAuthMetadataFn = (
   url: string,
   customHeaders?: { key: string; value: string }[]
-) => Promise<Result<DiscoverOAuthMetadataResponseBody, Error>>;
+) => Promise<Result<DiscoverOAuthMetadataResponseBody, APIError | Error>>;
 
 type CreateRemoteMCPServerFn = (args: {
   url: string;
@@ -81,7 +99,10 @@ type CreateRemoteMCPServerFn = (args: {
   sharedSecret?: string;
   oauthConnection?: MCPConnectionType;
   customHeaders?: { key: string; value: string }[];
-}) => Promise<Result<CreateMCPServerResponseBody, Error>>;
+  viewName?: string;
+}) => Promise<
+  Result<CreateMCPServerResponseBody, Error | MCPServerViewNameConflict>
+>;
 
 type CreateInternalMCPServerFn = (
   args: {
@@ -96,7 +117,7 @@ type CreateInternalMCPServerFn = (
     | { oauthConnection?: never; useCase: MCPOAuthUseCase }
     | { oauthConnection?: never; useCase?: never }
   )
-) => Promise<Result<CreateMCPServerResponseBody, Error>>;
+) => Promise<Result<CreateMCPServerResponseBody, APIError | Error>>;
 
 interface SubmitCreateMCPServerDialogFormParams {
   owner: WorkspaceType;
@@ -107,11 +128,12 @@ interface SubmitCreateMCPServerDialogFormParams {
   // These are server-derived values, not user input.
   authorization: AuthorizationInfo | null;
   remoteMCPServerOAuthDiscoveryDone: boolean;
+  oauthConnectionId: string | null;
   discoverOAuthMetadata: DiscoverOAuthMetadataFn;
   createWithURL: CreateRemoteMCPServerFn;
   createInternalMCPServer: CreateInternalMCPServerFn;
   onBeforeCreateServer: () => void;
-  regionInfo: RegionInfo | null;
+  cellInfo: CellInfo | null;
 }
 
 export async function submitCreateMCPServerDialogForm({
@@ -121,11 +143,12 @@ export async function submitCreateMCPServerDialogForm({
   values,
   authorization,
   remoteMCPServerOAuthDiscoveryDone,
+  oauthConnectionId,
   discoverOAuthMetadata,
   createWithURL,
   createInternalMCPServer,
   onBeforeCreateServer,
-  regionInfo,
+  cellInfo,
 }: SubmitCreateMCPServerDialogFormParams): Promise<
   Result<CreateMCPServerDialogSubmitResult, Error>
 > {
@@ -165,7 +188,8 @@ export async function submitCreateMCPServerDialogForm({
         return new Err(
           new CreateMCPServerDialogSubmitError({
             kind: "discover_oauth_metadata",
-            message: discoverOAuthMetadataRes.error.message,
+            message: "Failed to discover OAuth metadata.",
+            cause: discoverOAuthMetadataRes.error,
             remoteMCPServerOAuthDiscoveryDone:
               nextRemoteMCPServerOAuthDiscoveryDone,
           })
@@ -206,41 +230,72 @@ export async function submitCreateMCPServerDialogForm({
           .join(" ")
       : authorization?.scope;
 
+  // Host-derived static-OAuth servers collect a single host
+  // URL + client ID/secret; the OAuth endpoints, scope and MCP server URL are
+  // all derived from that host.
+  const defaultConfig =
+    defaultServerId !== undefined
+      ? getDefaultRemoteMCPServerById(defaultServerId)
+      : null;
+  const hostDerivedOAuth = defaultConfig?.hostDerivedOAuth;
+
   if (authorization && oauthUseCase) {
-    const cRes = await setupOAuthConnection({
-      owner,
-      provider: authorization.provider,
-      // During setup, the use case is always "platform_actions".
-      useCase: "platform_actions",
-      extraConfig: {
-        ...(values.authCredentials ?? {}),
-        ...(effectiveScope ? { scope: effectiveScope } : {}),
-      },
-      regionInfo,
-    });
+    if (oauthConnectionId) {
+      oauthConnection = {
+        useCase: oauthUseCase,
+        connectionId: oauthConnectionId,
+      };
+    } else {
+      const derivedExtraConfig = hostDerivedOAuth
+        ? getHostDerivedOAuthExtraConfig({
+            hostConfig: hostDerivedOAuth,
+            authCredentials: values.authCredentials,
+          })
+        : null;
 
-    if (cRes.isErr()) {
-      return new Err(
-        new CreateMCPServerDialogSubmitError({
-          kind: "oauth_connection",
-          message: cRes.error.message,
-          remoteMCPServerOAuthDiscoveryDone:
-            nextRemoteMCPServerOAuthDiscoveryDone,
-        })
-      );
+      const cRes = await setupOAuthConnection({
+        owner,
+        provider: authorization.provider,
+        // During setup, the use case is always "platform_actions".
+        useCase: "platform_actions",
+        extraConfig: derivedExtraConfig ?? {
+          ...(values.authCredentials ?? {}),
+          ...(effectiveScope ? { scope: effectiveScope } : {}),
+        },
+        cellInfo,
+      });
+
+      if (cRes.isErr()) {
+        return new Err(
+          new CreateMCPServerDialogSubmitError({
+            kind: "oauth_connection",
+            message: "Failed to set up the OAuth connection.",
+            cause: cRes.error,
+            remoteMCPServerOAuthDiscoveryDone:
+              nextRemoteMCPServerOAuthDiscoveryDone,
+          })
+        );
+      }
+
+      oauthConnection = {
+        useCase: oauthUseCase,
+        connectionId: cRes.value.connection_id,
+      };
     }
-
-    oauthConnection = {
-      useCase: oauthUseCase,
-      connectionId: cRes.value.connection_id,
-    };
   }
 
   onBeforeCreateServer();
+  const effectiveRemoteServerUrl = hostDerivedOAuth
+    ? (getHostDerivedMcpServerUrl({
+        hostConfig: hostDerivedOAuth,
+        authCredentials: values.authCredentials,
+      }) ?? values.remoteServerUrl)
+    : values.remoteServerUrl;
 
   let server: MCPServerType | undefined;
 
   if (internalMCPServer) {
+    const viewName = values.viewName?.trim();
     const sanitizedHeaders =
       requiresBearerTokenConfiguration(internalMCPServer) &&
       values.useCustomHeaders
@@ -268,14 +323,14 @@ export async function submitCreateMCPServerDialogForm({
           name: internalMCPServer.name,
           oauthConnection,
           includeGlobal: true,
-          viewName: values.viewName,
+          ...(viewName ? { viewName } : {}),
           ...scopeField,
           ...optionalFields,
         })
       : await createInternalMCPServer({
           name: internalMCPServer.name,
           includeGlobal: true,
-          viewName: values.viewName,
+          ...(viewName ? { viewName } : {}),
           ...scopeField,
           ...optionalFields,
         });
@@ -284,7 +339,8 @@ export async function submitCreateMCPServerDialogForm({
       return new Err(
         new CreateMCPServerDialogSubmitError({
           kind: "create_server",
-          message: createRes.error.message,
+          message: "Failed to create the MCP server.",
+          cause: createRes.error,
           remoteMCPServerOAuthDiscoveryDone:
             nextRemoteMCPServerOAuthDiscoveryDone,
         })
@@ -294,11 +350,13 @@ export async function submitCreateMCPServerDialogForm({
     server = createRes.value.server;
   }
 
-  if (values.remoteServerUrl) {
+  if (effectiveRemoteServerUrl) {
+    const viewName = values.viewName?.trim();
     const createRes = await createWithURL({
-      url: values.remoteServerUrl,
+      url: effectiveRemoteServerUrl,
       defaultServerId,
       includeGlobal: true,
+      ...(viewName ? { viewName } : {}),
       sharedSecret:
         values.authMethod === "bearer" ? values.sharedSecret : undefined,
       oauthConnection,
@@ -309,10 +367,21 @@ export async function submitCreateMCPServerDialogForm({
 
     if (createRes.isErr()) {
       const err = createRes.error;
+      if (isMCPServerViewNameConflict(err)) {
+        return new Ok({
+          type: "name_conflict",
+          name: err.nameConflict,
+          conflictDetails: err.conflictDetails,
+          oauthConnectionId: oauthConnection?.connectionId ?? null,
+          remoteMCPServerOAuthDiscoveryDone:
+            nextRemoteMCPServerOAuthDiscoveryDone,
+        });
+      }
       return new Err(
         new CreateMCPServerDialogSubmitError({
           kind: "create_server",
           message: err.message,
+          cause: isMCPCreateServerError(err) ? err.cause : err,
           remoteMCPServerOAuthDiscoveryDone:
             nextRemoteMCPServerOAuthDiscoveryDone,
           isRemoteServerError:

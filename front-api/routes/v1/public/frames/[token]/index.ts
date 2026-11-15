@@ -1,16 +1,22 @@
 import config from "@app/lib/api/config";
+import { prewarmFrameSandbox } from "@app/lib/api/frames/prewarm_frame_sandbox";
 import {
   FRAME_SESSION_COOKIE_NAME,
   getFrameSessionEmail,
 } from "@app/lib/api/share/frame_session";
+import { recordFrameView } from "@app/lib/api/share/frame_sharing";
 import { generateVizAccessToken } from "@app/lib/api/viz/access_tokens";
 import { ConversationResource } from "@app/lib/resources/conversation_resource";
 import { FileResource } from "@app/lib/resources/file_resource";
+import { SharingGrantResource } from "@app/lib/resources/sharing_grant_resource";
 import { SpaceResource } from "@app/lib/resources/space_resource";
 import { WorkspaceResource } from "@app/lib/resources/workspace_resource";
 import { getConversationRoute, getPodRoute } from "@app/lib/utils/router";
 import logger from "@app/logger/logger";
-import { isInteractiveContentType } from "@app/types/files";
+import {
+  isFrameContentType,
+  isWorkspaceVisibleShareScope,
+} from "@app/types/files";
 import { unauthedApp } from "@front-api/middlewares/ctx";
 import type { HandlerResult } from "@front-api/middlewares/utils";
 import { apiError } from "@front-api/middlewares/utils";
@@ -62,7 +68,7 @@ app.get(
       });
     }
 
-    const { file, shareScope, shareableFileId } = result.value;
+    const { file, shareScope } = result.value;
     // TODO: Refactor FileResource.fetchByShareToken to return the WorkspaceResource directly to avoid this extra query.
     const workspace = await WorkspaceResource.fetchByModelId(file.workspaceId);
     if (!workspace) {
@@ -75,11 +81,8 @@ app.get(
       });
     }
 
-    // Only allow conversation Frame files.
-    if (
-      !file.isInteractiveContent ||
-      !isInteractiveContentType(file.contentType)
-    ) {
+    // Only allow Frame files.
+    if (!isFrameContentType(file.contentType)) {
       return apiError(ctx, {
         status_code: 400,
         api_error: {
@@ -127,6 +130,20 @@ app.get(
       });
     }
 
+    const hasFunctions = await file.hasActiveFrameFunctions();
+
+    // Runs before the email-scope branch so an external viewer is not walked through OTP for a
+    // Frame they still could not use.
+    if (!auth && hasFunctions) {
+      return apiError(ctx, {
+        status_code: 404,
+        api_error: {
+          type: "file_not_found",
+          message: "File not found.",
+        },
+      });
+    }
+
     // Handle email-based share scopes (treat legacy "workspace" as "workspace_and_emails").
     if (
       shareScope === "emails_only" ||
@@ -142,8 +159,7 @@ app.get(
 
       // For workspace_and_emails (and legacy "workspace"): workspace members are authorized directly.
       const isWorkspaceMemberWithAccess =
-        (shareScope === "workspace_and_emails" || shareScope === "workspace") &&
-        auth;
+        isWorkspaceVisibleShareScope(shareScope) && auth;
 
       if (!isFileOwner && !isWorkspaceMemberWithAccess) {
         // Resolve the verified email: prefer Uday session, fall back to external viewer cookie.
@@ -158,14 +174,11 @@ app.get(
         }
 
         // Check if the verified email has an active grant for this frame.
-        const hasGrant =
-          verifiedEmail &&
-          (await FileResource.getActiveGrantForEmail(workspace, {
-            email: verifiedEmail,
-            shareableFileId,
-          }));
+        const grant = verifiedEmail
+          ? await SharingGrantResource.findForEmail(file, verifiedEmail)
+          : null;
 
-        if (!hasGrant) {
+        if (!verifiedEmail || !grant) {
           return apiError(ctx, {
             status_code: 404,
             api_error: {
@@ -175,11 +188,13 @@ app.get(
           });
         }
 
-        await FileResource.recordGrantView(workspace, {
-          email: verifiedEmail!,
-          shareableFileId,
-        });
+        await recordFrameView(file, grant, verifiedEmail);
       }
+    }
+
+    // Start waking the Frame's sandbox while its UI loads; the pre-warm gates itself.
+    if (auth && hasFunctions) {
+      void prewarmFrameSandbox(auth, file);
     }
 
     const conversationId = file.useCaseMetadata?.conversationId;
@@ -192,15 +207,38 @@ app.get(
     const isParticipant =
       user && conversation && auth
         ? await ConversationResource.isConversationParticipant(auth, {
-            conversation: conversation.toJSON(),
-            user: user.toJSON(),
+            conversation,
+            user,
           })
         : false;
 
     const spaceId = file.useCaseMetadata?.spaceId;
     const space =
       spaceId && auth ? await SpaceResource.fetchById(auth, spaceId) : null;
-    const canRead = space && space.isProject() && auth && space.canRead(auth);
+    const canRead =
+      space && space.isProject() && auth && auth.can("read", space);
+    // Standing of the viewer in the Pod hosting the Frame, mirroring what pod hosts thread into
+    // the frame identity (podInfo.isMember / podInfo.isEditor). Display-only: invocations
+    // re-authorize server-side.
+    const isPodMember = !!(
+      space &&
+      space.isProject() &&
+      auth &&
+      space.isMember(auth)
+    );
+    const isPodEditor = !!(
+      space &&
+      space.isProject() &&
+      auth &&
+      auth.can("admin", space)
+    );
+    // The share token this viewer used is a workspace member's capability to invoke the frame's
+    // app's functions. For invite-only frames, a member only reaches this point with an active
+    // email grant (or as the frame's owner), which is the same rule the invocation gate applies.
+    const canInvokeViaShareCapability =
+      !!auth?.isUser() &&
+      (isWorkspaceVisibleShareScope(shareScope) ||
+        shareScope === "emails_only");
 
     // Generate access token for viz rendering.
     const accessToken = generateVizAccessToken({
@@ -229,6 +267,18 @@ app.get(
       // Lets the frame enable member-only tools (e.g. callFunction) client-side;
       // real authorization still happens server-side on invocation.
       isAuthenticatedMember: !!user,
+      isPodMember,
+      isPodEditor,
+      // Lets the share page mark a Frame that declares functions as beta.
+      hasFunctions,
+      // Lets a shared Frame in an app folder resolve bare function references, exactly as it does
+      // when opened from the Pod. Workspace members who may view the frame may invoke its app's
+      // functions, so they get the path even without pod read. External viewers cannot invoke
+      // and never receive it.
+      framePath:
+        auth && (canRead || canInvokeViaShareCapability)
+          ? file.toScopedPath(auth)
+          : null,
     });
   }
 );

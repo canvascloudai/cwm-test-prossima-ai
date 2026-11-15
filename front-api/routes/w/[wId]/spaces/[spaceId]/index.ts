@@ -1,23 +1,24 @@
-import { getDataSourceViewsUsageByModelIds } from "@app/lib/api/agent_data_sources";
 import {
   buildAuditLogTarget,
   emitAuditLogEvent,
   getAuditLogContext,
 } from "@app/lib/api/audit/workos_audit";
-import { softDeleteSpaceAndLaunchScrubWorkflow } from "@app/lib/api/spaces";
-import { AppResource } from "@app/lib/resources/app_resource";
+import {
+  getSpaceCategoriesWithUsage,
+  softDeleteSpaceAndLaunchScrubWorkflow,
+} from "@app/lib/api/spaces";
 import { DataSourceResource } from "@app/lib/resources/data_source_resource";
 import { DataSourceViewResource } from "@app/lib/resources/data_source_view_resource";
-import { MCPServerViewResource } from "@app/lib/resources/mcp_server_view_resource";
 import { ProjectMetadataResource } from "@app/lib/resources/project_metadata_resource";
+import { SpaceResource } from "@app/lib/resources/space_resource";
 import { concurrentExecutor } from "@app/lib/utils/async_utils";
-import { DATA_SOURCE_VIEW_CATEGORIES } from "@app/types/api/public/spaces";
 import type {
   GetSpaceResponseBody,
   PatchSpaceResponseBody,
-  SpaceCategoryInfo,
 } from "@app/types/api/spaces";
 import { PatchSpaceRequestBodySchema } from "@app/types/api/spaces";
+import { normalizeTabsOrder, sortPodFileTabs } from "@app/types/pod_file_tab";
+import { assertNever } from "@app/types/shared/utils/assert_never";
 import { normalizeError } from "@app/types/shared/utils/error_utils";
 import type { SpaceUserType } from "@app/types/user";
 import { workspaceApp } from "@front-api/middlewares/ctx";
@@ -95,6 +96,12 @@ const app = workspaceApp();
  *                     - $ref: '#/components/schemas/PrivateSpace'
  *                     - type: object
  *                       properties:
+ *                         groupIds:
+ *                           type: array
+ *                           items:
+ *                             type: string
+ *                         isRestricted:
+ *                           type: boolean
  *                         categories:
  *                           type: object
  *                           additionalProperties:
@@ -123,6 +130,21 @@ const app = workspaceApp();
  *                           type: array
  *                           items:
  *                             type: object
+ *                         groups:
+ *                           type: array
+ *                           description: The groups given access to the space, with the role their grant confers.
+ *                           items:
+ *                             type: object
+ *                             properties:
+ *                               sId:
+ *                                 type: string
+ *                               name:
+ *                                 type: string
+ *                               kind:
+ *                                 type: string
+ *                               role:
+ *                                 type: string
+ *                                 enum: [member, editor]
  *                         description:
  *                           type: string
  *                           nullable: true
@@ -139,7 +161,24 @@ const app = workspaceApp();
  *                         pinnedFramePath:
  *                           type: string
  *                           nullable: true
- *                           description: Scoped path to the frame file pinned as the Pod banner.
+ *                           description: Scoped path to the frame pinned as the Pod banner.
+ *                         frameTabs:
+ *                           type: array
+ *                           description: Previewable Pod files promoted as custom nav tabs. Field name is historical.
+ *                           items:
+ *                             type: object
+ *                             properties:
+ *                               path:
+ *                                 type: string
+ *                               title:
+ *                                 type: string
+ *                               icon:
+ *                                 type: string
+ *                         tabsOrder:
+ *                           type: array
+ *                           description: Interleaved system tab ids and file-tab paths before Settings.
+ *                           items:
+ *                             type: string
  *       401:
  *         description: Unauthorized
  *   patch:
@@ -171,6 +210,7 @@ const app = workspaceApp();
  *             properties:
  *               name:
  *                 type: string
+ *                 maxLength: 256
  *               content:
  *                 type: array
  *                 items:
@@ -242,47 +282,12 @@ app.get(
     const auth = ctx.get("auth");
     const space = ctx.get("space");
 
-    const dataSourceViewsList = await DataSourceViewResource.listBySpace(
-      auth,
-      space
-    );
-    const appsList = await AppResource.listBySpace(auth, space);
-    const actions = await MCPServerViewResource.listBySpace(auth, space);
-    const actionsCount = actions.filter(
-      (a) => a.getServerDisplayMetadata().availability === "manual"
-    ).length;
-
-    const usages = await getDataSourceViewsUsageByModelIds({
-      auth,
-      dataSourceViewModelIds: dataSourceViewsList.map((dsv) => dsv.id),
-    });
-
-    const categories: { [key: string]: SpaceCategoryInfo } = {};
-    for (const category of DATA_SOURCE_VIEW_CATEGORIES) {
-      const dataSourceViewsInCategory = dataSourceViewsList.filter(
-        (view) => view.toJSON().category === category
-      );
-
-      const agents = uniqBy(
-        dataSourceViewsInCategory.flatMap(
-          (view) => usages[view.id]?.agents ?? []
-        ),
-        "sId"
-      );
-
-      categories[category] = {
-        count: dataSourceViewsInCategory.length,
-        usage: { count: agents.length, agents },
-      };
-    }
-
-    categories["apps"].count = appsList.length;
-    categories["actions"].count = actionsCount;
+    const categories = await getSpaceCategoriesWithUsage(auth, space);
 
     const shouldIncludeAllMembers =
       ctx.req.query("includeAllMembers") === "true";
 
-    const { groupsToProcess, allGroupMemberships } =
+    const { groupsToProcess, allGroupMemberships, editorGroupModelId } =
       await space.fetchManualGroupsMemberships(auth, {
         shouldIncludeAllMembers,
       });
@@ -308,7 +313,7 @@ app.get(
             const groupMemberships = membershipMap.get(group.id);
             return groupMembers.map((member) => ({
               ...member.toJSON(),
-              isEditor: group.kind === "space_editors",
+              isEditor: group.id === editorGroupModelId,
               joinedAt: groupMemberships?.get(member.id),
             }));
           },
@@ -318,24 +323,40 @@ app.get(
       "sId"
     );
 
+    // The groups given access to the space, alongside its individual members: a space's members
+    // are the two put together.
+    const groups = await space.toGroupAccessesJSON(auth);
+
     const meta = space.isProject()
       ? await ProjectMetadataResource.fetchBySpace(auth, space)
       : undefined;
 
+    const [enrichedSpace] = await SpaceResource.enrichSpacesWithAccess(auth, [
+      space,
+    ]);
+
     return ctx.json({
       space: {
-        ...space.toJSON(),
+        ...enrichedSpace,
         categories,
-        canWrite: space.canWrite(auth),
-        canRead: space.canRead(auth),
+        canWrite: auth.can("write", space),
+        canRead: auth.can("read", space),
         isMember: space.isMember(auth),
-        isEditor: space.canAdministrate(auth),
+        isEditor: auth.can("admin", space),
         members: currentMembers,
+        groups,
         description: meta?.description ?? null,
         archivedAt: meta?.archivedAt?.getTime() ?? null,
-        todoGenerationEnabled: meta?.todoGenerationEnabled ?? false,
-        lastTodoAnalysisAt: meta?.lastTodoAnalysisAt?.getTime() ?? null,
+        // Automated task generation removed; keep fields hardcoded for API compat.
+        todoGenerationEnabled: false,
+        lastTodoAnalysisAt: null,
         pinnedFramePath: meta?.pinnedFramePath ?? null,
+        frameTabs: sortPodFileTabs(meta?.frameTabs ?? []),
+        tabsOrder: normalizeTabsOrder(
+          meta?.tabsOrder ?? [],
+          (meta?.frameTabs ?? []).map((tab) => tab.path)
+        ),
+        isAdminControlled: false,
       },
     });
   }
@@ -349,7 +370,7 @@ app.patch(
     const auth = ctx.get("auth");
     const space = ctx.get("space");
 
-    if (!space.canAdministrate(auth)) {
+    if (!auth.can("admin", space)) {
       return apiError(ctx, {
         status_code: 403,
         api_error: {
@@ -418,7 +439,34 @@ app.patch(
     }
 
     if (name) {
-      await space.updateName(auth, name);
+      const nameRes = await space.updateName(auth, name);
+      if (nameRes.isErr()) {
+        const { code, message } = nameRes.error;
+        switch (code) {
+          case "unauthorized":
+            return apiError(ctx, {
+              status_code: 403,
+              api_error: { type: "workspace_auth_error", message },
+            });
+          case "global_space_not_renamable":
+            return apiError(ctx, {
+              status_code: 400,
+              api_error: { type: "global_space_not_renamable", message },
+            });
+          case "space_already_exists":
+            return apiError(ctx, {
+              status_code: 409,
+              api_error: { type: "space_already_exists", message },
+            });
+          case "internal_error":
+            return apiError(ctx, {
+              status_code: 500,
+              api_error: { type: "internal_server_error", message },
+            });
+          default:
+            assertNever(code);
+        }
+      }
     }
     return ctx.json({ space: space.toJSON() });
   }
@@ -431,7 +479,7 @@ app.delete(
     const auth = ctx.get("auth");
     const space = ctx.get("space");
 
-    if (!space.canAdministrate(auth)) {
+    if (!auth.can("admin", space)) {
       return apiError(ctx, {
         status_code: 403,
         api_error: {
@@ -453,7 +501,7 @@ app.delete(
         return apiError(ctx, {
           status_code: 400,
           api_error: {
-            type: "invalid_request_error",
+            type: "space_in_use",
             message: deleteRes.error.message,
           },
         });

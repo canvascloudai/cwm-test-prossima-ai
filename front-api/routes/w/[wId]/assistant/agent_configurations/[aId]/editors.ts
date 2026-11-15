@@ -1,8 +1,4 @@
-import {
-  getAgentConfiguration,
-  updateAgentPermissions,
-} from "@app/lib/api/assistant/configuration/agent";
-import { GroupResource } from "@app/lib/resources/group_resource";
+import { AgentResource } from "@app/lib/resources/agent_resource";
 import { UserResource } from "@app/lib/resources/user_resource";
 import type {
   AgentEditorsLightResponseBody,
@@ -14,6 +10,7 @@ import { workspaceApp } from "@front-api/middlewares/ctx";
 import type { HandlerResult } from "@front-api/middlewares/utils";
 import { apiError } from "@front-api/middlewares/utils";
 import { validate } from "@front-api/middlewares/validator";
+import { ARCHIVED_AGENT_API_ERROR } from "@front-api/routes/w/[wId]/assistant/agent_configurations/guards";
 import { z } from "zod";
 
 const ParamsSchema = z.object({
@@ -51,11 +48,14 @@ app.get(
     const auth = ctx.get("auth");
     const { aId } = ctx.req.valid("param");
 
-    const agent = await getAgentConfiguration(auth, {
-      agentId: aId,
-      variant: "light",
-    });
-    if (!agent) {
+    // Fetch the resource directly. Admins hold the agent `admin` verb (so `fetchById` returns hidden
+    // agents built on spaces they are not a member of); other members get it only when they can read
+    // it.
+    const agentResource = await AgentResource.fetchById(auth, aId);
+    if (
+      !agentResource ||
+      (!auth.can("read", agentResource) && !auth.can("admin", agentResource))
+    ) {
       return apiError(ctx, {
         status_code: 404,
         api_error: {
@@ -65,64 +65,25 @@ app.get(
       });
     }
 
-    const editorGroupRes = await GroupResource.findEditorGroupForAgent(
-      auth,
-      agent
-    );
-    if (editorGroupRes.isErr()) {
-      switch (editorGroupRes.error.code) {
-        case "unauthorized":
-          return apiError(ctx, {
-            status_code: 401,
-            api_error: {
-              type: "workspace_auth_error",
-              message: "You are not authorized to update the agent editors.",
-            },
-          });
-        case "invalid_id":
-          return apiError(ctx, {
-            status_code: 400,
-            api_error: {
-              type: "invalid_request_error",
-              message: "Some of the passed ids are invalid.",
-            },
-          });
-        case "group_not_found":
-          return apiError(ctx, {
-            status_code: 404,
-            api_error: {
-              type: "group_not_found",
-              message: "Unable to find the editor group for the agent.",
-            },
-          });
-        case "internal_error":
-          return apiError(ctx, {
-            status_code: 500,
-            api_error: {
-              type: "internal_server_error",
-              message: editorGroupRes.error.message,
-            },
-          });
-        default:
-          assertNever(editorGroupRes.error.code);
-      }
-    }
-
-    const editorGroup = editorGroupRes.value;
-    if (!editorGroup.canRead(auth)) {
+    // Global agents have no editor grant.
+    const editors =
+      agentResource.scope === "global"
+        ? null
+        : await agentResource.listEditors(auth);
+    if (!editors) {
       return apiError(ctx, {
-        status_code: 403,
+        status_code: 404,
         api_error: {
-          type: "agent_group_permission_error",
-          message: "User is not authorized to read the agent editors.",
+          type: "group_not_found",
+          message: "Unable to find the editor group for the agent.",
         },
       });
     }
 
-    const members = await editorGroup.getActiveMembers(auth);
-    const memberUsers = members.map((m) => m.toJSON());
+    // Any workspace member can read the editors of an agent.
+    const memberUsers = editors.map((member) => member.toJSON());
 
-    // biome-ignore lint/plugin/noDirectRoleCheck: non-admins receive only minimal essential user data (LightUserType)
+    // oxlint-disable-next-line uday/noDirectRoleCheck -- non-admins receive only minimal essential user data (LightUserType)
     if (auth.isAdmin()) {
       return ctx.json({ editors: memberUsers });
     }
@@ -145,11 +106,10 @@ app.patch(
     const auth = ctx.get("auth");
     const { aId } = ctx.req.valid("param");
 
-    const agent = await getAgentConfiguration(auth, {
-      agentId: aId,
-      variant: "light",
-    });
-    if (!agent) {
+    // Fetch the resource directly. Admins hold the agent `admin` verb (so `fetchById` returns hidden
+    // agents on spaces they are not a member of); a caller without a verb on it gets a 404.
+    const agentResource = await AgentResource.fetchById(auth, aId);
+    if (!agentResource) {
       return apiError(ctx, {
         status_code: 404,
         api_error: {
@@ -159,51 +119,18 @@ app.patch(
       });
     }
 
-    const editorGroupRes = await GroupResource.findEditorGroupForAgent(
-      auth,
-      agent
-    );
-    if (editorGroupRes.isErr()) {
-      switch (editorGroupRes.error.code) {
-        case "unauthorized":
-          return apiError(ctx, {
-            status_code: 401,
-            api_error: {
-              type: "workspace_auth_error",
-              message: "You are not authorized to update the agent editors.",
-            },
-          });
-        case "invalid_id":
-          return apiError(ctx, {
-            status_code: 400,
-            api_error: {
-              type: "invalid_request_error",
-              message: "Some of the passed ids are invalid.",
-            },
-          });
-        case "group_not_found":
-          return apiError(ctx, {
-            status_code: 404,
-            api_error: {
-              type: "group_not_found",
-              message: "Unable to find the editor group for the agent.",
-            },
-          });
-        case "internal_error":
-          return apiError(ctx, {
-            status_code: 500,
-            api_error: {
-              type: "internal_server_error",
-              message: editorGroupRes.error.message,
-            },
-          });
-        default:
-          assertNever(editorGroupRes.error.code);
-      }
+    // Global agents have no editor grant.
+    if (agentResource.scope === "global") {
+      return apiError(ctx, {
+        status_code: 404,
+        api_error: {
+          type: "group_not_found",
+          message: "Unable to find the editor group for the agent.",
+        },
+      });
     }
 
-    const editorGroup = editorGroupRes.value;
-    if (!editorGroup.canAdministrate(auth)) {
+    if (!auth.can("admin", agentResource)) {
       return apiError(ctx, {
         status_code: 403,
         api_error: {
@@ -212,6 +139,10 @@ app.patch(
             "Only editors of the agent or workspace admins can modify editors.",
         },
       });
+    }
+
+    if (agentResource.status === "archived") {
+      return apiError(ctx, ARCHIVED_AGENT_API_ERROR);
     }
 
     const { addEditorIds = [], removeEditorIds = [] } = ctx.req.valid("json");
@@ -242,36 +173,27 @@ app.patch(
       }
     }
 
-    const updateRes = await updateAgentPermissions(auth, {
-      agent,
-      usersToAdd: usersToAdd.map((u) => u.toJSON()),
-      usersToRemove: usersToRemove.map((u) => u.toJSON()),
+    const updateRes = await agentResource.updateEditorsFromDelta(auth, {
+      usersToAdd,
+      usersToRemove,
     });
 
     if (updateRes.isErr()) {
       switch (updateRes.error.code) {
-        case "unauthorized":
+        case "user_already_member":
           return apiError(ctx, {
-            status_code: 401,
+            status_code: 409,
             api_error: {
-              type: "workspace_auth_error",
-              message: "You are not authorized to update the agent editors.",
+              type: "user_already_agent_editor",
+              message: updateRes.error.message,
             },
           });
-        case "invalid_id":
+        case "user_not_member":
           return apiError(ctx, {
-            status_code: 400,
+            status_code: 409,
             api_error: {
-              type: "invalid_request_error",
-              message: "Some of the passed ids are invalid.",
-            },
-          });
-        case "group_not_found":
-          return apiError(ctx, {
-            status_code: 404,
-            api_error: {
-              type: "group_not_found",
-              message: "Unable to find the editor group for the agent.",
+              type: "user_not_agent_editor",
+              message: updateRes.error.message,
             },
           });
         case "user_not_found":
@@ -279,41 +201,7 @@ app.patch(
             status_code: 404,
             api_error: {
               type: "user_not_found",
-              message: "The user was not found in the workspace.",
-            },
-          });
-        case "user_not_member":
-          return apiError(ctx, {
-            status_code: 409,
-            api_error: {
-              type: "invalid_request_error",
-              message: "The user is not a member of the agent editors group.",
-            },
-          });
-        case "group_requirements_not_met":
-          return apiError(ctx, {
-            status_code: 403,
-            api_error: {
-              type: "workspace_auth_error",
-              message:
-                "Some users have insufficient role privilege to be added to agent editors.",
-            },
-          });
-        case "system_or_global_group":
-          return apiError(ctx, {
-            status_code: 403,
-            api_error: {
-              type: "workspace_auth_error",
-              message: "Users cannot be removed from system or global groups.",
-            },
-          });
-        case "user_already_member":
-          return apiError(ctx, {
-            status_code: 409,
-            api_error: {
-              type: "invalid_request_error",
-              message:
-                "The user is already a member of the agent editors group.",
+              message: updateRes.error.message,
             },
           });
         case "internal_error":
@@ -329,10 +217,10 @@ app.patch(
       }
     }
 
-    const updatedMembers = await editorGroup.getActiveMembers(auth);
+    const updatedMembers = (await updateRes.value.listEditors(auth)) ?? [];
     const updatedEditors = updatedMembers.map((m) => m.toJSON());
 
-    // biome-ignore lint/plugin/noDirectRoleCheck: non-admins receive only minimal essential user data (LightUserType)
+    // oxlint-disable-next-line uday/noDirectRoleCheck -- non-admins receive only minimal essential user data (LightUserType)
     if (auth.isAdmin()) {
       return ctx.json({ editors: updatedEditors });
     }

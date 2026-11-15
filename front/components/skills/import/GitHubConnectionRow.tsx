@@ -2,6 +2,7 @@ import type { GitHubConnectionStatus } from "@app/lib/skill_detection";
 import { useDisconnectWorkspaceGitHub } from "@app/lib/swr/github_connection";
 import type { LightWorkspaceType } from "@app/types/user";
 import { isAdmin } from "@app/types/user";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Avatar,
   Button,
@@ -11,7 +12,7 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
-  GithubMonoLogo,
+  GithubLogo,
   Tooltip,
 } from "@uday-tt/sparkle";
 
@@ -26,6 +27,7 @@ export function GitHubConnectionRow({
   connection,
   onDisconnected,
 }: GitHubConnectionRowProps) {
+  const { t } = useLingui();
   const { disconnectGitHub, isDisconnectingGitHub } =
     useDisconnectWorkspaceGitHub({ owner });
 
@@ -38,14 +40,14 @@ export function GitHubConnectionRow({
 
   return (
     <div className="flex items-center gap-3 rounded-xl border border-border p-3">
-      <Avatar icon={GithubMonoLogo} size="sm" />
+      <Avatar icon={GithubLogo} size="sm" />
       <div className="flex grow flex-col">
         <span className="heading-sm text-foreground">GitHub</span>
         <span className="text-sm text-muted-foreground">
-          Access Repository - Shared connection
+          <Trans>Access repository - Shared connection</Trans>
         </span>
       </div>
-      <Chip size="xs" color="success" label="Connected" />
+      <Chip size="xs" color="success" label={t`Connected`} />
       {connection.connectedBy && (
         <Tooltip
           label={connection.connectedBy.fullName}
@@ -64,11 +66,16 @@ export function GitHubConnectionRow({
       {isAdmin(owner) && (
         <DropdownMenu>
           <DropdownMenuTrigger asChild disabled={isDisconnectingGitHub}>
-            <Button variant="ghost" size="sm" icon={DotsHorizontal} />
+            <Button
+              aria-label={t`More options`}
+              variant="ghost"
+              size="sm"
+              icon={DotsHorizontal}
+            />
           </DropdownMenuTrigger>
           <DropdownMenuContent>
             <DropdownMenuItem
-              label="Disconnect"
+              label={t`Disconnect`}
               onClick={() => {
                 void handleDisconnect();
               }}

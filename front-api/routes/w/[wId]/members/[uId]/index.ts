@@ -10,19 +10,22 @@ import {
 import { getUserForWorkspace } from "@app/lib/api/user";
 import { getFeatureFlags } from "@app/lib/auth";
 import { showDebugTools } from "@app/lib/development";
+import { GroupResource } from "@app/lib/resources/group_resource";
 import { MembershipResource } from "@app/lib/resources/membership_resource";
 import logger from "@app/logger/logger";
 import type {
   GetMemberResponseBody,
   PostMemberResponseBody,
 } from "@app/types/api/user";
-import { isMembershipRoleType } from "@app/types/memberships";
+import { MANAGEABLE_GROUP_KINDS } from "@app/types/groups";
 import { assertNever } from "@app/types/shared/utils/assert_never";
+import { AssignableRoleSchema } from "@app/types/user";
 import { workspaceApp } from "@front-api/middlewares/ctx";
 import { apiError } from "@front-api/middlewares/utils";
 import { validate } from "@front-api/middlewares/validator";
 import { z } from "zod";
 
+import groups from "./groups";
 import seatType from "./seat-type";
 import spendLimit from "./spend_limit";
 
@@ -38,6 +41,7 @@ const ParamsSchema = z.object({
 // Mounted at /api/w/:wId/members/:uId.
 const app = workspaceApp();
 
+app.route("/groups", groups);
 app.route("/seat-type", seatType);
 app.route("/spend_limit", spendLimit);
 
@@ -74,6 +78,14 @@ app.get("/", validate("param", ParamsSchema), async (ctx) => {
     });
   }
 
+  const jobType = await user.getJobType();
+  const groupNamesByUserId =
+    await GroupResource.listGroupNamesByUserModelIdInWorkspace({
+      auth,
+      userModelIds: [user.id],
+      groupKinds: [...MANAGEABLE_GROUP_KINDS],
+    });
+
   const response: GetMemberResponseBody = {
     member: {
       id: user.sId,
@@ -83,6 +95,9 @@ app.get("/", validate("param", ParamsSchema), async (ctx) => {
       lastName: user.lastName,
       fullName: user.fullName(),
       image: user.imageUrl,
+      pronouns: user.pronouns,
+      jobType,
+      groups: groupNamesByUserId.get(user.id) ?? [],
       revoked: membership.isRevoked(),
       role: membership.isRevoked() ? "none" : membership.role,
       startAt: membership.startAt?.toISOString() ?? null,
@@ -185,7 +200,7 @@ app.post(
             return apiError(ctx, {
               status_code: 400,
               api_error: {
-                type: "invalid_request_error",
+                type: "last_admin_cannot_be_removed",
                 message: "Cannot revoke the last admin of a workspace.",
               },
             });
@@ -197,28 +212,18 @@ app.post(
         }
       }
     } else {
-      const role = body.role;
-      if (!isMembershipRoleType(role)) {
+      const roleParse = AssignableRoleSchema.safeParse(body.role);
+      if (!roleParse.success) {
         return apiError(ctx, {
           status_code: 400,
           api_error: {
             type: "invalid_request_error",
             message:
-              "The request body is invalid, expects { role: 'admin' | 'manager' | 'builder' | 'user' }.",
+              "The request body is invalid, expects { role: 'admin' | 'manager' | 'user' }.",
           },
         });
       }
-
-      if (role === "manager" && !featureFlags.includes("admin_governance")) {
-        return apiError(ctx, {
-          status_code: 403,
-          api_error: {
-            type: "workspace_auth_error",
-            message:
-              "You cannot assign the manager role as the feature is not enabled for your workspace.",
-          },
-        });
-      }
+      const role = roleParse.data;
 
       // Check if this is an admin trying to change their own role and they are the sole admin
       const currentUser = auth.user();
@@ -235,7 +240,7 @@ app.post(
           return apiError(ctx, {
             status_code: 400,
             api_error: {
-              type: "invalid_request_error",
+              type: "last_admin_cannot_be_removed",
               message:
                 "Cannot change your role as you are the sole admin of this workspace.",
             },
@@ -275,7 +280,7 @@ app.post(
             return apiError(ctx, {
               status_code: 400,
               api_error: {
-                type: "invalid_request_error",
+                type: "last_admin_cannot_be_removed",
                 message: "Cannot remove the last admin of a workspace.",
               },
             });
@@ -310,7 +315,6 @@ app.post(
     switch (body.role) {
       case "admin":
       case "manager":
-      case "builder":
       case "user":
         w.role = body.role;
         break;

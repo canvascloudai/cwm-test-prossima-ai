@@ -34,7 +34,8 @@
     "**/*.jsx",
     "**/*.js",
     "**/*.mjs",
-    "./.eslintrc.js"
+    "./.eslintrc.js",
+    "../scripts/i18n/**/*.ts",
   ],
   "exclude": [
     "node_modules",

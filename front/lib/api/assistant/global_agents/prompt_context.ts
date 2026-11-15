@@ -24,6 +24,11 @@ const GLOBAL_AGENT_PROMPT_CONTEXT: Record<
     injectsUserContext: false,
     injectsWorkspaceContext: false,
   },
+  [GLOBAL_AGENTS_SID.UDAY_LEAN]: {
+    injectsToolsets: false,
+    injectsUserContext: false,
+    injectsWorkspaceContext: false,
+  },
   [GLOBAL_AGENTS_SID.UDAY_HIGH]: {
     injectsToolsets: true,
     injectsUserContext: false,
@@ -229,6 +234,16 @@ const GLOBAL_AGENT_PROMPT_CONTEXT: Record<
     injectsUserContext: false,
     injectsWorkspaceContext: false,
   },
+  [GLOBAL_AGENTS_SID.UDAY_MISTRAL_LARGE_NONE]: {
+    injectsToolsets: true,
+    injectsUserContext: false,
+    injectsWorkspaceContext: false,
+  },
+  [GLOBAL_AGENTS_SID.UDAY_MISTRAL_LARGE_HIGH]: {
+    injectsToolsets: true,
+    injectsUserContext: false,
+    injectsWorkspaceContext: false,
+  },
   [GLOBAL_AGENTS_SID.UDAY_NEXT]: {
     injectsToolsets: true,
     injectsUserContext: false,
@@ -240,6 +255,21 @@ const GLOBAL_AGENT_PROMPT_CONTEXT: Record<
     injectsWorkspaceContext: false,
   },
   [GLOBAL_AGENTS_SID.UDAY_NEXT_HIGH]: {
+    injectsToolsets: true,
+    injectsUserContext: false,
+    injectsWorkspaceContext: false,
+  },
+  [GLOBAL_AGENTS_SID.UDAY_NEXT_NONE]: {
+    injectsToolsets: true,
+    injectsUserContext: false,
+    injectsWorkspaceContext: false,
+  },
+  [GLOBAL_AGENTS_SID.UDAY_NEXT_XHIGH]: {
+    injectsToolsets: true,
+    injectsUserContext: false,
+    injectsWorkspaceContext: false,
+  },
+  [GLOBAL_AGENTS_SID.UDAY_NEXT_MAX]: {
     injectsToolsets: true,
     injectsUserContext: false,
     injectsWorkspaceContext: false,

@@ -6,6 +6,7 @@ import { generateRandomModelSId } from "@app/lib/resources/string_ids_server";
 import { cleanTimestamp } from "@app/lib/utils/timestamps";
 import logger from "@app/logger/logger";
 import { CoreAPI } from "@app/types/core/core_api";
+import { parseSourceUrlParam } from "@front-api/lib/api/source_url";
 import { publicApiApp } from "@front-api/middlewares/ctx";
 import type { HandlerResult } from "@front-api/middlewares/utils";
 import { apiError } from "@front-api/middlewares/utils";
@@ -63,9 +64,12 @@ const ParamsSchema = z.object({
  *         content:
  *           application/json:
  *             schema:
- *               type: array
- *               items:
- *                 $ref: '#/components/schemas/Table'
+ *               type: object
+ *               properties:
+ *                 tables:
+ *                   type: array
+ *                   items:
+ *                     $ref: '#/components/schemas/Table'
  *       400:
  *         description: Invalid request
  *   post:
@@ -130,9 +134,19 @@ const ParamsSchema = z.object({
  *         content:
  *           application/json:
  *             schema:
- *               $ref: '#/components/schemas/Table'
+ *               type: object
+ *               properties:
+ *                 table:
+ *                   $ref: '#/components/schemas/Table'
  *       400:
  *         description: Invalid request
+ */
+/**
+ * @cc [owner:davidebbo,label:security;api] remote-database-fields-system-key-only
+ * The table upsert (POST) MUST reject with a 400, before calling core, any request from a
+ * non-system caller that sets `remote_database_table_id` or `remote_database_secret_id`. Core
+ * fetches the referenced credential without checking which workspace owns it, so only connectors
+ * (system key) may point a table at a remote warehouse.
  */
 const app = publicApiApp();
 
@@ -166,7 +180,7 @@ app.get(
     if (
       !dataSource ||
       dataSource.space.sId !== spaceId ||
-      !dataSource.canRead(auth)
+      !auth.can("read", dataSource)
     ) {
       return apiError(ctx, {
         status_code: 404,
@@ -260,7 +274,7 @@ app.post(
     if (
       !dataSource ||
       dataSource.space.sId !== spaceId ||
-      !dataSource.canRead(auth)
+      !auth.can("read", dataSource)
     ) {
       return apiError(ctx, {
         status_code: 404,
@@ -281,8 +295,8 @@ app.post(
       });
     }
 
-    // To write we must have canWrite or be a systemAPIKey
-    if (!(dataSource.canWrite(auth) || auth.isSystemKey())) {
+    // To write we must have the write verb or be a system API key
+    if (!(auth.can("write", dataSource) || auth.isSystemKey())) {
       return apiError(ctx, {
         status_code: 403,
         api_error: {
@@ -304,8 +318,14 @@ app.post(
       parent_id: parentId,
       remote_database_table_id: remoteDatabaseTableId,
       remote_database_secret_id: remoteDatabaseSecretId,
-      source_url: sourceUrl,
+      source_url,
     } = data;
+
+    const sourceUrlRes = parseSourceUrlParam(source_url);
+    if (sourceUrlRes.isErr()) {
+      return apiError(ctx, sourceUrlRes.error);
+    }
+    const sourceUrl = sourceUrlRes.value;
 
     let mimeType: string;
     if (auth.isSystemKey()) {
@@ -352,10 +372,8 @@ app.post(
       ?.substring(6)
       ?.trim();
     const title =
-      // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
       data.title?.trim() || titleInTags || name.trim() || UNTITLED_TITLE;
 
-    // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
     const tableId = maybeTableId || generateRandomModelSId();
 
     // Prohibit passing parents when not coming from connectors.
@@ -376,6 +394,19 @@ app.post(
           type: "invalid_request_error",
           message:
             "Setting a custom hierarchy is not supported yet. Please omit the parent_id field.",
+        },
+      });
+    }
+    if (
+      !auth.isSystemKey() &&
+      (remoteDatabaseTableId || remoteDatabaseSecretId)
+    ) {
+      return apiError(ctx, {
+        status_code: 400,
+        api_error: {
+          type: "invalid_request_error",
+          message:
+            "Invalid request body: remote_database_table_id and remote_database_secret_id must not be provided.",
         },
       });
     }
@@ -425,17 +456,15 @@ app.post(
       name,
       description,
       timestamp: cleanTimestamp(timestamp),
-      // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
       tags: tags || [],
       // Table is a parent of itself by default.
-      // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
       parents: parents || [tableId],
       parentId: parentId ?? null,
       remoteDatabaseTableId: remoteDatabaseTableId ?? null,
       remoteDatabaseSecretId: remoteDatabaseSecretId ?? null,
       title,
       mimeType,
-      sourceUrl: sourceUrl ?? null,
+      sourceUrl,
       checkNameUniqueness: true,
     });
 

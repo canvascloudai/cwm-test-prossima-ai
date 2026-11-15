@@ -1,5 +1,5 @@
 import { useAgentBuilderContext } from "@app/components/agent_builder/AgentBuilderContext";
-import type { AgentBuilderFormData } from "@app/components/agent_builder/AgentBuilderFormContext";
+import type { AgentBuilderFormData } from "@app/components/agent_builder/agentBuilderFormSchema";
 import { BLUR_EVENT_NAME } from "@app/components/agent_builder/instructions/constants";
 import { AvatarPicker } from "@app/components/agent_builder/settings/avatar_picker/AgentBuilderAvatarPicker";
 import {
@@ -15,6 +15,7 @@ import type { BuilderEmojiSuggestionsType } from "@app/types/api/assistant";
 import type { APIError } from "@app/types/error";
 import type { Result } from "@app/types/shared/result";
 import type { WorkspaceType } from "@app/types/user";
+import { useLingui } from "@lingui/react/macro";
 import { Avatar, Button, Edit04 } from "@uday-tt/sparkle";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useController, useWatch } from "react-hook-form";
@@ -47,6 +48,7 @@ interface AgentBuilderAvatarSectionProps {
 export function AgentBuilderAvatarSection({
   isCreatingNew,
 }: AgentBuilderAvatarSectionProps) {
+  const { t } = useLingui();
   const { owner } = useAgentBuilderContext();
   const [isAvatarModalOpen, setIsAvatarModalOpen] = useState(false);
   const blurListenerRef = useRef<() => void>();
@@ -129,6 +131,7 @@ export function AgentBuilderAvatarSection({
       <div className="group relative">
         <Avatar size="lg" visual={field.value ?? null} />
         <Button
+          tooltip={t`Change avatar`}
           variant="outline"
           size="sm"
           icon={Edit04}

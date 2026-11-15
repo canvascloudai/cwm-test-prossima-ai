@@ -20,6 +20,7 @@ import type {
   CacheOption,
   SystemTextMessage,
 } from "@app/lib/model_constructors/types/input/messages";
+import { isToolDeferred } from "@app/lib/model_constructors/types/tool_search";
 import { assertNever } from "@app/types/shared/utils/assert_never";
 import type {
   FunctionTool,
@@ -30,6 +31,8 @@ import type {
   ToolChoiceFunction,
 } from "openai/resources/responses/responses";
 import type { Reasoning as OpenAIReasoning } from "openai/resources/shared";
+
+export type OpenAIReasoningSummary = NonNullable<OpenAIReasoning["summary"]>;
 
 type PromptCacheBreakpoint =
   | {
@@ -289,6 +292,9 @@ export function conversationToInput(
         return userMessageToInputItems(message, converters);
       case "assistant":
         return assistantMessageToInputItems(message, converters);
+      case "system":
+        // Per-message reasoning effort is Anthropic-only.
+        return [];
       default:
         assertNever(message);
     }
@@ -317,10 +323,16 @@ export function toFunctionTool(
     // the core provider, which sends `strict: false` for function tools.
     strict: false,
     parameters: { type: "object", ...tool.inputSchema },
-    ...(toolSearchEnabled && !tool.eager ? { defer_loading: true } : {}),
+    ...(isToolDeferred(tool, toolSearchEnabled) ? { defer_loading: true } : {}),
   };
 }
 
+/**
+ * @cc [owner:pmilliotte,label:backend] deferred-tools-are-flat-functions
+ * Deferred tools MUST be emitted as top-level `type: "function"` tools, never nested in a
+ * `type: "namespace"` group: `namespaceDeferredFunctionCalls` assumes each deferred function's
+ * namespace is its own name. Emitting groups requires mapping member names to the group name there.
+ */
 export function toolSpecsToOpenAITools(
   tools: ToolSpecification[],
   {
@@ -337,6 +349,27 @@ export function toolSpecsToOpenAITools(
   return converted.some((tool) => tool.defer_loading)
     ? [OPENAI_TOOL_SEARCH_TOOL, ...converted]
     : converted;
+}
+
+// OpenAI namespaces a deferred flat function under its own name and rejects a
+// replayed call without it. Calls made by another provider carry no namespace.
+export function namespaceDeferredFunctionCalls(
+  input: ResponseInputItem[],
+  tools: Tool[]
+): ResponseInputItem[] {
+  const deferredNames = new Set(
+    tools.flatMap((tool) =>
+      tool.type === "function" && tool.defer_loading ? [tool.name] : []
+    )
+  );
+
+  return input.map((item) =>
+    item.type === "function_call" &&
+    !item.namespace &&
+    deferredNames.has(item.name)
+      ? { ...item, namespace: item.name }
+      : item
+  );
 }
 
 export function forceToolToToolChoice(
@@ -367,15 +400,16 @@ export function outputFormatToResponseFormat(
 }
 
 export function reasoningToOpenAIResponsesReasoning(
-  reasoning: Reasoning | undefined
+  reasoning: Reasoning | undefined,
+  summary: OpenAIReasoningSummary = "auto"
 ): OpenAIReasoning | undefined {
   if (!reasoning) {
     return undefined;
   }
 
   if (reasoning.effort === "maximal") {
-    return { effort: "max", summary: "auto" };
+    return { effort: "max", summary };
   }
 
-  return { effort: reasoning.effort, summary: "auto" };
+  return { effort: reasoning.effort, summary };
 }

@@ -1,4 +1,7 @@
-import type { PatchMCPServerViewResponseBody } from "@app/lib/api/mcp/views";
+import type {
+  GetMCPServerViewResponseBody,
+  PatchMCPServerViewResponseBody,
+} from "@app/lib/api/mcp/views";
 import {
   PatchMCPServerViewBodySchema,
   updateNameAndDescriptionForMCPServerViews,
@@ -20,6 +23,37 @@ const ParamsSchema = z.object({
 
 // Mounted at /api/w/:wId/mcp/views/:viewId.
 const app = workspaceApp();
+
+/** @ignoreswagger */
+app.get(
+  "/",
+  validate("param", ParamsSchema),
+  ensureIsUser(),
+  async (ctx): HandlerResult<GetMCPServerViewResponseBody> => {
+    const auth = ctx.get("auth");
+
+    const { viewId } = ctx.req.valid("param");
+
+    const serverView = await MCPServerViewResource.fetchById(auth, viewId, {
+      mode: "configuration",
+    });
+
+    if (!serverView) {
+      return apiError(ctx, {
+        status_code: 404,
+        api_error: {
+          type: "mcp_server_view_not_found",
+          message: "MCP Server View not found",
+        },
+      });
+    }
+
+    return ctx.json({
+      success: true as const,
+      serverView: serverView.toJSON(),
+    });
+  }
+);
 
 /** @ignoreswagger */
 app.patch(
@@ -50,7 +84,7 @@ app.patch(
       return apiError(ctx, {
         status_code: 400,
         api_error: {
-          type: "invalid_request_error",
+          type: "system_view_required",
           message: "Updates can only be performed on system views.",
         },
       });
@@ -62,8 +96,17 @@ app.patch(
       const updateResult = await updateOAuthUseCaseForMCPServerViews(auth, {
         mcpServerId,
         oAuthUseCase: body.oAuthUseCase,
+        oauthScope: body.oauthScope,
       });
 
+      if (updateResult.isErr()) {
+        return respondToUpdateError(ctx, updateResult.error.code);
+      }
+    } else if ("isRestrictedToSkills" in body) {
+      const updateResult = await systemView.updateIsRestrictedToSkills(
+        auth,
+        body.isRestrictedToSkills
+      );
       if (updateResult.isErr()) {
         return respondToUpdateError(ctx, updateResult.error.code);
       }
@@ -82,7 +125,7 @@ app.patch(
           return apiError(ctx, {
             status_code: 400,
             api_error: {
-              type: "invalid_request_error",
+              type: "mcp_server_view_already_exists",
               message: updateResult.error.message,
             },
           });
@@ -95,13 +138,7 @@ app.patch(
       auth,
       viewId,
       {
-        includeHeavyAttributes: [
-          "authorization",
-          "cachedTools",
-          "customHeaders",
-          "lastError",
-          "sharedSecret",
-        ],
+        mode: "configuration",
       }
     );
 

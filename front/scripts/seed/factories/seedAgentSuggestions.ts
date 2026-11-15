@@ -3,7 +3,7 @@ import {
   isAutoInternalMCPServerName,
   isInternalMCPServerName,
 } from "@app/lib/actions/mcp_internal_actions/constants";
-import { getAgentConfiguration } from "@app/lib/api/assistant/configuration/agent";
+import { AgentResource } from "@app/lib/resources/agent_resource";
 import { AgentSuggestionResource } from "@app/lib/resources/agent_suggestion_resource";
 import { MCPServerViewResource } from "@app/lib/resources/mcp_server_view_resource";
 import type {
@@ -13,7 +13,7 @@ import type {
 
 import type { CreatedAgent, SeedContext, SuggestionAsset } from "./types";
 
-export interface SeedAgentSuggestionsOptions {
+interface SeedAgentSuggestionsOptions {
   agents: Map<string, CreatedAgent>;
 }
 
@@ -49,10 +49,7 @@ async function resolveToolSuggestion(
   // Create a map from server name to MCPServerView sId
   const serverNameToViewId = new Map<string, string>();
   for (const view of mcpServerViews) {
-    const viewJson = view.toJSON();
-    if (viewJson) {
-      serverNameToViewId.set(viewJson.server.name, viewJson.sId);
-    }
+    serverNameToViewId.set(view.getServerDisplayMetadata().name, view.sId);
   }
 
   // Resolve the tool IDs
@@ -106,10 +103,7 @@ async function resolveSubAgentSuggestion(
 
     const serverNameToViewId = new Map<string, string>();
     for (const view of mcpServerViews) {
-      const viewJson = view.toJSON();
-      if (viewJson) {
-        serverNameToViewId.set(viewJson.server.name, viewJson.sId);
-      }
+      serverNameToViewId.set(view.getServerDisplayMetadata().name, view.sId);
     }
 
     const toolId = serverNameToViewId.get(suggestion.toolId);
@@ -163,12 +157,9 @@ export async function seedAgentSuggestions(
 
     if (execute) {
       // Get the agent configuration
-      const agentConfiguration = await getAgentConfiguration(auth, {
-        agentId: agent.sId,
-        variant: "light",
-      });
+      const agentResource = await AgentResource.fetchById(auth, agent.sId);
 
-      if (!agentConfiguration) {
+      if (!agentResource) {
         logger.warn(
           { agentId: agent.sId },
           "Agent configuration not found, skipping suggestion"
@@ -220,7 +211,7 @@ export async function seedAgentSuggestions(
       // Create the suggestion using the resource
       await AgentSuggestionResource.createSuggestionForAgent(
         auth,
-        agentConfiguration,
+        agentResource,
         {
           kind: suggestionAsset.kind,
           suggestion: resolvedSuggestion,

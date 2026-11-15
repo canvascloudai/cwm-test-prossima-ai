@@ -1,7 +1,6 @@
 // All styles for the dev console panel UI.
 
-export const FONT =
-  '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, monospace';
+const FONT = '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, monospace';
 
 export const S = {
   // Docked bottom bar
@@ -37,7 +36,7 @@ export const S = {
     padding: "2px 6px",
     fontSize: 12,
     border: "none",
-    borderRadius: 3,
+    borderRadius: 4,
     cursor: "pointer" as const,
     background: active ? "#ffffff22" : "transparent",
     color: "inherit",
@@ -55,6 +54,16 @@ export const S = {
     alignItems: "center" as const,
     gap: 4,
   }),
+  dockedSelect: (active: boolean) => ({
+    padding: "2px 4px",
+    fontSize: 11,
+    border: active ? "1px solid #00897B" : "1px solid transparent",
+    borderRadius: 4,
+    cursor: "pointer" as const,
+    background: active ? "#00897B22" : "transparent",
+    color: active ? "#00897B" : "inherit",
+    fontWeight: 500,
+  }),
   dockedIconBtn: {
     background: "none",
     border: "none",
@@ -62,13 +71,13 @@ export const S = {
     cursor: "pointer" as const,
     fontSize: 15,
     padding: "2px 4px",
-    borderRadius: 3,
+    borderRadius: 4,
     lineHeight: 1,
   },
   dockedBadge: {
     background: "#ff6b6b",
     color: "#fff",
-    borderRadius: 10,
+    borderRadius: 9999,
     padding: "0 5px",
     fontSize: 9,
     fontWeight: 700,
@@ -80,7 +89,7 @@ export const S = {
     maxHeight: "70vh",
     background: "#1a1a2e",
     border: "1px solid #333",
-    borderRadius: "10px 10px 0 0",
+    borderRadius: "12px 12px 0 0",
     boxShadow: "0 -8px 32px rgba(0,0,0,0.5)",
     display: "flex" as const,
     flexDirection: "column" as const,
@@ -112,7 +121,7 @@ export const S = {
     maxHeight: "80vh",
     background: "#1a1a2e",
     border: "1px solid #333",
-    borderRadius: 10,
+    borderRadius: 12,
     boxShadow: "0 8px 32px rgba(0,0,0,0.5)",
     fontFamily: FONT,
     fontSize: 12,

@@ -62,6 +62,12 @@ export interface RichAgentMentionInConversation extends RichAgentMention {
   lastActivityAt?: number;
 }
 
+export type RichAgentMentionCandidate = Pick<
+  LightAgentConfigurationType,
+  "sId" | "name" | "pictureUrl" | "description"
+> &
+  Partial<Pick<LightAgentConfigurationType, "userFavorite">>;
+
 /**
  * User-specific rich mention.
  */
@@ -136,7 +142,7 @@ export function toMentionType(rich: RichMention): MentionType {
 }
 
 export function toRichAgentMentionType(
-  agentConfiguration: LightAgentConfigurationType
+  agentConfiguration: RichAgentMentionCandidate
 ): RichAgentMention {
   return {
     id: agentConfiguration.sId,
@@ -153,44 +159,7 @@ export function toRichUserMentionType(user: UserType): RichUserMention {
     id: user.sId,
     type: "user",
     label: user.fullName,
-    pictureUrl: user.image ?? "/static/humanavatar/anonymous.png",
+    pictureUrl: user.image ?? "",
     description: user.email,
   };
-}
-
-/**
- * Converts an API MentionType to a rich mention with display metadata.
- * Requires additional metadata to be provided.
- */
-export function toRichMention(
-  mention: MentionType,
-  metadata: {
-    label: string;
-    pictureUrl: string;
-    description: string;
-    userFavorite?: boolean;
-  }
-): RichMention {
-  if (isAgentMention(mention)) {
-    return {
-      id: mention.configurationId,
-      type: "agent",
-      label: metadata.label,
-      pictureUrl: metadata.pictureUrl,
-      description: metadata.description,
-      userFavorite: metadata.userFavorite,
-    } satisfies RichAgentMention;
-  }
-
-  if (isUserMention(mention)) {
-    return {
-      id: mention.userId,
-      type: "user",
-      label: metadata.label,
-      pictureUrl: metadata.pictureUrl,
-      description: metadata.description,
-    } satisfies RichUserMention;
-  }
-
-  throw new Error("Unsupported mention type");
 }

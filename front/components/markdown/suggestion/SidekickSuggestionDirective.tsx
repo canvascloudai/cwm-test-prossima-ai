@@ -1,8 +1,6 @@
 /**
- * Markdown directive plugin for sidekick suggestions.
- *
- * This module provides remark-directive plugins for parsing and rendering
- * suggestion directives in markdown content, enabling the :agent_suggestion[]{sId=xxx kind=yyy} syntax.
+ * Markdown directive and component plugin rendering agent suggestions inside the agent builder's
+ * Sidekick.
  */
 
 import { useSidekickSuggestions } from "@app/components/agent_builder/sidekick/SidekickSuggestionsContext";
@@ -10,64 +8,21 @@ import {
   SidekickSuggestionCard,
   SuggestionCardSkeleton,
 } from "@app/components/markdown/suggestion/SidekickSuggestionCard";
+import { makeDirective } from "@app/components/markdown/suggestion/suggestionDirective";
 import type { AgentSuggestionKind } from "@app/types/suggestions/agent_suggestion";
 import { useEffect } from "react";
-import { SKIP, visit } from "unist-util-visit";
 
 /**
- * Remark directive plugin for parsing sidekick suggestion directives.
- *
- * Transforms `:agent_suggestion[]{sId=xxx kind=yyy}` into a custom HTML element
- * that can be rendered by the suggestion card component.
+ * Remark directive plugin parsing `:agent_suggestion[]{sId=xxx kind=yyy}` into the element the
+ * component plugin below renders.
  */
-export function sidekickSuggestionDirective() {
-  return (tree: any) => {
-    visit(tree, ["textDirective", "leafDirective"], (node) => {
-      if (node.name === "agent_suggestion") {
-        // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
-        const data = node.data || (node.data = {});
-        data.hName = "agent_suggestion";
-        data.hProperties = {
-          sId: node.attributes.sId,
-          kind: node.attributes.kind,
-        };
-      }
-    });
-
-    // Models may not output a newline before the directive
-    // (e.g. "issues::agent_suggestion[]{sId=xxx kind=yyy}" — the prefix
-    // prevents remarkDirective from parsing it). We drop the prefix and render the directive.
-    visit(tree, "text", (node, index, parent) => {
-      if (!parent || index === null) {
-        return;
-      }
-      const match = /::agent_suggestion\[\]\{([^}]*)\}/.exec(node.value);
-      if (!match) {
-        return;
-      }
-      const attrs = Object.fromEntries(
-        [...match[1].matchAll(/(\w+)=([^\s}]+)/g)].map((m) => [m[1], m[2]])
-      );
-      // Replace the entire text node (incl. leaked prefix) with a leafDirective node.
-      parent.children = [
-        ...parent.children.slice(0, index),
-        {
-          type: "leafDirective",
-          name: "agent_suggestion",
-          attributes: attrs,
-          children: [],
-          data: { hName: "agent_suggestion", hProperties: attrs },
-        },
-        ...parent.children.slice(index + 1),
-      ];
-
-      return [SKIP, index];
-    });
-  };
-}
+export const sidekickSuggestionDirective = makeDirective(
+  "agent_suggestion",
+  (attributes) => ({ suggestionId: attributes.sId, kind: attributes.kind })
+);
 
 interface SidekickSuggestionPluginProps {
-  sId?: string;
+  suggestionId?: string;
   kind?: AgentSuggestionKind;
 }
 
@@ -79,7 +34,7 @@ interface SidekickSuggestionPluginProps {
  */
 export function getSidekickSuggestionPlugin() {
   const SidekickSuggestionPlugin = ({
-    sId,
+    suggestionId,
     kind,
   }: SidekickSuggestionPluginProps) => {
     const {
@@ -89,34 +44,36 @@ export function getSidekickSuggestionPlugin() {
       hasAttemptedRefetch,
     } = useSidekickSuggestions();
 
-    const suggestion = sId ? getSuggestionWithRelations(sId) : null;
+    const suggestion = suggestionId
+      ? getSuggestionWithRelations(suggestionId)
+      : null;
 
     // Trigger refetch when suggestion not found and not currently fetching.
     // triggerRefetch queues the sId and marks it as attempted after fetch completes.
     useEffect(() => {
       if (
-        sId &&
+        suggestionId &&
         !suggestion &&
         !isSuggestionsValidating &&
-        !hasAttemptedRefetch(sId)
+        !hasAttemptedRefetch(suggestionId)
       ) {
-        triggerRefetch(sId);
+        triggerRefetch(suggestionId);
       }
     }, [
-      sId,
+      suggestionId,
       suggestion,
       isSuggestionsValidating,
       triggerRefetch,
       hasAttemptedRefetch,
     ]);
 
-    if (!sId || !kind) {
+    if (!suggestionId || !kind) {
       return <SuggestionCardSkeleton kind={kind} />;
     }
 
     if (!suggestion) {
       // Show skeleton while validating or haven't completed a refetch attempt
-      if (isSuggestionsValidating || !hasAttemptedRefetch(sId)) {
+      if (isSuggestionsValidating || !hasAttemptedRefetch(suggestionId)) {
         return <SuggestionCardSkeleton kind={kind} />;
       }
       // Don't show anything for suggestions that no longer exist (outdated/deleted)
@@ -124,7 +81,7 @@ export function getSidekickSuggestionPlugin() {
     }
 
     return (
-      <div data-suggestion-s-id={sId}>
+      <div data-suggestion-s-id={suggestionId}>
         <SidekickSuggestionCard agentSuggestion={suggestion} />
       </div>
     );

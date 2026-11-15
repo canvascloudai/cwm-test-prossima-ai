@@ -78,7 +78,7 @@ describe("POST /api/w/:wId/files/:fileId/edit-text", () => {
     expect(response.status).toBe(400);
     expect(await response.json()).toEqual({
       error: {
-        type: "invalid_request_error",
+        type: "file_not_frame",
         message: "Only Frame files support inline text editing.",
       },
     });
@@ -230,9 +230,7 @@ describe("POST /api/w/:wId/files/:fileId/edit-text", () => {
     });
 
     const space = await SpaceFactory.regular(workspace);
-    const [memberGroup] = await space.fetchGroupResources(auth, {
-      groupReferences: space.groups.filter((group) => group.isRegularAuto()),
-    });
+    const [memberGroup] = await space.fetchRegularAutoGroups(auth);
     await memberGroup?.dangerouslyAddMembers(auth, { users: [user.toJSON()] });
 
     const file = await FileFactory.create(auth, user, {
@@ -284,7 +282,7 @@ describe("POST /api/w/:wId/files/:fileId/edit-text", () => {
 
     expect(response.status).toBe(400);
     const body = await response.json();
-    expect(body.error.type).toBe("invalid_request_error");
+    expect(body.error.type).toBe("frame_text_edit_failed");
     expect(body.error.message).toContain("no published bundle");
   });
 
@@ -296,9 +294,7 @@ describe("POST /api/w/:wId/files/:fileId/edit-text", () => {
 
     const otherUser = await UserFactory.basic();
     const space = await SpaceFactory.regular(workspace);
-    const [memberGroup] = await space.fetchGroupResources(auth, {
-      groupReferences: space.groups.filter((group) => group.isRegularAuto()),
-    });
+    const [memberGroup] = await space.fetchRegularAutoGroups(auth);
     await memberGroup?.dangerouslyAddMembers(auth, {
       users: [otherUser.toJSON()],
     });
@@ -320,6 +316,42 @@ describe("POST /api/w/:wId/files/:fileId/edit-text", () => {
     expect(response.status).toBe(404);
     expect(await response.json()).toEqual({
       error: { type: "file_not_found", message: "File not found." },
+    });
+  });
+
+  it("rejects batch edits[] for legacy Frames", async () => {
+    const { auth, user, workspace } = await createPrivateApiMockRequest({
+      method: "POST",
+      role: "user",
+    });
+
+    const conversation = await ConversationFactory.create(auth, {
+      agentConfigurationId: "test-agent",
+      messagesCreatedAt: [new Date()],
+    });
+
+    const file = await FileFactory.create(auth, user, {
+      contentType: "application/vnd.uday.frame",
+      fileName: "frame.tsx",
+      fileSize: 1024,
+      status: "ready",
+      useCase: "conversation",
+      useCaseMetadata: { conversationId: conversation.sId },
+    });
+
+    const response = await postEdit(workspace, file.sId, {
+      edits: [
+        { oldText: "Hello", newText: "World", source: "frame.tsx:1:1" },
+        { oldText: "Foo", newText: "Bar", source: "frame.tsx:2:1" },
+      ],
+    });
+
+    expect(response.status).toBe(400);
+    expect(await response.json()).toEqual({
+      error: {
+        type: "invalid_request_error",
+        message: "Batch text edits are only supported for Frames v2.",
+      },
     });
   });
 });

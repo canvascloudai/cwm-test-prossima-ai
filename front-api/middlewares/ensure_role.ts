@@ -1,3 +1,8 @@
+import {
+  type GroupManagementVerb,
+  hasAnyGroupPermission,
+} from "@app/lib/resources/group_management_access";
+import { GroupResource } from "@app/lib/resources/group_resource";
 import type { APIErrorType } from "@app/types/error";
 import type {
   ConcreteResourceType,
@@ -21,9 +26,6 @@ export const ENSURE_IS_ADMIN_ERROR_MESSAGE =
 
 export const ENSURE_IS_MANAGER_ERROR_MESSAGE =
   "Only managers can perform this action.";
-
-export const ENSURE_IS_BUILDER_ERROR_MESSAGE =
-  "Only builder users can perform this action.";
 
 export const ensureIsAdmin = () =>
   createMiddleware<WorkspaceAwareCtx>(async (ctx, next) => {
@@ -59,27 +61,10 @@ export const ensureIsManager = () =>
     await next();
   });
 
-export const ensureIsBuilder = () =>
-  createMiddleware<WorkspaceAwareCtx>(async (ctx, next) => {
-    const auth = ctx.get("auth");
-
-    if (!auth.isBuilder()) {
-      return apiError(ctx, {
-        status_code: 403,
-        api_error: {
-          type: "workspace_auth_error",
-          message: ENSURE_IS_BUILDER_ERROR_MESSAGE,
-        },
-      });
-    }
-
-    await next();
-  });
-
 /**
  * Guards a route on a workspace-level governance capability (a type-wide grant),
  * e.g. `ensureHasWorkspacePermission("admin", "billing", "...")`. Prefer this over
- * the role middlewares (`ensureIsBuilder`, ...) for capability-based access.
+ * the role middlewares for capability-based access.
  *
  * `errorType` defaults to `workspace_auth_error`; pass `app_auth_error` for the
  * skills endpoints, which use that error type throughout.
@@ -93,12 +78,53 @@ export const ensureHasWorkspacePermission = (
   createMiddleware<WorkspaceAwareCtx>(async (ctx, next) => {
     const auth = ctx.get("auth");
 
-    if (!(await auth.hasWorkspacePermission(verb, resourceType))) {
+    if (!auth.hasWorkspacePermission(verb, resourceType)) {
       return apiError(ctx, {
         status_code: 403,
         api_error: {
           type: errorType,
           message,
+        },
+      });
+    }
+
+    await next();
+  });
+
+/**
+ * Checks whether the caller holds a verb on at least one manageable group.
+ * A route acting on a member or group must still check that specific target.
+ */
+export const ensureHasAnyGroupPermission = (
+  verb: GroupManagementVerb,
+  message: string
+) =>
+  createMiddleware<WorkspaceAwareCtx>(async (ctx, next) => {
+    const auth = ctx.get("auth");
+    if (!(await hasAnyGroupPermission(auth, verb))) {
+      return apiError(ctx, {
+        status_code: 403,
+        api_error: { type: "workspace_auth_error", message },
+      });
+    }
+
+    await next();
+  });
+
+/**
+ * Guards the workspace-wide analytics routes on `read_analytics` over every group.
+ */
+export const ensureCanReadAnalyticsOfAllGroups = () =>
+  createMiddleware<WorkspaceAwareCtx>(async (ctx, next) => {
+    const auth = ctx.get("auth");
+
+    if (!GroupResource.canReadAnalyticsOfAllGroups(auth)) {
+      return apiError(ctx, {
+        status_code: 403,
+        api_error: {
+          type: "workspace_auth_error",
+          message:
+            "Only workspace admins, managers, and users allowed to read the analytics of every group can perform this action.",
         },
       });
     }
@@ -116,23 +142,6 @@ export const ensureIsUser = () =>
         api_error: {
           type: "workspace_auth_error",
           message: "You must be authenticated to perform this action.",
-        },
-      });
-    }
-
-    await next();
-  });
-
-export const ensureIsUdaySuperUser = () =>
-  createMiddleware<WorkspaceAwareCtx>(async (ctx, next) => {
-    const auth = ctx.get("auth");
-
-    if (!auth.isUdaySuperUser()) {
-      return apiError(ctx, {
-        status_code: 403,
-        api_error: {
-          type: "workspace_auth_error",
-          message: "Only Uday super users can perform this action.",
         },
       });
     }

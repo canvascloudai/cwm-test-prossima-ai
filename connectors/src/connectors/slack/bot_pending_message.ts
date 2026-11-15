@@ -1,8 +1,10 @@
 import type { SlackStreamHandler } from "@connectors/connectors/slack/chat/slack_stream_handler";
+import { makeContinueOnUdaySuffix } from "@connectors/connectors/slack/lib/continue_on_uday";
 import { reportSlackUsage } from "@connectors/connectors/slack/lib/slack_client";
 import { makeConversationUrl } from "@connectors/lib/bot/conversation_utils";
 import logger from "@connectors/logger/logger";
 import type { ConnectorResource } from "@connectors/resources/connector_resource";
+import type { I18n } from "@lingui/core";
 import type { WebClient } from "@slack/web-api";
 import type {
   APIError,
@@ -128,6 +130,7 @@ async function stopSlackStreamBestEffort({
 export async function resolveSlackPendingUserMessage<
   TConversation extends SlackPendingConversation = ConversationPublicType,
 >({
+  i18n,
   connector,
   conversation,
   udayAPI,
@@ -136,6 +139,7 @@ export async function resolveSlackPendingUserMessage<
   timeoutMs,
   userMessage,
 }: {
+  i18n: I18n;
   connector: Pick<ConnectorResource, "id" | "workspaceId">;
   conversation: TConversation;
   udayAPI: SlackPendingUserMessageUdayAPI<TConversation>;
@@ -211,9 +215,9 @@ export async function resolveSlackPendingUserMessage<
     connector.workspaceId,
     conversation.sId
   );
-  const fallbackText = `:hourglass_flowing_sand: _Uday is still finishing the previous request.${
-    conversationUrl ? ` <${conversationUrl}|Continue on Uday>.` : ""
-  }_`;
+  const fallbackText = `:hourglass_flowing_sand: _${i18n._(
+    "Uday is still finishing the previous request."
+  )}${makeContinueOnUdaySuffix(i18n, conversationUrl)}_`;
 
   try {
     reportSlackUsage({

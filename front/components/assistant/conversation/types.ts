@@ -8,6 +8,7 @@ import type { UdayError } from "@app/lib/error";
 import type { AgentMCPActionType } from "@app/types/actions";
 import type { LightAgentConfigurationType } from "@app/types/assistant/agent";
 import type {
+  AgentMessageType,
   CompactionMessageType,
   ConversationWithoutContentType,
   InlineActivityStep,
@@ -22,6 +23,7 @@ import {
   isHiddenMessageOrigin,
   isLightAgentMessageType,
   isLightAgentMessageWithActionsType,
+  isMentionRequiringValidation,
   isTerminalAgentMessageStatus,
   isUserMessageTypeWithContentFragments,
 } from "@app/types/assistant/conversation";
@@ -32,7 +34,6 @@ import type { ModelId } from "@app/types/shared/model_id";
 import type { Result } from "@app/types/shared/result";
 import { assertNeverAndIgnore } from "@app/types/shared/utils/assert_never";
 import type { LightWorkspaceType, UserType } from "@app/types/user";
-import type { MutableRefObject } from "react";
 import type { Components } from "react-markdown";
 import type { PluggableList } from "react-markdown/lib/react-markdown";
 
@@ -88,7 +89,6 @@ export type ConversationForkNotice = {
   sId: string;
   created: number;
   rank: number;
-  branchId: null;
   visibility: "visible";
   sourceMessageId: string;
   childConversationId: string;
@@ -126,6 +126,10 @@ export type VirtuosoMessageListContext = {
     draftAgent?: LightAgentConfigurationType;
     isSubmitting: boolean;
     actionsToShow: InputBarContainerProps["actions"];
+    // Locks the conversation to its current agent: no `@` agent suggestions
+    // and no agent switch on paste (used by the sidekick).
+    disableAgentMentions?: boolean;
+    disableReactions?: boolean;
     resetConversation: () => void;
     clientSideMCPServerIds?: string[];
     skipToolsValidation?: boolean;
@@ -139,24 +143,22 @@ export type VirtuosoMessageListContext = {
   isProjectArchived?: boolean;
   projectId?: string;
   projectSpaceName?: string;
-  branchIdToApprove?: string;
-  setBranchIdToApprove?: (branchId: string | null) => void;
-  isAutoScrollEnabledRef: MutableRefObject<boolean>;
   isNoSeat?: boolean;
   setLimitReachedCode?: (code: WorkspaceLimit) => void;
+  onAgentMessageRetry: (message: AgentMessageType) => void;
 };
 
-export const areSameRankAndBranch = (
+export const areSameRank = (
   a: VirtuosoMessage,
   b: VirtuosoMessage
 ): boolean => {
-  return a.rank === b.rank && a.branchId === b.branchId;
+  return a.rank === b.rank;
 };
 
-export const getPredicateForRankAndBranch = (
+export const getPredicateForRank = (
   m: VirtuosoMessage
 ): ((m: VirtuosoMessage) => boolean) => {
-  return (m2: VirtuosoMessage) => areSameRankAndBranch(m, m2);
+  return (m2: VirtuosoMessage) => areSameRank(m, m2);
 };
 
 export const isTriggeredOrigin = (origin?: UserMessageOrigin | null) => {
@@ -171,8 +173,35 @@ export const isHiddenMessage = (message: VirtuosoMessage): boolean => {
   return (
     (isUserMessage(message) &&
       (isHiddenMessageOrigin(message.context.origin) ||
-        isSidekickBootstrapMessage(message))) ||
+        isBootstrapMessage(message))) ||
     isHandoverUserMessage(message)
+  );
+};
+
+export const hasMentionRequiringValidation = (
+  message: VirtuosoMessage
+): boolean =>
+  isUserMessage(message) &&
+  message.visibility !== "deleted" &&
+  message.richMentions.some(
+    (mention) => !mention.dismissed && isMentionRequiringValidation(mention)
+  );
+
+// Messages that MessageItem may render as `null`, i.e. zero-height rows in the
+// Virtuoso list. Wakeup messages are in HIDDEN_MESSAGE_ORIGINS but do render
+// (as WakeUpMessage), so they are excluded. Hidden messages with mentions
+// requiring validation are intentionally kept: their validation cards can
+// themselves render nothing (e.g. current user can't respond).
+//
+// Zero-height rows must never be used as the list's initial scroll target:
+// VirtuosoMessageList bootstraps its size measurement by rendering the target
+// item alone with a seeded size of 0, and only proceeds once the measured size
+// differs from the seed. A zero-height target therefore deadlocks the list in
+// its loading placeholder.
+export const isZeroHeightMessage = (message: VirtuosoMessage): boolean => {
+  return (
+    isHiddenMessage(message) &&
+    !(isUserMessage(message) && message.context.origin === "wakeup")
   );
 };
 
@@ -192,6 +221,15 @@ export const isUserMessage = (
 export const isHandoverUserMessage = (msg: VirtuosoMessage): boolean =>
   isUserMessage(msg) && msg.agenticMessageData?.type === "agent_handover";
 
+/**
+ * Optimistic rows created in ConversationViewer before the backend responds.
+ * Identified by the sId prefixes from createPlaceholderUserMessage /
+ * createPlaceholderAgentMessage.
+ */
+export const isPlaceholderMessage = (msg: VirtuosoMessage): boolean =>
+  msg.sId.startsWith("placeholder-user-message-") ||
+  msg.sId.startsWith("placeholder-agent-message-");
+
 export const isAgentMessageWithStreaming = (
   msg: VirtuosoMessage
 ): msg is AgentMessageWithStreaming =>
@@ -209,7 +247,6 @@ export const makeInitialMessageStreamState = (
     streaming: {
       actionProgress: new Map(),
       agentState: message.status === "created" ? "thinking" : "done",
-      // Live messages rebuild inline steps from the SSE replay on mount.
       inlineActivitySteps:
         message.status === "created" ? [] : (message.activitySteps ?? []),
       isRetrying: false,
@@ -252,10 +289,89 @@ export const isAtInitialStreamState = (
   );
 };
 
-export const isSidekickBootstrapMessage = (
+/**
+ * @cc [owner:id13,label:react;reliability] newest-agent-message-version-wins
+ * An incoming agent message MUST replace a message at the same rank when its version is newer.
+ * An older incoming version MUST NOT replace the current message.
+ */
+/**
+ * @cc [owner:id13,label:react;reliability] preserve-live-agent-message-progress
+ * A nonterminal snapshot of the same agent-message version MUST NOT erase accumulated inline steps.
+ * A terminal snapshot of that version MUST replace the live state.
+ */
+export function reconcileAgentMessage(
+  current: VirtuosoMessage,
+  incoming: AgentMessageWithStreaming
+): VirtuosoMessage {
+  if (
+    current.rank !== incoming.rank ||
+    isConversationForkNotice(current) ||
+    current.version > incoming.version
+  ) {
+    return current;
+  }
+
+  if (
+    isAgentMessageWithStreaming(current) &&
+    current.sId === incoming.sId &&
+    current.version === incoming.version &&
+    !isAtInitialStreamState(current) &&
+    !isTerminalAgentMessageStatus(incoming.status) &&
+    (isAtInitialStreamState(incoming) ||
+      current.streaming.inlineActivitySteps.length >
+        incoming.streaming.inlineActivitySteps.length)
+  ) {
+    return incoming.richMentions.length > 0
+      ? { ...current, richMentions: incoming.richMentions }
+      : current;
+  }
+
+  return incoming;
+}
+
+/**
+ * @cc [owner:id13,label:react;reliability] cache-keeps-newest-agent-message
+ * A retried agent message MUST replace an older cached message at the same rank so remounting the
+ * conversation cannot restore the previous answer.
+ */
+/**
+ * @cc [owner:id13,label:react;reliability] cache-terminal-state-monotonic
+ * An initial snapshot MUST NOT replace a terminal cached snapshot of the same agent-message
+ * version.
+ */
+export function reconcileCachedAgentMessage(
+  current: LightMessageType,
+  incoming: LightAgentMessageType
+): LightMessageType {
+  if (current.rank !== incoming.rank || current.version > incoming.version) {
+    return current;
+  }
+
+  if (
+    isLightAgentMessageType(current) &&
+    current.sId === incoming.sId &&
+    current.version === incoming.version &&
+    isTerminalAgentMessageStatus(current.status) &&
+    !isTerminalAgentMessageStatus(incoming.status)
+  ) {
+    return current;
+  }
+
+  return incoming;
+}
+
+const BOOTSTRAP_MESSAGE_ORIGINS: UserMessageOrigin[] = [
+  "agent_sidekick",
+  "analytics_panel",
+];
+
+const isBootstrapMessage = (
   message: UserMessageTypeWithContentFragments
 ): boolean => {
-  return message.context.origin === "agent_sidekick" && message.rank === 0;
+  return (
+    message.rank === 0 &&
+    BOOTSTRAP_MESSAGE_ORIGINS.includes(message.context.origin)
+  );
 };
 
 export const convertLightMessageTypeToVirtuosoMessages = (

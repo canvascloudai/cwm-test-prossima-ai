@@ -9,6 +9,7 @@ import { useAppRouter } from "@app/lib/platform";
 import { useUserMetadata } from "@app/lib/swr/user";
 import { getConversationRoute } from "@app/lib/utils/router";
 import { ONBOARDING_PROFILE_PENDING_METADATA_KEY } from "@app/types/onboarding";
+import { Trans } from "@lingui/react/macro";
 import { Dialog, DialogContent, DialogTitle, Spinner } from "@uday-tt/sparkle";
 
 /**
@@ -75,7 +76,9 @@ function ProfileOnboardingDialogContent({
         isAlertDialog
         onEscapeKeyDown={(e) => e.preventDefault()}
       >
-        <DialogTitle className="sr-only">Welcome to Uday</DialogTitle>
+        <DialogTitle className="sr-only">
+          <Trans>Welcome to Uday</Trans>
+        </DialogTitle>
         <div className="flex-1 overflow-y-auto px-12 py-8">
           {form.isWelcomeDataLoading ? (
             <div className="flex h-full items-center justify-center">
@@ -87,6 +90,8 @@ function ProfileOnboardingDialogContent({
               isAdmin={isAdmin}
               formData={form.formData}
               setFormData={form.setFormData}
+              locale={form.locale}
+              onLocaleChange={form.setLocale}
               formErrors={form.formErrors}
               showErrors={form.showErrors}
               onNext={form.handleProfileNext}

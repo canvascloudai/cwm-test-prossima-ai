@@ -1,5 +1,7 @@
 import assert from "@app/lib/utils/assert";
 import type { GroupType } from "@app/types/groups";
+import { msg } from "@lingui/core/macro";
+import { useLingui } from "@lingui/react/macro";
 import type { CellContext, PaginationState } from "@tanstack/react-table";
 import { Button, DataTable, Spinner, Users01, XClose } from "@uday-tt/sparkle";
 import { useMemo } from "react";
@@ -14,11 +16,24 @@ type GroupRowData = {
 
 type GroupInfo = CellContext<GroupRowData, unknown>;
 
+function RemoveGroupButton({ onClick }: { onClick?: () => void }) {
+  const { t } = useLingui();
+  return (
+    <Button
+      tooltip={t`Remove group`}
+      icon={XClose}
+      size="xs"
+      variant="ghost-secondary"
+      onClick={onClick}
+    />
+  );
+}
+
 const groupColumns = [
   {
     id: "name" as const,
     accessorKey: "name",
-    header: "Group name",
+    header: msg`Group name`,
     cell: (info: GroupInfo) => (
       <DataTable.CellContent icon={Users01} className="capitalize">
         {info.row.original.name}
@@ -29,7 +44,7 @@ const groupColumns = [
   {
     id: "memberCount" as const,
     accessorKey: "memberCount",
-    header: "Members",
+    header: msg`Members`,
     meta: {
       className: "w-[120px]",
     },
@@ -46,12 +61,7 @@ const groupColumns = [
     cell: (info: GroupInfo) => {
       return (
         <DataTable.CellContent>
-          <Button
-            icon={XClose}
-            size="xs"
-            variant="ghost-secondary"
-            onClick={info.row.original.onRemoveGroupClick}
-          />
+          <RemoveGroupButton onClick={info.row.original.onRemoveGroupClick} />
         </DataTable.CellContent>
       );
     },
@@ -66,7 +76,7 @@ const filterColumn = (shownColumns: GroupColumnIDs) => {
   };
 };
 
-export type GroupsListProps = {
+type GroupsListProps = {
   searchTerm?: string;
   isLoading?: boolean;
   groups: GroupType[];
@@ -83,6 +93,7 @@ export function GroupsList({
   onRemoveGroupClick,
   ...tableProps
 }: GroupsListProps) {
+  const { t } = useLingui();
   assert(
     !showColumns.includes("action") || onRemoveGroupClick,
     "onRemoveGroupClick is required if action is shown"
@@ -109,7 +120,10 @@ export function GroupsList({
     <DataTable
       filterColumn="name"
       data={rows}
-      columns={groupColumns.filter(filterColumn(showColumns))}
+      columns={groupColumns.filter(filterColumn(showColumns)).map((column) => ({
+        ...column,
+        header: column.header ? t(column.header) : undefined,
+      }))}
       columnsBreakpoints={{
         name: "md",
       }}

@@ -1,5 +1,7 @@
+import { updateSkillSuggestionsState } from "@app/lib/api/skills/update_skill_suggestions_state";
 import { postSkillSuggestionStatusUpdate } from "@app/lib/reinforcement/aggregate_suggestions";
 import { hasReinforcementEnabled } from "@app/lib/reinforcement/workspace_check";
+import { SkillResource } from "@app/lib/resources/skill/skill_resource";
 import { SkillSuggestionResource } from "@app/lib/resources/skill_suggestion_resource";
 import type {
   GetSkillSuggestionsResponseBody,
@@ -14,20 +16,17 @@ import { skillApp } from "@front-api/middlewares/ctx";
 import type { HandlerResult } from "@front-api/middlewares/utils";
 import { apiError } from "@front-api/middlewares/utils";
 import { validate } from "@front-api/middlewares/validator";
+import uniq from "lodash/uniq";
 
 // Mounted at /api/w/:wId/assistant/skills/:sId/suggestions.
 // The `skill` context variable is set by the parent skills/[sId]/index.ts
-// middleware, which also enforces canAdministrate.
+// middleware, which also enforces `auth.can("admin", skill)`.
 const app = skillApp();
 
 /** @ignoreswagger */
 app.get("/", async (ctx): HandlerResult<GetSkillSuggestionsResponseBody> => {
   const auth = ctx.get("auth");
   const skill = ctx.get("skill");
-
-  if (!(await hasReinforcementEnabled(auth))) {
-    return ctx.json({ suggestions: [] });
-  }
 
   // Hono path-param fetch returns single-value query; for `states` we want all
   // repeats too. Build the input object explicitly.
@@ -60,18 +59,44 @@ app.get("/", async (ctx): HandlerResult<GetSkillSuggestionsResponseBody> => {
     });
   }
 
+  if (!(await hasReinforcementEnabled(auth))) {
+    return ctx.json({ suggestions: [], referencedSkills: [] });
+  }
+
   const suggestions = await SkillSuggestionResource.listBySkillConfigurationId(
     auth,
     skill.sId,
     {
       states,
       sources: ["reinforcement"],
-      kind,
+      kinds: kind ? [kind] : undefined,
       limit: parsedLimit,
     }
   );
 
-  return ctx.json({ suggestions: suggestions.map((s) => s.toJSON()) });
+  const referencedSkills = await SkillResource.fetchByIds(
+    auth,
+    uniq(suggestions.flatMap((s) => s.getReferencedSkillIds())),
+    {
+      onlyActive: true,
+      withInstructions: false,
+      withTools: false,
+      withFileAttachments: false,
+    }
+  );
+
+  return ctx.json({
+    suggestions: suggestions.map((s) => s.toJSON()),
+    referencedSkills: referencedSkills.map((referencedSkill) => {
+      const {
+        instructions,
+        instructionsHtml,
+        tools,
+        ...referencedSkillWithoutInstructionsAndTools
+      } = referencedSkill.toJSON(auth);
+      return referencedSkillWithoutInstructionsAndTools;
+    }),
+  });
 });
 
 app.patch(
@@ -81,17 +106,17 @@ app.patch(
     const auth = ctx.get("auth");
     const skill = ctx.get("skill");
 
+    const { suggestionIds, state } = ctx.req.valid("json");
+
     if (!(await hasReinforcementEnabled(auth))) {
       return apiError(ctx, {
         status_code: 400,
         api_error: {
-          type: "invalid_request_error",
-          message: "Self-improving skills are not enabled for this workspace.",
+          type: "feature_not_enabled",
+          message: "Skill suggestions are not available in this workspace.",
         },
       });
     }
-
-    const { suggestionIds, state } = ctx.req.valid("json");
 
     const suggestions = await SkillSuggestionResource.fetchByIds(
       auth,
@@ -113,7 +138,7 @@ app.patch(
         return apiError(ctx, {
           status_code: 400,
           api_error: {
-            type: "invalid_request_error",
+            type: "agent_suggestion_not_found",
             message:
               "One or more skill suggestions do not belong to the specified skill configuration.",
           },
@@ -121,7 +146,33 @@ app.patch(
       }
     }
 
-    await SkillSuggestionResource.bulkUpdateState(auth, suggestions, state);
+    const unavailableSuggestionIds = suggestions
+      .filter((suggestion) => suggestion.source !== "reinforcement")
+      .map((suggestion) => suggestion.sId);
+    if (unavailableSuggestionIds.length > 0) {
+      return apiError(ctx, {
+        status_code: 400,
+        api_error: {
+          type: "skill_suggestion_not_reviewable",
+          message: `The following skill suggestions are not available: ${unavailableSuggestionIds.join(", ")}.`,
+        },
+      });
+    }
+
+    const updateRes = await updateSkillSuggestionsState(
+      auth,
+      suggestions,
+      state
+    );
+    if (updateRes.isErr()) {
+      return apiError(ctx, {
+        status_code: 400,
+        api_error: {
+          type: "skill_suggestion_batch_incomplete",
+          message: updateRes.error.message,
+        },
+      });
+    }
 
     if (state === "approved" || state === "rejected") {
       await postSkillSuggestionStatusUpdate(auth, suggestions, state);

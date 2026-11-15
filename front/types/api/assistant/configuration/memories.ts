@@ -16,21 +16,3 @@ export const GetAgentMemoriesResponseBodySchema = z.object({
 export type GetAgentMemoriesResponseBody = z.infer<
   typeof GetAgentMemoriesResponseBodySchema
 >;
-
-export const PatchAgentMemoryRequestBodySchema = z.object({
-  content: z.string(),
-});
-export type PatchAgentMemoryRequestBody = z.infer<
-  typeof PatchAgentMemoryRequestBodySchema
->;
-
-export const PatchAgentMemoryResponseBodySchema = z.object({
-  memory: z.object({
-    sId: z.string(),
-    lastUpdated: z.date(),
-    content: z.string(),
-  }),
-});
-export type PatchAgentMemoryResponseBody = z.infer<
-  typeof PatchAgentMemoryResponseBodySchema
->;

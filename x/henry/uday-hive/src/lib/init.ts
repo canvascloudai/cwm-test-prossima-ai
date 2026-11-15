@@ -206,7 +206,11 @@ async function initElasticsearchTS(
   envVars: Record<string, string>
 ): Promise<boolean> {
   const indices = [
+    { name: "agent_document_outputs", version: "1" },
     { name: "agent_message_analytics", version: "2" },
+    { name: "agent_message_consumption_analytics", version: "1" },
+    { name: "agents", version: "1" },
+    { name: "skills", version: "1" },
     { name: "user_search", version: "1" },
   ];
 
@@ -217,7 +221,7 @@ async function initElasticsearchTS(
     const command = buildShell({
       sourceEnv: envShPath,
       sourceNvm: true,
-      run: `npx tsx ./scripts/create_elasticsearch_index.ts --index-name ${name} --index-version ${version} --skip-confirmation`,
+      run: `npx tsx ./scripts/create_elasticsearch_index.ts --index-name ${name} --index-version ${version} --skip-confirmation --execute`,
     });
 
     const proc = Bun.spawn(["bash", "-c", command], {
@@ -237,6 +241,39 @@ async function initElasticsearchTS(
     if (proc.exitCode !== 0 && !alreadyExists) {
       console.log(stdout);
       console.error(stderr);
+      return false;
+    }
+  }
+
+  const reindexScripts = [
+    { path: "./scripts/reindex_code_defined_skills.ts", description: "code-defined skills" },
+    { path: "./scripts/reindex_global_agents.ts", description: "global agents" },
+  ];
+  for (const { path, description } of reindexScripts) {
+    const scriptExists = await Bun.file(`${frontDir}/${path}`).exists();
+    if (!scriptExists) {
+      continue;
+    }
+
+    logger.step(`Indexing ${description}...`);
+    const command = buildShell({
+      sourceEnv: envShPath,
+      sourceNvm: true,
+      run: `npx tsx ${path} --execute`,
+    });
+    const proc = Bun.spawn(["bash", "-c", command], {
+      cwd: frontDir,
+      env: { ...process.env, ...envVars },
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+
+    const stdout = await new Response(proc.stdout).text();
+    const stderr = await new Response(proc.stderr).text();
+    await proc.exited;
+
+    if (proc.exitCode !== 0) {
+      logger.error(`Failed to index ${description}:\n${stdout}\n${stderr}`);
       return false;
     }
   }

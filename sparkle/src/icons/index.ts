@@ -1,3 +1,3 @@
 export * from "./ActionIcons";
-export * from "./actions";
+export * from "./flags";
 export * from "./v2-stroke";

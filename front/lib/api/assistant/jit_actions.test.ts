@@ -1,8 +1,6 @@
 import { DEFAULT_CONVERSATION_QUERY_TABLES_ACTION_NAME } from "@app/lib/actions/constants";
-import {
-  CONVERSATION_FILES_SERVER_NAME,
-  CONVERSATION_LIST_FILES_ACTION_NAME,
-} from "@app/lib/api/actions/servers/conversation_files/metadata";
+import { CONVERSATION_FILES_SERVER_NAME } from "@app/lib/api/actions/servers/conversation_files/metadata";
+import { makeFileAttachment } from "@app/lib/api/assistant/conversation/attachments";
 import { getJITServers } from "@app/lib/api/assistant/jit_actions";
 import type { Authenticator } from "@app/lib/auth";
 import { MCPServerViewResource } from "@app/lib/resources/mcp_server_view_resource";
@@ -12,7 +10,6 @@ import type { SpaceResource } from "@app/lib/resources/space_resource";
 import { AgentConfigurationFactory } from "@app/tests/utils/AgentConfigurationFactory";
 import { ConversationFactory } from "@app/tests/utils/ConversationFactory";
 import { DataSourceViewFactory } from "@app/tests/utils/DataSourceViewFactory";
-import { FeatureFlagFactory } from "@app/tests/utils/FeatureFlagFactory";
 import { FileFactory } from "@app/tests/utils/FileFactory";
 import { createResourceTest } from "@app/tests/utils/generic_resource_tests";
 import { getTestStreamEndpoint } from "@app/tests/utils/models";
@@ -20,6 +17,7 @@ import { SkillFactory } from "@app/tests/utils/SkillFactory";
 import { SpaceFactory } from "@app/tests/utils/SpaceFactory";
 import type { ConversationAttachmentType } from "@app/types/api/assistant/conversation/attachments";
 import type { AgentConfigurationType } from "@app/types/assistant/agent";
+import { GLOBAL_AGENTS_SID } from "@app/types/assistant/assistant";
 import type { ConversationType } from "@app/types/assistant/conversation";
 import type { WorkspaceType } from "@app/types/user";
 import { beforeEach, describe, expect, it } from "vitest";
@@ -186,11 +184,7 @@ describe("getJITServers", () => {
     });
 
     describe("when no auto-equipped skills", () => {
-      beforeEach(async () => {
-        await FeatureFlagFactory.basic(auth, "disable_computer_feature");
-      });
-
-      it("should not include skill_management server when agent has no skills", async () => {
+      it("should include skill_management server when agent has no skills", async () => {
         await MCPServerViewResource.ensureAllAutoToolsAreCreated(auth);
 
         const jitServers = await getJITServers(auth, {
@@ -203,26 +197,110 @@ describe("getJITServers", () => {
           (server) => server.name === "skill_management"
         );
 
-        expect(skillManagementServer).toBeUndefined();
+        expect(skillManagementServer).toBeDefined();
       });
 
-      it("should not include skill_management server when agent only has system skills", async () => {
+      it("does not equip favorite skills without discover_skills", async () => {
+        const skill = await SkillFactory.create(auth, {
+          name: "Favorite Skill Without Discovery",
+        });
+        const favoriteResult = await skill.setFavorite(auth, true);
+        expect(favoriteResult.isOk()).toBe(true);
+
+        const { equippedSkills, favoriteSkills } =
+          await SkillResource.listForAgentLoop(auth, {
+            agentConfiguration: agentConfig,
+            conversation: {
+              ...conversation,
+              spaceId: conversationsSpace.sId,
+            },
+          });
+        expect(equippedSkills.map((s) => s.sId)).not.toContain(skill.sId);
+        expect(favoriteSkills.map((s) => s.sId)).not.toContain(skill.sId);
+      });
+
+      it("equips favorite skills when discovery is enabled", async () => {
         await MCPServerViewResource.ensureAllAutoToolsAreCreated(auth);
         await SkillFactory.linkGlobalSkillToAgent(auth, {
-          globalSkillId: "discover_tools",
+          globalSkillId: "discover_skills",
           agentConfigurationId: agentConfig.id,
         });
+
+        const skill = await SkillFactory.create(auth, {
+          name: "Favorite Skill",
+        });
+        const favoriteResult = await skill.setFavorite(auth, true);
+        expect(favoriteResult.isOk()).toBe(true);
+
+        const { equippedSkills, favoriteSkills } =
+          await SkillResource.listForAgentLoop(auth, {
+            agentConfiguration: agentConfig,
+            conversation: {
+              ...conversation,
+              spaceId: conversationsSpace.sId,
+            },
+          });
+        expect(equippedSkills.map((s) => s.sId)).not.toContain(skill.sId);
+        expect(favoriteSkills.map((s) => s.sId)).toContain(skill.sId);
+
         const jitServers = await getJITServers(auth, {
           agentConfiguration: agentConfig,
           conversation: { ...conversation, spaceId: conversationsSpace.sId },
           attachments: [],
         });
 
-        const skillManagementServer = jitServers.find(
-          (server) => server.name === "skill_management"
-        );
+        expect(
+          jitServers.some((server) => server.name === "skill_management")
+        ).toBe(true);
+      });
 
-        expect(skillManagementServer).toBeUndefined();
+      it("keeps discoverable favorites in the shared equipped skills", async () => {
+        await SkillFactory.linkGlobalSkillToAgent(auth, {
+          globalSkillId: "discover_skills",
+          agentConfigurationId: agentConfig.id,
+        });
+
+        const [skill] = await SkillResource.fetchByIds(auth, ["mention_users"]);
+        if (!skill) {
+          throw new Error("Expected Mention Users skill to be available");
+        }
+        const favoriteResult = await skill.setFavorite(auth, true);
+        expect(favoriteResult.isOk()).toBe(true);
+
+        const { userMessage } = await ConversationFactory.createUserMessage({
+          auth,
+          workspace,
+          conversation,
+          content: "Mention someone.",
+          rank: -1,
+        });
+        const { agentMessage } = await ConversationFactory.createAgentMessage(
+          auth,
+          {
+            workspace,
+            conversation,
+            agentConfig,
+          }
+        );
+        const { model: agentModel, ...agentConfiguration } = agentConfig;
+
+        const { equippedSkills, favoriteSkills } =
+          await SkillResource.listForAgentLoop(auth, {
+            agentConfiguration,
+            modelInfo: {
+              endpoint: getTestStreamEndpoint(agentModel.modelId),
+              ...agentModel,
+            },
+            agentMessage,
+            conversation: {
+              ...conversation,
+              spaceId: conversationsSpace.sId,
+            },
+            userMessage,
+          });
+
+        expect(equippedSkills.map((s) => s.sId)).toContain(skill.sId);
+        expect(favoriteSkills.map((s) => s.sId)).not.toContain(skill.sId);
       });
     });
 
@@ -320,7 +398,10 @@ describe("getJITServers", () => {
       const skill = await SkillFactory.create(auth, {
         name: "Conversation Enabled Agent Skill",
       });
-      await skill.addToAgent(auth, agentConfig);
+      await SkillFactory.linkToAgent(auth, {
+        skillId: skill.id,
+        agentConfigurationId: agentConfig.id,
+      });
       const res = await skill.upsertToConversation(auth, {
         conversationId: conversation.id,
         enabled: true,
@@ -468,6 +549,45 @@ describe("getJITServers", () => {
       expect(viewNames).toContain("pod_manager");
     });
 
+    it("auto-enables schedules for the uday default agent", async () => {
+      await MCPServerViewResource.ensureAllAutoToolsAreCreated(auth);
+
+      const buckets = await SkillResource.listForAgentLoop(auth, {
+        agentConfiguration: {
+          ...agentConfig,
+          sId: GLOBAL_AGENTS_SID.UDAY,
+        },
+        conversation,
+      });
+
+      expectSkillBuckets(buckets, "schedules", {
+        enabled: false,
+        system: true,
+        equipped: false,
+      });
+
+      const schedules = buckets.systemSkills.find((s) => s.sId === "schedules");
+      expect(schedules).toBeDefined();
+      const viewNames = schedules?.mcpServerConfigurations.map((c) => {
+        const json = c.view.toJSON();
+        return json.name ?? json.server.name;
+      });
+      expect(viewNames).toContain("triggers_management");
+    });
+
+    it("does not auto-enable schedules for other agents", async () => {
+      const buckets = await SkillResource.listForAgentLoop(auth, {
+        agentConfiguration: agentConfig,
+        conversation,
+      });
+
+      expectSkillBuckets(buckets, "schedules", {
+        enabled: false,
+        system: false,
+        equipped: false,
+      });
+    });
+
     it("auto-equips but does not auto-enable projects outside a project", async () => {
       const buckets = await SkillResource.listForAgentLoop(auth, {
         agentConfiguration: agentConfig,
@@ -608,7 +728,7 @@ describe("getJITServers", () => {
         projectSpace,
         { description: "d" }
       );
-      await metadata.setDefaultSkills(auth, [
+      await metadata.setDefaultSkills([
         podDefaultSkill,
         enabledPodDefaultSkill,
       ]);
@@ -616,7 +736,10 @@ describe("getJITServers", () => {
         globalSkillId: "discover_tools",
         agentConfigurationId: agentConfig.id,
       });
-      await agentSkill.addToAgent(auth, agentConfig);
+      await SkillFactory.linkToAgent(auth, {
+        skillId: agentSkill.id,
+        agentConfigurationId: agentConfig.id,
+      });
       await enabledOnlySkill.enableForAgent(auth, {
         agentConfiguration: agentConfig,
         conversation: projectConversation,
@@ -726,20 +849,6 @@ describe("getJITServers", () => {
       expect(computerSkill?.instructions).toBe("");
     });
 
-    it("does not equip or enable the sandbox skill when Computer is disabled", async () => {
-      await FeatureFlagFactory.basic(auth, "disable_computer_feature");
-
-      const { enabledSkills, systemSkills, equippedSkills } =
-        await SkillResource.listForAgentLoop(auth, {
-          agentConfiguration: agentConfig,
-          conversation,
-        });
-
-      expect(systemSkills.some((s) => s.sId === "sandbox")).toBe(false);
-      expect(enabledSkills.some((s) => s.sId === "sandbox")).toBe(false);
-      expect(equippedSkills.some((s) => s.sId === "sandbox")).toBe(false);
-    });
-
     it("keeps the sandbox skill available for nested sub-agent conversations", async () => {
       await MCPServerViewResource.ensureAllAutoToolsAreCreated(auth);
 
@@ -770,8 +879,8 @@ describe("getJITServers", () => {
     });
   });
 
-  describe("schedules_management feature", () => {
-    it("should include schedules_management server for onboarding conversations", async () => {
+  describe("triggers_management feature", () => {
+    it("should include triggers_management server for onboarding conversations", async () => {
       const user = auth.getNonNullableUser();
 
       // Mark this conversation as the onboarding conversation.
@@ -787,34 +896,32 @@ describe("getJITServers", () => {
         attachments: [],
       });
 
-      const schedulesManagementServer = jitServers.find(
-        (server) => server.name === "schedules_management"
+      const triggersManagementServer = jitServers.find(
+        (server) => server.name === "triggers_management"
       );
 
-      expect(schedulesManagementServer).toBeDefined();
-      expect(schedulesManagementServer?.name).toContain("schedules_management");
-      expect(schedulesManagementServer?.description).toContain(
-        "recurring tasks"
-      );
+      expect(triggersManagementServer).toBeDefined();
+      expect(triggersManagementServer?.name).toContain("triggers_management");
+      expect(triggersManagementServer?.description).toContain("recurring");
     });
 
-    it("should not include schedules_management server for non-onboarding conversations", async () => {
+    it("should not include triggers_management server for non-onboarding conversations", async () => {
       const jitServers = await getJITServers(auth, {
         agentConfiguration: agentConfig,
         conversation,
         attachments: [],
       });
 
-      const schedulesManagementServer = jitServers.find(
-        (server) => server.name === "schedules_management"
+      const triggersManagementServer = jitServers.find(
+        (server) => server.name === "triggers_management"
       );
 
-      expect(schedulesManagementServer).toBeUndefined();
+      expect(triggersManagementServer).toBeUndefined();
     });
   });
 
   describe("attachment-based servers", () => {
-    it("should include query_tables server when queryable attachments exist", async () => {
+    it("should not include query_tables server for tabular file attachments when Computer is available", async () => {
       const user = auth.getNonNullableUser();
       const file = await FileFactory.csv(auth, user, {
         useCase: "conversation",
@@ -824,18 +931,56 @@ describe("getJITServers", () => {
         status: "ready",
       });
 
+      // With Computer available the sandbox analyzes tabular files, so the attachment comes out
+      // non-queryable and query_tables has nothing to register for.
       const attachments: ConversationAttachmentType[] = [
-        {
+        makeFileAttachment({
           fileId: file.sId,
-          path: null,
           source: "user",
           title: "test.csv",
           contentType: "text/csv",
-          contentFragmentVersion: "latest",
           snippet: "test snippet",
-          generatedTables: [file.sId],
+          isInProjectContext: false,
+          hideFromUser: false,
+          capabilities: { isNewFileExplorer: false, hasSandboxTools: true },
+        }),
+      ];
+      expect(attachments[0].isQueryable).toBe(false);
+
+      const jitServers = await getJITServers(auth, {
+        agentConfiguration: agentConfig,
+        conversation,
+        attachments,
+      });
+
+      const queryTablesServer = jitServers.find(
+        (server) =>
+          server.name === DEFAULT_CONVERSATION_QUERY_TABLES_ACTION_NAME
+      );
+
+      expect(queryTablesServer).toBeUndefined();
+      expect(
+        jitServers.some(
+          (server) => server.name === CONVERSATION_FILES_SERVER_NAME
+        )
+      ).toBe(true);
+    });
+
+    it("should include query_tables server for queryable content nodes even when Computer is available", async () => {
+      const attachments: ConversationAttachmentType[] = [
+        {
+          contentFragmentId: "cf_queryable_node",
+          nodeId: "table_node_1",
+          nodeDataSourceViewId: "dsv_test",
+          nodeType: "table",
+          sourceUrl: null,
+          title: "Sales sheet",
+          contentType: "text/csv",
+          contentFragmentVersion: "latest",
+          snippet: null,
+          generatedTables: ["table_node_1"],
           isIncludable: true,
-          isSearchable: true,
+          isSearchable: false,
           isQueryable: true,
           isInProjectContext: false,
           hidden: false,
@@ -855,15 +1000,13 @@ describe("getJITServers", () => {
       );
 
       expect(queryTablesServer).toBeDefined();
-      expect(queryTablesServer?.description).toContain(
-        `'queryable' conversation files`
-      );
-      expect(queryTablesServer?.description).toContain(
-        CONVERSATION_LIST_FILES_ACTION_NAME
-      );
-      expect(queryTablesServer?.tables).toBeDefined();
-      // Note: tables array may be empty if conversation datasource view is not set up,
-      // but the server should still be created with the correct structure.
+      expect(queryTablesServer?.tables).toEqual([
+        {
+          workspaceId: workspace.sId,
+          dataSourceViewId: "dsv_test",
+          tableId: "table_node_1",
+        },
+      ]);
     });
 
     it("should include search server when searchable attachments exist", async () => {

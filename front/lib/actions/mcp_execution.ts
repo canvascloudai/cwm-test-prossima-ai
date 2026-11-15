@@ -1,6 +1,12 @@
-import { uploadFileToConversationDataSource } from "@app/lib/actions/action_file_helpers";
-import { FILE_OFFLOAD_SNIPPET_LENGTH } from "@app/lib/actions/action_output_limits";
+import type { ToolOutputOffloadDescriptor } from "@app/lib/actions/action_output_limits";
+import {
+  computeTextByteSize,
+  FILE_OFFLOAD_SNIPPET_LENGTH,
+  FILE_OFFLOAD_TEXT_SIZE_BYTES,
+  TOOL_OUTPUT_OFFLOAD_META_KEY,
+} from "@app/lib/actions/action_output_limits";
 import type {
+  LightMCPToolConfigurationType,
   MCPToolConfigurationType,
   ToolNotificationEvent,
 } from "@app/lib/actions/mcp";
@@ -21,18 +27,35 @@ import type {
   ToolContext,
   ToolOutputItemType,
 } from "@app/lib/actions/types";
-import { isAgentLoopRunContext } from "@app/lib/actions/types";
-import { isInternalServerSideMCPToolConfiguration } from "@app/lib/actions/types/guards";
+import {
+  isAgentLoopRunContext,
+  isSandboxFunctionRunContext,
+} from "@app/lib/actions/types";
+import {
+  isInternalServerSideMCPToolConfiguration,
+  isLightServerSideMCPToolConfiguration,
+} from "@app/lib/actions/types/guards";
+import type { PersistedToolOutput } from "@app/lib/api/files/action_output_fs";
 import { persistToolOutput } from "@app/lib/api/files/action_output_fs";
 import { processAndStoreFromUrl } from "@app/lib/api/files/upload";
+import {
+  recordMcpPersistOutputMs,
+  recordMcpProcessBlocksMs,
+  roundMs,
+} from "@app/lib/api/sandbox_functions/sandbox_function_mcp_action_server_timings";
 import type { Authenticator } from "@app/lib/auth";
+import { ConversationResource } from "@app/lib/resources/conversation_resource";
 import { FileResource } from "@app/lib/resources/file_resource";
 import { concurrentExecutor } from "@app/lib/utils/async_utils";
+import type { Logger } from "@app/logger/logger";
 import type { FileUseCase, FileUseCaseMetadata } from "@app/types/files";
 import {
   extensionsForContentType,
+  getFileDisplayName,
+  isConversationFileUseCase,
   isSupportedFileContentType,
 } from "@app/types/files";
+import type { Result } from "@app/types/shared/result";
 import { assertNever } from "@app/types/shared/utils/assert_never";
 import { removeNulls } from "@app/types/shared/utils/general";
 import {
@@ -42,7 +65,6 @@ import {
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import assert from "assert";
 import { extname } from "path";
-import type { Logger } from "pino";
 
 /**
  * Recursively sanitizes all string values in an object by removing null bytes and lone surrogates.
@@ -66,6 +88,64 @@ function sanitizeStringsDeep<T>(input: T): T {
   return input;
 }
 
+// Some remote MCP servers return one text block per record (e.g. Looker, one per query row). Each
+// block becomes an output item row plus a GCS object, and small blocks evade the text offload.
+const MAX_UNMERGED_TOOL_OUTPUT_BLOCKS = 50;
+// Same as the per-text-block hard limit enforced on remote MCP server results.
+const MAX_MERGED_TEXT_BLOCK_BYTES = 2 * 1024 * 1024;
+
+/**
+ * @cc [owner:tdraier,label:performance] merge-text-runs-past-block-threshold
+ * When `content` has more than `MAX_UNMERGED_TOOL_OUTPUT_BLOCKS` blocks, consecutive `text` blocks
+ * each smaller than `FILE_OFFLOAD_TEXT_SIZE_BYTES` MUST be merged into `text` blocks joining their
+ * texts with "\n", each merged block staying within `MAX_MERGED_TEXT_BLOCK_BYTES`. All other blocks
+ * MUST be kept unchanged, and block order MUST be preserved. Otherwise `content` MUST be returned
+ * unchanged.
+ */
+export function mergeTextBlockRuns(
+  content: CallToolResult["content"]
+): CallToolResult["content"] {
+  if (content.length <= MAX_UNMERGED_TOOL_OUTPUT_BLOCKS) {
+    return content;
+  }
+
+  const merged: CallToolResult["content"] = [];
+  let textRun: string[] = [];
+  let textRunBytes = 0;
+  const flushTextRun = () => {
+    if (textRun.length > 0) {
+      merged.push({ type: "text", text: textRun.join("\n") });
+      textRun = [];
+      textRunBytes = 0;
+    }
+  };
+
+  for (const block of content) {
+    const textBytes =
+      block.type === "text" ? computeTextByteSize(block.text) : null;
+    if (
+      block.type !== "text" ||
+      textBytes === null ||
+      textBytes >= FILE_OFFLOAD_TEXT_SIZE_BYTES
+    ) {
+      flushTextRun();
+      merged.push(block);
+      continue;
+    }
+
+    // Counts the "\n" separator.
+    const mergedBytes = textBytes + 1;
+    if (textRunBytes + mergedBytes > MAX_MERGED_TEXT_BLOCK_BYTES) {
+      flushTextRun();
+    }
+    textRun.push(block.text);
+    textRunBytes += mergedBytes;
+  }
+  flushTextRun();
+
+  return merged;
+}
+
 function getFileName(resource: { uri: string }): string {
   return isResourceWithName(resource)
     ? resource.name
@@ -74,16 +154,39 @@ function getFileName(resource: { uri: string }): string {
 
 /**
  * Builds the model-visible snippet for a content block whose full text was offloaded to the
- * file system by persistToolOutput. The scoped path pointer is what lets the model read the
- * rest of the content back, so it must always be present.
+ * file system by persistToolOutput (agent-loop only). The scoped path pointer is what lets the
+ * model read the rest of the content back, so it must always be present. The
+ * "[Full content archived at <path>]" sentence is a stable contract and must stay byte-identical.
  */
-function makeOffloadedSnippet(text: string, scopedPath: string): string {
+function makeOffloadedSnippet(
+  text: string,
+  offload: PersistedToolOutput
+): string {
+  const archiveSentence = `[Full content archived at ${offload.scopedPath}]`;
+
   const head = text.substring(0, FILE_OFFLOAD_SNIPPET_LENGTH);
   // The offload threshold is in bytes while the snippet cut is in characters, so multibyte
   // content can be offloaded without losing any character here — only claim truncation when
   // characters were actually dropped.
   const truncatedSuffix = head.length < text.length ? "... (truncated)" : "";
-  return `${head}${truncatedSuffix}\n[Full content archived at ${scopedPath}]`;
+  return `${head}${truncatedSuffix}\n${archiveSentence}`;
+}
+
+/**
+ * Builds the `_meta` payload attached to every offloaded content block: the machine-readable
+ * counterpart of the archive sentence, letting code consumers locate the full content without
+ * parsing the snippet text.
+ */
+function makeOffloadMeta(offload: PersistedToolOutput): {
+  [TOOL_OUTPUT_OFFLOAD_META_KEY]: ToolOutputOffloadDescriptor;
+} {
+  return {
+    [TOOL_OUTPUT_OFFLOAD_META_KEY]: {
+      fullContentPath: offload.scopedPath,
+      totalBytes: offload.totalBytes,
+      contentType: offload.contentType,
+    },
+  };
 }
 
 export async function processToolNotification(
@@ -174,6 +277,52 @@ export async function processToolNotification(
 }
 
 /**
+ * @cc [owner:achilleburah,label:security] client-tool-file-read-access
+ * Client-side MCP servers run user-controlled code, so a file referenced by a tool result that does
+ * not come from a server-side tool MUST be returned only if the caller can read it: a conversation
+ * file bound to a conversation MUST be fetchable by the caller through
+ * `ConversationResource.fetchById`, an unbound one MUST pass `canAccessUnattachedConversationFile`.
+ * Any other file MUST be returned as `null`, like an unknown id. `processToolResults` MUST bind only
+ * a file returned by this function.
+ */
+async function fetchToolGeneratedFile(
+  auth: Authenticator,
+  fileId: string,
+  toolConfiguration: LightMCPToolConfigurationType,
+  localLogger: Logger
+): Promise<FileResource | null> {
+  const file = await FileResource.fetchById(auth, fileId);
+  if (!file) {
+    return null;
+  }
+
+  if (isLightServerSideMCPToolConfiguration(toolConfiguration)) {
+    return file;
+  }
+
+  // TODO: remove the client-side file id path once no extension below 0.1.19 is in use OR no
+  // more occurrence of this log.
+  localLogger.info(
+    {
+      toolName: toolConfiguration.name,
+      serverName: toolConfiguration.mcpServerName,
+    },
+    "Client-side MCP tool returned a file id"
+  );
+
+  if (!isConversationFileUseCase(file.useCase)) {
+    return null;
+  }
+
+  const fileConversationId = file.useCaseMetadata?.conversationId;
+  const canReadFile = fileConversationId
+    ? !!(await ConversationResource.fetchById(auth, fileConversationId))
+    : file.canAccessUnattachedConversationFile(auth);
+
+  return canReadFile ? file : null;
+}
+
+/**
  * Processes tool results, handles file uploads, and persists the output: one output item per
  * content block in an agent loop, a single GCS object holding the full content array for a
  * sandbox function invocation.
@@ -184,26 +333,38 @@ export async function processToolResults(
   {
     localLogger,
     toolCallResultContent,
+    toolCallResultStructuredContent,
     toolContext,
   }: {
     localLogger: Logger;
     toolCallResultContent: CallToolResult["content"];
+    // Machine-readable payload of the tool result. Persisted alongside the content for sandbox
+    // function actions; agent-loop actions only persist the model-facing content blocks.
+    toolCallResultStructuredContent?: CallToolResult["structuredContent"];
     toolContext: ToolContext;
   }
 ): Promise<{
   outputItems: ToolOutputItemType[];
   generatedFiles: ActionGeneratedFileType[];
+  /** Await after markAsSucceeded so GCS write-behind finishes before the activity exits. */
+  awaitDurablePersist: () => Promise<Result<void, Error>>;
 }> {
   const { runContext } = toolContext;
   assert(runContext, "processToolResults requires a tool run context.");
   const { toolConfiguration } = runContext;
 
+  // Sandbox function outputs are a single GCS object read by code: keep their block structure.
+  const contentBlocks = isAgentLoopRunContext(runContext)
+    ? mergeTextBlockRuns(toolCallResultContent)
+    : toolCallResultContent;
+
   const timestamp = Date.now();
+  const processBlocksStarted = performance.now();
   const cleanContent: {
     content: CallToolResult["content"][number];
     file: FileResource | null;
   }[] = await concurrentExecutor(
-    toolCallResultContent,
+    contentBlocks,
     async (block, idx) => {
       const res = await persistToolOutput(auth, runContext, block, {
         toolName: toolConfiguration.name,
@@ -224,10 +385,7 @@ export async function processToolResults(
           // If persistToolOutput wrote this block to UdayFileSystem (too large), return a resource
           // block pointing at the scoped path. The model reads it via the `cat` tool.
           if (res.value !== null) {
-            const snippet = makeOffloadedSnippet(
-              block.text,
-              res.value.scopedPath
-            );
+            const snippet = makeOffloadedSnippet(block.text, res.value);
             return {
               content: {
                 type: "resource",
@@ -236,6 +394,7 @@ export async function processToolResults(
                   mimeType: "text/plain",
                   text: snippet,
                 },
+                _meta: makeOffloadMeta(res.value),
               },
               file: null,
             };
@@ -284,9 +443,11 @@ export async function processToolResults(
           // File generated by the tool, already upserted.
           if (isToolGeneratedFile(block)) {
             // Retrieve the file for the FK in the AgentMCPActionOutputItem.
-            const file = await FileResource.fetchById(
+            const file = await fetchToolGeneratedFile(
               auth,
-              block.resource.fileId
+              block.resource.fileId,
+              toolConfiguration,
+              localLogger
             );
             const conversation = isAgentLoopRunContext(runContext)
               ? runContext.conversation
@@ -308,7 +469,6 @@ export async function processToolResults(
                   conversationId: conversation.sId,
                 });
               }
-              await uploadFileToConversationDataSource({ auth, file });
             }
             return {
               content: {
@@ -366,10 +526,13 @@ export async function processToolResults(
                 };
                 break;
               case "sandbox_function":
+                if (!runContext.pod) {
+                  throw new Error(
+                    "This Frame does not run in a Pod, so its tools cannot store files."
+                  );
+                }
                 fileUseCase = "project_context";
-                fileUseCaseMetadata = {
-                  spaceId: runContext.invocation.sandboxFunction.space.sId,
-                };
+                fileUseCaseMetadata = { spaceId: runContext.pod.sId };
                 break;
               default:
                 assertNever(runContext);
@@ -413,9 +576,7 @@ export async function processToolResults(
           // Large resource text was already offloaded by persistToolOutput above.
           if (res.value !== null) {
             const snippet =
-              text !== null
-                ? makeOffloadedSnippet(text, res.value.scopedPath)
-                : "";
+              text !== null ? makeOffloadedSnippet(text, res.value) : "";
             return {
               content: {
                 type: block.type,
@@ -423,6 +584,7 @@ export async function processToolResults(
                   ...sanitizedResource,
                   text: snippet,
                 },
+                _meta: makeOffloadMeta(res.value),
               },
               file: null,
             };
@@ -466,6 +628,7 @@ export async function processToolResults(
       concurrency: 10,
     }
   );
+  recordMcpProcessBlocksMs(roundMs(processBlocksStarted));
 
   const generatedFiles: ActionGeneratedFileType[] = removeNulls(
     cleanContent.map((c) => {
@@ -474,13 +637,11 @@ export async function processToolResults(
           contentType: c.file.contentType,
           fileId: c.file.sId,
           snippet: c.file.snippet,
-          title: c.file.fileName,
+          title: getFileDisplayName(c.file),
           createdAt: c.file.createdAt.getTime(),
           updatedAt: c.file.updatedAt.getTime(),
           isInProjectContext: c.file.useCase === "project_context",
           hidden: c.file.useCaseMetadata?.hideFromUser ?? false,
-          skipDataSourceIndexing:
-            c.file.useCaseMetadata?.skipDataSourceIndexing ?? false,
         } satisfies ActionGeneratedFileType;
       }
 
@@ -500,21 +661,37 @@ export async function processToolResults(
   );
 
   // Persist the processed contents on the run context's action: per-item rows for agent loop
-  // actions, a single output object for sandbox function actions.
-  const outputRes = await runContext.action.createOutputItems(
-    auth,
-    cleanContent.map((c) => ({
-      content: sanitizeStringsDeep(c.content),
-      fileId: c.file?.id,
-    }))
-  );
+  // actions, a single output object for sandbox function actions. Sandbox function actions also
+  // persist the structuredContent so programmatic consumers get a machine-readable payload.
+  // Stage in Redis and return before GCS; the caller awaits durable persist after markAsSucceeded.
+  const cleanContentItems = cleanContent.map((c) => ({
+    content: sanitizeStringsDeep(c.content),
+    fileId: c.file?.id,
+  }));
+  const persistOutputStarted = performance.now();
+  const outputRes = isSandboxFunctionRunContext(runContext)
+    ? await runContext.action.createOutputItems(auth, cleanContentItems, {
+        structuredContent:
+          toolCallResultStructuredContent !== undefined
+            ? sanitizeStringsDeep(toolCallResultStructuredContent)
+            : undefined,
+        deferDurablePersist: true,
+      })
+    : await runContext.action.createOutputItems(auth, cleanContentItems, {
+        deferDurablePersist: true,
+      });
+  recordMcpPersistOutputMs(roundMs(persistOutputStarted));
 
   // Surfaced as an exception: there is no acceptable degraded state for unpersisted tool outputs.
   if (outputRes.isErr()) {
     throw outputRes.error;
   }
 
-  return { outputItems: outputRes.value, generatedFiles };
+  return {
+    outputItems: outputRes.value,
+    generatedFiles,
+    awaitDurablePersist: () => runContext.action.awaitDeferredOutputPersist(),
+  };
 }
 
 /**

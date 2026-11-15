@@ -1,3 +1,4 @@
+import { getConversationRankVersionLock } from "@app/lib/api/assistant/conversation/lock";
 import type { Authenticator } from "@app/lib/auth";
 import { ConversationMCPServerViewModel } from "@app/lib/models/agent/actions/conversation_mcp_server_view";
 import {
@@ -14,13 +15,10 @@ import {
 import { ConversationForkModel } from "@app/lib/models/agent/conversation_fork";
 import { REINFORCED_SKILLS_METADATA_KEYS } from "@app/lib/reinforcement/types";
 import { BaseResource } from "@app/lib/resources/base_resource";
-import { ConversationBranchResource } from "@app/lib/resources/conversation_branch_resource";
 import { DataSourceViewResource } from "@app/lib/resources/data_source_view_resource";
 import type { MCPServerViewResource } from "@app/lib/resources/mcp_server_view_resource";
-import {
-  createResourcePermissionsFromSpacesWithMap,
-  createSpaceIdToGroupsMap,
-} from "@app/lib/resources/permission_utils";
+import { MembershipResource } from "@app/lib/resources/membership_resource";
+import { canReadRequestedSpaces } from "@app/lib/resources/permission_utils";
 import { RunResource } from "@app/lib/resources/run_resource";
 import { SpaceResource } from "@app/lib/resources/space_resource";
 import { frontSequelize } from "@app/lib/resources/storage";
@@ -38,6 +36,7 @@ import logger from "@app/logger/logger";
 import type { LightAgentConfigurationType } from "@app/types/assistant/agent";
 import type {
   AgentMessageStatus,
+  AgentMessageType,
   CompactionMessageStatus,
   ConversationForkedChildType,
   ConversationForkedFromType,
@@ -45,22 +44,25 @@ import type {
   ConversationListItemType,
   ConversationMCPServerViewType,
   ConversationMetadata,
+  ConversationRefType,
   ConversationUrlAccessMode,
   ConversationVisibility,
   ConversationWithoutContentType,
+  MessageVisibility,
   ParticipantActionType,
   UserMessageOrigin,
 } from "@app/types/assistant/conversation";
 import {
+  ACTIVATION_NUDGE_ORIGIN,
   ConversationError,
   getConversationDisplayTitle,
   getConversationUrlAccessMode,
 } from "@app/types/assistant/conversation";
-import {
-  ACTIVE_WAKE_UP_STATUSES,
-  type WakeUpScheduleConfig,
-} from "@app/types/assistant/wakeups";
+import type { ModelResolutionMethodType } from "@app/types/assistant/models/types";
+import type { WakeUpScheduleConfig } from "@app/types/assistant/wakeups";
+import { ACTIVE_WAKE_UP_STATUSES } from "@app/types/assistant/wakeups";
 import type { ContentFragmentVersion } from "@app/types/content_fragment";
+import type { DfsObjectId } from "@app/types/dfs";
 import type { ModelId } from "@app/types/shared/model_id";
 import type { Result } from "@app/types/shared/result";
 import { Err, Ok } from "@app/types/shared/result";
@@ -80,19 +82,29 @@ import type {
 } from "sequelize";
 import { col, fn, literal, Op, QueryTypes, Sequelize, where } from "sequelize";
 
-export type FetchConversationOptions = {
+type FetchConversationOptions = {
   includeDeleted?: boolean;
   excludeTest?: boolean; // Explicitly exclude test conversations
+  onlyRootConversations?: boolean; // Exclude sub-conversations (depth > 0)
   dangerouslySkipPermissionFiltering?: boolean;
   includeForkingData?: boolean;
   updatedSince?: number; // Filter conversations updated after this timestamp (milliseconds)
   // Read within the given transaction, seeing its uncommitted writes. Only honored on the
   // `baseFetchWithAuthorization` path (`fetchById`, `fetchByIds`, `listAll`, ...). Helpers that
-  // cherry-pick options, such as `fetchConversationWithoutContent`, still read outside of it.
+  // cherry-pick options, such as `fetchConversationWithParticipantState`, still read outside of it.
   transaction?: Transaction;
 };
 
 type SpaceConversationsFilter = "all" | "group" | "with_me";
+
+export const AGENT_CONVERSATIONS_ORDER_COLUMNS = {
+  createdAt: `c."createdAt"`,
+  title: `c."title"`,
+  sId: `c."sId"`,
+} as const;
+
+export type AgentConversationsOrderColumn =
+  keyof typeof AGENT_CONVERSATIONS_ORDER_COLUMNS;
 
 interface UserParticipation {
   actionRequired: boolean;
@@ -112,19 +124,50 @@ export type RunningAgentMessageContext = {
   rank: number;
 };
 
-export type RunningCompactionMessageContext = {
+export type AgentMessageConsumptionAnalyticsContext = {
+  agentMessage: {
+    agentConfigurationId: string;
+    agentConfigurationVersion: number;
+    completedAt: Date | null;
+    costCredits: number | null;
+    agentMessageModelId: ModelId;
+    sharedUsageLimitGroupModelId: ModelId | null;
+    modelResolutionMethod: ModelResolutionMethodType | null;
+    resolvedModelId: string | null;
+    resolvedProviderId: string | null;
+    resolvedReasoningEffort: string | null;
+    runIds: string[] | null;
+    status: AgentMessageStatus;
+    updatedAt: Date;
+    version: number;
+  };
+  conversation: {
+    depth: number;
+    conversationId: string;
+    spaceModelId: ModelId | null;
+    triggerModelId: ModelId | null;
+  };
+  triggeringUserMessage: {
+    agenticOriginMessageId: string | null;
+    apiKeyModelId: ModelId | null;
+    origin: UserMessageOrigin;
+    userId: string | null;
+  };
+};
+
+type RunningCompactionMessageContext = {
   sId: string;
   rank: number;
 };
 
-export type BranchCreationContext = {
+type BranchCreationContext = {
   isEmpty: boolean;
   onlyContentFragments: boolean;
   maxRank: number | null;
   lastMessage: { id: ModelId; rank: number } | null;
 };
 
-export type LatestMessageSummary = {
+type LatestMessageSummary = {
   sId: string;
   rank: number;
   compactionStatus: CompactionMessageStatus | null;
@@ -154,11 +197,9 @@ const shouldByPassPrivateByDefaultUrlRestriction = (auth: Authenticator) => {
 
 // Attributes are marked as read-only to reflect the stateless nature of our Resource.
 // This design will be moved up to BaseResource once we transition away from Sequelize.
-// eslint-disable-next-line @typescript-eslint/no-unsafe-declaration-merging
 export interface ConversationResource
   extends ReadonlyAttributesType<ConversationModel> {}
 
-// eslint-disable-next-line @typescript-eslint/no-unsafe-declaration-merging
 export class ConversationResource extends BaseResource<ConversationModel> {
   static model: ModelStaticWorkspaceAware<ConversationModel> =
     ConversationModel;
@@ -166,6 +207,7 @@ export class ConversationResource extends BaseResource<ConversationModel> {
   // User-specific fields (populated when conversations are listed for a user).
   private userParticipation?: UserParticipation;
   private userLastReadAt: Date | null = null;
+  private nextWakeupAt: number | null = null;
   private _forkingData?: ConversationForkingDataType;
 
   constructor(
@@ -206,6 +248,7 @@ export class ConversationResource extends BaseResource<ConversationModel> {
               "firstName",
               "lastName",
               "imageUrl",
+              "pronouns",
               "lastLoginAt",
             ],
           },
@@ -290,12 +333,14 @@ export class ConversationResource extends BaseResource<ConversationModel> {
       transaction,
       excludeTest,
       updatedAfter,
+      includeDeleted,
       includeForkingData,
       loadSpaces,
     }: {
       transaction?: Transaction;
       excludeTest?: boolean;
       updatedAfter?: Date;
+      includeDeleted?: boolean;
       includeForkingData?: boolean;
       loadSpaces?: boolean;
     } = {}
@@ -306,7 +351,11 @@ export class ConversationResource extends BaseResource<ConversationModel> {
 
     const workspace = auth.getNonNullableWorkspace();
 
-    const excludedVisibilities: ConversationVisibility[] = ["deleted"];
+    const excludedVisibilities: ConversationVisibility[] = [];
+
+    if (!includeDeleted) {
+      excludedVisibilities.push("deleted");
+    }
 
     if (excludeTest) {
       excludedVisibilities.push("test");
@@ -316,7 +365,9 @@ export class ConversationResource extends BaseResource<ConversationModel> {
       where: {
         workspaceId: workspace.id,
         id: ids,
-        visibility: { [Op.notIn]: excludedVisibilities },
+        ...(excludedVisibilities.length > 0
+          ? { visibility: { [Op.notIn]: excludedVisibilities } }
+          : {}),
         ...(updatedAfter ? { updatedAt: { [Op.gte]: updatedAfter } } : {}),
       } as WhereOptions<ConversationModel>,
       ...(includeForkingData ? { include: this.getForkedFromInclude() } : {}),
@@ -332,6 +383,7 @@ export class ConversationResource extends BaseResource<ConversationModel> {
         uniqueSpaceIds.length === 0
           ? []
           : await SpaceResource.fetchByModelIds(auth, uniqueSpaceIds, {
+              includeDeleted,
               transaction,
             });
       spaceIdToSpaceMap = new Map(spaces.map((s) => [s.id, s]));
@@ -365,7 +417,7 @@ export class ConversationResource extends BaseResource<ConversationModel> {
     // The reaper needs to drive sandbox lifecycle transitions even for deleted
     // conversations, so we include every visibility here.
     const conversations = await this.model.findAll({
-      // biome-ignore lint/plugin/noUnverifiedWorkspaceBypass: WORKSPACE_ISOLATION_BYPASS verified
+      // oxlint-disable-next-line uday/noUnverifiedWorkspaceBypass -- WORKSPACE_ISOLATION_BYPASS verified
       dangerouslyBypassWorkspaceIsolationSecurity: true,
       where: {
         id: ids,
@@ -421,6 +473,7 @@ export class ConversationResource extends BaseResource<ConversationModel> {
             "firstName",
             "lastName",
             "imageUrl",
+            "pronouns",
             "lastLoginAt",
           ],
         },
@@ -534,8 +587,9 @@ export class ConversationResource extends BaseResource<ConversationModel> {
     const workspace = auth.getNonNullableWorkspace();
 
     // Check if the user has access to the space.
-    // Note, using canRead because spaces members do not have write access to the space as write is tied with datasources.
-    if (space && !space.canRead(auth)) {
+    // Use read because space members do not have write access to the space; write is tied to data
+    // sources.
+    if (space && !auth.can("read", space)) {
       throw new Error(
         "Cannot create conversation in a space you do not have access to."
       );
@@ -734,6 +788,12 @@ export class ConversationResource extends BaseResource<ConversationModel> {
     status: AgentMessageStatus;
     runIds: string[] | null;
     triggeringUserMessageOrigin: UserMessageOrigin | null;
+    triggeringUserId: string | null;
+    triggeringUserMessageAuthMethod: string | null;
+    // The total cost already stored (and already recorded to the usage
+    // counters) by a prior finalize of this message. Used to record only the
+    // newly-accrued delta on re-finalize.
+    previousCostCredits: number | null;
   } | null> {
     const workspaceId = auth.getNonNullableWorkspace().id;
 
@@ -750,15 +810,25 @@ export class ConversationResource extends BaseResource<ConversationModel> {
     }
 
     let triggeringUserMessageOrigin: UserMessageOrigin | null = null;
+    let triggeringUserId: string | null = null;
+    let triggeringUserMessageAuthMethod: string | null = null;
     if (messageRow.parentId !== null) {
       const parentRow = await MessageModel.findOne({
         where: { id: messageRow.parentId, workspaceId },
         include: [
-          { model: UserMessageModel, as: "userMessage", required: false },
+          {
+            model: UserMessageModel,
+            as: "userMessage",
+            required: false,
+            include: [{ model: UserModel, required: false }],
+          },
         ],
       });
       triggeringUserMessageOrigin =
         parentRow?.userMessage?.userContextOrigin ?? null;
+      triggeringUserId = parentRow?.userMessage?.user?.sId ?? null;
+      triggeringUserMessageAuthMethod =
+        parentRow?.userMessage?.userContextAuthMethod ?? null;
     }
 
     return {
@@ -766,6 +836,172 @@ export class ConversationResource extends BaseResource<ConversationModel> {
       status: agentMessage.status,
       runIds: agentMessage.runIds,
       triggeringUserMessageOrigin,
+      triggeringUserId,
+      triggeringUserMessageAuthMethod,
+      previousCostCredits: agentMessage.costCredits,
+    };
+  }
+
+  /**
+   * Loads the agent message's credit spend checkpoint status. Returns null when the message
+   * cannot be found (the caller must then not pause).
+   */
+  static async fetchAgentMessageCreditSpendCheckpointStatus(
+    auth: Authenticator,
+    { agentMessageId }: { agentMessageId: string }
+  ): Promise<AgentMessageModel["creditSpendCheckpointStatus"] | null> {
+    const agentMessageRow = await MessageModel.findOne({
+      where: {
+        sId: agentMessageId,
+        workspaceId: auth.getNonNullableWorkspace().id,
+      },
+      attributes: ["id"],
+      include: [
+        {
+          model: AgentMessageModel,
+          as: "agentMessage",
+          required: true,
+          attributes: ["creditSpendCheckpointStatus"],
+        },
+      ],
+    });
+
+    return agentMessageRow?.agentMessage?.creditSpendCheckpointStatus ?? null;
+  }
+
+  // Conditional on the message still running: a terminal status that landed in between wins.
+  static async markAgentMessageCreditSpendCheckpointPaused(
+    auth: Authenticator,
+    { agentMessage }: { agentMessage: AgentMessageType }
+  ): Promise<{ applied: boolean }> {
+    if (agentMessage.status !== "created") {
+      return { applied: false };
+    }
+
+    const [updatedCount] = await AgentMessageModel.update(
+      { creditSpendCheckpointStatus: "paused" },
+      {
+        where: {
+          id: agentMessage.agentMessageId,
+          workspaceId: auth.getNonNullableWorkspace().id,
+          status: "created",
+        },
+      }
+    );
+
+    return { applied: updatedCount > 0 };
+  }
+
+  // Conditional so concurrent resolutions of the same pause cannot both apply.
+  static async transitionAgentMessageCreditSpendCheckpointStatus(
+    auth: Authenticator,
+    {
+      agentMessageModelId,
+      from,
+      to,
+    }: {
+      agentMessageModelId: ModelId;
+      from: AgentMessageModel["creditSpendCheckpointStatus"];
+      to: AgentMessageModel["creditSpendCheckpointStatus"];
+    }
+  ): Promise<{ applied: boolean }> {
+    const [updatedCount] = await AgentMessageModel.update(
+      { creditSpendCheckpointStatus: to },
+      {
+        where: {
+          id: agentMessageModelId,
+          workspaceId: auth.getNonNullableWorkspace().id,
+          creditSpendCheckpointStatus: from,
+        },
+      }
+    );
+
+    return { applied: updatedCount > 0 };
+  }
+
+  /**
+   * Loads the message graph needed to build consumption analytics without exposing Sequelize rows
+   * outside the Resource layer.
+   *
+   * // TODO(2026-08-06 FLAV): I wish we had a MessageResource layer.
+   */
+  static async fetchAgentMessageConsumptionAnalyticsContext(
+    auth: Authenticator,
+    { agentMessageId }: { agentMessageId: string }
+  ): Promise<AgentMessageConsumptionAnalyticsContext | null> {
+    const workspaceId = auth.getNonNullableWorkspace().id;
+    const messageRow = await MessageModel.findOne({
+      where: { sId: agentMessageId, workspaceId },
+      include: [
+        { model: AgentMessageModel, as: "agentMessage", required: true },
+        { model: ConversationModel, as: "conversation", required: true },
+      ],
+    });
+    const agentMessage = messageRow?.agentMessage;
+    const conversation = messageRow?.conversation;
+    if (!messageRow || !agentMessage || !conversation) {
+      return null;
+    }
+
+    const triggeringMessageRow =
+      messageRow.parentId === null
+        ? null
+        : await MessageModel.findOne({
+            where: {
+              id: messageRow.parentId,
+              conversationId: conversation.id,
+              workspaceId,
+            },
+            include: [
+              {
+                model: UserMessageModel,
+                as: "userMessage",
+                required: true,
+                include: [
+                  {
+                    model: UserModel,
+                    required: false,
+                    attributes: ["sId"],
+                  },
+                ],
+              },
+            ],
+          });
+    const triggeringUserMessage = triggeringMessageRow?.userMessage;
+    if (!triggeringUserMessage) {
+      return null;
+    }
+
+    return {
+      agentMessage: {
+        agentConfigurationId: agentMessage.agentConfigurationId,
+        agentConfigurationVersion: agentMessage.agentConfigurationVersion,
+        completedAt: agentMessage.completedAt,
+        costCredits: agentMessage.costCredits,
+        agentMessageModelId: agentMessage.id,
+        sharedUsageLimitGroupModelId: agentMessage.sharedUsageLimitGroupModelId,
+        modelResolutionMethod: agentMessage.modelResolutionMethod,
+        resolvedModelId: agentMessage.resolvedModelId,
+        resolvedProviderId: agentMessage.resolvedProviderId,
+        resolvedReasoningEffort: agentMessage.resolvedReasoningEffort,
+        runIds: agentMessage.runIds,
+        status: agentMessage.status,
+        updatedAt: agentMessage.updatedAt,
+        version: messageRow.version,
+      },
+      conversation: {
+        depth: conversation.depth,
+        conversationId: conversation.sId,
+        spaceModelId: conversation.spaceId,
+        triggerModelId: conversation.triggerId,
+      },
+      triggeringUserMessage: {
+        agenticOriginMessageId:
+          triggeringUserMessage.agenticOriginMessageId ?? null,
+        apiKeyModelId: triggeringUserMessage.userContextApiKeyId,
+        origin: triggeringUserMessage.userContextOrigin,
+        userId: triggeringUserMessage.user?.sId ?? null,
+      },
     };
   }
 
@@ -778,6 +1014,50 @@ export class ConversationResource extends BaseResource<ConversationModel> {
   ): Promise<void> {
     await AgentMessageModel.update(
       { costCredits },
+      {
+        where: {
+          id: agentMessageModelId,
+          workspaceId: auth.getNonNullableWorkspace().id,
+        },
+      }
+    );
+  }
+
+  static async fetchAgentMessageSharedUsageLimitGroup(
+    auth: Authenticator,
+    { agentMessageId }: { agentMessageId: string }
+  ): Promise<{
+    agentMessageModelId: ModelId;
+    sharedUsageLimitGroupModelId: ModelId | null;
+  } | null> {
+    const messageRow = await MessageModel.findOne({
+      where: {
+        sId: agentMessageId,
+        workspaceId: auth.getNonNullableWorkspace().id,
+      },
+      include: [
+        { model: AgentMessageModel, as: "agentMessage", required: true },
+      ],
+    });
+    const agentMessage = messageRow?.agentMessage;
+    if (!agentMessage) {
+      return null;
+    }
+    return {
+      agentMessageModelId: agentMessage.id,
+      sharedUsageLimitGroupModelId: agentMessage.sharedUsageLimitGroupModelId,
+    };
+  }
+
+  static async setAgentMessageSharedUsageLimitGroup(
+    auth: Authenticator,
+    {
+      agentMessageModelId,
+      sharedUsageLimitGroupModelId,
+    }: { agentMessageModelId: ModelId; sharedUsageLimitGroupModelId: ModelId }
+  ): Promise<void> {
+    await AgentMessageModel.update(
+      { sharedUsageLimitGroupModelId },
       {
         where: {
           id: agentMessageModelId,
@@ -855,7 +1135,7 @@ export class ConversationResource extends BaseResource<ConversationModel> {
       FROM sub_agents
     `;
 
-    // biome-ignore lint/plugin/noRawSql: recursive CTE has no Sequelize equivalent.
+    // oxlint-disable-next-line uday/noRawSql -- recursive CTE has no Sequelize equivalent.
     const rows = await frontSequelize.query<{
       total_credits: number | null;
       max_depth: number | null;
@@ -908,6 +1188,10 @@ export class ConversationResource extends BaseResource<ConversationModel> {
       where.updatedAt = { [Op.gte]: new Date(options.updatedSince) };
     }
 
+    if (options?.onlyRootConversations) {
+      where.depth = { [Op.eq]: 0 };
+    }
+
     return {
       where,
     };
@@ -937,10 +1221,17 @@ export class ConversationResource extends BaseResource<ConversationModel> {
       transaction,
     });
 
-    const uniqueSpaceIds = uniq([
-      // Include requestedSpaceIds from conversations.
-      ...conversations.flatMap((c) => c.requestedSpaceIds),
-    ]);
+    // Include both `spaceId` (pod ACL) and `requestedSpaceIds` (private conversation
+    // conjunctive ACL). Pod conversations must load their project space even when
+    // `requestedSpaceIds` later accumulates spaces the viewer cannot read.
+    const uniqueSpaceIds = removeNulls(
+      uniq([
+        ...conversations
+          .filter((c) => c.spaceId !== null)
+          .map((c) => c.spaceId),
+        ...conversations.flatMap((c) => c.requestedSpaceIds),
+      ])
+    );
 
     // Only fetch spaces if there are any used spaces.
     const spaces =
@@ -962,15 +1253,46 @@ export class ConversationResource extends BaseResource<ConversationModel> {
       );
     }
 
-    // Filter out conversations that reference missing/deleted spaces.
-    // There are two reasons why a space may be missing here:
+    const { podConversations, regularConversations } = conversations.reduce(
+      (acc, c) => {
+        if (c.spaceId !== null) {
+          acc.podConversations.push(
+            c as ConversationModel & { spaceId: ModelId }
+          );
+        } else {
+          acc.regularConversations.push(c);
+        }
+        return acc;
+      },
+      {
+        podConversations: [] as (ConversationModel & { spaceId: ModelId })[],
+        regularConversations: [] as ConversationModel[],
+      }
+    );
+
+    // Pod conversations (`spaceId` set): visibility is gated only on read access to
+    // the project space. Extra ids in `requestedSpaceIds` (agents, skills, …) do not
+    // further restrict who can open the conversation — they remain a runtime/scope
+    // concern, not a conjunctive ACL. Missing/deleted project spaces deny access.
+    const accessiblePodConversations: ConversationResource[] = podConversations
+      .filter((c) => {
+        const space = spaceIdToSpaceMap.get(c.spaceId);
+        return space ? auth.can("read", space) : false;
+      })
+      .map((c) => this.fromModel(c, spaceIdToSpaceMap.get(c.spaceId) ?? null));
+
+    // If there are no regular conversations, return the accessible pod conversations immediately.
+    if (regularConversations.length === 0) {
+      return accessiblePodConversations;
+    }
+
+    // Private conversations (`spaceId` null): viewer must be able to read every
+    // space in `requestedSpaceIds` (conjunctive ACL). Filter out conversations that
+    // reference missing/deleted spaces:
     // 1. When a space is deleted, conversations referencing it won't be deleted but should not be accessible.
     // 2. When a space belongs to another workspace (should not happen), conversations referencing it won't be accessible.
-
-    // Note from seb, for Space Conversations, we probably want to be more subtle about the conversation accessible logic.
-    // We should probably only filter out conversations where the spaceId is deleted but keep the one that referenced a deleted space.
     const foundSpaceIds = new Set(spaces.map((s) => s.id));
-    const validConversations = conversations
+    const validConversations = regularConversations
       .filter((c) => c.requestedSpaceIds.every((id) => foundSpaceIds.has(id)))
       .map((c) =>
         this.fromModel(
@@ -979,27 +1301,19 @@ export class ConversationResource extends BaseResource<ConversationModel> {
         )
       );
 
-    // Create space-to-groups mapping once for efficient permission checks.
-    const spaceIdToGroupsMap = createSpaceIdToGroupsMap(auth, spaces);
-
     const spaceBasedAccessible = validConversations.filter((c) =>
-      auth.canRead(
-        createResourcePermissionsFromSpacesWithMap(
-          spaceIdToGroupsMap,
-          c.requestedSpaceIds
-        )
-      )
+      canReadRequestedSpaces(auth, spaceIdToSpaceMap, c.requestedSpaceIds)
     );
 
     if (spaceBasedAccessible.length === 0) {
-      return [];
+      return [...accessiblePodConversations, ...spaceBasedAccessible];
     }
 
     if (
       !this.isPrivateConversationUrlsByDefaultEnabled(auth) ||
       shouldByPassPrivateByDefaultUrlRestriction(auth)
     ) {
-      return spaceBasedAccessible;
+      return [...accessiblePodConversations, ...spaceBasedAccessible];
     }
 
     const participantRestrictedConversations = spaceBasedAccessible.filter(
@@ -1011,7 +1325,7 @@ export class ConversationResource extends BaseResource<ConversationModel> {
 
     // No participant-restricted conversations, return the space-based accessible conversations.
     if (participantRestrictedConversations.length === 0) {
-      return spaceBasedAccessible;
+      return [...accessiblePodConversations, ...spaceBasedAccessible];
     }
 
     // For all participant-restricted conversations, check if the user is a participant. A userless
@@ -1039,13 +1353,16 @@ export class ConversationResource extends BaseResource<ConversationModel> {
 
     // Return the space-based accessible conversations that are not participant-restricted.
     // Or are participant-restricted and the user is a participant.
-    return spaceBasedAccessible.filter(
-      (conversation) =>
-        !this.shouldApplyPrivateByDefaultUrlRestriction(conversation) ||
-        this.getConversationUrlAccessModeForPrivateByDefault(conversation) ===
-          "workspace_members" ||
-        participantConversationIds.has(conversation.id)
-    );
+    return [
+      ...accessiblePodConversations,
+      ...spaceBasedAccessible.filter(
+        (conversation) =>
+          !this.shouldApplyPrivateByDefaultUrlRestriction(conversation) ||
+          this.getConversationUrlAccessModeForPrivateByDefault(conversation) ===
+            "workspace_members" ||
+          participantConversationIds.has(conversation.id)
+      ),
+    ];
   }
 
   private static async canUserAccessPrivateByDefaultConversation(
@@ -1087,25 +1404,6 @@ export class ConversationResource extends BaseResource<ConversationModel> {
     return participationCount > 0;
   }
 
-  private static async isConversationReadableFromRequestedSpaces(
-    auth: Authenticator,
-    conversation: ConversationModel
-  ): Promise<boolean> {
-    const spaces = await SpaceResource.fetchByModelIds(
-      auth,
-      conversation.requestedSpaceIds
-    );
-
-    const spaceIdToGroupsMap = createSpaceIdToGroupsMap(auth, spaces);
-
-    return auth.canRead(
-      createResourcePermissionsFromSpacesWithMap(
-        spaceIdToGroupsMap,
-        conversation.requestedSpaceIds
-      )
-    );
-  }
-
   static async canAccess(
     auth: Authenticator,
     sId: string
@@ -1123,17 +1421,34 @@ export class ConversationResource extends BaseResource<ConversationModel> {
       return "conversation_not_found";
     }
 
-    try {
-      if (
-        !(await this.isConversationReadableFromRequestedSpaces(
-          auth,
-          conversation
-        ))
-      ) {
-        return "conversation_access_restricted";
-      }
-    } catch (_error) {
+    // Pod conversations: same contract as `baseFetchWithAuthorization` — only the
+    // project space's readability matters, not the full `requestedSpaceIds` set.
+    if (conversation.spaceId !== null) {
+      const spaces = await SpaceResource.fetchByModelIds(auth, [
+        conversation.spaceId,
+      ]);
+      return spaces.length > 0 && auth.can("read", spaces[0])
+        ? "allowed"
+        : "conversation_access_restricted";
+    }
+
+    // Private conversations: the viewer must read every requested space (conjunctive ACL). A
+    // requested space missing from the fetch — deleted, or belonging to another workspace — means
+    // the conversation can no longer be located, not merely that access is restricted.
+    const spaces = await SpaceResource.fetchByModelIds(
+      auth,
+      conversation.requestedSpaceIds
+    );
+    const spaceById = new Map(spaces.map((s) => [s.id, s]));
+
+    if (conversation.requestedSpaceIds.some((id) => !spaceById.has(id))) {
       return "conversation_not_found";
+    }
+
+    if (
+      !canReadRequestedSpaces(auth, spaceById, conversation.requestedSpaceIds)
+    ) {
+      return "conversation_access_restricted";
     }
 
     if (
@@ -1172,6 +1487,17 @@ export class ConversationResource extends BaseResource<ConversationModel> {
       this.triggerId,
       this.workspaceId
     );
+  }
+
+  /** Stores the ID of the conversation's dfs folder, unless one is already stored. */
+  async setDfsObjectId(
+    auth: Authenticator,
+    dfsObjectId: DfsObjectId
+  ): Promise<void> {
+    await this.update({ dfsObjectId }, undefined, {
+      workspaceId: auth.getNonNullableWorkspace().id,
+      dfsObjectId: null,
+    });
   }
 
   async listParticipantsForConversation(): Promise<
@@ -1314,10 +1640,24 @@ export class ConversationResource extends BaseResource<ConversationModel> {
     return res.length > 0 ? res[0] : null;
   }
 
-  static async fetchByIdsWithReadState(auth: Authenticator, sIds: string[]) {
-    const conversations = await this.fetchByIds(auth, sIds);
+  static async fetchByIdsWithReadState(
+    auth: Authenticator,
+    sIds: string[],
+    options?: FetchConversationOptions
+  ) {
+    const conversations = await this.fetchByIds(auth, sIds, options);
     await this.enrichWithReadState(auth, conversations);
     return conversations;
+  }
+
+  static async fetchByIdWithReadState(
+    auth: Authenticator,
+    sId: string,
+    options?: FetchConversationOptions
+  ): Promise<ConversationResource | null> {
+    const res = await this.fetchByIdsWithReadState(auth, [sId], options);
+
+    return res.length > 0 ? res[0] : null;
   }
 
   /**
@@ -1332,12 +1672,13 @@ export class ConversationResource extends BaseResource<ConversationModel> {
     if (sIds.length === 0) {
       return new Map();
     }
-    const uniqueSIds = [...new Set(sIds)];
-    const conversations = await this.fetchByIds(auth, uniqueSIds);
+    const uniqueIds = [...new Set(sIds)];
+    const conversations = await this.fetchByIds(auth, uniqueIds);
     if (conversations.length === 0) {
       return new Map();
     }
     await this.enrichWithParticipationAndReadState(auth, conversations);
+    await this.enrichWithNextWakeupAt(auth, conversations);
     return new Map(conversations.map((c) => [c.sId, c.toListItem()]));
   }
 
@@ -1538,6 +1879,109 @@ export class ConversationResource extends BaseResource<ConversationModel> {
   }
 
   /**
+   * Page of the conversations in which `agentConfigurationId` produced at least one
+   * message, optionally restricted to a `createdAt` window (`createdAfter` inclusive,
+   * `createdBefore` exclusive). Paging and ordering happen in SQL: an active agent's
+   * conversation set is unbounded, so neither its conversation ids nor the hydrated
+   * conversations can be materialized in full.
+   *
+   * `totalCount` is the size of the matching set before visibility and permission
+   * filtering, so it is an upper bound: a page can hold fewer than `limit`
+   * conversations when the caller cannot read some of them.
+   */
+  static async listConversationsWithAgentPaginated(
+    auth: Authenticator,
+    {
+      agentConfigurationId,
+      limit,
+      offset,
+      orderColumn = "createdAt",
+      orderDirection = "desc",
+      createdAfter,
+      createdBefore,
+    }: {
+      agentConfigurationId: string;
+      limit: number;
+      offset: number;
+      orderColumn?: AgentConversationsOrderColumn;
+      orderDirection?: "asc" | "desc";
+      createdAfter?: Date;
+      createdBefore?: Date;
+    },
+    options?: FetchConversationOptions
+  ): Promise<{ conversations: ConversationResource[]; totalCount: number }> {
+    const workspaceId = auth.getNonNullableWorkspace().id;
+
+    // Static fragments, so the window stays out of the plan entirely when unbounded.
+    const windowConditions = [
+      createdAfter ? `AND c."createdAt" >= :createdAfter` : "",
+      createdBefore ? `AND c."createdAt" < :createdBefore` : "",
+    ].join("\n       ");
+
+    // Never interpolated from caller input: both halves come from closed unions.
+    const direction = orderDirection === "asc" ? "ASC" : "DESC";
+    // `id` breaks ties so a row cannot drift between pages as the offset moves.
+    const orderBy = `${AGENT_CONVERSATIONS_ORDER_COLUMNS[orderColumn]} ${direction}, c."id" DESC`;
+
+    // `agent_messages` carries `conversationId` since the side-table denormalization, so
+    // the agent's conversations resolve without joining `messages`. The window count is
+    // free: the full id set is already materialized to be sorted.
+    const query = `
+      WITH agent_conversations AS (
+        SELECT DISTINCT am."conversationId"
+        FROM agent_messages am
+        WHERE am."workspaceId" = :workspaceId
+          AND am."agentConfigurationId" = :agentConfigurationId
+      )
+      SELECT c."id", COUNT(*) OVER () AS total_count
+      FROM agent_conversations ac
+      JOIN conversations c
+        ON c."id" = ac."conversationId"
+       AND c."workspaceId" = :workspaceId
+       ${windowConditions}
+      ORDER BY ${orderBy}
+      LIMIT :limit OFFSET :offset
+    `;
+
+    // oxlint-disable-next-line uday/noRawSql -- no association from conversations to agent_messages.
+    const rows = await frontSequelize.query<{
+      id: ModelId;
+      total_count: number;
+    }>(query, {
+      type: QueryTypes.SELECT,
+      replacements: {
+        workspaceId,
+        agentConfigurationId,
+        limit,
+        offset,
+        ...(createdAfter && { createdAfter }),
+        ...(createdBefore && { createdBefore }),
+      },
+    });
+
+    if (rows.length === 0) {
+      return { conversations: [], totalCount: 0 };
+    }
+
+    const conversations = await this.baseFetchWithAuthorization(auth, options, {
+      where: {
+        id: {
+          [Op.in]: rows.map((r) => r.id),
+        },
+      },
+    });
+
+    // Walk the SQL order, which the hydrating fetch does not preserve. Ids the fetch
+    // dropped on visibility or permissions simply fall out here.
+    const conversationById = new Map(conversations.map((c) => [c.id, c]));
+    const ordered = removeNulls(
+      rows.map((r) => conversationById.get(r.id) ?? null)
+    );
+
+    return { conversations: ordered, totalCount: rows[0].total_count };
+  }
+
+  /**
    * For each agent, returns the sIds of qualifying conversations in the window
    * createdAt >= cutoffDate. With excludeHumanOutOfTheLoop, removes conversations where
    * triggerId IS NOT NULL and no user messages are present.
@@ -1596,33 +2040,33 @@ export class ConversationResource extends BaseResource<ConversationModel> {
       return result;
     }
 
-    const sIdById = new Map<ModelId, string>(
+    const conversationIdByModelId = new Map<ModelId, string>(
       conversations.map((c) => [c.id, c.sId])
     );
 
     const agentToConvIds = new Map<string, Set<string>>();
     for (const p of participations) {
-      const convSId = sIdById.get(p.message!.conversationId);
-      if (!convSId) {
+      const convId = conversationIdByModelId.get(p.message!.conversationId);
+      if (!convId) {
         continue;
       }
       const agentId = p.agentConfigurationId;
       if (!agentToConvIds.has(agentId)) {
         agentToConvIds.set(agentId, new Set());
       }
-      agentToConvIds.get(agentId)!.add(convSId);
+      agentToConvIds.get(agentId)!.add(convId);
     }
 
-    let qualifyingConvSIds: Set<string>;
+    let qualifyingConvIds: Set<string>;
 
     if (!excludeHumanOutOfTheLoop) {
-      qualifyingConvSIds = new Set(conversations.map((c) => c.sId));
+      qualifyingConvIds = new Set(conversations.map((c) => c.sId));
     } else {
       const nonTriggered = conversations.filter((c) => c.triggerId === null);
       const triggered = conversations.filter((c) => c.triggerId !== null);
 
       if (triggered.length === 0) {
-        qualifyingConvSIds = new Set(nonTriggered.map((c) => c.sId));
+        qualifyingConvIds = new Set(nonTriggered.map((c) => c.sId));
       } else {
         const triggeredWithUserMessages = await MessageModel.findAll({
           attributes: [
@@ -1646,18 +2090,18 @@ export class ConversationResource extends BaseResource<ConversationModel> {
           raw: true,
         });
 
-        qualifyingConvSIds = new Set([
+        qualifyingConvIds = new Set([
           ...nonTriggered.map((c) => c.sId),
           ...triggeredWithUserMessages
-            .map((m) => sIdById.get(m.conversationId))
+            .map((m) => conversationIdByModelId.get(m.conversationId))
             .filter((sId): sId is string => sId !== undefined),
         ]);
       }
     }
 
-    for (const [agentId, convSIds] of agentToConvIds) {
-      const qualifying = [...convSIds].filter((sId) =>
-        qualifyingConvSIds.has(sId)
+    for (const [agentId, convIds] of agentToConvIds) {
+      const qualifying = [...convIds].filter((sId) =>
+        qualifyingConvIds.has(sId)
       );
       if (qualifying.length > 0) {
         result.set(agentId, qualifying);
@@ -1668,31 +2112,55 @@ export class ConversationResource extends BaseResource<ConversationModel> {
   }
 
   /**
-   * Returns the timestamps of messages authored by `userId` in conversations
-   * created by any of `triggerIds`, created at or after `since`. Used by the
-   * activation scheduler to determine whether a user replied following a
-   * nudge (each nudge fires a trigger, which creates its own conversation).
+   * Returns the creation timestamps of the space's nudge conversations, newest
+   * first: the conversations Uday opened itself, identified by the origin their
+   * opening message carries. This is the activation nudge history.
    */
-  static async listUserMessageTimestampsForTriggers(
+  static async listNudgeConversationTimestamps(
     auth: Authenticator,
-    {
-      triggerIds,
-      userId,
-      since,
-    }: {
-      triggerIds: ModelId[];
-      userId: ModelId;
-      since: Date;
-    }
+    { spaceModelId, limit }: { spaceModelId: ModelId; limit: number }
   ): Promise<Date[]> {
-    const workspaceId = auth.getNonNullableWorkspace().id;
-
     const messages = await MessageModel.findAll({
       attributes: ["createdAt"],
       where: {
-        workspaceId,
-        createdAt: { [Op.gte]: since },
+        workspaceId: auth.getNonNullableWorkspace().id,
+        rank: 0,
       },
+      include: [
+        {
+          model: UserMessageModel,
+          as: "userMessage",
+          required: true,
+          attributes: [],
+          where: { userContextOrigin: ACTIVATION_NUDGE_ORIGIN },
+        },
+        {
+          model: ConversationModel,
+          as: "conversation",
+          required: true,
+          attributes: [],
+          where: { spaceId: spaceModelId },
+        },
+      ],
+      order: [["createdAt", "DESC"]],
+      limit,
+    });
+
+    return messages.map((m) => m.createdAt);
+  }
+
+  /**
+   * When `userId` last posted in one of the space's conversations, or null if
+   * they never did. Used by the activation scheduler to tell whether the user
+   * came back after a nudge.
+   */
+  static async latestUserMessageAtInSpace(
+    auth: Authenticator,
+    { spaceModelId, userId }: { spaceModelId: ModelId; userId: ModelId }
+  ): Promise<Date | null> {
+    const message = await MessageModel.findOne({
+      attributes: ["createdAt"],
+      where: { workspaceId: auth.getNonNullableWorkspace().id },
       include: [
         {
           model: UserMessageModel,
@@ -1706,59 +2174,62 @@ export class ConversationResource extends BaseResource<ConversationModel> {
           as: "conversation",
           required: true,
           attributes: [],
-          where: { triggerId: { [Op.in]: triggerIds } },
+          where: { spaceId: spaceModelId },
+        },
+      ],
+      order: [["createdAt", "DESC"]],
+    });
+
+    return message?.createdAt ?? null;
+  }
+
+  /**
+   * The origin of the conversation's opening user message, or null if it has
+   * none. Used to tell a conversation Uday opened (an activation nudge) from
+   * one the user started.
+   */
+  async openingUserMessageOrigin(
+    auth: Authenticator
+  ): Promise<UserMessageOrigin | null> {
+    const message = await MessageModel.findOne({
+      attributes: ["id"],
+      where: {
+        workspaceId: auth.getNonNullableWorkspace().id,
+        conversationId: this.id,
+        rank: 0,
+      },
+      include: [
+        {
+          model: UserMessageModel,
+          as: "userMessage",
+          required: true,
+          attributes: ["userContextOrigin"],
         },
       ],
     });
 
-    return messages.map((m) => m.createdAt);
+    return message?.userMessage?.userContextOrigin ?? null;
   }
 
-  static async fetchConversationWithoutContent(
+  /**
+   * Fetches a conversation and hydrates per-user participation + read state on
+   * the resource. Use {@link ConversationResource#unread} /
+   * {@link ConversationResource#actionRequired} /
+   * {@link ConversationResource#lastReadMs} after this call.
+   */
+  static async fetchConversationWithParticipantState(
     auth: Authenticator,
-    sId: string,
-    options?: FetchConversationOptions
-  ): Promise<Result<ConversationWithoutContentType, ConversationError>> {
-    const conversation = await this.fetchById(auth, sId, {
-      includeDeleted: options?.includeDeleted,
-      dangerouslySkipPermissionFiltering:
-        options?.dangerouslySkipPermissionFiltering,
-      includeForkingData: options?.includeForkingData,
-    });
+    sId: string
+  ): Promise<Result<ConversationResource, ConversationError>> {
+    const conversation = await this.fetchById(auth, sId);
 
     if (!conversation) {
       return new Err(new ConversationError("conversation_not_found"));
     }
 
-    const { actionRequired, lastReadAt } =
-      await ConversationResource.getActionRequiredAndLastReadAtForUser(
-        auth,
-        conversation.id
-      );
-    const forkingData = options?.includeForkingData
-      ? await conversation.fetchForkingData(auth)
-      : undefined;
+    await this.enrichWithParticipationAndReadState(auth, [conversation]);
 
-    return new Ok({
-      actionRequired,
-      branchId: null,
-      created: conversation.createdAt.getTime(),
-      depth: conversation.depth,
-      hasError: conversation.hasError,
-      id: conversation.id,
-      lastReadMs: lastReadAt?.getTime() ?? null,
-      metadata: conversation.metadata,
-      requestedGroupIds: [],
-      requestedSpaceIds: conversation.getRequestedSpaceIdsFromModel(),
-      sId: conversation.sId,
-      spaceId: conversation.space?.sId ?? null,
-      title: conversation.title,
-      triggerId: conversation.triggerSId,
-      unread: lastReadAt === null || conversation.updatedAt > lastReadAt,
-      updated: conversation.updatedAt.getTime(),
-      isRunningAgentLoop: conversation.isRunningAgentLoop,
-      ...(forkingData && { forkingData }),
-    });
+    return new Ok(conversation);
   }
 
   private static async update(
@@ -1945,17 +2416,10 @@ export class ConversationResource extends BaseResource<ConversationModel> {
     const result = await this.fetchPrivateConversationsPaginated(auth, {
       pagination,
     });
-    const nextWakeupAtByConversationId =
-      await this.fetchNextWakeupAtByConversationId(
-        auth,
-        result.conversations.map((c) => c.id)
-      );
+    await this.enrichWithNextWakeupAt(auth, result.conversations);
 
     return {
-      conversations: result.conversations.map((c) => ({
-        ...c.toListItem(),
-        nextWakeupAt: nextWakeupAtByConversationId.get(c.id) ?? null,
-      })),
+      conversations: result.conversations.map((c) => c.toListItem()),
       hasMore: result.hasMore,
       lastValue: result.lastValue,
     };
@@ -1966,18 +2430,18 @@ export class ConversationResource extends BaseResource<ConversationModel> {
    * depends on `ConversationResource` to reuse the established conversation ES reindexing path.
    * This is all to avoid import cycles.
    */
-  private static async fetchNextWakeupAtByConversationId(
+  private static async enrichWithNextWakeupAt(
     auth: Authenticator,
-    conversationIds: ModelId[]
-  ): Promise<Map<ModelId, number>> {
-    if (conversationIds.length === 0) {
-      return new Map();
+    conversations: ConversationResource[]
+  ): Promise<void> {
+    if (conversations.length === 0) {
+      return;
     }
 
     const wakeUps = await WakeUpModel.findAll({
       where: {
         workspaceId: auth.getNonNullableWorkspace().id,
-        conversationId: { [Op.in]: conversationIds },
+        conversationId: { [Op.in]: conversations.map((c) => c.id) },
         status: ACTIVE_WAKE_UP_STATUSES,
       },
       order: [
@@ -2020,7 +2484,10 @@ export class ConversationResource extends BaseResource<ConversationModel> {
       }
     }
 
-    return nextWakeupAtByConversationId;
+    for (const conversation of conversations) {
+      conversation.nextWakeupAt =
+        nextWakeupAtByConversationId.get(conversation.id) ?? null;
+    }
   }
 
   static async listSpaceUnreadConversationsAndActivityForUser(
@@ -2058,21 +2525,7 @@ export class ConversationResource extends BaseResource<ConversationModel> {
       };
     }
 
-    const participationMap = await this.fetchParticipationMapForUser(
-      auth,
-      conversations.map((c) => c.id)
-    );
-    const participantConversationIds = new Set(participationMap.keys());
-
-    // Attach participation data and read state to all resources.
-    conversations.forEach((c) => {
-      const participation = participationMap.get(c.id);
-      if (participation) {
-        c.userParticipation = participation;
-      }
-    });
-
-    await this.enrichWithReadState(auth, conversations);
+    await this.enrichWithParticipationAndReadState(auth, conversations);
 
     // These conversations are used to display the unread count in the sidebar.
     // We do not count conversations the user does not participate in.
@@ -2084,9 +2537,14 @@ export class ConversationResource extends BaseResource<ConversationModel> {
 
     const nonParticipantUnreadConversations = conversations.filter(
       (c) =>
-        !participantConversationIds.has(c.id) &&
+        !c.userParticipation &&
         (c.userLastReadAt === null || c.updatedAt > c.userLastReadAt)
     );
+
+    // Hydrate next wake-up only for participant unread conversations, which are
+    // serialized into the sidebar inbox. Non-participant unread IDs are only
+    // used for the activity badge.
+    await this.enrichWithNextWakeupAt(auth, unreadConversations);
 
     const lastUserActivityBySpace = new Map<number, Date>();
 
@@ -2153,6 +2611,30 @@ export class ConversationResource extends BaseResource<ConversationModel> {
     return unreadConversations.map((c) => c.sId);
   }
 
+  /**
+   * @cc [owner:tdraier,label:backend] document-conversation-lookup
+   * MUST return the most recently updated conversation of `space`, readable by `auth`, whose
+   * metadata links it to the document at `documentPath`, or null when there is none.
+   */
+  static async fetchLatestForDocument(
+    auth: Authenticator,
+    { space, documentPath }: { space: SpaceResource; documentPath: string }
+  ): Promise<ConversationResource | null> {
+    const [conversation] = await this.baseFetchWithAuthorization(
+      auth,
+      undefined,
+      {
+        where: {
+          spaceId: space.id,
+          metadata: { dfmDocumentPath: documentPath },
+        },
+        order: [["updatedAt", "DESC"]],
+        limit: 1,
+      }
+    );
+    return conversation ?? null;
+  }
+
   static async listConversationsInSpace(
     auth: Authenticator,
     {
@@ -2189,6 +2671,7 @@ export class ConversationResource extends BaseResource<ConversationModel> {
       pagination,
       restrictToConversationModelIds,
       filter = "all",
+      excludeTriggered = false,
     }: {
       spaceId: string;
       options?: FetchConversationOptions;
@@ -2199,6 +2682,12 @@ export class ConversationResource extends BaseResource<ConversationModel> {
       };
       restrictToConversationModelIds?: ModelId[];
       filter?: SpaceConversationsFilter;
+      /**
+       * When true, conversations created by a trigger (`triggerId IS NOT NULL`)
+       * are excluded in SQL so pagination stays dense under heavy automation.
+       * Orthogonal to `filter` (participation scope).
+       */
+      excludeTriggered?: boolean;
     }
   ): Promise<{
     conversations: ConversationResource[];
@@ -2226,6 +2715,7 @@ export class ConversationResource extends BaseResource<ConversationModel> {
       ...(restrictToConversationModelIds && {
         id: { [Op.in]: restrictToConversationModelIds },
       }),
+      ...(excludeTriggered && { triggerId: null }),
     };
 
     if (pagination.lastValue) {
@@ -2443,6 +2933,7 @@ export class ConversationResource extends BaseResource<ConversationModel> {
       pagination,
       extraWhereClause: {
         title: { [Op.iLike]: `%${query}%` },
+        depth: { [Op.eq]: 0 }, // Only fetch root conversations
       },
     });
   }
@@ -2499,8 +2990,8 @@ export class ConversationResource extends BaseResource<ConversationModel> {
         spaceId: c.space?.sId ?? null,
         depth: c.depth,
         metadata: c.metadata,
-        branchId: null,
         isRunningAgentLoop: c.isRunningAgentLoop,
+        isParticipant: !!participation,
       };
     });
   }
@@ -2561,14 +3052,16 @@ export class ConversationResource extends BaseResource<ConversationModel> {
       spaceId: null,
       depth: c.depth,
       metadata: c.metadata,
-      branchId: null,
       isRunningAgentLoop: c.isRunningAgentLoop,
+      isParticipant: false,
     }));
   }
 
   static async markAsActionRequired(
     auth: Authenticator,
-    { conversation }: { conversation: ConversationWithoutContentType }
+    {
+      conversation,
+    }: { conversation: ConversationWithoutContentType | ConversationResource }
   ) {
     const user = auth.user();
     if (!user) {
@@ -2576,7 +3069,8 @@ export class ConversationResource extends BaseResource<ConversationModel> {
       return new Ok([0]);
     }
 
-    // Update the conversation participant to set actionRequired to true
+    // Update the conversation participant to set actionRequired to true.
+    // Skip rows already at the target value to avoid a no-op row lock/write.
     const updated = await ConversationParticipantModel.update(
       { actionRequired: true },
       {
@@ -2584,6 +3078,7 @@ export class ConversationResource extends BaseResource<ConversationModel> {
           conversationId: conversation.id,
           workspaceId: auth.getNonNullableWorkspace().id,
           userId: user.id,
+          actionRequired: { [Op.ne]: true },
         },
       }
     );
@@ -2610,12 +3105,14 @@ export class ConversationResource extends BaseResource<ConversationModel> {
     auth: Authenticator,
     conversation: ConversationResource
   ) {
+    // Skip rows already at the target value to avoid a no-op row lock/write.
     const updated = await ConversationParticipantModel.update(
       { actionRequired: false },
       {
         where: {
           conversationId: conversation.id,
           workspaceId: auth.getNonNullableWorkspace().id,
+          actionRequired: { [Op.ne]: false },
         },
         // Do not update `updatedAt.
         silent: true,
@@ -2630,7 +3127,10 @@ export class ConversationResource extends BaseResource<ConversationModel> {
     {
       conversation,
       t,
-    }: { conversation: ConversationWithoutContentType; t?: Transaction }
+    }: {
+      conversation: ConversationWithoutContentType | ConversationResource;
+      t?: Transaction;
+    }
   ): Promise<Result<number, Error>> {
     const updated = await ConversationModel.update(
       {
@@ -2674,6 +3174,75 @@ export class ConversationResource extends BaseResource<ConversationModel> {
     );
 
     return new Ok(updated[0]);
+  }
+
+  /**
+   * @cc [owner:philipperolet,label:backend;concurrency] cancel-unavailable-agent-message
+   * After an agent loop loses access to its data, cancel only its workspace-scoped message
+   * version if still created; under the conversation lock, clear the running flag only if
+   * that transition applied and no current agent message is running. Return the cancellation
+   * timestamp when the transition applied, and null otherwise.
+   */
+  static async cancelUnavailableAgentMessage(
+    auth: Authenticator,
+    {
+      conversationId,
+      agentMessageId,
+      agentMessageVersion,
+    }: {
+      conversationId: string;
+      agentMessageId: string;
+      agentMessageVersion: number;
+    }
+  ): Promise<Date | null> {
+    // Deletion or a permissions change may remove the loop's original access. This internal
+    // cleanup stays scoped to its workspace and message; it never returns conversation content.
+    const conversation = await this.fetchById(auth, conversationId, {
+      includeDeleted: true,
+      dangerouslySkipPermissionFiltering: true,
+    });
+    if (!conversation) {
+      return null;
+    }
+
+    const workspaceId = auth.getNonNullableWorkspace().id;
+    return withTransaction(async (transaction) => {
+      await getConversationRankVersionLock(auth, conversation, transaction);
+      const message = await MessageModel.findOne({
+        where: {
+          workspaceId,
+          conversationId: conversation.id,
+          sId: agentMessageId,
+          version: agentMessageVersion,
+        },
+        transaction,
+      });
+      if (!message?.agentMessageId) {
+        return null;
+      }
+
+      const completedAt = new Date();
+      const [updatedCount] = await AgentMessageModel.update(
+        { status: "cancelled", completedAt },
+        {
+          where: { id: message.agentMessageId, workspaceId, status: "created" },
+          transaction,
+        }
+      );
+      if (updatedCount === 0) {
+        return null;
+      }
+
+      if (!(await conversation.getRunningAgentMessage(auth, { transaction }))) {
+        await this.setIsRunningAgentLoop(auth, {
+          conversation: conversation.toJSON(),
+          isRunningAgentLoop: false,
+          transaction,
+        });
+      }
+
+      return completedAt;
+    });
   }
 
   static async markAsReadForAuthUser(
@@ -2848,19 +3417,18 @@ export class ConversationResource extends BaseResource<ConversationModel> {
 
     if (uniqueSpaceIds.length > 0) {
       const spaces = await SpaceResource.fetchByModelIds(auth, uniqueSpaceIds);
-      for (const space of spaces) {
-        if (!space.isProject() || !space.isMember(auth)) {
-          continue;
-        }
-        const { conversations: spaceConvs } =
-          await this.listConversationsInSpacePaginated(auth, {
-            spaceId: space.sId,
-            // limit page size to the number of convs we are searching for to have a single page
-            pagination: { limit: modelIds.length },
-            restrictToConversationModelIds: modelIds,
-          });
-        for (const c of spaceConvs) {
-          visibleModelIds.add(c.id);
+      const spacesByModelId = new Map(spaces.map((s) => [s.id, s]));
+
+      for (const c of conversations) {
+        if (c.spaceId !== null) {
+          const space = spacesByModelId.get(c.spaceId);
+          // This almost replicates what we have in baseFetchWithAuthorization or canAccess.
+          // But with a slight difference: we do not only check if the space is readable by the auth.
+          // We check if the space is project (pod) and auth is a member.
+          // Theses are the same conversations as the ones that would be listed in the sidebar.
+          if (space && space.isProject() && space.isMember(auth)) {
+            visibleModelIds.add(c.id);
+          }
         }
       }
     }
@@ -2876,7 +3444,7 @@ export class ConversationResource extends BaseResource<ConversationModel> {
       transaction,
     }: {
       conversation: ConversationWithoutContentType | ConversationResource;
-      user: UserType;
+      user: UserResource;
       transaction?: Transaction;
     }
   ): Promise<boolean> {
@@ -2983,7 +3551,11 @@ export class ConversationResource extends BaseResource<ConversationModel> {
   async findAgenticParent(
     auth: Authenticator,
     { agentMessageId }: { agentMessageId: string }
-  ): Promise<MessageModel | null> {
+  ): Promise<{
+    agentConfigurationId: string;
+    agentMessageId: string;
+    conversationModelId: ModelId;
+  } | null> {
     const owner = auth.getNonNullableWorkspace();
 
     const agentMessage = await MessageModel.findOne({
@@ -3027,16 +3599,37 @@ export class ConversationResource extends BaseResource<ConversationModel> {
         workspaceId: owner.id,
         sId: agenticOriginMessageId,
       },
+      attributes: ["sId", "conversationId"],
+      include: [
+        {
+          model: AgentMessageModel,
+          as: "agentMessage",
+          required: true,
+          attributes: ["agentConfigurationId"],
+        },
+      ],
     });
 
-    return agenticOriginMessage;
+    if (!agenticOriginMessage?.agentMessage) {
+      return null;
+    }
+
+    return {
+      agentConfigurationId:
+        agenticOriginMessage.agentMessage.agentConfigurationId,
+      agentMessageId: agenticOriginMessage.sId,
+      conversationModelId: agenticOriginMessage.conversationId,
+    };
   }
 
   /**
    * Get the latest agent message id by rank for a given conversation.
    * @returns The latest agent message id, version and rank.
    */
-  async getLatestAgentMessageIdByRank(auth: Authenticator): Promise<
+  static async getLatestAgentMessageIdByRank(
+    auth: Authenticator,
+    { conversationId }: { conversationId: ModelId }
+  ): Promise<
     {
       rank: number;
       agentMessageId: number;
@@ -3061,7 +3654,7 @@ export class ConversationResource extends BaseResource<ConversationModel> {
             WHERE rn = 1
         `;
 
-    // biome-ignore lint/plugin/noRawSql: automatic suppress
+    // oxlint-disable-next-line uday/noRawSql -- automatic suppress
     const results = await frontSequelize.query<{
       rank: number;
       agentMessageId: number;
@@ -3070,109 +3663,11 @@ export class ConversationResource extends BaseResource<ConversationModel> {
       type: QueryTypes.SELECT,
       replacements: {
         workspaceId: auth.getNonNullableWorkspace().id,
-        conversationId: this.id,
+        conversationId,
       },
     });
 
     return results;
-  }
-
-  /**
-   * Resolve branch-aware message view filters for Sequelize and raw SQL callers.
-   * Matches the scoping used in `_getConversation` in fetch.ts.
-   */
-  private async resolveMessageViewScope(
-    auth: Authenticator,
-    {
-      branchId,
-      transaction,
-    }: {
-      branchId?: string | null;
-      transaction?: Transaction;
-    } = {}
-  ): Promise<{
-    scopeWhere: WhereOptions<MessageModel>;
-    branchFilterSql: string;
-    sqlReplacements: Record<string, unknown>;
-  }> {
-    const owner = auth.getNonNullableWorkspace();
-    const baseWhere: WhereOptions<MessageModel> = {
-      conversationId: this.id,
-      workspaceId: owner.id,
-    };
-
-    if (!branchId) {
-      return {
-        scopeWhere: {
-          ...baseWhere,
-          branchId: { [Op.is]: null },
-        },
-        branchFilterSql: `"branchId" IS NULL`,
-        sqlReplacements: {},
-      };
-    }
-
-    const branch = await ConversationBranchResource.fetchById(
-      auth,
-      branchId,
-      transaction
-    );
-    if (!branch || !branch.canRead(auth)) {
-      throw new Error("Unexpected: conversation branch not found.");
-    }
-
-    const previousMessage = await MessageModel.findOne({
-      attributes: ["rank"],
-      where: {
-        id: branch.previousMessageId,
-        workspaceId: owner.id,
-      },
-      transaction,
-    });
-    if (!previousMessage) {
-      throw new Error("Unexpected: branch previous message not found.");
-    }
-
-    return {
-      scopeWhere: {
-        ...baseWhere,
-        [Op.or]: [
-          {
-            branchId: branch.id,
-          },
-          {
-            branchId: null,
-            rank: { [Op.lte]: previousMessage.rank },
-          },
-        ],
-      },
-      branchFilterSql: `("branchId" = :branchModelId OR ("branchId" IS NULL AND rank <= :previousMessageRank))`,
-      sqlReplacements: {
-        branchModelId: branch.id,
-        previousMessageRank: previousMessage.rank,
-      },
-    };
-  }
-
-  /**
-   * Build Sequelize `where` for messages visible in a conversation view (main thread
-   * or branch). Matches the scoping used in `_getConversation` in fetch.ts.
-   */
-  async getMessageScopeWhere(
-    auth: Authenticator,
-    {
-      branchId,
-      transaction,
-    }: {
-      branchId?: string | null;
-      transaction?: Transaction;
-    } = {}
-  ): Promise<WhereOptions<MessageModel>> {
-    const { scopeWhere } = await this.resolveMessageViewScope(auth, {
-      branchId,
-      transaction,
-    });
-    return scopeWhere;
   }
 
   /**
@@ -3183,17 +3678,13 @@ export class ConversationResource extends BaseResource<ConversationModel> {
     auth: Authenticator,
     {
       excludeUserId,
-      branchId,
       transaction,
     }: {
       excludeUserId?: ModelId | null;
-      branchId?: string | null;
       transaction?: Transaction;
     } = {}
   ): Promise<boolean> {
     const owner = auth.getNonNullableWorkspace();
-    const { branchFilterSql, sqlReplacements } =
-      await this.resolveMessageViewScope(auth, { branchId, transaction });
 
     const query = `
       SELECT EXISTS (
@@ -3210,7 +3701,6 @@ export class ConversationResource extends BaseResource<ConversationModel> {
             AND m.visibility != 'deleted'
             AND m."userMessageId" IS NOT NULL
             AND um."userId" IS NOT NULL
-            AND ${branchFilterSql}
           ORDER BY m.rank ASC, m.version DESC
         ) latest
         WHERE latest."userId" IS NOT NULL
@@ -3218,14 +3708,13 @@ export class ConversationResource extends BaseResource<ConversationModel> {
       ) AS "exists"
     `;
 
-    // biome-ignore lint/plugin/noRawSql: EXISTS subquery with DISTINCT ON
+    // oxlint-disable-next-line uday/noRawSql -- EXISTS subquery with DISTINCT ON
     const [result] = await frontSequelize.query<{ exists: boolean }>(query, {
       type: QueryTypes.SELECT,
       replacements: {
         workspaceId: owner.id,
         conversationId: this.id,
         excludeUserId: excludeUserId ?? null,
-        ...sqlReplacements,
       },
       transaction,
     });
@@ -3241,17 +3730,13 @@ export class ConversationResource extends BaseResource<ConversationModel> {
     auth: Authenticator,
     {
       afterRank,
-      branchId,
       transaction,
     }: {
       afterRank: number;
-      branchId?: string | null;
       transaction?: Transaction;
     }
   ): Promise<boolean> {
     const owner = auth.getNonNullableWorkspace();
-    const { branchFilterSql, sqlReplacements } =
-      await this.resolveMessageViewScope(auth, { branchId, transaction });
 
     const query = `
       SELECT EXISTS (
@@ -3263,21 +3748,19 @@ export class ConversationResource extends BaseResource<ConversationModel> {
             AND m."conversationId" = :conversationId
             AND m.visibility != 'deleted'
             AND m.rank > :afterRank
-            AND ${branchFilterSql}
           ORDER BY m.rank ASC, m.version DESC
         ) latest
         WHERE latest."agentMessageId" IS NOT NULL
       ) AS "exists"
     `;
 
-    // biome-ignore lint/plugin/noRawSql: EXISTS subquery with DISTINCT ON
+    // oxlint-disable-next-line uday/noRawSql -- EXISTS subquery with DISTINCT ON
     const [result] = await frontSequelize.query<{ exists: boolean }>(query, {
       type: QueryTypes.SELECT,
       replacements: {
         workspaceId: owner.id,
         conversationId: this.id,
         afterRank,
-        ...sqlReplacements,
       },
       transaction,
     });
@@ -3289,22 +3772,18 @@ export class ConversationResource extends BaseResource<ConversationModel> {
     auth: Authenticator,
     {
       rank,
-      branchId,
       transaction,
     }: {
       rank: number;
-      branchId?: string | null;
       transaction?: Transaction;
     }
   ): Promise<MessageModel | null> {
-    const scopeWhere = await this.getMessageScopeWhere(auth, {
-      branchId,
-      transaction,
-    });
+    const owner = auth.getNonNullableWorkspace();
 
     return MessageModel.findOne({
       where: {
-        ...scopeWhere,
+        workspaceId: owner.id,
+        conversationId: this.id,
         rank,
         visibility: { [Op.ne]: "deleted" },
       },
@@ -3321,31 +3800,40 @@ export class ConversationResource extends BaseResource<ConversationModel> {
   }
 
   /**
-   * Returns `clientSideMCPServerIds` from the most recent user message (latest
-   * version per rank) whose origin is not `wakeup`. Used when posting wake-up
-   * messages to inherit the previous human turn's client-side MCP selection.
+   * Returns the context to carry over to a wake-up run: the client-side MCP servers and the
+   * model explicitly requested on the latest non wake-up user message of the conversation. This
+   * anchors wake-ups on the last human turn so they keep running with the model the user picked
+   * rather than falling back to the agent's configured model.
    */
-  async getClientSideMCPServerIdsFromLatestNonWakeUpUserMessage(
+  async getContextFromLatestNonWakeUpUserMessage(
     auth: Authenticator,
     {
-      branchId,
       transaction,
     }: {
-      branchId?: string | null;
       transaction?: Transaction;
     } = {}
-  ): Promise<string[]> {
+  ): Promise<{
+    clientSideMCPServerIds: string[];
+    requestedProviderId: string | null;
+    requestedModelId: string | null;
+    requestedReasoningEffort: string | null;
+  }> {
     const owner = auth.getNonNullableWorkspace();
-    const { branchFilterSql, sqlReplacements } =
-      await this.resolveMessageViewScope(auth, { branchId, transaction });
 
     const query = `
-      SELECT latest."clientSideMCPServerIds"
+      SELECT
+        latest."clientSideMCPServerIds",
+        latest."requestedProviderId",
+        latest."requestedModelId",
+        latest."requestedReasoningEffort"
       FROM (
         SELECT DISTINCT ON (m.rank)
           m.rank,
           um."userContextOrigin",
-          um."clientSideMCPServerIds"
+          um."clientSideMCPServerIds",
+          um."requestedProviderId",
+          um."requestedModelId",
+          um."requestedReasoningEffort"
         FROM messages m
         INNER JOIN user_messages um
           ON um.id = m."userMessageId"
@@ -3355,7 +3843,6 @@ export class ConversationResource extends BaseResource<ConversationModel> {
           AND m."conversationId" = :conversationId
           AND m.visibility != 'deleted'
           AND m."userMessageId" IS NOT NULL
-          AND ${branchFilterSql}
         ORDER BY m.rank ASC, m.version DESC
       ) latest
       WHERE latest."userContextOrigin" != 'wakeup'
@@ -3363,20 +3850,27 @@ export class ConversationResource extends BaseResource<ConversationModel> {
       LIMIT 1
     `;
 
-    // biome-ignore lint/plugin/noRawSql: DISTINCT ON subquery with LIMIT 1
+    // oxlint-disable-next-line uday/noRawSql -- DISTINCT ON subquery with LIMIT 1
     const [result] = await frontSequelize.query<{
       clientSideMCPServerIds: string[] | null;
+      requestedProviderId: string | null;
+      requestedModelId: string | null;
+      requestedReasoningEffort: string | null;
     }>(query, {
       type: QueryTypes.SELECT,
       replacements: {
         workspaceId: owner.id,
         conversationId: this.id,
-        ...sqlReplacements,
       },
       transaction,
     });
 
-    return result?.clientSideMCPServerIds ?? [];
+    return {
+      clientSideMCPServerIds: result?.clientSideMCPServerIds ?? [],
+      requestedProviderId: result?.requestedProviderId ?? null,
+      requestedModelId: result?.requestedModelId ?? null,
+      requestedReasoningEffort: result?.requestedReasoningEffort ?? null,
+    };
   }
 
   /**
@@ -3388,17 +3882,13 @@ export class ConversationResource extends BaseResource<ConversationModel> {
     auth: Authenticator,
     {
       afterRank,
-      branchId,
       transaction,
     }: {
       afterRank: number;
-      branchId?: string | null;
       transaction?: Transaction;
     }
   ): Promise<MessageModel[]> {
     const owner = auth.getNonNullableWorkspace();
-    const { branchFilterSql, sqlReplacements } =
-      await this.resolveMessageViewScope(auth, { branchId, transaction });
 
     const query = `
       SELECT DISTINCT ON (m.rank)
@@ -3409,11 +3899,10 @@ export class ConversationResource extends BaseResource<ConversationModel> {
       WHERE m."workspaceId" = :workspaceId
         AND m."conversationId" = :conversationId
         AND m.rank > :afterRank
-        AND ${branchFilterSql}
       ORDER BY m.rank ASC, m.version DESC
     `;
 
-    // biome-ignore lint/plugin/noRawSql: DISTINCT ON for latest version per rank
+    // oxlint-disable-next-line uday/noRawSql -- DISTINCT ON for latest version per rank
     const latestPerRank = await frontSequelize.query<{
       id: ModelId;
       rank: number;
@@ -3424,7 +3913,6 @@ export class ConversationResource extends BaseResource<ConversationModel> {
         workspaceId: owner.id,
         conversationId: this.id,
         afterRank,
-        ...sqlReplacements,
       },
       transaction,
     });
@@ -3468,16 +3956,12 @@ export class ConversationResource extends BaseResource<ConversationModel> {
   async getRunningAgentMessage(
     auth: Authenticator,
     {
-      branchId,
       transaction,
     }: {
-      branchId?: string | null;
       transaction?: Transaction;
     } = {}
   ): Promise<RunningAgentMessageContext | null> {
     const owner = auth.getNonNullableWorkspace();
-    const { branchFilterSql, sqlReplacements } =
-      await this.resolveMessageViewScope(auth, { branchId, transaction });
 
     const query = `
       SELECT
@@ -3494,7 +3978,6 @@ export class ConversationResource extends BaseResource<ConversationModel> {
         FROM messages m
         WHERE m."workspaceId" = :workspaceId
           AND m."conversationId" = :conversationId
-          AND ${branchFilterSql}
         ORDER BY m.rank DESC, m.version DESC
       ) latest
       INNER JOIN agent_messages am
@@ -3507,7 +3990,7 @@ export class ConversationResource extends BaseResource<ConversationModel> {
       LIMIT 1
     `;
 
-    // biome-ignore lint/plugin/noRawSql: DISTINCT ON latest version per rank
+    // oxlint-disable-next-line uday/noRawSql -- DISTINCT ON latest version per rank
     const [message] = await frontSequelize.query<{
       sId: string;
       rank: number;
@@ -3518,7 +4001,6 @@ export class ConversationResource extends BaseResource<ConversationModel> {
       replacements: {
         workspaceId: owner.id,
         conversationId: this.id,
-        ...sqlReplacements,
       },
       transaction,
     });
@@ -3538,23 +4020,17 @@ export class ConversationResource extends BaseResource<ConversationModel> {
   async getRunningCompactionMessage(
     auth: Authenticator,
     {
-      branchId,
       transaction,
     }: {
-      branchId?: string | null;
       transaction?: Transaction;
     } = {}
   ): Promise<RunningCompactionMessageContext | null> {
-    const { scopeWhere } = await this.resolveMessageViewScope(auth, {
-      branchId,
-      transaction,
-    });
-
     const owner = auth.getNonNullableWorkspace();
     const message = await MessageModel.findOne({
       attributes: ["sId", "rank"],
       where: {
-        ...scopeWhere,
+        workspaceId: owner.id,
+        conversationId: this.id,
         visibility: { [Op.ne]: "deleted" },
       },
       include: [
@@ -3590,10 +4066,8 @@ export class ConversationResource extends BaseResource<ConversationModel> {
   async getInFlightMessages(
     auth: Authenticator,
     {
-      branchId,
       transaction,
     }: {
-      branchId?: string | null;
       transaction?: Transaction;
     } = {}
   ): Promise<{
@@ -3601,8 +4075,8 @@ export class ConversationResource extends BaseResource<ConversationModel> {
     runningCompactionMessage: RunningCompactionMessageContext | null;
   }> {
     const [runningAgentMessage, runningCompactionMessage] = await Promise.all([
-      this.getRunningAgentMessage(auth, { branchId, transaction }),
-      this.getRunningCompactionMessage(auth, { branchId, transaction }),
+      this.getRunningAgentMessage(auth, { transaction }),
+      this.getRunningCompactionMessage(auth, { transaction }),
     ]);
 
     return { runningAgentMessage, runningCompactionMessage };
@@ -3611,16 +4085,12 @@ export class ConversationResource extends BaseResource<ConversationModel> {
   async getBranchCreationContext(
     auth: Authenticator,
     {
-      branchId,
       transaction,
     }: {
-      branchId?: string | null;
       transaction?: Transaction;
     } = {}
   ): Promise<BranchCreationContext> {
     const owner = auth.getNonNullableWorkspace();
-    const { branchFilterSql, sqlReplacements } =
-      await this.resolveMessageViewScope(auth, { branchId, transaction });
 
     const query = `
       WITH latest AS (
@@ -3629,7 +4099,6 @@ export class ConversationResource extends BaseResource<ConversationModel> {
         WHERE "workspaceId" = :workspaceId
           AND "conversationId" = :conversationId
           AND visibility != 'deleted'
-          AND ${branchFilterSql}
         ORDER BY rank ASC, version DESC
       )
       SELECT
@@ -3641,7 +4110,7 @@ export class ConversationResource extends BaseResource<ConversationModel> {
       FROM latest
     `;
 
-    // biome-ignore lint/plugin/noRawSql: DISTINCT ON aggregate for branch creation
+    // oxlint-disable-next-line uday/noRawSql -- DISTINCT ON aggregate for branch creation
     const [stats] = await frontSequelize.query<{
       messageCount: number;
       nonContentFragmentCount: number;
@@ -3653,7 +4122,6 @@ export class ConversationResource extends BaseResource<ConversationModel> {
       replacements: {
         workspaceId: owner.id,
         conversationId: this.id,
-        ...sqlReplacements,
       },
       transaction,
     });
@@ -3684,22 +4152,18 @@ export class ConversationResource extends BaseResource<ConversationModel> {
   async getLatestMessageSummary(
     auth: Authenticator,
     {
-      branchId,
       transaction,
     }: {
-      branchId?: string | null;
       transaction?: Transaction;
     } = {}
   ): Promise<LatestMessageSummary | null> {
-    const { scopeWhere } = await this.resolveMessageViewScope(auth, {
-      branchId,
-      transaction,
-    });
+    const owner = auth.getNonNullableWorkspace();
 
     const message = await MessageModel.findOne({
       attributes: ["sId", "rank", "compactionMessageId"],
       where: {
-        ...scopeWhere,
+        workspaceId: owner.id,
+        conversationId: this.id,
         visibility: { [Op.ne]: "deleted" },
       },
       include: [
@@ -3726,6 +4190,18 @@ export class ConversationResource extends BaseResource<ConversationModel> {
       rank: message.rank,
       compactionStatus: message.compactionMessage?.status ?? null,
     };
+  }
+
+  async getLatestAgentMessageIdByRank(auth: Authenticator): Promise<
+    {
+      rank: number;
+      agentMessageId: number;
+      version: number;
+    }[]
+  > {
+    return ConversationResource.getLatestAgentMessageIdByRank(auth, {
+      conversationId: this.id,
+    });
   }
 
   async getMessageById(
@@ -3757,11 +4233,6 @@ export class ConversationResource extends BaseResource<ConversationModel> {
         conversationId: conversation.id,
         workspaceId: owner.id,
         visibility: "pending",
-        branchId: conversation.branchId
-          ? {
-              [Op.or]: [getResourceIdFromSId(conversation.branchId), null],
-            }
-          : null,
       },
       include: [
         { model: UserMessageModel, as: "userMessage", required: false },
@@ -3788,50 +4259,10 @@ export class ConversationResource extends BaseResource<ConversationModel> {
     }
   ): Promise<boolean> {
     const owner = auth.getNonNullableWorkspace();
-    let where: WhereOptions<MessageModel> = {
+    const where: WhereOptions<MessageModel> = {
       conversationId: conversation.id,
       workspaceId: owner.id,
     };
-
-    if (conversation.branchId) {
-      const branch = await ConversationBranchResource.fetchById(
-        auth,
-        conversation.branchId
-      );
-      if (!branch || !branch.canRead(auth)) {
-        throw new Error("Unexpected: conversation branch not found.");
-      }
-
-      const previousMessage = await MessageModel.findOne({
-        attributes: ["rank"],
-        where: {
-          id: branch.previousMessageId,
-          workspaceId: owner.id,
-        },
-        transaction,
-      });
-      if (!previousMessage) {
-        throw new Error("Unexpected: branch previous message not found.");
-      }
-
-      where = {
-        ...where,
-        [Op.or]: [
-          {
-            branchId: branch.id,
-          },
-          {
-            branchId: null,
-            rank: { [Op.lte]: previousMessage.rank },
-          },
-        ],
-      };
-    } else {
-      where = {
-        ...where,
-        branchId: null,
-      };
-    }
 
     const message = await MessageModel.findOne({
       attributes: ["id"],
@@ -4013,8 +4444,6 @@ export class ConversationResource extends BaseResource<ConversationModel> {
 
     if (sourceMessageId) {
       where.sId = sourceMessageId;
-    } else {
-      where.branchId = { [Op.is]: null };
     }
 
     // Keep the lookup scoped to a single conversation/workspace; ordering by rank/version only
@@ -4051,20 +4480,6 @@ export class ConversationResource extends BaseResource<ConversationModel> {
       );
     }
 
-    if (sourceMessage.branchId !== null) {
-      const [branch] = await ConversationBranchResource.fetchByModelIds(auth, [
-        sourceMessage.branchId,
-      ]);
-
-      if (!branch || !branch.canRead(auth)) {
-        return new Err(
-          new Error(
-            "The source message is missing or cannot be used for forking."
-          )
-        );
-      }
-    }
-
     return new Ok(sourceMessage);
   }
 
@@ -4099,22 +4514,65 @@ export class ConversationResource extends BaseResource<ConversationModel> {
       return new Err(new Error("Message not found"));
     }
 
-    if (message.getBranchId()) {
-      const branch = await ConversationBranchResource.fetchById(
-        auth,
-        message.getBranchId()!
-      );
-      if (!branch || !branch.canRead(auth)) {
-        return new Err(new Error("Message not found"));
-      }
-    }
-
     return new Ok(message);
+  }
+
+  /**
+   * Returns the latest version of the message at `rank` if it is newer than `version`, null
+   * otherwise. Edits, retries and deletions each add a new version (a new row with its own sId) at
+   * the same rank, so a client may still hold an outdated one.
+   */
+  static async fetchNewerMessageVersion(
+    auth: Authenticator,
+    conversation: ConversationWithoutContentType,
+    { rank, version }: { rank: number; version: number }
+  ): Promise<{ visibility: MessageVisibility } | null> {
+    // Served by the unique index on (workspaceId, conversationId, rank, version).
+    const newerVersion = await MessageModel.findOne({
+      attributes: ["visibility"],
+      where: {
+        workspaceId: auth.getNonNullableWorkspace().id,
+        conversationId: conversation.id,
+        rank,
+        version: { [Op.gt]: version },
+      },
+      order: [["version", "DESC"]],
+    });
+
+    return newerVersion && { visibility: newerVersion.visibility };
+  }
+
+  /**
+   * @cc [owner:id13,label:security;backend] scoped-agent-message-status
+   * The returned status MUST belong to the given conversation and authenticated workspace.
+   */
+  static async fetchAgentMessageStatus(
+    auth: Authenticator,
+    conversation: ConversationResource,
+    messageId: string
+  ): Promise<AgentMessageStatus | null> {
+    const message = await MessageModel.findOne({
+      attributes: ["id"],
+      where: {
+        conversationId: conversation.id,
+        workspaceId: auth.getNonNullableWorkspace().id,
+        sId: messageId,
+      },
+      include: [
+        {
+          model: AgentMessageModel,
+          as: "agentMessage",
+          attributes: ["status"],
+          required: true,
+        },
+      ],
+    });
+    return message?.agentMessage?.status ?? null;
   }
 
   static async getMessageByIds(
     auth: Authenticator,
-    conversation: ConversationWithoutContentType,
+    conversation: ConversationWithoutContentType | ConversationResource,
     messageIds: string[]
   ): Promise<MessageModel[]> {
     return MessageModel.findAll({
@@ -4156,7 +4614,6 @@ export class ConversationResource extends BaseResource<ConversationModel> {
       conversationId: this.id,
       workspaceId: auth.getNonNullableWorkspace().id,
       contentFragmentId: { [Op.is]: null },
-      branchId: { [Op.is]: null },
     };
 
     if (lastRank !== null && lastRank !== undefined) {
@@ -4369,7 +4826,6 @@ export class ConversationResource extends BaseResource<ConversationModel> {
     const baseWhere: WhereOptions<MessageModel> = {
       workspaceId,
       conversationId: this.id,
-      branchId: { [Op.is]: null },
     };
 
     if (lastReadAt === null) {
@@ -4433,7 +4889,6 @@ export class ConversationResource extends BaseResource<ConversationModel> {
       where: {
         workspaceId,
         conversationId: this.id,
-        branchId: { [Op.is]: null },
         visibility: { [Op.ne]: "deleted" },
       },
       group: ["rank"],
@@ -4529,7 +4984,7 @@ export class ConversationResource extends BaseResource<ConversationModel> {
 
   static async fetchMCPServerViews(
     auth: Authenticator,
-    conversation: ConversationWithoutContentType,
+    conversation: ConversationWithoutContentType | ConversationResource,
     {
       onlyEnabled,
       agentConfigurationId,
@@ -4630,6 +5085,7 @@ export class ConversationResource extends BaseResource<ConversationModel> {
         },
         transaction,
       });
+    const userId = auth.user()?.id ?? null;
 
     // Cycle through the mcpServerViewIds and create or update the conversationMCPServerView
     for (const mcpServerView of mcpServerViews) {
@@ -4642,7 +5098,7 @@ export class ConversationResource extends BaseResource<ConversationModel> {
           {
             enabled,
             source,
-            userId: auth.getNonNullableUser().id,
+            userId,
             updatedAt: new Date(),
           },
           {
@@ -4660,7 +5116,7 @@ export class ConversationResource extends BaseResource<ConversationModel> {
             conversationId: conversation.id,
             workspaceId: auth.getNonNullableWorkspace().id,
             mcpServerViewId: mcpServerView.id,
-            userId: auth.getNonNullableUser().id,
+            userId,
             enabled,
             source,
             agentConfigurationId,
@@ -4683,6 +5139,10 @@ export class ConversationResource extends BaseResource<ConversationModel> {
 
   async updateVisibilityToUnlisted(auth: Authenticator) {
     await this.update({ visibility: "unlisted" });
+  }
+
+  async updateMemoryFilePath(auth: Authenticator, memoryFilePath: string) {
+    await this.update({ memoryFilePath });
   }
 
   async updateRequirements(
@@ -4772,7 +5232,6 @@ export class ConversationResource extends BaseResource<ConversationModel> {
         conversationId: this.id,
         workspaceId,
         agentMessageId: { [Op.ne]: null },
-        branchId: { [Op.is]: null },
       },
       include: [
         {
@@ -4795,7 +5254,6 @@ export class ConversationResource extends BaseResource<ConversationModel> {
         conversationId: this.id,
         workspaceId,
         contentFragmentId: { [Op.ne]: null },
-        branchId: { [Op.is]: null },
       },
       include: [
         {
@@ -4913,8 +5371,14 @@ export class ConversationResource extends BaseResource<ConversationModel> {
     return new Ok(firstParticipant.userId === user.id);
   }
 
+  /**
+   * @cc [owner:avervaet,label:security] only-active-members
+   * When `onlyActiveMembers` is true, the result MUST exclude participants without an active
+   * membership in the workspace of `auth`.
+   */
   async listParticipants(
-    auth: Authenticator
+    auth: Authenticator,
+    { onlyActiveMembers = false }: { onlyActiveMembers?: boolean } = {}
   ): Promise<(UserType & { lastReadAt: Date | null })[]> {
     const participants = await ConversationParticipantModel.findAll({
       where: {
@@ -4934,9 +5398,16 @@ export class ConversationResource extends BaseResource<ConversationModel> {
       conversationReads.map((cr) => [cr.userId, cr.lastReadAt])
     );
 
-    const userResources = await UserResource.fetchByModelIds(
+    const participantUsers = await UserResource.fetchByModelIds(
       participants.map((p) => p.userId)
     );
+    // Revocation keeps participant rows, so membership is checked separately.
+    const userResources = onlyActiveMembers
+      ? await MembershipResource.filterActiveMembers({
+          users: participantUsers,
+          workspace: auth.getNonNullableWorkspace(),
+        })
+      : participantUsers;
 
     return userResources.map((userResource) => ({
       ...userResource.toJSON(),
@@ -4950,7 +5421,7 @@ export class ConversationResource extends BaseResource<ConversationModel> {
    */
   static async listParticipantDetails(
     auth: Authenticator,
-    conversation: ConversationWithoutContentType
+    conversation: ConversationWithoutContentType | ConversationResource
   ): Promise<{ userId: ModelId; action: ParticipantActionType }[]> {
     const participants = await ConversationParticipantModel.findAll({
       where: {
@@ -5034,6 +5505,7 @@ export class ConversationResource extends BaseResource<ConversationModel> {
     const userModelId = auth.getNonNullableUser().id;
     const workspaceModelId = auth.getNonNullableWorkspace().id;
 
+    // Skip rows already at the target value to avoid a no-op row lock/write.
     await ConversationParticipantModel.update(
       { actionRequired: false },
       {
@@ -5041,6 +5513,7 @@ export class ConversationResource extends BaseResource<ConversationModel> {
           conversationId: { [Op.in]: conversationModelIds },
           workspaceId: workspaceModelId,
           userId: userModelId,
+          actionRequired: { [Op.ne]: false },
         },
       }
     );
@@ -5112,7 +5585,7 @@ export class ConversationResource extends BaseResource<ConversationModel> {
       primaryUserId: ModelId;
       secondaryUserId: ModelId;
     }
-  ): Promise<void> {
+  ): Promise<number> {
     // Find conversations where primary user is already a participant
     const primaryUserParticipations =
       await ConversationParticipantModel.findAll({
@@ -5138,8 +5611,10 @@ export class ConversationResource extends BaseResource<ConversationModel> {
       });
     }
 
-    // Update remaining secondary user participations to point to primary user
-    await ConversationParticipantModel.update(
+    // Update remaining secondary user participations to point to primary user. The affected-row
+    // count is the number of conversations actually transferred (duplicates the primary already
+    // participated in were deleted above, not transferred).
+    const [transferredCount] = await ConversationParticipantModel.update(
       { userId: primaryUserId },
       {
         where: {
@@ -5148,16 +5623,57 @@ export class ConversationResource extends BaseResource<ConversationModel> {
         },
       }
     );
+
+    return transferredCount;
+  }
+
+  /**
+   * Minimal serialization for listings that only need to name a conversation and link to it, such
+   * as the personal wake-ups list. Uses the same display title as `toListItem`.
+   */
+  toRefJSON(): ConversationRefType {
+    return {
+      sId: this.sId,
+      title: getConversationDisplayTitle({
+        created: this.createdAt.getTime(),
+        forkingData: this.forkingData,
+        title: this.title,
+      }),
+    };
+  }
+
+  /**
+   * Per-user unread flag. Meaningful after
+   * {@link ConversationResource.fetchConversationWithParticipantState} (or
+   * another path that hydrates participation + read state).
+   */
+  get unread(): boolean {
+    return this.userLastReadAt === null || this.updatedAt > this.userLastReadAt;
+  }
+
+  /**
+   * Per-user action-required flag. Meaningful after participation hydration.
+   */
+  get actionRequired(): boolean {
+    return this.userParticipation?.actionRequired ?? false;
+  }
+
+  /**
+   * Per-user last-read timestamp in ms, or null when never read. Meaningful
+   * after read-state hydration.
+   */
+  get lastReadMs(): number | null {
+    return this.userLastReadAt?.getTime() ?? null;
   }
 
   toListItem(): ConversationListItemType {
     return {
-      actionRequired: this.userParticipation?.actionRequired ?? false,
+      actionRequired: this.actionRequired,
       created: this.createdAt.getTime(),
       hasError: this.hasError,
-      lastReadMs: this.userLastReadAt?.getTime() ?? null,
+      lastReadMs: this.lastReadMs,
       metadata: this.metadata ?? {},
-      nextWakeupAt: null,
+      nextWakeupAt: this.nextWakeupAt,
       requestedSpaceIds: this.getRequestedSpaceIdsFromModel(),
       sId: this.sId,
       spaceId: this.space?.sId ?? null,
@@ -5167,10 +5683,10 @@ export class ConversationResource extends BaseResource<ConversationModel> {
         title: this.title,
       }),
       triggerId: this.triggerSId,
-      unread:
-        this.userLastReadAt === null || this.updatedAt > this.userLastReadAt,
+      unread: this.unread,
       updated: this.updatedAt.getTime(),
       isRunningAgentLoop: this.isRunningAgentLoop,
+      isParticipant: !!this.userParticipation,
     };
   }
 
@@ -5181,7 +5697,6 @@ export class ConversationResource extends BaseResource<ConversationModel> {
       title: this.title,
       id: this.id,
       depth: this.depth,
-      branchId: null,
       ...(this.forkingData && { forkingData: this.forkingData }),
     };
   }

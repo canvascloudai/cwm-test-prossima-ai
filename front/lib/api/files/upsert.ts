@@ -26,6 +26,7 @@ import type {
   FileUseCase,
 } from "@app/types/files";
 import {
+  isFrameV2ContentType,
   isInteractiveContentType,
   isSandboxFunctionContentType,
   isSupportedAudioContentType,
@@ -41,7 +42,7 @@ import {
   DATA_SOURCE_FOLDER_SPREADSHEET_MIME_TYPE,
   isSupportedPlainTextContentType,
   isUdayMimeType,
-  // biome-ignore lint/plugin/enforceClientTypesInPublicApi: existing usage
+  // oxlint-disable-next-line uday/enforceClientTypesInPublicApi -- existing usage
 } from "@uday-tt/client";
 
 // User-facing message for CSVs that core cannot decode to UTF-8 (e.g. exotic encodings that
@@ -56,10 +57,20 @@ function isNonUtf8CsvError(error: UdayError): boolean {
   return error.code === "invalid_csv_content" && /utf-?8/i.test(error.message);
 }
 
+/**
+ * @cc [owner:frankaloia,label:security] upsert-args-no-server-override
+ * `upsertArgs` supplied by callers MUST NOT be able to override server-controlled fields
+ * (`dataSource`, `auth`). Document processing functions (`upsertDocumentToDatasource`,
+ * `upsertSectionDocumentToDatasource`) MUST NOT spread `upsertArgs` directly into a core API
+ * call; only fields explicitly listed in this interface's Pick types may flow through.
+ */
 export interface UpsertFileToDataSourceRequestBody {
   fileId: string;
   upsertArgs?:
-    | Pick<UpsertDocumentArgs, "document_id" | "title" | "tags">
+    | Pick<
+        UpsertDocumentArgs,
+        "document_id" | "title" | "tags" | "parent_id" | "parents"
+      >
     | Pick<
         UpsertTableArgs,
         "name" | "title" | "description" | "tags" | "tableId"
@@ -80,13 +91,15 @@ const upsertDocumentToDatasource: ProcessingFunction = async (
   let documentId = file.sId;
   let parent_id: string | null = null;
   let parents: string[] = [documentId];
+  let title = file.fileName;
+  let extraTags: string[] = [];
   if (isUpsertDocumentArgs(upsertArgs)) {
     documentId = upsertArgs.document_id;
     parent_id = upsertArgs.parent_id ?? null;
     parents = upsertArgs.parents ?? [documentId];
+    title = upsertArgs.title ?? file.fileName;
+    extraTags = upsertArgs.tags ?? [];
   }
-  const { title: upsertTitle, ...restArgs } = upsertArgs ?? {};
-  const title = upsertTitle ?? file.fileName;
   const content = await getFileContent(auth, file);
   if (!content) {
     return new Err<UdayError>({
@@ -98,21 +111,22 @@ const upsertDocumentToDatasource: ProcessingFunction = async (
   }
 
   const upsertDocumentRes = await upsertDocument({
-    // Beware, most values here are default values that are overridden by the ...restArgs below.
     document_id: documentId,
     source_url: sourceUrl,
     text: content,
     parent_id,
     parents,
-    tags: [`title:${title}`, `fileId:${file.sId}`, `fileName:${file.fileName}`],
+    tags: [
+      `title:${title}`,
+      `fileId:${file.sId}`,
+      `fileName:${file.fileName}`,
+      ...extraTags,
+    ],
     light_document_output: true,
     dataSource,
     auth,
     mime_type: file.contentType,
     title,
-
-    // Used to override defaults.
-    ...restArgs,
   });
 
   if (upsertDocumentRes.isErr()) {
@@ -126,7 +140,7 @@ const upsertDocumentToDatasource: ProcessingFunction = async (
 // We expect the content of the file to be the JSON representation of a CoreAPIDataSourceDocumentSection.
 const upsertSectionDocumentToDatasource: ProcessingFunction = async (
   auth,
-  { file, dataSource, upsertArgs }
+  { file, dataSource }
 ) => {
   // Get the content of the file.
   const content = await getFileContent(auth, file);
@@ -143,9 +157,7 @@ const upsertSectionDocumentToDatasource: ProcessingFunction = async (
   let section: CoreAPIDataSourceDocumentSection | null = null;
   try {
     section = JSON.parse(content);
-    // eslint-disable-next-line @typescript-eslint/no-unused-vars
-    // biome-ignore lint/correctness/noUnusedVariables: ignored using `--suppress`
-  } catch (e) {
+  } catch {
     return new Err<UdayError>({
       name: "uday_error",
       code: "internal_error",
@@ -168,7 +180,6 @@ const upsertSectionDocumentToDatasource: ProcessingFunction = async (
       `fileName:${file.fileName}`,
     ],
     light_document_output: true,
-    ...upsertArgs,
   });
 
   if (upsertDocumentRes.isErr()) {
@@ -457,8 +468,9 @@ const getProcessingFunction = ({
     return undefined;
   }
 
-  // Interactive Content files should not be processed.
+  // Internal executable files should not be processed.
   if (
+    isFrameV2ContentType(contentType) ||
     isInteractiveContentType(contentType) ||
     isSandboxFunctionContentType(contentType)
   ) {
@@ -551,12 +563,6 @@ const maybeApplyProcessing: ProcessingFunction = async (
   auth,
   { file, dataSource, upsertArgs }
 ) => {
-  // Files offloaded to disk because their tool output was too large must not be indexed in Qdrant.
-  // Models access them directly via file reads.
-  if (file.useCaseMetadata?.skipDataSourceIndexing) {
-    return new Ok(undefined);
-  }
-
   const processing = getProcessingFunction(file);
 
   if (processing) {
@@ -585,7 +591,6 @@ const maybeApplyProcessing: ProcessingFunction = async (
 
         await file.setUseCaseMetadata(auth, {
           ...(file.useCaseMetadata ?? {}),
-          skipDataSourceIndexing: true,
         });
 
         return new Ok(undefined);

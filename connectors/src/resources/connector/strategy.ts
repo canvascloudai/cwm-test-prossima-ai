@@ -1,6 +1,5 @@
 import type { BigQueryConfigurationModel } from "@connectors/lib/models/bigquery";
 import type { ConfluenceConfigurationModel } from "@connectors/lib/models/confluence";
-import type { DiscordConfigurationModel } from "@connectors/lib/models/discord";
 import type { GithubConnectorStateModel } from "@connectors/lib/models/github";
 import type { GongConfigurationModel } from "@connectors/lib/models/gong";
 import type { GoogleDriveConfigModel } from "@connectors/lib/models/google_drive";
@@ -16,7 +15,6 @@ import type { WebCrawlerConfigurationModel } from "@connectors/lib/models/webcra
 import type { ZendeskConfigurationModel } from "@connectors/lib/models/zendesk";
 import { BigQueryConnectorStrategy } from "@connectors/resources/connector/bigquery";
 import { ConfluenceConnectorStrategy } from "@connectors/resources/connector/confluence";
-import { DiscordConnectorStrategy } from "@connectors/resources/connector/discord";
 import { GithubConnectorStrategy } from "@connectors/resources/connector/github";
 import { GongConnectorStrategy } from "@connectors/resources/connector/gong";
 import { GoogleDriveConnectorStrategy } from "@connectors/resources/connector/google_drive";
@@ -28,7 +26,7 @@ import { SalesforceConnectorStrategy } from "@connectors/resources/connector/sal
 import { SlackConnectorStrategy } from "@connectors/resources/connector/slack";
 import { SnowflakeConnectorStrategy } from "@connectors/resources/connector/snowflake";
 import { UdayProjectConnectorStrategy } from "@connectors/resources/connector/uday_project";
-// biome-ignore lint/suspicious/noImportCycles: ignored using `--suppress`
+// oxlint-disable-next-line import/no-cycle -- ignored using `--suppress`
 import { WebCrawlerStrategy } from "@connectors/resources/connector/webcrawler";
 import { ZendeskConnectorStrategy } from "@connectors/resources/connector/zendesk";
 import type { ConnectorResource } from "@connectors/resources/connector_resource";
@@ -50,7 +48,6 @@ export type WithCreationAttributes<T extends Model> = CreationAttributes<T>;
 
 export interface ConnectorProviderModelM {
   confluence: ConfluenceConfigurationModel;
-  discord_bot: DiscordConfigurationModel;
   github: GithubConnectorStateModel;
   google_drive: GoogleDriveConfigModel;
   intercom: IntercomWorkspaceModel;
@@ -91,7 +88,6 @@ export type ConnectorProviderConfigurationResource =
 
 export interface ConnectorProviderConfigurationTypeM {
   confluence: null;
-  discord_bot: null;
   github: null;
   google_drive: null;
   intercom: null;
@@ -143,9 +139,6 @@ export function getConnectorProviderStrategy(
   switch (type) {
     case "confluence":
       return new ConfluenceConnectorStrategy();
-
-    case "discord_bot":
-      return new DiscordConnectorStrategy();
 
     case "github":
       return new GithubConnectorStrategy();

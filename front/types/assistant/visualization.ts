@@ -1,4 +1,14 @@
+import { FileRevisionSchema } from "@app/types/files";
 import { z } from "zod";
+
+// Best-effort event, intentionally outside the request/response RPC protocol so
+// older hosts can ignore it without leaving a pending request in Viz.
+export const TailwindMissingClassesMessageSchema = z.object({
+  type: z.literal("TAILWIND_MISSING_CLASSES"),
+  identifier: z.string(),
+  buildId: z.string().max(128),
+  classNames: z.array(z.string().min(1).max(200)).min(1).max(50),
+});
 
 // This defines the commands that the iframe can send to the host window.
 
@@ -14,29 +24,79 @@ const GetFileParamsSchema = z.object({
   fileId: z.string(),
 });
 
-type GetFileParams = z.infer<typeof GetFileParamsSchema>;
+const WriteFileParamsSchema = z.object({
+  path: z.string(),
+  content: z.string(),
+  contentType: z.string().optional(),
+  revision: FileRevisionSchema,
+});
+
+export type WriteFileParams = z.infer<typeof WriteFileParamsSchema>;
+
+export type WriteFileResult =
+  | { success: true; revision: string }
+  | {
+      success: false;
+      error: {
+        code: "read_only" | "invalid_path" | "conflict" | "save_failed";
+        message: string;
+      };
+    };
 
 const CallFunctionParamsSchema = z.object({
   functionIdOrSlug: z.string(),
   input: z.unknown().optional(),
 });
 
-type CallFunctionParams = z.infer<typeof CallFunctionParamsSchema>;
+export interface WorkspaceUserIdentity {
+  sId: string;
+  firstName: string;
+  lastName: string | null;
+  fullName: string;
+  image: string | null;
+}
+
+export type UserIdentityState =
+  | {
+      isAuthenticated: true;
+      isWorkspaceMember: true;
+      // Whether the viewer is an editor of the Pod hosting the Frame. Display-only: functions
+      // resolve the caller server-side, never from what the Frame sends.
+      isPodEditor: boolean;
+      // Whether the viewer belongs to one of the Pod's groups (member or editor). Display-only,
+      // like isPodEditor: gate what the Frame shows, never what the server allows.
+      isPodMember: boolean;
+      // Whether the viewer can modify the source files backing this Frame v2. Display-only: use
+      // frame_author_required to enforce the same capability on a server-side function.
+      canWriteFrameSource: boolean;
+      user: WorkspaceUserIdentity;
+    }
+  | {
+      isAuthenticated: false;
+      isWorkspaceMember: false;
+      isPodEditor: false;
+      isPodMember: false;
+      canWriteFrameSource: false;
+      user: null;
+    };
+
+export interface ScopedWorkspaceUserIdentity {
+  workspaceId: string;
+  // Optional: only hosts rendering inside a pod know editorship and membership; absent means
+  // false.
+  isPodEditor?: boolean;
+  isPodMember?: boolean;
+  user: WorkspaceUserIdentity;
+}
 
 const SetContentHeightParamsSchema = z.object({
   height: z.number(),
 });
 
-type SetContentHeightParams = z.infer<typeof SetContentHeightParamsSchema>;
-
 const DownloadFileRequestParamsSchema = z.object({
   blob: z.instanceof(Blob),
   filename: z.string().optional(),
 });
-
-type DownloadFileRequestParams = z.infer<
-  typeof DownloadFileRequestParamsSchema
->;
 
 const SetErrorMessageParamsSchema = z.object({
   errorMessage: z.string(),
@@ -44,17 +104,29 @@ const SetErrorMessageParamsSchema = z.object({
   isInteractiveContent: z.boolean(),
 });
 
-type SetErrorMessageParams = z.infer<typeof SetErrorMessageParamsSchema>;
-
 // Define Zod schemas for each RPC request type.
 const GetFileRequestSchema = VisualizationRPCRequestBaseSchema.extend({
   command: z.literal("getFile"),
   params: GetFileParamsSchema,
 });
 
+export const WriteFileRequestEnvelopeSchema =
+  VisualizationRPCRequestBaseSchema.extend({
+    command: z.literal("writeFile"),
+  });
+
+const WriteFileRequestSchema = WriteFileRequestEnvelopeSchema.extend({
+  params: WriteFileParamsSchema,
+});
+
 const CallFunctionRequestSchema = VisualizationRPCRequestBaseSchema.extend({
   command: z.literal("callFunction"),
   params: CallFunctionParamsSchema,
+});
+
+const GetUserIdentityRequestSchema = VisualizationRPCRequestBaseSchema.extend({
+  command: z.literal("getUserIdentity"),
+  params: z.null(),
 });
 
 const GetCodeToExecuteRequestSchema = VisualizationRPCRequestBaseSchema.extend({
@@ -105,7 +177,9 @@ const EditTextRequestSchema = VisualizationRPCRequestBaseSchema.extend({
 
 const VisualizationRPCRequestSchema = z.union([
   CallFunctionRequestSchema,
+  GetUserIdentityRequestSchema,
   GetFileRequestSchema,
+  WriteFileRequestSchema,
   GetCodeToExecuteRequestSchema,
   SetContentHeightRequestSchema,
   SetErrorMessageRequestSchema,
@@ -121,65 +195,22 @@ export type VisualizationRPCRequest = z.infer<
 export type CallFunctionRequest = z.infer<typeof CallFunctionRequestSchema>;
 export type VisualizationRPCCommand = VisualizationRPCRequest["command"];
 
-// Define a mapped type for backward compatibility.
-export type VisualizationRPCRequestMap = {
-  callFunction: CallFunctionParams;
-  getFile: GetFileParams;
-  getCodeToExecute: null;
-  setContentHeight: SetContentHeightParams;
-  setErrorMessage: SetErrorMessageParams;
-  downloadFileRequest: DownloadFileRequestParams;
-  displayCode: null;
-  editText: EditTextParams;
-};
-
 // Command results.
 export interface CommandResultMap {
   callFunction: unknown;
+  getUserIdentity: UserIdentityState;
   getCodeToExecute: { code: string };
-  getFile: { fileBlob: Blob | null };
+  getFile: {
+    fileBlob: Blob | null;
+    revision?: string | null;
+    canWrite?: boolean;
+  };
+  writeFile: WriteFileResult;
   downloadFileRequest: { blob: Blob; filename?: string };
   setContentHeight: void;
   setErrorMessage: void;
   displayCode: void;
   editText: { success: boolean; error?: string };
-}
-
-// Zod-based type guards.
-export function isGetFileRequest(
-  value: unknown
-): value is z.infer<typeof GetFileRequestSchema> {
-  return GetFileRequestSchema.safeParse(value).success;
-}
-
-export function isGetCodeToExecuteRequest(
-  value: unknown
-): value is z.infer<typeof GetCodeToExecuteRequestSchema> {
-  return GetCodeToExecuteRequestSchema.safeParse(value).success;
-}
-
-export function isSetContentHeightRequest(
-  value: unknown
-): value is z.infer<typeof SetContentHeightRequestSchema> {
-  return SetContentHeightRequestSchema.safeParse(value).success;
-}
-
-export function isSetErrorMessageRequest(
-  value: unknown
-): value is z.infer<typeof SetErrorMessageRequestSchema> {
-  return SetErrorMessageRequestSchema.safeParse(value).success;
-}
-
-export function isDownloadFileRequest(
-  value: unknown
-): value is z.infer<typeof DownloadFileRequestSchema> {
-  return DownloadFileRequestSchema.safeParse(value).success;
-}
-
-export function isDisplayCodeRequest(
-  value: unknown
-): value is z.infer<typeof DisplayCodeRequestSchema> {
-  return DisplayCodeRequestSchema.safeParse(value).success;
 }
 
 export function isVisualizationRPCRequest(

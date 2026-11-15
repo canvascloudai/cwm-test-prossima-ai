@@ -2,20 +2,23 @@ import { ZendeskCustomFieldFilters } from "@app/components/data_source/ZendeskCu
 import { ZendeskOrganizationTagFilters } from "@app/components/data_source/ZendeskOrganizationTagFilters";
 import { ZendeskRateLimitConfig } from "@app/components/data_source/ZendeskRateLimitConfig";
 import { ZendeskTicketTagFilters } from "@app/components/data_source/ZendeskTicketTagFilters";
-import { useTheme } from "@app/components/sparkle/ThemeContext";
-import { useSendNotification } from "@app/hooks/useNotification";
+import {
+  useSendApiErrorNotification,
+  useSendNotification,
+} from "@app/hooks/useNotification";
 import { ZENDESK_CONFIG_KEYS } from "@app/lib/constants/zendesk";
 import { clientFetch } from "@app/lib/egress/client";
 import { useConnectorConfig } from "@app/lib/swr/connectors";
 import type { DataSourceType } from "@app/types/data_source";
 import type { WorkspaceType } from "@app/types/user";
+import { plural } from "@lingui/core/macro";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Button,
   ContextItem,
   Input,
   SliderToggle,
   ZendeskLogo,
-  ZendeskWhiteLogo,
 } from "@uday-tt/sparkle";
 import { useState } from "react";
 
@@ -30,8 +33,7 @@ export function ZendeskConfigView({
   isAdmin: boolean;
   dataSource: DataSourceType;
 }) {
-  const { isDark } = useTheme();
-
+  const { t } = useLingui();
   const {
     configValue: syncUnresolvedTicketsConfigValue,
     mutateConfig: mutateSyncUnresolvedTicketsConfig,
@@ -61,10 +63,10 @@ export function ZendeskConfigView({
     syncUnresolvedTicketsConfigValue === "true";
   const hideCustomerDetailsEnabled = hideCustomerDetailsConfigValue === "true";
 
+  const sendApiErrorNotification = useSendApiErrorNotification();
   const sendNotification = useSendNotification();
   const [loading, setLoading] = useState(false);
   const [retentionInput, setRetentionInput] = useState(
-    // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
     retentionPeriodDays?.toString() || ""
   );
 
@@ -89,22 +91,23 @@ export function ZendeskConfigView({
 
       // Show a notif only for the retention period (the others are toggles).
       if (configKey === ZENDESK_CONFIG_KEYS.RETENTION_PERIOD) {
+        const retentionDays = Number(configValue);
         sendNotification({
           type: "success",
-          title: "Retention period updated",
-          description: `The retention period has been updated to ${configValue} days.`,
+          title: t`Retention period updated`,
+          description: t`${plural(retentionDays, {
+            one: "The retention period has been updated to # day.",
+            other: "The retention period has been updated to # days.",
+          })}`,
         });
       }
     } else {
       setLoading(false);
-      const err = await res.json();
+      const err: unknown = await res.json();
 
-      sendNotification({
-        type: "info",
-        title: "Failed to edit Zendesk configuration",
-        description:
-          // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
-          err.error?.connectors_error.message || "An unknown error occurred",
+      sendApiErrorNotification({
+        title: t`Failed to edit Zendesk configuration`,
+        error: err,
       });
     }
     return true;
@@ -118,8 +121,8 @@ export function ZendeskConfigView({
       if (isNaN(numValue) || numValue <= 0) {
         sendNotification({
           type: "info",
-          title: "Invalid retention period",
-          description: "Retention period must be a positive integer.",
+          title: t`Invalid retention period`,
+          description: t`Retention period must be a positive integer.`,
         });
         return;
       }
@@ -127,15 +130,13 @@ export function ZendeskConfigView({
     }
   };
 
+  const savedRetentionDays = Number(retentionPeriodDays);
+
   return (
     <ContextItem.List>
       <ContextItem
-        title="Sync unresolved tickets"
-        visual={
-          <ContextItem.Visual
-            visual={isDark ? ZendeskWhiteLogo : ZendeskLogo}
-          />
-        }
+        title={t`Sync unresolved tickets`}
+        visual={<ContextItem.Visual visual={ZendeskLogo} />}
         action={
           <div className="relative">
             <SliderToggle
@@ -153,18 +154,16 @@ export function ZendeskConfigView({
       >
         <ContextItem.Description>
           <div className="text-muted-foreground">
-            If activated, Uday will also sync the unresolved tickets.
+            <Trans>
+              If activated, Uday will also sync the unresolved tickets.
+            </Trans>
           </div>
         </ContextItem.Description>
       </ContextItem>
 
       <ContextItem
-        title="Hide Customer Information"
-        visual={
-          <ContextItem.Visual
-            visual={isDark ? ZendeskWhiteLogo : ZendeskLogo}
-          />
-        }
+        title={t`Hide customer information`}
+        visual={<ContextItem.Visual visual={ZendeskLogo} />}
         action={
           <div className="relative">
             <SliderToggle
@@ -182,25 +181,25 @@ export function ZendeskConfigView({
       >
         <ContextItem.Description>
           <div className="text-muted-foreground">
-            Enable this option to prevent customer names and email addresses
-            from being synced with Uday. This does not impact data within
-            tickets, only the metadata attached to tickets.
+            <Trans>
+              Enable this option to prevent customer names and email addresses
+              from being synced with Uday. This does not impact data within
+              tickets, only the metadata attached to tickets.
+            </Trans>
           </div>
         </ContextItem.Description>
       </ContextItem>
 
       <ContextItem
-        title="Data Retention Period"
-        visual={
-          <ContextItem.Visual
-            visual={isDark ? ZendeskWhiteLogo : ZendeskLogo}
-          />
-        }
+        title={t`Data retention period`}
+        visual={<ContextItem.Visual visual={ZendeskLogo} />}
       >
         <ContextItem.Description>
           <div className="mb-4 flex items-start justify-between gap-4 text-muted-foreground">
-            Set the retention period (in days), tickets older than the retention
-            period will not be synced with Uday.
+            <Trans>
+              Set the retention period (in days), tickets older than the
+              retention period will not be synced with Uday.
+            </Trans>
             <div className="flex items-center gap-2">
               <Input
                 value={retentionInput}
@@ -209,7 +208,10 @@ export function ZendeskConfigView({
                 disabled={readOnly || !isAdmin || loading}
                 placeholder={
                   retentionPeriodDays
-                    ? `${retentionPeriodDays} days`
+                    ? t`${plural(savedRetentionDays, {
+                        one: "# day",
+                        other: "# days",
+                      })}`
                     : undefined
                 }
                 className="w-24"
@@ -223,7 +225,7 @@ export function ZendeskConfigView({
                   loading ||
                   retentionInput === retentionPeriodDays?.toString()
                 }
-                label="Save"
+                label={t`Save`}
               />
             </div>
           </div>

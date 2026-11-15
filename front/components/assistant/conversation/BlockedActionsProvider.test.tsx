@@ -1,10 +1,9 @@
 import type { AgentLoopBlockedToolExecution } from "@app/lib/actions/mcp";
+import { LightWorkspaceFactory } from "@app/tests/utils/LightWorkspaceFactory";
 import type { ConversationListItemType } from "@app/types/assistant/conversation";
-import type { LightWorkspaceType } from "@app/types/user";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-
 import {
   BlockedActionsProvider,
   useBlockedActionsContext,
@@ -28,18 +27,7 @@ vi.mock("@app/hooks/conversations", () => ({
   }),
 }));
 
-const owner: LightWorkspaceType = {
-  id: 1,
-  sId: "w_1",
-  name: "Workspace",
-  role: "user",
-  segmentation: null,
-  whiteListedProviders: null,
-  defaultEmbeddingProvider: null,
-  regionalModelsOnly: false,
-  sharingPolicy: "workspace_only",
-  metronomeCustomerId: null,
-};
+const owner = LightWorkspaceFactory.build({ sId: "w_1", role: "user" });
 
 const conversation: ConversationListItemType = {
   actionRequired: true,
@@ -55,6 +43,7 @@ const conversation: ConversationListItemType = {
   unread: false,
   updated: 1,
   isRunningAgentLoop: false,
+  isParticipant: false,
 };
 
 function makeAuthBlockedAction(
@@ -85,15 +74,51 @@ function makeAuthBlockedAction(
   };
 }
 
+function makeValidationBlockedAction(
+  actionId: string
+): AgentLoopBlockedToolExecution & {
+  status: "blocked_validation_required";
+} {
+  const { authorizationInfo: _authorizationInfo, ...action } =
+    makeAuthBlockedAction(actionId);
+
+  return {
+    ...action,
+    status: "blocked_validation_required",
+    stake: "low",
+    authorizationInfo: null,
+  };
+}
+
 function Consumer() {
-  const { getFirstBlockedActionForMessage, removeCompletedAction } =
-    useBlockedActionsContext();
+  const {
+    getBlockedActionItems,
+    getApprovalProgress,
+    getFirstBlockedActionForMessage,
+    refreshBlockedActions,
+    removeCompletedAction,
+  } = useBlockedActionsContext();
 
   const firstAction = getFirstBlockedActionForMessage("msg_1");
+  const firstActionItem = getBlockedActionItems("user_1")[0];
+  const approvalProgress = firstAction
+    ? getApprovalProgress({ actionId: firstAction.actionId, userId: "user_1" })
+    : undefined;
 
   return (
     <div>
       <span data-testid="first-action">{firstAction?.actionId ?? "none"}</span>
+      <span data-testid="outer-message-id">
+        {firstActionItem?.messageId ?? "none"}
+      </span>
+      <span data-testid="blocked-message-id">
+        {firstActionItem?.blockedAction.messageId ?? "none"}
+      </span>
+      <span data-testid="approval-progress">
+        {approvalProgress
+          ? `${approvalProgress.current}/${approvalProgress.total}`
+          : "none"}
+      </span>
       <button
         type="button"
         onClick={() => {
@@ -103,6 +128,14 @@ function Consumer() {
         }}
       >
         resolve
+      </button>
+      <button
+        type="button"
+        onClick={() => {
+          void refreshBlockedActions();
+        }}
+      >
+        refresh
       </button>
     </div>
   );
@@ -138,6 +171,36 @@ describe("BlockedActionsProvider", () => {
     expect(screen.getByTestId("first-action")).toHaveTextContent("action_2");
   });
 
+  it("preserves approval progress as actions are resolved", async () => {
+    const user = userEvent.setup();
+    blockedActionsMock = [
+      makeValidationBlockedAction("action_1"),
+      makeValidationBlockedAction("action_2"),
+      makeValidationBlockedAction("action_3"),
+    ];
+
+    const { rerender } = renderProvider();
+
+    expect(screen.getByTestId("approval-progress")).toHaveTextContent("1/3");
+
+    await user.click(screen.getByRole("button", { name: "resolve" }));
+    expect(screen.getByTestId("approval-progress")).toHaveTextContent("2/3");
+
+    blockedActionsMock = [
+      makeValidationBlockedAction("action_2"),
+      makeValidationBlockedAction("action_3"),
+    ];
+    rerender(
+      <BlockedActionsProvider owner={owner} conversation={conversation}>
+        <Consumer />
+      </BlockedActionsProvider>
+    );
+    expect(screen.getByTestId("approval-progress")).toHaveTextContent("2/3");
+
+    await user.click(screen.getByRole("button", { name: "resolve" }));
+    expect(screen.getByTestId("approval-progress")).toHaveTextContent("3/3");
+  });
+
   it("revalidates the blocked actions cache when an action is resolved", async () => {
     const user = userEvent.setup();
     blockedActionsMock = [makeAuthBlockedAction("action_1")];
@@ -148,5 +211,40 @@ describe("BlockedActionsProvider", () => {
 
     expect(screen.getByTestId("first-action")).toHaveTextContent("none");
     expect(mutateBlockedActionsMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("refreshes blocked actions on demand", async () => {
+    const user = userEvent.setup();
+
+    renderProvider();
+    await user.click(screen.getByRole("button", { name: "refresh" }));
+
+    expect(mutateBlockedActionsMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("preserves the outer message id for a nested blocked action", () => {
+    const childAction = {
+      ...makeAuthBlockedAction("action_child"),
+      conversationId: "conv_child",
+      messageId: "msg_child",
+    };
+    const parentAction: AgentLoopBlockedToolExecution = {
+      ...makeAuthBlockedAction("action_parent"),
+      messageId: "msg_parent",
+      status: "blocked_child_action_input_required",
+      authorizationInfo: null,
+      resumeState: null,
+      childBlockedActionsList: [childAction],
+    };
+    blockedActionsMock = [parentAction];
+
+    renderProvider();
+
+    expect(screen.getByTestId("outer-message-id")).toHaveTextContent(
+      "msg_parent"
+    );
+    expect(screen.getByTestId("blocked-message-id")).toHaveTextContent(
+      "msg_child"
+    );
   });
 });

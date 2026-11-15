@@ -2,6 +2,8 @@ import { ActionDetailsWrapper } from "@app/components/actions/ActionDetailsWrapp
 import type { ToolExecutionDetailsProps } from "@app/components/actions/mcp/details/types";
 import { isWarehousesBrowseType } from "@app/lib/actions/mcp_internal_actions/output_schemas";
 import { getDocumentIcon } from "@app/lib/content_nodes";
+import { getSafeSourceUrl, openSourceUrl } from "@app/lib/utils/source_urls";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Citation,
   CitationIcons,
@@ -14,6 +16,7 @@ export function MCPDataWarehousesBrowseDetails({
   toolOutput,
   displayContext,
 }: ToolExecutionDetailsProps) {
+  const { t } = useLingui();
   const browseResult = toolOutput
     ?.filter(isWarehousesBrowseType)
     .map((o) => o.resource)?.[0];
@@ -29,15 +32,18 @@ export function MCPDataWarehousesBrowseDetails({
       displayContext={displayContext}
       actionName={
         displayContext === "conversation"
-          ? "Browsing Data Warehouses"
-          : "Browse Data Warehouses"
+          ? t`Browsing data warehouses`
+          : t`Browse data warehouses`
       }
       visual={Table}
     >
       <div className="flex flex-col gap-4 pl-6 pt-4">
         {nodeId && (
           <div className="text-sm text-muted-foreground">
-            <span className="font-medium">Browsing:</span> {nodeId}
+            <span className="font-medium">
+              <Trans>Browsing:</Trans>
+            </span>{" "}
+            {nodeId}
           </div>
         )}
 
@@ -49,14 +55,13 @@ export function MCPDataWarehousesBrowseDetails({
               const isSchema = node.mimeType.includes("schema");
               const isDatabase = node.mimeType.includes("database");
               const isWarehouse = node.mimeType.includes("warehouse");
+              const sourceUrl = getSafeSourceUrl(node.sourceUrl);
 
               return (
                 <Citation
                   key={index}
                   onClick={
-                    node.sourceUrl
-                      ? () => window.open(node.sourceUrl ?? "", "_blank")
-                      : undefined
+                    sourceUrl ? () => openSourceUrl(sourceUrl) : undefined
                   }
                   tooltip={`${node.lastUpdatedAt ? ` • ${node.lastUpdatedAt}` : ""}`}
                 >

@@ -1,0 +1,439 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": [
+    "typescript",
+    "react",
+    "import"
+  ],
+  "categories": {
+    "correctness": "off"
+  },
+  "jsPlugins": [
+    "./oxlint-plugins/uday.mjs"
+  ],
+  "ignorePatterns": [
+    "**/.next/**",
+    "**/node_modules/**",
+    "**/workers-build/**",
+    "**/dist/**",
+    "**/build/**",
+    "**/coverage/**",
+    "**/x/**",
+    "**/__snapshots__/**",
+    "**/.yalc/**",
+    "extension/shared/lib/swr.ts",
+    "extension/packages/**",
+    "cli/uday-sandbox/functions-runner/runner.js",
+    "front/migrations/**",
+    "front/mailing/**",
+    "connectors/migrations/**",
+    "sparkle/**/*.stories.tsx",
+    "sparkle/.storybook/**",
+    "sparkle/playground/**",
+    "sparkle/scripts/**",
+    "sparkle/rollup.config.js",
+    "sparkle/svgr.config.js",
+    "sparkle/postcss.config.js",
+    "sparkle/tailwind.config.js",
+    "sparkle/svgr-*-template.js",
+    "**/*.{mjs,cjs,mts,cts}"
+  ],
+  "rules": {
+    "no-unused-vars": [
+      "error",
+      {
+        "varsIgnorePattern": "^_",
+        "args": "none",
+        "caughtErrors": "all",
+        "ignoreRestSiblings": true,
+        "caughtErrorsIgnorePattern": "^_"
+      }
+    ],
+    "curly": [
+      "error",
+      "all"
+    ],
+    "typescript/consistent-type-imports": [
+      "error",
+      {
+        "prefer": "type-imports",
+        "disallowTypeAnnotations": false,
+        "fixStyle": "separate-type-imports"
+      }
+    ],
+    "import/no-cycle": "error",
+    "typescript/no-import-type-side-effects": "error"
+  },
+  "overrides": [
+    {
+      "files": [
+        "**/*.{jsx,tsx}"
+      ],
+      "rules": {
+        "uday/noUnusedReactImport": "error"
+      }
+    },
+    {
+      "files": [
+        "front/**/*.{js,jsx,ts,tsx}",
+        "front-api/**/*.{js,jsx,ts,tsx}",
+        "connectors/src/**/*.{js,jsx,ts,tsx}",
+        "cli/uday-cli/**/*.{js,jsx,ts,tsx}",
+        "extension/**/*.{js,jsx,ts,tsx}"
+      ],
+      "rules": {
+        "uday/noBulkLodash": "error",
+        "uday/noDirectSparkleNotification": "error"
+      }
+    },
+    {
+      "files": [
+        "front/**/*.{js,jsx,ts,tsx}",
+        "front-api/**/*.{js,jsx,ts,tsx}"
+      ],
+      "rules": {
+        "uday/enforceClientTypesInPublicApi": "error",
+        "uday/noClientDeepImports": "error"
+      }
+    },
+    {
+      "files": [
+        "front/**/*.{js,jsx,ts,tsx}",
+        "front-api/**/*.{js,jsx,ts,tsx}"
+      ],
+      "excludeFiles": [
+        "front/lib/api/assistant/conversation/fetch.ts",
+        "**/*.{test,spec}.{js,jsx,ts,tsx}",
+        "front/tests/**"
+      ],
+      "rules": {
+        "uday/noExpensiveConversationFetch": "error"
+      }
+    },
+    {
+      "files": [
+        "front/**/*.{js,jsx,ts,tsx}"
+      ],
+      "excludeFiles": [
+        "**/*.{test,spec}.{js,jsx,ts,tsx}"
+      ],
+      "rules": {
+        "uday/noLocaleLessDateTimeFormat": "error",
+        "uday/noLocaleLessToLocaleString": "error"
+      }
+    },
+    {
+      "files": [
+        "front/components/**/*.{js,jsx,ts,tsx}",
+        "front/hooks/**/*.{js,jsx,ts,tsx}",
+        "front/lib/swr/**/*.{js,jsx,ts,tsx}"
+      ],
+      "excludeFiles": [
+        "**/*.{test,spec}.{js,jsx,ts,tsx}"
+      ],
+      "rules": {
+        "uday/noBareLocaleCompare": "error"
+      }
+    },
+    {
+      "files": [
+        "front/components/**/*.{js,jsx,ts,tsx}",
+        "front/hooks/**/*.{js,jsx,ts,tsx}",
+        "front/lib/client/**/*.{js,jsx,ts,tsx}",
+        "front/lib/swr/**/*.{js,jsx,ts,tsx}"
+      ],
+      "excludeFiles": [
+        "**/*.{test,spec}.{js,jsx,ts,tsx}"
+      ],
+      "rules": {
+        "uday/noHardcodedEnUsLocale": "error"
+      }
+    },
+    {
+      "files": [
+        "front-api/**/*.ts"
+      ],
+      "excludeFiles": [
+        "front-api/routes/types.ts"
+      ],
+      "rules": {
+        "uday/noInlineSuccessResponseBody": "error"
+      }
+    },
+    {
+      "files": [
+        "front-api/**/*.ts",
+        "front/lib/api/**/*.ts",
+        "front/types/**/*.ts",
+        "front/temporal/**/*.ts"
+      ],
+      "excludeFiles": [
+        "front-api/esbuild*.ts",
+        "**/*.{test,spec}.{ts,tsx}"
+      ],
+      "rules": {
+        "uday/noClientImportsInServer": "error"
+      }
+    },
+    {
+      "files": [
+        "front/components/**/*.{js,jsx,ts,tsx}",
+        "front/lib/**/*.tsx",
+        "front-spa/**/*.{js,jsx,ts,tsx}",
+        "sparkle/src/**/*.{js,jsx,ts,tsx}",
+        "viz/**/*.{js,jsx,ts,tsx}"
+      ],
+      "excludeFiles": [
+        "**/*.stories.{js,jsx,ts,tsx}",
+        "sparkle/src/lottie/**",
+        "sparkle/playground/**"
+      ],
+      "rules": {
+        "uday/noCssImportant": "error"
+      }
+    },
+    {
+      "files": [
+        "front/**/*.{js,jsx,ts,tsx}",
+        "front-api/**/*.{js,jsx,ts,tsx}",
+        "connectors/src/**/*.{js,jsx,ts,tsx}"
+      ],
+      "rules": {
+        "uday/noRawSql": "error",
+        "uday/noUnverifiedWorkspaceBypass": "error"
+      }
+    },
+    {
+      "files": [
+        "extension/**/*.{js,jsx,ts,tsx}",
+        "front-spa/**/*.{js,jsx,ts,tsx}",
+        "front/**/*.{js,jsx,ts,tsx}",
+        "front-api/**/*.{js,jsx,ts,tsx}",
+        "sparkle/**/*.{js,jsx,ts,tsx}"
+      ],
+      "excludeFiles": [
+        "front-api/server.ts",
+        "sparkle/.storybook/**",
+        "sparkle/playground/**"
+      ],
+      "rules": {
+        "uday/noNextImports": "error"
+      }
+    },
+    {
+      "files": [
+        "front/**/*.tsx",
+        "front-spa/**/*.tsx"
+      ],
+      "rules": {
+        "uday/noSparkleClassInFront": "error"
+      }
+    },
+    {
+      "files": [
+        "front/**/*.tsx"
+      ],
+      "rules": {
+        "uday/noStringConcatInJsx": "error"
+      }
+    },
+    {
+      "files": [
+        "front/components/**/*.{ts,tsx}",
+        "front/hooks/**/*.{ts,tsx}",
+        "front/lib/swr/**/*.{ts,tsx}"
+      ],
+      "rules": {
+        "uday/noRawErrorMessageInUi": "error"
+      }
+    },
+    {
+      "files": [
+        "front/components/poke/**",
+        "front/hooks/usePoke*.ts",
+        "front/**/*.test.{ts,tsx}",
+        "front/**/*.stories.tsx"
+      ],
+      "rules": {
+        "uday/noRawErrorMessageInUi": "off"
+      }
+    },
+    {
+      "files": [
+        "front/components/pages/onboarding/VerifyPage.tsx"
+      ],
+      "rules": {
+        "uday/noRawErrorMessageInUi": "off"
+      }
+    },
+    {
+      "files": [
+        "marketing/pages/**/*.{js,jsx,ts,tsx}"
+      ],
+      "rules": {
+        "uday/nextjsPageComponentNaming": "error"
+      }
+    },
+    {
+      "files": [
+        "front-api/routes/**/*.ts"
+      ],
+      "rules": {
+        "uday/noDirectRoleCheck": "error"
+      }
+    },
+    {
+      "files": [
+        "connectors/src/lib/models/**/*.ts",
+        "connectors/src/resources/storage/models/**/*.ts",
+        "front/lib/models/**/*.ts",
+        "front/lib/resources/storage/models/**/*.ts",
+        "front/lib/resources/storage/wrappers/**/*.ts"
+      ],
+      "excludeFiles": [
+        "front/lib/resources/storage/data_types.ts",
+        "connectors/src/resources/storage/data_types.ts"
+      ],
+      "rules": {
+        "uday/tooLongIndexName": "warn",
+        "uday/noSequelizeDataTypesImport": "error"
+      }
+    },
+    {
+      "files": [
+        "front-spa/**",
+        "front/**",
+        "sparkle/**"
+      ],
+      "rules": {
+        "react/rules-of-hooks": "error",
+        "react/exhaustive-deps": "error"
+      }
+    },
+    {
+      "files": [
+        "front/**/*.{js,jsx,ts,tsx}"
+      ],
+      "rules": {
+        "import/consistent-type-specifier-style": [
+          "error",
+          "prefer-top-level"
+        ]
+      }
+    },
+    {
+      "files": [
+        "front/components/**/*.{js,jsx,ts,tsx}",
+        "front/hooks/**/*.{js,jsx,ts,tsx}"
+      ],
+      "rules": {
+        "no-restricted-globals": [
+          "error",
+          {
+            "name": "Intl",
+            "message": "Format with the functions of @app/lib/i18n/format instead of Intl."
+          }
+        ],
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": [
+                  "date-fns",
+                  "date-fns-tz"
+                ],
+                "importNamePattern": "(format|intlFormat|lightFormat).*",
+                "message": "Format dates with the functions of @app/lib/i18n/format instead of date-fns."
+              },
+              {
+                "group": [
+                  "date-fns/format*",
+                  "date-fns/intlFormat*",
+                  "date-fns/lightFormat",
+                  "date-fns-tz/format*"
+                ],
+                "message": "Format dates with the functions of @app/lib/i18n/format instead of date-fns."
+              },
+              {
+                "group": [
+                  "@tiptap/react"
+                ],
+                "importNamePattern": "EditorContent",
+                "message": "Import EditorContent from @app/components/editor/EditorContent so the editor is masked from session replay."
+              },
+              {
+                "group": [
+                  "dayjs",
+                  "dayjs/**",
+                  "luxon",
+                  "luxon/**"
+                ],
+                "message": "Format dates with the functions of @app/lib/i18n/format instead of dayjs or luxon."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "sparkle/src/**/*.{ts,tsx}"
+      ],
+      "excludeFiles": [
+        "sparkle/src/lib/i18n/**",
+        "sparkle/src/stories/**"
+      ],
+      "rules": {
+        "no-restricted-globals": [
+          "error",
+          {
+            "name": "Intl",
+            "message": "Format with the functions of @sparkle/lib/i18n/format and useFormatLocale() instead of Intl (see sparkle/src/CONTRACTS)."
+          }
+        ],
+        "uday/noSparkleToLocaleFormat": "error",
+        "no-restricted-imports": [
+          "error",
+          {
+            "paths": [
+              {
+                "name": "@lingui/core/macro",
+                "importNames": [
+                  "t"
+                ],
+                "message": "The global t binds to an i18n instance consumers never activate: use t from useLingui() (see sparkle/src/CONTRACTS)."
+              },
+              {
+                "name": "@lingui/react",
+                "message": "Use useLingui and Trans from @lingui/react/macro (see sparkle/src/CONTRACTS)."
+              },
+              {
+                "name": "@lingui/core",
+                "message": "Use the macros of @lingui/core/macro (see sparkle/src/CONTRACTS)."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "cli/uday-cli/**",
+        "sparkle/**"
+      ],
+      "rules": {
+        "no-unused-vars": [
+          "error",
+          {
+            "varsIgnorePattern": "^(_|React$)",
+            "args": "none",
+            "caughtErrors": "all",
+            "ignoreRestSiblings": true,
+            "caughtErrorsIgnorePattern": "^_"
+          }
+        ]
+      }
+    }
+  ]
+}

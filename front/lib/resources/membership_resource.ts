@@ -1,7 +1,9 @@
 import { getWorkOS } from "@app/lib/api/workos/client";
 import { invalidateWorkOSOrganizationsCacheForUserId } from "@app/lib/api/workos/organization_membership";
+import { invalidateWorkspaceActiveSeatsCache } from "@app/lib/api/workspace_seats/cache";
 import type { Authenticator } from "@app/lib/auth";
 import { BaseResource } from "@app/lib/resources/base_resource";
+import { countMembershipsForWorkspace } from "@app/lib/resources/membership_queries";
 import { frontSequelize } from "@app/lib/resources/storage";
 import { MembershipModel } from "@app/lib/resources/storage/models/membership";
 import { UserModel } from "@app/lib/resources/storage/models/user";
@@ -15,16 +17,18 @@ import {
   invalidateCacheAfterCommit,
   invalidateCacheWithRedis,
 } from "@app/lib/utils/cache";
-import { renderLightWorkspaceType } from "@app/lib/workspace";
 import logger, { auditLog } from "@app/logger/logger";
 import { launchIndexUserSearchWorkflow } from "@app/temporal/es_indexation/client";
+import type {
+  MembershipOriginType,
+  MembershipRoleType,
+  MembershipSeatType,
+  UserCreditState,
+} from "@app/types/memberships";
 import {
   initialCreditStateForSeatType,
+  isMembershipRoleType,
   isMembershipSeatType,
-  type MembershipOriginType,
-  type MembershipRoleType,
-  type MembershipSeatType,
-  type UserCreditState,
 } from "@app/types/memberships";
 import type { ModelId } from "@app/types/shared/model_id";
 import type { Result } from "@app/types/shared/result";
@@ -41,7 +45,7 @@ import type {
   Transaction,
   WhereOptions,
 } from "sequelize";
-import { Op } from "sequelize";
+import { col, fn, Op } from "sequelize";
 
 type GetMembershipsOptions = RequireAtLeastOne<{
   users: UserResource[];
@@ -50,6 +54,7 @@ type GetMembershipsOptions = RequireAtLeastOne<{
   roles?: MembershipRoleType[];
   seatTypes?: MembershipSeatType[];
   transaction?: Transaction;
+  at?: Date;
 };
 
 export type MembershipsPaginationParams = {
@@ -59,18 +64,30 @@ export type MembershipsPaginationParams = {
   limit: number;
 };
 
+export type PoolCapOverrideSnapshot = {
+  poolCapOverrideAwuCredits: number | null;
+  poolCapOverrideExpiresAt: Date | null;
+  poolCapOverridePreviousAwuCredits: number | null;
+};
+
 type MembershipsWithTotal = {
   memberships: MembershipResource[];
   total: number;
   nextPageParams?: MembershipsPaginationParams;
 };
 
+// Bypass no-TTL entries written before the deprecated role was migrated.
+const ACTIVE_MEMBERSHIP_ROLE_CACHE_ID = "active-membership-role-v2";
+
 // Attributes are marked as read-only to reflect the stateless nature of our Resource.
 // This design will be moved up to BaseResource once we transition away from Sequelize.
-// eslint-disable-next-line @typescript-eslint/no-unsafe-declaration-merging
 export interface MembershipResource
   extends ReadonlyAttributesType<MembershipModel> {}
-// eslint-disable-next-line @typescript-eslint/no-unsafe-declaration-merging
+/**
+ * @cc [owner:philipperolet,label:security;backend] supported-membership-roles
+ * `MembershipResource` MUST throw whenever it reads a persisted membership role outside
+ * `MEMBERSHIP_ROLE_TYPES`; an absent active membership may resolve to `none`.
+ */
 export class MembershipResource extends BaseResource<MembershipModel> {
   static model: ModelStaticWorkspaceAware<MembershipModel> = MembershipModel;
 
@@ -81,22 +98,13 @@ export class MembershipResource extends BaseResource<MembershipModel> {
     blob: Attributes<MembershipModel>,
     { user }: { user?: Attributes<UserModel> } = {}
   ) {
+    assert(
+      isMembershipRoleType(blob.role),
+      `Invalid membership role: ${blob.role}`
+    );
     super(MembershipModel, blob);
 
     this.user = user;
-  }
-
-  get isBuilder(): boolean {
-    switch (this.role) {
-      case "admin":
-      case "manager":
-      case "builder":
-        return true;
-      case "user":
-        return false;
-      default:
-        assertNever(this.role);
-    }
   }
 
   static async getMembershipsForWorkspace({
@@ -133,6 +141,11 @@ export class MembershipResource extends BaseResource<MembershipModel> {
     return { memberships: orderedResourcesFromModels(rows), total: count };
   }
 
+  /**
+   * @cc [owner:philipperolet,label:performance] empty-users-skip-membership-queries
+   * With a workspace, empty users return no memberships without querying. This does not
+   * apply to undefined/null users.
+   */
   static async getActiveMemberships({
     users,
     workspace,
@@ -140,6 +153,7 @@ export class MembershipResource extends BaseResource<MembershipModel> {
     seatTypes,
     transaction,
     paginationParams,
+    at = new Date(),
   }: GetMembershipsOptions & {
     paginationParams?: MembershipsPaginationParams;
   }): Promise<MembershipsWithTotal> {
@@ -147,12 +161,16 @@ export class MembershipResource extends BaseResource<MembershipModel> {
       throw new Error("At least one of workspace or userIds must be provided.");
     }
 
+    if (users?.length === 0) {
+      return { memberships: [], total: 0, nextPageParams: undefined };
+    }
+
     const whereClause: WhereOptions<InferAttributes<MembershipModel>> = {
       startAt: {
-        [Op.lte]: new Date(),
+        [Op.lte]: at,
       },
       endAt: {
-        [Op.or]: [{ [Op.eq]: null }, { [Op.gte]: new Date() }],
+        [Op.or]: [{ [Op.eq]: null }, { [Op.gte]: at }],
       },
     };
 
@@ -218,7 +236,7 @@ export class MembershipResource extends BaseResource<MembershipModel> {
       ...findOptions,
       where: { ...findOptions.where, ...paginationWhereClause },
       // WORKSPACE_ISOLATION_BYPASS: We could fetch via workspaceId or via userIds, check is done above
-      // biome-ignore lint/plugin/noUnverifiedWorkspaceBypass: WORKSPACE_ISOLATION_BYPASS verified
+      // oxlint-disable-next-line uday/noUnverifiedWorkspaceBypass -- WORKSPACE_ISOLATION_BYPASS verified
       dangerouslyBypassWorkspaceIsolationSecurity: true,
     });
 
@@ -258,6 +276,24 @@ export class MembershipResource extends BaseResource<MembershipModel> {
       total: count,
       nextPageParams,
     };
+  }
+
+  static async filterActiveMembers({
+    users,
+    workspace,
+    transaction,
+  }: {
+    users: UserResource[];
+    workspace: LightWorkspaceType;
+    transaction?: Transaction;
+  }): Promise<UserResource[]> {
+    const { memberships } = await this.getActiveMemberships({
+      users,
+      workspace,
+      transaction,
+    });
+    const activeUserModelIds = new Set(memberships.map((m) => m.userId));
+    return users.filter((user) => activeUserModelIds.has(user.id));
   }
 
   /**
@@ -370,7 +406,7 @@ export class MembershipResource extends BaseResource<MembershipModel> {
       ...findOptions,
       // WORKSPACE_ISOLATION_BYPASS: Used to find latest memberships across users and workspace is
       // optional.
-      // biome-ignore lint/plugin/noUnverifiedWorkspaceBypass: WORKSPACE_ISOLATION_BYPASS verified
+      // oxlint-disable-next-line uday/noUnverifiedWorkspaceBypass -- WORKSPACE_ISOLATION_BYPASS verified
       dangerouslyBypassWorkspaceIsolationSecurity: true,
     });
 
@@ -574,7 +610,12 @@ export class MembershipResource extends BaseResource<MembershipModel> {
       },
       transaction,
     });
-    return membership?.role ?? "none";
+    const role = membership?.role ?? "none";
+    assert(
+      role === "none" || isMembershipRoleType(role),
+      `Invalid membership role: ${role}`
+    );
+    return role;
   }
 
   // Cache eviction is handled by Redis's allkeys-lfu eviction policy.
@@ -582,13 +623,17 @@ export class MembershipResource extends BaseResource<MembershipModel> {
     MembershipResource._getActiveRoleForUserInWorkspaceUncached,
     (params: { userModelId: ModelId; workspaceModelId: ModelId }) =>
       MembershipResource.roleCacheKeyResolver(params),
-    { cacheNullValues: false }
+    {
+      cacheId: ACTIVE_MEMBERSHIP_ROLE_CACHE_ID,
+      cacheNullValues: false,
+    }
   );
 
   private static _invalidateRoleCache = invalidateCacheWithRedis(
     MembershipResource._getActiveRoleForUserInWorkspaceUncached,
     (params: { userModelId: ModelId; workspaceModelId: ModelId }) =>
-      MembershipResource.roleCacheKeyResolver(params)
+      MembershipResource.roleCacheKeyResolver(params),
+    { cacheId: ACTIVE_MEMBERSHIP_ROLE_CACHE_ID }
   );
 
   private static invalidateRoleCache = async (params: {
@@ -630,25 +675,33 @@ export class MembershipResource extends BaseResource<MembershipModel> {
         transaction,
       });
     }
-    return this.getActiveRoleForUserInWorkspaceCached({
+    const role = await this.getActiveRoleForUserInWorkspaceCached({
       userModelId: user.id,
       workspaceModelId: workspace.id,
     });
+    assert(
+      role === "none" || isMembershipRoleType(role),
+      `Invalid membership role: ${role}`
+    );
+    return role;
   }
 
   static async getActiveMembershipOfUserInWorkspace({
     user,
     workspace,
     transaction,
+    at,
   }: {
     user: UserResource;
     workspace: LightWorkspaceType;
     transaction?: Transaction;
+    at?: Date;
   }): Promise<MembershipResource | null> {
     const { memberships, total } = await this.getActiveMemberships({
       users: [user],
       workspace,
       transaction,
+      at,
     });
     if (total === 0) {
       return null;
@@ -677,18 +730,20 @@ export class MembershipResource extends BaseResource<MembershipModel> {
     workspace,
     userModelId,
     transaction,
+    at = new Date(),
   }: {
     workspace: LightWorkspaceType;
     userModelId: ModelId;
     transaction?: Transaction;
+    at?: Date;
   }): Promise<MembershipSeatType | null> {
     const row = await this.model.findOne({
       attributes: ["seatType"],
       where: {
         workspaceId: workspace.id,
         userId: userModelId,
-        startAt: { [Op.lte]: new Date() },
-        endAt: { [Op.or]: [{ [Op.eq]: null }, { [Op.gte]: new Date() }] },
+        startAt: { [Op.lte]: at },
+        endAt: { [Op.or]: [{ [Op.eq]: null }, { [Op.gte]: at }] },
       },
       transaction,
     });
@@ -708,35 +763,12 @@ export class MembershipResource extends BaseResource<MembershipModel> {
     transaction?: Transaction;
     membershipSpan?: { fromDate: Date; toDate: Date };
   }): Promise<number> {
-    const fromDate = membershipSpan?.fromDate ?? new Date();
-    const toDate = membershipSpan?.toDate ?? new Date();
-    const where: WhereOptions<InferAttributes<MembershipModel>> = activeOnly
-      ? {
-          endAt: {
-            [Op.or]: [{ [Op.eq]: null }, { [Op.gte]: fromDate }],
-          },
-          startAt: {
-            [Op.lte]: toDate,
-          },
-          firstUsedAt: {
-            [Op.ne]: null,
-          },
-        }
-      : {};
-
-    if (rolesFilter && rolesFilter.length !== 0) {
-      where.role = {
-        [Op.in]: rolesFilter,
-      };
-    }
-
-    where.workspaceId = workspace.id;
-
-    return MembershipModel.count({
-      where,
-      distinct: true,
-      col: "userId",
+    return countMembershipsForWorkspace({
+      workspace,
+      activeOnly,
+      rolesFilter,
       transaction,
+      membershipSpan,
     });
   }
 
@@ -876,10 +908,7 @@ export class MembershipResource extends BaseResource<MembershipModel> {
       }
     );
 
-    const workspaceId = workspace.sId;
-    invalidateCacheAfterCommit(transaction, () =>
-      MembershipResource.invalidateActiveSeatsCache(workspaceId)
-    );
+    await invalidateWorkspaceActiveSeatsCache(workspace.sId, transaction);
   }
 
   /**
@@ -974,56 +1003,19 @@ export class MembershipResource extends BaseResource<MembershipModel> {
     return result;
   }
 
-  // Seat counting with caching - used to track active seats in a workspace
-  private static readonly seatsCacheKeyResolver = (workspaceId: string) =>
-    `count-active-seats-in-workspace:${workspaceId}`;
-
-  private static async _countActiveSeatsInWorkspaceUncached(
-    workspaceId: string
-  ): Promise<number> {
-    const workspace = await WorkspaceResource.fetchById(workspaceId);
-    if (!workspace) {
-      throw new Error(`Workspace not found for sId: ${workspaceId}`);
-    }
-
-    return MembershipResource.getMembersCountForWorkspace({
-      workspace: renderLightWorkspaceType({ workspace }),
-      activeOnly: true,
-    });
-  }
-
-  // Cache eviction is handled by Redis's allkeys-lfu eviction policy.
-  private static countActiveSeatsInWorkspaceCached = cacheWithRedis(
-    MembershipResource._countActiveSeatsInWorkspaceUncached,
-    MembershipResource.seatsCacheKeyResolver,
-    { cacheNullValues: false }
-  );
-
-  private static invalidateActiveSeatsCache = invalidateCacheWithRedis(
-    MembershipResource._countActiveSeatsInWorkspaceUncached,
-    MembershipResource.seatsCacheKeyResolver
-  );
-
-  static async countActiveSeatsInWorkspace(
-    workspaceId: string
-  ): Promise<number> {
-    return this.countActiveSeatsInWorkspaceCached(workspaceId);
-  }
-
   protected override async update(
     blob: Partial<Attributes<MembershipModel>>,
-    transaction?: Transaction
+    transaction?: Transaction,
+    where?: WhereOptions<Attributes<MembershipModel>>
   ): Promise<[affectedCount: number]> {
-    const result = await super.update(blob, transaction);
+    const result = await super.update(blob, transaction, where);
 
     const [workspace] = await WorkspaceResource.fetchByModelIds([
       this.workspaceId,
     ]);
     if (workspace) {
       const workspaceId = workspace.sId;
-      invalidateCacheAfterCommit(transaction, () =>
-        MembershipResource.invalidateActiveSeatsCache(workspaceId)
-      );
+      await invalidateWorkspaceActiveSeatsCache(workspaceId, transaction);
     }
 
     return result;
@@ -1082,15 +1074,14 @@ export class MembershipResource extends BaseResource<MembershipModel> {
       where: { workspaceId: workspace.id },
     });
 
-    await MembershipResource.invalidateActiveSeatsCache(workspace.sId);
+    await invalidateWorkspaceActiveSeatsCache(workspace.sId);
 
     return result;
   }
 
   /**
-   * Caller of this method should call `ServerSideTracking.trackCreateMembership` and
-   * `GroupResource.syncBuilderGroupMembership` (builder role deprecation). Prefer
-   * `createAndTrackMembership` from `@app/lib/api/membership` which handles both.
+   * Caller of this method should call `ServerSideTracking.trackCreateMembership`. Prefer
+   * `createAndTrackMembership` from `@app/lib/api/membership` which handles it.
    */
   static async createMembership({
     user,
@@ -1166,11 +1157,13 @@ export class MembershipResource extends BaseResource<MembershipModel> {
     const userModelId = user.id;
     const workspaceModelId = workspace.id;
     invalidateCacheAfterCommit(transaction, async () => {
-      await MembershipResource.invalidateActiveSeatsCache(workspaceId);
-      await MembershipResource.invalidateRoleCache({
-        userModelId,
-        workspaceModelId,
-      });
+      await Promise.all([
+        invalidateWorkspaceActiveSeatsCache(workspaceId),
+        MembershipResource.invalidateRoleCache({
+          userModelId,
+          workspaceModelId,
+        }),
+      ]);
     });
 
     return new MembershipResource(MembershipModel, newMembership.get());
@@ -1184,7 +1177,7 @@ export class MembershipResource extends BaseResource<MembershipModel> {
         userId: userIds,
       },
       // WORKSPACE_ISOLATION_BYPASS: fetch by userIds
-      // biome-ignore lint/plugin/noUnverifiedWorkspaceBypass: WORKSPACE_ISOLATION_BYPASS verified
+      // oxlint-disable-next-line uday/noUnverifiedWorkspaceBypass -- WORKSPACE_ISOLATION_BYPASS verified
       dangerouslyBypassWorkspaceIsolationSecurity: true,
     });
     return membershipModels.map(
@@ -1192,9 +1185,8 @@ export class MembershipResource extends BaseResource<MembershipModel> {
     );
   }
 
-  // Use `revokeAndTrackMembership` from `@app/lib/api/membership` instead which
-  // handles tracking, usage updates and the builders group sync (builder
-  // role deprecation).
+  // Use `revokeAndTrackMembership` from `@app/lib/api/membership` instead, which handles tracking
+  // and usage updates.
   static async revokeMembership({
     user,
     workspace,
@@ -1301,11 +1293,13 @@ export class MembershipResource extends BaseResource<MembershipModel> {
     const userModelId = user.id;
     const workspaceModelId = workspace.id;
     invalidateCacheAfterCommit(transaction, async () => {
-      await MembershipResource.invalidateActiveSeatsCache(workspaceId);
-      await MembershipResource.invalidateRoleCache({
-        userModelId,
-        workspaceModelId,
-      });
+      await Promise.all([
+        invalidateWorkspaceActiveSeatsCache(workspaceId),
+        MembershipResource.invalidateRoleCache({
+          userModelId,
+          workspaceModelId,
+        }),
+      ]);
     });
 
     // We do not invalidate GroupMembership here
@@ -1320,9 +1314,14 @@ export class MembershipResource extends BaseResource<MembershipModel> {
   }
 
   /**
-   * Caller of this method should call `ServerSideTracking.trackUpdateMembershipRole` and
-   * `GroupResource.syncBuilderGroupMembership` (builder role deprecation). Prefer
-   * `updateMembershipRoleAndTrack` from `@app/lib/api/membership` which handles both.
+   * Caller of this method should call `ServerSideTracking.trackUpdateMembershipRole`. Prefer
+   * `updateMembershipRoleAndTrack` from `@app/lib/api/membership` which handles it.
+   */
+  /**
+   * @cc [owner:rfrenoy,label:security;backend] role-write-covers-unended-rows
+   * A role update MUST be written to every membership row of the (user, workspace) whose
+   * `endAt` is null or not in the past, including a scheduled seat-change row that has not
+   * started yet. A scheduled row MUST NOT retain a role the active row no longer carries.
    */
   static async updateMembershipRole({
     user,
@@ -1403,18 +1402,29 @@ export class MembershipResource extends BaseResource<MembershipModel> {
 
       await MembershipModel.update(
         { role: newRole },
-        { where: { id: membership.id }, transaction }
+        {
+          where: {
+            userId: user.id,
+            workspaceId: workspace.id,
+            endAt: {
+              [Op.or]: [{ [Op.eq]: null }, { [Op.gte]: new Date() }],
+            },
+          },
+          transaction,
+        }
       );
 
       const workspaceId = workspace.sId;
       const userModelId = user.id;
       const workspaceModelId = workspace.id;
       invalidateCacheAfterCommit(transaction, async () => {
-        await MembershipResource.invalidateActiveSeatsCache(workspaceId);
-        await MembershipResource.invalidateRoleCache({
-          userModelId,
-          workspaceModelId,
-        });
+        await Promise.all([
+          invalidateWorkspaceActiveSeatsCache(workspaceId),
+          MembershipResource.invalidateRoleCache({
+            userModelId,
+            workspaceModelId,
+          }),
+        ]);
       });
 
       await this.updateWorkOSMembershipRole({
@@ -1439,8 +1449,8 @@ export class MembershipResource extends BaseResource<MembershipModel> {
     auditLog(
       {
         author,
-        userId: user.id,
-        workspaceId: workspace.id,
+        userId: user.sId,
+        workspaceId: workspace.sId,
         previousRole,
         newRole,
       },
@@ -1531,8 +1541,8 @@ export class MembershipResource extends BaseResource<MembershipModel> {
     auditLog(
       {
         author,
-        userId: user.id,
-        workspaceId: workspace.id,
+        userId: user.sId,
+        workspaceId: workspace.sId,
         previousOrigin,
         newOrigin,
       },
@@ -1582,8 +1592,8 @@ export class MembershipResource extends BaseResource<MembershipModel> {
     auditLog(
       {
         author,
-        userId: user.id,
-        workspaceId: workspace.id,
+        userId: user.sId,
+        workspaceId: workspace.sId,
         previousSeatType,
         newSeatType,
       },
@@ -1598,12 +1608,102 @@ export class MembershipResource extends BaseResource<MembershipModel> {
    * excluded) of an active membership in place. `null` clears the override,
    * letting the seat-type default apply. Callers are responsible for syncing
    * the derived Metronome alerts.
+   *
+   * `poolCapOverrideExpiresAt` schedules an automatic revert to
+   * `poolCapOverridePreviousAwuCredits` (see the `spend_limit_expiration`
+   * Temporal sweep). Both expiry fields are meaningless — and ignored by
+   * enforcement — when `poolCapOverrideAwuCredits` is null.
    */
   async updatePoolCapOverride(
-    poolCapOverrideAwuCredits: number | null,
+    {
+      poolCapOverrideAwuCredits,
+      poolCapOverrideExpiresAt,
+      poolCapOverridePreviousAwuCredits,
+    }: {
+      poolCapOverrideAwuCredits: number | null;
+      poolCapOverrideExpiresAt?: Date | null;
+      poolCapOverridePreviousAwuCredits?: number | null;
+    },
     transaction?: Transaction
   ): Promise<void> {
-    await this.update({ poolCapOverrideAwuCredits }, transaction);
+    await this.update(
+      {
+        poolCapOverrideAwuCredits,
+        poolCapOverrideExpiresAt: poolCapOverrideExpiresAt ?? null,
+        poolCapOverridePreviousAwuCredits:
+          poolCapOverridePreviousAwuCredits ?? null,
+      },
+      transaction
+    );
+  }
+
+  /**
+   * Snapshot of the current pool cap override
+   */
+  get poolCapOverrideSnapshot(): PoolCapOverrideSnapshot {
+    return {
+      poolCapOverrideAwuCredits: this.poolCapOverrideAwuCredits,
+      poolCapOverrideExpiresAt: this.poolCapOverrideExpiresAt,
+      poolCapOverridePreviousAwuCredits: this.poolCapOverridePreviousAwuCredits,
+    };
+  }
+
+  /**
+   * Restore a pool cap override from a snapshot
+   */
+  async revertPoolCapOverride(
+    snapshot: PoolCapOverrideSnapshot,
+    transaction?: Transaction
+  ): Promise<void> {
+    await this.updatePoolCapOverride(snapshot, transaction);
+  }
+
+  /**
+   * Model ids of workspaces that have at least one active membership whose
+   * pool cap override has expired. Global, cross-workspace.
+   */
+  static async dangerouslyGetWorkspaceModelIdsWithExpiredMembershipPoolCapOverride(
+    nowMs: number
+  ): Promise<ModelId[]> {
+    const rows = await this.model.findAll({
+      attributes: [[fn("DISTINCT", col("workspaceId")), "workspaceId"]],
+      where: {
+        poolCapOverrideExpiresAt: { [Op.lte]: new Date(nowMs) },
+        poolCapOverrideAwuCredits: { [Op.ne]: null },
+        endAt: null,
+      },
+      order: [["workspaceId", "ASC"]],
+      raw: true,
+      // WORKSPACE_ISOLATION_BYPASS: hourly sweep across every workspace to
+      // find which ones have a membership whose pool cap override just expired.
+      // oxlint-disable-next-line uday/noUnverifiedWorkspaceBypass -- WORKSPACE_ISOLATION_BYPASS verified
+      dangerouslyBypassWorkspaceIsolationSecurity: true,
+    });
+
+    return rows.map((row) => row.workspaceId);
+  }
+
+  /**
+   * Active memberships within `auth`'s workspace whose pool cap override has
+   * expired as of `nowMs`.
+   */
+  static async listActiveWithExpiredPoolCapOverride({
+    auth,
+    nowMs,
+  }: {
+    auth: Authenticator;
+    nowMs: number;
+  }): Promise<MembershipResource[]> {
+    const workspace = auth.getNonNullableWorkspace();
+    const rows = await MembershipModel.findAll({
+      where: {
+        workspaceId: workspace.id,
+        endAt: null,
+        poolCapOverrideAwuCredits: { [Op.ne]: null },
+        poolCapOverrideExpiresAt: { [Op.lte]: new Date(nowMs) },
+      },
+    });
+    return rows.map((row) => new this(this.model, row.get()));
   }
 
   /**
@@ -1653,9 +1753,12 @@ export class MembershipResource extends BaseResource<MembershipModel> {
           seatType: newSeatType,
           firstUsedAt: this.firstUsedAt,
           creditState: initialCreditStateForSeatType(newSeatType),
-          // The pool cap override survives the seat change: it's the
-          // pool-only portion, independent of the seat allowance.
+          // The pool cap override (and its expiry) survives the seat change:
+          // it's the pool-only portion, independent of the seat allowance.
           poolCapOverrideAwuCredits: this.poolCapOverrideAwuCredits,
+          poolCapOverrideExpiresAt: this.poolCapOverrideExpiresAt,
+          poolCapOverridePreviousAwuCredits:
+            this.poolCapOverridePreviousAwuCredits,
         },
         { transaction }
       );
@@ -1664,8 +1767,8 @@ export class MembershipResource extends BaseResource<MembershipModel> {
     auditLog(
       {
         author,
-        userId: user.id,
-        workspaceId: workspace.id,
+        userId: user.sId,
+        workspaceId: workspace.sId,
         previousSeatType,
         newSeatType,
         scheduledAt: scheduledAt.toISOString(),
@@ -1682,22 +1785,40 @@ export class MembershipResource extends BaseResource<MembershipModel> {
     user,
     workspace,
     author,
+    scheduledRow,
+    transaction: parentTransaction,
   }: {
     user: UserResource;
     workspace: LightWorkspaceType;
     author: UserType | "no-author";
+    // Optional already-fetched pending future row. When provided, the future row
+    // is dropped by id without a lookup (the batched seat sync passes the row it
+    // prefetched, avoiding a per-member query); when omitted, it is looked up.
+    scheduledRow?: MembershipResource | null;
+    transaction?: Transaction;
   }): Promise<void> {
-    await frontSequelize.transaction(async (transaction) => {
-      const futureRow = await MembershipModel.findOne({
-        where: {
-          userId: user.id,
-          workspaceId: workspace.id,
-          startAt: { [Op.gt]: new Date() },
-        },
-        transaction,
-      });
-      if (futureRow) {
-        await futureRow.destroy({ transaction });
+    const txOptions = parentTransaction
+      ? { transaction: parentTransaction }
+      : {};
+    await frontSequelize.transaction(txOptions, async (transaction) => {
+      const futureRowId =
+        scheduledRow !== undefined
+          ? scheduledRow?.id
+          : (
+              await MembershipModel.findOne({
+                where: {
+                  userId: user.id,
+                  workspaceId: workspace.id,
+                  startAt: { [Op.gt]: new Date() },
+                },
+                transaction,
+              })
+            )?.id;
+      if (futureRowId !== undefined && futureRowId !== null) {
+        await MembershipModel.destroy({
+          where: { id: futureRowId, workspaceId: workspace.id },
+          transaction,
+        });
       }
       await this.update({ endAt: null }, transaction);
     });
@@ -1705,7 +1826,7 @@ export class MembershipResource extends BaseResource<MembershipModel> {
     auditLog(
       {
         author,
-        userId: user.id,
+        userId: user.sId,
         workspaceId: workspace.sId,
       },
       "Membership scheduled seat change cancelled"
@@ -1811,13 +1932,15 @@ export class MembershipResource extends BaseResource<MembershipModel> {
     const userModelId = this.userId;
     const workspaceModelId = this.workspaceId;
     invalidateCacheAfterCommit(transaction, async () => {
-      if (workspaceId) {
-        await MembershipResource.invalidateActiveSeatsCache(workspaceId);
-      }
-      await MembershipResource.invalidateRoleCache({
-        userModelId,
-        workspaceModelId,
-      });
+      await Promise.all([
+        workspaceId
+          ? invalidateWorkspaceActiveSeatsCache(workspaceId)
+          : Promise.resolve(),
+        MembershipResource.invalidateRoleCache({
+          userModelId,
+          workspaceModelId,
+        }),
+      ]);
     });
 
     return new Ok(undefined);

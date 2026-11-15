@@ -1,7 +1,7 @@
-import CustomErrorPage from "@marketing/components/pages/CustomErrorPage";
 import { LogIn01 } from "@uday-tt/sparkle";
+import CustomErrorPage from "@marketing/components/pages/CustomErrorPage";
 
-// biome-ignore lint/plugin/nextjsPageComponentNaming: pre-existing
+// oxlint-disable-next-line uday/nextjsPageComponentNaming -- pre-existing
 export default function Custom404() {
   return (
     <CustomErrorPage

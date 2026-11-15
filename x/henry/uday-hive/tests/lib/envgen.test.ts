@@ -52,6 +52,20 @@ describe("envgen", () => {
       expect(content).toContain("export ELASTICSEARCH_INIT_URL=http://localhost:10200");
     });
 
+    it("exports the fdb and dfs ports", () => {
+      const content = generateEnvSh("test", ports);
+      expect(content).toContain("export FDB_PORT=10500");
+      expect(content).toContain("export DFS_PORT=10501");
+      expect(content).toContain("fdb.cluster");
+    });
+
+    it("exports the dfs master key and front's dfs config", () => {
+      const content = generateEnvSh("test", ports);
+      expect(content).toMatch(/export DFS_MASTER_KEY=[0-9a-f]{64}\n/);
+      expect(content).toContain("export DFS_API_URL=http://127.0.0.1:10501");
+      expect(content).toContain("export DFS_API_MASTER_KEY=$DFS_MASTER_KEY");
+    });
+
     it("exports inter-service URLs", () => {
       const content = generateEnvSh("test", ports);
       expect(content).toContain("export CORE_API=http://localhost:10001");
@@ -65,6 +79,13 @@ describe("envgen", () => {
       );
       expect(content).toContain("export UDAY_AUTH_REDIRECT_BASE_URL=http://localhost:3000");
       expect(content).toContain("export CONNECTORS_PUBLIC_URL=http://localhost:10002");
+    });
+
+    it("exports the collab server's URLs and a secret", () => {
+      const content = generateEnvSh("test", ports);
+      expect(content).toContain("export COLLAB_PUBLIC_URL=ws://localhost:10000/api/collab");
+      expect(content).toContain("export COLLAB_INTERNAL_URL=http://localhost:10012");
+      expect(content).toMatch(/export COLLAB_INTERNAL_SECRET=[0-9a-f]{64}\n/);
     });
 
     it("exports database URIs with correct port", () => {

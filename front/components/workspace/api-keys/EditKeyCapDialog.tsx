@@ -1,11 +1,14 @@
 import { BaseFormFieldSection } from "@app/components/shared/BaseFormFieldSection";
 import {
   dollarsToMicroUsd,
+  getMonthlyCapDollarsSchema,
   microUsdToDollarsString,
-  monthlyCapDollarsSchema,
+  parseDollarsString,
 } from "@app/components/workspace/api-keys/utils";
 import type { KeyType } from "@app/types/key";
 import { zodResolver } from "@hookform/resolvers/zod";
+import type { MessageDescriptor } from "@lingui/core";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Input,
   Sheet,
@@ -15,15 +18,17 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@uday-tt/sparkle";
-import { useEffect } from "react";
+import { useEffect, useMemo } from "react";
 import { FormProvider, useForm } from "react-hook-form";
 import { z } from "zod";
 
-const formSchema = z.object({
-  capValueDollars: monthlyCapDollarsSchema,
-});
+function getFormSchema(t: (descriptor: MessageDescriptor) => string) {
+  return z.object({
+    capValueDollars: getMonthlyCapDollarsSchema(t),
+  });
+}
 
-type FormValues = z.infer<typeof formSchema>;
+type FormValues = z.infer<ReturnType<typeof getFormSchema>>;
 
 interface EditKeyCapDialogProps {
   keyData: KeyType;
@@ -40,6 +45,8 @@ export function EditKeyCapDialog({
   onSave,
   isSaving,
 }: EditKeyCapDialogProps) {
+  const { t } = useLingui();
+  const formSchema = useMemo(() => getFormSchema(t), [t]);
   const form = useForm<FormValues>({
     resolver: zodResolver(formSchema),
     mode: "onChange",
@@ -57,10 +64,11 @@ export function EditKeyCapDialog({
   }, [keyData, reset]);
 
   const onSubmit = async (data: FormValues) => {
-    const dollars =
-      data.capValueDollars === "" ? null : parseFloat(data.capValueDollars);
+    const dollars = parseDollarsString(data.capValueDollars);
     await onSave(dollarsToMicroUsd(dollars));
   };
+
+  const keyName = keyData.name;
 
   return (
     <Sheet
@@ -73,12 +81,14 @@ export function EditKeyCapDialog({
     >
       <SheetContent>
         <SheetHeader>
-          <SheetTitle>Edit Monthly Cap - {keyData.name}</SheetTitle>
+          <SheetTitle>
+            <Trans>Edit monthly cap - {keyName}</Trans>
+          </SheetTitle>
         </SheetHeader>
         <SheetContainer>
           <FormProvider {...form}>
             <BaseFormFieldSection
-              title="Monthly cap (USD)"
+              title={t`Monthly cap (USD)`}
               fieldName="capValueDollars"
             >
               {({ registerRef, registerProps, onChange, errorMessage }) => (
@@ -86,7 +96,7 @@ export function EditKeyCapDialog({
                   ref={registerRef}
                   {...registerProps}
                   onChange={onChange}
-                  placeholder="Leave empty for unlimited"
+                  placeholder={t`Leave empty for unlimited`}
                   isError={!!errorMessage}
                   message={errorMessage}
                   messageStatus="error"
@@ -97,12 +107,12 @@ export function EditKeyCapDialog({
         </SheetContainer>
         <SheetFooter
           leftButtonProps={{
-            label: "Cancel",
+            label: t`Cancel`,
             variant: "outline",
             onClick: onClose,
           }}
           rightButtonProps={{
-            label: "Save",
+            label: t`Save`,
             variant: "primary",
             onClick: handleSubmit(onSubmit),
             disabled: isSaving || !formState.isValid,

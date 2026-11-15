@@ -1,16 +1,9 @@
-import { getOrCreateConversationDataSourceFromFile } from "@app/lib/api/data_sources";
 import { processAndStoreFile } from "@app/lib/api/files/processing";
-import { isSandboxRawDelimitedConversationFile } from "@app/lib/api/files/sandbox_raw";
-import {
-  isFileTypeUpsertableForUseCase,
-  processAndUpsertToDataSource,
-} from "@app/lib/api/files/upsert";
 import type { Authenticator } from "@app/lib/auth";
 import { ConversationResource } from "@app/lib/resources/conversation_resource";
 import type { FileVersion } from "@app/lib/resources/file_resource";
 import { FileResource } from "@app/lib/resources/file_resource";
 import { SpaceResource } from "@app/lib/resources/space_resource";
-import logger from "@app/logger/logger";
 import {
   isConversationFileUseCase,
   isPubliclySupportedUseCase,
@@ -162,13 +155,13 @@ app.delete("/", validate("param", ParamsSchema), async (ctx) => {
     return accessError;
   }
 
-  if (!auth.isBuilder() && file.useCase !== "conversation") {
+  if (!auth.isManager() && file.useCase !== "conversation") {
     return apiError(ctx, {
       status_code: 403,
       api_error: {
         type: "workspace_auth_error",
         message:
-          "Only users that are `builders` for the current workspace can delete files.",
+          "Only users that are `managers` for the current workspace can delete files.",
       },
     });
   }
@@ -219,13 +212,13 @@ app.post("/", validate("param", ParamsSchema), async (ctx) => {
     return accessError;
   }
 
-  if (!auth.isBuilder() && file.useCase !== "conversation") {
+  if (!auth.isManager() && file.useCase !== "conversation") {
     return apiError(ctx, {
       status_code: 403,
       api_error: {
         type: "workspace_auth_error",
         message:
-          "Only users that are `builders` for the current workspace can modify files.",
+          "Only users that are `managers` for the current workspace can modify files.",
       },
     });
   }
@@ -253,73 +246,6 @@ app.post("/", validate("param", ParamsSchema), async (ctx) => {
     });
   }
 
-  // For files with useCase "conversation" that support upsert, directly add them to the data source.
-  if (
-    file.useCase === "conversation" &&
-    !isSandboxRawDelimitedConversationFile(file) &&
-    isFileTypeUpsertableForUseCase(file)
-  ) {
-    const jitDataSource = await getOrCreateConversationDataSourceFromFile(
-      auth,
-      file
-    );
-    if (jitDataSource.isErr()) {
-      logger.warn({
-        fileModelId: file.id,
-        workspaceId: auth.workspace()?.sId,
-        contentType: file.contentType,
-        useCase: file.useCase,
-        useCaseMetadata: file.useCaseMetadata,
-        message: "Failed to get or create JIT data source.",
-        error: jitDataSource.error,
-      });
-    } else {
-      const rUpsert = await processAndUpsertToDataSource(
-        auth,
-        jitDataSource.value,
-        { file }
-      );
-      if (rUpsert.isErr()) {
-        // Invalid CSV content is a user error (e.g. unsupported encoding); surface the
-        // actionable message instead of a generic 500.
-        if (rUpsert.error.code === "invalid_csv_content") {
-          logger.warn({
-            fileModelId: file.id,
-            workspaceId: auth.workspace()?.sId,
-            contentType: file.contentType,
-            useCase: file.useCase,
-            useCaseMetadata: file.useCaseMetadata,
-            message: "Invalid CSV content on file upsert.",
-            error: rUpsert.error,
-          });
-          return apiError(ctx, {
-            status_code: 400,
-            api_error: {
-              type: "invalid_request_error",
-              message: rUpsert.error.message,
-            },
-          });
-        }
-        logger.error({
-          fileModelId: file.id,
-          workspaceId: auth.workspace()?.sId,
-          contentType: file.contentType,
-          useCase: file.useCase,
-          useCaseMetadata: file.useCaseMetadata,
-          message: "Failed to upsert the file.",
-          error: rUpsert.error,
-        });
-        return apiError(ctx, {
-          status_code: 500,
-          api_error: {
-            type: "internal_server_error",
-            message: "Failed to upsert the file.",
-          },
-        });
-      }
-    }
-  }
-
   return ctx.json({ file: file.toPublicJSON(auth) });
 });
 
@@ -333,16 +259,16 @@ async function checkFileAccess(
   auth: Authenticator,
   file: FileResource
 ): Promise<Response | null> {
-  if (
-    isConversationFileUseCase(file.useCase) &&
-    file.useCaseMetadata?.conversationId
-  ) {
-    // For conversation files, check if the user has access to the conversation
-    const conversation = await ConversationResource.fetchById(
-      auth,
-      file.useCaseMetadata.conversationId
-    );
-    if (!conversation) {
+  if (isConversationFileUseCase(file.useCase)) {
+    // For conversation files, check if the user has access to the conversation. Files not
+    // attached to a conversation yet are only accessible to their uploader.
+    const hasAccess = file.useCaseMetadata?.conversationId
+      ? !!(await ConversationResource.fetchById(
+          auth,
+          file.useCaseMetadata.conversationId
+        ))
+      : file.canAccessUnattachedConversationFile(auth);
+    if (!hasAccess) {
       return apiError(ctx, {
         status_code: 404,
         api_error: {
@@ -363,7 +289,7 @@ async function checkFileAccess(
       auth,
       file.useCaseMetadata.spaceId
     );
-    if (!space || !space.canRead(auth)) {
+    if (!space || !auth.can("read", space)) {
       return apiError(ctx, {
         status_code: 404,
         api_error: {

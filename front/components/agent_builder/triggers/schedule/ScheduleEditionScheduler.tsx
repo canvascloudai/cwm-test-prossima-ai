@@ -1,12 +1,15 @@
+import { describeScheduleConfig } from "@app/components/agent_builder/triggers/schedule/describeScheduleConfig";
 import type { TriggerViewsSheetFormValues } from "@app/components/agent_builder/triggers/triggerViewsSheetFormSchema";
 import { useDebounceWithAbort } from "@app/hooks/useDebounce";
+import { getActiveLocale } from "@app/lib/i18n/active_locale";
+import { formatDate } from "@app/lib/i18n/format";
 import { useTextAsCronRule } from "@app/lib/swr/agent_triggers";
-import { describeScheduleConfig } from "@app/lib/utils/schedule_description";
 import { getNextOccurrences } from "@app/lib/utils/schedule_next_occurrences";
 import type { ScheduleConfig } from "@app/types/assistant/triggers";
 import { isCronScheduleConfig } from "@app/types/assistant/triggers";
 import { assertNever } from "@app/types/shared/utils/assert_never";
 import type { LightWorkspaceType } from "@app/types/user";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   AnimatedText,
   ArrowRight,
@@ -36,27 +39,6 @@ function formatTimezone(timezone: string): string {
   return `${city} (${timezone})`;
 }
 
-function isErrorWithMessage(
-  err: unknown
-): err is { error: { message: string } } {
-  return (
-    typeof err === "object" &&
-    err !== null &&
-    "error" in err &&
-    typeof err.error === "object" &&
-    err.error !== null &&
-    "message" in err.error &&
-    typeof err.error.message === "string"
-  );
-}
-
-function extractErrorMessage(error: unknown): string {
-  if (isErrorWithMessage(error)) {
-    return error.error.message;
-  }
-  return "Unable to generate a schedule. Please try rephrasing.";
-}
-
 interface ScheduleEditionSchedulerProps {
   isEditor: boolean;
   owner: LightWorkspaceType;
@@ -66,6 +48,7 @@ export function ScheduleEditionScheduler({
   isEditor,
   owner,
 }: ScheduleEditionSchedulerProps) {
+  const { t } = useLingui();
   const { control, setValue, getFieldState, formState } =
     useFormContext<TriggerViewsSheetFormValues>();
 
@@ -91,7 +74,6 @@ export function ScheduleEditionScheduler({
   const [generationStatus, setGenerationStatus] = useState<
     "idle" | "loading" | "error"
   >("idle");
-  const [cronErrorMessage, setCronErrorMessage] = useState<string | null>(null);
   const [generatedTimezone, setGeneratedTimezone] = useState<string | null>(
     null
   );
@@ -133,7 +115,6 @@ export function ScheduleEditionScheduler({
           setGenerationStatus("idle");
         } else {
           setGenerationStatus("error");
-          setCronErrorMessage(extractErrorMessage(result.error));
           setGeneratedTimezone(null);
           setGeneratedConfig(null);
         }
@@ -162,23 +143,24 @@ export function ScheduleEditionScheduler({
   const cronDescription = useMemo(() => {
     switch (generationStatus) {
       case "loading":
-        return "Generating schedule...";
+        return t`Generating schedule...`;
       case "error":
-        return cronErrorMessage;
+        return t`Unable to generate a schedule. Please try rephrasing.`;
       case "idle": {
         if (!resolvedConfig) {
           return undefined;
         }
-        const desc = describeScheduleConfig(resolvedConfig);
+        const description = describeScheduleConfig(resolvedConfig, t);
         if (generatedTimezone) {
-          return `${desc}, in ${formatTimezone(generatedTimezone)} timezone.`;
+          const timezoneLabel = formatTimezone(generatedTimezone);
+          return t`${description}, in ${timezoneLabel} timezone.`;
         }
-        return desc;
+        return description;
       }
       default:
         assertNever(generationStatus);
     }
-  }, [generationStatus, resolvedConfig, generatedTimezone, cronErrorMessage]);
+  }, [generationStatus, resolvedConfig, generatedTimezone, t]);
 
   const nextOccurrences = useMemo(() => {
     if (!resolvedConfig) {
@@ -199,13 +181,17 @@ export function ScheduleEditionScheduler({
 
   return (
     <div className="space-y-1">
-      <Label htmlFor="schedule-description">Scheduler</Label>
+      <Label htmlFor="schedule-description">
+        <Trans>Scheduler</Trans>
+      </Label>
       <p className="text-sm text-muted-foreground">
-        Describe when you want the agent to run in natural language.
+        <Trans>
+          Describe when you want the agent to run in natural language.
+        </Trans>
       </p>
       <TextArea
         id="schedule-description"
-        placeholder='e.g. "run every day at 9 AM", or "Late afternoon on business days"...'
+        placeholder={t`e.g. "run every day at 9 AM", or "Late afternoon on business days"...`}
         rows={3}
         value={naturalLanguageDescription}
         disabled={!isEditor}
@@ -233,17 +219,21 @@ export function ScheduleEditionScheduler({
                         label={
                           <div className="flex flex-col gap-0.5 text-xs">
                             <span className="font-semibold">
-                              Next 5 occurrences
+                              <Trans>Next 5 occurrences</Trans>
                             </span>
                             {nextOccurrences.map((date, index) => (
                               <span key={index}>
-                                {date.toLocaleDateString("en-US", {
-                                  weekday: "long",
-                                  month: "long",
-                                  day: "numeric",
-                                  hour: "2-digit",
-                                  minute: "2-digit",
-                                })}
+                                {formatDate(
+                                  date,
+                                  {
+                                    weekday: "long",
+                                    month: "long",
+                                    day: "numeric",
+                                    hour: "2-digit",
+                                    minute: "2-digit",
+                                  },
+                                  getActiveLocale()
+                                )}
                               </span>
                             ))}
                           </div>

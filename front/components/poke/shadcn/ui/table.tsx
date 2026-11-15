@@ -46,21 +46,6 @@ const TableBody = React.forwardRef<
 ));
 TableBody.displayName = "TableBody";
 
-const TableFooter = React.forwardRef<
-  HTMLTableSectionElement,
-  React.HTMLAttributes<HTMLTableSectionElement>
->(({ className, ...props }, ref) => (
-  <tfoot
-    ref={ref}
-    className={cn(
-      "border-t bg-muted/50 font-medium [&>tr]:last:border-b-0",
-      className
-    )}
-    {...props}
-  />
-));
-TableFooter.displayName = "TableFooter";
-
 const TableRow = React.forwardRef<
   HTMLTableRowElement,
   React.HTMLAttributes<HTMLTableRowElement>
@@ -108,18 +93,6 @@ const TableCell = React.forwardRef<
 ));
 TableCell.displayName = "TableCell";
 
-const TableCaption = React.forwardRef<
-  HTMLTableCaptionElement,
-  React.HTMLAttributes<HTMLTableCaptionElement>
->(({ className, ...props }, ref) => (
-  <caption
-    ref={ref}
-    className={cn("mt-4 text-sm text-muted-foreground", className)}
-    {...props}
-  />
-));
-TableCaption.displayName = "TableCaption";
-
 const TableCellWithCopy = React.forwardRef<
   HTMLTableCellElement,
   React.TdHTMLAttributes<HTMLTableCellElement> & {
@@ -147,6 +120,7 @@ const TableCellWithCopy = React.forwardRef<
       <div className="flex items-center space-x-2">
         <Label>{label}</Label>
         <Button
+          tooltip="Copy to clipboard"
           size="xs"
           variant="outline"
           onClick={handleCopy}
@@ -183,11 +157,9 @@ TableCellWithLink.displayName = "TableCellWithLink";
 export {
   Table as PokeTable,
   TableBody as PokeTableBody,
-  TableCaption as PokeTableCaption,
   TableCell as PokeTableCell,
   TableCellWithCopy as PokeTableCellWithCopy,
   TableCellWithLink as PokeTableCellWithLink,
-  TableFooter as PokeTableFooter,
   TableHead as PokeTableHead,
   TableHeader as PokeTableHeader,
   TableRow as PokeTableRow,

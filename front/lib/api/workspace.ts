@@ -1,4 +1,5 @@
 import { updateWorkOSOrganizationName } from "@app/lib/api/workos/organization";
+import { countActiveSeatsForWorkspace } from "@app/lib/api/workspace_seats";
 import type { Authenticator } from "@app/lib/auth";
 import { MAX_SEARCH_EMAILS } from "@app/lib/memberships";
 import { updateMetronomeCustomerName } from "@app/lib/metronome/client";
@@ -7,6 +8,7 @@ import { getStripeSubscription } from "@app/lib/plans/stripe";
 import { getUsageToReportForSubscriptionItem } from "@app/lib/plans/usage";
 import { REPORT_USAGE_METADATA_KEY } from "@app/lib/plans/usage/types";
 import { ExtensionConfigurationResource } from "@app/lib/resources/extension";
+import { getMemberScopeWithGroupVerb } from "@app/lib/resources/group_management_access";
 import { MembershipInvitationResource } from "@app/lib/resources/membership_invitation_resource";
 import type { MembershipsPaginationParams } from "@app/lib/resources/membership_resource";
 import { MembershipResource } from "@app/lib/resources/membership_resource";
@@ -15,19 +17,22 @@ import type { WorkspaceModel } from "@app/lib/resources/storage/models/workspace
 import { WorkspaceHasDomainModel } from "@app/lib/resources/storage/models/workspace_has_domain";
 import type { SearchMembersPaginationParams } from "@app/lib/resources/user_resource";
 import { UserResource } from "@app/lib/resources/user_resource";
-import {
-  type WorkspaceConversationKillSwitchValue,
-  WorkspaceResource,
-} from "@app/lib/resources/workspace_resource";
+import type { WorkspaceConversationKillSwitchValue } from "@app/lib/resources/workspace_resource";
+import { WorkspaceResource } from "@app/lib/resources/workspace_resource";
 import { concurrentExecutor } from "@app/lib/utils/async_utils";
 import type { EmailProviderType } from "@app/lib/utils/email_provider_detection";
 import { renderLightWorkspaceType } from "@app/lib/workspace";
 import logger from "@app/logger/logger";
 import { launchDeleteWorkspaceWorkflow } from "@app/poke/temporal/client";
-import type { GroupKind } from "@app/types/groups";
+import type {
+  GroupGrantableRole,
+  GroupGrantableSeatType,
+  UserVisibleGroupKind,
+} from "@app/types/groups";
 import type {
   MembershipOriginType,
   MembershipRoleType,
+  MembershipSeatType,
 } from "@app/types/memberships";
 import type { SubscriptionType } from "@app/types/plan";
 import type { Result } from "@app/types/shared/result";
@@ -36,6 +41,8 @@ import { assertNever } from "@app/types/shared/utils/assert_never";
 import { md5 } from "@app/types/shared/utils/encryption";
 import { removeNulls } from "@app/types/shared/utils/general";
 import type {
+  ActiveRoleType,
+  LightUserType,
   LightUserTypeWithWorkspace,
   LightWorkspaceType,
   RoleType,
@@ -44,7 +51,7 @@ import type {
   WorkspaceSegmentationType,
   WorkspaceType,
 } from "@app/types/user";
-import { ACTIVE_ROLES, isBuilder } from "@app/types/user";
+import { ACTIVE_ROLES } from "@app/types/user";
 import type { WorkspaceDomain } from "@app/types/workspace";
 import type { Transaction } from "sequelize";
 import { Op } from "sequelize";
@@ -167,7 +174,7 @@ export async function getMembers(
   } = {},
   paginationParams?: MembershipsPaginationParams
 ): Promise<{
-  members: UserTypeWithWorkspaces[];
+  members: (UserTypeWithWorkspaces & { seatType: MembershipSeatType })[];
   total: number;
   nextPageParams?: MembershipsPaginationParams;
 }> {
@@ -206,7 +213,6 @@ export async function getMembers(
       switch (m.role) {
         case "admin":
         case "manager":
-        case "builder":
         case "user":
           role = m.role;
           break;
@@ -297,18 +303,67 @@ export async function getGroupMembersWithWorkspaces(
   });
 }
 
+// The user search index has no role field, so a role filter is resolved from the
+// active memberships and handed to Elasticsearch as a user allowlist.
+async function resolveRoleFilterUserIds({
+  workspace,
+  role,
+}: {
+  workspace: LightWorkspaceType;
+  role: ActiveRoleType;
+}): Promise<string[]> {
+  const { memberships } = await MembershipResource.getActiveMemberships({
+    workspace,
+    roles: [role],
+  });
+
+  // The query's filter make sure `user` is never null, so nothing
+  // is dropped here.
+  return removeNulls(memberships.map((m) => m.user?.sId));
+}
+
+/**
+ * @cc [owner:philipperolet,label:security] managed-people-search
+ * For delegated callers, managedOnly MUST restrict results and counts to active members in their
+ * managed groups before pagination. Role and email filters MUST only narrow that scope;
+ * an empty scope stays empty.
+ */
 export async function searchMembers(
   auth: Authenticator,
   options: {
     searchTerm?: string;
     searchEmails?: string[];
-    groupKind?: Exclude<GroupKind, "system">;
-    buildersOnly?: boolean;
+    managedOnly?: boolean;
+    groupKind?: UserVisibleGroupKind;
+    role?: ActiveRoleType;
   },
   paginationParams: SearchMembersPaginationParams
 ): Promise<{ members: UserTypeWithWorkspace[]; total: number }> {
   const owner = auth.workspace();
   if (!owner) {
+    return { members: [], total: 0 };
+  }
+
+  let restrictToUserIds: string[] | undefined;
+  if (options.managedOnly) {
+    const scope = await getMemberScopeWithGroupVerb(auth, "read_usage");
+    if (scope.kind === "ids") {
+      restrictToUserIds = (
+        await UserResource.fetchByModelIds(scope.memberModelIds)
+      ).map((user) => user.sId);
+    }
+  }
+  if (options.role) {
+    const roleUserIds = await resolveRoleFilterUserIds({
+      workspace: owner,
+      role: options.role,
+    });
+    const roleIds = new Set(roleUserIds);
+    restrictToUserIds = restrictToUserIds
+      ? restrictToUserIds.filter((id) => roleIds.has(id))
+      : roleUserIds;
+  }
+  if (restrictToUserIds?.length === 0) {
     return { members: [], total: 0 };
   }
 
@@ -325,12 +380,17 @@ export async function searchMembers(
       owner,
       options.searchEmails
     );
+    if (restrictToUserIds) {
+      const allowedUserIds = new Set(restrictToUserIds);
+      users = users.filter((u) => allowedUserIds.has(u.sId));
+    }
     total = users.length;
   } else {
     const results = await UserResource.searchUsers(auth, {
       searchTerm: options.searchTerm ?? "",
       offset: paginationParams.offset,
       limit: paginationParams.limit,
+      restrictToUserIds,
     });
 
     if (results.isErr()) {
@@ -367,12 +427,17 @@ export async function searchMembers(
 
       if (options.groupKind) {
         const groupsResult = await GroupResource.listUserGroupsInWorkspace({
+          auth,
           user: u,
-          workspace: owner,
           groupKinds: [options.groupKind],
         });
 
-        groups = groupsResult.map((g) => g.toJSON()).map((g) => g.name);
+        groups = groupsResult
+          .filter(
+            (group) => !options.managedOnly || auth.can("read_usage", group)
+          )
+          .map((g) => g.toJSON())
+          .map((g) => g.name);
       }
 
       return {
@@ -384,30 +449,10 @@ export async function searchMembers(
     { concurrency: 5 }
   );
 
-  let filteredUsers = usersWithWorkspace;
-  if (options.buildersOnly) {
-    filteredUsers = usersWithWorkspace.filter((u) => isBuilder(u.workspace));
-  }
-
   return {
-    members: filteredUsers,
-    total: options.buildersOnly ? filteredUsers.length : total,
+    members: usersWithWorkspace,
+    total,
   };
-}
-
-export async function getMembersCount(
-  auth: Authenticator,
-  { activeOnly = false }: { activeOnly?: boolean } = {}
-): Promise<number> {
-  const owner = auth.workspace();
-  if (!owner) {
-    return 0;
-  }
-
-  return MembershipResource.getMembersCountForWorkspace({
-    workspace: owner,
-    activeOnly,
-  });
 }
 
 export async function checkWorkspaceSeatAvailabilityUsingAuth(
@@ -557,6 +602,9 @@ export interface WorkspaceMetadata {
   killSwitched?: WorkspaceKillSwitchValue;
   allowContentCreationFileSharing?: boolean;
   allowEmailAgents?: boolean;
+  // When false, conversation unread email and Slack are not sent. Missing or
+  // true keeps per-user prefs. In-app notifications are not affected.
+  allowConversationExternalNotifications?: boolean;
   emailBlacklistedAgentIds?: string[];
   allowVoiceTranscription?: boolean;
   allowOpenProjects?: boolean;
@@ -572,6 +620,8 @@ export interface WorkspaceMetadata {
   udayMcpServerAllowedRedirectUris?: string[];
   disableAuditLogs?: boolean;
   disableWorkspaceAnalytics?: boolean;
+  // Absent means automatic archival is off.
+  inactiveAgentArchivalThresholdDays?: number;
   isBusiness?: boolean;
   phoneCountry?: string;
   sandboxAllowAgentEgressRequests?: boolean;
@@ -592,7 +642,6 @@ export async function updateWorkspaceMetadata(
   owner: LightWorkspaceType,
   metadata: WorkspaceMetadata
 ): Promise<Result<void, Error>> {
-  // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
   const previousMetadata = owner.metadata || {};
   const newMetadata = { ...previousMetadata, ...metadata };
   return WorkspaceResource.updateMetadata(owner.id, newMetadata);
@@ -608,12 +657,6 @@ export async function setWorkspaceRelocated(
   owner: LightWorkspaceType
 ): Promise<Result<void, Error>> {
   return updateWorkspaceMetadata(owner, { maintenance: "relocation-done" });
-}
-
-export function isWorkspaceRelocationOngoing(
-  owner: LightWorkspaceType
-): boolean {
-  return owner.metadata?.maintenance === "relocation";
 }
 
 export function isWorkspaceRelocationDone(owner: LightWorkspaceType): boolean {
@@ -695,9 +738,7 @@ export async function checkSeatCountForWorkspace(
   }
   const { data: subscriptionItems } = stripeSubscription.items;
 
-  const activeSeats = await MembershipResource.countActiveSeatsInWorkspace(
-    workspace.sId
-  );
+  const activeSeats = await countActiveSeatsForWorkspace(workspace.sId);
 
   for (const item of subscriptionItems) {
     const usageToReportRes = getUsageToReportForSubscriptionItem(item);
@@ -753,7 +794,7 @@ export async function getWorkspaceAdministrationVersionLock(
   const hash = md5(`workspace_administration_${workspace.id}`);
   const lockKey = parseInt(hash, 16) % 9999999999;
   // OK because we need to setup a lock
-  // biome-ignore lint/plugin/noRawSql: advisory lock requires raw SQL
+  // oxlint-disable-next-line uday/noRawSql -- advisory lock requires raw SQL
   await frontSequelize.query("SELECT pg_advisory_xact_lock(:key)", {
     transaction: t,
     replacements: { key: lockKey },
@@ -783,7 +824,7 @@ export async function findWorkspaceByWorkOSOrganizationId(
 }
 
 export type GetWorkspaceLookupResponseBody = {
-  workspace: LightWorkspaceType;
+  workspace: Pick<LightWorkspaceType, "sId" | "name">;
   status: "auto-join-disabled" | "revoked";
   workspaceVerifiedDomain: string | null;
 };
@@ -806,19 +847,25 @@ export type GetWorkspaceVerifiedDomainsResponseBody = {
   verifiedDomains: WorkspaceDomain[];
 };
 
-export type GetProvisioningStatusResponseBody = {
-  hasAdminGroup: boolean;
-  hasManagerGroup: boolean;
-  hasBuilderGroup: boolean;
+export type GetWorkspaceGrantedRolesResponseBody = {
+  // Distinct workspace roles granted by at least one group in the workspace
+  // (a subset of ["admin", "manager"]). When non-empty, member roles are
+  // (partly) managed through group membership and manual role editing is
+  // restricted.
+  grantedRoles: GroupGrantableRole[];
+};
+
+export type GetWorkspaceGrantedSeatTypesResponseBody = {
+  // Distinct seat types granted by at least one group in the workspace (full
+  // paid seat types including cadence, e.g. `pro`/`pro_yearly`). A member of any
+  // seat-granting group has their seat managed through group membership, so
+  // manual seat editing is restricted for them.
+  grantedSeatTypes: GroupGrantableSeatType[];
 };
 
 export type GetWelcomeResponseBody = {
   isFirstAdmin: boolean;
   emailProvider: EmailProviderType;
-};
-
-export type PostWorkspaceResponseBody = {
-  workspace: WorkspaceType;
 };
 
 export type GetWorkspaceResponseBody = {
@@ -833,4 +880,8 @@ export type SearchMembersResponseBody = {
 export type SearchMembersAdminResponseBody = {
   members: UserTypeWithWorkspace[];
   total: number;
+};
+
+export type SearchMembersByEmailsResponseBody = {
+  members: (LightUserType & { role: RoleType })[];
 };

@@ -1,4 +1,5 @@
 import { MCPError } from "@app/lib/actions/mcp_errors";
+import type { OutlookMailFolderListResourceType } from "@app/lib/actions/mcp_internal_actions/output_schemas";
 import { OUTLOOK_MAIL_FOLDER_LIST_MIME_TYPE } from "@app/lib/actions/mcp_internal_actions/output_schemas";
 import type {
   ToolHandlerExtra,
@@ -13,10 +14,8 @@ import {
   getFileFromConversationAttachment,
   sanitizeFilename,
 } from "@app/lib/actions/mcp_internal_actions/utils/file_utils";
-import {
-  type AgentLoopRunContext,
-  isAgentLoopRunContext,
-} from "@app/lib/actions/types";
+import type { AgentLoopRunContext } from "@app/lib/actions/types";
+import { isAgentLoopRunContext } from "@app/lib/actions/types";
 import { getAllowedLabelsForMCPServer } from "@app/lib/api/actions/servers/microsoft/utils";
 import { OUTLOOK_TOOLS_METADATA } from "@app/lib/api/actions/servers/outlook/mail_metadata";
 import { concurrentExecutor } from "@app/lib/utils/async_utils";
@@ -28,6 +27,7 @@ import sanitizeHtml from "sanitize-html";
 import { z } from "zod";
 
 const MAX_ATTACHMENT_SIZE_BYTES = 3 * 1024 * 1024; // 3MB — Graph API inline attachment limit
+const MAX_ATTACHMENT_READ_SIZE_BYTES = 64 * 1024 * 1024;
 
 async function fetchAttachment(
   auth: ToolHandlerExtra["auth"],
@@ -100,7 +100,6 @@ const fetchFromOutlook = async (
   accessToken: string,
   options?: RequestInit
 ): Promise<Response> => {
-  // eslint-disable-next-line no-restricted-globals
   return fetch(`https://graph.microsoft.com/v1.0${endpoint}`, {
     ...options,
     headers: {
@@ -140,7 +139,6 @@ const parseRetryAfterSeconds = (
 const getErrorText = async (response: Response): Promise<string> => {
   try {
     const errorData = await response.json();
-    // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
     return errorData.error?.message || errorData.error?.code || "Unknown error";
   } catch {
     return "Unknown error";
@@ -808,6 +806,11 @@ function validateMailParams({
   return null;
 }
 
+/**
+ * @cc [owner:tdraier,label:mcp;performance] attachment-size-checked-before-download
+ * `get_attachment` MUST return an error before downloading the attachment's `$value` content when
+ * its Graph `size` exceeds `MAX_ATTACHMENT_READ_SIZE_BYTES`.
+ */
 const handlers: ToolHandlers<typeof OUTLOOK_TOOLS_METADATA> = {
   get_messages: async (
     { search, folderName, top = 10, skip = 0, select, sharedMailboxAddress },
@@ -1015,7 +1018,6 @@ const handlers: ToolHandlers<typeof OUTLOOK_TOOLS_METADATA> = {
         type: "text" as const,
         text: JSON.stringify(
           {
-            // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
             messages: (result.value || []) as OutlookMessage[],
             nextLink: result["@odata.nextLink"],
             totalCount: result["@odata.count"],
@@ -1086,7 +1088,7 @@ const handlers: ToolHandlers<typeof OUTLOOK_TOOLS_METADATA> = {
             unreadItemCount: f.unreadItemCount,
             totalItemCount: f.totalItemCount,
           })),
-        },
+        } satisfies OutlookMailFolderListResourceType,
       },
     ]);
   },
@@ -1209,6 +1211,15 @@ const handlers: ToolHandlers<typeof OUTLOOK_TOOLS_METADATA> = {
       return new Err(
         new MCPError(
           `Attachment ${attachmentId} is not a file attachment (type: ${attachment["@odata.type"]})`
+        )
+      );
+    }
+
+    if (attachment.size > MAX_ATTACHMENT_READ_SIZE_BYTES) {
+      return new Err(
+        new MCPError(
+          `Attachment size exceeds the maximum limit of ${MAX_ATTACHMENT_READ_SIZE_BYTES / (1024 * 1024)} MB.`,
+          { tracked: false }
         )
       );
     }
@@ -1432,7 +1443,6 @@ const handlers: ToolHandlers<typeof OUTLOOK_TOOLS_METADATA> = {
 
     // Get detailed information for each draft
     const draftDetails = await concurrentExecutor(
-      // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
       result.value || [],
       async (draft: { id: string }): Promise<OutlookMessage | null> => {
         const draftResponse = await fetchFromOutlook(
@@ -1975,7 +1985,6 @@ const handlers: ToolHandlers<typeof OUTLOOK_TOOLS_METADATA> = {
         type: "text" as const,
         text: JSON.stringify(
           {
-            // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
             contacts: (result.value || []) as OutlookContact[],
             nextLink: result["@odata.nextLink"],
             totalCount: result["@odata.count"],

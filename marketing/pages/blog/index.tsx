@@ -47,7 +47,7 @@ export const getServerSideProps: GetServerSideProps<
   };
 };
 
-// biome-ignore lint/plugin/nextjsPageComponentNaming: pre-existing
+// oxlint-disable-next-line uday/nextjsPageComponentNaming -- pre-existing
 export default function BlogListing({ posts }: BlogListingPageProps) {
   const router = useRouter();
   const initialTag = isString(router.query.tag) ? router.query.tag : null;
@@ -133,7 +133,7 @@ export default function BlogListing({ posts }: BlogListingPageProps) {
   return (
     <>
       <Head>
-        <title>{selectedTag ? `${selectedTag} | ` : ""}Blog | Uday</title>
+        <title>{`${selectedTag ? `${selectedTag} | ` : ""}Blog | Uday`}</title>
         <meta
           name="description"
           content="Insights, tutorials, and updates from the Uday team on AI agents, enterprise productivity, and building with AI."

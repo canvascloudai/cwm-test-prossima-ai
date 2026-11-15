@@ -1,13 +1,11 @@
 import config from "@app/lib/api/config";
 import logger from "@app/logger/logger";
-import type {
-  FileShareScope,
-  InteractiveContentFileContentType,
-} from "@app/types/files";
+import type { FileShareScope, FrameFileContentType } from "@app/types/files";
 import {
   fileShareScopeSchema,
   frameContentType,
   frameSlideshowContentType,
+  frameV2ContentType,
 } from "@app/types/files";
 import type { Result } from "@app/types/shared/result";
 import { Err, Ok } from "@app/types/shared/result";
@@ -17,14 +15,18 @@ import { z } from "zod";
 
 // Zod schema for VizAccessTokenPayload.
 const VizAccessTokenPayloadSchema = z.object({
-  contentType: z.enum([frameContentType, frameSlideshowContentType]),
+  contentType: z.enum([
+    frameContentType,
+    frameSlideshowContentType,
+    frameV2ContentType,
+  ]),
   fileToken: z.string(),
   shareScope: fileShareScopeSchema,
   userId: z.string().optional(),
   workspaceId: z.string(),
 });
 
-export type VizAccessTokenPayload = z.infer<typeof VizAccessTokenPayloadSchema>;
+type VizAccessTokenPayload = z.infer<typeof VizAccessTokenPayloadSchema>;
 
 export function generateVizAccessToken({
   contentType,
@@ -33,7 +35,7 @@ export function generateVizAccessToken({
   shareScope,
   workspaceId,
 }: {
-  contentType: InteractiveContentFileContentType;
+  contentType: FrameFileContentType;
   fileToken: string;
   userId?: string;
   shareScope: FileShareScope;
@@ -74,9 +76,7 @@ function getRawPayloadFromToken(token: string): unknown {
   }
 }
 
-export function verifyVizAccessToken(
-  token: string
-): VizAccessTokenPayload | null {
+function verifyVizAccessToken(token: string): VizAccessTokenPayload | null {
   const rawPayload = getRawPayloadFromToken(token);
   if (rawPayload === null) {
     return null;

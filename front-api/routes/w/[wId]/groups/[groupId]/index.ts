@@ -1,3 +1,13 @@
+import {
+  emitGroupManagerAuditLog,
+  emitGroupMemberAuditLogs,
+} from "@app/lib/api/groups/audit";
+import { getGroupAllowedActions } from "@app/lib/api/groups/management_actions";
+import {
+  getGroupManagers,
+  updateGroupManagers,
+} from "@app/lib/api/groups/manager_assignments";
+import type { Authenticator } from "@app/lib/auth";
 import { GroupResource } from "@app/lib/resources/group_resource";
 import type {
   DeleteGroupResponseBody,
@@ -5,12 +15,21 @@ import type {
   PatchGroupResponseBody,
 } from "@app/types/api/groups/manage";
 import { PatchGroupBodySchema } from "@app/types/api/groups/manage";
+import { isManageableGroupKind } from "@app/types/groups";
 import { assertNever } from "@app/types/shared/utils/assert_never";
+import type { LightUserType, UserType } from "@app/types/user";
+import { toLightUser } from "@app/types/user";
 import { workspaceApp } from "@front-api/middlewares/ctx";
-import { ensureIsManager } from "@front-api/middlewares/ensure_role";
+import {
+  ensureHasAnyGroupPermission,
+  ensureIsManager,
+} from "@front-api/middlewares/ensure_role";
 import { apiError, type HandlerResult } from "@front-api/middlewares/utils";
 import { validate } from "@front-api/middlewares/validator";
 import { z } from "zod";
+
+import { groupMemberChangeApiError } from "../errors";
+import discovery from "./discovery";
 
 const ParamsSchema = z.object({
   groupId: z.string(),
@@ -19,10 +38,20 @@ const ParamsSchema = z.object({
 // Mounted at /api/w/:wId/groups/:groupId.
 const app = workspaceApp();
 
+function serializeGroupUsers(
+  auth: Authenticator,
+  users: UserType[]
+): LightUserType[] {
+  return auth.isManager() ? users : users.map(toLightUser);
+}
+
 /** @ignoreswagger */
 app.get(
   "/",
-  ensureIsManager(),
+  ensureHasAnyGroupPermission(
+    "read_usage",
+    "Group management access required."
+  ),
   validate("param", ParamsSchema),
   async (ctx): HandlerResult<GetGroupResponseBody> => {
     const auth = ctx.get("auth");
@@ -62,8 +91,9 @@ app.get(
 
     const group = groupRes.value;
 
-    // This management API only surfaces manually-managed groups.
-    if (!group.isRegularManual()) {
+    // This management API only surfaces groups exposed in workspace admin UIs: manually-managed
+    // ones (editable) and provisioned ones (read-only).
+    if (!isManageableGroupKind(group.kind)) {
       return apiError(ctx, {
         status_code: 404,
         api_error: {
@@ -73,11 +103,26 @@ app.get(
       });
     }
 
+    if (!auth.can("read_usage", group)) {
+      return apiError(ctx, {
+        status_code: 403,
+        api_error: {
+          type: "workspace_auth_error",
+          message: "Group management access required.",
+        },
+      });
+    }
+
     const members = await group.getActiveMembers(auth);
+    const allowedActions = getGroupAllowedActions(auth, group);
 
     return ctx.json({
-      group: { ...group.toJSON(), memberCount: members.length },
-      members: members.map((member) => member.toJSON()),
+      group: { ...group.toJSON(), memberCount: members.length, allowedActions },
+      members: serializeGroupUsers(
+        auth,
+        members.map((member) => member.toJSON())
+      ),
+      managers: serializeGroupUsers(auth, await getGroupManagers(auth, group)),
     });
   }
 );
@@ -85,23 +130,16 @@ app.get(
 /** @ignoreswagger */
 app.patch(
   "/",
-  ensureIsManager(),
+  ensureHasAnyGroupPermission(
+    "write",
+    "Group membership management access required."
+  ),
   validate("param", ParamsSchema),
   validate("json", PatchGroupBodySchema),
   async (ctx): HandlerResult<PatchGroupResponseBody> => {
     const auth = ctx.get("auth");
     const { groupId } = ctx.req.valid("param");
-    const { name, memberIds } = ctx.req.valid("json");
-
-    if (name === undefined && memberIds === undefined) {
-      return apiError(ctx, {
-        status_code: 400,
-        api_error: {
-          type: "invalid_request_error",
-          message: "At least one of `name` or `memberIds` must be provided.",
-        },
-      });
-    }
+    const update = ctx.req.valid("json");
 
     const groupRes = await GroupResource.fetchById(auth, groupId);
     if (groupRes.isErr()) {
@@ -137,10 +175,61 @@ app.patch(
 
     const group = groupRes.value;
 
-    const updateRes = await group.updateRegularManualGroup(auth, {
-      name,
-      memberIds,
-    });
+    // Assignment changes use a separate PATCH so invalid membership/name changes cannot leave
+    // a partially applied manager change (or vice versa).
+    if ("managerDiff" in update) {
+      if (!isManageableGroupKind(group.kind)) {
+        return apiError(ctx, {
+          status_code: 404,
+          api_error: { type: "group_not_found", message: "Group not found." },
+        });
+      }
+      const assignment = await updateGroupManagers(
+        auth,
+        group,
+        update.managerDiff.add,
+        update.managerDiff.remove
+      );
+      if (assignment.kind !== "ok") {
+        return apiError(ctx, {
+          status_code: assignment.kind === "unauthorized" ? 403 : 400,
+          api_error: {
+            type:
+              assignment.kind === "unauthorized"
+                ? "workspace_auth_error"
+                : "workspace_user_not_found",
+            message:
+              assignment.kind === "unauthorized"
+                ? "Only workspace admins and managers can appoint group managers."
+                : "All group managers must be active workspace members.",
+          },
+        });
+      }
+
+      emitGroupManagerAuditLog(auth, group, assignment);
+
+      const members = await group.getActiveMembers(auth);
+      return ctx.json({
+        group: {
+          ...group.toJSON(),
+          memberCount: members.length,
+          allowedActions: getGroupAllowedActions(auth, group),
+        },
+        members: serializeGroupUsers(
+          auth,
+          members.map((member) => member.toJSON())
+        ),
+        managers: serializeGroupUsers(auth, assignment.managers),
+      });
+    }
+
+    const updateRes =
+      "memberDiff" in update
+        ? await group.updateRegularManualGroupMembers(auth, {
+            addUserIds: update.memberDiff.add,
+            removeUserIds: update.memberDiff.remove,
+          })
+        : await group.updateRegularManualGroup(auth, { name: update.name });
     if (updateRes.isErr()) {
       switch (updateRes.error.code) {
         case "unauthorized":
@@ -155,7 +244,7 @@ app.patch(
           return apiError(ctx, {
             status_code: 409,
             api_error: {
-              type: "invalid_request_error",
+              type: "group_already_exists",
               message: updateRes.error.message,
             },
           });
@@ -178,24 +267,35 @@ app.patch(
         case "user_not_member":
         case "user_already_member":
         case "group_requirements_not_met":
+        case "last_group_member":
         case "system_or_global_group":
-          return apiError(ctx, {
-            status_code: 400,
-            api_error: {
-              type: "invalid_request_error",
-              message: updateRes.error.message,
-            },
-          });
+          return apiError(
+            ctx,
+            groupMemberChangeApiError(
+              updateRes.error.code,
+              updateRes.error.message
+            )
+          );
         default:
-          assertNever(updateRes.error.code);
+          assertNever(updateRes.error);
       }
     }
+
+    emitGroupMemberAuditLogs(auth, group, updateRes.value);
 
     const members = await group.getActiveMembers(auth);
 
     return ctx.json({
-      group: { ...group.toJSON(), memberCount: members.length },
-      members: members.map((member) => member.toJSON()),
+      group: {
+        ...group.toJSON(),
+        memberCount: members.length,
+        allowedActions: getGroupAllowedActions(auth, group),
+      },
+      members: serializeGroupUsers(
+        auth,
+        members.map((member) => member.toJSON())
+      ),
+      managers: serializeGroupUsers(auth, await getGroupManagers(auth, group)),
     });
   }
 );
@@ -278,5 +378,7 @@ app.delete(
     return ctx.json({ success: true });
   }
 );
+
+app.route("/discovery", discovery);
 
 export default app;

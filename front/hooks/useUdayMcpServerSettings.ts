@@ -1,10 +1,11 @@
-import { useSendNotification } from "@app/hooks/useNotification";
+import { useSendApiErrorNotification } from "@app/hooks/useNotification";
 import type { UdayMcpServerSettings } from "@app/lib/api/mcp_server/uday_mcp_server_settings";
 import { getUdayMcpServerSettingsFromMetadata } from "@app/lib/api/mcp_server/uday_mcp_server_settings";
 import { clientFetch } from "@app/lib/egress/client";
+import { getErrorFromResponse } from "@app/lib/swr/swr";
 import { useAuthContext } from "@app/lib/swr/workspaces";
-import { normalizeError } from "@app/types/shared/utils/error_utils";
 import type { LightWorkspaceType } from "@app/types/user";
+import { useLingui } from "@lingui/react/macro";
 import { useEffect, useState } from "react";
 
 interface UseUdayMcpServerSettingsProps {
@@ -14,7 +15,8 @@ interface UseUdayMcpServerSettingsProps {
 export function useUdayMcpServerSettings({
   owner,
 }: UseUdayMcpServerSettingsProps) {
-  const sendNotification = useSendNotification();
+  const { t } = useLingui();
+  const sendApiErrorNotification = useSendApiErrorNotification();
   const { mutateAuthContext } = useAuthContext({ workspaceId: owner.sId });
   const [settings, setSettings] = useState<UdayMcpServerSettings>(() =>
     getUdayMcpServerSettingsFromMetadata(owner.metadata)
@@ -41,7 +43,7 @@ export function useUdayMcpServerSettings({
       });
 
       if (!res.ok) {
-        throw new Error("Failed to update Uday MCP server settings");
+        throw await getErrorFromResponse(res);
       }
 
       setSettings(nextSettings);
@@ -51,10 +53,9 @@ export function useUdayMcpServerSettings({
       });
       return true;
     } catch (error) {
-      sendNotification({
-        type: "error",
-        title: "Failed to update Uday MCP server settings",
-        description: normalizeError(error).message,
+      sendApiErrorNotification({
+        title: t`Failed to update the Uday MCP server settings`,
+        error,
       });
       return false;
     } finally {

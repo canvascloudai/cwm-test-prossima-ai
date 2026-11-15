@@ -23,6 +23,7 @@ import {
   ProviderWorkflowError,
 } from "@connectors/lib/error";
 import { getOAuthConnectionAccessTokenWithThrow } from "@connectors/lib/oauth";
+import { createProxyAgent } from "@connectors/lib/proxy";
 import type { Logger } from "@connectors/logger/logger";
 import logger from "@connectors/logger/logger";
 import type { ConnectorResource } from "@connectors/resources/connector_resource";
@@ -31,7 +32,7 @@ import {
   getOAuthConnectionAccessToken,
 } from "@connectors/types";
 import type { Result } from "@uday-tt/client";
-import { Err, Ok } from "@uday-tt/client";
+import { Err, normalizeError, Ok } from "@uday-tt/client";
 import { isLeft } from "fp-ts/lib/Either";
 import { rm } from "fs/promises";
 import * as reporter from "io-ts-reporters";
@@ -40,7 +41,7 @@ import type {
   RequestInfo as UndiciRequestInfo,
   RequestInit as UndiciRequestInit,
 } from "undici";
-import { ProxyAgent, fetch as undiciFetch } from "undici";
+import { fetch as undiciFetch } from "undici";
 
 const API_PAGE_SIZE = 100;
 const REPOSITORIES_API_PAGE_SIZE = 25;
@@ -598,10 +599,7 @@ export async function getDiscussion(
       }
     );
   } catch (err) {
-    if (err instanceof Error) {
-      return new Err(err);
-    }
-    return new Err(new Error(String(err)));
+    return new Err(normalizeError(err));
   }
 
   const errorPayloadValidation = ErrorPayloadSchema.decode(d);
@@ -636,7 +634,7 @@ export async function getOctokit(
     const myFetch = (url: UndiciRequestInfo, options: UndiciRequestInit) =>
       undiciFetch(url, {
         ...options,
-        dispatcher: new ProxyAgent(
+        dispatcher: createProxyAgent(
           `http://${EnvironmentConfig.getEnvVariable(
             "PROXY_USER_NAME"
           )}:${EnvironmentConfig.getEnvVariable(

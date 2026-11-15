@@ -1,16 +1,22 @@
+import { rateLimiter } from "@app/lib/utils/rate_limiter";
 import { createPublicApiMockRequest } from "@app/tests/utils/generic_public_api_tests";
 import { Ok } from "@app/types/shared/result";
 import { honoApp } from "@front-api/app";
-import { ENSURE_IS_BUILDER_ERROR_MESSAGE } from "@front-api/middlewares/ensure_role";
+import { ENSURE_IS_ADMIN_ERROR_MESSAGE } from "@front-api/middlewares/ensure_role";
 import { describe, expect, it, vi } from "vitest";
 
-vi.mock("@app/lib/api/assistant/observability/messages_metrics", async () => ({
-  fetchMessageMetrics: vi.fn(
+vi.mock("@app/lib/utils/rate_limiter", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@app/lib/utils/rate_limiter")>()),
+  rateLimiter: vi.fn(async () => 1),
+}));
+
+vi.mock("@app/lib/api/analytics/usage_metrics_export", async () => ({
+  fetchUsageMetricsExportRows: vi.fn(
     async () =>
       new Ok([
         {
-          timestamp: 1717200000000,
-          count: 12,
+          date: "2024-06-01",
+          messages: 12,
           conversations: 3,
           activeUsers: 2,
         },
@@ -18,24 +24,19 @@ vi.mock("@app/lib/api/assistant/observability/messages_metrics", async () => ({
   ),
 }));
 
-vi.mock(
-  "@app/lib/api/assistant/observability/active_users_metrics",
-  async () => ({
-    fetchActiveUsersMetrics: vi.fn(
-      async () =>
-        new Ok([
-          {
-            timestamp: 1717200000000,
-            date: "2024-06-01",
-            dau: 5,
-            wau: 10,
-            mau: 20,
-            memberCount: 50,
-          },
-        ])
-    ),
-  })
-);
+vi.mock("@app/lib/api/analytics/active_users_export", async () => ({
+  fetchActiveUsersExportRows: vi.fn(
+    async () =>
+      new Ok([
+        {
+          date: "2024-06-01",
+          dau: 5,
+          wau: 10,
+          mau: 20,
+        },
+      ])
+  ),
+}));
 
 vi.mock(
   "@app/lib/api/assistant/observability/context_origin",
@@ -90,14 +91,12 @@ vi.mock("@app/lib/api/analytics/skills_export", async () => ({
   ),
 }));
 
-vi.mock("@app/lib/api/assistant/observability/skill_usage", async () => ({
-  fetchAvailableSkills: vi.fn(async () => new Ok([])),
-  fetchSkillUsageMetrics: vi.fn(async () => new Ok([])),
+vi.mock("@app/lib/api/analytics/skill_usage_export", async () => ({
+  fetchSkillUsageExportRows: vi.fn(async () => new Ok([])),
 }));
 
-vi.mock("@app/lib/api/assistant/observability/tool_usage", async () => ({
-  fetchAvailableTools: vi.fn(async () => new Ok([])),
-  fetchToolUsageMetrics: vi.fn(async () => new Ok([])),
+vi.mock("@app/lib/api/analytics/tool_usage_export", async () => ({
+  fetchToolUsageExportRows: vi.fn(async () => new Ok([])),
 }));
 
 vi.mock("@app/lib/api/analytics/messages_export", async () => ({
@@ -181,7 +180,7 @@ async function setupTest({
   endDate?: string;
   timezone?: string;
   format?: string;
-  role?: "user" | "builder" | "admin";
+  role?: "user" | "admin";
   method?: string;
 } = {}) {
   const { workspace, key } = await createPublicApiMockRequest({ role });
@@ -226,14 +225,6 @@ describe("GET /api/v1/w/[wId]/analytics/export", () => {
     expect(response.status).toBe(200);
   });
 
-  // TODO(api-key-scopes): once builder keys are migrated to admin scope and the
-  // temporary fallback in export.ts is removed, change this to expect 403.
-  it("returns 200 for builder API key (temporary backward-compat)", async () => {
-    const { response } = await setupTest({ role: "builder" });
-
-    expect(response.status).toBe(200);
-  });
-
   it("returns 403 for read-only API key (insufficient scope)", async () => {
     const { response } = await setupTest({ role: "user" });
 
@@ -241,7 +232,7 @@ describe("GET /api/v1/w/[wId]/analytics/export", () => {
     expect(await response.json()).toEqual({
       error: {
         type: "workspace_auth_error",
-        message: ENSURE_IS_BUILDER_ERROR_MESSAGE,
+        message: ENSURE_IS_ADMIN_ERROR_MESSAGE,
       },
     });
   });
@@ -268,6 +259,12 @@ describe("GET /api/v1/w/[wId]/analytics/export", () => {
     expect(response.status).toBe(400);
   });
 
+  it("returns 400 for a startDate naming a non-existent calendar day", async () => {
+    const { response } = await setupTest({ startDate: "2024-02-30" });
+
+    expect(response.status).toBe(400);
+  });
+
   it("returns 400 when startDate is after endDate", async () => {
     const { response } = await setupTest({
       startDate: "2024-06-30",
@@ -275,6 +272,19 @@ describe("GET /api/v1/w/[wId]/analytics/export", () => {
     });
 
     expect(response.status).toBe(400);
+  });
+
+  it.each([
+    ["2024-03-31", 200],
+    ["2024-04-01", 400],
+  ])("caps messages exports at 90 days (endDate %s)", async (endDate, status) => {
+    const { response } = await setupTest({
+      table: "messages",
+      startDate: "2024-01-01",
+      endDate,
+    });
+
+    expect(response.status).toBe(status);
   });
 
   it("returns 405 for unsupported methods", async () => {
@@ -297,6 +307,14 @@ describe("GET /api/v1/w/[wId]/analytics/export", () => {
 
       expect(response.status).toBe(405);
     }
+  });
+
+  it("returns 429 once the workspace exceeds 60 exports per minute", async () => {
+    vi.mocked(rateLimiter).mockResolvedValueOnce(0);
+
+    const { response } = await setupTest();
+
+    expect(response.status).toBe(429);
   });
 
   it("returns CSV for usage_metrics table", async () => {

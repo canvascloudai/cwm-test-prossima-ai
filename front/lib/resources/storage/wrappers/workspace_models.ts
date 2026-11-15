@@ -118,7 +118,7 @@ function checkWorkspaceIsolation<MS extends ModelStatic<Model>>(
       throw new Error(
         `Query attempted without workspaceId on ${modelName}. All workspace-aware model ` +
           "queries must be scoped to a specific workspaceId for query isolation. " +
-          "See Runbook https://www.notion.so/uday-tt/Runbook-WorkspaceAwareModel-Workspace-Isolation-Enforcement-2d128599d94180dbbbace7cffcd958f6"
+          "See Runbook https://app.notion.com/p/uday-tt/Runbook-WorkspaceAwareModel-Workspace-Isolation-Enforcement-2d128599d94180dbbbace7cffcd958f6"
       );
     }
 
@@ -226,7 +226,7 @@ export class WorkspaceAwareModel<M extends Model = any> extends BaseModel<M> {
     > = {
       ...options,
       // WORKSPACE_ISOLATION_BYPASS: Reloading an instance does not require workspace isolation.
-      // biome-ignore lint/plugin/noUnverifiedWorkspaceBypass: WORKSPACE_ISOLATION_BYPASS verified
+      // oxlint-disable-next-line uday/noUnverifiedWorkspaceBypass -- WORKSPACE_ISOLATION_BYPASS verified
       dangerouslyBypassWorkspaceIsolationSecurity: true,
     };
     return super.reload(optionsWithBypass);
@@ -252,6 +252,9 @@ export type ModelStaticWorkspaceAware<M extends WorkspaceAwareModel> =
 export type ModelStaticSoftDeletable<
   M extends SoftDeletableWorkspaceAwareModel,
 > = ModelStatic<M> & {
+  destroy(
+    options: WithHardDelete<DestroyOptions<Attributes<M>>>
+  ): Promise<number>;
   findAll(
     options: WithIncludeDeleted<
       WorkspaceTenantIsolationSecurityBypassOptions<Attributes<M>>
@@ -307,12 +310,12 @@ export class SoftDeletableWorkspaceAwareModel<
   // Delete.
 
   private static async softDelete<M extends Model>(
+    this: ModelStatic<M>,
     options: DestroyOptions<Attributes<M>>
   ): Promise<number> {
     const updateOptions: UpdateOptions<Attributes<M>> = {
       ...options,
       fields: ["deletedAt"],
-      // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
       where: options?.where || {},
     };
 
@@ -325,13 +328,14 @@ export class SoftDeletableWorkspaceAwareModel<
   }
 
   public static override async destroy<M extends Model>(
+    this: ModelStatic<M>,
     options: WithHardDelete<DestroyOptions<Attributes<M>>>
   ): Promise<number> {
     if (options.hardDelete) {
       return super.destroy(options);
     }
 
-    return this.softDelete(options);
+    return SoftDeletableWorkspaceAwareModel.softDelete.call(this, options);
   }
 
   // Fetch.

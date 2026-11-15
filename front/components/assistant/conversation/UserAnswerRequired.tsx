@@ -5,7 +5,9 @@ import type { AgentLoopBlockedToolExecution } from "@app/lib/actions/mcp";
 import type { UserQuestionAnswer } from "@app/lib/actions/types";
 import { canCurrentUserRespondToParentUserMessage } from "@app/lib/api/assistant/conversation/can_current_user_respond";
 import { useAuth } from "@app/lib/auth/AuthContext";
+import { isEditableTarget } from "@app/lib/utils/dom";
 import type { LightWorkspaceType, UserType } from "@app/types/user";
+import { Trans, useLingui } from "@lingui/react/macro";
 import { ArrowUp, Button, cn, OptionCard, Spinner } from "@uday-tt/sparkle";
 import { useReducedMotion } from "framer-motion";
 import type { KeyboardEvent } from "react";
@@ -31,20 +33,13 @@ function isPrintableKey(e: KeyboardEvent<HTMLDivElement>) {
   );
 }
 
-function isEditableTarget(target: EventTarget) {
-  return (
-    target instanceof HTMLInputElement ||
-    target instanceof HTMLTextAreaElement ||
-    (target instanceof HTMLElement && target.isContentEditable)
-  );
-}
-
 export function UserAnswerRequired({
   blockedAction,
   triggeringUser,
   owner,
   retryHandler,
 }: UserAnswerRequiredProps) {
+  const { t } = useLingui();
   const { user } = useAuth();
   const { removeCompletedAction } = useBlockedActionsContext();
   const { answerQuestion, errorMessage } = useAnswerUserQuestion({ owner });
@@ -73,7 +68,6 @@ export function UserAnswerRequired({
   const isSubmitting = submission !== null;
 
   // Reset the keyboard cursor and focus when a new blocked action replaces the current one.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: blockedAction.actionId is an intentional reset trigger
   useEffect(() => {
     setActiveOptionIndex(0);
     setIsCustomResponseFocused(false);
@@ -260,13 +254,22 @@ export function UserAnswerRequired({
   }
 
   if (!canCurrentUserRespond) {
+    const triggeringUserName = triggeringUser?.fullName;
     return (
       <div className="text-sm text-muted-foreground">
-        Waiting for&nbsp;
-        <span className="font-semibold">
-          {triggeringUser?.fullName ?? "another user"}
-        </span>
-        &nbsp; to answer.
+        {triggeringUserName ? (
+          <Trans>
+            Waiting for&nbsp;
+            <span className="font-semibold">{triggeringUserName}</span>
+            &nbsp; to answer.
+          </Trans>
+        ) : (
+          <Trans>
+            Waiting for&nbsp;
+            <span className="font-semibold">another user</span>
+            &nbsp; to answer.
+          </Trans>
+        )}
       </div>
     );
   }
@@ -290,9 +293,8 @@ export function UserAnswerRequired({
       className={cn(
         "flex flex-col gap-4 rounded-2xl border border-dark bg-background p-5 outline-hidden",
         "ease-enter motion-reduce:animate-none",
-        submission?.phase === "exiting"
-          ? "animate-out fill-mode-forwards fade-out-0 duration-exit"
-          : "animate-in fade-in-0 duration-enter",
+        submission?.phase === "exiting" &&
+          "animate-out fill-mode-forwards fade-out-0 duration-exit",
         isKeyboardNavigating && "cursor-none"
       )}
     >
@@ -333,14 +335,13 @@ export function UserAnswerRequired({
           ))}
           <OptionCard
             type="input"
-            counterValue={question.options.length + 1}
             selected={isCustomResponseActive}
             disableHover={isKeyboardNavigating}
             className={cn(isKeyboardNavigating && "cursor-none")}
             inputRef={customResponseInputRef}
             id={`custom-response-${blockedAction.actionId}`}
             name="custom-response"
-            placeholder="Type something else"
+            placeholder={t`Tell the agent what to do differently`}
             value={answerDraft.customResponse}
             disabled={isSubmitting}
             onFocus={() => {
@@ -365,8 +366,8 @@ export function UserAnswerRequired({
           <Spinner size="lg" />
           <span className="sr-only">
             {submission?.kind === "skip"
-              ? "Skipping question"
-              : "Submitting answer"}
+              ? t`Skipping question`
+              : t`Submitting answer`}
           </span>
         </div>
       </div>
@@ -377,7 +378,7 @@ export function UserAnswerRequired({
       )}
       <div className="flex items-center justify-between gap-3">
         <Button
-          label="Skip"
+          label={t`Skip`}
           variant="outline"
           size="sm"
           onClick={handleSkip}
@@ -391,7 +392,8 @@ export function UserAnswerRequired({
           isLoading={submission?.kind === "answer"}
           disabled={isSubmitting || answerDraft.answerToSubmit === null}
           onClick={handleSubmit}
-          aria-label="Send answer"
+          aria-label={t`Send answer`}
+          className="rounded-full"
         />
       </div>
     </div>

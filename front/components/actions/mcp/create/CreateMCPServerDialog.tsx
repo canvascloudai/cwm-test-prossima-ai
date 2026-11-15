@@ -10,6 +10,7 @@ import type { CreateMCPServerDialogFormValues } from "@app/components/actions/mc
 import { createMCPServerDialogFormSchema } from "@app/components/actions/mcp/forms/types";
 import {
   getCreateMCPServerDialogDefaultValues,
+  getMCPServerViewNameError,
   handleCreateMCPServerDialogSubmitError,
 } from "@app/components/actions/mcp/forms/utils";
 import type {
@@ -19,7 +20,10 @@ import type {
 import { MCPServerAuthConnection } from "@app/components/actions/mcp/MCPServerAuthConnection";
 import { getAvatarFromIcon } from "@app/components/resources/resources_icons";
 import { FormProvider } from "@app/components/sparkle/FormProvider";
-import { useSendNotification } from "@app/hooks/useNotification";
+import {
+  useSendApiErrorNotification,
+  useSendNotification,
+} from "@app/hooks/useNotification";
 import {
   getMcpServerDisplayName,
   requiresBearerTokenConfiguration,
@@ -28,8 +32,12 @@ import { DEFAULT_MCP_SERVER_ICON } from "@app/lib/actions/mcp_icons";
 import type { DefaultRemoteMCPServerConfig } from "@app/lib/actions/mcp_internal_actions/remote_servers";
 import { getTokenFieldLabel } from "@app/lib/actions/mcp_internal_actions/server_token_labels";
 import type { AuthorizationInfo } from "@app/lib/actions/mcp_metadata_extraction";
-import type { MCPServerType } from "@app/lib/api/mcp";
-import { useRegionContext } from "@app/lib/auth/RegionContext";
+import type {
+  MCPServerType,
+  MCPServerViewNameConflictDetails,
+} from "@app/lib/api/mcp";
+import { formatError } from "@app/lib/api_error_messages";
+import { useCellContext } from "@app/lib/auth/CellContext";
 import {
   useCreateInternalMCPServer,
   useCreateMCPServerConnection,
@@ -37,10 +45,17 @@ import {
   useDiscoverOAuthMetadata,
 } from "@app/lib/swr/mcp_servers";
 import datadogLogger from "@app/logger/datadogLogger";
-import { validateOAuthCredentials } from "@app/types/oauth/lib";
+import type { HostDerivedOAuthConfig } from "@app/types/oauth/lib";
+import {
+  getHostDerivedOAuthCredentialInputs,
+  validateOAuthCredentials,
+} from "@app/types/oauth/lib";
 import { normalizeError } from "@app/types/shared/utils/error_utils";
 import type { WorkspaceType } from "@app/types/user";
 import { zodResolver } from "@hookform/resolvers/zod";
+import type { MessageDescriptor } from "@lingui/core";
+import { msg } from "@lingui/core/macro";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   AlertCircle,
   ContentMessage,
@@ -50,15 +65,18 @@ import {
   DialogHeader,
   DialogTitle,
   Input,
+  Label,
 } from "@uday-tt/sparkle";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
+
+type Translate = (descriptor: MessageDescriptor) => string;
 
 /**
  * Generate a unique view name for a multi-instance MCP server by trying
  * incrementing suffixes until one is not already taken.
  */
-export function generateUniqueViewName(
+function generateUniqueViewName(
   baseName: string,
   existingViewNames: string[]
 ): string {
@@ -75,19 +93,60 @@ export function generateUniqueViewName(
 function getSubmitButtonLabel(
   isLoading: boolean,
   authorization: AuthorizationInfo | null,
-  defaultServerConfig?: DefaultRemoteMCPServerConfig
+  defaultServerConfig: DefaultRemoteMCPServerConfig | undefined,
+  oauthConnectionId: string | null,
+  t: Translate
 ): string {
   if (isLoading) {
-    return "Loading...";
+    return t(msg`Loading...`);
+  }
+  if (oauthConnectionId) {
+    return t(msg`Save`);
   }
   if (authorization) {
-    return "Setup connection";
+    return t(msg`Setup connection`);
   }
   // Use "Next" for OAuth servers, "Save" for others
   if (defaultServerConfig?.authMethod === "oauth-dynamic") {
-    return "Next";
+    return t(msg`Next`);
   }
-  return "Save";
+  return t(msg`Save`);
+}
+
+function getServerErrorDomain(
+  values: CreateMCPServerDialogFormValues,
+  hostDerivedOAuth?: HostDerivedOAuthConfig
+): string | null {
+  const raw =
+    values.remoteServerUrl ||
+    (hostDerivedOAuth
+      ? values.authCredentials?.[hostDerivedOAuth.hostCredential]
+      : undefined) ||
+    "";
+  if (!raw) {
+    return null;
+  }
+  try {
+    return new URL(raw).hostname;
+  } catch {
+    return raw;
+  }
+}
+
+function getServerErrorTitle(
+  {
+    domain,
+    isRemoteServerError,
+  }: { domain: string | null; isRemoteServerError: boolean },
+  t: Translate
+): string {
+  if (!isRemoteServerError) {
+    return t(msg`Failed to connect to the server`);
+  }
+  if (!domain) {
+    return t(msg`Server error`);
+  }
+  return t(msg`Server error from ${domain}`);
 }
 
 interface CreateMCPServerDialogProps {
@@ -111,8 +170,10 @@ export function CreateMCPServerDialog({
   defaultServerConfig,
   existingViewNames = [],
 }: CreateMCPServerDialogProps) {
+  const { t } = useLingui();
   const sendNotification = useSendNotification();
-  const regionContext = useRegionContext();
+  const sendApiErrorNotification = useSendApiErrorNotification();
+  const cellContext = useCellContext();
 
   // Determine if this is a multi-instance server that already has an existing instance.
   const needsCustomName = useMemo(
@@ -139,7 +200,7 @@ export function CreateMCPServerDialog({
   const defaultValues = useMemo<CreateMCPServerDialogFormValues>(() => {
     return {
       ...getCreateMCPServerDialogDefaultValues(defaultServerConfig),
-      viewName: suggestedViewName,
+      viewName: suggestedViewName ?? "",
       // Pre-fill headers and store their keys so the form can lock them as non-removable.
       ...(predefinedHeaders && {
         useCustomHeaders: true,
@@ -176,25 +237,26 @@ export function CreateMCPServerDialog({
     name: "selectedScopes",
   });
 
+  const [nameConflict, setNameConflict] = useState<{
+    name: string;
+    conflictDetails?: MCPServerViewNameConflictDetails;
+    oauthConnectionId: string | null;
+  } | null>(null);
+
   // Client-side validation for the view name field.
-  const viewNameError = useMemo(() => {
-    if (!needsCustomName) {
-      return null;
-    }
-    const trimmed = (viewName ?? "").trim();
-    if (trimmed.length === 0) {
-      return "Name is required.";
-    }
-    if (existingViewNames.includes(trimmed)) {
-      return "This name is already in use.";
-    }
-    return null;
-  }, [needsCustomName, viewName, existingViewNames]);
+  const viewNameError = getMCPServerViewNameError({
+    viewName,
+    needsCustomName,
+    nameConflict: nameConflict?.name ?? null,
+    conflictDetails: nameConflict?.conflictDetails ?? null,
+    existingViewNames,
+    t,
+  });
 
   const [isLoading, setIsLoading] = useState(false);
   const [serverError, setServerError] = useState<{
     message: string;
-    domain: string;
+    domain: string | null;
     isRemoteServerError: boolean;
   } | null>(null);
 
@@ -208,7 +270,6 @@ export function CreateMCPServerDialog({
     remoteMCPServerOAuthDiscoveryDone,
     setRemoteMCPServerOAuthDiscoveryDone,
   ] = useState(false);
-
   const { discoverOAuthMetadata } = useDiscoverOAuthMetadata(owner);
   const { createWithURL } = useCreateRemoteMCPServer(owner);
   const { createInternalMCPServer } = useCreateInternalMCPServer(owner);
@@ -266,6 +327,7 @@ export function CreateMCPServerDialog({
     // Reset workflow state (useState).
     setAuthorization(null);
     setRemoteMCPServerOAuthDiscoveryDone(false);
+    setNameConflict(null);
     setIsStaticFormValid(false);
     setServerError(null);
     // Reset form state.
@@ -289,36 +351,41 @@ export function CreateMCPServerDialog({
       // Pass workflow state as separate params (not from form).
       authorization,
       remoteMCPServerOAuthDiscoveryDone,
+      oauthConnectionId: nameConflict?.oauthConnectionId ?? null,
       discoverOAuthMetadata,
       createWithURL,
       createInternalMCPServer,
       onBeforeCreateServer: () => setExternalIsLoading(true),
-      regionInfo: regionContext.regionInfo,
+      cellInfo: cellContext.cellInfo,
     });
 
     if (submitRes.isErr()) {
       const err = submitRes.error;
       if (isCreateServerError(err)) {
-        setServerError({
-          message: err.message,
-          domain: new URL(values.remoteServerUrl).hostname,
-          isRemoteServerError: err.isRemoteServerError,
-        });
         setIsLoading(false);
         setExternalIsLoading(false);
         setRemoteMCPServerOAuthDiscoveryDone(
           err.remoteMCPServerOAuthDiscoveryDone
         );
+        setServerError({
+          message: formatError(err.cause).description,
+          domain: getServerErrorDomain(
+            values,
+            defaultServerConfig?.hostDerivedOAuth
+          ),
+          isRemoteServerError: err.isRemoteServerError,
+        });
         return;
       }
       handleCreateMCPServerDialogSubmitError({
+        t,
         error: err,
         context: {
-          remoteServerUrl: values.remoteServerUrl,
           provider: authorization?.provider ?? null,
         },
         sendNotification: (title, description) =>
           sendNotification({ type: "error", title, description }),
+        sendApiErrorNotification,
         loading: {
           setIsLoading,
           setExternalIsLoading,
@@ -341,10 +408,22 @@ export function CreateMCPServerDialog({
       return;
     }
 
+    if (submitRes.value.type === "name_conflict") {
+      setNameConflict({
+        name: submitRes.value.name,
+        conflictDetails: submitRes.value.conflictDetails,
+        oauthConnectionId: submitRes.value.oauthConnectionId,
+      });
+      setExternalIsLoading(false);
+      setIsLoading(false);
+      return;
+    }
+
+    const serverName = getMcpServerDisplayName(submitRes.value.server);
     sendNotification({
-      title: "Success",
+      title: t`Success`,
       type: "success",
-      description: `${getMcpServerDisplayName(submitRes.value.server)} added successfully.`,
+      description: t`${serverName} added successfully.`,
     });
     setMCPServerToShow(submitRes.value.server);
     setExternalIsLoading(false);
@@ -360,8 +439,8 @@ export function CreateMCPServerDialog({
     if (defaultServerConfig) {
       return defaultServerConfig.name;
     }
-    return "MCP Server";
-  }, [internalMCPServer, defaultServerConfig]);
+    return t`MCP server`;
+  }, [internalMCPServer, defaultServerConfig, t]);
 
   const toolIcon = useMemo(() => {
     if (internalMCPServer) {
@@ -372,6 +451,18 @@ export function CreateMCPServerDialog({
     }
     return DEFAULT_MCP_SERVER_ICON;
   }, [internalMCPServer, defaultServerConfig]);
+
+  // Host-derived static-OAuth servers show a single host URL + client ID/secret;
+  // the OAuth endpoints, scope and MCP URL are derived from the host at submit.
+  const credentialInputsOverride = useMemo(
+    () =>
+      defaultServerConfig?.hostDerivedOAuth
+        ? getHostDerivedOAuthCredentialInputs(
+            defaultServerConfig.hostDerivedOAuth
+          )
+        : undefined,
+    [defaultServerConfig]
+  );
 
   const staticFormRef = useRef<StaticCredentialFormHandle>(null);
   const [isStaticFormValid, setIsStaticFormValid] = useState(false);
@@ -400,13 +491,19 @@ export function CreateMCPServerDialog({
             provider: authorization.provider,
             useCase: useCase ?? null,
             authCredentials: authCredentials ?? null,
+            credentialInputs: credentialInputsOverride ?? null,
           })
         : null,
-    [authorization, useCase, authCredentials]
+    [authorization, useCase, authCredentials, credentialInputsOverride]
   );
 
   const handleCreateServerAndSubmitStaticCredentials = async () => {
-    if (!internalMCPServer || !authorization || !useCase || viewNameError) {
+    if (!internalMCPServer || !authorization || !useCase) {
+      return;
+    }
+
+    const isValid = await form.trigger("viewName");
+    if (!isValid || viewNameError) {
       return;
     }
 
@@ -419,8 +516,8 @@ export function CreateMCPServerDialog({
     if (!formHandle) {
       sendNotification({
         type: "error",
-        title: "Cannot submit credentials",
-        description: "The credentials form is not ready. Please retry.",
+        title: t`Cannot submit credentials`,
+        description: t`The credentials form is not ready. Please retry.`,
       });
       datadogLogger.error(
         {
@@ -437,19 +534,20 @@ export function CreateMCPServerDialog({
     setExternalIsLoading(true);
 
     try {
+      const viewName = form.getValues("viewName")?.trim();
+
       // Create the internal server without an OAuth connection.
       const createRes = await createInternalMCPServer({
         name: internalMCPServer.name,
         useCase,
         includeGlobal: true,
-        viewName: form.getValues("viewName"),
+        ...(viewName ? { viewName } : {}),
       });
 
       if (createRes.isErr()) {
-        sendNotification({
-          type: "error",
-          title: "Failed to create server",
-          description: createRes.error.message,
+        sendApiErrorNotification({
+          title: t`Failed to create server`,
+          error: createRes.error,
         });
         return;
       }
@@ -488,23 +586,22 @@ export function CreateMCPServerDialog({
         return;
       }
 
+      const serverName = getMcpServerDisplayName(createdServer);
       sendNotification({
-        title: "Success",
+        title: t`Success`,
         type: "success",
-        description: `${getMcpServerDisplayName(createdServer)} added successfully.`,
+        description: t`${serverName} added successfully.`,
       });
       setMCPServerToShow(createdServer);
       setIsOpen(false);
       resetState();
     } catch (err) {
-      const e = normalizeError(err);
-      sendNotification({
-        type: "error",
-        title: "Failed to add the tool",
-        description: e.message,
+      sendApiErrorNotification({
+        title: t`Failed to add the tool`,
+        error: err,
       });
       datadogLogger.error(
-        { workspaceId: owner.sId, err: e },
+        { workspaceId: owner.sId, err: normalizeError(err) },
         "Unexpected error in handleCreateServerAndSubmitStaticCredentials"
       );
     } finally {
@@ -533,7 +630,11 @@ export function CreateMCPServerDialog({
         <FormProvider form={form} asForm={false}>
           <DialogHeader>
             <DialogTitle visual={getAvatarFromIcon(toolIcon, "sm")}>
-              Configure {toolName}
+              {internalMCPServer || defaultServerConfig ? (
+                <Trans>Configure {toolName}</Trans>
+              ) : (
+                <Trans>Configure an MCP server</Trans>
+              )}
             </DialogTitle>
           </DialogHeader>
           <div className="overflow-y-auto px-5 py-4">
@@ -543,25 +644,30 @@ export function CreateMCPServerDialog({
                   variant="warning"
                   icon={AlertCircle}
                   size="lg"
-                  title={
-                    serverError.isRemoteServerError
-                      ? `Server error from ${serverError.domain}`
-                      : "Failed to connect to the server"
-                  }
+                  title={getServerErrorTitle(serverError, t)}
                 >
                   {serverError.message}
                 </ContentMessage>
               )}
-              {needsCustomName && (
-                <div className="space-y-4">
-                  <div className="heading-lg text-foreground">Tool name</div>
+              {(needsCustomName || nameConflict) && (
+                <div className="space-y-2">
+                  <Label htmlFor="viewName">
+                    <Trans>Tool name</Trans>
+                  </Label>
                   <Input
-                    placeholder="Enter a name for this instance"
+                    id="viewName"
+                    placeholder={
+                      needsCustomName
+                        ? t`Enter a name for this instance`
+                        : t`Enter a different name`
+                    }
                     {...form.register("viewName")}
                     isError={!!viewNameError}
                     message={
                       viewNameError ??
-                      `${toolName} is already installed. This name tells them apart.`
+                      (needsCustomName
+                        ? t`${toolName} is already installed. This name tells them apart.`
+                        : t`Choose a name that distinguishes this tool.`)
                     }
                     messageStatus={viewNameError ? "error" : "info"}
                   />
@@ -571,6 +677,8 @@ export function CreateMCPServerDialog({
               {!internalMCPServer &&
                 (!authorization || authorization.provider === "mcp_static") && (
                   <RemoteMCPServerConfigurationSection
+                    workspaceId={owner.sId}
+                    isOpen={isOpen}
                     defaultServerConfig={defaultServerConfig}
                     onAuthorizationChange={setAuthorization}
                   />
@@ -591,6 +699,7 @@ export function CreateMCPServerDialog({
                     form.setValue("selectedScopes", scopes)
                   }
                   serverId={defaultServerConfig?.id}
+                  credentialInputsOverride={credentialInputsOverride}
                 />
               )}
 
@@ -610,7 +719,7 @@ export function CreateMCPServerDialog({
           </div>
           <DialogFooter
             leftButtonProps={{
-              label: "Cancel",
+              label: t`Cancel`,
               variant: "ghost",
               onClick: () => {
                 setIsOpen(false);
@@ -620,11 +729,13 @@ export function CreateMCPServerDialog({
             rightButtonProps={{
               isLoading: isLoading,
               label: hasStaticForm
-                ? "Connect"
+                ? t`Connect`
                 : getSubmitButtonLabel(
                     isLoading,
                     authorization,
-                    defaultServerConfig
+                    defaultServerConfig,
+                    nameConflict?.oauthConnectionId ?? null,
+                    t
                   ),
               variant: "primary",
               disabled: isSubmitDisabled,

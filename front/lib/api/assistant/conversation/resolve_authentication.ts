@@ -1,3 +1,4 @@
+import type { AgentLoopBlockedToolExecution } from "@app/lib/actions/mcp";
 import {
   isToolFileAuthRequiredEvent,
   isToolPersonalAuthRequiredEvent,
@@ -52,13 +53,11 @@ export async function resolveAuthentication(
     messageId,
     outcome,
     kind = "authentication",
-    resumeAncestorConversations = false,
   }: {
     actionId: string;
     messageId: string;
     outcome: ResolveAuthenticationOutcome;
     kind?: ResolveAuthenticationKind;
-    resumeAncestorConversations?: boolean;
   }
 ): Promise<Result<void, UdayError>> {
   const { blockedStatus, isMatchingEvent, label } = KIND_CONFIG[kind];
@@ -85,7 +84,6 @@ export async function resolveAuthentication(
     userMessageVersion,
     userMessageUserId,
     userMessageOrigin,
-    branchId,
   } = await getUserMessageIdFromMessageId(auth, {
     messageId,
   });
@@ -132,12 +130,36 @@ export async function resolveAuthentication(
     );
   }
 
-  const [updatedCount] = await action.updateStatusFromExpected(auth, {
-    status: outcome === "completed" ? "ready_allowed_explicitly" : "denied",
-    expectedStatus: blockedStatus,
-  });
+  const { sandboxChildActionInfo } = action.stepContext;
+  const isSandboxChildAction = isSandboxChildActionInfo(sandboxChildActionInfo);
 
-  if (updatedCount === 0) {
+  let actionWasResolved: boolean;
+  let actionIdsToClearFromRedis: string[];
+  let remainingBlockedActionsForAgentMessage: AgentMCPActionResource[] | null =
+    null;
+
+  if (
+    kind === "authentication" &&
+    outcome === "completed" &&
+    !isSandboxChildAction
+  ) {
+    const result =
+      await action.markSameMCPServerAuthenticationActionsReady(auth);
+    actionWasResolved = true;
+    actionIdsToClearFromRedis = result.resolvedActions.map(
+      (resolvedAction) => resolvedAction.sId
+    );
+    remainingBlockedActionsForAgentMessage = result.remainingBlockedActions;
+  } else {
+    const [updatedCount] = await action.updateStatusFromExpected(auth, {
+      status: outcome === "completed" ? "ready_allowed_explicitly" : "denied",
+      expectedStatus: blockedStatus,
+    });
+    actionWasResolved = updatedCount > 0;
+    actionIdsToClearFromRedis = [action.sId];
+  }
+
+  if (!actionWasResolved) {
     logger.info(
       {
         actionId,
@@ -151,16 +173,16 @@ export async function resolveAuthentication(
     return new Ok(undefined);
   }
 
+  const resolvedActionIds = new Set(actionIdsToClearFromRedis);
   await getRedisHybridManager().removeEvent((event) => {
     const payload = JSON.parse(event.message["payload"]);
     return (
       isMatchingEvent(payload) &&
-      (payload as { actionId: string }).actionId === actionId
+      resolvedActionIds.has((payload as { actionId: string }).actionId)
     );
   }, getMessageChannelId(messageId));
 
-  const { sandboxChildActionInfo } = action.stepContext;
-  if (isSandboxChildActionInfo(sandboxChildActionInfo)) {
+  if (isSandboxChildAction) {
     // Sandbox-child resolution always relaunches the parent bash (the
     // frozen sandbox must be thawed regardless of auth outcome — the
     // relaunched bash sees the failure in its tool-call response).
@@ -171,7 +193,6 @@ export async function resolveAuthentication(
       agentLoopArgs: {
         agentMessageId,
         agentMessageVersion,
-        conversationBranchId: branchId,
         conversationId,
         conversationTitle,
         userMessageId,
@@ -182,13 +203,23 @@ export async function resolveAuthentication(
     return new Ok(undefined);
   }
 
-  const blockedActions =
-    await AgentMCPActionResource.listBlockedActionsForConversation(
-      auth,
-      conversation
+  let blockedActions:
+    | AgentMCPActionResource[]
+    | AgentLoopBlockedToolExecution[];
+  if (remainingBlockedActionsForAgentMessage !== null) {
+    blockedActions = remainingBlockedActionsForAgentMessage;
+  } else {
+    const blockedActionsForConversation =
+      await AgentMCPActionResource.listBlockedActionsForConversation(
+        auth,
+        conversation
+      );
+    blockedActions = blockedActionsForConversation.filter(
+      (blockedAction) => blockedAction.messageId === messageId
     );
+  }
 
-  if (blockedActions.some((a) => a.messageId === messageId)) {
+  if (blockedActions.length > 0) {
     logger.info(
       { blockedActions },
       "Skipping agent loop launch because there are remaining blocked actions"
@@ -203,7 +234,6 @@ export async function resolveAuthentication(
       agentMessageVersion,
       conversationId,
       conversationTitle,
-      conversationBranchId: branchId,
       userMessageId,
       userMessageVersion,
       userMessageOrigin,
@@ -223,17 +253,17 @@ export async function resolveAuthentication(
     `${label} ${outcome}, agent loop resumed`
   );
 
-  if (!resumeAncestorConversations) {
-    return new Ok(undefined);
-  }
-
-  return resumeAncestorConversationsHelper(auth, conversation, {
+  // A sub-agent's caller sits in `blocked_child_action_input_required` until we relaunch it, so
+  // this must run whatever the surface the authentication was resolved from. The resolution is
+  // already committed, so a failed wake-up is logged, never returned.
+  await resumeAncestorConversationsHelper(auth, conversation, {
     agentMessageId,
   });
+
+  return new Ok(undefined);
 }
 
 export const ResolveAuthenticationSchema = z.object({
   actionId: z.string(),
   outcome: z.enum(["completed", "denied"]),
-  resumeAncestorConversations: z.boolean().optional(),
 });

@@ -33,9 +33,14 @@ struct Attachment: Identifiable {
     }
 
     static let frameContentTypePrefix = "application/vnd.uday.frame"
+    static let frameV2ContentType = "application/vnd.uday.frame.v2+json"
 
     static func isFrame(_ contentType: String) -> Bool {
         contentType.hasPrefix(frameContentTypePrefix)
+    }
+
+    static func isFrameV2(_ contentType: String) -> Bool {
+        contentType == frameV2ContentType
     }
 
     static func isImage(_ contentType: String) -> Bool {

@@ -1,12 +1,13 @@
 import { PLAN_FILE_NAME } from "@app/lib/api/actions/servers/plan_mode/metadata";
 import { publishConversationEvent } from "@app/lib/api/assistant/streaming/events";
-import { SCOPED_PREFIX_CONVERSATION } from "@app/lib/api/file_system/types";
 import { UdayFileSystem } from "@app/lib/api/file_system/uday_file_system";
 import { writeToConversationFolder } from "@app/lib/api/files/action_output_fs";
 import type { Authenticator } from "@app/lib/auth";
 import { executeWithLock } from "@app/lib/lock";
 import type { ConversationWithoutContentType } from "@app/types/assistant/conversation";
-import { Err, Ok, type Result } from "@app/types/shared/result";
+import { SCOPED_PREFIX_CONVERSATION } from "@app/types/file_system";
+import type { Result } from "@app/types/shared/result";
+import { Err, Ok } from "@app/types/shared/result";
 
 // Plan mode has no database model: all state is derived from the conversation file system.
 const ARCHIVED_PLANS_DIR = "archived_plans";

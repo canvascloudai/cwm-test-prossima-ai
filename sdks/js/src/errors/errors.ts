@@ -220,6 +220,7 @@ const errorTypeMapping: Record<
   plan_message_limit_exceeded: UdayPermissionError,
   credits_exhausted: UdayPermissionError,
   user_cap_reached: UdayPermissionError,
+  group_shared_usage_limit_reached: UdayPermissionError,
   subscription_required: UdayPermissionError,
   workspace_can_use_product_required_error: UdayPermissionError,
   content_too_large: UdayContentTooLargeError,

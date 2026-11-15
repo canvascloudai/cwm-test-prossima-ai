@@ -5,9 +5,11 @@ import {
   MIN_FILES_FOR_SEARCH,
 } from "@app/components/file_explorer/utils";
 import { useDebounce } from "@app/hooks/useDebounce";
+import { formatRelativeTime } from "@app/lib/client/relative_time";
 import { getFileTypeIcon } from "@app/lib/file_icon_utils";
 import { getFileProcessedUrl } from "@app/lib/swr/files";
 import type { LightWorkspaceType } from "@app/types/user";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Avatar,
   Card,
@@ -19,7 +21,6 @@ import {
   Spinner,
   Tooltip,
 } from "@uday-tt/sparkle";
-import moment from "moment";
 import { useMemo } from "react";
 
 interface FilesTabProps {
@@ -29,6 +30,7 @@ interface FilesTabProps {
 }
 
 export function FilesTab({ isLoading, owner, rows }: FilesTabProps) {
+  const { t } = useLingui();
   const {
     inputValue: search,
     debouncedValue: debouncedSearch,
@@ -67,7 +69,9 @@ export function FilesTab({ isLoading, owner, rows }: FilesTabProps) {
   if (rows.length === 0) {
     return (
       <div className="p-4 text-sm text-muted-foreground">
-        Conversation attachments & generated content will appear here.
+        <Trans>
+          Conversation attachments & generated content will appear here.
+        </Trans>
       </div>
     );
   }
@@ -78,7 +82,7 @@ export function FilesTab({ isLoading, owner, rows }: FilesTabProps) {
         <div className="shrink-0 px-4 pt-4">
           <SearchInput
             name="file-search"
-            placeholder="Search files..."
+            placeholder={t`Search files...`}
             value={search}
             onChange={setSearch}
           />
@@ -93,7 +97,7 @@ export function FilesTab({ isLoading, owner, rows }: FilesTabProps) {
             }
             return (
               <div key={value}>
-                <SectionLabel>{plural}</SectionLabel>
+                <SectionLabel>{t(plural)}</SectionLabel>
                 <FileCards rows={categoryRows} owner={owner} />
               </div>
             );
@@ -111,6 +115,7 @@ function FileCards({
   rows: ConversationAttachmentRow[];
   owner: LightWorkspaceType;
 }) {
+  const { t } = useLingui();
   return (
     <CardGrid>
       {rows.map((row) => {
@@ -141,13 +146,13 @@ function FileCards({
                 />
                 <div className="flex items-center justify-between text-white/70">
                   <div className="text-xs ">
-                    {row.date ? `${moment(row.date).fromNow()}` : null}
+                    {row.date ? `${formatRelativeTime(row.date)}` : null}
                   </div>
                   <div className="flex items-center gap-3">
                     {row.isInProjectContext && (
                       <Tooltip
                         tooltipTriggerAsChild
-                        label="Saved to Pod"
+                        label={t`Saved to Pod`}
                         trigger={
                           <span className="inline-flex">
                             <Icon visual={SpaceClosed} size="md" />
@@ -186,13 +191,13 @@ function FileCards({
               </div>
               <div className="flex items-center justify-between">
                 <div className="text-xs text-muted-foreground">
-                  {row.date ? `${moment(row.date).fromNow()}` : null}
+                  {row.date ? `${formatRelativeTime(row.date)}` : null}
                 </div>
                 <div className="flex items-center gap-3">
                   {row.isInProjectContext && (
                     <Tooltip
                       tooltipTriggerAsChild
-                      label="Saved to Pod"
+                      label={t`Saved to Pod`}
                       trigger={
                         <span className="inline-flex">
                           <Icon

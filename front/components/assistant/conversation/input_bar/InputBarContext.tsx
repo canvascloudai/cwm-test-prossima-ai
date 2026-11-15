@@ -1,24 +1,17 @@
 import { useActiveConversationId } from "@app/hooks/useActiveConversationId";
-import {
-  type FileUploaderService,
-  useFileUploaderService,
-} from "@app/hooks/useFileUploaderService";
-import { useAuth, useFeatureFlags } from "@app/lib/auth/AuthContext";
+import type { FileUploaderService } from "@app/hooks/useFileUploaderService";
+import { useFileUploaderService } from "@app/hooks/useFileUploaderService";
+import { useAuth } from "@app/lib/auth/AuthContext";
 import type {
   RichAgentMention,
   RichMention,
 } from "@app/types/assistant/mentions";
 import type { ModelSelectionType } from "@app/types/assistant/models/types";
 import { ModelSelectionSchema } from "@app/types/assistant/models/types";
+import type { SkillWithoutInstructionsAndToolsType } from "@app/types/assistant/skill_configuration";
 import type { ContentFragmentsType } from "@app/types/content_fragment";
-import { isComputerFeatureEnabled } from "@app/types/shared/feature_flags";
-import {
-  createContext,
-  type ReactNode,
-  useCallback,
-  useMemo,
-  useState,
-} from "react";
+import type { ReactNode } from "react";
+import { createContext, useCallback, useMemo, useState } from "react";
 
 const STICKY_MODEL_OVERRIDE_STORAGE_KEY = "inputBarModelOverride_v1";
 
@@ -66,10 +59,22 @@ export type PendingConversationMessage = {
   modelSelection?: ModelSelectionType;
 };
 
+/**
+ * @cc [owner:adrsimon,label:react] typed-suffix-carries-no-tags
+ * `typedSuffix` is revealed character by character after `text` is applied, so a caller MUST
+ * put every serialized skill or tool tag in `text`: a partially revealed tag renders as raw
+ * text instead of a chip.
+ */
 export type PendingInputText = {
   text: string;
   replace: boolean;
+  typedSuffix?: string;
 };
+
+export type PendingSkill = Pick<
+  SkillWithoutInstructionsAndToolsType,
+  "sId" | "name" | "icon"
+>;
 
 type CaptureActions = {
   onCapture: (type: "text" | "screenshot") => void;
@@ -80,16 +85,25 @@ type CaptureActions = {
 
 export const InputBarContext = createContext<{
   shouldFocusInput: boolean;
-  getAndClearSelectedAgent: () => RichAgentMention | null;
+  // One-shot agent mention for the input bar; InputBar clears after consuming.
+  selectedAgent: RichAgentMention | null;
   setShouldFocusInput: React.Dispatch<React.SetStateAction<boolean>>;
   setSelectedAgent: (agentMention: RichAgentMention | null) => void;
+  // Clears without touching shouldFocusInput (unlike setSelectedAgent(null)).
+  clearSelectedAgent: () => void;
   selectedSingleAgent: RichAgentMention | null;
   setSelectedSingleAgent: (agentMention: RichAgentMention | null) => void;
-  getAndClearPendingInputText: () => PendingInputText | null;
+  // When true, new-conversation default agent resolution is skipped (e.g. ?user=).
+  suppressDefaultAgent: boolean;
+  setSuppressDefaultAgent: (suppress: boolean) => void;
+  // One-shot text for the input bar; InputBar clears after consuming.
+  pendingInputText: PendingInputText | null;
   setPendingInputText: (
     text: string | null,
-    options?: { replace?: boolean }
+    options?: { replace?: boolean; typedSuffix?: string }
   ) => void;
+  pendingSkill: PendingSkill | null;
+  setPendingSkill: (skill: PendingSkill | null) => void;
   peekPendingFirstMessage: (
     conversationId: string
   ) => PendingConversationMessage | null;
@@ -108,13 +122,18 @@ export const InputBarContext = createContext<{
   onBeforeSubmit?: () => void;
 }>({
   shouldFocusInput: false,
-  getAndClearSelectedAgent: () => null,
+  selectedAgent: null,
   setShouldFocusInput: () => {},
   setSelectedAgent: () => {},
+  clearSelectedAgent: () => {},
   selectedSingleAgent: null,
   setSelectedSingleAgent: () => {},
-  getAndClearPendingInputText: () => null,
+  suppressDefaultAgent: false,
+  setSuppressDefaultAgent: () => {},
+  pendingInputText: null,
   setPendingInputText: () => {},
+  pendingSkill: null,
+  setPendingSkill: () => {},
   peekPendingFirstMessage: () => null,
   setPendingFirstMessage: () => {},
   clearPendingFirstMessage: () => {},
@@ -123,6 +142,7 @@ export const InputBarContext = createContext<{
   stickyModelOverride: undefined,
   setStickyModelOverride: () => {},
   fileUploaderService: {
+    acceptedFileExtensions: [],
     fileBlobs: [],
     handleFileChange: async () => undefined,
     removeFile: () => {},
@@ -155,13 +175,28 @@ export function InputBarContextProvider({
     null
   );
 
+  // Skip new-conversation default agent (@Uday / personal default), e.g. after ?user=.
+  const [suppressDefaultAgent, setSuppressDefaultAgent] = useState(false);
+
   // Persistent agent selection for single-agent input mode (displayed in the agent picker button).
-  const [selectedSingleAgent, setSelectedSingleAgent] =
+  const [selectedSingleAgent, setSelectedSingleAgentState] =
     useState<RichAgentMention | null>(null);
+
+  const setSelectedSingleAgent = useCallback(
+    (agentMention: RichAgentMention | null) => {
+      if (agentMention) {
+        // Explicit picker / URL agent selection re-enables default-agent resolution.
+        setSuppressDefaultAgent(false);
+      }
+      setSelectedSingleAgentState(agentMention);
+    },
+    []
+  );
 
   // Useful when a component needs to pre-fill the input bar with text.
   const [pendingInputText, setPendingInputTextState] =
     useState<PendingInputText | null>(null);
+  const [pendingSkill, setPendingSkill] = useState<PendingSkill | null>(null);
   const [isLoadingGoTemplate, setIsLoadingGoTemplate] = useState(false);
 
   // Sticky model-picker override, hydrated from sessionStorage on mount and
@@ -207,7 +242,6 @@ export function InputBarContextProvider({
     });
   }, []);
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: ignored using `--suppress`
   const setSelectedAgentOuter = useCallback(
     (agentMention: RichAgentMention | null) => {
       if (agentMention) {
@@ -220,22 +254,15 @@ export function InputBarContextProvider({
     [setSelectedAgent]
   );
 
-  // Immediately clear the selected agent and return the previous selected agent to avoid sticky agent mentions.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: ignored using `--suppress`
-  const getAndClearSelectedAgent = useCallback(() => {
-    const previousSelectedAgent = selectedAgent;
+  const clearSelectedAgent = useCallback(() => {
     setSelectedAgent(null);
-    return previousSelectedAgent;
-  }, [selectedAgent, setSelectedAgent]);
-
-  const getAndClearPendingInputText = useCallback(() => {
-    const pending = pendingInputText;
-    setPendingInputTextState(null);
-    return pending;
-  }, [pendingInputText]);
+  }, []);
 
   const setPendingInputText = useCallback(
-    (text: string | null, options?: { replace?: boolean }) => {
+    (
+      text: string | null,
+      options?: { replace?: boolean; typedSuffix?: string }
+    ) => {
       if (text === null) {
         setPendingInputTextState(null);
         return;
@@ -243,6 +270,7 @@ export function InputBarContextProvider({
       setPendingInputTextState({
         text,
         replace: options?.replace ?? false,
+        typedSuffix: options?.typedSuffix,
       });
     },
     []
@@ -252,12 +280,17 @@ export function InputBarContextProvider({
     () => ({
       shouldFocusInput,
       setShouldFocusInput,
-      getAndClearSelectedAgent,
+      selectedAgent,
       setSelectedAgent: setSelectedAgentOuter,
+      clearSelectedAgent,
       selectedSingleAgent,
       setSelectedSingleAgent,
-      getAndClearPendingInputText,
+      suppressDefaultAgent,
+      setSuppressDefaultAgent,
+      pendingInputText,
       setPendingInputText,
+      pendingSkill,
+      setPendingSkill,
       peekPendingFirstMessage,
       setPendingFirstMessage,
       clearPendingFirstMessage,
@@ -271,11 +304,15 @@ export function InputBarContextProvider({
     }),
     [
       shouldFocusInput,
-      getAndClearSelectedAgent,
+      selectedAgent,
       setSelectedAgentOuter,
+      clearSelectedAgent,
       selectedSingleAgent,
-      getAndClearPendingInputText,
+      setSelectedSingleAgent,
+      suppressDefaultAgent,
+      pendingInputText,
       setPendingInputText,
+      pendingSkill,
       peekPendingFirstMessage,
       setPendingFirstMessage,
       clearPendingFirstMessage,
@@ -302,7 +339,6 @@ export function InputBarProvider({ children }: InputBarProviderProps) {
   const conversationId = useActiveConversationId();
 
   const { workspace } = useAuth();
-  const { featureFlags } = useFeatureFlags();
 
   const useCaseMetadata = useMemo(() => {
     if (!conversationId) {
@@ -314,7 +350,7 @@ export function InputBarProvider({ children }: InputBarProviderProps) {
   }, [conversationId]);
 
   const fileUploaderService = useFileUploaderService({
-    hasSandboxTools: isComputerFeatureEnabled(featureFlags),
+    hasSandboxTools: true,
     owner: workspace,
     useCase: "conversation",
     useCaseMetadata,

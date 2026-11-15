@@ -1,20 +1,29 @@
 import { ToolChip } from "@app/components/editor/extensions/skill_builder/ToolChip";
 import { useMCPServerViewsContext } from "@app/components/shared/tools_picker/MCPServerViewsContext";
 import type { BuilderAction } from "@app/components/shared/tools_picker/types";
-import type { AttachedKnowledgeFormData } from "@app/components/skill_builder/SkillBuilderFormContext";
+import type { AttachedKnowledgeFormData } from "@app/components/skill_builder/skillBuilderFormSchema";
 import { getMcpServerViewDisplayName } from "@app/lib/actions/mcp_helper";
+import { compareStrings } from "@app/lib/i18n/format";
 import { getSkillIcon } from "@app/lib/skill";
 import { extractSkillReferenceTags } from "@app/lib/skills/format";
 import { extractToolTags } from "@app/lib/tools/format";
 import { assertNever } from "@app/types/shared/utils/assert_never";
-import { AttachmentChip, Chip, cn, File02 } from "@uday-tt/sparkle";
-import type { Ref } from "react";
-import { useMemo } from "react";
+import { useLingui } from "@lingui/react/macro";
+import {
+  AttachmentChip,
+  Button,
+  ChevronDown,
+  ChevronUp,
+  Chip,
+  cn,
+  File02,
+} from "@uday-tt/sparkle";
+import type { RefObject } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 interface SkillBuilderInstructionsReferenceSummaryProps {
   attachedKnowledge?: AttachedKnowledgeFormData[];
-  containerRef?: Ref<HTMLDivElement>;
-  hasError: boolean;
+  containerRef?: RefObject<HTMLDivElement>;
   instructions: string;
   onReferenceClick: (target: ReferenceSummaryItem) => void;
   tools: BuilderAction[];
@@ -57,9 +66,9 @@ function compareReferenceSummaryItems(
   b: ReferenceSummaryItem
 ) {
   return (
-    a.title.localeCompare(b.title, undefined, { sensitivity: "base" }) ||
-    a.kind.localeCompare(b.kind) ||
-    a.id.localeCompare(b.id)
+    compareStrings(a.title, b.title, { sensitivity: "base" }) ||
+    compareStrings(a.kind, b.kind) ||
+    compareStrings(a.id, b.id)
   );
 }
 
@@ -109,14 +118,25 @@ function renderReferenceSummaryItem({
   }
 }
 
+const BROWSER_DEFAULT_FONT_SIZE = 16;
+const THRESHOLD_HEIGHT_REM = 3.5; // max-h-14 => 3.5 rem
+const DEFAULT_OVERFLOW_THRESHOLD_HEIGHT =
+  BROWSER_DEFAULT_FONT_SIZE * THRESHOLD_HEIGHT_REM;
+
 export function SkillBuilderInstructionsReferenceSummary({
   attachedKnowledge,
   containerRef,
-  hasError,
   instructions,
   onReferenceClick,
   tools,
 }: SkillBuilderInstructionsReferenceSummaryProps) {
+  const { t } = useLingui();
+  const [isExpand, setIsExpand] = useState(false);
+  const [overflowThresholdHeight, setOverflowThresholdHeight] = useState(
+    DEFAULT_OVERFLOW_THRESHOLD_HEIGHT
+  );
+  const [isOverflow, setIsOverflow] = useState(false);
+  const contentRef = useRef<HTMLDivElement>(null);
   const { mcpServerViews, isMCPServerViewsLoading } =
     useMCPServerViewsContext();
 
@@ -202,32 +222,50 @@ export function SkillBuilderInstructionsReferenceSummary({
     [knowledgeReferences, skillReferences, toolReferences]
   );
 
+  // compute root font size only once
+  useEffect(() => {
+    const rootFontSize = parseFloat(
+      getComputedStyle(document.documentElement).fontSize
+    );
+
+    if (rootFontSize !== BROWSER_DEFAULT_FONT_SIZE) {
+      setOverflowThresholdHeight(rootFontSize * THRESHOLD_HEIGHT_REM);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (contentRef.current) {
+      setIsOverflow(contentRef.current.scrollHeight > overflowThresholdHeight);
+    }
+  }, [referenceItems.length, overflowThresholdHeight]);
+
   if (referenceItems.length === 0) {
     return null;
   }
 
   return (
-    <div
-      ref={containerRef}
-      className={cn(
-        "absolute inset-x-0 bottom-0 z-10 max-h-40 overflow-y-auto rounded-b-xl border-x border-b bg-background px-3 pb-3 pt-3",
-        "",
-        hasError
-          ? [
-              "border-border-warning/30 group-focus-within:border-border-warning",
-              "",
-            ]
-          : ["border-border group-focus-within:border-highlight-300", ""]
+    <>
+      <div
+        ref={containerRef}
+        className={cn(!isExpand && "overflow-y-hidden max-h-14")}
+      >
+        <div ref={contentRef} className="flex flex-wrap gap-2">
+          {referenceItems.map((item) =>
+            renderReferenceSummaryItem({ item, onReferenceClick })
+          )}
+        </div>
+      </div>
+      {isOverflow && (
+        <div className="flex justify-end">
+          <Button
+            label={isExpand ? t`See less` : t`See more`}
+            onClick={() => setIsExpand((prev) => !prev)}
+            icon={isExpand ? ChevronUp : ChevronDown}
+            variant="ghost-secondary"
+            size="xs"
+          />
+        </div>
       )}
-    >
-      <div className="mb-2 text-sm font-medium text-foreground">
-        Capabilities and knowledge
-      </div>
-      <div className="flex flex-wrap gap-2">
-        {referenceItems.map((item) =>
-          renderReferenceSummaryItem({ item, onReferenceClick })
-        )}
-      </div>
-    </div>
+    </>
   );
 }

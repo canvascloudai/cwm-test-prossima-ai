@@ -1,5 +1,6 @@
 import { getConversationRoute } from "@app/lib/utils/router";
 import type { WorkspaceType } from "@app/types/user";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Dialog,
   DialogContainer,
@@ -25,7 +26,7 @@ export function AgentCreatedDialog({
   agentId,
   owner,
 }: AgentCreatedDialogProps) {
-  const agentHandle = `@${agentName}`;
+  const { t } = useLingui();
   const conversationQuery = `agent=${agentId}`;
 
   const conversationRoute = getConversationRoute(
@@ -38,22 +39,26 @@ export function AgentCreatedDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Agent {agentHandle} created!</DialogTitle>
+          <DialogTitle>
+            <Trans>Agent {agentName} created!</Trans>
+          </DialogTitle>
         </DialogHeader>
         <DialogContainer>
-          You can now use {agentHandle} in conversations. Start a chat or keep
-          editing this agent.
+          <Trans>
+            You can now use {agentName} in conversations. Start a chat or keep
+            editing this agent.
+          </Trans>
         </DialogContainer>
         <DialogFooter
           leftButtonProps={{
-            label: "Keep editing",
+            label: t`Keep editing`,
             variant: "outline",
             onClick: () => {
               onOpenChange(false);
             },
           }}
           rightButtonProps={{
-            label: "Start chat",
+            label: t`Start chat`,
             icon: MessageCircle01,
             href: conversationRoute,
           }}

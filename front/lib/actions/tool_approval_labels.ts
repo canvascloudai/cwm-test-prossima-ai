@@ -8,17 +8,20 @@ import { isString } from "@app/types/shared/utils/general";
 import { asDisplayName } from "@app/types/shared/utils/string_utils";
 import { isResourceSId } from "../resources/string_ids";
 
+/**
+ * @cc [owner:achilleburah,label:security] approval-label-readable-pod-names
+ * The inputs come from the model before the tool checks any permission, so the label names a Pod
+ * only when the approving user can read it. Any other Pod shows its URI, the same as an unknown id.
+ */
 export async function getApprovalArgsLabel({
   auth,
   toolName,
-  agentName,
   inputs,
   argumentsRequiringApproval,
 }: {
   auth: Authenticator;
   internalMCPServerName: InternalMCPServerNameType | null | undefined;
   toolName: string;
-  agentName: string;
   inputs: Record<string, unknown>;
   argumentsRequiringApproval: string[];
 }): Promise<string | undefined> {
@@ -34,11 +37,13 @@ export async function getApprovalArgsLabel({
       if (parsedProject.isOk()) {
         const { workspaceId, podId: projectId } = parsedProject.value;
         if (workspaceId !== auth.getNonNullableWorkspace().sId) {
-          return `Always allow @${agentName} to ${asDisplayName(toolName)} in Pod ${parsed.data.uri}`;
+          return `Always allow agents to ${asDisplayName(toolName)} in Pod ${parsed.data.uri}`;
         }
 
         const space = await SpaceResource.fetchById(auth, projectId);
-        return `Always allow @${agentName} to ${asDisplayName(toolName)} in "${space?.name ?? parsed.data.uri}".`;
+        const podLabel =
+          space && auth.can("read", space) ? space.name : parsed.data.uri;
+        return `Always allow agents to ${asDisplayName(toolName)} in "${podLabel}".`;
       }
     }
 
@@ -50,7 +55,7 @@ export async function getApprovalArgsLabel({
     ) {
       const file = await FileResource.fetchById(auth, inputValue);
       if (file) {
-        return `Always allow @${agentName} to ${asDisplayName(toolName)} for file ${file?.fileName ?? inputValue}.`;
+        return `Always allow agents to ${asDisplayName(toolName)} for file ${file?.fileName ?? inputValue}.`;
       }
     }
   }

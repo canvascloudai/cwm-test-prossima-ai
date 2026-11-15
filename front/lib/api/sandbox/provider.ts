@@ -60,6 +60,11 @@ export function isSandboxExecUser(user: string): user is SandboxExecUser {
   return SANDBOX_EXEC_USERS.some((execUser) => execUser === user);
 }
 
+export interface SandboxReadFileOptions {
+  user: SandboxExecUser;
+  maxBytes: number;
+}
+
 export interface ExecOptions {
   /** Working directory for command execution. */
   workingDirectory?: string;
@@ -69,6 +74,16 @@ export interface ExecOptions {
   envVars?: Record<string, string>;
   /** Data to send to the command over stdin. Never encoded into argv. */
   stdin?: string | Uint8Array;
+  /**
+   * Allows a small `stdin` to be handed to the command through its environment instead of over
+   * separate calls to the sandbox, saving two round trips.
+   *
+   * Off by default, and it must stay off for anything secret. Delivering stdin out of band is how
+   * callers keep tokens and credentials out of process metadata, and a provider reports the
+   * environment of a running command in its process listing. Set this only where the payload is
+   * the command's own input and the latency is worth it.
+   */
+  allowStdinInEnvironment?: boolean;
   /** Optional non-root user to run the command as. Use execRoot for root. */
   user?: SandboxExecUser;
 }
@@ -98,6 +113,27 @@ export class SandboxNotFoundError extends Error {
     super(`Sandbox ${providerId} not found at provider.`);
     this.name = "SandboxNotFoundError";
   }
+}
+
+/**
+ * Returned when a command ran past its execution timeout and was killed by the
+ * provider. The command may have partially executed.
+ */
+export class SandboxExecTimeoutError extends Error {
+  constructor(timeoutMs?: number) {
+    super(
+      timeoutMs === undefined
+        ? "The sandbox command timed out."
+        : `The sandbox command timed out after ${timeoutMs}ms.`
+    );
+    this.name = "SandboxExecTimeoutError";
+  }
+}
+
+export function isSandboxExecTimeoutError(
+  error: Error
+): error is SandboxExecTimeoutError {
+  return error instanceof SandboxExecTimeoutError;
 }
 
 // ---------------------------------------------------------------------------
@@ -150,9 +186,22 @@ export interface SandboxProvider {
     tracingOpts: { workspaceId: string }
   ): Promise<Result<void, Error>>;
 
+  /**
+   * @cc [owner:fontanierh,label:security] read-file-as-workload-user
+   * The file MUST be opened as `readOpts.user`, never as root: sandbox files are workload-writable,
+   * so a symlink planted at `path` must not resolve to a root-only file.
+   */
+  /**
+   * @cc [owner:fontanierh,label:security;performance] read-file-bounded
+   * The read MUST stop receiving the file once more than `readOpts.maxBytes` bytes have arrived and
+   * reject instead of truncating, whatever size the file reported before the read. Memory held for
+   * the read is therefore O(`maxBytes`) (received chunks plus their concatenated copy), never
+   * proportional to the file size.
+   */
   readFile(
     providerId: string,
     path: string,
+    readOpts: SandboxReadFileOptions,
     tracingOpts: { workspaceId: string }
   ): Promise<Buffer>;
 

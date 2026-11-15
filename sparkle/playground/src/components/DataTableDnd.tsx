@@ -14,7 +14,6 @@ import {
   DropdownMenuTrigger,
 } from "@sparkle/components/Dropdown";
 import { Icon } from "@sparkle/components/Icon";
-import { IconButton } from "@sparkle/components/IconButton";
 import { Pagination } from "@sparkle/components/Pagination";
 import {
   radioIndicatorStyles,
@@ -56,7 +55,6 @@ import { breakpoints, useWindowSize } from "@sparkle/components/WindowUtility";
 const cellHeight = "h-12";
 
 declare module "@tanstack/react-table" {
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars
   interface ColumnMeta<TData, TValue> {
     className?: string;
     tooltip?: string;
@@ -97,7 +95,7 @@ interface DataTableProps<TData extends TBaseData> {
   data: TData[];
   totalRowCount?: number;
   rowCountIsCapped?: boolean;
-  columns: ColumnDef<TData, any>[]; // eslint-disable-line @typescript-eslint/no-explicit-any
+  columns: ColumnDef<TData, any>[];
   className?: string;
   widthClassName?: string;
   filter?: string;
@@ -221,7 +219,7 @@ export function DataTable<TData extends TBaseData>({
     getRowId,
   });
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: table is recreated every render, adding it would cause infinite re-runs
+  // oxlint-disable-next-line react/exhaustive-deps -- table is recreated every render, adding it would cause infinite re-runs
   useEffect(() => {
     if (filterColumn) {
       table.getColumn(filterColumn)?.setFilterValue(filter);
@@ -777,7 +775,7 @@ DataTable.Header = function Header({
 
 interface HeadProps extends React.ThHTMLAttributes<HTMLTableCellElement> {
   children?: ReactNode;
-  column: Column<any>; // eslint-disable-line @typescript-eslint/no-explicit-any
+  column: Column<any>;
 }
 
 DataTable.Head = function Head({
@@ -857,9 +855,7 @@ DataTable.Row = function Row({
           "group/dt-row justify-center transition-colors duration-300 ease-out",
           !hideBottomBorder && ["border-b"],
           (onClick || onDoubleClick) &&
-            props["data-selected"] &&
-            rowData?.draggable &&
-            "cursor-grab active:cursor-grabbing",
+            "cursor-pointer [&:hover:not(:has(input:hover)):not(:has(button:hover))]:bg-muted-background",
           rowData?.isDragging && "opacity-50",
           rowData?.isDropHighlight && widthClassName,
           className
@@ -968,7 +964,6 @@ const renderRegularItem = (
   index: number,
   onItemClick?: () => void
 ) => {
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars
   const { kind, ...itemProps } = item;
   return (
     <DropdownMenuItem
@@ -1025,6 +1020,7 @@ DataTable.MoreButton = function MoreButton({
         asChild
       >
         <Button
+          aria-label="More actions"
           icon={DotsHorizontal}
           size="icon"
           variant="ghost-secondary"
@@ -1044,7 +1040,7 @@ DataTable.MoreButton = function MoreButton({
 
 interface CellProps extends React.HTMLAttributes<HTMLTableCellElement> {
   children: ReactNode;
-  column: Column<any>; // eslint-disable-line @typescript-eslint/no-explicit-any
+  column: Column<any>;
 }
 
 DataTable.Cell = function Cell({
@@ -1202,6 +1198,7 @@ DataTable.BasicCellContent = function BasicCellContent({
               <span className="truncate">{label}</span>
               {textToCopy && (
                 <Button
+                  aria-label="Copy to clipboard"
                   icon={isCopied ? ClipboardCheck : Clipboard}
                   className="hidden group-hover:block"
                   variant="outline"
@@ -1230,6 +1227,7 @@ DataTable.BasicCellContent = function BasicCellContent({
           <span className="truncate">{label}</span>
           {textToCopy && (
             <Button
+              tooltip="Copy to clipboard"
               icon={isCopied ? ClipboardCheck : Clipboard}
               className="hidden group-hover:block"
               variant="outline"
@@ -1272,9 +1270,10 @@ DataTable.CellContentWithCopy = function CellContentWithCopy({
   return (
     <div className={cn("flex items-center space-x-2", className)}>
       <span className="truncate">{children}</span>
-      <IconButton
+      <Button
+        tooltip="Copy to clipboard"
         icon={isCopied ? ClipboardCheck : Clipboard}
-        variant="outline"
+        variant="ghost-secondary"
         onClick={async (e) => {
           e.stopPropagation();
           await handleCopy();

@@ -5,7 +5,7 @@ import { usePodConversations } from "@app/hooks/conversations/usePodConversation
 import { useActiveConversationId } from "@app/hooks/useActiveConversationId";
 import { useAppRouter } from "@app/lib/platform";
 import { getSpaceIcon } from "@app/lib/spaces";
-import { removeDiacritics, subFilter } from "@app/lib/utils";
+import { setTimeoutAsync } from "@app/lib/utils/async_utils";
 import { getPodRoute } from "@app/lib/utils/router";
 import type { GetBySpacesSummaryResponseBody } from "@app/types/api/assistant/conversation/spaces";
 import type { ConversationWithoutContentType } from "@app/types/assistant/conversation";
@@ -41,8 +41,12 @@ const PodListItem = memo(
 
     const podPath = getPodRoute(owner.sId, pod.sId);
 
-    const { isMenuOpen, menuTriggerPosition, handleMenuOpenChange } =
-      usePodMenu();
+    const {
+      isMenuOpen,
+      isMenuOpenOrClosing,
+      menuTriggerPosition,
+      handleMenuPhaseChange,
+    } = usePodMenu();
 
     const activeConversationId = useActiveConversationId();
     const { conversation } = useConversation({
@@ -156,7 +160,7 @@ const PodListItem = memo(
           if (sidebarOpen) {
             setSidebarOpen(false);
             // Wait a bit before moving to the new space to avoid the sidebar from flickering.
-            await new Promise((resolve) => setTimeout(resolve, 600));
+            await setTimeoutAsync(600);
           }
         }}
         moreMenu={
@@ -168,7 +172,8 @@ const PodListItem = memo(
             trigger={<NavigationListItemAction />}
             isPodDisplayed={activeConversationId === pod.sId}
             isOpen={isMenuOpen}
-            onOpenChange={handleMenuOpenChange}
+            isOpenOrClosing={isMenuOpenOrClosing}
+            onPhaseChange={handleMenuPhaseChange}
             triggerPosition={menuTriggerPosition}
           />
         }
@@ -180,12 +185,10 @@ const PodListItem = memo(
 export function renderPodsList({
   owner,
   summary,
-  titleFilter,
   moveConversationToPod: moveConversationToPod,
 }: {
   owner: WorkspaceType;
   summary: GetBySpacesSummaryResponseBody["summary"];
-  titleFilter: string;
   moveConversationToPod: (
     conversation: ConversationWithoutContentType,
     pod: PodType
@@ -195,20 +198,8 @@ export function renderPodsList({
     return null;
   }
 
-  const filteredSummary = titleFilter
-    ? summary.filter(({ space }) =>
-        subFilter(
-          removeDiacritics(titleFilter).toLowerCase(),
-          removeDiacritics(space.name).toLowerCase()
-        )
-      )
-    : summary;
-  if (filteredSummary.length === 0) {
-    return null;
-  }
-
-  return filteredSummary.map(
-    ({ space, unreadConversations, nonParticipantUnreadConversations }) => (
+  return summary.map(
+    ({ space, unreadConversations, nonParticipantUnreadConversationIds }) => (
       <PodListItem
         key={space.sId}
         pod={space}
@@ -216,7 +207,7 @@ export function renderPodsList({
         unreadCount={unreadConversations.length}
         hasUnread={
           unreadConversations.length > 0 ||
-          nonParticipantUnreadConversations.length > 0
+          nonParticipantUnreadConversationIds.length > 0
         }
         owner={owner}
         moveConversationToPod={moveConversationToPod}

@@ -1,7 +1,11 @@
 import { getDisplayNameForDataSource } from "@app/lib/data_sources";
+import { getActiveLocale } from "@app/lib/i18n/active_locale";
+import { formatList } from "@app/lib/i18n/format";
 import { useDataSourceUsage } from "@app/lib/swr/data_sources";
 import type { DataSourceType } from "@app/types/data_source";
 import type { LightWorkspaceType } from "@app/types/user";
+import { plural } from "@lingui/core/macro";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Dialog,
   DialogContainer,
@@ -28,6 +32,7 @@ export function DeleteStaticDataSourceDialog({
   isOpen,
   onClose,
 }: DeleteStaticDataSourceDialogProps) {
+  const { t } = useLingui();
   const [isLoading, setIsLoading] = useState(false);
   const { usage, isUsageLoading, isUsageError } = useDataSourceUsage({
     owner,
@@ -44,19 +49,28 @@ export function DeleteStaticDataSourceDialog({
 
   const message = useMemo(() => {
     if (isUsageLoading) {
-      return "Checking usage...";
+      return t`Checking usage...`;
     }
     if (isUsageError) {
-      return "Failed to check usage.";
+      return t`Failed to check usage.`;
     }
     if (!usage) {
-      return "No usage data available.";
+      return t`No usage data available.`;
     }
     if (usage.count > 0) {
-      return `${usage.count} agents currently use "${name}": ${usage.agents.map((a) => a.name).join(", ")}.`;
+      const agentCount = usage.count;
+      const agentNames = formatList(
+        usage.agents.map((a) => a.name),
+        { type: "conjunction" },
+        getActiveLocale()
+      );
+      return t`${plural(agentCount, {
+        one: `# agent currently uses "${name}": ${agentNames}.`,
+        other: `# agents currently use "${name}": ${agentNames}.`,
+      })}`;
     }
-    return `No agents are using "${name}".`;
-  }, [isUsageLoading, isUsageError, usage, name]);
+    return t`No agents are using "${name}".`;
+  }, [isUsageLoading, isUsageError, usage, name, t]);
 
   return (
     <Dialog
@@ -69,7 +83,9 @@ export function DeleteStaticDataSourceDialog({
     >
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Confirm deletion</DialogTitle>
+          <DialogTitle>
+            <Trans>Confirm deletion</Trans>
+          </DialogTitle>
         </DialogHeader>
         {isLoading ? (
           <div className="flex justify-center py-8">
@@ -79,15 +95,17 @@ export function DeleteStaticDataSourceDialog({
           <>
             <DialogContainer>
               {message}
-              <b>Are you sure you want to delete ?</b>
+              <b>
+                <Trans>Are you sure you want to delete?</Trans>
+              </b>
             </DialogContainer>
             <DialogFooter
               leftButtonProps={{
-                label: "Cancel",
+                label: t`Cancel`,
                 variant: "outline",
               }}
               rightButtonProps={{
-                label: "Delete",
+                label: t`Delete`,
                 variant: "warning",
                 onClick: async () => {
                   void onDelete();

@@ -1,6 +1,6 @@
 import { usePinPodBanner } from "@app/hooks/usePinPodBanner";
-import { useIsMobile } from "@app/lib/swr/useIsMobile";
 import type { LightWorkspaceType } from "@app/types/user";
+import { useLingui } from "@lingui/react/macro";
 import { Button, Pin02 } from "@uday-tt/sparkle";
 
 interface PinPodBannerButtonProps {
@@ -22,7 +22,7 @@ export function PinPodBannerButton({
   fileName,
   hidden,
 }: PinPodBannerButtonProps) {
-  const isMobile = useIsMobile();
+  const { t } = useLingui();
   const { togglePin, isPinned } = usePinPodBanner({
     owner,
     podId: spaceId,
@@ -39,9 +39,9 @@ export function PinPodBannerButton({
   return (
     <Button
       icon={Pin02}
-      variant="ghost"
-      label={isMobile ? undefined : pinnedAsBanner ? "Pinned" : "Pin"}
-      tooltip={pinnedAsBanner ? "Unpin from Pod banner" : "Pin as Pod banner"}
+      variant={pinnedAsBanner ? "highlight-ghost" : "ghost"}
+      label={""}
+      tooltip={pinnedAsBanner ? t`Unpin from Pod banner` : t`Pin as Pod banner`}
       onClick={() =>
         void togglePin(framePath, {
           fileName,

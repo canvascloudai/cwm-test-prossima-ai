@@ -1,160 +1,38 @@
+import {
+  getToolOverride,
+  getToolValidationAlwaysAllowLabel,
+} from "@app/components/actions/blocked/toolValidationLabels";
 import { ToolValidationDetails } from "@app/components/assistant/conversation/ToolValidationDetails";
 import { getIcon } from "@app/components/resources/resources_icons";
 import type { MCPValidationOutputType } from "@app/lib/actions/constants";
 import type { BlockedToolExecution } from "@app/lib/actions/mcp";
-import {
-  EDIT_INFORMATION_TOOL_NAME,
-  POD_MANAGER_SERVER_NAME,
-  UPDATE_MEMBERS_TOOL_NAME,
-} from "@app/lib/api/actions/servers/pod_manager/metadata";
-import {
-  isPodManagerEditInformationInput,
-  isPodManagerUpdateMembersInput,
-} from "@app/lib/api/actions/servers/pod_manager/types";
-import {
-  CREATE_TASKS_TOOL_NAME,
-  POD_TASKS_SERVER_NAME,
-  UPDATE_TASKS_TOOL_NAME,
-} from "@app/lib/api/actions/servers/pod_tasks/metadata";
-import {
-  isPodTasksCreateTasksInput,
-  isPodTasksUpdateTasksInput,
-} from "@app/lib/api/actions/servers/pod_tasks/types";
-import { WAKEUPS_SERVER_NAME } from "@app/lib/api/actions/servers/wakeups/metadata";
 import { canCurrentUserRespondToParentUserMessage } from "@app/lib/api/assistant/conversation/can_current_user_respond";
-import { useAuth } from "@app/lib/auth/AuthContext";
 import { asDisplayName } from "@app/types/shared/utils/string_utils";
 import type { LightWorkspaceType, UserType } from "@app/types/user";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
+  Avatar,
   Button,
+  Card,
   Check,
-  Checkbox,
-  ContentMessage,
-  Label,
+  CheckDouble,
+  Dialog,
+  DialogContainer,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+  PieChart01,
   XClose,
 } from "@uday-tt/sparkle";
-import { useMemo, useState } from "react";
+import { useState } from "react";
 
-type ToolOverride = {
-  title?: (inputs: Record<string, unknown>) => string;
-  alwaysAllowLabel?: (inputs: Record<string, unknown>) => string;
-  detailsExpanded?: boolean;
-};
-
-/** Overrides title, alwaysAllowLabel, and details expansion for specific MCP tools */
-const MCP_TOOL_OVERRIDES: Partial<
-  Record<string, Partial<Record<string, ToolOverride>>>
-> = {
-  "uday-chrome-extension": {
-    interact_with_page: {
-      title: (inputs) => `Allow agent to ${inputs.humanReadableDescription}?`,
-      alwaysAllowLabel: () => "Allow all the interactions with this tab",
-    },
-  },
-  "uday-firefox-extension": {
-    interact_with_page: {
-      title: (inputs) => `Allow agent to ${inputs.humanReadableDescription}?`,
-      alwaysAllowLabel: () => "Allow all the interactions with this tab",
-    },
-  },
-  sandbox: {
-    add_egress_domain: {
-      title: () => `Allow agent to add a domain to the Computer?`,
-      detailsExpanded: true,
-    },
-  },
-  [POD_TASKS_SERVER_NAME]: {
-    [CREATE_TASKS_TOOL_NAME]: {
-      title: (inputs) => {
-        if (!isPodTasksCreateTasksInput(inputs)) {
-          return `Allow agent to create tasks?`;
-        }
-        const count = inputs.tasks.length;
-        return `Allow agent to create ${count} task${count === 1 ? "" : "s"}?`;
-      },
-      alwaysAllowLabel: () => `Always allow agent to create tasks`,
-    },
-    [UPDATE_TASKS_TOOL_NAME]: {
-      title: (inputs) => {
-        if (!isPodTasksUpdateTasksInput(inputs)) {
-          return `Allow agent to update tasks?`;
-        }
-        const count = inputs.tasks.length;
-        const doneCount = inputs.tasks.filter(
-          (task) => task.doneRationale
-        ).length;
-        if (doneCount > 0 && doneCount === count) {
-          return `Allow agent to mark ${count} task${count === 1 ? "" : "s"} as done?`;
-        }
-        if (doneCount > 0) {
-          return `Allow agent to update ${count} task${count === 1 ? "" : "s"} (${doneCount} marked as done)?`;
-        }
-        return `Allow agent to update ${count} task${count === 1 ? "" : "s"}?`;
-      },
-      alwaysAllowLabel: () => `Always allow agent to update tasks`,
-    },
-  },
-  [POD_MANAGER_SERVER_NAME]: {
-    [EDIT_INFORMATION_TOOL_NAME]: {
-      title: (inputs) => {
-        if (!isPodManagerEditInformationInput(inputs)) {
-          return `Allow agent to edit Pod information?`;
-        }
-        const fields: string[] = [];
-        if (inputs.title !== undefined) {
-          fields.push("title");
-        }
-        if (inputs.description !== undefined) {
-          fields.push("description");
-        }
-        if (inputs.access !== undefined) {
-          fields.push("access");
-        }
-        if (inputs.pinnedFramePath !== undefined) {
-          fields.push("pinned frame");
-        }
-        if (fields.length === 0) {
-          return `Allow agent to edit Pod information?`;
-        }
-        return `Allow agent to update Pod ${fields.join(", ")}?`;
-      },
-      alwaysAllowLabel: () => `Always allow agent to edit Pod information`,
-    },
-    [UPDATE_MEMBERS_TOOL_NAME]: {
-      title: (inputs) => {
-        if (!isPodManagerUpdateMembersInput(inputs)) {
-          return `Allow agent to update Pod members?`;
-        }
-        const addCount = Object.keys(inputs.membersToAdd ?? {}).length;
-        const removeCount = inputs.membersToRemove?.length ?? 0;
-        const parts: string[] = [];
-        if (addCount > 0) {
-          parts.push(`add ${addCount}`);
-        }
-        if (removeCount > 0) {
-          parts.push(`remove ${removeCount}`);
-        }
-        return `Allow agent to ${parts.join(" and ")} Pod user${addCount + removeCount === 1 ? "" : "s"}?`;
-      },
-      alwaysAllowLabel: () => `Always allow agent to update Pod members`,
-    },
-  },
-  [WAKEUPS_SERVER_NAME]: {
-    schedule_wakeup: {
-      title: () => `Allow agent to schedule a wake-up?`,
-    },
-    list_wakeups: {
-      title: () => `Allow agent to list wake-ups?`,
-    },
-    cancel_wakeup: {
-      title: () => `Allow agent to cancel a wake-up?`,
-    },
-  },
-};
+const DEFAULT_ICON = PieChart01;
 
 // Display data needed to render a tool validation card, for both agent-loop and sandbox-function
 // blocked tool executions.
-export type ToolValidationRequest = Pick<
+type ToolValidationRequest = Pick<
   BlockedToolExecution,
   | "actionId"
   | "userId"
@@ -165,173 +43,303 @@ export type ToolValidationRequest = Pick<
   | "argumentsRequiringApproval"
 >;
 
+type ApprovalProgressProps = {
+  current: number;
+  total: number;
+};
+
+function ApprovalProgress({ current, total }: ApprovalProgressProps) {
+  if (total <= 1) {
+    return null;
+  }
+
+  return (
+    <div className="heading-xs shrink-0 text-muted-foreground">
+      <span className="sr-only">
+        <Trans>
+          Approval {current} of {total}
+        </Trans>
+      </span>
+      <span aria-hidden="true">
+        {current}/{total}
+      </span>
+    </div>
+  );
+}
+
 interface ToolValidationCardProps {
   validationRequest: ToolValidationRequest;
+  approvalProgress?: ApprovalProgressProps;
   triggeringUser: UserType | null;
+  // The viewer looking at the card. Passed in rather than read from `AuthContext` because shared
+  // frames render this card outside of any AuthProvider.
+  currentUser: UserType;
   owner: LightWorkspaceType;
   conversationId?: string | null;
-  errorMessage: string | null;
+  // Shown inline under the card, for viewers without notifications (shared frames).
+  errorMessage?: string | null;
   isValidating: boolean;
   isPulsing?: boolean;
   // Submits the user's decision; returns whether the submission succeeded.
   onValidate: (approved: MCPValidationOutputType) => Promise<boolean>;
+  // When provided, offers an ephemeral "allow for this conversation" option that
+  // suppresses further prompts for this tool for the rest of the conversation.
+  // Only wired up for low/medium stake tools on surfaces that opt in.
+  onApproveForConversation?: () => Promise<boolean>;
 }
 
+interface ToolValidationDetailsDialogProps {
+  validationRequest: ToolValidationRequest;
+  approvalTitle: string;
+  displayLabel: string;
+  icon: React.ComponentProps<typeof Avatar>["icon"];
+  currentUser: UserType;
+  owner: LightWorkspaceType;
+  conversationId?: string | null;
+  isSubmitting: boolean;
+}
+
+function ToolValidationDetailsDialog({
+  validationRequest,
+  approvalTitle,
+  displayLabel,
+  icon,
+  currentUser,
+  owner,
+  conversationId,
+  isSubmitting,
+}: ToolValidationDetailsDialogProps) {
+  const { t } = useLingui();
+
+  return (
+    <Dialog>
+      <DialogTrigger asChild>
+        <Button
+          label={t`Review details`}
+          variant="ghost"
+          size="sm"
+          className="min-h-11 sm:min-h-0"
+          disabled={isSubmitting}
+        />
+      </DialogTrigger>
+      <DialogContent
+        size="lg"
+        className="gap-4 p-5"
+        preventAutoFocusOnClose={false}
+      >
+        <DialogHeader className="static gap-1 p-0">
+          <DialogTitle visual={<Avatar icon={icon} size="sm" />}>
+            {approvalTitle}
+          </DialogTitle>
+          <DialogDescription className="pl-11">
+            {displayLabel}
+          </DialogDescription>
+        </DialogHeader>
+        <DialogContainer className="max-h-[60vh] overflow-y-auto p-0">
+          <ToolValidationDetails
+            blockedAction={validationRequest}
+            user={currentUser}
+            owner={owner}
+            conversationId={conversationId}
+          />
+        </DialogContainer>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/**
+ * @cc [owner:tdraier,label:react;product] conversation-approval-medium-only
+ * The "Allow all in this conversation" button MUST be offered only when
+ * `onApproveForConversation` is provided AND the tool is `medium` stake AND it
+ * declares a non-empty `argumentsRequiringApproval`. That is the only case where
+ * "Always allow" keeps re-prompting (per input value); at other stakes the button
+ * is redundant (`never_ask`/`low`) or contradicts the "never savable" intent
+ * (`high`), and a medium tool with no approval args is already covered
+ * permanently by "Always allow".
+ */
 export function ToolValidationCard({
   validationRequest,
+  approvalProgress,
   triggeringUser,
+  currentUser,
   owner,
   conversationId,
   errorMessage,
   isValidating,
   isPulsing = false,
   onValidate,
+  onApproveForConversation,
 }: ToolValidationCardProps) {
-  const { user } = useAuth();
-  const [neverAskAgain, setNeverAskAgain] = useState(false);
+  const { t } = useLingui();
+  const toolOverride = getToolOverride(validationRequest.metadata);
+  const [submittingDecision, setSubmittingDecision] =
+    useState<MCPValidationOutputType | null>(null);
+  const [isApprovingForConversation, setIsApprovingForConversation] =
+    useState(false);
+  const isSubmitting =
+    isValidating || submittingDecision !== null || isApprovingForConversation;
 
-  const canCurrentUserRespond = useMemo(
-    () =>
-      canCurrentUserRespondToParentUserMessage({
-        parentUserId: validationRequest.userId,
-        currentUserId: user?.sId,
-      }),
-    [validationRequest.userId, user?.sId]
-  );
+  const canCurrentUserRespond = canCurrentUserRespondToParentUserMessage({
+    parentUserId: validationRequest.userId,
+    currentUserId: currentUser.sId,
+  });
 
   const icon = validationRequest.metadata.icon
     ? getIcon(validationRequest.metadata.icon)
     : undefined;
 
-  const handleValidation = async (approved: "approved" | "rejected") => {
-    const success = await onValidate(
-      approved === "approved" && neverAskAgain ? "always_approved" : approved
-    );
-    if (success) {
-      setNeverAskAgain(false);
+  const handleValidation = async (approvalState: MCPValidationOutputType) => {
+    setSubmittingDecision(approvalState);
+    try {
+      await onValidate(approvalState);
+    } finally {
+      setSubmittingDecision(null);
     }
   };
 
-  const toolOverride =
-    MCP_TOOL_OVERRIDES[validationRequest.metadata.mcpServerName]?.[
-      validationRequest.metadata.toolName
-    ];
+  const handleApproveForConversation = async () => {
+    if (!onApproveForConversation) {
+      return;
+    }
+    setIsApprovingForConversation(true);
+    try {
+      await onApproveForConversation();
+    } finally {
+      setIsApprovingForConversation(false);
+    }
+  };
 
-  function getTitle() {
-    if (!canCurrentUserRespond) {
-      return `Permission needed for ${asDisplayName(validationRequest.metadata.mcpServerName)}.`;
-    }
-    if (toolOverride?.title) {
-      return toolOverride.title(validationRequest.inputs);
-    }
-    const subject =
-      validationRequest.metadata.displayedAs === "agent"
-        ? "agent"
-        : validationRequest.metadata.mcpServerName;
-    return `Allow ${asDisplayName(subject)} to ${asDisplayName(validationRequest.metadata.toolName)}?`;
-  }
+  const {
+    metadata: { agentName, mcpServerName },
+  } = validationRequest;
 
-  function getAlwaysAllowLabel() {
-    if (validationRequest.stake !== "medium") {
-      return "Always allow";
-    }
-    if (toolOverride?.alwaysAllowLabel) {
-      return toolOverride.alwaysAllowLabel(validationRequest.inputs);
-    }
+  const serverName = asDisplayName(mcpServerName);
+  const approvalTitle = t`Allow ${agentName} to use ${serverName}?`;
+  const displayLabel =
+    validationRequest.metadata.displayLabel ??
+    asDisplayName(validationRequest.metadata.toolName);
+  const showDetailsInline =
+    canCurrentUserRespond && toolOverride?.detailsInline === true;
 
-    if (validationRequest.approvalArgsLabel) {
-      return validationRequest.approvalArgsLabel;
-    }
-    const args = validationRequest.argumentsRequiringApproval ?? [];
-    const argValues = args
-      .filter((arg) => validationRequest.inputs[arg] != null)
-      .map((arg) => {
-        const value = validationRequest.inputs[arg];
-        if (Array.isArray(value)) {
-          return value.map(String).join(", ");
-        }
-        return JSON.stringify(value);
-      });
-    return `Always allow agent to ${asDisplayName(validationRequest.metadata.toolName)} ${
-      argValues.length > 0
-        ? ` for the following parameters: ${argValues.join(", ")}`
-        : ""
-    }`;
-  }
+  const canAlwaysAllow = ["low", "medium"].includes(
+    validationRequest.stake ?? ""
+  );
 
-  const title = getTitle();
-  const alwaysAllowLabel = getAlwaysAllowLabel();
+  // "Allow all in this conversation" only adds value for a medium-stake tool
+  // that re-prompts per input value. At other stakes it is redundant
+  // (never_ask/low) or contradicts "never savable" (high), and a medium tool
+  // with no approval args is already covered permanently by "Always allow".
+  const canApproveForConversation =
+    Boolean(onApproveForConversation) &&
+    validationRequest.stake === "medium" &&
+    (validationRequest.argumentsRequiringApproval?.length ?? 0) > 0;
+  const triggeringUserName = triggeringUser?.fullName;
 
   return (
-    <ContentMessage
-      title={title}
-      variant="primary"
-      className="flex w-full flex-col gap-3 sm:w-80 sm:min-w-[500px]"
-      icon={icon}
+    <Card
+      variant="secondary"
+      containerClassName="w-full max-w-xl"
+      className="flex flex-col shadow gap-4"
+      isPulsing={isPulsing}
     >
+      <div className="flex items-center justify-between gap-3">
+        <div className="flex min-w-0 items-center gap-2">
+          <Avatar icon={icon ?? DEFAULT_ICON} size="sm" />
+          <div className="heading-base min-w-0">{approvalTitle}</div>
+        </div>
+        <div className="flex shrink-0 items-center gap-2">
+          {approvalProgress && <ApprovalProgress {...approvalProgress} />}
+          {canCurrentUserRespond &&
+            !showDetailsInline &&
+            Object.keys(validationRequest.inputs).length > 0 && (
+              <ToolValidationDetailsDialog
+                validationRequest={validationRequest}
+                approvalTitle={approvalTitle}
+                displayLabel={displayLabel}
+                icon={icon ?? DEFAULT_ICON}
+                currentUser={currentUser}
+                owner={owner}
+                conversationId={conversationId}
+                isSubmitting={isSubmitting}
+              />
+            )}
+        </div>
+      </div>
+
+      <div className="text-base text-muted-foreground">{displayLabel}</div>
+
+      {showDetailsInline && (
+        <ToolValidationDetails
+          blockedAction={validationRequest}
+          user={currentUser}
+          owner={owner}
+          conversationId={conversationId}
+        />
+      )}
+
       {canCurrentUserRespond ? (
         <>
-          <ToolValidationDetails
-            blockedAction={validationRequest}
-            user={user}
-            owner={owner}
-            conversationId={conversationId}
-            defaultExpanded={toolOverride?.detailsExpanded}
-          />
           {errorMessage && (
-            <div className="mt-2 text-sm font-medium text-warning-800">
+            <div className="text-sm font-medium text-warning-800">
               {errorMessage}
             </div>
           )}
-          <div className="flex flex-col gap-3 sm:mt-3">
-            {(validationRequest.stake === "low" ||
-              validationRequest.stake === "medium") && (
-              <Label
-                htmlFor="never-ask-again"
-                className="flex w-fit cursor-pointer flex-row items-center gap-2 py-1 pr-2 text-xs"
-              >
-                <Checkbox
-                  id="never-ask-again"
-                  checked={neverAskAgain}
-                  onCheckedChange={(check) => {
-                    setNeverAskAgain(!!check);
-                  }}
-                />
-                <span className="text-normal font-normal">
-                  {alwaysAllowLabel}
-                </span>
-              </Label>
-            )}
-            <div className="hidden sm:block sm:flex-grow" />
-            <div className="flex flex-row gap-3 self-end">
-              <Button
-                label="Decline"
-                variant="outline"
-                size="xs"
-                icon={XClose}
-                disabled={isValidating}
-                isPulsing={isPulsing}
-                onClick={() => void handleValidation("rejected")}
-              />
-              <Button
-                label="Allow"
-                variant="highlight"
-                size="xs"
-                icon={Check}
-                disabled={isValidating}
-                isPulsing={isPulsing}
-                onClick={() => void handleValidation("approved")}
-              />
-            </div>
-          </div>
         </>
       ) : (
-        <div className="font-sm whitespace-normal break-words text-foreground">
-          Waiting for{" "}
-          <span className="font-semibold">{triggeringUser?.fullName}</span> to
-          confirm.
+        <div className="text-sm text-muted-foreground">
+          <Trans>
+            Waiting for{" "}
+            <span className="font-semibold text-foreground">
+              {triggeringUserName}
+            </span>{" "}
+            to confirm.
+          </Trans>
         </div>
       )}
-    </ContentMessage>
+
+      {canCurrentUserRespond && (
+        <div className="flex flex-wrap justify-end gap-3">
+          <Button
+            label={t`Decline`}
+            variant="outline"
+            icon={XClose}
+            disabled={isSubmitting}
+            isLoading={submittingDecision === "rejected"}
+            onClick={() => void handleValidation("rejected")}
+          />
+          {canAlwaysAllow && (
+            <Button
+              label={t`Always allow`}
+              variant="outline"
+              icon={CheckDouble}
+              tooltip={getToolValidationAlwaysAllowLabel(validationRequest, t)}
+              disabled={isSubmitting}
+              isLoading={submittingDecision === "always_approved"}
+              onClick={() => void handleValidation("always_approved")}
+            />
+          )}
+          {canApproveForConversation && (
+            <Button
+              label={t`Allow all inputs this session`}
+              variant="outline"
+              icon={Check}
+              tooltip={t`Run this tool for the rest of this session without asking again, whatever the inputs. Nothing is saved afterwards.`}
+              disabled={isSubmitting}
+              isLoading={isApprovingForConversation}
+              onClick={() => void handleApproveForConversation()}
+            />
+          )}
+          <Button
+            label={canAlwaysAllow ? t`Allow once` : t`Allow`}
+            variant="highlight"
+            icon={Check}
+            disabled={isSubmitting}
+            isLoading={submittingDecision === "approved"}
+            onClick={() => void handleValidation("approved")}
+          />
+        </div>
+      )}
+    </Card>
   );
 }

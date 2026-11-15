@@ -2,59 +2,83 @@ import { ContextUsageIndicator } from "@app/components/assistant/conversation/in
 import { InputBarAttachmentsPicker } from "@app/components/assistant/conversation/input_bar/InputBarAttachmentsPicker";
 import { InputBarButtons } from "@app/components/assistant/conversation/input_bar/InputBarButtons";
 import type { PendingInputText } from "@app/components/assistant/conversation/input_bar/InputBarContext";
+import { InputBarModelPicker } from "@app/components/assistant/conversation/input_bar/InputBarModelPicker";
 import { InputBarSpacesPicker } from "@app/components/assistant/conversation/input_bar/InputBarSpacesPicker";
+import type { InputBarAction } from "@app/components/assistant/conversation/input_bar/inputBarActions";
 import {
   INPUT_BAR_COMPACT_CONTENT_ENTER_ANIMATION_CLASSES,
   INPUT_BAR_COMPACT_PILL_INNER_CLASSES,
   INPUT_BAR_COMPACT_PREVIEW_CLASSES,
 } from "@app/components/assistant/conversation/input_bar/inputBarCompactStyles";
 import {
-  getDisplayNameFromPastedFileId,
+  getPastedAttachmentChipTitle,
   getPastedFileName,
 } from "@app/components/assistant/conversation/input_bar/pasted_utils";
 import { ToolBarContent } from "@app/components/assistant/conversation/input_bar/toolbar/ToolbarContent";
 import { useInputBarOverlayTracker } from "@app/components/assistant/conversation/input_bar/useInputBarOverlayTracker";
+import { EditorContent } from "@app/components/editor/EditorContent";
+import { EditorSelectionToolbar } from "@app/components/editor/EditorSelectionToolbar";
+import type {
+  InputBarSlashCommand,
+  InputBarSlashMenuMode,
+} from "@app/components/editor/extensions/input_bar/InputBarSlashSuggestionTypes";
 import {
   getAvailableInputBarSlashCommands,
-  type InputBarSlashCommand,
+  getInputBarSlashMenuMode,
 } from "@app/components/editor/extensions/input_bar/InputBarSlashSuggestionTypes";
 import { SKILL_NODE_TYPE } from "@app/components/editor/extensions/input_bar/SkillNode";
+import type {
+  RunCommandSlashCommand,
+  SkillSlashCommand,
+  ToolSlashCommand,
+} from "@app/components/editor/extensions/shared/SlashCommandCapabilitiesItems";
 import {
   isRunCommandSlashCommand,
   isSkillSlashCommand,
   isToolSlashCommand,
   RUN_COMMAND_SLASH_COMMAND_ACTION,
-  type RunCommandSlashCommand,
   SELECT_SKILL_SLASH_COMMAND_ACTION,
   SELECT_TOOL_SLASH_COMMAND_ACTION,
-  type SkillSlashCommand,
-  type ToolSlashCommand,
 } from "@app/components/editor/extensions/shared/SlashCommandCapabilitiesItems";
 import type { SlashCommand } from "@app/components/editor/extensions/shared/slash_suggestion/SlashCommandDropdown";
+import type { SelectSpacesSlashCommand } from "@app/components/editor/extensions/shared/slash_suggestion/selectSpacesSlashCommand";
+import {
+  isSelectSpacesSlashCommand,
+  SELECT_SPACES_SLASH_COMMAND_ACTION,
+} from "@app/components/editor/extensions/shared/slash_suggestion/selectSpacesSlashCommand";
+import { KNOWLEDGE_NODE_TYPE } from "@app/components/editor/extensions/skill_builder/KnowledgeNode";
+import { knowledgeNodeToItem } from "@app/components/editor/extensions/skill_builder/KnowledgeNodeTypes";
 import type { CustomEditorProps } from "@app/components/editor/input_bar/useCustomEditor";
-import useCustomEditor from "@app/components/editor/input_bar/useCustomEditor";
+import useCustomEditor, {
+  TYPING_INTERVAL_MS,
+  TYPING_MAX_DURATION_MS,
+} from "@app/components/editor/input_bar/useCustomEditor";
 import useHandleMentions from "@app/components/editor/input_bar/useHandleMentions";
 import useUrlHandler from "@app/components/editor/input_bar/useUrlHandler";
-import { getIcon } from "@app/components/resources/resources_icons";
+import type { Selection } from "@app/components/model_picker/modelPickerUtils";
 import { CapabilityDetailsSheets } from "@app/components/shared/CapabilityDetailsSheets";
 import {
   useCompactConversation,
   useConversationContextUsage,
 } from "@app/hooks/conversations";
 import type { FileUploaderService } from "@app/hooks/useFileUploaderService";
-import { useSendNotification } from "@app/hooks/useNotification";
+import {
+  useSendApiErrorNotification,
+  useSendNotification,
+} from "@app/hooks/useNotification";
 import { useVoiceLiveTranscriberService } from "@app/hooks/useVoiceLiveTranscriberService";
-import { useVoiceTranscriberService } from "@app/hooks/useVoiceTranscriberService";
 import { getMcpServerViewDisplayName } from "@app/lib/actions/mcp_helper";
 import type { MCPServerViewLightType } from "@app/lib/api/mcp";
-import { useAuth, useFeatureFlags } from "@app/lib/auth/AuthContext";
+import { useAuth } from "@app/lib/auth/AuthContext";
 import type { NodeCandidate, UrlCandidate } from "@app/lib/connectors";
 import { isNodeCandidate } from "@app/lib/connectors";
 import { useClientType } from "@app/lib/context/clientType";
 import { getSpaceIcon } from "@app/lib/spaces";
 import { useSpaces, useSpacesSearch } from "@app/lib/swr/spaces";
-import { useIsMobile } from "@app/lib/swr/useIsMobile";
+import { useIsMobile, useIsWidthConstrained } from "@app/lib/swr/useIsMobile";
 import { classNames } from "@app/lib/utils";
+import { setTimeoutAsync } from "@app/lib/utils/async_utils";
+import { isVoiceTranscriptionAllowed } from "@app/lib/workspace_policies";
 import type { LightAgentConfigurationType } from "@app/types/assistant/agent";
 import { GLOBAL_AGENTS_SID } from "@app/types/assistant/assistant";
 import type {
@@ -73,19 +97,16 @@ import {
 import type { ModelSelectionType } from "@app/types/assistant/models/types";
 import type { SkillWithoutInstructionsAndToolsType } from "@app/types/assistant/skill_configuration";
 import type { DataSourceViewContentNode } from "@app/types/data_source_view";
-import {
-  assertNever,
-  assertNeverAndIgnore,
-} from "@app/types/shared/utils/assert_never";
-import { normalizeError } from "@app/types/shared/utils/error_utils";
+import { assertNeverAndIgnore } from "@app/types/shared/utils/assert_never";
 import type { SpaceType } from "@app/types/space";
 import type { UserType, WorkspaceType } from "@app/types/user";
+import type { MessageDescriptor } from "@lingui/core";
+import { msg } from "@lingui/core/macro";
+import { useLingui } from "@lingui/react/macro";
 import type { Editor } from "@tiptap/react";
-import { EditorContent } from "@tiptap/react";
-import { BubbleMenu } from "@tiptap/react/menus";
 import {
   ArrowUp,
-  Attachment01,
+  BookOpen01,
   Button,
   Camera01,
   Chip,
@@ -103,10 +124,12 @@ import {
   TooltipProvider,
   TooltipRoot,
   TooltipTrigger,
-  Type01,
   VoicePicker,
 } from "@uday-tt/sparkle";
-import React, {
+import type { BezierDefinition } from "framer-motion";
+import { animate, useReducedMotion } from "framer-motion";
+import type React from "react";
+import {
   useCallback,
   useContext,
   useEffect,
@@ -118,6 +141,7 @@ import { InputBarContext } from "./InputBarContext";
 
 type KnownSlashCommand =
   | RunCommandSlashCommand<InputBarSlashCommand>
+  | SelectSpacesSlashCommand
   | SkillSlashCommand
   | ToolSlashCommand;
 
@@ -125,6 +149,9 @@ function narrowToKnownSlashCommand(
   item: SlashCommand
 ): KnownSlashCommand | null {
   if (isRunCommandSlashCommand<InputBarSlashCommand>(item)) {
+    return item;
+  }
+  if (isSelectSpacesSlashCommand(item)) {
     return item;
   }
   if (isSkillSlashCommand(item)) {
@@ -136,24 +163,38 @@ function narrowToKnownSlashCommand(
   return null;
 }
 
+const INPUT_BAR_BUTTON_SIZE = "sm";
 const COLLAPSE_TRANSITION = "200ms cubic-bezier(0.34, 1.15, 0.64, 1)";
+const TYPING_EASE: BezierDefinition = [0.86, 0, 0.07, 1];
 const EMPTY_SPACE_IDS: string[] = [];
 const EMPTY_SELECTABLE_SPACES: SelectableConversationSpaceType[] = [];
 const acceptSelectedSpaceIds = async (spaceIds: string[]) => spaceIds;
 
-export const INPUT_BAR_ACTIONS = [
-  "capabilities",
-  "attachment",
-  "agents-list",
-  "agents-list-with-actions",
-  "model-picker",
-  "turn-into-agent",
-  "spaces",
-  "voice",
-  "fullscreen",
-] as const;
-
-export type InputBarAction = (typeof INPUT_BAR_ACTIONS)[number];
+// Placeholder hints, only advertising the @ and / menus when the composer has them.
+function getPlaceholderHints({
+  disableAgentMentions,
+  disableUserMentions,
+  slashMenuMode,
+}: {
+  disableAgentMentions?: boolean;
+  disableUserMentions?: boolean;
+  slashMenuMode: InputBarSlashMenuMode | null;
+}): MessageDescriptor[] {
+  const hints = [msg`Get work done`, msg`Ask anything`];
+  if (!disableAgentMentions) {
+    hints.push(
+      msg`Type @ to call an agent`,
+      msg`Type @ to list your favorite agents`
+    );
+  }
+  if (!disableUserMentions) {
+    hints.push(msg`Type @ to loop in a teammate`);
+  }
+  if (slashMenuMode === "commands") {
+    hints.push(msg`Type / to use a skill`, msg`Type / to add tools and more`);
+  }
+  return hints;
+}
 
 export interface DefaultSkillReference {
   sId: string;
@@ -193,14 +234,8 @@ function sameSkillIds(a: string[], b: string[]): boolean {
 export interface InputBarContainerProps {
   actions: InputBarAction[];
   allAgents: LightAgentConfigurationType[];
-  attachedNodes: DataSourceViewContentNode[];
+  isAgentsLoading: boolean;
   disableAgentSelector: boolean;
-  // When true, the editor is made non-editable and every picker (agent,
-  // tools, attachment, voice) is disabled. Reserved for states where the user
-  // cannot interact at all (e.g. non-owner viewing a conversation with an
-  // active wake-up). `submitBlockMessage` on its own only mutes the send
-  // button.
-  disableInput: boolean;
   submitBlockMessage: string | null;
   placeholder?: string;
   onShake: () => void;
@@ -208,6 +243,10 @@ export interface InputBarContainerProps {
   space?: SpaceType;
   disableAutoFocus: boolean;
   disableUserMentions?: boolean;
+  // When true, agents cannot be mentioned or selected from the editor (no `@`
+  // suggestions, no agent switch on paste). Used to lock a conversation to a
+  // single agent (e.g. the agent builder sidekick).
+  disableAgentMentions?: boolean;
   fileUploaderService: FileUploaderService;
   getDraft: () => {
     text: string;
@@ -228,14 +267,7 @@ export interface InputBarContainerProps {
   onVoiceActiveChange?: (active: boolean) => void;
   isSubmitting: boolean;
   onEnterKeyDown: CustomEditorProps["onEnterKeyDown"];
-  onMCPServerViewDeselect: (serverView: MCPServerViewLightType) => void;
-  onMCPServerViewSelect: (serverView: MCPServerViewLightType) => void;
-  onModelSelectionChange?: (
-    modelSelection: ModelSelectionType | undefined
-  ) => void;
-  onNodeSelect: (node: DataSourceViewContentNode) => void;
-  onNodeUnselect: (node: DataSourceViewContentNode) => void;
-  onResetMCPServerViews: () => void;
+  modelSelectionRef?: React.MutableRefObject<ModelSelectionType | undefined>;
   owner: WorkspaceType;
   saveDraft: (
     markdown: string,
@@ -244,13 +276,13 @@ export interface InputBarContainerProps {
   ) => void;
   pendingInputText: PendingInputText | null;
   selectedAgent: RichAgentMention | null;
-  selectedMCPServerViews: MCPServerViewLightType[];
   selectedSpaceIds?: string[];
   selectableSpaces?: SelectableConversationSpaceType[];
   shouldShowSpacesAction?: boolean;
   isSelectableSpacesLoading?: boolean;
   onSelectedSpaceIdsChange?: (spaceIds: string[]) => Promise<string[] | null>;
   stickyMentions?: RichMention[];
+  isStickyMentionsLoading?: boolean;
   user: UserType | null;
 }
 
@@ -269,6 +301,7 @@ function hasActiveSelectionInEditor(
 
 const InputBarContainer = ({
   allAgents,
+  isAgentsLoading,
   onEnterKeyDown,
   owner,
   conversation,
@@ -276,9 +309,11 @@ const InputBarContainer = ({
   selectedAgent,
   pendingInputText,
   stickyMentions,
+  isStickyMentionsLoading,
   actions,
   disableAutoFocus,
   disableUserMentions,
+  disableAgentMentions,
   isSubmitting,
   fileUploaderService,
   getDraft,
@@ -288,15 +323,8 @@ const InputBarContainer = ({
   defaultSkills,
   isDefaultSkillsLoading,
   isAgentBuilder = false,
-  onNodeSelect,
-  onNodeUnselect,
-  attachedNodes,
-  onMCPServerViewSelect,
-  onModelSelectionChange,
-  onMCPServerViewDeselect,
-  selectedMCPServerViews,
+  modelSelectionRef,
   selectedSpaceIds = EMPTY_SPACE_IDS,
-  onResetMCPServerViews,
   onSelectedSpaceIdsChange = acceptSelectedSpaceIds,
   selectableSpaces = EMPTY_SELECTABLE_SPACES,
   shouldShowSpacesAction = false,
@@ -304,16 +332,15 @@ const InputBarContainer = ({
   saveDraft,
   user,
   disableAgentSelector,
-  disableInput,
   submitBlockMessage,
   placeholder,
   onShake,
   isCompact = false,
-  onExpandInputBar,
   onEditorFocusChange,
   onOverlayOpenChange,
   onVoiceActiveChange,
 }: InputBarContainerProps) => {
+  const { t } = useLingui();
   const { setOverlayOpen } = useInputBarOverlayTracker(onOverlayOpenChange);
   const onSuggestionActiveChangeRef = useRef<(active: boolean) => void>(
     () => {}
@@ -329,11 +356,19 @@ const InputBarContainer = ({
   );
   const { subscription } = useAuth();
   const isMobile = useIsMobile();
-  const { selectedSingleAgent, setSelectedSingleAgent, isLoadingGoTemplate } =
-    useContext(InputBarContext);
+  const clientType = useClientType();
+  const {
+    selectedSingleAgent,
+    setSelectedSingleAgent,
+    isLoadingGoTemplate,
+    setStickyModelOverride,
+    pendingSkill,
+    setPendingSkill,
+  } = useContext(InputBarContext);
 
   const [startsWithUserMention, setStartsWithUserMention] = useState(false);
   const canSubmitEmpty = !!selectedSingleAgent;
+
   const [isBlockTooltipOpen, setIsBlockTooltipOpen] = useState(false);
   const blockTooltipTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
     null
@@ -371,11 +406,20 @@ const InputBarContainer = ({
   >(undefined);
   const [isCaptureDropdownOpen, setIsCaptureDropdownOpen] = useState(false);
   const [showKnowledgePicker, setShowKnowledgePicker] = useState(false);
-  const [isToolbarOpen, setIsToolbarOpen] = useState(false);
+  const [showSpacesPicker, setShowSpacesPicker] = useState(false);
+  // Every open/close of the picker must go through this handler so the overlay
+  // tracker stays in sync; do not call setShowSpacesPicker directly.
+  const handleSpacesPickerOpenChange = (open: boolean) => {
+    setShowSpacesPicker(open);
+    setOverlayOpen("spaces-picker", open);
+  };
+  const inputBarButtonsRef = useRef<HTMLDivElement>(null);
   const plusButtonRef = useRef<HTMLDivElement>(null);
-  const clientType = useClientType();
-  const isWidthConstrained = isMobile || clientType === "extension";
-  const shouldEnableSlashSuggestion = actions.includes("capabilities");
+  const isWidthConstrained = useIsWidthConstrained();
+  // The extension composer keeps its own "+" menu and no slash menu.
+  const slashMenuMode =
+    clientType === "extension" ? null : getInputBarSlashMenuMode(actions);
+  const shouldEnableSlashSuggestion = slashMenuMode !== null;
 
   const [selectedNode, setSelectedNode] =
     useState<DataSourceViewContentNode | null>(null);
@@ -383,20 +427,12 @@ const InputBarContainer = ({
   // Create a ref to hold the editor instance
   const editorRef = useRef<Editor | null>(null);
   const pastedAttachmentIdsRef = useRef<Set<string>>(new Set());
-  const attachedNodesRef = useRef(attachedNodes);
-  attachedNodesRef.current = attachedNodes;
-  const onNodeUnselectRef = useRef(onNodeUnselect);
-  onNodeUnselectRef.current = onNodeUnselect;
-  // Tracks internalIds of nodes that have a dataSourceLink chip in the editor,
-  // so we only sync removal for nodes that were created via URL paste.
-  const dataSourceLinkNodeIdsRef = useRef<Set<string>>(new Set());
-  const selectedMCPServerViewIds = useMemo(
-    () => new Set(selectedMCPServerViews.map((serverView) => serverView.sId)),
-    [selectedMCPServerViews]
-  );
-  const selectedMCPServerViewIdsRef = useRef(selectedMCPServerViewIds);
   const selectedSpaceIdsRef = useRef(selectedSpaceIds);
   const shouldEnableSlashSuggestionRef = useRef(shouldEnableSlashSuggestion);
+  const slashMenuModeRef = useRef(slashMenuMode);
+  useEffect(() => {
+    slashMenuModeRef.current = slashMenuMode;
+  }, [slashMenuMode]);
   // The slash suggestion extension captures its options at editor initialization, while the
   // conversation may only be created after the first message; the ref keeps it current.
   const conversationIdRef = useRef<string | null>(conversation?.sId ?? null);
@@ -413,16 +449,39 @@ const InputBarContainer = ({
   const onDetailsRef = useRef<((item: SlashCommand) => void) | undefined>(
     undefined
   );
-  const onNodeSelectRef = useRef(onNodeSelect);
-  onNodeSelectRef.current = onNodeSelect;
+  const onNodeSelectRef = useRef<
+    ((node: DataSourceViewContentNode) => void) | undefined
+  >(undefined);
   const includeAttachKnowledgeRef = useRef(actions.includes("attachment"));
   includeAttachKnowledgeRef.current = actions.includes("attachment");
+  const includePickModelRef = useRef(false);
+  includePickModelRef.current = actions.includes("model-picker");
+  const includeSelectSpacesRef = useRef(false);
+  includeSelectSpacesRef.current = shouldShowSpacesAction;
+  const modelSelectionCommitRef = useRef<
+    ((selection: Selection) => void) | null
+  >(null);
+  const onModelSelectRef = useRef<((selection: Selection) => void) | undefined>(
+    undefined
+  );
+  onModelSelectRef.current = (selection: Selection) => {
+    if (modelSelectionCommitRef.current) {
+      modelSelectionCommitRef.current(selection);
+      return;
+    }
+    // Fallback when the toolbar picker isn't mounted yet.
+    setStickyModelOverride(selection.toSend);
+    if (modelSelectionRef) {
+      modelSelectionRef.current = selection.toSend;
+    }
+  };
   const [selectedSkillIdForDetails, setSelectedSkillIdForDetails] = useState<
     string | null
   >(null);
   const [selectedServerViewForDetails, setSelectedServerViewForDetails] =
     useState<MCPServerViewLightType | null>(null);
-  selectedMCPServerViewIdsRef.current = selectedMCPServerViewIds;
+  const [selectedServerViewIdForDetails, setSelectedServerViewIdForDetails] =
+    useState<string | null>(null);
   shouldEnableSlashSuggestionRef.current = shouldEnableSlashSuggestion;
 
   useEffect(() => {
@@ -441,7 +500,6 @@ const InputBarContainer = ({
     [selectableSpacesById, selectedSpaceIds]
   );
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: ignored using `--suppress`
   const removePastedAttachmentChip = useCallback(
     (fileId: string) => {
       const editorInstance = editorRef.current;
@@ -473,7 +531,6 @@ const InputBarContainer = ({
     [editorRef]
   );
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: ignored using `--suppress`
   const insertPastedAttachmentChip = useCallback(
     ({
       fileId,
@@ -541,6 +598,7 @@ const InputBarContainer = ({
   };
 
   const sendNotification = useSendNotification();
+  const sendApiErrorNotification = useSendApiErrorNotification();
 
   // Context usage provides the model required by the compaction endpoint; both back the /compact
   // slash command. SWR dedupes these with the ContextUsageIndicator calls.
@@ -554,7 +612,6 @@ const InputBarContainer = ({
     conversationId: conversation?.sId,
   });
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: ignored using `--suppress`
   const handleInlineText = useCallback(
     async (fileId: string, textContent: string) => {
       const editorInstance = editorRef.current;
@@ -586,7 +643,6 @@ const InputBarContainer = ({
           editorInstance
             .chain()
             .focus()
-            // eslint-disable-next-line @typescript-eslint/restrict-plus-operands
             .deleteRange({ from: nodePos, to: nodePos + node.nodeSize })
             .insertContentAt(nodePos, textContent)
             .run();
@@ -595,14 +651,13 @@ const InputBarContainer = ({
         // Remove the file from the uploader service
         fileUploaderService.removeFile(fileId);
       } catch (e) {
-        sendNotification({
-          type: "error",
-          title: "Failed to inline text",
-          description: normalizeError(e).message,
+        sendApiErrorNotification({
+          title: t`Failed to inline text`,
+          error: e,
         });
       }
     },
-    [editorRef, fileUploaderService, sendNotification]
+    [editorRef, fileUploaderService, sendApiErrorNotification, t]
   );
 
   // Wrap onEnterKeyDown so that a blocked Enter attempt triggers the shake animation.
@@ -631,6 +686,9 @@ const InputBarContainer = ({
   );
 
   onFirstAgentMentionPasteRef.current = (agentId: string) => {
+    if (disableAgentMentions) {
+      return;
+    }
     const agent = agentsById.get(agentId);
     if (agent) {
       setSelectedSingleAgent(toRichAgentMentionType(agent));
@@ -652,6 +710,33 @@ const InputBarContainer = ({
       })
       .run();
   };
+
+  const handleToolSelect = (view: MCPServerViewLightType) => {
+    editorRef.current
+      ?.chain()
+      .focus()
+      .insertToolNode({
+        mcpServerViewId: view.sId,
+        toolName: getMcpServerViewDisplayName(view),
+        toolIcon: view.server.icon,
+      })
+      .run();
+  };
+
+  const handleNodeSelect = (node: DataSourceViewContentNode) => {
+    editorRef.current
+      ?.chain()
+      .focus()
+      .insertContent([
+        {
+          type: KNOWLEDGE_NODE_TYPE,
+          attrs: { selectedItems: [knowledgeNodeToItem(node)] },
+        },
+        { type: "text", text: " " },
+      ])
+      .run();
+  };
+  onNodeSelectRef.current = handleNodeSelect;
 
   const handleSlashCommandSelect = (command: InputBarSlashCommand) => {
     switch (command.id) {
@@ -675,9 +760,8 @@ const InputBarContainer = ({
           } else {
             sendNotification({
               type: "error",
-              title: "Cannot compact conversation",
-              description:
-                "Compaction requires a completed agent message in the conversation.",
+              title: t`Cannot compact conversation`,
+              description: t`Compaction requires a completed agent message in the conversation.`,
             });
           }
         })();
@@ -701,8 +785,12 @@ const InputBarContainer = ({
         handleSkillSelect(item.data.skill);
         break;
       case SELECT_TOOL_SLASH_COMMAND_ACTION:
-        onMCPServerViewSelect(item.data.tool.view);
+        handleToolSelect(item.data.tool.view);
         break;
+      case SELECT_SPACES_SLASH_COMMAND_ACTION:
+        // The picker's searchbar autofocuses; refocusing the editor would close it.
+        handleSpacesPickerOpenChange(true);
+        return;
       default:
         assertNeverAndIgnore(item);
     }
@@ -726,6 +814,9 @@ const InputBarContainer = ({
       case SELECT_TOOL_SLASH_COMMAND_ACTION:
         setSelectedServerViewForDetails(item.data.tool.view);
         break;
+      case SELECT_SPACES_SLASH_COMMAND_ACTION:
+        // The spaces picker has no details sheet.
+        break;
       default:
         assertNeverAndIgnore(item);
     }
@@ -736,10 +827,30 @@ const InputBarContainer = ({
   const spaceIdRef = useRef<string | null | undefined>(spaceId);
   spaceIdRef.current = spaceId;
 
+  // Picked once per mount so the hint doesn't change while the input bar is shown.
+  const [placeholderHintSeed] = useState(Math.random);
+  const placeholderHints = getPlaceholderHints({
+    disableAgentMentions,
+    disableUserMentions,
+    slashMenuMode,
+  });
+  const editorPlaceholder =
+    placeholder ??
+    t(
+      placeholderHints[
+        Math.floor(placeholderHintSeed * placeholderHints.length)
+      ]
+    );
+
   const { editor, editorService } = useCustomEditor({
     onEnterKeyDown: onEnterKeyDownWithShake,
     disableAutoFocus,
     disableUserMentions,
+    disableAgentMentions,
+    // In the input bar, disabling agent mentions means locking the
+    // conversation to its current agent, so also strip any agent mention that
+    // reaches the document (e.g. pasted content).
+    stripAgentMentions: disableAgentMentions,
     onUrlDetected: handleUrlDetected,
     onAgentSelect: onSingleAgentSelect,
     owner,
@@ -753,14 +864,17 @@ const InputBarContainer = ({
       onSelectRef,
       onDetailsRef,
       onSkillDetails: setSelectedSkillIdForDetails,
-      selectedMCPServerViewIdsRef,
+      onToolDetailsById: setSelectedServerViewIdForDetails,
       slashCommandsRef,
       includeAttachKnowledgeRef,
-      attachedNodesRef,
+      includePickModelRef,
+      includeSelectSpacesRef,
+      onModelSelectRef,
       onNodeSelectRef,
+      slashMenuModeRef,
       spaceIdRef,
     },
-    placeholderOverride: disableInput ? submitBlockMessage : placeholder,
+    placeholder: editorPlaceholder,
     onSuggestionActiveChangeRef,
     onLongTextPaste: async ({ text, from, to }) => {
       let filename = "";
@@ -769,7 +883,7 @@ const InputBarContainer = ({
         const newCount = pastedCount + 1;
         setPastedCount(newCount);
         filename = getPastedFileName(newCount);
-        const displayName = getDisplayNameFromPastedFileId(filename);
+        const displayName = getPastedAttachmentChipTitle(filename);
 
         inserted = insertPastedAttachmentChip({
           fileId: filename,
@@ -791,22 +905,23 @@ const InputBarContainer = ({
           }
           sendNotification({
             type: "error",
-            title: "Failed to attach pasted text",
-            description: "Upload was rejected or failed.",
+            title: t`Failed to attach pasted text`,
+            description: t`Upload was rejected or failed.`,
           });
         }
       } catch (e) {
         if (inserted && filename) {
           removePastedAttachmentChip(filename);
         }
-        sendNotification({
-          type: "error",
-          title: "Failed to attach pasted text",
-          description: normalizeError(e).message,
+        sendApiErrorNotification({
+          title: t`Failed to attach pasted text`,
+          error: e,
         });
       }
     },
   });
+
+  const shouldReduceMotion = useReducedMotion();
 
   const editorServiceRef = useRef(editorService);
   editorServiceRef.current = editorService;
@@ -849,14 +964,13 @@ const InputBarContainer = ({
   const handleSelectedSpaceIdsChangeSafely = useCallback(
     (spaceIds: string[]) => {
       void handleSelectedSpaceIdsChange(spaceIds).catch((error) => {
-        sendNotification({
-          type: "error",
-          title: "Failed to update Spaces",
-          description: normalizeError(error).message,
+        sendApiErrorNotification({
+          title: t`Failed to update Spaces`,
+          error,
         });
       });
     },
-    [handleSelectedSpaceIdsChange, sendNotification]
+    [handleSelectedSpaceIdsChange, sendApiErrorNotification, t]
   );
 
   useEffect(() => {
@@ -889,9 +1003,45 @@ const InputBarContainer = ({
     setOverlayOpen("knowledge-picker", showKnowledgePicker);
   }, [showKnowledgePicker, setOverlayOpen]);
 
-  useEffect(() => {
-    setOverlayOpen("toolbar", isToolbarOpen);
-  }, [isToolbarOpen, setOverlayOpen]);
+  const handleAgentRemove = useCallback(() => {
+    setSelectedSingleAgent(null);
+  }, [setSelectedSingleAgent]);
+  const handleAgentPickerOpenChange = useCallback(
+    (open: boolean) => {
+      setOverlayOpen("agent-picker", open);
+    },
+    [setOverlayOpen]
+  );
+  const handleCapabilitiesPickerOpenChange = useCallback(
+    (open: boolean) => {
+      setOverlayOpen("capabilities-picker", open);
+    },
+    [setOverlayOpen]
+  );
+  const handlePlusMenuOpenChange = useCallback(
+    (open: boolean) => {
+      setOverlayOpen("plus-menu", open);
+    },
+    [setOverlayOpen]
+  );
+  // Every member is a stable ref, so the object is built once and `InputBarButtons` stays memoized.
+  const plusMenuSlashMenu = useMemo(
+    () => ({
+      conversationIdRef,
+      editorRef,
+      includeAttachKnowledgeRef,
+      includePickModelRef,
+      includeSelectSpacesRef,
+      onDetailsRef,
+      onModelSelectRef,
+      onNodeSelectRef,
+      onSelectRef,
+      slashCommandsRef,
+      slashMenuModeRef,
+      spaceIdRef,
+    }),
+    []
+  );
 
   useEffect(() => {
     // If an attachment disappears from the uploader, remove its chip from the editor
@@ -912,76 +1062,7 @@ const InputBarContainer = ({
     });
   }, [fileUploaderService.fileBlobs, removePastedAttachmentChip]);
 
-  // Sync: when an attachment card is removed, remove the corresponding
-  // dataSourceLink chip(s) from the editor in a single transaction.
-  useEffect(() => {
-    const editorInstance = editorRef.current;
-    if (!editorInstance) {
-      return;
-    }
-
-    const attachedNodeIds = new Set(attachedNodes.map((n) => n.internalId));
-
-    editorInstance.commands.command(({ state, tr }) => {
-      let removed = false;
-      // Collect positions in reverse order so deletions don't shift later positions.
-      const toDelete: { from: number; to: number }[] = [];
-      state.doc.descendants((node, pos) => {
-        if (
-          node.type.name === "dataSourceLink" &&
-          node.attrs?.nodeId &&
-          !attachedNodeIds.has(String(node.attrs.nodeId))
-        ) {
-          toDelete.push({ from: pos, to: pos + node.nodeSize });
-        }
-      });
-
-      for (let i = toDelete.length - 1; i >= 0; i--) {
-        tr.delete(toDelete[i].from, toDelete[i].to);
-        removed = true;
-      }
-
-      return removed;
-    });
-  }, [attachedNodes]);
-
-  const { hasFeature } = useFeatureFlags();
-  const isLiveStt = hasFeature("live_speech_to_text");
-
-  const voiceTranscriberService = useVoiceTranscriberService({
-    owner,
-    fileUploaderService,
-    onTranscribeComplete: (transcript) => {
-      for (const message of transcript) {
-        switch (message.type) {
-          case "text":
-            editorService.insertText(message.text);
-            break;
-          case "mention": {
-            const agent = agentsById.get(message.id);
-            if (agent) {
-              handleSingleAgentSelect(toRichAgentMentionType(agent));
-            }
-            break;
-          }
-          default:
-            assertNever(message);
-        }
-      }
-      if (isCompactRef.current) {
-        void submitCompactVoiceMessageRef.current?.();
-      }
-    },
-    onError: (error) => {
-      sendNotification({
-        type: "error",
-        title: "Failed to transcribe voice",
-        description: normalizeError(error).message,
-      });
-    },
-  });
-
-  const voiceLiveTranscriberService = useVoiceLiveTranscriberService({
+  const activeVoiceService = useVoiceLiveTranscriberService({
     owner,
     onPartialTranscript: (text) => {
       editorService.setVoicePartialText(text);
@@ -996,30 +1077,12 @@ const InputBarContainer = ({
       }
     },
     onError: (error) => {
-      sendNotification({
-        type: "error",
-        title: "Failed to transcribe voice",
-        description: normalizeError(error).message,
+      sendApiErrorNotification({
+        title: t`Failed to transcribe voice`,
+        error,
       });
     },
   });
-
-  const activeVoiceService = isLiveStt
-    ? voiceLiveTranscriberService
-    : voiceTranscriberService;
-
-  // Keep the editor non-editable while the input is fully disabled (e.g. a
-  // non-owner viewing a conversation with an active wake-up). The placeholder
-  // reads the block reason via `placeholderOverride`; disabling editability
-  // prevents typing. Note: this must not fire for send-button-only blocks
-  // (such as "another agent is answering"), otherwise the user loses the
-  // ability to steer while the other agent is still generating.
-  useEffect(() => {
-    if (!editor || editor.isDestroyed) {
-      return;
-    }
-    editor.setEditable(!disableInput);
-  }, [editor, disableInput]);
 
   // When a user mention is *newly added* in single-agent mode, deselect the agent
   // and clear side-channel capabilities. Only triggers on the transition from no-user-mention to
@@ -1040,7 +1103,6 @@ const InputBarContainer = ({
     prevUserMentionedRef.current = userMentioned;
     if (startsWithUserMention && !wasUserMentioned) {
       setSelectedSingleAgent(null);
-      onResetMCPServerViews();
     }
   };
 
@@ -1077,31 +1139,6 @@ const InputBarContainer = ({
       userMentioned,
       editorStartsWithUserMention
     );
-
-    // Sync: when a dataSourceLink chip is deleted from the editor, remove
-    // the corresponding attached node so the attachment card disappears.
-    if (currentEditor) {
-      const chipNodeIds = new Set<string>();
-      currentEditor.state.doc.descendants((node) => {
-        if (node.type.name === "dataSourceLink" && node.attrs?.nodeId) {
-          chipNodeIds.add(String(node.attrs.nodeId));
-        }
-      });
-
-      // Update the tracked set and unselect nodes whose chip was removed.
-      const prevIds = dataSourceLinkNodeIdsRef.current;
-      for (const prevId of prevIds) {
-        if (!chipNodeIds.has(prevId)) {
-          const node = attachedNodesRef.current.find(
-            (n) => n.internalId === prevId
-          );
-          if (node) {
-            onNodeUnselectRef.current(node);
-          }
-        }
-      }
-      dataSourceLinkNodeIdsRef.current = chipNodeIds;
-    }
   }, []);
 
   // Update the editor ref when the editor is created and listen for updates to the editor.
@@ -1172,14 +1209,8 @@ const InputBarContainer = ({
         }
   );
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: ignored using `--suppress`
   useEffect(() => {
-    if (
-      !nodeOrUrlCandidate ||
-      !onNodeSelect ||
-      isSearchLoading ||
-      isSpacesLoading
-    ) {
+    if (!nodeOrUrlCandidate || isSearchLoading || isSpacesLoading) {
       return;
     }
 
@@ -1202,9 +1233,7 @@ const InputBarContainer = ({
       );
 
       if (nodes.length > 0) {
-        const node = nodes[0];
-        onNodeSelect(node);
-        setSelectedNode(node);
+        setSelectedNode(nodes[0]);
         return;
       }
     }
@@ -1212,7 +1241,6 @@ const InputBarContainer = ({
     setNodeOrUrlCandidate(null);
   }, [
     searchResultNodes,
-    onNodeSelect,
     isSearchLoading,
     editorService,
     spacesMap,
@@ -1247,7 +1275,7 @@ const InputBarContainer = ({
 
   useEffect(() => {
     // captureActions is defined only in the extension, so the shortcuts won't work in the web app
-    if (!captureActions || disableInput) {
+    if (!captureActions) {
       return;
     }
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -1268,7 +1296,7 @@ const InputBarContainer = ({
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [captureActions, disableInput, fileUploaderService.isProcessingFiles]);
+  }, [captureActions, fileUploaderService.isProcessingFiles]);
 
   useEffect(() => {
     if (shouldFocusInput) {
@@ -1326,7 +1354,61 @@ const InputBarContainer = ({
     editorService.setLoading(isLoadingGoTemplate);
   }, [editor, editorService, isLoadingGoTemplate]);
 
+  useEffect(() => {
+    if (
+      !pendingSkill ||
+      !editor ||
+      editor.isDestroyed ||
+      !editor.isEditable ||
+      !editor.isInitialized
+    ) {
+      return;
+    }
+    setPendingSkill(null);
+    editor
+      .chain()
+      .focus()
+      .insertSkillNode({
+        skillId: pendingSkill.sId,
+        skillName: pendingSkill.name,
+        skillIcon: pendingSkill.icon,
+      })
+      .run();
+  }, [
+    pendingSkill,
+    setPendingSkill,
+    editor,
+    editor?.isInitialized,
+    editor?.isEditable,
+  ]);
+
   const pendingReplaceInputRef = useRef<PendingInputText | null>(null);
+  const typeIntoEditor = useCallback(
+    (text: string) => {
+      if (shouldReduceMotion) {
+        editorServiceRef.current.appendText(text);
+        return;
+      }
+
+      let typed = 0;
+      animate(0, text.length, {
+        duration:
+          Math.min(text.length * TYPING_INTERVAL_MS, TYPING_MAX_DURATION_MS) /
+          1000,
+        ease: TYPING_EASE,
+        onUpdate: (progress) => {
+          const next = Math.round(progress);
+          if (next > typed) {
+            editorServiceRef.current.appendTextPreservingSelection(
+              text.slice(typed, next)
+            );
+            typed = next;
+          }
+        },
+      });
+    },
+    [shouldReduceMotion]
+  );
 
   // Apply replace-mode pending text once the editor is ready. The async /go
   // template fetch often completes before TipTap initializes; applying earlier
@@ -1354,6 +1436,9 @@ const InputBarContainer = ({
     queueMicrotask(() => {
       editorService.setContent(pending.text, { focus: !disableAutoFocus });
       hasCompletedInitialContentRestoreRef.current = true;
+      if (pending.typedSuffix) {
+        typeIntoEditor(pending.typedSuffix);
+      }
     });
   }, [
     pendingInputText,
@@ -1362,11 +1447,11 @@ const InputBarContainer = ({
     editor?.isEditable,
     editorService,
     disableAutoFocus,
+    typeIntoEditor,
   ]);
 
   // Restore draft text when switching conversations (including new conversations).
   // Agent selection is handled by useHandleMention.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: ignored using `--suppress`
   useEffect(() => {
     hasCompletedInitialContentRestoreRef.current = false;
 
@@ -1418,8 +1503,9 @@ const InputBarContainer = ({
     disableAutoFocus,
   ]);
 
-  useHandleMentions({
+  const { isSelectedAgentPending } = useHandleMentions({
     allAgents,
+    isAgentsLoading,
     conversation,
     disableAutoFocus,
     editorService,
@@ -1430,6 +1516,7 @@ const InputBarContainer = ({
     pendingInputText,
     selectedAgent,
     stickyMentions,
+    isStickyMentionsLoading,
   });
 
   useEffect(() => {
@@ -1497,10 +1584,6 @@ const InputBarContainer = ({
     editor?.isEditable,
   ]);
 
-  const buttonSize = useMemo(() => {
-    return isMobile ? "sm" : "xs";
-  }, [isMobile]);
-
   const isSubmitDisabled =
     (isEmpty && !canSubmitEmpty) ||
     isSubmitting ||
@@ -1509,10 +1592,17 @@ const InputBarContainer = ({
 
   const hideCapabilities = startsWithUserMention && !selectedSingleAgent;
 
+  const canShowVoicePicker =
+    !subscription.plan.isByok &&
+    isVoiceTranscriptionAllowed(owner) &&
+    actions.includes("voice") &&
+    !isCompact;
+
   const isDefaultAgentUnavailable =
     !conversation &&
     !isAgentBuilder &&
     !isDefaultAgentLoading &&
+    !isAgentsLoading &&
     !!defaultAgentId &&
     defaultAgentId !== GLOBAL_AGENTS_SID.UDAY &&
     !agentsById.has(defaultAgentId);
@@ -1520,15 +1610,17 @@ const InputBarContainer = ({
   const contentEditableClasses = classNames(
     "inline-block w-full",
     "border-0 outline-hidden ring-0 focus:border-0 focus:outline-hidden focus:ring-0",
-    "whitespace-pre-wrap font-normal",
+    "whitespace-pre-wrap font-normal text-base",
     "px-3 md:pl-4 pt-3 md:pt-3.5"
   );
 
   const isRecording = activeVoiceService.status === "recording";
   const isVoiceActive = activeVoiceService.status !== "idle";
+  // Keep the send button (and its spinner) while a submit is in flight — the
+  // editor clears optimistically — but let the mic own the row while it is
+  // recording or transcribing, where it shows a timer and a level meter.
+  const showSendButton = !isVoiceActive || isSubmitting;
   const compactPreviewText = editorService.getTrimmedText();
-  const compactDisplayPlaceholder =
-    (disableInput ? submitBlockMessage : placeholder) ?? "Get work done";
 
   useEffect(() => {
     onVoiceActiveChange?.(isVoiceActive);
@@ -1539,7 +1631,7 @@ const InputBarContainer = ({
       editorService.blur();
       if (isMobile) {
         editorService.setLoading(true);
-        await new Promise((resolve) => setTimeout(resolve, 500));
+        await setTimeoutAsync(500);
         editorService.setLoading(false);
       }
     }
@@ -1575,8 +1667,12 @@ const InputBarContainer = ({
         user={user}
         selectedSkillId={selectedSkillIdForDetails}
         selectedMCPServerView={selectedServerViewForDetails}
+        selectedMCPServerViewId={selectedServerViewIdForDetails}
         onCloseSkill={() => setSelectedSkillIdForDetails(null)}
-        onCloseTool={() => setSelectedServerViewForDetails(null)}
+        onCloseTool={() => {
+          setSelectedServerViewForDetails(null);
+          setSelectedServerViewIdForDetails(null);
+        }}
       />
 
       {isCompact && (
@@ -1595,11 +1691,11 @@ const InputBarContainer = ({
                 compactPreviewText ? "text-foreground" : "text-muted-foreground"
               )}
             >
-              {compactPreviewText || compactDisplayPlaceholder}
+              {compactPreviewText || editorPlaceholder}
             </div>
           )}
           {!subscription.plan.isByok &&
-            owner.metadata?.allowVoiceTranscription !== false &&
+            isVoiceTranscriptionAllowed(owner) &&
             actions.includes("voice") && (
               <div
                 className={cn(
@@ -1614,10 +1710,9 @@ const InputBarContainer = ({
                   elapsedSeconds={activeVoiceService.elapsedSeconds}
                   onRecordStart={activeVoiceService.startRecording}
                   onRecordStop={activeVoiceService.stopRecording}
-                  size="sm"
+                  size={INPUT_BAR_BUTTON_SIZE}
                   compact
                   showStopLabel={false}
-                  disabled={disableInput}
                 />
               </div>
             )}
@@ -1632,6 +1727,16 @@ const InputBarContainer = ({
         )}
         aria-hidden={isCompact}
         onClick={(e) => {
+          // Overlays rendered by our pickers (dropdowns, sub-dropdowns, popovers) are portalled
+          // out of this div but stay React descendants, so their clicks still bubble here.
+          // Refocusing the editor on those steals focus from the overlay, which makes Radix
+          // dismiss it (e.g. clicking a sub-dropdown searchbar would close it).
+          if (
+            !(e.target instanceof Node) ||
+            !e.currentTarget.contains(e.target)
+          ) {
+            return;
+          }
           if (hasActiveSelectionInEditor(editorRef.current?.view.dom)) {
             return;
           }
@@ -1644,84 +1749,31 @@ const InputBarContainer = ({
         }}
       >
         <div className="flex w-0 flex-grow flex-col">
-          {!isRecording && editor && (
-            <div
-              className={cn("relative flex px-0 pt-1", !isMobile && "hidden")}
-            >
-              <Button
-                variant="ghost-secondary"
-                icon={Type01}
-                size={buttonSize}
-                onClick={() => setIsToolbarOpen(!isToolbarOpen)}
-              />
-              <Toolbar
-                variant="overlay"
-                className={cn(
-                  isToolbarOpen
-                    ? "pointer-events-auto w-full"
-                    : "pointer-events-none hidden"
-                )}
-                onClose={(e: React.MouseEvent<HTMLButtonElement>) => {
-                  e.stopPropagation();
-                  setIsToolbarOpen(false);
-                }}
-              >
-                <ToolBarContent editor={editor} />
-              </Toolbar>
-            </div>
-          )}
           <div className="relative">
             <EditorContent
               editor={editor}
               className={classNames(
                 contentEditableClasses,
                 "scrollbar-hide",
-                "overflow-y-auto",
-                "max-h-[40vh] min-h-14 md:min-h-16"
+                "overflow-y-auto overscroll-none",
+                "max-h-[40vh] min-h-10"
               )}
             />
           </div>
-          <BubbleMenu
-            editor={editor ?? undefined}
-            className={cn("flex", isMobile && "hidden")}
-          >
+          <EditorSelectionToolbar editor={editor} disabled={isMobile}>
             {editor && (
-              <Toolbar className={cn("inline-flex", isMobile && "hidden")}>
+              <Toolbar className="inline-flex">
                 <ToolBarContent editor={editor} />
               </Toolbar>
             )}
-          </BubbleMenu>
+          </EditorSelectionToolbar>
           <div
-            className={cn("mt-auto flex w-full flex-col", "pt-1.5 pb-2")}
+            className={cn("mt-auto flex w-full flex-col", "pt-2 pb-3")}
             style={{
               transition: `padding ${COLLAPSE_TRANSITION}`,
             }}
           >
-            <div className="mb-1 flex flex-wrap items-center px-2">
-              {selectedMCPServerViews.map((msv) => (
-                <React.Fragment key={msv.sId}>
-                  {/* Two Chips: one for larger screens (desktop), one for smaller screens (mobile). */}
-                  <Chip
-                    size="xs"
-                    label={getMcpServerViewDisplayName(msv)}
-                    icon={getIcon(msv.server.icon)}
-                    className="m-0.5 hidden bg-background text-foreground xs:flex"
-                    onClick={() => setSelectedServerViewForDetails(msv)}
-                    onRemove={() => {
-                      onMCPServerViewDeselect(msv);
-                    }}
-                  />
-                  <Chip
-                    size="xs"
-                    icon={getIcon(msv.server.icon)}
-                    className="m-0.5 flex bg-background text-foreground xs:hidden"
-                    onClick={() => setSelectedServerViewForDetails(msv)}
-                    onRemove={() => {
-                      onMCPServerViewDeselect(msv);
-                    }}
-                  />
-                </React.Fragment>
-              ))}
+            <div className="mb-1 flex flex-wrap items-center px-3">
               {selectedSpaces.map((selectedSpace) => (
                 <Chip
                   key={selectedSpace.sId}
@@ -1744,19 +1796,34 @@ const InputBarContainer = ({
               ))}
             </div>
             <div className="flex min-h-7 w-full items-center">
-              <div className={cn("flex w-full items-center px-2")}>
+              <div className={cn("flex w-full items-center px-3")}>
                 {!isRecording && (
                   <div
+                    ref={inputBarButtonsRef}
                     className={cn(
                       "flex items-center",
-                      isWidthConstrained ? "gap-0.5" : "gap-1"
+                      isWidthConstrained ? "gap-1" : "gap-1.5"
                     )}
                   >
+                    {shouldShowSpacesAction && (
+                      <InputBarSpacesPicker
+                        anchorRef={inputBarButtonsRef}
+                        canDeselectSelectedSpaces={!conversation?.sId}
+                        externalOpen={showSpacesPicker}
+                        isLoading={isSelectableSpacesLoading}
+                        onExternalOpenChange={handleSpacesPickerOpenChange}
+                        onSelectedSpaceIdsChange={
+                          handleSelectedSpaceIdsChangeSafely
+                        }
+                        selectedSpaceIds={selectedSpaceIds}
+                        spaces={selectableSpaces}
+                        type="dropdown"
+                      />
+                    )}
                     <InputBarButtons
                       actions={actions}
                       allAgents={allAgents}
-                      attachedNodes={attachedNodes}
-                      buttonSize={buttonSize}
+                      buttonSize={INPUT_BAR_BUTTON_SIZE}
                       clientType={clientType}
                       conversation={conversation}
                       disableAgentSelector={disableAgentSelector}
@@ -1766,52 +1833,31 @@ const InputBarContainer = ({
                       handleSingleAgentSelect={handleSingleAgentSelect}
                       hideCapabilities={hideCapabilities}
                       isDefaultAgentUnavailable={isDefaultAgentUnavailable}
-                      isInputDisabled={disableInput}
+                      isSelectedAgentPending={isSelectedAgentPending}
                       lastRequestedModel={lastRequestedModel}
-                      onAgentRemove={() => setSelectedSingleAgent(null)}
-                      onMCPServerViewSelect={onMCPServerViewSelect}
-                      onModelSelectionChange={onModelSelectionChange}
-                      onNodeSelect={onNodeSelect}
-                      onNodeUnselect={onNodeUnselect}
+                      onAgentRemove={handleAgentRemove}
+                      onMCPServerViewSelect={handleToolSelect}
+                      modelSelectionRef={modelSelectionRef}
+                      modelSelectionCommitRef={modelSelectionCommitRef}
                       onSkillSelect={handleSkillSelect}
                       owner={owner}
                       selectedAgent={selectedSingleAgent}
-                      selectedMCPServerViews={selectedMCPServerViews}
                       space={space}
                       user={user}
-                      onAgentPickerOpenChange={(open) =>
-                        setOverlayOpen("agent-picker", open)
+                      onAgentPickerOpenChange={handleAgentPickerOpenChange}
+                      onCapabilitiesPickerOpenChange={
+                        handleCapabilitiesPickerOpenChange
                       }
-                      onCapabilitiesPickerOpenChange={(open) =>
-                        setOverlayOpen("capabilities-picker", open)
-                      }
-                      onAttachmentsPickerOpenChange={(open) =>
-                        setOverlayOpen("attachments-picker", open)
-                      }
+                      onPlusMenuOpenChange={handlePlusMenuOpenChange}
+                      slashMenu={plusMenuSlashMenu}
                     />
-                    {shouldShowSpacesAction && (
-                      <InputBarSpacesPicker
-                        buttonSize={buttonSize}
-                        canDeselectSelectedSpaces={!conversation?.sId}
-                        disabled={disableInput}
-                        isLoading={isSelectableSpacesLoading}
-                        onOpenChange={(open) =>
-                          setOverlayOpen("spaces-picker", open)
-                        }
-                        onSelectedSpaceIdsChange={
-                          handleSelectedSpaceIdsChangeSafely
-                        }
-                        selectedSpaceIds={selectedSpaceIds}
-                        spaces={selectableSpaces}
-                      />
-                    )}
                   </div>
                 )}
                 <div className="grow" />
                 <div
                   className={cn(
                     "flex items-center",
-                    isWidthConstrained ? "gap-1" : "gap-1.5"
+                    isWidthConstrained ? "gap-1.5" : "gap-2.5"
                   )}
                 >
                   {clientType === "extension" && (
@@ -1823,17 +1869,17 @@ const InputBarContainer = ({
                         >
                           <DropdownMenuTrigger asChild>
                             <Button
+                              aria-label={t`Add content`}
                               variant="ghost-secondary"
                               icon={Plus}
-                              size={buttonSize}
-                              disabled={disableInput}
+                              size={INPUT_BAR_BUTTON_SIZE}
                             />
                           </DropdownMenuTrigger>
                           <DropdownMenuContent align="end">
                             {actions.includes("attachment") && (
                               <DropdownMenuItem
-                                icon={Attachment01}
-                                label="Attach knowledge"
+                                icon={BookOpen01}
+                                label={t`Attach`}
                                 onClick={() => {
                                   setIsCaptureDropdownOpen(false);
                                   setShowKnowledgePicker(true);
@@ -1844,9 +1890,8 @@ const InputBarContainer = ({
                               <>
                                 <DropdownMenuItem
                                   icon={Globe01}
-                                  label="Attach page content"
+                                  label={t`Attach page content`}
                                   disabled={
-                                    disableInput ||
                                     captureActions.isCapturing ||
                                     fileUploaderService.isProcessingFiles
                                   }
@@ -1862,9 +1907,8 @@ const InputBarContainer = ({
                                 />
                                 <DropdownMenuItem
                                   icon={Camera01}
-                                  label="Take screenshot"
+                                  label={t`Take screenshot`}
                                   disabled={
-                                    disableInput ||
                                     captureActions.isCapturing ||
                                     fileUploaderService.isProcessingFiles
                                   }
@@ -1881,9 +1925,8 @@ const InputBarContainer = ({
                                 {captureActions.onSavePageToPod && (
                                   <DropdownMenuItem
                                     icon={FilePlus03}
-                                    label="Save page to Pod"
+                                    label={t`Save page to Pod`}
                                     disabled={
-                                      disableInput ||
                                       captureActions.isCapturing ||
                                       captureActions.isSavingPageToPod ||
                                       fileUploaderService.isProcessingFiles
@@ -1903,12 +1946,9 @@ const InputBarContainer = ({
                           fileUploaderService={fileUploaderService}
                           owner={owner}
                           isLoading={false}
-                          onNodeSelect={onNodeSelect}
-                          onNodeUnselect={onNodeUnselect}
-                          attachedNodes={attachedNodes}
-                          buttonSize={buttonSize}
+                          onNodeSelect={handleNodeSelect}
+                          buttonSize={INPUT_BAR_BUTTON_SIZE}
                           toolFileUpload={{
-                            useCase: "conversation",
                             useCaseMetadata: {
                               conversationId: conversation?.sId,
                             },
@@ -1919,7 +1959,6 @@ const InputBarContainer = ({
                           externalOpen={showKnowledgePicker}
                           onExternalOpenChange={setShowKnowledgePicker}
                           anchorRef={plusButtonRef}
-                          disabled={disableInput}
                         />
                       )}
                     </>
@@ -1927,95 +1966,110 @@ const InputBarContainer = ({
                   <div
                     className={cn(
                       "flex items-center",
-                      isWidthConstrained ? "gap-0.5" : "gap-1"
+                      isWidthConstrained ? "gap-1" : "gap-2"
                     )}
                   >
+                    {clientType !== "extension" &&
+                      actions.includes("model-picker") && (
+                        <InputBarModelPicker
+                          agentModel={
+                            (selectedSingleAgent &&
+                              agentsById.get(selectedSingleAgent.id)?.model) ??
+                            null
+                          }
+                          agentId={selectedSingleAgent?.id ?? null}
+                          lastRequestedModel={lastRequestedModel}
+                          owner={owner}
+                          buttonSize={INPUT_BAR_BUTTON_SIZE}
+                          side={conversation ? "top" : "bottom"}
+                          selectionRef={modelSelectionRef}
+                          commitApiRef={modelSelectionCommitRef}
+                        />
+                      )}
                     {conversation && (
                       <ContextUsageIndicator
-                        buttonSize={buttonSize}
+                        buttonSize={INPUT_BAR_BUTTON_SIZE}
                         owner={owner}
                         conversationId={conversation?.sId}
                       />
                     )}
-                    {!subscription.plan.isByok &&
-                      owner.metadata?.allowVoiceTranscription !== false &&
-                      actions.includes("voice") &&
-                      !isCompact && (
-                        <VoicePicker
-                          status={activeVoiceService.status}
-                          level={activeVoiceService.level}
-                          elapsedSeconds={activeVoiceService.elapsedSeconds}
-                          onRecordStart={activeVoiceService.startRecording}
-                          onRecordStop={activeVoiceService.stopRecording}
-                          size={buttonSize}
-                          showStopLabel={!isWidthConstrained}
-                          disabled={disableInput}
-                        />
-                      )}
                   </div>
-                  <TooltipProvider>
-                    <TooltipRoot
-                      open={isBlockTooltipOpen && submitBlockMessage !== null}
-                    >
-                      <TooltipTrigger
-                        asChild
-                        onPointerEnter={() => {
-                          if (submitBlockMessage) {
-                            setIsBlockTooltipOpen(true);
-                          }
-                        }}
-                        onPointerLeave={() => {
-                          if (blockTooltipTimerRef.current) {
-                            clearTimeout(blockTooltipTimerRef.current);
-                            blockTooltipTimerRef.current = null;
-                          }
-                          setIsBlockTooltipOpen(false);
-                        }}
+                  {canShowVoicePicker && (
+                    <VoicePicker
+                      status={activeVoiceService.status}
+                      level={activeVoiceService.level}
+                      elapsedSeconds={activeVoiceService.elapsedSeconds}
+                      onRecordStart={activeVoiceService.startRecording}
+                      onRecordStop={activeVoiceService.stopRecording}
+                      size={INPUT_BAR_BUTTON_SIZE}
+                      showStopLabel={!isWidthConstrained}
+                      buttonProps={{ className: "rounded-full" }}
+                    />
+                  )}
+                  {showSendButton && (
+                    <TooltipProvider>
+                      <TooltipRoot
+                        open={isBlockTooltipOpen && submitBlockMessage !== null}
                       >
-                        <Button
-                          size={buttonSize}
-                          isLoading={
-                            isSubmitting &&
-                            activeVoiceService.status !== "transcribing"
-                          }
-                          icon={ArrowUp}
-                          variant={
-                            isSubmitBlocked ? "ghost-secondary" : "highlight"
-                          }
-                          disabled={isSubmitDisabled}
-                          className="rounded-full"
-                          onClick={async (
-                            e: React.MouseEvent<HTMLButtonElement>
-                          ) => {
-                            e.preventDefault();
-                            e.stopPropagation();
-                            if (disableAutoFocus) {
-                              editorService.blur();
-                              // wait a bit for the keyboard to be closed on mobile
-                              if (isMobile) {
-                                editorService.setLoading(true);
-                                await new Promise((resolve) =>
-                                  setTimeout(resolve, 500)
-                                );
-                                editorService.setLoading(false);
-                              }
+                        <TooltipTrigger
+                          asChild
+                          onPointerEnter={() => {
+                            if (submitBlockMessage) {
+                              setIsBlockTooltipOpen(true);
                             }
-                            onEnterKeyDownWithShake(
-                              editorService.isEmpty() && !canSubmitEmpty,
-                              editorService.getMarkdownAndMentions(),
-                              () => {
-                                editorService.clearEditor();
-                              },
-                              editorService.setLoading
-                            );
                           }}
-                        />
-                      </TooltipTrigger>
-                      {submitBlockMessage && (
-                        <TooltipContent>{submitBlockMessage}</TooltipContent>
-                      )}
-                    </TooltipRoot>
-                  </TooltipProvider>
+                          onPointerLeave={() => {
+                            if (blockTooltipTimerRef.current) {
+                              clearTimeout(blockTooltipTimerRef.current);
+                              blockTooltipTimerRef.current = null;
+                            }
+                            setIsBlockTooltipOpen(false);
+                          }}
+                        >
+                          <Button
+                            size={INPUT_BAR_BUTTON_SIZE}
+                            aria-label={t`Send message`}
+                            isLoading={
+                              isSubmitting &&
+                              activeVoiceService.status !== "transcribing"
+                            }
+                            icon={ArrowUp}
+                            variant={
+                              isSubmitBlocked ? "ghost-secondary" : "highlight"
+                            }
+                            disabled={isSubmitDisabled}
+                            className="rounded-full"
+                            onClick={async (
+                              e: React.MouseEvent<HTMLButtonElement>
+                            ) => {
+                              e.preventDefault();
+                              e.stopPropagation();
+                              if (disableAutoFocus) {
+                                editorService.blur();
+                                // wait a bit for the keyboard to be closed on mobile
+                                if (isMobile) {
+                                  editorService.setLoading(true);
+                                  await setTimeoutAsync(500);
+                                  editorService.setLoading(false);
+                                }
+                              }
+                              onEnterKeyDownWithShake(
+                                editorService.isEmpty() && !canSubmitEmpty,
+                                editorService.getMarkdownAndMentions(),
+                                () => {
+                                  editorService.clearEditor();
+                                },
+                                editorService.setLoading
+                              );
+                            }}
+                          />
+                        </TooltipTrigger>
+                        {submitBlockMessage && (
+                          <TooltipContent>{submitBlockMessage}</TooltipContent>
+                        )}
+                      </TooltipRoot>
+                    </TooltipProvider>
+                  )}
                 </div>
               </div>
             </div>

@@ -1,22 +1,160 @@
-// This hook uses a public API endpoint, so it's fine to use the client types.
-
-import { useSendNotification } from "@app/hooks/useNotification";
+import {
+  useSendApiErrorNotification,
+  useSendNotification,
+} from "@app/hooks/useNotification";
 import { clientFetch } from "@app/lib/egress/client";
 import {
   getErrorFromResponse,
   useFetcher,
   useSWRWithDefaults,
 } from "@app/lib/swr/swr";
+import type { GetFramePermissionsResponseBody } from "@app/types/api/frame_permissions";
+import type { EditTextFn } from "@app/types/assistant/visualization";
+import { normalizeAsInternalUdayError } from "@app/types/shared/utils/error_utils";
 import type { LightWorkspaceType } from "@app/types/user";
-// biome-ignore lint/plugin/enforceClientTypesInPublicApi: existing usage
+import { useLingui } from "@lingui/react/macro";
+// oxlint-disable-next-line uday/enforceClientTypesInPublicApi -- existing usage
 import type { PublicFrameResponseBodyType } from "@uday-tt/client";
+import { useCallback } from "react";
 import type { Fetcher } from "swr";
+
+export function useFramePermissions({
+  owner,
+  frameId,
+  disabled = false,
+}: {
+  owner: LightWorkspaceType;
+  frameId: string;
+  disabled?: boolean;
+}) {
+  const { fetcher } = useFetcher();
+  const permissionsFetcher: Fetcher<GetFramePermissionsResponseBody> = fetcher;
+  const swrKey = disabled
+    ? null
+    : `/api/w/${owner.sId}/frames/${encodeURIComponent(frameId)}/permissions`;
+
+  const { data, error } = useSWRWithDefaults(swrKey, permissionsFetcher, {
+    disabled,
+    revalidateOnFocus: false,
+  });
+
+  return {
+    canWriteFrameSource: data?.canWriteFrameSource ?? false,
+    packageRoot: data?.packageRoot ?? null,
+    hasFrameFunctions: data?.hasFunctions ?? false,
+    isFramePermissionsLoading: !disabled && !data && !error,
+    isFramePermissionsError: error,
+  };
+}
+
+export function useEditFrameText({
+  conversationId,
+  fileId,
+  owner,
+}: {
+  conversationId?: string;
+  fileId: string;
+  owner: LightWorkspaceType;
+}): EditTextFn {
+  return useCallback(
+    async ({ newText, oldText, targetFileId, source }) => {
+      try {
+        // Location-based edits address the published entry Frame; legacy context edits route
+        // to the nested target file.
+        const editFileId = source ? fileId : (targetFileId ?? fileId);
+        const response = await clientFetch(
+          `/api/w/${owner.sId}/files/${encodeURIComponent(editFileId)}/edit-text`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ conversationId, newText, oldText, source }),
+          }
+        );
+        if (!response.ok) {
+          const errorData = await getErrorFromResponse(response);
+          return { success: false, error: errorData.message };
+        }
+
+        return { success: true };
+      } catch (error) {
+        return {
+          success: false,
+          error: normalizeAsInternalUdayError(error).message,
+        };
+      }
+    },
+    [conversationId, fileId, owner.sId]
+  );
+}
+
+export type FrameTextEditParams = Parameters<EditTextFn>[0];
+
+/**
+ * Flush staged live edits in one request so the server applies them and publishes once.
+ */
+export function useBatchEditFrameText({
+  conversationId,
+  fileId,
+  owner,
+}: {
+  conversationId?: string;
+  fileId: string;
+  owner: LightWorkspaceType;
+}): (
+  edits: FrameTextEditParams[]
+) => Promise<{ success: boolean; error?: string }> {
+  const { t } = useLingui();
+  const sendApiErrorNotification = useSendApiErrorNotification();
+
+  return useCallback(
+    async (edits) => {
+      if (edits.length === 0) {
+        return { success: true };
+      }
+
+      try {
+        // Location-based batches always target the Frame fileId. Legacy batches without source
+        // may include targetFileId per item; the API routes those individually.
+        const response = await clientFetch(
+          `/api/w/${owner.sId}/files/${encodeURIComponent(fileId)}/edit-text`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ conversationId, edits }),
+          }
+        );
+        if (!response.ok) {
+          const errorData = await getErrorFromResponse(response);
+          sendApiErrorNotification({
+            title: t`Couldn't save edits`,
+            error: errorData,
+          });
+          return { success: false, error: errorData.message };
+        }
+
+        return { success: true };
+      } catch (error) {
+        sendApiErrorNotification({
+          title: t`Couldn't save edits`,
+          error,
+        });
+        return {
+          success: false,
+          error: normalizeAsInternalUdayError(error).message,
+        };
+      }
+    },
+    [conversationId, fileId, owner.sId, sendApiErrorNotification, t]
+  );
+}
 
 export function usePublicFrame({ shareToken }: { shareToken: string | null }) {
   const { fetcher } = useFetcher();
   const frameMetadataFetcher: Fetcher<PublicFrameResponseBodyType> = fetcher;
 
-  const swrKey = shareToken ? `/api/v1/public/frames/${shareToken}` : null;
+  const swrKey = shareToken
+    ? `/api/v1/public/frames/${encodeURIComponent(shareToken)}`
+    : null;
 
   const { data, error, mutate } = useSWRWithDefaults(
     swrKey,
@@ -29,6 +167,8 @@ export function usePublicFrame({ shareToken }: { shareToken: string | null }) {
 
   return {
     frameMetadata: data?.file,
+    // Set only when the viewer can read the Pod; null for a Frame outside one.
+    framePath: data?.framePath ?? null,
     // Set only if user is a conversation participant.
     conversationUrl: data?.conversationUrl ?? null,
     // Set only if user can read the project.
@@ -36,12 +176,17 @@ export function usePublicFrame({ shareToken }: { shareToken: string | null }) {
     accessToken: data?.accessToken ?? null,
     isFrameLoading: !error && !data,
     isAuthenticatedMember: data?.isAuthenticatedMember ?? false,
+    isPodMember: data?.isPodMember ?? false,
+    isPodEditor: data?.isPodEditor ?? false,
+    hasFrameFunctions: data?.hasFunctions ?? false,
     error,
     mutateFrame: mutate,
   };
 }
 
 export function useExportFrameAsPdf({ owner }: { owner: LightWorkspaceType }) {
+  const { t } = useLingui();
+  const sendApiErrorNotification = useSendApiErrorNotification();
   const sendNotification = useSendNotification();
 
   return async ({
@@ -64,10 +209,9 @@ export function useExportFrameAsPdf({ owner }: { owner: LightWorkspaceType }) {
 
     if (!res.ok) {
       const errorData = await getErrorFromResponse(res);
-      sendNotification({
-        type: "error",
-        title: "PDF Export Failed",
-        description: errorData.message,
+      sendApiErrorNotification({
+        title: t`PDF export failed`,
+        error: errorData,
       });
       return false;
     }
@@ -82,8 +226,8 @@ export function useExportFrameAsPdf({ owner }: { owner: LightWorkspaceType }) {
 
     sendNotification({
       type: "success",
-      title: "PDF exported",
-      description: "Your PDF has been downloaded.",
+      title: t`PDF exported`,
+      description: t`Your PDF has been downloaded.`,
     });
     return true;
   };

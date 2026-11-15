@@ -10,6 +10,7 @@ import { workspaceApp } from "@front-api/middlewares/ctx";
 import type { HandlerResult } from "@front-api/middlewares/utils";
 import { apiError } from "@front-api/middlewares/utils";
 import { validate } from "@front-api/middlewares/validator";
+import { rejectArchivedSkill } from "@front-api/routes/w/[wId]/skills/guards";
 import { z } from "zod";
 
 const PatchSkillReinforcementBodySchema = z
@@ -69,6 +70,11 @@ app.patch(
       });
     }
 
+    const archivedError = rejectArchivedSkill(ctx, skill);
+    if (archivedError) {
+      return archivedError;
+    }
+
     const {
       reinforcement,
       selfImprovementLock,
@@ -95,7 +101,7 @@ app.patch(
     // Toggling reinforcement requires skill administration access; if the
     // skill is locked, only admins can flip it.
     if (reinforcement !== undefined) {
-      if (!skill.canAdministrate(auth)) {
+      if (!auth.can("admin", skill)) {
         return apiError(ctx, {
           status_code: 403,
           api_error: {
@@ -104,7 +110,7 @@ app.patch(
           },
         });
       }
-      if (skill.selfImprovementLock && !auth.isAdmin()) {
+      if (!skill.canChangeReinforcement(auth)) {
         return apiError(ctx, {
           status_code: 403,
           api_error: {

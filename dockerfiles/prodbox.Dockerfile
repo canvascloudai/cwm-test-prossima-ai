@@ -1,7 +1,7 @@
 FROM node:24.16.0 AS base
 
 # Install system dependencies
-RUN apt-get update && apt-get install -y vim redis-tools postgresql-client htop curl libpq-dev build-essential tmux
+RUN apt-get update && apt-get install -y vim redis-tools postgresql-client htop curl libpq-dev build-essential cmake tmux screen
 
 # Install Rust
 RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y
@@ -10,7 +10,7 @@ ENV PATH="/root/.cargo/bin:${PATH}"
 # Set the working directory to /uday
 WORKDIR /uday
 
-RUN npm install -g npm@11.11.0
+RUN npm install -g npm@11.19.0
 
 COPY . .
 
@@ -23,11 +23,6 @@ RUN cd sdks/js && npm run build
 RUN cd sparkle && npm run build
 
 RUN cd connectors && npm run build
-
-RUN cd front \
-  && FRONT_DATABASE_URI="postgres://fake:fake@localhost:5432/fake" \
-  NODE_OPTIONS="--max-old-space-size=8192" \
-  npm run build -- --no-lint
 
 # Set the default start directory to /uday when SSH into the container
 WORKDIR /uday

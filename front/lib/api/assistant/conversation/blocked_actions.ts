@@ -75,7 +75,8 @@ export async function cleanupDeniedBlockedActions(
 /**
  * Emits a `tool.approval_resolved` audit event for each manual approval that was auto-denied
  * when its agent message terminated, so the audit trail doesn't keep `tool.approval_requested`
- * entries without a resolution. Fire-and-forget (AUDIT1): must never block or break the
+ * entries without a resolution. Fire-and-forget (audit-security-sensitive-mutations): must never
+ * block or break the
  * termination flow.
  */
 function emitApprovalResolvedAuditEvents(
@@ -103,11 +104,7 @@ function emitApprovalResolvedAuditEvents(
     try {
       // All blocked actions belong to the same agent message, so resolve the agent
       // configuration once.
-      const auditAgentConfig =
-        await deniedApprovals[0].getLightAgentConfiguration(auth);
-      if (!auditAgentConfig) {
-        return;
-      }
+      const auditAgent = await deniedApprovals[0].getAgent(auth);
       const workspace = auth.getNonNullableWorkspace();
       for (const action of deniedApprovals) {
         void emitAuditLogEventDirect({
@@ -119,9 +116,10 @@ function emitApprovalResolvedAuditEvents(
             id: "agent-message-termination",
             name: "Agent message termination",
           },
+          // The agent travels in metadata: frame function tool calls share this action
+          // and have no agent.
           targets: [
             buildAuditLogTarget("workspace", workspace),
-            buildAuditLogTarget("agent", auditAgentConfig),
             buildAuditLogTarget("tool", {
               sId: action.toolConfiguration.name,
               name: action.toolConfiguration.originalName,
@@ -136,6 +134,12 @@ function emitApprovalResolvedAuditEvents(
             tool_name: action.toolConfiguration.originalName,
             mcp_server_name: action.toolConfiguration.mcpServerName,
             stake_level: action.toolConfiguration.permission,
+            ...(auditAgent
+              ? {
+                  agent_id: auditAgent.sId,
+                  agent_name: auditAgent.name,
+                }
+              : {}),
             conversation_id: conversation.sId,
             agent_message_id: agentMessage.sId,
             action_id: action.sId,

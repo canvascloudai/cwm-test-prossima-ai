@@ -1,10 +1,11 @@
-import type { AgentBuilderSkillsType } from "@app/components/agent_builder/AgentBuilderFormContext";
+import type { AgentBuilderSkillsType } from "@app/components/agent_builder/agentBuilderFormSchema";
 import {
   getSelectedToolIcon,
   getSelectedToolLabel,
 } from "@app/components/agent_builder/capabilities/mcp/utils/toolDisplayUtils";
 import type { SelectedTool } from "@app/components/agent_builder/capabilities/shared/types";
 import { getSkillIcon } from "@app/lib/skill";
+import { Trans } from "@lingui/react/macro";
 import { Chip } from "@uday-tt/sparkle";
 
 interface CapabilitiesFooterProps {
@@ -27,7 +28,9 @@ export function CapabilitiesFooter({
     <>
       {hasCapabilities && (
         <div className="space-y-3">
-          <h2 className="text-lg font-semibold">Selected capabilities</h2>
+          <h2 className="text-lg font-semibold">
+            <Trans>Selected capabilities</Trans>
+          </h2>
           <div className="flex flex-wrap gap-2">
             {localSelectedSkills.map((skill, index) => (
               <Chip

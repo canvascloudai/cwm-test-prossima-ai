@@ -1,8 +1,12 @@
-import { useSendNotification } from "@app/hooks/useNotification";
+import {
+  useSendApiErrorNotification,
+  useSendNotification,
+} from "@app/hooks/useNotification";
 import { clientFetch } from "@app/lib/egress/client";
 import { COMPACTION_COMPLETED_EVENT } from "@app/lib/notifications/events";
 import type { SupportedModel } from "@app/types/assistant/models/types";
 import type { LightWorkspaceType } from "@app/types/user";
+import { useLingui } from "@lingui/react/macro";
 import { useCallback, useEffect, useState } from "react";
 
 export function useCompactConversation({
@@ -12,7 +16,9 @@ export function useCompactConversation({
   owner: LightWorkspaceType;
   conversationId?: string | null;
 }) {
+  const { t } = useLingui();
   const sendNotification = useSendNotification();
+  const sendApiErrorNotification = useSendApiErrorNotification();
   const [isCompacting, setIsCompacting] = useState(false);
 
   // Listen for the compaction_message_done SSE event (dispatched as a DOM custom event).
@@ -43,10 +49,9 @@ export function useCompactConversation({
         );
         if (!res.ok) {
           const body = await res.json();
-          sendNotification({
-            type: "error",
-            title: "Failed to compact conversation",
-            description: body?.error?.message ?? "Unknown error.",
+          sendApiErrorNotification({
+            title: t`Failed to compact conversation`,
+            error: body,
           });
           setIsCompacting(false);
         }
@@ -54,12 +59,12 @@ export function useCompactConversation({
       } catch {
         sendNotification({
           type: "error",
-          title: "Failed to compact conversation",
+          title: t`Failed to compact conversation`,
         });
         setIsCompacting(false);
       }
     },
-    [owner.sId, conversationId, sendNotification]
+    [owner.sId, conversationId, sendApiErrorNotification, sendNotification, t]
   );
 
   return { compact, isCompacting };

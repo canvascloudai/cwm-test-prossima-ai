@@ -8,13 +8,13 @@ import type { HandlerResult } from "@front-api/middlewares/utils";
 import { apiError } from "@front-api/middlewares/utils";
 import type { Context } from "hono";
 
-function topUpsErrorToApi(ctx: Context, err: AwuTopUpsHistoryError) {
+export function topUpsErrorToApi(ctx: Context, err: AwuTopUpsHistoryError) {
   switch (err.type) {
     case "not_configured":
       return apiError(ctx, {
         status_code: 400,
         api_error: {
-          type: "invalid_request_error",
+          type: "metronome_billing_not_configured",
           message: "Workspace is not configured for Metronome billing.",
         },
       });

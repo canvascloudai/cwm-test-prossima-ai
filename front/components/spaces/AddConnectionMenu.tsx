@@ -2,9 +2,12 @@ import { CreateConnectionOAuthModal } from "@app/components/data_source/CreateCo
 import { CreateOrUpdateConnectionBigQueryModal } from "@app/components/data_source/CreateOrUpdateConnectionBigQueryModal";
 import { CreateOrUpdateConnectionSnowflakeModal } from "@app/components/data_source/CreateOrUpdateConnectionSnowflakeModal";
 import { useTheme } from "@app/components/sparkle/ThemeContext";
-import { useSendNotification } from "@app/hooks/useNotification";
+import {
+  useSendApiErrorNotification,
+  useSendNotification,
+} from "@app/hooks/useNotification";
 import { useFeatureFlags } from "@app/lib/auth/AuthContext";
-import { useRegionContext } from "@app/lib/auth/RegionContext";
+import { useCellContext } from "@app/lib/auth/CellContext";
 import {
   CONNECTOR_CONFIGURATIONS,
   isConnectionIdRequiredForProvider,
@@ -24,21 +27,23 @@ import {
   withTracking,
 } from "@app/lib/tracking";
 import type { PostDataSourceRequestBody } from "@app/types/api/data_sources";
+import type { CellInfo } from "@app/types/cell";
 import type {
   ConnectorProvider,
   ConnectorType,
   DataSourceType,
 } from "@app/types/data_source";
+import type { APIError } from "@app/types/error";
 import { setupOAuthConnection } from "@app/types/oauth/client/setup";
 import type { OAuthUseCase } from "@app/types/oauth/lib";
 import { isOAuthProvider } from "@app/types/oauth/lib";
 import type { PlanType } from "@app/types/plan";
-import type { RegionInfo } from "@app/types/region";
 import type { Result } from "@app/types/shared/result";
 import { Err, Ok } from "@app/types/shared/result";
 import { assertNeverAndIgnore } from "@app/types/shared/utils/assert_never";
 import type { SpaceType } from "@app/types/space";
 import type { LightWorkspaceType, WorkspaceType } from "@app/types/user";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Button,
   CloudArrowLeftRight,
@@ -74,15 +79,18 @@ export async function setupConnection({
   provider,
   useCase = "connection",
   extraConfig,
-  regionInfo,
+  cellInfo,
 }: {
   owner: LightWorkspaceType;
   provider: ConnectorProvider;
   useCase?: OAuthUseCase;
   extraConfig: Record<string, string>;
-  regionInfo: RegionInfo | null;
+  cellInfo: CellInfo | null;
 }): Promise<
-  Result<{ connectionId: string; relatedCredentialId?: string }, Error>
+  Result<
+    { connectionId: string; relatedCredentialId?: string },
+    APIError | Error
+  >
 > {
   if (!isOAuthProvider(provider)) {
     return new Err(new Error(`Unknown provider ${provider}`));
@@ -94,7 +102,7 @@ export async function setupConnection({
     provider,
     useCase,
     extraConfig,
-    regionInfo,
+    cellInfo,
   });
   if (!cRes.isOk()) {
     return cRes;
@@ -116,6 +124,8 @@ export const AddConnectionMenu = ({
   onCreated,
   integrations,
 }: AddConnectionMenuProps) => {
+  const { t } = useLingui();
+  const sendApiErrorNotification = useSendApiErrorNotification();
   const sendNotification = useSendNotification();
   const [showUpgradePopup, setShowUpgradePopup] = useState<boolean>(false);
   const [showPreviewPopupForProvider, setShowPreviewPopupForProvider] =
@@ -135,7 +145,7 @@ export const AddConnectionMenu = ({
   const { isDark } = useTheme();
   const { featureFlags } = useFeatureFlags();
   const { systemSpace } = useSystemSpace({ workspaceId: owner.sId });
-  const regionContext = useRegionContext();
+  const cellContext = useCellContext();
 
   const handleOnClose = useCallback(
     () =>
@@ -146,7 +156,6 @@ export const AddConnectionMenu = ({
     []
   );
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: ignored using `--suppress`
   const handleCredentialProviderManagedDataSource = useCallback(
     async ({
       connectionId,
@@ -245,7 +254,7 @@ export const AddConnectionMenu = ({
         owner,
         provider,
         extraConfig,
-        regionInfo: regionContext.regionInfo,
+        cellInfo: cellContext.cellInfo,
       });
       if (connectionRes.isErr()) {
         throw connectionRes.error;
@@ -286,39 +295,21 @@ export const AddConnectionMenu = ({
           },
         });
         onCreated(createdManagedDataSource.dataSource);
-        // Track data source creation with ID
-        trackEvent({
-          area: TRACKING_AREAS.DATA_SOURCES,
-          object: "create",
-          action: "success",
-          extra: {
-            data_source_id: createdManagedDataSource.dataSource.sId,
-            provider: provider,
-          },
-        });
       } else {
         const error = await res.json();
-        const errorMessage =
-          error?.error?.connectors_error?.message ??
-          error?.error?.message ??
-          undefined;
-
-        sendNotification({
-          type: "error",
-          title: `Failed to enable connection (${provider})`,
-          description: errorMessage,
+        sendApiErrorNotification({
+          title: t`Failed to enable connection (${provider})`,
+          error,
         });
       }
-      // eslint-disable-next-line @typescript-eslint/no-unused-vars
-      // biome-ignore lint/correctness/noUnusedVariables: ignored using `--suppress`
-    } catch (e) {
+    } catch {
       setShowConfirmConnection((prev) => ({
         isOpen: false,
         integration: prev.integration,
       }));
       sendNotification({
         type: "error",
-        title: `Failed to enable connection (${provider})`,
+        title: t`Failed to enable connection (${provider})`,
       });
     } finally {
       setIsProviderLoading(provider, false);
@@ -367,6 +358,7 @@ export const AddConnectionMenu = ({
 
   const { integration, isOpen } = showConfirmConnection || {};
   const connectorProvider = integration?.connectorProvider;
+  const planName = plan.name;
 
   return (
     availableIntegrations.length > 0 && (
@@ -381,18 +373,22 @@ export const AddConnectionMenu = ({
         >
           <DialogContent size="md" isAlertDialog>
             <DialogHeader hideButton>
-              <DialogTitle>${plan.name} plan</DialogTitle>
+              <DialogTitle>
+                <Trans>{planName} plan</Trans>
+              </DialogTitle>
             </DialogHeader>
             <DialogContainer>
-              Unlock this managed data source by upgrading your plan.
+              <Trans>
+                Unlock this managed data source by upgrading your plan.
+              </Trans>
             </DialogContainer>
             <DialogFooter
               leftButtonProps={{
-                label: "Cancel",
+                label: t`Cancel`,
                 variant: "outline",
               }}
               rightButtonProps={{
-                label: "Validate",
+                label: t`Validate`,
                 variant: "primary",
                 onClick: () => {
                   void router.push(`/w/${owner.sId}/subscription`);
@@ -484,7 +480,6 @@ export const AddConnectionMenu = ({
               );
             case "microsoft_bot":
             case "slack_bot":
-            case "discord_bot":
             case "uday_project":
             case undefined:
               return null;
@@ -506,14 +501,18 @@ export const AddConnectionMenu = ({
         >
           <DialogContent size="md">
             <DialogHeader>
-              <DialogTitle>Coming Soon!</DialogTitle>
+              <DialogTitle>
+                <Trans>Coming soon!</Trans>
+              </DialogTitle>
               <DialogDescription>
-                Please email us at ashish@prossimatech.com for early access.
+                <Trans>
+                  Please email us at ashish@prossimatech.com for early access.
+                </Trans>
               </DialogDescription>
             </DialogHeader>
             <DialogFooter
               leftButtonProps={{
-                label: "Cancel",
+                label: t`Cancel`,
                 variant: "outline",
                 onClick: () => {
                   setShowPreviewPopupForProvider((prev) => ({
@@ -523,7 +522,7 @@ export const AddConnectionMenu = ({
                 },
               }}
               rightButtonProps={{
-                label: "Contact us",
+                label: t`Contact us`,
                 variant: "highlight",
                 onClick: () => {
                   window.open(
@@ -538,7 +537,7 @@ export const AddConnectionMenu = ({
         <DropdownMenu modal={false}>
           <DropdownMenuTrigger asChild>
             <Button
-              label="Add Connections"
+              label={t`Add connections`}
               variant="primary"
               icon={CloudArrowLeftRight}
               size="sm"

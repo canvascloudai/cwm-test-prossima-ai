@@ -1,5 +1,6 @@
 import { useSourcesFormController } from "@app/components/agent_builder/utils";
 import { ConfirmContext } from "@app/components/Confirm";
+import type { KnowledgeBrowserItem } from "@app/components/data_source_view/browser/knowledgeBrowserItems";
 import { useDataSourceBuilderContext } from "@app/components/data_source_view/context/DataSourceBuilderContext";
 import type { NavigationHistoryEntryType } from "@app/components/data_source_view/context/types";
 import {
@@ -12,17 +13,13 @@ import {
   pathToString,
   removeNodeFromTree,
 } from "@app/components/data_source_view/context/utils";
+import { InfiniteScroll } from "@app/components/InfiniteScroll";
 import { isRemoteDatabase } from "@app/lib/data_sources";
+import { assertNeverAndIgnore } from "@app/types/shared/utils/assert_never";
+import { useLingui } from "@lingui/react/macro";
 import { Checkbox, cn, Icon, Separator, Spinner } from "@uday-tt/sparkle";
 import type { ComponentType, ReactNode } from "react";
-import {
-  Fragment,
-  useCallback,
-  useContext,
-  useEffect,
-  useMemo,
-  useRef,
-} from "react";
+import { Fragment, useCallback, useContext, useMemo } from "react";
 
 export interface DataSourceListItem {
   id: string;
@@ -30,6 +27,36 @@ export interface DataSourceListItem {
   icon?: ComponentType;
   entry: NavigationHistoryEntryType;
   onClick?: () => void;
+}
+
+function toNavigationHistoryEntry(
+  item: KnowledgeBrowserItem
+): NavigationHistoryEntryType {
+  switch (item.kind) {
+    case "space":
+      return { type: "space", space: item.space };
+    case "category":
+      return { type: "category", category: item.category };
+    case "data_source":
+      return {
+        type: "data_source",
+        dataSourceView: item.dataSourceView,
+        tagsFilter: null,
+      };
+    case "node":
+      return { type: "node", node: item.node, tagsFilter: null };
+    default:
+      assertNeverAndIgnore(item);
+      return item; // Non reachable
+  }
+}
+
+export function toDataSourceListItem(
+  item: KnowledgeBrowserItem,
+  onClick: (() => void) | undefined
+): DataSourceListItem {
+  const { id, title, icon } = item;
+  return { id, title, icon, onClick, entry: toNavigationHistoryEntry(item) };
 }
 
 interface DataSourceListProps {
@@ -82,10 +109,12 @@ export function DataSourceList({
   showCheckboxOnlyForPartialSelection = false,
   onSelectionChange,
   showSelectAllHeader = false,
-  headerTitle = "Name",
+  headerTitle,
   isItemSelected,
   additionalColumns = [],
 }: DataSourceListProps) {
+  const { t } = useLingui();
+  const displayedHeaderTitle = headerTitle ?? t`Name`;
   const {
     isRowSelected,
     selectNode,
@@ -96,32 +125,11 @@ export function DataSourceList({
   const { field } = useSourcesFormController();
   const confirm = useContext(ConfirmContext);
 
-  const containerRef = useRef<HTMLDivElement>(null);
-
   const handleLoadMore = useCallback(async () => {
     if (hasMore && !isLoading && onLoadMore) {
       await onLoadMore();
     }
   }, [hasMore, isLoading, onLoadMore]);
-
-  // Infinite scroll implementation
-  useEffect(() => {
-    const container = containerRef.current;
-    if (!container || !hasMore || isLoading || !onLoadMore) {
-      return;
-    }
-
-    const handleScroll = () => {
-      const { scrollTop, scrollHeight, clientHeight } = container;
-      // Trigger loading when we're within 100px of the bottom
-      if (scrollHeight - scrollTop - clientHeight < 100) {
-        void handleLoadMore();
-      }
-    };
-
-    container.addEventListener("scroll", handleScroll);
-    return () => container.removeEventListener("scroll", handleScroll);
-  }, [hasMore, isLoading, onLoadMore, handleLoadMore]);
 
   const shouldHideCheckbox = useCallback(
     (item: DataSourceListItem): boolean => {
@@ -217,7 +225,7 @@ export function DataSourceList({
       if (canSelectParent) {
         newTreeValue = addNodeToTree(newTreeValue, {
           path: currentPathStr,
-          name: navigationHistoryEntryTitle(currentEntry),
+          name: navigationHistoryEntryTitle(currentEntry, t),
           ...currentEntry,
         });
       } else {
@@ -234,7 +242,7 @@ export function DataSourceList({
 
           newTreeValue = addNodeToTree(newTreeValue, {
             path: pathToString(nodePath),
-            name: navigationHistoryEntryTitle(item.entry),
+            name: navigationHistoryEntryTitle(item.entry, t),
             ...item.entry,
           });
         }
@@ -248,9 +256,9 @@ export function DataSourceList({
 
       if (itemsToUnselect.length > 0) {
         const confirmed = await confirm({
-          title: "Are you sure?",
-          message: `Do you want to unselect all selected items?`,
-          validateLabel: "Unselect all",
+          title: t`Are you sure?`,
+          message: t`Do you want to unselect all selected items?`,
+          validateLabel: t`Unselect all`,
           validateVariant: "warning",
         });
 
@@ -265,7 +273,7 @@ export function DataSourceList({
 
         newTreeValue = removeNodeFromTree(newTreeValue, {
           path: pathToString(nodePath),
-          name: navigationHistoryEntryTitle(item.entry),
+          name: navigationHistoryEntryTitle(item.entry, t),
           ...item.entry,
         });
       }
@@ -278,7 +286,7 @@ export function DataSourceList({
         const currentEntry = navigationHistory[navigationHistory.length - 1];
         newTreeValue = removeNodeFromTree(newTreeValue, {
           path: currentPathStr,
-          name: navigationHistoryEntryTitle(currentEntry),
+          name: navigationHistoryEntryTitle(currentEntry, t),
           ...currentEntry,
         });
       }
@@ -294,6 +302,7 @@ export function DataSourceList({
     navigationHistory,
     confirm,
     isCurrentNavigationEntrySelected,
+    t,
   ]);
 
   const handleSelectionChange = useCallback(
@@ -308,10 +317,11 @@ export function DataSourceList({
 
       // Default behavior for data sources and nodes
       if (selectionState === "partial") {
+        const itemTitle = item.title;
         const confirmed = await confirm({
-          title: "Are you sure?",
-          message: `Do you want to unselect all of "${item.title}"?`,
-          validateLabel: "Unselect all",
+          title: t`Are you sure?`,
+          message: t`Do you want to unselect all of "${itemTitle}"?`,
+          validateLabel: t`Unselect all`,
           validateVariant: "warning",
         });
         if (!confirmed) {
@@ -326,10 +336,11 @@ export function DataSourceList({
       } else {
         // Special handling for data source unselection
         if (item.entry.type === "data_source") {
+          const itemTitle = item.title;
           const confirmed = await confirm({
-            title: "Are you sure?",
-            message: `Do you want to unselect "${item.title}"?`,
-            validateLabel: "Unselect",
+            title: t`Are you sure?`,
+            message: t`Do you want to unselect "${itemTitle}"?`,
+            validateLabel: t`Unselect`,
             validateVariant: "warning",
           });
           if (!confirmed) {
@@ -339,12 +350,11 @@ export function DataSourceList({
         removeNode(item.entry);
       }
     },
-    [confirm, isRowSelected, removeNode, selectNode, onSelectionChange]
+    [confirm, isRowSelected, removeNode, selectNode, onSelectionChange, t]
   );
 
   return (
     <div
-      ref={containerRef}
       className={cn("flex max-h-full flex-col overflow-auto pr-1", className)}
     >
       {showSelectAllHeader && selectableItems.length > 0 && (
@@ -354,7 +364,7 @@ export function DataSourceList({
               checked={selectAllState}
               onCheckedChange={handleSelectAll}
             />
-            {headerTitle && <div>{headerTitle}</div>}
+            {displayedHeaderTitle && <div>{displayedHeaderTitle}</div>}
           </div>
           {additionalColumns.length > 0 && (
             <div className="ml-3 flex w-1/3 items-center gap-3 text-muted-foreground">
@@ -378,11 +388,24 @@ export function DataSourceList({
           ? selectionState === "partial"
           : !hideCheckbox;
 
+        // Rows with no navigate target (e.g. a childless data source view, or a
+        // non-expandable leaf node) would otherwise be dead clicks — fall back to
+        // toggling selection, same as clicking the checkbox does.
+        const handleRowClick = () => {
+          if (item.onClick) {
+            item.onClick();
+            return;
+          }
+          if (shouldShowCheckbox) {
+            void handleSelectionChange(item, selectionState !== true);
+          }
+        };
+
         return (
           <Fragment key={item.id}>
             <div
               className="flex cursor-pointer items-center justify-between rounded-md p-3 hover:bg-muted/60"
-              onClick={() => item.onClick?.()}
+              onClick={handleRowClick}
             >
               <div className="flex min-w-0 flex-1 items-center gap-3">
                 {shouldShowCheckbox ? (
@@ -422,12 +445,17 @@ export function DataSourceList({
         );
       })}
 
-      {/* Loading indicator at the bottom */}
-      {isLoading && hasMore && (
-        <div className="flex justify-center py-4">
-          <Spinner size="sm" />
-        </div>
-      )}
+      <InfiniteScroll
+        nextPage={handleLoadMore}
+        hasMore={hasMore}
+        showLoader={isLoading && hasMore}
+        loader={
+          <div className="flex justify-center py-4">
+            <Spinner size="sm" />
+          </div>
+        }
+        options={{ rootMargin: "200px" }}
+      />
     </div>
   );
 }

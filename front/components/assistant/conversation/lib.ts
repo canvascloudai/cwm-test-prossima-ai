@@ -1,4 +1,5 @@
 import type { AgentMessageWithStreaming } from "@app/components/assistant/conversation/types";
+import { getLocalTimeZone } from "@app/lib/i18n/format";
 import type { UserMessageType } from "@app/types/assistant/conversation";
 import type { RichMention } from "@app/types/assistant/mentions";
 import { toMentionType } from "@app/types/assistant/mentions";
@@ -16,7 +17,6 @@ export function createPlaceholderUserMessage({
   mentions,
   user,
   rank,
-  branchId,
   contentFragments,
   requestedModel,
 }: {
@@ -24,7 +24,6 @@ export function createPlaceholderUserMessage({
   mentions: RichMention[];
   user: UserType;
   rank: number;
-  branchId: string | null;
   contentFragments?: ContentFragmentsType;
   requestedModel?: ModelSelectionType | null;
 }): UserMessageType & { contentFragments: ContentFragmentType[] } {
@@ -47,12 +46,12 @@ export function createPlaceholderUserMessage({
     sId: `placeholder-user-message-${createdAt.toString()}`,
     version: 0,
     rank,
-    branchId,
+    branchId: null,
     context: {
       email,
       fullName,
       profilePictureUrl: image,
-      timezone: Intl.DateTimeFormat().resolvedOptions().timeZone ?? "UTC",
+      timezone: getLocalTimeZone() ?? "UTC",
       username,
       origin: "web",
     },
@@ -78,7 +77,6 @@ export function createPlaceholderUserMessage({
             visibility: "visible" as const,
             version: 0,
             rank,
-            branchId,
             sourceUrl: null,
             contentType: cf.contentType,
             context: {
@@ -124,7 +122,6 @@ export function createPlaceholderUserMessage({
             visibility: "visible" as const,
             version: 0,
             rank,
-            branchId,
             sourceUrl: null,
 
             context: {
@@ -146,18 +143,16 @@ export function createPlaceholderAgentMessage({
   userMessage,
   mention,
   rank,
-  branchId,
 }: {
   userMessage: UserMessageType;
   mention: RichMention & { pictureUrl: string };
   rank: number;
-  branchId: string | null;
 }): AgentMessageWithStreaming {
   const createdAt = new Date().getTime();
   return {
     sId: `placeholder-agent-message-${createdAt.toString()}`,
     rank,
-    branchId,
+    branchId: null,
     type: "agent_message",
     version: 0,
     created: createdAt,

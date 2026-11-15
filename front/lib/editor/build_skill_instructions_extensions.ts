@@ -5,6 +5,7 @@ import { SkillNode } from "@app/components/editor/extensions/input_bar/SkillNode
 import { BlockIdExtension } from "@app/components/editor/extensions/instructions/BlockIdExtension";
 import { InstructionsDocumentExtension } from "@app/components/editor/extensions/instructions/InstructionsDocumentExtension";
 import { InstructionsRootExtension } from "@app/components/editor/extensions/instructions/InstructionsRootExtension";
+import { LinkExtension } from "@app/components/editor/extensions/LinkExtension";
 import { ListItemExtension } from "@app/components/editor/extensions/ListItemExtension";
 import { KnowledgeNodeWithView } from "@app/components/editor/extensions/skill_builder/KnowledgeNodeWithView";
 import {
@@ -12,7 +13,6 @@ import {
   rawMarkdownBlockParsers,
 } from "@app/components/editor/extensions/skill_builder/RawMarkdownBlock";
 import { ToolNodeWithView } from "@app/components/editor/extensions/skill_builder/ToolNodeWithView";
-import { LinkExtension } from "@app/components/editor/input_bar/LinkExtension";
 import type { MCPServerViewType } from "@app/lib/api/mcp";
 import type { Extensions } from "@tiptap/core";
 import { Markdown } from "@tiptap/markdown";
@@ -22,6 +22,7 @@ import { markdownStyles } from "@uday-tt/sparkle";
 export const INSTRUCTIONS_MAXIMUM_CHARACTER_COUNT = 120_000;
 
 interface BuildSkillInstructionsExtensionsOptions {
+  hideUnchangedSuggestionBlocks?: boolean;
   onSkillNodeDetails?: (skillId: string) => void;
   onToolDetails?: (tool: MCPServerViewType) => void;
 }
@@ -36,6 +37,7 @@ export function buildSkillInstructionsExtensions(
   isReadOnly: boolean,
   editableExtensions: Extensions = [],
   {
+    hideUnchangedSuggestionBlocks = false,
     onSkillNodeDetails,
     onToolDetails,
   }: BuildSkillInstructionsExtensionsOptions = {}
@@ -103,7 +105,10 @@ export function buildSkillInstructionsExtensions(
   ];
 
   baseExtensions.push(
-    InstructionSuggestionExtension.configure({ showBlockHighlight: false }),
+    InstructionSuggestionExtension.configure({
+      hideUnchangedBlocks: hideUnchangedSuggestionBlocks,
+      showBlockHighlight: false,
+    }),
     RawMarkdownBlock,
     ...rawMarkdownBlockParsers
   );

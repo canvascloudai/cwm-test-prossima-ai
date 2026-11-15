@@ -4,8 +4,7 @@ import {
   trackEvent,
 } from "@app/lib/tracking";
 import { Button, MessageChatSquare } from "@uday-tt/sparkle";
-// biome-ignore lint/correctness/noUnusedImports: ignored using `--suppress`
-import React, { useState } from "react";
+import { useState } from "react";
 import { visit } from "unist-util-visit";
 
 interface QuickReplyBlockProps {
@@ -42,7 +41,7 @@ export function QuickReplyBlock({
   };
 
   return (
-    <span className="float-left clear-left my-0.5">
+    <span className="float-left clear-left my-0.5 font-sans">
       <Button
         size="sm"
         variant="outline"
@@ -62,7 +61,6 @@ export function quickReplyDirective() {
     visit(tree, ["textDirective"], (node) => {
       if (node.name === "quickReply" && node.children?.[0]) {
         const label = node.children[0].value;
-        // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
         const data = node.data || (node.data = {});
         data.hName = "quickReply";
         data.hProperties = {

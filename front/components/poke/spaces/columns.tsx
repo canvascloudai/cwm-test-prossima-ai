@@ -1,13 +1,13 @@
 import { PokeColumnSortableHeader } from "@app/components/poke/PokeColumnSortableHeader";
-import { formatTimestampToFriendlyDate } from "@app/lib/utils";
-import type { SpaceType } from "@app/types/space";
+import { formatTimestampToFriendlyDate } from "@app/lib/client/friendly_date";
+import type { EnrichedSpaceType } from "@app/types/space";
 import type { WorkspaceType } from "@app/types/user";
 import type { ColumnDef } from "@tanstack/react-table";
 import { LinkWrapper } from "@uday-tt/sparkle";
 
 export function makeColumnsForSpaces(
   owner: WorkspaceType
-): ColumnDef<SpaceType>[] {
+): ColumnDef<EnrichedSpaceType>[] {
   return [
     {
       accessorKey: "sId",

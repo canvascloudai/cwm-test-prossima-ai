@@ -11,6 +11,7 @@ import {
   getPriceAsString,
   useUserBillingCurrency,
 } from "@app/lib/client/subscription";
+import { formatNumber } from "@app/lib/i18n/format";
 import {
   FREE_SEAT_LIFETIME_AWU_CREDITS,
   MAX_SEAT_MONTHLY_AWU_CREDITS,
@@ -19,6 +20,7 @@ import {
 import { TRACKING_AREAS, withTracking } from "@app/lib/tracking";
 import type { MembershipSeatType } from "@app/types/memberships";
 import type { BillingPeriod } from "@app/types/plan";
+import { useLingui } from "@lingui/react/macro";
 import {
   Button,
   ButtonsSwitch,
@@ -135,6 +137,7 @@ export function BillingPeriodSwitch({
   onValueChange,
   size,
 }: BillingPeriodSwitchProps) {
+  const { t } = useLingui();
   const chipSize =
     size && size in CHIP_SIZE_FOR_SWITCH
       ? CHIP_SIZE_FOR_SWITCH[size as keyof typeof CHIP_SIZE_FOR_SWITCH]
@@ -148,12 +151,12 @@ export function BillingPeriodSwitch({
         onValueChange(value === "yearly" ? "yearly" : "monthly")
       }
     >
-      <ButtonsSwitch value="monthly" label="Monthly" />
+      <ButtonsSwitch value="monthly" label={t`Monthly`} />
       <ButtonsSwitch
         value="yearly"
-        label="Yearly"
+        label={t`Yearly`}
         className="flex-row-reverse"
-        icon={<Chip size={chipSize} color="highlight" label="Save 20%" />}
+        icon={<Chip size={chipSize} color="highlight" label={t`Save 20%`} />}
       />
     </ButtonsSwitchList>
   );
@@ -164,21 +167,23 @@ interface FreePlanCardProps {
 }
 
 export function FreePlanCard({ onStartFree }: FreePlanCardProps) {
+  const { t } = useLingui();
+
   return (
     <PlanCard
       icon={LayerSingle}
       seatType="free"
-      name="Free"
-      credits={FREE_SEAT_LIFETIME_AWU_CREDITS.toLocaleString()}
-      creditsLabel="credits"
-      priceLabel="One-time · never expires"
-      features={["Credits never reset", "Full access to every Uday feature"]}
-      footnote="One-time phone verification required"
+      name={seatTypeDisplayName("free", t)}
+      credits={formatNumber(FREE_SEAT_LIFETIME_AWU_CREDITS)}
+      creditsLabel={t`credits`}
+      priceLabel={t`One-time · never expires`}
+      features={[t`Credits never reset`, t`Full access to every Uday feature`]}
+      footnote={t`One-time phone verification required`}
       action={
         <Button
           className="w-full"
           variant="outline"
-          label="Start Free"
+          label={t`Start Free`}
           onClick={withTracking(TRACKING_AREAS.AUTH, "cp_free_start", () => {
             onStartFree();
           })}
@@ -197,8 +202,8 @@ export function PaidPlanCards({
   billingPeriod,
   onSubscribe,
 }: PaidPlanCardsProps) {
+  const { t } = useLingui();
   const isYearly = billingPeriod === "yearly";
-  const period = isYearly ? "yearly" : "monthly";
   const proSeatCost = isYearly
     ? CP_PRO_SEAT_COST_YEARLY
     : CP_PRO_SEAT_COST_MONTHLY;
@@ -206,6 +211,19 @@ export function PaidPlanCards({
     ? CP_MAX_SEAT_COST_YEARLY
     : CP_MAX_SEAT_COST_MONTHLY;
   const currency = useUserBillingCurrency();
+  const getSeatPriceLabel = (seatCost: number) => {
+    const seatPrice = getPriceAsString({
+      currency,
+      priceInCents: seatCost * 100,
+    });
+    return isYearly
+      ? t`${seatPrice}/seat/mo · billed yearly`
+      : t`${seatPrice}/seat/mo · billed monthly`;
+  };
+  const paidFeatures = [
+    t`Refills every month`,
+    t`Full access to every Uday feature`,
+  ];
 
   // The cards are returned without a layout/grouping container so each page
   // can decide its own wrapper (e.g. the subtle grouped wrapper only used
@@ -215,16 +233,16 @@ export function PaidPlanCards({
       <PlanCard
         icon={LayersTwo01}
         seatType="pro"
-        name={seatTypeDisplayName("pro")}
-        credits={PRO_SEAT_MONTHLY_AWU_CREDITS.toLocaleString()}
-        creditsLabel="credits/mo"
-        priceLabel={`${getPriceAsString({ currency, priceInCents: proSeatCost * 100 })}/seat/mo · billed ${period}`}
-        features={["Refills every month", "Full access to every Uday feature"]}
+        name={seatTypeDisplayName("pro", t)}
+        credits={formatNumber(PRO_SEAT_MONTHLY_AWU_CREDITS)}
+        creditsLabel={t`credits/mo`}
+        priceLabel={getSeatPriceLabel(proSeatCost)}
+        features={paidFeatures}
         action={
           <Button
             className="w-full"
             variant="highlight"
-            label="Subscribe to Pro"
+            label={t`Subscribe to Pro`}
             onClick={withTracking(
               TRACKING_AREAS.AUTH,
               "cp_subscription_start",
@@ -239,16 +257,16 @@ export function PaidPlanCards({
       <PlanCard
         icon={LayersThree01}
         seatType="max"
-        name={seatTypeDisplayName("max")}
-        credits={MAX_SEAT_MONTHLY_AWU_CREDITS.toLocaleString()}
-        creditsLabel="credits/mo"
-        priceLabel={`${getPriceAsString({ currency, priceInCents: maxSeatCost * 100 })}/seat/mo · billed ${period}`}
-        features={["Refills every month", "Full access to every Uday feature"]}
+        name={seatTypeDisplayName("max", t)}
+        credits={formatNumber(MAX_SEAT_MONTHLY_AWU_CREDITS)}
+        creditsLabel={t`credits/mo`}
+        priceLabel={getSeatPriceLabel(maxSeatCost)}
+        features={paidFeatures}
         action={
           <Button
             className="w-full"
             variant="outline"
-            label="Subscribe to Max"
+            label={t`Subscribe to Max`}
             onClick={withTracking(
               TRACKING_AREAS.AUTH,
               "cp_subscription_start",

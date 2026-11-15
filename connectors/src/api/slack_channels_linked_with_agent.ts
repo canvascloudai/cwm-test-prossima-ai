@@ -20,6 +20,10 @@ const PatchSlackChannelsLinkedWithAgentReqBodySchema = t.type({
   slack_channel_internal_ids: t.array(t.string),
   connector_id: t.string,
   auto_respond_without_mention: t.union([t.boolean, t.undefined]),
+  auto_respond_without_mention_skip_thread_replies: t.union([
+    t.boolean,
+    t.undefined,
+  ]),
 });
 
 type PatchSlackChannelsLinkedWithAgentReqBody = t.TypeOf<
@@ -58,6 +62,8 @@ const _patchSlackChannelsLinkedWithAgentHandler = async (
     agent_configuration_id: agentConfigurationId,
     slack_channel_internal_ids: slackChannelInternalIds,
     auto_respond_without_mention: autoRespondWithoutMention,
+    auto_respond_without_mention_skip_thread_replies:
+      autoRespondWithoutMentionSkipThreadReplies,
   } = bodyValidation.right;
 
   const slackChannelIds = slackChannelInternalIds.map((s) =>
@@ -84,6 +90,10 @@ const _patchSlackChannelsLinkedWithAgentHandler = async (
     new Set(slackChannelIds.filter((id) => !foundSlackChannelIds.has(id)))
   );
 
+  const privateByChannelId = new Map(
+    slackChannels.map((c) => [c.slackChannelId, c.private])
+  );
+
   const slackClient = await getSlackClient(parseInt(connectorId));
 
   await withTransaction(async (t) => {
@@ -102,6 +112,8 @@ const _patchSlackChannelsLinkedWithAgentHandler = async (
                 `Unexpected error: Unable to find Slack channel ${slackChannelId}.`
               );
             }
+            const isPrivate = !!remoteChannel.is_private;
+            privateByChannelId.set(slackChannelId, isPrivate);
             return await SlackChannelModel.create(
               {
                 connectorId: parseInt(connectorId),
@@ -109,8 +121,13 @@ const _patchSlackChannelsLinkedWithAgentHandler = async (
                 slackChannelName: remoteChannel.name,
                 agentConfigurationId,
                 permission: "write",
-                private: !!remoteChannel.is_private,
-                autoRespondWithoutMention: autoRespondWithoutMention ?? false,
+                private: isPrivate,
+                // Private channels never receive unmentioned messages (no message.groups).
+                autoRespondWithoutMention:
+                  !isPrivate && (autoRespondWithoutMention ?? false),
+                autoRespondWithoutMentionSkipThreadReplies:
+                  !isPrivate &&
+                  (autoRespondWithoutMentionSkipThreadReplies ?? false),
               },
               {
                 transaction: t,
@@ -136,15 +153,21 @@ const _patchSlackChannelsLinkedWithAgentHandler = async (
       }
     );
     await Promise.all(
-      slackChannelIds.map((slackChannelId) =>
-        SlackChannelModel.update(
+      slackChannelIds.map((slackChannelId) => {
+        const isPrivate = privateByChannelId.get(slackChannelId) ?? false;
+        return SlackChannelModel.update(
           {
             agentConfigurationId,
-            autoRespondWithoutMention: autoRespondWithoutMention ?? false,
+            // Private channels never receive unmentioned messages (no message.groups).
+            autoRespondWithoutMention:
+              !isPrivate && (autoRespondWithoutMention ?? false),
+            autoRespondWithoutMentionSkipThreadReplies:
+              !isPrivate &&
+              (autoRespondWithoutMentionSkipThreadReplies ?? false),
           },
           { where: { connectorId, slackChannelId }, transaction: t }
-        )
-      )
+        );
+      })
     );
   });
   const joinPromises = await Promise.all(
@@ -207,6 +230,8 @@ type GetSlackChannelsLinkedWithAgentResBody = WithConnectorsAPIErrorReponse<{
     slackChannelName: string;
     agentConfigurationId: string;
     autoRespondWithoutMention: boolean;
+    autoRespondWithoutMentionSkipThreadReplies: boolean;
+    isPrivate: boolean;
   }[];
 }>;
 
@@ -243,6 +268,9 @@ const _getSlackChannelsLinkedWithAgentHandler = async (
 
       agentConfigurationId: c.agentConfigurationId!,
       autoRespondWithoutMention: c.autoRespondWithoutMention,
+      autoRespondWithoutMentionSkipThreadReplies:
+        c.autoRespondWithoutMentionSkipThreadReplies,
+      isPrivate: c.private,
     })),
   });
 };

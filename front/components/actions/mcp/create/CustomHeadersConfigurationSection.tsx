@@ -3,6 +3,7 @@ import { MCPServerHeaders } from "@app/components/actions/mcp/MCPServerHeaders";
 import { requiresBearerTokenConfiguration } from "@app/lib/actions/mcp_helper";
 import type { DefaultRemoteMCPServerConfig } from "@app/lib/actions/mcp_internal_actions/remote_servers";
 import type { MCPServerType } from "@app/lib/api/mcp";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Icon,
   InfoCircle,
@@ -21,6 +22,7 @@ export function CustomHeadersConfigurationSection({
   defaultServerConfig,
   internalMCPServer,
 }: CustomHeadersConfigurationSectionProps) {
+  const { t } = useLingui();
   const form = useFormContext<CreateMCPServerDialogFormValues>();
   const { field: useCustomHeadersField } = useController({
     control: form.control,
@@ -41,7 +43,9 @@ export function CustomHeadersConfigurationSection({
         <div className="space-y-2">
           <div className="flex items-center justify-between">
             <div className="flex items-center space-x-2">
-              <Label htmlFor="customHeaders">Use custom headers</Label>
+              <Label htmlFor="customHeaders">
+                <Trans>Use custom headers</Trans>
+              </Label>
               <Tooltip
                 trigger={
                   <Icon
@@ -50,7 +54,7 @@ export function CustomHeadersConfigurationSection({
                     className="text-muted-foreground"
                   />
                 }
-                label="Custom headers can be added for advanced networking such as firewalls."
+                label={t`Custom headers can be added for advanced networking such as firewalls.`}
               />
             </div>
             <SliderToggle

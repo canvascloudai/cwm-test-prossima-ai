@@ -9,25 +9,35 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 // In-memory GCS mock: writes persist content that reads can return.
 const gcsStore = new Map<string, Buffer>();
 
-vi.mock("@app/lib/file_storage", () => ({
-  getPrivateUploadBucket: vi.fn(() => ({
-    file: vi.fn((path: string) => ({
-      save: vi.fn(async (data: Buffer) => {
-        gcsStore.set(path, data);
+vi.mock("@app/lib/file_storage", async (importOriginal) => {
+  const original =
+    await importOriginal<typeof import("@app/lib/file_storage")>();
+  return {
+    ...original,
+    getPrivateUploadBucket: vi.fn(() => ({
+      file: vi.fn((path: string) => ({
+        save: vi.fn(async (data: Buffer) => {
+          gcsStore.set(path, data);
+        }),
+        download: vi.fn(async () => {
+          const buf = gcsStore.get(path);
+          if (!buf) {
+            throw new Error(`GCS file not found: ${path}`);
+          }
+          return [buf];
+        }),
+      })),
+      delete: vi.fn(async (path: string) => {
+        gcsStore.delete(path);
       }),
-      download: vi.fn(async () => {
-        const buf = gcsStore.get(path);
-        if (!buf) {
-          throw new Error(`GCS file not found: ${path}`);
+      uploadBufferToBucket: vi.fn(
+        async ({ buffer, filePath }: { buffer: Buffer; filePath: string }) => {
+          gcsStore.set(filePath, buffer);
         }
-        return [buf];
-      }),
+      ),
     })),
-    delete: vi.fn(async (path: string) => {
-      gcsStore.delete(path);
-    }),
-  })),
-}));
+  };
+});
 
 function getSandboxAction(
   workspace: { sId: string },
@@ -108,6 +118,92 @@ describe("GET /api/v1/w/[wId]/sandbox/actions/[aId] (function invocation)", () =
     const body = await response.json();
     expect(body.status).toBe("success");
     expect(body.action.status).toBe("succeeded");
+    expect(body.action.output).toEqual(content);
+    expect(body.action).not.toHaveProperty("structuredContent");
+  });
+
+  it("returns the structuredContent alongside the output when present", async () => {
+    const { auth, token, workspace, action } = await setupWithAction();
+
+    const content = [{ type: "text" as const, text: "7" }];
+    const structuredContent = { value: 7, unit: "count" };
+    const writeResult = await action.createOutputItems(
+      auth,
+      content.map((c) => ({ content: c })),
+      { structuredContent }
+    );
+    expect(writeResult.isOk()).toBe(true);
+    await action.markAsSucceeded({ executionDurationMs: 42 });
+
+    const response = await getSandboxAction(workspace, token, action.sId);
+
+    expect(response.status).toBe(200);
+    const body = await response.json();
+    expect(body.status).toBe("success");
+    expect(body.action.output).toEqual(content);
+    expect(body.action.structuredContent).toEqual(structuredContent);
+  });
+
+  it("returns the output of a legacy bare-array GCS object", async () => {
+    const { auth, token, workspace, action } = await setupWithAction();
+
+    // Record the GCS path through the modern write path, then overwrite the object with the
+    // legacy bare-array format written by previous deploys.
+    const content = [{ type: "text" as const, text: "legacy" }];
+    const writeResult = await action.createOutputItems(auth, [
+      { content: { type: "text", text: "placeholder" } },
+    ]);
+    expect(writeResult.isOk()).toBe(true);
+    const [gcsPath] = [...gcsStore.keys()].filter((path) =>
+      path.endsWith(`${action.sId}/output.json`)
+    );
+    expect(gcsPath).toBeDefined();
+    gcsStore.set(gcsPath, Buffer.from(JSON.stringify(content), "utf-8"));
+    await action.markAsSucceeded({ executionDurationMs: 42 });
+
+    const response = await getSandboxAction(workspace, token, action.sId);
+
+    expect(response.status).toBe(200);
+    const body = await response.json();
+    expect(body.action.output).toEqual(content);
+    expect(body.action).not.toHaveProperty("structuredContent");
+  });
+
+  it("serves content block _meta (offload descriptor) verbatim", async () => {
+    const { auth, token, workspace, action } = await setupWithAction();
+
+    // Shape produced by the tool-output offload path: a snippet resource block carrying the
+    // machine-readable descriptor in _meta. The route must serve it verbatim so in-sandbox
+    // consumers can resolve the full content.
+    const content = [
+      {
+        type: "resource" as const,
+        resource: {
+          uri: "pod-spc_x/.tool_outputs/fn/1_tool.json",
+          mimeType: "text/plain",
+          text: '{"__uday_offloaded__":true}\n[Full content archived at pod-spc_x/.tool_outputs/fn/1_tool.json]',
+        },
+        _meta: {
+          "tt.uday/offload": {
+            fullContentPath: "pod-spc_x/.tool_outputs/fn/1_tool.json",
+            totalBytes: 123456,
+            contentType: "application/json",
+          },
+        },
+      },
+    ];
+    const writeResult = await action.createOutputItems(
+      auth,
+      content.map((c) => ({ content: c }))
+    );
+    expect(writeResult.isOk()).toBe(true);
+    await action.markAsSucceeded({ executionDurationMs: 42 });
+
+    const response = await getSandboxAction(workspace, token, action.sId);
+
+    expect(response.status).toBe(200);
+    const body = await response.json();
+    expect(body.status).toBe("success");
     expect(body.action.output).toEqual(content);
   });
 

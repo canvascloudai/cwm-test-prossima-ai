@@ -1,9 +1,13 @@
 import {
   exportTable,
+  isExportRangeTooLong,
+  MAX_MESSAGES_EXPORT_DAYS,
   stringifyExportTableAsCsv,
 } from "@app/lib/api/analytics/export_tables";
+import { parseCalendarDate, timezoneSchema } from "@app/lib/api/timezone";
+import logger from "@app/logger/logger";
 import { workspaceApp } from "@front-api/middlewares/ctx";
-import { ensureIsManager } from "@front-api/middlewares/ensure_role";
+import { ensureCanReadAnalyticsOfAllGroups } from "@front-api/middlewares/ensure_role";
 import { apiError } from "@front-api/middlewares/utils";
 import { validate } from "@front-api/middlewares/validator";
 import { z } from "zod";
@@ -16,7 +20,10 @@ const AnalyticsDateSchema = z
   .regex(
     /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/,
     "Date must be in YYYY-MM-DD format"
-  );
+  )
+  .refine((s) => parseCalendarDate(s) !== null, {
+    message: "Date must be a real calendar day",
+  });
 
 const QuerySchema = z
   .object({
@@ -34,11 +41,14 @@ const QuerySchema = z
     ]),
     startDate: AnalyticsDateSchema,
     endDate: AnalyticsDateSchema,
-    timezone: z.string().optional(),
+    timezone: timezoneSchema,
     format: z.enum(["csv", "json"]).optional(),
   })
   .refine((d) => d.startDate <= d.endDate, {
     message: "startDate must be before or equal to endDate",
+  })
+  .refine((d) => !isExportRangeTooLong(d), {
+    message: `Time range must not exceed ${MAX_MESSAGES_EXPORT_DAYS} days for the messages table`,
   });
 
 // Mounted at /api/w/:wId/analytics/export. Same export logic (exportTable) as
@@ -47,43 +57,58 @@ const QuerySchema = z
 const app = workspaceApp();
 
 /** @ignoreswagger */
-app.get("/", ensureIsManager(), validate("query", QuerySchema), async (ctx) => {
-  const auth = ctx.get("auth");
+app.get(
+  "/",
+  ensureCanReadAnalyticsOfAllGroups(),
+  validate("query", QuerySchema),
+  async (ctx) => {
+    const auth = ctx.get("auth");
 
-  const { table, startDate, endDate, timezone, format } =
-    ctx.req.valid("query");
+    const { table, startDate, endDate, timezone, format } =
+      ctx.req.valid("query");
 
-  const owner = auth.getNonNullableWorkspace();
-  const result = await exportTable({
-    auth,
-    table,
-    startDate,
-    endDate,
-    timezone: timezone ?? "UTC",
-    owner,
-    includeHiddenAgents: false,
-  });
-
-  if (result.isErr()) {
-    return apiError(ctx, {
-      status_code: 500,
-      api_error: {
-        type: "internal_server_error",
-        message: result.error.message,
-      },
+    const owner = auth.getNonNullableWorkspace();
+    const result = await exportTable({
+      auth,
+      table,
+      startDate,
+      endDate,
+      timezone,
+      owner,
+      includeHiddenAgents: false,
     });
-  }
 
-  if (format === "json") {
-    return ctx.json(result.value.rows);
-  }
+    if (result.isErr()) {
+      return apiError(ctx, {
+        status_code: 500,
+        api_error: {
+          type: "internal_server_error",
+          message: result.error.message,
+        },
+      });
+    }
 
-  ctx.header("Content-Type", "text/csv");
-  ctx.header(
-    "Content-Disposition",
-    `attachment; filename="uday_${table}_${startDate}_${endDate}.csv"`
-  );
-  return ctx.body(stringifyExportTableAsCsv(result.value));
-});
+    logger.info(
+      {
+        workspaceId: owner.sId,
+        table,
+        period: `${startDate}:${endDate}`,
+        format: format ?? "csv",
+      },
+      "Analytics export downloaded"
+    );
+
+    if (format === "json") {
+      return ctx.json(result.value.rows);
+    }
+
+    ctx.header("Content-Type", "text/csv");
+    ctx.header(
+      "Content-Disposition",
+      `attachment; filename="uday_${table}_${startDate}_${endDate}.csv"`
+    );
+    return ctx.body(stringifyExportTableAsCsv(result.value));
+  }
+);
 
 export default app;

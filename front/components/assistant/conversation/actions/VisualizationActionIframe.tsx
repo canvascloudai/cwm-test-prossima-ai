@@ -8,30 +8,42 @@ import type {
   SandboxFunctionToolPersonalAuthRequiredEvent,
 } from "@app/lib/actions/mcp_internal_actions/events";
 import { clientFetch } from "@app/lib/egress/client";
+import { getLocalTimeZone } from "@app/lib/i18n/format";
+import { useFrameFiles } from "@app/lib/swr/frame_files";
 import { getErrorFromResponse } from "@app/lib/swr/swr";
 import datadogLogger from "@app/logger/datadogLogger";
+import type { FrameFunctionReferenceScope } from "@app/types/api/frame_function_reference";
+import { resolveFrameFunctionReference } from "@app/types/api/frame_function_reference";
+import type { GetFramePermissionsResponseBody } from "@app/types/api/frame_permissions";
 import type {
   PostSandboxFunctionInvocationRequestBody,
   PostSandboxFunctionInvocationResponseBody,
   SandboxFunctionCallError,
   SandboxFunctionInvocationEvent,
-  SandboxFunctionInvocationType,
+  SandboxFunctionInvocationOutcome,
 } from "@app/types/api/sandbox_functions";
 import type {
   CallFunctionRequest,
   CommandResultMap,
   EditTextFn,
+  ScopedWorkspaceUserIdentity,
+  UserIdentityState,
   VisualizationRPCCommand,
   VisualizationRPCRequest,
 } from "@app/types/assistant/visualization";
-import { isVisualizationRPCRequest } from "@app/types/assistant/visualization";
-import { isAPIError } from "@app/types/error";
-import { Err, Ok, type Result } from "@app/types/shared/result";
 import {
-  assertNever,
-  assertNeverAndIgnore,
-} from "@app/types/shared/utils/assert_never";
+  isVisualizationRPCRequest,
+  TailwindMissingClassesMessageSchema,
+  WriteFileRequestEnvelopeSchema,
+} from "@app/types/assistant/visualization";
+import { isAPIError } from "@app/types/error";
+import type { SupportedLocale } from "@app/types/locale";
+import type { Result } from "@app/types/shared/result";
+import { Err, Ok } from "@app/types/shared/result";
+import { assertNeverAndIgnore } from "@app/types/shared/utils/assert_never";
 import { normalizeError } from "@app/types/shared/utils/error_utils";
+import type { LightWorkspaceType, UserType } from "@app/types/user";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   AlertCircle,
   Button,
@@ -52,6 +64,7 @@ import {
   forwardRef,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -74,10 +87,95 @@ type ProtectedVisualization = BaseVisualization & {
 
 export type Visualization = PublicVisualization | ProtectedVisualization;
 
-export type FrameAccess = "conversation" | "public-anonymous" | "public-member";
+export function getFrameRuntimeAccess(
+  workspaceId: string,
+  canInvokeFunctions: boolean,
+  scopedUserIdentity?: ScopedWorkspaceUserIdentity
+): {
+  canInvokeFunctions: boolean;
+  userIdentity: UserIdentityState;
+} {
+  const userIdentity: UserIdentityState =
+    scopedUserIdentity?.workspaceId === workspaceId
+      ? {
+          isAuthenticated: true,
+          isWorkspaceMember: true,
+          canWriteFrameSource: false,
+          isPodEditor: scopedUserIdentity.isPodEditor ?? false,
+          isPodMember: scopedUserIdentity.isPodMember ?? false,
+          user: scopedUserIdentity.user,
+        }
+      : {
+          isAuthenticated: false,
+          isWorkspaceMember: false,
+          canWriteFrameSource: false,
+          isPodEditor: false,
+          isPodMember: false,
+          user: null,
+        };
+
+  return {
+    canInvokeFunctions: canInvokeFunctions && userIdentity.isWorkspaceMember,
+    userIdentity,
+  };
+}
+
+export function getSandboxFunctionInvocationAccessError(
+  scope: FrameFunctionReferenceScope,
+  canInvokeFunctions: boolean,
+  isWorkspaceMember: boolean
+): SandboxFunctionCallError | null {
+  if (canInvokeFunctions) {
+    return null;
+  }
+  return scope.kind === "v2" && !isWorkspaceMember
+    ? {
+        code: "user_authentication_required",
+        message:
+          "This Frame function requires a logged-in user from its workspace.",
+      }
+    : {
+        code: "not_supported",
+        message: "Function calls are not available in this Frame.",
+      };
+}
+
+async function resolveFrameUserIdentity({
+  frameId,
+  userIdentity,
+  workspaceId,
+}: {
+  frameId: string | undefined;
+  userIdentity: UserIdentityState;
+  workspaceId: string;
+}): Promise<UserIdentityState> {
+  if (!frameId || !userIdentity.isAuthenticated) {
+    return userIdentity;
+  }
+
+  try {
+    const response = await clientFetch(
+      `/api/w/${workspaceId}/frames/${encodeURIComponent(frameId)}/permissions`
+    );
+    if (!response.ok) {
+      return userIdentity;
+    }
+
+    const permissions: GetFramePermissionsResponseBody = await response.json();
+    return {
+      ...userIdentity,
+      canWriteFrameSource: permissions.canWriteFrameSource === true,
+    };
+  } catch {
+    return userIdentity;
+  }
+}
 
 const sendResponseToIframe = <T extends VisualizationRPCCommand>(
-  request: { command: T } & VisualizationRPCRequest,
+  request: { command: T } & Pick<
+    VisualizationRPCRequest,
+    "identifier" | "messageUniqueId"
+  >,
   response: CommandResultMap[T],
   target: MessageEventSource
 ) => {
@@ -109,7 +207,7 @@ const sendErrorToIframe = (
     errorMessage: error.message,
     fileId: request.identifier,
     functionIdOrSlug: request.params.functionIdOrSlug,
-    status: error.status,
+    statusCode: error.status,
     workspaceId,
   });
 
@@ -124,6 +222,23 @@ const sendErrorToIframe = (
   );
 };
 
+const resultFromInvocationOutcome = (
+  outcome: SandboxFunctionInvocationOutcome
+): Result<unknown, SandboxFunctionCallError> => {
+  switch (outcome.status) {
+    case "succeeded":
+      return new Ok(outcome.result);
+    case "errored":
+      return new Err(outcome.error);
+    default:
+      assertNeverAndIgnore(outcome);
+      return new Err({
+        code: "transport_error",
+        message: "Unsupported function invocation outcome.",
+      });
+  }
+};
+
 const getExtensionFromBlob = (blob: Blob): string => {
   const mimeToExt: Record<string, string> = {
     "image/png": "png",
@@ -134,10 +249,19 @@ const getExtensionFromBlob = (blob: Blob): string => {
   return mimeToExt[blob.type] || "txt"; // Default to 'txt' if mime type is unknown.
 };
 
+// Workspace-scoped viewer of the frame. Needed by the blocked-action cards, which are also
+// rendered on shared frames, outside of any AuthProvider. Null for anonymous viewers, who cannot
+// invoke functions and therefore never get a blocked action.
+export interface FrameViewer {
+  owner: LightWorkspaceType;
+  user: UserType;
+}
+
 interface SandboxFunctionInvocationProps {
   workspaceId: string;
   functionId: string;
   invocationId: string;
+  onBlocked: (eventId: string, event: SandboxFunctionBlockingEvent) => void;
   onSettle: (
     invocationId: string,
     result: Result<unknown, SandboxFunctionCallError>
@@ -156,51 +280,51 @@ type QueuedBlockingEvent = {
   event: SandboxFunctionBlockingEvent;
 };
 
-// Consumes one invocation's event stream, settles the pending iframe call, and renders the
-// approval or authentication card over the frame while a tool is blocked on user input.
+// Consumes one invocation's event stream: reports the tool executions it blocks on and settles the
+// pending iframe call. Renders nothing — the blocked-action card is owned by the parent, which sees
+// every in-flight invocation.
 function SandboxFunctionInvocation({
   workspaceId,
   functionId,
   invocationId,
+  onBlocked,
   onSettle,
 }: SandboxFunctionInvocationProps) {
-  const [blockedActions, setBlockedActions] = useState<QueuedBlockingEvent[]>(
-    []
-  );
-
-  const enqueueBlockedAction = useCallback(
-    (eventId: string, event: SandboxFunctionBlockingEvent) => {
-      setBlockedActions((prev) => {
-        // The stream can re-deliver or supersede an event after a reconnect or a resolution:
-        // replace by actionId, keeping the newest delivery.
-        const existingIndex = prev.findIndex(
-          (a) => a.event.actionId === event.actionId
-        );
-        const entry = { eventId, event };
-        return existingIndex === -1
-          ? [...prev, entry]
-          : prev.map((a, index) => (index === existingIndex ? entry : a));
-      });
-    },
-    []
-  );
-
-  const removeBlockedAction = useCallback((eventId: string) => {
-    setBlockedActions((prev) => prev.filter((a) => a.eventId !== eventId));
-  }, []);
-
   const buildEventSourceURL = useCallback(
-    (lastEvent: string | null) => {
+    (lastEvent: string | null, polling = false) => {
       const esURL = `/api/sse/w/${workspaceId}/sandbox-functions/${functionId}/invocations/${invocationId}/events`;
       let lastEventId = "";
       if (lastEvent) {
         const eventPayload: { eventId: string } = JSON.parse(lastEvent);
         lastEventId = eventPayload.eventId;
       }
-      return esURL + "?lastEventId=" + lastEventId;
+      return `${esURL}?lastEventId=${encodeURIComponent(lastEventId)}${polling ? "&transport=poll" : ""}`;
     },
     [workspaceId, functionId, invocationId]
   );
+
+  const buildLongPollURL = useCallback(
+    (lastEvent: string | null) => buildEventSourceURL(lastEvent, true),
+    [buildEventSourceURL]
+  );
+  const isTerminalEvent = useCallback((event: string) => {
+    try {
+      const parsed: unknown = JSON.parse(event);
+      if (!parsed || typeof parsed !== "object" || !("data" in parsed)) {
+        return false;
+      }
+      const { data } = parsed;
+      return (
+        data !== null &&
+        typeof data === "object" &&
+        "type" in data &&
+        (data.type === "sandbox_function_invocation_result" ||
+          data.type === "sandbox_function_invocation_error")
+      );
+    } catch {
+      return false;
+    }
+  }, []);
 
   const onEventCallback = useCallback(
     (eventStr: string) => {
@@ -222,7 +346,7 @@ function SandboxFunctionInvocation({
             break;
           case "tool_approve_execution":
           case "tool_personal_auth_required":
-            enqueueBlockedAction(eventPayload.eventId, eventPayload.data);
+            onBlocked(eventPayload.eventId, eventPayload.data);
             break;
           default:
             assertNeverAndIgnore(eventPayload.data);
@@ -239,7 +363,7 @@ function SandboxFunctionInvocation({
         );
       }
     },
-    [invocationId, onSettle, enqueueBlockedAction]
+    [invocationId, onSettle, onBlocked]
   );
 
   const onTerminalError = useCallback(() => {
@@ -256,41 +380,61 @@ function SandboxFunctionInvocation({
     buildEventSourceURL,
     onEventCallback,
     `sandbox-function-invocation-${invocationId}`,
-    { onTerminalError }
+    { onTerminalError, workspaceId, buildLongPollURL, isTerminalEvent }
   );
 
-  const blockedAction = blockedActions.at(0);
-  if (!blockedAction) {
-    return null;
-  }
+  return null;
+}
+
+interface SandboxFunctionBlockedActionProps {
+  // The blocked actions the card resolves together, most often just one. A Frame can have several
+  // invocations in flight, and a single personal connection unblocks all of the ones waiting on it.
+  blockedActions: QueuedBlockingEvent[];
+  viewer: FrameViewer;
+  onResolved: () => void;
+}
+
+// Overlays the Frame while a tool is blocked on user input. Keyed by the delivery eventId of the
+// first entry so consecutive events of the same type never reuse local card state.
+function SandboxFunctionBlockedAction({
+  blockedActions,
+  viewer,
+  onResolved,
+}: SandboxFunctionBlockedActionProps) {
+  const [{ eventId, event }] = blockedActions;
 
   let blockedActionCard: React.ReactNode;
-  switch (blockedAction.event.type) {
+  switch (event.type) {
     case "tool_approve_execution":
       blockedActionCard = (
         <SandboxFunctionToolApprovalCard
-          key={blockedAction.eventId}
-          event={blockedAction.event}
-          onResolved={() => removeBlockedAction(blockedAction.eventId)}
+          key={eventId}
+          event={event}
+          viewer={viewer}
+          onResolved={onResolved}
         />
       );
       break;
     case "tool_personal_auth_required":
       blockedActionCard = (
         <SandboxFunctionPersonalAuthCard
-          key={blockedAction.eventId}
-          event={blockedAction.event}
-          onResolved={() => removeBlockedAction(blockedAction.eventId)}
+          key={eventId}
+          events={blockedActions
+            .map((a) => a.event)
+            .filter(
+              (e): e is SandboxFunctionToolPersonalAuthRequiredEvent =>
+                e.type === "tool_personal_auth_required"
+            )}
+          viewer={viewer}
+          onResolved={onResolved}
         />
       );
       break;
     default:
-      assertNeverAndIgnore(blockedAction.event);
+      assertNeverAndIgnore(event);
       blockedActionCard = null;
   }
 
-  // Overlays the frame while the tool is blocked on user input. Cards are keyed by the delivery
-  // eventId so consecutive events of the same type never reuse local card state.
   return (
     <div className="absolute inset-0 z-10 flex items-center justify-center overflow-auto bg-muted-foreground/75 p-4">
       <div className="flex w-full max-w-xl justify-center">
@@ -300,17 +444,53 @@ function SandboxFunctionInvocation({
   );
 }
 
+// The blocked actions the next card presents: the oldest one, plus everything waiting on the same
+// personal connection, which one trip through the authentication flow resolves at once. Approvals
+// are per tool call, so they are never grouped.
+function nextBlockedActionGroup(
+  blockedActions: QueuedBlockingEvent[]
+): QueuedBlockingEvent[] | null {
+  const [blockedAction] = blockedActions;
+  if (!blockedAction) {
+    return null;
+  }
+  if (blockedAction.event.type !== "tool_personal_auth_required") {
+    return [blockedAction];
+  }
+  const { mcpServerId } = blockedAction.event.authError;
+  return blockedActions.filter(
+    (a) =>
+      a.event.type === "tool_personal_auth_required" &&
+      a.event.authError.mcpServerId === mcpServerId
+  );
+}
+
 // Custom hook to encapsulate the logic for handling visualization messages.
+/**
+ * @cc [owner:flvndvd,label:security;error-handling] frame-write-validation-response
+ * A writeFile request with a valid envelope from this iframe and identifier MUST receive
+ * a correlated failure response if its parameters are invalid, without attempting a write.
+ * Requests from another window or identifier MUST be ignored.
+ */
+/**
+ * @cc [owner:flvndvd,label:security] frame-style-diagnostics-source
+ * Missing-style diagnostics MUST be schema-validated and originate from this
+ * Frame's iframe window with its matching identifier before they are logged.
+ * They MUST NOT set the Frame's error state or block rendering.
+ */
 function useVisualizationDataHandler({
   conversationId,
   createSandboxFunctionInvocation,
-  getFileBlob,
+  readFile,
+  writeFile,
   onEditText,
+  functionReferenceScope,
   setCodeDrawerOpened,
   setContentHeight,
   setErrorMessage,
   visualization,
   vizIframeRef,
+  resolveUserIdentity,
   waitForSandboxFunctionInvocationResult,
   workspaceId,
 }: {
@@ -318,20 +498,26 @@ function useVisualizationDataHandler({
   createSandboxFunctionInvocation: (
     functionIdOrSlug: string,
     input?: unknown
-  ) => Promise<Result<SandboxFunctionInvocationType, SandboxFunctionCallError>>;
-  getFileBlob: (fileId: string) => Promise<Blob | null>;
+  ) => Promise<
+    Result<PostSandboxFunctionInvocationResponseBody, SandboxFunctionCallError>
+  >;
+  readFile: ReturnType<typeof useFrameFiles>["readFile"];
+  writeFile: ReturnType<typeof useFrameFiles>["writeFile"];
+  functionReferenceScope: FrameFunctionReferenceScope;
   onEditText?: EditTextFn;
   setCodeDrawerOpened: (v: SetStateAction<boolean>) => void;
   setContentHeight: (v: SetStateAction<number>) => void;
   setErrorMessage: (v: SetStateAction<string | null>) => void;
   visualization: Visualization;
   vizIframeRef: React.MutableRefObject<HTMLIFrameElement | null>;
+  resolveUserIdentity: () => Promise<UserIdentityState>;
   waitForSandboxFunctionInvocationResult: (params: {
     functionId: string;
     invocationId: string;
   }) => Promise<Result<unknown, SandboxFunctionCallError>>;
   workspaceId: string;
 }) {
+  const { t } = useLingui();
   const sendNotification = useSendNotification();
   const { code } = visualization;
 
@@ -354,42 +540,96 @@ function useVisualizationDataHandler({
     [visualization.identifier]
   );
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const listener = async (event: MessageEvent) => {
       const { data } = event;
 
       const isOriginatingFromViz =
         event.source && event.source === vizIframeRef.current?.contentWindow;
+      if (!isOriginatingFromViz) {
+        return;
+      }
 
-      // Handle EXPORT_ERROR messages
+      const missingStyles = TailwindMissingClassesMessageSchema.safeParse(data);
       if (
-        data.type === "EXPORT_ERROR" &&
-        isOriginatingFromViz &&
-        data.identifier === visualization.identifier
+        missingStyles.success &&
+        missingStyles.data.identifier === visualization.identifier
       ) {
-        sendNotification({
-          title: "Export Failed",
-          type: "error",
-          description:
-            // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
-            data.errorMessage ||
-            "An error occurred while exporting the content.",
+        datadogLogger.info("Frame uses unavailable Tailwind classes", {
+          fileId: visualization.identifier,
+          workspaceId,
+          conversationId,
+          buildId: missingStyles.data.buildId,
+          classNames: missingStyles.data.classNames,
         });
         return;
       }
 
+      // Handle EXPORT_ERROR messages
       if (
-        !isVisualizationRPCRequest(data) ||
-        !isOriginatingFromViz ||
-        data.identifier !== visualization.identifier
+        data?.type === "EXPORT_ERROR" &&
+        data.identifier === visualization.identifier
       ) {
+        sendNotification({
+          title: t`Export failed`,
+          type: "error",
+          description:
+            data.errorMessage ||
+            t`An error occurred while exporting the content.`,
+        });
+        return;
+      }
+
+      if (!isVisualizationRPCRequest(data)) {
+        const writeRequest = WriteFileRequestEnvelopeSchema.safeParse(data);
+        if (
+          writeRequest.success &&
+          writeRequest.data.identifier === visualization.identifier
+        ) {
+          sendResponseToIframe(
+            writeRequest.data,
+            {
+              success: false,
+              error: {
+                code: "save_failed",
+                message:
+                  "Invalid save request. Reload the file before trying again.",
+              },
+            },
+            event.source
+          );
+        }
+        return;
+      }
+
+      if (data.identifier !== visualization.identifier) {
         return;
       }
 
       switch (data.command) {
         case "callFunction": {
-          const invocationRes = await createSandboxFunctionInvocation(
+          // Qualify bare function names in the trusted host. Frames v2 bind to stable identity;
+          // a Frame with no v2 identity has nothing to bind against, so its calls are refused.
+          const referenceRes = resolveFrameFunctionReference(
             data.params.functionIdOrSlug,
+            functionReferenceScope
+          );
+          if (referenceRes.isErr()) {
+            sendErrorToIframe(
+              data,
+              {
+                code: "not_supported",
+                // oxlint-disable-next-line uday/noRawErrorMessageInUi -- returned to the Frame's code, not shown in Uday's UI.
+                message: referenceRes.error.message,
+              },
+              event.source,
+              { conversationId, workspaceId }
+            );
+            break;
+          }
+
+          const invocationRes = await createSandboxFunctionInvocation(
+            referenceRes.value,
             data.params.input
           );
 
@@ -401,10 +641,16 @@ function useVisualizationDataHandler({
             break;
           }
 
-          const result = await waitForSandboxFunctionInvocationResult({
-            functionId: invocationRes.value.functionId,
-            invocationId: invocationRes.value.sId,
-          });
+          const { invocation, outcome } = invocationRes.value;
+          // An invocation that settled before the response was sent needs no stream: the outcome
+          // is the whole result. Anything still running, including one blocked on user input,
+          // comes back with no outcome and settles over its event stream.
+          const result = outcome
+            ? resultFromInvocationOutcome(outcome)
+            : await waitForSandboxFunctionInvocationResult({
+                functionId: invocation.functionId,
+                invocationId: invocation.sId,
+              });
 
           if (result.isErr()) {
             sendErrorToIframe(data, result.error, event.source, {
@@ -417,10 +663,24 @@ function useVisualizationDataHandler({
           break;
         }
 
-        case "getFile":
-          const fileBlob = await getFileBlob(data.params.fileId);
+        case "getUserIdentity":
+          sendResponseToIframe(data, await resolveUserIdentity(), event.source);
+          break;
 
-          sendResponseToIframe(data, { fileBlob }, event.source);
+        case "getFile":
+          sendResponseToIframe(
+            data,
+            await readFile(data.params.fileId),
+            event.source
+          );
+          break;
+
+        case "writeFile":
+          sendResponseToIframe(
+            data,
+            await writeFile(data.params),
+            event.source
+          );
           break;
 
         case "getCodeToExecute":
@@ -473,7 +733,7 @@ function useVisualizationDataHandler({
         }
 
         default:
-          assertNever(data);
+          assertNeverAndIgnore(data);
       }
     };
 
@@ -484,20 +744,24 @@ function useVisualizationDataHandler({
     conversationId,
     createSandboxFunctionInvocation,
     downloadFileFromBlob,
-    getFileBlob,
+    readFile,
+    writeFile,
     onEditText,
+    functionReferenceScope,
     setContentHeight,
     setErrorMessage,
     setCodeDrawerOpened,
     visualization.identifier,
     vizIframeRef,
+    resolveUserIdentity,
     sendNotification,
+    t,
     waitForSandboxFunctionInvocationResult,
     workspaceId,
   ]);
 }
 
-export function CodeDrawer({
+function CodeDrawer({
   isOpened,
   onClose,
   code,
@@ -509,7 +773,7 @@ export function CodeDrawer({
   return (
     <Sheet
       open={isOpened}
-      onOpenChange={(open) => {
+      onOpenChange={(open: boolean) => {
         if (!open) {
           onClose();
         }
@@ -517,7 +781,9 @@ export function CodeDrawer({
     >
       <SheetContent size="lg">
         <SheetHeader>
-          <SheetTitle>Code for this visualization</SheetTitle>
+          <SheetTitle>
+            <Trans>Code for this visualization</Trans>
+          </SheetTitle>
         </SheetHeader>
         <SheetContainer>
           <CodeBlock className="language-jsx">{code}</CodeBlock>
@@ -527,19 +793,47 @@ export function CodeDrawer({
   );
 }
 
-interface VisualizationActionIframeProps {
+export interface VisualizationActionIframeProps {
   agentConfigurationId: string | null;
+  canInvokeFunctions: boolean;
   conversationId: string | null;
+  /** Canonical package directory for file reads and writes. */
+  framePackageRoot?: string | null;
+  /** Stable identity of a Frames v2 resource. Omit for legacy Frames and raw visualizations. */
+  frameId?: string;
   isEditable?: boolean;
+  /**
+   * Frames v2 authors only: edits are staged in the viz until Save. Switching between Preview and
+   * Edit is posted to the loaded viz (SET_EDIT_MODE), so it never changes the iframe URL.
+   */
+  stagedEditMode?: "preview" | "edit";
   isInDrawer?: boolean;
+  /** UI locale of the Frame's own text. Omitted, viz follows the browser's language. */
+  locale?: SupportedLocale;
   onEditText?: EditTextFn;
-  frameAccess?: FrameAccess;
+  scopedUserIdentity?: ScopedWorkspaceUserIdentity;
   spaceId?: string;
+  viewer: FrameViewer | null;
   visualization: Visualization;
   vizUrl: string;
   workspaceId: string;
 }
 
+/**
+ * @cc [owner:flvndvd,label:product] frame-theme-independent-of-host
+ * The iframe URL MUST omit Uday's theme so Frames use Viz's default theme.
+ * Changes to Uday's theme MUST NOT change the iframe URL or remount the iframe.
+ */
+/**
+ * @cc [owner:ykmsd,label:product] frame-locale-from-host
+ * When `locale` is set, the iframe URL MUST carry it as `locale`; otherwise the URL MUST omit
+ * `locale`, so that viz falls back to the browser's language.
+ */
+/**
+ * @cc [owner:flvndvd,label:security] frame-host-file-writes
+ * File writes MUST require a v2 Frame and an identity scoped to its workspace, including on
+ * shared views. The canonical file API MUST authorize each write with the current session.
+ */
 export const VisualizationActionIframe = forwardRef<
   HTMLIFrameElement,
   VisualizationActionIframeProps
@@ -547,11 +841,20 @@ export const VisualizationActionIframe = forwardRef<
   props: VisualizationActionIframeProps,
   ref
 ) {
+  const { t } = useLingui();
   const [contentHeight, setContentHeight] = useState<number>(0);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [retryClicked, setRetryClicked] = useState(false);
   const [isCodeDrawerOpen, setCodeDrawerOpened] = useState(false);
   const vizIframeRef = useRef<HTMLIFrameElement | null>(null);
+
+  const functionReferenceScope = useMemo<FrameFunctionReferenceScope>(
+    () =>
+      props.frameId
+        ? { kind: "v2", frameId: props.frameId }
+        : { kind: "legacy" },
+    [props.frameId]
+  );
 
   // In-flight sandbox function invocations. Each entry mounts a
   // SandboxFunctionInvocation; the resolver of the pending `callFunction` promise is kept
@@ -567,6 +870,38 @@ export const VisualizationActionIframe = forwardRef<
     invocationResolversRef.current = new Map();
   }
   const invocationResolvers = invocationResolversRef.current;
+
+  // Tool executions blocked on user input, across every in-flight invocation.
+  const [blockedActions, setBlockedActions] = useState<QueuedBlockingEvent[]>(
+    []
+  );
+
+  const enqueueBlockedAction = useCallback(
+    (eventId: string, event: SandboxFunctionBlockingEvent) => {
+      setBlockedActions((prev) => {
+        // The stream can re-deliver or supersede an event after a reconnect or a resolution:
+        // replace by actionId, keeping the newest delivery.
+        const existingIndex = prev.findIndex(
+          (a) => a.event.actionId === event.actionId
+        );
+        const entry = { eventId, event };
+        return existingIndex === -1
+          ? [...prev, entry]
+          : prev.map((a, index) => (index === existingIndex ? entry : a));
+      });
+    },
+    []
+  );
+
+  const removeBlockedActions = useCallback(
+    (resolved: QueuedBlockingEvent[]) => {
+      const resolvedEventIds = new Set(resolved.map((a) => a.eventId));
+      setBlockedActions((prev) =>
+        prev.filter((a) => !resolvedEventIds.has(a.eventId))
+      );
+    },
+    []
+  );
 
   const waitForSandboxFunctionInvocationResult = useCallback(
     ({
@@ -593,6 +928,10 @@ export const VisualizationActionIframe = forwardRef<
       setActiveInvocations((prev) =>
         prev.filter((invocation) => invocation.invocationId !== invocationId)
       );
+      // A settled invocation can no longer be unblocked: drop any card it was still waiting on.
+      setBlockedActions((prev) =>
+        prev.filter((a) => a.event.invocationId !== invocationId)
+      );
       resolve?.(result);
     },
     [invocationResolvers]
@@ -615,79 +954,77 @@ export const VisualizationActionIframe = forwardRef<
 
   const {
     agentConfigurationId,
+    canInvokeFunctions,
     conversationId,
     isEditable = false,
+    stagedEditMode,
     isInDrawer = false,
     onEditText,
+    scopedUserIdentity,
     spaceId,
+    viewer,
     visualization,
     workspaceId,
-    frameAccess = "conversation",
   } = props;
 
-  const isPublic = frameAccess !== "conversation";
-
-  const getFileBlob = useCallback(
-    async (fileId: string) => {
-      let url: string;
-
-      if (fileId.startsWith("conversation-") || fileId.startsWith("pod-")) {
-        // Canonical scoped paths — the global endpoint resolves auth from the prefix.
-        const encodedPath = fileId.split("/").map(encodeURIComponent).join("/");
-        url = `/api/w/${workspaceId}/files/path/${encodedPath}`;
-      } else if (fileId.startsWith("conversation/")) {
-        // Legacy path: normalize to canonical using context conversationId.
-        if (!conversationId) {
-          return null;
-        }
-        const rel = fileId.slice("conversation/".length);
-        url = `/api/w/${workspaceId}/files/path/conversation-${conversationId}/${rel}`;
-      } else if (fileId.startsWith("pod/") || fileId.startsWith("project/")) {
-        // Legacy paths: normalize to canonical using context spaceId.
-        if (!spaceId) {
-          return null;
-        }
-        const rel = fileId.startsWith("pod/")
-          ? fileId.slice("pod/".length)
-          : fileId.slice("project/".length);
-        url = `/api/w/${workspaceId}/files/path/pod-${spaceId}/${rel}`;
-      } else {
-        url = `/api/w/${workspaceId}/files/${fileId}?action=view`;
-      }
-
-      const response = await clientFetch(url);
-      if (!response.ok) {
-        return null;
-      }
-
-      const resBuffer = await response.arrayBuffer();
-
-      return new Blob([resBuffer], {
-        type: response.headers.get("Content-Type") ?? undefined,
-      });
-    },
-    [workspaceId, conversationId, spaceId]
+  const blockedActionGroup = useMemo(
+    () => nextBlockedActionGroup(blockedActions),
+    [blockedActions]
   );
+
+  const runtimeAccess = useMemo(() => {
+    return getFrameRuntimeAccess(
+      workspaceId,
+      canInvokeFunctions,
+      scopedUserIdentity
+    );
+  }, [canInvokeFunctions, scopedUserIdentity, workspaceId]);
+
+  const resolveUserIdentity = useCallback(
+    () =>
+      resolveFrameUserIdentity({
+        frameId: props.frameId,
+        userIdentity: runtimeAccess.userIdentity,
+        workspaceId,
+      }),
+    [props.frameId, runtimeAccess.userIdentity, workspaceId]
+  );
+
+  const isPublic = visualization.accessToken !== undefined;
+
+  const { readFile, writeFile } = useFrameFiles({
+    workspaceId,
+    conversationId,
+    spaceId,
+    packageRoot: props.framePackageRoot,
+    canWrite:
+      Boolean(props.frameId) && runtimeAccess.userIdentity.isWorkspaceMember,
+  });
 
   const createSandboxFunctionInvocation = useCallback(
     async (
       functionIdOrSlug: string,
       input?: unknown
     ): Promise<
-      Result<SandboxFunctionInvocationType, SandboxFunctionCallError>
+      Result<
+        PostSandboxFunctionInvocationResponseBody,
+        SandboxFunctionCallError
+      >
     > => {
       try {
-        if (frameAccess === "public-anonymous") {
-          return new Err({
-            code: "not_supported",
-            message: "Pod functions are not supported in shared frames.",
-          });
+        const accessError = getSandboxFunctionInvocationAccessError(
+          functionReferenceScope,
+          runtimeAccess.canInvokeFunctions,
+          runtimeAccess.userIdentity.isWorkspaceMember
+        );
+        if (accessError) {
+          return new Err(accessError);
         }
 
         const body: PostSandboxFunctionInvocationRequestBody = {
           input,
           context: {
-            timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+            timezone: getLocalTimeZone(),
           },
         };
 
@@ -696,9 +1033,7 @@ export const VisualizationActionIframe = forwardRef<
           `/api/w/${workspaceId}/sandbox-functions/${encodedFunctionIdOrSlug}/invocations`,
           {
             method: "POST",
-            headers: {
-              "Content-Type": "application/json",
-            },
+            headers: { "Content-Type": "application/json" },
             body: JSON.stringify(body),
           }
         );
@@ -718,7 +1053,7 @@ export const VisualizationActionIframe = forwardRef<
         const result: PostSandboxFunctionInvocationResponseBody =
           await response.json();
 
-        return new Ok(result.invocation);
+        return new Ok(result);
       } catch (error) {
         return new Err({
           code: "transport_error",
@@ -726,19 +1061,27 @@ export const VisualizationActionIframe = forwardRef<
         });
       }
     },
-    [frameAccess, workspaceId]
+    [
+      functionReferenceScope,
+      runtimeAccess.canInvokeFunctions,
+      runtimeAccess.userIdentity.isWorkspaceMember,
+      workspaceId,
+    ]
   );
 
   useVisualizationDataHandler({
     conversationId,
     createSandboxFunctionInvocation,
-    getFileBlob,
+    readFile,
+    writeFile,
     onEditText,
+    functionReferenceScope,
     setCodeDrawerOpened,
     setContentHeight,
     setErrorMessage,
     visualization,
     vizIframeRef,
+    resolveUserIdentity,
     waitForSandboxFunctionInvocationResult,
     workspaceId,
   });
@@ -772,6 +1115,8 @@ export const VisualizationActionIframe = forwardRef<
     }
   }, [errorMessage, handleVisualizationRetry, retryClicked]);
 
+  // Only whether edits are staged is part of the URL; the current mode is posted instead.
+  const hasStagedEdits = stagedEditMode !== undefined;
   const vizUrl = useMemo(() => {
     const params = new URLSearchParams();
     params.set("identifier", visualization.identifier);
@@ -788,8 +1133,40 @@ export const VisualizationActionIframe = forwardRef<
       params.set("editable", "true");
     }
 
+    if (hasStagedEdits) {
+      params.set("stagedEdits", "true");
+    }
+
+    // A locale change reloads the Frame: users rarely switch, so it is not posted like edit mode.
+    if (props.locale) {
+      params.set("locale", props.locale);
+    }
+
     return `${props.vizUrl.replace(/\/$/, "")}/content?${params.toString()}`;
-  }, [visualization, isInDrawer, isEditable, props.vizUrl]);
+  }, [
+    visualization,
+    isInDrawer,
+    isEditable,
+    hasStagedEdits,
+    props.locale,
+    props.vizUrl,
+  ]);
+
+  // Toggle Preview|Edit affordances inside the already-loaded viz (no URL / remount change).
+  const postEditMode = useCallback(() => {
+    const contentWindow = vizIframeRef.current?.contentWindow;
+    if (!contentWindow || !stagedEditMode) {
+      return;
+    }
+    contentWindow.postMessage(
+      { type: "SET_EDIT_MODE", enabled: stagedEditMode === "edit" },
+      "*"
+    );
+  }, [stagedEditMode]);
+
+  useEffect(() => {
+    postEditMode();
+  }, [postEditMode]);
 
   return (
     <div className={cn("relative flex flex-col", isInDrawer && "h-full")}>
@@ -806,9 +1183,18 @@ export const VisualizationActionIframe = forwardRef<
           workspaceId={workspaceId}
           functionId={invocation.functionId}
           invocationId={invocation.invocationId}
+          onBlocked={enqueueBlockedAction}
           onSettle={settleSandboxFunctionInvocation}
         />
       ))}
+      {/* Anonymous viewers cannot invoke functions, so they never reach a blocked action. */}
+      {viewer && blockedActionGroup && (
+        <SandboxFunctionBlockedAction
+          blockedActions={blockedActionGroup}
+          viewer={viewer}
+          onResolved={() => removeBlockedActions(blockedActionGroup)}
+        />
+      )}
       <div
         className={cn(
           "relative w-full overflow-hidden",
@@ -821,7 +1207,7 @@ export const VisualizationActionIframe = forwardRef<
           {!codeFullyGenerated ? (
             <div className="flex h-full w-full shrink-0">
               <Markdown
-                content={"```javascript\n" + (code ?? "") + "\n```"}
+                content={`\`\`\`javascript\n${code ?? ""}\n\`\`\``}
                 isStreaming={!codeFullyGenerated}
                 isLastMessage={true}
               />
@@ -855,7 +1241,9 @@ export const VisualizationActionIframe = forwardRef<
                       !errorMessage && !isInDrawer && "min-h-96"
                     )}
                     src={vizUrl}
+                    allowFullScreen
                     sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox"
+                    onLoad={postEditMode}
                   />
                 </div>
               )}
@@ -868,14 +1256,16 @@ export const VisualizationActionIframe = forwardRef<
                   )}
                 >
                   <ContentMessage
-                    title="Visualization failed"
+                    title={t`Visualization failed`}
                     variant="warning"
                     icon={AlertCircle}
                     className="max-w-md"
                   >
                     <div className="mb-4 text-sm">
-                      The visualization failed due to an error in the generated
-                      code.
+                      <Trans>
+                        The visualization failed due to an error in the
+                        generated code.
+                      </Trans>
                     </div>
 
                     {errorMessage && (
@@ -887,7 +1277,7 @@ export const VisualizationActionIframe = forwardRef<
                     {canRetry && (
                       <Button
                         variant="outline"
-                        label="Ask agent to fix"
+                        label={t`Ask agent to fix`}
                         onClick={handleRetryClick}
                         disabled={retryClicked}
                       />
@@ -903,14 +1293,19 @@ export const VisualizationActionIframe = forwardRef<
                       <div className="flex flex-col items-center gap-2">
                         <AlertCircle className="h-8 w-8" />
                         <p className="heading-xl leading-7 text-foreground">
-                          Visualization Error
+                          <Trans>Visualization error</Trans>
                         </p>
                       </div>
                       <p className="copy-sm leading-tight text-muted-foreground">
-                        This visualization encountered an error and cannot be
-                        displayed.
-                        <br /> Please contact the creator of this visualization
-                        for assistance.
+                        <Trans>
+                          This visualization encountered an error and cannot be
+                          displayed.
+                        </Trans>
+                        <br />
+                        <Trans>
+                          Please contact the creator of this visualization for
+                          assistance.
+                        </Trans>
                       </p>
                     </div>
                   </div>

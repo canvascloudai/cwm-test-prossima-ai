@@ -7,7 +7,7 @@ import {
   isIncludableInternalMimeType,
   isSupportedImageContentType,
   isUdayMimeType,
-  // biome-ignore lint/plugin/enforceClientTypesInPublicApi: existing usage
+  // oxlint-disable-next-line uday/enforceClientTypesInPublicApi -- existing usage
 } from "@uday-tt/client";
 
 export function isConversationIncludableFileContentType(

@@ -1,37 +1,26 @@
-import { getAgentConfiguration } from "@app/lib/api/assistant/configuration/agent";
-import type { AgentMessageFeedbackDirection } from "@app/lib/api/assistant/conversation/feedbacks";
-import { getEditors } from "@app/lib/api/assistant/editors";
-import { Authenticator } from "@app/lib/auth";
-import { UdayError } from "@app/lib/error";
+import type { Authenticator } from "@app/lib/auth";
 import type { NotificationAllowedTags } from "@app/lib/notifications";
-import { getNovuClient } from "@app/lib/notifications";
+import { getActiveSubscriberAuth } from "@app/lib/notifications";
 import { renderEmail as renderDigestEmail } from "@app/lib/notifications/email-templates/agent-message-feedback-digest";
+import { getNotificationI18n } from "@app/lib/notifications/i18n";
+import { getNotificationLocale } from "@app/lib/notifications/locale";
+import type { AgentMessageFeedbackPayloadType } from "@app/lib/notifications/triggers/agent-message-feedback";
+import {
+  AGENT_MESSAGE_FEEDBACK_TRIGGER_ID,
+  AgentMessageFeedbackPayloadSchema,
+} from "@app/lib/notifications/triggers/agent-message-feedback";
 import { AgentMessageFeedbackResource } from "@app/lib/resources/agent_message_feedback_resource";
+import { AgentResource } from "@app/lib/resources/agent_resource";
 import { ConversationResource } from "@app/lib/resources/conversation_resource";
 import { UserResource } from "@app/lib/resources/user_resource";
 import { concurrentExecutor } from "@app/lib/utils/async_utils";
 import { getConversationRoute } from "@app/lib/utils/router";
-import logger from "@app/logger/logger";
 import { getConversationDisplayTitle } from "@app/types/assistant/conversation";
 import { isDevelopment } from "@app/types/shared/env";
-import type { Result } from "@app/types/shared/result";
-import { Err, Ok } from "@app/types/shared/result";
+import type { I18n } from "@lingui/core";
+import { msg, plural } from "@lingui/core/macro";
 import { workflow } from "@novu/framework";
 import z from "zod";
-
-const AgentMessageFeedbackPayloadSchema = z.object({
-  workspaceId: z.string(),
-  conversationId: z.string(),
-  messageId: z.string(),
-  agentConfigurationId: z.string(),
-  userWhoGaveFeedbackId: z.string(),
-  thumbDirection: z.union([z.literal("up"), z.literal("down")]),
-  feedbackId: z.string(),
-});
-
-type AgentMessageFeedbackPayloadType = z.infer<
-  typeof AgentMessageFeedbackPayloadSchema
->;
 
 const isAgentMessageFeedbackPayload = (
   payload: unknown
@@ -39,43 +28,41 @@ const isAgentMessageFeedbackPayload = (
   return AgentMessageFeedbackPayloadSchema.safeParse(payload).success;
 };
 
-const AGENT_MESSAGE_FEEDBACK_TRIGGER_ID = "agent-message-feedback";
-
 const FeedbackDetailsSchema = z.object({
-  conversationTitle: z.string(),
   userWhoGaveFeedbackFullName: z.string(),
   agentName: z.string(),
   workspaceName: z.string(),
+  isConversationShared: z.boolean(),
 });
 
 type FeedbackDetailsType = z.infer<typeof FeedbackDetailsSchema>;
 
 const getFeedbackDetails = async ({
+  i18n,
   subscriberId,
   payload,
 }: {
+  i18n: I18n;
   subscriberId?: string | null;
   payload: AgentMessageFeedbackPayloadType;
 }): Promise<FeedbackDetailsType> => {
-  let conversationTitle: string = "A conversation";
-  let userWhoGaveFeedbackFullName: string = "Someone";
-  let agentName: string = "an agent";
-  let workspaceName: string = "A workspace";
+  let userWhoGaveFeedbackFullName: string = i18n._(msg`Someone`);
+  let agentName: string = i18n._(msg`an agent`);
+  let workspaceName: string = i18n._(msg`A workspace`);
+  let isConversationShared = false;
 
   if (subscriberId) {
-    const auth = await Authenticator.fromUserIdAndWorkspaceId(
+    const auth = await getActiveSubscriberAuth(
       subscriberId,
       payload.workspaceId
     );
 
-    const conversation = await ConversationResource.fetchById(
-      auth,
-      payload.conversationId
-    );
+    const conversation = auth
+      ? await ConversationResource.fetchById(auth, payload.conversationId)
+      : null;
 
-    if (conversation) {
+    if (auth && conversation) {
       workspaceName = auth.getNonNullableWorkspace().name;
-      conversationTitle = getConversationDisplayTitle(conversation.toJSON());
 
       const userWhoGaveFeedback = await UserResource.fetchById(
         payload.userWhoGaveFeedbackId
@@ -85,24 +72,70 @@ const getFeedbackDetails = async ({
         userWhoGaveFeedbackFullName = userWhoGaveFeedback.fullName();
       }
 
-      const agentConfiguration = await getAgentConfiguration(auth, {
-        agentId: payload.agentConfigurationId,
-        variant: "light",
+      const agent = await AgentResource.fetchById(
+        auth,
+        payload.agentConfigurationId
+      );
+
+      if (agent) {
+        agentName = agent.name;
+      }
+
+      const feedback = await AgentMessageFeedbackResource.fetchById(auth, {
+        feedbackId: payload.feedbackId,
+        agentConfigurationId: payload.agentConfigurationId,
       });
 
-      if (agentConfiguration) {
-        agentName = `@${agentConfiguration.name}`;
-      }
+      isConversationShared = feedback?.isConversationShared ?? false;
     }
   }
 
   return {
-    conversationTitle,
     userWhoGaveFeedbackFullName,
     agentName,
     workspaceName,
+    isConversationShared,
   };
 };
+
+export function buildAgentMessageFeedbackInAppCopy(
+  i18n: I18n,
+  {
+    agentName,
+    userWhoGaveFeedbackFullName,
+    thumbDirection,
+  }: Pick<FeedbackDetailsType, "agentName" | "userWhoGaveFeedbackFullName"> &
+    Pick<AgentMessageFeedbackPayloadType, "thumbDirection">
+): { subject: string; body: string; actionLabel: string } {
+  return {
+    subject: i18n._(msg`New feedback on ${agentName}`),
+    body:
+      thumbDirection === "up"
+        ? i18n._(
+            msg`${userWhoGaveFeedbackFullName} left a positive feedback on ${agentName}.`
+          )
+        : i18n._(
+            msg`${userWhoGaveFeedbackFullName} left a negative feedback on ${agentName}.`
+          ),
+    actionLabel: i18n._(msg({ message: "View", context: "action" })),
+  };
+}
+
+export function buildAgentMessageFeedbackDigestSubject(
+  i18n: I18n,
+  {
+    feedbackCount,
+    positiveCount,
+    negativeCount,
+  }: { feedbackCount: number; positiveCount: number; negativeCount: number }
+): string {
+  return i18n._(
+    msg`[Uday] ${plural(feedbackCount, {
+      one: "# feedback on your agents",
+      other: "# feedbacks on your agents",
+    })} (👍 ${positiveCount} - 👎 ${negativeCount})`
+  );
+}
 
 const shouldSkipNotification = async ({
   subscriberId,
@@ -115,10 +148,10 @@ const shouldSkipNotification = async ({
     return true;
   }
 
-  const auth = await Authenticator.fromUserIdAndWorkspaceId(
-    subscriberId,
-    payload.workspaceId
-  );
+  const auth = await getActiveSubscriberAuth(subscriberId, payload.workspaceId);
+  if (!auth) {
+    return true;
+  }
 
   const conversation = await ConversationResource.fetchById(
     auth,
@@ -129,12 +162,12 @@ const shouldSkipNotification = async ({
     return true;
   }
 
-  const agentConfiguration = await getAgentConfiguration(auth, {
-    agentId: payload.agentConfigurationId,
-    variant: "light",
-  });
+  const agentConfiguration = await AgentResource.fetchById(
+    auth,
+    payload.agentConfigurationId
+  );
 
-  return !agentConfiguration;
+  return !agentConfiguration || !auth.can("read", agentConfiguration);
 };
 
 export const agentMessageFeedbackWorkflow = workflow(
@@ -143,7 +176,14 @@ export const agentMessageFeedbackWorkflow = workflow(
     const details = await step.custom(
       "get-feedback-details",
       async () => {
+        const i18n = await getNotificationI18n(
+          await getNotificationLocale(
+            subscriber.subscriberId,
+            payload.workspaceId
+          )
+        );
         return getFeedbackDetails({
+          i18n,
           subscriberId: subscriber.subscriberId,
           payload,
         });
@@ -156,21 +196,39 @@ export const agentMessageFeedbackWorkflow = workflow(
     await step.inApp(
       "send-in-app",
       async () => {
+        const i18n = await getNotificationI18n(
+          await getNotificationLocale(
+            subscriber.subscriberId,
+            payload.workspaceId
+          )
+        );
+        const { subject, body, actionLabel } =
+          buildAgentMessageFeedbackInAppCopy(i18n, {
+            agentName: details.agentName,
+            userWhoGaveFeedbackFullName: details.userWhoGaveFeedbackFullName,
+            thumbDirection: payload.thumbDirection,
+          });
         return {
-          subject: `New feedback on ${details.agentName}`,
-          body: `${details.userWhoGaveFeedbackFullName} left a ${payload.thumbDirection === "up" ? "positive" : "negative"} feedback on ${details.agentName}.`,
-          primaryAction: {
-            label: "View",
-            redirect: {
-              url: getConversationRoute(
-                payload.workspaceId,
-                payload.conversationId
-              ),
-            },
-          },
+          subject,
+          body,
+          ...(details.isConversationShared
+            ? {
+                primaryAction: {
+                  label: actionLabel,
+                  redirect: {
+                    url: getConversationRoute(
+                      payload.workspaceId,
+                      payload.conversationId
+                    ),
+                  },
+                },
+              }
+            : {}),
           data: {
             autoDelete: true,
-            conversationId: payload.conversationId,
+            ...(details.isConversationShared
+              ? { conversationId: payload.conversationId }
+              : {}),
           },
         };
       },
@@ -213,10 +271,17 @@ export const agentMessageFeedbackWorkflow = workflow(
         const feedbacks: Parameters<typeof renderDigestEmail>[0]["feedbacks"] =
           [];
 
+        const i18n = await getNotificationI18n(
+          await getNotificationLocale(
+            subscriber.subscriberId,
+            payload.workspaceId
+          )
+        );
+
         let feedbackAuth: Authenticator | null = null;
 
         if (subscriber.subscriberId) {
-          feedbackAuth = await Authenticator.fromUserIdAndWorkspaceId(
+          feedbackAuth = await getActiveSubscriberAuth(
             subscriber.subscriberId,
             payload.workspaceId
           );
@@ -236,11 +301,13 @@ export const agentMessageFeedbackWorkflow = workflow(
           }
 
           const eventDetails = await getFeedbackDetails({
+            i18n,
             subscriberId: subscriber.subscriberId,
             payload: event.payload,
           });
 
           let feedbackContent: string | undefined;
+          let conversation: { id: string; title: string } | undefined;
 
           if (feedbackAuth) {
             const feedback = await AgentMessageFeedbackResource.fetchById(
@@ -253,13 +320,30 @@ export const agentMessageFeedbackWorkflow = workflow(
 
             if (feedback) {
               feedbackContent = feedback.content ?? undefined;
+
+              // The conversation title may leak private content: only expose it (and the link)
+              // when the user who gave the feedback chose to share the conversation.
+              if (eventDetails.isConversationShared) {
+                const conversationResource =
+                  await ConversationResource.fetchById(
+                    feedbackAuth,
+                    event.payload.conversationId
+                  );
+                if (conversationResource) {
+                  conversation = {
+                    id: conversationResource.sId,
+                    title: getConversationDisplayTitle(
+                      conversationResource.toJSON()
+                    ),
+                  };
+                }
+              }
             }
           }
 
           feedbacks.push({
             agentName: eventDetails.agentName,
-            conversationId: event.payload.conversationId,
-            conversationTitle: eventDetails.conversationTitle,
+            conversation,
             userWhoGaveFeedbackFullName:
               eventDetails.userWhoGaveFeedbackFullName,
             thumbDirection: event.payload.thumbDirection,
@@ -275,7 +359,8 @@ export const agentMessageFeedbackWorkflow = workflow(
         ).length;
 
         const body = await renderDigestEmail({
-          name: subscriber.firstName ?? "You",
+          i18n,
+          name: subscriber.firstName ?? undefined,
           workspace: {
             id: payload.workspaceId,
             name: details.workspaceName,
@@ -284,7 +369,11 @@ export const agentMessageFeedbackWorkflow = workflow(
         });
 
         return {
-          subject: `[Uday] ${feedbacks.length} feedback${feedbacks.length > 1 ? "s" : ""} on your agents (👍 ${positiveCount} - 👎 ${negativeCount})`,
+          subject: buildAgentMessageFeedbackDigestSubject(i18n, {
+            feedbackCount: feedbacks.length,
+            positiveCount,
+            negativeCount,
+          }),
           body,
         };
       },
@@ -319,122 +408,3 @@ export const agentMessageFeedbackWorkflow = workflow(
     tags: ["conversations"] as NotificationAllowedTags,
   }
 );
-
-export const triggerAgentMessageFeedbackNotification = async (
-  auth: Authenticator,
-  {
-    conversationId,
-    messageId,
-    agentConfigurationId,
-    thumbDirection,
-    feedbackId,
-  }: {
-    conversationId: string;
-    messageId: string;
-    agentConfigurationId: string;
-    thumbDirection: AgentMessageFeedbackDirection;
-    feedbackId: string;
-  }
-): Promise<Result<void, UdayError<"internal_error">>> => {
-  const userWhoGaveFeedback = auth.user();
-
-  if (!userWhoGaveFeedback) {
-    return new Ok(undefined);
-  }
-
-  const conversation = await ConversationResource.fetchById(
-    auth,
-    conversationId
-  );
-
-  if (!conversation) {
-    return new Err(new UdayError("internal_error", "Conversation not found"));
-  }
-
-  if (conversation.depth > 0) {
-    logger.info(
-      { conversationDepth: conversation.depth },
-      "Skipping notification for sub-conversation"
-    );
-    return new Ok(undefined);
-  }
-
-  const agentConfiguration = await getAgentConfiguration(auth, {
-    agentId: agentConfigurationId,
-    variant: "light",
-  });
-
-  if (!agentConfiguration) {
-    return new Err(
-      new UdayError("internal_error", "Agent configuration not found")
-    );
-  }
-
-  const editors = await getEditors(auth, agentConfiguration);
-
-  if (editors.length === 0) {
-    logger.info(
-      { agentConfigurationId },
-      "No editors found for agent, skipping notification"
-    );
-    return new Ok(undefined);
-  }
-
-  // In development, allow sending notifications to yourself for debugging
-  const editorsToNotify = isDevelopment()
-    ? editors
-    : editors.filter((editor) => editor.sId !== userWhoGaveFeedback.sId);
-
-  if (editorsToNotify.length === 0) {
-    return new Ok(undefined);
-  }
-
-  try {
-    const novuClient = await getNovuClient();
-
-    const payload: AgentMessageFeedbackPayloadType = {
-      workspaceId: auth.getNonNullableWorkspace().sId,
-      conversationId,
-      messageId,
-      agentConfigurationId,
-      userWhoGaveFeedbackId: userWhoGaveFeedback.sId,
-      thumbDirection,
-      feedbackId,
-    };
-
-    const r = await novuClient.triggerBulk({
-      events: editorsToNotify.map((editor) => ({
-        workflowId: AGENT_MESSAGE_FEEDBACK_TRIGGER_ID,
-        to: {
-          subscriberId: editor.sId,
-          email: editor.email,
-          firstName: editor.firstName ?? undefined,
-          lastName: editor.lastName ?? undefined,
-        },
-        payload,
-      })),
-    });
-
-    if (r.result.some((res) => !!res.error?.length)) {
-      const eventErrors = r.result
-        .filter((res) => !!res.error?.length)
-        .map(({ error }) => error?.join("; "))
-        .join("; ");
-      return new Err({
-        name: "uday_error",
-        code: "internal_error",
-        message: `Failed to trigger agent message feedback notification: errors: ${eventErrors}`,
-      });
-    }
-    // eslint-disable-next-line @typescript-eslint/no-unused-vars
-    // biome-ignore lint/correctness/noUnusedVariables: ignored using `--suppress`
-  } catch (error) {
-    return new Err({
-      name: "uday_error",
-      code: "internal_error",
-      message: "Failed to trigger agent message feedback notification",
-    });
-  }
-
-  return new Ok(undefined);
-};

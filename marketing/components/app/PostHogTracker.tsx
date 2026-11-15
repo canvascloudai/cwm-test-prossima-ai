@@ -1,8 +1,13 @@
 import {
   UDAY_COOKIES_ACCEPTED,
+  UDAY_SESSION_REPLAY_CONSENT,
   hasCookiesAccepted,
 } from "@marketing/lib/cookies";
 import { useAppRouter } from "@marketing/lib/platform";
+import {
+  applyMarketingSessionReplayDecision,
+  shouldRecordMarketingSessionReplay,
+} from "@marketing/lib/session_replay";
 import {
   UDAY_ANONYMOUS_ID_COOKIE,
   getOrCreateAnonymousId,
@@ -14,13 +19,23 @@ import {
   MARKETING_PARAMS,
 } from "@marketing/lib/utils/utm";
 import { isString } from "@marketing/types/shared/utils/general";
-import { useServerPageView } from "@marketing/hooks/useServerPageView";
+import type { PostHogConfig } from "posthog-js";
 import posthog from "posthog-js";
-import { PostHogProvider } from "posthog-js/react";
 import { useEffect, useMemo, useRef } from "react";
 import { useCookies } from "react-cookie";
 
 const POSTHOG_KEY = process.env.NEXT_PUBLIC_POSTHOG_KEY;
+
+/**
+ * @cc [owner:rfrenoy,label:security] posthog-fetch-omits-credentials
+ * `posthog.init` MUST receive these `fetch_options`: posthog-js spreads them into every fetch
+ * init, so fetch-transport requests to the same-origin `/subtle1` proxy never carry the
+ * `workos_session` cookie, even if the proxy's header stripping regresses. This covers the fetch
+ * transport only: `sendBeacon` flushes and `<script>` loads still carry same-origin cookies, and
+ * the proxy's request-header allowlist is the control for those.
+ */
+const POSTHOG_FETCH_OPTIONS: NonNullable<PostHogConfig["fetch_options"]> &
+  Pick<RequestInit, "credentials"> = { credentials: "omit" };
 
 const EXCLUDED_PATHS = [
   "/poke",
@@ -30,43 +45,33 @@ const EXCLUDED_PATHS = [
   "/oauth/",
 ];
 
-interface PostHogTrackerProps {
-  children: React.ReactNode;
+function isTrackablePathname(pathname: string): boolean {
+  return !EXCLUDED_PATHS.some(
+    (path) => pathname.startsWith(path) || pathname.endsWith(path)
+  );
+}
+
+interface PostHogTrackerEffectsProps {
   // When true, assume cookies are accepted (logged in users).
   // Use in authenticated contexts (e.g. SPA) where the user is always logged in.
   authenticated?: boolean;
 }
 
-export function PostHogTracker({
-  children,
-  authenticated,
-}: PostHogTrackerProps) {
-  // Always render PostHogProvider to avoid unmounting/remounting the entire
-  // tree when tracking state changes. Tracking is controlled via
-  // posthog.opt_in_capturing() / posthog.opt_out_capturing() instead.
-  return (
-    <PostHogProvider client={posthog}>
-      <PostHogTrackerInner authenticated={authenticated} />
-      {children}
-    </PostHogProvider>
-  );
-}
-
 /**
- * Inner component that handles all PostHog side-effects (initialization,
- * identification, opt-in/opt-out, workspace grouping, pageview tracking).
- * Separated from PostHogTracker so that user/subscription loading never
- * affects the children tree structure.
+ * @cc [owner:dchristenhuis,label:product;security] marketing-replay-consent-gated
+ * PostHog MUST be initialized with session recording disabled, and recording MUST only be started
+ * through `applyMarketingSessionReplayDecision` with the result of
+ * `shouldRecordMarketingSessionReplay`. Analytics consent, the `authenticated` prop, and
+ * geolocation MUST NOT start recording on their own.
  */
-interface PostHogTrackerInnerProps {
-  authenticated?: boolean;
-}
-
-function PostHogTrackerInner({ authenticated }: PostHogTrackerInnerProps) {
+export function PostHogTrackerEffects({
+  authenticated,
+}: PostHogTrackerEffectsProps) {
   const router = useAppRouter();
-  const [cookies] = useCookies([UDAY_COOKIES_ACCEPTED]);
-
-  useServerPageView();
+  const [cookies] = useCookies([
+    UDAY_COOKIES_ACCEPTED,
+    UDAY_SESSION_REPLAY_CONSENT,
+  ]);
 
   const { wId } = router.query;
   const workspaceId = isString(wId) ? wId : undefined;
@@ -95,21 +100,26 @@ function PostHogTrackerInner({ authenticated }: PostHogTrackerInnerProps) {
   const isAdmin = false;
   const currentWorkspace = undefined as { role?: string } | undefined;
 
-  const isTrackablePage = !EXCLUDED_PATHS.some((path) => {
-    const pathname = router.pathname;
-    return pathname.startsWith(path) || pathname.endsWith(path);
+  // Deliberately ignores `authenticated` and geolocation-based "auto" consent: replay needs its own
+  // explicit opt-in on top of explicit analytics consent. Whether PostHog then actually records is
+  // decided by the project's replay settings (triggers), not by this site.
+  const shouldRecordReplay = shouldRecordMarketingSessionReplay({
+    analyticsCookie: cookieValue,
+    replayCookie: cookies[UDAY_SESSION_REPLAY_CONSENT],
   });
+
+  const isTrackablePage = isTrackablePathname(router.pathname);
 
   const lastIdentifiedWorkspaceId = useRef<string | null>(null);
   const lastPlanPropertiesString = useRef<string | null>(null);
   const hasInitialized = useRef(false);
   const hasUpgradedPersistence = useRef(false);
   const lastIdentifiedUserId = useRef<string | null>(null);
-  const lastPageviewPathnameRef = useRef<string | null>(null);
 
-  // Phase 1: Initialize PostHog with memory-only persistence (no cookies).
-  // This captures events for all visitors including anonymous ad traffic,
-  // without setting any cookies or using localStorage (GDPR-compliant).
+  // Phase 1: Initialize PostHog. This captures events for all visitors,
+  // including anonymous ad traffic. Visitors who have not accepted cookies get
+  // cookieless localStorage persistence, which is shared across same-origin
+  // tabs so opening a link in a new tab keeps the same session.
   useEffect(() => {
     if (
       !POSTHOG_KEY ||
@@ -122,28 +132,55 @@ function PostHogTrackerInner({ authenticated }: PostHogTrackerInnerProps) {
 
     const cookieDomain = getPostHogCookieDomain();
 
-    // Use the persistent _uday_aid cookie as the initial distinct_id so that
-    // anonymous events share a stable identity across page loads. Without this,
-    // memory persistence generates a new throwaway distinct_id on every page
-    // load, and only the last one gets stitched when identify() fires — all
-    // prior anonymous browsing events are orphaned.
     const anonymousId = getOrCreateAnonymousId();
 
+    // PostHog keeps the session id ($sesid) in this store. "memory" meant a new
+    // session_id on every page load (~one pageview per session). "sessionStorage"
+    // fixed that within a tab, but it is per-tab, so opening any link in a new
+    // tab (including cmd+click) still started a fresh session. "localStorage" is
+    // shared across same-origin tabs, so the session survives new tabs while
+    // staying cookieless (session recording stays off until consent, Phase 2)
+    // and a smaller footprint than the persistent _uday_aid cookie already set.
+    const persistence = hasAcceptedCookies
+      ? "localStorage+cookie"
+      : "localStorage";
+
     posthog.init(POSTHOG_KEY, {
-      // /subtle1 is rewritten to PostHog by marketing's own next.config.js.
+      // /subtle1 is proxied to PostHog by marketing's own pages/api route.
       // Use a relative path so requests hit marketing's origin (not front).
       api_host: "/subtle1",
+      fetch_options: POSTHOG_FETCH_OPTIONS,
+      // Direct PostHog app URL (EU region). Required because api_host points
+      // at our own /subtle1 reverse proxy: the toolbar (heatmaps, inspect mode)
+      // authenticates against ui_host, and without it tries to reach the
+      // PostHog app at uday.prossimatech.com and fails.
+      ui_host: "https://eu.posthog.com",
       person_profiles: "identified_only",
       defaults: "2025-05-24",
-      persistence: "memory",
-      ...(anonymousId ? { bootstrap: { distinctID: anonymousId } } : {}),
+      persistence,
+      // Pre-consent, use the persistent _uday_aid cookie as distinct_id so
+      // anonymous events share an identity across page loads and across
+      // uday.prossimatech.com / uday.prossimatech.com (client-side storage is per-origin). Post-consent we
+      // must not bootstrap: posthog-js applies bootstrap.distinctID
+      // unconditionally at init, which would clobber an identified user's sId
+      // back to the anonymous id on every load. PostHog's own cross-subdomain
+      // cookie carries the identity there.
+      ...(anonymousId && !hasAcceptedCookies
+        ? { bootstrap: { distinctID: anonymousId } }
+        : {}),
       // Share PostHog cookies (including distinct_id) across all *.uday.prossimatech.com
       // subdomains so the same identity persists through uday.prossimatech.com → signin →
       // uday.prossimatech.com. Takes effect when persistence upgrades to cookie in Phase 2.
       ...(cookieDomain ? { cookie_domain: cookieDomain } : {}),
-      capture_pageview: true,
+      // "history_change" lets posthog-js capture client-side navigations
+      // itself, by patching pushState/replaceState and listening to popstate.
+      // It only emits when the pathname changes, so query-only updates don't
+      // produce a new $pageview. The initial page load is still captured.
+      capture_pageview: "history_change",
       capture_pageleave: false,
       autocapture: false,
+      // Off at init for everyone so nothing is recorded or buffered before
+      // replay consent. Only the replay effect below may turn it on.
       disable_session_recording: true,
       property_denylist: ["$ip"],
       before_send: (event) => {
@@ -151,10 +188,19 @@ function PostHogTrackerInner({ authenticated }: PostHogTrackerInnerProps) {
           return null;
         }
 
+        // isTrackablePage only gates initialization; with capture_pageview:
+        // "history_change" posthog-js captures client-side navigations on its
+        // own, so excluded paths have to be filtered per-event.
+        if (
+          event.event === "$pageview" &&
+          !isTrackablePathname(window.location.pathname)
+        ) {
+          return null;
+        }
+
         // Inject marketing parameters from sessionStorage/cookies into every
-        // event. This is needed because memory persistence can't auto-capture
-        // UTM params across page loads, and URLs may have been stripped by
-        // useStripUtmParams.
+        // event, since useStripUtmParams may have removed them from the URL
+        // before PostHog saw it.
         const storedParams = getStoredUTMParams();
         for (const param of MARKETING_PARAMS) {
           const storedValue = storedParams[param];
@@ -165,10 +211,9 @@ function PostHogTrackerInner({ authenticated }: PostHogTrackerInnerProps) {
 
         // Populate PostHog's built-in "Initial UTM" person properties via
         // $set_once. The SDK auto-captures these from the URL, but since we
-        // strip UTMs before PostHog sees them AND memory persistence resets
-        // across page loads (uday.prossimatech.com -> uday.prossimatech.com), the SDK fills them
-        // with null. Null counts as "set" for $set_once, permanently
-        // locking in the wrong value, so we need to override event.$set_once.
+        // strip UTMs before PostHog sees them, it fills them with null. Null
+        // counts as "set" for $set_once, permanently locking in the wrong
+        // value, so we need to override event.$set_once.
         if (event.$set_once) {
           // Strip null $initial_* entries auto-generated by posthog-js so
           // they don't permanently claim the key with a null value.
@@ -258,7 +303,7 @@ function PostHogTrackerInner({ authenticated }: PostHogTrackerInnerProps) {
     });
 
     hasInitialized.current = true;
-  }, [isTrackablePage]);
+  }, [hasAcceptedCookies, isTrackablePage]);
 
   // Identify the user as soon as possible after auth completes — NOT gated on
   // cookie consent. identify() is a first-party operation on an already-
@@ -316,8 +361,11 @@ function PostHogTrackerInner({ authenticated }: PostHogTrackerInnerProps) {
     }
   }, [user, posthogId]);
 
-  // Phase 2: Upgrade to full cookie persistence and enable session recording
-  // once the user has accepted cookies (consent banner or login).
+  // Phase 2: Upgrade to full cookie persistence when consent is granted
+  // mid-visit (consent banner or login). Visitors who were already consented at
+  // init started there, so only the super-property part does anything for them.
+  // Session recording is NOT started here: analytics consent never implies
+  // replay consent (see the replay effect below).
   useEffect(() => {
     if (
       !posthog.__loaded ||
@@ -333,9 +381,7 @@ function PostHogTrackerInner({ authenticated }: PostHogTrackerInnerProps) {
       ...(getPostHogCookieDomain()
         ? { cookie_domain: getPostHogCookieDomain() }
         : {}),
-      disable_session_recording: false,
     });
-    posthog.startSessionRecording();
 
     // Register the anonymous device ID as a super property so it persists
     // across events after persistence upgrade.
@@ -346,6 +392,16 @@ function PostHogTrackerInner({ authenticated }: PostHogTrackerInnerProps) {
 
     hasUpgradedPersistence.current = true;
   }, [hasAcceptedCookies]);
+
+  // Session replay: request recording only with explicit analytics + explicit
+  // replay consent; stop as soon as either goes away (e.g. withdrawal via
+  // Cookie Settings). PostHog's triggers decide when recording actually starts.
+  useEffect(() => {
+    if (!posthog.__loaded || !hasInitialized.current) {
+      return;
+    }
+    applyMarketingSessionReplayDecision(posthog, shouldRecordReplay);
+  }, [shouldRecordReplay]);
 
   // Group users by workspace and set workspace properties (admin only).
   const lastUserRole = useRef<string | null>(null);
@@ -383,42 +439,6 @@ function PostHogTrackerInner({ authenticated }: PostHogTrackerInnerProps) {
     isAdmin,
     currentWorkspace?.role,
   ]);
-
-  // Track pageviews on client navigations when the pathname changes. Shallow
-  // query updates (e.g. space search `?q=`) still fire routeChangeComplete but
-  // must not emit a new $pageview.
-  useEffect(() => {
-    if (!posthog.__loaded || !isTrackablePage) {
-      return;
-    }
-
-    lastPageviewPathnameRef.current = router.pathname;
-
-    const handleRouteChange = () => {
-      const pathname = router.pathname;
-
-      if (pathname === lastPageviewPathnameRef.current) {
-        return;
-      }
-
-      lastPageviewPathnameRef.current = pathname;
-
-      // Don't track pageviews on conversation pages (/conversation/[cId]), but track /conversation/new.
-      const isConversationPage = /\/conversation\/(?!new$)[^/]+$/.test(
-        pathname
-      );
-      if (isConversationPage) {
-        return;
-      }
-
-      posthog.capture("$pageview");
-    };
-
-    router.events.on("routeChangeComplete", handleRouteChange);
-    return () => {
-      router.events.off("routeChangeComplete", handleRouteChange);
-    };
-  }, [router.events, router.pathname, isTrackablePage]);
 
   return null;
 }

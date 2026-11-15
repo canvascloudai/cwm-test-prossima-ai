@@ -22,6 +22,7 @@ import type {
 import type { CoreAPIError } from "@app/types/core/core_api";
 import type { APIErrorResponse } from "@app/types/error";
 import type { BlockType } from "@app/types/run";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Brackets,
   Button,
@@ -96,6 +97,7 @@ const isRunnable = (
 };
 
 export function AppViewPage() {
+  const { t } = useLingui();
   const router = useAppRouter();
   const spaceId = useRequiredPathParam("spaceId");
   const aId = useRequiredPathParam("aId");
@@ -123,11 +125,9 @@ export function AppViewPage() {
   // Initialize spec and config when app loads
   if (app && !specInitialized) {
     const initialSpec = JSON.parse(
-      // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
       app.savedSpecification || `[]`
     ) as SpecificationType;
     const initialConfig = extractConfig(
-      // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
       JSON.parse(app.savedSpecification || `{}`)
     );
     setSpec(initialSpec);
@@ -197,7 +197,6 @@ export function AppViewPage() {
     idx: number | null,
     blockType: BlockType | "map_reduce" | "while_end"
   ) => {
-    // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
     const s = addBlock(spec, idx === null ? spec.length - 1 : idx, blockType);
     await update(s);
     if (idx === null) {
@@ -339,13 +338,19 @@ export function AppViewPage() {
       } else {
         setRunError({
           code: "cancel_error",
-          message: "Failed to cancel the run",
+          message: t`Failed to cancel the run`,
         } as CoreAPIError);
       }
     } finally {
       setCancelRequested(false);
     }
   };
+
+  const runErrorMessage = runError?.message;
+  const runErrorLabel =
+    runError?.code === "invalid_specification_error"
+      ? t`Specification error: ${runErrorMessage}`
+      : t`Error: ${runErrorMessage}`;
 
   // Show 404 on error or if app not found after loading completes
   if (isAppError || (!isAppLoading && !app)) {
@@ -376,7 +381,7 @@ export function AppViewPage() {
             <Button
               variant="outline"
               disabled={cancelRequested}
-              label={cancelRequested ? "Canceling..." : "Cancel"}
+              label={cancelRequested ? t`Canceling...` : t`Cancel`}
               onClick={() => handleCancelRun()}
               icon={Stop}
             />
@@ -387,7 +392,9 @@ export function AppViewPage() {
                 !runnable || runRequested || run?.status.run == "running"
               }
               label={
-                runRequested || run?.status.run == "running" ? "Running" : "Run"
+                runRequested || run?.status.run == "running"
+                  ? t`Running`
+                  : t({ message: "Run", context: "button label, verb" })
               }
               onClick={() => handleRun()}
               icon={Play}
@@ -395,14 +402,7 @@ export function AppViewPage() {
           )}
           {runError ? (
             <div className="flex-initial px-2 text-sm font-bold text-warning">
-              {(() => {
-                switch (runError.code) {
-                  case "invalid_specification_error":
-                    return `Specification error: ${runError.message}`;
-                  default:
-                    return `Error: ${runError.message}`;
-                }
-              })()}
+              {runErrorLabel}
             </div>
           ) : null}
           <div className="flex-1"></div>
@@ -411,7 +411,7 @@ export function AppViewPage() {
               <Button
                 variant="outline"
                 icon={Brackets}
-                label="Secrets"
+                label={t`Secrets`}
                 onClick={() => {
                   void router.push(`/w/${owner.sId}/developers/dev-secrets`);
                 }}
@@ -419,7 +419,7 @@ export function AppViewPage() {
               <Button
                 variant="ghost"
                 icon={File04}
-                label="Documentation"
+                label={t`Documentation`}
                 onClick={() => {
                   window.open(
                     "https://uday.prossimatech.com/reference/introduction-to-uday-apps",
@@ -459,13 +459,17 @@ export function AppViewPage() {
 
         {spec.length == 0 ? (
           <div className="mx-auto mt-8 text-sm text-muted-foreground">
-            <p>Welcome to your new Uday app.</p>
-            <p className="mt-4">To get started, add your first block or:</p>
+            <p>
+              <Trans>Welcome to your new Uday app.</Trans>
+            </p>
+            <p className="mt-4">
+              <Trans>To get started, add your first block or:</Trans>
+            </p>
             <p className="mt-4">
               <Button
                 variant="ghost"
                 icon={File04}
-                label="Follow the QuickStart Guide"
+                label={t`Follow the quickstart guide`}
                 onClick={() => {
                   window.open(
                     "https://uday.prossimatech.com/reference/developer-platform-overview",
@@ -494,7 +498,7 @@ export function AppViewPage() {
                 <Button
                   variant="outline"
                   disabled={cancelRequested}
-                  label={cancelRequested ? "Canceling..." : "Cancel"}
+                  label={cancelRequested ? t`Canceling...` : t`Cancel`}
                   onClick={() => handleCancelRun()}
                   icon={Stop}
                 />
@@ -506,8 +510,8 @@ export function AppViewPage() {
                   }
                   label={
                     runRequested || run?.status.run == "running"
-                      ? "Running"
-                      : "Run"
+                      ? t`Running`
+                      : t({ message: "Run", context: "button label, verb" })
                   }
                   onClick={() => handleRun()}
                   icon={Play}
@@ -516,14 +520,7 @@ export function AppViewPage() {
             </div>
             {runError ? (
               <div className="flex px-2 text-sm font-bold text-warning">
-                {(() => {
-                  switch (runError.code) {
-                    case "invalid_specification_error":
-                      return `Specification error: ${runError.message}`;
-                    default:
-                      return `Error: ${runError.message}`;
-                  }
-                })()}
+                {runErrorLabel}
               </div>
             ) : null}
           </div>

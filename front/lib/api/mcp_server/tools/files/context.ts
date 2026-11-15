@@ -33,12 +33,11 @@ export async function getUdayFileSystemForScope(
   scope: FilesScope
 ): Promise<Result<UdayFileSystem, string>> {
   if (scope.type === "conversation") {
-    const conversationRes =
-      await ConversationResource.fetchConversationWithoutContent(
-        auth,
-        scope.conversation_id
-      );
-    if (conversationRes.isErr()) {
+    const conversation = await ConversationResource.fetchById(
+      auth,
+      scope.conversation_id
+    );
+    if (!conversation) {
       return new Err(
         `Conversation not found or not accessible: ${scope.conversation_id}`
       );
@@ -46,7 +45,7 @@ export async function getUdayFileSystemForScope(
 
     const fsResult = await UdayFileSystem.forConversation(
       auth,
-      conversationRes.value
+      conversation.toJSON()
     );
     if (fsResult.isErr()) {
       return new Err(fsResult.error.message);
@@ -55,7 +54,7 @@ export async function getUdayFileSystemForScope(
   }
 
   const pod = await SpaceResource.fetchById(auth, scope.pod_id);
-  if (!pod || !pod.isProject() || !pod.canRead(auth)) {
+  if (!pod || !pod.isProject() || !auth.can("read", pod)) {
     return new Err(`Pod not found or you do not have access: ${scope.pod_id}`);
   }
 

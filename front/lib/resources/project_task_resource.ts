@@ -1,4 +1,5 @@
 import type { Authenticator } from "@app/lib/auth";
+import { UdayError } from "@app/lib/error";
 import { ConversationModel } from "@app/lib/models/agent/conversation";
 import { BaseResource } from "@app/lib/resources/base_resource";
 import {
@@ -19,16 +20,17 @@ import type {
   PodTaskType,
 } from "@app/types/project_task";
 import type { ModelId } from "@app/types/shared/model_id";
-import { Err, Ok, type Result } from "@app/types/shared/result";
+import type { Result } from "@app/types/shared/result";
+import { Err, Ok } from "@app/types/shared/result";
 import { assertNever } from "@app/types/shared/utils/assert_never";
-import type { WhereOptions } from "sequelize";
-import {
-  type Attributes,
-  type CreationAttributes,
-  type ModelStatic,
-  Op,
-  type Transaction,
+import type {
+  Attributes,
+  CreationAttributes,
+  ModelStatic,
+  Transaction,
+  WhereOptions,
 } from "sequelize";
+import { Op } from "sequelize";
 
 // Return type of fetchByItemIds: outer key is itemId (action item sId), inner
 // key is userId (ModelId | null, where null represents unassigned tasks).
@@ -67,11 +69,9 @@ export type UpdateBlob = Partial<
 >;
 
 // Attributes are marked as read-only to reflect the stateless nature of our Resource.
-// eslint-disable-next-line @typescript-eslint/no-unsafe-declaration-merging
 export interface ProjectTaskResource
   extends ReadonlyAttributesType<ProjectTaskModel> {}
 
-// eslint-disable-next-line @typescript-eslint/no-unsafe-declaration-merging
 export class ProjectTaskResource extends BaseResource<ProjectTaskModel> {
   static model: ModelStaticWorkspaceAware<ProjectTaskModel> = ProjectTaskModel;
   private readonly assignee: PodTaskAssigneeType | null;
@@ -824,7 +824,12 @@ export class ProjectTaskResource extends BaseResource<ProjectTaskModel> {
       spaceId: ModelId;
       updates: Parameters<ProjectTaskResource["updateWithVersion"]>[1];
     }
-  ): Promise<Result<{ updatedCount: number }, Error>> {
+  ): Promise<
+    Result<
+      { updatedCount: number },
+      UdayError<"invalid_id" | "project_task_not_found">
+    >
+  > {
     if (sIds.length === 0) {
       return new Ok({ updatedCount: 0 });
     }
@@ -833,7 +838,7 @@ export class ProjectTaskResource extends BaseResource<ProjectTaskModel> {
     for (const sId of sIds) {
       const id = getResourceIdFromSId(sId);
       if (id === null) {
-        return new Err(new Error(`Invalid todo id: ${sId}`));
+        return new Err(new UdayError("invalid_id", `Invalid todo id: ${sId}`));
       }
       ids.push(id);
     }
@@ -846,7 +851,12 @@ export class ProjectTaskResource extends BaseResource<ProjectTaskModel> {
     });
 
     if (todos.length !== sIds.length) {
-      return new Err(new Error("Some todos were not found or not accessible."));
+      return new Err(
+        new UdayError(
+          "project_task_not_found",
+          "Some todos were not found or not accessible."
+        )
+      );
     }
 
     await withTransaction(async (t) => {

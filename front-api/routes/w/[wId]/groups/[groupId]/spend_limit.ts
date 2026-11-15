@@ -9,7 +9,7 @@ import type { PutGroupSpendLimitResponseBody } from "@app/types/api/groups/spend
 import type { APIErrorWithContentfulStatusCode } from "@app/types/error";
 import { assertNever } from "@app/types/shared/utils/assert_never";
 import { workspaceApp } from "@front-api/middlewares/ctx";
-import { ensureIsAdmin } from "@front-api/middlewares/ensure_role";
+import { ensureHasAnyGroupPermission } from "@front-api/middlewares/ensure_role";
 import { apiError, type HandlerResult } from "@front-api/middlewares/utils";
 import { validate } from "@front-api/middlewares/validator";
 import { z } from "zod";
@@ -40,10 +40,14 @@ function spendLimitErrorToApiError(
         api_error: { type: "group_not_found", message: error.message },
       };
     case "invalid_group_kind":
+      return {
+        status_code: 400,
+        api_error: { type: "group_kind_not_supported", message: error.message },
+      };
     case "invalid_threshold":
       return {
         status_code: 400,
-        api_error: { type: "invalid_request_error", message: error.message },
+        api_error: { type: "usage_limit_out_of_range", message: error.message },
       };
     case "unauthorized":
       return {
@@ -80,11 +84,13 @@ const app = workspaceApp();
 app.put(
   "/",
   validate("param", ParamsSchema),
-  ensureIsAdmin(),
   validate("json", UpdateGroupSpendLimitBodySchema),
+  ensureHasAnyGroupPermission(
+    "set_usage_limits",
+    "Only workspace managers and group managers can change group limits."
+  ),
   async (ctx): HandlerResult<PutGroupSpendLimitResponseBody> => {
     const auth = ctx.get("auth");
-
     if (!auth.getNonNullableSubscriptionResource().isMetronomeOnlyBilled) {
       return apiError(ctx, {
         status_code: 403,

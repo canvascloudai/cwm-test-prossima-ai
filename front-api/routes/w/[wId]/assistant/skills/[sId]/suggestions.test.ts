@@ -1,13 +1,20 @@
 import { Authenticator } from "@app/lib/auth";
+import { BatchSuggestionResource } from "@app/lib/resources/batch_suggestion_resource";
 import { SkillSuggestionResource } from "@app/lib/resources/skill_suggestion_resource";
+import { BatchSuggestionFactory } from "@app/tests/utils/BatchSuggestionFactory";
 import { createPrivateApiMockRequest } from "@app/tests/utils/generic_private_api_tests";
 import { MembershipFactory } from "@app/tests/utils/MembershipFactory";
 import { SkillFactory } from "@app/tests/utils/SkillFactory";
 import { SkillSuggestionFactory } from "@app/tests/utils/SkillSuggestionFactory";
+import { setupSkillInstructionsMarkdownPipeline } from "@app/tests/utils/skill_instructions_html";
 import { UserFactory } from "@app/tests/utils/UserFactory";
 import type { MembershipRoleType } from "@app/types/memberships";
 import type { SkillSuggestionState } from "@app/types/suggestions/skill_suggestion";
-import { describe, expect, it, vi } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
+
+beforeAll(() => {
+  setupSkillInstructionsMarkdownPipeline();
+});
 
 vi.mock("@app/lib/reinforcement/workspace_check", () => ({
   hasReinforcementEnabled: vi.fn().mockResolvedValue(true),
@@ -24,23 +31,32 @@ vi.mock("@app/lib/reinforcement/aggregate_suggestions", () => ({
 
 import { honoApp } from "@front-api/app";
 
-async function setup(options: { role?: MembershipRoleType } = {}) {
-  const role = options.role ?? "builder";
-  const { workspace, auth } = await createPrivateApiMockRequest({ role });
+async function setup(
+  options: {
+    role?: MembershipRoleType;
+    skill?: Parameters<typeof SkillFactory.create>[1];
+  } = {}
+) {
+  const role = options.role ?? "user";
+  const { workspace, auth, globalSpace } = await createPrivateApiMockRequest({
+    role,
+  });
 
-  const skill = await SkillFactory.create(auth);
+  const skill = await SkillFactory.create(auth, options.skill);
   // Refresh authenticator to pick up the skill's editor group membership.
   await auth.refresh();
 
-  return { workspace, auth, skill };
+  return { workspace, auth, globalSpace, skill };
 }
 
-async function setupAdminWithOtherBuilderSkill() {
+async function setupAdminWithOtherBuilderSkill(
+  suggestionOverrides: Parameters<typeof SkillSuggestionFactory.create>[2] = {}
+) {
   const { workspace } = await createPrivateApiMockRequest({ role: "admin" });
 
   const skillOwner = await UserFactory.basic();
   await MembershipFactory.associate(workspace, skillOwner, {
-    role: "builder",
+    role: "user",
   });
   const ownerAuth = await Authenticator.fromUserIdAndWorkspaceId(
     skillOwner.sId,
@@ -52,6 +68,7 @@ async function setupAdminWithOtherBuilderSkill() {
   await ownerAuth.refresh();
   const suggestion = await SkillSuggestionFactory.create(ownerAuth, skill, {
     state: "pending",
+    ...suggestionOverrides,
   });
 
   return { workspace, skill, suggestion };
@@ -92,7 +109,7 @@ function get(
 describe("PATCH /api/w/:wId/assistant/skills/:sId/suggestions", () => {
   it("returns 404 for non-existent skill", async () => {
     const { workspace } = await createPrivateApiMockRequest({
-      role: "builder",
+      role: "user",
     });
 
     const response = await patch(workspace, "non-existent-skill", {
@@ -102,6 +119,30 @@ describe("PATCH /api/w/:wId/assistant/skills/:sId/suggestions", () => {
 
     expect(response.status).toBe(404);
     expect((await response.json()).error.type).toBe("skill_not_found");
+  });
+
+  it("returns 400 for a conversational suggestion", async () => {
+    const { workspace, auth, skill } = await setup();
+    const batch = await BatchSuggestionFactory.createEmpty(auth);
+    const suggestion = await SkillSuggestionFactory.create(auth, skill, {
+      source: "conversational",
+      batchModelId: batch.id,
+    });
+
+    const response = await patch(workspace, skill.sId, {
+      suggestionIds: [suggestion.sId],
+      state: "rejected",
+    });
+
+    expect(response.status).toBe(400);
+    expect((await response.json()).error.message).toContain(
+      "are not available"
+    );
+    const reloaded = await SkillSuggestionResource.fetchById(
+      auth,
+      suggestion.sId
+    );
+    expect(reloaded?.state).toBe("pending");
   });
 
   it("returns 400 for missing suggestionIds", async () => {
@@ -182,7 +223,7 @@ describe("PATCH /api/w/:wId/assistant/skills/:sId/suggestions", () => {
 
     expect(response.status).toBe(400);
     const body = await response.json();
-    expect(body.error.type).toBe("invalid_request_error");
+    expect(body.error.type).toBe("agent_suggestion_not_found");
     expect(body.error.message).toContain(
       "do not belong to the specified skill configuration"
     );
@@ -261,6 +302,27 @@ describe("PATCH /api/w/:wId/assistant/skills/:sId/suggestions", () => {
     expect(body.suggestions[0].updatedAt).toBeDefined();
   });
 
+  it("approves a batched suggestion through its batch", async () => {
+    const { workspace, auth, skill } = await setup();
+    const batch = await BatchSuggestionFactory.createEmpty(auth);
+    const suggestion = await SkillSuggestionFactory.create(auth, skill, {
+      batchModelId: batch.id,
+    });
+
+    const response = await patch(workspace, skill.sId, {
+      suggestionIds: [suggestion.sId],
+      state: "approved",
+    });
+
+    expect(response.status).toBe(200);
+    expect((await response.json()).suggestions[0].state).toBe("approved");
+    const reloadedBatch = await BatchSuggestionResource.fetchById(
+      auth,
+      batch.sId
+    );
+    expect(reloadedBatch?.state).toBe("approved");
+  });
+
   it("admin can update suggestions in their workspace", async () => {
     const { workspace, auth, skill } = await setup({ role: "admin" });
     const suggestion = await SkillSuggestionFactory.create(auth, skill, {
@@ -276,9 +338,13 @@ describe("PATCH /api/w/:wId/assistant/skills/:sId/suggestions", () => {
     expect((await response.json()).suggestions[0].state).toBe("approved");
   });
 
-  it("admin can update suggestions for a skill they do not edit", async () => {
+  it("admin can update admin suggestions for a skill they do not edit", async () => {
+    // Changing the editors only needs `admin`, which admins hold on every skill.
     const { workspace, skill, suggestion } =
-      await setupAdminWithOtherBuilderSkill();
+      await setupAdminWithOtherBuilderSkill({
+        kind: "editors",
+        suggestion: { addUserIds: ["usr_a"], removeUserIds: [] },
+      });
 
     const response = await patch(workspace, skill.sId, {
       suggestionIds: [suggestion.sId],
@@ -294,7 +360,7 @@ describe("PATCH /api/w/:wId/assistant/skills/:sId/suggestions", () => {
 
     const skillOwner = await UserFactory.basic();
     await MembershipFactory.associate(workspace, skillOwner, {
-      role: "builder",
+      role: "user",
     });
     const ownerAuth = await Authenticator.fromUserIdAndWorkspaceId(
       skillOwner.sId,
@@ -422,8 +488,26 @@ describe("PATCH /api/w/:wId/assistant/skills/:sId/suggestions", () => {
     });
 
     expect(response.status).toBe(400);
-    expect((await response.json()).error.message).toContain(
-      "Self-improving skills are not enabled"
+    expect((await response.json()).error.message).toBe(
+      "Skill suggestions are not available in this workspace."
+    );
+  });
+
+  it("returns 400 for a conversational suggestion when approving", async () => {
+    const { workspace, auth, skill } = await setup();
+    const suggestion = await SkillSuggestionFactory.create(auth, skill, {
+      source: "conversational",
+      state: "pending",
+    });
+
+    const response = await patch(workspace, skill.sId, {
+      suggestionIds: [suggestion.sId],
+      state: "approved",
+    });
+
+    expect(response.status).toBe(400);
+    expect((await response.json()).error.message).toBe(
+      `The following skill suggestions are not available: ${suggestion.sId}.`
     );
   });
 });
@@ -443,9 +527,13 @@ describe("GET /api/w/:wId/assistant/skills/:sId/suggestions", () => {
     expect(body.suggestions[0].sId).toBe(suggestion.sId);
   });
 
-  it("returns suggestions to an admin for a skill they do not edit", async () => {
+  it("returns admin suggestions to an admin for a skill they do not edit", async () => {
+    // Changing the editors only needs `admin`, which admins hold on every skill.
     const { workspace, skill, suggestion } =
-      await setupAdminWithOtherBuilderSkill();
+      await setupAdminWithOtherBuilderSkill({
+        kind: "editors",
+        suggestion: { addUserIds: ["usr_a"], removeUserIds: [] },
+      });
 
     const response = await get(workspace, skill.sId);
 
@@ -497,6 +585,27 @@ describe("GET /api/w/:wId/assistant/skills/:sId/suggestions", () => {
     expect(body.suggestions[0].state).toBe("pending");
   });
 
+  it("filters on a kind other than edit", async () => {
+    const { workspace, auth, skill } = await setup();
+    const matching = await SkillSuggestionFactory.create(auth, skill, {
+      state: "pending",
+      kind: "editors",
+      suggestion: { addUserIds: ["usr_a"], removeUserIds: [] },
+    });
+    await SkillSuggestionFactory.create(auth, skill, {
+      state: "pending",
+      kind: "edit",
+    });
+
+    const response = await get(workspace, skill.sId, { kind: "editors" });
+
+    expect(response.status).toBe(200);
+    const body = await response.json();
+    expect(body.suggestions).toHaveLength(1);
+    expect(body.suggestions[0].sId).toBe(matching.sId);
+    expect(body.suggestions[0].kind).toBe("editors");
+  });
+
   it("limits the number of returned suggestions", async () => {
     const { workspace, auth, skill } = await setup();
     await SkillSuggestionFactory.create(auth, skill, { state: "pending" });
@@ -514,7 +623,7 @@ describe("GET /api/w/:wId/assistant/skills/:sId/suggestions", () => {
 
     const skillOwner = await UserFactory.basic();
     await MembershipFactory.associate(workspace, skillOwner, {
-      role: "builder",
+      role: "user",
     });
     const ownerAuth = await Authenticator.fromUserIdAndWorkspaceId(
       skillOwner.sId,
@@ -549,5 +658,26 @@ describe("GET /api/w/:wId/assistant/skills/:sId/suggestions", () => {
 
     expect(response.status).toBe(200);
     expect((await response.json()).suggestions).toHaveLength(0);
+  });
+});
+
+describe("skill suggestion sources", () => {
+  it("only returns reinforcement suggestions", async () => {
+    const { workspace, auth, skill } = await setup();
+    const reinforcement = await SkillSuggestionFactory.create(auth, skill, {
+      state: "pending",
+      source: "reinforcement",
+    });
+    await SkillSuggestionFactory.create(auth, skill, {
+      state: "pending",
+      source: "conversational",
+    });
+
+    const response = await get(workspace, skill.sId);
+
+    expect(response.status).toBe(200);
+    expect(
+      (await response.json()).suggestions.map((s: { sId: string }) => s.sId)
+    ).toEqual([reinforcement.sId]);
   });
 });

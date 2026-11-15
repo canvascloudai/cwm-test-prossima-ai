@@ -3,19 +3,19 @@ import type {
   PodTasksUpdateTaskItemInput,
   PodTasksUpdateTasksInput,
 } from "@app/lib/api/actions/servers/pod_tasks/types";
-import {
-  type MemberDisplayInfo,
-  useMemberDetails,
-} from "@app/lib/swr/assistants";
+import type { MemberDisplayInfo } from "@app/lib/swr/assistants";
+import { useMemberDetails } from "@app/lib/swr/assistants";
 import { useWorkspacePodTask } from "@app/lib/swr/pods";
-import {
-  POD_TASK_NO_ASSIGNEE_LABEL,
-  type PodTaskStatus,
-} from "@app/types/project_task";
+import type { PodTaskStatus } from "@app/types/project_task";
 import { assertNeverAndIgnore } from "@app/types/shared/utils/assert_never";
 import type { LightWorkspaceType, UserType } from "@app/types/user";
+import type { MessageDescriptor } from "@lingui/core";
+import { msg } from "@lingui/core/macro";
+import { Plural, Trans, useLingui } from "@lingui/react/macro";
 import { Avatar, Checkbox, Chip, Spinner } from "@uday-tt/sparkle";
 import { useMemo } from "react";
+
+type Translate = (descriptor: MessageDescriptor) => string;
 
 interface PodTasksUpdateValidationDetailsProps {
   input: PodTasksUpdateTasksInput;
@@ -31,10 +31,10 @@ interface ChangeRowProps {
 }
 
 interface AssigneeChangeRowProps {
-  currentAssigneeSId: string | null;
-  nextAssigneeSId: string | null;
-  currentUserSId: string;
-  memberDisplayBySId: Record<string, MemberDisplayInfo>;
+  currentAssigneeId: string | null;
+  nextAssigneeId: string | null;
+  currentUserId: string;
+  memberDisplayById: Record<string, MemberDisplayInfo>;
   isMembersLoading: boolean;
 }
 
@@ -46,19 +46,20 @@ interface TaskUpdateRowProps {
 
 interface FormatAssigneeLabelParams {
   userId: string | null | undefined;
-  currentUserSId: string;
-  memberDisplayBySId: Record<string, { fullName: string }>;
+  currentUserId: string;
+  memberDisplayById: Record<string, { fullName: string }>;
   isMembersLoading: boolean;
+  t: Translate;
 }
 
-function formatTaskStatusLabel(status: PodTaskStatus): string {
+function formatTaskStatusLabel(status: PodTaskStatus, t: Translate): string {
   switch (status) {
     case "todo":
-      return "Open";
+      return t(msg({ message: "Open", context: "task status" }));
     case "in_progress":
-      return "In progress";
+      return t(msg`In progress`);
     case "done":
-      return "Done";
+      return t(msg({ message: "Done", context: "task status" }));
     default:
       assertNeverAndIgnore(status);
       return status;
@@ -81,22 +82,23 @@ function normalizeAssigneeUserId(
 
 function formatAssigneeLabel({
   userId,
-  currentUserSId,
-  memberDisplayBySId,
+  currentUserId,
+  memberDisplayById,
   isMembersLoading,
+  t,
 }: FormatAssigneeLabelParams): string {
   if (userId === null || userId === undefined) {
-    return POD_TASK_NO_ASSIGNEE_LABEL;
+    return t(msg`No assignee`);
   }
-  if (userId === currentUserSId) {
-    return "You";
+  if (userId === currentUserId) {
+    return t(msg`You`);
   }
-  const member = memberDisplayBySId[userId];
+  const member = memberDisplayById[userId];
   if (member) {
     return member.fullName;
   }
   if (isMembersLoading) {
-    return "Loading…";
+    return t(msg`Loading…`);
   }
   return userId;
 }
@@ -115,34 +117,37 @@ function ChangeRow({ label, before, after }: ChangeRowProps) {
 }
 
 function AssigneeChangeRow({
-  currentAssigneeSId,
-  nextAssigneeSId,
-  currentUserSId,
-  memberDisplayBySId,
+  currentAssigneeId,
+  nextAssigneeId,
+  currentUserId,
+  memberDisplayById,
   isMembersLoading,
 }: AssigneeChangeRowProps) {
+  const { t } = useLingui();
   const beforeLabel = formatAssigneeLabel({
-    userId: currentAssigneeSId,
-    currentUserSId,
-    memberDisplayBySId,
+    userId: currentAssigneeId,
+    currentUserId,
+    memberDisplayById,
     isMembersLoading,
+    t,
   });
   const afterLabel = formatAssigneeLabel({
-    userId: nextAssigneeSId,
-    currentUserSId,
-    memberDisplayBySId,
+    userId: nextAssigneeId,
+    currentUserId,
+    memberDisplayById,
     isMembersLoading,
+    t,
   });
-  const currentMember = currentAssigneeSId
-    ? memberDisplayBySId[currentAssigneeSId]
+  const currentMember = currentAssigneeId
+    ? memberDisplayById[currentAssigneeId]
     : null;
-  const isUnassigning = nextAssigneeSId === null && currentAssigneeSId !== null;
+  const isUnassigning = nextAssigneeId === null && currentAssigneeId !== null;
 
   if (isUnassigning) {
     return (
       <div className="flex flex-col gap-1.5">
         <span className="text-xs font-medium text-muted-foreground">
-          Assignee
+          <Trans>Assignee</Trans>
         </span>
         <div className="flex items-center gap-3">
           <Avatar
@@ -154,16 +159,19 @@ function AssigneeChangeRow({
           <span className="min-w-0 flex-1 truncate text-sm font-medium text-foreground">
             {beforeLabel}
           </span>
-          <Chip size="xs" color="warning" label="Unassign" />
+          <Chip size="xs" color="warning" label={t`Unassign`} />
         </div>
       </div>
     );
   }
 
-  return <ChangeRow label="Assignee" before={beforeLabel} after={afterLabel} />;
+  return (
+    <ChangeRow label={t`Assignee`} before={beforeLabel} after={afterLabel} />
+  );
 }
 
 function TaskUpdateRow({ workspaceId, taskInput, user }: TaskUpdateRowProps) {
+  const { t } = useLingui();
   const {
     task: currentTask,
     isWorkspacePodTaskLoading: isWorkspaceProjectTaskLoading,
@@ -172,47 +180,51 @@ function TaskUpdateRow({ workspaceId, taskInput, user }: TaskUpdateRowProps) {
     taskId: taskInput.taskId,
   });
 
-  const memberSIds = useMemo(() => {
+  const memberIds = useMemo(() => {
     const ids = new Set<string>();
     if (currentTask?.user?.sId) {
       ids.add(currentTask.user.sId);
     }
     if (taskInput.assigneeUserId !== undefined) {
-      const normalizedNextAssigneeSId = normalizeAssigneeUserId(
+      const normalizedNextAssigneeId = normalizeAssigneeUserId(
         taskInput.assigneeUserId
       );
-      if (normalizedNextAssigneeSId) {
-        ids.add(normalizedNextAssigneeSId);
+      if (normalizedNextAssigneeId) {
+        ids.add(normalizedNextAssigneeId);
       }
     }
     return [...ids];
   }, [currentTask?.user?.sId, taskInput.assigneeUserId]);
 
-  const { membersBySId, isMembersLoading } = useMemberDetails({
+  const { membersById, isMembersLoading } = useMemberDetails({
     workspaceId,
-    userIds: memberSIds,
+    userIds: memberIds,
   });
 
   const effectiveStatus: PodTaskStatus = taskInput.doneRationale
     ? "done"
     : (taskInput.status ?? currentTask?.status ?? "todo");
 
-  const currentAssigneeSId = currentTask?.user?.sId ?? null;
-  const nextAssigneeSId =
+  const currentAssigneeId = currentTask?.user?.sId ?? null;
+  const nextAssigneeId =
     taskInput.assigneeUserId !== undefined
       ? normalizeAssigneeUserId(taskInput.assigneeUserId)
-      : currentAssigneeSId;
+      : currentAssigneeId;
 
   const textChange =
     taskInput.text !== undefined && taskInput.text !== currentTask?.text;
   const assigneeChange =
     taskInput.assigneeUserId !== undefined &&
-    nextAssigneeSId !== currentAssigneeSId;
+    nextAssigneeId !== currentAssigneeId;
   const currentStatus = currentTask?.status;
   const statusChange =
     currentStatus !== undefined && effectiveStatus !== currentStatus;
   const displayText = taskInput.text ?? currentTask?.text ?? taskInput.taskId;
   const isDone = effectiveStatus === "done";
+  const markedDoneByLabel =
+    taskInput.markAsDoneByType === "user"
+      ? t({ message: "you", context: "marked done by" })
+      : t({ message: "agent", context: "marked done by" });
 
   if (isWorkspaceProjectTaskLoading) {
     return (
@@ -232,48 +244,54 @@ function TaskUpdateRow({ workspaceId, taskInput, user }: TaskUpdateRowProps) {
           <p className="min-w-0 flex-1 break-words text-sm leading-5 text-foreground">
             {displayText}
           </p>
-          {isDone && <Chip size="xs" color="success" label="Done" />}
+          {isDone && (
+            <Chip
+              size="xs"
+              color="success"
+              label={t({ message: "Done", context: "task status" })}
+            />
+          )}
         </div>
 
         {currentTask ? (
           <div className="mt-2 flex flex-col gap-2">
             {textChange && (
               <ChangeRow
-                label="Description"
+                label={t`Description`}
                 before={currentTask.text}
                 after={taskInput.text ?? currentTask.text}
               />
             )}
             {assigneeChange && (
               <AssigneeChangeRow
-                currentAssigneeSId={currentAssigneeSId}
-                nextAssigneeSId={nextAssigneeSId}
-                currentUserSId={user.sId}
-                memberDisplayBySId={membersBySId}
+                currentAssigneeId={currentAssigneeId}
+                nextAssigneeId={nextAssigneeId}
+                currentUserId={user.sId}
+                memberDisplayById={membersById}
                 isMembersLoading={isMembersLoading}
               />
             )}
             {statusChange && (
               <ChangeRow
-                label="Status"
-                before={formatTaskStatusLabel(currentTask.status)}
-                after={formatTaskStatusLabel(effectiveStatus)}
+                label={t`Status`}
+                before={formatTaskStatusLabel(currentTask.status, t)}
+                after={formatTaskStatusLabel(effectiveStatus, t)}
               />
             )}
             {statusChange && effectiveStatus === "done" && (
               <div className="flex flex-col gap-0.5">
                 <span className="text-xs font-medium text-muted-foreground">
-                  Marked done by
+                  <Trans>Marked done by</Trans>
                 </span>
                 <span className="text-sm font-medium text-foreground">
-                  {taskInput.markAsDoneByType === "user" ? "you" : "agent"}
+                  {markedDoneByLabel}
                 </span>
               </div>
             )}
             {taskInput.doneRationale && (
               <div className="flex flex-col gap-0.5">
                 <span className="text-xs font-medium text-muted-foreground">
-                  Done rationale
+                  <Trans>Done rationale</Trans>
                 </span>
                 <p className="text-sm italic text-foreground">
                   {taskInput.doneRationale}
@@ -285,18 +303,18 @@ function TaskUpdateRow({ workspaceId, taskInput, user }: TaskUpdateRowProps) {
               !statusChange &&
               !taskInput.doneRationale && (
                 <p className="text-xs text-muted-foreground">
-                  No visible changes detected.
+                  <Trans>No visible changes detected.</Trans>
                 </p>
               )}
           </div>
         ) : (
           <div className="mt-2 flex flex-col gap-2">
             <p className="text-xs text-muted-foreground">
-              Could not load the current task details.
+              <Trans>Could not load the current task details.</Trans>
             </p>
             {taskInput.text && (
               <ChangeRow
-                label="Description"
+                label={t`Description`}
                 before="—"
                 after={taskInput.text}
               />
@@ -304,45 +322,46 @@ function TaskUpdateRow({ workspaceId, taskInput, user }: TaskUpdateRowProps) {
             {taskInput.assigneeUserId !== undefined &&
               normalizeAssigneeUserId(taskInput.assigneeUserId) !== null && (
                 <ChangeRow
-                  label="Assignee"
+                  label={t`Assignee`}
                   before="—"
                   after={formatAssigneeLabel({
                     userId: normalizeAssigneeUserId(taskInput.assigneeUserId),
-                    currentUserSId: user.sId,
-                    memberDisplayBySId: membersBySId,
+                    currentUserId: user.sId,
+                    memberDisplayById: membersById,
                     isMembersLoading,
+                    t,
                   })}
                 />
               )}
             {taskInput.assigneeUserId !== undefined &&
               normalizeAssigneeUserId(taskInput.assigneeUserId) === null && (
                 <ChangeRow
-                  label="Assignee"
+                  label={t`Assignee`}
                   before="—"
-                  after={POD_TASK_NO_ASSIGNEE_LABEL}
+                  after={t`No assignee`}
                 />
               )}
             {taskInput.status && (
               <ChangeRow
-                label="Status"
+                label={t`Status`}
                 before="—"
-                after={formatTaskStatusLabel(taskInput.status)}
+                after={formatTaskStatusLabel(taskInput.status, t)}
               />
             )}
             {(taskInput.status === "done" || taskInput.doneRationale) && (
               <div className="flex flex-col gap-0.5">
                 <span className="text-xs font-medium text-muted-foreground">
-                  Marked done by
+                  <Trans>Marked done by</Trans>
                 </span>
                 <span className="text-sm font-medium text-foreground">
-                  {taskInput.markAsDoneByType === "user" ? "you" : "agent"}
+                  {markedDoneByLabel}
                 </span>
               </div>
             )}
             {taskInput.doneRationale && (
               <div className="flex flex-col gap-0.5">
                 <span className="text-xs font-medium text-muted-foreground">
-                  Done rationale
+                  <Trans>Done rationale</Trans>
                 </span>
                 <p className="text-sm italic text-foreground">
                   {taskInput.doneRationale}
@@ -362,6 +381,7 @@ export function PodTasksUpdateValidationDetails({
   user,
   conversationId,
 }: PodTasksUpdateValidationDetailsProps) {
+  const { t } = useLingui();
   const { podLabel, isPodLabelLoading } = usePodLabel({
     owner,
     udayPodUri: input.udayPod?.uri,
@@ -370,17 +390,38 @@ export function PodTasksUpdateValidationDetails({
 
   const taskCount = input.tasks.length;
   const doneCount = input.tasks.filter((task) => task.doneRationale).length;
+  const podName = isPodLabelLoading ? t`Loading…` : podLabel;
 
   return (
     <div className="flex flex-col gap-3 pt-2">
       <p className="text-sm text-muted-foreground">
-        The agent wants to update{" "}
-        <span className="font-medium text-foreground">{taskCount}</span> task
-        {taskCount === 1 ? "" : "s"} in{" "}
-        <span className="font-medium text-foreground">
-          {isPodLabelLoading ? "Loading…" : podLabel}
-        </span>
-        .{doneCount > 0 && <> {doneCount} will be marked as done.</>}
+        <Plural
+          value={taskCount}
+          one={
+            <Trans>
+              The agent wants to update{" "}
+              <span className="font-medium text-foreground">#</span> task in{" "}
+              <span className="font-medium text-foreground">{podName}</span>.
+            </Trans>
+          }
+          other={
+            <Trans>
+              The agent wants to update{" "}
+              <span className="font-medium text-foreground">#</span> tasks in{" "}
+              <span className="font-medium text-foreground">{podName}</span>.
+            </Trans>
+          }
+        />
+        {doneCount > 0 && (
+          <>
+            {" "}
+            <Plural
+              value={doneCount}
+              one="# will be marked as done."
+              other="# will be marked as done."
+            />
+          </>
+        )}
       </p>
 
       <div className="divide-y divide-separator overflow-hidden rounded-xl border border-separator bg-background">

@@ -15,7 +15,10 @@ import { SpaceSearchContext } from "@app/components/spaces/search/SpaceSearchCon
 import { useCursorPaginationForDataTable } from "@app/hooks/useCursorPaginationForDataTable";
 import { useDebounce } from "@app/hooks/useDebounce";
 import { useHashParam } from "@app/hooks/useHashParams";
-import { useSendNotification } from "@app/hooks/useNotification";
+import {
+  useSendApiErrorNotification,
+  useSendNotification,
+} from "@app/hooks/useNotification";
 import { useQueryParams } from "@app/hooks/useQueryParams";
 import type { SortingParams } from "@app/lib/api/pagination";
 import type { NodeCandidate, UrlCandidate } from "@app/lib/connectors";
@@ -38,18 +41,19 @@ import type {
   DataSourceViewCategory,
   LightContentNode,
 } from "@app/types/api/public/spaces";
-import { DATA_SOURCE_VIEW_CATEGORIES_DISPLAY_NAMES } from "@app/types/api/public/spaces";
 import type { ContentNodesViewType } from "@app/types/connectors/content_nodes";
 import { MIN_SEARCH_QUERY_SIZE } from "@app/types/core/utils";
 import type {
   DataSourceViewContentNode,
   DataSourceViewType,
 } from "@app/types/data_source_view";
-import type { APIError } from "@app/types/error";
-import type { SpaceType } from "@app/types/space";
+import type { EnrichedSpaceType, SpaceType } from "@app/types/space";
 import type { LightWorkspaceType } from "@app/types/user";
-import type { SortingState } from "@tanstack/table-core";
-// biome-ignore lint/plugin/enforceClientTypesInPublicApi: existing usage
+import type { MessageDescriptor } from "@lingui/core";
+import { msg, plural } from "@lingui/core/macro";
+import { useLingui } from "@lingui/react/macro";
+import type { SortingState } from "@tanstack/react-table";
+// oxlint-disable-next-line uday/enforceClientTypesInPublicApi -- existing usage
 import { DATA_SOURCE_MIME_TYPE } from "@uday-tt/client";
 import type { MenuItem } from "@uday-tt/sparkle";
 import { cn, ScrollableDataTable, SearchInput } from "@uday-tt/sparkle";
@@ -63,9 +67,20 @@ interface BaseSpaceSearchInputProps {
   children: React.ReactNode;
   owner: LightWorkspaceType;
   dataSourceView: DataSourceViewType | undefined;
-  space: SpaceType;
+  space: EnrichedSpaceType;
   parentId: string | undefined;
   category: DataSourceViewCategory | undefined;
+  /**
+   * When set, replaces the default SpacePageHeader (breadcrumbs + action
+   * buttons portal). The custom header must include the action-buttons
+   * container id if action buttons should still portal.
+   */
+  header?: React.ReactNode;
+  /**
+   * When set, used instead of navigating to Space admin URLs for expandable
+   * search result rows.
+   */
+  onNavigateToSearchResult?: (node: DataSourceViewContentNode) => void;
 }
 
 interface BackendSearchProps extends BaseSpaceSearchInputProps {
@@ -86,17 +101,34 @@ function isBackendSearch(
   return props.useBackendSearch === true;
 }
 
+const CATEGORY_SEARCH_PLACEHOLDERS: Record<
+  DataSourceViewCategory,
+  MessageDescriptor
+> = {
+  managed: msg`Search in Connections`,
+  folder: msg`Search in Folders`,
+  website: msg`Search in Websites`,
+  apps: msg`Search in Apps`,
+  actions: msg`Search in Tools`,
+  triggers: msg`Search in Triggers`,
+};
+
 function getSearchInputPlaceholder(
+  t: (descriptor: MessageDescriptor) => string,
   space: SpaceType,
   category?: DataSourceViewCategory,
   dataSourceView?: DataSourceViewType
 ) {
   if (dataSourceView) {
-    return `Search in ${getDisplayNameForDataSource(dataSourceView.dataSource)}`;
+    const dataSourceName = getDisplayNameForDataSource(
+      dataSourceView.dataSource
+    );
+    return t(msg`Search in ${dataSourceName}`);
   } else if (category) {
-    return `Search in ${DATA_SOURCE_VIEW_CATEGORIES_DISPLAY_NAMES[category]}`;
+    return t(CATEGORY_SEARCH_PLACEHOLDERS[category]);
   }
-  return `Search in ${space.name}`;
+  const spaceName = space.name;
+  return t(msg`Search in ${spaceName}`);
 }
 
 export function SpaceSearchInput(props: SpaceSearchInputProps) {
@@ -112,7 +144,6 @@ export function SpaceSearchInput(props: SpaceSearchInputProps) {
   const router = useAppRouter();
 
   // Reset the search term when the URL changes.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: ignored using `--suppress`
   React.useEffect(() => {
     setTargetDataSourceViews(
       props.dataSourceView ? [props.dataSourceView] : []
@@ -171,7 +202,7 @@ interface FullBackendSearchProps extends BackendSearchProps {
   searchContextValue: SpaceSearchContextType;
   targetDataSourceViews: DataSourceViewType[];
   viewType: ContentNodesViewType;
-  space: SpaceType;
+  space: EnrichedSpaceType;
 }
 
 const PAGE_SIZE = 25;
@@ -189,14 +220,16 @@ function BackendSearch({
   space,
   dataSourceView,
   parentId,
+  header,
+  onNavigateToSearchResult,
 }: FullBackendSearchProps) {
+  const { t } = useLingui();
   const { q: searchParam } = useQueryParams(["q"]);
 
   const [searchResultDataSourceView, setSearchResultDataSourceView] =
     React.useState<DataSourceViewType | null>(null);
   const [effectiveContentNode, setEffectiveContentNode] =
     React.useState<LightContentNode | null>(null);
-  // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
   const effectiveDataSourceView = dataSourceView || searchResultDataSourceView;
   const [nodeOrUrlCandidate, setNodeOrUrlCandidate] = React.useState<
     UrlCandidate | NodeCandidate | null
@@ -222,7 +255,6 @@ function BackendSearch({
     debouncedValue: debouncedSearch,
     isDebouncing,
     setValue: setSearchValue,
-    // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
   } = useDebounce(searchParam.value || "", {
     delay: 300,
     minLength: MIN_SEARCH_QUERY_SIZE,
@@ -268,7 +300,6 @@ function BackendSearch({
   } = useCursorPaginationForDataTable(PAGE_SIZE);
 
   // Reset pagination when debounced search changes
-  // biome-ignore lint/correctness/useExhaustiveDependencies: ignored using `--suppress`
   React.useEffect(() => {
     resetPagination();
     if (scrollableDataTableRef.current) {
@@ -278,7 +309,6 @@ function BackendSearch({
     }
   }, [debouncedSearch, resetPagination, sorting]);
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: ignored using `--suppress`
   const handleSortingChange = useCallback(
     (sorting: SortingState) => {
       // Reset pagination early to avoid 2 queries being sent.
@@ -408,11 +438,18 @@ function BackendSearch({
     }
   }, [isLoading, isSearchValidating, searchResults]);
 
+  const resultsCount = searchResults.length;
+
   return (
     <SpaceSearchContext.Provider value={searchContextValue}>
       <SearchInput
         name="search"
-        placeholder={getSearchInputPlaceholder(space, category, dataSourceView)}
+        placeholder={getSearchInputPlaceholder(
+          t,
+          space,
+          category,
+          dataSourceView
+        )}
         value={searchTerm}
         onChange={handleSearchChange}
         disabled={isSearchDisabled}
@@ -433,13 +470,15 @@ function BackendSearch({
             space={space}
           />
         ) : (
-          <SpacePageHeader
-            owner={owner}
-            space={space}
-            category={category}
-            dataSourceView={dataSourceView}
-            parentId={parentId}
-          />
+          (header ?? (
+            <SpacePageHeader
+              owner={owner}
+              space={space}
+              category={category}
+              dataSourceView={dataSourceView}
+              parentId={parentId}
+            />
+          ))
         )}
       </div>
 
@@ -452,7 +491,10 @@ function BackendSearch({
         {showSearch ? (
           <div className="flex w-full flex-col gap-2">
             <div className="text-end text-sm text-muted-foreground">
-              Showing {searchResults.length} of {searchHitCount} results
+              {t`${plural(searchHitCount, {
+                one: `Showing ${resultsCount} of # result`,
+                other: `Showing ${resultsCount} of # results`,
+              })}`}
             </div>
             <SearchResultsTable
               searchResultNodes={searchResults}
@@ -467,6 +509,7 @@ function BackendSearch({
               onOpenDocument={handleOpenDocument}
               setEffectiveContentNode={setEffectiveContentNode}
               onClearSearchState={handleClearSearchState}
+              onNavigateToSearchResult={onNavigateToSearchResult}
               sorting={sorting}
               setSorting={handleSortingChange}
               scrollableDataTableRef={scrollableDataTableRef}
@@ -504,7 +547,9 @@ function FrontendSearch({
   owner,
   dataSourceView,
   parentId,
+  header,
 }: FullFrontendSearchProps) {
+  const { t } = useLingui();
   const { q: searchParam } = useQueryParams(["q"]);
   // Keep input value in local debounce state so it does not lag behind shallow
   // router updates (useQueryParams syncs from router.query after each push).
@@ -533,19 +578,26 @@ function FrontendSearch({
     <SpaceSearchContext.Provider value={providerValue}>
       <SearchInput
         name="search"
-        placeholder={getSearchInputPlaceholder(space, category, dataSourceView)}
+        placeholder={getSearchInputPlaceholder(
+          t,
+          space,
+          category,
+          dataSourceView
+        )}
         value={searchTerm}
         onChange={handleSearchChange}
         disabled={isSearchDisabled}
       />
       <div className="flex w-full justify-between gap-2">
-        <SpacePageHeader
-          owner={owner}
-          space={space}
-          category={category}
-          dataSourceView={dataSourceView}
-          parentId={parentId}
-        />
+        {header ?? (
+          <SpacePageHeader
+            owner={owner}
+            space={space}
+            category={category}
+            dataSourceView={dataSourceView}
+            parentId={parentId}
+          />
+        )}
       </div>
 
       {children}
@@ -581,6 +633,7 @@ interface SearchResultsTableProps {
   onOpenDocument?: (node: DataSourceViewContentNode) => void;
   setEffectiveContentNode: (node: DataSourceViewContentNode) => void;
   onClearSearchState: () => void;
+  onNavigateToSearchResult?: (node: DataSourceViewContentNode) => void;
   scrollableDataTableRef: React.Ref<HTMLDivElement>;
 }
 
@@ -599,8 +652,11 @@ function SearchResultsTable({
   onOpenDocument,
   setEffectiveContentNode,
   onClearSearchState,
+  onNavigateToSearchResult,
   scrollableDataTableRef,
 }: SearchResultsTableProps) {
+  const { t } = useLingui();
+  const sendApiErrorNotification = useSendApiErrorNotification();
   const router = useAppRouter();
 
   const { spaces } = useSpaces({
@@ -656,33 +712,39 @@ function SearchResultsTable({
         }
 
         if (!res.ok) {
-          const rawError: { error: APIError } = await res.json();
-          sendNotification({
-            title: "Error while adding data to space",
-            description: rawError.error.message,
-            type: "error",
+          const rawError: unknown = await res.json();
+          sendApiErrorNotification({
+            title: t`Error while adding data to space`,
+            error: rawError,
           });
         } else {
           sendNotification({
-            title: "Data added to space",
+            title: t`Data added to space`,
             type: "success",
           });
           await mutateDataSourceViews();
         }
       } catch (e) {
+        const errorMessage = `${e}`;
         sendNotification({
-          title: "Error while adding data to space",
-          description: `An Unknown error ${e} occurred while adding data to space.`,
+          title: t`Error while adding data to space`,
+          description: t`An unknown error ${errorMessage} occurred while adding data to space.`,
           type: "error",
         });
       }
     },
-    [dataSourceViews, mutateDataSourceViews, owner.sId, sendNotification]
+    [
+      dataSourceViews,
+      mutateDataSourceViews,
+      owner.sId,
+      sendNotification,
+      sendApiErrorNotification,
+      t,
+    ]
   );
 
   // Transform search results into format for DataTable.
   const rows: RowData[] = React.useMemo(() => {
-    // eslint-disable-next-line react-hooks/refs
     return searchResultNodes.map((node) => {
       const { dataSourceView, internalId: parentId } = node;
 
@@ -693,19 +755,24 @@ function SearchResultsTable({
         ...(node.expandable && {
           onClick: () => {
             if (node.expandable) {
-              const baseUrl = `/w/${owner.sId}/spaces/${node.dataSourceView.spaceId}/categories/${category ?? node.dataSourceView.category}/data_source_views/${dataSourceView.sId}`;
-              // If the node is a data source, we don't need to pass the parentId.
-              const url =
-                node.mimeType === DATA_SOURCE_MIME_TYPE
-                  ? baseUrl
-                  : `${baseUrl}?parentId=${parentId}`;
-              void router.push(url);
+              if (onNavigateToSearchResult) {
+                onNavigateToSearchResult(node);
+              } else {
+                const baseUrl = `/w/${owner.sId}/spaces/${node.dataSourceView.spaceId}/categories/${category ?? node.dataSourceView.category}/data_source_views/${dataSourceView.sId}`;
+                // If the node is a data source, we don't need to pass the parentId.
+                const url =
+                  node.mimeType === DATA_SOURCE_MIME_TYPE
+                    ? baseUrl
+                    : `${baseUrl}?parentId=${parentId}`;
+                void router.push(url);
+              }
               onClearSearchState();
             }
           },
         }),
         location: getLocationForDataSourceViewContentNode(node),
         menuItems: getMenuItems(
+          t,
           canReadInSpace,
           canWriteInSpace,
           dataSourceView,
@@ -722,6 +789,7 @@ function SearchResultsTable({
     });
   }, [
     onClearSearchState,
+    onNavigateToSearchResult,
     addToSpace,
     canReadInSpace,
     canWriteInSpace,
@@ -733,6 +801,7 @@ function SearchResultsTable({
     searchResultNodes,
     setEffectiveContentNode,
     spaces,
+    t,
   ]);
 
   return (

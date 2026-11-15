@@ -1,10 +1,9 @@
-import { getAgentConfigurations } from "@app/lib/api/assistant/configuration/agent";
 import { getContentFragmentsSpaceIds } from "@app/lib/api/assistant/permissions";
+import { listUsersWithoutAccessToSpaceResources } from "@app/lib/api/spaces/access";
 import { Authenticator } from "@app/lib/auth";
-import {
-  type ConversationAccessType,
-  ConversationResource,
-} from "@app/lib/resources/conversation_resource";
+import { AgentResource } from "@app/lib/resources/agent_resource";
+import type { ConversationAccessType } from "@app/lib/resources/conversation_resource";
+import { ConversationResource } from "@app/lib/resources/conversation_resource";
 import { SpaceResource } from "@app/lib/resources/space_resource";
 import { getResourceIdFromSId } from "@app/lib/resources/string_ids";
 import type { LightAgentConfigurationType } from "@app/types/assistant/agent";
@@ -86,11 +85,11 @@ export async function canCurrentUserAddProjectMembers(
 export async function canAgentBeUsedInProjectConversation(
   auth: Authenticator,
   {
-    configuration,
+    agent,
     conversation,
     transaction,
   }: {
-    configuration: LightAgentConfigurationType;
+    agent: AgentResource;
     conversation: ConversationWithoutContentType;
     transaction?: Transaction;
   }
@@ -98,32 +97,35 @@ export async function canAgentBeUsedInProjectConversation(
   if (!isPodConversation(conversation)) {
     throw new Error("Unexpected: conversation is not a project conversation");
   }
-
-  // If we are in a branch, we can use the agent.
-  if (conversation.branchId) {
-    return true;
-  }
+  const requestedSpaceModelIds = agent.requestedSpaceModelIds();
+  const conversationSpaceModelId = getResourceIdFromSId(conversation.spaceId);
 
   // In case of Project's conversation, we need to check if the agent configuration is using only the project spaces or open spaces, otherwise we reject the mention and do not create the agent message.
   // Check to skip heavy work if the agent configuration is only using the project space.
   if (
-    configuration.requestedSpaceIds.some(
-      (spaceId) => spaceId !== conversation.spaceId
+    requestedSpaceModelIds.some(
+      (spaceModelId) => spaceModelId !== conversationSpaceModelId
     )
   ) {
     // Need to load all the spaces to check if they are restricted.
-    const spaces = await SpaceResource.fetchByIds(
+    const spaces = await SpaceResource.fetchByModelIds(
       auth,
       // Ensure we have the project's space in the list of spaces to check.
-      uniq([conversation.spaceId, ...configuration.requestedSpaceIds]),
+      uniq([
+        ...(conversationSpaceModelId !== null
+          ? [conversationSpaceModelId]
+          : []),
+        ...requestedSpaceModelIds,
+      ]),
       { transaction }
     );
+    const openIds = await SpaceResource.listOpenSpaceModelIds(auth, spaces);
     if (
       spaces
         // Exclude the project's space from the check.
         .filter((space) => space.sId !== conversation.spaceId)
         // Check if any of the other spaces are restricted.
-        .some((space) => !space.isOpen())
+        .some((space) => !openIds.has(space.id))
     ) {
       const project = spaces.find(
         (space) => space.sId === conversation.spaceId
@@ -134,31 +136,21 @@ export async function canAgentBeUsedInProjectConversation(
 
       // Special case for restricted projects whose members all belong to every
       // restricted space required by the agent, we can use the agent directly.
-      if (!project.isOpen()) {
+      if (!openIds.has(project.id)) {
         const restrictedAgentSpaces = spaces.filter(
-          (space) => space.sId !== conversation.spaceId && !space.isOpen()
+          (space) =>
+            space.sId !== conversation.spaceId && !openIds.has(space.id)
         );
         const projectMembers =
           await project.fetchDistinctActiveManualGroupMembers(auth);
 
         if (restrictedAgentSpaces.length > 0 && projectMembers.length > 0) {
-          const workspaceId = auth.getNonNullableWorkspace().sId;
-          const memberAuths = await Promise.all(
-            projectMembers.map((member) =>
-              Authenticator.fromUserIdAndWorkspaceId(member.sId, workspaceId)
-            )
-          );
-
-          // O(n×m) sync membership checks; both arrays are small (Pod members and
-          // agent restricted spaces are typically each well under 100 elements).
-          for (const restrictedSpace of restrictedAgentSpaces) {
-            for (const memberAuth of memberAuths) {
-              if (!memberAuth || !restrictedSpace.isMember(memberAuth)) {
-                return false;
-              }
-            }
-          }
-          return true;
+          const membersWithoutAccess =
+            await listUsersWithoutAccessToSpaceResources(auth, {
+              spaces: restrictedAgentSpaces,
+              users: projectMembers,
+            });
+          return membersWithoutAccess.length === 0;
         }
       }
 
@@ -168,6 +160,26 @@ export async function canAgentBeUsedInProjectConversation(
   }
 
   return true;
+}
+
+export async function isAgentRestrictedBySpaceUsage(
+  auth: Authenticator,
+  {
+    agent,
+    conversation,
+  }: {
+    agent: AgentResource | null;
+    conversation: ConversationWithoutContentType;
+  }
+): Promise<boolean> {
+  if (!agent || !isPodConversation(conversation)) {
+    return false;
+  }
+
+  return !(await canAgentBeUsedInProjectConversation(auth, {
+    agent,
+    conversation,
+  }));
 }
 
 /**
@@ -189,7 +201,7 @@ export async function updateConversationRequirements(
     conversation,
     t,
   }: {
-    agents?: LightAgentConfigurationType[];
+    agents?: Pick<LightAgentConfigurationType, "requestedSpaceIds">[];
     contentFragmentDatasourceViewIds?: string[];
     conversation: ConversationWithoutContentType;
     t?: Transaction;
@@ -251,16 +263,16 @@ export async function updateConversationRequirements(
   );
 
   // Convert all sIds to modelIds.
-  const sIdToModelId = new Map<string, number>();
+  const groupModelIdById = new Map<string, number>();
   const getModelId = (sId: string) => {
-    if (!sIdToModelId.has(sId)) {
+    if (!groupModelIdById.has(sId)) {
       const id = getResourceIdFromSId(sId);
       if (id === null) {
         throw new Error("Unexpected: invalid group id");
       }
-      sIdToModelId.set(sId, id);
+      groupModelIdById.set(sId, id);
     }
-    return sIdToModelId.get(sId)!;
+    return groupModelIdById.get(sId)!;
   };
 
   const allSpaceRequirements = [
@@ -296,16 +308,21 @@ export async function rebuildConversationRequirements(
       auth
     );
 
-  const agents =
-    agentConfigurationIds.length > 0
-      ? await getAgentConfigurations(auth, {
-          agentIds: agentConfigurationIds,
-          variant: "light",
-        })
-      : [];
+  // The requirements must cover every agent of the conversation, including those the caller holds
+  // no verb on anymore, so the `canFetch` drop is skipped (see `agent-dangerous-fetch`).
+  const agents = await AgentResource.fetchByIds(auth, agentConfigurationIds, {
+    dangerouslySkipFetchCheck: true,
+  });
+  const workspaceModelId = auth.getNonNullableWorkspace().id;
 
   await updateConversationRequirements(auth, {
-    agents,
+    agents: agents.map((agent) => ({
+      requestedSpaceIds: agent
+        .requestedSpaceModelIds()
+        .map((id) =>
+          SpaceResource.modelIdToSId({ id, workspaceId: workspaceModelId })
+        ),
+    })),
     contentFragmentDatasourceViewIds,
     conversation: conversationResource.toJSON(),
   });

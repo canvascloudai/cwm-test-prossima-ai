@@ -1,10 +1,11 @@
 import { useConnectWorkspaceGitHub } from "@app/lib/swr/github_connection";
 import type { LightWorkspaceType } from "@app/types/user";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Button,
   CloudArrowLeftRight,
   ContentMessage,
-  GithubMonoLogo,
+  GithubLogo,
 } from "@uday-tt/sparkle";
 
 interface ConnectWorkspaceGitHubMessageProps {
@@ -16,6 +17,7 @@ export function ConnectWorkspaceGitHubMessage({
   owner,
   onConnected,
 }: ConnectWorkspaceGitHubMessageProps) {
+  const { t } = useLingui();
   const { connectGitHub, isConnectingGitHub } = useConnectWorkspaceGitHub({
     owner,
   });
@@ -31,20 +33,22 @@ export function ConnectWorkspaceGitHubMessage({
     <ContentMessage
       variant="primary"
       size="lg"
-      icon={GithubMonoLogo}
-      title="Connect GitHub to import from private repositories"
+      icon={GithubLogo}
+      title={t`Connect GitHub to import from private repositories`}
     >
       <div className="flex flex-col gap-3">
         <span>
-          Connect a GitHub account to grant access. All workspace members will
-          share this connection.
+          <Trans>
+            Connect a GitHub account to grant access. All workspace members will
+            share this connection.
+          </Trans>
         </span>
         <div className="flex justify-end">
           <Button
             variant="highlight"
             size="sm"
             icon={CloudArrowLeftRight}
-            label="Connect GitHub"
+            label={t`Connect GitHub`}
             isLoading={isConnectingGitHub}
             disabled={isConnectingGitHub}
             onClick={() => {

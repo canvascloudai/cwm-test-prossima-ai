@@ -1,5 +1,5 @@
-import { H2 } from "@marketing/components/home/ContentComponents";
 import { cn } from "@uday-tt/sparkle";
+import { H2 } from "@marketing/components/home/ContentComponents";
 
 export interface MultiProductComparisonColumn {
   key: string;

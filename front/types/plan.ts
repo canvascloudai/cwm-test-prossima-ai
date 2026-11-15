@@ -25,6 +25,17 @@ export function isMaxAwuCreditsTimeframeType(
   return (MAX_AWU_CREDITS_TIMEFRAMES as unknown as string[]).includes(value);
 }
 
+export const TIMEFRAME_SECONDS: Record<
+  MaxMessagesTimeframeType | MaxAwuCreditsTimeframeType,
+  number
+> = {
+  day: 60 * 60 * 24,
+  week: 60 * 60 * 24 * 7,
+  // Lifetime is intentionally mapped to a 30-day period.
+  month: 60 * 60 * 24 * 30,
+  lifetime: 60 * 60 * 24 * 30,
+};
+
 /**
  *  Expresses limits for usage of the product
  * Any positive number enforces the limit, -1 means no limit.
@@ -87,7 +98,6 @@ export type PlanType = {
   code: string;
   name: string;
   limits: LimitsType;
-  trialPeriodDays: number;
   isByok: boolean;
   isAuditLogsAllowed: boolean;
   hasAdvancedModelAccess: boolean;
@@ -98,7 +108,6 @@ export type SubscriptionType = {
   // means the workspace is not accessible.
   sId: string | null;
   status: SubscriptionStatusType;
-  trialing: boolean;
   // `null` means that this is a free plan. Otherwise, it's a paid plan.
   stripeSubscriptionId: string | null;
   metronomeContractId: string | null;
@@ -118,7 +127,7 @@ type MetronomeBilledSubscriptionType = SubscriptionType & {
   metronomeContractId: string;
 };
 
-export function isSubscriptionStripeBilled(
+function isSubscriptionStripeBilled(
   subscription: SubscriptionType
 ): subscription is StripeBilledSubscriptionType {
   return subscription.stripeSubscriptionId !== null;

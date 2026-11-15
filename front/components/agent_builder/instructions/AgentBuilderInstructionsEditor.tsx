@@ -1,10 +1,11 @@
 import { useAgentBuilderContext } from "@app/components/agent_builder/AgentBuilderContext";
-import type { AgentBuilderFormData } from "@app/components/agent_builder/AgentBuilderFormContext";
+import type { AgentBuilderFormData } from "@app/components/agent_builder/agentBuilderFormSchema";
 import { BlockInsertDropdown } from "@app/components/agent_builder/instructions/BlockInsertDropdown";
 import { InstructionsMenuBar } from "@app/components/agent_builder/instructions/InstructionsMenuBar";
 import { useBlockInsertDropdown } from "@app/components/agent_builder/instructions/useBlockInsertDropdown";
 import { useSidekickSuggestions } from "@app/components/agent_builder/sidekick/SidekickSuggestionsContext";
 import { SuggestionBubbleMenu } from "@app/components/agent_builder/sidekick/SuggestionBubbleMenu";
+import { EditorContent } from "@app/components/editor/EditorContent";
 import { AgentInstructionDiffExtension } from "@app/components/editor/extensions/agent_builder/AgentInstructionDiffExtension";
 import { BlockInsertExtension } from "@app/components/editor/extensions/agent_builder/BlockInsertExtension";
 import { InstructionBlockExtension } from "@app/components/editor/extensions/agent_builder/InstructionBlockExtension";
@@ -19,23 +20,25 @@ import { KeyboardShortcutsExtension } from "@app/components/editor/extensions/in
 import { BlockIdExtension } from "@app/components/editor/extensions/instructions/BlockIdExtension";
 import { InstructionsDocumentExtension } from "@app/components/editor/extensions/instructions/InstructionsDocumentExtension";
 import { InstructionsRootExtension } from "@app/components/editor/extensions/instructions/InstructionsRootExtension";
+import { LinkExtension } from "@app/components/editor/extensions/LinkExtension";
 import { ListItemExtension } from "@app/components/editor/extensions/ListItemExtension";
 import { MentionExtension } from "@app/components/editor/extensions/MentionExtension";
 import {
   cleanupPastedHTML,
   stripHtmlAttributes,
 } from "@app/components/editor/input_bar/cleanupPastedHTML";
-import { LinkExtension } from "@app/components/editor/input_bar/LinkExtension";
 import { createMentionSuggestion } from "@app/components/editor/input_bar/mentionSuggestion";
 import { preprocessMarkdownForEditor } from "@app/components/editor/lib/preprocessMarkdownForEditor";
+import { CharacterCountDisplay } from "@app/components/shared/CharacterCountDisplay";
 import type { LightAgentConfigurationType } from "@app/types/assistant/agent";
+import { useLingui } from "@lingui/react/macro";
 import type { Editor as CoreEditor, Extensions } from "@tiptap/core";
 import { CharacterCount, Placeholder } from "@tiptap/extensions";
 import { Markdown } from "@tiptap/markdown";
 import type { Editor as ReactEditor } from "@tiptap/react";
-import { EditorContent, useEditor } from "@tiptap/react";
+import { useEditor } from "@tiptap/react";
 import { StarterKit } from "@tiptap/starter-kit";
-import { ContainerWithTopBar, cn, markdownStyles } from "@uday-tt/sparkle";
+import { ContainerWithTopBar, markdownStyles } from "@uday-tt/sparkle";
 import { cva } from "class-variance-authority";
 import debounce from "lodash/debounce";
 import type { ReactNode } from "react";
@@ -172,6 +175,7 @@ export function AgentBuilderInstructionsEditor({
   isInstructionDiffMode = false,
   children,
 }: AgentBuilderInstructionsEditorProps = {}) {
+  const { t } = useLingui();
   const { owner } = useAgentBuilderContext();
 
   const { field } = useController<AgentBuilderFormData, "instructions">({
@@ -192,7 +196,6 @@ export function AgentBuilderInstructionsEditor({
 
   const editorWrapperRef = useRef<HTMLDivElement>(null);
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: owner.sId is intentional — owner is a SWR-deserialized object that gets a new reference on every revalidation (revalidateOnFocus). Using owner.sId (a stable primitive) prevents extensions from changing identity and the editor from being needlessly recreated.
   const extensions = useMemo(() => {
     const extensions: Extensions = [
       ...buildAgentInstructionsReadOnlyExtensions(),
@@ -218,7 +221,7 @@ export function AgentBuilderInstructionsEditor({
             }
           }
 
-          return "What is the purpose of the agent? How should it behave?";
+          return t`What is the purpose of the agent? How should it behave?`;
         },
         emptyNodeClass:
           "first:before:text-muted-foreground first:before:italic first:before:content-[attr(data-placeholder)] first:before:pointer-events-none first:before:absolute",
@@ -245,7 +248,8 @@ export function AgentBuilderInstructionsEditor({
     ];
 
     return extensions;
-  }, [owner.sId, suggestionHandler]);
+    // oxlint-disable-next-line react/exhaustive-deps -- not reported by the previous linter; deps kept as-is
+  }, [owner.sId, suggestionHandler, t]);
 
   // Debounce serialization to prevent performance issues
   const debouncedUpdate = useMemo(
@@ -289,7 +293,6 @@ export function AgentBuilderInstructionsEditor({
 
   // Set initial content after editor is created, then focus
   // This is separated from useEditor() to avoid Safari race conditions
-  // biome-ignore lint/correctness/useExhaustiveDependencies: ignored using `--suppress`
   useEffect(() => {
     if (!editor || editor.isDestroyed) {
       return;
@@ -420,7 +423,6 @@ export function AgentBuilderInstructionsEditor({
     }
   }, [editor, field.value, instructionsHtmlField.value]);
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: ignored using `--suppress`
   useEffect(() => {
     if (!editor || editor.isDestroyed) {
       return;
@@ -532,30 +534,3 @@ export function AgentBuilderInstructionsEditor({
 }
 
 AgentBuilderInstructionsEditor.ToolbarSlot = ToolbarSlot;
-
-interface CharacterCountDisplayProps {
-  count: number;
-  maxCount: number;
-}
-
-const CharacterCountDisplay = ({
-  count,
-  maxCount,
-}: CharacterCountDisplayProps) => {
-  if (count <= maxCount / 2) {
-    return null;
-  }
-
-  const isOverLimit = count >= maxCount;
-
-  return (
-    <span
-      className={cn(
-        "text-end text-xs",
-        isOverLimit ? "text-warning" : "text-muted-foreground"
-      )}
-    >
-      {count} / {maxCount} characters
-    </span>
-  );
-};

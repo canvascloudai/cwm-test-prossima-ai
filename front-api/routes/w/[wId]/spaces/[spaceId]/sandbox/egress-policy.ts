@@ -1,20 +1,34 @@
 import {
+  buildAuditLogTarget,
+  emitAuditLogEvent,
+  getAuditLogContext,
+} from "@app/lib/api/audit/workos_audit";
+import {
+  dismissRequestedOwnerPolicyDomain,
   readOwnerPolicy,
+  requestOwnerPolicyDomain,
   writeOwnerPolicy,
 } from "@app/lib/api/sandbox/egress_policy";
 import type {
   GetPodEgressPolicyResponseBody,
+  PostPodEgressPolicyRequestResponseBody,
   PutPodEgressPolicyResponseBody,
 } from "@app/types/api/sandbox/egress_policy";
-import { parseEgressPolicy } from "@app/types/sandbox/egress_policy";
+import {
+  EgressPolicyDomainError,
+  parseEgressPolicy,
+} from "@app/types/sandbox/egress_policy";
 import { workspaceApp } from "@front-api/middlewares/ctx";
+import { ensureIsAdmin } from "@front-api/middlewares/ensure_role";
 import { apiError, type HandlerResult } from "@front-api/middlewares/utils";
+import { validate } from "@front-api/middlewares/validator";
 import { withSpace } from "@front-api/middlewares/with_space";
+import { z } from "zod";
 
-// Mounted at /api/w/:wId/spaces/:spaceId/sandbox/egress-policy. The parent
-// sandbox sub-app applies the workspace-admin and `sandbox_functions` gates;
-// each handler additionally validates that the space is a Pod (project
-// space).
+// Mounted at /api/w/:wId/spaces/:spaceId/sandbox/egress-policy. GET (and the
+// member request POST) are open to Pod readers; the admin writes (PUT,
+// requests/dismiss) add `ensureIsAdmin`. Each handler validates the space is a
+// Pod.
 //
 // A Pod's allowlist is its owner policy file
 // (`w/{wId}/sandboxes/{spaceSId}.json`) — the same slot conversation
@@ -22,6 +36,10 @@ import { withSpace } from "@front-api/middlewares/with_space";
 // survives sandbox destroy/recreate cycles, so nothing is written at sandbox
 // activation. Mirrors the workspace egress-policy route.
 const app = workspaceApp();
+
+const EgressDomainBodySchema = z.object({
+  domain: z.string().min(1),
+});
 
 /** @ignoreswagger */
 app.get(
@@ -35,7 +53,7 @@ app.get(
       return apiError(ctx, {
         status_code: 400,
         api_error: {
-          type: "invalid_request_error",
+          type: "project_space_required",
           message: "Pod egress policy is only available for project spaces.",
         },
       });
@@ -52,13 +70,20 @@ app.get(
       });
     }
 
-    return ctx.json({ policy: result.value });
+    // Requests live in the same policy file (the proxy ignores the section).
+    return ctx.json({
+      policy: result.value,
+      requestedDomains: (result.value.requestedDomains ?? []).map(
+        ({ domain, requestedAtMs }) => ({ domain, requestedAtMs })
+      ),
+    });
   }
 );
 
 /** @ignoreswagger */
 app.put(
   "/",
+  ensureIsAdmin(),
   withSpace({ requireCanReadOrAdministrate: true }),
   async (ctx): HandlerResult<PutPodEgressPolicyResponseBody> => {
     const auth = ctx.get("auth");
@@ -68,7 +93,7 @@ app.put(
       return apiError(ctx, {
         status_code: 400,
         api_error: {
-          type: "invalid_request_error",
+          type: "project_space_required",
           message: "Pod egress policy is only available for project spaces.",
         },
       });
@@ -80,7 +105,10 @@ app.put(
       return apiError(ctx, {
         status_code: 400,
         api_error: {
-          type: "invalid_request_error",
+          type:
+            parsedPolicy.error instanceof EgressPolicyDomainError
+              ? "egress_domain_invalid"
+              : "invalid_request_error",
           message: `Invalid pod egress policy: ${parsedPolicy.error.message}`,
         },
       });
@@ -96,6 +124,114 @@ app.put(
         api_error: {
           type: "internal_server_error",
           message: `Failed to write pod egress policy: ${result.error.message}`,
+        },
+      });
+    }
+
+    void emitAuditLogEvent({
+      auth,
+      action: "sandbox_egress_policy.updated",
+      targets: [
+        buildAuditLogTarget("workspace", auth.getNonNullableWorkspace()),
+        {
+          type: "sandbox_egress_policy",
+          id: space.sId,
+          name: "Pod sandbox egress policy",
+        },
+      ],
+      context: getAuditLogContext(auth),
+      metadata: {
+        allowed_domain_count: String(result.value.allowedDomains.length),
+        allowed_domains: result.value.allowedDomains.join(","),
+        // Pod-scoped policies carry their pod space sId; the workspace
+        // policy omits the key entirely (same convention as
+        // sandbox_env_var.* events).
+        space_id: space.sId,
+      },
+    });
+
+    return ctx.json({ policy: result.value });
+  }
+);
+
+// Any Pod member may request a domain; it records a pending request for admin
+// review and never grants access.
+/** @ignoreswagger */
+app.post(
+  "/requests",
+  withSpace({ requireCanReadOrAdministrate: true }),
+  validate("json", EgressDomainBodySchema),
+  async (ctx): HandlerResult<PostPodEgressPolicyRequestResponseBody> => {
+    const auth = ctx.get("auth");
+    const space = ctx.get("space");
+
+    if (!space.isProject()) {
+      return apiError(ctx, {
+        status_code: 400,
+        api_error: {
+          type: "project_space_required",
+          message: "Pod egress policy is only available for project spaces.",
+        },
+      });
+    }
+
+    const { domain } = ctx.req.valid("json");
+    const result = await requestOwnerPolicyDomain(auth, {
+      ownerId: space.sId,
+      domain,
+    });
+    if (result.isErr()) {
+      // Caller-actionable: an invalid domain or a full pending-request cap.
+      return apiError(ctx, {
+        status_code: 400,
+        api_error: {
+          type:
+            result.error instanceof EgressPolicyDomainError
+              ? "egress_domain_invalid"
+              : "invalid_request_error",
+          message: result.error.message,
+        },
+      });
+    }
+
+    return ctx.json({
+      policy: result.value.policy,
+      outcome: result.value.outcome,
+    });
+  }
+);
+
+/** @ignoreswagger */
+app.post(
+  "/requests/dismiss",
+  ensureIsAdmin(),
+  withSpace({ requireCanReadOrAdministrate: true }),
+  validate("json", EgressDomainBodySchema),
+  async (ctx): HandlerResult<PutPodEgressPolicyResponseBody> => {
+    const auth = ctx.get("auth");
+    const space = ctx.get("space");
+
+    if (!space.isProject()) {
+      return apiError(ctx, {
+        status_code: 400,
+        api_error: {
+          type: "project_space_required",
+          message: "Pod egress policy is only available for project spaces.",
+        },
+      });
+    }
+
+    const { domain } = ctx.req.valid("json");
+    const result = await dismissRequestedOwnerPolicyDomain(auth, {
+      ownerId: space.sId,
+      domain,
+    });
+    if (result.isErr()) {
+      return apiError(ctx, {
+        status_code: 500,
+        api_error: {
+          type: "internal_server_error",
+          message: `Failed to dismiss pod egress domain request: ${result.error.message}`,
         },
       });
     }

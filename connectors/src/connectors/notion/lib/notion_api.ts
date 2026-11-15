@@ -1,5 +1,6 @@
 import { cacheGet, cacheSet } from "@connectors/lib/cache";
 import { ExternalOAuthTokenError } from "@connectors/lib/error";
+import type { Logger } from "@connectors/logger/logger";
 import mainLogger from "@connectors/logger/logger";
 import type {
   PageObjectProperties,
@@ -31,11 +32,25 @@ import type {
 } from "@notionhq/client/build/src/api-endpoints";
 import { assertNever } from "@uday-tt/client";
 import { stringify } from "csv-stringify";
-import type { Logger } from "pino";
 
 const logger = mainLogger.child({ provider: "notion" });
 const NOTION_SEARCH_PAGE_SIZE = 90;
 const MIN_NOTION_SEARCH_PAGE_SIZE_ON_RENDERING_BUDGET_ERROR = 10;
+
+// Notion can return this formula result even though @notionhq/client@2 does not
+// include it in FormulaPropertyResponse.
+type UnsupportedFormulaPageProperty = {
+  id: string;
+  type: "formula";
+  formula: {
+    type: "unsupported";
+    unsupported: Record<string, never>;
+  };
+};
+
+type NotionPageProperty =
+  | PageObjectProperties[PropertyKeys]
+  | UnsupportedFormulaPageProperty;
 
 const notionClientLogger = (
   level: LogLevel,
@@ -638,9 +653,8 @@ export const getBlockParentMemoized = cacheWithRedis(
   (
     notionAccessToken: string,
     blockId: string,
-    // eslint-disable-next-line @typescript-eslint/no-unused-vars -- used for memoization
+    // Unused, kept to match getBlockParent's signature for memoization.
     localLogger: Logger,
-    // eslint-disable-next-line @typescript-eslint/no-unused-vars -- used for memoization
     onProgress?: () => Promise<void>
   ) => {
     return blockId;
@@ -966,7 +980,7 @@ export async function validateAccessToken(notionAccessToken: string) {
 }
 
 export function parsePropertyValue(
-  property: PageObjectProperties[PropertyKeys]
+  property: NotionPageProperty
 ): string | string[] | null {
   const parseDateProp = (d?: { start: string; end: string | null } | null) => {
     if (d?.start && d?.end) {
@@ -1068,6 +1082,8 @@ export function parsePropertyValue(
             return parseDateProp(property.formula.date);
           case "number":
             return `${property.formula.number}`;
+          case "unsupported":
+            return null;
           default:
             assertNever(property.formula);
         }

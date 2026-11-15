@@ -55,7 +55,6 @@ export function renderPlanFromModel({
       },
       canUseProduct: plan.canUseProduct,
     },
-    trialPeriodDays: plan.trialPeriodDays,
     isByok: plan.isByok,
     isAuditLogsAllowed: plan.isAuditLogsAllowed,
     hasAdvancedModelAccess: plan.hasAdvancedModelAccess,
@@ -73,18 +72,12 @@ export function renderSubscriptionFromModels({
 }): SubscriptionType {
   return {
     status: activeSubscription?.status ?? "active",
-    trialing: activeSubscription?.trialing === true,
-    // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
     sId: activeSubscription?.sId || null,
-    // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
     stripeSubscriptionId: activeSubscription?.stripeSubscriptionId || null,
     metronomeContractId: activeSubscription?.metronomeContractId ?? null,
-    // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
     startDate: activeSubscription?.startDate?.getTime() || null,
-    // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
     endDate: activeSubscription?.endDate?.getTime() || null,
     paymentFailingSince:
-      // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
       activeSubscription?.paymentFailingSince?.getTime() || null,
     plan: renderPlanFromModel({ plan }),
     requestCancelAt: activeSubscription?.requestCancelAt?.getTime() ?? null,

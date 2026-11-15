@@ -1,16 +1,14 @@
 import { useAgentBuilderContext } from "@app/components/agent_builder/AgentBuilderContext";
-import type { AgentBuilderFormData } from "@app/components/agent_builder/AgentBuilderFormContext";
-import { ModelSelectionSubmenu } from "@app/components/agent_builder/instructions/ModelSelectionSubmenu";
-import { ReasoningEffortSubmenu } from "@app/components/agent_builder/instructions/ReasoningEffortSubmenu";
+import type { AgentBuilderFormData } from "@app/components/agent_builder/agentBuilderFormSchema";
+import { ModelPicker } from "@app/components/model_picker/ModelPicker";
 import { SuspensedCodeEditor } from "@app/components/SuspensedCodeEditor";
 import { useTheme } from "@app/components/sparkle/ThemeContext";
-import { useModels } from "@app/lib/swr/models";
+import type { AgentModelConfigurationType } from "@app/types/assistant/agent";
 import { isSupportingResponseFormat } from "@app/types/assistant/assistant";
-import { AUTO_MODEL_ID } from "@app/types/assistant/models/auto";
 import { validateResponseFormat } from "@app/types/assistant/models/utils";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Button,
-  Chip,
   cn,
   Dialog,
   DialogContainer,
@@ -19,16 +17,9 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
   File04,
-  SliderToggle,
 } from "@uday-tt/sparkle";
-import React, { useCallback, useMemo } from "react";
+import React from "react";
 import { useController } from "react-hook-form";
 
 function getResponseFormatError(value: string): string | null {
@@ -39,214 +30,194 @@ function getResponseFormatError(value: string): string | null {
   return result.isValid ? null : result.errorMessage;
 }
 
-const RESPONSE_FORMAT_PLACEHOLDER =
-  "Example:\n\n" +
-  "{\n" +
-  '  "type": "json_schema",\n' +
-  '  "json_schema": {\n' +
-  '    "name": "YourSchemaName",\n' +
-  '    "strict": true,\n' +
-  '    "schema": {\n' +
-  '      "type": "object",\n' +
-  '      "properties": {\n' +
-  '        "property1":\n' +
-  '          { "type":"string" }\n' +
-  "      },\n" +
-  '      "required": ["property1"],\n' +
-  '      "additionalProperties": false\n' +
-  "    }\n" +
-  "  }\n" +
-  "}";
+const RESPONSE_FORMAT_EXAMPLE = `{
+  "type": "json_schema",
+  "json_schema": {
+    "name": "YourSchemaName",
+    "strict": true,
+    "schema": {
+      "type": "object",
+      "properties": {
+        "property1":
+          { "type":"string" }
+      },
+      "required": ["property1"],
+      "additionalProperties": false
+    }
+  }
+}`;
 
-export function AdvancedSettings() {
+function StructuredResponseFormatDialog({
+  isOpen,
+  onOpenChange,
+}: {
+  isOpen: boolean;
+  onOpenChange: (open: boolean) => void;
+}) {
+  const { t } = useLingui();
   const { isDark } = useTheme();
-  const { owner } = useAgentBuilderContext();
-  const { models } = useModels({ owner });
 
-  const [autoModel, otherModels] = useMemo(() => {
-    return [
-      models.find((model) => model.modelId === AUTO_MODEL_ID),
-      models.filter((model) => model.modelId !== AUTO_MODEL_ID),
-    ];
-  }, [models]);
-
-  const { field: modelSettingsField } = useController<
-    AgentBuilderFormData,
-    "generationSettings.modelSettings"
-  >({
-    name: "generationSettings.modelSettings",
-  });
   const { field: responseFormatField } = useController<
     AgentBuilderFormData,
     "generationSettings.responseFormat"
   >({
     name: "generationSettings.responseFormat",
   });
-  const [isResponseFormatDialogOpen, setIsResponseFormatDialogOpen] =
-    React.useState(false);
+
   const [tempResponseFormat, setTempResponseFormat] = React.useState<
     string | null
   >(null);
-
-  const [modelSettingsBeforeAuto, setModelSettingsBeforeAuto] = React.useState<
-    AgentBuilderFormData["generationSettings"]["modelSettings"] | null
-  >(null);
-
-  const isAutoModelSelected =
-    modelSettingsField.value?.modelId === AUTO_MODEL_ID || false;
-
-  const handleAutoModelSelection = useCallback(
-    (e: React.MouseEvent<HTMLElement>) => {
-      e.preventDefault();
-      e.stopPropagation();
-
-      if (!isAutoModelSelected) {
-        setModelSettingsBeforeAuto(modelSettingsField.value);
-        modelSettingsField.onChange({ ...autoModel });
-      } else {
-        modelSettingsField.onChange(modelSettingsBeforeAuto ?? null);
-      }
-    },
-    [
-      modelSettingsField,
-      modelSettingsBeforeAuto,
-      autoModel,
-      isAutoModelSelected,
-    ]
-  );
-
-  if (!models) {
-    return null;
-  }
-
   const currentValue = tempResponseFormat ?? responseFormatField.value ?? "";
   const validationError = getResponseFormatError(currentValue);
 
+  return (
+    <Dialog open={isOpen} onOpenChange={onOpenChange}>
+      <DialogContent size="xl" height="lg">
+        <DialogHeader>
+          <DialogTitle visual={<File04 />}>
+            <Trans>Structured response format</Trans>
+          </DialogTitle>
+          <DialogDescription>
+            <Trans>
+              Specify a JSON schema to get responses in a consistent structure.
+            </Trans>{" "}
+            <a
+              href="https://uday.prossimatech.com/docs/structured-output-format"
+              target="_blank"
+              rel="noreferrer"
+              className="underline"
+            >
+              <Trans>See documentation</Trans>
+            </a>
+          </DialogDescription>
+        </DialogHeader>
+        <DialogContainer>
+          <SuspensedCodeEditor
+            data-color-mode={isDark ? "dark" : "light"}
+            value={currentValue}
+            placeholder={t`Example:
+
+${RESPONSE_FORMAT_EXAMPLE}`}
+            name="responseFormat"
+            onChange={(e) => setTempResponseFormat(e.target.value)}
+            minHeight={400}
+            className={cn(
+              "rounded-lg bg-primary-100",
+              validationError && "border-2 border-red-500 bg-primary-100"
+            )}
+            style={{
+              fontSize: 13,
+              fontFamily:
+                "ui-monospace, SFMono-Regular, SF Mono, Consolas, Liberation Mono, Menlo, monospace",
+              overflowY: "auto",
+            }}
+            language="json"
+          />
+          {validationError && (
+            <p className="text-sm text-red-500">{validationError}</p>
+          )}
+        </DialogContainer>
+        <DialogFooter
+          className="pt-2"
+          leftButtonProps={{
+            label: t`Cancel`,
+            variant: "outline",
+            onClick: () => {
+              setTempResponseFormat(null);
+              onOpenChange(false);
+            },
+          }}
+          rightButtonProps={{
+            label: t`Save`,
+            disabled: !!validationError,
+            onClick: () => {
+              if (tempResponseFormat !== null) {
+                responseFormatField.onChange(tempResponseFormat);
+              }
+              setTempResponseFormat(null);
+              onOpenChange(false);
+            },
+          }}
+        />
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+export function AdvancedSettings() {
+  const { t } = useLingui();
+  const { owner } = useAgentBuilderContext();
+
+  const [isResponseFormatDialogOpen, setIsResponseFormatDialogOpen] =
+    React.useState(false);
+
+  const { field: generationSettingsField } = useController<
+    AgentBuilderFormData,
+    "generationSettings"
+  >({
+    name: "generationSettings",
+  });
+
+  const generationSettings = generationSettingsField.value;
+  const agentModel = React.useMemo<AgentModelConfigurationType | null>(() => {
+    if (!generationSettings.modelSettings) {
+      return null;
+    }
+
+    return {
+      ...generationSettings.modelSettings,
+      temperature: generationSettings.temperature,
+      reasoningEffort: generationSettings.reasoningEffort ?? undefined,
+    };
+  }, [generationSettings]);
+
   const supportsResponseFormat =
-    modelSettingsField.value &&
-    isSupportingResponseFormat(modelSettingsField.value.modelId);
+    generationSettings.modelSettings &&
+    isSupportingResponseFormat(generationSettings.modelSettings.modelId);
+
   return (
     <>
-      <DropdownMenu>
-        <DropdownMenuTrigger asChild>
-          <Button label="Advanced" variant="outline" size="sm" isSelect />
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="start">
-          <DropdownMenuLabel label="Model selection" />
-          {autoModel && (
-            <DropdownMenuItem onClick={handleAutoModelSelection}>
-              <div className="flex w-full items-center gap-x-2.5">
-                <div className="flex grow flex-col">
-                  <span className="flex items-center gap-2">
-                    Auto
-                    <Chip size="xs" color="highlight" label="Recommended" />
-                  </span>
-                  <span className="whitespace-normal text-xs font-normal text-muted-foreground">
-                    Switches model depending on current availability for
-                    balanced performance.
-                  </span>
-                </div>
-                <SliderToggle
-                  selected={isAutoModelSelected}
-                  onClick={handleAutoModelSelection}
-                />
-              </div>
-            </DropdownMenuItem>
-          )}
-
-          {!isAutoModelSelected && (
-            <>
-              <ModelSelectionSubmenu models={otherModels} />
-              <ReasoningEffortSubmenu models={otherModels} />
-            </>
-          )}
-
-          {supportsResponseFormat && (
-            <>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem
-                label="Structured response format"
-                onSelect={() => {
-                  setTimeout(() => {
-                    setTempResponseFormat(responseFormatField.value ?? null);
-                    setIsResponseFormatDialogOpen(true);
-                  }, 0);
-                }}
-              />
-            </>
-          )}
-        </DropdownMenuContent>
-      </DropdownMenu>
-
-      <Dialog
-        open={isResponseFormatDialogOpen}
+      <StructuredResponseFormatDialog
+        isOpen={isResponseFormatDialogOpen}
         onOpenChange={setIsResponseFormatDialogOpen}
-      >
-        <DialogContent size="xl" height="lg">
-          <DialogHeader>
-            <DialogTitle visual={<File04 />}>
-              Structured response format
-            </DialogTitle>
-            <DialogDescription>
-              Specify a JSON schema to get responses in a consistent structure.{" "}
-              <a
-                href="https://uday.prossimatech.com/docs/structured-output-format"
-                target="_blank"
-                rel="noreferrer"
-                className="underline"
-              >
-                See documentation
-              </a>
-            </DialogDescription>
-          </DialogHeader>
-          <DialogContainer>
-            <SuspensedCodeEditor
-              data-color-mode={isDark ? "dark" : "light"}
-              value={currentValue}
-              placeholder={RESPONSE_FORMAT_PLACEHOLDER}
-              name="responseFormat"
-              onChange={(e) => setTempResponseFormat(e.target.value)}
-              minHeight={400}
-              className={cn(
-                "rounded-lg bg-primary-100",
-                validationError && "border-2 border-red-500 bg-primary-100"
-              )}
-              style={{
-                fontSize: 13,
-                fontFamily:
-                  "ui-monospace, SFMono-Regular, SF Mono, Consolas, Liberation Mono, Menlo, monospace",
-                overflowY: "auto",
-              }}
-              language="json"
-            />
-            {validationError && (
-              <p className="text-sm text-red-500">{validationError}</p>
-            )}
-          </DialogContainer>
-          <DialogFooter
-            className="pt-2"
-            leftButtonProps={{
-              label: "Cancel",
-              variant: "outline",
-              onClick: () => {
-                setTempResponseFormat(null);
-                setIsResponseFormatDialogOpen(false);
-              },
-            }}
-            rightButtonProps={{
-              label: "Save",
-              disabled: !!validationError,
-              onClick: () => {
-                if (tempResponseFormat !== null) {
-                  responseFormatField.onChange(tempResponseFormat);
-                }
-                setTempResponseFormat(null);
-                setIsResponseFormatDialogOpen(false);
-              },
-            }}
-          />
-        </DialogContent>
-      </Dialog>
+      />
+      <ModelPicker
+        agentId={null}
+        agentModel={agentModel}
+        lastRequestedModel={null}
+        owner={owner}
+        buttonSize="sm"
+        buttonVariant="outline"
+        showLabel={true}
+        side="top"
+        disabled={false}
+        showDegradations={false}
+        showAutoModelsHint={true}
+        onSelectionChange={(newModelSelection) => {
+          generationSettingsField.onChange({
+            ...generationSettings,
+            reasoningEffort: newModelSelection?.reasoningEffort,
+            modelSettings: {
+              modelId: newModelSelection?.modelId,
+              providerId: newModelSelection?.providerId,
+            },
+          });
+        }}
+      />
+      <Button
+        label={t`JSON response`}
+        variant="outline"
+        size="sm"
+        disabled={!supportsResponseFormat}
+        tooltip={
+          !supportsResponseFormat
+            ? t`Pick a specific model that supports structured response format (JSON schema)`
+            : t`Will constrain the model to a specific JSON schema`
+        }
+        onClick={() => {
+          setIsResponseFormatDialogOpen(true);
+        }}
+      />
     </>
   );
 }

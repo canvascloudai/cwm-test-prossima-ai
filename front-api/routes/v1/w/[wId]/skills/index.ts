@@ -2,9 +2,9 @@ import {
   importSkillsFromFiles,
   isImportConflictStrategy,
 } from "@app/lib/api/skills/detection/files/import_skills";
-import type { ImportSkillsResponseBody } from "@app/lib/api/skills/detection/github/import_skills";
 import { MAX_ZIP_SIZE_BYTES } from "@app/lib/api/skills/detection/zip/detect_skills";
 import { SkillResource } from "@app/lib/resources/skill/skill_resource";
+import type { ImportSkillsResponseBody } from "@app/types/api/skills/detection/github/import_skills";
 import type { SkillType } from "@app/types/assistant/skill_configuration";
 import { SKILL_AVAILABILITIES } from "@app/types/assistant/skill_configuration";
 import { normalizeError } from "@app/types/shared/utils/error_utils";
@@ -17,6 +17,8 @@ import type { HttpBindings } from "@hono/node-server";
 import formidable from "formidable";
 import { z } from "zod";
 
+import skill from "./[skillId]";
+
 export type GetPublicSkillsResponseBody = {
   skills: SkillType[];
 };
@@ -28,6 +30,7 @@ const GetSkillsQuerySchema = z.object({
 const SkillAvailabilitiesSchema = z
   .array(z.enum(SKILL_AVAILABILITIES))
   .optional();
+const SkillAvailabilitySchema = z.enum(SKILL_AVAILABILITIES).optional();
 
 // Mounted at /api/v1/w/:wId/skills.
 //
@@ -35,6 +38,8 @@ const SkillAvailabilitiesSchema = z
 // underlying Node `IncomingMessage` via `ctx.env.incoming` and hand it to
 // `formidable.parse(...)` for multipart parsing in the POST handler.
 const app = createHono<PublicApiCtx & { Bindings: HttpBindings }>();
+
+app.route("/:skillId", skill);
 
 /**
  * @swagger
@@ -123,7 +128,7 @@ const app = createHono<PublicApiCtx & { Bindings: HttpBindings }>();
  *                 items:
  *                   type: string
  *                   format: binary
- *                 description: Skill files or ZIP archives to import.
+ *                 description: Skill files or ZIP archives to import. Skill names must be at most 256 characters.
  *               names:
  *                 type: array
  *                 items:
@@ -132,13 +137,17 @@ const app = createHono<PublicApiCtx & { Bindings: HttpBindings }>();
  *               onConflict:
  *                 type: string
  *                 enum: [error, skip, override]
- *                 description: Conflict handling strategy. Defaults to error.
+ *                 description: Strategy applied when a skill with the same name already exists in the workspace. error rejects the whole import, skip skips the skill and reports it in skipped, override updates the existing skill. Defaults to error.
  *               editors:
  *                 type: array
  *                 items:
  *                   type: string
  *                   format: email
- *                 description: Optional editor email addresses to add to imported or updated skills. Editors must be active workspace builders. Existing skills keep their current editors.
+ *                 description: Optional editor email addresses to add to imported or updated skills. Editors must be active workspace members. Existing skills keep their current editors.
+ *               availability:
+ *                 type: string
+ *                 enum: [editors, workspace_users, users_and_agents]
+ *                 description: Optional availability to apply to imported or updated skills. editors is unpublished, workspace_users is published, and users_and_agents is discoverable. New skills default to editors and existing skills keep their current availability when omitted.
  *     responses:
  *       200:
  *         description: Skills import result.
@@ -275,6 +284,20 @@ app.post("/", async (ctx): HandlerResult<ImportSkillsResponseBody> => {
 
   const { editors, names } = fields;
 
+  const availabilityValidation = SkillAvailabilitySchema.safeParse(
+    fields.availability?.[0]
+  );
+  if (!availabilityValidation.success) {
+    return apiError(ctx, {
+      status_code: 400,
+      api_error: {
+        type: "invalid_request_error",
+        message:
+          'Invalid availability. Expected "editors", "workspace_users", or "users_and_agents".',
+      },
+    });
+  }
+
   const onConflict = fields.onConflict?.[0] ?? "error";
   if (!isImportConflictStrategy(onConflict)) {
     return apiError(ctx, {
@@ -288,6 +311,7 @@ app.post("/", async (ctx): HandlerResult<ImportSkillsResponseBody> => {
 
   const result = await importSkillsFromFiles(auth, {
     uploadedFiles,
+    availability: availabilityValidation.data,
     editors,
     names,
     source: "api",

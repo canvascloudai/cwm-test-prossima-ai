@@ -1,20 +1,12 @@
-import { type Authenticator, getFeatureFlagsForWorkspace } from "@app/lib/auth";
+import type { Authenticator } from "@app/lib/auth";
 import { ExtensionConfigurationResource } from "@app/lib/resources/extension";
-import {
-  ADMIN_GROUP_NAME,
-  BUILDER_GROUP_NAME,
-  GroupResource,
-  MANAGER_GROUP_NAME,
-} from "@app/lib/resources/group_resource";
 import { UserResource } from "@app/lib/resources/user_resource";
 import { WorkspaceResource } from "@app/lib/resources/workspace_resource";
 import { renderLightWorkspaceType } from "@app/lib/workspace";
 import logger from "@app/logger/logger";
-import type { MembershipRoleType } from "@app/types/memberships";
 import type { Result } from "@app/types/shared/result";
 import { Err, Ok } from "@app/types/shared/result";
 import type {
-  LightWorkspaceType,
   UserType,
   UserTypeWithExtensionWorkspaces,
   UserTypeWithWorkspaces,
@@ -25,8 +17,14 @@ import { findWorkOSOrganizationsForUserId } from "./workos/organization_membersh
 
 /**
  * Returns the acting user for an authenticated request. Falls back to looking up the user by
- * email when auth is an API key (used by the Slack integration to attribute actions to the
+ * email when auth is a system key (used by the Slack integration to attribute actions to the
  * Slack user via the user-email header).
+ */
+/**
+ * @cc [owner:avervaet,label:security] email-fallback-system-key-only
+ * When `auth` carries no user, `fallbackEmail` MUST only resolve to a user if `auth` is a system
+ * key. For any other caller, including a regular API key, the result MUST be `null` whatever
+ * `fallbackEmail` names.
  */
 export async function getActiveUserFromAuthOrEmail(
   auth: Authenticator,
@@ -37,7 +35,7 @@ export async function getActiveUserFromAuthOrEmail(
     return authUser.toJSON();
   }
 
-  if (!auth.isKey() || !fallbackEmail) {
+  if (!auth.isSystemKey() || !fallbackEmail) {
     return null;
   }
 
@@ -46,13 +44,10 @@ export async function getActiveUserFromAuthOrEmail(
     return null;
   }
 
-  const workspace = auth.getNonNullableWorkspace();
-  const { memberships } = await MembershipResource.getActiveMemberships({
+  const [firstActive] = await MembershipResource.filterActiveMembers({
     users,
-    workspace,
+    workspace: auth.getNonNullableWorkspace(),
   });
-  const activeUserIds = new Set(memberships.map((m) => m.userId));
-  const firstActive = users.find((u) => activeUserIds.has(u.id));
   return firstActive ? firstActive.toJSON() : null;
 }
 
@@ -290,45 +285,4 @@ export async function getUserWithWorkspaces<T extends boolean>(
       };
     }),
   };
-}
-
-export async function determineUserRoleFromGroups(
-  workspace: LightWorkspaceType,
-  user: UserResource
-): Promise<MembershipRoleType> {
-  // Get all groups the user is a member of.
-  const userGroups = await GroupResource.listUserGroupsInWorkspace({
-    user,
-    workspace,
-  });
-
-  const featureFlags = await getFeatureFlagsForWorkspace(workspace);
-  const isManagerProvisioningEnabled =
-    featureFlags.includes("admin_governance");
-
-  let atLeastManager = false;
-  let atLeastBuilder = false;
-
-  for (const group of userGroups) {
-    if (group.name === ADMIN_GROUP_NAME) {
-      return "admin";
-    }
-    if (group.name === MANAGER_GROUP_NAME) {
-      atLeastManager = true;
-    }
-    if (group.name === BUILDER_GROUP_NAME) {
-      atLeastBuilder = true;
-    }
-  }
-  // If we're here, the user is not in the admin group. Role precedence is
-  // admin > manager > builder > user.
-  if (atLeastManager && isManagerProvisioningEnabled) {
-    return "manager";
-  }
-  if (atLeastBuilder) {
-    return "builder";
-  }
-
-  // Did not find any group granting a role, so the user should be a regular user.
-  return "user";
 }

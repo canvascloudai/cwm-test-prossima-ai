@@ -1,3 +1,4 @@
+import { useLingui } from "@lingui/react/macro";
 import { Button } from "@sparkle/components/Button";
 import { CodeBlock } from "@sparkle/components/markdown/CodeBlock";
 import {
@@ -310,6 +311,12 @@ interface StyledMermaidGraphProps {
   className?: string;
 }
 
+/**
+ * Renders its string children as a Mermaid diagram with the Uday theme,
+ * without the code/diagram toggle of CodeBlockWithExtendedSupport. Used when
+ * a chart should always display as a diagram.
+ * @summary Standalone themed Mermaid diagram.
+ */
 export function StyledMermaidGraph({
   children,
   className,
@@ -325,13 +332,24 @@ export function StyledMermaidGraph({
 
 interface CodeBlockWithExtendedSupportProps {
   children?: React.ReactNode;
+  /** CSS class carrying the `language-<lang>` token used to detect mermaid/json/csv handling. */
   className?: string;
+  /** When true, delegates directly to an inline CodeBlock with no extras. */
   inline?: boolean;
+  /** hast node from react-markdown; its position is used to skip re-renders during streaming. */
   node?: MarkdownNode;
 }
 
+/**
+ * Renders fenced code blocks inside Markdown output, extending CodeBlock with
+ * copy/download actions and language-aware views: valid Mermaid code gets a
+ * rendered diagram toggle, and valid JSON gets a raw/pretty toggle (persisted
+ * in localStorage) backed by PrettyJsonViewer.
+ * @summary Fenced-code renderer with Mermaid and JSON views.
+ */
 export const CodeBlockWithExtendedSupport = memo(
   ({ children, className, inline }: CodeBlockWithExtendedSupportProps) => {
+    const { t } = useLingui();
     const validChildrenContent = String(children).trim();
     const [showMermaid, setShowMermaid] = useState<boolean>(false);
     const [isValidMermaid, setIsValidMermaid] = useState<boolean>(false);
@@ -404,14 +422,35 @@ export const CodeBlockWithExtendedSupport = memo(
               className="font-sans"
               size="xs"
               variant={"outline"}
-              label={showMermaid ? "Markdown" : "Mermaid"}
+              label={
+                showMermaid
+                  ? t({
+                      message: "Markdown",
+                      context:
+                        "button label, show the diagram's raw source code",
+                    })
+                  : t({
+                      message: "Mermaid",
+                      context: "button label, show the rendered diagram",
+                    })
+              }
               icon={showMermaid ? Terminal : Stars02}
               onClick={(e: React.MouseEvent<HTMLButtonElement>) => {
                 e.preventDefault();
                 e.stopPropagation();
                 setShowMermaid(!showMermaid);
               }}
-              tooltip={showMermaid ? "Switch to Markdown" : "Switch to Mermaid"}
+              tooltip={
+                showMermaid
+                  ? t({
+                      message: "Switch to Markdown",
+                      context: "tooltip, show the diagram's raw source code",
+                    })
+                  : t({
+                      message: "Switch to Mermaid",
+                      context: "tooltip, show the rendered diagram",
+                    })
+              }
             />
           }
         >
@@ -436,7 +475,7 @@ export const CodeBlockWithExtendedSupport = memo(
               className="font-sans"
               size="xs"
               variant={"outline"}
-              label={showPrettyJson ? "Raw JSON" : "Pretty JSON"}
+              label={showPrettyJson ? t`Raw JSON` : t`Pretty JSON`}
               icon={showPrettyJson ? Terminal : Stars02}
               onClick={(e: React.MouseEvent<HTMLButtonElement>) => {
                 e.preventDefault();
@@ -446,7 +485,15 @@ export const CodeBlockWithExtendedSupport = memo(
                 setPrettyJsonPreference(newValue);
               }}
               tooltip={
-                showPrettyJson ? "Switch to Raw JSON" : "Switch to Pretty View"
+                showPrettyJson
+                  ? t({
+                      message: "Switch to Raw JSON",
+                      context: "tooltip, show the JSON source text",
+                    })
+                  : t({
+                      message: "Switch to Pretty View",
+                      context: "tooltip, show the JSON as a formatted tree",
+                    })
               }
             />
           }

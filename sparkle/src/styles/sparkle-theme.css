@@ -13,10 +13,14 @@
   --animate-ring-pulse: ring-pulse 3s ease-out infinite;
   --animate-ring-pulse-soft: ring-pulse-soft 3s cubic-bezier(0.4, 0, 0.6, 1)
     infinite;
-  --animate-opacity-pulse: opacity-pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+  /* Used by ImageGenerationPlaceholder; skeletons use the shimmer below. */
+  --animate-opacity-pulse: opacity-pulse 2s cubic-bezier(0.4, 0, 0.6, 1)
+    infinite;
+  /* Skeleton sweep: constant motion, so linear; the pause at the end keeps sweeps distinct. */
+  --animate-shimmer: shimmer 1.8s linear infinite;
   --animate-background-position-spin: background-position-spin 2000ms infinite
     alternate;
-  --animate-rainbow: rainbow var(--speed, 16s) infinite linear;
+  --animate-loading-dot: loading-dot 1.2s infinite;
   --animate-collapse-down: collapse-down 150ms ease-out;
   --animate-collapse-up: collapse-up 150ms ease-out;
 }
@@ -37,18 +41,6 @@
 }
 @utility h-2xl {
   height: 1024px;
-}
-
-/* Rainbow gradient background (was theme.extend.backgroundImage). */
-@utility bg-rainbow-gradient {
-  background-image: linear-gradient(
-    90deg,
-    oklch(79.91% 0.111 242.35),
-    oklch(65.39% 0.1893 252.74),
-    oklch(62.68% 0.2325 303.9),
-    oklch(72.15% 0.1521 248.14),
-    oklch(53.19% 0.1614 253.34)
-  );
 }
 
 /* Sparkle-specific keyframes (was theme.extend.keyframes). */
@@ -90,6 +82,25 @@
     opacity: 0.5;
   }
 }
+@keyframes shimmer {
+  0% {
+    transform: translateX(-100%);
+  }
+  70%,
+  100% {
+    transform: translateX(100%);
+  }
+}
+@keyframes loading-dot {
+  0%,
+  20% {
+    opacity: 0;
+  }
+  40%,
+  100% {
+    opacity: 1;
+  }
+}
 @keyframes background-position-spin {
   0% {
     background-position: top center;
@@ -104,14 +115,6 @@
   }
   100% {
     background-position: calc(200%) 0;
-  }
-}
-@keyframes rainbow {
-  0% {
-    background-position: 0%;
-  }
-  100% {
-    background-position: 200%;
   }
 }
 @keyframes collapse-down {
@@ -132,6 +135,90 @@
   to {
     height: 0;
     opacity: 0;
+  }
+}
+
+/* Puzzle spinner */
+.puzzle-spinner-icon {
+  display: block;
+  width: 1rem;
+  height: 1rem;
+  overflow: visible;
+}
+.dark .puzzle-spinner-icon {
+  color: var(--color-white);
+}
+.puzzle-spinner-base {
+  fill: currentColor;
+  opacity: 0.16;
+}
+.puzzle-spinner-water-cycle {
+  animation: puzzle-spinner-water-cycle 2.8s cubic-bezier(0.2, 0.72, 0.2, 1)
+    infinite;
+  will-change: transform, opacity;
+}
+.puzzle-spinner-back-wave {
+  fill: currentColor;
+  opacity: 0.72;
+  animation: puzzle-spinner-wave-back 1.8s linear infinite;
+  will-change: transform;
+}
+.puzzle-spinner-front-wave {
+  fill: currentColor;
+  animation: puzzle-spinner-wave-front 1.25s linear infinite;
+  will-change: transform;
+}
+.puzzle-spinner-outline {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+@keyframes puzzle-spinner-water-cycle {
+  0% {
+    opacity: 0;
+    transform: translateY(86px);
+  }
+  6% {
+    opacity: 1;
+  }
+  82% {
+    opacity: 1;
+    transform: translateY(-14px);
+  }
+  94%,
+  100% {
+    opacity: 0;
+    transform: translateY(-14px);
+  }
+}
+@keyframes puzzle-spinner-wave-back {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(-64px);
+  }
+}
+@keyframes puzzle-spinner-wave-front {
+  from {
+    transform: translateX(-64px);
+  }
+  to {
+    transform: translateX(0);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .puzzle-spinner-water-cycle,
+  .puzzle-spinner-back-wave,
+  .puzzle-spinner-front-wave {
+    animation: none;
+  }
+
+  .puzzle-spinner-water-cycle {
+    opacity: 1;
+    transform: translateY(18px);
   }
 }
 
@@ -184,21 +271,29 @@
 @keyframes sss-morph {
   0%,
   15% {
-    d: path("M 12,3 C 21,3 21,3 21,12 C 21,21 21,21 12,21 C 3,21 3,21 3,12 C 3,3 3,3 12,3 Z");
+    d: path(
+      "M 12,3 C 21,3 21,3 21,12 C 21,21 21,21 12,21 C 3,21 3,21 3,12 C 3,3 3,3 12,3 Z"
+    );
     animation-timing-function: ease-in-out;
   }
   33%,
   48% {
-    d: path("M 12,3 C 16.97,3 21,7.03 21,12 C 21,16.97 16.97,21 12,21 C 7.03,21 3,16.97 3,12 C 3,7.03 7.03,3 12,3 Z");
+    d: path(
+      "M 12,3 C 16.97,3 21,7.03 21,12 C 21,16.97 16.97,21 12,21 C 7.03,21 3,16.97 3,12 C 3,7.03 7.03,3 12,3 Z"
+    );
     animation-timing-function: ease-in-out;
   }
   67%,
   82% {
-    d: path("M 12,3 C 14.6,7.5 17.19,12 19.79,16.5 C 17.2,16.5 14.6,16.5 12,16.5 C 9.4,16.5 6.6,16.5 4.21,16.5 C 6.8,12 9.4,7.5 12,3 Z");
+    d: path(
+      "M 12,3 C 14.6,7.5 17.19,12 19.79,16.5 C 17.2,16.5 14.6,16.5 12,16.5 C 9.4,16.5 6.6,16.5 4.21,16.5 C 6.8,12 9.4,7.5 12,3 Z"
+    );
     animation-timing-function: ease-in-out;
   }
   100% {
-    d: path("M 12,3 C 21,3 21,3 21,12 C 21,21 21,21 12,21 C 3,21 3,21 3,12 C 3,3 3,3 12,3 Z");
+    d: path(
+      "M 12,3 C 21,3 21,3 21,12 C 21,21 21,21 12,21 C 3,21 3,21 3,12 C 3,3 3,3 12,3 Z"
+    );
   }
 }
 .sss-p {

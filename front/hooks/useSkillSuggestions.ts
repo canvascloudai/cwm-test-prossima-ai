@@ -1,4 +1,10 @@
-import { useSendNotification } from "@app/hooks/useNotification";
+import {
+  useSendApiErrorNotification,
+  useSendNotification,
+} from "@app/hooks/useNotification";
+import { useIsSelfImprovementAvailable } from "@app/lib/client/self_improvement";
+import { getBrowserMarkdownPipeline } from "@app/lib/editor/browser_markdown_pipeline";
+import { previewSkillSuggestions } from "@app/lib/editor/preview_skill_suggestions";
 import { clientFetch } from "@app/lib/egress/client";
 import {
   emptyArray,
@@ -6,14 +12,25 @@ import {
   useFetcher,
   useSWRWithDefaults,
 } from "@app/lib/swr/swr";
+import { useIsMobile } from "@app/lib/swr/useIsMobile";
 import type {
   GetSkillSuggestionsQuery,
   GetSkillSuggestionsResponseBody,
   PatchSkillSuggestionRequestBody,
   PatchSkillSuggestionResponseBody,
 } from "@app/types/api/assistant/skills/suggestions";
-import { useCallback } from "react";
+import type { SkillType } from "@app/types/assistant/skill_configuration";
+import type { SkillSuggestionType } from "@app/types/suggestions/skill_suggestion";
+import { useLingui } from "@lingui/react/macro";
+import { useCallback, useMemo } from "react";
 import type { Fetcher } from "swr";
+
+export function useAreSkillSuggestionsEnabled(): boolean {
+  const isSelfImprovementAvailable = useIsSelfImprovementAvailable();
+  const isMobile = useIsMobile();
+
+  return isSelfImprovementAvailable && !isMobile;
+}
 
 interface UseSkillSuggestionsParams {
   skillId: string | null;
@@ -58,11 +75,38 @@ export function useSkillSuggestions({
 
   return {
     suggestions: data?.suggestions ?? emptyArray(),
+    referencedSkills: data?.referencedSkills ?? emptyArray(),
     isSuggestionsLoading: !error && !data && !disabled,
     isSuggestionsError: !!error,
     isSuggestionsValidating: isValidating,
     mutateSuggestions: mutate,
   };
+}
+
+interface UseSkillSuggestionsPreviewParams {
+  skill: SkillType | null;
+  suggestions: SkillSuggestionType[];
+}
+
+export function useSkillSuggestionsPreview({
+  skill,
+  suggestions,
+}: UseSkillSuggestionsPreviewParams) {
+  const preview = useMemo(() => {
+    if (!skill || suggestions.length === 0) {
+      return null;
+    }
+
+    const previewRes = previewSkillSuggestions({
+      skill,
+      suggestions,
+      pipeline: getBrowserMarkdownPipeline(),
+    });
+
+    return previewRes.isOk() ? previewRes.value : null;
+  }, [skill, suggestions]);
+
+  return { preview };
 }
 
 interface UsePatchSkillSuggestionsParams {
@@ -74,6 +118,8 @@ export function usePatchSkillSuggestions({
   skillId,
   workspaceId,
 }: UsePatchSkillSuggestionsParams) {
+  const { t } = useLingui();
+  const sendApiErrorNotification = useSendApiErrorNotification();
   const sendNotification = useSendNotification();
 
   const patchSuggestions = useCallback(
@@ -102,10 +148,9 @@ export function usePatchSkillSuggestions({
 
         if (!res.ok) {
           const errorData = await getErrorFromResponse(res);
-          sendNotification({
-            type: "error",
-            title: "Failed to update skill suggestion",
-            description: errorData.message,
+          sendApiErrorNotification({
+            title: t`Failed to update skill suggestion`,
+            error: errorData,
           });
           return null;
         }
@@ -115,12 +160,12 @@ export function usePatchSkillSuggestions({
       } catch {
         sendNotification({
           type: "error",
-          title: "Failed to update skill suggestion",
+          title: t`Failed to update skill suggestion`,
         });
         return null;
       }
     },
-    [skillId, sendNotification, workspaceId]
+    [skillId, sendApiErrorNotification, sendNotification, t, workspaceId]
   );
 
   return { patchSuggestions };

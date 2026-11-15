@@ -1,7 +1,12 @@
+import {
+  connectionPayloadForOpener,
+  resolveOAuthPostMessageTargetOrigin,
+} from "@app/lib/oauth/opener_origin";
 import { useAppRouter, usePathParam } from "@app/lib/platform";
 import { useFinalize } from "@app/lib/swr/oauth";
 import logger from "@app/logger/logger";
 import { isOAuthProvider } from "@app/types/oauth/lib";
+import { Trans } from "@lingui/react/macro";
 import { Spinner } from "@uday-tt/sparkle";
 import { useEffect, useMemo } from "react";
 
@@ -42,32 +47,45 @@ export function OAuthFinalizePage() {
       // (e.g. go to GitHub and configure repositories from Uday App in Settings, hence no opener).
       const res = await doFinalize(validProvider, queryParams);
 
-      // Prepare message data
+      // Legacy GitHub App installs: continue in-popup to user OAuth authorize.
+      if (res.isOk() && res.value.type === "continue_authorize") {
+        window.location.assign(res.value.authorizeUrl);
+        return;
+      }
+
+      // Prepare message data. Success payloads omit connection metadata so a
+      // compromised trusted origin does not also receive workspace/user ids or
+      // opener_origin; connection_id remains (required for legitimate openers).
       const messageData = res.isErr()
         ? {
             type: "connection_finalized",
-            error: res.error.message || "Failed to finalize connection",
+            apiError: res.error,
             provider: validProvider,
           }
         : {
             type: "connection_finalized",
-            connection: res.value,
+            connection:
+              res.value.type === "finalized"
+                ? connectionPayloadForOpener(res.value.connection)
+                : undefined, // Can't really happen, but TypeScript needs it
             provider: validProvider,
           };
 
-      // Get opener origin from connection metadata (passed through OAuth flow)
-      const openerOrigin = res.isOk()
-        ? res.value.metadata.opener_origin
-        : undefined;
+      // Re-validate opener_origin from connection metadata before postMessage.
+      // Attacker-controlled values must never be used as targetOrigin.
+      const rawOpenerOrigin =
+        res.isOk() && res.value.type === "finalized"
+          ? res.value.connection.metadata.opener_origin
+          : undefined;
+      const targetOrigin = resolveOAuthPostMessageTargetOrigin(
+        rawOpenerOrigin,
+        window.location.origin
+      );
 
       // Method 1: window.opener (preferred, direct communication)
-      // Use opener origin from metadata, fall back to window.location.origin if not available
-      if (window.opener && !window.opener.closed) {
+      if (window.opener && !window.opener.closed && targetOrigin) {
         try {
-          window.opener.postMessage(
-            messageData,
-            openerOrigin ?? window.location.origin
-          );
+          window.opener.postMessage(messageData, targetOrigin);
         } catch (e) {
           logger.error(
             { err: e },
@@ -75,8 +93,8 @@ export function OAuthFinalizePage() {
             e
           );
         }
-      } else {
-        // Method 2: BroadcastChannel (fallback for modern browsers)
+      } else if (!window.opener || window.opener.closed) {
+        // Method 2: BroadcastChannel (fallback for modern browsers; same-origin only)
         try {
           const channel = new BroadcastChannel("oauth_finalize");
           channel.postMessage(messageData);
@@ -115,7 +133,9 @@ export function OAuthFinalizePage() {
   if (!provider) {
     return (
       <div className="flex h-64 items-center justify-center">
-        <p className="text-element-700">Invalid OAuth provider.</p>
+        <p className="text-element-700">
+          <Trans>Invalid OAuth provider.</Trans>
+        </p>
       </div>
     );
   }

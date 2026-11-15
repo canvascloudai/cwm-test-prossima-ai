@@ -4,14 +4,17 @@ import { cancelPendingContract } from "@app/lib/api/poke/cancel_pending_contract
 import { isMetronomeBillingEnabled } from "@app/lib/api/subscription";
 import { getOrCreateWorkOSOrganization } from "@app/lib/api/workos/organization";
 import type { Authenticator } from "@app/lib/auth";
+import { formatNumber } from "@app/lib/i18n/format";
 import { metronomeAmount } from "@app/lib/metronome/amounts";
+import type {
+  MetronomePackageSummary,
+  PackageSeatConfig,
+} from "@app/lib/metronome/client";
 import {
   ceilToHourISO,
   editMetronomeContract,
   floorToHourISO,
   listMetronomePackages,
-  type MetronomePackageSummary,
-  type PackageSeatConfig,
   scheduleMetronomeContractEnd,
 } from "@app/lib/metronome/client";
 import {
@@ -32,19 +35,28 @@ import {
   ensureMetronomeCustomerForWorkspace,
   provisionMetronomeContract,
 } from "@app/lib/metronome/contracts";
+import { removeAwuContractExcessCreditsForContract } from "@app/lib/metronome/payg_excess_credits";
+import {
+  addDuration,
+  commitmentAccessTranches,
+  commitmentAmount,
+  commitmentPeriodEnd,
+  invoicePeriodWeights,
+  maxInvoicePeriods,
+  PAYMENT_FREQUENCY_MONTHS,
+} from "@app/lib/metronome/seat_commitment";
 import {
   remapMembershipSeatTypesForContract,
   syncSeatCount,
 } from "@app/lib/metronome/seats";
+import type { MetronomePackageTier } from "@app/lib/metronome/types";
 import {
   isPaygEligibleTier,
-  type MetronomePackageTier,
   PAYG_ELIGIBLE_TIERS,
 } from "@app/lib/metronome/types";
 import { resolveCurrencyFromStripe } from "@app/lib/plans/billing_currency";
 import {
-  CREDIT_PRICED_BUSINESS_LEGACY_LARGE_PLAN_CODE,
-  CREDIT_PRICED_BUSINESS_PLAN_CODE,
+  isBusinessPlanPrefix,
   isEnterprisePlanPrefix,
   isProPlanPrefix,
   PRO_PLAN_SEAT_39_CODE,
@@ -61,15 +73,8 @@ import { renderLightWorkspaceType } from "@app/lib/workspace";
 import logger from "@app/logger/logger";
 import type { SupportedCurrency } from "@app/types/currency";
 import { isMembershipSeatType } from "@app/types/memberships";
-// The request schema is defined in `types/poke/switch_contract.ts` (no
-// server-only imports) so the SwitchContractDialog SPA form can import and
-// reuse the same pieces (payment schedule, scheduled charge shape) without
-// pulling this server-only module into the client bundle. Re-exported here
-// so existing importers of this file are unaffected.
-import {
-  type SwitchContractBody,
-  SwitchContractBodySchema,
-} from "@app/types/poke/switch_contract";
+import type { SwitchContractBody } from "@app/types/poke/switch_contract";
+import { SwitchContractBodySchema } from "@app/types/poke/switch_contract";
 import type { Result } from "@app/types/shared/result";
 import { Err, Ok } from "@app/types/shared/result";
 import { normalizeError } from "@app/types/shared/utils/error_utils";
@@ -99,7 +104,7 @@ export class SwitchContractError extends Error {
   }
 }
 
-export type SwitchContractSuccess = {
+type SwitchContractSuccess = {
   metronomeContractId: string;
 };
 
@@ -107,11 +112,7 @@ function classifyPlanCode(planCode: string): MetronomePackageTier {
   if (isEnterprisePlanPrefix(planCode)) {
     return "enterprise";
   }
-  if (
-    planCode === CREDIT_PRICED_BUSINESS_PLAN_CODE ||
-    planCode === CREDIT_PRICED_BUSINESS_LEGACY_LARGE_PLAN_CODE ||
-    planCode === PRO_PLAN_SEAT_39_CODE
-  ) {
+  if (isBusinessPlanPrefix(planCode) || planCode === PRO_PLAN_SEAT_39_CODE) {
     return "business";
   }
   if (isProPlanPrefix(planCode)) {
@@ -136,83 +137,52 @@ function validatePlanPackageCompat(
   return { ok: true };
 }
 
-/**
- * First-period seat commitment bounds.
- *
- * - `contract_start_date` anchor: billing periods run from the contract start,
- *   so the first period is always full. Returns fraction=1 and periodEnd one
- *   period after `startingAt`.
- * - `first_billing_period` anchor: billing periods align to calendar month
- *   boundaries (1st → 1st). The first period is a partial stub from contract
- *   start to the next 1st-of-month. Returns the remaining fraction and the
- *   next 1st-of-month as periodEnd.
- */
-function firstPeriodCommitment(
-  startingAt: Date,
-  frequency: "MONTHLY" | "ANNUAL",
-  billingAnchor: "contract_start_date" | "first_billing_period"
-): { fraction: number; periodEnd: Date } {
-  const year = startingAt.getUTCFullYear();
-  const month = startingAt.getUTCMonth();
-  if (billingAnchor === "contract_start_date") {
-    const hh = startingAt.getUTCHours();
-    const mm = startingAt.getUTCMinutes();
-    const ss = startingAt.getUTCSeconds();
-
-    // Clamp day to the last day of the target month to avoid overflow:
-    // e.g. Jan 31 + 1 month must land on Feb 28/29, not Mar 3.
-    const clampToMonth = (y: number, m: number, d: number): number =>
-      Math.min(d, new Date(Date.UTC(y, m + 1, 0)).getUTCDate());
-
-    const [ty, tm] =
-      frequency === "ANNUAL" ? [year + 1, month] : [year, month + 1];
-    const periodEnd = new Date(
-      Date.UTC(
-        ty,
-        tm,
-        clampToMonth(ty, tm, startingAt.getUTCDate()),
-        hh,
-        mm,
-        ss
-      )
-    );
-    return { fraction: 1, periodEnd };
-  }
-
-  // first_billing_period: prorate from contract start to next 1st-of-month.
-  const HOUR_MS = 60 * 60 * 1000;
-  const periodStartMs = Date.UTC(year, month, 1);
-  const periodEndMs =
-    frequency === "ANNUAL"
-      ? Date.UTC(year + 1, month, 1)
-      : Date.UTC(year, month + 1, 1);
-  const totalHours = Math.round((periodEndMs - periodStartMs) / HOUR_MS);
-  const remainingHours = Math.round(
-    (periodEndMs - startingAt.getTime()) / HOUR_MS
+// Timestamp of the i-th invoice installment: `i * monthsPerPeriod` months after
+// the contract start, on the start's day for the first installment and the 1st
+// of the month thereafter, keeping the start's time of day. Month overflow is
+// clamped to the last day of the target month.
+function installmentTimestamp(
+  alignedStart: Date,
+  i: number,
+  monthsPerPeriod: number
+): Date {
+  const totalMonths = alignedStart.getUTCMonth() + i * monthsPerPeriod;
+  const targetYear =
+    alignedStart.getUTCFullYear() + Math.floor(totalMonths / 12);
+  const targetMonth = ((totalMonths % 12) + 12) % 12;
+  const lastDayOfMonth = new Date(
+    Date.UTC(targetYear, targetMonth + 1, 0)
+  ).getUTCDate();
+  const day = i === 0 ? Math.min(alignedStart.getUTCDate(), lastDayOfMonth) : 1;
+  return new Date(
+    Date.UTC(
+      targetYear,
+      targetMonth,
+      day,
+      alignedStart.getUTCHours(),
+      alignedStart.getUTCMinutes(),
+      alignedStart.getUTCSeconds(),
+      alignedStart.getUTCMilliseconds()
+    )
   );
-  const fraction = Math.max(0, Math.min(1, remainingHours / totalHours));
-  return { fraction, periodEnd: new Date(periodEndMs) };
 }
-
-const MONTHS_PER_PAYMENT_FREQUENCY: Record<
-  "monthly" | "quarterly" | "semi_annually" | "annually",
-  number
-> = {
-  monthly: 1,
-  quarterly: 3,
-  semi_annually: 6,
-  annually: 12,
-};
 
 function buildInvoiceScheduleItems({
   invoiceAmountCents,
   resolvedCurrency,
   alignedStart,
+  commitmentEnd,
   paymentSchedule,
+  fullInstallmentCents,
+  reduceFrontCents,
 }: {
   invoiceAmountCents: number;
   resolvedCurrency: SupportedCurrency;
   alignedStart: Date;
+  // End of the commitment period. Installments are clamped so none is ever
+  // scheduled at or past it (a 3rd monthly invoice on a 6-week contract would
+  // never be raised).
+  commitmentEnd: Date;
   paymentSchedule: {
     frequency:
       | "one_time"
@@ -222,49 +192,78 @@ function buildInvoiceScheduleItems({
       | "annually";
     periods?: number;
   };
+  // List amount (cents) of one full payment period. When set, each installment
+  // bills this full amount and the last takes the remainder — a full month of a
+  // yearly seat is its nominal monthly rate (annual / 12), not the prorated
+  // total split evenly. When omitted (initial credits, scheduled charges, which
+  // have no per-period list rate), the total is split by prorated period weight.
+  fullInstallmentCents?: number;
+  // Promotional reduction (cents) applied to the installments from the first
+  // bill onwards, each floored at 0 and carrying the leftover to the next — so a
+  // free leading period zeroes the earliest bills. Defaults to 0.
+  reduceFrontCents?: number;
 }): { unitPrice: number; quantity: number; timestamp: Date }[] {
-  const { frequency, periods } = paymentSchedule;
+  const { frequency } = paymentSchedule;
+  const periods =
+    frequency === "one_time" || !paymentSchedule.periods
+      ? paymentSchedule.periods
+      : Math.min(
+          paymentSchedule.periods,
+          maxInvoicePeriods(alignedStart, commitmentEnd, frequency)
+        );
+  // Per-installment amounts (cents) and their timestamps, before the reduction.
+  const installments: { amountCents: number; timestamp: Date }[] = [];
   if (frequency === "one_time" || !periods || periods <= 1) {
-    return [
-      {
-        unitPrice: metronomeAmount(invoiceAmountCents, resolvedCurrency),
-        quantity: 1,
-        timestamp: alignedStart,
-      },
-    ];
-  }
-  const monthsPerPeriod = MONTHS_PER_PAYMENT_FREQUENCY[frequency];
-  const perPeriodCents = Math.floor(invoiceAmountCents / periods);
-  const remainderCents = invoiceAmountCents - perPeriodCents * periods;
-  return Array.from({ length: periods }, (_, i) => {
-    const totalMonths = alignedStart.getUTCMonth() + i * monthsPerPeriod;
-    const targetYear =
-      alignedStart.getUTCFullYear() + Math.floor(totalMonths / 12);
-    const targetMonth = ((totalMonths % 12) + 12) % 12;
-    const lastDayOfMonth = new Date(
-      Date.UTC(targetYear, targetMonth + 1, 0)
-    ).getUTCDate();
-    const day =
-      i === 0 ? Math.min(alignedStart.getUTCDate(), lastDayOfMonth) : 1;
-    const ts = new Date(
-      Date.UTC(
-        targetYear,
-        targetMonth,
-        day,
-        alignedStart.getUTCHours(),
-        alignedStart.getUTCMinutes(),
-        alignedStart.getUTCSeconds(),
-        alignedStart.getUTCMilliseconds()
-      )
+    installments.push({
+      amountCents: invoiceAmountCents,
+      timestamp: alignedStart,
+    });
+  } else {
+    const monthsPerPeriod = PAYMENT_FREQUENCY_MONTHS[frequency];
+    // With a known per-period list amount, bill it in full each period (clamped
+    // to what's left) and put the remainder on the last, so full periods invoice
+    // at list price. Otherwise distribute the total by the prorated fraction of
+    // each period (whole periods equal, partial last).
+    const weights = invoicePeriodWeights(
+      alignedStart,
+      commitmentEnd,
+      frequency,
+      periods
     );
-    const amountCents =
-      i === 0 ? perPeriodCents + remainderCents : perPeriodCents;
-    return {
-      unitPrice: metronomeAmount(amountCents, resolvedCurrency),
-      quantity: 1,
-      timestamp: ts,
-    };
-  });
+    const weightSum = weights.reduce((sum, w) => sum + w, 0);
+    let allocatedCents = 0;
+    for (let i = 0; i < periods; i++) {
+      const amountCents =
+        i === periods - 1
+          ? invoiceAmountCents - allocatedCents
+          : fullInstallmentCents !== undefined
+            ? Math.min(
+                fullInstallmentCents,
+                invoiceAmountCents - allocatedCents
+              )
+            : Math.round(invoiceAmountCents * (weights[i] / weightSum));
+      allocatedCents += amountCents;
+      installments.push({
+        amountCents,
+        timestamp: installmentTimestamp(alignedStart, i, monthsPerPeriod),
+      });
+    }
+  }
+  // Apply the promotional free-period reduction from the first bill onwards.
+  let remainingReduction = reduceFrontCents ?? 0;
+  for (const installment of installments) {
+    if (remainingReduction <= 0) {
+      break;
+    }
+    const applied = Math.min(installment.amountCents, remainingReduction);
+    installment.amountCents -= applied;
+    remainingReduction -= applied;
+  }
+  return installments.map((installment) => ({
+    unitPrice: metronomeAmount(installment.amountCents, resolvedCurrency),
+    quantity: 1,
+    timestamp: installment.timestamp,
+  }));
 }
 
 // ─── Pre-provision helper functions ──────────────────────────────────────────
@@ -397,27 +396,6 @@ async function resolveAndValidatePackage(
     );
   }
   const pkgSeatByType = new Map(pkg.seats.map((s) => [s.seatType, s]));
-  for (const [seatType, seat] of Object.entries(body.seats)) {
-    if (!isMembershipSeatType(seatType)) {
-      continue;
-    }
-    const pkgSeat = pkgSeatByType.get(seatType);
-    if (
-      seat.selected &&
-      pkgSeat &&
-      !pkgSeat.entitled &&
-      seatType !== "free" &&
-      seat.rate <= 0
-    ) {
-      return new Err(
-        new SwitchContractError(
-          "invalid_request",
-          `Seat "${seatType}" is not entitled by the selected package and ` +
-            "requires a rate greater than 0 to entitle it."
-        )
-      );
-    }
-  }
   const packageAlias = pkg.aliases[0];
   if (!packageAlias) {
     return new Err(
@@ -489,11 +467,13 @@ async function persistSeatFloors(
     if (!isMembershipSeatType(seatType)) {
       continue;
     }
-    if (seat.selected && seat.minSeats > 0) {
+    const maxSeats = seat.maxSeats ?? null;
+    if (seat.selected && (seat.minSeats > 0 || maxSeats !== null)) {
       const result = await WorkspaceSeatLimitResource.upsert({
         workspace,
         seatType,
         minSeats: seat.minSeats,
+        maxSeats,
       });
       if (result.isErr()) {
         return new Err(
@@ -629,13 +609,17 @@ type PostProvisionCtx = {
   body: SwitchContractBody;
 };
 
+export const RECURRING_FREE_CREDIT_NAME_PREFIX = "Recurring free credit: ";
+
 // Combine net payment terms, initial credits commit, seat commitment commits,
 // and seat rate overrides into a single v2.contracts.edit call.
 async function stepContractEdits({
   metronomeCustomerId,
   metronomeContractId,
   alignedStart,
+  endingAtDate,
   resolvedCurrency,
+  workspaceId,
   pkg,
   pkgSeatByType,
   body,
@@ -648,6 +632,15 @@ async function stepContractEdits({
   const addScheduledCharges: NonNullable<
     ContractEditParams["add_scheduled_charges"]
   > = [];
+
+  // The commitment period bounds every prepaid commit and invoice schedule on
+  // this contract: it runs to the contract end, or one year out when the
+  // contract is open-ended. Floor an operator-provided end to the hour, matching
+  // how `alignedStart` is aligned, so the prorated period math and the
+  // hour-floored schedule timestamps sit on the same grid.
+  const commitmentEnd = new Date(
+    floorToHourISO(commitmentPeriodEnd(alignedStart, endingAtDate))
+  );
 
   // Optional recurring free AWU credit pool, granted directly on this
   // contract (not baked into the package) — e.g. the Partner Demo shared
@@ -668,52 +661,79 @@ async function stepContractEdits({
       starting_at: floorToHourISO(alignedStart),
       applicable_product_tags: ["usage"],
       recurrence_frequency: "MONTHLY",
-      name: `Recurring free credit: ${body.recurringFreeCredit.toLocaleString()} AWU/month`,
+      name: `${RECURRING_FREE_CREDIT_NAME_PREFIX}${formatNumber(body.recurringFreeCredit)} AWU/month`,
     });
   }
 
-  // Initial credits prepaid commit.
+  // Number of committed seats on the new contract: the sum of every selected
+  // seat type's billing floor. Drives per-user initial credits.
+  const committedSeats = Object.values(body.seats).reduce(
+    (sum, seat) =>
+      sum + (seat.selected && seat.minSeats > 0 ? seat.minSeats : 0),
+    0
+  );
+
+  // Initial credits prepaid commit. A per-user grant scales both the credit
+  // amount and its invoice by the committed seat count; a flat grant uses the
+  // amounts verbatim.
   if (body.initialCredits) {
-    const invoiceAmountCents = Math.round(
-      body.initialCredits.invoiceAmount * 100
-    );
-    const scheduleItems = buildInvoiceScheduleItems({
-      invoiceAmountCents,
-      resolvedCurrency,
-      alignedStart,
-      paymentSchedule: body.initialCredits.paymentSchedule,
-    });
-    const initialCreditsEndingBefore = floorToHourISO(
-      oneYearAfter(alignedStart)
-    );
-    addCommits.push({
-      product_id: getProductPrepaidCommitId(),
-      type: "PREPAID",
-      name: `Initial credits: ${body.initialCredits.amountCredits.toLocaleString()} credits`,
-      priority: AWU_PRIORITY_PURCHASED_COMMIT,
-      applicable_product_tags: ["usage"],
-      custom_fields: {
-        [CARRY_ON_RENEWAL_CUSTOM_FIELD_KEY]: initialCreditsEndingBefore,
-      },
-      access_schedule: {
-        credit_type_id: getCreditTypeAwuId(),
-        schedule_items: [
-          {
-            amount: body.initialCredits.amountCredits,
-            starting_at: floorToHourISO(alignedStart),
-            ending_before: initialCreditsEndingBefore,
-          },
-        ],
-      },
-      invoice_schedule: {
-        credit_type_id: CURRENCY_TO_CREDIT_TYPE_ID[resolvedCurrency],
-        schedule_items: scheduleItems.map((item) => ({
-          unit_price: item.unitPrice,
-          quantity: item.quantity,
-          timestamp: floorToHourISO(item.timestamp),
-        })),
-      },
-    });
+    const seatMultiplier = body.initialCredits.perUser ? committedSeats : 1;
+    const amountCredits = body.initialCredits.amountCredits * seatMultiplier;
+    if (amountCredits <= 0) {
+      // Per-user grant with no committed seats resolves to nothing to grant;
+      // skip the commit rather than create a zero-amount one.
+      logger.warn(
+        {
+          workspaceId,
+          metronomeContractId,
+          amountCredits: body.initialCredits.amountCredits,
+          committedSeats,
+        },
+        "[switch_contract] Skipping per-user initial credits: no committed seats"
+      );
+    } else {
+      const invoiceAmountCents = Math.round(
+        body.initialCredits.invoiceAmount * seatMultiplier * 100
+      );
+      const scheduleItems = buildInvoiceScheduleItems({
+        invoiceAmountCents,
+        resolvedCurrency,
+        alignedStart,
+        commitmentEnd,
+        paymentSchedule: body.initialCredits.paymentSchedule,
+      });
+      const initialCreditsEndingBefore = floorToHourISO(
+        oneYearAfter(alignedStart)
+      );
+      addCommits.push({
+        product_id: getProductPrepaidCommitId(),
+        type: "PREPAID",
+        name: `Initial credits: ${formatNumber(amountCredits)} credits`,
+        priority: AWU_PRIORITY_PURCHASED_COMMIT,
+        applicable_product_tags: ["usage"],
+        custom_fields: {
+          [CARRY_ON_RENEWAL_CUSTOM_FIELD_KEY]: initialCreditsEndingBefore,
+        },
+        access_schedule: {
+          credit_type_id: getCreditTypeAwuId(),
+          schedule_items: [
+            {
+              amount: amountCredits,
+              starting_at: floorToHourISO(alignedStart),
+              ending_before: initialCreditsEndingBefore,
+            },
+          ],
+        },
+        invoice_schedule: {
+          credit_type_id: CURRENCY_TO_CREDIT_TYPE_ID[resolvedCurrency],
+          schedule_items: scheduleItems.map((item) => ({
+            unit_price: item.unitPrice,
+            quantity: item.quantity,
+            timestamp: floorToHourISO(item.timestamp),
+          })),
+        },
+      });
+    }
   }
 
   // Scheduled/one-off charge — a pure invoice line item, no credit grant.
@@ -725,13 +745,14 @@ async function stepContractEdits({
       invoiceAmountCents: chargeAmountCents,
       resolvedCurrency,
       alignedStart,
+      commitmentEnd,
       paymentSchedule: body.scheduledCharge.paymentSchedule,
     });
     addScheduledCharges.push({
       product_id: getProductPlatformFeeId(),
       name:
         body.scheduledCharge.name ??
-        `Platform fee: ${body.scheduledCharge.invoiceAmount.toLocaleString()} ${resolvedCurrency.toUpperCase()}`,
+        `Platform fee: ${formatNumber(body.scheduledCharge.invoiceAmount)} ${resolvedCurrency.toUpperCase()}`,
       schedule: {
         credit_type_id: CURRENCY_TO_CREDIT_TYPE_ID[resolvedCurrency],
         schedule_items: scheduleItems.map((item) => ({
@@ -765,18 +786,74 @@ async function stepContractEdits({
       pkgSeat
     ) {
       const fiatCreditTypeId = CURRENCY_TO_CREDIT_TYPE_ID[resolvedCurrency];
-      const { fraction, periodEnd } = firstPeriodCommitment(
-        alignedStart,
-        billingFrequency,
-        pkg.billingAnchor
-      );
-      const accessAmountNative =
-        Math.round(seat.minSeats * rateNative * fraction * 100) / 100;
+      // The grant covers the seat subscription charges over the commitment
+      // period, matching Metronome's per-hour proration (see `commitmentAmount`)
+      // so it fully offsets them. The customer is invoiced `commitmentPrice`,
+      // which the dialog defaults to this same amount. The access is tranched per
+      // seat billing period (monthly for a monthly seat, yearly for a yearly one)
+      // so the committed funds unlock in step with the seat's own billing cadence
+      // — e.g. a monthly seat unlocks its month's worth on each contract
+      // month-anniversary rather than a full year upfront. The tranche grid
+      // follows the package's billing anchor so the unlock lines up with when
+      // Metronome actually charges the seat (contract-start day-of-month, or the
+      // 1st for first-of-month-anchored packages).
+      const accessScheduleItems = commitmentAccessTranches({
+        minSeats: seat.minSeats,
+        ratePerPeriod: rateNative,
+        isAnnual: billingFrequency === "ANNUAL",
+        start: alignedStart,
+        end: commitmentEnd,
+        billingAnchor: pkg.billingAnchor,
+      }).map((tranche) => ({
+        amount: Math.round(tranche.amountCurrencyUnits * 100) / 100,
+        starting_at: floorToHourISO(tranche.startingAt),
+        ending_before: floorToHourISO(tranche.endingBefore),
+      }));
+      // A full payment period bills the committed seats at their list rate for
+      // that period: the seat's monthly rate (annual / 12 for a yearly seat)
+      // times the months per payment period. The last installment takes the
+      // prorated remainder.
+      const seatMonthlyRate =
+        billingFrequency === "ANNUAL" ? seat.rate / 12 : seat.rate;
+      const paymentMonths =
+        seat.paymentSchedule.frequency === "one_time"
+          ? 1
+          : PAYMENT_FREQUENCY_MONTHS[seat.paymentSchedule.frequency];
+      // Optional promotional free period: reduce the seat's earliest bills by
+      // the prorated value of the leading offered duration (never beyond the
+      // contract end). The grant is left untouched — this is a pure discount.
+      // Use the seat's major-unit `rate` (not `rateNative`) so the reduction is
+      // in the same cents basis as `invoiceAmountCents` (commitmentPrice * 100).
+      const offerReductionCents = body.offerFreePeriod
+        ? Math.round(
+            commitmentAmount({
+              minSeats: seat.minSeats,
+              ratePerPeriod: seat.rate,
+              isAnnual: billingFrequency === "ANNUAL",
+              start: alignedStart,
+              end: new Date(
+                Math.min(
+                  addDuration(
+                    alignedStart,
+                    body.offerFreePeriod.value,
+                    body.offerFreePeriod.unit
+                  ).getTime(),
+                  commitmentEnd.getTime()
+                )
+              ),
+            }) * 100
+          )
+        : 0;
       const seatScheduleItems = buildInvoiceScheduleItems({
         invoiceAmountCents: Math.round(seat.commitmentPrice * 100),
         resolvedCurrency,
         alignedStart,
+        commitmentEnd,
         paymentSchedule: seat.paymentSchedule,
+        fullInstallmentCents: Math.round(
+          seat.minSeats * seatMonthlyRate * paymentMonths * 100
+        ),
+        reduceFrontCents: offerReductionCents,
       });
       addCommits.push({
         product_id: getProductSeatSubscriptionCommitId(),
@@ -786,13 +863,7 @@ async function stepContractEdits({
         applicable_product_ids: [pkgSeat.productId],
         access_schedule: {
           credit_type_id: fiatCreditTypeId,
-          schedule_items: [
-            {
-              amount: accessAmountNative,
-              starting_at: floorToHourISO(alignedStart),
-              ending_before: floorToHourISO(periodEnd),
-            },
-          ],
+          schedule_items: accessScheduleItems,
         },
         invoice_schedule: {
           credit_type_id: fiatCreditTypeId,
@@ -877,6 +948,31 @@ async function stepContractEdits({
   });
   if (result.isErr()) {
     return `contract_edits: ${result.error.message}`;
+  }
+  return null;
+}
+
+// The excess "buffer" recurring credit is baked into every credit-priced
+// package, so a freshly provisioned contract always carries it. With PAYG
+// enabled we don't want that buffer to exist at all (over-consumption must bill
+// as PAYG, not be silently absorbed), so remove it from the new contract right
+// after provisioning. No-op when PAYG is off — the package-default buffer stays.
+async function stepDisableExcessCreditsForPayg({
+  metronomeCustomerId,
+  metronomeContractId,
+  workspaceId,
+  body,
+}: PostProvisionCtx): Promise<string | null> {
+  if (!body.paygEnabled) {
+    return null;
+  }
+  const result = await removeAwuContractExcessCreditsForContract({
+    metronomeCustomerId,
+    workspaceId,
+    metronomeContractId,
+  });
+  if (result.isErr()) {
+    return `excess_credits: ${result.error.message}`;
   }
   return null;
 }
@@ -1071,6 +1167,7 @@ async function stepScheduleContractEnd({
  *
  * Post-provision (best-effort — failures collected as warnings):
  *   - Net payment terms, initial credits, pending subscription
+ *   - Excess-credit buffer removal when PAYG is enabled
  *   - Stripe cancellation schedule, seat configuration, seat remap/sync
  *   - Contract end date
  *
@@ -1246,6 +1343,7 @@ export async function switchContract({
   };
 
   warn(await stepContractEdits(ctx));
+  warn(await stepDisableExcessCreditsForPayg(ctx));
   warn(await stepSeatRemap(ctx));
   warn(await stepSeatSync(ctx));
   warn(await stepPendingSubscription(ctx));

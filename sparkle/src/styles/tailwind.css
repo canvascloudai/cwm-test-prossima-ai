@@ -69,9 +69,8 @@
 
   html {
     touch-action: manipulation;
-    font-feature-settings:
-      "rlig" 1,
-      "calt" 0;
+    /* Geist ships contextual alternates; keep them off. `rlig` is on by default. */
+    font-variant-ligatures: no-contextual;
     text-rendering: optimizeLegibility;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
@@ -94,6 +93,16 @@
 
   50% {
     background-color: var(--color-purple-100);
+  }
+}
+
+@keyframes glint-pass {
+  from {
+    transform: translateX(-100%);
+  }
+
+  to {
+    transform: translateX(160%);
   }
 }
 
@@ -125,22 +134,25 @@
      on the same element. Ladder: panel < overlay < modal. */
 
   .bg-panel-background {
-    box-shadow: 0 1px 1px -0.5px rgba(0, 0, 0, 0.06),
-    0 0 0 1px rgba(0, 0, 0, 0.06);
+    box-shadow:
+      0 1px 1px -0.5px rgba(0, 0, 0, 0.06),
+      0 0 0 1px rgba(0, 0, 0, 0.06);
   }
 
   .bg-overlay-background {
-    box-shadow: 0 3px 3px -1.5px rgba(0, 0, 0, 0.06),
-    0 1px 1px -0.5px rgba(0, 0, 0, 0.06),
-    0 0 0 1px rgba(0, 0, 0, 0.06);
+    box-shadow:
+      0 3px 3px -1.5px rgba(0, 0, 0, 0.06),
+      0 1px 1px -0.5px rgba(0, 0, 0, 0.06),
+      0 0 0 1px rgba(0, 0, 0, 0.06);
   }
-  
+
   .bg-modal-background {
-    box-shadow: 0 6px 6px -3px rgba(0, 0, 0, 0.06),
-     0 3px 3px -1.5px rgba(0, 0, 0, 0.06),
-     0 1px 1px -0.5px rgba(0, 0, 0, 0.06),
-     0 0 0 1px rgba(0, 0, 0, 0.06);
-  }   
+    box-shadow:
+      0 6px 6px -3px rgba(0, 0, 0, 0.06),
+      0 3px 3px -1.5px rgba(0, 0, 0, 0.06),
+      0 1px 1px -0.5px rgba(0, 0, 0, 0.06),
+      0 0 0 1px rgba(0, 0, 0, 0.06);
+  }
 
   .dark .bg-panel-background {
     box-shadow:
@@ -186,6 +198,50 @@
        only !important overrides that third-party inline style. */
     display: block !important;
     min-height: 100%;
+  }
+
+  /* Squircle corner token for large floating surfaces (Composer). Overlays
+     layered on a squircle surface should use `rounded-[inherit]
+     [corner-shape:inherit]` rather than repeating this utility. Documented in
+     Foundations/Borders (Corner Shape story). */
+  .rounded-squircle-40 {
+    border-radius: 40px;
+    corner-shape: squircle;
+  }
+
+  @supports not (corner-shape: squircle) {
+    .rounded-squircle-40 {
+      border-radius: 24px;
+    }
+  }
+
+  .glint-sweep,
+  .glint-sweep-hover {
+    transform: translateX(-100%);
+    will-change: transform;
+  }
+
+  .glint-ring {
+    will-change: transform;
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    .glint-host:hover .glint-sweep-hover {
+      animation: glint-pass 840ms cubic-bezier(0.645, 0.045, 0.355, 1) 1;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .glint-sweep,
+    .glint-sweep-hover {
+      animation: none;
+      display: none;
+      will-change: auto;
+    }
+
+    .glint-ring {
+      will-change: auto;
+    }
   }
 
   .checkerboard {

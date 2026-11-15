@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import type { MembershipSeatType } from "./memberships";
 import type { ModelId } from "./shared/model_id";
 import type { RoleType } from "./user";
 import { isRoleType } from "./user";
@@ -21,25 +22,13 @@ import { isRoleType } from "./user";
  * regular_manual group: Created manually by the user via the UI. They can be used
  * to grant specific permissions to users.
  *
- * agent_editors group: Group specific to represent agent editors, tied to an
- *  agent. Has special permissions: not restricted only to admins. Users can
- *  create, and members of the group can update it.
- *
- * skill_editors group: Group specific to represent skill editors, tied to a
- *  skill. Has special permissions: not restricted only to admins. Users can
- *  create, and members of the group can update it.
- *
  *  provisioned group: Contains all users from a provisioned group.
  */
 export const GROUP_KINDS = [
   "regular_auto",
   "regular_manual",
-  // space_editors is used to know if a member of a manual group can edit the group
-  "space_editors",
   "global",
   "system",
-  "agent_editors",
-  "skill_editors",
   "provisioned",
 ] as const;
 export type GroupKind = (typeof GROUP_KINDS)[number];
@@ -64,13 +53,61 @@ export const MANAGEABLE_GROUP_KINDS = [
   "regular_manual",
 ] as const;
 
-export function isManageableGroupKind(kind: GroupKind): boolean {
+export type ManageableGroupKind = (typeof MANAGEABLE_GROUP_KINDS)[number];
+
+export function isManageableGroupKind(
+  kind: GroupKind
+): kind is ManageableGroupKind {
   return MANAGEABLE_GROUP_KINDS.some((k) => k === kind);
 }
 
-export function isGroupKind(value: unknown): value is GroupKind {
-  return GROUP_KINDS.includes(value as GroupKind);
+// Group kinds that any workspace member may see directly (e.g. in the workspace
+// Groups listing or when referencing a group by id). Internal kinds
+// (`regular_auto`, `system`) are never surfaced this way: they are
+// implementation details of spaces and permissions.
+export const USER_VISIBLE_GROUP_KINDS = [
+  ...MANAGEABLE_GROUP_KINDS,
+  "global",
+] as const;
+
+export function isUserVisibleGroupKind(
+  kind: GroupKind
+): kind is UserVisibleGroupKind {
+  return USER_VISIBLE_GROUP_KINDS.some((k) => k === kind);
 }
+
+export type UserVisibleGroupKind = (typeof USER_VISIBLE_GROUP_KINDS)[number];
+
+// A group can grant a workspace role to its active members. Only "admin" and
+// "manager" are grantable: every member is at least a "user". A group with a
+// null `grantedRole` grants no role. When a user
+// belongs to several role-granting groups, the highest role wins
+// (admin > manager). See `GroupResource.computeUserRoleFromGroups`.
+export const GROUP_GRANTABLE_ROLES = ["admin", "manager"] as const;
+export type GroupGrantableRole = (typeof GROUP_GRANTABLE_ROLES)[number];
+
+// A group grants a billable seat *tier* to its active members — `workspace`,
+// `pro` or `max`. Only the base (monthly) variants are grantable: cadence is not
+// chosen per group. When a member is already on the granted tier the sync keeps
+// their existing cadence (so a manual yearly upgrade is preserved); otherwise
+// they get the monthly seat (or the yearly one if the contract bills only that).
+// `free`/`none` are not grantable, and a null `grantedSeatType` grants no seat.
+// When a user is in several seat-granting groups the highest tier wins (per
+// `SEAT_TYPE_ORDER`). See `GroupResource.computeUserSeatFromGroups`.
+export const GROUP_GRANTABLE_SEAT_TYPES = [
+  "workspace",
+  "pro",
+  "max",
+] as const satisfies readonly MembershipSeatType[];
+export type GroupGrantableSeatType =
+  (typeof GROUP_GRANTABLE_SEAT_TYPES)[number];
+
+export function isGroupGrantableSeatType(
+  value: unknown
+): value is GroupGrantableSeatType {
+  return GROUP_GRANTABLE_SEAT_TYPES.some((seatType) => seatType === value);
+}
+
 export function isSystemGroupKind(value: GroupKind): boolean {
   return value === "system";
 }
@@ -82,13 +119,11 @@ export function isRegularManualGroupKind(value: GroupKind): boolean {
   return value === "regular_manual";
 }
 
-export function isAgentEditorGroupKind(value: GroupKind): boolean {
-  return value === "agent_editors";
-}
-
-export function isSkillEditorGroupKind(value: GroupKind): boolean {
-  return value === "skill_editors";
-}
+// A group reduced to what a client needs to display it, without model ids.
+export type LightGroupType = {
+  id: string;
+  name: string;
+};
 
 export type GroupType = {
   id: ModelId;
@@ -100,15 +135,21 @@ export type GroupType = {
   // Per-group usage spend limit (excluding seat allowance), applied per member.
   // null means the group carries no cap (falls back to the workspace default).
   poolCapAwuCredits: number | null;
+  // Workspace role granted to this group's active members (admin or manager),
+  // or null when the group grants no role.
+  grantedRole: GroupGrantableRole | null;
+  // Billable seat type granted to this group's active members — a full paid seat
+  // type including cadence (e.g. `pro` or `pro_yearly`), or null when the group
+  // grants no seat.
+  grantedSeatType: GroupGrantableSeatType | null;
+  // Member sIds, only populated when explicitly requested
+  memberIds?: string[];
 };
 
 export const GroupKindCodec = z.enum([
   "global",
   "regular_auto",
   "regular_manual",
-  "space_editors",
-  "agent_editors",
-  "skill_editors",
   "system",
   "provisioned",
 ]);
@@ -120,20 +161,13 @@ export function getGroupIdsFromHeaders(
 ): string[] | undefined {
   const groupIds = headers[UdayGroupIdsHeader.toLowerCase()];
   if (typeof groupIds === "string" && groupIds.trim().length > 0) {
-    return groupIds.split(",").map((id) => id.trim());
+    return groupIds
+      .split(",")
+      .map((id) => id.trim())
+      .filter((id) => id.length > 0);
   } else {
     return undefined;
   }
-}
-
-export function getHeaderFromGroupIds(groupIds: string[] | undefined) {
-  if (!groupIds) {
-    return undefined;
-  }
-
-  return {
-    [UdayGroupIdsHeader]: groupIds.join(","),
-  };
 }
 
 const UdayRoleHeader = "X-Uday-Role";
@@ -163,8 +197,19 @@ export function getHeaderFromRole(role: RoleType | undefined) {
   };
 }
 
-export const AGENT_GROUP_PREFIX = "Group for Agent";
-export const SKILL_GROUP_PREFIX = "Group for Skill";
+export function getHeadersFromRequestedGroupIds(
+  groupIds: string[],
+  role: RoleType
+): Record<string, string> | undefined {
+  if (groupIds.length === 0) {
+    return undefined;
+  }
+  return {
+    [UdayGroupIdsHeader]: groupIds.join(","),
+    [UdayRoleHeader]: role,
+  };
+}
+
 export const SPACE_GROUP_PREFIX = "Group for space";
 export const PROJECT_GROUP_PREFIX = "Group for Pod";
 export const PROJECT_EDITOR_GROUP_PREFIX = "Editors for Pod";

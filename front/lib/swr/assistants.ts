@@ -1,26 +1,12 @@
 import { DEFAULT_PERIOD_DAYS } from "@app/components/agent_builder/observability/constants";
-import { useSendNotification } from "@app/hooks/useNotification";
+import {
+  useSendApiErrorNotification,
+  useSendNotification,
+} from "@app/hooks/useNotification";
 import type {
   AgentMessageFeedbackType,
   AgentMessageFeedbackWithMetadataType,
 } from "@app/lib/api/assistant/feedback";
-import type { GetContextOriginResponse } from "@app/lib/api/assistant/observability/context_origin";
-import type { GetDatasourceRetrievalResponse } from "@app/lib/api/assistant/observability/datasource_retrieval";
-import type { GetDatasourceRetrievalDocumentsResponse } from "@app/lib/api/assistant/observability/datasource_retrieval_documents";
-import type { GetFeedbackDistributionResponse } from "@app/lib/api/assistant/observability/feedback_distribution";
-import type {
-  GetErrorRateResponse,
-  GetLatencyResponse,
-  GetUsageMetricsResponse,
-} from "@app/lib/api/assistant/observability/messages_metrics";
-import type { GetSkillExecutionResponse } from "@app/lib/api/assistant/observability/skill_execution";
-import type { GetToolExecutionResponse } from "@app/lib/api/assistant/observability/tool_execution";
-import type {
-  GetToolLatencyResponse,
-  ToolLatencyRow,
-  ToolLatencyView,
-} from "@app/lib/api/assistant/observability/tool_latency";
-import type { GetToolStepIndexResponse } from "@app/lib/api/assistant/observability/tool_step_index";
 import type { GetVersionMarkersResponse } from "@app/lib/api/assistant/observability/version_markers";
 import { clientFetch } from "@app/lib/egress/client";
 import type {
@@ -34,14 +20,18 @@ import {
   useSWRInfiniteWithDefaults,
   useSWRWithDefaults,
 } from "@app/lib/swr/swr";
-import { BROWSER_TIMEZONE } from "@app/lib/swr/workspaces";
 import type { GetAgentUsageResponseBody } from "@app/types/api/assistant/agent_usage";
 import type { GetSlackChannelsLinkedWithAgentResponseBody } from "@app/types/api/assistant/builder/slack/channels_linked_with_agent";
+import type { GetSlackUserPrivateChannelsResponseBody } from "@app/types/api/assistant/builder/slack/user_private_channels";
 import type { GetAgentConfigurationsResponseBody } from "@app/types/api/assistant/configuration";
-import { BatchUpdateAgentModelResponseBodySchema } from "@app/types/api/assistant/configuration";
-import type { GetAgentMcpConfigurationsResponseBody } from "@app/types/api/assistant/mcp_configurations";
+import {
+  ArchiveInactiveAgentsResponseBodySchema,
+  BatchUpdateAgentModelResponseBodySchema,
+  PreviewInactiveAgentsResponseBodySchema,
+} from "@app/types/api/assistant/configuration";
+import type { GetSimilarAgentsResponseBody } from "@app/types/api/assistant/configuration/existing_agent_checker";
+import type { GetAgentFeedbackDistributionResponseBody } from "@app/types/api/assistant/observability/feedback-distribution";
 import type { GetAgentOverviewResponseBody } from "@app/types/api/assistant/observability/overview";
-import type { GetAgentSummaryResponseBody } from "@app/types/api/assistant/observability/summary";
 import type { PostAgentUserFavoriteRequestBody } from "@app/types/api/assistant/user_relation";
 import type { GetMemberResponseBody } from "@app/types/api/user";
 import type {
@@ -50,41 +40,14 @@ import type {
   LightAgentConfigurationType,
 } from "@app/types/assistant/agent";
 import type { ReasoningEffort } from "@app/types/assistant/models/types";
+import { Err, Ok } from "@app/types/shared/result";
 import { normalizeError } from "@app/types/shared/utils/error_utils";
-import { pluralize } from "@app/types/shared/utils/string_utils";
-import type { LightWorkspaceType, UserType } from "@app/types/user";
+import type { LightWorkspaceType } from "@app/types/user";
+import { plural } from "@lingui/core/macro";
+import { useLingui } from "@lingui/react/macro";
 import { useCallback, useMemo, useState } from "react";
 import type { Fetcher } from "swr";
 import { useSWRConfig } from "swr";
-
-export function useAgentMcpConfigurations({
-  workspaceId,
-  agentConfigurationId,
-  disabled,
-}: {
-  workspaceId: string;
-  agentConfigurationId: string;
-  disabled?: boolean;
-}) {
-  const { fetcher } = useFetcher();
-  const mcpConfigurationsFetcher: Fetcher<GetAgentMcpConfigurationsResponseBody> =
-    fetcher;
-
-  const { data, error, isValidating } = useSWRWithDefaults(
-    disabled
-      ? null
-      : `/api/w/${workspaceId}/assistant/agent_configurations/${agentConfigurationId}/mcp_configurations`,
-    mcpConfigurationsFetcher,
-    { disabled }
-  );
-
-  return {
-    configurations: data?.configurations ?? emptyArray(),
-    isAgentMcpConfigurationsLoading: !error && !data && !disabled,
-    isAgentMcpConfigurationsError: error,
-    isAgentMcpConfigurationsValidating: isValidating,
-  };
-}
 
 export function useAssistantTemplates() {
   const { fetcher } = useFetcher();
@@ -118,7 +81,6 @@ export function useAssistantTemplate({
   );
 
   return {
-    // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
     assistantTemplate: data ? data : null,
     isAssistantTemplateLoading: !error && !data,
     isAssistantTemplateError: error,
@@ -205,6 +167,35 @@ export function useAgentConfigurations({
   };
 }
 
+export function useSimilarAgents({ owner }: { owner: LightWorkspaceType }) {
+  const { fetcher } = useFetcher();
+  const getSimilarAgents = useCallback(
+    async (
+      naturalDescription: string,
+      options: { signal?: AbortSignal } = {}
+    ) => {
+      let response: GetSimilarAgentsResponseBody;
+      try {
+        response = await fetcher(
+          `/api/w/${owner.sId}/assistant/agent_configurations/similar`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ naturalDescription }),
+            signal: options?.signal,
+          }
+        );
+      } catch (e: unknown) {
+        return new Err(normalizeError(e));
+      }
+      return new Ok(response.similar_agents);
+    },
+    [owner.sId, fetcher]
+  );
+
+  return { getSimilarAgents };
+}
+
 // This is the call that is required for the new conversation page to load all views on that page.
 // All elements that are involved in that page should rely on it to avoid concurrent calls to
 // getAgentConfigurations at the initial page load.
@@ -230,6 +221,7 @@ export function useUnifiedAgentConfigurations({
 
   return {
     agentConfigurations: agentConfigurationsWithAuthors,
+    isAgentConfigurationsLoading: isAgentConfigurationsWithAuthorsLoading,
     isLoading:
       isAgentConfigurationsWithAuthorsLoading ||
       isAgentConfigurationsValidating,
@@ -405,30 +397,6 @@ export function useAgentConfigurationHistory({
   };
 }
 
-export function useAgentConfigurationLastAuthor({
-  workspaceId,
-  agentConfigurationId,
-}: {
-  workspaceId: string;
-  agentConfigurationId: string | null;
-}) {
-  const { fetcher } = useFetcher();
-  const userFetcher: Fetcher<{
-    user: UserType;
-  }> = fetcher;
-
-  const { data, error } = useSWRWithDefaults(
-    `/api/w/${workspaceId}/assistant/agent_configurations/${agentConfigurationId}/last_author`,
-    userFetcher
-  );
-
-  return {
-    agentLastAuthor: data ? data.user : null,
-    isLoading: !error && !data,
-    isError: error,
-  };
-}
-
 export function useAgentUsage({
   workspaceId,
   agentConfigurationId,
@@ -486,39 +454,9 @@ export function useAgentAnalytics({
   });
 
   return {
-    // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
     agentAnalytics: data ? data : null,
     isAgentAnalyticsLoading: !error && !data && !disabled,
     isAgentAnalyticsError: error,
-  };
-}
-
-export function useAgentObservabilitySummary({
-  workspaceId,
-  agentConfigurationId,
-  days = DEFAULT_PERIOD_DAYS,
-  disabled,
-}: {
-  workspaceId: string;
-  agentConfigurationId: string;
-  days?: number;
-  disabled?: boolean;
-}) {
-  const { fetcher } = useFetcher();
-  const summaryFetcher: Fetcher<GetAgentSummaryResponseBody> = fetcher;
-  const key = `/api/w/${workspaceId}/assistant/agent_configurations/${agentConfigurationId}/observability/summary?days=${days}`;
-
-  const { data, error, isValidating, mutate } = useSWRWithDefaults(
-    disabled ? null : key,
-    summaryFetcher
-  );
-
-  return {
-    summaryText: data?.summaryText ?? null,
-    isSummaryLoading: !error && !data && !disabled,
-    isSummaryError: error,
-    isSummaryValidating: isValidating,
-    refetchSummary: mutate,
   };
 }
 
@@ -551,6 +489,34 @@ export function useSlackChannelsLinkedWithAgent({
   };
 }
 
+export function useSlackUserPrivateChannels({
+  workspaceId,
+  disabled,
+}: {
+  workspaceId: string;
+  disabled?: boolean;
+}) {
+  const { fetcher } = useFetcher();
+  const userPrivateChannelsFetcher: Fetcher<GetSlackUserPrivateChannelsResponseBody> =
+    fetcher;
+
+  const { data, error, mutate } = useSWRWithDefaults(
+    `/api/w/${workspaceId}/assistant/builder/slack/user_private_channels`,
+    userPrivateChannelsFetcher,
+    {
+      disabled: !!disabled,
+    }
+  );
+
+  return {
+    status: data?.status ?? null,
+    privateChannels: data?.channels ?? emptyArray(),
+    isPrivateChannelsLoading: !disabled && !error && !data,
+    isPrivateChannelsError: error,
+    mutatePrivateChannels: mutate,
+  };
+}
+
 // Convenient hooks to do CRUD operations on agent configurations
 
 export function useDeleteAgentConfiguration({
@@ -560,6 +526,8 @@ export function useDeleteAgentConfiguration({
   owner: LightWorkspaceType;
   agentConfiguration?: LightAgentConfigurationType;
 }) {
+  const { t } = useLingui();
+  const sendApiErrorNotification = useSendApiErrorNotification();
   const sendNotification = useSendNotification();
   const { mutateRegardlessOfQueryParams: mutateAgentConfigurations } =
     useAgentConfigurations({
@@ -578,6 +546,7 @@ export function useDeleteAgentConfiguration({
     if (!agentConfiguration) {
       return;
     }
+    const agentName = agentConfiguration.name;
     const res = await clientFetch(
       `/api/w/${owner.sId}/assistant/agent_configurations/${agentConfiguration.sId}`,
       {
@@ -591,16 +560,15 @@ export function useDeleteAgentConfiguration({
 
       sendNotification({
         type: "success",
-        title: `Successfully deleted ${agentConfiguration.name}`,
-        description: `${agentConfiguration.name} was successfully archived.`,
+        title: t`Successfully deleted ${agentName}`,
+        description: t`${agentName} was successfully archived.`,
       });
     } else {
       const errorData = await getErrorFromResponse(res);
 
-      sendNotification({
-        type: "error",
-        title: `Error archiving ${agentConfiguration.name}`,
-        description: `Error: ${errorData.message}`,
+      sendApiErrorNotification({
+        title: t`Error archiving ${agentName}`,
+        error: errorData,
       });
     }
     return res.ok;
@@ -616,6 +584,8 @@ export function useBatchDeleteAgentConfigurations({
   owner: LightWorkspaceType;
   agentConfigurationIds: string[];
 }) {
+  const { t } = useLingui();
+  const sendApiErrorNotification = useSendApiErrorNotification();
   const sendNotification = useSendNotification();
   const { mutateRegardlessOfQueryParams: mutateAgentConfigurations } =
     useAgentConfigurations({
@@ -628,6 +598,7 @@ export function useBatchDeleteAgentConfigurations({
     if (agentConfigurationIds.length === 0) {
       return;
     }
+    const agentCount = agentConfigurationIds.length;
     const res = await clientFetch(
       `/api/w/${owner.sId}/assistant/agent_configurations/delete`,
       {
@@ -646,16 +617,18 @@ export function useBatchDeleteAgentConfigurations({
 
       sendNotification({
         type: "success",
-        title: `Successfully archived agents`,
-        description: `${agentConfigurationIds.length} agents were successfully archived.`,
+        title: t`Successfully archived agents`,
+        description: t`${plural(agentCount, {
+          one: "# agent was successfully archived.",
+          other: "# agents were successfully archived.",
+        })}`,
       });
     } else {
       const errorData = await getErrorFromResponse(res);
 
-      sendNotification({
-        type: "error",
-        title: `Error archiving agents`,
-        description: `Error: ${errorData.message}`,
+      sendApiErrorNotification({
+        title: t`Error archiving agents`,
+        error: errorData,
       });
     }
     return res.ok;
@@ -671,6 +644,8 @@ export function useUpdateUserFavorite({
   owner: LightWorkspaceType;
   agentConfigurationId: string;
 }) {
+  const { t } = useLingui();
+  const sendApiErrorNotification = useSendApiErrorNotification();
   const sendNotification = useSendNotification();
   const { mutateAgentConfiguration: mutateCurrentAgentConfiguration } =
     useAgentConfiguration({
@@ -707,9 +682,9 @@ export function useUpdateUserFavorite({
 
         if (res.ok) {
           sendNotification({
-            title: `Agent ${
-              userFavorite ? "added to favorites" : "removed from favorites"
-            }`,
+            title: userFavorite
+              ? t`Agent added to favorites`
+              : t`Agent removed from favorites`,
             type: "success",
           });
           await mutateCurrentAgentConfiguration();
@@ -717,19 +692,18 @@ export function useUpdateUserFavorite({
           return true;
         } else {
           const data = await res.json();
-          sendNotification({
-            title: `Error ${userFavorite ? "adding" : "removing"} Agent`,
-            description: data.error.message,
-            type: "error",
+          sendApiErrorNotification({
+            title: userFavorite
+              ? t`Error adding agent to favorites`
+              : t`Error removing agent from favorites`,
+            error: data,
           });
           return false;
         }
       } catch (error) {
-        sendNotification({
-          title: `Error updating agent list.`,
-          description:
-            normalizeError(error).message || "An unknown error occurred",
-          type: "error",
+        sendApiErrorNotification({
+          title: t`Error updating agent list`,
+          error,
         });
         return false;
       } finally {
@@ -741,7 +715,9 @@ export function useUpdateUserFavorite({
       mutateAgentConfigurations,
       mutateCurrentAgentConfiguration,
       owner.sId,
+      sendApiErrorNotification,
       sendNotification,
+      t,
     ]
   );
   return { updateUserFavorite: doUpdate, isUpdatingFavorite };
@@ -754,6 +730,8 @@ export function useRestoreAgentConfiguration({
   owner: LightWorkspaceType;
   agentConfiguration?: LightAgentConfigurationType;
 }) {
+  const { t } = useLingui();
+  const sendApiErrorNotification = useSendApiErrorNotification();
   const sendNotification = useSendNotification();
   const { mutateRegardlessOfQueryParams: mutateAgentConfigurations } =
     useAgentConfigurations({
@@ -772,6 +750,7 @@ export function useRestoreAgentConfiguration({
     if (!agentConfiguration) {
       return;
     }
+    const agentName = agentConfiguration.name;
     const res = await clientFetch(
       `/api/w/${owner.sId}/assistant/agent_configurations/${agentConfiguration.sId}/restore`,
       {
@@ -785,16 +764,15 @@ export function useRestoreAgentConfiguration({
 
       sendNotification({
         type: "success",
-        title: `Successfully restored ${agentConfiguration.name}`,
-        description: `${agentConfiguration.name} was successfully restored.`,
+        title: t`Successfully restored ${agentName}`,
+        description: t`${agentName} was successfully restored.`,
       });
     } else {
       const errorData = await getErrorFromResponse(res);
 
-      sendNotification({
-        type: "error",
-        title: `Error restoring ${agentConfiguration.name}`,
-        description: `Error: ${errorData.message}`,
+      sendApiErrorNotification({
+        title: t`Error restoring ${agentName}`,
+        error: errorData,
       });
     }
     return res.ok;
@@ -838,6 +816,8 @@ export function useBatchUpdateAgentModel({
 }: {
   owner: LightWorkspaceType;
 }) {
+  const { t } = useLingui();
+  const sendApiErrorNotification = useSendApiErrorNotification();
   const sendNotification = useSendNotification();
 
   const batchUpdateAgentModel = useCallback(
@@ -866,10 +846,9 @@ export function useBatchUpdateAgentModel({
       if (!res.ok) {
         const errorData = await getErrorFromResponse(res);
 
-        sendNotification({
-          type: "error",
-          title: "Error updating model",
-          description: `Error: ${errorData.message}`,
+        sendApiErrorNotification({
+          title: t`Error updating model`,
+          error: errorData,
         });
         return false;
       }
@@ -880,26 +859,36 @@ export function useBatchUpdateAgentModel({
       if (!parsed.success) {
         sendNotification({
           type: "error",
-          title: "Error updating model",
-          description: "An unknown error occurred.",
+          title: t`Error updating model`,
+          description: t`An unknown error occurred.`,
         });
         return true;
       }
 
       const { updatedAgentIds, skippedAgentIds } = parsed.data;
+      const updatedCount = updatedAgentIds.length;
+      const skippedCount = skippedAgentIds.length;
 
       sendNotification({
-        type: skippedAgentIds.length > 0 ? "info" : "success",
-        title: "Model updated",
+        type: skippedCount > 0 ? "info" : "success",
+        title: t`Model updated`,
         description:
-          skippedAgentIds.length > 0
-            ? `Model updated on ${updatedAgentIds.length} agent${pluralize(updatedAgentIds.length)}, ` +
-              `${skippedAgentIds.length} could not be updated.`
-            : `Model updated on ${updatedAgentIds.length} agent${pluralize(updatedAgentIds.length)}.`,
+          skippedCount > 0
+            ? t`${plural(updatedCount, {
+                one: "Model updated on # agent,",
+                other: "Model updated on # agents,",
+              })} ${plural(skippedCount, {
+                one: "# could not be updated.",
+                other: "# could not be updated.",
+              })}`
+            : t`${plural(updatedCount, {
+                one: "Model updated on # agent.",
+                other: "Model updated on # agents.",
+              })}`,
       });
       return true;
     },
-    [owner.sId, sendNotification]
+    [owner.sId, sendNotification, sendApiErrorNotification, t]
   );
 
   return batchUpdateAgentModel;
@@ -932,128 +921,170 @@ export function useBatchUpdateAgentScope({
   return batchUpdateAgentScope;
 }
 
-export function useAgentUsageMetrics({
-  workspaceId,
-  agentConfigurationId,
-  days = DEFAULT_PERIOD_DAYS,
-  interval = "day",
-  disabled,
+export function useUpdateInactiveAgentArchival({
+  owner,
 }: {
-  workspaceId: string;
-  agentConfigurationId: string;
-  days?: number;
-  interval?: "day" | "week";
-  disabled?: boolean;
+  owner: LightWorkspaceType;
 }) {
-  const { fetcher } = useFetcher();
-  const fetcherFn: Fetcher<GetUsageMetricsResponse> = fetcher;
-  const key = `/api/w/${workspaceId}/assistant/agent_configurations/${agentConfigurationId}/observability/usage-metrics?days=${days}&interval=${interval}&timezone=${encodeURIComponent(BROWSER_TIMEZONE)}`;
+  const { t } = useLingui();
+  const sendApiErrorNotification = useSendApiErrorNotification();
+  const sendNotification = useSendNotification();
 
-  const { data, error, isValidating } = useSWRWithDefaults(
-    disabled ? null : key,
-    fetcherFn
+  // Null turns it off: the policy is opt-in and has no default threshold.
+  const updateInactiveAgentArchival = useCallback(
+    async (thresholdDays: number | null) => {
+      const res = await clientFetch(`/api/w/${owner.sId}`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          inactiveAgentArchivalThresholdDays: thresholdDays,
+        }),
+      });
+
+      if (!res.ok) {
+        const errorData = await getErrorFromResponse(res);
+
+        sendApiErrorNotification({
+          title: t`Error updating automatic archival`,
+          error: errorData,
+        });
+        return false;
+      }
+
+      sendNotification({
+        type: "success",
+        title: thresholdDays
+          ? t`Automatic archival enabled`
+          : t`Automatic archival disabled`,
+        description: thresholdDays
+          ? t`${plural(thresholdDays, {
+              one: "Agents unmentioned for # day will be archived.",
+              other: "Agents unmentioned for # days will be archived.",
+            })}`
+          : t`No agent will be archived automatically.`,
+      });
+      return true;
+    },
+    [owner.sId, sendNotification, sendApiErrorNotification, t]
   );
 
-  return {
-    usageMetrics: data?.points ?? emptyArray(),
-    isUsageMetricsLoading: !error && !data && !disabled,
-    isUsageMetricsError: error,
-    isUsageMetricsValidating: isValidating,
-  };
+  return updateInactiveAgentArchival;
 }
 
-export function useAgentContextOrigin(params: {
-  workspaceId: string;
-  agentConfigurationId: string;
-  days?: number;
-  version?: string;
-  disabled?: boolean;
+export function usePreviewInactiveAgents({
+  owner,
+}: {
+  owner: LightWorkspaceType;
 }) {
-  const {
-    workspaceId,
-    agentConfigurationId,
-    days = DEFAULT_PERIOD_DAYS,
-    version,
-    disabled,
-  } = params;
-  const { fetcher } = useFetcher();
-  const fetcherFn: Fetcher<GetContextOriginResponse> = fetcher;
-  const versionParam = version ? `&version=${encodeURIComponent(version)}` : "";
-  const key = `/api/w/${workspaceId}/assistant/agent_configurations/${agentConfigurationId}/observability/source?days=${days}${versionParam}`;
+  const { t } = useLingui();
+  const sendApiErrorNotification = useSendApiErrorNotification();
+  const sendNotification = useSendNotification();
 
-  const { data, error, isValidating } = useSWRWithDefaults(
-    disabled ? null : key,
-    fetcherFn
+  const previewInactiveAgents = useCallback(
+    async (thresholdDays: number) => {
+      const res = await clientFetch(
+        `/api/w/${owner.sId}/assistant/agent_configurations/archive_inactive/preview`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({ thresholdDays }),
+        }
+      );
+
+      if (!res.ok) {
+        const errorData = await getErrorFromResponse(res);
+
+        sendApiErrorNotification({
+          title: t`Error previewing inactive agents`,
+          error: errorData,
+        });
+        return null;
+      }
+
+      const parsed = PreviewInactiveAgentsResponseBodySchema.safeParse(
+        await res.json()
+      );
+      if (!parsed.success) {
+        sendNotification({
+          type: "error",
+          title: t`Error previewing inactive agents`,
+          description: t`An unknown error occurred.`,
+        });
+        return null;
+      }
+
+      return parsed.data.preview;
+    },
+    [owner.sId, sendNotification, sendApiErrorNotification, t]
   );
 
-  return {
-    contextOrigin: data ?? { total: 0, buckets: emptyArray() },
-    isContextOriginLoading: !error && !data && !disabled,
-    isContextOriginError: error,
-    isContextOriginValidating: isValidating,
-  };
+  return previewInactiveAgents;
 }
 
-export function useAgentLatency({
-  workspaceId,
-  agentConfigurationId,
-  days = DEFAULT_PERIOD_DAYS,
-  version,
-  disabled,
+export function useArchiveInactiveAgents({
+  owner,
 }: {
-  workspaceId: string;
-  agentConfigurationId: string;
-  days?: number;
-  version?: string;
-  disabled?: boolean;
+  owner: LightWorkspaceType;
 }) {
-  const { fetcher } = useFetcher();
-  const fetcherFn: Fetcher<GetLatencyResponse> = fetcher;
-  const versionParam = version ? `&version=${encodeURIComponent(version)}` : "";
-  const key = `/api/w/${workspaceId}/assistant/agent_configurations/${agentConfigurationId}/observability/latency?days=${days}${versionParam}&timezone=${encodeURIComponent(BROWSER_TIMEZONE)}`;
+  const { t } = useLingui();
+  const sendApiErrorNotification = useSendApiErrorNotification();
+  const sendNotification = useSendNotification();
 
-  const { data, error, isValidating } = useSWRWithDefaults(
-    disabled ? null : key,
-    fetcherFn
+  const archiveInactiveAgents = useCallback(
+    async (thresholdDays: number) => {
+      const res = await clientFetch(
+        `/api/w/${owner.sId}/assistant/agent_configurations/archive_inactive`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({ thresholdDays }),
+        }
+      );
+
+      if (!res.ok) {
+        const errorData = await getErrorFromResponse(res);
+
+        sendApiErrorNotification({
+          title: t`Error archiving inactive agents`,
+          error: errorData,
+        });
+        return null;
+      }
+
+      const parsed = ArchiveInactiveAgentsResponseBodySchema.safeParse(
+        await res.json()
+      );
+      if (!parsed.success) {
+        sendNotification({
+          type: "error",
+          title: t`Error archiving inactive agents`,
+          description: t`An unknown error occurred.`,
+        });
+        return null;
+      }
+
+      const { archivedCount } = parsed.data.archival;
+      sendNotification({
+        type: "success",
+        title: t`Inactive agents archived`,
+        description: t`${plural(archivedCount, {
+          one: "Archived # agent.",
+          other: "Archived # agents.",
+        })}`,
+      });
+
+      return { archivedCount };
+    },
+    [owner.sId, sendNotification, sendApiErrorNotification, t]
   );
 
-  return {
-    latency: data?.points ?? emptyArray(),
-    isLatencyLoading: !error && !data && !disabled,
-    isLatencyError: error,
-    isLatencyValidating: isValidating,
-  };
-}
-
-export function useAgentErrorRate({
-  workspaceId,
-  agentConfigurationId,
-  days = DEFAULT_PERIOD_DAYS,
-  version,
-  disabled,
-}: {
-  workspaceId: string;
-  agentConfigurationId: string;
-  days?: number;
-  version?: string;
-  disabled?: boolean;
-}) {
-  const { fetcher } = useFetcher();
-  const fetcherFn: Fetcher<GetErrorRateResponse> = fetcher;
-  const versionParam = version ? `&version=${encodeURIComponent(version)}` : "";
-  const key = `/api/w/${workspaceId}/assistant/agent_configurations/${agentConfigurationId}/observability/error_rate?days=${days}${versionParam}&timezone=${encodeURIComponent(BROWSER_TIMEZONE)}`;
-
-  const { data, error, isValidating } = useSWRWithDefaults(
-    disabled ? null : key,
-    fetcherFn
-  );
-
-  return {
-    errorRate: data?.points ?? emptyArray(),
-    isErrorRateLoading: !error && !data && !disabled,
-    isErrorRateError: error,
-    isErrorRateValidating: isValidating,
-  };
+  return archiveInactiveAgents;
 }
 
 export function useAgentFeedbackDistribution({
@@ -1068,7 +1099,7 @@ export function useAgentFeedbackDistribution({
   disabled?: boolean;
 }) {
   const { fetcher } = useFetcher();
-  const fetcherFn: Fetcher<GetFeedbackDistributionResponse> = fetcher;
+  const fetcherFn: Fetcher<GetAgentFeedbackDistributionResponseBody> = fetcher;
   const key = `/api/w/${workspaceId}/assistant/agent_configurations/${agentConfigurationId}/observability/feedback-distribution?days=${days}`;
 
   const { data, error, isValidating } = useSWRWithDefaults(
@@ -1112,248 +1143,9 @@ export function useAgentVersionMarkers({
   };
 }
 
-export function useAgentToolExecution({
-  workspaceId,
-  agentConfigurationId,
-  days = DEFAULT_PERIOD_DAYS,
-  version,
-  disabled,
-}: {
-  workspaceId: string;
-  agentConfigurationId: string;
-  days?: number;
-  version?: string;
-  disabled?: boolean;
-}) {
-  const { fetcher } = useFetcher();
-  const fetcherFn: Fetcher<GetToolExecutionResponse> = fetcher;
-  const versionParam = version ? `&version=${encodeURIComponent(version)}` : "";
-  const key = `/api/w/${workspaceId}/assistant/agent_configurations/${agentConfigurationId}/observability/tool-execution?days=${days}${versionParam}`;
-
-  const { data, error, isValidating } = useSWRWithDefaults(
-    disabled ? null : key,
-    fetcherFn
-  );
-
-  return {
-    toolExecutionByVersion: data?.byVersion ?? emptyArray(),
-    isToolExecutionLoading: !error && !data && !disabled,
-    isToolExecutionError: error,
-    isToolExecutionValidating: isValidating,
-  };
-}
-
-export function useAgentSkillExecution({
-  workspaceId,
-  agentConfigurationId,
-  days = DEFAULT_PERIOD_DAYS,
-  version,
-  disabled,
-}: {
-  workspaceId: string;
-  agentConfigurationId: string;
-  days?: number;
-  version?: string;
-  disabled?: boolean;
-}) {
-  const { fetcher } = useFetcher();
-  const fetcherFn: Fetcher<GetSkillExecutionResponse> = fetcher;
-  const versionParam = version ? `&version=${encodeURIComponent(version)}` : "";
-  const key = `/api/w/${workspaceId}/assistant/agent_configurations/${agentConfigurationId}/observability/skill-execution?days=${days}${versionParam}`;
-
-  const { data, error, isValidating } = useSWRWithDefaults(
-    disabled ? null : key,
-    fetcherFn
-  );
-
-  return {
-    skillExecutionByVersion: data?.byVersion ?? emptyArray(),
-    skillExecutionBySource: data?.bySource ?? emptyArray(),
-    isSkillExecutionLoading: !error && !data && !disabled,
-    isSkillExecutionError: error,
-    isSkillExecutionValidating: isValidating,
-  };
-}
-
-type AgentToolLatencyResult = {
-  toolLatencyRows: ToolLatencyRow[];
-  isToolLatencyLoading: boolean;
-  isToolLatencyError: unknown;
-  isToolLatencyValidating: boolean;
-};
-
-export function useAgentToolLatency({
-  workspaceId,
-  agentConfigurationId,
-  days = DEFAULT_PERIOD_DAYS,
-  version,
-  view,
-  serverName,
-  disabled,
-}: {
-  workspaceId: string;
-  agentConfigurationId: string;
-  days?: number;
-  version?: string;
-  view: ToolLatencyView;
-  serverName?: string;
-  disabled?: boolean;
-}): AgentToolLatencyResult {
-  const { fetcher } = useFetcher();
-  const fetcherFn: Fetcher<GetToolLatencyResponse> = fetcher;
-  const params = new URLSearchParams({ days: days.toString(), view });
-  if (version) {
-    params.set("version", version);
-  }
-  if (serverName) {
-    params.set("serverName", serverName);
-  }
-  const key = `/api/w/${workspaceId}/assistant/agent_configurations/${agentConfigurationId}/observability/tool-latency?${params.toString()}`;
-
-  const { data, error, isValidating } = useSWRWithDefaults(
-    disabled ? null : key,
-    fetcherFn
-  );
-
-  return {
-    toolLatencyRows: data?.rows ?? emptyArray(),
-    isToolLatencyLoading: !error && !data && !disabled,
-    isToolLatencyError: error,
-    isToolLatencyValidating: isValidating,
-  };
-}
-
-export function useAgentToolStepIndex({
-  workspaceId,
-  agentConfigurationId,
-  days = DEFAULT_PERIOD_DAYS,
-  version,
-  disabled,
-}: {
-  workspaceId: string;
-  agentConfigurationId: string;
-  days?: number;
-  version?: string;
-  disabled?: boolean;
-}) {
-  const { fetcher } = useFetcher();
-  const fetcherFn: Fetcher<GetToolStepIndexResponse> = fetcher;
-  const versionParam = version ? `&version=${encodeURIComponent(version)}` : "";
-  const key = `/api/w/${workspaceId}/assistant/agent_configurations/${agentConfigurationId}/observability/tool-step-index?days=${days}${versionParam}`;
-
-  const { data, error, isValidating } = useSWRWithDefaults(
-    disabled ? null : key,
-    fetcherFn
-  );
-
-  return {
-    toolStepIndexByStep: data?.byStep ?? emptyArray(),
-    isToolStepIndexLoading: !error && !data && !disabled,
-    isToolStepIndexError: error,
-    isToolStepIndexValidating: isValidating,
-  };
-}
-
-export function useAgentDatasourceRetrieval({
-  workspaceId,
-  agentConfigurationId,
-  days = DEFAULT_PERIOD_DAYS,
-  version,
-  disabled,
-}: {
-  workspaceId: string;
-  agentConfigurationId: string;
-  days?: number;
-  version?: string;
-  disabled?: boolean;
-}) {
-  const { fetcher } = useFetcher();
-  const fetcherFn: Fetcher<GetDatasourceRetrievalResponse> = fetcher;
-  const params = new URLSearchParams({ days: days.toString() });
-  if (version) {
-    params.set("version", version);
-  }
-  const key = `/api/w/${workspaceId}/assistant/agent_configurations/${agentConfigurationId}/observability/datasource-retrieval?${params.toString()}`;
-
-  const { data, error, isValidating } = useSWRWithDefaults(
-    disabled ? null : key,
-    fetcherFn
-  );
-
-  return {
-    datasourceRetrieval: data?.datasources ?? emptyArray(),
-    totalRetrievals: data?.total ?? 0,
-    isDatasourceRetrievalLoading: !error && !data && !disabled,
-    isDatasourceRetrievalError: error,
-    isDatasourceRetrievalValidating: isValidating,
-  };
-}
-
-export function useAgentDatasourceRetrievalDocuments({
-  workspaceId,
-  agentConfigurationId,
-  days = DEFAULT_PERIOD_DAYS,
-  version,
-  mcpServerConfigIds,
-  mcpServerName,
-  dataSourceId,
-  limit = 50,
-  disabled,
-}: {
-  workspaceId: string;
-  agentConfigurationId: string;
-  days?: number;
-  version?: string;
-  mcpServerConfigIds: string[] | null;
-  // For servers without config IDs (like data_sources_file_system), use name.
-  mcpServerName: string | null;
-  dataSourceId: string | null;
-  limit?: number;
-  disabled?: boolean;
-}) {
-  const { fetcher } = useFetcher();
-  const fetcherFn: Fetcher<GetDatasourceRetrievalDocumentsResponse> = fetcher;
-  const hasConfigIds = mcpServerConfigIds && mcpServerConfigIds.length > 0;
-  // Allow query if we have either config IDs or server name.
-  const isDisabled =
-    // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
-    disabled || (!hasConfigIds && !mcpServerName) || !dataSourceId;
-
-  const params = new URLSearchParams({ days: days.toString() });
-  if (version) {
-    params.set("version", version);
-  }
-  if (hasConfigIds) {
-    params.set(
-      "mcpServerConfigIds",
-      [...new Set(mcpServerConfigIds)].join(",")
-    );
-  }
-  if (mcpServerName) {
-    params.set("mcpServerName", mcpServerName);
-  }
-  if (dataSourceId) {
-    params.set("dataSourceId", dataSourceId);
-  }
-  params.set("limit", limit.toString());
-
-  const key = isDisabled
-    ? null
-    : `/api/w/${workspaceId}/assistant/agent_configurations/${agentConfigurationId}/observability/datasource-retrieval-documents?${params.toString()}`;
-
-  const { data, error, isValidating } = useSWRWithDefaults(key, fetcherFn);
-
-  return {
-    documents: data?.documents ?? emptyArray(),
-    groups: data?.groups ?? emptyArray(),
-    total: data?.total ?? 0,
-    isDatasourceRetrievalDocumentsLoading: !error && !data && !isDisabled,
-    isDatasourceRetrievalDocumentsError: error,
-    isDatasourceRetrievalDocumentsValidating: isValidating,
-  };
-}
-
 export type MemberDisplayInfo = {
+  firstName: string;
+  lastName: string | null;
   fullName: string;
   email: string | null;
   image: string | null;
@@ -1377,9 +1169,12 @@ function buildMemberDetailsSwrKey(
 export function useMemberDetails({
   workspaceId,
   userIds,
+  shouldRetryOnError,
 }: {
   workspaceId: string;
   userIds: string[];
+  /** False for lookups where a failure is final, such as a former member's 404. */
+  shouldRetryOnError?: boolean;
 }) {
   const { fetcher } = useFetcher();
   const normalizedUserIds = useMemo(
@@ -1396,23 +1191,25 @@ export function useMemberDetails({
       key: string
     ): Promise<
       | { kind: "single"; member: GetMemberResponseBody["member"] }
-      | { kind: "batch"; membersBySId: Record<string, MemberDisplayInfo> }
+      | { kind: "batch"; membersById: Record<string, MemberDisplayInfo> }
     > => {
       if (key.includes("/members/batch?")) {
         const url = new URL(key, "https://uday.local");
         const sIdsParam = url.searchParams.get("sIds");
         if (!sIdsParam) {
-          return { kind: "batch", membersBySId: {} };
+          return { kind: "batch", membersById: {} };
         }
 
-        const membersBySId: Record<string, MemberDisplayInfo> = {};
-        for (const memberSId of sIdsParam.split(",")) {
+        const membersById: Record<string, MemberDisplayInfo> = {};
+        for (const memberId of sIdsParam.split(",")) {
           try {
             const response = (await fetcher(
-              `/api/w/${workspaceId}/members/${memberSId}`
+              `/api/w/${workspaceId}/members/${memberId}`
             )) as GetMemberResponseBody;
 
-            membersBySId[memberSId] = {
+            membersById[memberId] = {
+              firstName: response.member.firstName,
+              lastName: response.member.lastName,
               fullName: response.member.fullName,
               email: response.member.email,
               image: response.member.image,
@@ -1422,7 +1219,7 @@ export function useMemberDetails({
           }
         }
 
-        return { kind: "batch", membersBySId };
+        return { kind: "batch", membersById };
       }
 
       const response = (await fetcher(key)) as GetMemberResponseBody;
@@ -1433,16 +1230,19 @@ export function useMemberDetails({
 
   const { data, error, mutate, isValidating, isLoading } = useSWRWithDefaults(
     swrKey,
-    memberDetailsFetcher
+    memberDetailsFetcher,
+    shouldRetryOnError === undefined ? undefined : { shouldRetryOnError }
   );
 
   const userDetails = data?.kind === "single" ? data.member : undefined;
-  const membersBySId =
+  const membersById =
     data?.kind === "batch"
-      ? data.membersBySId
+      ? data.membersById
       : userDetails
         ? {
             [userDetails.id]: {
+              firstName: userDetails.firstName,
+              lastName: userDetails.lastName,
               fullName: userDetails.fullName,
               email: userDetails.email,
               image: userDetails.image,
@@ -1452,7 +1252,7 @@ export function useMemberDetails({
 
   return {
     userDetails,
-    membersBySId,
+    membersById,
     isMembersLoading: !error && isLoading && !!swrKey,
     isMembersError: error,
     isMembersValidating: isValidating,

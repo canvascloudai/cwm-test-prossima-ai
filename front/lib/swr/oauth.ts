@@ -1,7 +1,10 @@
 import { clientFetch } from "@app/lib/egress/client";
 import { useFetcher, useSWRWithDefaults } from "@app/lib/swr/swr";
 import type { GetSlackClientIdResponseBody } from "@app/types/api/credentials/slack_is_legacy";
-import type { GetOAuthSetupResponseBody } from "@app/types/api/oauth";
+import type {
+  GetOAuthRedirectUriResponseBody,
+  GetOAuthSetupResponseBody,
+} from "@app/types/api/oauth";
 import type { APIError, WithAPIErrorResponse } from "@app/types/error";
 import { isAPIErrorResponse } from "@app/types/error";
 import type {
@@ -14,11 +17,15 @@ import type { Result } from "@app/types/shared/result";
 import { Err, Ok } from "@app/types/shared/result";
 import type { Fetcher } from "swr";
 
+export type FinalizeOAuthResult =
+  | { type: "finalized"; connection: OAuthConnectionType }
+  | { type: "continue_authorize"; authorizeUrl: string };
+
 export const useFinalize = () => {
   const doFinalize = async (
     provider: OAuthProvider,
     queryParams: Record<string, string | string[] | undefined>
-  ): Promise<Result<OAuthConnectionType, APIError>> => {
+  ): Promise<Result<FinalizeOAuthResult, APIError>> => {
     const params = new URLSearchParams();
     for (const [key, value] of Object.entries(queryParams)) {
       if (Array.isArray(value)) {
@@ -32,8 +39,9 @@ export const useFinalize = () => {
       `/api/oauth/${provider}/finalize?${params.toString()}`
     );
 
-    const result: WithAPIErrorResponse<{ connection: OAuthConnectionType }> =
-      await res.json();
+    const result: WithAPIErrorResponse<
+      { connection: OAuthConnectionType } | { authorize_url: string }
+    > = await res.json();
 
     if (isAPIErrorResponse(result)) {
       return new Err(result.error);
@@ -46,7 +54,14 @@ export const useFinalize = () => {
       });
     }
 
-    return new Ok(result.connection);
+    if ("authorize_url" in result) {
+      return new Ok({
+        type: "continue_authorize",
+        authorizeUrl: result.authorize_url,
+      });
+    }
+
+    return new Ok({ type: "finalized", connection: result.connection });
   };
 
   return doFinalize;
@@ -122,5 +137,32 @@ export function useOAuthSetup({
     redirectUrl: data?.redirectUrl,
     isOAuthSetupLoading: isLoading && !disabled,
     isOAuthSetupError: error,
+  };
+}
+
+export function useOAuthRedirectUri({
+  workspaceId,
+  provider,
+  useCase,
+  disabled,
+}: {
+  workspaceId: string;
+  provider: OAuthProvider;
+  useCase?: OAuthUseCase;
+  disabled?: boolean;
+}) {
+  const { fetcher } = useFetcher();
+  const redirectUriFetcher: Fetcher<GetOAuthRedirectUriResponseBody> = fetcher;
+  const { data, error, isLoading, mutate } = useSWRWithDefaults(
+    `/api/w/${workspaceId}/oauth/${provider}/redirect_uri${useCase ? `?useCase=${useCase}` : ""}`,
+    redirectUriFetcher,
+    { disabled }
+  );
+
+  return {
+    redirectUri: data?.redirectUri,
+    isOAuthRedirectUriLoading: isLoading && !disabled,
+    isOAuthRedirectUriError: !!error,
+    mutateOAuthRedirectUri: mutate,
   };
 }

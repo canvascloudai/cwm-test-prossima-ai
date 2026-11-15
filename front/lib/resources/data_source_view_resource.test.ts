@@ -3,7 +3,6 @@ import { DataSourceViewResource } from "@app/lib/resources/data_source_view_reso
 import { SpaceResource } from "@app/lib/resources/space_resource";
 import { DataSourceViewFactory } from "@app/tests/utils/DataSourceViewFactory";
 import { GroupFactory } from "@app/tests/utils/GroupFactory";
-import { GroupSpaceFactory } from "@app/tests/utils/GroupSpaceFactory";
 import { MembershipFactory } from "@app/tests/utils/MembershipFactory";
 import { SpaceFactory } from "@app/tests/utils/SpaceFactory";
 import { UserFactory } from "@app/tests/utils/UserFactory";
@@ -33,7 +32,7 @@ describe("DataSourceViewResource", () => {
       const { globalGroup } = await GroupFactory.defaults(workspace1);
       const user1 = await UserFactory.superUser();
       await MembershipFactory.associate(workspace1, user1, { role: "user" });
-      await GroupSpaceFactory.associate(space1, globalGroup);
+      await SpaceFactory.attachGroup(space1, globalGroup);
 
       const auth = await Authenticator.fromUserIdAndWorkspaceId(
         user1.sId,
@@ -147,7 +146,7 @@ describe("DataSourceViewResource", () => {
   });
 
   describe("listBySpaceIds", () => {
-    it("includes global space views without fetching spaces", async () => {
+    it("includes global space views via resolved global vaultId", async () => {
       const workspace = await WorkspaceFactory.basic();
       const adminAuth = await Authenticator.internalAdminForWorkspace(
         workspace.sId
@@ -168,7 +167,6 @@ describe("DataSourceViewResource", () => {
         SpaceResource,
         "fetchWorkspaceGlobalSpace"
       );
-      const spacesFetch = vi.spyOn(SpaceResource, "fetchByIds");
 
       try {
         const views = await DataSourceViewResource.listBySpaceIds(
@@ -180,11 +178,9 @@ describe("DataSourceViewResource", () => {
         expect(views.map((v) => v.sId).sort()).toEqual(
           [globalDsv.sId, regularDsv.sId].sort()
         );
-        expect(globalSpaceFetch).not.toHaveBeenCalled();
-        expect(spacesFetch).not.toHaveBeenCalled();
+        expect(globalSpaceFetch).toHaveBeenCalled();
       } finally {
         globalSpaceFetch.mockRestore();
-        spacesFetch.mockRestore();
       }
     });
 
@@ -227,6 +223,59 @@ describe("DataSourceViewResource", () => {
         foreignSpace.sId,
       ]);
       expect(views).toHaveLength(0);
+    });
+  });
+
+  describe("createViewInSpaceFromDataSource", () => {
+    it("should refuse to create a view in a project", async () => {
+      const workspace = await WorkspaceFactory.basic();
+      await SpaceFactory.defaults(
+        await Authenticator.internalAdminForWorkspace(workspace.sId)
+      );
+      const auth = await Authenticator.internalAdminForWorkspace(workspace.sId);
+      const regularSpace = await SpaceFactory.regular(workspace);
+      const project = await SpaceFactory.project(workspace);
+      const defaultView = await DataSourceViewFactory.folder(
+        workspace,
+        regularSpace
+      );
+
+      const res = await DataSourceViewResource.createViewInSpaceFromDataSource(
+        auth,
+        project,
+        defaultView.dataSource,
+        []
+      );
+
+      expect(res.isErr()).toBe(true);
+      const projectViews = await DataSourceViewResource.listBySpace(
+        auth,
+        project
+      );
+      expect(projectViews).toHaveLength(0);
+    });
+
+    it("should create a view in a regular space", async () => {
+      const workspace = await WorkspaceFactory.basic();
+      await SpaceFactory.defaults(
+        await Authenticator.internalAdminForWorkspace(workspace.sId)
+      );
+      const auth = await Authenticator.internalAdminForWorkspace(workspace.sId);
+      const ownerSpace = await SpaceFactory.regular(workspace);
+      const otherSpace = await SpaceFactory.regular(workspace);
+      const defaultView = await DataSourceViewFactory.folder(
+        workspace,
+        ownerSpace
+      );
+
+      const res = await DataSourceViewResource.createViewInSpaceFromDataSource(
+        auth,
+        otherSpace,
+        defaultView.dataSource,
+        ["node"]
+      );
+
+      expect(res.isOk()).toBe(true);
     });
   });
 

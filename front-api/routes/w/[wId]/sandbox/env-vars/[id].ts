@@ -1,7 +1,8 @@
 import { getAuditLogContext } from "@app/lib/api/audit/workos_audit";
-import type { PatchWorkspaceSandboxEnvVarResponseBody } from "@app/lib/resources/workspace_sandbox_env_var_resource";
-import { WorkspaceSandboxEnvVarResource } from "@app/lib/resources/workspace_sandbox_env_var_resource";
-import { WORKSPACE_SANDBOX_ENV_VAR_KINDS } from "@app/types/sandbox/env_var";
+import type { PatchSandboxEnvVarResponseBody } from "@app/lib/resources/sandbox_env_var_resource";
+import { SandboxEnvVarResource } from "@app/lib/resources/sandbox_env_var_resource";
+import { EgressPolicyDomainError } from "@app/types/sandbox/egress_policy";
+import { SANDBOX_ENV_VAR_KINDS } from "@app/types/sandbox/env_var";
 import { workspaceApp } from "@front-api/middlewares/ctx";
 import { apiError, type HandlerResult } from "@front-api/middlewares/utils";
 import { validate } from "@front-api/middlewares/validator";
@@ -9,7 +10,7 @@ import type { SuccessResponseBody } from "@front-api/routes/types";
 import { z } from "zod";
 
 const PatchWorkspaceSandboxEnvVarBodySchema = z.object({
-  kind: z.enum(WORKSPACE_SANDBOX_ENV_VAR_KINDS).optional(),
+  kind: z.enum(SANDBOX_ENV_VAR_KINDS).optional(),
   allowedDomains: z.array(z.string()).optional(),
 });
 
@@ -25,7 +26,7 @@ app.patch(
   "/",
   validate("param", ParamsSchema),
   validate("json", PatchWorkspaceSandboxEnvVarBodySchema),
-  async (ctx): HandlerResult<PatchWorkspaceSandboxEnvVarResponseBody> => {
+  async (ctx): HandlerResult<PatchSandboxEnvVarResponseBody> => {
     const auth = ctx.get("auth");
     const { id } = ctx.req.valid("param");
 
@@ -40,12 +41,17 @@ app.patch(
       });
     }
 
-    const envVar = await WorkspaceSandboxEnvVarResource.fetchById(auth, id);
+    const scope = {
+      kind: "workspace" as const,
+      workspace: auth.getNonNullableWorkspace(),
+    };
+    // Scope-filtered: pod-scoped rows in the table resolve to null here.
+    const envVar = await SandboxEnvVarResource.fetchById(auth, scope, id);
     if (!envVar) {
       return apiError(ctx, {
         status_code: 404,
         api_error: {
-          type: "invalid_request_error",
+          type: "sandbox_env_var_not_found",
           message: "Sandbox environment variable not found.",
         },
       });
@@ -57,7 +63,7 @@ app.patch(
       return apiError(ctx, {
         status_code: 400,
         api_error: {
-          type: "invalid_request_error",
+          type: "sandbox_env_var_demotion_not_supported",
           message:
             "Demoting an HTTPS secret to a config environment variable is not supported.",
         },
@@ -76,7 +82,7 @@ app.patch(
         });
       }
 
-      const promoteResult = await envVar.promoteToHttpsSecret(auth, {
+      const promoteResult = await envVar.promoteToHttpsSecret(auth, scope, {
         allowedDomains,
         context: getAuditLogContext(auth),
       });
@@ -84,7 +90,10 @@ app.patch(
         return apiError(ctx, {
           status_code: 400,
           api_error: {
-            type: "invalid_request_error",
+            type:
+              promoteResult.error instanceof EgressPolicyDomainError
+                ? "egress_domain_invalid"
+                : "invalid_request_error",
             message: promoteResult.error.message,
           },
         });
@@ -94,7 +103,7 @@ app.patch(
     }
 
     if (allowedDomains !== undefined) {
-      const updateResult = await envVar.updateAllowedDomains(auth, {
+      const updateResult = await envVar.updateAllowedDomains(auth, scope, {
         allowedDomains,
         context: getAuditLogContext(auth),
       });
@@ -102,7 +111,10 @@ app.patch(
         return apiError(ctx, {
           status_code: 400,
           api_error: {
-            type: "invalid_request_error",
+            type:
+              updateResult.error instanceof EgressPolicyDomainError
+                ? "egress_domain_invalid"
+                : "invalid_request_error",
             message: updateResult.error.message,
           },
         });
@@ -122,12 +134,17 @@ app.delete(
     const auth = ctx.get("auth");
     const { id } = ctx.req.valid("param");
 
-    const envVar = await WorkspaceSandboxEnvVarResource.fetchById(auth, id);
+    // Scope-filtered: pod-scoped rows in the table resolve to null here.
+    const envVar = await SandboxEnvVarResource.fetchById(
+      auth,
+      { kind: "workspace", workspace: auth.getNonNullableWorkspace() },
+      id
+    );
     if (!envVar) {
       return apiError(ctx, {
         status_code: 404,
         api_error: {
-          type: "invalid_request_error",
+          type: "sandbox_env_var_not_found",
           message: "Sandbox environment variable not found.",
         },
       });

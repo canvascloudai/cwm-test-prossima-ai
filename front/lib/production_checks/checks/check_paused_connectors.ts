@@ -1,5 +1,8 @@
 import { isUpgraded } from "@app/lib/plans/plan_codes";
-import { getConnectorsPrimaryDbConnection } from "@app/lib/production_checks/utils";
+import {
+  getConnectorsPrimaryDbConnection,
+  IGNORED_CONNECTOR_IDS,
+} from "@app/lib/production_checks/utils";
 import { SubscriptionResource } from "@app/lib/resources/subscription_resource";
 import { WorkspaceResource } from "@app/lib/resources/workspace_resource";
 import { renderLightWorkspaceType } from "@app/lib/workspace";
@@ -22,11 +25,12 @@ export const checkPausedConnectors: CheckFunction = async (
   const connectorsToReport: PausedConnector[] = [];
 
   // Get all paused connectors that have been paused for more than 15 days.
-  // biome-ignore lint/plugin/noRawSql: production check uses read replica
+  // oxlint-disable-next-line uday/noRawSql -- production check uses read replica
   const pausedConnectors: PausedConnector[] = await connectorsDb.query(
-    `SELECT id, "workspaceId", "pausedAt" FROM connectors WHERE "pausedAt" IS NOT NULL AND "pausedAt" < NOW() - INTERVAL '15 day' and "errorType" IS NULL`,
+    `SELECT id, "workspaceId", "pausedAt" FROM connectors WHERE "pausedAt" IS NOT NULL AND "pausedAt" < NOW() - INTERVAL '15 day' and "errorType" IS NULL AND id NOT IN (:ignoredConnectorIds)`,
     {
       type: QueryTypes.SELECT,
+      replacements: { ignoredConnectorIds: IGNORED_CONNECTOR_IDS },
     }
   );
 
@@ -62,7 +66,9 @@ export const checkPausedConnectors: CheckFunction = async (
   if (connectorsToReport.length > 0) {
     const actionLinks: ActionLink[] = connectorsToReport.map((c) => ({
       label: `Connector: ${c.id} (workspace: ${c.workspaceId})`,
-      url: `/poke/connectors/${c.id}`,
+      // Workspace-scoped so poke switches to the workspace's region before
+      // resolving the connector (numeric ids are per-region).
+      url: `/poke/${c.workspaceId}/connectors/${c.id}`,
     }));
     reportFailure(
       { connectorsToReport, actionLinks },

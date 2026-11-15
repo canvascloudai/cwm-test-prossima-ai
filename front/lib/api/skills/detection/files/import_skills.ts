@@ -7,30 +7,34 @@ import {
 } from "@app/lib/api/skills/detection/zip/detect_skills";
 import type { ZipDetectedSkill } from "@app/lib/api/skills/detection/zip/types";
 import { getSkillIconSuggestion } from "@app/lib/api/skills/icon_suggestion";
+import { SkillNameSchema } from "@app/lib/api/skills/schemas";
 import type { Authenticator } from "@app/lib/auth";
-import { getFeatureFlags } from "@app/lib/auth";
-import { convertMarkdownToBlockHtml } from "@app/lib/reinforcement/skill_instructions_html";
+import { getMarkdownPipeline } from "@app/lib/editor/server_markdown_pipeline";
+import { convertMarkdownToBlockHtml } from "@app/lib/editor/skill_instructions_html";
 import { FileResource } from "@app/lib/resources/file_resource";
-import { MembershipResource } from "@app/lib/resources/membership_resource";
 import { SkillResource } from "@app/lib/resources/skill/skill_resource";
+import { SpaceResource } from "@app/lib/resources/space_resource";
 import { UserResource } from "@app/lib/resources/user_resource";
 import { concurrentExecutor } from "@app/lib/utils/async_utils";
 import logger from "@app/logger/logger";
-import type { SkillSourceType } from "@app/types/assistant/skill_configuration";
-import { getDefaultSkillAvailability } from "@app/types/assistant/skill_configuration";
+import type {
+  SkillAvailability,
+  SkillSourceType,
+} from "@app/types/assistant/skill_configuration";
+import { DEFAULT_SKILL_AVAILABILITY } from "@app/types/assistant/skill_configuration";
 import type { Result } from "@app/types/shared/result";
 import { Err, Ok } from "@app/types/shared/result";
 import { removeNulls } from "@app/types/shared/utils/general";
 import type formidable from "formidable";
 import { readFile, unlink } from "fs/promises";
 import path from "path";
+import { fromError } from "zod-validation-error";
 
 const FILE_IMPORT_CONCURRENCY = 4;
 
 const IMPORT_CONFLICT_STRATEGIES = ["error", "skip", "override"] as const;
 
-export type ImportConflictStrategyType =
-  (typeof IMPORT_CONFLICT_STRATEGIES)[number];
+type ImportConflictStrategyType = (typeof IMPORT_CONFLICT_STRATEGIES)[number];
 
 export function isImportConflictStrategy(
   value: string
@@ -41,6 +45,24 @@ export function isImportConflictStrategy(
 }
 
 type FileImportSource = Extract<SkillSourceType, "api" | "local_file">;
+
+export type SkillFilesImportErrorCode =
+  // The caller lacks a capability or a right on an existing skill the import needs.
+  | "unauthorized"
+  // An uploaded file is not a readable ZIP within the size limits.
+  | "invalid_archive"
+  // The selected skills cannot be imported: invalid names, missing, duplicated or conflicting.
+  | "invalid_skills"
+  | "editors_not_found";
+
+export class SkillFilesImportError extends Error {
+  constructor(
+    readonly code: SkillFilesImportErrorCode,
+    message: string
+  ) {
+    super(message);
+  }
+}
 
 type ImportSkillsResult = {
   imported: SkillResource[];
@@ -53,9 +75,22 @@ type ImportSkillsResult = {
  * uploads their attachments, then creates or updates SkillResource objects.
  *
  * `onConflict` controls what happens when a skill name collides with an
- * existing skill from a different source:
+ * existing skill:
  *  - "skip": the conflicting skill is skipped and reported in `skipped`.
  *  - "error": the entire import is rejected upfront (no partial writes).
+ *  - "override": the existing skill is updated.
+ */
+/**
+ * @cc [owner:fabiencelier,label:product;api] import-conflict-definition
+ * An existing skill with the same name as an imported skill MUST be handled by `onConflict`, unless
+ * `updateSameSource` is set and the existing skill's source equals `source`, in which case it MUST
+ * be updated. If the caller cannot read the existing skill, it MUST NOT be updated or recreated:
+ * "error" and "override" reject the import, "skip" skips it.
+ */
+/**
+ * @cc [owner:philipperolet,label:security] api-key-import-editors-preflight
+ * If a file import requests editors for a new skill, a non-admin API key MUST be rejected before
+ * any imported skill is created.
  */
 export async function importSkillsFromFiles(
   auth: Authenticator,
@@ -63,23 +98,31 @@ export async function importSkillsFromFiles(
     uploadedFiles,
     names,
     editors,
+    availability,
     source = "local_file",
     onConflict = "skip",
+    updateSameSource = false,
   }: {
     uploadedFiles: formidable.File[];
     names?: string[];
     editors?: string[];
+    availability?: SkillAvailability;
     source?: FileImportSource;
     onConflict?: ImportConflictStrategyType;
+    updateSameSource?: boolean;
   }
-): Promise<Result<ImportSkillsResult, Error>> {
-  if (!(await auth.hasWorkspacePermission("create", "skill"))) {
-    return new Err(new Error("Creating skills is restricted."));
+): Promise<Result<ImportSkillsResult, SkillFilesImportError>> {
+  const canCreateSkills = auth.hasWorkspacePermission("create", "skill");
+  if (!canCreateSkills) {
+    return new Err(
+      new SkillFilesImportError(
+        "unauthorized",
+        "Creating skills is restricted."
+      )
+    );
   }
 
   const allSkills: ZipDetectedSkill[] = [];
-
-  const featureFlags = await getFeatureFlags(auth);
 
   // Readers are keyed by skill to avoid re-opening the same zip for each
   // attachment. Each zip buffer produces one reader shared across its skills.
@@ -95,13 +138,17 @@ export async function importSkillsFromFiles(
     const detectResult = detectSkillsFromZip({ zipBuffer: buffer });
     if (detectResult.isErr()) {
       await cleanupTempFiles(uploadedFiles);
-      return new Err(new Error(detectResult.error.message));
+      return new Err(
+        new SkillFilesImportError("invalid_archive", detectResult.error.message)
+      );
     }
 
     const readerResult = createZipAttachmentReader(buffer);
     if (readerResult.isErr()) {
       await cleanupTempFiles(uploadedFiles);
-      return new Err(readerResult.error);
+      return new Err(
+        new SkillFilesImportError("invalid_archive", readerResult.error.message)
+      );
     }
     const reader = readerResult.value;
 
@@ -119,8 +166,38 @@ export async function importSkillsFromFiles(
       (!requestedSet || requestedSet.has(skill.name))
   );
 
+  const nameValidation = SkillNameSchema.array().safeParse(
+    selectedSkills.map((skill) => skill.name)
+  );
+  if (!nameValidation.success) {
+    return new Err(
+      new SkillFilesImportError(
+        "invalid_skills",
+        fromError(nameValidation.error).toString()
+      )
+    );
+  }
+
   const uniqueNames = [...new Set(selectedSkills.map((s) => s.name))];
   const existingSkills = await SkillResource.fetchByNames(auth, uniqueNames);
+  const existingSkillsMap = new Map(existingSkills.map((s) => [s.name, s]));
+  const isConflicting = (existing: SkillResource) =>
+    !(updateSameSource && existing.source === source);
+
+  // Names held by skills the caller cannot read. They can never be updated, so "override" rejects
+  // the import like a skill the caller cannot write.
+  const takenNames = await SkillResource.listTakenNames(auth, uniqueNames);
+  const hiddenTakenNames = new Set(
+    [...takenNames].filter((name) => !existingSkillsMap.has(name))
+  );
+  // True when the name collides with an existing skill and `onConflict` says not to write it.
+  const isSkippedOnConflict = (name: string) => {
+    if (hiddenTakenNames.has(name)) {
+      return onConflict !== "override";
+    }
+    const existing = existingSkillsMap.get(name);
+    return !!existing && isConflicting(existing) && onConflict !== "override";
+  };
 
   if (onConflict === "error") {
     // Validate all skills upfront, fail as a unit on semantic problems.
@@ -128,14 +205,103 @@ export async function importSkillsFromFiles(
       selectedSkills,
       requestedNames: names ?? null,
       existingSkills,
-      isConflicting: (existing) => existing.source !== source,
+      isConflicting,
     });
     if (validationResult.isErr()) {
-      return validationResult;
+      return new Err(
+        new SkillFilesImportError(
+          "invalid_skills",
+          validationResult.error.message
+        )
+      );
+    }
+    if (hiddenTakenNames.size > 0) {
+      return new Err(
+        new SkillFilesImportError(
+          "invalid_skills",
+          [...hiddenTakenNames]
+            .map((name) => `A skill named "${name}" already exists.`)
+            .join(" ")
+        )
+      );
     }
   }
   if (selectedSkills.length === 0) {
-    return new Err(new Error("No matching importable skills found."));
+    return new Err(
+      new SkillFilesImportError(
+        "invalid_skills",
+        "No matching importable skills found."
+      )
+    );
+  }
+
+  const skillsToUpsert = selectedSkills.filter(
+    (skill) => !isSkippedOnConflict(skill.name)
+  );
+
+  const nonWritableSkillNames = [
+    ...removeNulls(
+      skillsToUpsert.map((skill) => existingSkillsMap.get(skill.name) ?? null)
+    )
+      .filter((existing) => !auth.can("write", existing))
+      .map((existing) => existing.name),
+    ...skillsToUpsert
+      .map((skill) => skill.name)
+      .filter((name) => hiddenTakenNames.has(name)),
+  ];
+  if (nonWritableSkillNames.length > 0) {
+    return new Err(
+      new SkillFilesImportError(
+        "unauthorized",
+        `You don't have permission to update the following skills: ${[
+          ...new Set(nonWritableSkillNames),
+        ].join(", ")}.`
+      )
+    );
+  }
+
+  if (availability !== undefined) {
+    const existingSkillsWithAvailabilityChange = removeNulls(
+      skillsToUpsert.map((skill) => existingSkillsMap.get(skill.name) ?? null)
+    ).filter((skill) => skill.availability !== availability);
+    const createsSkillWithAvailabilityChange =
+      availability !== DEFAULT_SKILL_AVAILABILITY &&
+      skillsToUpsert.some((skill) => !existingSkillsMap.has(skill.name));
+    const availabilityChanged =
+      createsSkillWithAvailabilityChange ||
+      existingSkillsWithAvailabilityChange.length > 0;
+
+    if (availabilityChanged) {
+      const canPublishSkills = auth.hasWorkspacePermission("publish", "skill");
+      if (!canPublishSkills) {
+        return new Err(
+          new SkillFilesImportError(
+            "unauthorized",
+            "You don't have permission to change skill availability."
+          )
+        );
+      }
+    }
+
+    const involvesAutoDiscoverable =
+      availability === "users_and_agents" ||
+      existingSkillsWithAvailabilityChange.some(
+        (skill) => skill.availability === "users_and_agents"
+      );
+    if (availabilityChanged && involvesAutoDiscoverable) {
+      const canMakeSkillsDiscoverable = auth.hasWorkspacePermission(
+        "make_discoverable",
+        "skill"
+      );
+      if (!canMakeSkillsDiscoverable) {
+        return new Err(
+          new SkillFilesImportError(
+            "unauthorized",
+            "You don't have permission to change a skill's auto-discoverable status."
+          )
+        );
+      }
+    }
   }
 
   const editorUsersResult = await resolveEditorUsersFromEmails(
@@ -146,21 +312,36 @@ export async function importSkillsFromFiles(
     return editorUsersResult;
   }
   const editorUsers = editorUsersResult.value;
+  const createsSkill = skillsToUpsert.some(
+    (skill) => !existingSkillsMap.has(skill.name)
+  );
+  if (
+    editorUsers.length > 0 &&
+    createsSkill &&
+    auth.isKey() &&
+    !auth.isAdmin()
+  ) {
+    return new Err(
+      new SkillFilesImportError(
+        "unauthorized",
+        "User is not authorized to update skill editors."
+      )
+    );
+  }
 
   const user = auth.user();
+  const globalSpace = await SpaceResource.fetchWorkspaceGlobalSpace(auth);
   const imported: SkillResource[] = [];
   const updated: SkillResource[] = [];
   const skipped: { name: string; message: string }[] = [];
 
-  const existingSkillsMap = new Map(existingSkills.map((s) => [s.name, s]));
-
   for (const skill of selectedSkills) {
     const existing = existingSkillsMap.get(skill.name) ?? null;
 
-    if (existing && existing.source !== source && onConflict !== "override") {
+    if (isSkippedOnConflict(skill.name)) {
       skipped.push({
         name: skill.name,
-        message: `A different skill named "${skill.name}" already exists.`,
+        message: `A skill named "${skill.name}" already exists.`,
       });
       continue;
     }
@@ -194,13 +375,18 @@ export async function importSkillsFromFiles(
 
       await existing.updateSkill(auth, {
         name: skill.name,
+        availability,
         agentFacingDescription: skill.description,
         userFacingDescription: skill.description,
         instructions: skill.instructions,
-        instructionsHtml: convertMarkdownToBlockHtml(skill.instructions),
+        instructionsHtml: convertMarkdownToBlockHtml(
+          skill.instructions,
+          getMarkdownPipeline("skill")
+        ),
         icon: existing.icon,
         mcpServerViews: existing.mcpServerViews,
         attachedKnowledge,
+        manuallyRequestedSpaceIds: existing.manuallyRequestedSpaceIds,
         requestedSpaceIds: existing.requestedSpaceIds,
         fileAttachments,
         source,
@@ -213,7 +399,9 @@ export async function importSkillsFromFiles(
 
       const editorsResult = await existing.upsertEditors(auth, editorUsers);
       if (editorsResult.isErr()) {
-        return editorsResult;
+        return new Err(
+          new SkillFilesImportError("unauthorized", editorsResult.error.message)
+        );
       }
 
       updated.push(existing);
@@ -246,13 +434,16 @@ export async function importSkillsFromFiles(
           agentFacingDescription: skill.description,
           userFacingDescription: skill.description,
           instructions: skill.instructions,
-          instructionsHtml: convertMarkdownToBlockHtml(skill.instructions),
+          instructionsHtml: convertMarkdownToBlockHtml(
+            skill.instructions,
+            getMarkdownPipeline("skill")
+          ),
           editedBy: user?.id ?? null,
-          requestedSpaceIds: [],
+          requestedSpaceIds: [globalSpace.id],
           icon,
           source,
           sourceMetadata: { filePath: skill.skillMdPath },
-          availability: getDefaultSkillAvailability(featureFlags),
+          availability: availability ?? DEFAULT_SKILL_AVAILABILITY,
         },
         {
           mcpServerViews: suggestedMCPServerViews,
@@ -270,7 +461,9 @@ export async function importSkillsFromFiles(
         editorUsers
       );
       if (editorsResult.isErr()) {
-        return editorsResult;
+        return new Err(
+          new SkillFilesImportError("unauthorized", editorsResult.error.message)
+        );
       }
 
       imported.push(skillResource);
@@ -283,7 +476,7 @@ export async function importSkillsFromFiles(
 async function resolveEditorUsersFromEmails(
   auth: Authenticator,
   editorEmails: string[]
-): Promise<Result<UserResource[], Error>> {
+): Promise<Result<UserResource[], SkillFilesImportError>> {
   const normalizedEditorEmails = [
     ...new Set(
       editorEmails.map((email) => email.trim().toLowerCase()).filter(Boolean)
@@ -306,25 +499,9 @@ async function resolveEditorUsersFromEmails(
 
   if (missingEmails.length > 0) {
     return new Err(
-      new Error(`Editors not found in workspace: ${missingEmails.join(", ")}`)
-    );
-  }
-
-  const { memberships } = await MembershipResource.getActiveMemberships({
-    users: editorUsers,
-    workspace,
-  });
-  const membershipByUserId = new Map(
-    memberships.map((membership) => [membership.userId, membership])
-  );
-  const nonBuilderEmails = editorUsers
-    .filter((user) => !membershipByUserId.get(user.id)?.isBuilder)
-    .map((user) => user.email);
-
-  if (nonBuilderEmails.length > 0) {
-    return new Err(
-      new Error(
-        `Editors must be workspace builders: ${nonBuilderEmails.join(", ")}`
+      new SkillFilesImportError(
+        "editors_not_found",
+        `Editors not found in workspace: ${missingEmails.join(", ")}`
       )
     );
   }

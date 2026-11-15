@@ -1,14 +1,9 @@
 import { PokeColumnSortableHeader } from "@app/components/poke/PokeColumnSortableHeader";
-import { formatTimestampToFriendlyDate } from "@app/lib/utils";
+import { formatTimestampToFriendlyDate } from "@app/lib/client/friendly_date";
+import { formatDateTime } from "@app/lib/i18n/format";
 import type { MembershipInvitationTypeWithLink } from "@app/types/membership_invitation";
 import type { ColumnDef } from "@tanstack/react-table";
-import {
-  Clipboard,
-  IconButton,
-  Mail01,
-  Tooltip,
-  Trash01,
-} from "@uday-tt/sparkle";
+import { Button, Clipboard, Mail01, Tooltip, Trash01 } from "@uday-tt/sparkle";
 
 function formatExpiresIn(expiresAtMs: number): {
   label: string;
@@ -17,7 +12,7 @@ function formatExpiresIn(expiresAtMs: number): {
 } {
   const nowMs = Date.now();
   const diffMs = expiresAtMs - nowMs;
-  const exactDate = new Date(expiresAtMs).toLocaleString();
+  const exactDate = formatDateTime(expiresAtMs);
 
   if (diffMs <= 0) {
     const agoMs = Math.abs(diffMs);
@@ -81,9 +76,9 @@ export function makeColumnsForInvitations(
           <>
             <a href={inviteLink}>link</a>
             &nbsp;
-            <IconButton
+            <Button
               icon={Clipboard}
-              variant="outline"
+              variant="ghost-secondary"
               tooltip="Copy invite link to clipboard"
               size="xs"
               onClick={() =>
@@ -107,10 +102,10 @@ export function makeColumnsForInvitations(
         const invitation = row.original;
 
         return (
-          <IconButton
+          <Button
             icon={Mail01}
             size="xs"
-            variant="outline"
+            variant="ghost-secondary"
             tooltip="Reinvite (revokes current and sends a new invitation)"
             onClick={async () => {
               await onReinvite(invitation.sId);
@@ -146,10 +141,11 @@ export function makeColumnsForInvitations(
         const invitation = row.original;
 
         return (
-          <IconButton
+          <Button
+            tooltip="Revoke invitation"
             icon={Trash01}
             size="xs"
-            variant="outline"
+            variant="ghost-secondary"
             onClick={async () => {
               await onRevokeInvitation(invitation.inviteEmail);
             }}

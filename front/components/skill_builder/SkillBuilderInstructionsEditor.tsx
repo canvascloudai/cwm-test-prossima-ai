@@ -1,4 +1,3 @@
-import { getDefaultMCPAction } from "@app/components/agent_builder/types";
 import { editorVariants } from "@app/components/editor/editorStyles";
 import { SKILL_NODE_TYPE } from "@app/components/editor/extensions/input_bar/SkillNode";
 import type { SlashCommandSkillSuggestion } from "@app/components/editor/extensions/shared/SlashCommandCapabilitiesItems";
@@ -10,20 +9,22 @@ import {
   useSkillInstructionsEditor,
 } from "@app/components/editor/SkillInstructionsEditor";
 import { CapabilityDetailsSheets } from "@app/components/shared/CapabilityDetailsSheets";
+import { getDefaultMCPAction } from "@app/components/shared/tools_picker/formDefaults";
+import { useMCPServerViewsContext } from "@app/components/shared/tools_picker/MCPServerViewsContext";
 import { SKILL_BUILDER_INSTRUCTIONS_BLUR_EVENT } from "@app/components/skill_builder/events";
 import { useSkillBuilderContext } from "@app/components/skill_builder/SkillBuilderContext";
+import type { ReferenceSummaryItem } from "@app/components/skill_builder/SkillBuilderInstructionsReferenceSummary";
+import { SkillBuilderInstructionsReferenceSummary } from "@app/components/skill_builder/SkillBuilderInstructionsReferenceSummary";
+import { useSkillVersionComparisonContext } from "@app/components/skill_builder/SkillBuilderVersionContext";
 import type {
   ReferencedSkillFormData,
   SkillBuilderFormData,
-} from "@app/components/skill_builder/SkillBuilderFormContext";
+} from "@app/components/skill_builder/skillBuilderFormSchema";
 import {
-  type ReferenceSummaryItem,
-  SkillBuilderInstructionsReferenceSummary,
-} from "@app/components/skill_builder/SkillBuilderInstructionsReferenceSummary";
-import { useSkillVersionComparisonContext } from "@app/components/skill_builder/SkillBuilderVersionContext";
-import { useSkillSuggestions } from "@app/hooks/useSkillSuggestions";
+  useAreSkillSuggestionsEnabled,
+  useSkillSuggestions,
+} from "@app/hooks/useSkillSuggestions";
 import type { MCPServerViewType } from "@app/lib/api/mcp";
-import { useIsSelfImprovementAvailable } from "@app/lib/client/self_improvement";
 import {
   postProcessMarkdown,
   preprocessMarkdownForEditor,
@@ -33,7 +34,8 @@ import {
   UNAVAILABLE_SKILL_TAG_NAME,
 } from "@app/lib/skills/format";
 import { TOOL_TAG_NAME } from "@app/lib/tools/format";
-import { isString } from "@app/types/shared/utils/general";
+import { assertNeverAndIgnore } from "@app/types/shared/utils/assert_never";
+import { isString, removeNulls } from "@app/types/shared/utils/general";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import type { Transaction } from "@tiptap/pm/state";
 import type { Editor } from "@tiptap/react";
@@ -223,20 +225,16 @@ function sanitizeSkillInstructionsHtml(html: string): string {
 }
 
 const INSTRUCTIONS_EDITOR_SIZE = "min-h-60 max-h-[50vh]";
-const INSTRUCTIONS_EDITOR_REFERENCE_SUMMARY_CONTAINER_SIZE =
-  "h-80 min-h-80 max-h-[50vh]";
-const INSTRUCTIONS_EDITOR_REFERENCE_SUMMARY_SIZE =
-  "h-full min-h-0 max-h-none resize-none rounded-b-none border-b-0 pb-44";
 
 interface SkillBuilderInstructionsEditorProps {
-  onAddKnowledge?: (addKnowledge: () => void) => void;
+  onOpenInsertMenu?: (openInsertMenu: () => void) => void;
 }
 
 export function SkillBuilderInstructionsEditor({
-  onAddKnowledge,
+  onOpenInsertMenu,
 }: SkillBuilderInstructionsEditorProps) {
   const { compareVersion, isDiffMode } = useSkillVersionComparisonContext();
-  const { resetField } = useFormContext<SkillBuilderFormData>();
+  const { resetField, setValue } = useFormContext<SkillBuilderFormData>();
   const initializedAttachedKnowledgeEditorRef = useRef<Editor | null>(null);
   const instructionReferenceSummaryRef = useRef<HTMLDivElement | null>(null);
   const previousInlineToolIdsRef = useRef<Set<string>>(new Set());
@@ -245,6 +243,11 @@ export function SkillBuilderInstructionsEditor({
   const referencedSkillsRef = useRef<SkillBuilderFormData["referencedSkills"]>(
     []
   );
+  // Every skill referenced so far, so that undoing the removal of an inline skill reference can
+  // restore it into `referencedSkills`.
+  const knownReferencedSkillsByIdRef = useRef<
+    Map<string, ReferencedSkillFormData>
+  >(new Map());
   const {
     owner,
     user,
@@ -252,12 +255,34 @@ export function SkillBuilderInstructionsEditor({
     selectedSuggestionId,
     setAcceptInstructionEdits,
   } = useSkillBuilderContext();
+  const { mcpServerViews, isMCPServerViewsLoading } =
+    useMCPServerViewsContext();
+  const mcpServerViewsById = useMemo(
+    () => new Map(mcpServerViews.map((view) => [view.sId, view])),
+    [mcpServerViews]
+  );
   const [selectedSkillIdForDetails, setSelectedSkillIdForDetails] = useState<
     string | null
   >(null);
   const [selectedServerViewForDetails, setSelectedServerViewForDetails] =
     useState<MCPServerViewType | null>(null);
-  const hasSelfImprovement = useIsSelfImprovementAvailable();
+  const areSuggestionsEnabled = useAreSkillSuggestionsEnabled();
+
+  const {
+    suggestions,
+    referencedSkills: suggestedSkills,
+    isSuggestionsLoading,
+  } = useSkillSuggestions({
+    skillId,
+    states: ["pending"],
+    workspaceId: owner.sId,
+    disabled: !skillId || !areSuggestionsEnabled,
+  });
+  // Resolves inline skill references added by accepting a suggestion into `referencedSkills`.
+  const suggestedSkillsById = useMemo(
+    () => new Map(suggestedSkills.map((skill) => [skill.sId, skill])),
+    [suggestedSkills]
+  );
 
   const { field: instructionsField, fieldState: instructionsFieldState } =
     useController<SkillBuilderFormData, typeof INSTRUCTIONS_FIELD_NAME>({
@@ -298,17 +323,13 @@ export function SkillBuilderInstructionsEditor({
 
   useEffect(() => {
     referencedSkillsRef.current = referencedSkills;
+    for (const skill of referencedSkills) {
+      knownReferencedSkillsByIdRef.current.set(skill.id, skill);
+    }
   }, [referencedSkills]);
 
   const displayError =
     !!instructionsFieldState.error || !!attachedKnowledgeFieldState.error;
-  const hasInstructionReferenceSummary =
-    (attachedKnowledgeField.value?.length ?? 0) > 0 ||
-    tools.length > 0 ||
-    (instructionsField.value?.includes("<knowledge ") ?? false) ||
-    (instructionsField.value?.includes("<tool ") ?? false) ||
-    (instructionsField.value?.includes("<skill ") ?? false) ||
-    (instructionsField.value?.includes("<unavailable_skill ") ?? false);
 
   const syncAttachedKnowledgeFromEditor = useCallback(
     (editor: Editor) => {
@@ -316,44 +337,106 @@ export function SkillBuilderInstructionsEditor({
         toAttachedKnowledge(collectKnowledgeItems(editor))
       );
     },
+    // oxlint-disable-next-line react/exhaustive-deps -- not reported by the previous linter; deps kept as-is
     [attachedKnowledgeField.onChange]
+  );
+
+  const reconcileInlineTools = useCallback(
+    (editor: Editor) => {
+      const currentInlineToolIds = collectToolReferenceIds(editor);
+      const removedToolIds = new Set(
+        [...previousInlineToolIdsRef.current].filter(
+          (toolId) => !currentInlineToolIds.has(toolId)
+        )
+      );
+      const remainingTools = toolsRef.current.filter(
+        (tool) => !removedToolIds.has(tool.configuration.mcpServerViewId)
+      );
+      const configuredToolIds = new Set(
+        remainingTools.map((tool) => tool.configuration.mcpServerViewId)
+      );
+      const addedTools = removeNulls(
+        [...currentInlineToolIds]
+          .filter((toolId) => !configuredToolIds.has(toolId))
+          .map((toolId) => {
+            const view = mcpServerViewsById.get(toolId);
+            return view ? getDefaultMCPAction(view) : null;
+          })
+      );
+
+      previousInlineToolIdsRef.current = currentInlineToolIds;
+
+      return remainingTools.length !== toolsRef.current.length ||
+        addedTools.length > 0
+        ? [...remainingTools, ...addedTools]
+        : null;
+    },
+    [mcpServerViewsById]
+  );
+
+  // Mirrors reconcileInlineTools for inline skill references: additions must
+  // reach `referencedSkills` too, since that is what drives the skill's space
+  // requirements and the editor-access warnings. References can be added
+  // without going through the slash command (e.g. by accepting a suggestion),
+  // so the editor content is the source of truth here.
+  const reconcileInlineSkills = useCallback(
+    (editor: Editor) => {
+      const currentInlineSkillIds = collectSkillReferenceIds(editor);
+      const removedSkillIds = new Set(
+        [...previousInlineSkillIdsRef.current].filter(
+          (skillId) => !currentInlineSkillIds.has(skillId)
+        )
+      );
+      const remainingSkills = referencedSkillsRef.current.filter(
+        (skill) => !removedSkillIds.has(skill.id)
+      );
+      const referencedSkillIds = new Set(
+        remainingSkills.map((skill) => skill.id)
+      );
+      const addedSkills = removeNulls(
+        [...currentInlineSkillIds]
+          .filter((skillId) => !referencedSkillIds.has(skillId))
+          .map((skillId) => {
+            const knownSkill =
+              knownReferencedSkillsByIdRef.current.get(skillId);
+            if (knownSkill) {
+              return knownSkill;
+            }
+            const suggestedSkill = suggestedSkillsById.get(skillId);
+            return suggestedSkill ? toReferencedSkill(suggestedSkill) : null;
+          })
+      );
+
+      previousInlineSkillIdsRef.current = currentInlineSkillIds;
+
+      return remainingSkills.length !== referencedSkillsRef.current.length ||
+        addedSkills.length > 0
+        ? [...remainingSkills, ...addedSkills]
+        : null;
+    },
+    [suggestedSkillsById]
   );
 
   const syncInlineReferencesFromEditor = useCallback(
     (editor: Editor) => {
-      const currentInlineToolIds = collectToolReferenceIds(editor);
-      const removedToolIds = [...previousInlineToolIdsRef.current].filter(
-        (toolId) => !currentInlineToolIds.has(toolId)
-      );
-
-      if (removedToolIds.length > 0) {
-        const removedToolIdsSet = new Set(removedToolIds);
-        const nextTools = toolsRef.current.filter(
-          (tool) => !removedToolIdsSet.has(tool.configuration.mcpServerViewId)
-        );
+      const nextTools = reconcileInlineTools(editor);
+      if (nextTools) {
         toolsRef.current = nextTools;
         onToolsChange(nextTools);
       }
 
-      previousInlineToolIdsRef.current = currentInlineToolIds;
-
-      const currentInlineSkillIds = collectSkillReferenceIds(editor);
-      const removedSkillIds = [...previousInlineSkillIdsRef.current].filter(
-        (skillId) => !currentInlineSkillIds.has(skillId)
-      );
-
-      if (removedSkillIds.length > 0) {
-        const removedSkillIdsSet = new Set(removedSkillIds);
-        const nextReferencedSkills = referencedSkillsRef.current.filter(
-          (skill) => !removedSkillIdsSet.has(skill.id)
-        );
+      const nextReferencedSkills = reconcileInlineSkills(editor);
+      if (nextReferencedSkills) {
         referencedSkillsRef.current = nextReferencedSkills;
         onReferencedSkillsChange(nextReferencedSkills);
       }
-
-      previousInlineSkillIdsRef.current = currentInlineSkillIds;
     },
-    [onReferencedSkillsChange, onToolsChange]
+    [
+      onReferencedSkillsChange,
+      onToolsChange,
+      reconcileInlineSkills,
+      reconcileInlineTools,
+    ]
   );
 
   const syncInstructionsFromEditor = useCallback(
@@ -365,13 +448,12 @@ export function SkillBuilderInstructionsEditor({
         sanitizeSkillInstructionsHtml(editor.getHTML())
       );
       syncAttachedKnowledgeFromEditor(editor);
-      syncInlineReferencesFromEditor(editor);
     },
+    // oxlint-disable-next-line react/exhaustive-deps -- not reported by the previous linter; deps kept as-is
     [
       instructionsField.onChange,
       instructionsHtmlField.onChange,
       syncAttachedKnowledgeFromEditor,
-      syncInlineReferencesFromEditor,
     ]
   );
 
@@ -455,13 +537,6 @@ export function SkillBuilderInstructionsEditor({
     setSelectedServerViewForDetails(tool);
   }, []);
 
-  const { suggestions, isSuggestionsLoading } = useSkillSuggestions({
-    skillId,
-    states: ["pending"],
-    workspaceId: owner.sId,
-    disabled: !skillId || !hasSelfImprovement,
-  });
-
   const hasSuggestions = suggestions.length > 0;
   const isReadOnly = instructionsField.disabled ?? false;
   const isInstructionsReadOnly = isReadOnly || hasSuggestions;
@@ -497,21 +572,22 @@ export function SkillBuilderInstructionsEditor({
       instructionsField.ref(null);
       attachedKnowledgeField.ref(null);
     };
+    // oxlint-disable-next-line react/exhaustive-deps -- not reported by the previous linter; deps kept as-is
   }, [attachedKnowledgeField.ref, editor, instructionsField.ref]);
 
-  const handleAddKnowledge = useCallback(() => {
+  const handleOpenInsertMenu = useCallback(() => {
     if (!editor) {
       return;
     }
 
-    editor.commands.openAttachKnowledgeSlashCommand();
+    editor.commands.openSlashCommand();
   }, [editor]);
 
   useEffect(() => {
-    if (editor && onAddKnowledge) {
-      onAddKnowledge(handleAddKnowledge);
+    if (editor && onOpenInsertMenu) {
+      onOpenInsertMenu(handleOpenInsertMenu);
     }
-  }, [editor, handleAddKnowledge, onAddKnowledge]);
+  }, [editor, handleOpenInsertMenu, onOpenInsertMenu]);
 
   const handleReferenceClick = useCallback(
     (target: ReferenceSummaryItem) => {
@@ -568,10 +644,10 @@ export function SkillBuilderInstructionsEditor({
     }
 
     // Wrap in arrow to avoid React treating the function as a state updater.
-    setAcceptInstructionEdits(() => (suggestionSId: string) => {
+    setAcceptInstructionEdits(() => (suggestionId: string) => {
       // Accept each edit of this suggestion via the PM command.
       for (let i = 0; ; i++) {
-        const editId = `${suggestionSId}:${i}`;
+        const editId = `${suggestionId}:${i}`;
         const accepted = editor.commands.acceptSuggestion(editId);
         if (!accepted) {
           break;
@@ -579,12 +655,18 @@ export function SkillBuilderInstructionsEditor({
       }
 
       syncInstructionsFromEditor(editor);
+      syncInlineReferencesFromEditor(editor);
     });
 
     return () => {
       setAcceptInstructionEdits(null);
     };
-  }, [editor, syncInstructionsFromEditor, setAcceptInstructionEdits]);
+  }, [
+    editor,
+    syncInlineReferencesFromEditor,
+    syncInstructionsFromEditor,
+    setAcceptInstructionEdits,
+  ]);
 
   useEffect(() => {
     if (
@@ -606,18 +688,60 @@ export function SkillBuilderInstructionsEditor({
     previousInlineSkillIdsRef.current = collectSkillReferenceIds(editor);
   }, [editor, isContentReady, isDiffMode, resetField]);
 
+  useEffect(() => {
+    if (!editor || !isContentReady || isDiffMode || isMCPServerViewsLoading) {
+      return;
+    }
+
+    const nextTools = reconcileInlineTools(editor);
+    if (nextTools) {
+      toolsRef.current = nextTools;
+      setValue("tools", nextTools, {
+        shouldDirty: true,
+        shouldValidate: true,
+      });
+    }
+  }, [
+    editor,
+    isContentReady,
+    isDiffMode,
+    isMCPServerViewsLoading,
+    reconcileInlineTools,
+    setValue,
+  ]);
+
   // Apply pending instruction suggestions as inline diff decorations.
   // "Reject all + re-apply current" on every change so that accepts and
   // rejects from the suggestions panel are immediately reflected.
   // Wait for isContentReady to be true so there is content on which the diff must be applied
   useEffect(() => {
-    if (!editor || isSuggestionsLoading || !isContentReady) {
+    if (
+      !editor ||
+      editor.isDestroyed ||
+      isSuggestionsLoading ||
+      !isContentReady
+    ) {
       return;
     }
 
     editor.commands.rejectAllSuggestions();
 
     for (const suggestion of suggestions) {
+      switch (suggestion.kind) {
+        case "availability":
+        case "create":
+        case "delete":
+        case "editors":
+        case "files":
+        case "name":
+        case "user_facing_description":
+          continue;
+        case "edit":
+          break;
+        default:
+          assertNeverAndIgnore(suggestion);
+          continue;
+      }
       const { instructionEdits } = suggestion.suggestion;
       if (!instructionEdits || instructionEdits.length === 0) {
         continue;
@@ -681,21 +805,12 @@ export function SkillBuilderInstructionsEditor({
               disabled: isDiffMode || isReadOnly,
               readOnly: isInstructionsReadOnly,
             }),
-            INSTRUCTIONS_EDITOR_SIZE,
-            hasInstructionReferenceSummary &&
-              INSTRUCTIONS_EDITOR_REFERENCE_SUMMARY_SIZE
+            INSTRUCTIONS_EDITOR_SIZE
           ),
         },
       },
     });
-  }, [
-    editor,
-    displayError,
-    isDiffMode,
-    isInstructionsReadOnly,
-    isReadOnly,
-    hasInstructionReferenceSummary,
-  ]);
+  }, [editor, displayError, isDiffMode, isInstructionsReadOnly, isReadOnly]);
 
   // Sync external changes to the editor content
   useEffect(() => {
@@ -783,26 +898,10 @@ export function SkillBuilderInstructionsEditor({
   return (
     <>
       <div className="space-y-1 p-px">
-        <div
-          className={cn(
-            "group relative overflow-hidden rounded-xl",
-            hasInstructionReferenceSummary &&
-              INSTRUCTIONS_EDITOR_REFERENCE_SUMMARY_CONTAINER_SIZE,
-            hasInstructionReferenceSummary && !isDiffMode && "resize-y"
-          )}
-        >
+        <div className={cn("group relative overflow-hidden rounded-xl")}>
           <SkillInstructionsEditorContent
-            className={hasInstructionReferenceSummary ? "h-full" : undefined}
             editor={editor}
             isReadOnly={isInstructionsReadOnly}
-          />
-          <SkillBuilderInstructionsReferenceSummary
-            attachedKnowledge={attachedKnowledgeField.value}
-            containerRef={instructionReferenceSummaryRef}
-            hasError={displayError}
-            instructions={instructionsField.value ?? ""}
-            onReferenceClick={handleReferenceClick}
-            tools={tools}
           />
         </div>
 
@@ -812,6 +911,14 @@ export function SkillBuilderInstructionsEditor({
           </div>
         )}
       </div>
+
+      <SkillBuilderInstructionsReferenceSummary
+        attachedKnowledge={attachedKnowledgeField.value}
+        containerRef={instructionReferenceSummaryRef}
+        instructions={instructionsField.value ?? ""}
+        onReferenceClick={handleReferenceClick}
+        tools={tools}
+      />
 
       <CapabilityDetailsSheets
         owner={owner}

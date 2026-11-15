@@ -61,8 +61,29 @@ export function isSlackPostingPermissionError(
   );
 }
 
+// Slack rejects the whole message when one of its user group mentions (`<!subteam^ID>`) points to a
+// group Slack cannot find, e.g. a deleted group or an id made up by the agent. The error is
+// `invalid_blocks` with a message like "usergroup [S123] could not be found [json-pointer:...]".
+export function isSlackUnknownUserGroupError(
+  err: unknown
+): err is WebAPIPlatformError {
+  return (
+    isSlackWebAPIPlatformError(err) &&
+    err.data.error === "invalid_blocks" &&
+    (err.data.response_metadata?.messages ?? []).some((message) =>
+      message.includes("usergroup")
+    )
+  );
+}
+
 // Type guards for Slack errors
 // See https://github.com/slackapi/node-slack-sdk/blob/main/packages/web-api/src/errors.ts.
+export function isSlackWebAPIError(error: unknown): error is CodedError {
+  return (
+    isCodedError(error) && Object.values<string>(ErrorCode).includes(error.code)
+  );
+}
+
 export function isWebAPIRateLimitedError(
   error: unknown
 ): error is WebAPIRateLimitedError {

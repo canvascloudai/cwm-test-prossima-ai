@@ -3,7 +3,9 @@ import {
   useConversationContextUsage,
 } from "@app/hooks/conversations";
 import { CONTEXT_USAGE_PERCENT_THRESHOLDS } from "@app/hooks/conversations/useConversationContextUsage";
+import { formatNumber } from "@app/lib/i18n/format";
 import type { LightWorkspaceType } from "@app/types/user";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Button,
   LinkWrapper,
@@ -76,6 +78,7 @@ export function ContextUsageIndicator({
   owner,
   conversationId,
 }: ContextUsageIndicatorProps) {
+  const { t } = useLingui();
   const { contextUsage, contextUsagePercentage, isContextUsageLoading } =
     useConversationContextUsage({
       conversationId,
@@ -92,16 +95,21 @@ export function ContextUsageIndicator({
     return null;
   }
 
+  const contextUsagePercent = formatNumber(contextUsagePercentage / 100, {
+    style: "percent",
+  });
+
   const circleProgressVariant =
     contextUsagePercentage > CONTEXT_USAGE_PERCENT_THRESHOLDS["show_warning"]
       ? "warning"
       : "default";
 
   return (
-    <div className="hidden md:block h-6" onClick={(e) => e.stopPropagation()}>
+    <div className="hidden md:flex" onClick={(e) => e.stopPropagation()}>
       <PopoverRoot>
         <PopoverTrigger asChild>
           <Button
+            aria-label={t`Show context usage`}
             variant="ghost-secondary"
             size={buttonSize}
             icon={
@@ -116,22 +124,24 @@ export function ContextUsageIndicator({
         <PopoverContent side="top" className="w-auto p-3">
           <div className="flex flex-col items-start gap-3">
             <span className="text-sm text-muted-foreground">
-              {contextUsagePercentage}% of context used.{" "}
-              <LinkWrapper
-                href={COMPACTION_GUIDE_URL}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="ml-0.5 text-sm underline"
-              >
-                Learn more
-              </LinkWrapper>
+              <Trans>
+                {contextUsagePercent} of context used.{" "}
+                <LinkWrapper
+                  href={COMPACTION_GUIDE_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="ml-0.5 text-sm underline"
+                >
+                  Learn more
+                </LinkWrapper>
+              </Trans>
             </span>
             {contextUsagePercentage >
               CONTEXT_USAGE_PERCENT_THRESHOLDS["enable_compaction"] && (
               <Button
                 variant="outline"
                 size="xs"
-                label={isCompacting ? "Compacting" : "Compact now"}
+                label={isCompacting ? t`Compacting` : t`Compact now`}
                 onClick={() => {
                   if (contextUsage?.model) {
                     void compact(contextUsage.model);

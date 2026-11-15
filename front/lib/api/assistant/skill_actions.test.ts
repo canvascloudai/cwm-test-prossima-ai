@@ -3,6 +3,7 @@ import { ENABLE_SKILL_TOOL_NAME } from "@app/lib/actions/constants";
 import { tryListMCPTools } from "@app/lib/actions/mcp_actions";
 import { SKILL_MANAGEMENT_SERVER_NAME } from "@app/lib/actions/mcp_internal_actions/constants";
 import { isServerSideMCPServerConfiguration } from "@app/lib/actions/types/guards";
+import { _getAnalystGlobalAgent } from "@app/lib/api/assistant/global_agents/configurations/analyst";
 import { resolveSkillMCPServers } from "@app/lib/api/assistant/skill_actions";
 import { ConversationSelectedSpaceResource } from "@app/lib/resources/conversation_selected_space_resource";
 import { MCPServerViewResource } from "@app/lib/resources/mcp_server_view_resource";
@@ -13,6 +14,7 @@ import { ConversationFactory } from "@app/tests/utils/ConversationFactory";
 import { DataSourceViewFactory } from "@app/tests/utils/DataSourceViewFactory";
 import { FeatureFlagFactory } from "@app/tests/utils/FeatureFlagFactory";
 import { createResourceTest } from "@app/tests/utils/generic_resource_tests";
+import { SkillFactory } from "@app/tests/utils/SkillFactory";
 import { SpaceFactory } from "@app/tests/utils/SpaceFactory";
 import { describe, expect, it } from "vitest";
 
@@ -62,9 +64,9 @@ describe("resolveSkillMCPServers", () => {
     if (!discoverKnowledge) {
       throw new Error("Expected Discover Knowledge skill.");
     }
-    await SkillResource.addManyToAgent(authenticator, {
-      agentConfiguration,
-      skills: [discoverKnowledge],
+    await SkillFactory.linkGlobalSkillToAgent(authenticator, {
+      globalSkillId: "discover_knowledge",
+      agentConfigurationId: agentConfiguration.id,
     });
 
     const { hasSelectedSpacesOutsideAgentScope } =
@@ -102,6 +104,101 @@ describe("resolveSkillMCPServers", () => {
     );
   });
 
+  it("eagerly exposes workspace analytics tools to Analyst", async () => {
+    const { authenticator, workspace } = await createResourceTest({
+      role: "admin",
+    });
+    await MCPServerViewResource.ensureAllAutoToolsAreCreated(authenticator);
+
+    const agentConfiguration = _getAnalystGlobalAgent({
+      auth: authenticator,
+    });
+    const conversation = await ConversationFactory.create(authenticator, {
+      agentConfigurationId: agentConfiguration.sId,
+      messagesCreatedAt: [],
+    });
+    const { agentMessage } = await ConversationFactory.createAgentMessage(
+      authenticator,
+      {
+        workspace,
+        conversation,
+        agentConfig: agentConfiguration,
+      }
+    );
+    const { userMessage } = await ConversationFactory.createUserMessage({
+      auth: authenticator,
+      workspace,
+      conversation,
+      content: "Which agents are used most?",
+      // The agent message factory sits at rank 0.
+      rank: 1,
+    });
+
+    const skillBuckets = await SkillResource.listForAgentLoop(authenticator, {
+      agentConfiguration,
+      conversation,
+    });
+    expect(
+      skillBuckets.systemSkills.some(
+        (skill) => skill.sId === "workspace-analytics"
+      )
+    ).toBe(true);
+
+    const { skillServers, systemSkillServers } = await resolveSkillMCPServers(
+      authenticator,
+      {
+        agentConfiguration,
+        conversation,
+      }
+    );
+    const serverToolsAndInstructions = await tryListMCPTools(
+      authenticator,
+      {
+        agentConfiguration,
+        agentMessage,
+        userMessage,
+        clientSideActionConfigurations: [],
+        conversation,
+      },
+      {
+        jitServers: [],
+        skillServers,
+        systemSkillServers,
+      }
+    );
+
+    const workspaceAnalyticsTools = serverToolsAndInstructions
+      .filter(({ serverName }) =>
+        ["workspace_analytics", "workspace_management"].includes(serverName)
+      )
+      .flatMap(({ tools }) => tools);
+
+    expect(workspaceAnalyticsTools.length).toBeGreaterThan(0);
+    expect(workspaceAnalyticsTools.every((tool) => tool.eager)).toBe(true);
+  });
+
+  it("does not auto-equip workspace analytics on other agents", async () => {
+    const { authenticator } = await createResourceTest({ role: "admin" });
+    const agentConfiguration =
+      await AgentConfigurationFactory.createTestAgent(authenticator);
+    const conversation = await ConversationFactory.create(authenticator, {
+      agentConfigurationId: agentConfiguration.sId,
+      messagesCreatedAt: [],
+    });
+
+    const { systemSkills, enabledSkills, equippedSkills } =
+      await SkillResource.listForAgentLoop(authenticator, {
+        agentConfiguration,
+        conversation,
+      });
+    const isWorkspaceAnalytics = (skill: SkillResource) =>
+      skill.sId === "workspace-analytics";
+
+    expect(systemSkills.some(isWorkspaceAnalytics)).toBe(false);
+    expect(enabledSkills.some(isWorkspaceAnalytics)).toBe(false);
+    expect(equippedSkills.some(isWorkspaceAnalytics)).toBe(false);
+  });
+
   it("exposes one set of company data tools when Discover Knowledge and Go Deep are enabled", async () => {
     const { authenticator, workspace } = await createResourceTest({
       role: "admin",
@@ -122,6 +219,14 @@ describe("resolveSkillMCPServers", () => {
         agentConfig: agentConfiguration,
       }
     );
+    const { userMessage } = await ConversationFactory.createUserMessage({
+      auth: authenticator,
+      workspace,
+      conversation,
+      content: "Hello",
+      // The agent message factory sits at rank 0.
+      rank: 1,
+    });
 
     const skills = await SkillResource.fetchByIds(authenticator, [
       "discover_knowledge",
@@ -137,10 +242,12 @@ describe("resolveSkillMCPServers", () => {
       throw new Error("Expected Discover Knowledge and Go Deep skills.");
     }
 
-    await SkillResource.addManyToAgent(authenticator, {
-      agentConfiguration,
-      skills: [discoverKnowledge, goDeep],
-    });
+    for (const globalSkillId of ["discover_knowledge", "go-deep"] as const) {
+      await SkillFactory.linkGlobalSkillToAgent(authenticator, {
+        globalSkillId,
+        agentConfigurationId: agentConfiguration.id,
+      });
+    }
     await goDeep.enableForAgent(authenticator, {
       agentConfiguration,
       conversation,
@@ -159,6 +266,7 @@ describe("resolveSkillMCPServers", () => {
       {
         agentConfiguration,
         agentMessage,
+        userMessage,
         clientSideActionConfigurations: [],
         conversation,
       },
@@ -222,11 +330,20 @@ describe("resolveSkillMCPServers", () => {
         agentConfig: agentConfiguration,
       }
     );
+    const { userMessage } = await ConversationFactory.createUserMessage({
+      auth: authenticator,
+      workspace,
+      conversation,
+      content: "Hello",
+      // The agent message factory sits at rank 0.
+      rank: 1,
+    });
 
     const autoInternalViews =
       await MCPServerViewResource.getMCPServerViewsForAutoInternalToolsAsMap(
         authenticator,
-        [SKILL_MANAGEMENT_SERVER_NAME]
+        [SKILL_MANAGEMENT_SERVER_NAME],
+        { mode: "configuration" }
       );
     const skillManagementView = autoInternalViews.get(
       SKILL_MANAGEMENT_SERVER_NAME
@@ -241,6 +358,7 @@ describe("resolveSkillMCPServers", () => {
       {
         agentConfiguration,
         agentMessage,
+        userMessage,
         clientSideActionConfigurations: [],
         conversation,
       },

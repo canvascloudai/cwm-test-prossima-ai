@@ -4,7 +4,6 @@ import {
   getAuditLogContext,
 } from "@app/lib/api/audit/workos_audit";
 import { GroupResource } from "@app/lib/resources/group_resource";
-import { GroupSpaceMemberResource } from "@app/lib/resources/group_space_member_resource";
 import { workspaceApp } from "@front-api/middlewares/ctx";
 import { apiError } from "@front-api/middlewares/utils";
 import { withSpace } from "@front-api/middlewares/with_space";
@@ -24,13 +23,13 @@ app.post(
       return apiError(ctx, {
         status_code: 400,
         api_error: {
-          type: "invalid_request_error",
+          type: "project_space_required",
           message: "You can only join Pods, not regular spaces.",
         },
       });
     }
 
-    if (space.isProjectAndRestricted()) {
+    if (await space.isRestricted(auth)) {
       return apiError(ctx, {
         status_code: 403,
         api_error: {
@@ -40,45 +39,21 @@ app.post(
       });
     }
 
-    if (space.managementMode !== "manual") {
-      return apiError(ctx, {
-        status_code: 403,
-        api_error: {
-          type: "invalid_request_error",
-          message:
-            "You cannot join this Pod, its members are not managed manually.",
-        },
-      });
-    }
-
     if (space.isMember(auth)) {
       return apiError(ctx, {
         status_code: 400,
         api_error: {
-          type: "invalid_request_error",
+          type: "already_pod_member",
           message: "You are already a member of this Pod.",
         },
       });
     }
 
-    const memberGroupSpaces = await GroupSpaceMemberResource.fetchBySpace({
-      space,
-      filterOnManagementMode: true,
-    });
-
-    if (memberGroupSpaces.length !== 1) {
-      return apiError(ctx, {
-        status_code: 500,
-        api_error: {
-          type: "internal_server_error",
-          message: "There should be exactly one member group for the Pod.",
-        },
-      });
-    }
-
-    const memberGroupSpace = memberGroupSpaces[0];
+    // The space is an open, manually-managed project and the caller is not yet a member (checked
+    // above), so self-join is authorized; add directly to the member group (from group_permissions).
+    const memberGroup = await space.fetchManualMemberGroup(auth);
     const user = auth.getNonNullableUser();
-    const result = await memberGroupSpace.addMembers(auth, {
+    const result = await memberGroup.dangerouslyAddMembers(auth, {
       users: [user.toJSON()],
     });
     if (result.isErr()) {

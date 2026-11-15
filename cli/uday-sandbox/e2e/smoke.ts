@@ -34,10 +34,10 @@
 
 import { Buffer } from "node:buffer";
 import { createHmac } from "node:crypto";
+import { promises as dns } from "node:dns";
 import { existsSync } from "node:fs";
 import { promises as fs } from "node:fs";
 import net from "node:net";
-import { promises as dns } from "node:dns";
 
 const PROXY_HOST = process.env.EGRESS_PROXY_HOST ?? "uday.prossimatech.com";
 const PROXY_PORT = Number(process.env.EGRESS_PROXY_PORT ?? "4443");
@@ -185,9 +185,8 @@ async function startForward(): Promise<ForwardHandle> {
     await waitForListen(LISTEN_ADDR, FORWARD_READY_TIMEOUT_MS);
   } catch (err) {
     const stderr = await stop();
-    throw new Error(
-      `${(err as Error).message}\ndsbx forward stderr:\n${stderr}`
-    );
+    const message = err instanceof Error ? err.message : String(err);
+    throw new Error(`${message}\ndsbx forward stderr:\n${stderr}`);
   }
   return { stop };
 }

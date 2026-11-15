@@ -5,24 +5,30 @@ import { SpaceResource } from "@app/lib/resources/space_resource";
 import { ProjectMetadataModel } from "@app/lib/resources/storage/models/project_metadata";
 import type { ReadonlyAttributesType } from "@app/lib/resources/storage/types";
 import { getResourceIdFromSId, makeSId } from "@app/lib/resources/string_ids";
+import { withTransaction } from "@app/lib/utils/sql_utils";
+import { getFrameV2NameFromManifestPath } from "@app/types/api/frame_manifest";
+import type { PodFileTab } from "@app/types/pod_file_tab";
+import {
+  normalizeTabsOrder,
+  seedPodFileTabTitle,
+  sortPodFileTabs,
+} from "@app/types/pod_file_tab";
 import type { PodMetadataType } from "@app/types/project_metadata";
 import type { ModelId } from "@app/types/shared/model_id";
 import type { Result } from "@app/types/shared/result";
 import { Ok } from "@app/types/shared/result";
 import { removeNulls } from "@app/types/shared/utils/general";
 import type { Attributes, CreationAttributes, Transaction } from "sequelize";
-import { col, fn, literal, Op } from "sequelize";
+import { Op } from "sequelize";
 
 export type ProjectMetadataBlob = Omit<
   CreationAttributes<ProjectMetadataModel>,
   "workspaceId" | "spaceId"
 >;
 
-// eslint-disable-next-line @typescript-eslint/no-unsafe-declaration-merging
 export interface ProjectMetadataResource
   extends ReadonlyAttributesType<ProjectMetadataModel> {}
 
-// eslint-disable-next-line @typescript-eslint/no-unsafe-declaration-merging
 export class ProjectMetadataResource extends BaseResource<ProjectMetadataModel> {
   static model: typeof ProjectMetadataModel = ProjectMetadataModel;
 
@@ -111,27 +117,39 @@ export class ProjectMetadataResource extends BaseResource<ProjectMetadataModel> 
     );
   }
 
-  static async removeSkillFromAllDefaultSkills(
+  static async removeSkillsFromAllDefaultSkills(
     auth: Authenticator,
-    skillId: string,
+    skillIds: string[],
     transaction?: Transaction
   ): Promise<void> {
-    await ProjectMetadataModel.update(
-      {
-        defaultSkillsIds: fn(
-          "nullif",
-          fn("array_remove", col("defaultSkillsIds"), skillId),
-          literal("'{}'")
-        ),
-      },
-      {
+    if (skillIds.length === 0) {
+      return;
+    }
+
+    await withTransaction(async (t) => {
+      const projects = await ProjectMetadataModel.findAll({
         where: {
-          defaultSkillsIds: { [Op.contains]: [skillId] },
+          defaultSkillsIds: { [Op.overlap]: skillIds },
           workspaceId: auth.getNonNullableWorkspace().id,
         },
-        transaction,
+        lock: t.LOCK.UPDATE,
+        transaction: t,
+      });
+
+      const removedSkillIds = new Set(skillIds);
+      for (const project of projects) {
+        const remainingSkillIds = (project.defaultSkillsIds ?? []).filter(
+          (skillId) => !removedSkillIds.has(skillId)
+        );
+        await project.update(
+          {
+            defaultSkillsIds:
+              remainingSkillIds.length > 0 ? remainingSkillIds : null,
+          },
+          { transaction: t }
+        );
       }
-    );
+    }, transaction);
   }
 
   static async makeNew(
@@ -174,46 +192,85 @@ export class ProjectMetadataResource extends BaseResource<ProjectMetadataModel> 
     return this.update(blob);
   }
 
-  async updateLastTodoAnalysisAt(
-    lastTodoAnalysisAt: Date | null,
-    transaction?: Transaction
-  ) {
-    await this.update({ lastTodoAnalysisAt }, transaction);
-  }
-
-  /** Sets last analysis time and clears one-time first-sync lookback (if any). */
-  async recordTodoAnalysisComplete(
-    documentsLastFetchedAt: Date,
-    transaction?: Transaction
-  ) {
-    await this.update(
-      {
-        lastTodoAnalysisAt: documentsLastFetchedAt,
-        initialTodoAnalysisLookback: null,
-      },
-      transaction
-    );
-  }
-
-  async updateTodoGenerationEnabled(
-    todoGenerationEnabled: boolean,
-    transaction?: Transaction
-  ) {
-    await this.update({ todoGenerationEnabled }, transaction);
-  }
-
-  async updateInitialTodoAnalysisLookback(
-    initialTodoAnalysisLookback: string | null,
-    transaction?: Transaction
-  ) {
-    await this.update({ initialTodoAnalysisLookback }, transaction);
-  }
-
   async updatePinnedFramePath(
     pinnedFramePath: string | null,
     transaction?: Transaction
   ) {
     await this.update({ pinnedFramePath }, transaction);
+  }
+
+  async updateFileTabs(
+    frameTabs: PodFileTab[],
+    tabsOrder: string[],
+    transaction?: Transaction
+  ) {
+    await this.update({ frameTabs, tabsOrder }, transaction);
+  }
+
+  /**
+   * Repoint the pin, tabs and tab order at a moved Frame. A tab title still equal to the one
+   * seeding would produce follows the move; one the user edited is left alone.
+   */
+  async renameFramePath(
+    oldFramePath: string,
+    newFramePath: string,
+    transaction?: Transaction
+  ): Promise<void> {
+    // A Frame tab is seeded from the Frame's name, which is the folder holding its manifest.
+    const seededTitleFor = (framePath: string) => {
+      const frameName = getFrameV2NameFromManifestPath(framePath);
+      return frameName === null ? null : seedPodFileTabTitle(frameName);
+    };
+    const seededTitle = seededTitleFor(oldFramePath);
+    const frameTabs = (this.frameTabs ?? []).map((tab) =>
+      tab.path === oldFramePath
+        ? {
+            ...tab,
+            path: newFramePath,
+            title:
+              seededTitle !== null && tab.title === seededTitle
+                ? (seededTitleFor(newFramePath) ?? tab.title)
+                : tab.title,
+          }
+        : tab
+    );
+
+    await this.update(
+      {
+        pinnedFramePath:
+          this.pinnedFramePath === oldFramePath
+            ? newFramePath
+            : this.pinnedFramePath,
+        frameTabs,
+        tabsOrder: (this.tabsOrder ?? []).map((entry) =>
+          entry === oldFramePath ? newFramePath : entry
+        ),
+      },
+      transaction
+    );
+  }
+
+  async removeFramePath(
+    framePath: string,
+    transaction?: Transaction
+  ): Promise<void> {
+    const frameTabs = (this.frameTabs ?? []).filter(
+      (tab) => tab.path !== framePath
+    );
+    const tabsOrder = normalizeTabsOrder(
+      (this.tabsOrder ?? []).filter((entry) => entry !== framePath),
+      frameTabs.map((tab) => tab.path)
+    );
+
+    await this.update(
+      {
+        pinnedFramePath:
+          this.pinnedFramePath === framePath ? null : this.pinnedFramePath,
+        frameTabs,
+        tabsOrder,
+      },
+      transaction
+    );
   }
 
   async updateDefaultAgentId(
@@ -223,19 +280,13 @@ export class ProjectMetadataResource extends BaseResource<ProjectMetadataModel> 
     await this.update({ defaultAgentId }, transaction);
   }
 
+  // Space/availability access is enforced by SkillResource.fetchByIds (baseFetch) both when the
+  // caller resolves the skills passed here and on every subsequent read
   async setDefaultSkills(
-    auth: Authenticator,
     skills: SkillResource[],
     transaction?: Transaction
   ): Promise<void> {
-    const globalSpace = await SpaceResource.fetchWorkspaceGlobalSpace(auth);
-    const globalSpaceSkills = skills.filter((skill) =>
-      skill.requestedSpaceIds.every((id) => id === globalSpace.id)
-    );
-
-    const defaultSkillsIds = [
-      ...new Map(globalSpaceSkills.map((s) => [s.sId, s])).keys(),
-    ];
+    const defaultSkillsIds = [...new Map(skills.map((s) => [s.sId, s])).keys()];
 
     await this.update(
       {
@@ -272,9 +323,17 @@ export class ProjectMetadataResource extends BaseResource<ProjectMetadataModel> 
       }),
       description: this.description,
       archivedAt: this.archivedAt?.getTime() ?? null,
-      todoGenerationEnabled: this.todoGenerationEnabled,
-      lastTodoAnalysisAt: this.lastTodoAnalysisAt?.getTime() ?? null,
+      // Automated task generation removed; keep fields hardcoded for API compat.
+      todoGenerationEnabled: false,
+      lastTodoAnalysisAt: null,
       pinnedFramePath: this.pinnedFramePath ?? null,
+      frameTabs: sortPodFileTabs(this.frameTabs ?? []).map(
+        ({ path, title, icon }) => ({ path, title, icon })
+      ),
+      tabsOrder: normalizeTabsOrder(
+        this.tabsOrder ?? [],
+        (this.frameTabs ?? []).map((tab) => tab.path)
+      ),
       defaultAgentId: this.defaultAgentId ?? null,
       defaultSkillIds: this.defaultSkillIds,
     };

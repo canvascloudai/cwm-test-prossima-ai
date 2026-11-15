@@ -17,6 +17,7 @@ import {
 import type { PlanType } from "@app/types/plan";
 import { slugify } from "@app/types/shared/utils/string_utils";
 import type { LightWorkspaceType } from "@app/types/user";
+import { Plural, Trans, useLingui } from "@lingui/react/macro";
 import {
   Button,
   Dialog,
@@ -29,8 +30,7 @@ import {
   Spinner,
 } from "@uday-tt/sparkle";
 import type { ChangeEvent } from "react";
-// biome-ignore lint/correctness/noUnusedImports: ignored using `--suppress`
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 // Helper to check if a file should be treated as a table based on its MIME type
 function isDelimitedFile(file: File): boolean {
@@ -59,6 +59,7 @@ export const MultipleFilesUpload = ({
   plan,
   useCaseForDocument = "folders_document",
 }: MultipleFilesUploadProps) => {
+  const { t } = useLingui();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [isLimitPopupOpen, setIsLimitPopupOpen] = useState(false);
   const [wasOpened, setWasOpened] = useState(isOpen);
@@ -296,7 +297,6 @@ export const MultipleFilesUpload = ({
   }, [handleFileInputBlur]);
 
   // Effect: open file input when the dialog is opened
-  // biome-ignore lint/correctness/useExhaustiveDependencies: ignored using `--suppress`
   useEffect(() => {
     if (isOpen && !wasOpened) {
       const ref = fileInputRef.current;
@@ -304,6 +304,12 @@ export const MultipleFilesUpload = ({
     }
     setWasOpened(isOpen);
   }, [handleFileInputBlur, isOpen, wasOpened]);
+
+  const duplicateFileName = duplicateFiles[0];
+  const duplicateFileCount = duplicateFiles.length;
+  const hiddenDuplicateFileCount = duplicateFiles.length - 5;
+  const completedFileCount = isBulkFilesUploading?.completed;
+  const totalFileCount = isBulkFilesUploading?.total;
 
   return (
     <>
@@ -316,37 +322,49 @@ export const MultipleFilesUpload = ({
       <Dialog open={duplicateFiles.length > 0}>
         <DialogContent size="md">
           <DialogHeader>
-            <DialogTitle>Replace existing files?</DialogTitle>
+            <DialogTitle>
+              <Trans>Replace existing files?</Trans>
+            </DialogTitle>
             <DialogDescription>
               {duplicateFiles.length === 1 ? (
-                <>
-                  A file named <strong>{duplicateFiles[0]}</strong> already
+                <Trans>
+                  A file named <strong>{duplicateFileName}</strong> already
                   exists in this folder. Do you want to replace it?
-                </>
+                </Trans>
               ) : (
                 <>
-                  {duplicateFiles.length} files already exist in this folder:
+                  <Plural
+                    value={duplicateFileCount}
+                    one="# file already exists in this folder:"
+                    other="# files already exist in this folder:"
+                  />
                   <ul className="ml-4 mt-2 list-disc">
                     {duplicateFiles.slice(0, 5).map((name) => (
                       <li key={name}>{name}</li>
                     ))}
                     {duplicateFiles.length > 5 && (
-                      <li>and {duplicateFiles.length - 5} more...</li>
+                      <li>
+                        <Plural
+                          value={hiddenDuplicateFileCount}
+                          one="and # more..."
+                          other="and # more..."
+                        />
+                      </li>
                     )}
                   </ul>
-                  Do you want to replace them?
+                  <Trans>Do you want to replace them?</Trans>
                 </>
               )}
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
             <Button
-              label="Cancel"
+              label={t`Cancel`}
               onClick={() => handleDuplicateConfirmation(false)}
             />
             <Button
               variant="primary"
-              label="Replace"
+              label={t`Replace`}
               onClick={() => handleDuplicateConfirmation(true)}
             />
           </DialogFooter>
@@ -359,13 +377,14 @@ export const MultipleFilesUpload = ({
           onOpenAutoFocus={(e) => e.preventDefault()}
         >
           <DialogHeader hideButton>
-            <DialogTitle>Uploading files</DialogTitle>
+            <DialogTitle>
+              <Trans>Uploading files</Trans>
+            </DialogTitle>
             <DialogDescription>
               {isBulkFilesUploading && (
-                <>
-                  Processing files {isBulkFilesUploading.completed} /{" "}
-                  {isBulkFilesUploading.total}
-                </>
+                <Trans>
+                  Processing files {completedFileCount} / {totalFileCount}
+                </Trans>
               )}
             </DialogDescription>
           </DialogHeader>

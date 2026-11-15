@@ -4,7 +4,7 @@ import { z } from "zod";
 export const SEARCH_ISSUES_MAX_RESULTS = 20;
 export const SEARCH_USERS_MAX_RESULTS = 200;
 
-export const SUPPORTED_OPERATORS = ["=", "<", ">", "<=", ">=", "!="] as const;
+const SUPPORTED_OPERATORS = ["=", "<", ">", "<=", ">=", "!="] as const;
 export type SupportedOperator = (typeof SUPPORTED_OPERATORS)[number];
 
 export const SORT_DIRECTIONS = ["ASC", "DESC"] as const;
@@ -128,7 +128,7 @@ export const JiraProjectVersionSchema = z.object({
   archived: z.boolean().optional(),
 });
 
-export const JiraTransitionSchema = z.object({
+const JiraTransitionSchema = z.object({
   id: z.string(),
   name: z.string(),
 });
@@ -141,7 +141,7 @@ export const JiraCreateMetaSchema = z.object({
   fields: z.array(z.unknown()), // JIRA returns an array of field definitions, not an object
 });
 
-export const JiraFieldSchema = z.object({
+const JiraFieldSchema = z.object({
   id: z.string(),
   key: z.string().optional(),
   name: z.string(),
@@ -184,175 +184,32 @@ export const JiraTransitionIssueSchema = z.void();
 
 // Atlassian Document Format (ADF) schemas
 // Based on: https://developer.atlassian.com/cloud/jira/platform/apis/document/structure/
-export const ADFMarkSchema = z.object({
+const ADFMarkSchema = z.object({
   type: z.string(),
   attrs: z.record(z.any()).optional(),
 });
 
-export type ADFMark = z.infer<typeof ADFMarkSchema>;
-
-export const ADFTextNodeSchema = z.object({
-  type: z.literal("text"),
-  text: z.string(),
-  marks: z.array(ADFMarkSchema).optional(),
-});
-
-export type ADFTextNode = z.infer<typeof ADFTextNodeSchema>;
-
-export const ADFHardBreakNodeSchema = z.object({
-  type: z.literal("hardBreak"),
-});
-
-export type ADFHardBreakNode = z.infer<typeof ADFHardBreakNodeSchema>;
-
-export const ADFRuleNodeSchema = z.object({
-  type: z.literal("rule"),
-});
-
-export type ADFRuleNode = z.infer<typeof ADFRuleNodeSchema>;
-
-// Explicit schemas for inline nodes we actively render
-export const ADFEmojiNodeSchema = z.object({
-  type: z.literal("emoji"),
-  attrs: z
-    .object({
-      shortName: z.string().optional(),
-      id: z.string().optional(),
-      text: z.string().optional(),
-    })
-    .passthrough()
-    .optional(),
-});
-
-export const ADFMentionNodeSchema = z.object({
-  type: z.literal("mention"),
-  attrs: z
-    .object({
-      id: z.string().optional(),
-      text: z.string().optional(),
-      accessLevel: z.string().optional(),
-    })
-    .passthrough()
-    .optional(),
-});
-
-export const ADFInlineCardNodeSchema = z.object({
-  type: z.literal("inlineCard"),
-  attrs: z
-    .object({
-      url: z.string().optional(),
-    })
-    .passthrough()
-    .optional(),
-});
-
-export const ADFBlockCardNodeSchema = z.object({
-  type: z.literal("blockCard"),
-  attrs: z
-    .object({
-      url: z.string().optional(),
-    })
-    .passthrough()
-    .optional(),
-});
-
-export const ADFStatusNodeSchema = z.object({
-  type: z.literal("status"),
-  attrs: z
-    .object({
-      text: z.string().optional(),
-      color: z.string().optional(),
-      localId: z.string().optional(),
-      style: z.string().optional(),
-    })
-    .passthrough()
-    .optional(),
-});
-
-export const ADFDateNodeSchema = z.object({
-  type: z.literal("date"),
-  attrs: z
-    .object({
-      timestamp: z.string().optional(),
-    })
-    .passthrough()
-    .optional(),
-});
-
+/**
+ * @cc [owner:tdraier,label:performance] linear-validation
+ * Validating an ADF tree MUST cost time linear in its number of nodes: each node's `content` MUST be
+ * validated at most once (e.g. no `z.union` whose branches each recurse into `content`).
+ */
 export const ADFContentNodeSchema: z.ZodType<any> = z.lazy(() =>
-  z.union([
-    // Text and basic inline nodes
-    ADFTextNodeSchema,
-    ADFHardBreakNodeSchema,
-    ADFRuleNodeSchema,
-
-    // Inline nodes we explicitly handle in rendering
-    ADFEmojiNodeSchema,
-    ADFMentionNodeSchema,
-    ADFInlineCardNodeSchema,
-    ADFBlockCardNodeSchema,
-    ADFStatusNodeSchema,
-    ADFDateNodeSchema,
-
-    // Block nodes with content
-    z.object({
-      type: z.enum([
-        "paragraph",
-        "heading",
-        "blockquote",
-        "panel",
-        "bulletList",
-        "orderedList",
-        "listItem",
-        "expand",
-        "nestedExpand",
-        "mediaSingle",
-        "mediaGroup",
-      ]),
+  z
+    .object({
+      type: z
+        .string()
+        .describe(
+          "The node type, e.g. `paragraph`, `text`, `heading`, `bulletList`, `orderedList`, " +
+            "`listItem`, `codeBlock`, `blockquote`, `table`, `tableRow`, `tableCell`, " +
+            "`hardBreak`, `mention` or `emoji`."
+        ),
       attrs: z.record(z.any()).optional(),
       content: z.array(ADFContentNodeSchema).optional(),
-    }),
-
-    // Code block (special case - content is text nodes only)
-    z.object({
-      type: z.literal("codeBlock"),
-      attrs: z.record(z.any()).optional(),
-      content: z
-        .array(
-          z.object({
-            type: z.literal("text"),
-            text: z.string(),
-          })
-        )
-        .optional(),
-    }),
-
-    // Table nodes
-    z.object({
-      type: z.enum(["table", "tableRow", "tableCell", "tableHeader"]),
-      attrs: z.record(z.any()).optional(),
-      content: z.array(ADFContentNodeSchema).optional(),
-    }),
-
-    // Media nodes (no content, just attrs)
-    z.object({
-      type: z.enum(["media", "mediaInline"]),
-      attrs: z.record(z.any()).optional(),
-    }),
-
-    // Catch-all for any other ADF node types (future-proofing)
-    // This allows unknown ADF nodes to pass validation and be handled
-    // by the rendering layer's default case
-    z
-      .object({
-        type: z.string(),
-        attrs: z.record(z.any()).optional(),
-        content: z.array(ADFContentNodeSchema).optional(),
-        text: z.string().optional(),
-        marks: z.array(ADFMarkSchema).optional(),
-      })
-      .passthrough(),
-  ])
+      text: z.string().optional(),
+      marks: z.array(ADFMarkSchema).optional(),
+    })
+    .passthrough()
 );
 
 export type ADFContentNode = z.infer<typeof ADFContentNodeSchema>;
@@ -364,21 +221,6 @@ export const ADFDocumentSchema = z.object({
 });
 
 export type ADFDocument = z.infer<typeof ADFDocumentSchema>;
-
-// Schema for update operations that allows ADF format for description and any string field
-export const JiraUpdateIssueRequestSchema = z
-  .record(
-    z.union([
-      z.string(),
-      ADFDocumentSchema,
-      z.object({}).passthrough(), // For complex field types like assignee, priority
-      z.array(z.string()), // For arrays like labels (most common case)
-      z.null(),
-    ])
-  )
-  .describe(
-    "Issue field updates - string fields can be plain text or ADF format"
-  );
 
 export const JiraSearchRequestSchema = z.object({
   jql: z.string(),
@@ -435,31 +277,6 @@ export const JiraIssueLinkTypeSchema = z.object({
   outward: z.string(),
 });
 
-export const JiraIssueLinkSchema = z.object({
-  id: z.string(),
-  type: JiraIssueLinkTypeSchema,
-  inwardIssue: z
-    .object({
-      key: z.string(),
-      fields: z
-        .object({
-          summary: z.string(),
-        })
-        .optional(),
-    })
-    .optional(),
-  outwardIssue: z
-    .object({
-      key: z.string(),
-      fields: z
-        .object({
-          summary: z.string(),
-        })
-        .optional(),
-    })
-    .optional(),
-});
-
 export const JiraCreateIssueLinkRequestSchema = z.object({
   type: z.object({
     name: z
@@ -491,15 +308,13 @@ export const JiraIssueTypeSchema = z.object({
   subtask: z.boolean().optional(),
 });
 
-export const JiraUserSchema = z.object({
+const JiraUserSchema = z.object({
   accountId: z.string(),
   displayName: z.string(),
   emailAddress: z.string().optional(),
   accountType: z.string(),
   active: z.boolean(),
 });
-
-export type JiraUser = z.infer<typeof JiraUserSchema>;
 
 export const JiraUsersSearchResultSchema = z.array(JiraUserSchema);
 
@@ -525,7 +340,7 @@ export const JiraCommentsListSchema = z.object({
   total: z.number().optional(),
 });
 
-export const JiraAttachmentSchema = z.object({
+const JiraAttachmentSchema = z.object({
   id: z.string(),
   filename: z.string(),
   author: z.object({
@@ -551,7 +366,7 @@ export const JiraIssueWithAttachmentsSchema = z.object({
 });
 
 // Jira entity schemas - shared field definitions
-export const JiraIssueFieldsSchema = z
+const JiraIssueFieldsSchema = z
   .object({
     project: z.object({
       key: z.string(),
@@ -644,28 +459,7 @@ export const JiraCreateIssueRequestSchema = JiraIssueFieldsSchema.partial({
 export type JiraSearchResult = z.infer<typeof JiraSearchResultSchema>;
 export type JiraErrorResult = string;
 export type JiraIssue = z.infer<typeof JiraIssueSchema>;
-export type JiraProject = z.infer<typeof JiraProjectSchema>;
-export type JiraTransition = z.infer<typeof JiraTransitionSchema>;
 export type JiraComment = z.infer<typeof JiraCommentSchema>;
-export type JiraUserInfo = z.infer<typeof JiraUserInfoSchema>;
-export type JiraConnectionInfo = z.infer<typeof JiraConnectionInfoSchema>;
-export type JiraCreateIssueRequest = z.infer<
-  typeof JiraCreateIssueRequestSchema
->;
-export type JiraUpdateIssueRequest = z.infer<
-  typeof JiraUpdateIssueRequestSchema
->;
-export type JiraIssueLink = z.infer<typeof JiraIssueLinkSchema>;
-export type JiraIssueLinkType = z.infer<typeof JiraIssueLinkTypeSchema>;
-export type JiraCreateIssueLinkRequest = z.infer<
-  typeof JiraCreateIssueLinkRequestSchema
->;
-export type JiraAttachment = z.infer<typeof JiraAttachmentSchema>;
-export type JiraAttachmentsResult = z.infer<typeof JiraAttachmentsResultSchema>;
-export type JiraIssueWithAttachments = z.infer<
-  typeof JiraIssueWithAttachmentsSchema
->;
-
 export function isADFDocument(value: unknown): value is ADFDocument {
   return ADFDocumentSchema.safeParse(value).success;
 }

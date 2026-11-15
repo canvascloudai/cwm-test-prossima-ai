@@ -1,7 +1,13 @@
-import type { Meta } from "@storybook/react";
+import type { Meta, StoryObj } from "@storybook/react";
 import React from "react";
+import { fn } from "storybook/test";
 
-import { Breadcrumbs, Building04, Folder, Home01 } from "../index_with_tw_base";
+import {
+  Breadcrumbs,
+  Building04,
+  Folder,
+  Globe01,
+} from "../index_with_tw_base";
 
 const meta = {
   title: "Navigation/Breadcrumbs",
@@ -9,7 +15,7 @@ const meta = {
   parameters: {
     docs: {
       description: {
-        component: `Displays the user's location within a hierarchy as a trail of clickable segments. Driven by an **items** array, where each item has a \`label\` and optional \`icon\`, \`href\`, or \`onClick\`. Choose a **size** (\`xs\` or \`sm\`); long trails automatically collapse middle segments into an ellipsis menu and truncate overflowing labels.
+        component: `Displays the user's location within a hierarchy as a trail of clickable segments. Driven by an **items** array, where each item has a \`label\` and optional \`icon\`, \`href\`, or \`onClick\`. Choose a **size** (\`xs\` or \`sm\`); long trails automatically collapse middle segments into an ellipsis menu and truncate overflowing labels, and **collapseIntermediates** renders each middle segment as its own linked ellipsis for narrow containers.
 
 **When to use**
 - To show and navigate the path to the current page within a nested structure (spaces, folders, data sources).
@@ -31,73 +37,80 @@ const meta = {
 } satisfies Meta<typeof Breadcrumbs>;
 
 export default meta;
+type Story = StoryObj<typeof meta>;
 
-type BreadcrumbsExampleProps = {
-  size?: "xs" | "sm";
+/**
+ * A typical three-level trail: intermediate items are clickable (via `href`
+ * or `onClick`) and the last item is the current, non-interactive location.
+ * @summary Default short trail with a current location.
+ */
+export const ShortTrail: Story = {
+  args: {
+    items: [
+      { label: "Home", href: "#", icon: Globe01 },
+      { label: "Spaces", onClick: fn() },
+      { label: "My Space" },
+    ],
+  },
 };
 
-export const BreadcrumbsExample = (args: BreadcrumbsExampleProps) => {
-  const items0 = [{ label: "Home", icon: Home01 }];
+/**
+ * Trails longer than five items collapse their middle segments into an
+ * ellipsis menu: the first two and last two items stay visible, and the
+ * hidden ones are reachable from the ellipsis dropdown.
+ * @summary Long trail collapsing into an ellipsis menu.
+ */
+export const EllipsisCollapse: Story = {
+  args: {
+    items: [
+      { label: "Home", href: "#", icon: Globe01 },
+      { label: "Company Space", href: "#", icon: Building04 },
+      { label: "Data Sources", href: "#" },
+      { label: "Quarterly Reports", href: "#", icon: Folder },
+      { label: "2025", href: "#", icon: Folder },
+      { label: "Q4", href: "#", icon: Folder },
+      { label: "Drafts", href: "#", icon: Folder },
+      { label: "Board deck" },
+    ],
+  },
+};
 
-  const items1 = [
-    { label: "Home", href: "#", icon: Home01 },
-    { label: "Spaces", onClick: () => alert("Spaces clicked!") },
-    { label: "My Space" },
-  ];
-  const items2 = [
-    { label: "Home", href: "#", icon: Home01 },
-    { label: "Spaces", href: "#", icon: Building04 },
-    { label: "My Space", href: "#" },
-    { label: "loooong name in the end, like very very long long" },
-  ];
+/**
+ * For narrow containers such as a menu, `collapseIntermediates` renders every
+ * level between the root and the current location as its own linked ellipsis,
+ * full name on hover, so depth stays visible and each level is one click away.
+ * A long current label truncates rather than overflowing the container.
+ * @summary Narrow trail with one linked ellipsis per intermediate level.
+ */
+export const CollapsedIntermediates: Story = {
+  args: {
+    size: "xs",
+    collapseIntermediates: true,
+    items: [
+      { label: "All", onClick: fn() },
+      { label: "Series C", onClick: fn(), icon: Building04 },
+      { label: "Connected Data", onClick: fn() },
+      { label: "Engineering", onClick: fn(), icon: Folder },
+      { label: "Runbooks", onClick: fn(), icon: Folder },
+      { label: "Incident response playbook" },
+    ],
+  },
+  decorators: [
+    (Story) => (
+      <div className="w-80 rounded-lg border border-border p-2">
+        <Story />
+      </div>
+    ),
+  ],
+};
 
-  const items3 = [
-    { label: "Home", href: "#", icon: Home01 },
-    {
-      label: "Middle long name, oh very looong folder name in the middle",
-      href: "#",
-      icon: Building04,
-    },
-    { label: "My Space", href: "#" },
-    { label: "Data Sources", href: ".." },
-    { label: "Folder1", href: "#", icon: Folder },
-    { label: "With ellipsis", href: "#" },
-  ];
-
-  const items4 = [
-    { label: "Home", href: "#", icon: Home01 },
-    {
-      label: "Middle long name, oh very looong folder name in the middle",
-      href: "#",
-      icon: Building04,
-    },
-    { label: "My Space", href: "#" },
-    { label: "Data Sources" },
-    { label: "Folder1", href: "#", icon: Folder },
-    { label: "Folder2", href: "#", icon: Folder },
-    { label: "Folder3", href: "#", icon: Folder },
-    { label: "With ellipsis", href: "#" },
-  ];
-
-  const items5 = [
-    { label: "Home", href: "#", icon: Home01 },
-    {
-      label: "Long, oh very looong folder name in the middle",
-      href: "#",
-      icon: Building04,
-    },
-    { label: "My Space", href: "#" },
-    { label: "Data Sources" },
-  ];
-
-  return (
-    <div className="flex flex-col gap-4 pb-8">
-      <Breadcrumbs items={items0} {...args} />
-      <Breadcrumbs items={items1} {...args} />
-      <Breadcrumbs items={items2} {...args} />
-      <Breadcrumbs items={items4} {...args} />
-      <Breadcrumbs items={items3} {...args} />
-      <Breadcrumbs items={items5} {...args} />
-    </div>
-  );
+/**
+ * A single-item trail — the root of the hierarchy — renders as one
+ * non-interactive segment with its icon.
+ * @summary Single root item.
+ */
+export const SingleItem: Story = {
+  args: {
+    items: [{ label: "Home", icon: Globe01 }],
+  },
 };

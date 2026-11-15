@@ -1,20 +1,25 @@
 import { moveMountFileWithinScope } from "@app/lib/api/files/mount_file_ops";
-import {
-  getConversationFilesBasePath,
-  isResolveMountFilePathError,
-  resolveScopedMountFilePath,
-} from "@app/lib/api/files/mount_path";
 import { MoveMountFileRequestBodySchema } from "@app/lib/api/files/mount_schemas";
 import { getPrivateUploadBucket } from "@app/lib/file_storage";
 import { ConversationResource } from "@app/lib/resources/conversation_resource";
 import logger from "@app/logger/logger";
+import {
+  getConversationFilesBasePath,
+  isResolveMountFilePathError,
+  resolveScopedMountFilePath,
+} from "@app/types/mount_path";
 import { normalizeError } from "@app/types/shared/utils/error_utils";
 import { isString } from "@app/types/shared/utils/general";
 import { readableToReadableStream } from "@app/types/shared/utils/streams";
+import {
+  contentDispositionAttachment,
+  isContentTypeSafeToDisplay,
+} from "@front-api/lib/file_serving";
 import { workspaceApp } from "@front-api/middlewares/ctx";
 import type { HandlerResult } from "@front-api/middlewares/utils";
 import { apiError } from "@front-api/middlewares/utils";
 import { validate } from "@front-api/middlewares/validator";
+import path from "path";
 import { z } from "zod";
 
 const ParamsSchema = z.object({
@@ -101,9 +106,15 @@ app.get("/:rel{.+}", validate("param", ParamsSchema), async (ctx) => {
       "Error streaming conversation file (GCS)"
     )
   );
+  const headers: Record<string, string> = { "Content-Type": contentType };
+  if (!isContentTypeSafeToDisplay(contentType)) {
+    headers["Content-Disposition"] = contentDispositionAttachment(
+      path.posix.basename(normalizedGcsPath)
+    );
+  }
   return new Response(readableToReadableStream(readStream), {
     status: 200,
-    headers: { "Content-Type": contentType },
+    headers,
   });
 });
 

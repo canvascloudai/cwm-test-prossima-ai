@@ -40,9 +40,7 @@ const DISCOUNT_TYPE_TO_CONTEXT: Record<
   free_access: "free_access",
 };
 
-// eslint-disable-next-line @typescript-eslint/no-unsafe-declaration-merging
 export interface CouponResource extends ReadonlyAttributesType<CouponModel> {}
-// eslint-disable-next-line @typescript-eslint/no-unsafe-declaration-merging
 export class CouponResource extends BaseResource<CouponModel> {
   static model: ModelStatic<CouponModel> = CouponModel;
 
@@ -67,11 +65,11 @@ export class CouponResource extends BaseResource<CouponModel> {
     { transaction }: { transaction?: Transaction } = {}
   ): Promise<Result<CouponResource, Error>> {
     try {
-      const user = auth.getNonNullableUser();
+      const user = auth.user();
       const coupon = await CouponModel.create(
         {
           ...body,
-          createdByUserId: user.id,
+          createdByUserId: user?.id ?? null,
         },
         { transaction }
       );

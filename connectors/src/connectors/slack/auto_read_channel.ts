@@ -34,11 +34,13 @@ export async function autoReadChannel(
   const connector = connectors.find((c) => c.type === provider);
 
   if (!connector) {
-    return new Err(
-      new Error(
-        `Connector not found for teamId ${teamId} and provider ${provider}`
-      )
+    // Expected on shared channels and Enterprise Grid orgs: the channel's
+    // context team may have no connector at all. Nothing to auto-read.
+    logger.info(
+      { teamId, slackChannelId, provider },
+      "Ignoring channel: no connector for team"
     );
+    return new Ok(false);
   }
 
   const slackConfiguration = slackConfigurations.find(
@@ -64,24 +66,21 @@ export async function autoReadChannel(
     logger
   );
 
-  // Make a simple API call to check if workspace is accessible
-  // If workspace is in maintenance, the API will return 503
-  const spacesRes = await udayAPI.getSpaces();
-  if (spacesRes.isErr()) {
+  // Probe the workspace: /exists does no work beyond authentication and
+  // returns an error when the workspace is gone, relocated, in maintenance or
+  // on a plan without API access. Nothing to auto-read in those cases.
+  const existsRes = await udayAPI.exists();
+  if (existsRes.isErr()) {
     logger.info(
       {
         connectorId: connector.id,
         teamId,
         workspaceId: dataSourceConfig.workspaceId,
-        error: spacesRes.error.message,
+        error: existsRes.error.message,
       },
-      "Skipping auto-read channel: workspace API call failed (likely in maintenance)"
+      "Skipping auto-read channel: workspace is unavailable"
     );
-    return new Err(
-      new Error(
-        `Cannot auto-read channel: workspace is unavailable (${spacesRes.error.message})`
-      )
-    );
+    return new Ok(false);
   }
 
   const { connectorId, autoReadChannelPatterns } = slackConfiguration;

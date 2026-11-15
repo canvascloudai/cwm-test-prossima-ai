@@ -1,13 +1,18 @@
 import { Authenticator } from "@app/lib/auth";
+import { AgentConfigurationFactory } from "@app/tests/utils/AgentConfigurationFactory";
 import { ConversationFactory } from "@app/tests/utils/ConversationFactory";
-import { FeatureFlagFactory } from "@app/tests/utils/FeatureFlagFactory";
 import { createPublicApiMockRequest } from "@app/tests/utils/generic_public_api_tests";
 import { MembershipFactory } from "@app/tests/utils/MembershipFactory";
 import { UserFactory } from "@app/tests/utils/UserFactory";
 import { GLOBAL_AGENTS_SID } from "@app/types/assistant/assistant";
-import { CLAUDE_OPUS_4_8_MODEL_ID } from "@app/types/assistant/models/anthropic";
+import { CLAUDE_OPUS_5_5_MODEL_ID } from "@app/types/assistant/models/anthropic";
 import { honoApp } from "@front-api/app";
 import { describe, expect, it, vi } from "vitest";
+
+vi.mock("@app/temporal/agent_loop/client", () => ({
+  launchAgentLoopWorkflow: vi.fn(),
+  launchCompactionWorkflow: vi.fn(),
+}));
 
 vi.mock("@app/lib/api/programmatic_usage/tracking", () => ({
   isProgrammaticUsage: () => false,
@@ -18,7 +23,8 @@ function postMessage(
   workspace: { sId: string },
   conversationId: string,
   key: { secret: string },
-  body: unknown
+  body: unknown,
+  extraHeaders: Record<string, string> = {}
 ) {
   return honoApp.request(
     `/api/v1/w/${workspace.sId}/assistant/conversations/${conversationId}/messages`,
@@ -27,6 +33,7 @@ function postMessage(
       headers: {
         authorization: `Bearer ${key.secret}`,
         "Content-Type": "application/json",
+        ...extraHeaders,
       },
       body: JSON.stringify(body),
     }
@@ -157,7 +164,7 @@ describe("POST /api/v1/w/[wId]/assistant/conversations/[cId]/messages", () => {
       },
       modelSelection: {
         providerId: "anthropic",
-        modelId: CLAUDE_OPUS_4_8_MODEL_ID,
+        modelId: CLAUDE_OPUS_5_5_MODEL_ID,
         reasoningEffort: "extreme",
       },
     });
@@ -169,6 +176,8 @@ describe("POST /api/v1/w/[wId]/assistant/conversations/[cId]/messages", () => {
   it("persists a valid modelSelection as the user message requestedModel", async () => {
     const { workspace, key } = await createPublicApiMockRequest({
       method: "POST",
+      // Opus 5.5 is premium: entitlement comes from the plan.
+      plan: "creditPriced",
     });
 
     const user = await UserFactory.basic();
@@ -177,7 +186,6 @@ describe("POST /api/v1/w/[wId]/assistant/conversations/[cId]/messages", () => {
       user.sId,
       workspace.sId
     );
-    await FeatureFlagFactory.basic(userAuth, "models_picker");
     const conversation = await ConversationFactory.create(userAuth, {
       agentConfigurationId: GLOBAL_AGENTS_SID.UDAY,
       messagesCreatedAt: [new Date()],
@@ -185,7 +193,7 @@ describe("POST /api/v1/w/[wId]/assistant/conversations/[cId]/messages", () => {
 
     const modelSelection = {
       providerId: "anthropic" as const,
-      modelId: CLAUDE_OPUS_4_8_MODEL_ID,
+      modelId: CLAUDE_OPUS_5_5_MODEL_ID,
       reasoningEffort: "medium" as const,
     };
 
@@ -203,5 +211,167 @@ describe("POST /api/v1/w/[wId]/assistant/conversations/[cId]/messages", () => {
     expect(response.status).toBe(200);
     const body = await response.json();
     expect(body.message.requestedModel).toEqual(modelSelection);
+  });
+
+  it("reads the deprecated light effort as low", async () => {
+    const { workspace, key } = await createPublicApiMockRequest({
+      method: "POST",
+      plan: "creditPriced",
+    });
+
+    const user = await UserFactory.basic();
+    await MembershipFactory.associate(workspace, user, { role: "admin" });
+    const userAuth = await Authenticator.fromUserIdAndWorkspaceId(
+      user.sId,
+      workspace.sId
+    );
+    const conversation = await ConversationFactory.create(userAuth, {
+      agentConfigurationId: GLOBAL_AGENTS_SID.UDAY,
+      messagesCreatedAt: [new Date()],
+    });
+
+    const response = await postMessage(workspace, conversation.sId, key, {
+      content: "Hello",
+      mentions: [],
+      context: {
+        username: "tester",
+        timezone: "Europe/Paris",
+        origin: "api",
+      },
+      modelSelection: {
+        providerId: "anthropic",
+        modelId: CLAUDE_OPUS_5_5_MODEL_ID,
+        reasoningEffort: "light",
+      },
+    });
+
+    expect(response.status).toBe(200);
+    const body = await response.json();
+    expect(body.message.requestedModel.reasoningEffort).toBe("low");
+  });
+
+  it("rebuilds the posting user from x-api-user-email on a system key", async () => {
+    const { workspace, key } = await createPublicApiMockRequest({
+      method: "POST",
+      systemKey: true,
+    });
+
+    const user = await UserFactory.basic();
+    await MembershipFactory.associate(workspace, user, { role: "admin" });
+    const userAuth = await Authenticator.fromUserIdAndWorkspaceId(
+      user.sId,
+      workspace.sId
+    );
+    const conversation = await ConversationFactory.create(userAuth, {
+      agentConfigurationId: GLOBAL_AGENTS_SID.UDAY,
+      messagesCreatedAt: [new Date()],
+    });
+
+    const response = await postMessage(
+      workspace,
+      conversation.sId,
+      key,
+      {
+        content: "Hello",
+        mentions: [],
+        // No `context.email`: the only path to an attributed user is the header
+        // exchange, so this asserts the auth rebuild and not email attribution.
+        context: {
+          username: "sub-agent",
+          timezone: "Europe/Paris",
+          origin: "api",
+        },
+      },
+      { "x-api-user-email": user.email }
+    );
+
+    expect(response.status).toBe(200);
+    const body = await response.json();
+    expect(body.message.user?.sId).toBe(user.sId);
+  });
+
+  it("leaves the posting user unattributed without x-api-user-email", async () => {
+    const { workspace, key } = await createPublicApiMockRequest({
+      method: "POST",
+      systemKey: true,
+    });
+
+    const user = await UserFactory.basic();
+    await MembershipFactory.associate(workspace, user, { role: "admin" });
+    const userAuth = await Authenticator.fromUserIdAndWorkspaceId(
+      user.sId,
+      workspace.sId
+    );
+    const conversation = await ConversationFactory.create(userAuth, {
+      agentConfigurationId: GLOBAL_AGENTS_SID.UDAY,
+      messagesCreatedAt: [new Date()],
+    });
+
+    const response = await postMessage(workspace, conversation.sId, key, {
+      content: "Hello",
+      mentions: [],
+      context: {
+        username: "sub-agent",
+        timezone: "Europe/Paris",
+        origin: "api",
+      },
+    });
+
+    expect(response.status).toBe(200);
+    const body = await response.json();
+    expect(body.message.user).toBeNull();
+  });
+});
+
+describe("POST /api/v1/w/[wId]/assistant/conversations/[cId]/messages, hidden agents", () => {
+  async function setupHiddenAgent() {
+    const { workspace, key } = await createPublicApiMockRequest({
+      method: "POST",
+      systemKey: true,
+    });
+    const editor = await UserFactory.basic();
+    await MembershipFactory.associate(workspace, editor, { role: "user" });
+    const editorAuth = await Authenticator.fromUserIdAndWorkspaceId(
+      editor.sId,
+      workspace.sId
+    );
+    const hiddenAgent = await AgentConfigurationFactory.createTestAgent(
+      editorAuth,
+      { name: "Hidden helper", scope: "hidden" }
+    );
+    // No prior exchange, so no agent message is still running when the hidden agent is mentioned.
+    const conversation = await ConversationFactory.create(editorAuth, {
+      agentConfigurationId: GLOBAL_AGENTS_SID.UDAY,
+      messagesCreatedAt: [],
+    });
+
+    const mentionHiddenAgent = (extraHeaders: Record<string, string> = {}) =>
+      postMessage(
+        workspace,
+        conversation.sId,
+        key,
+        {
+          content: `:mention[Hidden helper]{sId=${hiddenAgent.sId}} hello`,
+          mentions: [{ configurationId: hiddenAgent.sId }],
+          context: {
+            username: "slack-bot",
+            timezone: "Europe/Paris",
+            origin: "api",
+          },
+        },
+        extraHeaders
+      );
+
+    return { editor, mentionHiddenAgent };
+  }
+
+  it("lets the agent's editor mention it through x-api-user-email", async () => {
+    const { editor, mentionHiddenAgent } = await setupHiddenAgent();
+
+    const response = await mentionHiddenAgent({
+      "x-api-user-email": editor.email,
+    });
+
+    expect(response.status).toBe(200);
   });
 });

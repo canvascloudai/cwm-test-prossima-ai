@@ -13,7 +13,9 @@ import { createPublicApiMockRequest } from "@app/tests/utils/generic_public_api_
 import { MembershipFactory } from "@app/tests/utils/MembershipFactory";
 import { SkillFactory } from "@app/tests/utils/SkillFactory";
 import { SpaceFactory } from "@app/tests/utils/SpaceFactory";
+import { setupSkillInstructionsMarkdownPipeline } from "@app/tests/utils/skill_instructions_html";
 import { UserFactory } from "@app/tests/utils/UserFactory";
+import type { SkillAvailability } from "@app/types/assistant/skill_configuration";
 import { honoApp } from "@front-api/app";
 import AdmZip from "adm-zip";
 import type formidable from "formidable";
@@ -29,6 +31,8 @@ vi.mock("@app/lib/api/skills/icon_suggestion", () => ({
 vi.mock("@app/lib/api/skills/detection/suggest_mcp_servers", () => ({
   suggestMCPServersForDetectedSkill: vi.fn(async () => []),
 }));
+
+setupSkillInstructionsMarkdownPipeline();
 
 function getSkills(
   workspace: { sId: string },
@@ -95,6 +99,8 @@ describe("GET /api/v1/w/[wId]/skills", () => {
   it("returns active skills by default", async () => {
     const { workspace, key } = await createPublicApiMockRequest();
     const user = await UserFactory.basic();
+    // The skill creator must be a workspace member for the factory's create grant to apply.
+    await MembershipFactory.associate(workspace, user, { role: "user" });
     const auth = await Authenticator.fromUserIdAndWorkspaceId(
       user.sId,
       workspace.sId
@@ -106,6 +112,7 @@ describe("GET /api/v1/w/[wId]/skills", () => {
     await SkillFactory.create(auth, {
       name: "Active API Skill",
       instructions: "Test skill instructions",
+      availability: "users_and_agents",
     });
     await SkillFactory.create(auth, {
       name: "Archived API Skill",
@@ -126,6 +133,8 @@ describe("GET /api/v1/w/[wId]/skills", () => {
   it("returns skills matching the requested status", async () => {
     const { workspace, key } = await createPublicApiMockRequest();
     const user = await UserFactory.basic();
+    // The skill creator must be a workspace member for the factory's create grant to apply.
+    await MembershipFactory.associate(workspace, user, { role: "user" });
     const auth = await Authenticator.fromUserIdAndWorkspaceId(
       user.sId,
       workspace.sId
@@ -137,11 +146,13 @@ describe("GET /api/v1/w/[wId]/skills", () => {
     await SkillFactory.create(auth, {
       name: "Active API Skill",
       instructions: "Test skill instructions",
+      availability: "users_and_agents",
     });
     await SkillFactory.create(auth, {
       name: "Archived API Skill",
       status: "archived",
       instructions: "Test skill instructions",
+      availability: "workspace_users",
     });
 
     const response = await getSkills(workspace, key, { status: "archived" });
@@ -157,6 +168,8 @@ describe("GET /api/v1/w/[wId]/skills", () => {
   it("filters skills by availability", async () => {
     const { workspace, key } = await createPublicApiMockRequest();
     const user = await UserFactory.basic();
+    // The skill creator must be a workspace member for the factory's create grant to apply.
+    await MembershipFactory.associate(workspace, user, { role: "user" });
     const auth = await Authenticator.fromUserIdAndWorkspaceId(
       user.sId,
       workspace.sId
@@ -228,6 +241,8 @@ describe("GET /api/v1/w/[wId]/skills", () => {
       role: "admin",
     });
     const user = await UserFactory.basic();
+    // The skill creator must be a workspace member for the factory's create grant to apply.
+    await MembershipFactory.associate(workspace, user, { role: "user" });
     const auth = await Authenticator.fromUserIdAndWorkspaceId(
       user.sId,
       workspace.sId
@@ -298,26 +313,246 @@ describe("GET /api/v1/w/[wId]/skills", () => {
 });
 
 describe("POST /api/v1/w/[wId]/skills", () => {
-  it("adds provided editors to new and existing imported skills", async () => {
-    const { auth, workspace } = await createPublicApiMockRequest();
+  it.each([
+    "error",
+    "skip",
+    "override",
+  ] as const)("rejects overlong skill names before importing any skills with onConflict=%s", async (onConflict) => {
+    const { workspace } = await createPublicApiMockRequest();
+    const auth = await Authenticator.internalAdminForWorkspace(workspace.sId);
+    const validFile = await makeSkillZipFile({
+      name: "Valid Skill",
+      instructions: "Instructions",
+    });
+    const invalidFile = await makeSkillZipFile({
+      name: "a".repeat(257),
+      instructions: "Instructions",
+    });
+
+    const result = await importSkillsFromFiles(auth, {
+      uploadedFiles: [validFile, invalidFile],
+      source: "api",
+      onConflict,
+    });
+
+    expect(result.isErr()).toBe(true);
+    if (result.isErr()) {
+      expect(result.error.message).toContain("at most 256 characters");
+    }
+    const skills = await SkillResource.fetchByNames(auth, [
+      "Valid Skill",
+      "a".repeat(257),
+    ]);
+    expect(skills).toHaveLength(0);
+  });
+
+  it("imports a skill with a 256-character name", async () => {
+    const { workspace } = await createPublicApiMockRequest();
+    const auth = await Authenticator.internalAdminForWorkspace(workspace.sId);
+    const { globalSpace } = await SpaceFactory.defaults(auth);
+    const name = "a".repeat(256);
+    const file = await makeSkillZipFile({ name, instructions: "Instructions" });
+
+    const result = await importSkillsFromFiles(auth, {
+      uploadedFiles: [file],
+      source: "api",
+    });
+
+    expect(result.isOk()).toBe(true);
+    if (result.isOk()) {
+      expect(result.value.imported[0]?.name).toBe(name);
+      expect(result.value.imported[0]?.requestedSpaceIds).toEqual([
+        globalSpace.id,
+      ]);
+    }
+  });
+
+  it.each([
+    { onConflict: "error", expected: "rejected" },
+    { onConflict: "skip", expected: "skipped" },
+    { onConflict: "override", expected: "updated" },
+  ] as const)("applies onConflict=$onConflict to a skill previously imported through the API", async ({
+    onConflict,
+    expected,
+  }) => {
+    const { key, workspace } = await createPublicApiMockRequest({
+      role: "admin",
+    });
+    await SpaceFactory.defaults(
+      await Authenticator.internalAdminForWorkspace(workspace.sId)
+    );
+    const auth = await Authenticator.fromKey(key, workspace.sId);
+    const name = "Previously Imported Skill";
+
+    const firstImport = await importSkillsFromFiles(auth, {
+      uploadedFiles: [
+        await makeSkillZipFile({ name, instructions: "Original." }),
+      ],
+      source: "api",
+      onConflict: "error",
+    });
+    expect(firstImport.isOk()).toBe(true);
+
+    const result = await importSkillsFromFiles(auth, {
+      uploadedFiles: [
+        await makeSkillZipFile({ name, instructions: "Changed." }),
+      ],
+      source: "api",
+      onConflict,
+    });
+
+    switch (expected) {
+      case "rejected":
+        expect(result.isErr()).toBe(true);
+        break;
+      case "skipped":
+        expect(result.isOk() && result.value.skipped).toEqual([
+          { name, message: `A skill named "${name}" already exists.` },
+        ]);
+        break;
+      case "updated":
+        expect(result.isOk() && result.value.updated).toHaveLength(1);
+        break;
+    }
+    const skill = await SkillResource.fetchByName(auth, name);
+    expect(skill?.instructions).toBe(
+      expected === "updated" ? "Changed." : "Original."
+    );
+  });
+
+  it("updates a skill re-imported from a local file", async () => {
+    const { key, workspace } = await createPublicApiMockRequest({
+      role: "admin",
+    });
+    await SpaceFactory.defaults(
+      await Authenticator.internalAdminForWorkspace(workspace.sId)
+    );
+    const auth = await Authenticator.fromKey(key, workspace.sId);
+    const name = "Local File Skill";
+
+    for (const instructions of ["Original.", "Changed."]) {
+      const result = await importSkillsFromFiles(auth, {
+        uploadedFiles: [await makeSkillZipFile({ name, instructions })],
+        source: "local_file",
+        onConflict: "skip",
+        updateSameSource: true,
+      });
+      expect(result.isOk()).toBe(true);
+    }
+
+    const skill = await SkillResource.fetchByName(auth, name);
+    expect(skill?.instructions).toBe("Changed.");
+  });
+
+  it("sets availability when creating and updating imported skills", async () => {
+    const { key, workspace } = await createPublicApiMockRequest({
+      role: "admin",
+    });
     const adminAuth = await Authenticator.internalAdminForWorkspace(
       workspace.sId
     );
     await SpaceFactory.defaults(adminAuth);
-    // The mock key's role ("builder") doesn't grant create/skill by itself anymore — it
-    // requires a group grant. The key is scoped to the workspace's global group, so granting
-    // the capability to everybody satisfies it.
-    await GroupPermissionResource.setForEverybody(adminAuth, {
-      grantType: "create",
-      resourceType: "skill",
+    const auth = await Authenticator.fromKey(key, workspace.sId);
+
+    const importWithAvailability = async ({
+      availability,
+      instructions,
+    }: {
+      availability: SkillAvailability;
+      instructions: string;
+    }) => {
+      const result = await importSkillsFromFiles(auth, {
+        uploadedFiles: [
+          await makeSkillZipFile({
+            name: "Imported Skill with Availability",
+            instructions,
+          }),
+        ],
+        availability,
+        source: "api",
+        onConflict: "override",
+      });
+      if (result.isErr()) {
+        throw result.error;
+      }
+      return result.value;
+    };
+
+    const published = await importWithAvailability({
+      availability: "workspace_users",
+      instructions: "Published version.",
     });
+    expect(published.imported[0]?.availability).toBe("workspace_users");
+
+    const discoverable = await importWithAvailability({
+      availability: "users_and_agents",
+      instructions: "Discoverable version.",
+    });
+    expect(discoverable.updated[0]?.availability).toBe("users_and_agents");
+
+    const unpublished = await importWithAvailability({
+      availability: "editors",
+      instructions: "Unpublished version.",
+    });
+    expect(unpublished.updated[0]?.availability).toBe("editors");
+  });
+
+  it("rejects discoverable imports without the make-discoverable permission", async () => {
+    const { key, workspace } = await createPublicApiMockRequest();
+    const adminAuth = await Authenticator.internalAdminForWorkspace(
+      workspace.sId
+    );
+    await SpaceFactory.defaults(adminAuth);
+    // Everything but make_discoverable, which is what this test asserts is missing.
+    for (const grantType of ["create", "publish"] as const) {
+      await GroupPermissionResource.setForEverybody(adminAuth, {
+        grantType,
+        resourceType: "skill",
+      });
+    }
+    // The permission set is resolved once at Authenticator construction, so build the request auth
+    // after the grants above for its snapshot to include them.
+    const auth = await Authenticator.fromKey(key, workspace.sId);
+
+    const result = await importSkillsFromFiles(auth, {
+      uploadedFiles: [
+        await makeSkillZipFile({
+          name: "Unauthorized Discoverable Skill",
+          instructions: "Should not be imported.",
+        }),
+      ],
+      availability: "users_and_agents",
+      source: "api",
+      onConflict: "error",
+    });
+
+    expect(result.isErr()).toBe(true);
+    if (result.isErr()) {
+      expect(result.error.message).toBe(
+        "You don't have permission to change a skill's auto-discoverable status."
+      );
+    }
+    expect(
+      await SkillResource.fetchByName(auth, "Unauthorized Discoverable Skill")
+    ).toBeNull();
+  });
+
+  it("adds provided editors to new and existing imported skills", async () => {
+    const { key, workspace } = await createPublicApiMockRequest({
+      role: "admin",
+    });
+    const adminAuth = await Authenticator.internalAdminForWorkspace(
+      workspace.sId
+    );
+    await SpaceFactory.defaults(adminAuth);
+    const auth = await Authenticator.fromKey(key, workspace.sId);
     const firstEditor = await UserFactory.basic();
     const secondEditor = await UserFactory.basic();
     await MembershipFactory.associate(workspace, firstEditor, {
-      role: "builder",
+      role: "user",
     });
     await MembershipFactory.associate(workspace, secondEditor, {
-      role: "builder",
+      role: "user",
     });
 
     const firstImport = await importSkillsFromFiles(auth, {
@@ -351,7 +586,7 @@ describe("POST /api/v1/w/[wId]/skills", () => {
         }),
       ],
       source: "api",
-      onConflict: "error",
+      onConflict: "override",
       editors: [secondEditor.email],
     });
 
@@ -366,6 +601,7 @@ describe("POST /api/v1/w/[wId]/skills", () => {
     if (!updatedSkill) {
       throw new Error("Expected imported skill to be found.");
     }
+    expect(updatedSkill.availability).toBe("editors");
     const updatedEditors = await updatedSkill.listEditors(auth);
     expect(updatedEditors?.map((editor) => editor.email).sort()).toEqual(
       [firstEditor.email, secondEditor.email]
@@ -374,7 +610,160 @@ describe("POST /api/v1/w/[wId]/skills", () => {
     );
   });
 
-  it("rejects the import for a non-builder API key", async () => {
+  it("rejects editors before importing with a non-admin API key", async () => {
+    const { key, workspace } = await createPublicApiMockRequest();
+    const adminAuth = await Authenticator.internalAdminForWorkspace(
+      workspace.sId
+    );
+    await SpaceFactory.defaults(adminAuth);
+    await GroupPermissionResource.setForEverybody(adminAuth, {
+      grantType: "create",
+      resourceType: "skill",
+    });
+    const auth = await Authenticator.fromKey(key, workspace.sId);
+    const editor = await UserFactory.basic();
+    await MembershipFactory.associate(workspace, editor, { role: "user" });
+
+    const result = await importSkillsFromFiles(auth, {
+      uploadedFiles: [
+        await makeSkillZipFile({
+          name: "Unauthorized Editors Import",
+          instructions: "Should never be imported.",
+        }),
+      ],
+      source: "api",
+      onConflict: "error",
+      editors: [editor.email],
+    });
+
+    expect(result.isErr()).toBe(true);
+    if (result.isErr()) {
+      expect(result.error.message).toBe(
+        "User is not authorized to update skill editors."
+      );
+    }
+    expect(
+      await SkillResource.fetchByName(auth, "Unauthorized Editors Import")
+    ).toBeNull();
+  });
+
+  it("rejects updating an existing skill the caller cannot write", async () => {
+    const { workspace } = await createPublicApiMockRequest();
+    const adminAuth = await Authenticator.internalAdminForWorkspace(
+      workspace.sId
+    );
+    await SpaceFactory.defaults(adminAuth);
+    await GroupPermissionResource.setForEverybody(adminAuth, {
+      grantType: "create",
+      resourceType: "skill",
+    });
+    const owner = await UserFactory.basic();
+    const importer = await UserFactory.basic();
+    await MembershipFactory.associate(workspace, owner, { role: "user" });
+    await MembershipFactory.associate(workspace, importer, { role: "user" });
+    const ownerAuth = await Authenticator.fromUserIdAndWorkspaceId(
+      owner.sId,
+      workspace.sId
+    );
+    const importerAuth = await Authenticator.fromUserIdAndWorkspaceId(
+      importer.sId,
+      workspace.sId
+    );
+    await SkillFactory.create(ownerAuth, {
+      name: "Owned Skill",
+      instructions: "Original instructions.",
+      availability: "workspace_users",
+    });
+
+    const result = await importSkillsFromFiles(importerAuth, {
+      uploadedFiles: [
+        await makeSkillZipFile({
+          name: "Owned Skill",
+          instructions: "Should never be written.",
+        }),
+      ],
+      source: "api",
+      onConflict: "override",
+    });
+
+    expect(result.isErr()).toBe(true);
+    if (result.isErr()) {
+      expect(result.error.message).toBe(
+        "You don't have permission to update the following skills: Owned Skill."
+      );
+    }
+    const skill = await SkillResource.fetchByName(ownerAuth, "Owned Skill");
+    expect(skill?.instructions).toBe("Original instructions.");
+  });
+
+  it.each([
+    "error",
+    "skip",
+    "override",
+  ] as const)("never writes a same-name skill the caller cannot read with onConflict=%s", async (onConflict) => {
+    const { workspace } = await createPublicApiMockRequest();
+    const adminAuth = await Authenticator.internalAdminForWorkspace(
+      workspace.sId
+    );
+    await SpaceFactory.defaults(adminAuth);
+    await GroupPermissionResource.setForEverybody(adminAuth, {
+      grantType: "create",
+      resourceType: "skill",
+    });
+    const owner = await UserFactory.basic();
+    const importer = await UserFactory.basic();
+    await MembershipFactory.associate(workspace, owner, { role: "user" });
+    await MembershipFactory.associate(workspace, importer, { role: "user" });
+    // The skill requires a restricted space the importer is not a member of.
+    const restrictedSpace = await SpaceFactory.regular(workspace);
+    await restrictedSpace.addMembers(adminAuth, { userIds: [owner.sId] });
+    const ownerAuth = await Authenticator.fromUserIdAndWorkspaceId(
+      owner.sId,
+      workspace.sId
+    );
+    const importerAuth = await Authenticator.fromUserIdAndWorkspaceId(
+      importer.sId,
+      workspace.sId
+    );
+    const name = "Hidden Skill";
+    await SkillFactory.create(ownerAuth, {
+      name,
+      instructions: "Original instructions.",
+      requestedSpaceIds: [restrictedSpace.id],
+    });
+    expect(await SkillResource.fetchByName(importerAuth, name)).toBeNull();
+
+    const result = await importSkillsFromFiles(importerAuth, {
+      uploadedFiles: [
+        await makeSkillZipFile({ name, instructions: "Should not write." }),
+      ],
+      source: "api",
+      onConflict,
+    });
+
+    const conflictMessage = `A skill named "${name}" already exists.`;
+    switch (onConflict) {
+      case "error":
+        expect(result.isErr() && result.error.message).toBe(conflictMessage);
+        break;
+      case "skip":
+        expect(result.isOk() && result.value).toEqual({
+          imported: [],
+          updated: [],
+          skipped: [{ name, message: conflictMessage }],
+        });
+        break;
+      case "override":
+        expect(result.isErr() && result.error.message).toBe(
+          `You don't have permission to update the following skills: ${name}.`
+        );
+        break;
+    }
+    const skill = await SkillResource.fetchByName(ownerAuth, name);
+    expect(skill?.instructions).toBe("Original instructions.");
+  });
+
+  it("rejects the import for a key without the create/skill capability", async () => {
     const { auth, workspace } = await createPublicApiMockRequest({
       role: "user",
     });

@@ -1,14 +1,30 @@
 import { Authenticator } from "@app/lib/auth";
-import type { FileResource } from "@app/lib/resources/file_resource";
+import { FileResource } from "@app/lib/resources/file_resource";
 import { GroupPermissionResource } from "@app/lib/resources/group_permission_resource";
 import { WorkspaceResource } from "@app/lib/resources/workspace_resource";
 import { FileFactory } from "@app/tests/utils/FileFactory";
+import { createTestFrameFunction } from "@app/tests/utils/FrameFunctionFactory";
 import { createPrivateApiMockRequest } from "@app/tests/utils/generic_private_api_tests";
-import { frameContentType } from "@app/types/files";
+import { SpaceFactory } from "@app/tests/utils/SpaceFactory";
+import { frameContentType, frameV2ContentType } from "@app/types/files";
 import { Ok } from "@app/types/shared/result";
 import type { WorkspaceSharingPolicy } from "@app/types/user";
 import { honoApp } from "@front-api/app";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const { mockEmitAuditLogEvent } = vi.hoisted(() => ({
+  mockEmitAuditLogEvent: vi.fn(),
+}));
+
+vi.mock("@app/lib/api/audit/workos_audit", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("@app/lib/api/audit/workos_audit")>();
+
+  return {
+    ...actual,
+    emitAuditLogEvent: mockEmitAuditLogEvent,
+  };
+});
 
 // The permission gate we exercise here runs before the frame content pipeline. Stub the two
 // downstream helpers so the endpoint completes without reading frame content from storage —
@@ -59,6 +75,36 @@ function postShare(workspace: { sId: string }, fileId: string, body: unknown) {
 }
 
 describe("share scope endpoint", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("requires Pod access to read or change the share scope", async () => {
+    const { auth, user, workspace } = await createPrivateApiMockRequest();
+    const space = await SpaceFactory.project(workspace, user.id);
+    const file = await FileFactory.create(auth, user, {
+      contentType: frameContentType,
+      fileName: "private-frame.tsx",
+      fileSize: 100,
+      status: "ready",
+      useCase: "project_context",
+      useCaseMetadata: { spaceId: space.sId },
+    });
+
+    const memberResponse = await honoApp.request(url(workspace, file.sId));
+    expect(memberResponse.status).toBe(200);
+
+    const outsider = await createPrivateApiMockRequest({ workspace });
+    expect(outsider.auth.can("read", space)).toBe(false);
+
+    const readResponse = await honoApp.request(url(workspace, file.sId));
+    expect(readResponse.status).toBe(404);
+    const updateResponse = await postShare(workspace, file.sId, {
+      shareScope: "workspace_and_emails",
+    });
+    expect(updateResponse.status).toBe(404);
+  });
+
   describe("publish permission (public scope)", () => {
     it("blocks publishing a frame publicly without the publish permission", async () => {
       const { auth, user, workspace } = await createPrivateApiMockRequest({
@@ -107,6 +153,19 @@ describe("share scope endpoint", () => {
 
       expect(response.status).toBe(200);
       expect((await response.json()).scope).toBe("public");
+      expect(mockEmitAuditLogEvent).toHaveBeenCalledWith(
+        expect.objectContaining({
+          action: "frame.share_scope_updated",
+          metadata: {
+            frame_name: "test-frame.tsx",
+            share_scope: "public",
+          },
+          targets: [
+            expect.objectContaining({ type: "workspace", id: workspace.sId }),
+            expect.objectContaining({ type: "frame", id: file.sId }),
+          ],
+        })
+      );
     });
 
     it("allows an admin to publish a frame publicly without an explicit publish grant", async () => {
@@ -201,6 +260,112 @@ describe("share scope endpoint", () => {
 
       expect(response.status).toBe(200);
       expect((await response.json()).scope).toBe("workspace_and_emails");
+    });
+
+    it("lazily repairs a missing Frames v2 sharing record", async () => {
+      const { auth, user, workspace } = await createPrivateApiMockRequest({
+        method: "POST",
+        role: "user",
+      });
+      const file = await FileFactory.create(auth, user, {
+        contentType: frameV2ContentType,
+        fileName: "manifest.json",
+        fileSize: 1024,
+        status: "ready",
+        useCase: "conversation",
+      });
+      await FileResource.shareableFileModel.destroy({
+        where: { fileId: file.id, workspaceId: file.workspaceId },
+      });
+      expect(await file.getShareInfo()).toBeNull();
+
+      const response = await postShare(workspace, file.sId, {
+        shareScope: "workspace_and_emails",
+      });
+
+      expect(response.status).toBe(200);
+      expect((await response.json()).scope).toBe("workspace_and_emails");
+      expect(await file.getShareInfo()).not.toBeNull();
+    });
+  });
+
+  describe("frames with functions", () => {
+    it("refuses public scope for a frame whose active publication has functions", async () => {
+      const { auth, user, workspace } = await createPrivateApiMockRequest({
+        method: "POST",
+        role: "user",
+      });
+      // Opens both gates the refusal could otherwise be attributed to.
+      await setSharingPolicy(workspace, "all_scopes");
+      await grantPublishToEveryone(workspace);
+      const space = await SpaceFactory.project(workspace, user.id);
+      const { frame } = await createTestFrameFunction(auth, { space });
+
+      const response = await postShare(workspace, frame.sId, {
+        shareScope: "public",
+      });
+
+      expect(response.status).toBe(403);
+      // Null, not merely non-public: the refusal has to land before any share record is written.
+      expect(await frame.getShareInfo()).toBeNull();
+    });
+
+    it("allows public scope for a frame v2 with no functions", async () => {
+      const { auth, user, workspace } = await createPrivateApiMockRequest({
+        method: "POST",
+        role: "user",
+      });
+      await setSharingPolicy(workspace, "all_scopes");
+      await grantPublishToEveryone(workspace);
+      const file = await FileFactory.create(auth, user, {
+        contentType: frameV2ContentType,
+        fileName: "manifest.json",
+        fileSize: 1024,
+        status: "ready",
+        useCase: "conversation",
+        useCaseMetadata: { activePublicationId: "publication-1" },
+      });
+
+      const response = await postShare(workspace, file.sId, {
+        shareScope: "public",
+      });
+
+      expect(response.status).toBe(200);
+      expect((await response.json()).scope).toBe("public");
+    });
+
+    it("allows sharing a frame with functions to the workspace", async () => {
+      const { auth, user, workspace } = await createPrivateApiMockRequest({
+        method: "POST",
+        role: "user",
+      });
+      await setSharingPolicy(workspace, "all_scopes");
+      const space = await SpaceFactory.project(workspace, user.id);
+      const { frame } = await createTestFrameFunction(auth, { space });
+
+      const response = await postShare(workspace, frame.sId, {
+        shareScope: "workspace_and_emails",
+      });
+
+      expect(response.status).toBe(200);
+      expect((await response.json()).scope).toBe("workspace_and_emails");
+    });
+
+    it("allows narrowing a frame with functions to invite-only", async () => {
+      const { auth, user, workspace } = await createPrivateApiMockRequest({
+        method: "POST",
+        role: "user",
+      });
+      await setSharingPolicy(workspace, "all_scopes");
+      const space = await SpaceFactory.project(workspace, user.id);
+      const { frame } = await createTestFrameFunction(auth, { space });
+
+      const response = await postShare(workspace, frame.sId, {
+        shareScope: "emails_only",
+      });
+
+      expect(response.status).toBe(200);
+      expect((await response.json()).scope).toBe("emails_only");
     });
   });
 });

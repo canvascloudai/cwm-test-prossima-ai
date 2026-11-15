@@ -151,7 +151,13 @@ def _clone_slide_append(prs, src_index: int):
         sp_tree.append(copy.deepcopy(shape._element))
 
     rid_map = _copy_slide_rels(src, dest, pkg)
-    _rewrite_rids(sp_tree, rid_map)
+    # Rewrite across the whole cSld, not just the shape tree: a slide background
+    # override lives in <p:bg>, a sibling of <p:spTree>, and its picture fill
+    # carries an r:embed of its own. Rewriting only the shapes left that r:embed
+    # pointing at the SOURCE slide's relationship id, which on the copy resolves
+    # to whatever else happens to hold that id - so duplicating a slide with a
+    # picture background silently gave the copy a different image behind it.
+    _rewrite_rids(dest._element.cSld, rid_map)
 
     return list(prs.slides._sldIdLst)[-1]  # add_slide appended it last
 
@@ -214,6 +220,22 @@ def op_move(prs, slide_no: int, to: int) -> str:
     return f"Moved slide {slide_no} to position {to}"
 
 
+def _purge_slide_refs(pres_el: etree._Element, rId: str) -> None:
+    """Drop presentation.xml elements still pointing at `rId`.
+
+    A custom show reuses the slide's rId, and drop_rel keeps any rel still
+    referenced - so the slide leaves the order but its part stays as an orphan.
+    """
+    for el in list(pres_el.iter()):
+        if any(
+            name.startswith("{" + R_NS + "}") and value == rId
+            for name, value in el.attrib.items()
+        ):
+            parent = el.getparent()
+            if parent is not None:
+                parent.remove(el)
+
+
 def op_delete(prs, slide_nos: List[int]) -> str:
     n = len(prs.slides)
     for s in slide_nos:
@@ -225,8 +247,15 @@ def op_delete(prs, slide_nos: List[int]) -> str:
     for s in sorted(set(slide_nos), reverse=True):
         sld_id = sld_ids[s - 1]
         rId = sld_id.get(qn("r:id"))
-        prs.part.drop_rel(rId)  # drop only this slide's rel; shared media stays
         sld_id_lst.remove(sld_id)
+        _purge_slide_refs(prs.part._element, rId)
+        prs.part.drop_rel(rId)  # drop only this slide's rel; shared media stays
+        if rId in prs.part.rels:
+            raise ValueError(
+                f"slide {s} is still referenced from presentation.xml after "
+                f"its slide order entry was removed ({rId}); deleting it would "
+                "strand its part in the package"
+            )
     return f"Deleted slide(s) {','.join(map(str, sorted(set(slide_nos))))}"
 
 

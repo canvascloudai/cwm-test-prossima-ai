@@ -1,10 +1,24 @@
+import { fetchMCPServerActionConfigurations } from "@app/lib/actions/configuration/mcp";
+import { isServerSideMCPServerConfiguration } from "@app/lib/actions/types/guards";
+import { indexAgentDocument } from "@app/lib/agent_search";
+import { Authenticator } from "@app/lib/auth";
+import { AgentMessageFeedbackResource } from "@app/lib/resources/agent_message_feedback_resource";
+import { AgentResource } from "@app/lib/resources/agent_resource";
 import { MembershipResource } from "@app/lib/resources/membership_resource";
+import { SkillResource } from "@app/lib/resources/skill/skill_resource";
 import { UserResource } from "@app/lib/resources/user_resource";
 import { WorkspaceResource } from "@app/lib/resources/workspace_resource";
+import { indexSkillDocument } from "@app/lib/skill_search";
 import { indexUserDocument } from "@app/lib/user_search";
 import { concurrentExecutor } from "@app/lib/utils/async_utils";
 import { renderLightWorkspaceType } from "@app/lib/workspace";
 import logger from "@app/logger/logger";
+import { assertNever } from "@app/types/shared/utils/assert_never";
+import { removeNulls } from "@app/types/shared/utils/general";
+import uniq from "lodash/uniq";
+
+const SKILL_SEARCH_INDEX_CONCURRENCY = 10;
+const AGENT_SEARCH_INDEX_CONCURRENCY = 10;
 
 export async function recreateUserSearchIndex({
   workspaceId,
@@ -94,6 +108,203 @@ export async function recreateUserSearchIndex({
   if (errorCount > 0) {
     throw new Error(
       `Failed to index ${errorCount} users for workspace ${workspaceId}`
+    );
+  }
+}
+
+export async function recreateSkillSearchIndex({
+  workspaceId,
+}: {
+  workspaceId: string;
+}): Promise<void> {
+  const localLogger = logger.child({ workspaceId });
+  const auth = await Authenticator.internalAdminForWorkspace(workspaceId);
+
+  localLogger.info(
+    "[Skill Search] Recreating skill search index for workspace."
+  );
+
+  const skills = await SkillResource.listByWorkspace(auth, {
+    permissionFiltering: "redact_unreadable",
+    status: ["active", "archived"],
+    onlyCustom: true,
+    withInstructions: false,
+    withTools: true,
+    withFileAttachments: false,
+  });
+  const editorsBySkillId = await SkillResource.batchListEditors(auth, skills);
+  const childSkillIds = await SkillResource.batchFetchChildSkillIds(
+    auth,
+    skills
+  );
+  const lastEditors = await UserResource.fetchByModelIds(
+    uniq(removeNulls(skills.map((skill) => skill.editedBy)))
+  );
+  const lastEditorByModelId = new Map(
+    lastEditors.map((user) => [user.id, user])
+  );
+  const results = await concurrentExecutor(
+    skills,
+    async (skill) => {
+      const document = skill.toSearchDocument(auth, {
+        editors: editorsBySkillId.get(skill.sId) ?? [],
+        childSkillIds: childSkillIds.get(skill.sId) ?? [],
+        lastEditedByUser:
+          skill.editedBy === null
+            ? null
+            : (lastEditorByModelId.get(skill.editedBy) ?? null),
+        activeUsersCount: 0,
+      });
+      const result = await indexSkillDocument(document);
+      if (result.isErr()) {
+        localLogger.error(
+          { error: result.error, skillId: document.skill_id },
+          "[Skill Search] Failed to index skill document"
+        );
+      }
+      return result.isOk();
+    },
+    { concurrency: SKILL_SEARCH_INDEX_CONCURRENCY }
+  );
+  const indexedCount = results.filter(Boolean).length;
+  const errorCount = results.length - indexedCount;
+
+  localLogger.info(
+    { errorCount, indexedCount },
+    "[Skill Search] Completed skill search index recreation for workspace"
+  );
+
+  if (errorCount > 0) {
+    throw new Error(
+      `Failed to index ${errorCount} skills for workspace ${workspaceId}`
+    );
+  }
+}
+
+export async function recreateAgentSearchIndex({
+  workspaceId,
+}: {
+  workspaceId: string;
+}): Promise<void> {
+  const localLogger = logger.child({ workspaceId });
+  const auth = await Authenticator.internalAdminForWorkspace(workspaceId);
+
+  localLogger.info(
+    "[Agent Search] Recreating agent search index for workspace."
+  );
+
+  // Same projection as `indexAgentSearchActivity`: global agents are code-defined, and draft and
+  // pending agents only exist inside the builder.
+  const agents = await AgentResource.listByWorkspace(auth, {
+    status: ["active", "archived"],
+  });
+  const configurationModelIds = agents.map(
+    (agent) => agent.agentConfigurationModelId
+  );
+
+  const [
+    editorsByAgent,
+    tagsByAgent,
+    actionsByConfigurationId,
+    feedbackCounts,
+    lastEditors,
+    skillsByAgent,
+    favoriteCountByAgent,
+  ] = await Promise.all([
+    AgentResource.batchListEditors(auth, agents),
+    AgentResource.batchListTags(auth, agents),
+    fetchMCPServerActionConfigurations(auth, {
+      configurationModelIds,
+      variant: "full",
+    }),
+    AgentMessageFeedbackResource.getFeedbackCountForAssistants(
+      auth,
+      agents.map((agent) => agent.sId)
+    ),
+    UserResource.fetchByModelIds(
+      uniq(removeNulls(agents.map((agent) => agent.versionAuthorId)))
+    ),
+    SkillResource.listByAgents(auth, agents, {
+      permissionFiltering: "redact_unreadable",
+    }),
+    AgentResource.batchCountFavorites(auth, agents),
+  ]);
+  const lastEditorByModelId = new Map(
+    lastEditors.map((user) => [user.id, user])
+  );
+  const feedbackByAgentId = new Map<
+    string,
+    { positive: number; negative: number }
+  >();
+  for (const {
+    agentConfigurationId,
+    thumbDirection,
+    count,
+  } of feedbackCounts) {
+    const feedback = feedbackByAgentId.get(agentConfigurationId) ?? {
+      positive: 0,
+      negative: 0,
+    };
+    switch (thumbDirection) {
+      case "up":
+        feedback.positive += count;
+        break;
+      case "down":
+        feedback.negative += count;
+        break;
+      default:
+        assertNever(thumbDirection);
+    }
+    feedbackByAgentId.set(agentConfigurationId, feedback);
+  }
+
+  const results = await concurrentExecutor(
+    agents,
+    async (agent) => {
+      const feedback = feedbackByAgentId.get(agent.sId) ?? {
+        positive: 0,
+        negative: 0,
+      };
+      const document = agent.toSearchDocument(auth, {
+        activeUsersCount: 0,
+        editors: editorsByAgent.get(agent) ?? [],
+        favoriteCount: favoriteCountByAgent.get(agent) ?? 0,
+        feedbackNegativeCount: feedback.negative,
+        feedbackPositiveCount: feedback.positive,
+        lastEditedByUser:
+          agent.versionAuthorId === null
+            ? null
+            : (lastEditorByModelId.get(agent.versionAuthorId) ?? null),
+        mcpServerViewIds: (
+          actionsByConfigurationId.get(agent.agentConfigurationModelId) ?? []
+        )
+          .filter(isServerSideMCPServerConfiguration)
+          .map((action) => action.mcpServerViewId),
+        skillIds: (skillsByAgent.get(agent) ?? []).map((skill) => skill.sId),
+        tagIds: (tagsByAgent.get(agent) ?? []).map((tag) => tag.sId),
+      });
+      const result = await indexAgentDocument(document);
+      if (result.isErr()) {
+        localLogger.error(
+          { error: result.error, agentId: document.agent_id },
+          "[Agent Search] Failed to index agent document"
+        );
+      }
+      return result.isOk();
+    },
+    { concurrency: AGENT_SEARCH_INDEX_CONCURRENCY }
+  );
+  const indexedCount = results.filter(Boolean).length;
+  const errorCount = results.length - indexedCount;
+
+  localLogger.info(
+    { errorCount, indexedCount },
+    "[Agent Search] Completed agent search index recreation for workspace"
+  );
+
+  if (errorCount > 0) {
+    throw new Error(
+      `Failed to index ${errorCount} agents for workspace ${workspaceId}`
     );
   }
 }

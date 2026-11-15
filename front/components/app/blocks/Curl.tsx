@@ -10,6 +10,7 @@ import type {
 } from "@app/types/app";
 import type { BlockType, RunType } from "@app/types/run";
 import type { WorkspaceType } from "@app/types/user";
+import { Trans } from "@lingui/react/macro";
 import {
   Button,
   DropdownMenu,
@@ -175,7 +176,9 @@ export default function Curl({
           </div>
         </div>
         <div className="copy-sm flex flex-col gap-2">
-          <Label>Headers</Label>
+          <Label>
+            <Trans>Headers</Trans>
+          </Label>
           <div className="flex w-full font-normal">
             <div className="w-full">
               <SuspensedCodeEditor
@@ -197,7 +200,9 @@ export default function Curl({
           </div>
         </div>
         <div className="copy-sm flex flex-col gap-2">
-          <Label>Body</Label>
+          <Label>
+            <Trans>Body</Trans>
+          </Label>
           <div className="flex w-full font-normal">
             <div className="w-full">
               <SuspensedCodeEditor

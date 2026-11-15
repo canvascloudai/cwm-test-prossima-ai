@@ -1,28 +1,37 @@
 export { getNovuClient } from "@app/lib/notifications/novu-client";
 
 import { getNovuClient } from "@app/lib/notifications/novu-client";
+import { UserProjectPreferencesResource } from "@app/lib/resources/user_project_preferences_resource";
+import { UserResource } from "@app/lib/resources/user_resource";
 import logger from "@app/logger/logger";
 import { ConnectorsAPI } from "@app/types/connectors/connectors_api";
-import type { NotificationPreferencesDelay } from "@app/types/notification_preferences";
+import type {
+  NotificationCondition,
+  NotificationPreferencesDelay,
+} from "@app/types/notification_preferences";
 import {
+  CONVERSATION_NOTIFICATION_METADATA_KEYS,
+  DEFAULT_NOTIFICATION_CONDITION,
   DEFAULT_NOTIFICATION_DELAY,
+  isNotificationCondition,
   isNotificationPreferencesDelay,
   makeNotificationPreferencesUserMetadata,
 } from "@app/types/notification_preferences";
 import { OAuthAPI } from "@app/types/oauth/oauth_api";
-import { Err, Ok, type Result } from "@app/types/shared/result";
+import type { ModelId } from "@app/types/shared/model_id";
+import type { Result } from "@app/types/shared/result";
+import { Err, Ok } from "@app/types/shared/result";
 import { normalizeError } from "@app/types/shared/utils/error_utils";
 import type { UserTypeWithWorkspaces } from "@app/types/user";
 import { NovuError } from "@novu/api/models/errors";
 import type { ChannelPreference } from "@novu/react";
 import { WebClient } from "@slack/web-api";
 import { createHmac } from "crypto";
-import { Op } from "sequelize";
 import config from "../api/config";
 import { Authenticator, getFeatureFlags } from "../auth";
 import { UdayError } from "../error";
 import { DataSourceResource } from "../resources/data_source_resource";
-import { UserMetadataModel } from "../resources/storage/models/user";
+import { MembershipResource } from "../resources/membership_resource";
 
 export type NotificationAllowedTags = Array<"conversations" | "admin">;
 
@@ -46,6 +55,74 @@ export const computeSubscriberHash = (subscriberId: string): string => {
   return hmacHash;
 };
 
+/**
+ * @cc [owner:avervaet,label:security] subscriber-auth-requires-active-membership
+ * MUST return `null` when `subscriberId` is not an active member of `workspaceId`.
+ */
+export const getActiveSubscriberAuth = async (
+  subscriberId: string,
+  workspaceId: string
+): Promise<Authenticator | null> => {
+  const auth = await Authenticator.fromUserIdAndWorkspaceId(
+    subscriberId,
+    workspaceId
+  );
+  const user = auth.user();
+  const workspace = auth.workspace();
+  if (!user || !workspace) {
+    return null;
+  }
+  // The authenticator's role is cached and can outlive a membership that
+  // expires on its own, so membership is checked against the database.
+  const membership =
+    await MembershipResource.getActiveMembershipOfUserInWorkspace({
+      user,
+      workspace,
+    });
+  return membership ? auth : null;
+};
+
+/**
+ * @cc [owner:adrien,label:product] notify-condition-resolution
+ * Each user's notify condition MUST be their preference for the space `spaceModelId` when set, else
+ * their general conversation preference when valid, else `DEFAULT_NOTIFICATION_CONDITION`.
+ */
+export async function filterUsersByNotifyCondition<T extends { id: ModelId }>(
+  auth: Authenticator,
+  {
+    users,
+    spaceModelId,
+    shouldNotify,
+  }: {
+    users: T[];
+    spaceModelId: ModelId | null;
+    shouldNotify: (user: T, notifyCondition: NotificationCondition) => boolean;
+  }
+): Promise<T[]> {
+  const userModelIds = users.map((user) => user.id);
+  const generalPreferences =
+    await UserResource.fetchUserScopedMetadataValuesByUserModelIds(
+      CONVERSATION_NOTIFICATION_METADATA_KEYS.notifyCondition,
+      userModelIds
+    );
+  const projectPreferences = spaceModelId
+    ? await UserProjectPreferencesResource.fetchNotificationPreferenceMap(
+        auth,
+        { spaceModelId, userModelIds }
+      )
+    : new Map<ModelId, NotificationCondition>();
+
+  return users.filter((user) => {
+    const general = generalPreferences.get(user.id);
+    return shouldNotify(
+      user,
+      projectPreferences.get(user.id) ??
+        (isNotificationCondition(general) ? general : undefined) ??
+        DEFAULT_NOTIFICATION_CONDITION
+    );
+  });
+}
+
 export const getUserNotificationDelay = async ({
   subscriberId,
   workspaceId,
@@ -66,14 +143,9 @@ export const getUserNotificationDelay = async ({
   if (!user) {
     return DEFAULT_NOTIFICATION_DELAY;
   }
-  const metadata = await UserMetadataModel.findOne({
-    where: {
-      userId: user.id,
-      key: {
-        [Op.eq]: makeNotificationPreferencesUserMetadata(channel),
-      },
-    },
-  });
+  const metadata = await user.getMetadata(
+    makeNotificationPreferencesUserMetadata(channel)
+  );
   const metadataValue = metadata?.value;
   return isNotificationPreferencesDelay(metadataValue)
     ? metadataValue

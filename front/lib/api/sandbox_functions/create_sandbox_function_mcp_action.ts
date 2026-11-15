@@ -5,20 +5,29 @@ import type { SandboxFunctionMCPApproveExecutionEvent } from "@app/lib/actions/m
 import { validateToolInputs } from "@app/lib/actions/mcp_utils";
 import { makeMCPApproveExecutionEventBase } from "@app/lib/actions/tool_approval_events";
 import { getExecutionStatusFromConfig } from "@app/lib/actions/tool_status";
+import {
+  buildAuditLogTarget,
+  emitAuditLogEvent,
+  getAuditLogContext,
+} from "@app/lib/api/audit/workos_audit";
+import { buildSandboxFunctionAuditMetadata } from "@app/lib/api/sandbox_functions/audit";
 import { publishSandboxFunctionInvocationEvent } from "@app/lib/api/sandbox_functions/events";
+import type { SandboxFunctionMcpActionServerTimingsMs } from "@app/lib/api/sandbox_functions/sandbox_function_mcp_action_server_timings";
+import { roundMs } from "@app/lib/api/sandbox_functions/sandbox_function_mcp_action_server_timings";
 import type { Authenticator } from "@app/lib/auth";
 import { MCPServerViewResource } from "@app/lib/resources/mcp_server_view_resource";
 import { SandboxFunctionInvocationResource } from "@app/lib/resources/sandbox_function_invocation_resource";
 import { SandboxFunctionMCPActionResource } from "@app/lib/resources/sandbox_function_mcp_action_resource";
 import { SandboxFunctionResource } from "@app/lib/resources/sandbox_function_resource";
 import { generateRandomModelSId } from "@app/lib/resources/string_ids_server";
+import logger from "@app/logger/logger";
 import { launchSandboxFunctionToolWorkflow } from "@app/temporal/sandbox_functions/client";
 import type { Result } from "@app/types/shared/result";
 import { Err, Ok } from "@app/types/shared/result";
 import { assertNever } from "@app/types/shared/utils/assert_never";
 import omit from "lodash/omit";
 
-export class SandboxFunctionMCPActionError extends Error {
+class SandboxFunctionMCPActionError extends Error {
   constructor(
     readonly type:
       | "server_view_not_found"
@@ -35,7 +44,7 @@ export class SandboxFunctionMCPActionError extends Error {
 // enabled. Tools that need an agent-loop context error at execution based on the run context.
 async function resolveSandboxFunctionTool(
   auth: Authenticator,
-  view: MCPServerViewResource,
+  view: MCPServerViewResource<"configuration">,
   toolName: string
 ): Promise<
   Result<ServerSideMCPToolConfigurationType, SandboxFunctionMCPActionError>
@@ -75,7 +84,8 @@ async function resolveSandboxFunctionTool(
       // Null for remote servers, matching the agent path (see `configuration/actions.ts`).
       internalMCPServerId: view.internalMCPServerId,
     },
-    [{ name: tool.name, description: tool.description }]
+    [{ name: tool.name, description: tool.description }],
+    view.remoteMCPServerUrl
   );
   if (toolConfigurationsRes.isErr()) {
     return new Err(
@@ -110,19 +120,29 @@ export async function createSandboxFunctionMCPAction(
   {
     sandboxFunctionId,
     invocationId,
-    podSpaceId,
+    runtimeSpaceId,
     serverViewId,
     toolName,
     rawInputs,
   }: {
     sandboxFunctionId: string;
     invocationId: string;
-    podSpaceId: string;
+    runtimeSpaceId: string;
     serverViewId: string;
     toolName: string;
     rawInputs: Record<string, unknown>;
   }
-): Promise<Result<{ actionId: string }, SandboxFunctionMCPActionError>> {
+): Promise<
+  Result<
+    {
+      actionId: string;
+      createTimings: SandboxFunctionMcpActionServerTimingsMs;
+    },
+    SandboxFunctionMCPActionError
+  >
+> {
+  const totalStarted = performance.now();
+
   const validateInputsResult = validateToolInputs(rawInputs);
   if (validateInputsResult.isErr()) {
     return new Err(
@@ -133,22 +153,22 @@ export async function createSandboxFunctionMCPAction(
     );
   }
 
+  const fetchViewStarted = performance.now();
   const view = await MCPServerViewResource.fetchById(auth, serverViewId, {
-    includeHeavyAttributes: [
-      "authorization",
-      "cachedTools",
-      "customHeaders",
-      "lastError",
-      "sharedSecret",
-    ],
+    mode: "configuration",
   });
+  const fetchViewMs = roundMs(fetchViewStarted);
   // `fetchById` is workspace-scoped, so reproduce the listing endpoint's confinement: the view
-  // must be in the pod or global space (the spaces the listing queries) AND readable by the
-  // caller. The permission check keeps this correct if pod access is revoked within the token
+  // must be in the function's runtime or global space (the spaces the listing queries) AND
+  // readable by the caller. The permission check keeps this correct if access is revoked within the token
   // TTL; on its own it would not confine, since an admin can administrate any space. Out-of-scope
   // ids report as not-found so the sandbox cannot probe other spaces.
-  const inScope = view?.space.sId === podSpaceId || view?.space.isGlobal();
-  if (!view || !inScope || !view.canReadOrAdministrate(auth)) {
+  const inScope = view?.space.sId === runtimeSpaceId || view?.space.isGlobal();
+  if (
+    !view ||
+    !inScope ||
+    !(auth.can("read", view) || auth.can("admin", view))
+  ) {
     return new Err(
       new SandboxFunctionMCPActionError(
         "server_view_not_found",
@@ -157,48 +177,63 @@ export async function createSandboxFunctionMCPAction(
     );
   }
 
+  const resolveToolStarted = performance.now();
   const toolConfigurationRes = await resolveSandboxFunctionTool(
     auth,
     view,
     toolName
   );
+  const resolveToolMs = roundMs(resolveToolStarted);
   if (toolConfigurationRes.isErr()) {
     return toolConfigurationRes;
   }
 
-  const sandboxFunction = await SandboxFunctionResource.fetchById(
+  // Execution-side resolution: a sandbox-token auth cannot carry the invoker's original grant
+  // (e.g. a frame share token). The id comes from signature-verified sandbox JWT claims minted
+  // at execution start, so the space filter is deliberately skipped.
+  const fetchFunctionStarted = performance.now();
+  const sandboxFunction = await SandboxFunctionResource.fetchByIdForExecution(
     auth,
-    sandboxFunctionId
+    {
+      sandboxFunctionId,
+      invocationId,
+    }
   );
+  const fetchFunctionMs = roundMs(fetchFunctionStarted);
   if (!sandboxFunction) {
     return new Err(
       new SandboxFunctionMCPActionError(
         "invocation_not_found",
-        "Pod function not found."
+        "Sandbox function not found."
       )
     );
   }
 
+  const fetchInvocationStarted = performance.now();
   const invocation = await SandboxFunctionInvocationResource.fetchById(auth, {
     sandboxFunction,
     invocationId,
+    access: "system",
   });
+  const fetchInvocationMs = roundMs(fetchInvocationStarted);
   if (!invocation) {
     return new Err(
       new SandboxFunctionMCPActionError(
         "invocation_not_found",
-        "Pod function invocation not found."
+        "Sandbox function invocation not found."
       )
     );
   }
 
   const toolConfiguration = toolConfigurationRes.value;
+  const stakeStatusStarted = performance.now();
   const { status: executionStatus } = await getExecutionStatusFromConfig(auth, {
     actionConfiguration: toolConfiguration,
     context: {
       toolInputs: rawInputs,
     },
   });
+  const stakeStatusMs = roundMs(stakeStatusStarted);
 
   let actionStatus: "running" | "blocked_validation_required";
   switch (executionStatus) {
@@ -212,6 +247,7 @@ export async function createSandboxFunctionMCPAction(
       assertNever(executionStatus);
   }
 
+  const createActionStarted = performance.now();
   const action = await SandboxFunctionMCPActionResource.makeNew(auth, {
     invocation,
     mcpServerView: view,
@@ -223,7 +259,9 @@ export async function createSandboxFunctionMCPAction(
     ),
     status: actionStatus,
   });
+  const createActionMs = roundMs(createActionStarted);
 
+  const runOrLaunchStarted = performance.now();
   switch (actionStatus) {
     case "running": {
       const launchResult = await launchSandboxFunctionToolWorkflow(auth, {
@@ -254,11 +292,56 @@ export async function createSandboxFunctionMCPAction(
       await publishSandboxFunctionInvocationEvent(approvalEvent, {
         invocationId: invocation.sId,
       });
+
+      void emitAuditLogEvent({
+        auth,
+        action: "tool.approval_requested",
+        targets: [
+          buildAuditLogTarget("workspace", auth.getNonNullableWorkspace()),
+          buildAuditLogTarget("tool", {
+            sId: toolConfiguration.name,
+            name: toolConfiguration.originalName,
+          }),
+        ],
+        context: getAuditLogContext(auth),
+        metadata: {
+          tool_name: toolConfiguration.originalName,
+          mcp_server_name: toolConfiguration.mcpServerName,
+          stake_level: toolConfiguration.permission,
+          action_id: action.sId,
+          ...buildSandboxFunctionAuditMetadata(invocation),
+          initiating_user_id: auth.user()?.sId ?? "unknown",
+          initiating_user_email: auth.user()?.email ?? "unknown",
+        },
+      });
       break;
     }
     default:
       assertNever(actionStatus);
   }
+  const runOrLaunchMs = roundMs(runOrLaunchStarted);
 
-  return new Ok({ actionId: action.sId });
+  const createTimings = {
+    fetchView: fetchViewMs,
+    resolveTool: resolveToolMs,
+    fetchFunction: fetchFunctionMs,
+    fetchInvocation: fetchInvocationMs,
+    stakeStatus: stakeStatusMs,
+    createAction: createActionMs,
+    runOrLaunch: runOrLaunchMs,
+    total: roundMs(totalStarted),
+  };
+  logger.info(
+    {
+      actionId: action.sId,
+      invocationId: invocation.sId,
+      timingsMs: createTimings,
+    },
+    "Sandbox function MCP action create phase timings"
+  );
+
+  return new Ok({
+    actionId: action.sId,
+    createTimings,
+  });
 }

@@ -1,6 +1,6 @@
+import { Stars02 } from "@uday-tt/sparkle";
 import type { IndustryPageConfig } from "@marketing/components/home/content/Industry/configs/utils";
 import { createLayoutConfig } from "@marketing/components/home/content/Industry/configs/utils";
-import { Stars02 } from "@uday-tt/sparkle";
 
 export const energyConfig: IndustryPageConfig = {
   seo: {

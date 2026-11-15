@@ -5,6 +5,7 @@ import { SubscriptionResource } from "@app/lib/resources/subscription_resource";
 import { WorkspaceResource } from "@app/lib/resources/workspace_resource";
 import { getTemporalClientForConnectorsNamespace } from "@app/lib/temporal";
 import { renderLightWorkspaceType } from "@app/lib/workspace";
+import type { Logger } from "@app/logger/logger";
 import { getNotionWorkflowId } from "@app/types/connectors/workflows";
 import type { ActionLink, CheckFunction } from "@app/types/production_checks";
 import type { ModelId } from "@app/types/shared/model_id";
@@ -12,10 +13,15 @@ import { normalizeError } from "@app/types/shared/utils/error_utils";
 import { removeNulls } from "@app/types/shared/utils/general";
 import type { Client, WorkflowExecutionDescription } from "@temporalio/client";
 import { WorkflowNotFoundError } from "@temporalio/client";
-import type { Logger } from "pino";
 import { QueryTypes } from "sequelize";
 
-const TEMPORAL_WORKFLOW_STALLED_THRESHOLD_MS = 12 * 60 * 60 * 1000; // 12 hours.
+/**
+ * @cc [owner:philipperolet,label:performance] above-notion-gc-sleep
+ * MUST stay above `INTERVAL_BETWEEN_GC_SYNCS_MS` in
+ * `connectors/src/connectors/notion/temporal/config.ts` (the GC sleep between runs), otherwise a
+ * check running just before the GC wakes up reports it as stalled.
+ */
+const TEMPORAL_WORKFLOW_STALLED_THRESHOLD_MS = 13 * 60 * 60 * 1000; // 13 hours.
 
 const NOTION_WORKFLOW_TYPES = [
   "sync",
@@ -63,7 +69,7 @@ interface StalledWorkflowsEntry {
 async function listAllNotionConnectors() {
   const connectorsDb = getConnectorsPrimaryDbConnection();
 
-  // biome-ignore lint/plugin/noRawSql: production check uses read replica
+  // oxlint-disable-next-line uday/noRawSql -- production check uses read replica
   return connectorsDb.query<NotionConnector>(
     `SELECT id, "dataSourceId", "workspaceId", "pausedAt" FROM connectors WHERE "type" = 'notion' and  "errorType" IS NULL`,
     {

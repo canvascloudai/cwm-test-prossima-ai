@@ -5,13 +5,14 @@ import {
 import { useAppRouter } from "@app/lib/platform";
 import type { SubscriptionType } from "@app/types/plan";
 import { isCreditPricedPlan } from "@app/types/plan";
+import { ONE_DAY_MS } from "@app/types/shared/utils/date_utils";
+import { plural } from "@lingui/core/macro";
+import { useLingui } from "@lingui/react/macro";
 import { Button, cn } from "@uday-tt/sparkle";
-import { useEffect, useMemo, useRef } from "react";
+import { useMemo, useRef } from "react";
 
 const SUBSCRIPTION_BANNER_DISPLAY_THRESHOLD_DAYS = 30;
-const THRESHOLD_MS =
-  SUBSCRIPTION_BANNER_DISPLAY_THRESHOLD_DAYS * 24 * 60 * 60 * 1000;
-const DAY_MS = 24 * 60 * 60 * 1000;
+const THRESHOLD_MS = SUBSCRIPTION_BANNER_DISPLAY_THRESHOLD_DAYS * ONE_DAY_MS;
 
 function isSubscriptionManagementRoute(path: string) {
   return (
@@ -31,6 +32,7 @@ export function SubscriptionEndBanner({
   owner,
   subscription,
 }: SubscriptionEndBannerProps) {
+  const { t } = useLingui();
   const router = useAppRouter();
   const endDate = subscription.endDate;
   const isTrial = isFreeTrialPhonePlan(subscription.plan.code);
@@ -40,25 +42,8 @@ export function SubscriptionEndBanner({
     ? `/w/${owner.sId}/billing`
     : `/w/${owner.sId}/subscription`;
 
-  const bannerRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    const node = bannerRef.current;
-    if (node) {
-      document.documentElement.style.setProperty(
-        "--banner-height",
-        `${node.offsetHeight}px`
-      );
-    }
-
-    return () => {
-      document.documentElement.style.setProperty("--banner-height", "0px");
-    };
-  }, []);
-
   // Capture initial timestamp in a ref to avoid re-computation on re-renders.
   // This is intentionally not reactive - the banner state is stable for the session.
-  // eslint-disable-next-line react-hooks/purity
   const nowRef = useRef(Date.now());
 
   const bannerState = useMemo(() => {
@@ -73,7 +58,7 @@ export function SubscriptionEndBanner({
     }
 
     const hasEnded = endDate < now;
-    const daysRemaining = Math.max(0, Math.ceil((endDate - now) / DAY_MS));
+    const daysRemaining = Math.max(0, Math.ceil((endDate - now) / ONE_DAY_MS));
 
     return { hasEnded, daysRemaining };
   }, [endDate]);
@@ -93,30 +78,35 @@ export function SubscriptionEndBanner({
 
   if (isTrial) {
     title = hasEnded
-      ? "Heads up, your trial has ended"
-      : `Heads up, your trial ends in ${daysRemaining} day${daysRemaining !== 1 ? "s" : ""}`;
-    description =
-      "When your trial wraps up, your connections and team member access will be removed. Subscribe now to keep everything.";
+      ? t`Heads up, your trial has ended`
+      : t`${plural(daysRemaining, {
+          one: "Heads up, your trial ends in # day",
+          other: "Heads up, your trial ends in # days",
+        })}`;
+    description = t`When your trial wraps up, your connections and team member access will be removed. Subscribe now to keep everything.`;
   } else if (isEnterprise) {
     title = hasEnded
-      ? "Your current subscription period has ended"
-      : `Your current subscription period ends in ${daysRemaining} day${daysRemaining !== 1 ? "s" : ""}`;
-    description =
-      "Please reach out to your account manager to ensure continuity.";
+      ? t`Your current subscription period has ended`
+      : t`${plural(daysRemaining, {
+          one: "Your current subscription period ends in # day",
+          other: "Your current subscription period ends in # days",
+        })}`;
+    description = t`Please reach out to your account manager to ensure continuity.`;
   } else {
     title = hasEnded
-      ? "Heads up, your subscription has ended"
-      : `Heads up, your subscription ends in ${daysRemaining} day${daysRemaining !== 1 ? "s" : ""}`;
-    description =
-      "When your subscription wraps up, your connections and team member access will be removed. Subscribe now to keep everything.";
+      ? t`Heads up, your subscription has ended`
+      : t`${plural(daysRemaining, {
+          one: "Heads up, your subscription ends in # day",
+          other: "Heads up, your subscription ends in # days",
+        })}`;
+    description = t`When your subscription wraps up, your connections and team member access will be removed. Subscribe now to keep everything.`;
   }
 
   return (
     <div
-      ref={bannerRef}
       className={cn(
-        "flex items-center justify-between gap-4 px-4 py-1",
-        "bg-sky-50"
+        "flex items-center justify-between gap-4 border-b px-4 py-1",
+        "border-sky-100 bg-sky-50"
       )}
     >
       <div className="text-sm flex gap-2">
@@ -126,7 +116,7 @@ export function SubscriptionEndBanner({
       {isAdmin && !isEnterprise && (
         <Button
           href={ctaHref}
-          label={isTrial ? "Subscribe to Uday" : "Resume subscription"}
+          label={isTrial ? t`Subscribe to Uday` : t`Resume subscription`}
           className="hover:opacity-90 hover:bg-transparent"
           variant="ghost-secondary"
           size="sm"

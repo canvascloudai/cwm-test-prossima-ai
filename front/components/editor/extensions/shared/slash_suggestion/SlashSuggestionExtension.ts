@@ -5,15 +5,21 @@ import { Extension } from "@tiptap/core";
 import type { EditorState, Transaction } from "@tiptap/pm/state";
 import { Plugin, PluginKey } from "@tiptap/pm/state";
 import type { EditorView } from "@tiptap/pm/view";
+import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import { ReactRenderer } from "@tiptap/react";
 import { exitSuggestion, Suggestion } from "@tiptap/suggestion";
+import { cn } from "@uday-tt/sparkle";
 import type { ComponentType } from "react";
 
-export interface SlashSuggestionBaseStorage {
+interface SlashSuggestionBaseStorage {
   hasBeenFocused: boolean;
 }
 
-export interface SlashSuggestionAllowContext<
+// tiptap does not export its plugin state type; recover it from the plugin factory's return type.
+type SuggestionPluginState =
+  ReturnType<typeof Suggestion> extends Plugin<infer S> ? S : never;
+
+interface SlashSuggestionAllowContext<
   Options,
   Storage extends SlashSuggestionBaseStorage,
 > {
@@ -25,7 +31,7 @@ export interface SlashSuggestionAllowContext<
   storage: Storage;
 }
 
-export interface SlashSuggestionShouldShowContext<
+interface SlashSuggestionShouldShowContext<
   Options,
   Storage extends SlashSuggestionBaseStorage,
 > {
@@ -36,7 +42,7 @@ export interface SlashSuggestionShouldShowContext<
   transaction: Transaction;
 }
 
-export interface SlashSuggestionCommandContext<
+interface SlashSuggestionCommandContext<
   Options,
   Storage extends SlashSuggestionBaseStorage,
   Item,
@@ -48,7 +54,7 @@ export interface SlashSuggestionCommandContext<
   storage: Storage;
 }
 
-export interface SlashSuggestionDropdownContext<
+interface SlashSuggestionDropdownContext<
   Options,
   Storage extends SlashSuggestionBaseStorage,
   Item,
@@ -65,7 +71,7 @@ export interface SlashSuggestionDropdownContext<
   storage: Storage;
 }
 
-export interface CreateSlashSuggestionExtensionConfig<
+interface CreateSlashSuggestionExtensionConfig<
   Options extends object,
   Storage extends SlashSuggestionBaseStorage,
   Item,
@@ -91,7 +97,17 @@ export interface CreateSlashSuggestionExtensionConfig<
     storage: Storage;
     triggerStart: number | null;
   }) => void;
-  pluginKey: PluginKey;
+  // Runs whenever the suggestion session ends, including exits that bypass `onDropdownClose`
+  // (cursor moved away, trigger deleted, content replaced), so per-session state can reset.
+  onDropdownExit?: (ctx: { storage: Storage }) => void;
+  pluginKey: PluginKey<SuggestionPluginState>;
+  // Ghost text rendered after the trigger while the suggestion is active with an empty query.
+  queryPlaceholder?: (options: Options) => string;
+  // Extra classes applied to the `queryPlaceholder` span, on top of the shared base styling.
+  queryPlaceholderClassName?: string;
+  // Extra classes applied to the inline span tiptap wraps around the active trigger ("/" plus
+  // the typed query). tiptap also toggles `is-empty` on it while the query is empty.
+  triggerClassName?: string;
   preventEscapeDefault?: boolean;
   shouldMountDropdown?: (
     ctx: SlashSuggestionDropdownContext<Options, Storage, Item>
@@ -133,6 +149,10 @@ export function createSlashSuggestionExtension<
   shouldAppendDropdown,
   notifyActiveChange,
   onDropdownClose,
+  onDropdownExit,
+  queryPlaceholder,
+  queryPlaceholderClassName,
+  triggerClassName,
   preventEscapeDefault = false,
 }: CreateSlashSuggestionExtensionConfig<Options, Storage, Item>) {
   return Extension.create<Options, Storage>({
@@ -171,6 +191,7 @@ export function createSlashSuggestionExtension<
           editor: this.editor,
           char: "/",
           pluginKey,
+          decorationClass: cn("suggestion", triggerClassName),
           allowSpaces: true,
           startOfLine: false,
           allow: ({ editor, state, range, isActive }) =>
@@ -310,6 +331,7 @@ export function createSlashSuggestionExtension<
               },
 
               onExit() {
+                onDropdownExit?.({ storage: extensionStorage });
                 notifyActiveChange?.(false, extensionOptions);
                 activeEditorView = null;
                 activeTriggerStart = null;
@@ -320,6 +342,37 @@ export function createSlashSuggestionExtension<
             };
           },
         }),
+        ...(queryPlaceholder
+          ? [
+              new Plugin({
+                key: new PluginKey(`${name}QueryPlaceholder`),
+                props: {
+                  decorations: (state) => {
+                    const suggestion = pluginKey.getState(state);
+                    if (!suggestion?.active || suggestion.query) {
+                      return null;
+                    }
+                    return DecorationSet.create(state.doc, [
+                      Decoration.widget(
+                        suggestion.range.to,
+                        () => {
+                          const span = document.createElement("span");
+                          span.className = cn(
+                            "pointer-events-none select-none text-faint dark:text-stone-400",
+                            queryPlaceholderClassName
+                          );
+                          span.contentEditable = "false";
+                          span.textContent = queryPlaceholder(extensionOptions);
+                          return span;
+                        },
+                        { side: 1 }
+                      ),
+                    ]);
+                  },
+                },
+              }),
+            ]
+          : []),
         ...(triggerCleanupStorageKey
           ? [
               new Plugin({

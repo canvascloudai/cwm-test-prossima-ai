@@ -1,14 +1,16 @@
 ---
 name: uday-call-agent
-description: Call a Uday agent to get information (read a slack thread, a notion URL, a google drive document...), perform an action (post a message to slack, create a calendar event, ...), provide context on any topic regarding Uday (the company, current discussions, customers...) or in general have the Uday agent perform a given task.
+description: Call a Uday agent for Uday company context or to access tools, data, and actions unavailable through the current agent's native capabilities. Never use a Uday agent as a proxy for Slack, Notion, Google Drive, calendars, or any other service when native access is available; use the native tool instead because it is faster and more efficient.
 ---
 
 Access Uday agents that have context on all the company, e.g. recent projects, engineering, sales, marketing, etc., via the Uday CLI non-interactively, e.g.:
-`$ uday chat -a issueBot -m "create an issue for this: ..."`
+`$ uday chat -a uday -m "create an issue for this: ..."`
 `$ uday chat -a deep-dive -m "Research all info we have on kubernetes probe failures in recent weeks."`
 
+For GitHub issue creation, use the `uday` agent rather than `issueBot` or `gh`; `uday` has specific guidance for writing issues.
+
 A conversation with an agent can be continued after the first message using the argument `-c CONVERSATION_STRING_ID`. The conversation id will be returned in the JSON result from the initial call.
-`$ uday chat -a issueBot -c 'TdWyn4aDt1' -m "also add a subsequent issue about this: ..."`
+`$ uday chat -a uday -c 'TdWyn4aDt1' -m "also add a subsequent issue about this: ..."`
 
 Use `--projectName` or `--projectId` to create the conversation inside a specific project (space). These cannot be used with `-c` (only for new conversations):
 `$ uday chat -a prea --projectName "Engineering" -m "summarize recent incidents"`

@@ -1,35 +1,47 @@
-import { getAgentConfiguration } from "@app/lib/api/assistant/configuration/agent";
 import { Authenticator } from "@app/lib/auth";
 import { AgentConfigurationModel } from "@app/lib/models/agent/agent";
 import {
   SkillConfigurationModel,
   SkillDataSourceConfigurationModel,
 } from "@app/lib/models/skill";
-import { GroupSkillModel } from "@app/lib/models/skill/group_skill";
 import { SkillUserFavoriteModel } from "@app/lib/models/skill/skill_user_favorite";
-import type { DataSourceViewResource } from "@app/lib/resources/data_source_view_resource";
+import { AgentResource } from "@app/lib/resources/agent_resource";
+import { DataSourceViewResource } from "@app/lib/resources/data_source_view_resource";
+import { DiscoveryItemResource } from "@app/lib/resources/discovery_item_resource";
+import { GroupPermissionResource } from "@app/lib/resources/group_permission_resource";
 import { GroupResource } from "@app/lib/resources/group_resource";
 import { MCPServerViewResource } from "@app/lib/resources/mcp_server_view_resource";
 import { ProjectMetadataResource } from "@app/lib/resources/project_metadata_resource";
+import { RemoteMCPServerToolMetadataResource } from "@app/lib/resources/remote_mcp_server_tool_metadata_resource";
+import { GLOBAL_SKILLS_ARRAY } from "@app/lib/resources/skill/code_defined/global";
 import { GlobalSkillsRegistry } from "@app/lib/resources/skill/code_defined/global_registry";
+import { SYSTEM_SKILLS_ARRAY } from "@app/lib/resources/skill/code_defined/system";
 import type { SkillAttachedKnowledge } from "@app/lib/resources/skill/skill_resource";
 import { SkillResource } from "@app/lib/resources/skill/skill_resource";
 import { GroupMembershipModel } from "@app/lib/resources/storage/models/group_memberships";
+import type { UserResource } from "@app/lib/resources/user_resource";
+import { CODE_DEFINED_SKILLS_WORKSPACE_ID } from "@app/lib/skill_search/constants";
+import { toSkillListItem } from "@app/lib/skill_search/serialization";
 import { serializeSkillTag } from "@app/lib/skills/format";
 import { AgentConfigurationFactory } from "@app/tests/utils/AgentConfigurationFactory";
 import { ConversationFactory } from "@app/tests/utils/ConversationFactory";
 import { DataSourceViewFactory } from "@app/tests/utils/DataSourceViewFactory";
 import { FeatureFlagFactory } from "@app/tests/utils/FeatureFlagFactory";
-import { GroupSpaceFactory } from "@app/tests/utils/GroupSpaceFactory";
 import { createResourceTest } from "@app/tests/utils/generic_resource_tests";
 import { KeyFactory } from "@app/tests/utils/KeyFactory";
 import { MCPServerViewFactory } from "@app/tests/utils/MCPServerViewFactory";
 import { MembershipFactory } from "@app/tests/utils/MembershipFactory";
 import { getTestStreamEndpoint } from "@app/tests/utils/models";
+import { grantWorkspacePermission } from "@app/tests/utils/permissions";
 import { RemoteMCPServerFactory } from "@app/tests/utils/RemoteMCPServerFactory";
 import { SkillFactory } from "@app/tests/utils/SkillFactory";
 import { SpaceFactory } from "@app/tests/utils/SpaceFactory";
 import { UserFactory } from "@app/tests/utils/UserFactory";
+import { GLOBAL_AGENTS_SID } from "@app/types/assistant/assistant";
+import { WHOLE_TYPE_RESOURCE_ID } from "@app/types/group_permissions";
+import type { MembershipRoleType } from "@app/types/memberships";
+import type { ModelId } from "@app/types/shared/model_id";
+import assert from "assert";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 describe("SkillResource", () => {
@@ -50,18 +62,374 @@ describe("SkillResource", () => {
     createdConfigurations.length = 0;
   });
 
+  describe("toSearchDocument", () => {
+    it("uses the custom skill's workspace and editor resources", async () => {
+      const { authenticator: auth, workspace, globalSpace, user } = testContext;
+      const skill = await SkillFactory.create(auth);
+      const fetched = await SkillResource.fetchById(auth, skill.sId);
+      assert(fetched);
+
+      const document = fetched.toSearchDocument(auth, {
+        editors: [user],
+        lastEditedByUser: user,
+        activeUsersCount: 4,
+        childSkillIds: [],
+      });
+
+      expect(document).toMatchObject({
+        workspace_id: workspace.sId,
+        skill_id: skill.sId,
+        requested_space_ids: [globalSpace.sId],
+        editor_ids: [user.sId],
+        last_edited_by_user_id: user.sId,
+        active_users_count: 4,
+        created_at: skill.createdAt.toISOString(),
+        updated_at: skill.updatedAt.toISOString(),
+      });
+      expect(document).not.toHaveProperty("instructions");
+    });
+
+    it.each([
+      GLOBAL_SKILLS_ARRAY[0],
+      SYSTEM_SKILLS_ARRAY[0],
+    ])("serializes $kind definitions without workspace-specific metadata", async (definition) => {
+      const { authenticator: auth, globalSpace, user } = testContext;
+      const skill = await SkillResource.fetchById(auth, definition.sId, {
+        effectiveSpaceIds: [globalSpace.sId],
+        withInstructions: false,
+        withTools: false,
+      });
+      assert(skill);
+
+      const document = skill.toSearchDocument(auth, {
+        editors: [user],
+        lastEditedByUser: user,
+        activeUsersCount: 4,
+        childSkillIds: [],
+      });
+
+      expect(document).toEqual({
+        workspace_id: CODE_DEFINED_SKILLS_WORKSPACE_ID,
+        skill_id: definition.sId,
+        status: "active",
+        availability:
+          definition.kind === "global" ? "users_and_agents" : "workspace_users",
+        name: definition.name,
+        description: definition.userFacingDescription,
+        icon: definition.icon,
+        last_edited_by_user_id: null,
+        editor_ids: [],
+        requested_space_ids: [],
+        mcp_server_view_ids: [],
+        child_skill_ids: [],
+        active_users_count: null,
+        favorite_count: 0,
+        created_at: null,
+        updated_at: null,
+      });
+      expect(toSkillListItem(auth, document).updatedAt).toBeNull();
+    });
+  });
+
   describe("permissions", () => {
-    it("allows any API key to write and administrate skills, regardless of role", async () => {
+    it("grants the API-key verb exception only to admin keys", async () => {
       const skill = await SkillFactory.create(testContext.authenticator);
-      // Keys have no editor-group assignment mechanism, so even the least-privileged key
-      // role ("user") must be allowed here — there is no role distinction left to gate on.
-      const key = await KeyFactory.readOnly(testContext.globalGroup);
+      const adminKey = await KeyFactory.admin(testContext.globalGroup);
+      const userKey = await KeyFactory.readOnly(testContext.globalGroup);
 
-      const auth = (await Authenticator.fromKey(key, testContext.workspace.sId))
-        .workspaceAuth;
+      const adminAuth = await Authenticator.fromKey(
+        adminKey,
+        testContext.workspace.sId
+      );
+      const userAuth = await Authenticator.fromKey(
+        userKey,
+        testContext.workspace.sId
+      );
 
-      expect(skill.canWrite(auth)).toBe(true);
-      expect(skill.canAdministrate(auth)).toBe(true);
+      expect(adminAuth.can("read", skill)).toBe(true);
+      expect(adminAuth.can("write", skill)).toBe(true);
+      expect(adminAuth.can("admin", skill)).toBe(true);
+      expect(userAuth.can("read", skill)).toBe(true);
+      expect(userAuth.can("write", skill)).toBe(false);
+      expect(userAuth.can("admin", skill)).toBe(false);
+    });
+  });
+
+  describe("read grants", () => {
+    it("reads a skill through the global group's workspace-wide reader grant", async () => {
+      const skill = await SkillFactory.create(testContext.authenticator, {
+        name: "Skill With A Read Grant",
+      });
+
+      const grants = await GroupPermissionResource.listForResource(
+        testContext.authenticator,
+        { resourceType: "skill", resourceId: skill.id }
+      );
+
+      expect(
+        grants.some(
+          (grant) =>
+            grant.groupId === testContext.globalGroup.id &&
+            grant.grantType === "reader" &&
+            grant.resourceId === WHOLE_TYPE_RESOURCE_ID
+        )
+      ).toBe(true);
+
+      const auth = await Authenticator.fromUserIdAndWorkspaceId(
+        testContext.user.sId,
+        testContext.workspace.sId
+      );
+      expect(auth.can("read", skill)).toBe(true);
+    });
+
+    it("lets any workspace member read a skill they did not create", async () => {
+      const skill = await SkillFactory.create(testContext.authenticator, {
+        name: "Skill Read By Anyone",
+      });
+
+      const otherUser = await UserFactory.basic();
+      await MembershipFactory.associate(testContext.workspace, otherUser, {
+        role: "user",
+      });
+      const otherAuth = await Authenticator.fromUserIdAndWorkspaceId(
+        otherUser.sId,
+        testContext.workspace.sId
+      );
+
+      // Not an editor, so no `editor` grant: read comes from the global group's workspace-wide
+      // `reader` grant.
+      expect(otherAuth.can("read", skill)).toBe(true);
+      expect(otherAuth.can("write", skill)).toBe(false);
+
+      const fetched = await SkillResource.fetchById(otherAuth, skill.sId);
+      expect(fetched?.sId).toBe(skill.sId);
+    });
+
+    it("limits an instance reader grant to that skill without granting edit access", async () => {
+      const { authenticator: auth, workspace, globalGroup } = testContext;
+      const readableSkill = await SkillFactory.create(auth, {
+        name: "Readable Skill",
+      });
+      const otherSkill = await SkillFactory.create(auth, {
+        name: "Other Skill",
+      });
+      await GroupPermissionResource.revokeTypeWide(auth, {
+        group: globalGroup,
+        grantType: "reader",
+        resourceType: "skill",
+      });
+      await GroupPermissionResource.grantToEverybody(auth, {
+        grantType: "reader",
+        resourceType: "skill",
+        resourceId: readableSkill.id,
+      });
+
+      const reader = await UserFactory.basic();
+      await MembershipFactory.associate(workspace, reader, { role: "user" });
+      const readerAuth = await Authenticator.fromUserIdAndWorkspaceId(
+        reader.sId,
+        workspace.sId
+      );
+
+      expect(
+        (await SkillResource.fetchById(readerAuth, readableSkill.sId))?.sId
+      ).toBe(readableSkill.sId);
+      expect(
+        await SkillResource.fetchById(readerAuth, otherSkill.sId)
+      ).toBeNull();
+      expect(readerAuth.can("write", readableSkill)).toBe(false);
+      expect(readerAuth.can("admin", readableSkill)).toBe(false);
+      expect((await readerAuth.getWorkspacePermissions()).skill).not.toContain(
+        "read"
+      );
+    });
+  });
+
+  describe("createPending", () => {
+    it("creates a pending skill edited only by its creator", async () => {
+      const { authenticator: auth, user } = testContext;
+
+      const result = await SkillResource.createPending(auth);
+      assert(result.isOk());
+      const pendingSkill = result.value;
+
+      expect(pendingSkill.status).toBe("pending");
+      expect(pendingSkill.availability).toBe("editors");
+      const editors = await pendingSkill.listEditors(auth);
+      expect(editors?.map((editor) => editor.sId)).toEqual([user.sId]);
+    });
+
+    it("creates several pending skills with the same name", async () => {
+      const { authenticator: auth } = testContext;
+
+      const first = await SkillResource.createPending(auth, "Meeting Notes");
+      const second = await SkillResource.createPending(auth, "Meeting Notes");
+
+      assert(first.isOk() && second.isOk());
+      expect(first.value.sId).not.toBe(second.value.sId);
+      expect(first.value.name).toBe("Meeting Notes");
+      expect(second.value.name).toBe("Meeting Notes");
+    });
+
+    it("refuses a caller without the create capability", async () => {
+      const member = await UserFactory.basic();
+      await MembershipFactory.associate(testContext.workspace, member, {
+        role: "user",
+      });
+      const memberAuth = await Authenticator.fromUserIdAndWorkspaceId(
+        member.sId,
+        testContext.workspace.sId
+      );
+
+      const result = await SkillResource.createPending(memberAuth);
+
+      expect(result.isErr()).toBe(true);
+    });
+
+    it("is fetchable by id", async () => {
+      const { authenticator: auth } = testContext;
+      const result = await SkillResource.createPending(auth);
+      assert(result.isOk());
+      const pendingSkill = result.value;
+
+      expect((await SkillResource.fetchById(auth, pendingSkill.sId))?.sId).toBe(
+        pendingSkill.sId
+      );
+    });
+
+    it("never appears in listings", async () => {
+      const { authenticator: auth } = testContext;
+      const result = await SkillResource.createPending(auth);
+      assert(result.isOk());
+      const pendingSkill = result.value;
+
+      const listed = await SkillResource.listByWorkspace(auth);
+      const discoverable = await SkillResource.listDiscoverable(auth);
+
+      expect(listed.map((skill) => skill.sId)).not.toContain(pendingSkill.sId);
+      expect(discoverable.map((skill) => skill.sId)).not.toContain(
+        pendingSkill.sId
+      );
+      expect(
+        await SkillResource.fetchById(auth, pendingSkill.sId, {
+          onlyActive: true,
+        })
+      ).toBeNull();
+    });
+  });
+
+  describe("listExpiredPending", () => {
+    it("lists only pending skills created before the cutoff, oldest first", async () => {
+      const { authenticator: auth } = testContext;
+      const first = await SkillFactory.create(auth, {
+        name: "Pending 1",
+        status: "pending",
+      });
+      const second = await SkillFactory.create(auth, {
+        name: "Pending 2",
+        status: "pending",
+      });
+      await SkillFactory.create(auth, { name: "Active skill" });
+
+      const inOneMinute = new Date(Date.now() + 60 * 1000);
+      const oneMinuteAgo = new Date(Date.now() - 60 * 1000);
+
+      const expired = await SkillResource.listExpiredPending(auth, {
+        createdBefore: inOneMinute,
+        limit: 10,
+      });
+      expect(expired.map((skill) => skill.sId)).toEqual([
+        first.sId,
+        second.sId,
+      ]);
+
+      const limited = await SkillResource.listExpiredPending(auth, {
+        createdBefore: inOneMinute,
+        limit: 1,
+      });
+      expect(limited.map((skill) => skill.sId)).toEqual([first.sId]);
+
+      expect(
+        await SkillResource.listExpiredPending(auth, {
+          createdBefore: oneMinuteAgo,
+          limit: 10,
+        })
+      ).toEqual([]);
+    });
+  });
+
+  describe("editor grants", () => {
+    // The per-user grants on a skill, straight from the table.
+    async function fetchSkillGrants(skillModelId: ModelId) {
+      const group = await GroupPermissionResource.findRegularAutoGroupForGrant(
+        testContext.authenticator,
+        {
+          grantType: "editor",
+          resourceType: "skill",
+          resourceId: skillModelId,
+        }
+      );
+
+      return group
+        ? group.getActiveMembers(testContext.authenticator)
+        : ([] as UserResource[]);
+    }
+
+    it("grants the creator on creation", async () => {
+      const skill = await SkillFactory.create(testContext.authenticator, {
+        name: "Skill With Grants",
+      });
+
+      const editors = await fetchSkillGrants(skill.id);
+      expect(editors.map((editor) => editor.sId)).toContain(
+        testContext.user.sId
+      );
+    });
+
+    it("clears the grants when the skill is deleted", async () => {
+      const skill = await SkillFactory.create(testContext.authenticator, {
+        name: "Skill To Delete With Grants",
+      });
+      expect(await fetchSkillGrants(skill.id)).toHaveLength(1);
+      const replaceResult = await DiscoveryItemResource.setPinnedForGroup(
+        testContext.authenticator,
+        {
+          groupModelId: testContext.globalGroup.id,
+          item: { type: "skill", itemId: skill.sId, position: 0 },
+        }
+      );
+      expect(replaceResult.isOk()).toBe(true);
+
+      const result = await skill.delete(testContext.authenticator);
+      expect(result.isOk()).toBe(true);
+
+      expect(await fetchSkillGrants(skill.id)).toHaveLength(0);
+      expect(
+        await DiscoveryItemResource.listPinnedForAuth(testContext.authenticator)
+      ).toEqual([]);
+    });
+
+    it("is idempotent: granting the same editor twice keeps one member", async () => {
+      const skill = await SkillFactory.create(testContext.authenticator, {
+        name: "Skill Granted Twice",
+      });
+
+      const editor = await UserFactory.basic();
+      await MembershipFactory.associate(testContext.workspace, editor, {
+        role: "user",
+      });
+
+      expect(
+        (await skill.addEditors(testContext.authenticator, [editor])).isOk()
+      ).toBe(true);
+      expect(
+        (await skill.addEditors(testContext.authenticator, [editor])).isOk()
+      ).toBe(true);
+
+      const editors = await fetchSkillGrants(skill.id);
+      expect(
+        editors.filter((member) => member.sId === editor.sId)
+      ).toHaveLength(1);
     });
   });
 
@@ -566,7 +934,7 @@ describe("SkillResource", () => {
         { name: "Test Skill For Availability Sync" }
       );
 
-      expect(skillResource.availability).toBe("workspace_users");
+      expect(skillResource.availability).toBe("editors");
       expect(skillResource.toJSON(testContext.authenticator).isDefault).toBe(
         false
       );
@@ -580,6 +948,7 @@ describe("SkillResource", () => {
         availability: "users_and_agents",
         mcpServerViews: [],
         attachedKnowledge: [],
+        manuallyRequestedSpaceIds: [],
         requestedSpaceIds: [],
       });
 
@@ -601,6 +970,7 @@ describe("SkillResource", () => {
         availability: "workspace_users",
         mcpServerViews: [],
         attachedKnowledge: [],
+        manuallyRequestedSpaceIds: [],
         requestedSpaceIds: [],
       });
 
@@ -644,6 +1014,7 @@ describe("SkillResource", () => {
         icon: skillResource.icon,
         mcpServerViews: [],
         attachedKnowledge: [],
+        manuallyRequestedSpaceIds: [],
         requestedSpaceIds: [restrictedSpace.id],
       });
 
@@ -689,6 +1060,7 @@ describe("SkillResource", () => {
         icon: skillResource.icon,
         mcpServerViews: [],
         attachedKnowledge: [],
+        manuallyRequestedSpaceIds: [],
         requestedSpaceIds: [restrictedSpace.id],
       });
 
@@ -704,8 +1076,8 @@ describe("SkillResource", () => {
     it("should remove space from agent when skill no longer requires it", async () => {
       const space1 = await SpaceFactory.regular(testContext.workspace);
       const space2 = await SpaceFactory.regular(testContext.workspace);
-      await GroupSpaceFactory.associate(space1, testContext.globalGroup);
-      await GroupSpaceFactory.associate(space2, testContext.globalGroup);
+      await SpaceFactory.attachGroup(space1, testContext.globalGroup);
+      await SpaceFactory.attachGroup(space2, testContext.globalGroup);
 
       const skillResource = await SkillFactory.create(
         testContext.authenticator,
@@ -739,6 +1111,7 @@ describe("SkillResource", () => {
         icon: skillResource.icon,
         mcpServerViews: [],
         attachedKnowledge: [],
+        manuallyRequestedSpaceIds: [],
         requestedSpaceIds: [space1.id],
       });
 
@@ -754,11 +1127,8 @@ describe("SkillResource", () => {
     it("should keep space on agent if another skill still requires it", async () => {
       const sharedSpace = await SpaceFactory.regular(testContext.workspace);
       const skill1OnlySpace = await SpaceFactory.regular(testContext.workspace);
-      await GroupSpaceFactory.associate(sharedSpace, testContext.globalGroup);
-      await GroupSpaceFactory.associate(
-        skill1OnlySpace,
-        testContext.globalGroup
-      );
+      await SpaceFactory.attachGroup(sharedSpace, testContext.globalGroup);
+      await SpaceFactory.attachGroup(skill1OnlySpace, testContext.globalGroup);
 
       const skill1 = await SkillFactory.create(testContext.authenticator, {
         name: "Skill 1",
@@ -798,6 +1168,7 @@ describe("SkillResource", () => {
         icon: skill1.icon,
         mcpServerViews: [],
         attachedKnowledge: [],
+        manuallyRequestedSpaceIds: [],
         requestedSpaceIds: [skill1OnlySpace.id],
       });
 
@@ -864,6 +1235,7 @@ describe("SkillResource", () => {
         icon: parentSkill.icon,
         mcpServerViews: [],
         attachedKnowledge: [],
+        manuallyRequestedSpaceIds: parentSkill.manuallyRequestedSpaceIds,
         requestedSpaceIds: parentSkill.requestedSpaceIds,
       });
 
@@ -917,6 +1289,7 @@ describe("SkillResource", () => {
         icon: parentSkill.icon,
         mcpServerViews: [],
         attachedKnowledge: [],
+        manuallyRequestedSpaceIds: [],
         requestedSpaceIds: [restrictedSpace.id],
       });
 
@@ -946,6 +1319,7 @@ describe("SkillResource", () => {
         icon: parentSkill.icon,
         mcpServerViews: [],
         attachedKnowledge: [],
+        manuallyRequestedSpaceIds: parentSkill.manuallyRequestedSpaceIds,
         requestedSpaceIds: parentSkill.requestedSpaceIds,
       });
 
@@ -971,6 +1345,8 @@ describe("SkillResource", () => {
         icon: updatedParentSkill!.icon,
         mcpServerViews: [],
         attachedKnowledge: [],
+        manuallyRequestedSpaceIds:
+          updatedParentSkill!.manuallyRequestedSpaceIds,
         requestedSpaceIds: updatedParentSkill!.requestedSpaceIds,
       });
 
@@ -998,6 +1374,7 @@ describe("SkillResource", () => {
         icon: skill.icon,
         mcpServerViews: [],
         attachedKnowledge: [],
+        manuallyRequestedSpaceIds: skill.manuallyRequestedSpaceIds,
         requestedSpaceIds: skill.requestedSpaceIds,
       });
 
@@ -1029,6 +1406,7 @@ describe("SkillResource", () => {
         icon: childSkill.icon,
         mcpServerViews: [],
         attachedKnowledge: [],
+        manuallyRequestedSpaceIds: [],
         requestedSpaceIds: [restrictedSpace.id],
       });
 
@@ -1050,6 +1428,7 @@ describe("SkillResource", () => {
         icon: childSkill.icon,
         mcpServerViews: [],
         attachedKnowledge: [],
+        manuallyRequestedSpaceIds: [],
         requestedSpaceIds: [],
       });
 
@@ -1083,6 +1462,7 @@ describe("SkillResource", () => {
         icon: childSkill.icon,
         mcpServerViews: [],
         attachedKnowledge: [],
+        manuallyRequestedSpaceIds: childSkill.manuallyRequestedSpaceIds,
         requestedSpaceIds: childSkill.requestedSpaceIds,
         status: "archived",
       });
@@ -1104,6 +1484,7 @@ describe("SkillResource", () => {
         icon: childSkill.icon,
         mcpServerViews: [],
         attachedKnowledge: [],
+        manuallyRequestedSpaceIds: childSkill.manuallyRequestedSpaceIds,
         requestedSpaceIds: childSkill.requestedSpaceIds,
         status: "active",
       });
@@ -1138,6 +1519,7 @@ describe("SkillResource", () => {
         icon: newIcon,
         mcpServerViews: [],
         attachedKnowledge: [],
+        manuallyRequestedSpaceIds: childSkill.manuallyRequestedSpaceIds,
         requestedSpaceIds: childSkill.requestedSpaceIds,
       });
 
@@ -1267,6 +1649,7 @@ describe("SkillResource", () => {
         icon: parentSkill.icon,
         mcpServerViews: [],
         attachedKnowledge: [],
+        manuallyRequestedSpaceIds: parentSkill.manuallyRequestedSpaceIds,
         requestedSpaceIds: parentSkill.requestedSpaceIds,
       });
 
@@ -1281,9 +1664,11 @@ describe("SkillResource", () => {
       // Admins hold every workspace-level capability, including publish on skills.
       const firstSkill = await SkillFactory.create(testContext.authenticator, {
         name: "First Publishable Skill",
+        availability: "workspace_users",
       });
       const secondSkill = await SkillFactory.create(testContext.authenticator, {
         name: "Second Publishable Skill",
+        availability: "workspace_users",
       });
 
       await SkillResource.updateAvailabilities(
@@ -1311,7 +1696,7 @@ describe("SkillResource", () => {
     it("rejects a caller without the publish permission, even an editor", async () => {
       const builder = await UserFactory.basic();
       await MembershipFactory.associate(testContext.workspace, builder, {
-        role: "builder",
+        role: "user",
       });
       const builderAuth = await Authenticator.fromUserIdAndWorkspaceId(
         builder.sId,
@@ -1333,18 +1718,67 @@ describe("SkillResource", () => {
       ).rejects.toThrow("User is not authorized to update skill availability");
     });
 
-    it("requires the publish permission to change availability through updateSkill when governance is on", async () => {
-      await FeatureFlagFactory.basic(
-        testContext.authenticator,
-        "admin_governance_skill_publication"
+    it("rejects a publisher who does not administrate every skill", async () => {
+      const publisher = await UserFactory.basic();
+      await MembershipFactory.associate(testContext.workspace, publisher, {
+        role: "user",
+      });
+      await grantWorkspacePermission(testContext.workspace, publisher, {
+        grantType: "publish",
+        resourceType: "skill",
+      });
+      const publisherAuth = await Authenticator.fromUserIdAndWorkspaceId(
+        publisher.sId,
+        testContext.workspace.sId
       );
 
-      const builder = await UserFactory.basic();
-      await MembershipFactory.associate(testContext.workspace, builder, {
-        role: "builder",
+      // The publisher edits the first skill only: the second is someone else's.
+      const ownSkill = await SkillFactory.create(publisherAuth, {
+        name: "Own Skill",
+        availability: "editors",
+      });
+      const otherSkill = await SkillFactory.create(testContext.authenticator, {
+        name: "Other Skill",
+        availability: "editors",
+      });
+      await publisherAuth.refresh();
+
+      await expect(
+        SkillResource.updateAvailabilities(
+          publisherAuth,
+          [ownSkill, otherSkill],
+          "workspace_users"
+        )
+      ).rejects.toThrow(
+        "User is not authorized to update the availability of these skills"
+      );
+
+      // Nothing was changed, not even the skill the publisher administrates.
+      const unchanged = await SkillResource.fetchById(
+        testContext.authenticator,
+        ownSkill.sId
+      );
+      expect(unchanged?.availability).toBe("editors");
+
+      await SkillResource.updateAvailabilities(
+        publisherAuth,
+        [ownSkill],
+        "workspace_users"
+      );
+      const updated = await SkillResource.fetchById(
+        testContext.authenticator,
+        ownSkill.sId
+      );
+      expect(updated?.availability).toBe("workspace_users");
+    });
+
+    it("requires the publish permission to change availability through updateSkill", async () => {
+      const manager = await UserFactory.basic();
+      await MembershipFactory.associate(testContext.workspace, manager, {
+        role: "manager",
       });
       const builderAuth = await Authenticator.fromUserIdAndWorkspaceId(
-        builder.sId,
+        manager.sId,
         testContext.workspace.sId
       );
 
@@ -1362,6 +1796,7 @@ describe("SkillResource", () => {
           availability: "users_and_agents",
           mcpServerViews: [],
           attachedKnowledge: [],
+          manuallyRequestedSpaceIds: [],
           requestedSpaceIds: [],
         })
       ).rejects.toThrow(
@@ -1371,53 +1806,117 @@ describe("SkillResource", () => {
   });
 
   describe("archive and restore", () => {
-    it("suspends editor group memberships when archiving and restores them when restoring", async () => {
+    it("keeps archived names within 256 characters when resolving a name conflict", async () => {
+      const name = "a".repeat(256);
+      const archivedSkill = await SkillFactory.create(
+        testContext.authenticator,
+        {
+          name,
+          status: "archived",
+        }
+      );
+      const activeSkill = await SkillFactory.create(testContext.authenticator, {
+        name,
+      });
+
+      await activeSkill.archive(testContext.authenticator);
+
+      const renamedSkill = await SkillResource.fetchById(
+        testContext.authenticator,
+        archivedSkill.sId
+      );
+      expect(renamedSkill?.name).toHaveLength(256);
+      expect(renamedSkill?.name).toContain(" (archived on ");
+      expect(renamedSkill?.name).toContain(archivedSkill.sId);
+      const newlyArchivedSkill = await SkillResource.fetchById(
+        testContext.authenticator,
+        activeSkill.sId
+      );
+      expect(newlyArchivedSkill?.name).toBe(name);
+      expect(newlyArchivedSkill?.status).toBe("archived");
+    });
+
+    it("keeps the editor grants active when archiving, so editors are still listed", async () => {
       const skill = await SkillFactory.create(testContext.authenticator, {
         name: "Skill To Archive",
       });
-      expect(skill.editorGroup).not.toBeNull();
-      const editorGroup = skill.editorGroup!;
-
-      const membershipsBeforeArchive = await GroupMembershipModel.findAll({
-        where: {
-          groupId: editorGroup.id,
-          workspaceId: testContext.workspace.id,
-        },
-      });
-      expect(membershipsBeforeArchive.length).toBeGreaterThan(0);
-      expect(membershipsBeforeArchive.every((m) => m.status === "active")).toBe(
-        true
+      const replaceResult = await DiscoveryItemResource.setPinnedForGroup(
+        testContext.authenticator,
+        {
+          groupModelId: testContext.globalGroup.id,
+          item: { type: "skill", itemId: skill.sId, position: 0 },
+        }
       );
+      expect(replaceResult.isOk()).toBe(true);
+
+      // Editors live in the regular_auto group holding the skill's `editor` grant.
+      const grantGroup =
+        await GroupPermissionResource.findRegularAutoGroupForGrant(
+          testContext.authenticator,
+          { grantType: "editor", resourceType: "skill", resourceId: skill.id }
+        );
+      expect(grantGroup).not.toBeNull();
+
+      const memberships = async () =>
+        GroupMembershipModel.findAll({
+          where: {
+            groupId: grantGroup!.id,
+            workspaceId: testContext.workspace.id,
+          },
+        });
+
+      const before = await memberships();
+      expect(before.length).toBeGreaterThan(0);
+      expect(before.every((m) => m.status === "active")).toBe(true);
 
       const { affectedCount: archiveCount } = await skill.archive(
         testContext.authenticator
       );
       expect(archiveCount).toBe(1);
-
-      const membershipsAfterArchive = await GroupMembershipModel.findAll({
-        where: {
-          groupId: editorGroup.id,
-          workspaceId: testContext.workspace.id,
-        },
-      });
       expect(
-        membershipsAfterArchive.every((m) => m.status === "suspended")
-      ).toBe(true);
+        await DiscoveryItemResource.listPinnedForAuth(testContext.authenticator)
+      ).toHaveLength(0);
 
-      const { affectedCount: restoreCount } = await skill.restore(
+      // Archiving leaves the memberships alone: an archived skill keeps its editors, both on the
+      // in-memory resource and on a freshly fetched one.
+      expect((await memberships()).every((m) => m.status === "active")).toBe(
+        true
+      );
+      expect(
+        (await skill.listEditors(testContext.authenticator))?.map((e) => e.id)
+      ).toEqual([testContext.user.id]);
+
+      const archivedSkill = await SkillResource.fetchById(
+        testContext.authenticator,
+        skill.sId
+      );
+      assert(archivedSkill);
+      expect(
+        (await archivedSkill.listEditors(testContext.authenticator))?.map(
+          (e) => e.id
+        )
+      ).toEqual([testContext.user.id]);
+
+      const editorsMap = await SkillResource.batchListEditors(
+        testContext.authenticator,
+        [archivedSkill]
+      );
+      expect(editorsMap.get(skill.sId)?.map((e) => e.id)).toEqual([
+        testContext.user.id,
+      ]);
+
+      const { affectedCount: restoreCount } = await archivedSkill.restore(
         testContext.authenticator
       );
       expect(restoreCount).toBe(1);
-
-      const membershipsAfterRestore = await GroupMembershipModel.findAll({
-        where: {
-          groupId: editorGroup.id,
-          workspaceId: testContext.workspace.id,
-        },
-      });
-      expect(membershipsAfterRestore.every((m) => m.status === "active")).toBe(
+      expect((await memberships()).every((m) => m.status === "active")).toBe(
         true
       );
+      expect(
+        (await archivedSkill.listEditors(testContext.authenticator))?.map(
+          (e) => e.id
+        )
+      ).toEqual([testContext.user.id]);
     });
 
     it("archives multiple skills sharing the same name without a unique constraint violation", async () => {
@@ -1426,7 +1925,14 @@ describe("SkillResource", () => {
       // renames the previously archived one with a timestamped suffix; a third
       // archive on the same day must not collide with the earlier rename
       // target. We fake the clock so each archive lands on a distinct time of
-      // the same day.
+      // the same day. The faked day sits after the real one: the test workspace
+      // memberships start "now", and creating a skill grants the creator their
+      // editor grant, which requires an active membership — a faked day in the
+      // past would make those memberships look not yet started.
+      const fakeDay = new Date(Date.now() + 24 * 60 * 60 * 1000)
+        .toISOString()
+        .slice(0, 10);
+
       vi.useFakeTimers({ toFake: ["Date"] });
       try {
         const archiveSameNameSkillAt = async (isoTime: string) => {
@@ -1437,10 +1943,10 @@ describe("SkillResource", () => {
           return skill.archive(testContext.authenticator);
         };
 
-        await archiveSameNameSkillAt("2026-07-26T12:00:00Z");
-        await archiveSameNameSkillAt("2026-07-26T12:01:00Z");
+        await archiveSameNameSkillAt(`${fakeDay}T12:00:00Z`);
+        await archiveSameNameSkillAt(`${fakeDay}T12:01:00Z`);
         const { affectedCount } = await archiveSameNameSkillAt(
-          "2026-07-26T12:02:00Z"
+          `${fakeDay}T12:02:00Z`
         );
         expect(affectedCount).toBe(1);
       } finally {
@@ -1450,10 +1956,7 @@ describe("SkillResource", () => {
 
     it("removes the skill's space requirements from agents when archiving and adds them back when restoring", async () => {
       const restrictedSpace = await SpaceFactory.regular(testContext.workspace);
-      await GroupSpaceFactory.associate(
-        restrictedSpace,
-        testContext.globalGroup
-      );
+      await SpaceFactory.attachGroup(restrictedSpace, testContext.globalGroup);
 
       const skill = await SkillFactory.create(testContext.authenticator, {
         name: "Skill With Space To Archive",
@@ -1476,29 +1979,30 @@ describe("SkillResource", () => {
       // Archiving the skill should drop its space from the agent's requirements.
       await skill.archive(testContext.authenticator);
 
-      const agentAfterArchive = await getAgentConfiguration(
+      const agentAfterArchive = await AgentConfigurationFactory.refetch(
         testContext.authenticator,
-        { agentId: agent.sId, variant: "light" }
+        agent.sId
       );
-      expect(agentAfterArchive?.requestedSpaceIds).not.toContain(
-        restrictedSpace.sId
+      expect(agentAfterArchive).not.toBeNull();
+      expect(agentAfterArchive!.requestedSpaceModelIds()).not.toContain(
+        restrictedSpace.id
       );
 
       // Restoring the skill should add its space back to the agent's requirements.
       await skill.restore(testContext.authenticator);
 
-      const agentAfterRestore = await getAgentConfiguration(
+      const agentAfterRestore = await AgentConfigurationFactory.refetch(
         testContext.authenticator,
-        { agentId: agent.sId, variant: "light" }
+        agent.sId
       );
-      expect(agentAfterRestore?.requestedSpaceIds).toContain(
-        restrictedSpace.sId
+      expect(agentAfterRestore?.requestedSpaceModelIds()).toContain(
+        restrictedSpace.id
       );
     });
 
     it("keeps a space on the agent when archiving a skill if another active skill still requires it", async () => {
       const sharedSpace = await SpaceFactory.regular(testContext.workspace);
-      await GroupSpaceFactory.associate(sharedSpace, testContext.globalGroup);
+      await SpaceFactory.attachGroup(sharedSpace, testContext.globalGroup);
 
       const skill1 = await SkillFactory.create(testContext.authenticator, {
         name: "Skill 1 Sharing Space",
@@ -1529,14 +2033,11 @@ describe("SkillResource", () => {
       // Archiving skill1 must not remove sharedSpace because skill2 still requires it.
       await skill1.archive(testContext.authenticator);
 
-      const agentAfter = await getAgentConfiguration(
+      const agentAfter = await AgentConfigurationFactory.refetch(
         testContext.authenticator,
-        {
-          agentId: agent.sId,
-          variant: "light",
-        }
+        agent.sId
       );
-      expect(agentAfter?.requestedSpaceIds).toContain(sharedSpace.sId);
+      expect(agentAfter?.requestedSpaceModelIds()).toContain(sharedSpace.id);
     });
 
     it("marks parent skill references unavailable while a child skill is archived", async () => {
@@ -1587,6 +2088,8 @@ describe("SkillResource", () => {
         icon: archivedParentSkill!.icon,
         mcpServerViews: [],
         attachedKnowledge: [],
+        manuallyRequestedSpaceIds:
+          archivedParentSkill!.manuallyRequestedSpaceIds,
         requestedSpaceIds: archivedParentSkill!.requestedSpaceIds,
       });
 
@@ -1619,55 +2122,38 @@ describe("SkillResource", () => {
   });
 
   describe("delete", () => {
-    it("should delete the skill and its associated editor group", async () => {
+    it("should delete the skill and its editor grant group", async () => {
       const skillResource = await SkillFactory.create(
         testContext.authenticator,
         { name: "Skill To Delete" }
       );
 
-      // Verify the skill and its editor group exist.
-      const groupSkillBefore = await GroupSkillModel.findOne({
-        where: {
-          skillConfigurationId: skillResource.id,
-          workspaceId: testContext.workspace.id,
-        },
-      });
-      expect(groupSkillBefore).not.toBeNull();
+      const grantGroup =
+        await GroupPermissionResource.findRegularAutoGroupForGrant(
+          testContext.authenticator,
+          {
+            grantType: "editor",
+            resourceType: "skill",
+            resourceId: skillResource.id,
+          }
+        );
+      expect(grantGroup).not.toBeNull();
 
-      const editorGroupId = groupSkillBefore!.groupId;
-      const [editorGroupBefore] = await GroupResource.fetchByModelIds(
-        testContext.authenticator,
-        [editorGroupId]
-      );
-      expect(editorGroupBefore).not.toBeNull();
-      expect(editorGroupBefore!.kind).toBe("skill_editors");
-
-      // Delete the skill.
       const result = await skillResource.delete(testContext.authenticator);
       expect(result.isOk()).toBe(true);
 
-      // Verify the skill is deleted.
       const skillAfter = await SkillResource.fetchByModelIdWithAuth(
         testContext.authenticator,
         skillResource.id
       );
       expect(skillAfter).toBeNull();
 
-      // Verify the GroupSkillModel entry is deleted.
-      const groupSkillAfter = await GroupSkillModel.findOne({
-        where: {
-          skillConfigurationId: skillResource.id,
-          workspaceId: testContext.workspace.id,
-        },
-      });
-      expect(groupSkillAfter).toBeNull();
-
-      // Verify the editor group is deleted.
-      const editorGroupsAfter = await GroupResource.fetchByModelIds(
+      // The grant group existed only to hold this skill's grant, so it goes too.
+      const groupsAfter = await GroupResource.dangerouslyFetchByModelIds(
         testContext.authenticator,
-        [editorGroupId]
+        [grantGroup!.id]
       );
-      expect(editorGroupsAfter).toHaveLength(0);
+      expect(groupsAfter).toHaveLength(0);
     });
 
     it("should delete agent-skill links when deleting a skill", async () => {
@@ -1736,10 +2222,172 @@ describe("SkillResource", () => {
     });
   });
 
+  describe("listByAgents (custom agents)", () => {
+    it("maps each agent to its own skills", async () => {
+      const [firstAgent, secondAgent, skillLessAgent] = await Promise.all([
+        AgentConfigurationFactory.createTestAgent(testContext.authenticator, {
+          name: "First Agent",
+        }),
+        AgentConfigurationFactory.createTestAgent(testContext.authenticator, {
+          name: "Second Agent",
+        }),
+        AgentConfigurationFactory.createTestAgent(testContext.authenticator, {
+          name: "Skill-less Agent",
+        }),
+      ]);
+
+      const [firstSkill, sharedSkill] = await Promise.all([
+        SkillFactory.create(testContext.authenticator, { name: "First Skill" }),
+        SkillFactory.create(testContext.authenticator, {
+          name: "Shared Skill",
+        }),
+      ]);
+      for (const [agent, skill] of [
+        [firstAgent, firstSkill],
+        [firstAgent, sharedSkill],
+        [secondAgent, sharedSkill],
+      ] as const) {
+        await SkillFactory.linkToAgent(testContext.authenticator, {
+          skillId: skill.id,
+          agentConfigurationId: agent.id,
+        });
+      }
+
+      const [first, second, skillLess] = await AgentResource.fetchByIds(
+        testContext.authenticator,
+        [firstAgent.sId, secondAgent.sId, skillLessAgent.sId]
+      );
+      const skillsByAgent = await SkillResource.listByAgents(
+        testContext.authenticator,
+        [first, second, skillLess]
+      );
+
+      expect(
+        skillsByAgent
+          .get(first)
+          ?.map((skill) => skill.id)
+          .sort()
+      ).toEqual([firstSkill.id, sharedSkill.id].sort());
+      expect(skillsByAgent.get(second)?.map((skill) => skill.id)).toEqual([
+        sharedSkill.id,
+      ]);
+      expect(skillsByAgent.get(skillLess)).toEqual([]);
+    });
+
+    it("resolves global skills attached to a workspace agent", async () => {
+      const agent = await AgentConfigurationFactory.createTestAgent(
+        testContext.authenticator,
+        { name: "Agent With A Global Skill" }
+      );
+      await SkillFactory.linkGlobalSkillToAgent(testContext.authenticator, {
+        globalSkillId: "frames",
+        agentConfigurationId: agent.id,
+      });
+
+      const resources = await AgentResource.fetchByIds(
+        testContext.authenticator,
+        [agent.sId]
+      );
+      const skillsByAgent = await SkillResource.listByAgents(
+        testContext.authenticator,
+        resources
+      );
+
+      expect(
+        skillsByAgent.get(resources[0])?.map((skill) => skill.sId)
+      ).toEqual(["frames"]);
+    });
+
+    it("returns nothing for no agents", async () => {
+      expect(
+        (await SkillResource.listByAgents(testContext.authenticator, [])).size
+      ).toBe(0);
+    });
+
+    it("does not return skills the caller cannot read", async () => {
+      const restrictedSpace = await SpaceFactory.regular(testContext.workspace);
+      const agent = await AgentConfigurationFactory.createTestAgent(
+        testContext.authenticator,
+        { name: "Agent With A Restricted Skill" }
+      );
+      const skill = await SkillFactory.create(testContext.authenticator, {
+        name: "Restricted Skill",
+        requestedSpaceIds: [restrictedSpace.id],
+      });
+      await SkillFactory.linkToAgent(testContext.authenticator, {
+        skillId: skill.id,
+        agentConfigurationId: agent.id,
+      });
+
+      const otherUser = await UserFactory.basic();
+      await MembershipFactory.associate(testContext.workspace, otherUser, {
+        role: "user",
+      });
+      const otherAuth = await Authenticator.fromUserIdAndWorkspaceId(
+        otherUser.sId,
+        testContext.workspace.sId
+      );
+
+      const resources = await AgentResource.fetchByIds(otherAuth, [agent.sId]);
+      expect(resources).toHaveLength(1);
+
+      expect(
+        (await SkillResource.listByAgents(otherAuth, resources)).get(
+          resources[0]
+        )
+      ).toEqual([]);
+    });
+  });
+
+  describe("listByAgents", () => {
+    it("lists each agent's skills by its scope, with no skill for skill-less agents", async () => {
+      const { authenticator } = testContext;
+      const [withSkill, skillLess] = await Promise.all([
+        AgentConfigurationFactory.createTestAgent(authenticator, {
+          name: "With Skill",
+        }),
+        AgentConfigurationFactory.createTestAgent(authenticator, {
+          name: "Skill-less",
+        }),
+      ]);
+      const skill = await SkillFactory.create(authenticator, {
+        name: "Linked Skill",
+      });
+      await SkillFactory.linkToAgent(authenticator, {
+        skillId: skill.id,
+        agentConfigurationId: withSkill.id,
+      });
+
+      const agents = await AgentResource.fetchByIds(authenticator, [
+        withSkill.sId,
+        skillLess.sId,
+        GLOBAL_AGENTS_SID.HELPER,
+      ]);
+      expect(agents).toHaveLength(3);
+      const [withSkillAgent, skillLessAgent, globalAgent] = agents;
+
+      const skillsByAgent = await SkillResource.listByAgents(
+        authenticator,
+        agents
+      );
+
+      expect(
+        [...skillsByAgent].map(([agent, skills]) => [
+          agent,
+          skills.map((s) => s.sId),
+        ])
+      ).toEqual([
+        [withSkillAgent, [skill.sId]],
+        [skillLessAgent, []],
+        [globalAgent, ["frames"]],
+      ]);
+    });
+  });
+
   describe("listByMCPServerViewIds", () => {
     it("should return skills that use any of the given MCP server view IDs", async () => {
       const space = await SpaceFactory.regular(testContext.workspace);
-      await GroupSpaceFactory.associate(space, testContext.globalGroup);
+      await SpaceFactory.attachGroup(space, testContext.globalGroup);
 
       const server = await RemoteMCPServerFactory.create(testContext.workspace);
       const serverView = await MCPServerViewFactory.create(
@@ -1788,7 +2436,7 @@ describe("SkillResource", () => {
   describe("listByDataSourceViewIds", () => {
     it("should return skills that use any of the given data source view IDs", async () => {
       const space = await SpaceFactory.regular(testContext.workspace);
-      await GroupSpaceFactory.associate(space, testContext.globalGroup);
+      await SpaceFactory.attachGroup(space, testContext.globalGroup);
 
       const dsv1 = await DataSourceViewFactory.folder(
         testContext.workspace,
@@ -1841,6 +2489,109 @@ describe("SkillResource", () => {
     });
   });
 
+  describe("listByDataSourceIds", () => {
+    it("should return skills that use any of the given data source IDs", async () => {
+      const space = await SpaceFactory.regular(testContext.workspace);
+      await SpaceFactory.attachGroup(space, testContext.globalGroup);
+
+      const dsv1 = await DataSourceViewFactory.folder(
+        testContext.workspace,
+        space,
+        testContext.user
+      );
+      const dsv2 = await DataSourceViewFactory.folder(
+        testContext.workspace,
+        space,
+        testContext.user
+      );
+      const skill1 = await SkillFactory.create(testContext.authenticator, {
+        name: "Skill With DS1",
+        requestedSpaceIds: [space.id],
+      });
+
+      await createDataSourceConfiguration({
+        dataSourceView: dsv1,
+        parentsIn: ["node1"],
+        skillId: skill1.id,
+      });
+
+      // Create another skill without data source configuration
+      await SkillFactory.create(testContext.authenticator, {
+        name: "Skill Without DS",
+        requestedSpaceIds: [],
+      });
+
+      // Test that skills with ds1 are returned
+      const skillsWithDs1 = await SkillResource.listByDataSourceIds(
+        testContext.authenticator,
+        [dsv1.dataSource.id]
+      );
+      expect(skillsWithDs1).toHaveLength(1);
+      expect(skillsWithDs1[0].id).toBe(skill1.id);
+
+      // Test with an unused data source returns empty
+      const emptyResult = await SkillResource.listByDataSourceIds(
+        testContext.authenticator,
+        [dsv2.dataSource.id]
+      );
+      expect(emptyResult).toHaveLength(0);
+
+      // Test with empty array returns empty
+      const emptyArrayResult = await SkillResource.listByDataSourceIds(
+        testContext.authenticator,
+        []
+      );
+      expect(emptyArrayResult).toHaveLength(0);
+    });
+
+    it("should return skills configured through any view of the given data source", async () => {
+      const ownerSpace = await SpaceFactory.regular(testContext.workspace);
+      await SpaceFactory.attachGroup(ownerSpace, testContext.globalGroup);
+      const otherSpace = await SpaceFactory.regular(testContext.workspace);
+      await SpaceFactory.attachGroup(otherSpace, testContext.globalGroup);
+
+      const defaultView = await DataSourceViewFactory.folder(
+        testContext.workspace,
+        ownerSpace,
+        testContext.user
+      );
+      const sharedViewResult =
+        await DataSourceViewResource.createViewInSpaceFromDataSource(
+          testContext.authenticator,
+          otherSpace,
+          defaultView.dataSource,
+          ["node1"]
+        );
+      assert(sharedViewResult.isOk(), "shared view should be created");
+
+      const skill = await SkillFactory.create(testContext.authenticator, {
+        name: "Skill With Shared View",
+        requestedSpaceIds: [otherSpace.id],
+      });
+
+      await createDataSourceConfiguration({
+        dataSourceView: sharedViewResult.value,
+        parentsIn: ["node1"],
+        skillId: skill.id,
+      });
+
+      // The skill is not attached to the default view of the data source...
+      const skillsForDefaultView = await SkillResource.listByDataSourceViewIds(
+        testContext.authenticator,
+        [defaultView.id]
+      );
+      expect(skillsForDefaultView).toHaveLength(0);
+
+      // ...but it is still found when listing by the underlying data source.
+      const skillsForDataSource = await SkillResource.listByDataSourceIds(
+        testContext.authenticator,
+        [defaultView.dataSource.id]
+      );
+      expect(skillsForDataSource).toHaveLength(1);
+      expect(skillsForDataSource[0].id).toBe(skill.id);
+    });
+  });
+
   describe("batchFetchChildSkills", () => {
     it("should not hydrate MCP server views for returned child skills", async () => {
       const server = await RemoteMCPServerFactory.create(testContext.workspace);
@@ -1881,7 +2632,312 @@ describe("SkillResource", () => {
     });
   });
 
+  describe("fetchByModelIds", () => {
+    it("returns active skills only unless a status is given", async () => {
+      const activeSkill = await SkillFactory.create(testContext.authenticator, {
+        name: "Active Skill",
+      });
+      const archivedSkill = await SkillFactory.create(
+        testContext.authenticator,
+        { name: "Archived Skill", status: "archived" }
+      );
+      const modelIds = [activeSkill.id, archivedSkill.id];
+
+      const defaultFetch = await SkillResource.fetchByModelIds(
+        testContext.authenticator,
+        modelIds
+      );
+      expect(defaultFetch.map((skill) => skill.id)).toEqual([activeSkill.id]);
+
+      const withArchived = await SkillResource.fetchByModelIds(
+        testContext.authenticator,
+        modelIds,
+        { status: ["active", "archived"] }
+      );
+      expect(withArchived.map((skill) => skill.id).sort()).toEqual(
+        [...modelIds].sort()
+      );
+    });
+  });
+
+  describe("permission filtering modes", () => {
+    // A skill owned by another member and built on a restricted space the test admin is not a
+    // member of.
+    async function createRestrictedSkill() {
+      const owner = await UserFactory.basic();
+      await MembershipFactory.associate(testContext.workspace, owner, {
+        role: "user",
+      });
+      const ownerAuth = await Authenticator.fromUserIdAndWorkspaceId(
+        owner.sId,
+        testContext.workspace.sId
+      );
+      const restrictedSpace = await SpaceFactory.regular(testContext.workspace);
+      await restrictedSpace.addMembers(testContext.authenticator, {
+        userIds: [owner.sId],
+      });
+      const skill = await SkillFactory.create(ownerAuth, {
+        name: "Restricted Space Skill",
+        instructions: "Secret guidelines",
+        requestedSpaceIds: [restrictedSpace.id],
+      });
+      return { skill, ownerAuth };
+    }
+
+    it("returns a readable skill as is", async () => {
+      const skill = await SkillFactory.create(testContext.authenticator, {
+        name: "Readable Skill",
+        instructions: "Public guidelines",
+      });
+
+      const fetched = await SkillResource.fetchById(
+        testContext.authenticator,
+        skill.sId,
+        { permissionFiltering: "redact_unreadable" }
+      );
+
+      expect(fetched).not.toBeNull();
+      expect(testContext.authenticator.can("read", fetched!)).toBe(true);
+      expect(fetched!.toJSON(testContext.authenticator).instructions).toBe(
+        "Public guidelines"
+      );
+    });
+
+    it("returns a redacted skill to an admin who cannot read it", async () => {
+      const { skill } = await createRestrictedSkill();
+      expect(
+        await SkillResource.fetchById(testContext.authenticator, skill.sId)
+      ).toBeNull();
+
+      const fetched = await SkillResource.fetchById(
+        testContext.authenticator,
+        skill.sId,
+        { permissionFiltering: "redact_unreadable" }
+      );
+
+      expect(fetched).not.toBeNull();
+      expect(testContext.authenticator.can("read", fetched!)).toBe(false);
+      // Administration is a role matter, unrelated to reading the spaces.
+      expect(testContext.authenticator.can("admin", fetched!)).toBe(true);
+      const json = fetched!.toJSON(testContext.authenticator);
+      expect(json.name).toBe("Restricted Space Skill");
+      expect(json.canRead).toBe(false);
+      expect(json.instructions).toBeNull();
+      expect(json.instructionsHtml).toBeNull();
+      expect(json.tools).toEqual([]);
+      expect(json.fileAttachments).toEqual([]);
+    });
+
+    it("refuses the option to a non-admin, who gets null without it", async () => {
+      const { skill } = await createRestrictedSkill();
+      const member = await UserFactory.basic();
+      await MembershipFactory.associate(testContext.workspace, member, {
+        role: "user",
+      });
+      const memberAuth = await Authenticator.fromUserIdAndWorkspaceId(
+        member.sId,
+        testContext.workspace.sId
+      );
+
+      await expect(
+        SkillResource.fetchById(memberAuth, skill.sId, {
+          permissionFiltering: "redact_unreadable",
+        })
+      ).rejects.toThrow("Only admins");
+      await expect(
+        SkillResource.listByWorkspace(memberAuth, {
+          permissionFiltering: "redact_unreadable",
+        })
+      ).rejects.toThrow("Only admins");
+      expect(await SkillResource.fetchById(memberAuth, skill.sId)).toBeNull();
+    });
+
+    it("returns the full skill to an admin with the admin_can_see_private_entities flag", async () => {
+      // Enabled first: the workspace flags are cached once read.
+      await FeatureFlagFactory.basic(
+        testContext.authenticator,
+        "admin_can_see_private_entities"
+      );
+      const { skill } = await createRestrictedSkill();
+
+      const fetched = await SkillResource.fetchById(
+        testContext.authenticator,
+        skill.sId,
+        { permissionFiltering: "redact_unreadable" }
+      );
+
+      expect(fetched).not.toBeNull();
+      expect(testContext.authenticator.can("read", fetched!)).toBe(true);
+      expect(fetched!.toJSON(testContext.authenticator).instructions).toBe(
+        "Secret guidelines"
+      );
+    });
+
+    it("returns null for an unknown skill", async () => {
+      expect(
+        await SkillResource.fetchById(
+          testContext.authenticator,
+          "skl_does_not_exist",
+          { permissionFiltering: "redact_unreadable" }
+        )
+      ).toBeNull();
+    });
+
+    it("listByWorkspace with redact_unreadable only redacts the skills the caller cannot read", async () => {
+      const { skill: restrictedSkill } = await createRestrictedSkill();
+      const readableSkill = await SkillFactory.create(
+        testContext.authenticator,
+        { name: "Readable Skill" }
+      );
+
+      const skills = await SkillResource.listByWorkspace(
+        testContext.authenticator,
+        { onlyCustom: true, permissionFiltering: "redact_unreadable" }
+      );
+
+      const byId = new Map(skills.map((s) => [s.sId, s]));
+      expect(
+        testContext.authenticator.can("read", byId.get(restrictedSkill.sId)!)
+      ).toBe(false);
+      expect(
+        testContext.authenticator.can("read", byId.get(readableSkill.sId)!)
+      ).toBe(true);
+    });
+  });
+
+  describe("fetchById", () => {
+    it("supports lightweight hydration while preserving the default hydration", async () => {
+      const server = await RemoteMCPServerFactory.create(testContext.workspace);
+      const toolMetadata = {
+        toolName: "tool",
+        permission: "low",
+        enabled: true,
+      } as const;
+      await RemoteMCPServerToolMetadataResource.updateOrCreateSettings(
+        testContext.authenticator,
+        { serverId: server.sId, ...toolMetadata }
+      );
+      const serverView = await MCPServerViewFactory.create(
+        testContext.workspace,
+        server.sId,
+        testContext.globalSpace
+      );
+      const skill = await SkillFactory.create(testContext.authenticator, {
+        instructions: "Large instructions",
+        instructionsHtml: "<p>Large instructions</p>",
+        mcpServerViews: [serverView],
+      });
+
+      const full = await SkillResource.fetchById(
+        testContext.authenticator,
+        skill.sId
+      );
+      expect(full).toMatchObject({
+        instructions: "Large instructions",
+        instructionsHtml: "<p>Large instructions</p>",
+        mcpServerViews: [expect.objectContaining({ sId: serverView.sId })],
+      });
+      expect(full?.mcpServerViews[0].toJSON().toolsMetadata).toEqual([
+        toolMetadata,
+      ]);
+
+      const light = await SkillResource.fetchById(
+        testContext.authenticator,
+        skill.sId,
+        {
+          withInstructions: false,
+          withTools: false,
+          withFileAttachments: false,
+        }
+      );
+      expect(light).toMatchObject({
+        sId: skill.sId,
+        instructions: "",
+        instructionsHtml: null,
+        mcpServerViews: [],
+      });
+    });
+
+    it("forwards the active-only filter without changing the default", async () => {
+      const skill = await SkillFactory.create(testContext.authenticator, {
+        status: "archived",
+      });
+
+      const unfiltered = await SkillResource.fetchById(
+        testContext.authenticator,
+        skill.sId
+      );
+      expect(unfiltered?.sId).toBe(skill.sId);
+
+      const activeOnly = await SkillResource.fetchById(
+        testContext.authenticator,
+        skill.sId,
+        { onlyActive: true }
+      );
+      expect(activeOnly).toBeNull();
+    });
+  });
+
   describe("fetchByIds", () => {
+    it("skips heavy hydration when it is not requested", async () => {
+      const server = await RemoteMCPServerFactory.create(testContext.workspace);
+      const serverView = await MCPServerViewFactory.create(
+        testContext.workspace,
+        server.sId,
+        testContext.globalSpace
+      );
+      const skill = await SkillFactory.create(testContext.authenticator, {
+        name: "Lightweight Skill",
+        instructions: "Large instructions",
+        userFacingDescription: "Description needed for the label",
+        mcpServerViews: [serverView],
+      });
+      const fetchByModelIdsSpy = vi.spyOn(
+        MCPServerViewResource,
+        "fetchByModelIds"
+      );
+
+      const [fetchedSkill] = await SkillResource.fetchByIds(
+        testContext.authenticator,
+        [skill.sId],
+        {
+          withInstructions: false,
+          withTools: false,
+          withFileAttachments: false,
+        }
+      );
+
+      expect(fetchedSkill).toMatchObject({
+        name: "Lightweight Skill",
+        userFacingDescription: "Description needed for the label",
+        instructions: "",
+      });
+      expect(fetchedSkill.mcpServerViews).toEqual([]);
+      expect(fetchByModelIdsSpy).not.toHaveBeenCalled();
+    });
+
+    it("skips the dynamic instructions of a code-defined skill", async () => {
+      const [full] = await SkillResource.fetchByIds(testContext.authenticator, [
+        "frames",
+      ]);
+      const [labelsOnly] = await SkillResource.fetchByIds(
+        testContext.authenticator,
+        ["frames"],
+        {
+          withInstructions: false,
+          withTools: false,
+          withFileAttachments: false,
+        }
+      );
+
+      // `frames` builds its instructions through a callback, and some of those callbacks write
+      // (`discover_tools` ensures the workspace's auto MCP server views exist), so a read path
+      // that only needs to name a skill must not run them.
+      expect(full.instructions).not.toBe("");
+      expect(labelsOnly.instructions).toBe("");
+      expect(labelsOnly.name).toBe(full.name);
+    });
+
     it("filters code-defined skills disabled for the current agent loop", async () => {
       const agent = await AgentConfigurationFactory.createTestAgent(
         testContext.authenticator,
@@ -1947,7 +3003,7 @@ describe("SkillResource", () => {
         space,
         { description: "d" }
       );
-      await metadata.setDefaultSkills(authenticator, [defaultSkill]);
+      await metadata.setDefaultSkills([defaultSkill]);
 
       const agent = await AgentConfigurationFactory.createTestAgent(
         authenticator,
@@ -1982,7 +3038,7 @@ describe("SkillResource", () => {
         space,
         { description: "d" }
       );
-      await metadata.setDefaultSkills(authenticator, [defaultSkill]);
+      await metadata.setDefaultSkills([defaultSkill]);
 
       const agent = await AgentConfigurationFactory.createTestAgent(
         authenticator,
@@ -2016,7 +3072,7 @@ describe("SkillResource", () => {
         space,
         { description: "d" }
       );
-      await metadata.setDefaultSkills(authenticator, [defaultSkill]);
+      await metadata.setDefaultSkills([defaultSkill]);
 
       const agent = await AgentConfigurationFactory.createTestAgent(
         authenticator,
@@ -2055,13 +3111,16 @@ describe("SkillResource", () => {
         space,
         { description: "d" }
       );
-      await metadata.setDefaultSkills(authenticator, [skill]);
+      await metadata.setDefaultSkills([skill]);
 
       const agent = await AgentConfigurationFactory.createTestAgent(
         authenticator,
         { name: "Pod Agent" }
       );
-      await skill.addToAgent(authenticator, agent);
+      await SkillFactory.linkToAgent(authenticator, {
+        skillId: skill.id,
+        agentConfigurationId: agent.id,
+      });
 
       const conversation = await ConversationFactory.create(authenticator, {
         agentConfigurationId: agent.sId,
@@ -2089,7 +3148,7 @@ describe("SkillResource", () => {
         space,
         { description: "d" }
       );
-      await metadata.setDefaultSkills(authenticator, [podDefaultSkill]);
+      await metadata.setDefaultSkills([podDefaultSkill]);
 
       const agentSkill = await SkillFactory.create(authenticator, {
         name: "Z Agent Skill",
@@ -2098,7 +3157,10 @@ describe("SkillResource", () => {
         authenticator,
         { name: "Pod Agent" }
       );
-      await agentSkill.addToAgent(authenticator, agent);
+      await SkillFactory.linkToAgent(authenticator, {
+        skillId: agentSkill.id,
+        agentConfigurationId: agent.id,
+      });
 
       const conversation = await ConversationFactory.create(authenticator, {
         agentConfigurationId: agent.sId,
@@ -2165,7 +3227,7 @@ describe("SkillResource", () => {
   describe("getAttachedKnowledge", () => {
     it("should return attached knowledge from data source configurations", async () => {
       const space = await SpaceFactory.regular(testContext.workspace);
-      await GroupSpaceFactory.associate(space, testContext.globalGroup);
+      await SpaceFactory.attachGroup(space, testContext.globalGroup);
 
       const dsv = await DataSourceViewFactory.folder(
         testContext.workspace,
@@ -2203,10 +3265,10 @@ describe("SkillResource", () => {
     });
   });
 
-  describe("computeRequestedSpaceIds", () => {
+  describe("computeToolAndKnowledgeSpaceIds", () => {
     it("should compute space IDs from attached knowledge", async () => {
       const space = await SpaceFactory.regular(testContext.workspace);
-      await GroupSpaceFactory.associate(space, testContext.globalGroup);
+      await SpaceFactory.attachGroup(space, testContext.globalGroup);
 
       const dsv = await DataSourceViewFactory.folder(
         testContext.workspace,
@@ -2218,13 +3280,14 @@ describe("SkillResource", () => {
         { dataSourceView: dsv, nodeId: "node1" },
       ];
 
-      const requestedSpaceIds = await SkillResource.computeRequestedSpaceIds(
-        testContext.authenticator,
-        {
-          mcpServerViews: [],
-          attachedKnowledge,
-        }
-      );
+      const requestedSpaceIds =
+        await SkillResource.computeToolAndKnowledgeSpaceIds(
+          testContext.authenticator,
+          {
+            mcpServerViews: [],
+            attachedKnowledge,
+          }
+        );
 
       expect(requestedSpaceIds).toContain(space.id);
     });
@@ -2274,8 +3337,7 @@ describe("SkillResource", () => {
       expect(stillExistsSkill2?.id).toBe(skill2.id);
     });
 
-    it("should delete all skills and their associated editor groups", async () => {
-      // Create multiple skills.
+    it("should delete all skills and their editor grant groups", async () => {
       const skill1 = await SkillFactory.create(testContext.authenticator, {
         name: "Skill 1 For Bulk Delete",
       });
@@ -2283,50 +3345,43 @@ describe("SkillResource", () => {
         name: "Skill 2 For Bulk Delete",
       });
 
-      // Get the editor group IDs before deletion.
-      const groupSkills = await GroupSkillModel.findAll({
-        where: { workspaceId: testContext.workspace.id },
-      });
-      const editorGroupIds = groupSkills.map((gs) => gs.groupId);
-      expect(editorGroupIds.length).toBeGreaterThanOrEqual(2);
+      const grantGroups =
+        await GroupPermissionResource.findRegularAutoGroupsForGrants(
+          testContext.authenticator,
+          {
+            grants: [skill1, skill2].map((skill) => ({
+              grantType: "editor" as const,
+              resourceType: "skill" as const,
+              resourceId: skill.id,
+            })),
+          }
+        );
+      expect(grantGroups.size).toBe(2);
 
-      // Verify editor groups exist.
-      const editorGroupsBefore = await GroupResource.fetchByModelIds(
-        testContext.authenticator,
-        editorGroupIds
-      );
-      expect(editorGroupsBefore.length).toBe(editorGroupIds.length);
-      expect(editorGroupsBefore.every((g) => g.kind === "skill_editors")).toBe(
-        true
-      );
-
-      // Delete all skills for the workspace.
       await SkillResource.deleteAllForWorkspace(testContext.authenticator);
 
-      // Verify skills are deleted.
-      const skill1After = await SkillResource.fetchByModelIdWithAuth(
-        testContext.authenticator,
-        skill1.id
-      );
-      const skill2After = await SkillResource.fetchByModelIdWithAuth(
-        testContext.authenticator,
-        skill2.id
-      );
-      expect(skill1After).toBeNull();
-      expect(skill2After).toBeNull();
+      for (const skill of [skill1, skill2]) {
+        expect(
+          await SkillResource.fetchByModelIdWithAuth(
+            testContext.authenticator,
+            skill.id
+          )
+        ).toBeNull();
+      }
 
-      // Verify GroupSkillModel entries are deleted.
-      const groupSkillsAfter = await GroupSkillModel.findAll({
-        where: { workspaceId: testContext.workspace.id },
-      });
-      expect(groupSkillsAfter).toHaveLength(0);
-
-      // Verify editor groups are deleted.
-      const editorGroupsAfter = await GroupResource.fetchByModelIds(
-        testContext.authenticator,
-        editorGroupIds
-      );
-      expect(editorGroupsAfter).toHaveLength(0);
+      // No grant rows left, so no grant group is resolvable any more.
+      const grantGroupsAfter =
+        await GroupPermissionResource.findRegularAutoGroupsForGrants(
+          testContext.authenticator,
+          {
+            grants: [skill1, skill2].map((skill) => ({
+              grantType: "editor" as const,
+              resourceType: "skill" as const,
+              resourceId: skill.id,
+            })),
+          }
+        );
+      expect(grantGroupsAfter.size).toBe(0);
     });
   });
 
@@ -2428,79 +3483,8 @@ describe("SkillResource", () => {
     });
   });
 
-  describe("batchFetchUsage", () => {
-    it("returns empty usage for skills with no agents", async () => {
-      const skill = await SkillFactory.create(testContext.authenticator, {
-        name: "Unused Skill",
-      });
-
-      const usageMap = await SkillResource.batchFetchUsage(
-        testContext.authenticator,
-        [skill]
-      );
-
-      expect(usageMap.get(skill.sId)).toEqual({ count: 0, agents: [] });
-    });
-
-    it("returns correct usage for skills linked to agents", async () => {
-      const skillA = await SkillFactory.create(testContext.authenticator, {
-        name: "Skill A",
-      });
-      const skillB = await SkillFactory.create(testContext.authenticator, {
-        name: "Skill B",
-      });
-
-      const agent1 = await AgentConfigurationFactory.createTestAgent(
-        testContext.authenticator,
-        { name: "Agent 1" }
-      );
-      const agent2 = await AgentConfigurationFactory.createTestAgent(
-        testContext.authenticator,
-        { name: "Agent 2" }
-      );
-
-      // Link both skills to agent1, only skillA to agent2.
-      await SkillFactory.linkToAgent(testContext.authenticator, {
-        skillId: skillA.id,
-        agentConfigurationId: agent1.id,
-      });
-      await SkillFactory.linkToAgent(testContext.authenticator, {
-        skillId: skillB.id,
-        agentConfigurationId: agent1.id,
-      });
-      await SkillFactory.linkToAgent(testContext.authenticator, {
-        skillId: skillA.id,
-        agentConfigurationId: agent2.id,
-      });
-
-      const usageMap = await SkillResource.batchFetchUsage(
-        testContext.authenticator,
-        [skillA, skillB]
-      );
-
-      const usageA = usageMap.get(skillA.sId)!;
-      expect(usageA.count).toBe(2);
-      expect(usageA.agents.map((a) => a.name).sort()).toEqual([
-        "Agent 1",
-        "Agent 2",
-      ]);
-
-      const usageB = usageMap.get(skillB.sId)!;
-      expect(usageB.count).toBe(1);
-      expect(usageB.agents[0].name).toBe("Agent 1");
-    });
-
-    it("returns empty map for empty input", async () => {
-      const usageMap = await SkillResource.batchFetchUsage(
-        testContext.authenticator,
-        []
-      );
-      expect(usageMap.size).toBe(0);
-    });
-  });
-
   describe("batchListEditors", () => {
-    it("returns editors for skills with editor groups", async () => {
+    it("returns editors for skills with an editor grant", async () => {
       const skill = await SkillFactory.create(testContext.authenticator, {
         name: "Skill With Editor",
       });
@@ -2534,6 +3518,30 @@ describe("SkillResource", () => {
       expect(editorsMap.get(skillB.sId)).not.toBeNull();
     });
 
+    it("returns editors for a mix of active and archived skills", async () => {
+      const activeSkill = await SkillFactory.create(testContext.authenticator, {
+        name: "Active Skill Editors",
+      });
+      const skillToArchive = await SkillFactory.create(
+        testContext.authenticator,
+        { name: "Archived Skill Editors" }
+      );
+      await skillToArchive.archive(testContext.authenticator);
+
+      const editorsMap = await SkillResource.batchListEditors(
+        testContext.authenticator,
+        [activeSkill, skillToArchive]
+      );
+
+      // Archiving keeps the editor memberships, so the archived skill still lists its editors.
+      expect(editorsMap.get(activeSkill.sId)?.map((e) => e.id)).toEqual([
+        testContext.user.id,
+      ]);
+      expect(editorsMap.get(skillToArchive.sId)?.map((e) => e.id)).toEqual([
+        testContext.user.id,
+      ]);
+    });
+
     it("returns empty map for empty input", async () => {
       const editorsMap = await SkillResource.batchListEditors(
         testContext.authenticator,
@@ -2543,60 +3551,107 @@ describe("SkillResource", () => {
     });
   });
 
-  describe("batchFetchEditedByUsers", () => {
-    it("returns edited-by users for skills", async () => {
+  describe("editors from group_permissions", () => {
+    // A skill's editor group grants [read, write, admin] through its group_permissions row; a
+    // "user" role grants only read, so write and admin flow purely through the grant.
+    //
+    // Returns a `buildEditorAuth` thunk rather than a ready authenticator: an Authenticator
+    // snapshots its grants at construction, so callers must build it AFTER any grant mutation.
+    async function setupSkillWithEditor(name: string): Promise<{
+      skill: SkillResource;
+      editor: UserResource;
+      buildEditorAuth: () => Promise<Authenticator>;
+    }> {
       const skill = await SkillFactory.create(testContext.authenticator, {
-        name: "Edited Skill",
+        name,
       });
 
-      const editedByMap = await SkillResource.batchFetchEditedByUsers(
-        testContext.authenticator,
-        [skill]
-      );
+      const editor = await UserFactory.basic();
+      await MembershipFactory.associate(testContext.workspace, editor, {
+        role: "user",
+      });
+      const upsert = await skill.upsertEditors(testContext.authenticator, [
+        editor,
+      ]);
+      expect(upsert.isOk()).toBe(true);
 
-      const editedByUser = editedByMap.get(skill.sId);
-      expect(editedByUser).not.toBeNull();
-      expect(editedByUser!.id).toBe(testContext.user.id);
+      return {
+        skill,
+        editor,
+        buildEditorAuth: () =>
+          Authenticator.fromUserIdAndWorkspaceId(
+            editor.sId,
+            testContext.workspace.sId
+          ),
+      };
+    }
+
+    it("grants write and admin to an editor through the table", async () => {
+      const { skill, buildEditorAuth } =
+        await setupSkillWithEditor("Governed Skill");
+      const editorAuth = await buildEditorAuth();
+
+      expect(editorAuth.can("write", skill)).toBe(true);
+      expect(editorAuth.can("admin", skill)).toBe(true);
     });
 
-    it("returns null for skills with no editedBy", async () => {
-      const skill = await SkillFactory.create(testContext.authenticator, {
-        name: "Suggested Skill",
-        status: "suggested",
-      });
-
-      const editedByMap = await SkillResource.batchFetchEditedByUsers(
+    it("denies an editor whose grant was revoked", async () => {
+      const { skill, buildEditorAuth } =
+        await setupSkillWithEditor("Ungranted Skill");
+      await GroupPermissionResource.deleteAllForResource(
         testContext.authenticator,
-        [skill]
+        { resourceType: "skill", resourceId: skill.id }
       );
 
-      expect(editedByMap.get(skill.sId)).toBeNull();
+      const editorAuth = await buildEditorAuth();
+
+      expect(await skill.listEditors(editorAuth)).toEqual([]);
+      expect(editorAuth.can("write", skill)).toBe(false);
+      expect(editorAuth.can("admin", skill)).toBe(false);
     });
 
-    it("returns correct users for multiple skills", async () => {
-      const skillA = await SkillFactory.create(testContext.authenticator, {
-        name: "Skill A EditedBy",
-      });
-      const skillB = await SkillFactory.create(testContext.authenticator, {
-        name: "Skill B EditedBy",
-      });
+    it("adds and removes editors through their grants", async () => {
+      const { skill, editor } = await setupSkillWithEditor("Grant Write Skill");
 
-      const editedByMap = await SkillResource.batchFetchEditedByUsers(
+      // upsertEditors granted the editor, and makeNew granted the creator.
+      const editorsBefore = await skill.listEditors(testContext.authenticator);
+      expect(editorsBefore?.map((e) => e.sId)).toContain(editor.sId);
+      expect(editorsBefore?.map((e) => e.sId)).toContain(testContext.user.sId);
+
+      const removeResult = await skill.removeEditors(
         testContext.authenticator,
-        [skillA, skillB]
+        [editor]
       );
+      expect(removeResult.isOk()).toBe(true);
 
-      // Both skills edited by the same user (testContext.user).
-      expect(editedByMap.get(skillA.sId)?.id).toBe(testContext.user.id);
-      expect(editedByMap.get(skillB.sId)?.id).toBe(testContext.user.id);
+      const editorsAfter = await skill.listEditors(testContext.authenticator);
+      expect(editorsAfter?.map((e) => e.sId)).not.toContain(editor.sId);
+      expect(editorsAfter?.map((e) => e.sId)).toContain(testContext.user.sId);
     });
 
-    it("returns empty map for empty input", async () => {
-      const editedByMap = await SkillResource.batchFetchEditedByUsers(
-        testContext.authenticator,
-        []
-      );
-      expect(editedByMap.size).toBe(0);
+    it("keeps a non-editor out, and lets a workspace admin administrate but not write", async () => {
+      const { skill } = await setupSkillWithEditor("Role Rules Skill");
+
+      const authFor = async (role: MembershipRoleType) => {
+        const user = await UserFactory.basic();
+        await MembershipFactory.associate(testContext.workspace, user, {
+          role,
+        });
+        return Authenticator.fromUserIdAndWorkspaceId(
+          user.sId,
+          testContext.workspace.sId
+        );
+      };
+
+      const otherAuth = await authFor("user");
+      expect(otherAuth.can("write", skill)).toBe(false);
+      expect(otherAuth.can("admin", skill)).toBe(false);
+
+      // An admin who is not an editor: the role rules grant admin (manage the editor list) but
+      // never write — editing the skill itself stays with its editors.
+      const adminAuth = await authFor("admin");
+      expect(adminAuth.can("admin", skill)).toBe(true);
+      expect(adminAuth.can("write", skill)).toBe(false);
     });
   });
 });

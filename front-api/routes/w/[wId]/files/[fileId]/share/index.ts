@@ -1,19 +1,21 @@
-import { ensureAuthorizedFileAccessForShare } from "@app/lib/api/viz/authorized_file_access";
 import {
-  buildShareFileResponse,
-  type ShareFrameViewerFile,
-} from "@app/lib/api/viz/share_frame_viewer_files";
+  buildAuditLogTarget,
+  emitAuditLogEvent,
+  getAuditLogContext,
+} from "@app/lib/api/audit/workos_audit";
+import { canAccessFrame } from "@app/lib/api/files/frame_access";
+import { checkFrameShareScopePermission } from "@app/lib/api/share/frame_sharing";
+import { ensureAuthorizedFileAccessForShare } from "@app/lib/api/viz/authorized_file_access";
+import { buildShareFileResponse } from "@app/lib/api/viz/share_frame_viewer_files";
 import type { Authenticator } from "@app/lib/auth";
-import { ConversationResource } from "@app/lib/resources/conversation_resource";
 import type { ShareFileResponseBody } from "@app/lib/resources/file_resource";
 import { FileResource } from "@app/lib/resources/file_resource";
 import type { APIErrorResponse } from "@app/types/error";
 import {
   fileShareScopeSchema,
-  isConversationFileUseCase,
-  isInteractiveContentType,
   isUnverifiableFrameFileRefsShareError,
 } from "@app/types/files";
+import { assertNever } from "@app/types/shared/utils/assert_never";
 import { workspaceApp } from "@front-api/middlewares/ctx";
 import type { HandlerResult } from "@front-api/middlewares/utils";
 import { apiError } from "@front-api/middlewares/utils";
@@ -22,8 +24,6 @@ import type { Context, TypedResponse } from "hono";
 import { z } from "zod";
 
 import grants from "./grants";
-
-export type { ShareFrameViewerFile };
 
 const ShareFileRequestBodySchema = z.object({
   shareScope: fileShareScopeSchema,
@@ -36,7 +36,7 @@ const ParamsSchema = z.object({
 // Mounted at /api/w/:wId/files/:fileId/share.
 const app = workspaceApp();
 
-// Register `/grants` BEFORE the bare `/` handlers — see [API2] for ordering
+// Register `/grants` BEFORE the bare `/` handlers — see [directory-route-mounts] for ordering
 // rules around literal vs. param siblings (though they are different routes,
 // keeping mounts before leaf handlers matches the convention used elsewhere).
 app.route("/grants", grants);
@@ -81,28 +81,39 @@ app.post(
 
     const { shareScope } = ctx.req.valid("json");
 
-    if (shareScope === "public") {
-      const workspace = auth.getNonNullableWorkspace();
-      const publicSharingAllowedByPolicy =
-        workspace.sharingPolicy === "all_scopes";
-      const canPublish =
-        publicSharingAllowedByPolicy &&
-        (await auth.hasWorkspacePermission("publish", "frame"));
-
-      if (!canPublish) {
-        return apiError(ctx, {
-          status_code: 403,
-          api_error: {
-            type: "invalid_request_error",
-            message: publicSharingAllowedByPolicy
-              ? "You do not have permission to share this frame publicly."
-              : "Public sharing is disabled for this workspace.",
-          },
-        });
-      }
+    const permission = await checkFrameShareScopePermission(
+      auth,
+      shareScope,
+      file
+    );
+    if (permission.isErr()) {
+      return apiError(ctx, {
+        status_code: 403,
+        api_error: {
+          type: "frame_sharing_not_allowed",
+          message: permission.error.message,
+        },
+      });
     }
 
     await file.setShareScope(auth, shareScope);
+
+    void emitAuditLogEvent({
+      auth,
+      action: "frame.share_scope_updated",
+      targets: [
+        buildAuditLogTarget("workspace", auth.getNonNullableWorkspace()),
+        buildAuditLogTarget("frame", {
+          sId: file.sId,
+          name: file.fileName ?? file.sId,
+        }),
+      ],
+      context: getAuditLogContext(auth),
+      metadata: {
+        frame_name: file.fileName ?? file.sId,
+        share_scope: shareScope,
+      },
+    });
 
     const allowlistResult = await ensureAuthorizedFileAccessForShare(
       auth,
@@ -110,20 +121,32 @@ app.post(
     );
     if (allowlistResult.isErr()) {
       const allowlistError = allowlistResult.error;
-      return apiError(ctx, {
-        status_code:
-          allowlistError.code === "invalid_request_error" ? 400 : 500,
-        api_error: {
-          type:
-            allowlistError.code === "invalid_request_error"
-              ? "invalid_request_error"
-              : "internal_server_error",
-          message: allowlistError.message,
-          ...(isUnverifiableFrameFileRefsShareError(allowlistError)
-            ? { unverifiableRefs: allowlistError.unverifiableRefs }
-            : {}),
-        },
-      });
+      const { message } = allowlistError;
+      switch (allowlistError.code) {
+        case "frame_files_unverifiable":
+          return apiError(ctx, {
+            status_code: 400,
+            api_error: {
+              type: "frame_files_unverifiable",
+              message,
+              ...(isUnverifiableFrameFileRefsShareError(allowlistError)
+                ? { unverifiableRefs: allowlistError.unverifiableRefs }
+                : {}),
+            },
+          });
+        case "frame_user_required":
+          return apiError(ctx, {
+            status_code: 403,
+            api_error: { type: "frame_user_required", message },
+          });
+        case "internal_error":
+          return apiError(ctx, {
+            status_code: 500,
+            api_error: { type: "internal_server_error", message },
+          });
+        default:
+          return assertNever(allowlistError.code);
+      }
     }
 
     const shareResponse = await buildShareFileResponse(auth, file);
@@ -138,9 +161,8 @@ app.post(
   }
 );
 
-// Returns the file when it exists, is interactive, and (if linked to a
-// conversation) the caller can access it. Otherwise returns a `Response` for
-// the handler to short-circuit on.
+// Returns the file when it exists, is a Frame, and the caller can access it.
+// Otherwise returns a `Response` for the handler to short-circuit on.
 async function fetchShareableFile(
   ctx: Context,
   auth: Authenticator,
@@ -154,30 +176,19 @@ async function fetchShareableFile(
     });
   }
 
-  if (
-    isConversationFileUseCase(file.useCase) &&
-    file.useCaseMetadata?.conversationId
-  ) {
-    const conversation = await ConversationResource.fetchById(
-      auth,
-      file.useCaseMetadata.conversationId
-    );
-    if (!conversation) {
-      return apiError(ctx, {
-        status_code: 404,
-        api_error: { type: "file_not_found", message: "File not found." },
-      });
-    }
+  const canAccess = await canAccessFrame(auth, file);
+  if (!canAccess) {
+    return apiError(ctx, {
+      status_code: 404,
+      api_error: { type: "file_not_found", message: "File not found." },
+    });
   }
 
-  if (
-    !file.isInteractiveContent ||
-    !isInteractiveContentType(file.contentType)
-  ) {
+  if (!file.isShareableFrame) {
     return apiError(ctx, {
       status_code: 400,
       api_error: {
-        type: "invalid_request_error",
+        type: "file_not_frame",
         message: "Only Frame files can be shared publicly.",
       },
     });

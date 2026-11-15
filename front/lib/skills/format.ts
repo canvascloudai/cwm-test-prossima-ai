@@ -1,3 +1,8 @@
+import { removeNulls } from "@app/types/shared/utils/general";
+import { escapeXml } from "@app/types/shared/utils/string_utils";
+import unescape from "lodash/unescape";
+import uniq from "lodash/uniq";
+
 export type SkillReference = {
   id: string;
   icon: string | null;
@@ -9,13 +14,18 @@ export const SKILL_TAG_NAME = "skill";
 export const UNAVAILABLE_SKILL_TAG_NAME = "unavailable_skill";
 export const UNAVAILABLE_SKILL_LABEL = "Unavailable skill";
 
-export const SKILL_TAG_REGEX = /<skill\s+([^>]*?)\s*(?:\/>|><\/skill>)/g;
-export const SKILL_TAG_REGEX_BEGINNING =
-  /^<skill\s+([^>]*?)\s*(?:\/>|><\/skill>)/;
+// Letters, digits, underscores and hyphens only, e.g. "meeting-notes".
+export const SUGGESTION_REF_REGEX = /^[\w-]+$/;
+
+// `\s` takes one separator space. Further spaces belong to the attributes.
+// `[^<>]` stops a missing close from scanning through the next `<` and
+// rescanning the rest of the input. A raw `<` in an attribute must be `&lt;`.
+export const SKILL_TAG_REGEX = /<skill\s([^<>]*?)(?:\/>|><\/skill>)/g;
+const SKILL_TAG_REGEX_BEGINNING = /^<skill\s([^<>]*?)(?:\/>|><\/skill>)/;
 export const SKILL_REFERENCE_TAG_REGEX =
-  /<(skill|unavailable_skill)\s+([^>]*?)\s*(?:\/>|><\/\1>)/g;
+  /<(skill|unavailable_skill)\s([^<>]*?)(?:\/>|><\/\1>)/g;
 export const SKILL_REFERENCE_TAG_REGEX_BEGINNING =
-  /^<(skill|unavailable_skill)\s+([^>]*?)\s*(?:\/>|><\/\1>)/;
+  /^<(skill|unavailable_skill)\s([^<>]*?)(?:\/>|><\/\1>)/;
 
 const SKILL_ELEMENT_REGEX = /<skill\b([^>]*)>[\s\S]*?<\/skill>/g;
 
@@ -26,7 +36,9 @@ function parseSkillTagAttributes(
   const id = attributes.match(/\bid="([^"]+)"/)?.[1];
   const name = attributes.match(/\bname="([^"]+)"/)?.[1];
   const icon = attributes.match(/\bicon="([^"]+)"/)?.[1];
-  const parsedName = unavailable ? UNAVAILABLE_SKILL_LABEL : name;
+  const parsedName = unavailable
+    ? UNAVAILABLE_SKILL_LABEL
+    : name && unescape(name);
 
   if (!id || !parsedName) {
     return null;
@@ -64,7 +76,7 @@ export function parseSkillReferenceTag(tag: string): SkillReference | null {
   });
 }
 
-export function extractSkillTags(content: string): SkillReference[] {
+function extractSkillTags(content: string): SkillReference[] {
   return [...content.matchAll(SKILL_TAG_REGEX)]
     .map((match) => parseSkillTag(match[0]))
     .filter((skill): skill is SkillReference => skill !== null);
@@ -91,13 +103,49 @@ export function serializeSkillTag(
   { html = false }: { html?: boolean } = {}
 ): string {
   const iconAttribute = icon ? ` icon="${icon}"` : "";
-  const attributes = `id="${id}" name="${name}"${iconAttribute}`;
+  const attributes = `id="${id}" name="${escapeXml(name)}"${iconAttribute}`;
 
   if (html) {
     return `<${SKILL_TAG_NAME} ${attributes}></${SKILL_TAG_NAME}>`;
   }
 
   return `<${SKILL_TAG_NAME} ${attributes} />`;
+}
+
+function parseSkillRef(attributes: string): string | null {
+  const ref = attributes.match(/\bref=(["'])(.*?)\1/)?.[2];
+  return ref !== undefined && SUGGESTION_REF_REGEX.test(ref) ? ref : null;
+}
+
+export function extractSkillRefs(content: string): string[] {
+  const refs = [...content.matchAll(SKILL_TAG_REGEX)].map((m) =>
+    parseSkillRef(m[1])
+  );
+  return uniq(removeNulls(refs));
+}
+
+export function hasUnparsableSkillRefTag(content: string): boolean {
+  const refTags = [...content.matchAll(SKILL_TAG_REGEX)].filter((m) =>
+    /\bref\s*=/.test(m[1])
+  );
+  const refOpeningTags = content.match(/<skill\b[^>]*\bref\s*=/g) ?? [];
+
+  return (
+    refOpeningTags.length !== refTags.length ||
+    refTags.some((m) => parseSkillRef(m[1]) === null)
+  );
+}
+
+export function resolveSkillRefTags(
+  content: string,
+  skillReferenceByRef: Map<string, SkillReference>
+): string {
+  return content.replace(SKILL_TAG_REGEX, (tag, attributes: string) => {
+    const ref = parseSkillRef(attributes);
+    const skill = ref ? skillReferenceByRef.get(ref) : undefined;
+
+    return skill ? serializeSkillTag(skill, { html: true }) : tag;
+  });
 }
 
 export function serializeUnavailableSkillTag(
@@ -162,7 +210,7 @@ export function renameSkillReferencesInContent(
       return tag.replace(
         SKILL_NAME_ATTRIBUTE_REGEX,
         (_match, prefix: string, suffix: string) =>
-          `${prefix}${newName}${suffix}`
+          `${prefix}${escapeXml(newName)}${suffix}`
       );
     }
 

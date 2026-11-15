@@ -1,10 +1,5 @@
-import type { GroupResource } from "@app/lib/resources/group_resource";
+import { validateSkillEditorsChange } from "@app/lib/api/skills/editors_change";
 import { SkillResource } from "@app/lib/resources/skill/skill_resource";
-import { UserResource } from "@app/lib/resources/user_resource";
-import type {
-  PatchSkillEditorsRequestBody,
-  SkillEditorsResponseBody,
-} from "@app/types/api/skills/editors";
 import { PatchSkillEditorsRequestBodySchema } from "@app/types/api/skills/editors";
 import { assertNever } from "@app/types/shared/utils/assert_never";
 import { toLightUser } from "@app/types/user";
@@ -14,22 +9,29 @@ import { validate } from "@front-api/middlewares/validator";
 import type { Context } from "hono";
 import { z } from "zod";
 
-export type { PatchSkillEditorsRequestBody, SkillEditorsResponseBody };
-
 const ParamsSchema = z.object({
   sId: z.string(),
 });
 
-// Resolve :sId into a skill + its editor group. Returns either the loaded
-// resources or a Response describing the failure — keeps the validation
-// prelude in one place per [API10].
-async function loadSkillAndEditorGroup(
+// Resolve :sId into a skill. Returns either the loaded resource or a Response
+// describing the failure — keeps the validation prelude in one place per [API10].
+async function loadSkill(
   ctx: Context,
-  sId: string
-): Promise<{ skill: SkillResource; editorGroup: GroupResource } | Response> {
+  sId: string,
+  {
+    redactUnreadableForAdmin = false,
+  }: {
+    redactUnreadableForAdmin?: boolean;
+  } = {}
+): Promise<SkillResource | Response> {
   const auth = ctx.get("auth");
 
-  const skill = await SkillResource.fetchById(auth, sId);
+  const skill = await SkillResource.fetchById(auth, sId, {
+    permissionFiltering:
+      redactUnreadableForAdmin && auth.isAdmin()
+        ? "redact_unreadable"
+        : "strict",
+  });
   if (!skill) {
     return apiError(ctx, {
       status_code: 404,
@@ -40,18 +42,7 @@ async function loadSkillAndEditorGroup(
     });
   }
 
-  const { editorGroup } = skill;
-  if (!editorGroup) {
-    return apiError(ctx, {
-      status_code: 400,
-      api_error: {
-        type: "invalid_request_error",
-        message: "The skill does not have an editors group.",
-      },
-    });
-  }
-
-  return { skill, editorGroup };
+  return skill;
 }
 
 // Mounted at /api/w/:wId/skills/:sId/editors.
@@ -62,16 +53,17 @@ app.get("/", validate("param", ParamsSchema), async (ctx) => {
   const auth = ctx.get("auth");
   const { sId } = ctx.req.valid("param");
 
-  const loaded = await loadSkillAndEditorGroup(ctx, sId);
-  if (loaded instanceof Response) {
-    return loaded;
+  // Editors are not private: admins can list them for the skills they cannot read too, e.g. to
+  // know whom to ask for access.
+  const skill = await loadSkill(ctx, sId, { redactUnreadableForAdmin: true });
+  if (skill instanceof Response) {
+    return skill;
   }
-  const { editorGroup } = loaded;
 
-  const members = await editorGroup.getActiveMembers(auth);
+  const members = (await skill.listEditors(auth)) ?? [];
   const memberUsers = members.map((m) => m.toJSON());
 
-  // biome-ignore lint/plugin/noDirectRoleCheck: non-admins receive only minimal essential user data (LightUserType)
+  // oxlint-disable-next-line uday/noDirectRoleCheck -- non-admins receive only minimal essential user data (LightUserType)
   if (auth.isAdmin()) {
     return ctx.json({ editors: memberUsers });
   }
@@ -89,68 +81,86 @@ app.patch(
     const auth = ctx.get("auth");
     const { sId } = ctx.req.valid("param");
 
-    const loaded = await loadSkillAndEditorGroup(ctx, sId);
-    if (loaded instanceof Response) {
-      return loaded;
-    }
-    const { skill: skillRes, editorGroup } = loaded;
-
-    if (!skillRes.canAdministrate(auth)) {
-      return apiError(ctx, {
-        status_code: 403,
-        api_error: {
-          type: "workspace_auth_error",
-          message: "User is not authorized to edit the skill editors list.",
-        },
-      });
+    const skillRes = await loadSkill(ctx, sId);
+    if (skillRes instanceof Response) {
+      return skillRes;
     }
 
     const { addEditorIds = [], removeEditorIds = [] } = ctx.req.valid("json");
 
-    const usersToAddResources = await UserResource.fetchByIds(addEditorIds);
-    const usersToRemoveResources =
-      await UserResource.fetchByIds(removeEditorIds);
-
-    const usersToAdd = usersToAddResources.map((u) => u.toJSON());
-    const usersToRemove = usersToRemoveResources.map((u) => u.toJSON());
-
-    if (
-      usersToAddResources.length !== addEditorIds.length ||
-      usersToRemoveResources.length !== removeEditorIds.length
-    ) {
-      const foundAddIds = new Set(usersToAddResources.map((u) => u.sId));
-      const missingAddIds = addEditorIds.filter((id) => !foundAddIds.has(id));
-      const foundRemoveIds = new Set(usersToRemoveResources.map((u) => u.sId));
-      const missingRemoveIds = removeEditorIds.filter(
-        (id) => !foundRemoveIds.has(id)
-      );
-      const missingIds = [...missingAddIds, ...missingRemoveIds];
-
-      if (missingIds.length > 0) {
-        return apiError(ctx, {
-          status_code: 404,
-          api_error: {
-            type: "user_not_found",
-            message: `Some users were not found: ${missingIds.join(", ")}`,
-          },
-        });
+    const validation = await validateSkillEditorsChange(auth, skillRes, {
+      addUserIds: addEditorIds,
+      removeUserIds: removeEditorIds,
+    });
+    if (validation.isErr()) {
+      const { code, message } = validation.error;
+      switch (code) {
+        case "not_authorized":
+          return apiError(ctx, {
+            status_code: 403,
+            api_error: {
+              type: "workspace_auth_error",
+              message,
+            },
+          });
+        case "user_not_found":
+          return apiError(ctx, {
+            status_code: 404,
+            api_error: {
+              type: "user_not_found",
+              message,
+            },
+          });
+        case "archived":
+          return apiError(ctx, {
+            status_code: 400,
+            api_error: {
+              type: "skill_archived",
+              message,
+            },
+          });
+        // The request lists the same user in both lists: it contradicts itself.
+        case "user_in_both_lists":
+          return apiError(ctx, {
+            status_code: 400,
+            api_error: {
+              type: "invalid_request_error",
+              message,
+            },
+          });
+        case "user_not_member":
+          return apiError(ctx, {
+            status_code: 400,
+            api_error: {
+              type: "workspace_user_not_found",
+              message,
+            },
+          });
+        case "space_access_denied":
+          return apiError(ctx, {
+            status_code: 400,
+            api_error: {
+              type: "skill_editors_missing_space_access",
+              message,
+            },
+          });
+        case "last_editor_removed":
+          return apiError(ctx, {
+            status_code: 400,
+            api_error: {
+              type: "skill_last_editor_removed",
+              message,
+            },
+          });
+        default:
+          assertNever(code);
       }
     }
 
-    // Check authorization for modifying group members.
-    if (!editorGroup.canAdministrate(auth)) {
-      return apiError(ctx, {
-        status_code: 403,
-        api_error: {
-          type: "workspace_auth_error",
-          message: "You are not authorized to modify the skill editors group.",
-        },
-      });
-    }
+    const { usersToAdd, usersToRemove } = validation.value;
 
-    const addRes = await editorGroup.dangerouslyAddMembers(auth, {
-      users: usersToAdd,
-    });
+    // Editors are per-user grants on the skill (`grantToUser`), not group memberships.
+    const addRes = await skillRes.addEditors(auth, usersToAdd);
     if (addRes.isErr()) {
       switch (addRes.error.code) {
         case "unauthorized":
@@ -158,25 +168,7 @@ app.patch(
             status_code: 401,
             api_error: {
               type: "workspace_auth_error",
-              message:
-                "You are not authorized to add members to the skill editors group.",
-            },
-          });
-        case "group_requirements_not_met":
-          return apiError(ctx, {
-            status_code: 403,
-            api_error: {
-              type: "workspace_auth_error",
-              message: "Only builders can be added to skill editors.",
-            },
-          });
-        case "system_or_global_group":
-          return apiError(ctx, {
-            status_code: 403,
-            api_error: {
-              type: "workspace_auth_error",
-              message:
-                "Users cannot be added to system or global groups for skills.",
+              message: "You are not authorized to add skill editors.",
             },
           });
         case "user_not_found":
@@ -185,15 +177,6 @@ app.patch(
             api_error: {
               type: "user_not_found",
               message: "The user was not found in the workspace.",
-            },
-          });
-        case "user_already_member":
-          return apiError(ctx, {
-            status_code: 409,
-            api_error: {
-              type: "invalid_request_error",
-              message:
-                "The user is already a member of the skill editors group.",
             },
           });
         default:
@@ -201,9 +184,7 @@ app.patch(
       }
     }
 
-    const removeRes = await editorGroup.dangerouslyRemoveMembers(auth, {
-      users: usersToRemove,
-    });
+    const removeRes = await skillRes.removeEditors(auth, usersToRemove);
     if (removeRes.isErr()) {
       switch (removeRes.error.code) {
         case "unauthorized":
@@ -211,17 +192,7 @@ app.patch(
             status_code: 401,
             api_error: {
               type: "workspace_auth_error",
-              message:
-                "You are not authorized to remove members from the skill editors group.",
-            },
-          });
-        case "system_or_global_group":
-          return apiError(ctx, {
-            status_code: 403,
-            api_error: {
-              type: "workspace_auth_error",
-              message:
-                "Users cannot be removed from system or global groups for skills.",
+              message: "You are not authorized to remove skill editors.",
             },
           });
         case "user_not_found":
@@ -232,23 +203,15 @@ app.patch(
               message: "The user was not found in the workspace.",
             },
           });
-        case "user_not_member":
-          return apiError(ctx, {
-            status_code: 409,
-            api_error: {
-              type: "invalid_request_error",
-              message: "The user is not a member of the skill editors group.",
-            },
-          });
         default:
           assertNever(removeRes.error.code);
       }
     }
 
-    const updatedMembers = await editorGroup.getActiveMembers(auth);
+    const updatedMembers = (await skillRes.listEditors(auth)) ?? [];
     const updatedEditors = updatedMembers.map((m) => m.toJSON());
 
-    // biome-ignore lint/plugin/noDirectRoleCheck: non-admins receive only minimal essential user data (LightUserType)
+    // oxlint-disable-next-line uday/noDirectRoleCheck -- non-admins receive only minimal essential user data (LightUserType)
     if (auth.isAdmin()) {
       return ctx.json({ editors: updatedEditors });
     }

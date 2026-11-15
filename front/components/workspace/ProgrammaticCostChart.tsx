@@ -1,8 +1,6 @@
 import {
-  CHART_HEIGHT,
   COST_PALETTE,
   OTHER_LABEL,
-  USER_MESSAGE_ORIGIN_LABELS,
 } from "@app/components/agent_builder/observability/constants";
 import {
   getIndexedColor,
@@ -12,15 +10,26 @@ import {
 import { ChartContainer } from "@app/components/charts/ChartContainer";
 import type { LegendItem } from "@app/components/charts/ChartLegend";
 import { ChartTooltipCard } from "@app/components/charts/ChartTooltip";
+import { CHART_HEIGHT, CHART_MARGIN } from "@app/components/charts/constants";
+import { getSourceOriginLabel } from "@app/components/workspace/analytics/sourceOriginLabels";
 import type {
   AvailableGroup,
   GetWorkspaceProgrammaticCostResponse,
   GroupByType,
 } from "@app/lib/api/analytics/programmatic_cost";
 import { formatMicroUsdCompact } from "@app/lib/client/credits";
-import { getBillingCycleFromDay } from "@app/lib/client/subscription";
+import {
+  clampToMonth,
+  getBillingCycleFromDay,
+} from "@app/lib/client/subscription";
 import { clientFetch } from "@app/lib/egress/client";
+import { getActiveLocale } from "@app/lib/i18n/active_locale";
+import { formatCurrency, formatDate } from "@app/lib/i18n/format";
 import { useWorkspaceProgrammaticCost } from "@app/lib/swr/workspaces";
+import { assertNever } from "@app/types/shared/utils/assert_never";
+import type { MessageDescriptor } from "@lingui/core";
+import { msg } from "@lingui/core/macro";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Button,
   ChevronLeft,
@@ -54,7 +63,7 @@ interface ProgrammaticCostChartProps {
 
 export type DisplayMode = "cumulative" | "daily";
 
-export interface BaseProgrammaticCostChartProps {
+interface BaseProgrammaticCostChartProps {
   workspaceId: string;
   programmaticCostData: GetWorkspaceProgrammaticCostResponse | undefined;
   isProgrammaticCostLoading: boolean;
@@ -82,25 +91,65 @@ type ChartDataPoint = {
 
 const GROUP_BY_TYPE_OPTIONS: {
   value: GroupByType;
-  label: string;
+  label: MessageDescriptor;
 }[] = [
-  { value: "agent", label: "By Agent" },
-  { value: "origin", label: "By Source" },
-  { value: "apiKey", label: "By API Key" },
+  { value: "agent", label: msg`By agent` },
+  { value: "origin", label: msg`By source` },
+  { value: "apiKey", label: msg`By API key` },
 ];
 
 const GROUP_BY_OPTIONS: {
   value: "global" | GroupByType;
-  label: string;
-}[] = [{ value: "global", label: "Global" }, ...GROUP_BY_TYPE_OPTIONS];
+  label: MessageDescriptor;
+}[] = [{ value: "global", label: msg`Global` }, ...GROUP_BY_TYPE_OPTIONS];
+
+function getFilterChipLabel(
+  groupByType: GroupByType,
+  label: string,
+  t: (descriptor: MessageDescriptor) => string
+): string {
+  switch (groupByType) {
+    case "agent":
+      return t(msg`Agent: ${label}`);
+    case "origin":
+      return t(msg`Source: ${label}`);
+    case "apiKey":
+      return t(msg`API key: ${label}`);
+    default:
+      assertNever(groupByType);
+  }
+}
 
 const TOP_K_OPTIONS = [
-  { value: 5, label: "Top 5" },
-  { value: 10, label: "Top 10" },
-  { value: 15, label: "Top 15" },
-  { value: 20, label: "Top 20" },
-  { value: 30, label: "Top 30" },
+  { value: 5, label: msg`Top 5` },
+  { value: 10, label: msg`Top 10` },
+  { value: 15, label: msg`Top 15` },
+  { value: 20, label: msg`Top 20` },
+  { value: 30, label: msg`Top 30` },
 ];
+
+function getGroupLabel(
+  groupBy: GroupByType | undefined,
+  groupKey: string,
+  serverLabel: string,
+  t: (descriptor: MessageDescriptor) => string
+): string {
+  if (!groupBy && groupKey === "total") {
+    return t(msg`Total cost consumed`);
+  }
+  switch (groupKey) {
+    case "others":
+      return t(msg`Others`);
+    case "non_api_programmatic":
+      return t(msg`Non-API programmatic usage`);
+    case "unknown":
+      return t(msg`Unknown`);
+  }
+  if (groupBy === "origin" && isUserMessageOrigin(groupKey)) {
+    return getSourceOriginLabel(groupKey, t);
+  }
+  return serverLabel;
+}
 
 function getColorClassName(
   groupBy: GroupByType | undefined,
@@ -122,7 +171,8 @@ function GroupedTooltip(
   groupBy: GroupByType | undefined,
   availableGroupsArray: { groupKey: string; groupLabel: string }[],
   displayMode: DisplayMode,
-  shouldShowTotalCredits: boolean
+  shouldShowTotalCredits: boolean,
+  t: (descriptor: MessageDescriptor) => string
 ): JSX.Element | null {
   const { active, payload } = props;
   if (!active || !payload || payload.length === 0) {
@@ -145,14 +195,13 @@ function GroupedTooltip(
     .map((p) => {
       const groupKey = p.name;
 
-      let label;
-      if (groupBy === "origin" && isUserMessageOrigin(groupKey)) {
-        label = USER_MESSAGE_ORIGIN_LABELS[groupKey].label;
-      } else {
-        label =
-          availableGroupsArray.find((g) => g.groupKey === groupKey)
-            ?.groupLabel ?? "";
-      }
+      const label = getGroupLabel(
+        groupBy,
+        groupKey,
+        availableGroupsArray.find((g) => g.groupKey === groupKey)?.groupLabel ??
+          "",
+        t
+      );
 
       const colorClassName = getColorClassName(
         groupBy,
@@ -162,7 +211,7 @@ function GroupedTooltip(
 
       return {
         label,
-        value: `$${(p.value / 1_000_000).toFixed(2)}`,
+        value: formatCurrency(p.value / 1_000_000, "USD"),
         colorClassName,
       };
     });
@@ -170,8 +219,8 @@ function GroupedTooltip(
   // Add credits row only in cumulative mode
   if (shouldShowTotalCredits) {
     rows.push({
-      label: "Total credits",
-      value: `$${(data.totalCreditsMicroUsd / 1_000_000).toFixed(2)}`,
+      label: t(msg`Total credits`),
+      value: formatCurrency(data.totalCreditsMicroUsd / 1_000_000, "USD"),
       colorClassName: COST_PALETTE.totalCredits,
     });
   }
@@ -181,11 +230,15 @@ function GroupedTooltip(
     return null;
   }
 
-  const date = new Date(data.timestamp).toLocaleDateString("en-US", {
-    month: "short",
-    day: "numeric",
-    hour: displayMode === "cumulative" ? "numeric" : undefined,
-  });
+  const date = formatDate(
+    new Date(data.timestamp),
+    {
+      month: "short",
+      day: "numeric",
+      hour: displayMode === "cumulative" ? "numeric" : undefined,
+    },
+    getActiveLocale()
+  );
   return <ChartTooltipCard title={date} rows={rows} />;
 }
 
@@ -199,10 +252,10 @@ export function formatPeriod(date: Date): string {
  */
 const DISPLAY_MODE_OPTIONS: {
   value: DisplayMode;
-  label: string;
+  label: MessageDescriptor;
 }[] = [
-  { value: "cumulative", label: "Cumulative" },
-  { value: "daily", label: "Daily" },
+  { value: "cumulative", label: msg`Cumulative` },
+  { value: "daily", label: msg`Daily` },
 ];
 
 export function BaseProgrammaticCostChart({
@@ -222,47 +275,63 @@ export function BaseProgrammaticCostChart({
   displayMode,
   setDisplayMode,
 }: BaseProgrammaticCostChartProps) {
+  const { t } = useLingui();
   // Cache labels for each groupBy type so they persist when switching modes
   const [labelCache, setLabelCache] = useState<
     Partial<Record<GroupByType, Record<string, string>>>
   >({});
 
-  // eslint-disable-next-line react-hooks/exhaustive-deps
   const now = new Date();
-  // selectedPeriod is "YYYY-MM", so we parse it and create a UTC date.
-  // To get the correct billing cycle, we need a date within that cycle, so we set
-  // the day to billingCycleStartDay.
+  // selectedPeriod is "YYYY-MM", the month in which the selected billing cycle
+  // starts. The cycle starts on billingCycleStartDay, clamped to the month's last
+  // day so that e.g. day 31 in September stays in September instead of overflowing.
   const [year, month] = selectedPeriod.split("-").map(Number);
-  const currentDate = new Date(Date.UTC(year, month - 1, billingCycleStartDay));
+  const selectedCycleStart = clampToMonth(
+    new Date(Date.UTC(year, month - 1, billingCycleStartDay)),
+    month - 1,
+    true
+  );
 
   // Calculate the billing cycle for the selected month
   const billingCycle = getBillingCycleFromDay(
     billingCycleStartDay,
-    currentDate,
+    selectedCycleStart,
     true
   );
 
-  const formatDate = (date: Date) =>
-    date.toLocaleDateString("en-US", {
-      month: "short",
-      day: "numeric",
-      year: "numeric",
-      timeZone: "UTC",
-    });
+  const formatCycleDate = (date: Date) =>
+    formatDate(
+      date,
+      {
+        month: "short",
+        day: "numeric",
+        year: "numeric",
+        timeZone: "UTC",
+      },
+      getActiveLocale()
+    );
 
   // Format period label based on billing cycle
   // cycleEnd is exclusive (first day of next cycle), so we subtract 1 day for display
   const inclusiveEndDate = new Date(billingCycle.cycleEnd);
   inclusiveEndDate.setUTCDate(inclusiveEndDate.getUTCDate() - 1);
-  const periodLabel = `${formatDate(billingCycle.cycleStart)} → ${formatDate(inclusiveEndDate)}`;
+  const periodLabel = `${formatCycleDate(billingCycle.cycleStart)} → ${formatCycleDate(inclusiveEndDate)}`;
 
   // Calculate next and previous period dates
-  // Use UTC methods since currentDate is a UTC date
+  // Use UTC methods since selectedCycleStart is a UTC date
   const nextPeriodDate = new Date(
-    Date.UTC(currentDate.getUTCFullYear(), currentDate.getUTCMonth() + 1, 1)
+    Date.UTC(
+      selectedCycleStart.getUTCFullYear(),
+      selectedCycleStart.getUTCMonth() + 1,
+      1
+    )
   );
   const previousPeriodDate = new Date(
-    Date.UTC(currentDate.getUTCFullYear(), currentDate.getUTCMonth() - 1, 1)
+    Date.UTC(
+      selectedCycleStart.getUTCFullYear(),
+      selectedCycleStart.getUTCMonth() - 1,
+      1
+    )
   );
 
   // Check if we can go to next period (not in the future)
@@ -351,7 +420,6 @@ export function BaseProgrammaticCostChart({
 
   // Extract visible group keys from filtered data.
   const visibleGroupKeys = new Set<string>();
-  // eslint-disable-next-line react-hooks/exhaustive-deps
   const points = programmaticCostData?.points ?? [];
   points.forEach((point) => {
     point.groups.forEach((g) => {
@@ -370,12 +438,7 @@ export function BaseProgrammaticCostChart({
       allGroupKeys
     );
 
-    let label = group.groupLabel;
-    if (group.groupKey === "others") {
-      label = OTHER_LABEL.label;
-    } else if (groupBy === "origin" && isUserMessageOrigin(group.groupKey)) {
-      label = USER_MESSAGE_ORIGIN_LABELS[group.groupKey].label;
-    }
+    const label = getGroupLabel(groupBy, group.groupKey, group.groupLabel, t);
 
     // A group is active if no filter is set (all enabled) OR it's in the enabled list
     const isActive =
@@ -431,13 +494,14 @@ export function BaseProgrammaticCostChart({
       (point) =>
         point.totalRemainingCreditsMicroUsd > 4 * (maxCumulatedCost ?? 0)
     );
+    // oxlint-disable-next-line react/exhaustive-deps -- not reported by the previous linter; deps kept as-is
   }, [points, maxCumulatedCost, now, hasFilters, displayMode]);
 
   // Add Total Credits to legend (not clickable)
   if (shouldShowTotalCredits) {
     legendItems.push({
       key: "totalCredits",
-      label: "Total credits",
+      label: t`Total credits`,
       colorClassName: COST_PALETTE.totalCredits,
       isActive: true,
     });
@@ -493,6 +557,7 @@ export function BaseProgrammaticCostChart({
     return Array.from(dailyMap.values()).sort(
       (a, b) => a.timestamp - b.timestamp
     );
+    // oxlint-disable-next-line react/exhaustive-deps -- not reported by the previous linter; deps kept as-is
   }, [points, displayMode, maxCumulatedCost]);
 
   // Daily mode uses BarChart, cumulative mode uses AreaChart (grouped) or LineChart (global)
@@ -509,16 +574,10 @@ export function BaseProgrammaticCostChart({
   // Util function to get label for a filter key based on type
   const getFilterLabel = useCallback(
     (type: GroupByType, key: string): string => {
-      if (key === "others") {
-        return OTHER_LABEL.label;
-      }
-      if (type === "origin" && isUserMessageOrigin(key)) {
-        return USER_MESSAGE_ORIGIN_LABELS[key].label;
-      }
       // Fallback to cached label if present, else original key
-      return labelCache[type]?.[key] ?? key;
+      return getGroupLabel(type, key, labelCache[type]?.[key] ?? key, t);
     },
-    [labelCache]
+    [labelCache, t]
   );
 
   // Build active filter chips for all groupBy types
@@ -584,13 +643,15 @@ export function BaseProgrammaticCostChart({
     <ChartContainer
       title={
         <div className="flex items-center gap-2">
-          <span>Usage cost graph</span>
+          <span>
+            <Trans>Usage cost graph</Trans>
+          </span>
           <Button
             icon={ChevronLeft}
             size="xs"
             variant="ghost"
             onClick={handlePreviousPeriod}
-            tooltip="Previous period"
+            tooltip={t`Previous period`}
           />
 
           <span className="text-sm text-muted-foreground">{periodLabel}</span>
@@ -600,7 +661,7 @@ export function BaseProgrammaticCostChart({
               size="xs"
               variant="ghost"
               onClick={handleNextPeriod}
-              tooltip="Next period"
+              tooltip={t`Next period`}
             />
           )}
           <Button
@@ -608,26 +669,26 @@ export function BaseProgrammaticCostChart({
             size="xs"
             variant="ghost"
             onClick={handleExportCsv}
-            tooltip="Export cost data from this period as CSV"
+            tooltip={t`Export cost data from this period as CSV`}
             disabled={isProgrammaticCostLoading || isProgrammaticCostError}
           />
         </div>
       }
-      description={groupBy ? "Filter by clicking on legend items." : undefined}
+      description={groupBy ? t`Filter by clicking on legend items.` : undefined}
       isLoading={isProgrammaticCostLoading}
       errorMessage={
         isProgrammaticCostError
-          ? "Failed to load programmatic cost data."
+          ? t`Failed to load programmatic cost data.`
           : undefined
       }
       emptyMessage={
-        chartData.length === 0 ? "No cost data for this month." : undefined
+        chartData.length === 0 ? t`No cost data for this month.` : undefined
       }
       additionalControls={
         <div className="flex items-center gap-2">
           {hasFilters && (
             <Button
-              label="Clear filters"
+              label={t`Clear filters`}
               size="xs"
               variant="ghost"
               onClick={handleClearFilters}
@@ -636,10 +697,10 @@ export function BaseProgrammaticCostChart({
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button
-                label={
+                label={t(
                   DISPLAY_MODE_OPTIONS.find((opt) => opt.value === displayMode)
-                    ?.label ?? "Cumulative"
-                }
+                    ?.label ?? msg`Cumulative`
+                )}
                 size="xs"
                 variant="outline"
                 isSelect
@@ -649,7 +710,7 @@ export function BaseProgrammaticCostChart({
               {DISPLAY_MODE_OPTIONS.map((option) => (
                 <DropdownMenuItem
                   key={option.value}
-                  label={option.label}
+                  label={t(option.label)}
                   onClick={() => setDisplayMode(option.value)}
                 />
               ))}
@@ -658,12 +719,12 @@ export function BaseProgrammaticCostChart({
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button
-                label={
-                  groupBy
+                label={t(
+                  (groupBy
                     ? GROUP_BY_OPTIONS.find((opt) => opt.value === groupBy)
                         ?.label
-                    : "Global"
-                }
+                    : undefined) ?? msg`Global`
+                )}
                 size="xs"
                 variant="outline"
                 isSelect
@@ -673,7 +734,7 @@ export function BaseProgrammaticCostChart({
               {GROUP_BY_OPTIONS.map((option) => (
                 <DropdownMenuItem
                   key={option.value}
-                  label={option.label}
+                  label={t(option.label)}
                   onClick={() =>
                     handleGroupByChange(
                       option.value === "global" ? undefined : option.value
@@ -687,10 +748,10 @@ export function BaseProgrammaticCostChart({
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <Button
-                  label={
+                  label={t(
                     TOP_K_OPTIONS.find((opt) => opt.value === groupByCount)
-                      ?.label ?? "Top 5"
-                  }
+                      ?.label ?? msg`Top 5`
+                  )}
                   size="xs"
                   variant="outline"
                   isSelect
@@ -700,7 +761,7 @@ export function BaseProgrammaticCostChart({
                 {TOP_K_OPTIONS.map((option) => (
                   <DropdownMenuItem
                     key={option.value}
-                    label={option.label}
+                    label={t(option.label)}
                     onClick={() => setGroupByCount(option.value)}
                   />
                 ))}
@@ -715,12 +776,11 @@ export function BaseProgrammaticCostChart({
             {activeFilterChips.map((chip) => (
               <Chip
                 key={`${chip.groupByType}:${chip.filterKey}`}
-                label={`${chip.groupByType}: ${chip.label}`}
+                label={getFilterChipLabel(chip.groupByType, chip.label, t)}
                 size="xs"
                 onRemove={() =>
                   handleRemoveFilter(chip.groupByType, chip.filterKey)
                 }
-                className="capitalize"
               />
             ))}
           </div>
@@ -730,10 +790,7 @@ export function BaseProgrammaticCostChart({
       legendItems={legendItems}
       isAllowFullScreen
     >
-      <ChartComponent
-        data={chartData}
-        margin={{ top: 10, right: 30, left: 10, bottom: 20 }}
-      >
+      <ChartComponent data={chartData} margin={CHART_MARGIN}>
         <CartesianGrid vertical={false} className="stroke-border" />
         <XAxis
           dataKey="timestamp"
@@ -745,10 +802,14 @@ export function BaseProgrammaticCostChart({
           minTickGap={8}
           ticks={midnightTicks}
           tickFormatter={(value) =>
-            new Date(value).toLocaleDateString("en-US", {
-              month: "short",
-              day: "numeric",
-            })
+            formatDate(
+              new Date(value),
+              {
+                month: "short",
+                day: "numeric",
+              },
+              getActiveLocale()
+            )
           }
         />
         <YAxis
@@ -765,7 +826,8 @@ export function BaseProgrammaticCostChart({
               groupBy,
               availableGroupsArray,
               displayMode,
-              shouldShowTotalCredits
+              shouldShowTotalCredits,
+              t
             )
           }
           cursor={false}
@@ -826,7 +888,7 @@ export function BaseProgrammaticCostChart({
           <Line
             type="monotone"
             dataKey="totalCreditsMicroUsd"
-            name="Total credits"
+            name={t`Total credits`}
             stroke="currentColor"
             strokeWidth={2}
             className={COST_PALETTE.totalCredits}

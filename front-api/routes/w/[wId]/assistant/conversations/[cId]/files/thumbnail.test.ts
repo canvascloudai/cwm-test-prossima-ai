@@ -1,9 +1,9 @@
 import { createConversation } from "@app/lib/api/assistant/conversation";
-import { getConversationFilesBasePath } from "@app/lib/api/files/mount_path";
 import { getPrivateUploadBucket } from "@app/lib/file_storage";
 import { FileResource } from "@app/lib/resources/file_resource";
 import { FileFactory } from "@app/tests/utils/FileFactory";
 import { createPrivateApiMockRequest } from "@app/tests/utils/generic_private_api_tests";
+import { getConversationFilesBasePath } from "@app/types/mount_path";
 import { Err, Ok } from "@app/types/shared/result";
 import { honoApp } from "@front-api/app";
 import { PassThrough } from "stream";
@@ -147,7 +147,7 @@ describe("GET /api/w/:wId/assistant/conversations/:cId/files/thumbnail", () => {
     );
 
     expect(response.status).toBe(400);
-    expect((await response.json()).error.type).toBe("invalid_request_error");
+    expect((await response.json()).error.type).toBe("file_type_not_supported");
   });
 
   it("returns 400 for a GCS non-image file", async () => {
@@ -165,7 +165,7 @@ describe("GET /api/w/:wId/assistant/conversations/:cId/files/thumbnail", () => {
     );
 
     expect(response.status).toBe(400);
-    expect((await response.json()).error.type).toBe("invalid_request_error");
+    expect((await response.json()).error.type).toBe("file_type_not_supported");
   });
 
   it("returns 404 when no FileResource and GCS file not found", async () => {

@@ -1,26 +1,26 @@
-import {
-  BatchEndpoint,
-  type BatchRequest,
-  type BatchStatus,
+import type {
+  BatchRequest,
+  BatchStatus,
 } from "@app/lib/model_constructors/batch/endpoint";
-import {
-  type MistralInputConfig,
-  mistralConfigSchema,
-} from "@app/lib/model_constructors/providers/mistral/inputConfig";
+import { BatchEndpoint } from "@app/lib/model_constructors/batch/endpoint";
+import type { MistralInputConfig } from "@app/lib/model_constructors/providers/mistral/inputConfig";
+import { mistralConfigSchema } from "@app/lib/model_constructors/providers/mistral/inputConfig";
 import { WithMistralAIInputConverter } from "@app/lib/model_constructors/sdk/mistralai/converters/input";
 import { responseToEvents } from "@app/lib/model_constructors/sdk/mistralai/converters/output/utils";
 import type { Credentials } from "@app/lib/model_constructors/types/credentials";
 import { MISTRAL_HOST } from "@app/lib/model_constructors/types/hosts";
 import { MISTRAL_LAB } from "@app/lib/model_constructors/types/labs";
 import type { NonDeltaResponseEvent } from "@app/lib/model_constructors/types/output/events";
-import { buildErrorEvent } from "@app/lib/model_constructors/utils/build_error_event";
+import { buildHttpStatusErrorEvent } from "@app/lib/model_constructors/utils/classify_http_status";
 import { concurrentExecutor } from "@app/lib/utils/async_utils";
 import { Mistral } from "@mistralai/mistralai";
+import type {
+  ChatCompletionResponse,
+  ChatCompletionStreamRequest,
+} from "@mistralai/mistralai/models/components";
 import {
   ApiEndpoint,
   BatchJobStatus,
-  type ChatCompletionResponse,
-  type ChatCompletionStreamRequest,
   ChatCompletionStreamRequest$outboundSchema,
   chatCompletionResponseFromJSON,
 } from "@mistralai/mistralai/models/components";
@@ -64,7 +64,10 @@ export abstract class MistralBatch extends WithMistralAIInputConverter(
 
   constructor({ MISTRAL_API_KEY }: Credentials) {
     super();
-    this.client = new Mistral({ apiKey: MISTRAL_API_KEY });
+    // Unlike `MistralStream`, batch cannot use the EU regional endpoint: the Batch and Files
+    // APIs it relies on are global-only.
+    // https://docs.mistral.ai/inference/regional-inference (verified 2026-09-22)
+    this.client = new Mistral({ apiKey: MISTRAL_API_KEY, server: "global" });
   }
 
   rawBatchOutputToEvents(
@@ -145,11 +148,12 @@ export abstract class MistralBatch extends WithMistralAIInputConverter(
       const { custom_id, response, error } = parsed.data;
       if (error || !response) {
         batchResult.set(custom_id, [
-          buildErrorEvent({
+          buildHttpStatusErrorEvent({
             metadata: this.metadata(),
-            type: "server_error",
-            message:
-              error?.message ?? `No response for custom_id ${custom_id}.`,
+            status: response?.status_code,
+            provider: "Mistral",
+            detail: error?.message ?? `No response for custom_id ${custom_id}.`,
+            originalError: error,
           }),
         ]);
         continue;

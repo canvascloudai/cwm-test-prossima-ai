@@ -1,14 +1,14 @@
 import { PokeDataTableConditionalFetch } from "@app/components/poke/PokeConditionalDataTables";
 import { PokeDataTable } from "@app/components/poke/shadcn/ui/data_table";
+import { formatTimestampToFriendlyDate } from "@app/lib/client/friendly_date";
 import { REINFORCED_SKILLS_METADATA_KEYS } from "@app/lib/reinforcement/types";
-import { formatTimestampToFriendlyDate } from "@app/lib/utils";
 import type { PokeConversationsFetchProps } from "@app/poke/swr/conversation";
 import { usePokeConversations } from "@app/poke/swr/conversation";
 import type { ConversationWithoutContentType } from "@app/types/assistant/conversation";
 import type { LightWorkspaceType } from "@app/types/user";
 import { ArrowsUpDownIcon } from "@heroicons/react/20/solid";
 import type { ColumnDef } from "@tanstack/react-table";
-import { IconButton, LinkWrapper } from "@uday-tt/sparkle";
+import { Button, LinkWrapper } from "@uday-tt/sparkle";
 
 interface SelfImprovingSkillsConversationDataTableProps {
   owner: LightWorkspaceType;
@@ -39,8 +39,9 @@ const makeColumnsForSelfImprovingSkillsConversations = (
         return (
           <div className="flex space-x-2">
             <p>Id</p>
-            <IconButton
-              variant="outline"
+            <Button
+              tooltip="Sort"
+              variant="ghost-secondary"
               icon={ArrowsUpDownIcon}
               onClick={() =>
                 column.toggleSorting(column.getIsSorted() === "asc")
@@ -66,8 +67,9 @@ const makeColumnsForSelfImprovingSkillsConversations = (
         return (
           <div className="flex space-x-2">
             <p>Created at</p>
-            <IconButton
-              variant="outline"
+            <Button
+              tooltip="Sort"
+              variant="ghost-secondary"
               icon={ArrowsUpDownIcon}
               onClick={() =>
                 column.toggleSorting(column.getIsSorted() === "asc")
@@ -86,8 +88,9 @@ const makeColumnsForSelfImprovingSkillsConversations = (
         return (
           <div className="flex space-x-2">
             <p>Title</p>
-            <IconButton
-              variant="outline"
+            <Button
+              tooltip="Sort"
+              variant="ghost-secondary"
               icon={ArrowsUpDownIcon}
               onClick={() =>
                 column.toggleSorting(column.getIsSorted() === "asc")
@@ -103,8 +106,9 @@ const makeColumnsForSelfImprovingSkillsConversations = (
         return (
           <div className="flex space-x-2">
             <p>Type</p>
-            <IconButton
-              variant="outline"
+            <Button
+              tooltip="Sort"
+              variant="ghost-secondary"
               icon={ArrowsUpDownIcon}
               onClick={() =>
                 column.toggleSorting(column.getIsSorted() === "asc")
@@ -130,7 +134,6 @@ export function SelfImprovingSkillsConversationDataTable({
     <PokeDataTableConditionalFetch
       header="Self-improving skills conversations"
       owner={owner}
-      showSensitiveDataWarning={true}
       useSWRHook={useReinforcementSkillsConversations}
     >
       {(conversations) => {

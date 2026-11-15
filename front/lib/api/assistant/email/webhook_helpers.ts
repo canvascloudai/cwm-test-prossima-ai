@@ -19,17 +19,21 @@ import {
   createBufferedRequestFromRawBody,
   isSendgridParseFormRequest,
 } from "@app/lib/api/assistant/email/sendgrid_parse_webhook_signature";
+import { config as cellsConfig } from "@app/lib/api/cells/config";
 import apiConfig from "@app/lib/api/config";
-import { config as regionsConfig } from "@app/lib/api/regions/config";
+import { getRedisStreamClient } from "@app/lib/api/redis";
+import { withRetry } from "@app/lib/utils/async_utils";
 import logger from "@app/logger/logger";
+import type { CellInfo } from "@app/types/cell";
 import { isSupportedFileContentType } from "@app/types/files";
 import type { Result } from "@app/types/shared/result";
 import { Err, Ok } from "@app/types/shared/result";
 import { assertNever } from "@app/types/shared/utils/assert_never";
 import { normalizeError } from "@app/types/shared/utils/error_utils";
 import { isString } from "@app/types/shared/utils/general";
+import assert from "assert";
 import { IncomingForm } from "formidable";
-import { readFile } from "fs/promises";
+import { Writable } from "stream";
 
 /**
  * Node-style headers shape: matches the record built from
@@ -39,13 +43,17 @@ import { readFile } from "fs/promises";
 export type EmailWebhookHeaders = Record<string, string | string[] | undefined>;
 
 export const EMAIL_WEBHOOK_RELAY_HEADER = "x-uday-email-webhook-relayed";
-export const EMAIL_WEBHOOK_RELAY_SOURCE_REGION_HEADER =
-  "x-uday-email-webhook-source-region";
+const EMAIL_WEBHOOK_RELAY_SOURCE_CELL_HEADER =
+  "x-uday-email-webhook-source-cell";
 export const EMAIL_WEBHOOK_RELAY_SOURCE_ERROR_HEADER =
   "x-uday-email-webhook-source-error";
 export const EMAIL_WEBHOOK_RELAY_HEADER_VALUE = "1";
 
-export function isRelayedWebhookRequest(headers: EmailWebhookHeaders): boolean {
+const EMAIL_RELAY_KEY_PREFIX = "email-webhook-relay";
+const EMAIL_RELAY_DEDUPE_TTL_SECONDS = 5 * 60;
+const HTTP_SERVER_ERROR_STATUS_MIN = 500;
+
+function isRelayedWebhookRequest(headers: EmailWebhookHeaders): boolean {
   return (
     headers[EMAIL_WEBHOOK_RELAY_HEADER] === EMAIL_WEBHOOK_RELAY_HEADER_VALUE
   );
@@ -69,18 +77,25 @@ function isRelayEligibleError(error: EmailTriggerError): boolean {
   return isRelayEligibleErrorType(error.type);
 }
 
-export function shouldRelayToOtherRegion({
-  headers,
-  error,
-}: {
-  headers: EmailWebhookHeaders;
-  error: EmailTriggerError;
-}): boolean {
-  return isRelayEligibleError(error) && !isRelayedWebhookRequest(headers);
+/**
+ * @cc [owner:philipperolet,label:product] forward-only-relay
+ * Email relays only visit cells after the current cell in name order, with US first.
+ */
+function getNextEmailRelayCells(): CellInfo[] {
+  const cells = cellsConfig
+    .getAllCells()
+    .sort((a, b) => a.name.localeCompare(b.name));
+  assert(cells[0].name === "cell-00000", "US must come first");
+  const currentCell = cellsConfig.getCurrentCell();
+  return cells.filter((cell) => cell.name > currentCell.name);
 }
 
-// Ordered from least to most informative: a user unknown in one region may still
-// exist in the other, and a user without an enabled workspace in one region may
+export function shouldRelayToOtherCells(error: EmailTriggerError): boolean {
+  return isRelayEligibleError(error) && getNextEmailRelayCells().length > 0;
+}
+
+// Ordered from least to most informative: a user unknown in one cell may still
+// exist in the other, and a user without an enabled workspace in one cell may
 // still have one in the other.
 const RELAY_ERROR_INFORMATIVENESS: Record<RelayEligibleErrorType, number> = {
   user_not_found: 0,
@@ -89,10 +104,10 @@ const RELAY_ERROR_INFORMATIVENESS: Record<RelayEligibleErrorType, number> = {
 };
 
 /**
- * On a relayed request, both regions' lookups have failed and the relayed region
- * sends the error reply. The source region's error type (forwarded via header) may
+ * Carry the most informative lookup error across relay hops, for the final cell's
+ * error reply. The source cell's error type (forwarded via header) may
  * be more informative than the local one — e.g. the sender has a real account with
- * Email Agents disabled in the source region but no account locally; replying with
+ * Email Agents disabled in the source cell but no account locally; replying with
  * the local `user_not_found` ("please sign up") would be wrong.
  */
 export function resolveRelayedErrorReply({
@@ -161,74 +176,145 @@ export function hasValidRelayAuthorization(
 
   return (
     isRelayedWebhookRequest(headers) &&
-    authHeader.slice("Bearer ".length) === regionsConfig.getLookupApiSecret()
+    authHeader.slice("Bearer ".length) === cellsConfig.getLookupApiSecret()
   );
 }
 
-export async function relayEmailToOtherRegion(
+function makeEmailRelayKey(messageId: string): string {
+  return `${EMAIL_RELAY_KEY_PREFIX}:${messageId}`;
+}
+
+export async function recordEmailRelay(
+  messageId: string | null
+): Promise<boolean> {
+  if (!messageId) {
+    return true;
+  }
+
+  const redis = await getRedisStreamClient({ origin: "email_context" });
+  const result = await redis.set(makeEmailRelayKey(messageId), "1", {
+    NX: true,
+    EX: EMAIL_RELAY_DEDUPE_TTL_SECONDS,
+  });
+
+  return result === "OK";
+}
+
+/**
+ * @cc [owner:philipperolet,label:product] relay-handoff
+ * Advance to another cell only after an explicit HTTP rejection. On acceptance, the
+ * receiving cell owns further lookup, forwarding, and error replies.
+ */
+/**
+ * @cc [owner:philipperolet,label:product] uncertain-relay-stops
+ * Exhausted transport retries must stop routing, since the target may already be processing.
+ */
+export async function relayEmailToOtherCells(
   email: InboundEmail,
   { sourceError }: { sourceError: EmailTriggerError }
 ): Promise<Result<void, Error>> {
   try {
-    const { url, name } = regionsConfig.getOtherRegionInfo();
-    const formData = new FormData();
+    const cells = getNextEmailRelayCells();
 
-    formData.set("subject", email.subject);
-    formData.set("text", email.text);
-    formData.set("from", email.sender.full);
-    formData.set("SPF", email.auth.SPF);
-    formData.set("dkim", email.auth.dkimRaw);
-    formData.set("envelope", JSON.stringify(email.envelope));
+    const headers = {
+      Authorization: `Bearer ${cellsConfig.getLookupApiSecret()}`,
+      [EMAIL_WEBHOOK_RELAY_HEADER]: EMAIL_WEBHOOK_RELAY_HEADER_VALUE,
+      [EMAIL_WEBHOOK_RELAY_SOURCE_CELL_HEADER]:
+        cellsConfig.getCurrentCell().name,
+      [EMAIL_WEBHOOK_RELAY_SOURCE_ERROR_HEADER]: sourceError.type,
+    };
+
+    const body = new FormData();
+    body.set("subject", email.subject);
+    body.set("text", email.text);
+    body.set("from", email.sender.full);
+    body.set("SPF", email.auth.SPF);
+    body.set("dkim", email.auth.dkimRaw);
+    body.set("envelope", JSON.stringify(email.envelope));
 
     if (email.rawHeaders) {
-      formData.set("headers", email.rawHeaders);
+      body.set("headers", email.rawHeaders);
     }
 
     for (const [index, attachment] of email.attachments.entries()) {
-      const buffer = await readFile(attachment.filepath);
-      formData.append(
+      body.append(
         `attachment_${index}`,
-        new Blob([buffer], { type: attachment.contentType }),
+        new Blob([attachment.content], { type: attachment.contentType }),
         attachment.filename
       );
     }
 
-    const response = await fetch(`${url}/api/email/webhook`, {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${regionsConfig.getLookupApiSecret()}`,
-        [EMAIL_WEBHOOK_RELAY_HEADER]: EMAIL_WEBHOOK_RELAY_HEADER_VALUE,
-        [EMAIL_WEBHOOK_RELAY_SOURCE_REGION_HEADER]:
-          regionsConfig.getCurrentRegion(),
-        [EMAIL_WEBHOOK_RELAY_SOURCE_ERROR_HEADER]: sourceError.type,
-      },
-      body: formData,
-    });
+    for (const cell of cells) {
+      const responseRes = await withRetry(
+        async () => {
+          const response = await fetch(`${cell.url}/api/email/webhook`, {
+            method: "POST",
+            headers,
+            body,
+          });
 
-    if (!response.ok) {
-      return new Err(
-        new Error(
-          `Relay to ${name} failed with status ${response.status}: ${response.statusText}`
-        )
+          if (response.status >= HTTP_SERVER_ERROR_STATUS_MIN) {
+            throw new Error(
+              `Relay to ${cell.name} failed with status ${response.status}: ${response.statusText}`
+            );
+          }
+          return response;
+        },
+        {
+          shouldRetry: (error) => {
+            logger.warn(
+              {
+                error: normalizeError(error),
+                senderEmail: email.sender.email,
+                sourceCell: cellsConfig.getCurrentCell().name,
+                targetCell: cell.name,
+              },
+              "[email] Retrying inbound email relay"
+            );
+            return true;
+          },
+        }
       );
+
+      if (responseRes.isErr() || !responseRes.value.ok) {
+        logger.error(
+          {
+            error: responseRes.isErr()
+              ? responseRes.error
+              : new Error(
+                  `Relay to ${cell.name} failed with status ${responseRes.value.status}: ${responseRes.value.statusText}`
+                ),
+            sourceCell: cellsConfig.getCurrentCell().name,
+            targetCell: cell.name,
+          },
+          "[email] Failed to relay inbound email to cell"
+        );
+        if (responseRes.isErr()) {
+          return responseRes;
+        }
+        // Only an explicit rejection lets us try the next cell.
+        continue;
+      }
+
+      logger.info(
+        {
+          senderEmail: email.sender.email,
+          targetCell: cell.name,
+          sourceCell: cellsConfig.getCurrentCell().name,
+        },
+        "[email] Relayed inbound email to other cell"
+      );
+
+      return new Ok(undefined);
     }
-
-    logger.info(
-      {
-        senderEmail: email.sender.email,
-        targetRegion: name,
-        sourceRegion: regionsConfig.getCurrentRegion(),
-      },
-      "[email] Relayed inbound email to other region"
-    );
-
-    return new Ok(undefined);
   } catch (error) {
     return new Err(normalizeError(error));
   }
+
+  return new Err(new Error("Failed to relay inbound email to other cells"));
 }
 
-export function parseThreadingHeaders(rawHeaders: string | null) {
+function parseThreadingHeaders(rawHeaders: string | null) {
   if (!rawHeaders) {
     return {
       messageId: null,
@@ -252,6 +338,13 @@ type EmailWebhookErrorLogContext = {
 };
 
 // Parses the Sendgrid webhook form data and validates it returning a fully formed InboundEmail.
+/**
+ * @cc [owner:tdraier,label:security;performance] inbound-attachments-not-on-disk
+ * Parsing MUST NOT write any multipart file part to the filesystem, on success or failure:
+ * supported attachments are returned in memory as `content` and unsupported parts are discarded
+ * unbuffered. The inbound email webhook is reachable by any internet sender, so anything left on
+ * disk accumulates until the pod runs out of space.
+ */
 export const parseSendgridWebhookContent = async (
   rawBody: Buffer,
   headers: EmailWebhookHeaders
@@ -262,9 +355,24 @@ export const parseSendgridWebhookContent = async (
       new Error("Failed to recreate request body for multipart parsing")
     );
   }
+  const chunksByFile = new WeakMap<object, Buffer[]>();
   const form = new IncomingForm({
     allowEmptyFiles: true,
     minFileSize: 0,
+    filter: ({ mimetype }) =>
+      mimetype !== null && isSupportedFileContentType(mimetype),
+    fileWriteStreamHandler: (file) => {
+      const chunks: Buffer[] = [];
+      if (file) {
+        chunksByFile.set(file, chunks);
+      }
+      return new Writable({
+        write(chunk: Buffer, _encoding, callback) {
+          chunks.push(chunk);
+          callback();
+        },
+      });
+    },
   });
   const [fields, files] = await form.parse(req);
 
@@ -312,26 +420,22 @@ export const parseSendgridWebhookContent = async (
         continue;
       }
       for (const file of fileArray) {
-        if (file.size === 0) {
+        const chunks = chunksByFile.get(file);
+        if (file.size === 0 || !chunks || !file.mimetype) {
           continue;
         }
-        if (file.mimetype && isSupportedFileContentType(file.mimetype)) {
-          attachments.push({
-            filepath: file.filepath,
-            filename: file.originalFilename ?? key,
-            contentType: file.mimetype,
-            size: file.size,
-          });
-        }
+        attachments.push({
+          content: Buffer.concat(chunks),
+          filename: file.originalFilename ?? key,
+          contentType: file.mimetype,
+          size: file.size,
+        });
       }
     }
 
     return new Ok({
-      // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
       subject: subject || "(no subject)",
-      // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
       text: text || "",
-      // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
       auth: {
         SPF: SPF || "",
         dkim: parseSendgridDkimResults(dkimRaw),
@@ -354,21 +458,17 @@ export const parseSendgridWebhookContent = async (
           const fromHeaders = extractEmailAddressesFromHeader(
             isString(rawHeaders) ? parseHeaderValue(rawHeaders, "To") : null
           );
-          // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
           return fromHeaders.length > 0 ? fromHeaders : envelope.to || [];
         })(),
         cc: extractEmailAddressesFromHeader(
           isString(rawHeaders) ? parseHeaderValue(rawHeaders, "Cc") : null
         ),
-        // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
         bcc: envelope.bcc || [],
         from,
       },
       attachments,
     });
-    // eslint-disable-next-line @typescript-eslint/no-unused-vars
-    // biome-ignore lint/correctness/noUnusedVariables: ignored using `--suppress`
-  } catch (e) {
+  } catch {
     return new Err(new Error("Failed to parse email content"));
   }
 };

@@ -1,450 +1,571 @@
 import { AgentEditBar } from "@app/components/assistant/AgentEditBar";
-import { CreateDropdown } from "@app/components/assistant/CreateDropdown";
-import { AgentSidebarMenu } from "@app/components/assistant/conversation/SidebarMenu";
+import { CreateAgentDropdown } from "@app/components/assistant/CreateAgentDropdown";
 import { AgentDetailsSheet } from "@app/components/assistant/details/AgentDetailsSheet";
-import type { AgentModelFilterType } from "@app/components/assistant/ModelsFilterMenu";
-import { ModelsFilterMenu } from "@app/components/assistant/ModelsFilterMenu";
-import { AssistantsTable } from "@app/components/assistant/manager/AssistantsTable";
-import { TagsFilterMenu } from "@app/components/assistant/TagsFilterMenu";
-import { EmptyCallToAction } from "@app/components/EmptyCallToAction";
-import Custom404 from "@app/components/pages/Custom404";
-import { getModelLogoByModelId } from "@app/components/providers/types";
+import { AgentFilterPanel } from "@app/components/assistant/manager/AgentFilterPanel";
+import { AgentSearchTable } from "@app/components/assistant/manager/AgentSearchTable";
+import type { AgentFilter } from "@app/components/assistant/manager/agentFilter";
+import {
+  AGENT_FILTER_CATEGORIES,
+  AGENT_FILTER_CATEGORY_FACET,
+  AGENT_SEARCH_TAB_IDS,
+  AGENT_SEARCH_TABS,
+  toAgentSearchFilters,
+} from "@app/components/assistant/manager/agentFilter";
+import {
+  ManageTrackingContext,
+  trackManageDetails,
+  useManageTracking,
+  useTrackManageResults,
+} from "@app/components/pages/builder/manageTracking";
+import { FilterSummaryChips } from "@app/components/shared/filter_panel/FilterSummaryChips";
+import {
+  clearFilterCategory,
+  getFilterSummaries,
+  selectAllFilterOptions,
+} from "@app/components/shared/filter_panel/filterState";
+import {
+  getSearchFilterCategorySingularLabels,
+  getSearchFilterPresets,
+} from "@app/components/shared/filter_panel/searchFilter";
+import { useSearchPageHashState } from "@app/components/shared/filter_panel/searchFilterHash";
 import {
   useSetContentWidth,
-  useSetNavChildren,
+  useSetPageTitle,
 } from "@app/components/sparkle/AppLayoutContext";
-import { useTheme } from "@app/components/sparkle/ThemeContext";
 import { useHashParam } from "@app/hooks/useHashParams";
+import { useSearchAgents } from "@app/hooks/useSearchAgents";
 import { useAuth, useWorkspace } from "@app/lib/auth/AuthContext";
-import { clientFetch } from "@app/lib/egress/client";
-import { getSupportedModelConfig } from "@app/lib/llms/model_configurations";
-import { useAgentConfigurations } from "@app/lib/swr/assistants";
 import { useWorkspacePermissions } from "@app/lib/swr/permissions";
-import {
-  compareForFuzzySort,
-  getAgentSearchString,
-  subFilter,
-} from "@app/lib/utils";
-import type { LightAgentConfigurationType } from "@app/types/assistant/agent";
-import type { TagType } from "@app/types/tag";
-import { isAdmin } from "@app/types/user";
+import { useTags } from "@app/lib/swr/tags";
+import { tagsSorter } from "@app/lib/utils";
+import type {
+  AgentSearchFilters,
+  AgentSearchPermissionFiltering,
+  AgentSearchSort,
+  AgentSearchSortOrder,
+  SearchAgentsResponseBody,
+} from "@app/types/agent_search/agent_search";
+import { isString } from "@app/types/shared/utils/general";
+import { Trans, useLingui } from "@lingui/react/macro";
+import type { PaginationState } from "@tanstack/react-table";
 import {
   Button,
-  Chip,
-  ContactsRobot,
-  ListSelect,
+  ButtonsSwitch,
+  ButtonsSwitchList,
+  EmptyCTA,
   Page,
-  Plus,
   SearchInput,
-  Spinner,
-  Tabs,
-  TabsList,
-  TabsTrigger,
 } from "@uday-tt/sparkle";
-import { useEffect, useMemo, useRef, useState } from "react";
+import type { ReactNode } from "react";
+import { useCallback, useMemo, useState } from "react";
 
-export const AGENT_MANAGER_TABS = [
-  // default shown tab = earliest in this list with non-empty agents
-  {
-    id: "all_custom",
-    label: "All",
-    description: "All custom agents.",
-  },
-  {
-    id: "editable_by_me",
-    label: "Editable by me",
-    description: "Edited or created by you.",
-  },
-  {
-    id: "global",
-    label: "Default",
-    description: "Default agents provided by Uday.",
-  },
-  {
-    id: "archived",
-    label: "Archived",
-    description: "Archived agents.",
-  },
-] as const;
+const AGENT_SEARCH_PAGE_SIZE = 25;
 
-export type AssistantManagerTabsType =
-  (typeof AGENT_MANAGER_TABS)[number]["id"];
+type SearchTabId = (typeof AGENT_SEARCH_TABS)[number]["id"];
 
-function isValidTab(tab: string): tab is AssistantManagerTabsType {
-  return AGENT_MANAGER_TABS.some((tabItem) => tabItem.id === tab);
+interface AgentsListProps {
+  isFilterLoading: boolean;
+  readOnly?: boolean;
+  searchEndpoint?: string;
+  renderActions?: (agent: AgentSearchItem, onRefresh: () => void) => ReactNode;
+  searchTerm: string;
+  filters: AgentSearchFilters;
+  permissionFiltering: AgentSearchPermissionFiltering;
+  onSelect: (agentId: string) => void;
 }
 
-export function ManageAgentsPage() {
+type AgentSearchItem = SearchAgentsResponseBody["agents"][number];
+
+/**
+ * @cc [owner:aubin-tchoi,label:product] editable-default-list
+ * The editable Uday tab MUST include disabled default agents, using the same table
+ * as custom agents. Read-only views MUST retain their search endpoint and expose no toggles.
+ */
+function AgentsList({
+  isFilterLoading,
+  readOnly = false,
+  searchEndpoint,
+  renderActions,
+  searchTerm,
+  filters,
+  permissionFiltering,
+  onSelect,
+}: AgentsListProps) {
+  const { t } = useLingui();
+  const tracking = useManageTracking();
+  const handleSelect = useCallback(
+    (agentId: string) => {
+      trackManageDetails(tracking, agentId);
+      onSelect(agentId);
+    },
+    [tracking, onSelect]
+  );
   const owner = useWorkspace();
-  const { user } = useAuth();
-  const [assistantSearch, setAssistantSearch] = useState("");
-  const [showDisabledFreeWorkspacePopup, setShowDisabledFreeWorkspacePopup] =
-    useState<string | null>(null);
-  const [selectedTab, setSelectedTab] = useHashParam("selectedTab", "all");
-  const [selectedTags, setSelectedTags] = useState<TagType[]>([]);
-  const [selectedModels, setSelectedModels] = useState<AgentModelFilterType[]>(
-    []
-  );
-  const [isBatchEdit, setIsBatchEdit] = useState(false);
-  const [selection, setSelection] = useState<string[]>([]);
-
-  const { isDark } = useTheme();
-
-  const { hasPermission } = useWorkspacePermissions();
-
-  const canCreateAgent = hasPermission("create", "agent");
-  const canPublishAgent = hasPermission("publish", "agent");
-  // Users who can publish agents can view the page to discover existing agents
-  // and identify the ones they can edit, even without create permission.
-  const canManageAgents = canCreateAgent || canPublishAgent;
-  const shouldDisableAgentFetching = !canManageAgents;
-  const isSearchActive = assistantSearch.trim() !== "";
-
-  const activeTab = useMemo(() => {
-    return selectedTab && isValidTab(selectedTab) ? selectedTab : "all_custom";
-  }, [selectedTab]);
-
-  // only fetch the agents that are relevant to the current scope, except when
-  // user searches: search across all agents
-  const {
-    agentConfigurations,
-    mutateRegardlessOfQueryParams: mutateAgentConfigurations,
-    isAgentConfigurationsLoading,
-  } = useAgentConfigurations({
-    workspaceId: owner.sId,
-    agentsGetView: "manage",
-    includes: ["authors", "usage", "feedbacks", "editors"],
-    disabled: shouldDisableAgentFetching,
+  const { user, isAdmin } = useAuth();
+  // Selected rows are kept by id across pages, with the item needed by batch actions.
+  const [selectedAgents, setSelectedAgents] = useState<AgentSearchItem[]>([]);
+  const { tags } = useTags({ owner, disabled: selectedAgents.length === 0 });
+  const sortedTags = useMemo(() => [...tags].sort(tagsSorter), [tags]);
+  const [tablePagination, setTablePagination] = useState<PaginationState>({
+    pageIndex: 0,
+    pageSize: AGENT_SEARCH_PAGE_SIZE,
   });
+  const [selectedSort, setSelectedSort] = useState<{
+    sortBy: Exclude<AgentSearchSort, "relevance">;
+    sortOrder: AgentSearchSortOrder;
+  } | null>(null);
+  const sortBy =
+    selectedSort?.sortBy ?? (searchTerm.trim() ? "relevance" : "usage");
+  const sortOrder = selectedSort?.sortOrder;
+  const queryKey = JSON.stringify({
+    searchTerm,
+    filters,
+    permissionFiltering,
+    sortBy,
+    sortOrder,
+  });
+  const [previousQueryKey, setPreviousQueryKey] = useState(queryKey);
 
-  const selectedAgents = agentConfigurations.filter((a) =>
-    selection.includes(a.sId)
-  );
+  if (queryKey !== previousQueryKey) {
+    setPreviousQueryKey(queryKey);
+    setTablePagination({ pageIndex: 0, pageSize: AGENT_SEARCH_PAGE_SIZE });
+    setSelectedAgents([]);
+  }
 
   const {
-    agentConfigurations: archivedAgentConfigurations,
-    isAgentConfigurationsLoading: isArchivedAgentConfigurationsLoading,
-  } = useAgentConfigurations({
-    workspaceId: owner.sId,
-    agentsGetView: "archived",
-    includes: ["usage", "feedbacks", "editors"],
-    disabled: shouldDisableAgentFetching || selectedTab !== "archived",
+    agents,
+    total,
+    isAgentsLoading,
+    isAgentsError,
+    isAgentsValidating,
+    mutate,
+  } = useSearchAgents({
+    owner,
+    searchEndpoint,
+    searchTerm,
+    searchType: "name",
+    filters,
+    permissionFiltering,
+    offset: tablePagination.pageIndex * AGENT_SEARCH_PAGE_SIZE,
+    limit: AGENT_SEARCH_PAGE_SIZE,
+    sortBy,
+    sortOrder,
   });
 
-  const agentsByTab = useMemo(() => {
-    const selectedTagIds = new Set(selectedTags.map((tag) => tag.sId));
-    const selectedModelIds = new Set(
-      selectedModels.map((model) => model.modelId)
+  useTrackManageResults({
+    queryKey,
+    searchTerm,
+    total,
+    disabled:
+      isFilterLoading ||
+      isAgentsLoading ||
+      isAgentsError ||
+      tablePagination.pageIndex !== 0,
+  });
+
+  // Batch edits are reserved to the agent's editors and to workspace admins, as on the legacy page.
+  const canSelect = useCallback(
+    (agent: AgentSearchItem) =>
+      !readOnly &&
+      agent.scope !== "global" &&
+      agent.status !== "archived" &&
+      (isAdmin || agent.editorIds.includes(user.sId)),
+    [isAdmin, user.sId, readOnly]
+  );
+
+  // Prefer the freshly loaded row so batch actions see the agent's current tags.
+  const currentSelectedAgents = selectedAgents.map(
+    (selected) => agents.find((agent) => agent.sId === selected.sId) ?? selected
+  );
+
+  const setSelectedAgentIds = (agentIds: string[]) => {
+    const knownAgents = new Map(
+      [...currentSelectedAgents, ...agents].map((agent) => [agent.sId, agent])
     );
-    const allAgents: LightAgentConfigurationType[] = agentConfigurations
-      .filter((a) => {
-        if (
-          selectedTagIds.size > 0 &&
-          !a.tags.some((t) => selectedTagIds.has(t.sId))
-        ) {
-          return false;
-        }
-        if (
-          selectedModelIds.size > 0 &&
-          !selectedModelIds.has(a.model.modelId)
-        ) {
-          return false;
-        }
-        return true;
-      })
-      .sort((a, b) => a.name.toLowerCase().localeCompare(b.name.toLowerCase()));
-
-    const searchLower = assistantSearch.toLowerCase();
-    const filteredList = (agents: LightAgentConfigurationType[]) => {
-      if (!isSearchActive) {
-        return agents;
-      }
-      return agents
-        .filter((a) => subFilter(searchLower, getAgentSearchString(a)))
-        .sort((a, b) =>
-          compareForFuzzySort(
-            searchLower,
-            getAgentSearchString(a),
-            getAgentSearchString(b)
-          )
-        );
-    };
-
-    return {
-      all_custom: filteredList(allAgents.filter((a) => a.scope !== "global")),
-      editable_by_me: filteredList(allAgents.filter((a) => a.canEdit)),
-      global: filteredList(allAgents.filter((a) => a.scope === "global")),
-      archived: filteredList(
-        archivedAgentConfigurations.sort((a, b) =>
-          a.name.toLowerCase().localeCompare(b.name.toLowerCase())
-        )
-      ),
-    };
-  }, [
-    agentConfigurations,
-    archivedAgentConfigurations,
-    selectedTags,
-    selectedModels,
-    assistantSearch,
-    isSearchActive,
-  ]);
-
-  const { uniqueTags } = useMemo(() => {
-    const tags = agentConfigurations.flatMap((a) => a.tags);
-    // Remove duplicate tags by unique sId
-    const uniqueTags = Array.from(
-      new Map(tags.map((tag) => [tag.sId, tag])).values()
-    ).sort((a, b) => a.name.localeCompare(b.name));
-
-    return { uniqueTags };
-  }, [agentConfigurations]);
-
-  const uniqueModels = useMemo(() => {
-    // Agents pointing at a model we no longer support fall back to their raw
-    // modelId, as the Model column of the agents table does.
-    const models = agentConfigurations.map((a) => ({
-      modelId: a.model.modelId,
-      displayName:
-        getSupportedModelConfig(a.model)?.displayName ?? a.model.modelId,
-    }));
-    // Remove duplicate models by unique modelId.
-    return Array.from(
-      new Map(models.map((model) => [model.modelId, model])).values()
-    ).sort((a, b) => a.displayName.localeCompare(b.displayName));
-  }, [agentConfigurations]);
-
-  const [detailedAgentId, setDetailedAgentId] = useState<string | null>(null);
-
-  const handleToggleAgentStatus = async (
-    agent: LightAgentConfigurationType
-  ) => {
-    if (agent.status === "disabled_free_workspace") {
-      setShowDisabledFreeWorkspacePopup(agent.sId);
-      return;
-    }
-    const res = await clientFetch(
-      `/api/w/${owner.sId}/assistant/global_agents/${agent.sId}`,
-      {
-        method: "PATCH",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          status:
-            agent.status === "disabled_by_admin"
-              ? "active"
-              : "disabled_by_admin",
-        }),
-      }
+    setSelectedAgents(
+      agentIds.flatMap((agentId) => knownAgents.get(agentId) ?? [])
     );
-
-    if (!res.ok) {
-      const data = await res.json();
-      window.alert(`Error toggling agent: ${data.error.message}`);
-      return;
-    }
-
-    await mutateAgentConfigurations();
   };
 
-  const searchBarRef = useRef<HTMLInputElement>(null);
-
-  useEffect(() => {
-    if (searchBarRef.current) {
-      searchBarRef.current.focus();
-    }
-  }, []);
-
-  useEffect(() => {
-    if (!canManageAgents) {
-      return;
-    }
-    const handleKeyPress = (event: KeyboardEvent) => {
-      if (event.key === "/") {
-        event.preventDefault();
-        searchBarRef.current?.focus();
-      }
-    };
-
-    window.addEventListener("keydown", handleKeyPress);
-    return () => {
-      window.removeEventListener("keydown", handleKeyPress);
-    };
-  }, [canManageAgents]);
-
-  const navChildren = useMemo(
-    () => <AgentSidebarMenu owner={owner} />,
-    [owner]
-  );
-
-  useSetContentWidth("wide");
-  useSetNavChildren(navChildren);
+  const clearSelectionAndRefresh = () => {
+    setSelectedAgents([]);
+    void mutate();
+  };
 
   return (
-    <>
-      {!canManageAgents ? (
-        <Custom404 />
-      ) : (
-        <>
-          <AgentDetailsSheet
-            owner={owner}
-            user={user}
-            agentId={detailedAgentId}
-            onClose={() => setDetailedAgentId(null)}
+    <div className="flex flex-col gap-4">
+      {isAgentsError && (
+        <div
+          role="alert"
+          className="flex items-center justify-between gap-4 py-4"
+        >
+          <span>
+            <Trans>Could not load agents. Please try again.</Trans>
+          </span>
+          <Button
+            label={t`Retry`}
+            variant="outline"
+            isLoading={isAgentsValidating}
+            disabled={isAgentsValidating}
+            onClick={() => void mutate()}
           />
-          <div className="flex w-full flex-col gap-8 pb-4">
-            <Page.Header title="Manage Agents" icon={ContactsRobot} />
-            <Page.Vertical gap="md" align="stretch">
-              <div className="flex flex-row gap-2">
-                <SearchInput
-                  ref={searchBarRef}
-                  className="flex-grow"
-                  name="search"
-                  placeholder="Search (Name, Editors)"
-                  value={assistantSearch}
-                  onChange={(s: string) => {
-                    setAssistantSearch(s);
-                  }}
-                />
-                {!isBatchEdit && (
-                  <div className="flex gap-2">
-                    {isAdmin(owner) && (
-                      <Button
-                        variant="outline"
-                        icon={ListSelect}
-                        label="Batch edit"
-                        onClick={() => {
-                          setIsBatchEdit(true);
-                        }}
-                      />
-                    )}
-
-                    <ModelsFilterMenu
-                      models={uniqueModels}
-                      selectedModels={selectedModels}
-                      setSelectedModels={setSelectedModels}
-                    />
-                    <TagsFilterMenu
-                      tags={uniqueTags}
-                      selectedTags={selectedTags}
-                      setSelectedTags={setSelectedTags}
-                      owner={owner}
-                    />
-                    {canCreateAgent && (
-                      <CreateDropdown
-                        owner={owner}
-                        dataGtmLocation="assistantsWorkspace"
-                      />
-                    )}
-                  </div>
-                )}
-              </div>
-              {(selectedModels.length > 0 || selectedTags.length > 0) && (
-                <div className="flex flex-row flex-wrap gap-2">
-                  {selectedModels.map((model) => (
-                    <Chip
-                      key={model.modelId}
-                      label={model.displayName}
-                      size="xs"
-                      color="primary"
-                      icon={getModelLogoByModelId(model.modelId, isDark)}
-                      onRemove={() =>
-                        setSelectedModels(
-                          selectedModels.filter(
-                            (m) => m.modelId !== model.modelId
-                          )
-                        )
-                      }
-                    />
-                  ))}
-                  {selectedTags.map((tag) => (
-                    <Chip
-                      key={tag.sId}
-                      label={tag.name}
-                      size="xs"
-                      color="info"
-                      onRemove={() =>
-                        setSelectedTags(selectedTags.filter((t) => t !== tag))
-                      }
-                    />
-                  ))}
-                </div>
-              )}
-              <div className="flex flex-col pt-3">
-                {isBatchEdit ? (
-                  <AgentEditBar
-                    onClose={() => {
-                      setIsBatchEdit(false);
-                      setSelection([]);
-                    }}
-                    owner={owner}
-                    selectedAgents={selectedAgents}
-                    tags={uniqueTags}
-                    mutateAgentConfigurations={mutateAgentConfigurations}
-                  />
-                ) : (
-                  <Tabs value={activeTab}>
-                    <TabsList>
-                      {AGENT_MANAGER_TABS.map((tab) => (
-                        <TabsTrigger
-                          key={tab.id}
-                          value={tab.id}
-                          label={tab.label}
-                          onClick={() => {
-                            setSelectedTab(tab.id);
-                          }}
-                          tooltip={
-                            AGENT_MANAGER_TABS.find((t) => t.id === tab.id)
-                              ?.description
-                          }
-                          isCounter={tab.id !== "archived"}
-                          counterValue={`${agentsByTab[tab.id].length}`}
-                        />
-                      ))}
-                    </TabsList>
-                  </Tabs>
-                )}
-                {isAgentConfigurationsLoading ||
-                isArchivedAgentConfigurationsLoading ? (
-                  <div className="mt-8 flex justify-center">
-                    <Spinner size="lg" />
-                  </div>
-                ) : activeTab && agentsByTab[activeTab] ? (
-                  <AssistantsTable
-                    isBatchEdit={isBatchEdit}
-                    selection={selection}
-                    setSelection={setSelection}
-                    owner={owner}
-                    agents={agentsByTab[activeTab]}
-                    setDetailedAgentId={setDetailedAgentId}
-                    handleToggleAgentStatus={handleToggleAgentStatus}
-                    showDisabledFreeWorkspacePopup={
-                      showDisabledFreeWorkspacePopup
-                    }
-                    setShowDisabledFreeWorkspacePopup={
-                      setShowDisabledFreeWorkspacePopup
-                    }
-                    mutateAgentConfigurations={mutateAgentConfigurations}
-                  />
-                ) : (
-                  !assistantSearch &&
-                  canCreateAgent && (
-                    <div className="pt-2">
-                      <EmptyCallToAction
-                        href={`/w/${owner.sId}/builder/agents/create`}
-                        label="Create an agent"
-                        icon={Plus}
-                        data-gtm-label="assistantCreationButton"
-                        data-gtm-location="assistantsWorkspace"
-                      />
-                    </div>
-                  )
-                )}
-              </div>
-            </Page.Vertical>
-          </div>
-        </>
+        </div>
       )}
-    </>
+      {!isAgentsError &&
+      (isAgentsLoading ||
+        agents.length > 0 ||
+        tablePagination.pageIndex > 0) ? (
+        <AgentSearchTable
+          owner={owner}
+          readOnly={readOnly}
+          renderActions={renderActions}
+          agents={agents}
+          onSelect={handleSelect}
+          onRefresh={mutate}
+          pagination={tablePagination}
+          // The table reports its pagination on every render; storing an unchanged value would
+          // re-render forever.
+          setPagination={(next) => {
+            if (
+              next.pageIndex !== tablePagination.pageIndex ||
+              next.pageSize !== tablePagination.pageSize
+            ) {
+              setTablePagination(next);
+            }
+          }}
+          total={total}
+          sorting={
+            sortBy === "relevance"
+              ? []
+              : [{ id: sortBy, desc: sortOrder !== "asc" }]
+          }
+          setSorting={([sort]) => {
+            switch (sort?.id) {
+              case "name":
+              case "usage":
+              case "updatedAt":
+                setSelectedSort({
+                  sortBy: sort.id,
+                  sortOrder: sort.desc ? "desc" : "asc",
+                });
+                break;
+              default:
+                setSelectedSort(null);
+            }
+          }}
+          isLoading={isAgentsLoading}
+          selectedAgentIds={selectedAgents.map((agent) => agent.sId)}
+          setSelectedAgentIds={setSelectedAgentIds}
+          canSelect={canSelect}
+        />
+      ) : !isAgentsError ? (
+        <EmptyCTA
+          message={
+            searchTerm.trim()
+              ? t`No agents match your search.`
+              : t`No agents to show.`
+          }
+          action={null}
+        />
+      ) : null}
+      {!readOnly && (
+        <AgentEditBar
+          owner={owner}
+          selectedAgents={currentSelectedAgents}
+          tags={sortedTags}
+          mutateAgentConfigurations={mutate}
+          // Search results carry no total, so selection is extended one page at a time.
+          totalCount={selectedAgents.length}
+          onSelectAll={() => undefined}
+          onClear={clearSelectionAndRefresh}
+        />
+      )}
+    </div>
+  );
+}
+
+interface ManageAgentsPageProps {
+  readOnly?: boolean;
+  showHeader?: boolean;
+  searchEndpoint?: string;
+  filterHashParam?: string;
+  permissionFiltering?: AgentSearchPermissionFiltering;
+  searchActions?: ReactNode;
+  onSelect?: (agentId: string) => void;
+  renderActions?: (agent: AgentSearchItem, onRefresh: () => void) => ReactNode;
+}
+
+/**
+ * @cc [owner:aubin-tchoi,label:product;react] read-only-search-view
+ * In readOnly mode, built-in creation, batch-edit and detail controls MUST NOT render.
+ * Table and facet requests MUST use the same searchEndpoint when supplied.
+ */
+/**
+ * @cc [owner:aubin-tchoi,label:product] default-agent-management
+ * The editable Uday tab MUST include disabled default agents and allow only workspace
+ * admins to change their status. Read-only views MUST NOT expose mutation controls.
+ * Only visible filter categories may constrain results and facets; hidden selections remain
+ * available when switching back to a tab that supports them.
+ */
+export function ManageAgentsPage({
+  readOnly = false,
+  showHeader = true,
+  searchEndpoint,
+  filterHashParam,
+  permissionFiltering: permissionFilteringOverride,
+  searchActions,
+  onSelect,
+  renderActions,
+}: ManageAgentsPageProps) {
+  const { t } = useLingui();
+  const owner = useWorkspace();
+  const { user, isAdmin } = useAuth();
+  const { hasPermission } = useWorkspacePermissions();
+  const [detailedAgentId, setDetailedAgentId] = useHashParam("agentId");
+  const [searchTerm, setSearchTerm] = useState("");
+  const [hiddenAgentsParam, setHiddenAgentsParam] =
+    useHashParam("hiddenAgents");
+  const showHiddenAgents = hiddenAgentsParam === "true";
+  const setShowHiddenAgents = (isShown: boolean) =>
+    setHiddenAgentsParam(isShown ? "true" : undefined);
+  const {
+    selectedTab,
+    setSelectedTab,
+    filter: pendingFilter,
+    setFilter,
+    unresolvedCategories,
+    resolveFilter,
+  } = useSearchPageHashState({
+    categories: AGENT_FILTER_CATEGORIES,
+    tabIds: AGENT_SEARCH_TAB_IDS,
+    defaultTabId: "all",
+    hashParam: filterHashParam,
+  });
+  // Default agents all share the global scope, so Access does not apply to them.
+  // They have no usage either, so Usage does not apply to them.
+  const filterCategories = AGENT_FILTER_CATEGORIES.filter(
+    (category) =>
+      selectedTab !== "default" ||
+      (readOnly
+        ? category !== "access" && category !== "usage"
+        : category === "model")
+  );
+  const unresolvedVisibleCategories = unresolvedCategories.filter((category) =>
+    filterCategories.includes(category)
+  );
+  const activeTab =
+    AGENT_SEARCH_TABS.find((tab) => tab.id === selectedTab) ??
+    AGENT_SEARCH_TABS[0];
+  const canShowHiddenAgents =
+    permissionFilteringOverride === undefined &&
+    isAdmin &&
+    selectedTab === "all";
+  useSetContentWidth("wide");
+  useSetPageTitle(t`Uday - Manage agents`);
+
+  // Only admins may list the agents they neither edit nor share a space with. Archived agents
+  // are listed unrestricted for admins, as in the legacy page.
+  const getPermissionFiltering = (
+    tabId: SearchTabId
+  ): AgentSearchPermissionFiltering =>
+    permissionFilteringOverride ??
+    (isAdmin && ((tabId === "all" && showHiddenAgents) || tabId === "archived")
+      ? "unrestricted"
+      : "strict");
+  // Names of the selections restored from a link come from the agents they match.
+  const { facets: selectionFacets, isAgentsLoading: isSelectionLoading } =
+    useSearchAgents({
+      owner,
+      searchEndpoint,
+      searchTerm: "",
+      searchType: "name",
+      limit: 0,
+      filters: toAgentSearchFilters(
+        Object.fromEntries(
+          filterCategories.map((category) => [
+            category,
+            pendingFilter[category],
+          ])
+        ),
+        activeTab.filters
+      ),
+      permissionFiltering: getPermissionFiltering(activeTab.id),
+      facets: unresolvedVisibleCategories.flatMap(
+        (category) => AGENT_FILTER_CATEGORY_FACET[category] ?? []
+      ),
+      disabled: unresolvedVisibleCategories.length === 0,
+    });
+  const filter = resolveFilter(selectionFacets);
+  const visibleFilter: AgentFilter = Object.fromEntries(
+    filterCategories.map((category) => [category, filter[category]])
+  );
+
+  const searchInput = (
+    <div className="w-full md:w-1/2">
+      <label htmlFor="agent-search" className="sr-only">
+        <Trans>Search agents</Trans>
+      </label>
+      <SearchInput
+        id="agent-search"
+        name="agent-search"
+        placeholder={t`Search for agents`}
+        value={searchTerm}
+        onChange={setSearchTerm}
+        className="w-full"
+      />
+    </div>
+  );
+
+  const tracking = useMemo(
+    () =>
+      readOnly ? null : { entity_type: "agent" as const, tab: selectedTab },
+    [readOnly, selectedTab]
+  );
+
+  return (
+    <ManageTrackingContext.Provider value={tracking}>
+      <div className="flex w-full flex-col gap-6 pb-4">
+        {showHeader && (
+          <Page.Header
+            title={
+              <div className="flex w-full flex-wrap items-center justify-between gap-4">
+                <Page.H>
+                  <Trans>Manage agents</Trans>
+                </Page.H>
+                {!readOnly && hasPermission("create", "agent") && (
+                  <CreateAgentDropdown
+                    owner={owner}
+                    dataGtmLocation="assistantsWorkspace"
+                  />
+                )}
+              </div>
+            }
+            description={t`Build and manage agents that work with your team's knowledge and tools.`}
+            noTopPadding
+          />
+        )}
+        {searchActions ? (
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            {searchInput}
+            {searchActions}
+          </div>
+        ) : (
+          searchInput
+        )}
+        <div className="flex flex-col gap-4">
+          <div className="flex flex-wrap items-center gap-2">
+            <ButtonsSwitchList
+              value={selectedTab}
+              onValueChange={(value) => {
+                const tab = AGENT_SEARCH_TABS.find(({ id }) => id === value);
+                if (tab) {
+                  setSelectedTab(tab.id);
+                }
+              }}
+            >
+              {AGENT_SEARCH_TABS.map((tab) => (
+                <ButtonsSwitch
+                  key={tab.id}
+                  value={tab.id}
+                  label={isString(tab.label) ? tab.label : t(tab.label)}
+                />
+              ))}
+            </ButtonsSwitchList>
+            <AgentFilterPanel
+              owner={owner}
+              searchEndpoint={searchEndpoint}
+              categories={filterCategories}
+              searchTerm={searchTerm}
+              tabFilters={activeTab.filters}
+              permissionFiltering={getPermissionFiltering(activeTab.id)}
+              filter={visibleFilter}
+              onFilterChange={(nextFilter) =>
+                setFilter({
+                  ...filter,
+                  ...Object.fromEntries(
+                    filterCategories.map((category) => [
+                      category,
+                      nextFilter[category],
+                    ])
+                  ),
+                })
+              }
+              hiddenAgents={
+                canShowHiddenAgents
+                  ? {
+                      isShown: showHiddenAgents,
+                      onChange: setShowHiddenAgents,
+                    }
+                  : undefined
+              }
+            />
+          </div>
+          <FilterSummaryChips
+            isLoading={isSelectionLoading}
+            summaries={getFilterSummaries(
+              visibleFilter,
+              filterCategories,
+              getSearchFilterCategorySingularLabels(t)
+            )}
+            onClearCategory={(category) =>
+              setFilter(clearFilterCategory(filter, category))
+            }
+            presets={getSearchFilterPresets({
+              categories: filterCategories,
+              currentUser: user,
+              t,
+            })}
+            onApplyPreset={(preset) =>
+              setFilter(
+                selectAllFilterOptions(filter, preset.category, preset.options)
+              )
+            }
+            extraChips={
+              canShowHiddenAgents && showHiddenAgents
+                ? [
+                    {
+                      key: "hidden-agents",
+                      label: (
+                        <span className="min-w-0 truncate text-xs font-bold">
+                          <Trans>Hidden agents</Trans>
+                        </span>
+                      ),
+                      onRemove: () => setShowHiddenAgents(false),
+                    },
+                  ]
+                : []
+            }
+            onClearAll={() => {
+              setFilter({
+                ...filter,
+                ...Object.fromEntries(
+                  filterCategories.map((category) => [category, undefined])
+                ),
+              });
+              setShowHiddenAgents(false);
+            }}
+          />
+          <AgentsList
+            isFilterLoading={isSelectionLoading}
+            readOnly={readOnly}
+            searchEndpoint={searchEndpoint}
+            renderActions={renderActions}
+            key={`${owner.sId}-${activeTab.id}`}
+            searchTerm={searchTerm}
+            filters={toAgentSearchFilters(visibleFilter, activeTab.filters)}
+            permissionFiltering={getPermissionFiltering(activeTab.id)}
+            onSelect={onSelect ?? setDetailedAgentId}
+          />
+        </div>
+      </div>
+      {!readOnly && (
+        <AgentDetailsSheet
+          owner={owner}
+          user={user}
+          agentId={detailedAgentId ?? null}
+          onClose={() => setDetailedAgentId(undefined)}
+        />
+      )}
+    </ManageTrackingContext.Provider>
   );
 }

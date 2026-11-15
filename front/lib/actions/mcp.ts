@@ -52,7 +52,6 @@ import type {
 } from "@app/lib/actions/mcp_schemas";
 
 export type {
-  BaseMCPServerConfigurationType,
   ClientSideMCPServerConfigurationType,
   MCPServerConfigurationType,
   ServerSideMCPServerConfigurationType,
@@ -76,6 +75,7 @@ export type ServerSideMCPToolType = Omit<
   // When true, the tool is loaded upfront in the cached tools prefix instead of
   // being deferred behind tool search.
   eager?: boolean;
+  editableArguments?: readonly string[];
 };
 
 export type ClientSideMCPToolType = Omit<
@@ -171,6 +171,7 @@ type BlockedToolExecutionVariant =
   | {
       status: "blocked_validation_required";
       authorizationInfo: AuthorizationInfo | null;
+      editableArguments?: readonly string[];
     }
   | {
       status: "blocked_child_action_input_required";
@@ -291,7 +292,7 @@ export type AgentActionRunningEvents =
   | AgentLoopMCPApproveExecutionEvent
   | AgentLoopToolNotificationEvent;
 
-const MAX_DESCRIPTION_LENGTH = 1024;
+export const MAX_TOOL_DESCRIPTION_LENGTH = 1024;
 
 /**
  * Builds a tool specification for the given MCP action configuration.
@@ -310,7 +311,8 @@ export function buildToolSpecification(
   return {
     name: actionConfiguration.name,
     description:
-      actionConfiguration.description?.slice(0, MAX_DESCRIPTION_LENGTH) ?? "",
+      actionConfiguration.description?.slice(0, MAX_TOOL_DESCRIPTION_LENGTH) ??
+      "",
     inputSchema,
     ...(actionConfiguration.eager ? { eager: true } : {}),
   };

@@ -1,12 +1,17 @@
-import {
-  archiveAgentConfiguration,
-  getAgentConfiguration,
-} from "@app/lib/api/assistant/configuration/agent";
-import type { Authenticator } from "@app/lib/auth";
+import { Authenticator } from "@app/lib/auth";
 import { getModelsForAuth } from "@app/lib/model_tiers/enabled_models";
+import { AgentResource } from "@app/lib/resources/agent_resource";
+import { GroupPermissionResource } from "@app/lib/resources/group_permission_resource";
 import { TagResource } from "@app/lib/resources/tags_resource";
 import { AgentConfigurationFactory } from "@app/tests/utils/AgentConfigurationFactory";
+import { setupAgentOwner } from "@app/tests/utils/AgentOwnerFactory";
 import { createPrivateApiMockRequest } from "@app/tests/utils/generic_private_api_tests";
+import { MembershipFactory } from "@app/tests/utils/MembershipFactory";
+import { SkillFactory } from "@app/tests/utils/SkillFactory";
+import { SpaceFactory } from "@app/tests/utils/SpaceFactory";
+import { TagFactory } from "@app/tests/utils/TagFactory";
+import { UserFactory } from "@app/tests/utils/UserFactory";
+import type { MembershipRoleType } from "@app/types/memberships";
 import { honoApp } from "@front-api/app";
 import assert from "assert";
 import { describe, expect, it } from "vitest";
@@ -37,7 +42,7 @@ async function findTargetModel(auth: Authenticator) {
   return target;
 }
 
-async function setupTest(role: "admin" | "user") {
+async function setupTest(role: MembershipRoleType) {
   const { workspace, auth } = await createPrivateApiMockRequest({ role });
 
   const agent = await AgentConfigurationFactory.createTestAgent(auth, {
@@ -48,12 +53,75 @@ async function setupTest(role: "admin" | "user") {
     name: "Test Tag",
     kind: "standard",
   });
-  await tag.addToAgent(auth, agent);
+  await TagFactory.addToAgent(auth, tag, agent);
 
   return { workspace, auth, agent, tag };
 }
 
 describe("POST /api/w/:wId/assistant/agent_configurations/batch_update_model", () => {
+  it("updates an agent of another member built on a restricted space, keeping its space and skills", async () => {
+    const { workspace, auth } = await createPrivateApiMockRequest({
+      role: "admin",
+    });
+
+    // The agent is authored and edited by another member, and both the agent and its skill
+    // require a space the acting admin is not a member of: what "Show hidden agents" surfaces.
+    const agentOwner = await UserFactory.basic();
+    await MembershipFactory.associate(workspace, agentOwner, {
+      role: "user",
+    });
+    const agentOwnerAuth = await Authenticator.fromUserIdAndWorkspaceId(
+      agentOwner.sId,
+      workspace.sId
+    );
+    const restrictedSpace = await SpaceFactory.regular(workspace);
+    const skill = await SkillFactory.create(agentOwnerAuth, {
+      name: "Restricted skill",
+      requestedSpaceIds: [restrictedSpace.id],
+    });
+    const agent = await AgentConfigurationFactory.createTestAgent(
+      agentOwnerAuth,
+      {
+        name: "Restricted space agent",
+        model: { ...INITIAL_MODEL },
+        requestedSpaceIds: [restrictedSpace.id],
+      }
+    );
+    await SkillFactory.linkToAgent(agentOwnerAuth, {
+      skillId: skill.id,
+      agentConfigurationId: agent.id,
+    });
+
+    const targetModel = await findTargetModel(auth);
+    const response = await postBatchUpdateModel(workspace, {
+      agentIds: [agent.sId],
+      modelId: targetModel.modelId,
+    });
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({
+      success: true,
+      updatedAgentIds: [agent.sId],
+      skippedAgentIds: [],
+    });
+
+    const updatedAgent = await AgentConfigurationFactory.refetch(
+      auth,
+      agent.sId,
+      { dangerouslySkipFetchCheck: true }
+    );
+    assert(updatedAgent);
+    expect(updatedAgent.modelConfiguration.modelId).toBe(targetModel.modelId);
+    // A new version is created: the model change re-saves the whole configuration.
+    expect(updatedAgent.version).toBe(agent.version + 1);
+    // The agent stays restricted to the space and keeps the skill.
+    expect(updatedAgent.requestedSpaceModelIds()).toEqual([restrictedSpace.id]);
+    const updatedSkills = await updatedAgent.listSkills(auth, {
+      permissionFiltering: "dangerously_skip",
+    });
+    expect(updatedSkills.map((s) => s.sId)).toEqual([skill.sId]);
+  });
+
   it("saves a new version of the selected agents with the new model", async () => {
     const { workspace, auth, agent, tag } = await setupTest("admin");
     const target = await findTargetModel(auth);
@@ -68,29 +136,31 @@ describe("POST /api/w/:wId/assistant/agent_configurations/batch_update_model", (
     expect(body.updatedAgentIds).toEqual([agent.sId]);
     expect(body.skippedAgentIds).toEqual([]);
 
-    const updated = await getAgentConfiguration(auth, {
-      agentId: agent.sId,
-      variant: "light",
-    });
-    expect(updated?.model.providerId).toBe(target.providerId);
-    expect(updated?.model.modelId).toBe(target.modelId);
+    const updated = await AgentConfigurationFactory.refetch(auth, agent.sId);
+    assert(updated);
+    expect(updated.modelConfiguration.providerId).toBe(target.providerId);
+    expect(updated.modelConfiguration.modelId).toBe(target.modelId);
     // Reasoning effort defaults to the target model's own default.
-    expect(updated?.model.reasoningEffort).toBe(target.defaultReasoningEffort);
+    expect(updated.modelConfiguration.reasoningEffort).toBe(
+      target.defaultReasoningEffort
+    );
 
     // A new version was created, and everything else was carried over.
-    expect(updated?.version).toBe(agent.version + 1);
-    expect(updated?.name).toBe(agent.name);
-    expect(updated?.description).toBe(agent.description);
-    expect(updated?.instructions).toBe(agent.instructions);
-    expect(updated?.scope).toBe(agent.scope);
-    expect(updated?.tags.map((t) => t.sId)).toEqual([tag.sId]);
+    expect(updated.version).toBe(agent.version + 1);
+    expect(updated.name).toBe(agent.name);
+    expect(updated.description).toBe(agent.description);
+    expect((await updated.fetchInstructions()).instructions).toBe(
+      agent.instructions
+    );
+    expect(updated.scope).toBe(agent.scope);
+    expect((await updated.listTags(auth)).map((t) => t.sId)).toEqual([tag.sId]);
   });
 
   it("updates what it can and reports the rest as skipped", async () => {
     const { workspace, auth, agent } = await setupTest("admin");
     const target = await findTargetModel(auth);
 
-    // An archived agent cannot be re-saved: a new version would make it active again.
+    // An archived agent cannot be edited, so it is reported as skipped and left untouched.
     const archivedAgent = await AgentConfigurationFactory.createTestAgent(
       auth,
       {
@@ -98,7 +168,9 @@ describe("POST /api/w/:wId/assistant/agent_configurations/batch_update_model", (
         model: { ...INITIAL_MODEL },
       }
     );
-    await archiveAgentConfiguration(auth, archivedAgent.sId);
+    await (await AgentResource.fetchById(auth, archivedAgent.sId))!.archive(
+      auth
+    );
 
     const res = await postBatchUpdateModel(workspace, {
       agentIds: [agent.sId, archivedAgent.sId],
@@ -110,17 +182,14 @@ describe("POST /api/w/:wId/assistant/agent_configurations/batch_update_model", (
     expect(body.updatedAgentIds).toEqual([agent.sId]);
     expect(body.skippedAgentIds).toEqual([archivedAgent.sId]);
 
-    const updated = await getAgentConfiguration(auth, {
-      agentId: agent.sId,
-      variant: "light",
-    });
-    expect(updated?.model.modelId).toBe(target.modelId);
+    const updated = await AgentConfigurationFactory.refetch(auth, agent.sId);
+    expect(updated?.modelConfiguration.modelId).toBe(target.modelId);
 
-    const skipped = await getAgentConfiguration(auth, {
-      agentId: archivedAgent.sId,
-      variant: "light",
-    });
-    expect(skipped?.model.modelId).toBe(INITIAL_MODEL.modelId);
+    const skipped = await AgentConfigurationFactory.refetch(
+      auth,
+      archivedAgent.sId
+    );
+    expect(skipped?.modelConfiguration.modelId).toBe(INITIAL_MODEL.modelId);
     expect(skipped?.status).toBe("archived");
     expect(skipped?.version).toBe(archivedAgent.version);
   });
@@ -137,14 +206,59 @@ describe("POST /api/w/:wId/assistant/agent_configurations/batch_update_model", (
     const body = await res.json();
     expect(body.error.message).toContain("not available");
 
-    const updated = await getAgentConfiguration(auth, {
-      agentId: agent.sId,
-      variant: "light",
-    });
-    expect(updated?.model.modelId).toBe(INITIAL_MODEL.modelId);
+    const updated = await AgentConfigurationFactory.refetch(auth, agent.sId);
+    expect(updated?.modelConfiguration.modelId).toBe(INITIAL_MODEL.modelId);
   });
 
-  it("rejects non-admin members", async () => {
+  it("updates an agent the admin is not an editor of", async () => {
+    const { workspace, auth } = await createPrivateApiMockRequest({
+      role: "admin",
+    });
+    const { agentOwnerAuth } = await setupAgentOwner(workspace, "user");
+
+    // Authored by, and only editable by, someone else.
+    const agent = await AgentConfigurationFactory.createTestAgent(
+      agentOwnerAuth,
+      { model: { ...INITIAL_MODEL } }
+    );
+    const target = await findTargetModel(auth);
+
+    const res = await postBatchUpdateModel(workspace, {
+      agentIds: [agent.sId],
+      modelId: target.modelId,
+    });
+
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.updatedAgentIds).toEqual([agent.sId]);
+    expect(body.skippedAgentIds).toEqual([]);
+
+    const updated = await AgentConfigurationFactory.refetch(
+      agentOwnerAuth,
+      agent.sId
+    );
+    assert(updated, "Expected the updated agent to be found.");
+    expect(updated.modelConfiguration.modelId).toBe(target.modelId);
+
+    // The editors were carried over untouched: the admin did not silently gain an editor grant
+    // on the way.
+    const editorGroup =
+      await GroupPermissionResource.findRegularAutoGroupForGrant(
+        agentOwnerAuth,
+        {
+          grantType: "editor",
+          resourceType: "agent",
+          resourceId: updated.id,
+        }
+      );
+    assert(editorGroup, "Expected the agent to have an editor grant.");
+    const editors = await editorGroup.getActiveMembers(agentOwnerAuth);
+    expect(editors.map((e) => e.sId)).toEqual([
+      agentOwnerAuth.getNonNullableUser().sId,
+    ]);
+  });
+
+  it("lets a non-admin editor update the model of their own agent", async () => {
     const { workspace, auth, agent } = await setupTest("user");
     const target = await findTargetModel(auth);
 
@@ -153,12 +267,42 @@ describe("POST /api/w/:wId/assistant/agent_configurations/batch_update_model", (
       modelId: target.modelId,
     });
 
-    expect(res.status).toBe(403);
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.updatedAgentIds).toEqual([agent.sId]);
+    expect(body.skippedAgentIds).toEqual([]);
 
-    const updated = await getAgentConfiguration(auth, {
-      agentId: agent.sId,
-      variant: "light",
+    const updated = await AgentConfigurationFactory.refetch(auth, agent.sId);
+    expect(updated?.modelConfiguration.modelId).toBe(target.modelId);
+  });
+
+  it("skips agents a non-admin caller cannot edit", async () => {
+    const { workspace, auth } = await createPrivateApiMockRequest({
+      role: "user",
     });
-    expect(updated?.model.modelId).toBe(INITIAL_MODEL.modelId);
+    const { agentOwnerAuth } = await setupAgentOwner(workspace, "user");
+
+    // Authored by, and only editable by, someone else — the non-admin caller is not an editor.
+    const agent = await AgentConfigurationFactory.createTestAgent(
+      agentOwnerAuth,
+      { model: { ...INITIAL_MODEL } }
+    );
+    const target = await findTargetModel(auth);
+
+    const res = await postBatchUpdateModel(workspace, {
+      agentIds: [agent.sId],
+      modelId: target.modelId,
+    });
+
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.updatedAgentIds).toEqual([]);
+    expect(body.skippedAgentIds).toEqual([agent.sId]);
+
+    const untouched = await AgentConfigurationFactory.refetch(
+      agentOwnerAuth,
+      agent.sId
+    );
+    expect(untouched?.modelConfiguration.modelId).toBe(INITIAL_MODEL.modelId);
   });
 });

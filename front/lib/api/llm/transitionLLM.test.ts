@@ -1,22 +1,32 @@
 import {
+  assertSupportedReasoningEffort,
   convertToOldEvent,
+  getPromptCacheKeyForHost,
   reasoningContentToLegacyMetadata,
   toBaseMessages,
   withMessageCacheBreakpoints,
+  withRetryableErrors,
 } from "@app/lib/api/llm/transitionLLM";
+import type { LLMEvent } from "@app/lib/api/llm/types/events";
+import { EventError } from "@app/lib/api/llm/types/events";
 import type { LLMClientMetadata } from "@app/lib/api/llm/types/options";
 import { assistantReasoningMessageToInputItems } from "@app/lib/model_constructors/sdk/openai_responses/converters/input/utils";
 import type { EndpointMetadata } from "@app/lib/model_constructors/types/endpoint_metadata";
+import {
+  ANTHROPIC_HOST,
+  OPENAI_RESPONSES_HOST,
+  XAI_HOST,
+} from "@app/lib/model_constructors/types/hosts";
 import type { BaseMessage } from "@app/lib/model_constructors/types/input/messages";
 import type { ProviderPassthroughEvent } from "@app/lib/model_constructors/types/output/events";
 import type { ModelMessageTypeMultiActionsWithoutContentFragment } from "@app/types/assistant/generation";
+import { GPT_5_MODEL_CONFIG } from "@app/types/assistant/models/openai";
 import type { ModelProviderIdType } from "@app/types/assistant/models/types";
 import { describe, expect, it } from "vitest";
 
 const llmMetadata: LLMClientMetadata = {
   clientId: "anthropic",
   inferenceProvider: "anthropic",
-  inferenceRegion: "global",
   modelId: "claude-sonnet-4-6",
 };
 
@@ -34,12 +44,50 @@ const serverToolUseBlock = {
   input: { query: "x" },
 };
 
+describe("assertSupportedReasoningEffort", () => {
+  it("keeps every effort the model supports as is", () => {
+    for (const effort of ["minimal", "low", "medium", "high"] as const) {
+      expect(assertSupportedReasoningEffort(GPT_5_MODEL_CONFIG, effort)).toBe(
+        effort
+      );
+    }
+  });
+
+  it("throws for an effort the model does not support", () => {
+    expect(() =>
+      assertSupportedReasoningEffort(GPT_5_MODEL_CONFIG, "none")
+    ).toThrow('Reasoning effort "none" is not supported by gpt-5.');
+  });
+});
+
+describe("getPromptCacheKeyForHost", () => {
+  const metadata = {
+    workspaceId: "workspace",
+    agentConfigurationId: "agent",
+  };
+
+  it("uses a stable key for OpenAI and xAI Responses hosts", () => {
+    expect(getPromptCacheKeyForHost(OPENAI_RESPONSES_HOST, metadata)).toBe(
+      "workspace:agent"
+    );
+    expect(getPromptCacheKeyForHost(XAI_HOST, metadata)).toBe(
+      "workspace:agent"
+    );
+  });
+
+  it("omits the key for other hosts", () => {
+    expect(getPromptCacheKeyForHost(ANTHROPIC_HOST, metadata)).toBeUndefined();
+  });
+});
+
 function reasoningMessage({
   provider,
   metadata,
+  reasoning = "let me think",
 }: {
   provider: ModelProviderIdType;
   metadata: string;
+  reasoning?: string;
 }) {
   return {
     role: "assistant" as const,
@@ -48,7 +96,7 @@ function reasoningMessage({
       {
         type: "reasoning" as const,
         value: {
-          reasoning: "let me think",
+          reasoning,
           metadata,
           tokens: 10,
           provider,
@@ -158,16 +206,86 @@ describe("withMessageCacheBreakpoints", () => {
     expect(cacheOf(result[2])).toBe("short");
   });
 
-  it("skips the equipped-skills breakpoint when the first message is not the name:system block", () => {
-    const firstUserTurn: ModelMessageTypeMultiActionsWithoutContentFragment = {
-      role: "user",
-      name: "user",
-      content: [{ type: "text", text: "hi" }],
-    };
+  it("leaves a favorite skills message after the shared prefix unmarked", () => {
+    const result = withMessageCacheBreakpoints(
+      [
+        messages[0],
+        { role: "user", type: "text", content: { value: "favorite skills" } },
+        ...messages.slice(1),
+      ],
+      equippedSkillsMessage,
+      { explicitTailBreakpoint: false }
+    );
 
-    const result = withMessageCacheBreakpoints(messages, firstUserTurn, {
-      explicitTailBreakpoint: false,
-    });
+    expect(cacheOf(result[0])).toBe("short");
+    expect(cacheOf(result[1])).toBeUndefined();
+  });
+
+  it("preserves the full message shape and places cache breakpoints around favorite skills", () => {
+    const conversation: ModelMessageTypeMultiActionsWithoutContentFragment[] = [
+      equippedSkillsMessage,
+      {
+        role: "user",
+        name: "user",
+        content: [{ type: "text", text: "favorite skills" }],
+      },
+      {
+        role: "assistant",
+        name: "agent",
+        contents: [{ type: "text_content", value: "hello" }],
+      },
+      {
+        role: "user",
+        name: "user",
+        content: [{ type: "text", text: "latest turn" }],
+      },
+    ];
+
+    const result = withMessageCacheBreakpoints(
+      conversation.flatMap(toBaseMessages),
+      conversation[0],
+      { explicitTailBreakpoint: true }
+    );
+
+    expect(result).toEqual([
+      {
+        role: "user",
+        type: "text",
+        content: { value: "equipped skills" },
+        cache: "short",
+      },
+      {
+        role: "user",
+        type: "text",
+        content: { value: "favorite skills" },
+      },
+      {
+        role: "assistant",
+        type: "text",
+        content: { value: "hello" },
+      },
+      {
+        role: "user",
+        type: "text",
+        content: { value: "latest turn" },
+        cache: "short",
+      },
+    ]);
+  });
+
+  it("does not cache favorite skills when there is no shared equipped prefix", () => {
+    const favoriteSkillsMessage: ModelMessageTypeMultiActionsWithoutContentFragment =
+      {
+        role: "user",
+        name: "user",
+        content: [{ type: "text", text: "favorite skills" }],
+      };
+
+    const result = withMessageCacheBreakpoints(
+      messages,
+      favoriteSkillsMessage,
+      { explicitTailBreakpoint: false }
+    );
 
     expect(result.every((m) => cacheOf(m) === undefined)).toBe(true);
   });
@@ -240,6 +358,23 @@ describe("toBaseMessages — reasoning signatures", () => {
       },
     ]);
   });
+
+  it("keeps a Fireworks Responses reasoning id in `signature`", () => {
+    const result = toBaseMessages(
+      reasoningMessage({
+        provider: "fireworks",
+        metadata: JSON.stringify({ id: "rs_fireworks_123" }),
+      })
+    );
+    expect(result).toEqual([
+      {
+        role: "assistant",
+        type: "reasoning",
+        content: { value: "let me think" },
+        signature: "rs_fireworks_123",
+      },
+    ]);
+  });
 });
 
 describe("OpenAI reasoning round-trip — persisted metadata to Responses input", () => {
@@ -262,6 +397,109 @@ describe("OpenAI reasoning round-trip — persisted metadata to Responses input"
         type: "reasoning",
         summary: [{ type: "summary_text", text: "let me think" }],
         encrypted_content: "gAAAA-encrypted-blob",
+      },
+    ]);
+  });
+});
+
+describe("Fireworks reasoning round-trip — persisted metadata to Responses input", () => {
+  it("replays an id-bearing reasoning item with an empty summary", () => {
+    const [baseMessage] = toBaseMessages(
+      reasoningMessage({
+        provider: "fireworks",
+        metadata: JSON.stringify({ id: "rs_fireworks_empty" }),
+        reasoning: "",
+      })
+    );
+    if (baseMessage.type !== "reasoning") {
+      throw new Error("Expected a reasoning BaseMessage.");
+    }
+
+    expect(assistantReasoningMessageToInputItems(baseMessage)).toEqual([
+      {
+        id: "rs_fireworks_empty",
+        type: "reasoning",
+        summary: [],
+      },
+    ]);
+  });
+
+  it("preserves interleaved reasoning ids and tool calls in wire order", () => {
+    const message: ModelMessageTypeMultiActionsWithoutContentFragment = {
+      role: "assistant",
+      name: "agent",
+      contents: [
+        {
+          type: "reasoning",
+          value: {
+            reasoning: "first thought",
+            metadata: JSON.stringify({ id: "rs_fireworks_1" }),
+            tokens: 10,
+            provider: "fireworks",
+          },
+        },
+        {
+          type: "function_call",
+          value: {
+            id: "call_1",
+            name: "first_tool",
+            arguments: "{}",
+          },
+        },
+        {
+          type: "reasoning",
+          value: {
+            reasoning: "second thought",
+            metadata: JSON.stringify({ id: "rs_fireworks_2" }),
+            tokens: 10,
+            provider: "fireworks",
+          },
+        },
+        {
+          type: "function_call",
+          value: {
+            id: "call_2",
+            name: "second_tool",
+            arguments: "{}",
+          },
+        },
+      ],
+    };
+
+    expect(toBaseMessages(message)).toEqual([
+      {
+        role: "assistant",
+        type: "reasoning",
+        content: { value: "first thought" },
+        signature: "rs_fireworks_1",
+      },
+      {
+        role: "assistant",
+        type: "tool_call_request",
+        content: {
+          callId: "call_1",
+          toolName: "first_tool",
+          arguments: "{}",
+          namespace: undefined,
+        },
+        signature: undefined,
+      },
+      {
+        role: "assistant",
+        type: "reasoning",
+        content: { value: "second thought" },
+        signature: "rs_fireworks_2",
+      },
+      {
+        role: "assistant",
+        type: "tool_call_request",
+        content: {
+          callId: "call_2",
+          toolName: "second_tool",
+          arguments: "{}",
+          namespace: undefined,
+        },
+        signature: undefined,
       },
     ]);
   });
@@ -426,6 +664,30 @@ describe("convertToOldEvent", () => {
     });
   });
 
+  it("maps response_id to interaction_id, carrying the input transformations", () => {
+    const inputTransformations = [
+      {
+        type: "thinking_mismatch_allowed",
+        path: "messages.1.content.0",
+        reason: "prefix_binding_mismatch",
+      },
+    ];
+
+    expect(
+      convertToOldEvent(
+        {
+          type: "response_id",
+          content: { responseId: "msg_123" },
+          metadata: { ...endpointMetadata, content: { inputTransformations } },
+        },
+        llmMetadata
+      )
+    ).toMatchObject({
+      type: "interaction_id",
+      content: { modelInteractionId: "msg_123", inputTransformations },
+    });
+  });
+
   it("maps response_id to interaction_id without a cache miss reason", () => {
     expect(
       convertToOldEvent(
@@ -468,5 +730,118 @@ describe("reasoningContentToLegacyMetadata — persistence write path", () => {
 
   it("returns an empty object when content is missing", () => {
     expect(reasoningContentToLegacyMetadata(undefined)).toEqual({});
+  });
+});
+
+describe("convertToOldEvent — errors", () => {
+  it("preserves an explicit provider error source", () => {
+    expect(
+      convertToOldEvent(
+        {
+          type: "error",
+          content: {
+            type: "timeout_error",
+            message: "timed out",
+            errorSource: "provider",
+          },
+          metadata: endpointMetadata,
+        },
+        llmMetadata
+      )
+    ).toMatchObject({
+      type: "error",
+      content: {
+        type: "timeout_error",
+        errorSource: "provider",
+        isRetryable: true,
+      },
+    });
+  });
+
+  it("preserves a uday source when mapping input_configuration_error", () => {
+    expect(
+      convertToOldEvent(
+        {
+          type: "error",
+          content: {
+            type: "input_configuration_error",
+            message: "bad config",
+            errorSource: "uday",
+          },
+          metadata: endpointMetadata,
+        },
+        llmMetadata
+      )
+    ).toMatchObject({
+      type: "error",
+      content: {
+        type: "invalid_request_error",
+        errorSource: "uday",
+        isRetryable: false,
+      },
+    });
+  });
+});
+
+describe("withRetryableErrors", () => {
+  async function* events(...items: LLMEvent[]): AsyncGenerator<LLMEvent> {
+    yield* items;
+  }
+
+  async function collect(
+    stream: AsyncGenerator<LLMEvent>
+  ): Promise<LLMEvent[]> {
+    const collected: LLMEvent[] = [];
+    for await (const event of stream) {
+      collected.push(event);
+    }
+    return collected;
+  }
+
+  function errorEvent(isRetryable: boolean): EventError {
+    return new EventError(
+      {
+        type: "refusal_error",
+        message: "refused",
+        isRetryable,
+        errorSource: "provider",
+      },
+      llmMetadata
+    );
+  }
+
+  it("marks a non-retryable error retryable", async () => {
+    const [event] = await collect(
+      withRetryableErrors(events(errorEvent(false)))
+    );
+
+    expect(event).toBeInstanceOf(EventError);
+    expect(event).toMatchObject({
+      type: "error",
+      content: {
+        type: "refusal_error",
+        message: "refused",
+        errorSource: "provider",
+        isRetryable: true,
+      },
+    });
+  });
+
+  it("forwards non-error events untouched", async () => {
+    const textDelta: LLMEvent = {
+      type: "text_delta",
+      content: { delta: "hello" },
+      metadata: llmMetadata,
+    };
+
+    expect(await collect(withRetryableErrors(events(textDelta)))).toEqual([
+      textDelta,
+    ]);
+  });
+
+  it("forwards an already retryable error untouched", async () => {
+    const event = errorEvent(true);
+
+    expect(await collect(withRetryableErrors(events(event)))).toEqual([event]);
   });
 });

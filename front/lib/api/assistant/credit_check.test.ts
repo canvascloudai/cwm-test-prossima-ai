@@ -15,9 +15,9 @@ const {
   mockIsProgrammaticUsage: vi.fn(),
 }));
 
-vi.mock("@app/lib/metronome/user_block", () => ({
+vi.mock("@app/lib/api/credits/access_control", () => ({
   isUserBlocked: mockIsUserBlocked,
-  isApiBlocked: mockIsApiBlocked,
+  isPoolDepleted: mockIsApiBlocked,
   isProgrammaticApiBlocked: mockIsProgrammaticApiBlocked,
 }));
 
@@ -94,25 +94,26 @@ describe("checkPoolCreditGate", () => {
   it.each([
     "credits_exhausted",
     "user_cap_reached",
+    "group_shared_usage_limit_reached",
     "no_seat",
-  ] as const)("stops as credits_exhausted when isUserBlocked returns %s", async (blockedReason) => {
+  ] as const)("stops with reason %s when isUserBlocked returns it", async (blockedReason) => {
     mockIsUserBlocked.mockResolvedValue(blockedReason);
     const auth = makeAuth({ hasUser: true });
     const result = await callGate(auth);
     expect(result).toEqual({
       shouldStop: true,
-      reason: "credits_exhausted",
+      reason: blockedReason,
     });
   });
 
-  it("checks isApiBlocked (not isUserBlocked) when there is no human user", async () => {
+  it("checks isPoolDepleted (not isUserBlocked) when there is no human user", async () => {
     const auth = makeAuth({ hasUser: false });
     await callGate(auth);
     expect(mockIsUserBlocked).not.toHaveBeenCalled();
-    expect(mockIsApiBlocked).toHaveBeenCalledWith("ws_test");
+    expect(mockIsApiBlocked).toHaveBeenCalledWith(auth);
   });
 
-  it("stops when isApiBlocked is true (no human user)", async () => {
+  it("stops when isPoolDepleted is true (no human user)", async () => {
     mockIsApiBlocked.mockResolvedValue(true);
     const auth = makeAuth({ hasUser: false });
     const result = await callGate(auth);

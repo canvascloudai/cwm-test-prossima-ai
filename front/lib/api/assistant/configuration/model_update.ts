@@ -1,32 +1,123 @@
-import { isServerSideMCPServerConfiguration } from "@app/lib/actions/types/guards";
-import { getAgentConfigurationContext } from "@app/lib/api/assistant/configuration/context";
-import { createOrUpgradeAgentConfiguration } from "@app/lib/api/assistant/configuration/create_or_upgrade";
 import type { Authenticator } from "@app/lib/auth";
-import { getModelsForAuth } from "@app/lib/model_tiers/enabled_models";
-import { concurrentExecutor } from "@app/lib/utils/async_utils";
-import logger from "@app/logger/logger";
-import type { EnabledModelConfigurationType } from "@app/types/api/assistant/models";
-import type { ReasoningEffort } from "@app/types/assistant/models/types";
+import { UdayError } from "@app/lib/error";
+import { getSelectableModelsForAuth } from "@app/lib/model_tiers/enabled_models";
+import type { BulkAgentUpdateResult } from "@app/lib/resources/agent_resource";
+import { AgentResource } from "@app/lib/resources/agent_resource";
+import type { AgentModelConfigurationType } from "@app/types/assistant/agent";
+import { isSupportingResponseFormat } from "@app/types/assistant/assistant";
+import type {
+  ModelIdType,
+  ReasoningEffort,
+} from "@app/types/assistant/models/types";
+import { getAvailableReasoningEfforts } from "@app/types/assistant/models/types";
 import { validateResponseFormat } from "@app/types/assistant/models/utils";
 import type { Result } from "@app/types/shared/result";
 import { Err, Ok } from "@app/types/shared/result";
 
-// Each agent goes through a full save (new version + its actions and skills recreated), so keep
-// the parallelism low: enough to keep a large selection responsive, not enough to flood the
-// connection pool.
-const UPDATE_MODEL_CONCURRENCY = 4;
-
-export type UpdateAgentConfigurationsModelResult = {
-  updatedAgentIds: string[];
-  skippedAgentIds: string[];
-};
+type AgentModelChangeError = UdayError<
+  "model_not_available" | "reasoning_effort_not_supported"
+>;
 
 /**
- * Sets the model of several agents at once. Like saving an agent from the builder with another
- * model selected, each agent gets a new version of its configuration; everything else (name,
- * instructions, tools, skills, tags, editors) is carried over untouched.
+ * Validates a model change against live state and resolves the model fields to write. Only models
+ * the caller could pick in the agent builder are accepted: this accounts for workspace availability
+ * (providers, feature flags, plan) and model tiers.
+ */
+export async function resolveAgentModelChange(
+  auth: Authenticator,
+  {
+    modelId,
+    reasoningEffort,
+  }: {
+    modelId: string;
+    reasoningEffort?: ReasoningEffort;
+  }
+): Promise<
+  Result<
+    Pick<
+      AgentModelConfigurationType,
+      "providerId" | "modelId" | "reasoningEffort"
+    >,
+    AgentModelChangeError
+  >
+> {
+  const models = await getSelectableModelsForAuth(auth);
+  const model = models.find((m) => m.modelId === modelId);
+  if (!model) {
+    return new Err(
+      new UdayError(
+        "model_not_available",
+        `Model "${modelId}" is not available in this workspace.`
+      )
+    );
+  }
+
+  const effort = reasoningEffort ?? model.defaultReasoningEffort;
+  if (!model.supportedReasoningEfforts[effort]) {
+    return new Err(
+      new UdayError(
+        "reasoning_effort_not_supported",
+        `Model "${modelId}" does not support the "${effort}" reasoning effort. ` +
+          `Supported reasoning efforts: ${getAvailableReasoningEfforts(model.supportedReasoningEfforts).join(", ")}.`
+      )
+    );
+  }
+
+  return new Ok({
+    providerId: model.providerId,
+    modelId: model.modelId,
+    reasoningEffort: effort,
+  });
+}
+
+/**
+ * Validates a structured output change for an agent running `modelId`: a set response format must
+ * be a valid JSON schema, on a model that supports structured output. Removing it is always valid.
+ */
+export function validateStructuredOutputChange({
+  modelId,
+  responseFormat,
+}: {
+  modelId: ModelIdType;
+  responseFormat: string | null;
+}): Result<
+  void,
+  UdayError<"structured_output_not_supported" | "invalid_response_format">
+> {
+  if (responseFormat === null) {
+    return new Ok(undefined);
+  }
+
+  if (!isSupportingResponseFormat(modelId)) {
+    return new Err(
+      new UdayError(
+        "structured_output_not_supported",
+        `Model "${modelId}" does not support structured output: pick a model that supports it.`
+      )
+    );
+  }
+
+  const formatValidation = validateResponseFormat(responseFormat);
+  if (!formatValidation.isValid) {
+    return new Err(
+      new UdayError(
+        "invalid_response_format",
+        `Invalid response format: ${formatValidation.errorMessage}`
+      )
+    );
+  }
+
+  return new Ok(undefined);
+}
+
+/**
+ * Sets the model of several agents at once. Like saving an agent from the builder with another model
+ * selected, each agent gets a new configuration version; everything else (name, instructions, tools,
+ * skills, tags, editors, requested spaces, and each agent's own temperature) is carried over
+ * untouched. Validation of the model happens here; the versioned save is done by
+ * `AgentResource.bulkUpdate`.
  *
- * Not atomic: agents that cannot be upgraded (archived, global, not editable by the caller) are
+ * Not atomic: agents that cannot be edited (archived, global, or not editable by the caller) are
  * skipped and reported back rather than failing the whole batch.
  *
  * `reasoningEffort` defaults to the model's own default and `responseFormat` is left untouched
@@ -45,132 +136,52 @@ export async function updateAgentConfigurationsModel(
     reasoningEffort?: ReasoningEffort;
     responseFormat?: string;
   }
-): Promise<Result<UpdateAgentConfigurationsModelResult, Error>> {
+): Promise<
+  Result<
+    BulkAgentUpdateResult,
+    AgentModelChangeError | UdayError<"invalid_response_format">
+  >
+> {
   if (agentIds.length === 0) {
     return new Ok({ updatedAgentIds: [], skippedAgentIds: [] });
   }
 
-  // Only models the caller could pick in the agent builder can be set: this accounts for
-  // workspace availability (providers, feature flags, plan) and model tiers.
-  const { models } = await getModelsForAuth(auth);
-  const model = models.find((m) => m.modelId === modelId);
-  if (!model || !model.isSelectable) {
-    return new Err(
-      new Error(`Model "${modelId}" is not available in this workspace.`)
-    );
-  }
-
-  const effort = reasoningEffort ?? model.defaultReasoningEffort;
-  if (!model.supportedReasoningEfforts[effort]) {
-    return new Err(
-      new Error(
-        `Model "${modelId}" does not support the "${effort}" reasoning effort.`
-      )
-    );
+  const modelRes = await resolveAgentModelChange(auth, {
+    modelId,
+    reasoningEffort,
+  });
+  if (modelRes.isErr()) {
+    return modelRes;
   }
 
   if (responseFormat) {
     const formatValidation = validateResponseFormat(responseFormat);
     if (!formatValidation.isValid) {
       return new Err(
-        new Error(`Invalid response format: ${formatValidation.errorMessage}`)
+        new UdayError(
+          "invalid_response_format",
+          `Invalid response format: ${formatValidation.errorMessage}`
+        )
       );
     }
   }
 
-  const results = await concurrentExecutor(
-    agentIds,
-    async (agentId) => {
-      const res = await upgradeAgentConfigurationModel(auth, {
-        agentId,
-        model,
-        reasoningEffort: effort,
-        responseFormat,
-      });
-
-      if (res.isErr()) {
-        logger.warn(
-          {
-            workspaceId: auth.getNonNullableWorkspace().sId,
-            agentConfigurationId: agentId,
-            modelId: model.modelId,
-            error: res.error,
-          },
-          "Skipped agent while setting the model on a batch of agents"
-        );
-      }
-
-      return { agentId, isUpdated: res.isOk() };
-    },
-    { concurrency: UPDATE_MODEL_CONCURRENCY }
-  );
-
-  return new Ok({
-    updatedAgentIds: results.filter((r) => r.isUpdated).map((r) => r.agentId),
-    skippedAgentIds: results.filter((r) => !r.isUpdated).map((r) => r.agentId),
-  });
-}
-
-async function upgradeAgentConfigurationModel(
-  auth: Authenticator,
-  {
-    agentId,
-    model,
-    reasoningEffort,
-    responseFormat,
-  }: {
-    agentId: string;
-    model: EnabledModelConfigurationType;
-    reasoningEffort: ReasoningEffort;
-    responseFormat?: string;
-  }
-): Promise<Result<void, Error>> {
-  // Resolves the current configuration along with its editors and skills, and rejects agents
-  // that cannot be re-saved as-is (archived, global).
-  const contextResult = await getAgentConfigurationContext(auth, agentId, {
-    requireEditorGroup: true,
-  });
-  if (contextResult.isErr()) {
-    return new Err(new Error(contextResult.error.api_error.message));
-  }
-
-  const { agentConfiguration, editorUsers, skills } = contextResult.value;
-
-  if (!agentConfiguration.canEdit && !auth.isAdmin()) {
-    return new Err(new Error("Agent is not editable by the caller."));
-  }
-
-  const res = await createOrUpgradeAgentConfiguration({
-    auth,
-    agentConfigurationId: agentConfiguration.sId,
-    assistant: {
-      name: agentConfiguration.name,
-      description: agentConfiguration.description,
-      instructions: agentConfiguration.instructions,
-      instructionsHtml: agentConfiguration.instructionsHtml,
-      pictureUrl: agentConfiguration.pictureUrl,
-      status: agentConfiguration.status,
-      scope: agentConfiguration.scope,
-      model: {
-        ...agentConfiguration.model,
-        providerId: model.providerId,
-        modelId: model.modelId,
-        reasoningEffort,
-        ...(responseFormat !== undefined && { responseFormat }),
-      },
-      actions: agentConfiguration.actions.filter(
-        isServerSideMCPServerConfiguration
-      ),
-      templateId: agentConfiguration.templateId,
-      tags: agentConfiguration.tags,
-      editors: editorUsers.map((user) => ({ sId: user.sId })),
-      skills: skills.map((skill) => ({ sId: skill.sId })),
-      additionalRequestedSpaceIds: agentConfiguration.requestedSpaceIds,
+  // Only the model changes; `bulkUpdate` merges these fields into each agent's current model
+  // (preserving e.g. its temperature) and creates a new version per agent. `responseFormat` is
+  // included only when set, so an unspecified value leaves the current one untouched.
+  const {
+    providerId,
+    modelId: resolvedModelId,
+    reasoningEffort: resolvedReasoningEffort,
+  } = modelRes.value;
+  const result = await AgentResource.bulkUpdate(auth, agentIds, {
+    model: {
+      providerId,
+      modelId: resolvedModelId,
+      reasoningEffort: resolvedReasoningEffort,
+      ...(responseFormat !== undefined ? { responseFormat } : {}),
     },
   });
-  if (res.isErr()) {
-    return res;
-  }
 
-  return new Ok(undefined);
+  return new Ok(result);
 }

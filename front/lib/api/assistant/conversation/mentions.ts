@@ -15,10 +15,10 @@ import { getUserForWorkspace } from "@app/lib/api/user";
 import type { Authenticator } from "@app/lib/auth";
 import { extractFromString } from "@app/lib/mentions/format";
 import type { MentionStatusType } from "@app/lib/models/agent/conversation";
-import { MentionModel } from "@app/lib/models/agent/conversation";
-import { triggerConversationUnreadNotifications } from "@app/lib/notifications/workflows/conversation-unread";
-import { notifyPodMembersAdded } from "@app/lib/notifications/workflows/pod-added-as-member";
+import { triggerConversationUnreadNotifications } from "@app/lib/notifications/triggers/conversation-unread";
+import { notifyPodMembersAdded } from "@app/lib/notifications/triggers/pod-added-as-member";
 import { ConversationResource } from "@app/lib/resources/conversation_resource";
+import { MentionResource } from "@app/lib/resources/mention_resource";
 import { SpaceResource } from "@app/lib/resources/space_resource";
 import type { UserResource } from "@app/lib/resources/user_resource";
 import { concurrentExecutor } from "@app/lib/utils/async_utils";
@@ -55,11 +55,15 @@ import uniqBy from "lodash/uniqBy";
 import type { Transaction } from "sequelize";
 import { getConversation } from "./fetch";
 
+export type MentionTargetMessage =
+  | Pick<UserMessageTypeWithoutMentions, "type">
+  | Pick<AgentMessageTypeWithoutMentions, "type" | "configuration">;
+
 export async function getMentionStatus(
   auth: Authenticator,
   data: {
     conversation: ConversationWithoutContentType;
-    message: UserMessageTypeWithoutMentions | AgentMessageTypeWithoutMentions;
+    message: MentionTargetMessage;
     isParticipant: boolean;
     mentionedUser: UserResource;
   }
@@ -125,22 +129,24 @@ export async function getMentionStatus(
   return "pending_conversation_access";
 }
 
-export const createUserMentions = async (
+export interface ResolvedUserMention {
+  user: UserType;
+  isParticipant: boolean;
+  status: MentionStatusType;
+}
+
+export async function resolveUserMentions(
   auth: Authenticator,
   {
     mentions,
-    message,
     conversation,
-    transaction,
+    message,
   }: {
     mentions: MentionType[];
-    message: AgentMessageTypeWithoutMentions | UserMessageTypeWithoutMentions;
     conversation: ConversationWithoutContentType;
-    transaction?: Transaction;
+    message: MentionTargetMessage;
   }
-): Promise<RichMentionWithStatus[]> => {
-  const usersById = new Map<ModelId, UserType>();
-
+): Promise<ResolvedUserMention[]> {
   // Deduplicate mentions before processing
   const uniqueMentions = uniqBy(
     mentions.filter(isUserMention),
@@ -151,8 +157,7 @@ export const createUserMentions = async (
     return [];
   }
 
-  // Store user mentions in the database with bounded concurrency.
-  const mentionModels = await concurrentExecutor(
+  const resolvedMentions = await concurrentExecutor(
     uniqueMentions,
     async (mention) => {
       // check if the user exists in the workspace before creating the mention
@@ -163,12 +168,10 @@ export const createUserMentions = async (
         return undefined;
       }
 
-      usersById.set(user.id, user.toJSON());
-
       const isParticipant =
         await ConversationResource.isConversationParticipant(auth, {
           conversation,
-          user: user.toJSON(),
+          user,
         });
 
       // TODO: Alternative approach would be to always set pending_project_membership for
@@ -182,7 +185,36 @@ export const createUserMentions = async (
         mentionedUser: user,
       });
 
-      const mentionModel = await MentionModel.create(
+      return { user: user.toJSON(), isParticipant, status };
+    },
+    { concurrency: 4 }
+  );
+
+  return removeNulls(resolvedMentions);
+}
+
+export const createUserMentions = async (
+  auth: Authenticator,
+  {
+    resolvedMentions,
+    message,
+    conversation,
+    transaction,
+  }: {
+    resolvedMentions: ResolvedUserMention[];
+    message: AgentMessageTypeWithoutMentions | UserMessageTypeWithoutMentions;
+    conversation: ConversationWithoutContentType;
+    transaction?: Transaction;
+  }
+): Promise<RichMentionWithStatus[]> => {
+  const usersById = new Map<ModelId, UserType>();
+  const mentions: MentionResource[] = [];
+
+  for (const { user, isParticipant, status } of resolvedMentions) {
+    usersById.set(user.id, user);
+
+    mentions.push(
+      await MentionResource.makeNew(
         {
           messageId: message.id,
           userId: user.id,
@@ -190,25 +222,23 @@ export const createUserMentions = async (
           status,
         },
         { transaction }
-      );
+      )
+    );
 
-      if (!isParticipant && status === "approved") {
-        await ConversationResource.upsertParticipation(auth, {
-          conversation,
-          action: "subscribed",
-          user: user.toJSON(),
-          lastReadAt: null,
-          transaction,
-        });
-      }
-      return mentionModel;
-    },
-    { concurrency: 4 }
-  );
+    if (!isParticipant && status === "approved") {
+      await ConversationResource.upsertParticipation(auth, {
+        conversation,
+        action: "subscribed",
+        user,
+        lastReadAt: null,
+        transaction,
+      });
+    }
+  }
 
   return getRichMentionsWithStatusForMessage(
     message.id,
-    removeNulls(mentionModels),
+    mentions,
     usersById,
     new Map() // No agent configurations in the users mentions.
   );
@@ -227,7 +257,7 @@ export async function validateUserMention(
     approvalState: "approved" | "rejected";
   }
 ): Promise<Result<void, APIErrorWithContentfulStatusCode>> {
-  // biome-ignore lint/plugin/noExpensiveConversationFetch: intentional full conversation load
+  // oxlint-disable-next-line uday/noExpensiveConversationFetch -- intentional full conversation load
   const conversationRes = await getConversation(auth, conversationId);
   if (conversationRes.isErr()) {
     return new Err({
@@ -272,7 +302,7 @@ export async function validateUserMention(
       return new Err({
         status_code: error.code === "unauthorized" ? 403 : 400,
         api_error: {
-          type: "invalid_request_error",
+          type: "mention_user_not_added_to_pod",
           message: error.message,
         },
       });
@@ -327,7 +357,7 @@ export async function validateUserMention(
       return new Err({
         status_code: 403,
         api_error: {
-          type: "invalid_request_error",
+          type: "message_author_required",
           message: "User is not authorized to edit this mention",
         },
       });
@@ -346,7 +376,7 @@ export async function validateUserMention(
       return new Err({
         status_code: 403,
         api_error: {
-          type: "invalid_request_error",
+          type: "message_author_required",
           message: "User is not authorized to edit this mention",
         },
       });
@@ -358,7 +388,7 @@ export async function validateUserMention(
     return new Err({
       status_code: 400,
       api_error: {
-        type: "invalid_request_error",
+        type: "message_type_not_supported",
         message: "Invalid message type",
       },
     });
@@ -401,17 +431,14 @@ export async function validateUserMention(
         (m) => isPendingStatus(m.status) && m.id === userId
       )
     ) {
-      const mentionModel = await MentionModel.findOne({
-        where: {
-          workspaceId: conversation.owner.id,
-          messageId: latestMessage.id,
-          userId: user.id,
-        },
+      const mention = await MentionResource.findByMessagesAndUser(auth, {
+        messageModelIds: [latestMessage.id],
+        userModelId: user.id,
       });
-      if (!mentionModel) {
+      if (!mention) {
         continue;
       }
-      await mentionModel.update({ status: mentionStatus });
+      await mention.updateStatus(auth, { status: mentionStatus });
       const newRichMentions = latestMessage.richMentions.map((m) =>
         isRichUserMention(m) && m.id === userId
           ? {
@@ -457,7 +484,7 @@ export async function validateUserMention(
     auth,
     {
       conversation,
-      user: user.toJSON(),
+      user,
     }
   );
 
@@ -495,7 +522,7 @@ export async function dismissMention(
     id: string;
   }
 ): Promise<Result<void, APIErrorWithContentfulStatusCode>> {
-  // biome-ignore lint/plugin/noExpensiveConversationFetch: intentional full conversation load
+  // oxlint-disable-next-line uday/noExpensiveConversationFetch -- intentional full conversation load
   const conversationRes = await getConversation(auth, conversationId);
   if (conversationRes.isErr()) {
     return new Err({
@@ -533,7 +560,7 @@ export async function dismissMention(
       return new Err({
         status_code: 403,
         api_error: {
-          type: "invalid_request_error",
+          type: "message_author_required",
           message: "User is not authorized to dismiss this mention",
         },
       });
@@ -552,7 +579,7 @@ export async function dismissMention(
       return new Err({
         status_code: 403,
         api_error: {
-          type: "invalid_request_error",
+          type: "message_author_required",
           message: "User is not authorized to dismiss this mention",
         },
       });
@@ -564,7 +591,7 @@ export async function dismissMention(
     return new Err({
       status_code: 400,
       api_error: {
-        type: "invalid_request_error",
+        type: "message_type_not_supported",
         message: "Invalid message type",
       },
     });
@@ -614,19 +641,24 @@ export async function dismissMention(
       !isCompactionMessageType(latestMessage) &&
       latestMessage.richMentions.some(predicate)
     ) {
-      const mentionModel = await MentionModel.findOne({
-        where: {
-          workspaceId: conversation.owner.id,
-          messageId: latestMessage.id,
-          ...(type === "user"
-            ? { userId: userIdForQuery }
-            : { agentConfigurationId: id }),
-        },
+      const mentions = await MentionResource.listByMessageModelIds(auth, {
+        messageModelIds: [latestMessage.id],
+        ...(type === "user"
+          ? {
+              userModelId: userIdForQuery,
+              status: "user_restricted_by_conversation_access",
+            }
+          : {
+              agentConfigurationId: id,
+              status: "agent_restricted_by_space_usage",
+            }),
       });
-      if (!mentionModel) {
+      if (mentions.length === 0) {
         continue;
       }
-      await mentionModel.update({ dismissed: true });
+      // Instance updates avoid Sequelize bulk-update validation that requires
+      // userId/agentConfigurationId on the partial payload.
+      await Promise.all(mentions.map((m) => m.dismiss(auth)));
       const newRichMentions = latestMessage.richMentions.map((m) =>
         predicate(m)
           ? {

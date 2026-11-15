@@ -1,0 +1,20 @@
+{
+  "images": [
+    {
+<<<<<<<< HEAD:x/adrsimon/mobile/SparkleTokens/Sources/SparkleTokens/Resources/Icons.xcassets/Uday.imageset/Contents.json
+      "filename": "uday.svg",
+========
+      "filename": "zap.svg",
+>>>>>>>> archive/ua-transform:x/adrsimon/mobile/SparkleTokens/Sources/SparkleTokens/Resources/Icons.xcassets/Zap.imageset/Contents.json
+      "idiom": "universal"
+    }
+  ],
+  "info": {
+    "author": "xcode",
+    "version": 1
+  },
+  "properties": {
+    "preserves-vector-representation": true,
+    "template-rendering-intent": "template"
+  }
+}

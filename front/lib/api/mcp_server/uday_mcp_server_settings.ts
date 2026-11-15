@@ -9,7 +9,7 @@ export const DEFAULT_UDAY_MCP_SERVER_ALLOWED_REDIRECT_URIS = [
   // "https://www.cursor.com/agents/mcp/oauth/callback",
 ] as const;
 
-export type UdayMcpServerRedirectUriPolicy = "all" | "allowlist";
+type UdayMcpServerRedirectUriPolicy = "all" | "allowlist";
 
 export interface UdayMcpServerSettings {
   disabled: boolean;
@@ -57,17 +57,47 @@ export function normalizeUdayMcpServerRedirectUri(uri: string): string {
   return uri.trim();
 }
 
+export type UdayMcpServerRedirectUriErrorCode =
+  | "empty_redirect_uri"
+  | "missing_scheme";
+
+export type UdayMcpServerAllowedRedirectUrisErrorCode =
+  | UdayMcpServerRedirectUriErrorCode
+  | "duplicate_redirect_uri";
+
+export class UdayMcpServerRedirectUriError<
+  T extends
+    UdayMcpServerAllowedRedirectUrisErrorCode = UdayMcpServerAllowedRedirectUrisErrorCode,
+> extends Error {
+  constructor(
+    readonly code: T,
+    message: string
+  ) {
+    super(message);
+    this.name = "UdayMcpServerRedirectUriError";
+  }
+}
+
 export function validateUdayMcpServerRedirectUri(
   uri: string
-): Result<string, Error> {
+): Result<
+  string,
+  UdayMcpServerRedirectUriError<UdayMcpServerRedirectUriErrorCode>
+> {
   const normalized = normalizeUdayMcpServerRedirectUri(uri);
   if (!normalized) {
-    return new Err(new Error("Redirect URI cannot be empty."));
+    return new Err(
+      new UdayMcpServerRedirectUriError(
+        "empty_redirect_uri",
+        "Redirect URI cannot be empty."
+      )
+    );
   }
 
   if (!/^[a-z][a-z0-9+.-]*:\/\/.+/i.test(normalized)) {
     return new Err(
-      new Error(
+      new UdayMcpServerRedirectUriError(
+        "missing_scheme",
         "Redirect URI must include a scheme (for example http://, https://, or cursor://)."
       )
     );
@@ -78,7 +108,7 @@ export function validateUdayMcpServerRedirectUri(
 
 export function validateUdayMcpServerAllowedRedirectUris(
   allowedRedirectUris: string[]
-): Result<string[], Error> {
+): Result<string[], UdayMcpServerRedirectUriError> {
   const normalizedUris: string[] = [];
   const seenUris = new Set<string>();
 
@@ -89,7 +119,12 @@ export function validateUdayMcpServerAllowedRedirectUris(
     }
 
     if (seenUris.has(validation.value)) {
-      return new Err(new Error(`Duplicate redirect URI: ${validation.value}`));
+      return new Err(
+        new UdayMcpServerRedirectUriError(
+          "duplicate_redirect_uri",
+          `Duplicate redirect URI: ${validation.value}`
+        )
+      );
     }
 
     seenUris.add(validation.value);

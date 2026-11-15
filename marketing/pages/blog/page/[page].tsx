@@ -123,7 +123,7 @@ export const getStaticProps: GetStaticProps<BlogPageProps> = async ({
   };
 };
 
-// biome-ignore lint/plugin/nextjsPageComponentNaming: pre-existing
+// oxlint-disable-next-line uday/nextjsPageComponentNaming -- pre-existing
 export default function BlogPage({
   posts,
   furtherReadingPosts,
@@ -135,7 +135,7 @@ export default function BlogPage({
   return (
     <>
       <Head>
-        <title>Blog - Page {currentPage} | Uday</title>
+        <title>{`Blog - Page ${currentPage} | Uday`}</title>
         <meta
           name="description"
           content="Insights, tutorials, and updates from the Uday team on AI agents, enterprise productivity, and building with AI."

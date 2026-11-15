@@ -29,6 +29,7 @@ const MANAGER_CAPABILITIES: CapabilitySpec[] = [
   ...GOVERNANCE_CAPABILITIES.agent,
   ...GOVERNANCE_CAPABILITIES.skill,
   ...GOVERNANCE_CAPABILITIES.frame,
+  ...GOVERNANCE_CAPABILITIES.trigger,
 ];
 
 // Capabilities every admin can manage.
@@ -46,7 +47,6 @@ function capabilitiesForRole(auth: Authenticator): CapabilitySpec[] {
       return ADMIN_CAPABILITIES;
     case "manager":
       return MANAGER_CAPABILITIES;
-    case "builder":
     case "user":
     case "none":
       return [];

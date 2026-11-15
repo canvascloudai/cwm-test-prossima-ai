@@ -1,6 +1,7 @@
 import type { AgentActionRunningEvents } from "@app/lib/actions/mcp";
 import { getMessageChannelId } from "@app/lib/api/assistant/streaming/helpers";
 import type { ConversationEvents } from "@app/lib/api/assistant/streaming/types";
+import { getRedisEventsBatch } from "@app/lib/api/redis_events_batch";
 import type { EventPayload } from "@app/lib/api/redis-hybrid-manager";
 import { getRedisHybridManager } from "@app/lib/api/redis-hybrid-manager";
 import type { Authenticator } from "@app/lib/auth";
@@ -16,6 +17,7 @@ import {
 } from "@app/temporal/agent_loop/signals";
 import type {
   AgentActionSuccessEvent,
+  AgentCreditSpendCheckpointUpdatedEvent,
   AgentErrorEvent,
   AgentGenerationCancelledEvent,
   AgentToolCallStartedEvent,
@@ -46,7 +48,7 @@ export async function* getConversationEvents({
     pubsubChannel,
     callbackReader.callback,
     "conversation_events",
-    { lastEventId }
+    { lastEventId, signal }
   );
 
   // Unsubscribe if the signal is aborted, to unblock the callbackReader.next() await below.
@@ -104,6 +106,27 @@ export async function* getConversationEvents({
     signal.removeEventListener("abort", unsubscribe);
     unsubscribe();
   }
+}
+
+export async function getConversationEventsBatch({
+  conversationId,
+  lastEventId,
+  signal,
+}: {
+  conversationId: string;
+  lastEventId: string | null;
+  signal: AbortSignal;
+}): Promise<{ eventId: string; data: ConversationEvents }[]> {
+  const events = await getRedisEventsBatch({
+    channel: getConversationChannelId(conversationId),
+    origin: "conversation_events_long_poll",
+    lastEventId,
+    signal,
+  });
+  return events.map((event) => ({
+    eventId: event.id,
+    data: JSON.parse(event.message.payload),
+  }));
 }
 
 async function signalAgentLoops(
@@ -193,6 +216,7 @@ export async function interruptAgentLoop(
 export type MessageStreamEvent = {
   eventId: string;
   data: (
+    | AgentCreditSpendCheckpointUpdatedEvent
     | AgentErrorEvent
     | AgentActionRunningEvents
     | AgentActionSuccessEvent
@@ -203,6 +227,41 @@ export type MessageStreamEvent = {
     step: number;
   };
 };
+
+type MessageStreamEndEvent = {
+  eventId: string;
+  data: { type: "end-of-stream" };
+};
+
+export type MessageStreamBatchEvent =
+  | MessageStreamEvent
+  | MessageStreamEndEvent;
+
+/**
+ * @cc [owner:id13,label:architecture;concurrency] message-events-batch-lifecycle
+ * A message-event batch request MUST unsubscribe from Redis when it returns, times out, or its
+ * abort signal fires. Events MUST retain their Redis stream IDs and order.
+ */
+export async function getMessagesEventsBatch({
+  messageId,
+  lastEventId,
+  signal,
+}: {
+  messageId: string;
+  lastEventId: string | null;
+  signal: AbortSignal;
+}): Promise<MessageStreamBatchEvent[]> {
+  const events = await getRedisEventsBatch({
+    channel: getMessageChannelId(messageId),
+    origin: "message_events_long_poll",
+    lastEventId,
+    signal,
+  });
+  return events.map((event) => ({
+    eventId: event.id,
+    data: JSON.parse(event.message.payload),
+  }));
+}
 
 export async function* getMessagesEvents(
   auth: Authenticator,
@@ -222,7 +281,7 @@ export async function* getMessagesEvents(
     pubsubChannel,
     callbackReader.callback,
     "message_events",
-    { lastEventId }
+    { lastEventId, signal }
   );
 
   // Unsubscribe if the signal is aborted

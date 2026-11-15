@@ -44,24 +44,41 @@ describe("sandboxSkill", () => {
     expect(instructions).toContain("`<command> --help`");
     expect(instructions).not.toContain("name: dsbx");
     expect(instructions).not.toContain("```yaml");
+    expect(instructions).toContain("enable the `Create Frames` skill");
+    expect(instructions).toContain("`publish_interactive_content_file`");
+    expect(instructions).toContain("Never use `dsbx frame`");
   });
 
-  it("hides dsbx tools instructions when computer is disabled", async () => {
+  it("allows the Frames CLI without Frame function guidance under Frames v2 alone", async () => {
     const { authenticator: auth } = await createResourceTest({});
-
-    await FeatureFlagFactory.basic(auth, "disable_computer_feature");
+    await FeatureFlagFactory.basic(auth, "frames_v2");
 
     const instructions = await sandboxSkill.fetchInstructions(auth, {
       spaceIds: [],
     });
 
-    expect(instructions).not.toContain("dsbx tools");
-    const systemTools = instructions
-      .split("\n")
-      .find((line) => line.startsWith("- System:"));
-    expect(systemTools).toBeDefined();
-    expect(systemTools).not.toContain("dsbx");
-    expect(instructions).not.toContain("- `dsbx`: Uday CLI");
+    expect(instructions).not.toContain("Never use `dsbx frame`");
+    expect(instructions).not.toContain("`publish_interactive_content_file`");
+    expect(instructions).not.toContain("tools.call");
+  });
+
+  it("allows the Frames CLI only when Frames v2 is enabled", async () => {
+    const { authenticator: auth } = await createResourceTest({});
+    await FeatureFlagFactory.basic(auth, "frames_v2");
+    await FeatureFlagFactory.basic(auth, "frames_v2_functions");
+
+    const instructions = await sandboxSkill.fetchInstructions(auth, {
+      spaceIds: [],
+    });
+
+    expect(instructions).not.toContain("Never use `dsbx frame`");
+    expect(instructions).not.toContain("`publish_interactive_content_file`");
+    expect(instructions).toContain(
+      "Inside Frame function source, call Uday tools with `tools.call` from `@Uday/pod`"
+    );
+    expect(instructions).toContain(
+      "Do not shell out to `dsbx tools` from a Frame function's `fetch()`"
+    );
   });
 
   it("instructs the model to analyze mounted tabular files with code", async () => {

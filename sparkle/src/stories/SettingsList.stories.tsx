@@ -15,6 +15,7 @@ const meta = {
 - For a settings or preferences panel where each row exposes a single labelled control.
 
 **Guidelines**
+- Pass **title** (and optionally **description**) to render a section heading above the list instead of composing one by hand.
 - Compose rows with **SettingsList.Row**; both **description** and **action** are optional, so rows can be title-only.
 - Use a **SliderToggle** for instant on/off settings or an **Input** for value entry in the **action** slot.
 - For list rows that need a leading visual or hover-revealed controls, use **ContextItem** instead.`,
@@ -29,10 +30,16 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
+/**
+ * A typical workspace-settings panel: rows composed with **SettingsList.Row**,
+ * each pairing a title and description with a trailing control — here two
+ * **SliderToggle**s and an **Input** in the `action` slot.
+ * @summary Settings rows with toggle and input actions.
+ */
 export const Default: Story = {
-  render: () => (
+  render: (args) => (
     <div className="w-full max-w-xl">
-      <SettingsList>
+      <SettingsList {...args}>
         <SettingsList.Row
           title="Upgrade request"
           description="Allow users to request plan upgrades and limit increase"
@@ -60,8 +67,36 @@ export const Default: Story = {
   ),
 };
 
-// Exercises the optional `description` and `action` props: rows can omit
-// either, and the layout should remain coherent when mixed.
+/**
+ * Compact rows retain the same controls with less vertical padding, for settings
+ * panels with limited height.
+ * @summary Compact settings rows.
+ */
+export const Compact: Story = {
+  ...Default,
+  args: {
+    density: "compact",
+  },
+};
+
+/**
+ * A section heading bundled with the list: `title` and optional `description`
+ * render above the rows with consistent spacing.
+ * @summary Settings list with a section title.
+ */
+export const WithTitle: Story = {
+  ...Default,
+  args: {
+    title: "Spending policies",
+    description: "Customize how your workspace consumes credits.",
+  },
+};
+
+/**
+ * Exercises the optional `description` and `action` props: rows can omit
+ * either, and the layout should remain coherent when mixed.
+ * @summary Rows omitting description and/or action.
+ */
 export const OptionalDescriptionAndAction: Story = {
   render: () => (
     <div className="w-full max-w-xl">

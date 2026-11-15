@@ -1,11 +1,18 @@
+import react from "@vitejs/plugin-react";
 import path from "path";
 import { defineConfig } from "vitest/config";
+
+import { linguiMergedCatalogPlugin } from "../front/scripts/i18n/merged_catalog";
 
 // Tests in front-api/ reuse front's vitest setup (DB transaction isolation,
 // Redis mocks, file storage mocks, etc.) so they work the same way as Next
 // tests. The @app alias still points at front/ because most factories and
 // resources live there.
 export default defineConfig({
+  plugins: [
+    react({ babel: { plugins: ["@lingui/babel-plugin-lingui-macro"] } }),
+    linguiMergedCatalogPlugin(),
+  ],
   test: {
     globals: true,
     root: new URL(".", import.meta.url).pathname,

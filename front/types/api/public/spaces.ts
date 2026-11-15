@@ -43,6 +43,14 @@ export const DATA_SOURCE_VIEW_CATEGORIES = [
 export type DataSourceViewCategory =
   (typeof DATA_SOURCE_VIEW_CATEGORIES)[number];
 
+// The data source view categories that count as knowledge an agent or skill can be given.
+export const KNOWLEDGE_CATEGORIES = [
+  "managed",
+  "folder",
+  "website",
+] as const satisfies readonly DataSourceViewCategory[];
+export type KnowledgeCategory = (typeof KNOWLEDGE_CATEGORIES)[number];
+
 export function isValidDataSourceViewCategory(
   category: unknown
 ): category is DataSourceViewCategory {
@@ -50,18 +58,6 @@ export function isValidDataSourceViewCategory(
     category as DataSourceViewCategory
   );
 }
-
-export const DATA_SOURCE_VIEW_CATEGORIES_DISPLAY_NAMES: Record<
-  DataSourceViewCategory,
-  string
-> = {
-  managed: "Connections",
-  folder: "Folders",
-  website: "Websites",
-  apps: "Apps",
-  actions: "Tools",
-  triggers: "Triggers",
-};
 
 export type DataSourceViewCategoryWithoutApps = Exclude<
   DataSourceViewCategory,

@@ -44,6 +44,7 @@ import type {
 import { defaultSelectionConfiguration } from "@app/types/data_source_view";
 import type { SpaceType } from "@app/types/space";
 import type { LightWorkspaceType } from "@app/types/user";
+import { useLingui } from "@lingui/react/macro";
 import {
   Button,
   CheckDone01,
@@ -122,7 +123,14 @@ function useLazyLoadAllNodes({
 }: UseLazyLoadAllNodesOptions) {
   const [triggered, setTriggered] = useState(false);
 
-  const { nodes, hasNextPage, isLoadingMore, loadMore } = useContentNodes({
+  const {
+    nodes,
+    hasNextPage,
+    isLoadingMore,
+    isNodesFetched,
+    nodesError,
+    loadMore,
+  } = useContentNodes({
     owner,
     dataSourceView: triggered ? dataSourceView : undefined,
     viewType,
@@ -133,15 +141,38 @@ function useLazyLoadAllNodes({
     if (!triggered) {
       return;
     }
-    if (hasNextPage && !isLoadingMore) {
+    if (isLoadingMore) {
+      // A request is in flight: ignore a stale `nodesError` left over from a
+      // previous failed attempt (SWR keeps it cached until this one settles),
+      // otherwise a retry gets aborted before it can complete.
+      return;
+    }
+    if (nodesError) {
+      // The active request (not a stale one) failed: don't spin forever.
+      setTriggered(false);
+      return;
+    }
+    if (hasNextPage) {
       void loadMore();
       return;
     }
-    if (!hasNextPage && !isLoadingMore && nodes.length > 0) {
+    // Complete once at least one page has been fetched, even when the view has
+    // no nodes at all. Requiring nodes.length > 0 here used to leave the
+    // "Select All" button stuck on "Loading..." forever for empty views.
+    if (isNodesFetched) {
       onComplete(nodes);
       setTriggered(false);
     }
-  }, [triggered, hasNextPage, isLoadingMore, loadMore, nodes, onComplete]);
+  }, [
+    triggered,
+    nodesError,
+    hasNextPage,
+    isLoadingMore,
+    isNodesFetched,
+    loadMore,
+    nodes,
+    onComplete,
+  ]);
 
   return {
     trigger: () => setTriggered(true),
@@ -160,7 +191,6 @@ const getNodesFromConfig = (
       [r.internalId]: {
         isSelected: true,
         node: r,
-        // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
         parents: r.parentInternalIds || [],
       },
       ...acc,
@@ -237,6 +267,7 @@ export function DataSourceViewsSelector({
   fixedSearchLayout = false,
   focusSearchOnOpen = false,
 }: DataSourceViewsSelectorProps) {
+  const { t } = useLingui();
   const isMobile = useIsMobile();
   const searchInputRef = useRef<HTMLInputElement>(null);
   const {
@@ -387,11 +418,12 @@ export function DataSourceViewsSelector({
     };
   }, [focusSearchOnOpen, isMobile]);
 
+  const spaceName = space.name;
   const searchInput = (
     <SearchInput
       ref={searchInputRef}
       name="search-dsv"
-      placeholder={`Search in ${space.name}`}
+      placeholder={t`Search in ${spaceName}`}
       value={searchSpaceText}
       onChange={setSearchSpaceText}
     />
@@ -417,7 +449,7 @@ export function DataSourceViewsSelector({
       {displayManagedDsv && (
         <Tree.Item
           key="connected"
-          label="Connected Data"
+          label={t`Connected data`}
           visual={CloudArrowLeftRight}
           type="node"
           defaultCollapsed
@@ -463,7 +495,7 @@ export function DataSourceViewsSelector({
       {filteredGroups.folders.length > 0 && (
         <Tree.Item
           key="folders"
-          label="Folders"
+          label={t`Folders`}
           visual={Folder}
           type="node"
           defaultCollapsed
@@ -491,7 +523,7 @@ export function DataSourceViewsSelector({
         useCase !== "transcriptsProcessing" && (
           <Tree.Item
             key="websites"
-            label="Websites"
+            label={t`Websites`}
             visual={Globe01}
             type="node"
             defaultCollapsed
@@ -607,6 +639,7 @@ export function DataSourceViewSelector({
   selectionMode = "checkbox",
   useContentNodes = useInfiniteDataSourceViewContentNodes,
 }: DataSourceViewSelectorProps) {
+  const { t } = useLingui();
   const { isDark } = useTheme();
   const dataSourceView = selectionConfiguration.dataSourceView;
 
@@ -835,10 +868,10 @@ export function DataSourceViewSelector({
               className="mr-4 text-xs"
               label={
                 selectAll.isLoading
-                  ? "Loading..."
+                  ? t`Loading...`
                   : hasActiveSelection
-                    ? "Unselect All"
-                    : "Select All"
+                    ? t`Unselect all`
+                    : t`Select all`
               }
               icon={CheckDone01}
               onClick={(e: React.MouseEvent<HTMLButtonElement>) => {
@@ -857,9 +890,9 @@ export function DataSourceViewSelector({
             useResourcesHook={useResourcesHook}
             emptyComponent={
               viewType === "table" || viewType === "data_warehouse" ? (
-                <Tree.Empty label="No tables" />
+                <Tree.Empty label={t`No tables`} />
               ) : (
-                <Tree.Empty label="No documents" />
+                <Tree.Empty label={t`No documents`} />
               )
             }
             getLabel={(n) =>

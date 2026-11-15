@@ -3,7 +3,9 @@ import { OutputTab } from "@app/components/poke/llm_traces/OutputTab";
 import { RawJsonTab } from "@app/components/poke/llm_traces/RawJsonTab";
 import type { TokenUsage } from "@app/lib/api/llm/types/events";
 import { useWorkspace } from "@app/lib/auth/AuthContext";
+import { formatDateTime, formatNumber } from "@app/lib/i18n/format";
 import { useRequiredPathParam } from "@app/lib/platform";
+import { formatDurationMs } from "@app/lib/utils/timestamps";
 import { usePokeLLMTrace } from "@app/poke/swr";
 import { usePokePageMetadata } from "@app/poke/swr/currentPage";
 import { isString } from "@app/types/shared/utils/general";
@@ -19,28 +21,22 @@ import {
   TabsTrigger,
 } from "@uday-tt/sparkle";
 
-function formatDuration(durationMs: number) {
-  return durationMs >= 1000
-    ? `${(durationMs / 1000).toFixed(1)}s`
-    : `${durationMs}ms`;
-}
-
 function formatTokenUsage({
   inputTokens,
   uncachedInputTokens,
   totalOutputTokens,
 }: TokenUsage) {
   const inputStr =
-    inputTokens.toLocaleString() +
+    formatNumber(inputTokens) +
     (uncachedInputTokens
-      ? ` (uncached: ${uncachedInputTokens.toLocaleString()})`
+      ? ` (uncached: ${formatNumber(uncachedInputTokens)})`
       : "");
-  const outputStr = totalOutputTokens.toLocaleString();
+  const outputStr = formatNumber(totalOutputTokens);
   return `${inputStr} → ${outputStr}`;
 }
 
 function formatTimestamp(timestamp: string): string {
-  return new Date(timestamp).toLocaleString();
+  return formatDateTime(new Date(timestamp));
 }
 
 export function LLMTracePage() {
@@ -120,7 +116,7 @@ export function LLMTracePage() {
           />
           <Chip
             color="info"
-            label={`Duration: ${formatDuration(trace.metadata.durationMs)}`}
+            label={`Duration: ${formatDurationMs(trace.metadata.durationMs)}`}
             size="sm"
           />
           {trace.output?.tokenUsage && (

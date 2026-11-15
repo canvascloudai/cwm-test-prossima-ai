@@ -7,14 +7,15 @@ import {
   revokeAndTrackMembership,
 } from "@app/lib/api/membership";
 import { createSpaceAndGroup } from "@app/lib/api/spaces";
-import { determineUserRoleFromGroups } from "@app/lib/api/user";
 import { getWorkOS } from "@app/lib/api/workos/client";
+import { syncWorkOSITContacts } from "@app/lib/api/workos/it_contacts";
 import {
   getOrCreateWorkOSOrganization,
   getWorkOSOrganizationDSyncDirectories,
 } from "@app/lib/api/workos/organization";
 import {
   fetchOrCreateWorkOSUserWithEmail,
+  fetchWorkOSUserWithEmail,
   getUserNicknameFromEmail,
 } from "@app/lib/api/workos/user";
 import {
@@ -22,7 +23,7 @@ import {
   getWorkspaceInfos,
   isWorkspaceRelocationDone,
 } from "@app/lib/api/workspace";
-import { Authenticator, getFeatureFlagsForWorkspace } from "@app/lib/auth";
+import { Authenticator } from "@app/lib/auth";
 import type { ExternalUser } from "@app/lib/iam/provider";
 import type { CustomAttributeKey } from "@app/lib/iam/users";
 import {
@@ -31,18 +32,12 @@ import {
   WORKOS_METADATA_KEY_PREFIX,
 } from "@app/lib/iam/users";
 import { isSCIMEnabled } from "@app/lib/plans/scim";
-import {
-  ADMIN_GROUP_NAME,
-  BUILDER_GROUP_NAME,
-  GroupResource,
-  MANAGER_GROUP_NAME,
-} from "@app/lib/resources/group_resource";
+import { GroupResource } from "@app/lib/resources/group_resource";
 import { MembershipResource } from "@app/lib/resources/membership_resource";
 import { SpaceResource } from "@app/lib/resources/space_resource";
 import { SubscriptionResource } from "@app/lib/resources/subscription_resource";
 import { UserResource } from "@app/lib/resources/user_resource";
 import { WorkspaceResource } from "@app/lib/resources/workspace_resource";
-import { ServerSideTracking } from "@app/lib/tracking/server";
 import mainLogger from "@app/logger/logger";
 import { GROUP_KINDS } from "@app/types/groups";
 import type { Result } from "@app/types/shared/result";
@@ -60,6 +55,7 @@ import type {
   DsyncUserUpdatedEvent,
   Event,
   OrganizationDomain,
+  OrganizationDomainDeletedEvent,
   OrganizationDomainVerificationFailedEvent,
   OrganizationDomainVerifiedEvent,
   OrganizationUpdatedEvent,
@@ -81,6 +77,10 @@ const STALE_USER_ADDED_GRACE_MS = 1_000;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
+}
+
+function isWorkOSNotFoundException(error: unknown): error is NotFoundException {
+  return error instanceof NotFoundException;
 }
 
 /**
@@ -125,9 +125,8 @@ async function verifyWorkOSWorkspace<E extends Event, R>(
   ) {
     const subscription =
       await SubscriptionResource.fetchActiveByWorkspaceModelId(workspace.id);
-    const featureFlags = await getFeatureFlagsForWorkspace(workspace);
     const plan = subscription?.getPlan();
-    if (!plan || !isSCIMEnabled(plan, featureFlags)) {
+    if (!plan || !isSCIMEnabled(plan)) {
       logger.warn(
         { workspaceId: workspace.sId, organizationId },
         "SCIM event received but neither the workspace plan nor a feature flag allows SCIM, skipping"
@@ -160,194 +159,6 @@ async function verifyWorkOSWorkspace<E extends Event, R>(
   return handler(workspace, event);
 }
 
-function emitMembershipRoleUpdatedFromDirectorySync({
-  workspace,
-  user,
-  directoryId,
-  previousRole,
-  newRole,
-}: {
-  workspace: LightWorkspaceType;
-  user: UserResource;
-  directoryId?: string;
-  previousRole: string;
-  newRole: string;
-}): void {
-  void emitAuditLogEventDirect({
-    workspace,
-    action: "membership.role_updated",
-    actor: {
-      type: "system",
-      id: String(directoryId ?? "directory_sync"),
-      name: "Directory Sync",
-    },
-    targets: [
-      buildAuditLogTarget("workspace", workspace),
-      buildAuditLogTarget("user", {
-        sId: user.sId,
-        name: user.fullName() ?? "unknown",
-      }),
-    ],
-    context: { location: "system" },
-    metadata: {
-      previous_role: previousRole,
-      new_role: newRole,
-    },
-  });
-}
-
-/**
- * Handle role assignment based on the name of the group.
- */
-async function handleRoleAssignmentForGroup(
-  auth: Authenticator,
-  {
-    workspace,
-    user,
-    group,
-    action,
-    directoryId,
-  }: {
-    workspace: LightWorkspaceType;
-    user: UserResource;
-    group: GroupResource;
-    action: "add" | "remove";
-    directoryId?: string;
-  }
-) {
-  if (
-    group.name !== ADMIN_GROUP_NAME &&
-    group.name !== MANAGER_GROUP_NAME &&
-    group.name !== BUILDER_GROUP_NAME
-  ) {
-    // Not a special group, no role assignment needed.
-    return;
-  }
-
-  const currentMembership =
-    await MembershipResource.getActiveMembershipOfUserInWorkspace({
-      user,
-      workspace,
-    });
-
-  if (!currentMembership) {
-    logger.warn(
-      `User ${user.sId} has no active membership in workspace ${workspace.sId}, cannot assign role.`
-    );
-    return;
-  }
-
-  if (action === "add") {
-    const newRole = await determineUserRoleFromGroups(workspace, user);
-
-    if (newRole !== currentMembership.role) {
-      const updateResult = await MembershipResource.updateMembershipRole({
-        user,
-        workspace,
-        newRole,
-        allowLastAdminRemoval: true,
-        author: auth.user()?.toJSON() ?? "no-author",
-      });
-
-      if (updateResult.isErr()) {
-        logger.error(
-          { error: updateResult.error, userId: user.sId, role: newRole },
-          `Failed to assign ${newRole} role to user`
-        );
-        throw new Error(
-          `Failed to assign ${newRole} role to user ${user.sId}: ${updateResult.error.type}`
-        );
-      }
-
-      await GroupResource.syncBuilderGroupMembership({
-        workspace,
-        user,
-        isBuilder: newRole === "builder",
-      });
-
-      logger.info(
-        {
-          userId: user.sId,
-          workspaceId: workspace.sId,
-          oldRole: currentMembership.role,
-          newRole,
-          groupName: group.name,
-        },
-        "Assigned role to user based on group membership"
-      );
-
-      void ServerSideTracking.trackUpdateMembershipRole({
-        user: user.toJSON(),
-        workspace,
-        previousRole: currentMembership.role,
-        role: newRole,
-      });
-
-      emitMembershipRoleUpdatedFromDirectorySync({
-        workspace,
-        user,
-        directoryId,
-        previousRole: String(currentMembership.role),
-        newRole: String(newRole),
-      });
-    }
-  } else if (action === "remove") {
-    const newRole = await determineUserRoleFromGroups(workspace, user);
-
-    if (newRole !== currentMembership.role) {
-      const updateResult = await MembershipResource.updateMembershipRole({
-        user,
-        workspace,
-        newRole,
-        allowLastAdminRemoval: true,
-        author: auth.user()?.toJSON() ?? "no-author",
-      });
-
-      if (updateResult.isErr()) {
-        logger.error(
-          { error: updateResult.error, userId: user.sId, role: newRole },
-          "Failed to downgrade user role."
-        );
-        throw new Error(
-          `Failed to downgrade user role for ${user.sId}: ${updateResult.error.type}`
-        );
-      }
-
-      await GroupResource.syncBuilderGroupMembership({
-        workspace,
-        user,
-        isBuilder: newRole === "builder",
-      });
-
-      logger.info(
-        {
-          workspaceId: workspace.sId,
-          userId: user.sId,
-          oldRole: currentMembership.role,
-          newRole,
-          groupName: group.name,
-        },
-        "Downgraded user role after group removal"
-      );
-
-      void ServerSideTracking.trackUpdateMembershipRole({
-        user: user.toJSON(),
-        workspace,
-        previousRole: currentMembership.role,
-        role: newRole,
-      });
-
-      emitMembershipRoleUpdatedFromDirectorySync({
-        workspace,
-        user,
-        directoryId,
-        previousRole: String(currentMembership.role),
-        newRole: String(newRole),
-      });
-    }
-  }
-}
-
 // WorkOS webhooks do not guarantee event ordering. Events can arrive out of sequence.
 // We rely on Temporal's retry strategies and the idempotency of these activities
 // to correctly process events even if they are received in a non-chronological order.
@@ -370,6 +181,14 @@ export async function processWorkOSEventActivity({
         eventPayload.data.organizationId,
         eventPayload,
         handleOrganizationDomainVerificationFailed
+      );
+      break;
+
+    case "organization_domain.deleted":
+      await verifyWorkOSWorkspace(
+        eventPayload.data.organizationId,
+        eventPayload,
+        handleOrganizationDomainDeleted
       );
       break;
 
@@ -447,22 +266,32 @@ export async function processWorkOSEventActivity({
 async function handleOrganizationDomainEvent(
   workspace: LightWorkspaceType,
   eventData: OrganizationDomain,
-  expectedState: "verified" | "failed"
+  eventType: "verified" | "failed" | "deleted"
 ) {
   const { domain, state } = eventData;
 
-  assert(
-    state === expectedState,
-    `Domain state is not ${expectedState} -- expected ${expectedState} but got ${state}`
-  );
+  if (eventType !== "deleted") {
+    assert(
+      state === eventType,
+      `Domain state mismatch: expected ${eventType} but got ${state}`
+    );
+  }
 
   const workspaceResource = await WorkspaceResource.fetchById(workspace.sId);
   if (!workspaceResource) {
     throw new Error(`Workspace not found: ${workspace.sId}`);
   }
 
+  if (eventType === "deleted") {
+    const existingDomains = await workspaceResource.getVerifiedDomains();
+    if (!existingDomains.some((existing) => existing.domain === domain)) {
+      logger.info({ domain }, "Domain already deleted");
+      return false;
+    }
+  }
+
   let domainResult: Result<any, Error>;
-  if (expectedState === "verified") {
+  if (eventType === "verified") {
     domainResult = await workspaceResource.upsertWorkspaceDomain({
       domain,
       // If a workspace has a verified domain, it means that they went through the DNS
@@ -483,6 +312,7 @@ async function handleOrganizationDomainEvent(
   }
 
   logger.info({ domain }, "Domain updated/deleted");
+  return true;
 }
 
 async function handleOrganizationDomainVerified(
@@ -512,6 +342,30 @@ async function handleOrganizationDomainVerificationFailed(
   void emitAuditLogEventDirect({
     workspace,
     action: "domain.verification_failed",
+    actor: { type: "system", id: "workos", name: "WorkOS" },
+    targets: [{ type: "workspace", id: workspace.sId, name: workspace.name }],
+    context: { location: "system" },
+    metadata: { domain: eventData.domain },
+  });
+}
+
+async function handleOrganizationDomainDeleted(
+  workspace: LightWorkspaceType,
+  event: OrganizationDomainDeletedEvent
+) {
+  const { data: eventData } = event;
+  const domainWasDeleted = await handleOrganizationDomainEvent(
+    workspace,
+    eventData,
+    "deleted"
+  );
+  if (!domainWasDeleted) {
+    return;
+  }
+
+  void emitAuditLogEventDirect({
+    workspace,
+    action: "domain.removed",
     actor: { type: "system", id: "workos", name: "WorkOS" },
     targets: [{ type: "workspace", id: workspace.sId, name: workspace.name }],
     context: { location: "system" },
@@ -616,7 +470,7 @@ async function autoCreateSpaceForProvisionedGroup(
     return;
   }
 
-  // Create restricted space with group-based management
+  // Create a restricted space whose access comes from the provisioned group.
   const spaceName = group.name;
 
   const spaceResult = await createSpaceAndGroup(
@@ -625,7 +479,6 @@ async function autoCreateSpaceForProvisionedGroup(
       name: spaceName,
       groupIds: [group.sId],
       isRestricted: true,
-      managementMode: "group",
       spaceKind: "regular",
     },
     { ignoreWorkspaceLimit: false }
@@ -665,7 +518,10 @@ async function handleGroupUpsert(
   const { data: eventData } = event;
   const auth = await Authenticator.internalAdminForWorkspace(workspace.sId);
 
-  const groupByName = await GroupResource.fetchByName(auth, eventData.name);
+  const groupByName = await GroupResource.dangerouslyFetchByName(
+    auth,
+    eventData.name
+  );
   if (groupByName && groupByName.workOSGroupId !== eventData.id) {
     // Conflict - another group with the same name already exists.
 
@@ -673,7 +529,7 @@ async function handleGroupUpsert(
     try {
       await getWorkOS().directorySync.getGroup(eventData.id);
     } catch (error) {
-      if (error instanceof NotFoundException) {
+      if (isWorkOSNotFoundException(error)) {
         // Group doesn't exist, just ignore the event.
         return;
       }
@@ -696,7 +552,7 @@ async function handleGroupUpsert(
         groupByName.workOSGroupId
       );
     } catch (error) {
-      if (error instanceof NotFoundException) {
+      if (isWorkOSNotFoundException(error)) {
         logger.info(
           {
             workOsGroupId: groupByName.workOSGroupId,
@@ -868,14 +724,8 @@ async function handleUserAddedToGroup(
     );
   }
 
-  // Handle role assignment for special groups.
-  await handleRoleAssignmentForGroup(auth, {
-    workspace,
-    user,
-    group,
-    action: "add",
-    directoryId: eventData.directoryId ?? undefined,
-  });
+  // Role assignment is handled inside `dangerouslyAddMember` when the group
+  // grants a workspace role (see `GroupResource.recomputeAndSyncWorkspaceRolesForUsers`).
 
   // Update membership origin to "provisioned" when syncing from WorkOS groups.
   const currentMembership =
@@ -963,7 +813,7 @@ async function handleUserRemovedFromGroup(
     return;
   }
 
-  const workOSUserRes = await fetchOrCreateWorkOSUserWithEmail({
+  const workOSUserRes = await fetchWorkOSUserWithEmail({
     workspace,
     workOSUser: eventData.user,
   });
@@ -972,6 +822,17 @@ async function handleUserRemovedFromGroup(
   }
   const workOSUser = workOSUserRes.value;
 
+  // Unknown to WorkOS and to us: nothing to deprovision, removing them from a
+  // group is a no-op.
+  if (!workOSUser) {
+    logger.info(
+      { workspaceId: workspace.sId, directoryUserId: eventData.user.id },
+      "User to remove from group not found in WorkOS, skipping group removal"
+    );
+    return;
+  }
+
+  // Known to WorkOS but not to us: provisioning never went through, so surface it.
   const user = await UserResource.fetchByWorkOSUserId(workOSUser.id);
   if (!user) {
     throw new Error(`User not found with workOSId "${workOSUser.id}"`);
@@ -983,6 +844,23 @@ async function handleUserRemovedFromGroup(
     eventData.group.id
   );
   if (!group) {
+    try {
+      await getWorkOS().directorySync.getGroup(eventData.group.id);
+    } catch (error) {
+      if (isWorkOSNotFoundException(error)) {
+        logger.info(
+          {
+            workspaceId: workspace.sId,
+            groupId: eventData.group.id,
+            userId: eventData.user.id,
+          },
+          "Group no longer exists in WorkOS, skipping user removal"
+        );
+        return;
+      }
+      throw error;
+    }
+
     throw new Error(
       `Group not found for workOSId "${eventData.group.id}" in workspace "${workspace.sId}"`
     );
@@ -1006,10 +884,8 @@ async function handleUserRemovedFromGroup(
     return;
   }
 
-  // No canWrite guard here — `auth` is always internalAdminForWorkspace
-  // (trusted SCIM/directory sync), and canWrite returns false for agent_editors/
-  // skill_editors groups (their admin role lacks "write"), which would wrongly abort
-  // deprovisioning. dangerouslyRemoveMember is the intended trusted path.
+  // No canWrite guard here: this trusted SCIM path is allowed to update
+  // provisioned group membership.
   const res = await group.dangerouslyRemoveMember(auth, {
     user: user.toJSON(),
     allowProvisionedGroups: true,
@@ -1018,14 +894,8 @@ async function handleUserRemovedFromGroup(
     throw new Error(res.error.message);
   }
 
-  // Handle role assignment for special groups.
-  await handleRoleAssignmentForGroup(auth, {
-    workspace,
-    user,
-    group,
-    action: "remove",
-    directoryId: eventData.directoryId ?? undefined,
-  });
+  // Role assignment is handled inside `dangerouslyRemoveMember` when the group
+  // grants a workspace role (see `GroupResource.recomputeAndSyncWorkspaceRolesForUsers`).
 
   void emitAuditLogEventDirect({
     workspace,
@@ -1099,6 +969,47 @@ async function handleCreateOrUpdateWorkOSUser(
 ) {
   const { data: eventData } = event;
 
+  // Entra (and other IdPs) disable users via SCIM PATCH active=false, which WorkOS translates
+  // into dsync.user.updated with state='inactive' rather than dsync.user.deleted. Treat this
+  // the same as deletion: revoke membership and remove from all groups. Being a deprovisioning
+  // path, it must not create the WorkOS user it fails to find.
+  if (eventData.state === "inactive") {
+    const inactiveWorkOSUserRes = await fetchWorkOSUserWithEmail({
+      workspace,
+      workOSUser: eventData,
+    });
+    if (inactiveWorkOSUserRes.isErr()) {
+      throw inactiveWorkOSUserRes.error;
+    }
+    const inactiveWorkOSUser = inactiveWorkOSUserRes.value;
+
+    if (!inactiveWorkOSUser) {
+      logger.info(
+        { workspaceId: workspace.sId, directoryUserId: eventData.id },
+        "Inactive user not found in WorkOS, skipping revocation"
+      );
+      return;
+    }
+
+    // Known to WorkOS but not to us: provisioning never went through, so surface it.
+    const inactiveUser = await UserResource.fetchByWorkOSUserId(
+      inactiveWorkOSUser.id
+    );
+    if (!inactiveUser) {
+      throw new Error(
+        `User not found with workOSId "${inactiveWorkOSUser.id}"`
+      );
+    }
+
+    await revokeWorkOSUserMembership(
+      workspace,
+      inactiveUser,
+      eventData.directoryId,
+      false
+    );
+    return;
+  }
+
   const workOSUserRes = await fetchOrCreateWorkOSUserWithEmail({
     workspace,
     workOSUser: eventData,
@@ -1110,25 +1021,6 @@ async function handleCreateOrUpdateWorkOSUser(
 
   const user = await UserResource.fetchByWorkOSUserId(workOSUser.id);
 
-  // Entra (and other IdPs) disable users via SCIM PATCH active=false, which WorkOS translates
-  // into dsync.user.updated with state='inactive' rather than dsync.user.deleted. Treat this
-  // the same as deletion: revoke membership and remove from all groups.
-  if (eventData.state === "inactive") {
-    if (!user) {
-      logger.info(
-        { workspaceId: workspace.sId, workOSUserId: workOSUser.id },
-        "Inactive user not found in workspace, skipping revocation"
-      );
-      return;
-    }
-    await revokeWorkOSUserMembership(
-      workspace,
-      user,
-      eventData.directoryId,
-      false
-    );
-    return;
-  }
   const externalUser: ExternalUser = {
     email: workOSUser.email,
     email_verified: true,
@@ -1259,16 +1151,15 @@ async function revokeWorkOSUserMembership(
   triggersDeleted: boolean
 ) {
   const auth = await Authenticator.internalAdminForWorkspace(workspace.sId);
-  const groups = await GroupResource.listUserGroupsInWorkspace({
+  const groups = await GroupResource.dangerouslyListAllUserGroupsInWorkspace({
+    auth,
     user,
-    workspace,
     groupKinds: GROUP_KINDS.filter((k) => k !== "system" && k !== "global"),
   });
 
   for (const group of groups) {
-    // No canWrite guard here — see handleUserRemovedFromGroup. `auth` is
-    // internalAdminForWorkspace, and canWrite is false for agent_editors/skill_editors
-    // groups, which would wrongly abort deprovisioning of editor users.
+    // No canWrite guard here: this trusted SCIM path is allowed to update
+    // provisioned group membership.
     const removeResult = await group.dangerouslyRemoveMember(auth, {
       user: user.toJSON(),
       allowProvisionedGroups: true,
@@ -1335,7 +1226,7 @@ async function handleDeleteWorkOSUser(
   event: DsyncUserDeletedEvent
 ) {
   const { data: eventData } = event;
-  const workOSUserRes = await fetchOrCreateWorkOSUserWithEmail({
+  const workOSUserRes = await fetchWorkOSUserWithEmail({
     workspace,
     workOSUser: eventData,
   });
@@ -1344,6 +1235,16 @@ async function handleDeleteWorkOSUser(
   }
   const workOSUser = workOSUserRes.value;
 
+  // Unknown to WorkOS and to us: nothing to delete.
+  if (!workOSUser) {
+    logger.info(
+      { workspaceId: workspace.sId, directoryUserId: eventData.id },
+      "User to delete not found in WorkOS, likely already deleted"
+    );
+    return;
+  }
+
+  // Known to WorkOS but not to us: provisioning never went through, so surface it.
   const user = await UserResource.fetchByWorkOSUserId(workOSUser.id);
   if (!user) {
     throw new Error(
@@ -1383,7 +1284,7 @@ async function handleGroupDelete(
     return;
   }
 
-  const groupSId = group.sId;
+  const groupId = group.sId;
   const groupName = group.name;
 
   const deleteResult = await group.delete(auth);
@@ -1401,7 +1302,7 @@ async function handleGroupDelete(
     },
     targets: [
       buildAuditLogTarget("workspace", workspace),
-      buildAuditLogTarget("group", { sId: groupSId, name: groupName }),
+      buildAuditLogTarget("group", { sId: groupId, name: groupName }),
     ],
     context: { location: "system" },
     metadata: {
@@ -1409,4 +1310,63 @@ async function handleGroupDelete(
       directory_id: String(eventData.directoryId ?? "unknown"),
     },
   });
+}
+
+// Reconciles the WorkOS IT contacts of a workspace's organization with its
+// current active admins. Recomputes the admin set at run time (not enqueue time)
+// so the debounced workflow always applies the latest membership state.
+export async function syncWorkOSITContactsActivity({
+  workspaceId,
+}: {
+  workspaceId: string;
+}): Promise<void> {
+  const localLogger = logger.child({ workspaceId });
+
+  const workspace = await getWorkspaceInfos(workspaceId);
+  if (!workspace) {
+    localLogger.warn("Workspace not found, skipping WorkOS IT contacts sync");
+    return;
+  }
+
+  if (!workspace.workOSOrganizationId) {
+    localLogger.info(
+      "No WorkOS organization, skipping WorkOS IT contacts sync"
+    );
+    return;
+  }
+
+  const { memberships } = await MembershipResource.getActiveMemberships({
+    workspace,
+    roles: ["admin"],
+  });
+
+  const adminEmails = Array.from(
+    new Set(
+      memberships
+        .map((membership) => membership.user?.email)
+        .filter((email): email is string => Boolean(email))
+    )
+  );
+
+  const syncResult = await syncWorkOSITContacts({
+    workspace,
+    emails: adminEmails,
+  });
+
+  if (syncResult.isErr()) {
+    // Throw so Temporal retries the activity.
+    throw syncResult.error;
+  }
+
+  const { created, deleted, unchanged, skippedForCap } = syncResult.value;
+  localLogger.info(
+    {
+      workOSOrganizationId: workspace.workOSOrganizationId,
+      created: created.length,
+      deleted: deleted.length,
+      unchanged,
+      skippedForCap: skippedForCap.length,
+    },
+    "Synced workspace admins as WorkOS IT contacts"
+  );
 }

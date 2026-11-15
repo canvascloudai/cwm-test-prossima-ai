@@ -1,8 +1,6 @@
-import {
-  ENABLE_SKILL_TOOL_NAME,
-  TOOL_NAME_SEPARATOR,
-} from "@app/lib/actions/constants";
+import { ENABLE_SKILL_TOOL_NAME } from "@app/lib/actions/constants";
 import { SKILL_MANAGEMENT_SERVER_NAME } from "@app/lib/actions/mcp_internal_actions/constants";
+import { getPrefixedToolName } from "@app/lib/actions/tool_name_utils";
 import type { SkillResource } from "@app/lib/resources/skill/skill_resource";
 import { stripSkillTagPresentationAttributes } from "@app/lib/skills/format";
 import { stripToolTagPresentationAttributes } from "@app/lib/tools/format";
@@ -10,10 +8,13 @@ import type { UserMessageTypeModel } from "@app/types/assistant/generation";
 
 export type EnabledSkill = SkillResource;
 
-function renderSystemSkillMessage(text: string): UserMessageTypeModel {
+function renderSkillMessage(
+  text: string,
+  { name }: { name: "system" | "user" }
+): UserMessageTypeModel {
   return {
     role: "user",
-    name: "system",
+    name,
     content: [{ type: "text", text }],
   };
 }
@@ -34,6 +35,25 @@ export function getEnabledSkillInstructions(
   return `<${skill.name}>\n${modelInstructions}\n</${skill.name}>`;
 }
 
+function renderSkillList(skills: SkillResource[]): string {
+  // Names are rendered as code literals rather than bold text: `skillName` is matched exactly, and
+  // a literal is copied verbatim far more reliably than prose. Workspaces tend to develop their own
+  // naming conventions, and models otherwise regenerate names to fit the pattern they infer from
+  // the list instead of copying them, which never resolves.
+  return skills
+    .map(
+      ({ name, agentFacingDescription }) =>
+        `- \`${name}\`: ${agentFacingDescription.replaceAll("\n", "\n  ")}`
+    )
+    .join("\n");
+}
+
+const EXACT_SKILL_NAME_INSTRUCTION =
+  `Pass \`skillName\` exactly as written between backticks above, character for character: ` +
+  `same case, same spacing, same punctuation, same prefixes and suffixes. Copy the name ` +
+  `rather than retyping it, and do not adjust it to match how other skills in the list are ` +
+  `named. Names are matched exactly, so a modified name will not be found.`;
+
 export function renderEquippedSkillsUserMessage(
   equippedSkills: SkillResource[]
 ): UserMessageTypeModel | null {
@@ -41,17 +61,39 @@ export function renderEquippedSkillsUserMessage(
     return null;
   }
 
-  const enableSkillToolName = `${SKILL_MANAGEMENT_SERVER_NAME}${TOOL_NAME_SEPARATOR}${ENABLE_SKILL_TOOL_NAME}`;
-  const lines = equippedSkills.map(
-    ({ name, agentFacingDescription }) =>
-      `- **${name}**: ${agentFacingDescription.replaceAll("\n", "\n  ")}`
+  const enableSkillToolName = getPrefixedToolName(
+    SKILL_MANAGEMENT_SERVER_NAME,
+    ENABLE_SKILL_TOOL_NAME
   );
 
-  return renderSystemSkillMessage(
+  return renderSkillMessage(
     `<uday_system>\n` +
       `The following skills are available for use with the ${enableSkillToolName} tool:\n\n` +
-      `${lines.join("\n")}\n` +
-      `</uday_system>`
+      `${renderSkillList(equippedSkills)}\n\n` +
+      `${EXACT_SKILL_NAME_INSTRUCTION}\n` +
+      `</uday_system>`,
+    { name: "system" }
+  );
+}
+
+export function renderFavoriteSkillsUserMessage(
+  favoriteSkills: SkillResource[]
+): UserMessageTypeModel | null {
+  if (favoriteSkills.length === 0) {
+    return null;
+  }
+
+  const enableSkillToolName = getPrefixedToolName(
+    SKILL_MANAGEMENT_SERVER_NAME,
+    ENABLE_SKILL_TOOL_NAME
+  );
+
+  return renderSkillMessage(
+    `<uday_system>\n` +
+      `The following skills were set as favorites by the user and are also available for use with the ${enableSkillToolName} tool:\n\n` +
+      `${renderSkillList(favoriteSkills)}\n` +
+      `</uday_system>`,
+    { name: "user" }
   );
 }
 
@@ -62,7 +104,8 @@ export function renderEnabledSkillUserMessageFromInstructions({
 }): UserMessageTypeModel {
   const skillInstructions = getEnabledSkillInstructions(skill);
 
-  return renderSystemSkillMessage(
-    `<uday_system>\n${skillInstructions}\n</uday_system>`
+  return renderSkillMessage(
+    `<uday_system>\n${skillInstructions}\n</uday_system>`,
+    { name: "system" }
   );
 }

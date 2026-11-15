@@ -4,31 +4,45 @@ import {
 } from "@app/components/assistant/conversation/FileUploaderContext";
 import { ConfirmContext } from "@app/components/Confirm";
 import { FileExplorer } from "@app/components/file_explorer/FileExplorer";
+import type { RenameMountItem } from "@app/components/file_explorer/RenameFileDialog";
+import { RenameFileDialog } from "@app/components/file_explorer/RenameFileDialog";
 import type {
   ContentNodeEntry,
   FileEntry,
   FileExplorerEntry,
   FileExplorerMenuAction,
   FolderEntry,
+  FramePackageEntry,
 } from "@app/components/file_explorer/types";
-import { useFileDownload } from "@app/components/file_explorer/useFileDownload";
+import { useFileExplorerDownload } from "@app/components/file_explorer/useFileExplorerDownload";
 import { joinMountRelativePath } from "@app/components/file_explorer/utils";
 import { DropzoneContainer } from "@app/components/misc/DropzoneContainer";
 import { CreateFolderDialog } from "@app/components/pod/files/CreateFolderDialog";
+import { EditPodFileTabDialog } from "@app/components/pod/files/EditPodFileTabDialog";
 import { PodFrameSheet } from "@app/components/pod/files/PodFrameSheet";
-import { RenameFileDialog } from "@app/components/pod/files/RenameFileDialog";
+import {
+  ARCHIVE_FILE_EXTENSION,
+  partitionArchiveFiles,
+} from "@app/components/pod/files/podArchiveUpload";
 import SpaceManagedDatasourcesViewsModal from "@app/components/spaces/SpaceManagedDatasourcesViewsModal";
 import { useFileUploaderService } from "@app/hooks/useFileUploaderService";
+import { useFolderPathUrlState } from "@app/hooks/useFolderPathUrlState";
 import { usePinPodBanner } from "@app/hooks/usePinPodBanner";
+import { usePodFileTabs } from "@app/hooks/usePodFileTabs";
 import { isContentNodeAttachmentType } from "@app/lib/api/assistant/conversation/attachments";
 import { useAppRouter } from "@app/lib/platform";
-import { downloadFile, getFilePathViewUrl } from "@app/lib/swr/files";
+import {
+  downloadFile,
+  getFilePathViewUrl,
+  useDeleteFileByPath,
+} from "@app/lib/swr/files";
 import {
   useAddPodContextContentNodes,
-  useDeletePodFile,
+  useExtractPodArchive,
   useMovePodFile,
   usePodContextAttachments,
   usePodFiles,
+  usePodMetadata,
   useRemovePodContextContentNodes,
 } from "@app/lib/swr/pods";
 import { useSpaceDataSourceViews, useSpaces } from "@app/lib/swr/spaces";
@@ -39,12 +53,18 @@ import type {
   DataSourceViewSelectionConfigurations,
   DataSourceViewType,
 } from "@app/types/data_source_view";
+import { isFilePreviewableContentType } from "@app/types/file_preview";
+import { frameV2ContentType, isInteractiveContentType } from "@app/types/files";
+import type { PodFileTab } from "@app/types/pod_file_tab";
 import {
-  getSupportedFileExtensions,
-  isInteractiveContentType,
-} from "@app/types/files";
+  DEFAULT_POD_FILE_TAB_ICON,
+  MAX_POD_FILE_TAB_TITLE_LENGTH,
+  podFileTabBasename,
+} from "@app/types/pod_file_tab";
 import type { PodType } from "@app/types/space";
 import type { WorkspaceType } from "@app/types/user";
+import { msg } from "@lingui/core/macro";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Button,
   CloudArrowLeftRight,
@@ -60,6 +80,7 @@ import {
   DropdownMenuTrigger,
   EmptyCTA,
   Folder,
+  LayoutAlt02,
   Pin02,
   Tooltip,
   UploadCloud02,
@@ -74,8 +95,7 @@ import {
   useState,
 } from "react";
 
-const POD_FILE_MANAGEMENT_DISABLED_TOOLTIP =
-  "Adding files to Pods is disabled by your workspace admin.";
+const POD_FILE_MANAGEMENT_DISABLED_TOOLTIP = msg`Adding files to Pods is disabled by your workspace admin.`;
 
 interface AttachKnowledgeDropdownProps {
   buttonLabel: string;
@@ -92,6 +112,7 @@ function AttachKnowledgeDropdown({
   onUploadFileClick,
   onShowCompanyDataClick,
 }: AttachKnowledgeDropdownProps) {
+  const { t } = useLingui();
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -105,17 +126,17 @@ function AttachKnowledgeDropdown({
       <DropdownMenuContent>
         <DropdownMenuItem
           icon={CloudArrowLeftRight}
-          label="From Company Data"
+          label={t`From Company Data`}
           onClick={onShowCompanyDataClick}
         />
         <DropdownMenuItem
           icon={Folder}
-          label="New folder"
+          label={t`New folder`}
           onClick={onCreateFolderClick}
         />
         <DropdownMenuItem
           icon={UploadCloud02}
-          label="Upload file"
+          label={t`Upload file`}
           onClick={onUploadFileClick}
         />
       </DropdownMenuContent>
@@ -135,6 +156,7 @@ function AttachKnowledgeButton({
   onShowCompanyDataClick,
   onUploadFileClick,
 }: AttachKnowledgeButtonProps) {
+  const { t } = useLingui();
   if (canManuallyManagePodFiles) {
     return (
       <AttachKnowledgeDropdown
@@ -148,7 +170,7 @@ function AttachKnowledgeButton({
   }
   return (
     <Tooltip
-      label={POD_FILE_MANAGEMENT_DISABLED_TOOLTIP}
+      label={t(POD_FILE_MANAGEMENT_DISABLED_TOOLTIP)}
       trigger={
         <div>
           <AttachKnowledgeDropdown
@@ -175,6 +197,7 @@ function NoCompanyDataDialog({
   onClose,
   onGoToCompanyData,
 }: NoCompanyDataDialogProps) {
+  const { t } = useLingui();
   return (
     <Dialog
       open={isOpen}
@@ -186,20 +209,24 @@ function NoCompanyDataDialog({
     >
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>No data available in Company Data</DialogTitle>
+          <DialogTitle>
+            <Trans>No data available in Company Data</Trans>
+          </DialogTitle>
         </DialogHeader>
         <DialogContainer>
-          There is no data available in Company Data yet. Go to Company Data to
-          add data.
+          <Trans>
+            There is no data available in Company Data yet. Go to Company Data
+            to add data.
+          </Trans>
         </DialogContainer>
         <DialogFooter
           leftButtonProps={{
-            label: "Close",
+            label: t`Close`,
             variant: "outline",
             onClick: onClose,
           }}
           rightButtonProps={{
-            label: "Go to Company Data",
+            label: t`Go to Company Data`,
             variant: "primary",
             onClick: onGoToCompanyData,
           }}
@@ -215,6 +242,7 @@ interface PodFileExplorerProps {
 }
 
 export function PodFileExplorer({ owner, pod }: PodFileExplorerProps) {
+  const { t } = useLingui();
   const isArchived = !!pod.archivedAt;
 
   if (isArchived) {
@@ -224,8 +252,8 @@ export function PodFileExplorer({ owner, pod }: PodFileExplorerProps) {
   return (
     <FileDropProvider>
       <DropzoneContainer
-        description="Drop files here to upload them."
-        title="Upload files"
+        description={t`Drop files here to upload them.`}
+        title={t`Upload files`}
       >
         <PodFileExplorerContent owner={owner} pod={pod} />
       </DropzoneContainer>
@@ -234,59 +262,106 @@ export function PodFileExplorer({ owner, pod }: PodFileExplorerProps) {
 }
 
 function PodFileExplorerContent({ owner, pod }: PodFileExplorerProps) {
+  const { t } = useLingui();
   const [framePreview, setFramePreview] = useState<{
     fileId: string;
     path: string;
     fileName: string;
   } | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const [currentFolderPath, setCurrentFolderPath] = useState("");
-  const [navigationResetKey, setNavigationResetKey] = useState(0);
+  const [currentFolderPath, setCurrentFolderPath] = useFolderPathUrlState();
   const [showRenameDialog, setShowRenameDialog] = useState(false);
   const [showCreateFolderDialog, setShowCreateFolderDialog] = useState(false);
-  const [itemToRename, setItemToRename] = useState<
-    | { kind: "file"; path: string; name: string }
-    | { kind: "folder"; path: string; name: string }
-    | null
-  >(null);
+  const [itemToRename, setItemToRename] = useState<RenameMountItem | null>(
+    null
+  );
   const [activeOverlay, setActiveOverlay] = useState<
     "companyData" | "noCompanyData" | null
   >(null);
 
-  const podMountParentRelativePath = currentFolderPath;
   const isArchived = !!pod.archivedAt;
   const isEditor = pod.isEditor;
+  const { mutatePodMetadata } = usePodMetadata({
+    workspaceId: owner.sId,
+    podId: pod.sId,
+    disabled: true,
+  });
   const { togglePin, isPinned } = usePinPodBanner({
     owner,
     podId: pod.sId,
     pinnedFramePath: pod.pinnedFramePath ?? null,
     isEditor,
   });
+  const { removeFileTab, isFileTab } = usePodFileTabs({
+    owner,
+    podId: pod.sId,
+    fileTabs: pod.frameTabs ?? [],
+    tabsOrder: pod.tabsOrder ?? [],
+    isEditor,
+  });
+  const [createFileTabDraft, setCreateFileTabDraft] =
+    useState<PodFileTab | null>(null);
 
   const getExtraFileMenuItems = useCallback(
     (entry: FileExplorerEntry): FileExplorerMenuAction[] => {
       if (
         !isEditor ||
         isArchived ||
-        entry.kind !== "file" ||
-        !isInteractiveContentType(entry.contentType)
+        (entry.kind !== "file" && entry.kind !== "frame_package")
       ) {
         return [];
       }
 
-      const pinned = isPinned(entry.path);
-      return [
-        {
-          label: pinned ? "Unpin from banner" : "Pin as Pod banner",
+      const items: FileExplorerMenuAction[] = [];
+
+      // Legacy Frames pin from their file; a Frame v2 pins from its package entry (manifest path).
+      const canBePinned =
+        entry.kind === "frame_package" ||
+        isInteractiveContentType(entry.contentType);
+      if (canBePinned) {
+        const pinned = isPinned(entry.path);
+        items.push({
+          label: pinned ? t`Unpin from banner` : t`Pin as Pod banner`,
           icon: Pin02,
           onClick: (e) => {
             e.stopPropagation();
             void togglePin(entry.path, { fileName: entry.fileName });
           },
-        },
-      ];
+        });
+      }
+
+      // A Frame is added as a tab from its package entry, whose path is the manifest; the
+      // manifest listed inside the source folder does not get the item again.
+      const canBeTab =
+        entry.kind === "frame_package" ||
+        (entry.contentType !== frameV2ContentType &&
+          isFilePreviewableContentType(entry.contentType));
+      if (canBeTab) {
+        const asTab = isFileTab(entry.path);
+        items.push({
+          label: asTab ? t`Remove from Pod tabs` : t`Add as Pod tab`,
+          icon: LayoutAlt02,
+          onClick: (e) => {
+            e.stopPropagation();
+            if (asTab) {
+              void removeFileTab(entry.path, { fileName: entry.fileName });
+              return;
+            }
+            setCreateFileTabDraft({
+              path: entry.path,
+              title: podFileTabBasename(entry.fileName).slice(
+                0,
+                MAX_POD_FILE_TAB_TITLE_LENGTH
+              ),
+              icon: DEFAULT_POD_FILE_TAB_ICON,
+            });
+          },
+        });
+      }
+
+      return items;
     },
-    [isArchived, isEditor, isPinned, togglePin]
+    [isArchived, isEditor, isFileTab, isPinned, removeFileTab, t, togglePin]
   );
 
   const canManuallyManagePodKnowledge =
@@ -358,10 +433,7 @@ function PodFileExplorerContent({ owner, pod }: PodFileExplorerProps) {
     [contentNodeAttachments, connectorProviderByDsvId]
   );
 
-  const deletePodFile = useDeletePodFile({
-    owner,
-    podId: pod.sId,
-  });
+  const deletePodFile = useDeleteFileByPath({ owner });
 
   const removePodContextContentNodes = useRemovePodContextContentNodes({
     owner,
@@ -383,6 +455,32 @@ function PodFileExplorerContent({ owner, pod }: PodFileExplorerProps) {
   });
 
   const movePodFile = useMovePodFile({ owner });
+  const extractPodArchive = useExtractPodArchive({ owner });
+  const [isExtractingArchives, setIsExtractingArchives] = useState(false);
+
+  // ZIP is not a supported upload content type: an archive enters the Pod by being expanded
+  // server-side into the current folder, mirroring the folder-as-ZIP download.
+  const extractArchivesIntoPod = useCallback(
+    async (archives: File[]) => {
+      const destCanonicalPath = currentFolderPath
+        ? `pod-${pod.sId}/${currentFolderPath}`
+        : `pod-${pod.sId}`;
+
+      setIsExtractingArchives(true);
+      try {
+        // Sequential on purpose: each call ships an archive the server buffers in memory and
+        // expands into storage, so concurrent extracts multiply peak memory for no real gain —
+        // a selection is nearly always a single archive. If this ever needs fanning out, use
+        // ConcurrentExecutor rather than Promise.all (see `bounded-promise-all`).
+        for (const archive of archives) {
+          await extractPodArchive({ archive, destCanonicalPath });
+        }
+      } finally {
+        setIsExtractingArchives(false);
+      }
+    },
+    [currentFolderPath, extractPodArchive, pod.sId]
+  );
 
   const uploadFilesToPod = useCallback(
     async (files: File[]) => {
@@ -390,12 +488,22 @@ function PodFileExplorerContent({ owner, pod }: PodFileExplorerProps) {
         return;
       }
 
-      const uploadedBlobs = await podFileUpload.handleFilesUpload(files);
+      const { archives, regularFiles } = partitionArchiveFiles(files);
+      if (archives.length > 0) {
+        await extractArchivesIntoPod(archives);
+      }
+
+      if (regularFiles.length === 0) {
+        await refreshPodFiles();
+        return;
+      }
+
+      const uploadedBlobs = await podFileUpload.handleFilesUpload(regularFiles);
       if (!uploadedBlobs) {
         return;
       }
 
-      if (podMountParentRelativePath) {
+      if (currentFolderPath) {
         for (const blob of uploadedBlobs) {
           if (!blob.path) {
             console.error(
@@ -405,7 +513,7 @@ function PodFileExplorerContent({ owner, pod }: PodFileExplorerProps) {
             continue;
           }
           const fileName = blob.path.split("/").pop() ?? blob.filename;
-          const destCanonicalPath = `pod-${pod.sId}/${joinMountRelativePath(podMountParentRelativePath, fileName)}`;
+          const destCanonicalPath = `pod-${pod.sId}/${joinMountRelativePath(currentFolderPath, fileName)}`;
           const moveResult = await movePodFile({
             srcCanonicalPath: blob.path,
             destCanonicalPath,
@@ -424,9 +532,10 @@ function PodFileExplorerContent({ owner, pod }: PodFileExplorerProps) {
       await refreshPodFiles();
     },
     [
+      extractArchivesIntoPod,
       movePodFile,
       pod.sId,
-      podMountParentRelativePath,
+      currentFolderPath,
       podFileUpload,
       refreshPodFiles,
     ]
@@ -457,10 +566,11 @@ function PodFileExplorerContent({ owner, pod }: PodFileExplorerProps) {
   const onDelete = useCallback(
     async (entry: FileExplorerEntry) => {
       if (entry.kind === "node") {
+        const fileName = entry.fileName;
         const confirmed = await confirm({
-          title: "Remove content node?",
-          message: `Are you sure you want to remove "${entry.fileName}" from this Pod?`,
-          validateLabel: "Remove",
+          title: t`Remove content node?`,
+          message: t`Are you sure you want to remove "${fileName}" from this Pod?`,
+          validateLabel: t`Remove`,
           validateVariant: "warning",
         });
         if (confirmed) {
@@ -475,24 +585,41 @@ function PodFileExplorerContent({ owner, pod }: PodFileExplorerProps) {
           }
         }
       } else if (entry.kind === "folder") {
+        const folderName = entry.name;
         const confirmed = await confirm({
-          title: "Delete folder?",
-          message: `Are you sure you want to delete "${entry.name}" and all its contents? This action cannot be undone.`,
-          validateLabel: "Delete",
+          title: t`Delete folder?`,
+          message: t`Are you sure you want to delete "${folderName}" and all its contents? This action cannot be undone.`,
+          validateLabel: t`Delete`,
           validateVariant: "warning",
         });
         if (confirmed) {
-          // TODO: once FileSystemTreeNode carries the canonical scoped path, use entry.path directly.
-          const result = await deletePodFile(`pod-${pod.sId}/${entry.path}`);
+          const result = await deletePodFile(entry.path);
+          if (result.isOk()) {
+            await refreshPodFiles();
+          }
+        }
+      } else if (entry.kind === "frame_package") {
+        const frameName = entry.fileName;
+        const confirmed = await confirm({
+          title: t`Delete Frame?`,
+          message: t`Are you sure you want to delete the Frame "${frameName}"? Its source, functions, databases and share links will be permanently removed. This action cannot be undone.`,
+          validateLabel: t`Delete`,
+          validateVariant: "warning",
+        });
+        if (confirmed) {
+          // The package entry carries the manifest path; deleting the manifest runs the
+          // package-aware Frame deletion server-side.
+          const result = await deletePodFile(entry.path);
           if (result.isOk()) {
             await refreshPodFiles();
           }
         }
       } else {
+        const fileName = entry.fileName;
         const confirmed = await confirm({
-          title: "Delete file?",
-          message: `Are you sure you want to delete "${entry.fileName}"? This action cannot be undone.`,
-          validateLabel: "Delete",
+          title: t`Delete file?`,
+          message: t`Are you sure you want to delete "${fileName}"? This action cannot be undone.`,
+          validateLabel: t`Delete`,
           validateVariant: "warning",
         });
         if (confirmed) {
@@ -506,32 +633,38 @@ function PodFileExplorerContent({ owner, pod }: PodFileExplorerProps) {
     [
       confirm,
       deletePodFile,
-      pod.sId,
       refreshPodContextAttachments,
       refreshPodFiles,
       removePodContextContentNodes,
+      t,
     ]
   );
 
   const onRename = useCallback(
-    (entry: FileEntry | FolderEntry) => {
-      if (entry.kind === "file") {
+    (entry: FileEntry | FolderEntry | FramePackageEntry) => {
+      if (entry.kind === "frame_package") {
+        // A Frame package's card is labelled by its source folder, which is its name.
+        setItemToRename({
+          kind: "frame",
+          path: entry.sourceFolderCanonicalPath,
+          name: entry.fileName,
+        });
+      } else if (entry.kind === "file") {
         setItemToRename({
           kind: "file",
           path: entry.path,
           name: entry.fileName,
         });
       } else {
-        // TODO: once FileSystemTreeNode carries the canonical scoped path, use entry.path directly.
         setItemToRename({
           kind: "folder",
-          path: `pod-${pod.sId}/${entry.path}`,
+          path: entry.path,
           name: entry.name,
         });
       }
       setShowRenameDialog(true);
     },
-    [pod.sId]
+    []
   );
 
   const onMoveFile = useCallback(
@@ -561,7 +694,7 @@ function PodFileExplorerContent({ owner, pod }: PodFileExplorerProps) {
     [owner]
   );
 
-  const onFileDownload = useFileDownload({ getFileResponse });
+  const onDownload = useFileExplorerDownload({ owner, getFileResponse });
 
   const handleCloseOverlay = useCallback(() => {
     setActiveOverlay(null);
@@ -588,8 +721,8 @@ function PodFileExplorerContent({ owner, pod }: PodFileExplorerProps) {
     );
   }, [globalSpaceDSVs.length]);
 
-  const isUploading = podFileUpload.isProcessingFiles;
-  const uploadButtonLabel = isUploading ? "Uploading..." : "Add";
+  const isUploading = podFileUpload.isProcessingFiles || isExtractingArchives;
+  const uploadButtonLabel = isUploading ? t`Uploading...` : t`Add`;
   const isAddKnowledgeDisabled = !canManuallyManagePodKnowledge || isUploading;
 
   const hasFiles = podGCSFiles.length > 0 || contentNodeEntries.length > 0;
@@ -667,7 +800,7 @@ function PodFileExplorerContent({ owner, pod }: PodFileExplorerProps) {
       }
 
       await refreshPodKnowledge();
-      setNavigationResetKey((key) => key + 1);
+      setCurrentFolderPath("");
       return true;
     },
     [
@@ -675,6 +808,7 @@ function PodFileExplorerContent({ owner, pod }: PodFileExplorerProps) {
       contentNodeAttachments,
       refreshPodKnowledge,
       removePodContextContentNodes,
+      setCurrentFolderPath,
     ]
   );
 
@@ -693,8 +827,8 @@ function PodFileExplorerContent({ owner, pod }: PodFileExplorerProps) {
     <EmptyCTA
       message={
         isArchived
-          ? "This Pod is archived. No files have been added."
-          : "No files have been added to this Pod yet."
+          ? t`This Pod is archived. No files have been added.`
+          : t`No files have been added to this Pod yet.`
       }
       action={addButton}
     />
@@ -709,18 +843,39 @@ function PodFileExplorerContent({ owner, pod }: PodFileExplorerProps) {
         fileName={framePreview?.fileName}
         podId={pod.sId}
         pinnedFramePath={pod.pinnedFramePath ?? null}
+        fileTabs={pod.frameTabs ?? []}
+        tabsOrder={pod.tabsOrder ?? []}
         isEditor={isEditor}
+        isMember={pod.isMember}
         isArchived={isArchived}
         isOpen={framePreview !== null}
         onClose={() => setFramePreview(null)}
       />
 
+      {createFileTabDraft && (
+        <EditPodFileTabDialog
+          key={createFileTabDraft.path}
+          owner={owner}
+          podId={pod.sId}
+          fileTabs={pod.frameTabs ?? []}
+          tabsOrder={pod.tabsOrder ?? []}
+          isEditor={isEditor}
+          tab={createFileTabDraft}
+          mode="create"
+          isOpen
+          onClose={() => setCreateFileTabDraft(null)}
+        />
+      )}
+
       <RenameFileDialog
         isOpen={showRenameDialog}
         onClose={() => setShowRenameDialog(false)}
-        onRenamed={() => void refreshPodFiles()}
+        onRenamed={() => {
+          void refreshPodFiles();
+          // Renaming a Frame moves the Pod's pin and tabs onto the new path.
+          void mutatePodMetadata();
+        }}
         owner={owner}
-        podId={pod.sId}
         item={itemToRename}
       />
 
@@ -729,7 +884,7 @@ function PodFileExplorerContent({ owner, pod }: PodFileExplorerProps) {
         onClose={() => setShowCreateFolderDialog(false)}
         onCreated={() => void refreshPodFiles()}
         owner={owner}
-        parentRelativePath={podMountParentRelativePath}
+        parentRelativePath={currentFolderPath}
         podId={pod.sId}
       />
 
@@ -744,7 +899,7 @@ function PodFileExplorerContent({ owner, pod }: PodFileExplorerProps) {
           systemSpace={globalSpace}
           systemSpaceDataSourceViews={globalSpaceDSVs}
           initialSelectedDataSources={initialSelectedDataSources}
-          title="Add data from Company Data"
+          title={t`Add data from Company Data`}
         />
       )}
 
@@ -758,7 +913,10 @@ function PodFileExplorerContent({ owner, pod }: PodFileExplorerProps) {
         <input
           ref={fileInputRef}
           type="file"
-          accept={getSupportedFileExtensions().join(",")}
+          accept={[
+            ...podFileUpload.acceptedFileExtensions,
+            ARCHIVE_FILE_EXTENSION,
+          ].join(",")}
           multiple
           style={{ display: "none" }}
           onChange={handleFileChange}
@@ -769,12 +927,13 @@ function PodFileExplorerContent({ owner, pod }: PodFileExplorerProps) {
         contentClassName="max-w-4xl mx-auto w-full"
         contentNodes={contentNodeEntries}
         defaultViewMode="list"
+        displayFramePackages={true}
         emptyState={hasFiles ? undefined : emptyState}
         files={podGCSFiles}
         getFileUrl={getFileUrl}
-        navigationResetKey={navigationResetKey}
+        currentFolderPath={currentFolderPath}
         onCurrentFolderChange={setCurrentFolderPath}
-        onFileDownload={onFileDownload}
+        onDownload={onDownload}
         onDelete={!isArchived ? onDelete : undefined}
         onMoveFile={!isArchived ? onMoveFile : undefined}
         onRename={!isArchived ? onRename : undefined}

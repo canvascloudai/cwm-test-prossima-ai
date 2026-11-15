@@ -5,29 +5,33 @@ import {
 } from "@app/lib/actions/mcp_actions";
 import type { AgentLoopMCPApproveExecutionEvent } from "@app/lib/actions/mcp_internal_actions/events";
 import { validateToolInputs } from "@app/lib/actions/mcp_utils";
+import { isToolExecutionStatusFinal } from "@app/lib/actions/statuses";
 import { makeMCPApproveExecutionEventBase } from "@app/lib/actions/tool_approval_events";
 import { tryGetPrefixedToolName } from "@app/lib/actions/tool_name_utils";
 import { getExecutionStatusFromConfig } from "@app/lib/actions/tool_status";
 import { isServerSideMCPServerConfiguration } from "@app/lib/actions/types/guards";
-import { getAgentConfiguration } from "@app/lib/api/assistant/configuration/agent";
-import { getUserMessageIdFromMessageId } from "@app/lib/api/assistant/conversation/messages";
+import { computeStepContexts } from "@app/lib/actions/utils";
+import { getPinnedAgentToolingForAgentMessage } from "@app/lib/api/assistant/configuration/run_configuration";
 import { getJITServers } from "@app/lib/api/assistant/jit_actions";
 import { batchRenderMessages } from "@app/lib/api/assistant/messages";
+import { resolveAgentMessageModelConfig } from "@app/lib/api/assistant/resolve_model";
 import { resolveSkillMCPServers } from "@app/lib/api/assistant/skill_actions";
 import { createMCPAction } from "@app/lib/api/mcp/create_mcp";
 import { pauseSandboxBashForBlockedChild } from "@app/lib/api/sandbox/sandbox_child_block";
 import type { Authenticator } from "@app/lib/auth";
-import { notifyManualActionRequired } from "@app/lib/notifications/workflows/manual-action-required";
+import { getSupportedModelConfig } from "@app/lib/llms/model_configurations";
+import { notifyManualActionRequired } from "@app/lib/notifications/triggers/manual-action-required";
 import { AgentMCPActionResource } from "@app/lib/resources/agent_mcp_action_resource";
 import { ConversationResource } from "@app/lib/resources/conversation_resource";
 import { MCPServerViewResource } from "@app/lib/resources/mcp_server_view_resource";
+import logger from "@app/logger/logger";
 import { updateResourceAndPublishEvent } from "@app/temporal/agent_loop/activities/common";
 import { launchSandboxChildToolWorkflow } from "@app/temporal/agent_loop/client";
 import { isAgentMessageType } from "@app/types/assistant/conversation";
 import type { Result } from "@app/types/shared/result";
 import { Err, Ok } from "@app/types/shared/result";
 
-export type CreateSandboxChildActionResult = {
+type CreateSandboxChildActionResult = {
   actionId: string;
   // Present only when the child is blocked awaiting approval. Pausing the
   // sandbox freezes the in-sandbox `dsbx` client that is still awaiting THIS
@@ -45,7 +49,7 @@ export async function createSandboxChildAction(
   auth: Authenticator,
   {
     parentActionId,
-    agentId,
+    agentVersion,
     conversationId,
     agentMessageId,
     serverViewId,
@@ -53,7 +57,7 @@ export async function createSandboxChildAction(
     rawInputs,
   }: {
     parentActionId: string;
-    agentId: string;
+    agentVersion: number;
     conversationId: string;
     agentMessageId: string;
     serverViewId: string;
@@ -64,14 +68,6 @@ export async function createSandboxChildAction(
   const view = await MCPServerViewResource.fetchById(auth, serverViewId);
   if (!view) {
     return new Err(new Error("MCP server view not found."));
-  }
-
-  const agentConfiguration = await getAgentConfiguration(auth, {
-    agentId,
-    variant: "full",
-  });
-  if (!agentConfiguration) {
-    return new Err(new Error("Agent configuration not found."));
   }
 
   const conversationResource = await ConversationResource.fetchById(
@@ -91,13 +87,41 @@ export async function createSandboxChildAction(
     return new Err(new Error("Parent action not found."));
   }
 
+  // A `dsbx` process can outlive its bash tool call. Serving it would set this finished
+  // action's status back to blocked, leaving two steps blocked on one message.
+  if (isToolExecutionStatusFinal(parentAction.status)) {
+    return new Err(
+      new Error(
+        `Parent action already completed with status ${parentAction.status}.`
+      )
+    );
+  }
+
   const agentMessageRes = await conversationResource.getMessageById(
     auth,
     agentMessageId
   );
 
-  if (agentMessageRes.isErr()) {
+  if (agentMessageRes.isErr() || !agentMessageRes.value.parentId) {
     return new Err(new Error("Agent message not found."));
+  }
+
+  const [userMessageRow] = await conversationResource.fetchMessagesByModelIds(
+    auth,
+    [agentMessageRes.value.parentId]
+  );
+  if (!userMessageRow?.userMessage) {
+    return new Err(new Error("User message not found."));
+  }
+
+  const agentConfiguration = await getPinnedAgentToolingForAgentMessage(auth, {
+    agentVersion,
+    conversation: conversationResource,
+    agentMessage: agentMessageRes.value,
+    userMessage: userMessageRow,
+  });
+  if (!agentConfiguration) {
+    return new Err(new Error("Agent configuration not found."));
   }
 
   const agentMessageRenderRes = await batchRenderMessages(
@@ -116,9 +140,10 @@ export async function createSandboxChildAction(
     return new Err(new Error("Agent message not found."));
   }
 
-  // Using the fetchConversationWithoutContent method as we need the read and action required states
+  // Need per-user actionRequired (and related read state) on the resource.
   const conversationRes =
-    await ConversationResource.fetchConversationWithoutContent(
+    // oxlint-disable-next-line uday/noExpensiveConversationFetch -- need actionRequired
+    await ConversationResource.fetchConversationWithParticipantState(
       auth,
       conversationId
     );
@@ -128,6 +153,8 @@ export async function createSandboxChildAction(
   }
 
   const conversation = conversationRes.value;
+  // Wire shape for helpers that still take ConversationWithoutContentType.
+  const conversationJson = conversation.toJSON();
 
   // JIT servers cover tools added via the conversation input bar, skill
   // servers cover tools attached through skills. Resolve the server config
@@ -137,14 +164,14 @@ export async function createSandboxChildAction(
   // are derived from it.
   const jitServers = await getJITServers(auth, {
     agentConfiguration,
-    conversation,
+    conversation: conversationJson,
     attachments: [],
   });
   const { skillServers, systemSkillServers } = await resolveSkillMCPServers(
     auth,
     {
       agentConfiguration,
-      conversation,
+      conversation: conversationJson,
     }
   );
 
@@ -163,7 +190,7 @@ export async function createSandboxChildAction(
 
   if (!serverSideConfig) {
     return new Err(
-      new Error("Tool is not available to this agent or conversation.")
+      new Error("Server is not available to this agent or conversation.")
     );
   }
 
@@ -175,7 +202,8 @@ export async function createSandboxChildAction(
     auth,
     view.mcpServerId,
     serverSideConfig,
-    [{ name: toolName, description: "" }]
+    [{ name: toolName, description: "" }],
+    view.remoteMCPServerUrl
   );
   if (toolConfigurationsRes.isErr()) {
     return toolConfigurationsRes;
@@ -184,9 +212,7 @@ export async function createSandboxChildAction(
   const [toolConfiguration] = toolConfigurationsRes.value;
 
   if (!toolConfiguration) {
-    return new Err(
-      new Error("Tool is not available to this agent or conversation.")
-    );
+    return new Err(new Error("Tool is disabled on this server."));
   }
 
   // User tool approvals ("low"/"medium" stakes) are keyed on the prefixed
@@ -219,16 +245,46 @@ export async function createSandboxChildAction(
     },
   });
 
+  // The parent step context was computed for the sandbox tool alone, so its
+  // per-step counts (retrievalTopK, websearchResultCount, citationsCount) do not
+  // account for the child tool. Compute them for the child as a single-action
+  // step, resolving the model the same way the agent loop does.
+  // Children are excluded from later steps' citation offset sums, so their
+  // references may overlap them; child outputs only feed the sandbox LLM.
+  const modelConfig = getSupportedModelConfig(
+    await resolveAgentMessageModelConfig(auth, {
+      agentConfiguration,
+      agentMessage,
+    })
+  );
+  if (!modelConfig) {
+    return new Err(
+      new Error(
+        `Model configuration not found: ${agentConfiguration.model.modelId}.`
+      )
+    );
+  }
+  const [childStepContext] = computeStepContexts({
+    model: modelConfig,
+    stepActions: [fullToolConfiguration],
+    citationsRefsOffset: parentAction.stepContext.citationsOffset,
+  });
+
+  // Auto-allowed child actions are launched right after creation: persist them as
+  // "running" directly (like sandbox function actions) instead of rewriting the row at
+  // execution start.
+  const persistedStatus =
+    status === "ready_allowed_implicitly" ? "running" : status;
+
   const action = await createMCPAction(auth, {
     actionConfiguration: fullToolConfiguration,
     agentMessage,
     augmentedInputs: rawInputs,
-    conversation,
-    status,
+    conversation: conversationJson,
+    status: persistedStatus,
     stepContent: parentAction.stepContent,
     stepContext: {
-      ...parentAction.stepContext,
-      resumeState: null,
+      ...childStepContext,
       sandboxChildActionInfo: { parentActionId: parentAction.sId },
     },
   });
@@ -250,7 +306,7 @@ export async function createSandboxChildAction(
     await updateResourceAndPublishEvent(auth, {
       event: approvalRequirementEvent,
       agentMessage,
-      conversation,
+      conversation: conversationJson,
       step: parentAction.stepContent.step,
     });
 
@@ -273,14 +329,26 @@ export async function createSandboxChildAction(
     // wait-and-collect wake-up flow.
     return new Ok({
       actionId: action.sId,
-      pauseSandbox: () =>
-        pauseSandboxBashForBlockedChild(auth, action, conversation),
+      pauseSandbox: async () => {
+        const pauseRes = await pauseSandboxBashForBlockedChild(
+          auth,
+          action,
+          conversationJson
+        );
+        if (pauseRes.isErr()) {
+          logger.error(
+            {
+              err: pauseRes.error,
+              actionId: action.sId,
+              conversationId: conversation.sId,
+              workspaceId: auth.getNonNullableWorkspace().sId,
+            },
+            "Sandbox-child blocked but its parent action is final"
+          );
+        }
+      },
     });
   }
-
-  const userMessageInfo = await getUserMessageIdFromMessageId(auth, {
-    messageId: agentMessage.sId,
-  });
 
   await launchSandboxChildToolWorkflow(auth, {
     agentLoopArgs: {
@@ -288,10 +356,9 @@ export async function createSandboxChildAction(
       agentMessageVersion: agentMessage.version,
       conversationId: conversation.sId,
       conversationTitle: conversation.title,
-      conversationBranchId: agentMessage.branchId,
-      userMessageId: userMessageInfo.userMessageId,
-      userMessageVersion: userMessageInfo.userMessageVersion,
-      userMessageOrigin: userMessageInfo.userMessageOrigin,
+      userMessageId: userMessageRow.sId,
+      userMessageVersion: userMessageRow.version,
+      userMessageOrigin: userMessageRow.userMessage.userContextOrigin,
       initialStartTime: Date.now(),
     },
     action,

@@ -1,11 +1,11 @@
-import type { Logger } from "pino";
+// @ts-nocheck
+import type { Logger } from "@app/logger/logger";
 
 import { getAgentConfigurations } from "@app/lib/api/assistant/configuration/agent";
 import { Authenticator } from "@app/lib/auth";
 import { AgentConfigurationModel } from "@app/lib/models/agent/agent";
-import { WorkspaceModel } from "@app/lib/resources/storage/models/workspace";
+import { TagAgentModel } from "@app/lib/models/agent/tag_agent";
 import { TagResource } from "@app/lib/resources/tags_resource";
-import { renderLightWorkspaceType } from "@app/lib/workspace";
 import { makeScript } from "@app/scripts/helpers";
 import { runOnAllWorkspaces } from "@app/scripts/workspace_helpers";
 import type { LightWorkspaceType } from "@app/types/user";
@@ -86,7 +86,11 @@ const migrateWorkspace = async (
           "Adding company tag to agent"
         );
         if (execute) {
-          await companyTag.addToAgent(auth, agentConfig);
+          await TagAgentModel.create({
+            workspaceId: workspace.id,
+            tagId: companyTag.id,
+            agentConfigurationId: agentConfig.id,
+          });
         }
       }
     }
@@ -98,21 +102,10 @@ makeScript(
     wId: { type: "string", required: false },
   },
   async ({ wId, execute }, logger) => {
-    if (wId) {
-      const ws = await WorkspaceModel.findOne({ where: { sId: wId } });
-      if (!ws) {
-        throw new Error(`Workspace not found: ${wId}`);
-      }
-      await migrateWorkspace(
-        renderLightWorkspaceType({ workspace: ws }),
-        execute,
-        logger
-      );
-    } else {
-      await runOnAllWorkspaces(async (workspace) =>
-        migrateWorkspace(workspace, execute, logger)
-      );
-    }
+    await runOnAllWorkspaces(
+      async (workspace) => migrateWorkspace(workspace, execute, logger),
+      { wId }
+    );
 
     logger.info("Agents migration completed");
   }

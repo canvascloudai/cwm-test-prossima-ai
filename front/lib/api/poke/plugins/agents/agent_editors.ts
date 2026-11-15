@@ -1,5 +1,3 @@
-import { updateAgentPermissions } from "@app/lib/api/assistant/configuration/agent";
-import { getEditors } from "@app/lib/api/assistant/editors";
 import { createPlugin } from "@app/lib/api/poke/types";
 import { getMembers } from "@app/lib/api/workspace";
 import { UserResource } from "@app/lib/resources/user_resource";
@@ -37,7 +35,7 @@ export const updateEditorsPlugin = createPlugin({
       activeOnly: true,
     });
 
-    const editors = await getEditors(auth, resource);
+    const editors = (await resource.listEditors(auth)) ?? [];
     const editorIds = new Set(editors.map((editor) => editor.sId));
 
     return new Ok({
@@ -59,7 +57,7 @@ export const updateEditorsPlugin = createPlugin({
     const selectedMemberIds = members || [];
 
     // Get current editors
-    const currentEditors = await getEditors(auth, resource);
+    const currentEditors = (await resource.listEditors(auth)) ?? [];
     const currentEditorIds = new Set(
       currentEditors.map((editor) => editor.sId)
     );
@@ -81,21 +79,18 @@ export const updateEditorsPlugin = createPlugin({
       });
     }
 
-    // Fetch user details for logging and display
-    const allUserIds = [...usersToAdd, ...usersToRemove];
+    // Fetch user details for logging and display, plus the full selected set to persist.
+    const allUserIds = [...new Set([...selectedMemberIds, ...usersToRemove])];
     const userResources =
       allUserIds.length > 0 ? await UserResource.fetchByIds(allUserIds) : [];
     const userMap = new Map(
       userResources.map((user) => [user.sId, user.toJSON()])
     );
 
-    // Update permissions
-    const updateResult = await updateAgentPermissions(auth, {
-      agent: resource,
-      usersToAdd: usersToAdd
-        .map((id) => userMap.get(id))
-        .filter((user): user is UserType => user !== undefined),
-      usersToRemove: usersToRemove
+    // Editor changes go through the single editor-edit path (`updateConfiguration`, admin-gated and
+    // applied in place — see `agent-edit-in-place`), which takes the complete editor set.
+    const updateResult = await resource.updateConfiguration(auth, {
+      editors: selectedMemberIds
         .map((id) => userMap.get(id))
         .filter((user): user is UserType => user !== undefined),
     });
@@ -147,6 +142,6 @@ export const updateEditorsPlugin = createPlugin({
     if (!resource) {
       return false;
     }
-    return resource.status === "active" || resource.status === "archived";
+    return resource.status === "active";
   },
 });

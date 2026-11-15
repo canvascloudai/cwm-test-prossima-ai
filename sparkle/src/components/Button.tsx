@@ -51,7 +51,8 @@ const buttonVariants = cva(
     // `transform` stays in the transition list for the `press` scale.
     "transition-[color,background-color,border-color,transform] duration-100 ease-out",
     "motion-reduce:transition-none",
-    "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-0",
+    "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring focus-visible:ring-offset-0",
+    "group-focus-visible/button-link:ring-2 group-focus-visible/button-link:ring-inset group-focus-visible/button-link:ring-ring",
     // data-disabled is set only when truly disabled (not loading), so loading buttons
     // keep their full-color active look while :disabled guards block interaction for both.
     "data-[disabled]:shadow-none",
@@ -119,9 +120,11 @@ const buttonVariants = cva(
         ),
         "ghost-secondary": cn(
           "text-muted-foreground",
+          "hover:text-foreground active:text-foreground",
           "hover:bg-black/[0.02] active:bg-black/[0.02]",
           "dark:hover:bg-white/[0.08] dark:active:bg-white/[0.08]",
           "data-[disabled]:text-faint",
+          "data-[disabled]:hover:text-faint data-[disabled]:active:text-faint",
           "disabled:hover:bg-transparent dark:disabled:hover:bg-transparent"
         ),
         "highlight-ghost": cn(
@@ -138,9 +141,9 @@ const buttonVariants = cva(
         ),
       },
       size: {
-        xs: "h-6 gap-1.5 px-2 text-sm font-medium leading-4 tracking-[-0.28px] rounded-[9px]",
-        sm: "h-8 gap-1.5 px-3 text-sm font-medium tracking-[-0.28px] rounded-xl",
-        md: "h-10 gap-1.5 px-4 text-base font-medium tracking-[-0.32px] rounded-[15px]",
+        xs: "h-6 gap-1.5 px-2 text-sm font-medium leading-4 rounded-[9px]",
+        sm: "h-8 gap-1.5 px-3 text-sm font-medium rounded-xl",
+        md: "h-10 gap-1.5 px-4 text-base font-medium rounded-[15px]",
       },
       isIconOnly: {
         true: "",
@@ -267,28 +270,66 @@ export const ICON_SIZE_MAP: Record<ButtonSizeType, ButtonSizeType> = {
 };
 
 export type RegularButtonSize = ButtonSizeType;
-export type IconOnlyButtonProps = ButtonProps;
-export type RegularButtonProps = ButtonProps;
-
-export interface ButtonProps
+export interface ButtonBaseProps
   extends Omit<React.ButtonHTMLAttributes<HTMLButtonElement>, "size">,
     Omit<LinkWrapperProps, "children" | "className"> {
+  /** Button size (`xs` / `sm` / `md`); legacy sizes (`icon`, `mini`, ...) are remapped. */
   size?: ButtonSizeType | LegacyButtonSizeType;
+  /** Visual style; legacy `*-secondary` variants remap to their `*-ghost` equivalents. */
   variant?: ButtonVariantType | LegacyButtonVariantType;
+  /** Legacy no-op kept for backward compatibility. */
   hasLighterFont?: boolean;
+  /** Render fully round (pill) corners. */
   isRounded?: boolean;
+  /** Button text; omit it (with an `icon`) for an icon-only button. */
   label?: string;
+  /** Leading icon component or element. */
   icon?: ButtonIconType;
+  /** Trailing icon component or element. */
   iconRight?: ButtonIconType;
+  /** Append a dropdown chevron, marking the button as a menu trigger. */
   isSelect?: boolean;
+  /** Show a centered spinner and block interaction while keeping the resting size. */
   isLoading?: boolean;
+  /** Show an inline Counter (requires `counterValue`). */
   isCounter?: boolean;
+  /** Value displayed in the inline counter. */
   counterValue?: string;
+  /** Pulse the button's ring to draw attention. */
   isPulsing?: boolean;
+  /** Tooltip label; required for icon-only buttons. */
   tooltip?: string;
+  /** Keyboard shortcut hint displayed in the tooltip. */
   tooltipShortcut?: string;
 }
 
+// An icon-only button has no visible text, so it must carry its name in a tooltip or aria-label.
+type ButtonAccessibleNameProps =
+  | { label: string }
+  | { tooltip: string }
+  | { "aria-label": string }
+  | { isCounter: true }
+  | { isSelect: true };
+
+export type ButtonProps = ButtonBaseProps & ButtonAccessibleNameProps;
+export type IconOnlyButtonProps = ButtonBaseProps &
+  ({ tooltip: string } | { "aria-label": string });
+export type RegularButtonProps = ButtonProps;
+
+/** `Omit` applied to each member of a union, so the accessible-name variants survive. */
+export type DistributiveOmit<T, K extends PropertyKey> = T extends unknown
+  ? Omit<T, K>
+  : never;
+
+/**
+ * Lets users trigger an action or event — submitting a form, opening a dialog, or
+ * confirming a choice — in several visual variants and three sizes (xs / sm / md),
+ * with leading/trailing icons, loading and disabled states, an inline counter, and
+ * a dropdown-chevron affordance (`isSelect`). Use a single `highlight` button per
+ * view with `outline` or ghost variants for secondary actions; give icon-only
+ * buttons a `tooltip` and set `isLoading` during async work.
+ * @summary Action button.
+ */
 const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
   (
     {
@@ -312,7 +353,6 @@ const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
       replace,
       shallow,
       "aria-label": ariaLabel,
-      // eslint-disable-next-line @typescript-eslint/no-unused-vars
       hasLighterFont: _hasLighterFont,
       ...props
     },
@@ -451,6 +491,7 @@ const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
 
     return href && isInteractive ? (
       <LinkWrapper
+        className="group/button-link focus-visible:outline-hidden"
         href={href}
         target={target}
         rel={rel}

@@ -5,9 +5,12 @@ declare global {
       VITE_UDAY_API_URL?: string;
       VITE_UDAY_API_URL_EU?: string;
       VITE_UDAY_API_URL_US?: string;
+      VITE_UDAY_API_URL_CELL_00002?: string;
       VITE_UDAY_CLIENT_FACING_URL?: string;
       VITE_UDAY_REGION?: string;
       VITE_UDAY_REGION_STORAGE_KEY?: string;
+      VITE_UDAY_CELL?: string;
+      VITE_UDAY_CELL_STORAGE_KEY?: string;
     };
   }
 }

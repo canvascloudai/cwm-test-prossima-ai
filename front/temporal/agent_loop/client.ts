@@ -1,7 +1,9 @@
+import { getRetryPolicyFromToolConfiguration } from "@app/lib/api/mcp";
 import type { Authenticator } from "@app/lib/auth";
 import { UdayError } from "@app/lib/error";
 import type { AgentMCPActionResource } from "@app/lib/resources/agent_mcp_action_resource";
 import { ConversationResource } from "@app/lib/resources/conversation_resource";
+import { TriggerResource } from "@app/lib/resources/trigger_resource";
 import { getTemporalClientForAgentNamespace } from "@app/lib/temporal";
 import logger from "@app/logger/logger";
 import {
@@ -14,25 +16,59 @@ import type {
   AgentLoopArgsWithTiming,
 } from "@app/types/assistant/agent_run";
 import type { CompactionSourceConversation } from "@app/types/assistant/compaction";
+import type { UserMessageOrigin } from "@app/types/assistant/conversation";
 import type { SupportedModel } from "@app/types/assistant/models/types";
 import type { Result } from "@app/types/shared/result";
 import { Err, Ok } from "@app/types/shared/result";
 import { WorkflowExecutionAlreadyStartedError } from "@temporalio/client";
-import { QUEUE_NAME } from "./config";
+import { v4 as uuidv4 } from "uuid";
+import { getQueueForUserMessageOrigin, getQueueName } from "./config";
 import {
   agentLoopWorkflow,
   compactionWorkflow,
   runSandboxChildToolWorkflow,
 } from "./workflows";
 
+// Relaunch paths (tool validation, retries, authentication resolution) pass the origin of the
+// original user message and the same conversation, so a run keeps its queue across relaunches.
+export async function getTaskQueueForRun(
+  auth: Authenticator,
+  {
+    userMessageOrigin,
+    conversationId,
+  }: {
+    userMessageOrigin: UserMessageOrigin;
+    conversationId: string;
+  }
+): Promise<string> {
+  // Schedule triggers and fair-use webhook triggers share the `triggered` origin (the origin
+  // encodes billing, not the trigger kind): resolve the conversation's trigger to keep webhook
+  // firings off the schedules queue. Deleting a trigger nulls the conversation's pointer, in
+  // which case the run stays on schedules.
+  if (userMessageOrigin === "triggered") {
+    const trigger = await TriggerResource.fetchByConversationId(
+      auth,
+      conversationId
+    );
+    if (trigger && trigger.kind === "webhook") {
+      return getQueueName("batch");
+    }
+  }
+
+  return getQueueName(getQueueForUserMessageOrigin(userMessageOrigin));
+}
+
 export async function launchAgentLoopWorkflow({
   auth,
   agentLoopArgs,
+  canInitializeConsumption = false,
   startStep,
   waitForCompletion,
 }: {
   auth: Authenticator;
   agentLoopArgs: AgentLoopArgs;
+  // TODO(@id13): Remove this rollout guard once consumption is the only pipeline.
+  canInitializeConsumption?: boolean;
   startStep: number;
   waitForCompletion?: boolean;
 }): Promise<
@@ -74,24 +110,36 @@ export async function launchAgentLoopWorkflow({
     }
   }
 
+  const executionArgs: AgentLoopArgs = {
+    ...agentLoopArgs,
+    runKey: uuidv4(),
+    rootAgentMessageId: agentLoopArgs.rootAgentMessageId ?? agentMessageId,
+  };
+
   try {
     await client.workflow.start(agentLoopWorkflow, {
       args: [
         {
           authType,
-          agentLoopArgs,
+          agentLoopArgs: executionArgs,
+          canInitializeConsumption,
           startStep,
           initialStartTime,
         },
       ],
-      taskQueue: QUEUE_NAME,
+      taskQueue: await getTaskQueueForRun(auth, {
+        userMessageOrigin: executionArgs.userMessageOrigin,
+        conversationId,
+      }),
       workflowId,
       searchAttributes: {
         conversationId: [conversationId],
         workspaceId: [workspaceId],
       },
       memo: {
+        agentMessageId,
         conversationId,
+        userId: authType.userId,
         workspaceId,
       },
     });
@@ -157,7 +205,9 @@ export async function launchCompactionWorkflow({
           sourceConversation,
         },
       ],
-      taskQueue: QUEUE_NAME,
+      // No user message origin to route on: a human is waiting on the compacted
+      // conversation, so interactive.
+      taskQueue: getQueueName("interactive"),
       workflowId,
       searchAttributes: {
         conversationId: [conversationId],
@@ -233,8 +283,21 @@ export async function launchSandboxChildToolWorkflow(
 
   try {
     await client.workflow.start(runSandboxChildToolWorkflow, {
-      args: [{ authType, agentLoopArgs, actionModelId: action.id, step }],
-      taskQueue: QUEUE_NAME,
+      args: [
+        {
+          authType,
+          agentLoopArgs,
+          actionModelId: action.id,
+          retryPolicy: getRetryPolicyFromToolConfiguration(
+            action.toolConfiguration
+          ),
+          step,
+        },
+      ],
+      taskQueue: await getTaskQueueForRun(auth, {
+        userMessageOrigin: agentLoopArgs.userMessageOrigin,
+        conversationId: agentLoopArgs.conversationId,
+      }),
       workflowId,
       searchAttributes: {
         conversationId: [agentLoopArgs.conversationId],

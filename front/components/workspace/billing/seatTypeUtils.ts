@@ -1,5 +1,9 @@
+import { formatCurrency } from "@app/lib/i18n/format";
 import type { MembershipSeatType } from "@app/types/memberships";
 import { toBaseSeatType } from "@app/types/memberships";
+import type { MessageDescriptor } from "@lingui/core";
+import { msg } from "@lingui/core/macro";
+import type { Chip } from "@uday-tt/sparkle";
 import {
   AlertCircle,
   CoinsStacked01,
@@ -8,19 +12,24 @@ import {
   LayersThree01,
   LayersTwo01,
 } from "@uday-tt/sparkle";
+import type React from "react";
 import type { ComponentType } from "react";
 
-const SEAT_TYPE_DISPLAY_NAMES: Record<string, string> = {
-  free: "Free",
+const SEAT_TYPE_DISPLAY_NAMES: Record<string, MessageDescriptor | string> = {
+  free: msg`Free`,
   pro: "Pro",
   max: "Max",
   workspace: "Platform",
-  none: "None",
+  none: msg`None`,
 };
 
-export function seatTypeDisplayName(seatType: MembershipSeatType): string {
+export function seatTypeDisplayName(
+  seatType: MembershipSeatType,
+  t: (descriptor: MessageDescriptor) => string
+): string {
   const base = toBaseSeatType(seatType);
-  return SEAT_TYPE_DISPLAY_NAMES[base] ?? base;
+  const name = SEAT_TYPE_DISPLAY_NAMES[base] ?? base;
+  return typeof name === "string" ? name : t(name);
 }
 
 export const SEAT_TYPE_ICONS: Record<string, ComponentType> = {
@@ -60,12 +69,26 @@ export function seatTypeAvatarColors(seatType: string) {
   }
 }
 
+export type SeatChipColor = NonNullable<
+  React.ComponentProps<typeof Chip>["color"]
+>;
+
+// Chip color per plan, matching the seat icon colors used elsewhere (golden
+// for max, blue/highlight for pro, green for the platform seat).
+const SEAT_TYPE_CHIP_COLORS: Record<string, SeatChipColor> = {
+  max: "warning",
+  pro: "highlight",
+  workspace: "success",
+};
+
+export function seatTypeChipColor(seatType: MembershipSeatType): SeatChipColor {
+  const base = toBaseSeatType(seatType);
+  return SEAT_TYPE_CHIP_COLORS[base] ?? "primary";
+}
+
 export function formatAmount(cents: number, currency: string): string {
-  const locale = currency.toUpperCase() === "USD" ? "en-US" : "fr-FR";
-  return new Intl.NumberFormat(locale, {
-    style: "currency",
-    currency,
+  return formatCurrency(cents / 100, currency, {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
-  }).format(cents / 100);
+  });
 }

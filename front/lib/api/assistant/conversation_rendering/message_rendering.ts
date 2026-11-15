@@ -2,6 +2,7 @@
  * Message rendering logic shared between legacy and enhanced implementations
  */
 
+import { getAttachmentCapabilityContext } from "@app/lib/api/assistant/conversation/attachment_capabilities";
 import type { Step } from "@app/lib/api/assistant/conversation_rendering/helpers";
 import {
   getSteps,
@@ -36,7 +37,7 @@ import { assertNever } from "@app/types/shared/utils/assert_never";
 /**
  * Renders agent message steps into model messages
  */
-export function renderAgentSteps(
+function renderAgentSteps(
   steps: Step[],
   message: AgentMessageType,
   conversation: ConversationType,
@@ -118,12 +119,19 @@ export function renderAgentSteps(
         } satisfies AssistantContentMessageTypeModel);
       }
 
-      // Tool calls must be immediately followed by their results, skill messages come after.
+      // Tool calls must be immediately followed by their results; skill messages come after.
       for (const { result } of step.actions) {
         messages.push(result);
       }
       for (const { enabledSkillMessages } of step.actions) {
         messages.push(...enabledSkillMessages);
+      }
+      // Parallel effort changes in one step count once: the last one applies.
+      const effortChangeMessage = step.actions.findLast(
+        (a) => a.effortChangeMessage !== null
+      )?.effortChangeMessage;
+      if (effortChangeMessage) {
+        messages.push(effortChangeMessage);
       }
     }
   }
@@ -157,6 +165,7 @@ export async function renderAllMessages(
     enabledSkills: EnabledSkill[];
   }
 ): Promise<ModelMessageTypeMultiActions[]> {
+  const capabilities = getAttachmentCapabilityContext(conversation);
   const messages: ModelMessageTypeMultiActions[] = [];
   const enabledSkillById = new Map(
     enabledSkills.map((skill) => [skill.sId, skill])
@@ -194,6 +203,7 @@ export async function renderAllMessages(
             conversationId: conversation.sId,
             onMissingAction,
             enabledSkillById,
+            capabilities,
           });
 
           const agentMessages = renderAgentSteps(
@@ -224,7 +234,7 @@ export async function renderAllMessages(
           model,
           {
             excludeImages: !!excludeImages,
-            useFileSystem: conversation.metadata?.useFileSystem === true,
+            capabilities,
           }
         );
         if (renderedContentFragment) {

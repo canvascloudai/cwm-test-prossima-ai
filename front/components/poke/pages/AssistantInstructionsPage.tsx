@@ -1,10 +1,11 @@
 import { buildAgentInstructionsReadOnlyExtensions } from "@app/components/agent_builder/instructions/AgentBuilderInstructionsEditor";
+import { EditorContent } from "@app/components/editor/EditorContent";
 import { preprocessMarkdownForEditor } from "@app/components/editor/lib/preprocessMarkdownForEditor";
 import { useWorkspace } from "@app/lib/auth/AuthContext";
 import { useRequiredPathParam } from "@app/lib/platform";
 import { usePokeAgentDetails } from "@app/poke/swr/agent_details";
 import { usePokePageMetadata } from "@app/poke/swr/currentPage";
-import { EditorContent, useEditor } from "@tiptap/react";
+import { useEditor } from "@tiptap/react";
 import { Spinner } from "@uday-tt/sparkle";
 import { useEffect, useMemo, useRef } from "react";
 
@@ -101,7 +102,7 @@ export function AssistantInstructionsPage() {
 
   return (
     <div>
-      <h3 className="mb-4 text-xl font-bold">Instructions for @{agentName}</h3>
+      <h3 className="mb-4 text-xl font-bold">Instructions for {agentName}</h3>
       <div className="overflow-auto rounded-xl border border-border p-2">
         <EditorContent editor={editor} className="leading-7" />
       </div>

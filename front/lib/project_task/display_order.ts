@@ -1,9 +1,12 @@
+import { compareStrings } from "@app/lib/i18n/format";
+import type {
+  PodTaskAssigneeType,
+  PodTaskStatus,
+  PodTaskType,
+} from "@app/types/project_task";
 import {
   POD_TASK_NO_ASSIGNEE_LABEL,
   POD_TASK_UNASSIGNED_GROUP_KEY,
-  type PodTaskAssigneeType,
-  type PodTaskStatus,
-  type PodTaskType,
 } from "@app/types/project_task";
 
 const POD_TASK_STATUS_SORT_RANK: Record<PodTaskStatus, number> = {
@@ -33,32 +36,32 @@ function sortPodTasksForInitialDisplay(tasks: PodTaskType[]): PodTaskType[] {
 }
 
 /**
- * Preserves a previously shown order on revalidation; new items (not in `prevOrderedSIds`)
+ * Preserves a previously shown order on revalidation; new items (not in `prevOrderedIds`)
  * are prepended, ordered among themselves with {@link sortPodTasksForInitialDisplay}.
  */
 function mergePodTaskStableOrder(
-  prevOrderedSIds: string[] | undefined,
+  prevOrderedIds: string[] | undefined,
   tasks: PodTaskType[]
 ): string[] {
   const currentSet = new Set(tasks.map((t) => t.sId));
 
-  if (!prevOrderedSIds || prevOrderedSIds.length === 0) {
+  if (!prevOrderedIds || prevOrderedIds.length === 0) {
     return sortPodTasksForInitialDisplay(tasks).map((t) => t.sId);
   }
 
-  const prevSet = new Set(prevOrderedSIds);
-  const kept = prevOrderedSIds.filter((id) => currentSet.has(id));
+  const prevSet = new Set(prevOrderedIds);
+  const kept = prevOrderedIds.filter((id) => currentSet.has(id));
   const brandNew = tasks.filter((t) => !prevSet.has(t.sId));
   const brandNewIds = sortPodTasksForInitialDisplay(brandNew).map((t) => t.sId);
   return [...brandNewIds, ...kept];
 }
 
 function orderPodTasksBySIdList(
-  orderedSIds: string[],
+  orderedIds: string[],
   tasks: PodTaskType[]
 ): PodTaskType[] {
   const byId = new Map(tasks.map((t) => [t.sId, t]));
-  return orderedSIds
+  return orderedIds
     .map((id) => byId.get(id))
     .filter((t): t is PodTaskType => t !== undefined);
 }
@@ -80,7 +83,7 @@ export function comparePodTaskAssignees(
   }
   const aName = a?.fullName ?? POD_TASK_NO_ASSIGNEE_LABEL;
   const bName = b?.fullName ?? POD_TASK_NO_ASSIGNEE_LABEL;
-  return aName.localeCompare(bName, undefined, { sensitivity: "base" });
+  return compareStrings(aName, bName, { sensitivity: "base" });
 }
 
 /**

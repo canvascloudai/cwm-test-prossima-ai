@@ -12,6 +12,7 @@ import type {
 } from "@app/types/app";
 import type { BlockType, RunType } from "@app/types/run";
 import type { WorkspaceType } from "@app/types/user";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Checkbox,
   Collapsible,
@@ -24,6 +25,23 @@ import {
 import { useState } from "react";
 
 import Block from "./Block";
+
+const RESPONSE_FORMAT_PLACEHOLDER = `{
+  "type": "json_schema",
+  "json_schema": {
+    "name": "YourSchemaName",
+    "strict": true,
+    "schema": {
+      "type": "object",
+      "properties": {
+        "property1":
+          { "type":"string" }
+      },
+      "required": ["property1"],
+      "additionalProperties": false
+    }
+  }
+}`;
 
 export default function Chat({
   owner,
@@ -58,6 +76,8 @@ export default function Chat({
   onBlockDown: () => void;
   onBlockNew: (blockType: BlockType | "map_reduce" | "while_end") => void;
 }>) {
+  const { t } = useLingui();
+
   const handleModelChange = (model: {
     provider_id: string;
     model_id: string;
@@ -131,15 +151,12 @@ export default function Chat({
       const parsed = responseFormat.trim()
         ? JSON.parse(responseFormat)
         : undefined;
-      // eslint-disable-next-line no-unused-expressions
       parsed
         ? (b.config.response_format = parsed)
         : delete b.config.response_format;
       setIsResponseFormatJsonValid(true);
       onBlockUpdate(b);
-      // eslint-disable-next-line @typescript-eslint/no-unused-vars
-      // biome-ignore lint/correctness/noUnusedVariables: ignored using `--suppress`
-    } catch (e) {
+    } catch {
       setIsResponseFormatJsonValid(false);
     }
   };
@@ -226,7 +243,9 @@ export default function Chat({
       <div className="flex w-full flex-col gap-2">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
           <div className="flex items-center space-x-2">
-            <Label className="whitespace-nowrap">Model</Label>
+            <Label className="whitespace-nowrap">
+              <Trans>Model</Trans>
+            </Label>
             <ModelPicker
               owner={owner}
               readOnly={readOnly}
@@ -246,7 +265,9 @@ export default function Chat({
             />
           </div>
           <div className="flex items-center space-x-2">
-            <Label className="whitespace-nowrap">Temperature</Label>
+            <Label className="whitespace-nowrap">
+              <Trans>Temperature</Trans>
+            </Label>
             <Input
               readOnly={readOnly}
               value={temperature}
@@ -254,17 +275,20 @@ export default function Chat({
             />
           </div>
           <div className="flex items-center space-x-2">
-            <Label className="whitespace-nowrap">Max tokens</Label>
+            <Label className="whitespace-nowrap">
+              <Trans>Max tokens</Trans>
+            </Label>
             <Input
               spellCheck={false}
               readOnly={readOnly}
-              // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
               value={block.spec.max_tokens || ""}
               onChange={(e) => handleMaxTokensChange(e.target.value)}
             />
           </div>
           <div className="flex items-center space-x-2">
-            <Label className="whitespace-nowrap">Stop</Label>
+            <Label className="whitespace-nowrap">
+              <Trans context="stop sequences, field label">Stop</Trans>
+            </Label>
             <div className="flex w-full font-normal">
               <div
                 className={classNames(
@@ -272,7 +296,6 @@ export default function Chat({
                 )}
               >
                 <div className="flex flex-row items-center space-x-1">
-                  {/* eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing */}
                   {(block.spec.stop || ([] as string[])).map(
                     (stop: string, i: number) => (
                       <div
@@ -293,7 +316,7 @@ export default function Chat({
                 {readOnly ? null : (
                   <Input
                     type="text"
-                    placeholder="add stop"
+                    placeholder={t`add stop`}
                     value={newStop}
                     onChange={(e) => setNewStop(e.target.value)}
                     readOnly={readOnly}
@@ -324,7 +347,7 @@ export default function Chat({
         </div>
         <div>
           <Collapsible defaultOpen={false}>
-            <CollapsibleTrigger label="Advanced" />
+            <CollapsibleTrigger label={t`Advanced`} />
             <CollapsibleContent>
               <div className="flex flex-col gap-4">
                 <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
@@ -386,7 +409,9 @@ export default function Chat({
 
                 {isModelSupportsResponseFormat ? (
                   <div className="flex flex-col gap-2 text-sm">
-                    <Label>Structured Response Format</Label>
+                    <Label>
+                      <Trans>Structured response format</Trans>
+                    </Label>
                     <div className="flex w-full font-normal">
                       <div className="w-full leading-5">
                         <SuspensedCodeEditor
@@ -394,24 +419,7 @@ export default function Chat({
                           readOnly={readOnly}
                           value={responseFormatText}
                           language="json"
-                          placeholder={
-                            "{\n" +
-                            '  "type": "json_schema",\n' +
-                            '  "json_schema": {\n' +
-                            '    "name": "YourSchemaName",\n' +
-                            '    "strict": true,\n' +
-                            '    "schema": {\n' +
-                            '      "type": "object",\n' +
-                            '      "properties": {\n' +
-                            '        "property1":\n' +
-                            '          { "type":"string" }\n' +
-                            "      },\n" +
-                            '      "required": ["property1"],\n' +
-                            '      "additionalProperties": false\n' +
-                            "    }\n" +
-                            "  }\n" +
-                            "}"
-                          }
+                          placeholder={RESPONSE_FORMAT_PLACEHOLDER}
                           onChange={(e) =>
                             handleResponseFormatChange(e.target.value)
                           }
@@ -440,7 +448,9 @@ export default function Chat({
         </div>
 
         <div className="flex flex-col gap-2 text-sm">
-          <Label>Instructions</Label>
+          <Label>
+            <Trans>Instructions</Trans>
+          </Label>
           <div className="flex w-full font-normal">
             <div className="w-full leading-5">
               <SuspensedCodeEditor
@@ -464,7 +474,9 @@ export default function Chat({
         </div>
 
         <div className="flex flex-col gap-2 text-sm">
-          <Label>Messages</Label>
+          <Label>
+            <Trans>Messages</Trans>
+          </Label>
           <div className="flex w-full font-normal">
             <div className="w-full leading-4">
               <SuspensedCodeEditor
@@ -488,7 +500,7 @@ export default function Chat({
         </div>
         <div>
           <Collapsible defaultOpen={false}>
-            <CollapsibleTrigger label="Functions" />
+            <CollapsibleTrigger label={t`Functions`} />
             <CollapsibleContent>
               <div className="flex flex-col gap-2 text-sm">
                 <div className="flex w-full font-normal">

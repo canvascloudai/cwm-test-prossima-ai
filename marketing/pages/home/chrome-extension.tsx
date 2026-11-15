@@ -1,4 +1,11 @@
 import {
+  Button,
+  Tabs,
+  TabsContent,
+  TabsList,
+  TabsTrigger,
+} from "@uday-tt/sparkle";
+import {
   Grid,
   H1,
   H2,
@@ -6,20 +13,15 @@ import {
   H4,
   P,
 } from "@marketing/components/home/ContentComponents";
-import { HomeAIOperatorsCTASection } from "@marketing/components/home/content/Product/HomeAIOperatorsCTASection";
-import { DemoVideoSection } from "@marketing/components/home/content/Solutions/DemoVideoSection";
 import type { LandingLayoutProps } from "@marketing/components/home/LandingLayout";
 import LandingLayout from "@marketing/components/home/LandingLayout";
 import { PageMetadata } from "@marketing/components/home/PageMetadata";
 import TrustedBy from "@marketing/components/home/TrustedBy";
+import { HomeAIOperatorsCTASection } from "@marketing/components/home/content/Product/HomeAIOperatorsCTASection";
+import { DemoVideoSection } from "@marketing/components/home/content/Solutions/DemoVideoSection";
+import { CONTENTFUL_REVALIDATE_SECONDS } from "@marketing/lib/contentful/client";
+import { fetchLogoLists } from "@marketing/lib/logo_bars_server";
 import { classNames } from "@marketing/lib/utils";
-import {
-  Button,
-  Tabs,
-  TabsContent,
-  TabsList,
-  TabsTrigger,
-} from "@uday-tt/sparkle";
 import { useRouter } from "next/router";
 import type { ReactElement } from "react";
 
@@ -195,7 +197,11 @@ export async function getStaticProps() {
   return {
     props: {
       gtmTrackingId: process.env.NEXT_PUBLIC_GTM_TRACKING_ID ?? null,
+      logoLists: await fetchLogoLists(),
     },
+    // The logo bar is editor-managed in Contentful, so the page has to
+    // revalidate for a GTM change to go live without a deploy.
+    revalidate: CONTENTFUL_REVALIDATE_SECONDS,
   };
 }
 
@@ -380,7 +386,7 @@ function InstallationSection() {
   );
 }
 
-// biome-ignore lint/plugin/nextjsPageComponentNaming: pre-existing
+// oxlint-disable-next-line uday/nextjsPageComponentNaming -- pre-existing
 export default function ChromeExtension() {
   const router = useRouter();
 

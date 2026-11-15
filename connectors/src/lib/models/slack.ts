@@ -145,6 +145,7 @@ export class SlackChannelModel extends ConnectorBaseModel<SlackChannelModel> {
   declare permission: ConnectorPermission;
   declare agentConfigurationId: CreationOptional<string | null>;
   declare autoRespondWithoutMention: CreationOptional<boolean>;
+  declare autoRespondWithoutMentionSkipThreadReplies: CreationOptional<boolean>;
 }
 SlackChannelModel.init(
   {
@@ -184,6 +185,11 @@ SlackChannelModel.init(
       allowNull: true,
     },
     autoRespondWithoutMention: {
+      type: DataTypes.BOOLEAN,
+      allowNull: false,
+      defaultValue: false,
+    },
+    autoRespondWithoutMentionSkipThreadReplies: {
       type: DataTypes.BOOLEAN,
       allowNull: false,
       defaultValue: false,
@@ -293,7 +299,7 @@ export class SlackBotWhitelistModel extends ConnectorBaseModel<SlackBotWhitelist
   declare createdAt: CreationOptional<Date>;
   declare updatedAt: CreationOptional<Date>;
   declare botName: string;
-  declare groupIds: string[];
+  declare spaceIds: string[] | null;
   declare whitelistType: SlackbotWhitelistType;
   declare slackConfigurationId: ForeignKey<SlackConfigurationModel["id"]>;
 }
@@ -319,7 +325,7 @@ SlackBotWhitelistModel.init(
       allowNull: false,
       defaultValue: "summon_agent",
     },
-    groupIds: {
+    spaceIds: {
       type: DataTypes.ARRAY(DataTypes.STRING),
       allowNull: true,
     },

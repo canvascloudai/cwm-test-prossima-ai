@@ -1,18 +1,14 @@
-import { getOrCreateConversationDataSourceFromFile } from "@app/lib/api/data_sources";
 import { processAndStoreFile } from "@app/lib/api/files/processing";
-import { isSandboxRawDelimitedConversationFile } from "@app/lib/api/files/sandbox_raw";
-import {
-  isFileTypeUpsertableForUseCase,
-  processAndUpsertToDataSource,
-} from "@app/lib/api/files/upsert";
+import { prewarmFrameSandbox } from "@app/lib/api/frames/prewarm_frame_sandbox";
 import { addFileToProject } from "@app/lib/api/projects/context";
-import type { Authenticator } from "@app/lib/auth";
+import { type Authenticator, hasFeatureFlag } from "@app/lib/auth";
 import { ConversationResource } from "@app/lib/resources/conversation_resource";
 import type { FileVersion } from "@app/lib/resources/file_resource";
 import { FileResource } from "@app/lib/resources/file_resource";
 import { SpaceResource } from "@app/lib/resources/space_resource";
+import { renderLightWorkspaceType } from "@app/lib/workspace";
 import logger from "@app/logger/logger";
-import { isConversationFileUseCase } from "@app/types/files";
+import { frameContentType, isConversationFileUseCase } from "@app/types/files";
 import { readableToReadableStream } from "@app/types/shared/utils/streams";
 import { createHono } from "@front-api/lib/hono";
 import type { WorkspaceAwareCtx } from "@front-api/middlewares/ctx";
@@ -26,6 +22,7 @@ const ParamsSchema = z.object({
   fileId: z.string(),
 });
 
+import { SkillResource } from "@app/lib/resources/skill/skill_resource";
 import editText from "./edit-text";
 import exportApp from "./export";
 import metadata from "./metadata";
@@ -76,7 +73,7 @@ const app = createHono<WorkspaceAwareCtx & { Bindings: HttpBindings }>();
  * /api/w/{wId}/files/{fileId}:
  *   get:
  *     summary: Get or download a file
- *     description: View or download a file. Use query parameters `version` (original, processed, public) and `action` (view, download).
+ *     description: View or download a file. Skill attachments require read access to their associated skill. Use query parameters `version` (original, processed, public) and `action` (view, download). Downloading a Frames v2 file redirects to its source folder as a ZIP archive.
  *     tags:
  *       - Private Files
  *     parameters:
@@ -117,7 +114,7 @@ const app = createHono<WorkspaceAwareCtx & { Bindings: HttpBindings }>();
  *               type: string
  *               format: binary
  *       302:
- *         description: Redirect to signed download URL
+ *         description: Redirect to a signed download URL, or to the source folder ZIP archive for a Frames v2 file
  *       404:
  *         description: File not found
  *   post:
@@ -168,7 +165,7 @@ const app = createHono<WorkspaceAwareCtx & { Bindings: HttpBindings }>();
  *         description: File not found
  *   delete:
  *     summary: Delete a file
- *     description: Delete a file from the workspace.
+ *     description: Delete a file from the workspace. Files referenced by a skill or its version history cannot be deleted.
  *     tags:
  *       - Private Files
  *     parameters:
@@ -189,6 +186,8 @@ const app = createHono<WorkspaceAwareCtx & { Bindings: HttpBindings }>();
  *     responses:
  *       204:
  *         description: File deleted
+ *       400:
+ *         description: File is referenced by a skill or its version history
  *       403:
  *         description: Permission denied
  *       404:
@@ -212,8 +211,41 @@ app.get("/", validate("param", ParamsSchema), async (ctx) => {
     return accessCheck;
   }
 
+  if (
+    file.useCase === "skill_attachment" &&
+    !(await canReadSkillFile(auth, file))
+  ) {
+    return apiError(ctx, {
+      status_code: 404,
+      api_error: { type: "file_not_found", message: "File not found." },
+    });
+  }
+
   const action = getSecureFileAction(ctx.req.query("action"), file);
   if (action === "view") {
+    if (file.isFrameV2 && (await hasFeatureFlag(auth, "frames_v2"))) {
+      // Start waking the Frame's sandbox while its UI loads; the pre-warm gates itself.
+      void prewarmFrameSandbox(auth, file);
+
+      const owner = renderLightWorkspaceType({
+        workspace: auth.getNonNullableWorkspace(),
+      });
+      const uiBundle = await file.getRenderableContent(owner);
+      if (!uiBundle) {
+        return apiError(ctx, {
+          status_code: 404,
+          api_error: {
+            type: "file_not_found",
+            message: "Published Frame not found.",
+          },
+        });
+      }
+
+      return ctx.body(uiBundle, 200, {
+        "Content-Type": frameContentType,
+      });
+    }
+
     const versionParam = ctx.req.query("version");
     // Default to the frame's renderable version (a published frame serves its built bundle);
     // non-frame files and unpublished frames resolve to "original". An explicit ?version wins.
@@ -226,6 +258,10 @@ app.get("/", validate("param", ParamsSchema), async (ctx) => {
       status: 200,
       headers: { "Content-Type": file.contentType },
     });
+  }
+
+  if (file.isFrameV2) {
+    return redirectToFrameSourceArchive(ctx, file);
   }
 
   // Redirect to a signed URL.
@@ -254,12 +290,11 @@ app.delete("/", validate("param", ParamsSchema), async (ctx) => {
   const isFileAuthor = file.userId === auth.user()?.id;
   const isUploadUseCase =
     file.useCase === "upsert_table" || file.useCase === "folders_document";
-  const canWriteInSpace = space ? space.canWrite(auth) : false;
+  const canWriteInSpace = space ? auth.can("write", space) : false;
 
   if (
     isUploadUseCase &&
-    // TODO(governance) - auth.isBuilder to be replaced with auth.isManager
-    !((isFileAuthor && canWriteInSpace) || auth.isBuilder())
+    !((isFileAuthor && canWriteInSpace) || auth.isManager())
   ) {
     return apiError(ctx, {
       status_code: 403,
@@ -268,14 +303,44 @@ app.delete("/", validate("param", ParamsSchema), async (ctx) => {
         message: "You cannot edit files in that space.",
       },
     });
-    // TODO(governance) - auth.isBuilder to be replaced with auth.isManager
-  } else if (!auth.isBuilder() && file.useCase !== "conversation") {
+  } else if (file.useCase === "skill_attachment") {
+    if (!(await canWriteSkillFile(auth, file))) {
+      return apiError(ctx, {
+        status_code: 403,
+        api_error: {
+          type: "workspace_auth_error",
+          message: "Only skill editors can modify files attached to a skill.",
+        },
+      });
+    }
+    const { isReferenced } = await SkillResource.fetchFileSkills(auth, file);
+    if (isReferenced) {
+      return apiError(ctx, {
+        status_code: 400,
+        api_error: {
+          type: "file_referenced_by_skill",
+          message:
+            "Files referenced by a skill or its version history cannot be deleted.",
+        },
+      });
+    }
+  } else if (file.useCase === "project_context") {
+    if (!canWriteInSpace) {
+      return apiError(ctx, {
+        status_code: 403,
+        api_error: {
+          type: "workspace_auth_error",
+          message: "You cannot edit files in that pod.",
+        },
+      });
+    }
+  } else if (!auth.isManager() && file.useCase !== "conversation") {
     return apiError(ctx, {
       status_code: 403,
       api_error: {
         type: "workspace_auth_error",
         message:
-          "Only users that are `builders` for the current workspace can modify files.",
+          "Only users that are `managers` for the current workspace can modify files.",
       },
     });
   }
@@ -285,7 +350,7 @@ app.delete("/", validate("param", ParamsSchema), async (ctx) => {
     return apiError(ctx, {
       status_code: 400,
       api_error: {
-        type: "invalid_request_error",
+        type: "file_deletion_failed",
         message: "Failed to delete the file.",
       },
     });
@@ -315,12 +380,11 @@ app.post("/", validate("param", ParamsSchema), async (ctx) => {
   const isFileAuthor = file.userId === auth.user()?.id;
   const isUploadUseCase =
     file.useCase === "upsert_table" || file.useCase === "folders_document";
-  const canWriteInSpace = space ? space.canWrite(auth) : false;
+  const canWriteInSpace = space ? auth.can("write", space) : false;
 
   if (
     isUploadUseCase &&
-    // TODO(governance) - auth.isBuilder to be replaced with auth.isManager
-    !((isFileAuthor && canWriteInSpace) || auth.isBuilder())
+    !((isFileAuthor && canWriteInSpace) || auth.isManager())
   ) {
     return apiError(ctx, {
       status_code: 403,
@@ -329,10 +393,29 @@ app.post("/", validate("param", ParamsSchema), async (ctx) => {
         message: "You cannot edit files in that space.",
       },
     });
+  } else if (file.useCase === "skill_attachment") {
+    if (!(await canWriteSkillFile(auth, file))) {
+      return apiError(ctx, {
+        status_code: 403,
+        api_error: {
+          type: "workspace_auth_error",
+          message: "Only skill editors can modify files attached to a skill.",
+        },
+      });
+    }
+  } else if (file.useCase === "project_context") {
+    if (!canWriteInSpace) {
+      return apiError(ctx, {
+        status_code: 403,
+        api_error: {
+          type: "workspace_auth_error",
+          message: "You cannot edit files in that pod.",
+        },
+      });
+    }
   } else if (
     !space &&
-    // TODO(governance) - auth.isBuilder to be replaced with auth.isManager
-    !auth.isBuilder() &&
+    !auth.isManager() &&
     file.useCase !== "conversation" &&
     file.useCase !== "avatar"
   ) {
@@ -341,7 +424,7 @@ app.post("/", validate("param", ParamsSchema), async (ctx) => {
       api_error: {
         type: "workspace_auth_error",
         message:
-          "Only users that are `builders` for the current workspace can modify files.",
+          "Only users that are `managers` for the current workspace can modify files.",
       },
     });
   }
@@ -369,74 +452,7 @@ app.post("/", validate("param", ParamsSchema), async (ctx) => {
     });
   }
 
-  // For files with useCase "conversation" that support upsert, directly add
-  // them to the data source.
-  if (
-    file.useCase === "conversation" &&
-    !isSandboxRawDelimitedConversationFile(file) &&
-    isFileTypeUpsertableForUseCase(file)
-  ) {
-    const jitDataSource = await getOrCreateConversationDataSourceFromFile(
-      auth,
-      file
-    );
-    if (jitDataSource.isErr()) {
-      logger.warn({
-        fileModelId: file.id,
-        workspaceId: auth.workspace()?.sId,
-        contentType: file.contentType,
-        useCase: file.useCase,
-        useCaseMetadata: file.useCaseMetadata,
-        message: "Failed to get or create JIT data source.",
-        error: jitDataSource.error,
-      });
-    } else {
-      const rUpsert = await processAndUpsertToDataSource(
-        auth,
-        jitDataSource.value,
-        { file }
-      );
-
-      if (rUpsert.isErr()) {
-        // Invalid CSV content is a user error (e.g. unsupported encoding); surface the
-        // actionable message instead of a generic 500.
-        if (rUpsert.error.code === "invalid_csv_content") {
-          logger.warn({
-            fileModelId: file.id,
-            workspaceId: auth.workspace()?.sId,
-            contentType: file.contentType,
-            useCase: file.useCase,
-            useCaseMetadata: file.useCaseMetadata,
-            message: "Invalid CSV content on file upsert.",
-            error: rUpsert.error,
-          });
-          return apiError(ctx, {
-            status_code: 400,
-            api_error: {
-              type: "invalid_request_error",
-              message: rUpsert.error.message,
-            },
-          });
-        }
-        logger.error({
-          fileModelId: file.id,
-          workspaceId: auth.workspace()?.sId,
-          contentType: file.contentType,
-          useCase: file.useCase,
-          useCaseMetadata: file.useCaseMetadata,
-          message: "Failed to upsert the file.",
-          error: rUpsert.error,
-        });
-        return apiError(ctx, {
-          status_code: 500,
-          api_error: {
-            type: "internal_server_error",
-            message: "Failed to upsert the file.",
-          },
-        });
-      }
-    }
-  } else if (file.useCase === "project_context" && space) {
+  if (file.useCase === "project_context" && space) {
     const addFileToProjectRes = await addFileToProject(auth, {
       file,
       space,
@@ -481,6 +497,80 @@ app.route("/save-in-project", saveInProject);
 app.route("/share", shareApp);
 app.route("/signed-url", signedUrl);
 
+/**
+ * @cc [owner:davidebbo,label:product] frame-v2-downloads-its-sources
+ * Downloading a Frames v2 file must serve its whole source folder as a ZIP archive, never a
+ * canonical stored object: a Frame registered from its mount path has none. It must fail with a
+ * 404 when the Frame has no source folder.
+ */
+function redirectToFrameSourceArchive(
+  ctx: Context<WorkspaceAwareCtx & { Bindings: HttpBindings }>,
+  file: FileResource
+) {
+  const auth = ctx.get("auth");
+  const sourceDirectory = file.getFrameV2SourceDirectoryPath(auth);
+  if (!sourceDirectory) {
+    return apiError(ctx, {
+      status_code: 404,
+      api_error: {
+        type: "file_not_found",
+        message: "Frame source folder not found.",
+      },
+    });
+  }
+
+  const owner = auth.getNonNullableWorkspace();
+  const encodedPath = sourceDirectory
+    .split("/")
+    .map(encodeURIComponent)
+    .join("/");
+
+  // The Location is relative on purpose, for the reasons `redirectToSse` documents.
+  return ctx.redirect(
+    `/api/w/${owner.sId}/files/path/${encodedPath}?archive=zip`
+  );
+}
+
+async function canWriteSkillFile(
+  auth: Authenticator,
+  file: FileResource
+): Promise<boolean> {
+  const { isReferenced, skills } = await SkillResource.fetchFileSkills(
+    auth,
+    file
+  );
+  if (isReferenced) {
+    return skills.some((skill) => auth.can("write", skill));
+  }
+
+  const skillId = file.useCaseMetadata?.skillId;
+  if (skillId) {
+    const skill = await SkillResource.fetchById(auth, skillId);
+    return skill !== null && auth.can("write", skill);
+  }
+
+  const isFileAuthor = file.userId === auth.user()?.id;
+  return isFileAuthor && auth.hasWorkspacePermission("create", "skill");
+}
+
+async function canReadSkillFile(
+  auth: Authenticator,
+  file: FileResource
+): Promise<boolean> {
+  const { isReferenced, skills } = await SkillResource.fetchFileSkills(
+    auth,
+    file
+  );
+  if (isReferenced) {
+    return skills.length > 0;
+  }
+
+  const skillId = file.useCaseMetadata?.skillId;
+  return skillId
+    ? (await SkillResource.fetchById(auth, skillId)) !== null
+    : false;
+}
+
 async function getSpaceForFile(
   auth: Authenticator,
   file: FileResource
@@ -508,7 +598,7 @@ async function checkFileAccess(
     file.useCase === "folders_document" ||
     file.useCase === "project_context"
   ) {
-    if (!space || !space.canRead(auth)) {
+    if (!space || !auth.can("read", space)) {
       return apiError(ctx, {
         status_code: 404,
         api_error: { type: "file_not_found", message: "File not found." },
@@ -519,22 +609,22 @@ async function checkFileAccess(
       return apiError(ctx, {
         status_code: 400,
         api_error: {
-          type: "invalid_request_error",
+          type: "project_space_required",
           message: "Space is not a Pod",
         },
       });
     }
   }
 
-  if (
-    isConversationFileUseCase(file.useCase) &&
-    file.useCaseMetadata?.conversationId
-  ) {
-    const conversation = await ConversationResource.fetchById(
-      auth,
-      file.useCaseMetadata.conversationId
-    );
-    if (!conversation) {
+  if (isConversationFileUseCase(file.useCase)) {
+    // Files not attached to a conversation yet are only accessible to their uploader.
+    const hasAccess = file.useCaseMetadata?.conversationId
+      ? !!(await ConversationResource.fetchById(
+          auth,
+          file.useCaseMetadata.conversationId
+        ))
+      : file.canAccessUnattachedConversationFile(auth);
+    if (!hasAccess) {
       return apiError(ctx, {
         status_code: 404,
         api_error: { type: "file_not_found", message: "File not found." },

@@ -1,11 +1,11 @@
 import config from "@app/lib/api/config";
+import { canAccessFrame } from "@app/lib/api/files/frame_access";
 import type { FrameExportError } from "@app/lib/api/files/pdf_export";
 import { generateVizAccessToken } from "@app/lib/api/viz/access_tokens";
 import type { Authenticator } from "@app/lib/auth";
-import { ConversationResource } from "@app/lib/resources/conversation_resource";
 import { FileResource } from "@app/lib/resources/file_resource";
 import logger from "@app/logger/logger";
-import { isInteractiveContentType } from "@app/types/files";
+import { isFrameContentType } from "@app/types/files";
 import type { ScreenshotOptions } from "@app/types/shared/document_renderer";
 import { DocumentRenderer } from "@app/types/shared/document_renderer";
 import type { Result } from "@app/types/shared/result";
@@ -34,31 +34,26 @@ export async function screenshotInteractiveContentFile(
     return new Err({ type: "file_not_found", message: "File not found." });
   }
 
-  if (
-    !file.isInteractiveContent ||
-    !isInteractiveContentType(file.contentType)
-  ) {
+  if (!isFrameContentType(file.contentType)) {
     return new Err({
-      type: "invalid_request",
+      type: "not_frame",
       message: "Only Frame files can be exported as PNG.",
     });
   }
 
-  if (file.useCaseMetadata?.conversationId) {
-    const conversation = await ConversationResource.fetchById(
-      auth,
-      file.useCaseMetadata.conversationId
-    );
+  const canAccess = await canAccessFrame(auth, file);
+  if (!canAccess) {
+    return new Err({ type: "file_not_found", message: "File not found." });
+  }
 
-    if (!conversation) {
-      return new Err({ type: "file_not_found", message: "File not found." });
-    }
+  if (file.isFrameV2) {
+    await file.ensureShareableFrame(auth);
   }
 
   const shareInfo = await file.getShareInfo();
   if (!shareInfo) {
     return new Err({
-      type: "invalid_request",
+      type: "not_shareable",
       message: "File is not shareable.",
     });
   }

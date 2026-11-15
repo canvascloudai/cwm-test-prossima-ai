@@ -18,6 +18,7 @@ const CONNECTORS_API_ERROR_TYPES = [
   "connector_update_unauthorized",
   "connector_oauth_target_mismatch",
   "connector_oauth_user_missing_rights",
+  "connector_oauth_user_must_be_admin",
   "connector_oauth_error",
   "connector_authorization_error",
   "slack_channel_not_found",
@@ -62,6 +63,7 @@ const CONNECTORS_ERROR_TYPES = [
   "oauth_token_revoked",
   "workspace_quota_exceeded",
   "third_party_internal_error",
+  "transient_upstream_error",
   "webcrawling_error",
   "webcrawling_error_empty_content",
   "webcrawling_error_content_too_large",
@@ -69,6 +71,8 @@ const CONNECTORS_ERROR_TYPES = [
   "webcrawling_synchronization_limit_reached",
   "remote_database_connection_not_readonly",
   "remote_database_network_error",
+  "workspace_plan_no_api_access",
+  "workspace_relocated",
 ] as const;
 
 export type ConnectorErrorType = (typeof CONNECTORS_ERROR_TYPES)[number];
@@ -128,7 +132,7 @@ export type ProviderVisibility = "public" | "private";
  * own. This is because the Microsoft API does not allow to query a document or
  * list its children using its id alone. We compute an internal id that contains all
  * information. More details here:
- * https://www.notion.so/uday-tt/Design-Doc-Microsoft-ids-parents-c27726652aae45abafaac587b971a41d?pvs=4
+ * https://app.notion.com/p/uday-tt/Design-Doc-Microsoft-ids-parents-c27726652aae45abafaac587b971a41d?pvs=4
  */
 export interface ContentNode {
   expandable: boolean;

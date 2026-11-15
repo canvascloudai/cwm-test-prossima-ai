@@ -1,50 +1,47 @@
-import { VisualizationActionIframe } from "@app/components/assistant/conversation/actions/VisualizationActionIframe";
-import { useConversationSidePanelContext } from "@app/components/assistant/conversation/ConversationSidePanelContext";
+import { AuthenticatedVisualizationActionIframe } from "@app/components/assistant/conversation/actions/AuthenticatedVisualizationActionIframe";
 import { ConversationSidePanelHeader } from "@app/components/assistant/conversation/ConversationSidePanelHeader";
-import { DEFAULT_RIGHT_PANEL_SIZE } from "@app/components/assistant/conversation/constant";
+import { DEFAULT_FRAME_PANEL_SIZE } from "@app/components/assistant/conversation/constant";
 import { CenteredState } from "@app/components/assistant/conversation/interactive_content/CenteredState";
-import { ExportContentDropdown } from "@app/components/assistant/conversation/interactive_content/ExportContentDropdown";
-import { ShareFrameSheet } from "@app/components/assistant/conversation/interactive_content/frame/ShareFrameSheet";
+import { FrameToolbar } from "@app/components/assistant/conversation/interactive_content/frame/FrameToolbar";
+import { useFrameEditSession } from "@app/components/assistant/conversation/interactive_content/frame/useFrameEditSession";
+import { useSidePanelFullScreen } from "@app/components/assistant/conversation/useSidePanelFullScreen";
 import { ConfirmContext } from "@app/components/Confirm";
-import { useDesktopNavigation } from "@app/components/navigation/DesktopNavigationContext";
-import { PinPodBannerButton } from "@app/components/pod/files/PinPodBannerButton";
 import { useVisualizationRevert } from "@app/hooks/conversations";
-import { useHashParam } from "@app/hooks/useHashParams";
-import { useSendNotification } from "@app/hooks/useNotification";
+import {
+  useSendApiErrorNotification,
+  useSendNotification,
+} from "@app/hooks/useNotification";
 import { useAuth } from "@app/lib/auth/AuthContext";
 import { useClientType } from "@app/lib/context/clientType";
 import { clientFetch } from "@app/lib/egress/client";
-import { useFileContent, useFileMetadata } from "@app/lib/swr/files";
+import {
+  useFileContent,
+  useFileContentByUrl,
+  useFileMetadata,
+  useShareInteractiveContentFile,
+} from "@app/lib/swr/files";
+import { useEditFrameText, useFramePermissions } from "@app/lib/swr/frames";
 import { usePodFiles } from "@app/lib/swr/pods";
 import { useSpaceInfo } from "@app/lib/swr/spaces";
 import { getErrorFromResponse } from "@app/lib/swr/swr";
 import { useIsMobile } from "@app/lib/swr/useIsMobile";
 import type { ConversationWithoutContentType } from "@app/types/assistant/conversation";
-import { FULL_SCREEN_HASH_PARAM } from "@app/types/conversation_side_panel";
-import { normalizeAsInternalUdayError } from "@app/types/shared/utils/error_utils";
 import type { LightWorkspaceType } from "@app/types/user";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Button,
   CheckCircle,
   CodeBlock,
-  Eye,
+  LinkExternal01,
   Maximize01,
   Minimize01,
   RefreshCw01,
   ReverseLeft,
   Spinner,
-  Terminal,
   Tooltip,
   UploadCloud02,
 } from "@uday-tt/sparkle";
-import React, {
-  useCallback,
-  useContext,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import { useCallback, useContext, useMemo, useRef, useState } from "react";
 
 interface FrameRendererProps {
   conversation?: ConversationWithoutContentType;
@@ -53,6 +50,7 @@ interface FrameRendererProps {
   owner: LightWorkspaceType;
   lastEditedByAgentConfigurationId?: string;
   contentHash?: string;
+  renderMode: "legacy" | "v2";
 }
 
 export function FrameRenderer({
@@ -62,14 +60,12 @@ export function FrameRenderer({
   owner,
   lastEditedByAgentConfigurationId,
   contentHash,
+  renderMode,
 }: FrameRendererProps) {
+  const { t } = useLingui();
   const { vizUrl } = useAuth();
   const isMobile = useIsMobile();
-  const { isNavigationBarOpen, setIsNavigationBarOpen } =
-    useDesktopNavigation();
   const [isLoading, setIsLoading] = useState(false);
-  const isNavBarPrevOpenRef = useRef(isNavigationBarOpen);
-  const prevPanelSizeRef = useRef(DEFAULT_RIGHT_PANEL_SIZE);
 
   const { spaceInfo: projectInfo, isSpaceInfoLoading } = useSpaceInfo({
     workspaceId: owner.sId,
@@ -111,7 +107,6 @@ export function FrameRenderer({
     return entry?.path ?? null;
   }, [fileId, projectFiles]);
 
-  const { closePanel, panelRef } = useConversationSidePanelContext();
   const iframeRef = useRef<HTMLIFrameElement>(null);
 
   // The space to resolve `project/` file paths inside the viz.
@@ -119,26 +114,33 @@ export function FrameRenderer({
   // (a conversation can belong to a project space even before the frame is saved there).
   const frameSpaceId = projectId ?? conversation?.spaceId ?? null;
 
-  // eslint-disable-next-line react-hooks/refs
-  const panel = panelRef?.current;
+  const {
+    isFullScreen,
+    enterFullScreen,
+    exitFullScreen,
+    closePanel: onClosePanel,
+  } = useSidePanelFullScreen(DEFAULT_FRAME_PANEL_SIZE);
 
-  const [fullScreenHash, setFullScreenHash] = useHashParam(
-    FULL_SCREEN_HASH_PARAM
-  );
-  const isFullScreen = fullScreenHash === "true";
-
-  const { fileContent, error, mutateFileContent } = useFileContent({
-    fileId,
-    owner,
-    cacheKey: contentHash,
-  });
+  const { fileContent, error, mutateFileContent, isFileContentLoading } =
+    useFileContent({
+      fileId,
+      owner,
+      cacheKey: contentHash,
+    });
 
   const { fileMetadata, mutateFileMetadata } = useFileMetadata({
     fileId,
     owner,
   });
 
+  const { fileShare } = useShareInteractiveContentFile({
+    fileId,
+    owner,
+    cacheKey: contentHash,
+  });
+
   const sendNotification = useSendNotification();
+  const sendApiErrorNotification = useSendApiErrorNotification();
   const confirm = useContext(ConfirmContext);
   const [isSavingToProject, setIsSavingToProject] = useState(false);
 
@@ -147,87 +149,92 @@ export function FrameRenderer({
     conversationId: conversation?.sId,
   });
 
-  const [showCode, setShowCode] = React.useState(false);
+  const [showCode, setShowCode] = useState(false);
+
+  // A legacy Frame renders its own source, so `fileContent` is the code. A Frames v2 package
+  // renders a built bundle, so its sources are fetched separately, and only once shown.
+  const frameSourceBaseUrl = `/api/w/${owner.sId}/frames/${encodeURIComponent(fileId)}/source`;
+  const frameSourceUrl = contentHash
+    ? `${frameSourceBaseUrl}?v=${encodeURIComponent(contentHash)}`
+    : frameSourceBaseUrl;
+  const {
+    fileContent: frameSource,
+    isNotFound: isFrameSourceNotFound,
+    isFileContentLoading: isFrameSourceLoading,
+    fileContentError: frameSourceError,
+  } = useFileContentByUrl({
+    url: frameSourceUrl,
+    disabled: renderMode !== "v2" || !showCode,
+  });
+
+  const {
+    canWriteFrameSource,
+    packageRoot,
+    hasFrameFunctions,
+    isFramePermissionsLoading,
+  } = useFramePermissions({
+    owner,
+    frameId: fileId,
+    disabled: renderMode !== "v2" || !conversation,
+  });
+  const framePackageRoot =
+    framePath && framePath.includes("/")
+      ? framePath.slice(0, framePath.lastIndexOf("/"))
+      : packageRoot;
+  // useFile("./…") resolves against framePackageRoot on first fetch and never retries. Wait until
+  // permissions (packageRoot) have loaded so the iframe does not mount with a null root.
+  const isFramePathPending =
+    renderMode === "v2" && Boolean(conversation) && isFramePermissionsLoading;
+  const editFrameText = useEditFrameText({
+    owner,
+    fileId,
+    conversationId: conversation?.sId,
+  });
+  const isEditable =
+    renderMode === "legacy" || Boolean(conversation && canWriteFrameSource);
+  // Frames v2 source writers edit in a Preview|Edit session with batch Save. Legacy Frames keep
+  // the always-on double-click + blur-save path.
+  const canEditV2 = renderMode === "v2" && isEditable;
+  const editSession = useFrameEditSession({
+    owner,
+    fileId,
+    conversationId: conversation?.sId,
+    iframeRef,
+    mutateFileContent,
+  });
+  // Remount via React key only (identifier stays stable so Next.js keeps one /content URL):
+  // on a new contentHash (agent publish / interactive content) and, for v2, after Save/discard/reload.
+  const vizInstanceKey = `${
+    contentHash
+      ? `viz-${contentHash}`
+      : `viz-${fileId}-${framePath ?? packageRoot ?? ""}`
+  }${renderMode === "v2" ? `-${editSession.contentRevision}` : ""}`;
 
   const handleEditText = useCallback(
-    async ({
-      newText,
-      oldText,
-      targetFileId,
-      source,
-    }: {
-      newText: string;
-      oldText: string;
-      targetFileId?: string;
-      source?: string;
-    }) => {
-      try {
-        // Location-based edits address the published entry Frame (the clicked bundle); the source
-        // path inside `source` resolves within its build root. Legacy context edits route to the
-        // nested target file.
-        const editFileId = source ? fileId : (targetFileId ?? fileId);
-        const response = await clientFetch(
-          `/api/w/${owner.sId}/files/${editFileId}/edit-text`,
-          {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ oldText, newText, source }),
-          }
-        );
+    async (params: Parameters<typeof editFrameText>[0]) => {
+      const result = await editFrameText(params);
 
-        if (!response.ok) {
-          const errorData = await getErrorFromResponse(response);
-          return { success: false, error: errorData.message };
+      if (result.success) {
+        try {
+          await mutateFileContent();
+        } catch {
+          // The mutation already succeeded. Keep the inline edit and let the next reload fetch
+          // the active publication rather than reporting a false save failure to the iframe.
         }
-
-        await mutateFileContent(
-          `/api/w/${owner.sId}/files/${fileId}?action=view`
-        );
-
-        return { success: true };
-      } catch (e) {
-        return {
-          success: false,
-          error: normalizeAsInternalUdayError(e).message,
-        };
       }
+
+      return result;
     },
-    [owner.sId, fileId, mutateFileContent]
+    [editFrameText, mutateFileContent]
   );
-
-  const restoreLayout = useCallback(() => {
-    if (panel) {
-      setIsNavigationBarOpen(isNavBarPrevOpenRef.current ?? true);
-      panel.resize(prevPanelSizeRef.current ?? DEFAULT_RIGHT_PANEL_SIZE);
-    }
-  }, [panel, setIsNavigationBarOpen]);
-
-  const exitFullScreen = useCallback(() => {
-    setFullScreenHash(undefined);
-  }, [setFullScreenHash]);
-
-  const enterFullScreen = () => {
-    isNavBarPrevOpenRef.current = isNavigationBarOpen;
-
-    if (panel) {
-      prevPanelSizeRef.current = panel.getSize();
-    }
-
-    setFullScreenHash("true");
-  };
-
-  const onClosePanel = () => {
-    if (panel && isFullScreen) {
-      setFullScreenHash(undefined);
-      restoreLayout();
-    }
-
-    closePanel();
-  };
 
   const reloadFile = async () => {
     setIsLoading(true);
     await mutateFileContent(`/api/w/${owner.sId}/files/${fileId}?action=view`);
+    if (renderMode === "v2") {
+      // v2 renders a built bundle: remount so react-runner loads the refreshed content.
+      editSession.remount();
+    }
     setIsLoading(false);
   };
 
@@ -238,65 +245,33 @@ export function FrameRenderer({
     });
   };
 
-  useEffect(() => {
-    if (!panel) {
-      return;
-    }
-
-    if (isFullScreen) {
-      panel.resize(100);
-      setIsNavigationBarOpen(false);
-    } else {
-      // Only exit fullscreen if we're currently at 100% & nav bar is closed (= full screen mode)
-      if (panel.getSize() === 100 && !isNavigationBarOpen) {
-        restoreLayout();
-      }
-    }
-    // eslint-disable-next-line react-hooks/refs
-  }, [
-    panel,
-    isFullScreen,
-    isNavigationBarOpen,
-    setIsNavigationBarOpen,
-    restoreLayout,
-  ]);
-
-  // ESC key event listener to exit full screen mode
-  useEffect(() => {
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && isFullScreen) {
-        exitFullScreen();
-      }
-    };
-
-    document.addEventListener("keydown", handleKeyDown);
-    return () => {
-      document.removeEventListener("keydown", handleKeyDown);
-    };
-  }, [isFullScreen, exitFullScreen]);
-
   const handleSaveToProject = useCallback(async () => {
     const projectIdToSave = conversation?.spaceId;
     if (!projectIdToSave) {
       return;
     }
 
+    const podName = projectInfo?.name ?? t`Pod`;
     const confirmed = await confirm({
       title: (
-        <>
-          Save to <strong>{projectInfo?.name ?? "Pod"}</strong>?
-        </>
+        <Trans>
+          Save to <strong>{podName}</strong>?
+        </Trans>
       ),
       message: (
         <>
           <div>
-            The Frame will be part of the Pod knowledge, and be able to be
-            edited by any Pod member.
+            <Trans>
+              The Frame will be part of the Pod knowledge, and be able to be
+              edited by any Pod member.
+            </Trans>
           </div>
-          <div>This action cannot be undone.</div>
+          <div>
+            <Trans>This action cannot be undone.</Trans>
+          </div>
         </>
       ),
-      validateLabel: "Save",
+      validateLabel: t`Save`,
       validateVariant: "primary",
     });
     if (!confirmed) {
@@ -314,25 +289,24 @@ export function FrameRenderer({
       );
       if (!res.ok) {
         const errorData = await getErrorFromResponse(res);
-        sendNotification({
-          type: "error",
-          title: "Failed to save to Pod",
-          description: errorData.message,
+        sendApiErrorNotification({
+          title: t`Failed to save to Pod`,
+          error: errorData,
         });
         return;
       }
       sendNotification({
         type: "success",
-        title: "Saved to Pod",
-        description: `Frame saved to "${projectInfo?.name ?? "Pod"}".`,
+        title: t`Saved to Pod`,
+        description: t`Frame saved to "${podName}".`,
       });
       // Invalidate file metadata so parent and this component get updated projectId.
       await mutateFileMetadata();
     } catch (e) {
       sendNotification({
         type: "error",
-        title: "Failed to save to Pod",
-        description: e instanceof Error ? e.message : "An error occurred",
+        title: t`Failed to save to Pod`,
+        description: e instanceof Error ? e.message : t`An error occurred`,
       });
     } finally {
       setIsSavingToProject(false);
@@ -345,110 +319,146 @@ export function FrameRenderer({
     owner.sId,
     projectInfo?.name,
     sendNotification,
+    sendApiErrorNotification,
+    t,
   ]);
 
   if (error) {
+    const errorMessage = error.message;
     return (
       <div className="flex h-panel flex-col">
         <ConversationSidePanelHeader onClose={onClosePanel} />
         <CenteredState>
           <p className="text-warning-500">
-            Error loading file: {error.message}
+            <Trans>Error loading file: {errorMessage}</Trans>
           </p>
         </CenteredState>
       </div>
     );
   }
 
+  const savePodName = projectInfo?.name ?? t`unknown Pod`;
+
   return (
     <div className="flex h-panel flex-col">
       <ConversationSidePanelHeader onClose={onClosePanel}>
-        <div className="flex w-full items-center justify-between">
-          <Button
-            icon={showCode ? Eye : Terminal}
-            onClick={() => setShowCode(!showCode)}
-            tooltip={showCode ? "Switch to Rendering" : "Switch to Code"}
-            variant="ghost"
-          />
-          <div className="flex items-center">
-            <ExportContentDropdown
-              iframeRef={iframeRef}
-              owner={owner}
-              fileId={fileId}
-              fileContent={fileContent ?? null}
-              fileName={fileMetadata?.fileName}
-            />
-            <ShareFrameSheet
-              key={contentHash ?? fileId}
-              fileId={fileId}
-              owner={owner}
-              contentHash={contentHash}
-            />
-            <PinPodBannerButton
-              owner={owner}
-              spaceId={projectId ?? ""}
-              pinnedFramePath={projectInfo?.pinnedFramePath ?? null}
-              isEditor={projectInfo?.isEditor ?? false}
-              framePath={framePath}
-              fileName={fileMetadata?.fileName}
-              hidden={!isFrameInPod}
-            />
-            {projectSaveState === "saved" && (
-              <Button
-                icon={CheckCircle}
-                variant="ghost"
-                disabled={true}
-                label={isMobile ? undefined : "Saved"}
-                tooltip={`Saved in "${projectInfo?.name ?? "unknown Pod"}"`}
-              />
-            )}
-            {projectSaveState === "supported" && (
-              <Button
-                icon={UploadCloud02}
-                variant="ghost"
-                label={
-                  isMobile ? undefined : isSavingToProject ? "Saving…" : "Save"
+        <FrameToolbar
+          owner={owner}
+          fileId={fileId}
+          iframeRef={iframeRef}
+          fileContent={fileContent ?? null}
+          fileName={fileMetadata?.fileName}
+          contentType={fileMetadata?.contentType}
+          contentHash={contentHash}
+          showCode={showCode}
+          onToggleCode={() => setShowCode(!showCode)}
+          hasFrameFunctions={hasFrameFunctions}
+          editSession={editSession}
+          canEditV2={canEditV2}
+          hideEditLabels={isMobile}
+          podActions={
+            renderMode === "legacy"
+              ? {
+                  spaceId: projectId ?? "",
+                  pinnedFramePath: projectInfo?.pinnedFramePath ?? null,
+                  isEditor: projectInfo?.isEditor ?? false,
+                  framePath,
+                  fileName: fileMetadata?.fileName,
+                  fileTabs: projectInfo?.frameTabs ?? [],
+                  tabsOrder: projectInfo?.tabsOrder ?? [],
+                  hidden: !isFrameInPod,
                 }
-                isLoading={isSavingToProject}
-                tooltip={`Save to "${projectInfo?.name ?? "unknown Pod"}"`}
-                onClick={handleSaveToProject}
-              />
-            )}
-          </div>
-        </div>
+              : null
+          }
+          trailing={
+            <>
+              {projectSaveState === "saved" && (
+                <Button
+                  icon={CheckCircle}
+                  variant="ghost"
+                  disabled={true}
+                  label={isMobile ? undefined : t`Saved`}
+                  tooltip={t`Saved in "${savePodName}"`}
+                />
+              )}
+              {projectSaveState === "supported" && (
+                <Button
+                  icon={UploadCloud02}
+                  variant="ghost"
+                  label={
+                    isMobile
+                      ? undefined
+                      : isSavingToProject
+                        ? t`Saving…`
+                        : t`Save`
+                  }
+                  isLoading={isSavingToProject}
+                  tooltip={t`Save to "${savePodName}"`}
+                  onClick={handleSaveToProject}
+                />
+              )}
+            </>
+          }
+        />
       </ConversationSidePanelHeader>
 
       <div className="flex-1 overflow-hidden">
-        {isLoading ? (
+        {isLoading || isFramePathPending || isFileContentLoading ? (
           <Spinner />
         ) : showCode ? (
-          <div className="h-full overflow-auto px-4">
-            <CodeBlock wrapLongLines className="language-tsx">
-              {fileContent}
-            </CodeBlock>
-          </div>
+          <FrameCodeView
+            code={
+              renderMode === "v2" ? (frameSource ?? undefined) : fileContent
+            }
+            isLoading={renderMode === "v2" && isFrameSourceLoading}
+            hasError={
+              renderMode === "v2" &&
+              (isFrameSourceNotFound || Boolean(frameSourceError))
+            }
+          />
         ) : (
           <div className="h-full">
-            <VisualizationActionIframe
-              agentConfigurationId={
-                fileMetadata?.useCaseMetadata
-                  .lastEditedByAgentConfigurationId ?? ""
-              }
-              workspaceId={owner.sId}
-              vizUrl={vizUrl}
-              visualization={{
-                code: fileContent ?? "",
-                complete: true,
-                identifier: `viz-${fileId}`,
-              }}
-              key={`viz-${fileId}`}
-              conversationId={conversation?.sId ?? null}
-              isEditable={true}
-              spaceId={frameSpaceId ?? undefined}
-              isInDrawer={true}
-              onEditText={handleEditText}
-              ref={iframeRef}
-            />
+            <div className="relative h-full">
+              <AuthenticatedVisualizationActionIframe
+                agentConfigurationId={
+                  fileMetadata?.useCaseMetadata
+                    .lastEditedByAgentConfigurationId ?? ""
+                }
+                workspaceId={owner.sId}
+                vizUrl={vizUrl}
+                visualization={{
+                  code: fileContent ?? "",
+                  complete: true,
+                  // Stable across revisions — contentHash belongs in `key` only.
+                  // Putting it in identifier forced Next.js to recompile /content
+                  // for every publish / content refresh.
+                  identifier: `viz-${fileId}`,
+                }}
+                key={vizInstanceKey}
+                conversationId={conversation?.sId ?? null}
+                spaceId={frameSpaceId ?? undefined}
+                framePackageRoot={framePackageRoot}
+                frameId={renderMode === "v2" ? fileId : undefined}
+                isInDrawer={true}
+                isEditable={isEditable}
+                stagedEditMode={canEditV2 ? editSession.mode : undefined}
+                onEditText={
+                  !isEditable
+                    ? undefined
+                    : canEditV2
+                      ? editSession.stageEdit
+                      : handleEditText
+                }
+                ref={iframeRef}
+              />
+              {editSession.isSaving && (
+                <div
+                  className="absolute inset-0 z-10 cursor-wait"
+                  aria-busy="true"
+                  aria-label={t`Publishing your changes...`}
+                />
+              )}
+            </div>
             {conversation && (
               <PreviewActionButtons
                 owner={owner}
@@ -460,12 +470,47 @@ export function FrameRenderer({
                 isFullScreen={isFullScreen}
                 exitFullScreen={exitFullScreen}
                 enterFullScreen={enterFullScreen}
+                shareUrl={fileShare?.shareUrl}
                 reloadFile={reloadFile}
               />
             )}
           </div>
         )}
       </div>
+    </div>
+  );
+}
+
+interface FrameCodeViewProps {
+  code?: string;
+  hasError: boolean;
+  isLoading: boolean;
+}
+
+function FrameCodeView({ code, hasError, isLoading }: FrameCodeViewProps) {
+  if (isLoading) {
+    return (
+      <CenteredState>
+        <Spinner size="sm" />
+      </CenteredState>
+    );
+  }
+
+  if (hasError) {
+    return (
+      <CenteredState>
+        <p className="text-warning-500">
+          <Trans>Error loading the Frame source.</Trans>
+        </p>
+      </CenteredState>
+    );
+  }
+
+  return (
+    <div className="h-full overflow-auto px-4">
+      <CodeBlock wrapLongLines className="language-tsx">
+        {code}
+      </CodeBlock>
     </div>
   );
 }
@@ -478,6 +523,7 @@ interface PreviewActionButtonsProps {
   isFullScreen: boolean;
   enterFullScreen: () => void;
   exitFullScreen: () => void;
+  shareUrl?: string;
   reloadFile: () => void;
 }
 
@@ -488,18 +534,27 @@ function PreviewActionButtons({
   isFullScreen,
   enterFullScreen,
   exitFullScreen,
+  shareUrl,
   reloadFile,
 }: PreviewActionButtonsProps) {
+  const { t } = useLingui();
   const clientType = useClientType();
   return (
     <div className="fixed bottom-5 right-5 flex flex-col gap-1 rounded-lg bg-background p-1 shadow-md">
       {clientType !== "extension" && (
         <Tooltip
-          label={`${isFullScreen ? "Exit" : "Go to"} full screen mode`}
+          label={
+            isFullScreen ? t`Exit full screen mode` : t`Go to full screen mode`
+          }
           side="left"
           tooltipTriggerAsChild
           trigger={
             <Button
+              aria-label={
+                isFullScreen
+                  ? t`Exit full screen mode`
+                  : t`Go to full screen mode`
+              }
               icon={isFullScreen ? Minimize01 : Maximize01}
               variant="ghost"
               size="xs"
@@ -508,17 +563,37 @@ function PreviewActionButtons({
           }
         />
       )}
+      {clientType !== "extension" && (
+        <Tooltip
+          label={t`Open in a new tab`}
+          side="left"
+          tooltipTriggerAsChild
+          trigger={
+            <Button
+              aria-label={t`Open in a new tab`}
+              icon={LinkExternal01}
+              variant="ghost"
+              size="xs"
+              disabled={!shareUrl}
+              onClick={() =>
+                window.open(shareUrl, "_blank", "noopener,noreferrer")
+              }
+            />
+          }
+        />
+      )}
       {lastEditedByAgentConfigurationId && (
         <Tooltip
           label={
             hasPreviousVersion
-              ? "Revert the last change"
-              : "No previous version"
+              ? t`Revert the last change`
+              : t`No previous version`
           }
           side="left"
           tooltipTriggerAsChild
           trigger={
             <Button
+              aria-label={t`Revert the last change`}
               variant="ghost"
               disabled={!hasPreviousVersion}
               size="xs"
@@ -529,11 +604,12 @@ function PreviewActionButtons({
         />
       )}
       <Tooltip
-        label="Reload the file"
+        label={t`Reload the file`}
         side="left"
         tooltipTriggerAsChild
         trigger={
           <Button
+            aria-label={t`Reload the file`}
             icon={RefreshCw01}
             variant="ghost"
             size="xs"

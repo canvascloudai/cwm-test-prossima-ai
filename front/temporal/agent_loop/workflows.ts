@@ -3,22 +3,29 @@ import {
   RETRY_ON_INTERRUPT_MAX_ATTEMPTS,
   RUN_AGENT_CALL_TOOL_TIMEOUT_MS,
 } from "@app/lib/actions/constants";
+import type { MCPToolRetryPolicyType } from "@app/lib/api/mcp";
 import type { AuthenticatorType } from "@app/lib/auth";
+import type { UserBlockedReason } from "@app/lib/metronome/user_block";
 import type * as compactionActivities from "@app/temporal/agent_loop/activities/compaction";
 import type * as creditCheckActivities from "@app/temporal/agent_loop/activities/credit_check";
 import type * as ensureTitleActivities from "@app/temporal/agent_loop/activities/ensure_conversation_title";
 import type * as finalizeActivities from "@app/temporal/agent_loop/activities/finalize";
+import type * as finalizeSandboxChildToolActivities from "@app/temporal/agent_loop/activities/finalize_sandbox_child_tool";
+import type * as ongoingAgentLoopActivities from "@app/temporal/agent_loop/activities/ongoing_agent_loops";
 import type * as publishDeferredEventsActivities from "@app/temporal/agent_loop/activities/publish_deferred_events";
 import type * as runModelAndCreateWrapperActivities from "@app/temporal/agent_loop/activities/run_model_and_create_actions_wrapper";
 import type * as runToolActivities from "@app/temporal/agent_loop/activities/run_tool";
+import type * as toolActivityStartMarkerActivities from "@app/temporal/agent_loop/activities/tool_activity_start_marker";
 import {
   MODEL_ACTIVITY_HEARTBEAT_TIMEOUT_MS,
-  RUN_MODEL_MAX_RETRIES,
   TOOL_ACTIVITY_HEARTBEAT_TIMEOUT_MS,
 } from "@app/temporal/agent_loop/config";
+import type { ToolExecutionResult } from "@app/temporal/agent_loop/lib/deferred_events";
+import { waitForAllPromises } from "@app/temporal/agent_loop/lib/wait_for_all_promises";
 import {
   isRunModelLLMUnresponsiveError,
   isTerminalRunModelTimeout,
+  isToolActivityHeartbeatTimeout,
 } from "@app/temporal/agent_loop/lib/workflow_failures";
 import { makeAgentLoopConversationTitleWorkflowId } from "@app/temporal/agent_loop/lib/workflow_ids";
 import {
@@ -34,13 +41,19 @@ import type {
 } from "@app/types/assistant/agent_run";
 import type { CompactionSourceConversation } from "@app/types/assistant/compaction";
 import type { SupportedModel } from "@app/types/assistant/models/types";
+import { assertNever } from "@app/types/shared/utils/assert_never";
 import { WorkflowExecutionAlreadyStartedError } from "@temporalio/common";
 import type {
   ChildWorkflowHandle,
   WorkflowInterceptorsFactory,
 } from "@temporalio/workflow";
 import {
+  ActivityCancellationType,
   CancellationScope,
+  deprecatePatch,
+  isCancellation,
+  log,
+  patched,
   proxyActivities,
   proxySinks,
   setHandler,
@@ -70,9 +83,12 @@ const { runModelAndCreateActionsActivity } = proxyActivities<
 >({
   startToCloseTimeout: "10 minutes",
   heartbeatTimeout: MODEL_ACTIVITY_HEARTBEAT_TIMEOUT_MS,
+  cancellationType: ActivityCancellationType.WAIT_CANCELLATION_COMPLETED,
   retry: {
-    maximumAttempts: RUN_MODEL_MAX_RETRIES,
-    backoffCoefficient: 1,
+    // Attempts past RUN_MODEL_MAX_RETRIES only serve non-model failures (worker-shutdown
+    // interruptions, timeouts, internal errors): real model errors self-limit in run_model
+    // (see shouldSurfaceModelError).
+    maximumAttempts: RETRY_ON_INTERRUPT_MAX_ATTEMPTS,
   },
 });
 
@@ -95,6 +111,88 @@ const { runToolActivity: runRetryableToolActivity } = proxyActivities<
     maximumAttempts: RETRY_ON_INTERRUPT_MAX_ATTEMPTS,
   },
 });
+
+const { runToolActivity: runToolActivityWithExplicitCancellation } =
+  proxyActivities<typeof runToolActivities>({
+    startToCloseTimeout: toolActivityStartToCloseTimeoutMs,
+    heartbeatTimeout: TOOL_ACTIVITY_HEARTBEAT_TIMEOUT_MS,
+    cancellationType: ActivityCancellationType.WAIT_CANCELLATION_COMPLETED,
+    retry: {
+      maximumAttempts: 1,
+    },
+  });
+
+const { runToolActivity: runRetryableToolActivityWithExplicitCancellation } =
+  proxyActivities<typeof runToolActivities>({
+    startToCloseTimeout: toolActivityStartToCloseTimeoutMs,
+    heartbeatTimeout: TOOL_ACTIVITY_HEARTBEAT_TIMEOUT_MS,
+    cancellationType: ActivityCancellationType.WAIT_CANCELLATION_COMPLETED,
+    retry: {
+      maximumAttempts: RETRY_ON_INTERRUPT_MAX_ATTEMPTS,
+    },
+  });
+
+const { claimToolActivityNeverStartedActivity } = proxyActivities<
+  typeof toolActivityStartMarkerActivities
+>({
+  startToCloseTimeout: "1 minute",
+  retry: {
+    maximumAttempts: 5,
+  },
+});
+
+/**
+ * @cc [owner:tdraier,label:error-handling;concurrency] retry-never-started-once
+ * The tool activity MUST be rescheduled at most once, and only after a `runToolActivity` heartbeat
+ * timeout for which `claimToolActivityNeverStartedActivity` returned true. Any other failure, or a
+ * failure of the rescheduled attempt, MUST be rethrown unchanged; a non-cancellation failure of the
+ * claim MUST rethrow the original timeout. Relies on every agent loop worker running
+ * `runToolActivity`'s `claim-start-before-work`.
+ */
+async function runNonRetryableToolActivity(
+  runActivity: typeof runToolActivity,
+  authType: AuthenticatorType,
+  activityArgs: Parameters<typeof runToolActivity>[1]
+): Promise<ToolExecutionResult> {
+  try {
+    return await runActivity(authType, activityArgs);
+  } catch (err) {
+    if (!isToolActivityHeartbeatTimeout(err) || err.activityId === undefined) {
+      throw err;
+    }
+
+    const { workflowId, runId } = workflowInfo();
+    const logContext = {
+      actionId: activityArgs.actionId,
+      activityId: err.activityId,
+      workspaceId: authType.workspaceId,
+    };
+    let neverStarted: boolean;
+    try {
+      neverStarted = await claimToolActivityNeverStartedActivity({
+        workflowId,
+        runId,
+        activityId: err.activityId,
+      });
+    } catch (claimErr) {
+      if (isCancellation(claimErr)) {
+        throw claimErr;
+      }
+      log.error("Failed to claim tool activity as never started.", {
+        ...logContext,
+        error: claimErr,
+      });
+      throw err;
+    }
+    if (!neverStarted) {
+      log.warn("Tool activity timed out after it started.", logContext);
+      throw err;
+    }
+
+    log.warn("Rescheduling tool activity that never started.", logContext);
+    return runActivity(authType, activityArgs);
+  }
+}
 
 const { publishDeferredEventsActivity } = proxyActivities<
   typeof publishDeferredEventsActivities
@@ -143,9 +241,21 @@ const {
   finalizeCancelledAgentLoopActivity,
   finalizeInterruptedAgentLoopActivity,
   finalizeErroredAgentLoopActivity,
+  finalizeCreditSpendCheckpointPausedAgentLoopActivity,
 } = proxyActivities<typeof finalizeActivities>({
   startToCloseTimeout: "1 minute",
 });
+
+const { finalizeErroredSandboxChildToolActivity } = proxyActivities<
+  typeof finalizeSandboxChildToolActivities
+>({
+  startToCloseTimeout: "1 minute",
+});
+
+const { upsertOngoingAgentLoopActivity, deleteOngoingAgentLoopActivity } =
+  proxyActivities<typeof ongoingAgentLoopActivities>({
+    startToCloseTimeout: "1 minute",
+  });
 
 export async function agentLoopConversationTitleWorkflow({
   authType,
@@ -195,11 +305,14 @@ export async function agentLoopWorkflow({
   authType,
   initialStartTime,
   agentLoopArgs,
+  canInitializeConsumption,
   startStep,
 }: {
   authType: AuthenticatorType;
   initialStartTime: number;
   agentLoopArgs: AgentLoopArgs;
+  // TODO(@id13): Remove this rollout guard once consumption is the only pipeline.
+  canInitializeConsumption?: boolean;
   startStep: number;
 }) {
   const { searchAttributes: parentSearchAttributes, memo } = workflowInfo();
@@ -230,17 +343,37 @@ export async function agentLoopWorkflow({
     gracefulStopRequested = true;
   });
 
-  // Credit stop: the per-step gate found the workspace pool exhausted.
-  let creditStopRequested = false;
+  // Credit stop: the per-step gate found the user blocked (pool exhausted, cap reached, no seat).
+  let creditStopReason: UserBlockedReason | null = null;
+
+  // Credit spend checkpoint pause: this message's own spend reached the threshold at which we
+  // ask the user whether to continue.
+  let creditSpendCheckpointPaused = false;
 
   const runIds: string[] = [];
+  const ongoingAgentLoop =
+    authType.userId !== null && patched("track-user-agent-loops-in-redis")
+      ? {
+          workspaceId: authType.workspaceId,
+          userId: authType.userId,
+          conversationId: agentLoopArgs.conversationId,
+          messageId: agentLoopArgs.agentMessageId,
+        }
+      : null;
 
   try {
+    if (ongoingAgentLoop) {
+      await upsertOngoingAgentLoopActivity(ongoingAgentLoop);
+    }
+
     const { agentMessageId, conversationId } = agentLoopArgs;
 
     await executionScope.run(async () => {
       const syncStartTime = Date.now();
       let currentStep = startStep;
+      // Set when the previous step returned nothing at all: the next step runs with tool use
+      // disabled to force a final answer.
+      let forceDisableToolUse = false;
       let childWorkflowHandle: ChildWorkflowHandle<
         typeof agentLoopConversationTitleWorkflow
       > | null = null;
@@ -257,7 +390,12 @@ export async function agentLoopWorkflow({
 
         const stepStartTime = Date.now();
 
-        const { runId, shouldContinue } = await executeStepIteration({
+        const {
+          runId,
+          shouldContinue,
+          retryWithoutTools,
+          creditSpendCheckpointCrossed,
+        } = await executeStepIteration({
           authType,
           agentLoopArgs: {
             ...agentLoopArgs,
@@ -265,8 +403,12 @@ export async function agentLoopWorkflow({
           },
           currentStep,
           runIds,
+          canInitializeConsumption: canInitializeConsumption === true,
           startStep,
+          forceDisableToolUse,
         });
+
+        forceDisableToolUse = retryWithoutTools ?? false;
 
         // Update state with results.
         if (runId) {
@@ -315,7 +457,14 @@ export async function agentLoopWorkflow({
           },
         });
         if (creditCheckResult.shouldStop) {
-          creditStopRequested = true;
+          creditStopReason = creditCheckResult.reason;
+          break;
+        }
+
+        // The decision is made on the spend measured before this step ran. The step itself may
+        // have crossed it, in which case the pause lands one step late.
+        if (creditSpendCheckpointCrossed) {
+          creditSpendCheckpointPaused = true;
           break;
         }
       }
@@ -347,8 +496,14 @@ export async function agentLoopWorkflow({
             authType,
             argsWithRunIds
           );
-        } else if (creditStopRequested) {
+        } else if (creditStopReason) {
           await finalizeCreditStoppedAgentLoopActivity(
+            authType,
+            argsWithRunIds,
+            creditStopReason
+          );
+        } else if (creditSpendCheckpointPaused) {
+          await finalizeCreditSpendCheckpointPausedAgentLoopActivity(
             authType,
             argsWithRunIds
           );
@@ -406,6 +561,12 @@ export async function agentLoopWorkflow({
     }
 
     throw err;
+  } finally {
+    if (ongoingAgentLoop) {
+      await CancellationScope.nonCancellable(() =>
+        deleteOngoingAgentLoopActivity(ongoingAgentLoop)
+      );
+    }
   }
 }
 
@@ -414,23 +575,33 @@ async function executeStepIteration({
   currentStep,
   agentLoopArgs,
   runIds,
+  canInitializeConsumption,
   startStep,
+  forceDisableToolUse,
 }: {
   authType: AuthenticatorType;
   currentStep: number;
   agentLoopArgs: AgentLoopArgsWithTiming;
   runIds: string[];
+  // TODO(@id13): Remove this rollout guard once consumption is the only pipeline.
+  canInitializeConsumption: boolean;
   startStep: number;
+  forceDisableToolUse: boolean;
 }): Promise<{
   runId: string | null;
   shouldContinue: boolean;
+  retryWithoutTools?: boolean;
+  // Passed through so the caller knows whether to pause and finalize as checkpointed.
+  creditSpendCheckpointCrossed?: boolean;
 }> {
   const result = await runModelAndCreateActionsActivity({
     authType,
     checkForResume: currentStep === startStep, // Only run resume the first time.
+    canInitializeConsumption,
     runAgentArgs: agentLoopArgs,
     runIds,
     step: currentStep,
+    forceDisableToolUse,
   });
 
   if (!result) {
@@ -441,7 +612,12 @@ async function executeStepIteration({
     };
   }
 
-  const { runId, actionBlobs } = result;
+  const {
+    runId,
+    actionBlobs,
+    retryWithoutTools = false,
+    creditSpendCheckpointCrossed,
+  } = result;
 
   // Generation completed or the loop unpaused and no new tools were generated.
   if (actionBlobs.length === 0) {
@@ -449,7 +625,11 @@ async function executeStepIteration({
       runId,
       // If runId is null that means we unpaused the loop with no new tools (eg: they were all
       // denied) and no LLM call, so we need to continue as the agent loop is not finished.
-      shouldContinue: runId === null,
+      // retryWithoutTools means the model returned nothing: run one more step with tool use
+      // disabled to force a final answer.
+      shouldContinue: runId === null || retryWithoutTools,
+      retryWithoutTools,
+      creditSpendCheckpointCrossed,
     };
   }
 
@@ -460,27 +640,33 @@ async function executeStepIteration({
     return {
       runId,
       shouldContinue: false,
+      creditSpendCheckpointCrossed,
     };
   }
 
   // Execute tools and collect any deferred events.
-  const toolResults = await Promise.all(
-    actionBlobs.map(({ actionId, retryPolicy }) =>
-      retryPolicy === "no_retry"
-        ? runToolActivity(authType, {
+  deprecatePatch("wait-for-all-tool-activities-before-finalization");
+  const toolActivityPromises = actionBlobs.map(({ actionId, retryPolicy }) =>
+    retryPolicy === "no_retry"
+      ? runNonRetryableToolActivity(
+          runToolActivityWithExplicitCancellation,
+          authType,
+          {
             actionId,
             runAgentArgs: agentLoopArgs,
             step: currentStep,
             runIds: [...(runIds ?? []), ...(runId ? [runId] : [])],
-          })
-        : runRetryableToolActivity(authType, {
-            actionId,
-            runAgentArgs: agentLoopArgs,
-            step: currentStep,
-            runIds: [...(runIds ?? []), ...(runId ? [runId] : [])],
-          })
-    )
+          }
+        )
+      : runRetryableToolActivityWithExplicitCancellation(authType, {
+          actionId,
+          runAgentArgs: agentLoopArgs,
+          step: currentStep,
+          runIds: [...(runIds ?? []), ...(runId ? [runId] : [])],
+        })
   );
+  const toolResults: ToolExecutionResult[] =
+    await waitForAllPromises(toolActivityPromises);
 
   // Collect all deferred events from tool executions.
   const allDeferredEvents = toolResults.flatMap(
@@ -497,6 +683,7 @@ async function executeStepIteration({
       return {
         runId,
         shouldContinue: false,
+        creditSpendCheckpointCrossed,
       };
     }
   }
@@ -504,6 +691,7 @@ async function executeStepIteration({
   return {
     runId,
     shouldContinue: !toolResults.some((result) => result.shouldPauseAgentLoop),
+    creditSpendCheckpointCrossed,
   };
 }
 
@@ -511,18 +699,63 @@ export async function runSandboxChildToolWorkflow({
   authType,
   agentLoopArgs,
   actionModelId,
+  retryPolicy,
   step,
 }: {
   authType: AuthenticatorType;
   agentLoopArgs: AgentLoopArgsWithTiming;
   actionModelId: number;
+  // Optional so workflows started before this argument was added replay with the previous
+  // single-attempt behavior.
+  retryPolicy?: MCPToolRetryPolicyType;
   step: number;
 }) {
-  const { deferredEvents } = await runToolActivity(authType, {
+  const activityArgs = {
     actionId: actionModelId,
     runAgentArgs: agentLoopArgs,
     step,
-  });
+  };
+  let toolResult: ToolExecutionResult;
+  if (retryPolicy !== undefined && patched("sandbox-child-tool-retry-policy")) {
+    try {
+      switch (retryPolicy) {
+        case "retry_on_interrupt":
+          toolResult = await runRetryableToolActivity(authType, activityArgs);
+          break;
+        case "no_retry":
+          toolResult = await runNonRetryableToolActivity(
+            runToolActivity,
+            authType,
+            activityArgs
+          );
+          break;
+        default:
+          assertNever(retryPolicy);
+      }
+    } catch (error) {
+      await CancellationScope.nonCancellable(() =>
+        finalizeErroredSandboxChildToolActivity(authType, {
+          actionModelId,
+        })
+      );
+
+      // Preserve the recorded failed outcome when replaying histories created before terminal
+      // activity failures became action results.
+      if (patched("sandbox-child-tool-terminal-failure-as-result")) {
+        log.error("Sandbox child tool activity failed.", {
+          actionModelId,
+          error,
+        });
+        return;
+      }
+
+      throw error;
+    }
+  } else {
+    toolResult = await runToolActivity(authType, activityArgs);
+  }
+
+  const { deferredEvents } = toolResult;
 
   if (deferredEvents.length > 0) {
     await publishDeferredEventsActivity(deferredEvents);

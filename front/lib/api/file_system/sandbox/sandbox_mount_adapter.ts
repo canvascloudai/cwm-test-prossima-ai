@@ -15,7 +15,8 @@ export interface SandboxMountAdapter {
    * symlinks. The exact steps are backend-specific (e.g. the GCS adapter also
    * starts its credential broker).
    *
-   * Returns `Ok(undefined)` when the image does not support the required capability.
+   * Each adapter decides how to handle an older sandbox image. The database adapter
+   * returns an error because an opted-in root must never fall back to GCS.
    */
   setup(
     auth: Authenticator,

@@ -1,5 +1,6 @@
 import type { AgentLoopRunContext } from "@app/lib/actions/types";
 import { resolveFile } from "@app/lib/api/actions/servers/files/tools/utils";
+import { getAttachmentCapabilityContext } from "@app/lib/api/assistant/conversation/attachment_capabilities";
 import {
   conversationAttachmentId,
   getAttachmentFromContentFragment,
@@ -7,10 +8,6 @@ import {
   makeFileAttachment,
 } from "@app/lib/api/assistant/conversation/attachments";
 import { UdayFileSystem } from "@app/lib/api/file_system";
-import {
-  isCanonicalScopedPath,
-  parseScopedFilePath,
-} from "@app/lib/api/files/mount_path";
 import type { Authenticator } from "@app/lib/auth";
 import { getPrivateUploadBucket } from "@app/lib/file_storage";
 import { FileResource } from "@app/lib/resources/file_resource";
@@ -18,6 +15,10 @@ import { streamToBuffer } from "@app/lib/utils/streams";
 import type { ConversationAttachmentType } from "@app/types/api/assistant/conversation/attachments";
 import { isAgentMessageType } from "@app/types/assistant/conversation";
 import { isContentFragmentType } from "@app/types/content_fragment";
+import {
+  isCanonicalScopedPath,
+  parseScopedFilePath,
+} from "@app/types/mount_path";
 import type { Result } from "@uday-tt/client";
 import { Err, Ok } from "@uday-tt/client";
 import { PassThrough } from "stream";
@@ -31,7 +32,7 @@ export function sanitizeFilename(filename: string): string {
     .substring(0, 255);
 }
 
-export type ConversationFileRef = {
+type ConversationFileRef = {
   contentType: string;
   sizeBytes: number;
   fileName: string;
@@ -226,12 +227,17 @@ export async function getFileFromConversationAttachment(
   const conversation = runContext.conversation;
   let attachment: ConversationAttachmentType | null = null;
 
+  const capabilities = getAttachmentCapabilityContext(conversation);
+
   for (const versions of conversation.content) {
     const m = versions[versions.length - 1];
 
     if (isContentFragmentType(m)) {
       if (m.contentFragmentVersion === "latest") {
-        const candidateAttachment = getAttachmentFromContentFragment(m);
+        const candidateAttachment = getAttachmentFromContentFragment({
+          cf: m,
+          capabilities,
+        });
         if (
           candidateAttachment &&
           conversationAttachmentId(candidateAttachment) === fileId
@@ -255,7 +261,7 @@ export async function getFileFromConversationAttachment(
             snippet: f.snippet,
             isInProjectContext: f.isInProjectContext ?? false,
             hideFromUser: f.hidden ?? false,
-            skipDataSourceIndexing: f.skipDataSourceIndexing ?? false,
+            capabilities,
           });
           break;
         }

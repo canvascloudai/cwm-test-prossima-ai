@@ -1,13 +1,13 @@
 import {
-  CUSTOM_RESOURCE_ALLOWED,
-  INTERNAL_ALLOWED_ICONS,
-} from "@app/components/resources/resources_icon_names";
-import {
   DataSourceConfigurationSchema,
   ProjectConfigurationSchema,
   TableDataSourceConfigurationSchema,
 } from "@app/lib/api/assistant/configuration/types";
 import { UdayAppRunConfigurationSchema } from "@app/types/app";
+import {
+  CUSTOM_RESOURCE_ALLOWED,
+  INTERNAL_ALLOWED_ICONS,
+} from "@app/types/resources_icon_names";
 import { DbModelIdSchema } from "@app/types/shared/model_id";
 import type { JSONSchema7 as JSONSchema } from "json-schema";
 import { z } from "zod";
@@ -17,7 +17,7 @@ const ResourceIconSchema = z.enum([
   ...INTERNAL_ALLOWED_ICONS,
 ]);
 
-export const BaseMCPServerConfigurationSchema = z.object({
+const BaseMCPServerConfigurationSchema = z.object({
   id: DbModelIdSchema,
   sId: z.string(),
   type: z.literal("mcp_server_configuration"),
@@ -60,9 +60,6 @@ export const MCPServerConfigurationSchema = z.union([
   ClientSideMCPServerConfigurationSchema,
 ]);
 
-export type BaseMCPServerConfigurationType = z.infer<
-  typeof BaseMCPServerConfigurationSchema
->;
 export type ServerSideMCPServerConfigurationType = z.infer<
   typeof ServerSideMCPServerConfigurationSchema
 >;

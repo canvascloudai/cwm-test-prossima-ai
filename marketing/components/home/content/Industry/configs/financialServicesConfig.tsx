@@ -1,6 +1,6 @@
+import { Bank } from "@uday-tt/sparkle";
 import type { IndustryPageConfig } from "@marketing/components/home/content/Industry/configs/utils";
 import { createLayoutConfig } from "@marketing/components/home/content/Industry/configs/utils";
-import { Bank } from "@uday-tt/sparkle";
 
 export const financialServicesConfig: IndustryPageConfig = {
   seo: {

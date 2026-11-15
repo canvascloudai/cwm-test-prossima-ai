@@ -1,8 +1,10 @@
-import { GlobalErrorFallback } from "@spa/app/components/GlobalErrorFallback";
 import { RootRouterLayout } from "@spa/app/layouts/RootRouterLayout";
+import { UnauthenticatedPage } from "@spa/app/layouts/UnauthenticatedPage";
 import { PokePage } from "@spa/poke/layouts/PokePage";
 import { PokeWorkspacePage } from "@spa/poke/layouts/PokeWorkspacePage";
+import { GlobalErrorFallback } from "@uday-tt/front/components/error_boundary/GlobalErrorFallback";
 import Custom404 from "@uday-tt/front/components/pages/Custom404";
+import { AnalyticsPage } from "@uday-tt/front/components/poke/pages/AnalyticsPage";
 import { AppPage } from "@uday-tt/front/components/poke/pages/AppPage";
 import { AssistantDetailsPage } from "@uday-tt/front/components/poke/pages/AssistantDetailsPage";
 import { AssistantInstructionsPage } from "@uday-tt/front/components/poke/pages/AssistantInstructionsPage";
@@ -16,6 +18,9 @@ import { DataSourceQueryPage } from "@uday-tt/front/components/poke/pages/DataSo
 import { DataSourceSearchPage } from "@uday-tt/front/components/poke/pages/DataSourceSearchPage";
 import { DataSourceViewPage } from "@uday-tt/front/components/poke/pages/DataSourceViewPage";
 import { EmailTemplatesPage } from "@uday-tt/front/components/poke/pages/EmailTemplatesPage";
+import { FeatureFlagDetailPage } from "@uday-tt/front/components/poke/pages/FeatureFlagDetailPage";
+import { FeatureFlagsPage } from "@uday-tt/front/components/poke/pages/FeatureFlagsPage";
+import { FrameFunctionPage } from "@uday-tt/front/components/poke/pages/FrameFunctionPage";
 import { FramePage } from "@uday-tt/front/components/poke/pages/FramePage";
 import { GlobalAgentFeedbacksPage } from "@uday-tt/front/components/poke/pages/GlobalAgentFeedbacksPage";
 import { GroupPage } from "@uday-tt/front/components/poke/pages/GroupPage";
@@ -23,10 +28,12 @@ import { KillPage } from "@uday-tt/front/components/poke/pages/KillPage";
 import { LLMTracePage } from "@uday-tt/front/components/poke/pages/LLMTracePage";
 import { MCPServerViewPage } from "@uday-tt/front/components/poke/pages/MCPServerViewPage";
 import { MembershipsPage } from "@uday-tt/front/components/poke/pages/MembershipsPage";
+import { ModelTiersPage } from "@uday-tt/front/components/poke/pages/ModelTiersPage";
 import { NotionRequestsPage } from "@uday-tt/front/components/poke/pages/NotionRequestsPage";
 import { PlansPage } from "@uday-tt/front/components/poke/pages/PlansPage";
 import { PluginsPage } from "@uday-tt/front/components/poke/pages/PluginsPage";
 import { PokefyPage } from "@uday-tt/front/components/poke/pages/PokefyPage";
+import { PoolUsagePage } from "@uday-tt/front/components/poke/pages/PoolUsagePage";
 import { ProductionChecksPage } from "@uday-tt/front/components/poke/pages/ProductionChecksPage";
 import { SkillDetailsPage } from "@uday-tt/front/components/poke/pages/SkillDetailsPage";
 import { SkillSuggestionDetailsPage } from "@uday-tt/front/components/poke/pages/SkillSuggestionDetailsPage";
@@ -74,6 +81,11 @@ export const routes: RouteObject[] = [
           { path: "plans", element: <PlansPage /> },
           { path: "coupons", element: <CouponsPage /> },
           { path: "pokefy", element: <PokefyPage /> },
+          { path: "feature-flags", element: <FeatureFlagsPage /> },
+          {
+            path: "feature-flags/:flagName",
+            element: <FeatureFlagDetailPage />,
+          },
           { path: "production-checks", element: <ProductionChecksPage /> },
           { path: "email-templates", element: <EmailTemplatesPage /> },
           {
@@ -95,6 +107,9 @@ export const routes: RouteObject[] = [
         element: <PokeWorkspacePage />,
         children: [
           { index: true, element: <WorkspacePage /> },
+          { path: "analytics", element: <AnalyticsPage /> },
+          { path: "pool-usage", element: <PoolUsagePage /> },
+          { path: "model-tiers", element: <ModelTiersPage /> },
           { path: "memberships", element: <MembershipsPage /> },
           { path: "llm-traces/:runId", element: <LLMTracePage /> },
           {
@@ -124,8 +139,16 @@ export const routes: RouteObject[] = [
             path: "data_sources/:dsId/view",
             element: <DataSourceViewPage />,
           },
+          {
+            path: "connectors/:connectorId",
+            element: <ConnectorRedirectPage />,
+          },
           { path: "groups/:groupId", element: <GroupPage /> },
           { path: "files/:sId", element: <FramePage /> },
+          {
+            path: "files/:sId/functions/:functionId",
+            element: <FrameFunctionPage />,
+          },
           { path: "skills/:sId", element: <SkillDetailsPage /> },
           {
             path: "suggestions/:suggestionId",
@@ -154,7 +177,11 @@ export const routes: RouteObject[] = [
       },
       // Redirect /poke/* to /* (strip /poke prefix)
       { path: "poke/*", element: <PokeRedirect /> },
-      { path: "*", element: <Custom404 /> },
+      { path: "w/*", element: <PokeRedirect /> },
+      {
+        element: <UnauthenticatedPage />,
+        children: [{ path: "*", element: <Custom404 /> }],
+      },
     ],
   },
 ];

@@ -1,19 +1,35 @@
-import { activationNewConversationWorkflow } from "@app/lib/notifications/workflows/activation-new-conversation";
+import { accessRequestWorkflow } from "@app/lib/notifications/workflows/access-request";
 import { agentMessageFeedbackWorkflow } from "@app/lib/notifications/workflows/agent-message-feedback";
 import { agentSuggestionsReadyWorkflow } from "@app/lib/notifications/workflows/agent-suggestions-ready";
 import { balanceThresholdReachedWorkflow } from "@app/lib/notifications/workflows/balance-threshold-reached";
+import { consumptionExportReadyWorkflow } from "@app/lib/notifications/workflows/consumption-export-ready";
 import { conversationUnreadWorkflow } from "@app/lib/notifications/workflows/conversation-unread";
+import { creditUsageAlertWorkflow } from "@app/lib/notifications/workflows/credit-usage-alert";
+import { documentCommentMentionNotificationWorkflow } from "@app/lib/notifications/workflows/document-comment-mention";
+import {
+  frameLoginCodeWorkflow,
+  frameSharedWorkflow,
+} from "@app/lib/notifications/workflows/frame-sharing";
+import { gitHubConnectionDeletedWorkflow } from "@app/lib/notifications/workflows/github-connection-deleted";
 import { manualActionRequiredWorkflow } from "@app/lib/notifications/workflows/manual-action-required";
+import { mcpGlobalSharingReconfigurationWorkflow } from "@app/lib/notifications/workflows/mcp-global-sharing-reconfiguration";
 import { podAddedAsMemberWorkflow } from "@app/lib/notifications/workflows/pod-added-as-member";
 import { programmaticCapReachedWorkflow } from "@app/lib/notifications/workflows/programmatic-cap-reached";
 import { providerCredentialsHealthUpdatedWorkflow } from "@app/lib/notifications/workflows/provider-credential-updated";
 import { seatAutoUpgradedWorkflow } from "@app/lib/notifications/workflows/seat-auto-upgraded";
 import { skillSuggestionsReadyWorkflow } from "@app/lib/notifications/workflows/skill-suggestions-ready";
+import {
+  subscriptionCanceledWorkflow,
+  subscriptionPaymentFailedWorkflow,
+  subscriptionReactivatedWorkflow,
+  workspaceDataDeletionWorkflow,
+} from "@app/lib/notifications/workflows/subscription-lifecycle";
 import { upgradeRequestCreatedWorkflow } from "@app/lib/notifications/workflows/upgrade-request-created";
 import { userAwuCapReachedWorkflow } from "@app/lib/notifications/workflows/user-awu-cap-reached";
+import { workspaceInvitationWorkflow } from "@app/lib/notifications/workflows/workspace-invitation";
 import logger from "@app/logger/logger";
 import { createHono } from "@front-api/lib/hono";
-import { skipRequestLog } from "@front-api/middlewares/request_logger";
+import { skipRequestLog } from "@front-api/middlewares/request_instrumentation";
 import type { ServeHandlerOptions } from "@novu/framework";
 import { Client, NovuRequestHandler } from "@novu/framework";
 
@@ -24,7 +40,8 @@ import { Client, NovuRequestHandler } from "@novu/framework";
 // We build the handler directly on `NovuRequestHandler` (Novu's documented
 // "custom serve" pattern) rather than `@novu/framework/next`: the Next adapter
 // imports `next/server` at module load, which would pull Next into the
-// standalone Hono server and violate [API9]. Novu only touches the standard
+// standalone Hono server and violate [requests-through-hono-context]. Novu only touches the
+// standard
 // Fetch `Request` surface at runtime, which `ctx.req.raw` already provides.
 // https://docs.novu.co/framework/endpoint#writing-a-custom-serve-function
 
@@ -68,7 +85,6 @@ const options: ServeHandlerOptions = {
     agentSuggestionsReadyWorkflow,
     skillSuggestionsReadyWorkflow,
     podAddedAsMemberWorkflow,
-    activationNewConversationWorkflow,
     providerCredentialsHealthUpdatedWorkflow,
     userAwuCapReachedWorkflow,
     balanceThresholdReachedWorkflow,
@@ -76,6 +92,19 @@ const options: ServeHandlerOptions = {
     upgradeRequestCreatedWorkflow,
     seatAutoUpgradedWorkflow,
     manualActionRequiredWorkflow,
+    consumptionExportReadyWorkflow,
+    workspaceInvitationWorkflow,
+    frameLoginCodeWorkflow,
+    frameSharedWorkflow,
+    subscriptionCanceledWorkflow,
+    subscriptionReactivatedWorkflow,
+    subscriptionPaymentFailedWorkflow,
+    workspaceDataDeletionWorkflow,
+    creditUsageAlertWorkflow,
+    gitHubConnectionDeletedWorkflow,
+    mcpGlobalSharingReconfigurationWorkflow,
+    accessRequestWorkflow,
+    documentCommentMentionNotificationWorkflow,
   ],
 };
 

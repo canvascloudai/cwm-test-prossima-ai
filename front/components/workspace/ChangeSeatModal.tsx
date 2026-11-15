@@ -1,4 +1,5 @@
 import { BillingPeriodSwitch } from "@app/components/pages/onboarding/SubscriptionPlans";
+import { seatTypeDisplayName } from "@app/components/workspace/billing/seatTypeUtils";
 import {
   formatPriceCents,
   getAvailableFrequencies,
@@ -19,6 +20,7 @@ import type {
   SeatTypeInfo,
 } from "@app/lib/api/credits/seat_plan";
 import { useAuth } from "@app/lib/auth/AuthContext";
+import { formatNumber } from "@app/lib/i18n/format";
 import { isFreePlan } from "@app/lib/plans/plan_codes";
 import { useAppRouter } from "@app/lib/platform";
 import type { BulkSeatChangePreviewBody } from "@app/lib/swr/memberships";
@@ -26,24 +28,28 @@ import {
   useBulkSeatChangePreview,
   useUpdateMemberSeatType,
 } from "@app/lib/swr/memberships";
+import type { MembershipSeatType } from "@app/types/memberships";
 import {
   isMembershipSeatType,
   isPaidSeatType,
-  type MembershipSeatType,
   toBaseSeatType,
 } from "@app/types/memberships";
 import { isSubscriptionCancellationScheduled } from "@app/types/plan";
 import { assertNeverAndIgnore } from "@app/types/shared/utils/assert_never";
-import { pluralize } from "@app/types/shared/utils/string_utils";
 import type { WorkspaceType } from "@app/types/user";
+import { Plural, Trans, useLingui } from "@lingui/react/macro";
 import {
+  AlertCircle,
   Avatar,
+  Chip,
+  ContentMessage,
   Dialog,
   DialogContainer,
   DialogContent,
   DialogFooter,
   DialogHeader,
   DialogTitle,
+  Spinner,
 } from "@uday-tt/sparkle";
 import { useEffect, useRef, useState } from "react";
 
@@ -76,10 +82,16 @@ interface ChangeSeatModalProps {
   member: MemberUsageType | null;
   owner: WorkspaceType;
   seatPlans: SeatPlanResponseBody;
+  isSeatPlanLoading?: boolean;
+  isSeatPlanError?: boolean;
   onSavingChange?: (memberId: string, isSaving: boolean) => void;
   // Fired once the seat change has been persisted successfully (not on cancel
   // or a no-op close). Used to resolve a linked upgrade request as approved.
   onSaved?: () => void;
+  // When true, this member's seat is driven by their group membership (a
+  // seat-granting group). Manual changes are locked: the picker is read-only and
+  // Validate is disabled, because the change would be reverted by the group sync.
+  seatManagedByGroup?: boolean;
 }
 
 export function ChangeSeatModal({
@@ -88,9 +100,13 @@ export function ChangeSeatModal({
   member,
   owner,
   seatPlans,
+  isSeatPlanLoading = false,
+  isSeatPlanError = false,
   onSavingChange,
   onSaved,
+  seatManagedByGroup = false,
 }: ChangeSeatModalProps) {
+  const { t } = useLingui();
   const { subscription } = useAuth();
   const router = useAppRouter();
   const useCheckoutPath = isFreePlan(subscription.plan.code);
@@ -101,20 +117,32 @@ export function ChangeSeatModal({
   const isSubscriptionCancelled =
     isSubscriptionCancellationScheduled(subscription);
   // Keep the last non-null member so the dialog can render its content through
-  // the exit animation after the parent has cleared `member`.
+  // the exit animation after the parent has cleared `member`. Set in an
+  // effect, not during render: React can replay or discard a render, so a
+  // write during render could leak a member from an abandoned render into
+  // the exit-animation snapshot.
   const lastMemberRef = useRef<MemberUsageType | null>(null);
-  if (member) {
-    lastMemberRef.current = member;
-  }
+  useEffect(() => {
+    if (member) {
+      lastMemberRef.current = member;
+    }
+  }, [member]);
   const displayedMember = member ?? lastMemberRef.current;
 
   // "free" seats are not user-selectable — a member can never be switched to
   // a Free seat from this modal. Filter the API response so the option never
   // appears in the picker even if it's returned by the seat plans endpoint.
+  // Also restrict to monthly/annual plans: BillingPeriodSwitch only offers
+  // those two cadences, so a weekly/quarterly-only seat plan would either
+  // show under the wrong tab label or leave a tab with no cards.
   const seatTypes = sortSeatTypes(
     Object.keys(seatPlans)
       .filter(isMembershipSeatType)
       .filter((s) => s !== "free")
+      .filter((s) => {
+        const frequency = seatPlans[s]?.billingFrequency;
+        return frequency === "monthly" || frequency === "annual";
+      })
   );
   const firstSeatType = seatTypes[0] ?? null;
   const displayedMemberId = displayedMember?.sId ?? null;
@@ -238,25 +266,57 @@ export function ChangeSeatModal({
     doFetchSeatChangePreview,
   ]);
 
+  // A seat type is unavailable when it has reached its hard cap (`maxSeats`)
+  // and isn't the member's current seat — the apply path rejects such a move
+  // with `seat_limit_reached` (immediate and deferred alike), so it must not
+  // be selectable here. The member's current seat is never blocked (its own
+  // assignment is already counted, and re-selecting it is a no-op).
+  function isSeatAtCap(
+    seatType: MembershipSeatType,
+    info: SeatTypeInfo
+  ): boolean {
+    return (
+      seatType !== currentSeatType &&
+      info.maxSeats !== null &&
+      info.assignedCount >= info.maxSeats
+    );
+  }
+
   function getBadge(
     seatType: MembershipSeatType,
     info: SeatTypeInfo
   ): React.ReactNode {
     if (seatType === currentSeatType) {
+      return <Chip size="xs" color="highlight" label={t`Current`} />;
+    }
+    if (isSeatAtCap(seatType, info)) {
+      const assignedCount = formatNumber(info.assignedCount);
+      const maxSeats =
+        info.maxSeats !== null ? formatNumber(info.maxSeats) : "";
       return (
-        <span className="rounded-full border border-blue-400 px-2 py-0.5 text-xs font-medium text-highlight-600">
-          Current
+        <span className="text-xs text-warning-600">
+          <Trans>
+            Seat limit reached ({assignedCount}/{maxSeats})
+          </Trans>
         </span>
       );
     }
+    const monthlyPrice = formatPriceCents(
+      info.priceCents / 12,
+      info.currency,
+      "monthly",
+      t
+    );
     const price =
       info.billingFrequency === "annual" ? (
-        <>
-          {formatPriceCents(info.priceCents / 12, info.currency, "monthly")} ·
-          billed annually
-        </>
+        <Trans>{monthlyPrice} · billed annually</Trans>
       ) : (
-        formatPriceCents(info.priceCents, info.currency, info.billingFrequency)
+        formatPriceCents(
+          info.priceCents,
+          info.currency,
+          info.billingFrequency,
+          t
+        )
       );
     // Workspace seats draw from the shared credit pool rather than the
     // plan's per-seat committed count, so the included-seats framing below
@@ -264,17 +324,29 @@ export function ChangeSeatModal({
     if (toBaseSeatType(seatType) === "workspace") {
       return (
         <span className="text-xs text-foreground">
-          {price} · User can spend credits from the workspace pool.
+          <Trans>
+            {price} · User can spend credits from the workspace pool.
+          </Trans>
         </span>
       );
     }
     const openCount = includedSeatsOpen(info);
     return (
       <span className="text-xs text-foreground">
-        {price} ·{" "}
-        {openCount > 0
-          ? `${openCount} included seat${pluralize(openCount)} open`
-          : "No included seats left — this will add a new billed seat"}
+        {openCount > 0 ? (
+          <Trans>
+            {price} ·{" "}
+            <Plural
+              value={openCount}
+              one="# included seat open"
+              other="# included seats open"
+            />
+          </Trans>
+        ) : (
+          <Trans>
+            {price} · No included seats left — this will add a new billed seat
+          </Trans>
+        )}
       </span>
     );
   }
@@ -343,7 +415,7 @@ export function ChangeSeatModal({
     ? (seatPlans[selectedSeat]?.awuCredits ?? 0)
     : 0;
   const isMonthlyToYearlySwitch =
-    !!currentSeatType &&
+    isMembershipSeatType(currentSeatType) &&
     !!selectedSeat &&
     isPaidSeatType(currentSeatType) &&
     !currentSeatType.endsWith("_yearly") &&
@@ -352,6 +424,14 @@ export function ChangeSeatModal({
     !!selectedSeat &&
     selectedSeat !== currentSeatType &&
     (selectedAwuCredits < currentAwuCredits || isMonthlyToYearlySwitch);
+
+  const scheduledSeatType = displayedMember?.scheduledSeatType;
+  const scheduledSeatName =
+    scheduledSeatType === "none"
+      ? t`No seat`
+      : scheduledSeatType
+        ? seatTypeDisplayName(scheduledSeatType, t)
+        : null;
 
   const displayedFirstName =
     displayedMember?.name?.trim().split(/\s+/)[0] ?? null;
@@ -364,6 +444,10 @@ export function ChangeSeatModal({
     (invoicePreview?.deferredDeltaMonthlyCents ?? 0);
 
   const selectedSeatInfo = selectedSeat ? seatPlans[selectedSeat] : null;
+  const isSelectedSeatAtCap =
+    !!selectedSeat &&
+    !!selectedSeatInfo &&
+    isSeatAtCap(selectedSeat, selectedSeatInfo);
   // Trust the backend's own classification of this specific move (which
   // bucket its delta landed in) over recomputing it client-side.
   const isInvoiceDeltaDeferred =
@@ -383,112 +467,152 @@ export function ChangeSeatModal({
             <div className="flex flex-col gap-1">
               <DialogTitle>
                 {displayedFirstName
-                  ? `Change seat for ${displayedFirstName}`
-                  : "Change seat"}
+                  ? t`Change seat for ${displayedFirstName}`
+                  : t`Change seat`}
               </DialogTitle>
               <p className="text-sm text-muted-foreground">
-                Choose a new plan to continue
+                <Trans>Choose a new plan to continue</Trans>
               </p>
             </div>
           </div>
         </DialogHeader>
         <DialogContainer>
-          <div className="flex flex-col gap-3">
-            {availableFrequencies.length > 1 && (
-              <div className="mb-1 self-start">
-                {/* Remount per member so the uncontrolled switch picks up the
+          {isSeatPlanLoading ? (
+            <div className="flex justify-center py-6">
+              <Spinner />
+            </div>
+          ) : isSeatPlanError || seatTypes.length === 0 ? (
+            <ContentMessage
+              title={t`No seat plans available`}
+              icon={AlertCircle}
+              variant="warning"
+            >
+              <p>
+                <Trans>
+                  We couldn&apos;t load the seat plans for this workspace.
+                </Trans>
+              </p>
+            </ContentMessage>
+          ) : (
+            <div className="flex flex-col gap-3">
+              {seatManagedByGroup && (
+                <ContentMessage
+                  title={t`Seat managed by group`}
+                  icon={AlertCircle}
+                  variant="info"
+                >
+                  <p>
+                    <Trans>
+                      This member&apos;s seat is set by their group membership.
+                      Change it from the group-seat mapping in Usage settings.
+                    </Trans>
+                  </p>
+                </ContentMessage>
+              )}
+              {availableFrequencies.length > 1 && (
+                <div className="mb-1 self-start">
+                  {/* Remount per member so the uncontrolled switch picks up the
                     member's current billing frequency as its default. */}
-                <BillingPeriodSwitch
-                  key={displayedMemberId ?? "none"}
-                  defaultValue={
-                    currentFrequency === "annual" ? "yearly" : "monthly"
-                  }
-                  onValueChange={(period) =>
-                    setActiveFrequency(
-                      period === "yearly" ? "annual" : "monthly"
-                    )
-                  }
-                />
-              </div>
-            )}
+                  <BillingPeriodSwitch
+                    key={displayedMemberId ?? "none"}
+                    defaultValue={
+                      currentFrequency === "annual" ? "yearly" : "monthly"
+                    }
+                    onValueChange={(period) =>
+                      setActiveFrequency(
+                        period === "yearly" ? "annual" : "monthly"
+                      )
+                    }
+                  />
+                </div>
+              )}
 
-            {seatTypesByFrequency[activeFrequency].map((seatType) => {
-              const info = seatPlans[seatType];
-              if (!info) {
-                return null;
-              }
-              return (
-                <SeatCard
-                  key={seatType}
-                  seatType={seatType}
-                  info={info}
-                  isSelected={selectedSeat === seatType}
-                  badge={getBadge(seatType, info)}
-                  onClick={() => setSelectedSeat(seatType)}
-                />
-              );
-            })}
+              {seatTypesByFrequency[activeFrequency].map((seatType) => {
+                const info = seatPlans[seatType];
+                if (!info) {
+                  return null;
+                }
+                return (
+                  <SeatCard
+                    key={seatType}
+                    seatType={seatType}
+                    info={info}
+                    isSelected={selectedSeat === seatType}
+                    badge={getBadge(seatType, info)}
+                    onClick={() => setSelectedSeat(seatType)}
+                    disabled={isSeatAtCap(seatType, info)}
+                  />
+                );
+              })}
 
-            {isSubscriptionCancelled ? (
-              <p className="mt-1 text-xs text-warning-600">
-                Your subscription is scheduled to end and seats can&apos;t be
-                changed until it&apos;s reactivated.
-              </p>
-            ) : (
-              isDeferredChange && (
-                <p className="mt-1 text-xs text-info-600">
-                  The change will take effect at the next credit refresh.
-                </p>
-              )
-            )}
-            {isCancellingScheduledChange && (
-              <p className="mt-1 text-xs text-info-600">
-                Scheduled change to{" "}
-                <span className="capitalize">
-                  {displayedMember?.scheduledSeatType}
-                </span>{" "}
-                will be cancelled.
-              </p>
-            )}
-            {!isSubscriptionCancelled &&
-              selectedSeat &&
-              selectedSeat !== currentSeatType &&
-              (isInvoicePreviewLoading ? (
-                <p className="mt-1 text-xs text-muted-foreground">
-                  Estimating invoice impact…
+              {isSubscriptionCancelled ? (
+                <p className="mt-1 text-xs text-warning-600">
+                  <Trans>
+                    Your subscription is scheduled to end and seats can&apos;t
+                    be changed until it&apos;s reactivated.
+                  </Trans>
                 </p>
               ) : (
-                invoicePreview && (
-                  <p className="mt-1 text-xs text-muted-foreground">
-                    {getInvoiceImpactMessage({
-                      deltaCents: invoiceDeltaCents,
-                      currency: invoicePreview.currency,
-                      targetSeatInfo: selectedSeatInfo ?? null,
-                      moveCount: 1,
-                      isDeferred: isInvoiceDeltaDeferred,
-                      hasAnnualOrigin: currentFrequency === "annual",
-                    })}
+                isDeferredChange && (
+                  <p className="mt-1 text-xs text-info-600">
+                    <Trans>
+                      The change will take effect at the next credit refresh.
+                    </Trans>
                   </p>
                 )
-              ))}
-          </div>
+              )}
+              {isCancellingScheduledChange && (
+                <p className="mt-1 text-xs text-info-600">
+                  <Trans>
+                    Scheduled change to {scheduledSeatName} will be canceled.
+                  </Trans>
+                </p>
+              )}
+              {!isSubscriptionCancelled &&
+                selectedSeat &&
+                selectedSeat !== currentSeatType &&
+                (isInvoicePreviewLoading ? (
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    <Trans>Estimating invoice impact…</Trans>
+                  </p>
+                ) : (
+                  invoicePreview && (
+                    <p className="mt-1 text-xs text-muted-foreground">
+                      {getInvoiceImpactMessage({
+                        deltaCents: invoiceDeltaCents,
+                        currency: invoicePreview.currency,
+                        targetSeatInfo: selectedSeatInfo ?? null,
+                        moveCount: 1,
+                        isDeferred: isInvoiceDeltaDeferred,
+                        hasAnnualOrigin: currentFrequency === "annual",
+                      })}
+                    </p>
+                  )
+                ))}
+            </div>
+          )}
         </DialogContainer>
         <DialogFooter
           leftButtonProps={{
-            label: "Cancel",
+            label: t`Cancel`,
             variant: "outline",
             onClick: onClose,
           }}
           rightButtonProps={{
-            label: useCheckoutPath ? "Continue to checkout" : "Validate",
+            label: useCheckoutPath ? t`Continue to checkout` : t`Validate`,
             variant: "primary",
-            disabled: useCheckoutPath
-              ? !selectedSeat || !toCheckoutParams(selectedSeat)
-              : isSaving ||
-                !selectedSeat ||
-                isSubscriptionCancelled ||
-                (selectedSeat === currentSeatType &&
-                  !isCancellingScheduledChange),
+            disabled:
+              isSeatPlanLoading ||
+              isSeatPlanError ||
+              seatManagedByGroup ||
+              (useCheckoutPath
+                ? !selectedSeat || !toCheckoutParams(selectedSeat)
+                : isSaving ||
+                  !selectedSeat ||
+                  isSubscriptionCancelled ||
+                  isSelectedSeatAtCap ||
+                  (selectedSeat === currentSeatType &&
+                    !isCancellingScheduledChange)),
             onClick: handleValidate,
           }}
         />

@@ -1,30 +1,68 @@
-import { useSendNotification } from "@app/hooks/useNotification";
+import { AdminPageContainer } from "@app/components/layouts/AdminPageContainer";
+import { AdminSectionAnchor } from "@app/components/layouts/AdminSectionAnchor";
+import {
+  useSendApiErrorNotification,
+  useSendNotification,
+} from "@app/hooks/useNotification";
+import { ADMIN_SECTION_IDS } from "@app/lib/admin/adminSectionIds";
 import { useAuth, useWorkspace } from "@app/lib/auth/AuthContext";
 import { useSubmitFunction } from "@app/lib/client/utils";
 import { clientFetch } from "@app/lib/egress/client";
+import { compareStrings } from "@app/lib/i18n/format";
 import { useUdayAppSecrets } from "@app/lib/swr/apps";
+import { getErrorFromResponse } from "@app/lib/swr/swr";
 import type { UdayAppSecretType } from "@app/types/uday_app_secret";
-import { PencilIcon } from "@heroicons/react/20/solid";
+import { Trans, useLingui } from "@lingui/react/macro";
+import type { CellContext, ColumnDef } from "@tanstack/react-table";
+import type { DataTableSkeletonCellProps } from "@uday-tt/sparkle";
 import {
   BookOpen01,
-  Brackets,
   Button,
-  Clipboard,
+  cn,
+  DataTable,
+  DataTableSkeleton,
   Dialog,
   DialogContainer,
   DialogContent,
   DialogFooter,
   DialogHeader,
   DialogTitle,
+  Edit04,
   Input,
+  LoadingBlock,
   Page,
   Plus,
+  SearchInput,
   Trash01,
 } from "@uday-tt/sparkle";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useSWRConfig } from "swr";
 
+interface SecretRowData {
+  name: string;
+  isActionDisabled: boolean;
+  onClick?: () => void;
+  onDelete?: () => void;
+}
+
 export function SecretsPage() {
+  const { t } = useLingui();
+
+  return (
+    <AdminPageContainer>
+      <Page.Vertical gap="xl" align="stretch">
+        <Page.Header
+          title={t`Developer secrets`}
+          description={t`Secrets usable in Uday apps or MCP servers to safely store sensitive data.`}
+        />
+        <SecretsPageContent />
+      </Page.Vertical>
+    </AdminPageContainer>
+  );
+}
+
+export function SecretsPageContent() {
+  const { t } = useLingui();
   const owner = useWorkspace();
   const { isAdmin } = useAuth();
 
@@ -36,9 +74,12 @@ export function SecretsPage() {
     useState<UdayAppSecretType | null>(null);
   const [isNewSecretPromptOpen, setIsNewSecretPromptOpen] = useState(false);
   const [isInputNameDisabled, setIsInputNameDisabled] = useState(false);
+  const [searchQuery, setSearchQuery] = useState("");
+  const sendApiErrorNotification = useSendApiErrorNotification();
   const sendNotification = useSendNotification();
 
-  const { secrets } = useUdayAppSecrets(owner);
+  const { secrets, isSecretsLoading, isSecretsError } =
+    useUdayAppSecrets(owner);
 
   const { submit: handleGenerate, isSubmitting: isGenerating } =
     useSubmitFunction(async (secret: UdayAppSecretType) => {
@@ -55,15 +96,14 @@ export function SecretsPage() {
         setNewUdayAppSecret(defaultSecret);
         sendNotification({
           type: "success",
-          title: "Secret saved",
-          description: "Successfully saved the secret value securely.",
+          title: t`Secret saved`,
+          description: t`Successfully saved the secret value securely.`,
         });
       } else {
-        const msg = await r.text();
-        sendNotification({
-          type: "error",
-          title: "Error saving secret",
-          description: `An error occurred while saving the secret value: ${msg}`,
+        const errorData = await getErrorFromResponse(r);
+        sendApiErrorNotification({
+          title: t`Error saving secret`,
+          error: errorData,
         });
       }
     });
@@ -81,10 +121,11 @@ export function SecretsPage() {
       );
       await mutate(`/api/w/${owner.sId}/uday_app_secrets`);
       setSecretToRevoke(null);
+      const secretName = secret.name;
       sendNotification({
         type: "success",
-        title: "Secret deleted",
-        description: `Successfully deleted ${secret.name}.`,
+        title: t`Secret deleted`,
+        description: t`Successfully deleted ${secretName}.`,
       });
     }
   );
@@ -99,6 +140,20 @@ export function SecretsPage() {
     setIsInputNameDisabled(true);
   };
 
+  const rows: SecretRowData[] = [...secrets]
+    .filter((secret) =>
+      secret.name.toLowerCase().includes(searchQuery.toLowerCase())
+    )
+    .sort((a, b) => compareStrings(a.name, b.name))
+    .map((secret) => ({
+      name: secret.name,
+      isActionDisabled: isGenerating || isRevoking,
+      onClick: isAdmin ? () => handleUpdate(secret) : undefined,
+      onDelete: isAdmin ? () => setSecretToRevoke(secret) : undefined,
+    }));
+
+  const secretToRevokeName = secretToRevoke?.name;
+
   return (
     <>
       {secretToRevoke ? (
@@ -112,20 +167,24 @@ export function SecretsPage() {
         >
           <DialogContent>
             <DialogHeader>
-              <DialogTitle>Delete {secretToRevoke?.name}</DialogTitle>
+              <DialogTitle>
+                <Trans>Delete {secretToRevokeName}</Trans>
+              </DialogTitle>
             </DialogHeader>
             <DialogContainer>
-              Are you sure you want to delete the secret{" "}
-              <strong>{secretToRevoke?.name}</strong>?
+              <Trans>
+                Are you sure you want to delete the secret{" "}
+                <strong>{secretToRevokeName}</strong>?
+              </Trans>
             </DialogContainer>
             <DialogFooter
               leftButtonProps={{
-                label: "Cancel",
+                label: t`Cancel`,
                 variant: "outline",
                 onClick: () => setSecretToRevoke(null),
               }}
               rightButtonProps={{
-                label: "Delete",
+                label: t`Delete`,
                 variant: "warning",
                 onClick: () => handleRevoke(secretToRevoke),
               }}
@@ -144,12 +203,16 @@ export function SecretsPage() {
         <DialogContent size="lg">
           <DialogHeader>
             <DialogTitle>
-              {isInputNameDisabled ? "Update" : "New"} Developer Secret
+              {isInputNameDisabled ? (
+                <Trans>Update developer secret</Trans>
+              ) : (
+                <Trans>New developer secret</Trans>
+              )}
             </DialogTitle>
           </DialogHeader>
           <DialogContainer>
             <Input
-              message="Secret names must be alphanumeric and underscore characters only."
+              message={t`Secret names must be alphanumeric and underscore characters only.`}
               name="Secret Name"
               placeholder="SECRET_NAME"
               value={newUdayAppSecret.name}
@@ -164,9 +227,9 @@ export function SecretsPage() {
             <Input
               // prevent autocompletion of secrets
               autoComplete="off"
-              message="Secret values are encrypted and stored securely in our database."
+              message={t`Secret values are encrypted and stored securely in our database.`}
               name="Secret value"
-              placeholder="Type the secret value"
+              placeholder={t`Type the secret value`}
               value={newUdayAppSecret.value}
               onChange={(e) =>
                 setNewUdayAppSecret({
@@ -175,16 +238,15 @@ export function SecretsPage() {
                 })
               }
             />
-            <p className="text-xs text-muted-foreground"></p>
           </DialogContainer>
           <DialogFooter
             leftButtonProps={{
-              label: "Cancel",
+              label: t`Cancel`,
               variant: "outline",
               onClick: () => setIsNewSecretPromptOpen(false),
             }}
             rightButtonProps={{
-              label: isInputNameDisabled ? "Update" : "Create",
+              label: isInputNameDisabled ? t`Update` : t`Create`,
               variant: "primary",
               onClick: () => handleGenerate(newUdayAppSecret),
             }}
@@ -192,17 +254,18 @@ export function SecretsPage() {
         </DialogContent>
       </Dialog>
 
-      <Page.Vertical gap="xl" align="stretch">
-        <Page.Header
-          title="Developer Secrets"
-          icon={Brackets}
-          description="Secrets usable in Uday apps or MCP servers to safely store sensitive data."
-        />{" "}
+      <AdminSectionAnchor sectionId={ADMIN_SECTION_IDS.secrets.secrets}>
         <Page.Vertical align="stretch" gap="md">
-          <Page.Horizontal align="stretch">
-            <div className="w-full" />
+          <div className="flex items-center gap-2">
+            <SearchInput
+              className="flex-grow"
+              name="secrets-search"
+              placeholder={t`Search secrets`}
+              value={searchQuery}
+              onChange={setSearchQuery}
+            />
             <Button
-              label="Read the API reference"
+              label={t`API reference`}
               size="sm"
               variant="outline"
               icon={BookOpen01}
@@ -215,9 +278,9 @@ export function SecretsPage() {
             />
             {isAdmin && (
               <Button
-                label="Create Secret"
+                label={t`Create secret`}
                 variant="primary"
-                onClick={async () => {
+                onClick={() => {
                   setNewUdayAppSecret(defaultSecret);
                   setIsInputNameDisabled(false);
                   setIsNewSecretPromptOpen(true);
@@ -226,66 +289,147 @@ export function SecretsPage() {
                 disabled={isGenerating || isRevoking}
               />
             )}
-          </Page.Horizontal>
-          <div className="w-full space-y-4 divide-y divide-separator">
-            <div className="flex w-full flex-col space-y-4 pt-4">
-              {secrets
-                .sort((a, b) => a.name.localeCompare(b.name))
-                .map((secret) => (
-                  <div
-                    key={secret.name}
-                    className="flex items-center space-x-4"
-                  >
-                    <div className="flex items-center space-x-2">
-                      <pre className="rounded bg-muted-background p-2 text-sm text-foreground">
-                        env.secrets.{secret.name}
-                      </pre>
-                      <Button
-                        variant="outline"
-                        icon={Clipboard}
-                        onClick={() => {
-                          const text = `env.secrets.${secret.name}`;
-                          void navigator.clipboard.writeText(text);
-                          sendNotification({
-                            type: "success",
-                            title: "Copied to clipboard",
-                            description: `Copied ${text} to clipboard.`,
-                          });
-                        }}
-                      />
-                    </div>
-                    <div className="flex-grow overflow-hidden"></div>
-                    {isAdmin && (
-                      <>
-                        <div className="flex-none px-2">
-                          <Button
-                            variant="outline"
-                            disabled={isRevoking || isGenerating}
-                            onClick={async () => {
-                              handleUpdate(secret);
-                            }}
-                            icon={PencilIcon}
-                          />
-                        </div>
-                        <div className="flex-none">
-                          <Button
-                            variant="warning"
-                            disabled={isRevoking || isGenerating}
-                            onClick={async () => {
-                              setSecretToRevoke(secret);
-                            }}
-                            icon={Trash01}
-                          />
-                        </div>
-                      </>
-                    )}
-                  </div>
-                ))}
-            </div>
           </div>
+          <SecretsTable
+            isLoading={isSecretsLoading}
+            isError={!!isSecretsError}
+            rows={rows}
+            searchQuery={searchQuery}
+          />
         </Page.Vertical>
-      </Page.Vertical>
+      </AdminSectionAnchor>
       <div className="h-12" />
     </>
   );
+}
+
+interface SecretsTableProps {
+  isLoading: boolean;
+  isError: boolean;
+  rows: SecretRowData[];
+  searchQuery: string;
+}
+
+function SecretSkeletonCell({
+  columnId,
+  rowIndex,
+}: DataTableSkeletonCellProps) {
+  switch (columnId) {
+    case "name":
+      return (
+        <div className="flex items-center gap-2">
+          <LoadingBlock
+            className={cn(
+              "h-3 max-w-full",
+              ["w-56", "w-64", "w-48", "w-60", "w-52"][rowIndex % 5]
+            )}
+          />
+          <LoadingBlock className="h-6 w-6 shrink-0 rounded-lg" />
+        </div>
+      );
+    case "actions":
+      // Edit and delete only appear on hover in the loaded table.
+      return null;
+    default:
+      return null;
+  }
+}
+
+function SecretsTable({
+  isLoading,
+  isError,
+  rows,
+  searchQuery,
+}: SecretsTableProps) {
+  const { t } = useLingui();
+  const columns = useMemo<ColumnDef<SecretRowData>[]>(
+    () => [
+      {
+        id: "name",
+        accessorKey: "name",
+        header: t`Name`,
+        cell: (info: CellContext<SecretRowData, unknown>) => (
+          <DataTable.CellContent grow>
+            <DataTable.CellContentWithCopy
+              textToCopy={`env.secrets.${info.row.original.name}`}
+            >
+              <span className="font-mono">
+                env.secrets.{info.row.original.name}
+              </span>
+            </DataTable.CellContentWithCopy>
+          </DataTable.CellContent>
+        ),
+        meta: { className: "w-full" },
+      },
+      {
+        id: "actions",
+        header: "",
+        cell: (info: CellContext<SecretRowData, unknown>) => {
+          const { isActionDisabled, onClick, onDelete } = info.row.original;
+          if (!onClick || !onDelete) {
+            return null;
+          }
+
+          return (
+            <DataTable.CellContent>
+              <div className="flex gap-1 opacity-0 focus-within:opacity-100 group-hover/dt-row:opacity-100">
+                <Button
+                  size="xs"
+                  variant="ghost"
+                  icon={Edit04}
+                  tooltip={t`Edit`}
+                  disabled={isActionDisabled}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onClick();
+                  }}
+                />
+                <Button
+                  size="xs"
+                  variant="warning-ghost"
+                  icon={Trash01}
+                  tooltip={t`Delete`}
+                  disabled={isActionDisabled}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onDelete();
+                  }}
+                />
+              </div>
+            </DataTable.CellContent>
+          );
+        },
+        meta: { className: "w-20" },
+      },
+    ],
+    [t]
+  );
+
+  if (isLoading) {
+    return (
+      <DataTableSkeleton columns={columns} SkeletonCell={SecretSkeletonCell} />
+    );
+  }
+
+  if (isError) {
+    return (
+      <p className="py-8 text-center text-muted-foreground">
+        <Trans>Failed to load secrets.</Trans>
+      </p>
+    );
+  }
+
+  if (rows.length === 0) {
+    return (
+      <p className="py-8 text-center text-muted-foreground">
+        {searchQuery ? (
+          <Trans>No matching secrets found</Trans>
+        ) : (
+          <Trans>No secrets created yet.</Trans>
+        )}
+      </p>
+    );
+  }
+
+  return <DataTable data={rows} columns={columns} />;
 }

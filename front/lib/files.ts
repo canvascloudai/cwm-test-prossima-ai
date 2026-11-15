@@ -5,21 +5,12 @@ import words from "lodash/words";
 
 export const FILE_ID_PATTERN = "fil_[A-Za-z0-9]{10,}";
 export const FILE_ID_REGEX = new RegExp(`\\b${FILE_ID_PATTERN}\\b`, "g");
-export const PASTED_FILE_CONTENT_TYPE =
+const PASTED_FILE_CONTENT_TYPE =
   "text/vnd.uday.attachment.pasted" satisfies AllSupportedFileContentType;
 
 export const isPastedFile = (contentType: string | undefined): boolean => {
   return contentType === PASTED_FILE_CONTENT_TYPE;
 };
-
-// We use this to detect if a Interactive Content file uses conversation files.
-// In which case, we don't want to display it publicly. Our proxy here is to look for usage of the
-// `useFile` hook.
-export function isUsingConversationFiles(content: string): boolean {
-  // Simple regex to detect useFile hook usage.
-  const useFileRegex = /useFile\s*\(/;
-  return useFileRegex.test(content);
-}
 
 /**
  * Converts a filename to a human-friendly format suitable for display.

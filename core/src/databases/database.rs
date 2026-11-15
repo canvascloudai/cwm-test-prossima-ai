@@ -5,7 +5,7 @@ use thiserror::Error;
 
 use crate::{
     databases::{
-        remote_databases::remote_database::get_remote_database,
+        remote_databases::remote_database::{get_remote_database, QueryIdentityContext},
         table::{get_table_type_for_tables, LocalTable, Table, TableType},
         table_schema::TableSchema,
         transient_database::{
@@ -62,6 +62,7 @@ pub async fn execute_query(
     query: &str,
     store: Box<dyn Store + Sync + Send>,
     databases_store: Box<dyn DatabasesStore + Sync + Send>,
+    query_identity: Option<&QueryIdentityContext>,
 ) -> Result<(Vec<QueryResult>, TableSchema, String), QueryDatabaseError> {
     match get_table_type_for_tables(tables.iter().collect()) {
         Err(e) => Err(QueryDatabaseError::GenericError(anyhow!(
@@ -70,7 +71,11 @@ pub async fn execute_query(
         ))),
         Ok(TableType::Remote(credential_or_connection_id)) => {
             match get_remote_database(&credential_or_connection_id).await {
-                Ok(remote_db) => remote_db.authorize_and_execute_query(&tables, query).await,
+                Ok(remote_db) => {
+                    remote_db
+                        .authorize_and_execute_query(&tables, query, query_identity)
+                        .await
+                }
                 Err(e) => Err(QueryDatabaseError::GenericError(anyhow!(
                     "Failed to get remote database: {}",
                     e
@@ -124,13 +129,14 @@ pub async fn get_tables_schema(
             let dbmls = tables
                 .iter()
                 .zip(schemas.iter())
-                .map(|(table, schema)| {
+                .map(|(table, remote_schema)| {
                     let table_id = table.table_id_for_dbml().replace("__UDAY_DOT__", ".");
-                    schema.as_ref().map(|s| {
-                        s.render_dbml(
+                    remote_schema.as_ref().map(|s| {
+                        s.schema.render_dbml(
                             &table_id,
                             table.description(),
                             remote_db.should_use_column_description(table),
+                            s.table_metadata_note.as_deref(),
                         )
                     })
                 })
@@ -141,10 +147,10 @@ pub async fn get_tables_schema(
                 schemas
                     .into_iter()
                     .zip(dbmls.into_iter())
-                    .filter_map(|(schema, dbml)| {
-                        if let (Some(schema), Some(dbml)) = (schema, dbml) {
+                    .filter_map(|(remote_schema, dbml)| {
+                        if let (Some(remote_schema), Some(dbml)) = (remote_schema, dbml) {
                             Some(GetTableSchemaResult {
-                                schema: Some(schema),
+                                schema: Some(remote_schema.schema),
                                 dbml,
                                 head: None,
                             })

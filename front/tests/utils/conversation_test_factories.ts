@@ -1,6 +1,6 @@
 import type { ToolHandlerExtra } from "@app/lib/actions/mcp_internal_actions/tool_definition";
 import type { ToolExecutionStatus } from "@app/lib/actions/statuses";
-import type { AgentLoopRunContext } from "@app/lib/actions/types";
+import type { AgentLoopRunContext, StepContext } from "@app/lib/actions/types";
 import { createConversation } from "@app/lib/api/assistant/conversation";
 import type { AgentMessageFeedbackDirection } from "@app/lib/api/assistant/conversation/feedbacks";
 import { Authenticator } from "@app/lib/auth";
@@ -13,6 +13,7 @@ import type {
   MessageFeedback,
   UserMessageTypeWithContentFragments,
 } from "@app/types/assistant/conversation";
+import type { MembershipRoleType } from "@app/types/memberships";
 import type { ModelId } from "@app/types/shared/model_id";
 import type { UserType } from "@app/types/user";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
@@ -22,7 +23,8 @@ import { SpaceFactory } from "./SpaceFactory";
 
 export function makeExtra(
   auth: Authenticator,
-  conversation: ConversationResource
+  conversation: ConversationResource,
+  { stepContext }: { stepContext?: StepContext } = {}
 ): ToolHandlerExtra & { runContext: AgentLoopRunContext } {
   const runContext = {
     contextType: "agent_loop",
@@ -31,6 +33,7 @@ export function makeExtra(
       visibility: conversation.visibility,
       owner: auth.getNonNullableWorkspace(),
     },
+    stepContext,
   } as unknown as AgentLoopRunContext;
   return { auth, runContext } as unknown as ToolHandlerExtra & {
     runContext: AgentLoopRunContext;
@@ -38,7 +41,7 @@ export function makeExtra(
 }
 
 export async function setupPlainConversation(
-  role: "admin" | "user" = "admin"
+  role: MembershipRoleType = "admin"
 ): Promise<{
   auth: Authenticator;
   conversation: ConversationResource;
@@ -53,7 +56,7 @@ export async function setupPlainConversation(
 }
 
 export async function setupProjectConversation(
-  role: "admin" | "user" = "admin"
+  role: MembershipRoleType = "admin"
 ): Promise<{
   auth: Authenticator;
   conversation: ConversationResource;
@@ -94,6 +97,7 @@ function mockUser(username: string): UserType {
     lastName: null,
     fullName: username,
     image: null,
+    pronouns: null,
     lastLoginAt: null,
   };
 }
@@ -133,6 +137,7 @@ export function mockAction(params: {
   functionCallName: string;
   status: "succeeded" | "failed";
   params?: Record<string, unknown>;
+  userEditedInputs?: Record<string, unknown> | null;
   output?: string | CallToolResult["content"] | null;
   internalMCPServerName?: AgentMCPActionWithOutputType["internalMCPServerName"];
   toolName?: string;
@@ -158,6 +163,7 @@ export function mockAction(params: {
     functionCallName: params.functionCallName,
     functionCallId: params.functionCallId ?? "",
     params: params.params ?? {},
+    userEditedInputs: params.userEditedInputs ?? null,
     citationsAllocated: params.citationsAllocated ?? 0,
     status,
     step: params.step ?? 0,
@@ -169,7 +175,7 @@ export function mockAction(params: {
   };
 }
 
-export type MockAgentMessageParams = {
+type MockAgentMessageParams = {
   agentName?: string;
   content: string | null;
   actions?: Parameters<typeof mockAction>[0][];
@@ -218,7 +224,7 @@ export function mockAgentMessage(
   };
 }
 
-export type MockFullAgentMessageParams = {
+type MockFullAgentMessageParams = {
   id?: ModelId;
   agentMessageId?: ModelId;
   sId?: string;
@@ -306,7 +312,6 @@ export function mockConversation(
     triggerId: null,
     depth: 0,
     metadata: {},
-    branchId: null,
     requestedSpaceIds: [],
     owner: {
       id: 0,
@@ -317,11 +322,13 @@ export function mockConversation(
       whiteListedProviders: null,
       defaultEmbeddingProvider: null,
       sharingPolicy: "workspace_only",
+      locale: "en-US",
       metronomeCustomerId: null,
       regionalModelsOnly: false,
     },
     visibility: "unlisted",
     content: messages,
     isRunningAgentLoop: false,
+    isParticipant: false,
   };
 }

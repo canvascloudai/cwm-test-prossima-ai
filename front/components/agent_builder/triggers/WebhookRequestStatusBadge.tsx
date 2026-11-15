@@ -1,4 +1,5 @@
 import type { WebhookRequestTriggerStatus } from "@app/types/assistant/triggers";
+import { useLingui } from "@lingui/react/macro";
 import { Chip } from "@uday-tt/sparkle";
 import type { ComponentProps } from "react";
 
@@ -9,29 +10,34 @@ interface WebhookRequestStatusBadgeProps {
 export function WebhookRequestStatusBadge({
   status,
 }: WebhookRequestStatusBadgeProps) {
+  const { t } = useLingui();
   const statusConfig: Record<
     WebhookRequestTriggerStatus,
     { label: string; variant: ComponentProps<typeof Chip>["color"] }
   > = {
     workflow_start_succeeded: {
-      label: "Succeeded",
+      label: t`Succeeded`,
       variant: "success",
     },
     workflow_start_failed: {
-      label: "Failed",
+      label: t`Failed`,
       variant: "warning",
     },
     not_matched: {
-      label: "Not Matched",
+      label: t`Not matched`,
       variant: "info",
     },
     rate_limited: {
-      label: "Rate Limited",
+      label: t`Rate limited`,
+      variant: "warning",
+    },
+    credits_exhausted: {
+      label: t`Out of credits`,
       variant: "warning",
     },
   };
 
-  const config = statusConfig[status];
+  const config = statusConfig[status] ?? { label: status, variant: "info" };
 
   return (
     <Chip

@@ -1,25 +1,26 @@
 import { AGENT_SIDEKICK_CONTEXT_TOOL_NAME } from "@app/lib/api/actions/servers/agent_sidekick_context/metadata";
 import { AGENT_TEMPLATES_SERVER_NAME } from "@app/lib/api/actions/servers/agent_templates/metadata";
+import { getAgentLocale } from "@app/lib/api/assistant/agent_locale";
 import type {
   AvailableSkill,
   AvailableTool,
 } from "@app/lib/api/assistant/workspace_capabilities";
 import {
-  getAvailableModelsForWorkspace,
   listAvailableSkills,
   listAvailableTools,
 } from "@app/lib/api/assistant/workspace_capabilities";
 import type { Authenticator } from "@app/lib/auth";
+import { getSelectableModelsForAuth } from "@app/lib/model_tiers/enabled_models";
 import { MCPServerViewResource } from "@app/lib/resources/mcp_server_view_resource";
 import { GLOBAL_AGENTS_SID } from "@app/types/assistant/assistant";
+import { isModelStreamId } from "@app/types/assistant/models/auto";
 import type { ModelConfigurationType } from "@app/types/assistant/models/types";
 import { getAvailableReasoningEfforts } from "@app/types/assistant/models/types";
 import type { FavoritePlatform } from "@app/types/favorite_platforms";
-import { isFavoritePlatform } from "@app/types/favorite_platforms";
+import { parseFavoritePlatforms } from "@app/types/favorite_platforms";
 import type { JobType } from "@app/types/job_type";
 import { isJobType, JOB_TYPE_LABELS } from "@app/types/job_type";
-import { isStringArray } from "@app/types/shared/utils/general";
-import { safeParseJSON } from "@app/types/shared/utils/json_utils";
+import type { SupportedLocale } from "@app/types/locale";
 
 interface SidekickUserMetadata {
   jobType: JobType | null;
@@ -28,11 +29,17 @@ interface SidekickUserMetadata {
 
 export interface SidekickContext {
   mcpServerViews: {
-    context: MCPServerViewResource;
-    templates: MCPServerViewResource | null;
+    context: MCPServerViewResource<"configuration">;
+    templates: MCPServerViewResource<"configuration"> | null;
   } | null;
+  locale: SupportedLocale | null;
 }
 
+/**
+ * @cc [owner:fabiencelier,label:product] lists-every-effort
+ * Each model's line MUST carry its `modelId` and every reasoning effort it supports,
+ * so a model and effort picked from the listing can be passed as-is.
+ */
 export function formatAvailableModels(
   models: ModelConfigurationType[]
 ): string {
@@ -51,10 +58,16 @@ export function formatAvailableModels(
             m.supportedReasoningEfforts
           );
           const reasoningInfo =
-            reasoningEfforts.length > 1
+            reasoningEfforts.length > 0
               ? ` (supported reasoning efforts: ${reasoningEfforts.join(", ")})`
               : "";
-          return `- **${m.displayName}** (modelId: ${m.modelId}): ${m.description}${m.supportsVision ? " (vision)" : " (no vision)"}${reasoningInfo}`;
+          // Tier models route to concrete models: their own vision flag means nothing.
+          const visionInfo = isModelStreamId(m.modelId)
+            ? ""
+            : m.supportsVision
+              ? " (vision)"
+              : " (no vision)";
+          return `- **${m.displayName}** (modelId: ${m.modelId}): ${m.description}${visionInfo}${reasoningInfo}`;
         })
         .join("\n");
       return `<provider id="${provider}">\n${modelLines}\n</provider>`;
@@ -178,17 +191,7 @@ async function fetchSidekickUserMetadata(
     user.getMetadata("favorite_platforms", owner.id),
   ]);
 
-  let favoritePlatforms: FavoritePlatform[] = [];
-  if (platformsMeta?.value) {
-    const parsed = safeParseJSON(platformsMeta.value);
-    if (
-      parsed.isOk() &&
-      isStringArray(parsed.value) &&
-      parsed.value.every(isFavoritePlatform)
-    ) {
-      favoritePlatforms = parsed.value;
-    }
-  }
+  const favoritePlatforms = parseFavoritePlatforms(platformsMeta?.value);
 
   const jobType = isJobType(jobTypeMeta?.value) ? jobTypeMeta.value : null;
 
@@ -237,24 +240,11 @@ export async function buildUserContext(
   return `<user_context>\n${formatted}\n</user_context>`;
 }
 
-export async function buildToolsAndSkillsContext(
-  auth: Authenticator
-): Promise<string> {
-  const [skills, tools] = await Promise.all([
-    listAvailableSkills(auth),
-    listAvailableTools(auth),
-  ]);
-  return [
-    formatAvailableSkills(skills, tools),
-    formatAvailableTools(tools),
-  ].join("\n\n");
-}
-
 export async function buildWorkspaceContext(
   auth: Authenticator
 ): Promise<string> {
   const [models, skills, tools] = await Promise.all([
-    getAvailableModelsForWorkspace(auth),
+    getSelectableModelsForAuth(auth),
     listAvailableSkills(auth),
     listAvailableTools(auth),
   ]);
@@ -270,17 +260,21 @@ export async function buildSidekickContext(
     return null;
   }
 
-  const [context, templates] = await Promise.all([
+  const [context, templates, locale] = await Promise.all([
     MCPServerViewResource.getMCPServerViewForAutoInternalTool(
       auth,
-      AGENT_SIDEKICK_CONTEXT_TOOL_NAME
+      AGENT_SIDEKICK_CONTEXT_TOOL_NAME,
+      { mode: "configuration" }
     ),
     MCPServerViewResource.getMCPServerViewForAutoInternalTool(
       auth,
-      AGENT_TEMPLATES_SERVER_NAME
+      AGENT_TEMPLATES_SERVER_NAME,
+      { mode: "configuration" }
     ),
+    getAgentLocale(auth),
   ]);
   return {
     mcpServerViews: context ? { context, templates } : null,
+    locale,
   };
 }

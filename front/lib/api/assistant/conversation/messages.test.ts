@@ -1,18 +1,22 @@
+import { AgentResource } from "@app/lib/resources/agent_resource";
+import assert from "assert";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 // Mock signalAgentUsage before importing the module that uses it
 vi.mock("@app/lib/api/assistant/agent_usage", () => ({
-  signalAgentUsage: vi.fn(),
+  signalAgentUsage: vi.fn().mockResolvedValue(undefined),
 }));
 
 import { signalAgentUsage } from "@app/lib/api/assistant/agent_usage";
-import { getAgentConfiguration } from "@app/lib/api/assistant/configuration/agent";
 import { createConversation } from "@app/lib/api/assistant/conversation";
 import {
+  attributeUserFromWorkspaceAndEmail,
   createAgentMessages,
   createCompactionMessage,
   createUserMessage,
+  resolveModelForMentionedAgent,
 } from "@app/lib/api/assistant/conversation/messages";
+import { canAgentBeUsedInProjectConversation } from "@app/lib/api/assistant/conversation/permissions";
 import { Authenticator } from "@app/lib/auth";
 import { AgentConfigurationModel } from "@app/lib/models/agent/agent";
 import {
@@ -21,6 +25,7 @@ import {
   MentionModel,
   MessageModel,
 } from "@app/lib/models/agent/conversation";
+import { toLightAgentConfiguration } from "@app/lib/resources/agent_resource_serialization";
 import { ConversationResource } from "@app/lib/resources/conversation_resource";
 import { GroupResource } from "@app/lib/resources/group_resource";
 import { SpaceResource } from "@app/lib/resources/space_resource";
@@ -29,7 +34,6 @@ import { generateRandomModelSId } from "@app/lib/resources/string_ids_server";
 import { withTransaction } from "@app/lib/utils/sql_utils";
 import { AgentConfigurationFactory } from "@app/tests/utils/AgentConfigurationFactory";
 import { ConversationFactory } from "@app/tests/utils/ConversationFactory";
-import { GroupSpaceFactory } from "@app/tests/utils/GroupSpaceFactory";
 import { createResourceTest } from "@app/tests/utils/generic_resource_tests";
 import { MembershipFactory } from "@app/tests/utils/MembershipFactory";
 import { SpaceFactory } from "@app/tests/utils/SpaceFactory";
@@ -44,12 +48,25 @@ import type { AgentMention, MentionType } from "@app/types/assistant/mentions";
 import { isRichAgentMention } from "@app/types/assistant/mentions";
 import type { WorkspaceType } from "@app/types/user";
 
+async function toAgentResource(
+  auth: Authenticator,
+  configuration: { sId: string; version: number }
+): Promise<AgentResource> {
+  const [agent] = await AgentResource.fetchByIdsAndVersions(
+    auth,
+    [{ agentId: configuration.sId, agentVersion: configuration.version }],
+    { dangerouslySkipFetchCheck: true }
+  );
+  assert(agent, `Unexpected: agent ${configuration.sId} not found`);
+  return agent;
+}
+
 describe("createAgentMessages", () => {
   let workspace: WorkspaceType;
   let auth: Authenticator;
   let conversation: ConversationType;
   let agentConfig1: LightAgentConfigurationType;
-  let agentConfig2: LightAgentConfigurationType;
+  let _agentConfig2: LightAgentConfigurationType;
 
   beforeEach(async () => {
     // Reset mocks before each test
@@ -66,7 +83,7 @@ describe("createAgentMessages", () => {
       description: "First test agent",
     });
 
-    agentConfig2 = await AgentConfigurationFactory.createTestAgent(auth, {
+    _agentConfig2 = await AgentConfigurationFactory.createTestAgent(auth, {
       name: "Test Agent 2",
       description: "Second test agent",
     });
@@ -88,21 +105,26 @@ describe("createAgentMessages", () => {
         content: `Hello @${agentConfig1.name}`,
       });
 
-    const mentions: MentionType[] = [
+    const _mentions: MentionType[] = [
       {
         configurationId: agentConfig1.sId,
       } satisfies AgentMention,
     ];
 
+    const modelResolution = await resolveModelForMentionedAgent(auth, {
+      agent: await toAgentResource(auth, agentConfig1),
+    });
+
     const { agentMessages, richMentions } = await createAgentMessages(auth, {
       conversation,
       metadata: {
         type: "create",
-        mentions,
-        agentConfigurations: [agentConfig1],
+        agentConfiguration: agentConfig1,
         skipToolsValidation: false,
         nextMessageRank: 1,
         userMessage,
+        modelResolution,
+        isRestrictedBySpaceUsage: false,
       },
     });
 
@@ -156,131 +178,7 @@ describe("createAgentMessages", () => {
     });
   });
 
-  it("should create multiple agent messages for multiple mentions", async () => {
-    const { messageRow, userMessage } =
-      await ConversationFactory.createUserMessage({
-        auth,
-        workspace,
-        conversation,
-        content: `Hello @${agentConfig1.name} and @${agentConfig2.name}`,
-      });
-
-    const mentions: MentionType[] = [
-      {
-        configurationId: agentConfig1.sId,
-      } as AgentMention,
-      {
-        configurationId: agentConfig2.sId,
-      } as AgentMention,
-    ];
-
-    const { agentMessages, richMentions } = await createAgentMessages(auth, {
-      conversation,
-      metadata: {
-        type: "create",
-        mentions,
-        agentConfigurations: [agentConfig1, agentConfig2],
-        skipToolsValidation: false,
-        nextMessageRank: 1,
-        userMessage,
-      },
-    });
-
-    expect(agentMessages).toHaveLength(2);
-    expect(agentMessages[0].configuration.sId).toBe(agentConfig1.sId);
-    expect(agentMessages[1].configuration.sId).toBe(agentConfig2.sId);
-
-    // Verify richMentions are returned correctly
-    expect(richMentions).toHaveLength(2);
-    const agent1Mention = richMentions.find((m) => m.id === agentConfig1.sId);
-    const agent2Mention = richMentions.find((m) => m.id === agentConfig2.sId);
-    expect(agent1Mention).toBeDefined();
-    expect(agent2Mention).toBeDefined();
-    if (agent1Mention && isRichAgentMention(agent1Mention)) {
-      expect(agent1Mention.type).toBe("agent");
-      expect(agent1Mention.label).toBe(agentConfig1.name);
-      expect(agent1Mention.status).toBe("approved");
-    }
-    if (agent2Mention && isRichAgentMention(agent2Mention)) {
-      expect(agent2Mention.type).toBe("agent");
-      expect(agent2Mention.label).toBe(agentConfig2.name);
-      expect(agent2Mention.status).toBe("approved");
-    }
-
-    // Verify both mentions were created
-    const mentionsInDb = await MentionModel.findAll({
-      where: {
-        workspaceId: workspace.id,
-        messageId: messageRow.id,
-      },
-    });
-    expect(mentionsInDb).toHaveLength(2);
-
-    // Verify signalAgentUsage was called for each agent configuration
-    expect(signalAgentUsage).toHaveBeenCalledTimes(2);
-    expect(signalAgentUsage).toHaveBeenCalledWith({
-      agentConfigurationId: agentConfig1.sId,
-      workspaceId: workspace.sId,
-    });
-    expect(signalAgentUsage).toHaveBeenCalledWith({
-      agentConfigurationId: agentConfig2.sId,
-      workspaceId: workspace.sId,
-    });
-  });
-
-  it("should skip mentions for configurations not in the list", async () => {
-    const { userMessage } = await ConversationFactory.createUserMessage({
-      auth,
-      workspace,
-      conversation,
-      content: "Hello agent",
-    });
-
-    const mentions: MentionType[] = [
-      {
-        configurationId: agentConfig1.sId,
-      } as AgentMention,
-      {
-        configurationId: "non-existent-agent",
-      } as AgentMention,
-    ];
-
-    // Only pass agentConfig1, not the non-existent one
-    const { agentMessages, richMentions } = await createAgentMessages(auth, {
-      conversation,
-      metadata: {
-        type: "create",
-        mentions,
-        agentConfigurations: [agentConfig1],
-        skipToolsValidation: false,
-        nextMessageRank: 1,
-        userMessage,
-      },
-    });
-
-    // Should only create one agent message for the valid configuration
-    expect(agentMessages).toHaveLength(1);
-    expect(agentMessages[0].configuration.sId).toBe(agentConfig1.sId);
-
-    // Verify richMentions only contains the valid agent mention
-    expect(richMentions).toHaveLength(1);
-    if (isRichAgentMention(richMentions[0])) {
-      expect(richMentions[0].id).toBe(agentConfig1.sId);
-      expect(richMentions[0].status).toBe("approved");
-    }
-
-    // Verify signalAgentUsage was called only for the valid configuration
-    expect(signalAgentUsage).toHaveBeenCalledTimes(1);
-    expect(signalAgentUsage).toHaveBeenCalledWith({
-      agentConfigurationId: agentConfig1.sId,
-      workspaceId: workspace.sId,
-    });
-
-    // Note: runAgentLoopWorkflow is no longer called from createAgentMessages.
-    // It's now called from postUserMessage/editUserMessage after the transaction commits.
-  });
-
-  it("should return empty array when no agent mentions are provided", async () => {
+  it("should create nothing when no agent configuration is provided", async () => {
     const { userMessage } = await ConversationFactory.createUserMessage({
       auth,
       workspace,
@@ -292,20 +190,21 @@ describe("createAgentMessages", () => {
       conversation,
       metadata: {
         type: "create",
-        mentions: [],
-        agentConfigurations: [agentConfig1],
+        agentConfiguration: null,
         skipToolsValidation: false,
         nextMessageRank: 1,
         userMessage,
+        modelResolution: null,
+        isRestrictedBySpaceUsage: false,
       },
     });
 
     expect(agentMessages).toHaveLength(0);
 
-    // Verify richMentions is empty when no agent mentions are provided
+    // Verify richMentions is empty when no agent is mentioned
     expect(richMentions).toHaveLength(0);
 
-    // Verify signalAgentUsage was not called when no agent mentions are provided
+    // Verify signalAgentUsage was not called when no agent is mentioned
     expect(signalAgentUsage).not.toHaveBeenCalled();
   });
 
@@ -317,21 +216,26 @@ describe("createAgentMessages", () => {
       content: `Hello @${agentConfig1.name}`,
     });
 
-    const mentions: MentionType[] = [
+    const _mentions: MentionType[] = [
       {
         configurationId: agentConfig1.sId,
       } as AgentMention,
     ];
 
+    const modelResolution = await resolveModelForMentionedAgent(auth, {
+      agent: await toAgentResource(auth, agentConfig1),
+    });
+
     const { agentMessages, richMentions } = await createAgentMessages(auth, {
       conversation,
       metadata: {
         type: "create",
-        mentions,
-        agentConfigurations: [agentConfig1],
+        agentConfiguration: agentConfig1,
         skipToolsValidation: true,
         nextMessageRank: 1,
         userMessage,
+        modelResolution,
+        isRestrictedBySpaceUsage: false,
       },
     });
 
@@ -366,21 +270,26 @@ describe("createAgentMessages", () => {
       agenticOriginMessageId: originMessageId,
     });
 
-    const mentions: MentionType[] = [
+    const _mentions: MentionType[] = [
       {
         configurationId: agentConfig1.sId,
       } as AgentMention,
     ];
 
+    const modelResolution = await resolveModelForMentionedAgent(auth, {
+      agent: await toAgentResource(auth, agentConfig1),
+    });
+
     const { agentMessages, richMentions } = await createAgentMessages(auth, {
       conversation,
       metadata: {
         type: "create",
-        mentions,
-        agentConfigurations: [agentConfig1],
+        agentConfiguration: agentConfig1,
         skipToolsValidation: true,
         nextMessageRank: 1,
         userMessage,
+        modelResolution,
+        isRestrictedBySpaceUsage: false,
       },
     });
 
@@ -411,21 +320,26 @@ describe("createAgentMessages", () => {
       origin: "web",
     });
 
-    const mentions: MentionType[] = [
+    const _mentions: MentionType[] = [
       {
         configurationId: agentConfig1.sId,
       } as AgentMention,
     ];
 
+    const modelResolution = await resolveModelForMentionedAgent(auth, {
+      agent: await toAgentResource(auth, agentConfig1),
+    });
+
     const { agentMessages, richMentions } = await createAgentMessages(auth, {
       conversation,
       metadata: {
         type: "create",
-        mentions,
-        agentConfigurations: [agentConfig1],
+        agentConfiguration: agentConfig1,
         skipToolsValidation: false,
         nextMessageRank: 1,
         userMessage,
+        modelResolution,
+        isRestrictedBySpaceUsage: false,
       },
     });
 
@@ -443,67 +357,6 @@ describe("createAgentMessages", () => {
     expect(signalAgentUsage).toHaveBeenCalledTimes(1);
     expect(signalAgentUsage).toHaveBeenCalledWith({
       agentConfigurationId: agentConfig1.sId,
-      workspaceId: workspace.sId,
-    });
-  });
-
-  it("should increment message rank correctly for multiple agent messages", async () => {
-    const { userMessage } = await ConversationFactory.createUserMessage({
-      auth,
-      workspace,
-      conversation,
-      content: `Hello @${agentConfig1.name} and @${agentConfig2.name}`,
-    });
-
-    const mentions: MentionType[] = [
-      {
-        configurationId: agentConfig1.sId,
-      } as AgentMention,
-      {
-        configurationId: agentConfig2.sId,
-      } as AgentMention,
-    ];
-
-    const nextMessageRank = 10;
-
-    const { agentMessages, richMentions } = await createAgentMessages(auth, {
-      conversation,
-      metadata: {
-        type: "create",
-        mentions,
-        agentConfigurations: [agentConfig1, agentConfig2],
-        skipToolsValidation: false,
-        nextMessageRank: 10,
-        userMessage,
-      },
-    });
-
-    expect(agentMessages).toHaveLength(2);
-    // Note: The function increments nextMessageRank internally, so ranks should be 10 and 11
-    expect(agentMessages[0].rank).toBe(nextMessageRank);
-    expect(agentMessages[1].rank).toBe(nextMessageRank + 1);
-
-    // Verify richMentions are returned correctly
-    expect(richMentions).toHaveLength(2);
-    const agent1Mention = richMentions.find((m) => m.id === agentConfig1.sId);
-    const agent2Mention = richMentions.find((m) => m.id === agentConfig2.sId);
-    expect(agent1Mention).toBeDefined();
-    expect(agent2Mention).toBeDefined();
-    if (agent1Mention && isRichAgentMention(agent1Mention)) {
-      expect(agent1Mention.status).toBe("approved");
-    }
-    if (agent2Mention && isRichAgentMention(agent2Mention)) {
-      expect(agent2Mention.status).toBe("approved");
-    }
-
-    // Verify signalAgentUsage was called for each agent configuration
-    expect(signalAgentUsage).toHaveBeenCalledTimes(2);
-    expect(signalAgentUsage).toHaveBeenCalledWith({
-      agentConfigurationId: agentConfig1.sId,
-      workspaceId: workspace.sId,
-    });
-    expect(signalAgentUsage).toHaveBeenCalledWith({
-      agentConfigurationId: agentConfig2.sId,
       workspaceId: workspace.sId,
     });
   });
@@ -588,21 +441,30 @@ describe("createAgentMessages", () => {
       content: `Hello @${agentConfig.name}`,
     });
 
-    const mentions: MentionType[] = [
+    const _mentions: MentionType[] = [
       {
         configurationId: agentConfig.sId,
       } satisfies AgentMention,
     ];
 
     // Get the updated agent configuration with requestedSpaceIds as sIds
-    const agentConfigWithSpaces = await getAgentConfiguration(auth, {
-      agentId: agentConfig.sId,
-      agentVersion: agentConfig.version,
-      variant: "light",
+    const agentWithSpaces = await AgentConfigurationFactory.refetch(
+      auth,
+      agentConfig.sId,
+      { agentVersion: agentConfig.version }
+    );
+    assert(agentWithSpaces, "Unexpected: agent not found");
+    expect(agentWithSpaces.requestedSpaceModelIds()).toContain(space1.id);
+    expect(agentWithSpaces.requestedSpaceModelIds()).toContain(space2.id);
+    // The agent message carries its agent's configuration on the wire.
+    const agentConfigWithSpaces = await toLightAgentConfiguration(
+      auth,
+      agentWithSpaces
+    );
+
+    const modelResolution = await resolveModelForMentionedAgent(auth, {
+      agent: agentWithSpaces,
     });
-    expect(agentConfigWithSpaces).not.toBeNull();
-    expect(agentConfigWithSpaces?.requestedSpaceIds).toContain(space1.sId);
-    expect(agentConfigWithSpaces?.requestedSpaceIds).toContain(space2.sId);
 
     // Call createAgentMessages
     const { richMentions } = await withTransaction(async (transaction) => {
@@ -610,11 +472,12 @@ describe("createAgentMessages", () => {
         conversation: testConversation,
         metadata: {
           type: "create",
-          mentions,
-          agentConfigurations: [agentConfigWithSpaces!],
+          agentConfiguration: agentConfigWithSpaces,
           skipToolsValidation: false,
           nextMessageRank: 1,
           userMessage,
+          modelResolution,
+          isRestrictedBySpaceUsage: false,
         },
         transaction,
       });
@@ -715,21 +578,30 @@ describe("createAgentMessages", () => {
       content: `Hello @${agentConfig.name}`,
     });
 
-    const mentions: MentionType[] = [
+    const _mentions: MentionType[] = [
       {
         configurationId: agentConfig.sId,
       } satisfies AgentMention,
     ];
 
     // Agent has space1 and space2, conversation already has space1
-    const agentConfigWithSpaces = await getAgentConfiguration(auth, {
-      agentId: agentConfig.sId,
-      agentVersion: agentConfig.version,
-      variant: "light",
+    const agentWithSpaces = await AgentConfigurationFactory.refetch(
+      auth,
+      agentConfig.sId,
+      { agentVersion: agentConfig.version }
+    );
+    assert(agentWithSpaces, "Unexpected: agent not found");
+    expect(agentWithSpaces.requestedSpaceModelIds()).toContain(space1.id);
+    expect(agentWithSpaces.requestedSpaceModelIds()).toContain(space2.id);
+    // The agent message carries its agent's configuration on the wire.
+    const agentConfigWithSpaces = await toLightAgentConfiguration(
+      auth,
+      agentWithSpaces
+    );
+
+    const modelResolution = await resolveModelForMentionedAgent(auth, {
+      agent: agentWithSpaces,
     });
-    expect(agentConfigWithSpaces).not.toBeNull();
-    expect(agentConfigWithSpaces?.requestedSpaceIds).toContain(space1.sId);
-    expect(agentConfigWithSpaces?.requestedSpaceIds).toContain(space2.sId);
 
     // Call createAgentMessages
     const { richMentions } = await withTransaction(async (transaction) => {
@@ -737,11 +609,12 @@ describe("createAgentMessages", () => {
         conversation: testConversation,
         metadata: {
           type: "create",
-          mentions,
-          agentConfigurations: [agentConfigWithSpaces!],
+          agentConfiguration: agentConfigWithSpaces,
           skipToolsValidation: false,
           nextMessageRank: 1,
           userMessage,
+          modelResolution,
+          isRestrictedBySpaceUsage: false,
         },
         transaction,
       });
@@ -842,21 +715,30 @@ describe("createAgentMessages", () => {
       content: `Hello @${agentConfig.name}`,
     });
 
-    const mentions: MentionType[] = [
+    const _mentions: MentionType[] = [
       {
         configurationId: agentConfig.sId,
       } satisfies AgentMention,
     ];
 
     // Agent has the same spaces as conversation
-    const agentConfigWithSpaces = await getAgentConfiguration(auth, {
-      agentId: agentConfig.sId,
-      agentVersion: agentConfig.version,
-      variant: "light",
+    const agentWithSpaces = await AgentConfigurationFactory.refetch(
+      auth,
+      agentConfig.sId,
+      { agentVersion: agentConfig.version }
+    );
+    assert(agentWithSpaces, "Unexpected: agent not found");
+    expect(agentWithSpaces.requestedSpaceModelIds()).toContain(space1.id);
+    expect(agentWithSpaces.requestedSpaceModelIds()).toContain(space2.id);
+    // The agent message carries its agent's configuration on the wire.
+    const agentConfigWithSpaces = await toLightAgentConfiguration(
+      auth,
+      agentWithSpaces
+    );
+
+    const modelResolution = await resolveModelForMentionedAgent(auth, {
+      agent: agentWithSpaces,
     });
-    expect(agentConfigWithSpaces).not.toBeNull();
-    expect(agentConfigWithSpaces?.requestedSpaceIds).toContain(space1.sId);
-    expect(agentConfigWithSpaces?.requestedSpaceIds).toContain(space2.sId);
 
     // Call createAgentMessages
     const { richMentions } = await withTransaction(async (transaction) => {
@@ -864,11 +746,12 @@ describe("createAgentMessages", () => {
         conversation: testConversation,
         metadata: {
           type: "create",
-          mentions,
-          agentConfigurations: [agentConfigWithSpaces!],
+          agentConfiguration: agentConfigWithSpaces,
           skipToolsValidation: false,
           nextMessageRank: 1,
           userMessage,
+          modelResolution,
+          isRestrictedBySpaceUsage: false,
         },
         transaction,
       });
@@ -894,69 +777,6 @@ describe("createAgentMessages", () => {
     expect(requestedSpaceIdsAfter).toHaveLength(2);
     expect(requestedSpaceIdsAfter).toContain(space1.sId);
     expect(requestedSpaceIdsAfter).toContain(space2.sId);
-  });
-
-  it("should deduplicate agent mentions and create only unique agent messages", async () => {
-    const { messageRow, userMessage } =
-      await ConversationFactory.createUserMessage({
-        auth,
-        workspace,
-        conversation,
-        content: `Hello @${agentConfig1.name}`,
-      });
-
-    // Create duplicate mentions for the same agent
-    const mentions: MentionType[] = [
-      {
-        configurationId: agentConfig1.sId,
-      } as AgentMention,
-      {
-        configurationId: agentConfig1.sId,
-      } as AgentMention,
-      {
-        configurationId: agentConfig1.sId,
-      } as AgentMention,
-    ];
-
-    const { agentMessages, richMentions } = await createAgentMessages(auth, {
-      conversation,
-      metadata: {
-        type: "create",
-        mentions,
-        agentConfigurations: [agentConfig1],
-        skipToolsValidation: false,
-        nextMessageRank: 1,
-        userMessage,
-      },
-    });
-
-    // Should only create one agent message despite 3 duplicate mentions
-    expect(agentMessages).toHaveLength(1);
-    expect(agentMessages[0].configuration.sId).toBe(agentConfig1.sId);
-
-    // Should only have one rich mention
-    expect(richMentions).toHaveLength(1);
-    expect(richMentions[0].id).toBe(agentConfig1.sId);
-    if (isRichAgentMention(richMentions[0])) {
-      expect(richMentions[0].status).toBe("approved");
-    }
-
-    // Verify only one mention was created in the database
-    const mentionsInDb = await MentionModel.findAll({
-      where: {
-        workspaceId: workspace.id,
-        messageId: messageRow.id,
-      },
-    });
-    expect(mentionsInDb).toHaveLength(1);
-    expect(mentionsInDb[0].agentConfigurationId).toBe(agentConfig1.sId);
-
-    // Verify signalAgentUsage was called only once
-    expect(signalAgentUsage).toHaveBeenCalledTimes(1);
-    expect(signalAgentUsage).toHaveBeenCalledWith({
-      agentConfigurationId: agentConfig1.sId,
-      workspaceId: workspace.sId,
-    });
   });
 
   describe("conversations that belong to a space", () => {
@@ -1017,12 +837,16 @@ describe("createAgentMessages", () => {
         }
       );
 
-      const updatedAgentConfig = await getAgentConfiguration(auth, {
-        agentId: agentConfig.sId,
-        agentVersion: agentConfig.version,
-        variant: "light",
-      });
-      expect(updatedAgentConfig).not.toBeNull();
+      const updatedAgent = await AgentConfigurationFactory.refetch(
+        auth,
+        agentConfig.sId,
+        { agentVersion: agentConfig.version }
+      );
+      assert(updatedAgent, "Unexpected: agent not found");
+      const updatedAgentConfig = await toLightAgentConfiguration(
+        auth,
+        updatedAgent
+      );
 
       const { userMessage } = await ConversationFactory.createUserMessage({
         auth,
@@ -1031,21 +855,31 @@ describe("createAgentMessages", () => {
         content: `Hello @${agentConfig.name}`,
       });
 
-      const mentions: MentionType[] = [
+      const _mentions: MentionType[] = [
         {
           configurationId: agentConfig.sId,
         } satisfies AgentMention,
       ];
 
+      const canAgentBeUsed = await canAgentBeUsedInProjectConversation(auth, {
+        agent: updatedAgent,
+        conversation: spaceConversation.toJSON(),
+      });
+
+      const modelResolution = await resolveModelForMentionedAgent(auth, {
+        agent: updatedAgent,
+      });
+
       const { agentMessages, richMentions } = await createAgentMessages(auth, {
         conversation: spaceConversation.toJSON(),
         metadata: {
           type: "create",
-          mentions,
-          agentConfigurations: [updatedAgentConfig!],
+          agentConfiguration: updatedAgentConfig,
           skipToolsValidation: false,
           nextMessageRank: 1,
           userMessage,
+          modelResolution,
+          isRestrictedBySpaceUsage: !canAgentBeUsed,
         },
       });
 
@@ -1108,7 +942,9 @@ describe("createAgentMessages", () => {
       );
       expect(refreshedRestrictedSpace).not.toBeNull();
       // Regular spaces created by SpaceFactory.regular are restricted (no global group)
-      expect(refreshedRestrictedSpace?.isOpen()).toBe(false);
+      expect(await refreshedRestrictedSpace?.isRestricted(adminAuth)).toBe(
+        true
+      );
 
       // Refresh the conversation space to get updated permissions
       const refreshedConversationSpace = await SpaceResource.fetchById(
@@ -1175,11 +1011,23 @@ describe("createAgentMessages", () => {
         content: `Hello @${agentConfig.name}`,
       });
 
-      const mentions: MentionType[] = [
+      const _mentions: MentionType[] = [
         {
           configurationId: agentConfig.sId,
         } satisfies AgentMention,
       ];
+
+      const canAgentBeUsed = await canAgentBeUsedInProjectConversation(
+        userAuth,
+        {
+          agent: await toAgentResource(userAuth, updatedAgentConfig),
+          conversation: spaceConversation.toJSON(),
+        }
+      );
+
+      const modelResolution = await resolveModelForMentionedAgent(userAuth, {
+        agent: await toAgentResource(userAuth, updatedAgentConfig),
+      });
 
       const { agentMessages, richMentions } = await createAgentMessages(
         userAuth,
@@ -1187,11 +1035,12 @@ describe("createAgentMessages", () => {
           conversation: spaceConversation.toJSON(),
           metadata: {
             type: "create",
-            mentions,
-            agentConfigurations: [updatedAgentConfig],
+            agentConfiguration: updatedAgentConfig,
             skipToolsValidation: false,
             nextMessageRank: 1,
             userMessage,
+            modelResolution,
+            isRestrictedBySpaceUsage: !canAgentBeUsed,
           },
         }
       );
@@ -1239,7 +1088,9 @@ describe("createAgentMessages", () => {
         restrictedSpace.sId
       );
       expect(refreshedRestrictedSpace).not.toBeNull();
-      expect(refreshedRestrictedSpace?.isOpen()).toBe(false);
+      expect(await refreshedRestrictedSpace?.isRestricted(adminAuth)).toBe(
+        true
+      );
 
       const refreshedConversationSpace = await SpaceResource.fetchById(
         userAuth,
@@ -1307,11 +1158,23 @@ describe("createAgentMessages", () => {
         content: `Hello @${agentConfig.name}`,
       });
 
-      const mentions: MentionType[] = [
+      const _mentions: MentionType[] = [
         {
           configurationId: agentConfig.sId,
         } satisfies AgentMention,
       ];
+
+      const canAgentBeUsed = await canAgentBeUsedInProjectConversation(
+        userAuth,
+        {
+          agent: await toAgentResource(userAuth, updatedAgentConfig),
+          conversation: spaceConversation.toJSON(),
+        }
+      );
+
+      const modelResolution = await resolveModelForMentionedAgent(userAuth, {
+        agent: await toAgentResource(userAuth, updatedAgentConfig),
+      });
 
       const { agentMessages, richMentions } = await createAgentMessages(
         userAuth,
@@ -1319,11 +1182,12 @@ describe("createAgentMessages", () => {
           conversation: spaceConversation.toJSON(),
           metadata: {
             type: "create",
-            mentions,
-            agentConfigurations: [updatedAgentConfig],
+            agentConfiguration: updatedAgentConfig,
             skipToolsValidation: false,
             nextMessageRank: 1,
             userMessage,
+            modelResolution,
+            isRestrictedBySpaceUsage: !canAgentBeUsed,
           },
         }
       );
@@ -1430,11 +1294,23 @@ describe("createAgentMessages", () => {
         content: `Hello @${agentConfig.name}`,
       });
 
-      const mentions: MentionType[] = [
+      const _mentions: MentionType[] = [
         {
           configurationId: agentConfig.sId,
         } satisfies AgentMention,
       ];
+
+      const canAgentBeUsed = await canAgentBeUsedInProjectConversation(
+        userAuth,
+        {
+          agent: await toAgentResource(userAuth, updatedAgentConfig),
+          conversation: spaceConversation.toJSON(),
+        }
+      );
+
+      const modelResolution = await resolveModelForMentionedAgent(userAuth, {
+        agent: await toAgentResource(userAuth, updatedAgentConfig),
+      });
 
       const { agentMessages, richMentions } = await createAgentMessages(
         userAuth,
@@ -1442,11 +1318,12 @@ describe("createAgentMessages", () => {
           conversation: spaceConversation.toJSON(),
           metadata: {
             type: "create",
-            mentions,
-            agentConfigurations: [updatedAgentConfig],
+            agentConfiguration: updatedAgentConfig,
             skipToolsValidation: false,
             nextMessageRank: 1,
             userMessage,
+            modelResolution,
+            isRestrictedBySpaceUsage: !canAgentBeUsed,
           },
         }
       );
@@ -1497,18 +1374,20 @@ describe("createAgentMessages", () => {
       const globalGroupRes =
         await GroupResource.fetchWorkspaceGlobalGroup(adminAuth);
       expect(globalGroupRes.isOk()).toBe(true);
-      if (!globalGroupRes.isOk()) {
+      if (globalGroupRes.isErr()) {
         throw new Error("Failed to fetch global group");
       }
       const globalGroup = globalGroupRes.value;
 
       // Add global group directly to make it open (if not already there)
-      const existingGroupIds = openSpace.groups.map((g) => g.groupSId);
+      const existingGroupIds = (await openSpace.fetchGrantReferences()).map(
+        (g) => g.groupSId
+      );
       const hasGlobalGroup = existingGroupIds.includes(globalGroup.sId);
 
       // If global group is not already there, associate it directly
       if (!hasGlobalGroup) {
-        await GroupSpaceFactory.associate(openSpace, globalGroup);
+        await SpaceFactory.attachGroup(openSpace, globalGroup);
       }
 
       // Refresh to get updated groups
@@ -1517,7 +1396,7 @@ describe("createAgentMessages", () => {
         openSpace.sId
       );
       expect(refreshedOpenSpace).not.toBeNull();
-      expect(refreshedOpenSpace?.isOpen()).toBe(true);
+      expect(await refreshedOpenSpace?.isRestricted(adminAuth)).toBe(false);
       // Verify it's not global
       expect(refreshedOpenSpace?.isGlobal()).toBe(false);
 
@@ -1579,11 +1458,23 @@ describe("createAgentMessages", () => {
         content: `Hello @${agentConfig.name}`,
       });
 
-      const mentions: MentionType[] = [
+      const _mentions: MentionType[] = [
         {
           configurationId: agentConfig.sId,
         } satisfies AgentMention,
       ];
+
+      const canAgentBeUsed = await canAgentBeUsedInProjectConversation(
+        userAuth,
+        {
+          agent: await toAgentResource(userAuth, updatedAgentConfig),
+          conversation: spaceConversation.toJSON(),
+        }
+      );
+
+      const modelResolution = await resolveModelForMentionedAgent(userAuth, {
+        agent: await toAgentResource(userAuth, updatedAgentConfig),
+      });
 
       const { agentMessages, richMentions } = await createAgentMessages(
         userAuth,
@@ -1591,11 +1482,12 @@ describe("createAgentMessages", () => {
           conversation: spaceConversation.toJSON(),
           metadata: {
             type: "create",
-            mentions,
-            agentConfigurations: [updatedAgentConfig],
+            agentConfiguration: updatedAgentConfig,
             skipToolsValidation: false,
             nextMessageRank: 1,
             userMessage,
+            modelResolution,
+            isRestrictedBySpaceUsage: !canAgentBeUsed,
           },
         }
       );
@@ -1723,13 +1615,21 @@ describe("createUserMessage", () => {
       origin: "web",
     };
 
+    // Attribution happens at the caller (postUserMessage), before the message transaction.
+    const attributedUser = await attributeUserFromWorkspaceAndEmail(
+      workspace,
+      context.email
+    );
+    expect(attributedUser).not.toBeNull();
+    expect(attributedUser?.email).toBe(userJson.email);
+
     const userMessage = await withTransaction(async (transaction) => {
       return createUserMessage(auth, {
         conversation,
         content,
         metadata: {
           type: "create",
-          user: null, // User should be attributed from email
+          user: attributedUser,
           rank,
           context,
           requestedModel: null,

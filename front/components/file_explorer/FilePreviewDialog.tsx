@@ -1,33 +1,35 @@
+import { hasOpenDocumentLayer } from "@app/components/editor/document";
 import {
-  FilePreviewContent,
-  MAX_CSV_ROWS,
+  FilePreviewBody,
+  filePreviewLayoutClassName,
+} from "@app/components/file_explorer/FilePreviewBody";
+import {
+  formatRecordCounts,
   useFilePreviewContent,
 } from "@app/components/file_explorer/FilePreviewContent";
-import {
-  type MarkdownFilePreviewViewMode,
-  MarkdownFilePreviewViewModeSwitch,
-} from "@app/components/file_explorer/MarkdownFilePreview";
+import { MarkdownFilePreviewViewModeSwitch } from "@app/components/file_explorer/MarkdownFilePreview";
+import { SourceModeFileIcon } from "@app/components/file_explorer/SourceModeFileIcon";
 import type { FileEntry } from "@app/components/file_explorer/types";
-import { useSendNotification } from "@app/hooks/useNotification";
-import { parseCanonicalScopedPath } from "@app/lib/api/files/mount_path";
+import { useMarkdownFileEditor } from "@app/components/file_explorer/useMarkdownFileEditor";
 import { getFileTypeIcon } from "@app/lib/file_icon_utils";
-import { writeFileContentByPath } from "@app/lib/swr/files";
+import { isEditableTarget } from "@app/lib/utils/dom";
 import type { LightWorkspaceType } from "@app/types/user";
+import { useLingui } from "@lingui/react/macro";
 import {
   Button,
   ChevronLeft,
   ChevronRight,
   cn,
   Dialog,
+  DialogClose,
   DialogContent,
   DialogFooter,
   DialogHeader,
   DialogTitle,
   Download01,
-  Icon,
+  XClose,
 } from "@uday-tt/sparkle";
-import { useEffect, useRef, useState } from "react";
-import { useSWRConfig } from "swr";
+import { useEffect, useState } from "react";
 
 interface FilePreviewDialogProps {
   entry: FileEntry | null;
@@ -40,6 +42,11 @@ interface FilePreviewDialogProps {
   onPrev?: () => void;
 }
 
+/**
+ * @cc [owner:tdraier,label:react] file-preview-dialog-escape
+ * Escape MUST close the dialog, except an Escape from the document or its header controls while
+ * a document layer is open (`hasOpenDocumentLayer`), which the document closes first.
+ */
 export function FilePreviewDialog({
   entry,
   fileUrl,
@@ -50,23 +57,14 @@ export function FilePreviewDialog({
   onNext,
   owner,
 }: FilePreviewDialogProps) {
+  const { t } = useLingui();
   const [isDownloading, setIsDownloading] = useState(false);
-  const [markdownViewMode, setMarkdownViewMode] =
-    useState<MarkdownFilePreviewViewMode>("preview");
-  const [markdownDraft, setMarkdownDraft] = useState("");
-  const [markdownSavedContent, setMarkdownSavedContent] = useState("");
-  const [markdownSourcePath, setMarkdownSourcePath] = useState<string | null>(
+  const [documentControls, setDocumentControls] =
+    useState<HTMLDivElement | null>(null);
+  const [documentArea, setDocumentArea] = useState<HTMLDivElement | null>(null);
+  const [documentStatus, setDocumentStatus] = useState<HTMLSpanElement | null>(
     null
   );
-  const [isMarkdownSaving, setIsMarkdownSaving] = useState(false);
-  const [markdownDialogKey, setMarkdownDialogKey] = useState({
-    isOpen,
-    path: entry?.path,
-  });
-  const markdownInitKeyRef = useRef<string | null>(null);
-
-  const sendNotification = useSendNotification();
-  const { mutate } = useSWRConfig();
 
   const handleDownload = async () => {
     if (!entry) {
@@ -80,17 +78,33 @@ export function FilePreviewDialog({
     }
   };
 
+  const preview = useFilePreviewContent({ entry, fileUrl, enabled: isOpen });
+  const { category, recordCounts } = preview;
+
+  const FileIcon = entry
+    ? getFileTypeIcon(entry.contentType, entry.fileName)
+    : null;
+
+  const markdown = useMarkdownFileEditor({
+    category,
+    entryPath: entry?.path,
+    fileUrl,
+    isActive: isOpen,
+    isContentLoading: preview.isContentLoading,
+    isTooLarge: preview.isTooLarge,
+    isTruncated: preview.isTruncated,
+    canWrite: preview.canWrite,
+    owner,
+    rawContent: preview.truncatedContent,
+    processedContent: preview.processedContent,
+  });
+
   useEffect(() => {
     if (!isOpen) {
       return;
     }
     const handleKeyDown = (e: KeyboardEvent) => {
-      const target = e.target as HTMLElement | null;
-      if (
-        target?.tagName === "INPUT" ||
-        target?.tagName === "TEXTAREA" ||
-        target?.isContentEditable
-      ) {
+      if (isEditableTarget(e.target)) {
         return;
       }
       if (e.key === "ArrowLeft" && onPrev) {
@@ -105,135 +119,57 @@ export function FilePreviewDialog({
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [isOpen, onPrev, onNext]);
 
-  const {
-    category,
-    truncatedContent,
-    processedContent,
-    recordCounts,
-    hasError,
-    isContentLoading,
-  } = useFilePreviewContent({ entry, fileUrl, enabled: isOpen });
-
-  const FileIcon = entry
-    ? getFileTypeIcon(entry.contentType, entry.fileName)
-    : null;
-
-  const editableMarkdownFilePath =
-    entry && owner && parseCanonicalScopedPath(entry.path) ? entry.path : null;
-  const canEditMarkdown = category === "markdown" && !!editableMarkdownFilePath;
-
-  if (
-    isOpen !== markdownDialogKey.isOpen ||
-    entry?.path !== markdownDialogKey.path
-  ) {
-    setMarkdownDialogKey({ isOpen, path: entry?.path });
-    setMarkdownViewMode("preview");
-    setMarkdownSourcePath(null);
-    setMarkdownDraft("");
-    setMarkdownSavedContent("");
-    markdownInitKeyRef.current = null;
-  }
-
-  const isMarkdownDirty = markdownDraft !== markdownSavedContent;
-
-  useEffect(() => {
-    if (
-      !isOpen ||
-      !canEditMarkdown ||
-      !entry?.path ||
-      isContentLoading ||
-      !processedContent
-    ) {
-      return;
-    }
-
-    const initKey = `${entry.path}:${processedContent.text}`;
-    if (markdownInitKeyRef.current === initKey) {
-      return;
-    }
-
-    const hadInitializedForPath = markdownInitKeyRef.current?.startsWith(
-      `${entry.path}:`
-    );
-    if (hadInitializedForPath && isMarkdownDirty) {
-      return;
-    }
-
-    setMarkdownSourcePath(entry.path);
-    setMarkdownDraft(processedContent.text);
-    setMarkdownSavedContent(processedContent.text);
-    markdownInitKeyRef.current = initKey;
-  }, [
-    canEditMarkdown,
-    entry?.path,
-    isContentLoading,
-    isMarkdownDirty,
-    isOpen,
-    processedContent?.text,
-    processedContent,
-  ]);
-
-  const handleMarkdownSave = async () => {
-    if (
-      !owner ||
-      !editableMarkdownFilePath ||
-      !isMarkdownDirty ||
-      isMarkdownSaving
-    ) {
-      return;
-    }
-
-    setIsMarkdownSaving(true);
-    try {
-      await writeFileContentByPath({
-        owner,
-        canonicalPath: editableMarkdownFilePath,
-        content: markdownDraft,
-        contentType: "text/markdown",
-      });
-      await mutate(
-        fileUrl,
-        { kind: "loaded", content: markdownDraft },
-        { revalidate: false }
-      );
-      setMarkdownSavedContent(markdownDraft);
-      if (entry?.path) {
-        markdownInitKeyRef.current = `${entry.path}:${markdownDraft}`;
-      }
-      sendNotification({ type: "success", title: "File saved" });
-    } catch (e) {
-      sendNotification({
-        type: "error",
-        title: "Failed to save file",
-        description: e instanceof Error ? e.message : "Unknown error",
-      });
-    } finally {
-      setIsMarkdownSaving(false);
-    }
-  };
-
-  const handleMarkdownRevert = () => {
-    setMarkdownDraft(markdownSavedContent);
-  };
-
   return (
     <Dialog open={isOpen} onOpenChange={onOpenChange}>
-      <DialogContent size="2xl" height="2xl" className="gap-4 px-4">
-        <DialogHeader className="flex gap-4">
-          <DialogTitle>
-            <div className="flex items-center gap-1.5 overflow-hidden">
-              {FileIcon && (
-                <Icon
-                  visual={FileIcon}
-                  size="sm"
-                  className="shrink-0 text-foreground"
+      <DialogContent
+        size="2xl"
+        height="2xl"
+        className="gap-4 px-4"
+        onEscapeKeyDown={(event) => {
+          const target = event.target instanceof Node ? event.target : null;
+          const reachesDocument =
+            target !== null &&
+            [documentArea, documentControls].some((element) =>
+              element?.contains(target)
+            );
+          if (reachesDocument && hasOpenDocumentLayer(document)) {
+            event.preventDefault();
+          }
+        }}
+      >
+        <DialogHeader hideButton className="flex gap-4">
+          <div className="flex items-center gap-2">
+            <DialogTitle className="min-w-0 flex-1">
+              <div className="flex items-center gap-1.5 overflow-hidden">
+                {FileIcon && (
+                  <SourceModeFileIcon
+                    visual={FileIcon}
+                    className="text-foreground"
+                    onToggleSourceMode={markdown.toggleSourceMode}
+                  />
+                )}
+                <span className="min-w-16 truncate leading-5 text-foreground">
+                  {entry?.fileName ?? t`Preview data`}
+                </span>
+                <span
+                  ref={setDocumentStatus}
+                  className="flex font-normal empty:hidden"
                 />
-              )}
-              <span className={cn("line-clamp-1 leading-5", "text-foreground")}>
-                {entry?.fileName ?? "Preview Data"}
-              </span>
+              </div>
+            </DialogTitle>
+            {/* Level with the title, where the built-in close button sat. */}
+            <div className="-my-1.5 -mr-2 ml-auto flex shrink-0 items-center gap-1">
+              <div ref={setDocumentControls} className="flex empty:hidden" />
+              <DialogClose asChild>
+                <Button
+                  icon={XClose}
+                  variant="ghost"
+                  size="sm"
+                  aria-label={t`Close`}
+                />
+              </DialogClose>
             </div>
-          </DialogTitle>
+          </div>
           <div className="flex items-center justify-between">
             {recordCounts && (
               <span
@@ -242,97 +178,44 @@ export function FilePreviewDialog({
                   "text-muted-foreground"
                 )}
               >
-                Showing {recordCounts.displayed} of {recordCounts.total} records
-                {recordCounts.total > MAX_CSV_ROWS && " (truncated)"}
+                {formatRecordCounts(recordCounts, t)}
               </span>
             )}
           </div>
         </DialogHeader>
-        {canEditMarkdown && (
+        {markdown.canEdit && !markdown.richEditor && !markdown.isSourceMode && (
           <div className="flex shrink-0 justify-end px-4">
             <MarkdownFilePreviewViewModeSwitch
               key={`${entry?.path ?? "none"}:${isOpen}`}
-              viewMode={markdownViewMode}
-              onViewModeChange={setMarkdownViewMode}
+              viewMode={markdown.viewMode}
+              onViewModeChange={markdown.setViewMode}
             />
           </div>
         )}
-        {hasError ? (
-          <div className="flex h-48 items-center justify-center px-4">
-            <p className="text-sm text-muted-foreground">
-              Unable to preview this file. You can download it instead.
-            </p>
-          </div>
-        ) : category === "delimited" ? (
-          <div className="flex min-h-0 flex-1 flex-col px-4">
-            {entry && (
-              <FilePreviewContent
-                category={category}
-                entry={entry}
-                fileContent={truncatedContent}
-                fileUrl={fileUrl ?? ""}
-                isContentLoading={isContentLoading}
-                markdownCanEdit={canEditMarkdown}
-                markdownContent={
-                  canEditMarkdown
-                    ? markdownSourcePath === entry.path
-                      ? markdownDraft
-                      : processedContent?.text
-                    : processedContent?.text
-                }
-                markdownViewMode={
-                  canEditMarkdown ? markdownViewMode : "preview"
-                }
-                onMarkdownContentChange={
-                  canEditMarkdown ? setMarkdownDraft : undefined
-                }
-                onMarkdownViewModeChange={
-                  canEditMarkdown ? setMarkdownViewMode : undefined
-                }
-                owner={owner}
-                processedContent={processedContent}
-              />
-            )}
-          </div>
-        ) : (
-          <div
-            className={cn(
-              "min-h-0 flex-1 px-4",
-              category === "markdown"
-                ? "flex flex-col overflow-hidden"
-                : "overflow-y-auto"
-            )}
-          >
-            {entry && (
-              <FilePreviewContent
-                category={category}
-                entry={entry}
-                fileContent={truncatedContent}
-                fileUrl={fileUrl ?? ""}
-                isContentLoading={isContentLoading}
-                markdownCanEdit={canEditMarkdown}
-                markdownContent={
-                  canEditMarkdown
-                    ? markdownSourcePath === entry.path
-                      ? markdownDraft
-                      : processedContent?.text
-                    : processedContent?.text
-                }
-                markdownViewMode={
-                  canEditMarkdown ? markdownViewMode : "preview"
-                }
-                onMarkdownContentChange={
-                  canEditMarkdown ? setMarkdownDraft : undefined
-                }
-                onMarkdownViewModeChange={
-                  canEditMarkdown ? setMarkdownViewMode : undefined
-                }
-                owner={owner}
-                processedContent={processedContent}
-              />
-            )}
-          </div>
-        )}
+        <div
+          ref={setDocumentArea}
+          className={cn(
+            "min-h-0 flex-1 px-4",
+            filePreviewLayoutClassName(category)
+          )}
+        >
+          <FilePreviewBody
+            download={{
+              onClick: () => void handleDownload(),
+              isLoading: isDownloading,
+            }}
+            entry={entry}
+            fileUrl={fileUrl}
+            markdown={markdown}
+            markdownHeaderControlsContainer={documentControls}
+            markdownStatusContainer={documentStatus}
+            onMarkdownViewModeChange={
+              markdown.canEdit ? markdown.setViewMode : undefined
+            }
+            owner={owner}
+            preview={preview}
+          />
+        </div>
         <DialogFooter className="px-4">
           <div className="flex w-full items-center justify-between">
             <div className="flex items-center gap-1">
@@ -342,7 +225,7 @@ export function FilePreviewDialog({
                 icon={ChevronLeft}
                 onClick={onPrev}
                 disabled={!onPrev}
-                tooltip="Previous"
+                tooltip={t`Previous`}
               />
               <Button
                 variant="outline"
@@ -350,33 +233,33 @@ export function FilePreviewDialog({
                 icon={ChevronRight}
                 onClick={onNext}
                 disabled={!onNext}
-                tooltip="Next"
+                tooltip={t`Next`}
               />
             </div>
-            {canEditMarkdown ? (
+            {markdown.canEdit && !markdown.richEditor ? (
               <div className="flex items-center gap-2">
                 <Button
-                  label="Save"
+                  label={t`Save`}
                   variant="highlight"
                   size="sm"
-                  isLoading={isMarkdownSaving}
-                  disabled={!isMarkdownDirty || isMarkdownSaving}
-                  onClick={() => void handleMarkdownSave()}
+                  isLoading={markdown.isSaving}
+                  disabled={!markdown.isDirty || markdown.isSaving}
+                  onClick={() => void markdown.save()}
                 />
                 <Button
-                  label="Revert"
+                  label={t`Revert`}
                   variant="outline"
                   size="sm"
-                  disabled={!isMarkdownDirty || isMarkdownSaving}
-                  onClick={handleMarkdownRevert}
+                  disabled={!markdown.isDirty || markdown.isSaving}
+                  onClick={markdown.revert}
                 />
                 <Button
                   variant="outline"
                   size="sm"
                   icon={Download01}
-                  label={isDownloading ? "Downloading…" : "Download"}
+                  label={isDownloading ? t`Downloading…` : t`Download`}
                   onClick={handleDownload}
-                  disabled={!entry || isDownloading || isMarkdownDirty}
+                  disabled={!entry || isDownloading || markdown.isDirty}
                 />
               </div>
             ) : (
@@ -384,7 +267,7 @@ export function FilePreviewDialog({
                 variant="outline"
                 size="sm"
                 icon={Download01}
-                label={isDownloading ? "Downloading…" : "Download"}
+                label={isDownloading ? t`Downloading…` : t`Download`}
                 onClick={handleDownload}
                 disabled={!entry || isDownloading}
               />

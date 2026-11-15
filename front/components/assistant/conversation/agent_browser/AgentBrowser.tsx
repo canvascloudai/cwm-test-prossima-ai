@@ -1,12 +1,15 @@
 import { MobileOrExtensionAgentBrowser } from "@app/components/assistant/conversation/agent_browser/MobileOrExtensionAgentBrowser";
+import type {
+  AgentsByTab,
+  SortType,
+} from "@app/components/assistant/conversation/agent_browser/shared";
 import {
   AGENTS_TABS,
-  type AgentsByTab,
   ALL_TAG,
   isValidTab,
   MOST_POPULAR_TAG,
   OTHERS_TAG,
-  type SortType,
+  toTranslatedTag,
 } from "@app/components/assistant/conversation/agent_browser/shared";
 import { WebAgentBrowser } from "@app/components/assistant/conversation/agent_browser/WebAgentBrowser";
 import { AgentDetailsSheet } from "@app/components/assistant/details/AgentDetailsSheet";
@@ -14,6 +17,7 @@ import { rankAgentsByPopularity } from "@app/components/assistant/helpers/agents
 import { useHashParam } from "@app/hooks/useHashParams";
 import { usePersistedAgentBrowserSelection } from "@app/hooks/usePersistedAgentBrowserSelection";
 import { useClientType } from "@app/lib/context/clientType";
+import { compareStrings } from "@app/lib/i18n/format";
 import { useIsMobile } from "@app/lib/swr/useIsMobile";
 import {
   compareForFuzzySort,
@@ -24,6 +28,7 @@ import {
 import type { LightAgentConfigurationType } from "@app/types/assistant/agent";
 import { compareAgentsForSort } from "@app/types/assistant/assistant";
 import type { UserType, WorkspaceType } from "@app/types/user";
+import { useLingui } from "@lingui/react/macro";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 interface AssistantBrowserProps {
@@ -41,6 +46,7 @@ export function AgentBrowser({
   handleAgentClick,
   user,
 }: AssistantBrowserProps) {
+  const { t } = useLingui();
   const [assistantSearch, setAssistantSearch] = useState<string>("");
   const [selectedTab, setSelectedTab] = useHashParam(
     "selectedTab",
@@ -64,17 +70,17 @@ export function AgentBrowser({
       if (sortType === "popularity") {
         return (
           (b.usage?.messageCount ?? 0) - (a.usage?.messageCount ?? 0) ||
-          a.name.toLowerCase().localeCompare(b.name.toLowerCase())
+          compareStrings(a.name.toLowerCase(), b.name.toLowerCase())
         );
       }
       if (sortType === "updated") {
         return (
           new Date(b.versionCreatedAt ?? 0).getTime() -
             new Date(a.versionCreatedAt ?? 0).getTime() ||
-          a.name.toLowerCase().localeCompare(b.name.toLowerCase())
+          compareStrings(a.name.toLowerCase(), b.name.toLowerCase())
         );
       }
-      return a.name.toLowerCase().localeCompare(b.name.toLowerCase());
+      return compareStrings(a.name.toLowerCase(), b.name.toLowerCase());
     },
     [sortType]
   );
@@ -97,22 +103,28 @@ export function AgentBrowser({
     useMemo(() => {
       const tags = agentConfigurations.flatMap((a) => a.tags);
       // Remove duplicate tags by unique sId
-      const uniqueTags = Array.from(
+      const workspaceTags = Array.from(
         new Map(tags.map((tag) => [tag.sId, tag])).values()
       ).sort(tagsSorter);
 
-      uniqueTags.unshift(ALL_TAG);
-      uniqueTags.unshift(MOST_POPULAR_TAG);
+      const noTagsDefined = workspaceTags.length === 0;
 
-      // Always append others at the end
-      uniqueTags.push(OTHERS_TAG);
+      // Without tags, "Most popular" and "Others" would only duplicate "All".
+      const uniqueTags = noTagsDefined
+        ? [toTranslatedTag(ALL_TAG, t)]
+        : [
+            toTranslatedTag(MOST_POPULAR_TAG, t),
+            toTranslatedTag(ALL_TAG, t),
+            ...workspaceTags,
+            toTranslatedTag(OTHERS_TAG, t),
+          ];
 
       if (assistantSearch.trim() === "") {
         return {
           filteredAgents: [],
           filteredTags: [],
           uniqueTags,
-          noTagsDefined: uniqueTags.length === 3, // Only all, most popular and others
+          noTagsDefined,
         };
       }
       const search = assistantSearch.toLowerCase().trim().replace(/^@/, "");
@@ -139,15 +151,17 @@ export function AgentBrowser({
       const filteredTags =
         selectedTag === ALL_TAG.sId
           ? uniqueTags
-          : uniqueTags.filter((t) => subFilter(search, t.name.toLowerCase()));
+          : uniqueTags.filter((tag) =>
+              subFilter(search, tag.name.toLowerCase())
+            );
 
       return {
         filteredAgents,
         filteredTags,
         uniqueTags,
-        noTagsDefined: uniqueTags.length === 2, // Only most popular and others
+        noTagsDefined,
       };
-    }, [agentConfigurations, assistantSearch, selectedTag]);
+    }, [agentConfigurations, assistantSearch, selectedTag, t]);
 
   // check the query string for the tab to show, the query param to look for is called "selectedTab"
   // if it's not found, show the first tab with agents
@@ -165,7 +179,6 @@ export function AgentBrowser({
   }, [selectedTab, agentsByTab]);
 
   // Initialize `selectedTag` from persisted selection (or default to Most popular).
-  // biome-ignore lint/correctness/useExhaustiveDependencies: ignored using `--suppress`
   useEffect(() => {
     if (noTagsDefined || selectedTag) {
       return;

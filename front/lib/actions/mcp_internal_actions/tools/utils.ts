@@ -7,10 +7,7 @@ import {
   DATA_SOURCE_CONFIGURATION_URI_PATTERN,
   TABLE_CONFIGURATION_URI_PATTERN,
 } from "@app/lib/actions/mcp_internal_actions/input_schemas";
-import {
-  type PodConfigInfo,
-  parsePodConfigurationURI,
-} from "@app/lib/actions/mcp_internal_actions/pod_configuration_uri";
+import { parsePodConfigurationURI } from "@app/lib/actions/mcp_internal_actions/pod_configuration_uri";
 import type { TagsInputType } from "@app/lib/actions/mcp_internal_actions/types";
 import type {
   DataSourceConfiguration,
@@ -92,15 +89,18 @@ export function makeCoreSearchNodesFilters({
 export async function fetchTableDataSourceConfigurations(
   auth: Authenticator,
   tablesConfiguration: TablesConfigurationToolType
-): Promise<Result<TableDataSourceConfiguration[], Error>> {
+): Promise<Result<TableDataSourceConfiguration[], MCPError>> {
   const results: TableDataSourceConfiguration[] = [];
 
   for (const tableConfiguration of tablesConfiguration) {
     const match = tableConfiguration.uri.match(TABLE_CONFIGURATION_URI_PATTERN);
     if (!match) {
       return new Err(
-        new Error(
-          `Invalid URI for a table configuration: ${tableConfiguration.uri}`
+        new MCPError(
+          `Invalid URI for a table configuration: ${tableConfiguration.uri}`,
+          {
+            tracked: false,
+          }
         )
       );
     }
@@ -112,18 +112,25 @@ export async function fetchTableDataSourceConfigurations(
       const sIdParts = getResourceNameAndIdFromSId(tableConfigId);
       if (!sIdParts) {
         return new Err(
-          new Error(`Invalid table configuration ID: ${tableConfigId}`)
+          new MCPError(`Invalid table configuration ID: ${tableConfigId}`, {
+            tracked: false,
+          })
         );
       }
       if (sIdParts.resourceName !== "table_configuration") {
         return new Err(
-          new Error(`ID is not a table configuration ID: ${tableConfigId}`)
+          new MCPError(`ID is not a table configuration ID: ${tableConfigId}`, {
+            tracked: false,
+          })
         );
       }
       if (sIdParts.workspaceModelId !== auth.getNonNullableWorkspace().id) {
         return new Err(
-          new Error(
-            `Table configuration ${tableConfigId} does not belong to workspace ${sIdParts.workspaceModelId}`
+          new MCPError(
+            `Table configuration ${tableConfigId} does not belong to workspace ${sIdParts.workspaceModelId}`,
+            {
+              tracked: false,
+            }
           )
         );
       }
@@ -138,7 +145,9 @@ export async function fetchTableDataSourceConfigurations(
 
       if (!agentTableConfiguration) {
         return new Err(
-          new Error(`Table configuration ${tableConfigId} not found`)
+          new MCPError(`Table configuration ${tableConfigId} not found`, {
+            tracked: false,
+          })
         );
       }
 
@@ -150,7 +159,7 @@ export async function fetchTableDataSourceConfigurations(
 
       if (dataSourceView.length !== 1) {
         return new Err(
-          new Error(
+          new MCPError(
             `Data source view not found for table configuration ${tableConfigId}`
           )
         );
@@ -170,7 +179,9 @@ export async function fetchTableDataSourceConfigurations(
       });
     } else {
       return new Err(
-        new Error(`Invalid URI format: ${tableConfiguration.uri}`)
+        new MCPError(`Invalid URI format: ${tableConfiguration.uri}`, {
+          tracked: false,
+        })
       );
     }
   }
@@ -178,7 +189,7 @@ export async function fetchTableDataSourceConfigurations(
   return new Ok(results);
 }
 
-export type CoreSearchArgs = {
+type CoreSearchArgs = {
   projectId: string;
   dataSourceId: string;
 
@@ -206,7 +217,7 @@ type DataSourceConfigInfo =
       configuration: DataSourceConfiguration;
     };
 
-export function parseDataSourceConfigurationURI(
+function parseDataSourceConfigurationURI(
   uri: string
 ): Result<DataSourceConfigInfo, Error> {
   const match = uri.match(DATA_SOURCE_CONFIGURATION_URI_PATTERN);
@@ -253,7 +264,11 @@ export async function getAgentDataSourceConfigurations(
   });
 
   if (configInfosRes.some((res) => res.isErr())) {
-    return new Err(new MCPError("Failed to parse data source configurations."));
+    return new Err(
+      new MCPError("Failed to parse data source configurations.", {
+        tracked: false,
+      })
+    );
   }
 
   const configInfos = removeNulls(
@@ -267,14 +282,20 @@ export async function getAgentDataSourceConfigurations(
       if (!sIdParts) {
         return new Err(
           new MCPError(
-            `Invalid data source configuration ID: ${configInfo.sId}`
+            `Invalid data source configuration ID: ${configInfo.sId}`,
+            {
+              tracked: false,
+            }
           )
         );
       }
       if (sIdParts.resourceName !== "data_source_configuration") {
         return new Err(
           new MCPError(
-            `ID is not a data source configuration ID: ${configInfo.sId}`
+            `ID is not a data source configuration ID: ${configInfo.sId}`,
+            {
+              tracked: false,
+            }
           )
         );
       }
@@ -298,7 +319,10 @@ export async function getAgentDataSourceConfigurations(
   ) {
     return new Err(
       new MCPError(
-        "Failed to fetch data source configurations, mismatched number of configurations found."
+        "Failed to fetch data source configurations, mismatched number of configurations found.",
+        {
+          tracked: false,
+        }
       )
     );
   }
@@ -329,7 +353,10 @@ export async function getAgentDataSourceConfigurations(
       if (!sIdParts) {
         return new Err(
           new MCPError(
-            `Invalid data source view ID: ${configInfo.configuration.dataSourceViewId}`
+            `Invalid data source view ID: ${configInfo.configuration.dataSourceViewId}`,
+            {
+              tracked: false,
+            }
           )
         );
       }
@@ -342,10 +369,15 @@ export async function getAgentDataSourceConfigurations(
     Array.from(dataSourceViewIDs)
   );
 
-  if (dataSourceViews.some((dataSourceView) => !dataSourceView.canRead(auth))) {
+  if (
+    dataSourceViews.some((dataSourceView) => !auth.can("read", dataSourceView))
+  ) {
     return new Err(
       new MCPError(
-        "Failed to fetch data source views, some views are not readable."
+        "Failed to fetch data source views, some views are not readable.",
+        {
+          tracked: false,
+        }
       )
     );
   }
@@ -353,7 +385,10 @@ export async function getAgentDataSourceConfigurations(
   if (dataSourceViews.length !== dataSourceViewIDs.size) {
     return new Err(
       new MCPError(
-        "Failed to fetch data source views, mismatched number of views found."
+        "Failed to fetch data source views, mismatched number of views found.",
+        {
+          tracked: false,
+        }
       )
     );
   }
@@ -378,26 +413,24 @@ export async function getAgentDataSourceConfigurations(
         );
         if (!agentConfig) {
           return new Err(
-            new MCPError(
-              `Data source configuration not found: ${configInfo.sId}`
-            )
+            new Error(`Data source configuration not found: ${configInfo.sId}`)
           );
         }
-        const dataSourceViewSId = DataSourceViewResource.modelIdToSId({
+        const dataSourceViewId = DataSourceViewResource.modelIdToSId({
           id: agentConfig.dataSourceViewId,
           workspaceId: agentConfig.workspaceId,
         });
 
-        const dataSourceView = dataSourceViewsMap.get(dataSourceViewSId);
-        if (!dataSourceView || !dataSourceView.canRead(auth)) {
+        const dataSourceView = dataSourceViewsMap.get(dataSourceViewId);
+        if (!dataSourceView || !auth.can("read", dataSourceView)) {
           return new Err(
-            new Error(`Data source view not found: ${dataSourceViewSId}`)
+            new Error(`Data source view not found: ${dataSourceViewId}`)
           );
         }
 
         const resolved: ResolvedDataSourceConfiguration = {
           workspaceId: auth.getNonNullableWorkspace().sId,
-          dataSourceViewId: dataSourceViewSId,
+          dataSourceViewId,
           filter: {
             parents: {
               in: agentConfig.parentsIn ?? null,
@@ -443,7 +476,7 @@ export async function getAgentDataSourceConfigurations(
           configInfo.configuration.dataSourceViewId
         );
 
-        if (!dataSourceView || !dataSourceView.canRead(auth)) {
+        if (!dataSourceView || !auth.can("read", dataSourceView)) {
           return new Err(
             new Error(
               `Data source view not found: ${configInfo.configuration.dataSourceViewId}`
@@ -567,5 +600,4 @@ export async function getCoreSearchArgs(
   return new Ok(toCoreSearchArgs(configRes.value));
 }
 
-export type { PodConfigInfo };
 export { parsePodConfigurationURI };

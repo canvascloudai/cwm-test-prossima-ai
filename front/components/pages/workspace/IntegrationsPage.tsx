@@ -1,0 +1,77 @@
+import { AdminPageContainer } from "@app/components/layouts/AdminPageContainer";
+import { GovernanceSettingSection } from "@app/components/pages/workspace/governance/GovernanceSettingSection";
+import { ExtensionMcpToolsSection } from "@app/components/workspace/ExtensionMcpToolsSection";
+import { EmailAgentsToggle } from "@app/components/workspace/settings/EmailAgentsToggle";
+import { MessagingAppToggles } from "@app/components/workspace/settings/MessagingAppToggles";
+import { SlackPersonalFooterRemovalToggle } from "@app/components/workspace/settings/SlackPersonalFooterRemovalToggle";
+import { UdayMcpServerSettingsItem } from "@app/components/workspace/settings/UdayMcpServerSettingsItem";
+import { useAdminPageTab } from "@app/hooks/useAdminPageTab";
+import { ADMIN_SECTION_IDS } from "@app/lib/admin/adminSectionIds";
+import { useWorkspace } from "@app/lib/auth/AuthContext";
+import { useLingui } from "@lingui/react/macro";
+import {
+  Page,
+  Tabs,
+  TabsContent,
+  TabsList,
+  TabsTrigger,
+} from "@uday-tt/sparkle";
+
+const INTEGRATIONS_TABS = ["messaging", "email", "clients"] as const;
+type IntegrationsTab = (typeof INTEGRATIONS_TABS)[number];
+
+export function IntegrationsPage() {
+  const { t } = useLingui();
+  const owner = useWorkspace();
+  const { tab, setTab } = useAdminPageTab<IntegrationsTab>(
+    INTEGRATIONS_TABS,
+    "messaging"
+  );
+
+  return (
+    <AdminPageContainer>
+      <div className="flex flex-col gap-6">
+        <Page.Header
+          title={t`Integrations`}
+          description={t`Connect Uday to the tools where your team already works.`}
+        />
+        <Tabs
+          value={tab}
+          onValueChange={(value) => setTab(value as IntegrationsTab)}
+        >
+          <TabsList className="mb-6">
+            <TabsTrigger value="messaging" label={t`Messaging`} />
+            <TabsTrigger value="email" label={t`Email`} />
+            <TabsTrigger value="clients" label={t`Clients & tools`} />
+          </TabsList>
+          <TabsContent value="messaging" className="flex flex-col gap-8">
+            <GovernanceSettingSection
+              sectionId={ADMIN_SECTION_IDS.integrations.messaging}
+              label={t`Messaging apps`}
+            >
+              <MessagingAppToggles owner={owner} />
+              <SlackPersonalFooterRemovalToggle owner={owner} />
+            </GovernanceSettingSection>
+          </TabsContent>
+          <TabsContent value="email" className="flex flex-col gap-8">
+            <GovernanceSettingSection
+              sectionId={ADMIN_SECTION_IDS.integrations.email}
+              label={t`Email`}
+            >
+              <EmailAgentsToggle owner={owner} />
+            </GovernanceSettingSection>
+          </TabsContent>
+          <TabsContent value="clients" className="flex flex-col gap-8">
+            <GovernanceSettingSection
+              sectionId={ADMIN_SECTION_IDS.integrations.clients}
+              label={t`Clients & tools`}
+            >
+              <UdayMcpServerSettingsItem owner={owner} />
+              <ExtensionMcpToolsSection owner={owner} />
+            </GovernanceSettingSection>
+          </TabsContent>
+        </Tabs>
+      </div>
+    </AdminPageContainer>
+  );
+}

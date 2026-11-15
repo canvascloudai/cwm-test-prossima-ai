@@ -18,6 +18,7 @@ import {
   upsertDataSourceDocument,
   upsertDataSourceFolder,
 } from "@connectors/lib/data_sources";
+import { DataSourceQuotaExceededError } from "@connectors/lib/error";
 import logger from "@connectors/logger/logger";
 import { UdayProjectMountFileResource } from "@connectors/resources/uday_project_mount_file_resource";
 import type { DataSourceConfig, ModelId } from "@connectors/types";
@@ -31,6 +32,12 @@ import type {
 } from "@uday-tt/client";
 import axios, { isAxiosError } from "axios";
 import { createHash } from "crypto";
+
+// Spreadsheet content types, skipped by the mount file sync. See syncProjectMountFile.
+const SPREADSHEET_CONTENT_TYPES: string[] = [
+  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  "application/vnd.ms-excel",
+];
 
 export function stableMountDocumentId({
   workspaceId,
@@ -239,6 +246,16 @@ export async function syncProjectMountFile({
   }
 
   const mimeType = entry.contentType || "application/octet-stream";
+
+  // Spreadsheets are skipped for now. The buffered extraction used below always returns zero pages
+  // and the file can never be upserted. Trying anyway costs a full download plus a Tika round-trip
+  // per file on every sync, and on large workbooks that keeps the batch running long enough for the
+  // pre-signed download URLs to expire mid-sync, which fails the whole activity.
+  if (SPREADSHEET_CONTENT_TYPES.includes(mimeType)) {
+    localLogger.info({ mimeType }, "Skipping mount file: spreadsheet");
+    return;
+  }
+
   const documentId = stableMountDocumentId({
     workspaceId,
     scopedPath: entry.path,
@@ -298,24 +315,35 @@ export async function syncProjectMountFile({
       updatedAt: sourceUpdatedAt,
       content: sectionRes.value,
     });
-    await upsertDataSourceDocument({
-      dataSourceConfig,
-      documentId,
-      documentContent,
-      documentUrl: undefined,
-      timestampMs: entry.lastModifiedMs,
-      tags,
-      parents,
-      parentId: parentInternalId,
-      upsertContext: { sync_type: syncType },
-      title: entry.fileName,
-      mimeType,
-      async: true,
-      loggerArgs: {
-        projectId,
-        path: entry.path,
-      },
-    });
+    try {
+      await upsertDataSourceDocument({
+        dataSourceConfig,
+        documentId,
+        documentContent,
+        documentUrl: undefined,
+        timestampMs: entry.lastModifiedMs,
+        tags,
+        parents,
+        parentId: parentInternalId,
+        upsertContext: { sync_type: syncType },
+        title: entry.fileName,
+        mimeType,
+        async: true,
+        loggerArgs: {
+          projectId,
+          path: entry.path,
+        },
+      });
+    } catch (error) {
+      if (error instanceof DataSourceQuotaExceededError) {
+        localLogger.warn(
+          { error },
+          "Skipping mount file exceeding plan document size limit."
+        );
+        return;
+      }
+      throw error;
+    }
   } else if (mimeType.startsWith("text/")) {
     const textRes = handleTextFile(buffer, MAX_SMALL_DOCUMENT_TXT_LEN);
     if (textRes.isErr()) {
@@ -332,21 +360,32 @@ export async function syncProjectMountFile({
       updatedAt: sourceUpdatedAt,
       content: textRes.value,
     });
-    await upsertDataSourceDocument({
-      dataSourceConfig,
-      documentId,
-      documentContent,
-      documentUrl: undefined,
-      timestampMs: entry.lastModifiedMs,
-      tags,
-      parents,
-      parentId: parentInternalId,
-      upsertContext: { sync_type: syncType },
-      title: entry.fileName,
-      mimeType,
-      async: true,
-      loggerArgs: { projectId, path: entry.path },
-    });
+    try {
+      await upsertDataSourceDocument({
+        dataSourceConfig,
+        documentId,
+        documentContent,
+        documentUrl: undefined,
+        timestampMs: entry.lastModifiedMs,
+        tags,
+        parents,
+        parentId: parentInternalId,
+        upsertContext: { sync_type: syncType },
+        title: entry.fileName,
+        mimeType,
+        async: true,
+        loggerArgs: { projectId, path: entry.path },
+      });
+    } catch (error) {
+      if (error instanceof DataSourceQuotaExceededError) {
+        localLogger.warn(
+          { error },
+          "Skipping mount file exceeding plan document size limit."
+        );
+        return;
+      }
+      throw error;
+    }
   } else {
     localLogger.info(
       { mimeType },

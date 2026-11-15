@@ -5,6 +5,7 @@ import { usePokeTables } from "@app/poke/swr";
 import { usePokePageMetadata } from "@app/poke/swr/currentPage";
 import { usePokeDataSourceDetails } from "@app/poke/swr/data_source_details";
 import type { DataSourceType } from "@app/types/data_source";
+import { pluralize } from "@app/types/shared/utils/string_utils";
 import type { LightWorkspaceType } from "@app/types/user";
 import {
   Button,
@@ -87,7 +88,6 @@ function QueryContent({ owner, dataSource }: QueryContentProps) {
 
       if (!response.ok) {
         const errorData = await response.json();
-        // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
         throw new Error(errorData.error?.message || "Failed to execute query");
       }
 
@@ -111,10 +111,10 @@ function QueryContent({ owner, dataSource }: QueryContentProps) {
 
       <div className="mt-6 flex flex-col gap-6">
         {/* Table Selection */}
-        <div className="border-material-200 rounded-lg border p-4">
+        <div className="rounded-lg border p-4">
           <h4 className="mb-3 text-lg font-semibold">Select Tables</h4>
           <div className="text-sm text-gray-600">
-            {totalTables} table{totalTables !== 1 ? "s" : ""} available
+            {totalTables} table{pluralize(totalTables)} available
           </div>
           <div className="mt-4 max-h-96 space-y-2 overflow-y-auto">
             {tables.length > 0 ? (
@@ -156,7 +156,7 @@ function QueryContent({ owner, dataSource }: QueryContentProps) {
         </div>
 
         {/* Query Input */}
-        <div className="border-material-200 rounded-lg border p-4">
+        <div className="rounded-lg border p-4">
           <h4 className="mb-3 text-lg font-semibold">SQL Query</h4>
           <TextArea
             value={query}
@@ -192,11 +192,11 @@ function QueryContent({ owner, dataSource }: QueryContentProps) {
 
         {/* Results Display */}
         {queryResult && (
-          <div className="border-material-200 rounded-lg border p-4">
+          <div className="rounded-lg border p-4">
             <h4 className="mb-3 text-lg font-semibold">Results</h4>
             <div className="mb-2 text-sm text-gray-600">
               {queryResult.results.length} row
-              {queryResult.results.length !== 1 ? "s" : ""} returned
+              {pluralize(queryResult.results.length)} returned
             </div>
             {queryResult.results.length > 0 ? (
               <div className="overflow-x-auto">

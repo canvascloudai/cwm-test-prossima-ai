@@ -13,7 +13,7 @@ const sessionCache = new Map<string, ExcelSession>();
 /**
  * Create or get a persistent session for Excel operations
  */
-export async function getExcelSession(
+async function getExcelSession(
   client: Client,
   driveItemId: string,
   clientId: string
@@ -51,9 +51,7 @@ export async function getExcelSession(
     sessionCache.set(cacheKey, { sessionId, expiresAt });
 
     return sessionId;
-    // eslint-disable-next-line @typescript-eslint/no-unused-vars
-    // biome-ignore lint/correctness/noUnusedVariables: ignored using `--suppress`
-  } catch (err) {
+  } catch {
     // Session creation failed, proceed without session
     return null;
   }

@@ -12,7 +12,7 @@ export function getHardDeleteScheduleId() {
   return "hard-delete-schedule";
 }
 
-export const RUN_EXECUTIONS_RETENTION_DAYS_THRESHOLD = 30;
+const RUN_EXECUTIONS_RETENTION_DAYS_THRESHOLD = 30;
 
 export function getRunExecutionsDeletionCutoffDate(): number {
   const cutoffDate = new Date();
@@ -29,9 +29,19 @@ export function getRunExecutionsDeletionCutoffDate(): number {
 
 export const PENDING_AGENTS_RETENTION_HOURS = 72;
 
+// Pending skills share the pending agents retention.
+export const PENDING_SKILLS_RETENTION_HOURS = PENDING_AGENTS_RETENTION_HOURS;
+
 export function getPendingAgentsDeletionCutoffDate(): Date {
   const cutoffDate = new Date();
   cutoffDate.setHours(cutoffDate.getHours() - PENDING_AGENTS_RETENTION_HOURS);
+
+  return cutoffDate;
+}
+
+export function getPendingSkillsDeletionCutoffDate(): Date {
+  const cutoffDate = new Date();
+  cutoffDate.setHours(cutoffDate.getHours() - PENDING_SKILLS_RETENTION_HOURS);
 
   return cutoffDate;
 }

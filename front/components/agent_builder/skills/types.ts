@@ -1,6 +1,5 @@
 import type { MCPServerViewTypeWithLabel } from "@app/components/shared/tools_picker/MCPServerViewsContext";
 import type { BuilderAction } from "@app/components/shared/tools_picker/types";
-import type { SkillWithRelationsType } from "@app/types/assistant/skill_configuration";
 import type { TemplateActionPreset } from "@app/types/assistant/templates";
 
 type SheetStateType =
@@ -24,8 +23,8 @@ type EditableSheetStateBase<TState extends SheetStateType> =
     index: number | null;
   };
 
-export type ClosedState = SheetStateBase<"closed">;
-export type SelectionState = SheetStateBase<"selection">;
+type ClosedState = SheetStateBase<"closed">;
+type SelectionState = SheetStateBase<"selection">;
 
 export type InfoState<
   TKind extends "skill" | "tool",
@@ -33,6 +32,15 @@ export type InfoState<
 > = SheetStateBase<"info"> & {
   kind: TKind;
   capability: TCapability;
+  hasPreviousPage: boolean;
+};
+
+/**
+ * Capabilities sheet: skill info page. The page fetches the skill itself from `skillId`.
+ */
+export type SkillInfoState = SheetStateBase<"info"> & {
+  kind: "skill";
+  skillId: string;
   hasPreviousPage: boolean;
 };
 
@@ -54,7 +62,7 @@ export type KnowledgeState = EditableSheetStateBase<"knowledge"> & {
 
 export type CapabilitiesSheetState =
   | SelectionState
-  | InfoState<"skill", SkillWithRelationsType>
+  | SkillInfoState
   | InfoState<"tool", BuilderAction>
   | ConfigurationState;
 

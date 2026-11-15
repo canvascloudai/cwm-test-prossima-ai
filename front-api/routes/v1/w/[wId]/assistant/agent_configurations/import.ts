@@ -1,4 +1,5 @@
 import { importAgentConfigurationFromJSON } from "@app/lib/api/assistant/configuration/yaml_import";
+import { toAgentConfigurationsWithSkills } from "@app/lib/resources/agent_resource_serialization";
 import { publicApiApp } from "@front-api/middlewares/ctx";
 import { apiError, type HandlerResult } from "@front-api/middlewares/utils";
 import type { ImportAgentConfigurationFromYAMLResponseType } from "@uday-tt/client";
@@ -38,6 +39,7 @@ import type { ImportAgentConfigurationFromYAMLResponseType } from "@uday-tt/clie
  *                   - handle
  *                   - description
  *                   - scope
+ *                   - avatar_url
  *                   - max_steps_per_run
  *                   - visualization_enabled
  *                 properties:
@@ -79,15 +81,11 @@ import type { ImportAgentConfigurationFromYAMLResponseType } from "@uday-tt/clie
  *                       enum: [standard, protected]
  *               editors:
  *                 type: array
+ *                 description: Emails of the workspace members to set as editors of the agent.
  *                 items:
- *                   type: object
- *                   properties:
- *                     user_id:
- *                       type: string
- *                     email:
- *                       type: string
- *                     full_name:
- *                       type: string
+ *                   type: string
+ *                   format: email
+ *                 example: ["alice@example.com"]
  *               toolset:
  *                 type: array
  *                 items:
@@ -146,10 +144,13 @@ app.post(
       return apiError(ctx, result.error);
     }
 
-    const { agentConfiguration, skippedActions } = result.value;
+    const { agent, skippedActions } = result.value;
+    const [serialized] = await toAgentConfigurationsWithSkills(auth, [agent], {
+      variant: "full",
+    });
 
     return ctx.json({
-      agentConfiguration,
+      agentConfiguration: serialized,
       skippedActions,
     });
   }

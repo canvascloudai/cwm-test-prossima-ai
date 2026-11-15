@@ -6,6 +6,8 @@ vi.mock("@connectors/lib/bot/conversation_utils", () => ({
   makeConversationUrl: () => "https://uday.test/conversation",
 }));
 
+import { getBotI18n } from "@connectors/lib/bot/i18n";
+
 import { resolveSlackPendingUserMessage } from "./bot_pending_message";
 
 type PendingMessage =
@@ -56,6 +58,7 @@ async function resolvePending({
   };
 
   const res = await resolveSlackPendingUserMessage({
+    i18n: await getBotI18n("en-US"),
     connector,
     conversation: makeConversation([[pendingUserMessage]]),
     udayAPI,

@@ -1,10 +1,10 @@
 import { PokeColumnSortableHeader } from "@app/components/poke/PokeColumnSortableHeader";
+import { formatTimestampToFriendlyDate } from "@app/lib/client/friendly_date";
 import { clientFetch } from "@app/lib/egress/client";
-import { formatTimestampToFriendlyDate } from "@app/lib/utils";
 import type { AgentSuggestionType } from "@app/types/suggestions/agent_suggestion";
 import type { LightWorkspaceType } from "@app/types/user";
 import type { ColumnDef } from "@tanstack/react-table";
-import { Chip, IconButton, Trash01 } from "@uday-tt/sparkle";
+import { Button, Chip, Trash01 } from "@uday-tt/sparkle";
 
 const MAX_ANALYSIS_LENGTH = 80;
 const MAX_CONTENT_LENGTH = 80;
@@ -192,10 +192,11 @@ export function makeColumnsForSuggestions(
       cell: ({ row }) => {
         const suggestion = row.original;
         return (
-          <IconButton
+          <Button
+            tooltip="Delete suggestion"
             icon={Trash01}
             size="xs"
-            variant="outline"
+            variant="ghost-secondary"
             onClick={async () => {
               await deleteSuggestion(
                 owner,

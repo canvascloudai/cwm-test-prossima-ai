@@ -8,7 +8,7 @@ export async function updateWebsite(
   config: WebCrawlerConfigurationType
 ) {
   const res = await clientFetch(
-    `/api/w/${workspaceId}/spaces/${spaceId}/data_sources/${dataSourceId}/configuration`,
+    `/api/w/${workspaceId}/spaces/${encodeURIComponent(spaceId)}/data_sources/${encodeURIComponent(dataSourceId)}/configuration`,
     {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
@@ -17,8 +17,8 @@ export async function updateWebsite(
   );
 
   if (!res.ok) {
-    const err = await res.json();
-    throw new Error(err.error.message);
+    // Throw the API error response as is, for callers to display it through `formatError`.
+    throw await res.json();
   }
   return res.json();
 }
@@ -43,8 +43,8 @@ export async function createWebsite(
   );
 
   if (!res.ok) {
-    const err = await res.json();
-    throw new Error(err.error.message);
+    // Throw the API error response as is, for callers to display it through `formatError`.
+    throw await res.json();
   }
   return res.json();
 }

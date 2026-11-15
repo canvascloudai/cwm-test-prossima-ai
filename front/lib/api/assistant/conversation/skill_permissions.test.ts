@@ -31,13 +31,8 @@ describe("updateConversationRequirementsForSkills", () => {
     const userJson = auth.getNonNullableUser().toJSON();
 
     for (const space of [projectSpace, anotherProjectSpace]) {
-      const groupReference = space.groups.find((group) =>
-        group.isRegularAuto()
-      );
-      if (groupReference) {
-        const [group] = await space.fetchGroupResources(internalAdminAuth, {
-          groupReferences: [groupReference],
-        });
+      const [group] = await space.fetchRegularAutoGroups(internalAdminAuth);
+      if (group) {
         const addRes = await group.dangerouslyAddMember(internalAdminAuth, {
           user: userJson,
         });
@@ -51,9 +46,9 @@ describe("updateConversationRequirementsForSkills", () => {
   });
 
   const fetchConversationWithoutContent = async (
-    conversationSId: string
+    conversationId: string
   ): Promise<ConversationWithoutContentType> => {
-    const result = await getConversation(auth, conversationSId);
+    const result = await getConversation(auth, conversationId);
     if (result.isErr()) {
       throw new Error("Failed to fetch conversation");
     }

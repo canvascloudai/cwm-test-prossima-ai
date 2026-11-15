@@ -1,14 +1,13 @@
+import path from "node:path";
+
 import {
-  getAttachmentFromContentFragment,
+  getAttachmentFromContentNodeContentFragment,
+  isContentFragmentDataSourceNode,
   isContentNodeAttachmentType,
 } from "@app/lib/api/assistant/conversation/attachments";
 import { getContentFragmentBlob } from "@app/lib/api/assistant/conversation/content_fragment";
 import { getContentNodesForDataSourceView } from "@app/lib/api/data_source_view";
 import { UdayFileSystem } from "@app/lib/api/file_system";
-import {
-  podScopedPath,
-  UdayFileSystemError,
-} from "@app/lib/api/file_system/types";
 import {
   deleteGCSMountFile,
   moveFile,
@@ -16,13 +15,9 @@ import {
   renameGCSMountFile,
 } from "@app/lib/api/files/gcs_mount/files";
 import { moveMountFileWithinScope } from "@app/lib/api/files/mount_file_ops";
-import type { ResolveMountFilePathError } from "@app/lib/api/files/mount_path";
-import {
-  getPodFilesBasePath,
-  joinMountRelativePath,
-  normalizeMountParentRelativePath,
-  validateMountFolderName,
-} from "@app/lib/api/files/mount_path";
+import { moveFrameV2Source } from "@app/lib/api/frames/move_source";
+import { cleanupProjectFileFragments } from "@app/lib/api/projects/file_cleanup";
+import { requestUdayProjectIncrementalSync } from "@app/lib/api/projects/request_incremental_sync";
 import type { Authenticator } from "@app/lib/auth";
 import { getDisplayNameForDataSource } from "@app/lib/data_sources";
 import type { UdayError } from "@app/lib/error";
@@ -37,8 +32,20 @@ import { concurrentExecutor } from "@app/lib/utils/async_utils";
 import type { ContentFragmentInputWithContentNode } from "@app/types/api/assistant";
 import type { ConversationAttachmentType } from "@app/types/api/assistant/conversation/attachments";
 import type { FileSystemDirectoryEntry } from "@app/types/api/file_system/types";
+import {
+  isContentNodeContentFragment,
+  isExpiredContentFragment,
+} from "@app/types/content_fragment";
 import type { ContentNodeType } from "@app/types/core/content_node";
 import type { ConnectorProvider } from "@app/types/data_source";
+import { podScopedPath, UdayFileSystemError } from "@app/types/file_system";
+import type { ResolveMountFilePathError } from "@app/types/mount_path";
+import {
+  getPodFilesBasePath,
+  joinMountRelativePath,
+  normalizeMountParentRelativePath,
+  validateMountFolderName,
+} from "@app/types/mount_path";
 import type { Result } from "@app/types/shared/result";
 import { Err, Ok } from "@app/types/shared/result";
 import { removeNulls } from "@app/types/shared/utils/general";
@@ -50,7 +57,7 @@ export type GetProjectContextResponseBody = {
   attachments: ConversationAttachmentType[];
 };
 
-export const PostProjectContextContentNodeItemSchema = z.object({
+const PostProjectContextContentNodeItemSchema = z.object({
   title: z.string().min(1, "title is required"),
   nodeId: z.string().min(1, "nodeId is required"),
   nodeDataSourceViewId: z.string().min(1, "nodeDataSourceViewId is required"),
@@ -87,53 +94,6 @@ export function getProjectConversationFolderInternalId(
   return `uday-project-${udayProjectConnectorId}-project-${spaceId}`;
 }
 
-export async function listProjectContentFragments(
-  auth: Authenticator,
-  space: SpaceResource
-): Promise<ContentFragmentResource[]> {
-  return ContentFragmentResource.listBySpace(auth, space);
-}
-
-/**
- * Project context files for a space from latest file-backed `content_fragments`
- * rows (`spaceId`), in fragment order (`createdAt` DESC).
- */
-export async function listProjectContextFiles(
-  auth: Authenticator,
-  space: SpaceResource
-): Promise<FileResource[]> {
-  const fragments = await ContentFragmentResource.listBySpace(auth, space);
-  const fileModelIds = removeNulls(fragments.map((fr) => fr.fileId));
-
-  const filesByModelId = new Map<number, FileResource>();
-  if (fileModelIds.length > 0) {
-    const fetched = await FileResource.fetchByModelIdsWithAuth(
-      auth,
-      fileModelIds
-    );
-    for (const f of fetched) {
-      filesByModelId.set(f.id, f);
-    }
-  }
-
-  const files: FileResource[] = [];
-  const seenIds = new Set<string>();
-
-  for (const fragment of fragments) {
-    if (fragment.fileId == null) {
-      continue;
-    }
-    const file = filesByModelId.get(fragment.fileId);
-    if (!file || seenIds.has(file.sId)) {
-      continue;
-    }
-    seenIds.add(file.sId);
-    files.push(file);
-  }
-
-  return files;
-}
-
 /**
  * Project context attachments: latest content-node fragments for the space, same item shape
  * as conversation attachments (see GET `.../conversations/[cId]/attachments`). File-backed
@@ -148,6 +108,8 @@ export async function listProjectContextAttachments(
   const merged = new Map<string, ConversationAttachmentType>();
 
   for (const fragment of fragments) {
+    // File-backed project files are served by the GCS-backed endpoints, so only content nodes are
+    // turned into attachments here. Their capabilities do not depend on the conversation.
     if (fragment.fileId != null) {
       continue;
     }
@@ -160,10 +122,11 @@ export async function listProjectContextAttachments(
         file: null,
       }
     );
-    const attachment = getAttachmentFromContentFragment(cf);
-    if (!attachment || !isContentNodeAttachmentType(attachment)) {
+    if (isExpiredContentFragment(cf) || !isContentNodeContentFragment(cf)) {
       continue;
     }
+
+    const attachment = getAttachmentFromContentNodeContentFragment({ cf });
 
     const key = attachment.contentFragmentId;
     if (merged.has(key)) {
@@ -185,6 +148,9 @@ export async function listProjectContextAttachments(
 
   const byView = new Map<string, string[]>();
   for (const a of contentNodeAttachments) {
+    if (isContentFragmentDataSourceNode(a)) {
+      continue;
+    }
     const ids = byView.get(a.nodeDataSourceViewId) ?? [];
     ids.push(a.nodeId);
     byView.set(a.nodeDataSourceViewId, ids);
@@ -194,10 +160,9 @@ export async function listProjectContextAttachments(
     string,
     Map<string, number | null>
   >();
-  const dataSourceViews = await DataSourceViewResource.fetchByIds(
-    auth,
-    Array.from(byView.keys())
-  );
+  const dataSourceViews = await DataSourceViewResource.fetchByIds(auth, [
+    ...new Set(contentNodeAttachments.map((a) => a.nodeDataSourceViewId)),
+  ]);
   const dataSourceViewById = new Map(
     dataSourceViews.map((dsView) => [dsView.sId, dsView])
   );
@@ -232,6 +197,13 @@ export async function listProjectContextAttachments(
   return attachments.map((a) => {
     if (!isContentNodeAttachmentType(a)) {
       return a;
+    }
+    if (isContentFragmentDataSourceNode(a)) {
+      const dsView = dataSourceViewById.get(a.nodeDataSourceViewId);
+      return {
+        ...a,
+        lastUpdatedAt: dsView?.dataSource.createdAt.getTime() ?? null,
+      };
     }
     const ts =
       lastUpdatedByViewAndNode.get(a.nodeDataSourceViewId)?.get(a.nodeId) ??
@@ -373,11 +345,21 @@ export async function addFileToProject(
     space: SpaceResource;
     sourceConversationId?: string;
   }
-): Promise<Result<ContentFragmentResource, UdayError>> {
+): Promise<
+  Result<
+    ContentFragmentResource,
+    UdayError<
+      | "project_space_required"
+      | "file_not_mounted"
+      | "name_conflict"
+      | "internal_error"
+    >
+  >
+> {
   if (!space.isProject()) {
     return new Err({
       name: "uday_error",
-      code: "invalid_request_error",
+      code: "project_space_required",
       message: "Space is not a Pod.",
     });
   }
@@ -396,7 +378,7 @@ export async function addFileToProject(
     if (!file.mountFilePath) {
       return new Err({
         name: "uday_error",
-        code: "invalid_request_error",
+        code: "file_not_mounted",
         message: "File has no mount path and cannot be moved to the Pod.",
       });
     }
@@ -427,7 +409,7 @@ export async function addFileToProject(
     if (destExistsRes.value) {
       return new Err({
         name: "uday_error",
-        code: "invalid_request_error",
+        code: "name_conflict",
         message: "A file with this name already exists in the Pod.",
       });
     }
@@ -469,7 +451,64 @@ export async function addFileToProject(
     });
   }
 
+  requestUdayProjectIncrementalSync(auth, space);
+
   return new Ok(fragmentRes.value);
+}
+
+/**
+ * Saves a conversation Frames v2 package to the Pod files. A package is a folder whose registered
+ * resource is the manifest inside it, so it goes through the Frame move rather than moving as a
+ * single file, and lands at the Pod root under its folder name.
+ */
+export async function addFrameV2ToProject(
+  auth: Authenticator,
+  { frame, space }: { frame: FileResource; space: SpaceResource }
+): Promise<
+  Result<
+    FileResource,
+    UdayError<"file_not_found" | "name_conflict" | "internal_error">
+  >
+> {
+  const sourceDirectoryPath = frame.getFrameV2SourceDirectoryPath(auth);
+  if (!sourceDirectoryPath) {
+    return new Err({
+      name: "uday_error",
+      code: "file_not_found",
+      message: "Frame source folder not found.",
+    });
+  }
+
+  // The source is a conversation path, so the file system also mounts that conversation's Pod.
+  const fsRes = await UdayFileSystem.fromScopedPath(auth, sourceDirectoryPath);
+  if (fsRes.isErr()) {
+    return new Err({
+      name: "uday_error",
+      code: "internal_error",
+      message: fsRes.error.message,
+    });
+  }
+
+  const moved = await moveFrameV2Source(auth, {
+    udayFs: fsRes.value,
+    sourceDirectoryPath,
+    destinationDirectoryPath: podScopedPath(
+      space.sId,
+      path.posix.basename(sourceDirectoryPath)
+    ),
+  });
+  if (moved.isErr()) {
+    return new Err({
+      name: "uday_error",
+      code:
+        moved.error.code === "conflict" ? "name_conflict" : "internal_error",
+      message: moved.error.message,
+    });
+  }
+
+  requestUdayProjectIncrementalSync(auth, space);
+
+  return new Ok(moved.value.frame);
 }
 
 /**
@@ -490,7 +529,7 @@ export async function addContentNodeToProject(
   if (!space.isProject()) {
     return new Err({
       name: "uday_error",
-      code: "invalid_request_error",
+      code: "project_space_required",
       message: "Space is not a project.",
     });
   }
@@ -553,6 +592,12 @@ export async function addContentNodeToProject(
  * - If some fragments are referenced by messages, we keep them but detach them from the space
  *   and mark them expired so conversation rendering can display an appropriate placeholder.
  */
+/**
+ * @cc [owner:frankaloia,label:security] project-file-must-belong-to-pod
+ * The file MUST have useCase project_context and useCaseMetadata.spaceId equal to space.sId.
+ * Any other file MUST be left unchanged. The call MUST fail with the same not-found error as a
+ * missing file, before fragment cleanup and before file.delete.
+ */
 export async function removeFileFromProject(
   auth: Authenticator,
   {
@@ -568,59 +613,35 @@ export async function removeFileFromProject(
     return new Err(new Error("File not found."));
   }
 
-  // Best-effort cleanup of the project content fragments for this file.
-  const workspaceId = auth.getNonNullableWorkspace().id;
-  const projectFragmentIds = await ContentFragmentModel.findAll({
-    attributes: ["id"],
-    where: {
-      workspaceId,
-      spaceId: space.id,
-      fileId: file.id,
-    },
-  }).then((rows) => rows.map((r) => r.id));
-
-  if (projectFragmentIds.length > 0) {
-    const messagesReferencing = await MessageModel.findAll({
-      attributes: ["contentFragmentId"],
-      where: {
-        workspaceId,
-        contentFragmentId: {
-          [Op.in]: projectFragmentIds,
-        },
-      },
-    });
-
-    const referencedIds = new Set(
-      removeNulls(messagesReferencing.map((m) => m.contentFragmentId))
-    );
-    const orphanIds = projectFragmentIds.filter((id) => !referencedIds.has(id));
-
-    if (orphanIds.length > 0) {
-      await ContentFragmentModel.destroy({
-        where: {
-          workspaceId,
-          id: { [Op.in]: orphanIds },
-        },
-      });
-    }
-
-    if (referencedIds.size > 0) {
-      await ContentFragmentModel.update(
-        { spaceId: null, expiredReason: "file_deleted" },
-        {
-          where: {
-            workspaceId,
-            id: { [Op.in]: Array.from(referencedIds) },
-          },
-        }
-      );
-    }
+  // The route authorized the Pod, not this file. Reject anything that is not this Pod's
+  // project-context file before fragment cleanup or FileResource.delete, including Frames v2.
+  // The same not-found error as a missing id avoids confirming that the file exists elsewhere.
+  if (
+    file.useCase !== "project_context" ||
+    file.useCaseMetadata?.spaceId !== space.sId
+  ) {
+    return new Err(new Error("File not found."));
   }
+
+  // Frames v2 own their source package and project-fragment cleanup. Let the canonical Frame
+  // deletion path run before this function mutates any fragments so source failures are retryable.
+  if (file.isFrameV2) {
+    return file.delete(auth);
+  }
+
+  const workspaceId = auth.getNonNullableWorkspace().id;
+  await cleanupProjectFileFragments({
+    fileModelId: file.id,
+    spaceModelId: space.id,
+    workspaceModelId: workspaceId,
+  });
 
   const deleteRes = await file.delete(auth);
   if (deleteRes.isErr()) {
     return new Err(deleteRes.error);
   }
+
+  requestUdayProjectIncrementalSync(auth, space);
 
   return new Ok(undefined);
 }
@@ -671,7 +692,14 @@ export async function createProjectFolder(
     return fsResult;
   }
 
-  return fsResult.value.mkdir(podScopedPath(space.sId, relativeDirPath));
+  const created = await fsResult.value.mkdir(
+    podScopedPath(space.sId, relativeDirPath)
+  );
+  if (created.isErr()) {
+    return created;
+  }
+  // The handler serializes this entry to the client, so the node id stays here.
+  return new Ok(created.value.entry);
 }
 
 /**
@@ -693,7 +721,7 @@ export async function moveProjectFile(
   if (!space.isProject()) {
     return new Err({
       name: "uday_error",
-      code: "invalid_request_error",
+      code: "project_space_required",
       message: "Space is not a project.",
     });
   }
@@ -884,11 +912,15 @@ export async function deleteProjectFile(
     });
   }
 
-  return deleteGCSMountFile(
+  const deleteRes = await deleteGCSMountFile(
     auth,
     { useCase: "pod", podId: space.sId },
     { relativeFilePath: normalized }
   );
+  if (deleteRes.isOk()) {
+    requestUdayProjectIncrementalSync(auth, space);
+  }
+  return deleteRes;
 }
 
 /**

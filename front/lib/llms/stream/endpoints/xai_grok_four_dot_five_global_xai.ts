@@ -5,9 +5,7 @@ import { XaiGrokFourDotFiveGlobalXaiStream } from "@app/lib/model_constructors/s
 export class UdayXaiGrokFourDotFiveGlobalXaiStream extends WithUdayGrok45Config(
   XaiGrokFourDotFiveGlobalXaiStream
 ) {
-  static readonly endpointFilter = {
-    featureFlags: { contains: "xai_feature" as const },
-  };
+  static readonly endpointFilter = {};
 }
 
 defineUdayStreamEndpoint(UdayXaiGrokFourDotFiveGlobalXaiStream);

@@ -1,6 +1,6 @@
+import { Avatar, Icon } from "@uday-tt/sparkle";
 import { ImgBlock } from "@marketing/components/home/ContentBlocks";
 import { H2 } from "@marketing/components/home/ContentComponents";
-import { Avatar, Icon } from "@uday-tt/sparkle";
 
 type SparkleIcon = React.ComponentType<{
   className?: string;

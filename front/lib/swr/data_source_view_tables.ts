@@ -1,4 +1,7 @@
-import { useSendNotification } from "@app/hooks/useNotification";
+import {
+  useSendApiErrorNotification,
+  useSendNotification,
+} from "@app/hooks/useNotification";
 import { clientFetch } from "@app/lib/egress/client";
 import { useDataSourceViewContentNodes } from "@app/lib/swr/data_source_views";
 import {
@@ -18,6 +21,7 @@ import type {
 } from "@app/types/api/tables";
 import type { DataSourceViewType } from "@app/types/data_source_view";
 import type { LightWorkspaceType } from "@app/types/user";
+import { useLingui } from "@lingui/react/macro";
 import type { Fetcher } from "swr";
 
 export function useDataSourceViewTable({
@@ -92,15 +96,12 @@ export function useDataSourceViewTables({
   const tablesFetcher: Fetcher<
     ListTablesResponseBody | SearchTablesResponseBody
   > = fetcher;
-  const { data, error, mutate } = useSWRWithDefaults(
-    isDisabled ? null : url,
-    tablesFetcher,
-    { disabled: isDisabled }
-  );
+  const { data, error, mutate } = useSWRWithDefaults(url, tablesFetcher, {
+    disabled: isDisabled,
+  });
 
   return {
     tables: data?.tables ?? emptyArray(),
-    // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
     nextPageCursor: data?.nextPageCursor || null,
     isTablesLoading: !isDisabled && !error && !data,
     isTablesError: error,
@@ -127,6 +128,8 @@ export function useUpdateDataSourceViewTable(
     disabled: true, // Needed just to mutate
   });
 
+  const { t } = useLingui();
+  const sendApiErrorNotification = useSendApiErrorNotification();
   const sendNotification = useSendNotification();
 
   const doUpdate = async (body: PatchDataSourceTableRequestBody) => {
@@ -140,10 +143,9 @@ export function useUpdateDataSourceViewTable(
     });
     if (!res.ok) {
       const errorData = await getErrorFromResponse(res);
-      sendNotification({
-        type: "error",
-        title: "Error creating table",
-        description: `Error: ${errorData.message}`,
+      sendApiErrorNotification({
+        title: t`Error updating table`,
+        error: errorData,
       });
       console.error("Error updating table", errorData);
       return null;
@@ -153,8 +155,8 @@ export function useUpdateDataSourceViewTable(
 
       sendNotification({
         type: "success",
-        title: "Table updated",
-        description: "Table has been updated",
+        title: t`Table updated`,
+        description: t`Table has been updated.`,
       });
 
       const response: PatchTableResponseBody = await res.json();

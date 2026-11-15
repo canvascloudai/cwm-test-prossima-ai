@@ -8,15 +8,16 @@ import {
   isTextContent,
 } from "@app/lib/actions/mcp_internal_actions/output_schemas";
 import { rewriteContentForModel } from "@app/lib/actions/mcp_utils";
+import { renderEffortChangeMessageForAction } from "@app/lib/api/actions/servers/self_configuration/rendering";
 import { getEnableSkillIdFromOutputBlock } from "@app/lib/api/actions/servers/skill_management/rendering";
-import {
-  type EnabledSkill,
-  renderEnabledSkillUserMessageFromInstructions,
-} from "@app/lib/api/assistant/skills_rendering";
+import type { EnabledSkill } from "@app/lib/api/assistant/skills_rendering";
+import { renderEnabledSkillUserMessageFromInstructions } from "@app/lib/api/assistant/skills_rendering";
 import { UdayFileSystem } from "@app/lib/api/file_system";
 import { getConversationFileMountSignedUrl } from "@app/lib/api/files/gcs_mount/files";
+import { isValidTimezone } from "@app/lib/api/timezone";
 import type { Authenticator } from "@app/lib/auth";
 import { MODEL_INPUT_SIGNED_URL_EXPIRATION_DELAY_MS } from "@app/lib/file_storage/signed_url_cache";
+import { formatDateTime } from "@app/lib/i18n/format";
 import { getSupportedModelConfig } from "@app/lib/llms/model_configurations";
 import {
   replaceMentionsWithAt,
@@ -26,6 +27,7 @@ import { renderLightContentFragmentForModel } from "@app/lib/resources/content_f
 import { concurrentExecutor } from "@app/lib/utils/async_utils";
 import logger from "@app/logger/logger";
 import type { AgentMCPActionWithOutputType } from "@app/types/actions";
+import type { AttachmentCapabilityContext } from "@app/types/api/assistant/conversation/attachments";
 import type {
   AgentContentItemType,
   AgentErrorContentType,
@@ -39,6 +41,7 @@ import type {
 import type {
   CompactionMessageTypeModel,
   Content,
+  EffortChangeMessageTypeModel,
   FunctionCallType,
   FunctionMessageTypeModel,
   ModelMessageTypeMultiActions,
@@ -65,6 +68,62 @@ function compactResourceItem(item: CallToolResult["content"][number]) {
   return resource;
 }
 
+// The fixed notice the model sees for an action that did not run (denied or blocked), or null when
+// the action executed and its output should be rendered instead.
+function toolResultStatusNotice(
+  status: AgentMCPActionWithOutputType["status"]
+): string | null {
+  switch (status) {
+    case "denied":
+      return "The user rejected or skipped this specific action execution. Using this action is hence forbidden for this message.";
+
+    case "blocked_authentication_required":
+      return "The user must manually authenticate to use this action before it can be executed.";
+
+    case "blocked_validation_required":
+    case "blocked_child_action_input_required":
+      return "The user must manually validate this action before it can be executed.";
+
+    default:
+      return null;
+  }
+}
+
+/**
+ * The model-visible text of a tool result: the status notice for actions that did not run, otherwise
+ * the executed output serialized as text. This is the single source of truth for how a tool result
+ * reads to the model, shared by conversation rendering and consumption attribution so the two never
+ * drift.
+ *
+ * Image content is not represented here. Vision-capable rendering emits images as a structured
+ * payload alongside the text (see renderActionForMultiActionsModel). Every other caller uses the
+ * text view this returns, in which a non-text result falls back to its JSON serialization.
+ */
+export function renderToolResultForModelAsText(
+  action: AgentMCPActionWithOutputType,
+  capabilities: AttachmentCapabilityContext
+): string {
+  const notice = toolResultStatusNotice(action.status);
+  if (notice !== null) {
+    return notice;
+  }
+
+  const outputItems = removeNulls(
+    action.output?.map((content) =>
+      rewriteContentForModel(content, capabilities)
+    ) ?? []
+  );
+  if (outputItems.length === 0) {
+    return "Successfully executed action, no output.";
+  }
+
+  if (outputItems.every((item) => isTextContent(item))) {
+    return outputItems.map((item) => item.text).join("\n");
+  }
+
+  return JSON.stringify(outputItems.map(compactResourceItem));
+}
+
 async function getUdayFileSystemDownloadUrl(
   auth: Authenticator,
   filePath: string
@@ -88,8 +147,30 @@ export type Step = {
     call: FunctionCallType;
     result: FunctionMessageTypeModel;
     enabledSkillMessages: UserMessageTypeModel[];
+    effortChangeMessage: EffortChangeMessageTypeModel | null;
   }[];
 };
+
+function formatToolInputValueForModel(value: unknown): string {
+  return JSON.stringify(value);
+}
+
+function renderUserEditedInputsNote(
+  action: AgentMCPActionWithOutputType
+): string | null {
+  if (!action.userEditedInputs) {
+    return null;
+  }
+
+  const editedInputLines = Object.entries(action.userEditedInputs)
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+    .map(([key, value]) => `- ${key}: ${formatToolInputValueForModel(value)}`);
+  if (editedInputLines.length === 0) {
+    return null;
+  }
+
+  return `The tool was executed with these user-edited input values:\n${editedInputLines.join("\n")}.`;
+}
 
 function renderEnabledSkillMessagesForAction(
   action: AgentMCPActionWithOutputType,
@@ -129,55 +210,44 @@ async function renderActionForMultiActionsModel(
   auth: Authenticator,
   action: AgentMCPActionWithOutputType,
   model: ModelConfigurationType,
-  { conversationId }: { conversationId: string }
+  {
+    conversationId,
+    capabilities,
+  }: {
+    conversationId: string;
+    capabilities: AttachmentCapabilityContext;
+  }
 ): Promise<FunctionMessageTypeModel> {
-  if (action.status === "denied") {
+  const notice = toolResultStatusNotice(action.status);
+  if (notice !== null) {
     return {
       role: "function" as const,
       name: action.functionCallName,
       function_call_id: action.functionCallId,
-      content:
-        "The user rejected or skipped this specific action execution. Using this action is hence forbidden for this message.",
-    };
-  }
-
-  if (action.status === "blocked_authentication_required") {
-    return {
-      role: "function" as const,
-      name: action.functionCallName,
-      function_call_id: action.functionCallId,
-      content:
-        "The user must manually authenticate to use this action before it can be executed.",
-    };
-  }
-
-  if (
-    action.status === "blocked_validation_required" ||
-    action.status === "blocked_child_action_input_required"
-  ) {
-    return {
-      role: "function" as const,
-      name: action.functionCallName,
-      function_call_id: action.functionCallId,
-      content:
-        "The user must manually validate this action before it can be executed.",
+      content: notice,
     };
   }
 
   const outputItems = removeNulls(
-    action.output?.map(rewriteContentForModel) ?? []
+    action.output?.map((content) =>
+      rewriteContentForModel(content, capabilities)
+    ) ?? []
   );
 
-  let output: string | Content[];
-  if (outputItems.length === 0) {
-    output = "Successfully executed action, no output.";
-  } else if (outputItems.every((item) => isTextContent(item))) {
-    output = outputItems.map((item) => item.text).join("\n");
-  } else if (
+  // When the user edited the tool inputs before approving, the result is prepended with a note so
+  // the model knows which input values the tool actually ran with.
+  const editedInputsNote = renderUserEditedInputsNote(action);
+
+  // Vision-capable models receive images as a structured payload with the text interleaved. This is
+  // the one case that needs async signed URLs, so it stays here rather than in the shared text view.
+  // Every other case delegates to renderToolResultForModelAsText below.
+  if (
     model.supportsVision &&
     outputItems.some((item) => isModelVisionImage(item))
   ) {
-    const contentArray: Content[] = [];
+    const contentArray: Content[] = editedInputsNote
+      ? [{ type: "text", text: editedInputsNote }]
+      : [];
     for (const item of outputItems) {
       if (isTextContent(item)) {
         contentArray.push({ type: "text", text: item.text });
@@ -210,16 +280,23 @@ async function renderActionForMultiActionsModel(
         }
       }
     }
-    output = contentArray;
-  } else {
-    output = JSON.stringify(outputItems.map(compactResourceItem));
+    return {
+      role: "function" as const,
+      name: action.functionCallName,
+      function_call_id: action.functionCallId,
+      content: contentArray,
+    };
   }
+
+  const resultText = renderToolResultForModelAsText(action, capabilities);
 
   return {
     role: "function" as const,
     name: action.functionCallName,
     function_call_id: action.functionCallId,
-    content: output,
+    content: editedInputsNote
+      ? `${editedInputsNote}\n${resultText}`
+      : resultText,
   };
 }
 
@@ -235,6 +312,7 @@ export async function getSteps(
     conversationId,
     onMissingAction,
     enabledSkillById,
+    capabilities,
   }: {
     model: ModelConfigurationType;
     message: AgentMessageType;
@@ -242,6 +320,7 @@ export async function getSteps(
     conversationId: string;
     onMissingAction: "inject-placeholder" | "skip";
     enabledSkillById: ReadonlyMap<string, EnabledSkill>;
+    capabilities: AttachmentCapabilityContext;
   }
 ): Promise<Step[]> {
   const supportedModel = getSupportedModelConfig(model);
@@ -266,15 +345,22 @@ export async function getSteps(
       action,
       result: await renderActionForMultiActionsModel(auth, action, model, {
         conversationId,
+        capabilities,
       }),
       enabledSkillMessages: renderEnabledSkillMessagesForAction(action, {
         enabledSkillById,
       }),
+      effortChangeMessage: renderEffortChangeMessageForAction(action),
     }),
     { concurrency: RENDER_ACTIONS_CONCURRENCY }
   );
 
-  for (const { action, result, enabledSkillMessages } of renderedActions) {
+  for (const {
+    action,
+    result,
+    enabledSkillMessages,
+    effortChangeMessage,
+  } of renderedActions) {
     const stepIndex = action.step;
     stepByStepIndex[stepIndex] = stepByStepIndex[stepIndex] || emptyStep();
     stepByStepIndex[stepIndex].actions.push({
@@ -285,6 +371,7 @@ export async function getSteps(
       },
       result,
       enabledSkillMessages,
+      effortChangeMessage,
     });
   }
 
@@ -356,6 +443,7 @@ export async function getSteps(
                   content: "Error: tool execution failed",
                 },
                 enabledSkillMessages: [],
+                effortChangeMessage: null,
               });
             }
           }
@@ -377,6 +465,12 @@ export async function getSteps(
         );
       })
   );
+}
+
+// User-provided values are rendered inside `<uday_system>`: drop tag delimiters and line breaks so
+// they can neither close the block nor forge additional metadata lines.
+function sanitizeUdaySystemValue(value: string): string {
+  return value.replace(/[<>]/g, "").replace(/\s+/g, " ").trim();
 }
 
 /**
@@ -420,13 +514,22 @@ export function renderUserMessage(
     metadataItems.push(`- Sender: ${identityTokens.join(" ")}`);
   }
 
+  const sanitizedPronouns = m.user?.pronouns
+    ? sanitizeUdaySystemValue(m.user.pronouns)
+    : "";
+  if (sanitizedPronouns) {
+    metadataItems.push(`- Sender pronouns: ${sanitizedPronouns}`);
+  }
+
   // TODO(2026-02-01 flav): Move this to another system message.
   metadataItems.push(`- Conversation: ${conversation.sId}`);
 
   const timeZone =
-    m.context.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone;
+    m.context.timezone && isValidTimezone(m.context.timezone)
+      ? m.context.timezone
+      : Intl.DateTimeFormat().resolvedOptions().timeZone;
   const formatWithTimeZone = (date: Date) =>
-    date.toLocaleString(undefined, {
+    formatDateTime(date, {
       timeZone,
       year: "numeric",
       month: "short",
@@ -451,6 +554,8 @@ export function renderUserMessage(
         )}`
       );
     }
+  } else if (m.context.origin === "system_activation") {
+    metadataItems.push("- Source: Activation Pod nudge");
   } else if (m.context.origin) {
     metadataItems.push(`- Source: ${m.context.origin}`);
     if (m.context.origin === "slack") {
@@ -477,7 +582,6 @@ export function renderUserMessage(
 
   return {
     role: "user" as const,
-    // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
     name: m.context.fullName || m.context.username,
     content: [
       {
@@ -531,10 +635,10 @@ export async function renderContentFragment(
   model: ModelConfigurationType,
   {
     excludeImages,
-    useFileSystem,
+    capabilities,
   }: {
     excludeImages: boolean;
-    useFileSystem: boolean;
+    capabilities: AttachmentCapabilityContext;
   }
 ): Promise<ModelMessageTypeMultiActions | null> {
   const renderedContentFragment = await renderLightContentFragmentForModel(
@@ -543,7 +647,7 @@ export async function renderContentFragment(
     model,
     {
       excludeImages: Boolean(excludeImages),
-      useFileSystem,
+      capabilities,
     }
   );
   return renderedContentFragment;

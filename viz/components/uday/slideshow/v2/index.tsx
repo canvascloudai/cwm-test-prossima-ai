@@ -1,8 +1,10 @@
 "use client";
 
+import { useLingui } from "@lingui/react/macro";
 import { useVizContext } from "@viz/app/components/VizContext";
-import { ArrowLeftIcon } from "@viz/components/uday/slideshow/v2/icons/ArrowLeftIcon";
-import { ArrowRightIcon } from "@viz/components/uday/slideshow/v2/icons/ArrowRightIcon";
+import type { FrameTheme } from "@viz/components/uday/frame";
+import { SlideshowControls } from "@viz/components/uday/slideshow/SlideshowControls";
+import { SlideshowGrid } from "@viz/components/uday/slideshow/SlideshowGrid";
 import { cn } from "@viz/lib/utils";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 
@@ -15,10 +17,11 @@ export function Slide({ children, className }: SlideProps) {
   return (
     <div
       className={cn(
+        // relative keeps absolutely positioned content scoped to its slide during PDF export.
         // [&>*]:min-h-0 overrides the default flex-item `min-height: auto` so  that LLM-generated
         // children with tall intrinsic heights (e.g. an SVG with height="2147") shrink to fit the
         // slide instead of overflowing.
-        "w-full h-full flex flex-col items-center justify-center overflow-hidden p-4 [&>*]:min-h-0",
+        "relative w-full h-full flex flex-col items-center justify-center overflow-hidden p-4 [&>*]:min-h-0",
         className
       )}
     >
@@ -30,13 +33,20 @@ export function Slide({ children, className }: SlideProps) {
 const NAVIGATION_HIDE_DELAY_MS = 3_000;
 
 interface NavigationProps {
+  slideshowRef: React.RefObject<HTMLElement>;
   activeIndex: number;
   onNext: () => void;
   onPrev: () => void;
   total: number;
 }
 
-function Navigation({ activeIndex, onNext, onPrev, total }: NavigationProps) {
+function Navigation({
+  slideshowRef,
+  activeIndex,
+  onNext,
+  onPrev,
+  total,
+}: NavigationProps) {
   const [isVisible, setIsVisible] = useState(true);
   const hideTimeoutRef = useRef<ReturnType<typeof setTimeout>>();
 
@@ -65,10 +75,19 @@ function Navigation({ activeIndex, onNext, onPrev, total }: NavigationProps) {
   }, [activeIndex, resetHideTimer]);
 
   useEffect(() => {
+    /**
+     * @cc [owner:spolu,label:product] keyboard-navigation
+     * ArrowLeft, ArrowUp, and PageUp MUST invoke the previous-slide action. ArrowRight, ArrowDown,
+     * and PageDown MUST invoke the next-slide action. Other keys MUST NOT trigger slide navigation.
+     */
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "ArrowLeft" || e.key === "ArrowUp") {
+      if (e.key === "ArrowLeft" || e.key === "ArrowUp" || e.key === "PageUp") {
         onPrev();
-      } else if (e.key === "ArrowRight" || e.key === "ArrowDown") {
+      } else if (
+        e.key === "ArrowRight" ||
+        e.key === "ArrowDown" ||
+        e.key === "PageDown"
+      ) {
         onNext();
       }
     };
@@ -87,44 +106,17 @@ function Navigation({ activeIndex, onNext, onPrev, total }: NavigationProps) {
   return (
     <div
       className={cn(
-        "absolute bottom-6 left-1/2 -translate-x-1/2 transition-opacity duration-300",
+        "absolute bottom-6 left-1/2 -translate-x-1/2 transition-opacity duration-300 focus-within:opacity-100 focus-within:pointer-events-auto [@media(hover:none)]:opacity-100 [@media(hover:none)]:pointer-events-auto",
         isVisible ? "opacity-100" : "opacity-0 pointer-events-none"
       )}
     >
-      <div
-        className={cn(
-          "box-content w-36 h-7 inline-flex justify-between items-center overflow-hidden rounded-2xl bg-card",
-          "p-1.5 border border-border-bottom border-gray-100"
-        )}
-        style={{
-          boxShadow:
-            "0px 1px 3px 0px rgba(0, 0, 0, 0.1), 0px 1px 1px -1px rgba(0, 0, 0, 0.1)",
-        }}
-      >
-        <button
-          onClick={onPrev}
-          disabled={activeIndex === 0}
-          className="disabled:opacity-40 px-2 transition-opacity"
-          title="Previous"
-          aria-label="Previous slide"
-        >
-          <ArrowLeftIcon className="h-5 w-5" />
-        </button>
-
-        <span className="text-center justify-center copy-lg">
-          {activeIndex + 1} of {total}
-        </span>
-
-        <button
-          onClick={onNext}
-          disabled={activeIndex === total - 1}
-          className="disabled:opacity-40 px-2 transition-opacity"
-          title="Next"
-          aria-label="Next slide"
-        >
-          <ArrowRightIcon className="h-5 w-5" />
-        </button>
-      </div>
+      <SlideshowControls
+        activeIndex={activeIndex}
+        total={total}
+        onPrevious={onPrev}
+        onNext={onNext}
+        slideshowRef={slideshowRef}
+      />
     </div>
   );
 }
@@ -132,31 +124,50 @@ function Navigation({ activeIndex, onNext, onPrev, total }: NavigationProps) {
 interface SlideshowProps {
   children: React.ReactNode;
   className?: string;
+  theme?: FrameTheme;
 }
 
-export function Slideshow({ children, className }: SlideshowProps) {
+/**
+ * @cc [owner:flvndvd,label:product] slideshow-theme-scope
+ * A theme MUST apply to the existing slideshow root in interactive and PDF modes.
+ * Applying a theme MUST NOT add a wrapper or change the slideshow bounds.
+ * Omitting the theme MUST preserve the existing appearance.
+ */
+export function Slideshow({ children, className, theme }: SlideshowProps) {
   const { isPdfMode } = useVizContext();
   const slides = React.Children.toArray(children);
 
   if (isPdfMode) {
-    return <PdfSlideshow className={className}>{slides}</PdfSlideshow>;
+    return (
+      <PdfSlideshow className={className} theme={theme}>
+        {slides}
+      </PdfSlideshow>
+    );
   }
 
   return (
-    <InteractiveSlideshow className={className}>{slides}</InteractiveSlideshow>
+    <InteractiveSlideshow className={className} theme={theme}>
+      {slides}
+    </InteractiveSlideshow>
   );
 }
 
 // PDF mode: all slides stacked with page breaks
 
-interface PdfSlideshowProps {
+interface SlideshowContentProps extends SlideshowProps {
   children: React.ReactNode[];
-  className?: string;
 }
 
-function PdfSlideshow({ children, className }: PdfSlideshowProps) {
+function PdfSlideshow({ children, className, theme }: SlideshowContentProps) {
   return (
-    <div className={cn("w-full", className)}>
+    <div
+      className={cn(
+        "w-full",
+        theme && "bg-background font-sans text-foreground",
+        className
+      )}
+      style={theme}
+    >
       {children.map((slide, i) => (
         <div
           key={i}
@@ -172,16 +183,14 @@ function PdfSlideshow({ children, className }: PdfSlideshowProps) {
 
 // Interactive mode: one slide at a time with navigation
 
-interface InteractiveSlideshowProps {
-  children: React.ReactNode[];
-  className?: string;
-}
-
 function InteractiveSlideshow({
   children,
   className,
-}: InteractiveSlideshowProps) {
+  theme,
+}: SlideshowContentProps) {
+  const { t } = useLingui();
   const [activeIndex, setActiveIndex] = useState(0);
+  const slideshowRef = useRef<HTMLDivElement>(null);
 
   const onPrev = useCallback(() => {
     setActiveIndex((i) => Math.max(i - 1, 0));
@@ -197,18 +206,29 @@ function InteractiveSlideshow({
 
   return (
     <div
-      className={cn("relative h-screen w-full overflow-hidden", className)}
-      aria-label="Slideshow"
+      ref={slideshowRef}
+      className={cn(
+        "relative h-screen w-full overflow-hidden [&:fullscreen]:bg-background",
+        theme && "bg-background font-sans text-foreground",
+        className
+      )}
+      style={theme}
+      aria-label={t`Slideshow`}
     >
       {children[activeIndex]}
-      {children.length > 1 && (
-        <Navigation
-          activeIndex={activeIndex}
-          onNext={onNext}
-          onPrev={onPrev}
-          total={children.length}
-        />
-      )}
+      <SlideshowGrid
+        slides={children}
+        activeIndex={activeIndex}
+        onSlideSelect={setActiveIndex}
+        slideshowRef={slideshowRef}
+      />
+      <Navigation
+        activeIndex={activeIndex}
+        onNext={onNext}
+        onPrev={onPrev}
+        total={children.length}
+        slideshowRef={slideshowRef}
+      />
     </div>
   );
 }

@@ -1,17 +1,21 @@
 import type { ImportFormValues } from "@app/components/skills/import/formSchema";
-import type { DetectedSkillSummary } from "@app/lib/skill_detection";
-import {
-  type DetectedSkillStatus,
-  isImportableSkillStatus,
+import type {
+  DetectedSkillStatus,
+  DetectedSkillSummary,
 } from "@app/lib/skill_detection";
+import { isImportableSkillStatus } from "@app/lib/skill_detection";
+import type { MessageDescriptor } from "@lingui/core";
+import { msg } from "@lingui/core/macro";
+import { useLingui } from "@lingui/react/macro";
 import type { CellContext, ColumnDef } from "@tanstack/react-table";
 import {
   Chip,
   ContentMessage,
+  cn,
   createSelectionColumn,
   DataTable,
-  DataTableLoadingSkeleton,
   InfoCircle,
+  LoadingBlock,
   PuzzlePiece01,
   ScrollableDataTable,
 } from "@uday-tt/sparkle";
@@ -20,11 +24,11 @@ import { useController, useFormContext } from "react-hook-form";
 
 const STATUS_CHIP_LABEL: Record<
   Exclude<DetectedSkillStatus, "ready">,
-  string
+  MessageDescriptor
 > = {
-  name_conflict: "Skill name already in use",
-  skill_already_exists: "Override existing skill",
-  invalid: "Invalid skill format",
+  name_conflict: msg`Skill name already in use`,
+  skill_already_exists: msg`Override existing skill`,
+  invalid: msg`Invalid skill format`,
 };
 
 interface SkillRowData {
@@ -36,13 +40,43 @@ interface SkillRowData {
 
 type SkillCellInfo = CellContext<SkillRowData, unknown>;
 
-function getColumns(): ColumnDef<SkillRowData>[] {
+const DETECTED_SKILLS_SKELETON_ROWS: SkillRowData[] = Array.from(
+  { length: 3 },
+  () => ({ name: "", status: "ready" })
+);
+
+function renderDetectedSkillSkeletonCell(columnId: string, rowIndex: number) {
+  switch (columnId) {
+    case "select":
+      return <LoadingBlock className="h-4 w-4 rounded-sm" />;
+    case "name":
+      return (
+        <div className="flex items-center gap-2">
+          <LoadingBlock className="h-5 w-5 shrink-0" />
+          <LoadingBlock
+            className={cn(
+              "h-3 max-w-full",
+              ["w-32", "w-40", "w-28"][rowIndex % 3]
+            )}
+          />
+        </div>
+      );
+    case "status":
+      return <LoadingBlock className="h-6 w-40 max-w-full rounded-[9px]" />;
+    default:
+      return null;
+  }
+}
+
+function getColumns(
+  t: (descriptor: MessageDescriptor) => string
+): ColumnDef<SkillRowData>[] {
   return [
     createSelectionColumn<SkillRowData>(),
     {
       id: "name",
       accessorKey: "name",
-      header: "Skill name",
+      header: t(msg`Skill name`),
       cell: (info: SkillCellInfo) => (
         <DataTable.CellContent icon={PuzzlePiece01}>
           {info.row.original.name}
@@ -55,7 +89,7 @@ function getColumns(): ColumnDef<SkillRowData>[] {
     {
       id: "status",
       accessorKey: "status",
-      header: "Status",
+      header: t(msg`Status`),
       cell: (info: SkillCellInfo) => {
         const { status } = info.row.original;
         if (status === "ready") {
@@ -63,7 +97,7 @@ function getColumns(): ColumnDef<SkillRowData>[] {
         }
         return (
           <Chip
-            label={STATUS_CHIP_LABEL[status]}
+            label={t(STATUS_CHIP_LABEL[status])}
             size="xs"
             color={status === "skill_already_exists" ? "info" : "warning"}
           />
@@ -87,6 +121,7 @@ export function DetectedSkillsList({
   isDetecting,
   detectError,
 }: DetectedSkillsListProps) {
+  const { t } = useLingui();
   const { control, setValue } = useFormContext<ImportFormValues>();
   const { field: selectedField } = useController({
     name: "selectedSkillNames",
@@ -102,7 +137,25 @@ export function DetectedSkillsList({
     [detectedSkills]
   );
 
-  const columns = useMemo(() => getColumns(), []);
+  const columns = useMemo(() => getColumns(t), [t]);
+  const skeletonColumns = useMemo(
+    () =>
+      columns.map((column) => {
+        const skeletonColumn = {
+          ...column,
+          cell: (info: SkillCellInfo) =>
+            renderDetectedSkillSkeletonCell(info.column.id, info.row.index),
+        };
+        return column.id === "select"
+          ? {
+              ...skeletonColumn,
+              id: "select",
+              header: () => <LoadingBlock className="h-4 w-4 rounded-sm" />,
+            }
+          : skeletonColumn;
+      }),
+    [columns]
+  );
 
   // Build rowSelection state from selectedSkillNames form field.
   const rowSelection = useMemo(() => {
@@ -131,10 +184,20 @@ export function DetectedSkillsList({
 
   return (
     <>
-      {isDetecting && <DataTableLoadingSkeleton rows={3} />}
+      {isDetecting && (
+        <div role="status" aria-label={t`Detecting skills`} aria-busy="true">
+          <div aria-hidden="true">
+            <ScrollableDataTable
+              data={DETECTED_SKILLS_SKELETON_ROWS}
+              columns={skeletonColumns}
+              maxHeight="max-h-64"
+            />
+          </div>
+        </div>
+      )}
       {detectError && (
         <ContentMessage
-          title="Detection failed"
+          title={t`Detection failed`}
           icon={InfoCircle}
           variant="warning"
           size="lg"

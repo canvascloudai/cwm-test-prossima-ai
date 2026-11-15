@@ -2,8 +2,9 @@ import { SpaceBreadCrumbs } from "@app/components/spaces/SpaceBreadcrumb";
 import { LinkWrapper } from "@app/lib/platform";
 import type { DataSourceViewCategory } from "@app/types/api/public/spaces";
 import type { DataSourceViewType } from "@app/types/data_source_view";
-import type { SpaceType } from "@app/types/space";
+import type { EnrichedSpaceType } from "@app/types/space";
 import type { LightWorkspaceType } from "@app/types/user";
+import { Trans } from "@lingui/react/macro";
 import React from "react";
 
 export const ACTION_BUTTONS_CONTAINER_ID = "space-action-buttons-container";
@@ -14,7 +15,7 @@ interface SpacePageToolsProps {
   dataSourceView: DataSourceViewType | undefined;
   owner: LightWorkspaceType;
   parentId: string | undefined;
-  space: SpaceType;
+  space: EnrichedSpaceType;
 }
 
 export function SpacePageHeader({
@@ -29,28 +30,33 @@ export function SpacePageHeader({
       if (category === "managed" && !dataSourceView) {
         return (
           <>
-            Here you can authorize Connections and control what data Uday can
-            access. Once connected, data can be distributed to Open Spaces
-            (accessible to all workspace members) or Restricted Spaces (limited
-            access). <br />
-            Need help? Check out our{" "}
-            <LinkWrapper
-              href="https://uday.prossimatech.com/docs/data"
-              className="text-highlight"
-              target="_blank"
-            >
-              guide
-            </LinkWrapper>
-            .
+            <Trans>
+              Here you can authorize Connections and control what data Uday can
+              access. Once connected, data can be distributed to Open Spaces
+              (accessible to all workspace members) or Restricted Spaces
+              (limited access).
+            </Trans>{" "}
+            <br />
+            <Trans>
+              Need help? Check out our{" "}
+              <LinkWrapper
+                href="https://uday.prossimatech.com/docs/data"
+                className="text-highlight"
+                target="_blank"
+              >
+                guide
+              </LinkWrapper>
+              .
+            </Trans>
           </>
         );
       } else if (category === "triggers") {
         return (
-          <>
+          <Trans>
             Here you can add new trigger sources to your workspace. Once
             created, those sources can be used in the Agent Builder to trigger
-            Agents.
-          </>
+            agents.
+          </Trans>
         );
       } else {
         return null;
@@ -62,7 +68,7 @@ export function SpacePageHeader({
 
   return (
     <div className="flex w-full flex-col gap-5">
-      <div className="flex h-9 w-full items-center justify-between gap-2">
+      <div className="flex min-h-9 w-full flex-wrap items-center justify-between gap-2">
         <SpaceBreadCrumbs
           space={space}
           category={category}
@@ -71,7 +77,10 @@ export function SpacePageHeader({
           parentId={parentId}
         />
         <div>
-          <div id={ACTION_BUTTONS_CONTAINER_ID} className="flex gap-2" />
+          <div
+            id={ACTION_BUTTONS_CONTAINER_ID}
+            className="flex flex-wrap gap-2"
+          />
           <div id={TRIGGER_BUTTONS_CONTAINER_ID} className="flex gap-2" />
         </div>
       </div>

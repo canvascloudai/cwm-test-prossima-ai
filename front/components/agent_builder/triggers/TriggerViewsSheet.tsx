@@ -2,7 +2,7 @@ import type {
   AgentBuilderScheduleTriggerType,
   AgentBuilderTriggerType,
   AgentBuilderWebhookTriggerType,
-} from "@app/components/agent_builder/AgentBuilderFormContext";
+} from "@app/components/agent_builder/agentBuilderFormSchema";
 import { ScheduleEditionSheetContent } from "@app/components/agent_builder/triggers/schedule/ScheduleEditionSheet";
 import {
   formValuesToScheduleTriggerData,
@@ -10,7 +10,7 @@ import {
 } from "@app/components/agent_builder/triggers/schedule/scheduleEditionFormSchema";
 import { TriggerSelectionPageContent } from "@app/components/agent_builder/triggers/TriggerSelectionPage";
 import type { TriggerViewsSheetFormValues } from "@app/components/agent_builder/triggers/triggerViewsSheetFormSchema";
-import { TriggerViewsSheetFormSchema } from "@app/components/agent_builder/triggers/triggerViewsSheetFormSchema";
+import { getTriggerViewsSheetFormSchema } from "@app/components/agent_builder/triggers/triggerViewsSheetFormSchema";
 import { WebhookEditionSheetContent } from "@app/components/agent_builder/triggers/webhook/WebhookEditionSheet";
 import {
   formValuesToWebhookTriggerData,
@@ -18,15 +18,16 @@ import {
 } from "@app/components/agent_builder/triggers/webhook/webhookEditionFormSchema";
 import { getAvatarFromIcon } from "@app/components/resources/resources_icons";
 import { FormProvider } from "@app/components/sparkle/FormProvider";
+import { useCanUseSelectedExecutionMode } from "@app/hooks/useTriggerExecutionModes";
 import { useAuth } from "@app/lib/auth/AuthContext";
 import { normalizeWebhookIcon } from "@app/lib/webhook_source";
 import type { WebhookSourceViewType } from "@app/types/triggers/webhooks";
 import type { LightWorkspaceType } from "@app/types/user";
 import { zodResolver } from "@hookform/resolvers/zod";
+import { useLingui } from "@lingui/react/macro";
 import type { MultiPageSheetPage } from "@uday-tt/sparkle";
 import { MultiPageSheet, MultiPageSheetContent } from "@uday-tt/sparkle";
-// biome-ignore lint/correctness/noUnusedImports: ignored using `--suppress`
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useForm } from "react-hook-form";
 
 const TRIGGERS_SHEET_PAGE_IDS = {
@@ -60,7 +61,9 @@ export function TriggerViewsSheet({
   onAppendTriggerToCreate,
   onAppendTriggerToUpdate,
 }: TriggerViewsSheetProps) {
+  const { t } = useLingui();
   const { user } = useAuth();
+  const formSchema = useMemo(() => getTriggerViewsSheetFormSchema(t), [t]);
 
   const [currentPageId, setCurrentPageId] = useState<string>(
     TRIGGERS_SHEET_PAGE_IDS.SELECTION
@@ -85,7 +88,7 @@ export function TriggerViewsSheet({
       case "schedule": {
         return {
           type: "schedule",
-          schedule: getScheduleFormDefaultValues(editTrigger),
+          schedule: getScheduleFormDefaultValues({ trigger: editTrigger, t }),
         };
       }
       case "webhook": {
@@ -94,22 +97,28 @@ export function TriggerViewsSheet({
           webhook: getWebhookFormDefaultValues({
             trigger: editTrigger,
             webhookSourceView: editWebhookSourceView,
+            t,
           }),
         };
       }
       default: {
         return {
           type: "schedule",
-          schedule: getScheduleFormDefaultValues(null),
+          schedule: getScheduleFormDefaultValues({ trigger: null, t }),
         };
       }
     }
-  }, [editTrigger, editWebhookSourceView]);
+  }, [editTrigger, editWebhookSourceView, t]);
 
   const form = useForm<TriggerViewsSheetFormValues>({
     defaultValues,
-    resolver: zodResolver(TriggerViewsSheetFormSchema),
+    resolver: zodResolver(formSchema),
     mode: "onSubmit",
+  });
+
+  const canUseSelectedExecutionMode = useCanUseSelectedExecutionMode({
+    control: form.control,
+    currentExecutionMode: editTrigger?.executionMode ?? null,
   });
 
   const handleSheetClose = useCallback(() => {
@@ -120,10 +129,10 @@ export function TriggerViewsSheet({
   const handleScheduleSelect = useCallback(() => {
     form.reset({
       type: "schedule",
-      schedule: getScheduleFormDefaultValues(null),
+      schedule: getScheduleFormDefaultValues({ trigger: null, t }),
     });
     setCurrentPageId(TRIGGERS_SHEET_PAGE_IDS.SCHEDULE);
-  }, [form]);
+  }, [form, t]);
 
   const handleWebhookSelect = useCallback(
     (webhookSourceView: WebhookSourceViewType) => {
@@ -133,11 +142,12 @@ export function TriggerViewsSheet({
         webhook: getWebhookFormDefaultValues({
           trigger: null,
           webhookSourceView,
+          t,
         }),
       });
       setCurrentPageId(TRIGGERS_SHEET_PAGE_IDS.WEBHOOK);
     },
-    [form]
+    [form, t]
   );
 
   const handleFormSubmit = useCallback(
@@ -167,7 +177,7 @@ export function TriggerViewsSheet({
           if (webhookSourceView?.provider && !values.webhook.event) {
             form.setError("webhook.event", {
               type: "manual",
-              message: "Please select an event",
+              message: t`Please select an event`,
             });
             return;
           }
@@ -199,6 +209,7 @@ export function TriggerViewsSheet({
       onAppendTriggerToCreate,
       onAppendTriggerToUpdate,
       form,
+      t,
     ]
   );
 
@@ -232,24 +243,25 @@ export function TriggerViewsSheet({
 
   let scheduleTitle;
   if (editTrigger) {
-    scheduleTitle = isEditor ? "Edit Schedule" : "View Schedule";
+    scheduleTitle = isEditor ? t`Edit schedule` : t`View schedule`;
   } else {
-    scheduleTitle = "Create Schedule";
+    scheduleTitle = t`Create schedule`;
   }
 
   let webhookTitle;
   if (editTrigger) {
-    webhookTitle = isEditor ? "Edit Trigger" : "View Trigger";
+    webhookTitle = isEditor ? t`Edit trigger` : t`View trigger`;
   } else if (webhookSourceView) {
-    webhookTitle = `Create ${webhookSourceView.customName} Trigger`;
+    const webhookSourceName = webhookSourceView.customName;
+    webhookTitle = t`Create ${webhookSourceName} trigger`;
   } else {
-    webhookTitle = "Create Trigger";
+    webhookTitle = t`Create trigger`;
   }
 
   const pages: MultiPageSheetPage[] = [
     {
       id: TRIGGERS_SHEET_PAGE_IDS.SELECTION,
-      title: "Add triggers",
+      title: t`Add triggers`,
       content: (
         <TriggerSelectionPageContent
           onScheduleSelect={handleScheduleSelect}
@@ -304,8 +316,8 @@ export function TriggerViewsSheet({
           leftButton={{
             label:
               currentPageId !== TRIGGERS_SHEET_PAGE_IDS.SELECTION
-                ? "Cancel"
-                : "Close",
+                ? t`Cancel`
+                : t`Close`,
             variant: "outline",
             onClick:
               currentPageId !== TRIGGERS_SHEET_PAGE_IDS.SELECTION
@@ -313,8 +325,9 @@ export function TriggerViewsSheet({
                 : handleSheetClose,
           }}
           rightButton={{
-            label: "Save",
+            label: t`Save`,
             variant: "primary",
+            disabled: !canUseSelectedExecutionMode,
             onClick: form.handleSubmit(handleFormSubmit),
           }}
         />

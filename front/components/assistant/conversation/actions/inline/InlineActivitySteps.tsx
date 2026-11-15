@@ -1,11 +1,11 @@
 import { AgentMessageMarkdown } from "@app/components/assistant/AgentMessageMarkdown";
 import { ActivityTimeline } from "@app/components/assistant/conversation/actions/inline/ActivityTimeline";
 import { useConversationSidePanelContext } from "@app/components/assistant/conversation/ConversationSidePanelContext";
-import {
-  type AgentStateClassification,
-  getPendingToolCallKey,
-  type PendingToolCall,
+import type {
+  AgentStateClassification,
+  PendingToolCall,
 } from "@app/components/assistant/conversation/types";
+import { getPendingToolCallKey } from "@app/components/assistant/conversation/types";
 import { isToolExecutionStatusBlocked } from "@app/lib/actions/statuses";
 import { getToolCallDisplayLabel } from "@app/lib/actions/tool_display_labels";
 import { getActionOneLineLabel } from "@app/lib/api/assistant/activity_steps";
@@ -17,6 +17,9 @@ import type {
 } from "@app/types/assistant/conversation";
 import { isLightAgentMessageWithActionsType } from "@app/types/assistant/conversation";
 import type { WorkspaceType } from "@app/types/user";
+import type { MessageDescriptor } from "@lingui/core";
+import { msg } from "@lingui/core/macro";
+import { Trans, useLingui } from "@lingui/react/macro";
 import { AnimatedText, Check, XCircle } from "@uday-tt/sparkle";
 
 interface InlineActivityStepsProps {
@@ -26,29 +29,41 @@ interface InlineActivityStepsProps {
   pendingToolCalls: PendingToolCall[];
   onOpenDetails?: (messageId: string, actionId?: string) => void;
   owner: WorkspaceType;
+  conversationId: string;
   isLastMessage: boolean;
 }
 
 function getCompletionLabel(
   status: LightAgentMessageType["status"],
-  completionDurationMs: number
-): string {
+  completionDurationMs: number,
+  withoutTools: boolean
+): MessageDescriptor {
+  const duration = formatDurationString(Math.max(completionDurationMs, 0));
   switch (status) {
     case "failed":
-      return `Errored after ${formatDurationString(Math.max(completionDurationMs, 0))}`;
+      return withoutTools
+        ? msg`Errored after ${duration}, without tools.`
+        : msg`Errored after ${duration}`;
     case "cancelled":
-      return `Cancelled after ${formatDurationString(Math.max(completionDurationMs, 0))}`;
+      return withoutTools
+        ? msg`Canceled after ${duration}, without tools.`
+        : msg`Canceled after ${duration}`;
     default:
-      return `Completed in ${formatDurationString(Math.max(completionDurationMs, 0))}`;
+      return withoutTools
+        ? msg`Completed in ${duration}, without tools.`
+        : msg`Completed in ${duration}`;
   }
 }
 
-function getTerminalLabel(status: LightAgentMessageType["status"]): string {
+function getTerminalLabel(
+  status: LightAgentMessageType["status"],
+  withoutTools: boolean
+): MessageDescriptor {
   switch (status) {
     case "cancelled":
-      return "Cancelled";
+      return withoutTools ? msg`Canceled, without tools.` : msg`Canceled`;
     default:
-      return "Completed";
+      return withoutTools ? msg`Completed, without tools.` : msg`Completed`;
   }
 }
 
@@ -66,7 +81,9 @@ export function InlineActivitySteps({
   pendingToolCalls,
   onOpenDetails,
   owner,
+  conversationId,
 }: InlineActivityStepsProps) {
+  const { t } = useLingui();
   const isAgentMessageWithActions =
     isLightAgentMessageWithActionsType(agentMessage);
   const actions = isAgentMessageWithActions ? agentMessage.actions : [];
@@ -91,20 +108,26 @@ export function InlineActivitySteps({
     });
   };
 
-  const isThinking = lastAgentStateClassification === "thinking";
+  const isThinking =
+    lastAgentStateClassification === "placeholder" ||
+    lastAgentStateClassification === "thinking";
   const isWriting = lastAgentStateClassification === "writing";
   const isActing = lastAgentStateClassification === "acting";
   const showPendingToolCalls = !isDone && pendingToolCalls.length > 0;
 
-  const headerLabel =
+  const getHeaderLabel = (withoutTools: boolean) =>
     agentMessage.completionDurationMs !== null
-      ? getCompletionLabel(
-          agentMessage.status,
-          agentMessage.completionDurationMs
+      ? t(
+          getCompletionLabel(
+            agentMessage.status,
+            agentMessage.completionDurationMs,
+            withoutTools
+          )
         )
       : isDone
-        ? getTerminalLabel(agentMessage.status)
+        ? t(getTerminalLabel(agentMessage.status, withoutTools))
         : null;
+  const headerLabel = getHeaderLabel(false);
 
   const isWritingOnly =
     isWriting && completedSteps.length === 0 && !showPendingToolCalls;
@@ -113,7 +136,7 @@ export function InlineActivitySteps({
   if (isDone && completedSteps.length === 0) {
     return (
       <div className="mt-2 text-sm text-muted-foreground">
-        {headerLabel ? `${headerLabel}, without tools.` : "No tools used."}
+        {getHeaderLabel(true) ?? <Trans>No tools used.</Trans>}
       </div>
     );
   }
@@ -124,10 +147,14 @@ export function InlineActivitySteps({
     return (
       <div className="flex flex-col text-sm">
         <span className="self-start text-muted-foreground flex gap-1 items-center">
-          <AnimatedText>Writing…</AnimatedText>
+          <AnimatedText>
+            <Trans>Writing…</Trans>
+          </AnimatedText>
         </span>
         {agentMessage.content && (
-          <div className="mt-3">
+          // Streaming answer text: same font as the final answer (not the
+          // chain of thought rendered by renderContentStep below).
+          <div className="mt-3 font-conversation">
             <AgentMessageMarkdown
               content={agentMessage.content}
               owner={owner}
@@ -198,13 +225,16 @@ export function InlineActivitySteps({
     agentMessage.status !== "gracefully_stopped"
       ? {
           icon: agentMessage.status === "cancelled" ? XCircle : Check,
-          label: agentMessage.status === "cancelled" ? "Cancelled" : "Done",
+          label:
+            agentMessage.status === "cancelled"
+              ? t`Canceled`
+              : t({ message: "Done", context: "activity status" }),
         }
       : undefined;
 
   const extraBelowCollapse =
-    showActiveWriting && agentMessage.content ? (
-      <div className="mt-3">
+    !isDone && agentMessage.content ? (
+      <div className="mt-3 font-conversation">
         <AgentMessageMarkdown
           content={agentMessage.content}
           owner={owner}
@@ -220,7 +250,14 @@ export function InlineActivitySteps({
       runningToolRows={runningToolRows}
       activeCotContent={showActiveThinking ? chainOfThought : ""}
       isDone={isDone}
-      headerLabel={headerLabel ?? <AnimatedText>Thinking…</AnimatedText>}
+      headerLabel={
+        headerLabel ?? (
+          <AnimatedText>
+            <Trans>Thinking…</Trans>
+          </AnimatedText>
+        )
+      }
+      source="message"
       onActionClick={openBreakdownPanel}
       showTrailingSpinner={showTrailingSpinner}
       terminalRow={terminalRow}

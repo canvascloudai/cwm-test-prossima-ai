@@ -1,3 +1,4 @@
+import { useRegisterAgentLoopStream } from "@app/components/assistant/conversation/AgentLoopStreamContext";
 import type {
   AgentMessageStateWithControlEvent,
   AgentMessageWithStreaming,
@@ -11,23 +12,23 @@ import { useEventSource } from "@app/hooks/useEventSource";
 import type { AgentLoopToolNotificationEvent } from "@app/lib/actions/mcp";
 import { getActionOneLineLabel } from "@app/lib/api/assistant/activity_steps";
 import { getLightAgentMessageFromAgentMessage } from "@app/lib/api/assistant/citations";
+import {
+  getAgentLoopEventId,
+  isTerminalAgentLoopEvent,
+  shouldPauseAgentLoopStream,
+} from "@app/lib/client/agent_loop_stream";
 import type { AgentMCPActionWithOutputType } from "@app/types/actions";
 import type {
   InlineActivityStep,
   LightAgentMessageWithActionsType,
 } from "@app/types/assistant/conversation";
+import { isTerminalAgentMessageStatus } from "@app/types/assistant/conversation";
 import { assertNeverAndIgnore } from "@app/types/shared/utils/assert_never";
 import type { LightWorkspaceType } from "@app/types/user";
 import type { VirtuosoMessageListMethods } from "@virtuoso.dev/message-list";
 import { useVirtuosoMethods } from "@virtuoso.dev/message-list";
 import throttle from "lodash/throttle";
-import {
-  type MutableRefObject,
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-} from "react";
+import { useCallback, useEffect, useMemo, useRef } from "react";
 
 const TOKEN_BUFFER_THRESHOLD_MS = 500;
 
@@ -36,74 +37,44 @@ type VirtuosoMethods = VirtuosoMessageListMethods<
   VirtuosoMessageListContext
 >;
 
-function createAutoScrollToBottomBehavior(
-  isAutoScrollEnabledRef: MutableRefObject<boolean>
-) {
-  return ({
-    scrollLocation,
-    scrollInProgress,
-  }: {
-    scrollLocation: { bottomOffset: number };
-    scrollInProgress: boolean;
-  }) => {
-    if (!isAutoScrollEnabledRef.current || scrollInProgress) {
-      return false;
-    }
-
-    if (scrollLocation.bottomOffset < 0) {
-      return false;
-    }
-
-    return {
-      index: "LAST" as const,
-      align: "end" as const,
-      behavior: "smooth" as const,
-    };
-  };
-}
-
-function batchMapMessagesWithAutoScroll(
-  methods: VirtuosoMethods,
-  isAutoScrollEnabledRef: MutableRefObject<boolean>,
-  mapFn: (message: VirtuosoMessage, index: number) => VirtuosoMessage
-) {
-  methods.data.batch(
-    () => methods.data.map(mapFn),
-    createAutoScrollToBottomBehavior(isAutoScrollEnabledRef)
+function isStillRunningAgentMessage(
+  m: VirtuosoMessage,
+  sId: string
+): m is AgentMessageWithStreaming {
+  return (
+    isAgentMessageWithStreaming(m) &&
+    m.sId === sId &&
+    !isTerminalAgentMessageStatus(m.status)
   );
 }
 
-function createUpdateMessageThrottled(
-  isAutoScrollEnabledRef: MutableRefObject<boolean>,
-  methods: VirtuosoMethods
+/**
+ * @cc [owner:pmilliotte,label:react;reliability] live-stream-never-overwrites-terminal-message
+ * A non-terminal stream event MUST NOT modify an agent message whose status is terminal: its
+ * persisted state comes from the server (refetch or terminal event `contentView`).
+ */
+function updateLiveAgentMessage(
+  methods: VirtuosoMethods,
+  sId: string,
+  update: (m: AgentMessageWithStreaming) => VirtuosoMessage
 ) {
+  methods.data.map((m) => (isStillRunningAgentMessage(m, sId) ? update(m) : m));
+}
+
+type UpdateMessageThrottledParams = {
+  chainOfThought: string;
+  content: string;
+  sId: string;
+};
+
+function createUpdateMessageThrottled(methods: VirtuosoMethods) {
   return throttle(
-    ({
-      chainOfThought,
-      content,
-      sId,
-    }: {
-      chainOfThought: string;
-      content: string;
-      sId: string;
-    }) => {
-      batchMapMessagesWithAutoScroll(methods, isAutoScrollEnabledRef, (m) => {
-        if (isAgentMessageWithStreaming(m) && m.sId === sId) {
-          // Enable auto scroll if we are starting to receive content or chain of thought.
-          if (
-            (!m.content && content) ||
-            (!m.chainOfThought && chainOfThought)
-          ) {
-            isAutoScrollEnabledRef.current = true;
-          }
-          return {
-            ...m,
-            content,
-            chainOfThought,
-          };
-        }
-        return m;
-      });
+    ({ chainOfThought, content, sId }: UpdateMessageThrottledParams) => {
+      updateLiveAgentMessage(methods, sId, (m) => ({
+        ...m,
+        content,
+        chainOfThought,
+      }));
     },
     TOKEN_BUFFER_THRESHOLD_MS
   );
@@ -161,7 +132,7 @@ export function removePendingToolCallForAction(
   return pendingToolCalls.filter((_, index) => index !== fallbackMatchIndex);
 }
 
-export function updateMessageWithAction(
+function updateMessageWithAction(
   m: LightAgentMessageWithActionsType,
   action: AgentMCPActionWithOutputType
 ): LightAgentMessageWithActionsType {
@@ -172,7 +143,7 @@ export function updateMessageWithAction(
   };
 }
 
-export function updateProgress(
+function updateProgress(
   agentMessage: AgentMessageWithStreaming,
   event: AgentLoopToolNotificationEvent
 ): AgentMessageWithStreaming {
@@ -214,7 +185,7 @@ export function appendThinkingStep(
   id: string,
   stepIndex: number
 ): InlineActivityStep[] {
-  if (steps.some((step) => step.id === id)) {
+  if (!cotContent.trim() || steps.some((step) => step.id === id)) {
     return steps;
   }
   for (let i = steps.length - 1; i >= 0; i--) {
@@ -238,9 +209,7 @@ function appendContentStep(
   id: string,
   stepIndex: number
 ): InlineActivityStep[] {
-  // Skip if already present — the id is event-derived, so a replay after a
-  // remount regenerates the same id instead of appending a duplicate.
-  if (steps.some((step) => step.id === id)) {
+  if (!textContent.trim() || steps.some((step) => step.id === id)) {
     return steps;
   }
   return [
@@ -310,7 +279,6 @@ function flushPendingSegment({
 interface UseAgentMessageStreamParams {
   agentMessage: AgentMessageWithStreaming;
   conversationId: string | null;
-  isAutoScrollEnabledRef: MutableRefObject<boolean>;
   owner: LightWorkspaceType;
   onEventCallback?: (event: {
     eventId: string;
@@ -322,7 +290,6 @@ interface UseAgentMessageStreamParams {
 export function useAgentMessageStream({
   agentMessage,
   conversationId,
-  isAutoScrollEnabledRef,
   owner,
   onEventCallback: customOnEventCallback,
   streamId,
@@ -340,15 +307,8 @@ export function useAgentMessageStream({
   >();
 
   const updateMessageThrottled = useMemo(
-    () => createUpdateMessageThrottled(isAutoScrollEnabledRef, methods),
-    [isAutoScrollEnabledRef, methods]
-  );
-
-  const mapMessagesWithAutoScroll = useCallback(
-    (mapFn: (message: VirtuosoMessage, index: number) => VirtuosoMessage) => {
-      batchMapMessagesWithAutoScroll(methods, isAutoScrollEnabledRef, mapFn);
-    },
-    [methods, isAutoScrollEnabledRef]
+    () => createUpdateMessageThrottled(methods),
+    [methods]
   );
 
   // Short-circuit reconnect replays within this mount (useEventSource reconnects
@@ -371,6 +331,19 @@ export function useAgentMessageStream({
       agentMessage.streaming.agentState !== "placeholder",
     [agentMessage.status, agentMessage.streaming.agentState]
   );
+
+  useEffect(() => {
+    if (!shouldStream) {
+      updateMessageThrottled.cancel();
+    }
+  }, [shouldStream, updateMessageThrottled]);
+
+  const managerStreamId = `message-${sId}`;
+  useRegisterAgentLoopStream({
+    conversationId,
+    enabled: shouldStream,
+    streamId: managerStreamId,
+  });
 
   const isFreshMountWithContent = useRef(
     shouldStream && (!!agentMessage.content || !!agentMessage.chainOfThought)
@@ -404,17 +377,23 @@ export function useAgentMessageStream({
         return null;
       }
       const esURL = `/api/sse/w/${owner.sId}/assistant/conversations/${conversationId}/messages/${sId}/events`;
-      let lastEventId = "";
-      if (lastEvent) {
-        const eventPayload: {
-          eventId: string;
-        } = JSON.parse(lastEvent);
-        lastEventId = eventPayload.eventId;
+      const lastEventId = getAgentLoopEventId(lastEvent);
+      if (lastEventId) {
         // We have a lastEventId, so this is not a fresh mount
         isFreshMountWithContent.current = false;
       }
 
-      return esURL + "?lastEventId=" + lastEventId;
+      return esURL + "?lastEventId=" + encodeURIComponent(lastEventId);
+    },
+    [conversationId, sId, owner.sId]
+  );
+
+  const buildLongPollURL = useCallback(
+    (lastEvent: string | null) => {
+      if (isStreamTerminated.current) {
+        return null;
+      }
+      return `/api/sse/w/${owner.sId}/assistant/conversations/${conversationId}/messages/${sId}/events?transport=poll&lastEventId=${encodeURIComponent(getAgentLoopEventId(lastEvent))}`;
     },
     [conversationId, sId, owner.sId]
   );
@@ -456,11 +435,7 @@ export function useAgentMessageStream({
             lastCoTTraceId.current = null;
             retryCoTBuffer.current = null;
             currentStep.current = null;
-            mapMessagesWithAutoScroll((m) => {
-              if (!isAgentMessageWithStreaming(m) || m.sId !== sId) {
-                return m;
-              }
-
+            updateLiveAgentMessage(methods, sId, (m) => {
               return {
                 ...m,
                 content: "",
@@ -497,10 +472,7 @@ export function useAgentMessageStream({
                   currentStep.current !== null &&
                   eventStep === currentStep.current
                 ) {
-                  mapMessagesWithAutoScroll((m) => {
-                    if (!isAgentMessageWithStreaming(m) || m.sId !== sId) {
-                      return m;
-                    }
+                  updateLiveAgentMessage(methods, sId, (m) => {
                     return {
                       ...m,
                       streaming: {
@@ -529,10 +501,7 @@ export function useAgentMessageStream({
               updateMessageThrottled.cancel();
               const newAgentState =
                 classification === "tokens" ? "writing" : "thinking";
-              mapMessagesWithAutoScroll((m) => {
-                if (!isAgentMessageWithStreaming(m) || m.sId !== sId) {
-                  return m;
-                }
+              updateLiveAgentMessage(methods, sId, (m) => {
                 const { steps, contentCleared } = flushPendingSegment({
                   lastClassification,
                   chainOfThought,
@@ -557,10 +526,7 @@ export function useAgentMessageStream({
               classification === "tokens"
             ) {
               // First tokens event in inline mode — set agentState to writing.
-              mapMessagesWithAutoScroll((m) => {
-                if (!isAgentMessageWithStreaming(m) || m.sId !== sId) {
-                  return m;
-                }
+              updateLiveAgentMessage(methods, sId, (m) => {
                 return {
                   ...m,
                   streaming: { ...m.streaming, agentState: "writing" },
@@ -603,10 +569,7 @@ export function useAgentMessageStream({
         case "agent_action_success":
           const action = eventPayload.data.action;
           const actionStep = eventPayload.data.step;
-          mapMessagesWithAutoScroll((m) => {
-            if (!isAgentMessageWithStreaming(m) || m.sId !== sId) {
-              return m;
-            }
+          updateLiveAgentMessage(methods, sId, (m) => {
             // Add the completed action to inline activity steps.
             const alreadyCaptured = m.streaming.inlineActivitySteps.some(
               (s) => s.id === `action-${action.id}`
@@ -651,10 +614,7 @@ export function useAgentMessageStream({
         case "tool_params":
           updateMessageThrottled.cancel();
           const toolParams = eventPayload.data;
-          mapMessagesWithAutoScroll((m) => {
-            if (!isAgentMessageWithStreaming(m) || m.sId !== sId) {
-              return m;
-            }
+          updateLiveAgentMessage(methods, sId, (m) => {
             const { steps, contentCleared } = flushPendingSegment({
               lastClassification,
               chainOfThought,
@@ -683,10 +643,8 @@ export function useAgentMessageStream({
 
         case "tool_notification":
           const toolNotification = eventPayload.data;
-          mapMessagesWithAutoScroll((m) =>
-            isAgentMessageWithStreaming(m) && m.sId === sId
-              ? updateProgress(m, toolNotification)
-              : m
+          updateLiveAgentMessage(methods, sId, (m) =>
+            updateProgress(m, toolNotification)
           );
           break;
 
@@ -695,11 +653,7 @@ export function useAgentMessageStream({
           if (toolCallStarted.type !== "tool_call_started") {
             break;
           }
-          mapMessagesWithAutoScroll((m) => {
-            if (!isAgentMessageWithStreaming(m) || m.sId !== sId) {
-              return m;
-            }
-
+          updateLiveAgentMessage(methods, sId, (m) => {
             return {
               ...m,
               streaming: {
@@ -722,7 +676,7 @@ export function useAgentMessageStream({
           isStreamTerminated.current = true;
           updateMessageThrottled.cancel();
           const error = eventPayload.data.error;
-          mapMessagesWithAutoScroll((m) => {
+          methods.data.map((m) => {
             if (!isAgentMessageWithStreaming(m) || m.sId !== sId) {
               return m;
             }
@@ -751,15 +705,31 @@ export function useAgentMessageStream({
           break;
 
         case "agent_context_pruned":
-          mapMessagesWithAutoScroll((m) =>
-            isAgentMessageWithStreaming(m) && m.sId === sId
-              ? {
-                  ...m,
-                  prunedContext: true,
-                }
-              : m
-          );
+          updateLiveAgentMessage(methods, sId, (m) => ({
+            ...m,
+            prunedContext: true,
+          }));
           break;
+
+        // Both the pause and its resolution are streamed, so replayed history lands on the state
+        // the server persisted: nothing runs while paused, the loop only runs again once
+        // acknowledged. A decline is followed by the terminal cancelled event.
+        case "agent_credit_spend_checkpoint_updated": {
+          const { status } = eventPayload.data;
+          updateLiveAgentMessage(methods, sId, (m) => ({
+            ...m,
+            creditSpendCheckpointStatus: status,
+            streaming:
+              status === "acknowledged"
+                ? { ...m.streaming, agentState: "thinking" }
+                : {
+                    ...m.streaming,
+                    agentState: "done",
+                    pendingToolCalls: [],
+                  },
+          }));
+          break;
+        }
 
         case "agent_generation_cancelled": {
           isStreamTerminated.current = true;
@@ -768,7 +738,7 @@ export function useAgentMessageStream({
           if (cancelData.type !== "agent_generation_cancelled") {
             break;
           }
-          mapMessagesWithAutoScroll((m) => {
+          methods.data.map((m) => {
             if (!isAgentMessageWithStreaming(m) || m.sId !== sId) {
               return m;
             }
@@ -807,7 +777,7 @@ export function useAgentMessageStream({
           // back to the server's full message (its content/chainOfThought) and
           // keep the live-built steps; this self-heals on the next reload.
           const contentView = messageSuccess.contentView;
-          mapMessagesWithAutoScroll((m) => {
+          methods.data.map((m) => {
             if (!isAgentMessageWithStreaming(m) || m.sId !== sId) {
               return m;
             }
@@ -843,7 +813,7 @@ export function useAgentMessageStream({
     },
     [
       customOnEventCallback,
-      mapMessagesWithAutoScroll,
+      methods,
       sId,
       mutateContextUsage,
       updateMessageThrottled,
@@ -853,9 +823,21 @@ export function useAgentMessageStream({
   const { isError } = useEventSource(
     buildEventSourceURL,
     onEventCallback,
-    streamId,
+    managerStreamId,
     {
+      workspaceId: owner.sId,
+      buildLongPollURL,
       isReadyToConsumeStream: shouldStream,
+      isPauseEvent: shouldPauseAgentLoopStream,
+      isTerminalEvent: isTerminalAgentLoopEvent,
+      keepAliveOnUnmount: true,
+      replayBufferedEventsOnMount: true,
+      restartKey: streamId,
+      telemetryContext: {
+        sseKind: "agent_loop",
+        conversationId,
+        messageId: sId,
+      },
     }
   );
 

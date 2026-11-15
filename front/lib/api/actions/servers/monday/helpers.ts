@@ -3,7 +3,7 @@ import { normalizeError } from "@app/types/shared/utils/error_utils";
 
 const localLogger = logger.child({ module: "monday_api_helper" });
 
-export interface MondayBoard {
+interface MondayBoard {
   id: string;
   name: string;
   description?: string;
@@ -13,7 +13,7 @@ export interface MondayBoard {
   workspace_id?: string;
 }
 
-export interface MondayItem {
+interface MondayItem {
   id: string;
   name: string;
   state: string;
@@ -35,7 +35,7 @@ export interface MondayItem {
   };
 }
 
-export interface MondayColumnValue {
+interface MondayColumnValue {
   id: string;
   column: {
     title: string;
@@ -45,19 +45,27 @@ export interface MondayColumnValue {
   text?: string;
 }
 
-export interface MondayUser {
+interface MondayUpdateReply {
+  id: string;
+  text_body: string;
+  created_at: string;
+  creator: {
+    id: string;
+    name: string;
+  } | null;
+}
+
+interface MondayUpdate extends MondayUpdateReply {
+  updated_at: string;
+  replies: MondayUpdateReply[];
+}
+
+interface MondayUser {
   id: string;
   name: string;
   email: string;
   title?: string;
   phone?: string;
-}
-
-export interface MondayWorkspace {
-  id: string;
-  name: string;
-  kind: string;
-  description?: string;
 }
 
 const RETRIEVAL_LIMIT = 100;
@@ -68,7 +76,6 @@ const makeGraphQLRequest = async (
   variables?: Record<string, any>
 ): Promise<any> => {
   try {
-    // eslint-disable-next-line no-restricted-globals
     const response = await fetch("https://api.monday.com/v2", {
       method: "POST",
       headers: {
@@ -236,7 +243,6 @@ export const getBoardItems = async (
     boardIds: [boardIdInt],
     limit: RETRIEVAL_LIMIT,
   });
-  // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
   return data.boards[0]?.items_page?.items || [];
 };
 
@@ -279,7 +285,6 @@ export const getItemDetails = async (
   `;
 
   const data = await makeGraphQLRequest(accessToken, query, { itemId });
-  // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
   return data.items?.[0] || null;
 };
 
@@ -400,13 +405,11 @@ export const searchItems = async (
   // Get all items
   let allItems: MondayItem[] = [];
   if (filters.boardId) {
-    // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
     allItems = data.boards[0]?.items_page?.items || [];
   } else {
     // For global search, collect items from all boards
     if (data.boards && Array.isArray(data.boards)) {
       allItems = data.boards.flatMap(
-        // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
         (board: any) => board.items_page?.items || []
       );
     }
@@ -446,10 +449,8 @@ export const searchItems = async (
       );
       return peopleColumns.some((col) => {
         try {
-          // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
           const value = JSON.parse(col.value || "{}");
           const personsIds =
-            // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
             value.personsAndTeams?.map((p: any) => p.id.toString()) || [];
           return personsIds.includes(filters.assigneeId);
         } catch {
@@ -491,9 +492,7 @@ export const searchItems = async (
           bVal = new Date(b.created_at).getTime();
           break;
         case "updated_at":
-          // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
           aVal = new Date(a.updated_at || a.created_at).getTime();
-          // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
           bVal = new Date(b.updated_at || b.created_at).getTime();
           break;
         case "name":
@@ -646,6 +645,56 @@ export const createUpdate = async (
 
   const data = await makeGraphQLRequest(accessToken, query, { itemId, body });
   return data.create_update;
+};
+
+/**
+ * @cc [owner:thomasc2a,label:mcp] item-not-found-vs-no-updates
+ * MUST return `null` when the Monday API response contains no item for `itemId`, and an empty
+ * array when the item is returned without updates on the requested page. Request failures (HTTP
+ * errors such as 401/403, or GraphQL errors) MUST be thrown, never turned into `null` or `[]`.
+ */
+export const getItemUpdates = async (
+  accessToken: string,
+  itemId: string,
+  limit: number,
+  page: number
+): Promise<MondayUpdate[] | null> => {
+  const query = `
+    query GetItemUpdates($itemId: ID!, $limit: Int!, $page: Int!) {
+      items(ids: [$itemId]) {
+        updates(limit: $limit, page: $page) {
+          id
+          text_body
+          created_at
+          updated_at
+          creator {
+            id
+            name
+          }
+          replies {
+            id
+            text_body
+            created_at
+            creator {
+              id
+              name
+            }
+          }
+        }
+      }
+    }
+  `;
+
+  const data = await makeGraphQLRequest(accessToken, query, {
+    itemId,
+    limit,
+    page,
+  });
+  const item = data.items?.[0];
+  if (!item) {
+    return null;
+  }
+  return item.updates ?? [];
 };
 
 export const deleteItem = async (
@@ -1018,7 +1067,6 @@ export const uploadFileToColumn = async (
   formData.append("0", file);
 
   try {
-    // eslint-disable-next-line no-restricted-globals
     const response = await fetch("https://api.monday.com/v2/file", {
       method: "POST",
       headers: {
@@ -1102,7 +1150,6 @@ export const getItemsByColumnValue = async (
     columnValue,
     limit: RETRIEVAL_LIMIT,
   });
-  // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
   return data.items_page_by_column_values?.items || [];
 };
 
@@ -1123,13 +1170,11 @@ export const findUserByName = async (
   `;
 
   const data = await makeGraphQLRequest(accessToken, query);
-  // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
   const users = data.users || [];
 
   return (
     users.find(
       (user: MondayUser) => user.name.toLowerCase() === name.toLowerCase()
-      // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
     ) || null
   );
 };
@@ -1171,7 +1216,6 @@ export const getBoardValues = async (
   const data = await makeGraphQLRequest(accessToken, query, {
     boardIds: [boardIdInt],
   });
-  // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
   return data.boards[0] || null;
 };
 
@@ -1202,7 +1246,6 @@ export const getColumnValues = async (
     columnId,
   });
   const item = data.items?.[0];
-  // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
   return item?.column_values?.[0] || null;
 };
 
@@ -1250,7 +1293,6 @@ export const getFileColumnValues = async (
   if (columnValue?.type === "file") {
     return {
       ...columnValue,
-      // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
       files: JSON.parse(columnValue.value || "[]"),
     };
   }
@@ -1286,7 +1328,6 @@ export const getGroupDetails = async (
     groupId,
   });
   const board = data.boards?.[0];
-  // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
   return board?.groups?.[0] || null;
 };
 
@@ -1332,7 +1373,6 @@ export const getSubitemValues = async (
 
   const data = await makeGraphQLRequest(accessToken, query, { itemId });
   const item = data.items?.[0];
-  // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
   return item?.subitems || [];
 };
 
@@ -1353,7 +1393,6 @@ export const getUserDetails = async (
   `;
 
   const data = await makeGraphQLRequest(accessToken, query, { userId });
-  // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
   return data.users?.[0] || null;
 };
 
@@ -1414,6 +1453,23 @@ export const moveItemToBoard = async (
   return data.move_item_to_board;
 };
 
+// Collects the variables of a GraphQL request, so that values are never pasted into the query text.
+const createGraphQLVariables = () => {
+  const definitions: string[] = [];
+  const values: Record<string, string> = {};
+
+  return {
+    add(type: string, value: string): string {
+      const name = `v${definitions.length}`;
+      definitions.push(`$${name}: ${type}`);
+      values[name] = value;
+      return `$${name}`;
+    },
+    definitions,
+    values,
+  };
+};
+
 export const createMultipleItems = async (
   accessToken: string,
   items: Array<{
@@ -1423,21 +1479,24 @@ export const createMultipleItems = async (
     columnValues?: Record<string, any>;
   }>
 ): Promise<MondayItem[]> => {
-  const mutations = items
-    .map(
-      (item, index) => `
-      item${index}: create_item(
-        board_id: ${item.boardId}
-        item_name: "${item.itemName}"
-        ${item.groupId ? `group_id: "${item.groupId}"` : ""}
-        ${
-          item.columnValues
-            ? `column_values: ${JSON.stringify(
-                JSON.stringify(item.columnValues)
-              )}`
-            : ""
-        }
-      ) {
+  const variables = createGraphQLVariables();
+
+  const mutations = items.map((item, index) => {
+    const args = [
+      `board_id: ${variables.add("ID!", item.boardId)}`,
+      `item_name: ${variables.add("String!", item.itemName)}`,
+    ];
+    if (item.groupId) {
+      args.push(`group_id: ${variables.add("String", item.groupId)}`);
+    }
+    if (item.columnValues) {
+      args.push(
+        `column_values: ${variables.add("JSON", JSON.stringify(item.columnValues))}`
+      );
+    }
+
+    return `
+      item${index}: create_item(${args.join(", ")}) {
         id
         name
         state
@@ -1466,21 +1525,20 @@ export const createMultipleItems = async (
           email
         }
       }
-    `
-    )
-    .join("\n");
+    `;
+  });
 
   const query = `
-    mutation CreateMultipleItems {
-      ${mutations}
+    mutation CreateMultipleItems(${variables.definitions.join(", ")}) {
+      ${mutations.join("\n")}
     }
   `;
 
-  const data = await makeGraphQLRequest(accessToken, query);
+  const data = await makeGraphQLRequest(accessToken, query, variables.values);
   return Object.values(data);
 };
 
-export interface ActivityLog {
+interface ActivityLog {
   id: string;
   event: string;
   data: any;
@@ -1523,11 +1581,10 @@ export const getActivityLogs = async (
   };
 
   const data = await makeGraphQLRequest(accessToken, query, variables);
-  // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
   return data.boards?.[0]?.activity_logs || [];
 };
 
-export interface BoardAnalytics {
+interface BoardAnalytics {
   boardId: string;
   boardName: string;
   totalItems: number;
@@ -1582,7 +1639,6 @@ export const getBoardAnalytics = async (
     throw new Error("Board not found");
   }
 
-  // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
   const items = board.items_page?.items || [];
 
   const analytics: BoardAnalytics = {
@@ -1598,7 +1654,6 @@ export const getBoardAnalytics = async (
   let completedCount = 0;
 
   items.forEach((item: any) => {
-    // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
     const groupTitle = item.group?.title || "No Group";
     analytics.itemsByGroup[groupTitle] =
       (analytics.itemsByGroup[groupTitle] || 0) + 1;

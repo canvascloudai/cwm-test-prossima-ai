@@ -1,9 +1,16 @@
+import { normalizeError } from "@app/types/shared/utils/error_utils";
 import { stringify } from "csv-stringify/sync";
 import { Parser } from "htmlparser2";
 import type { Readable } from "stream";
 import { Transform } from "stream";
 
-import { TABLE_PREFIX } from "../../files";
+import { MAX_FILE_SIZES, TABLE_PREFIX } from "../../files";
+
+// Tika pads each row with empty cells up to the sheet's last used column, so a small but wide
+// workbook can expand into gigabytes of CSV. Cap the output at the size accepted for a CSV upload.
+const MAX_CSV_OUTPUT_BYTES = MAX_FILE_SIZES.delimited;
+
+export const OUTPUT_CHUNK_BYTES = 64 * 1024;
 
 interface ParserState {
   tags: string[];
@@ -41,6 +48,18 @@ const HTML_TAGS = {
  *    - process data chunks through the parser
  *    - handle proper stream cleanup in flush
  */
+/**
+ * @cc [owner:philipperolet,label:performance;error-handling] bounded-csv-output
+ * The returned stream MUST NOT emit more than 50 MB (`MAX_FILE_SIZES.delimited`) of UTF-8 output.
+ * When the output would exceed it, the stream MUST fail with an error whose message contains
+ * "could not be processed" (mapped to `file_too_large` by `processAndStoreFile`), and `input` MUST
+ * be destroyed.
+ */
+/**
+ * @cc [owner:tdraier,label:performance] batched-csv-output
+ * Every chunk emitted by the returned stream, except the last one, MUST hold at least
+ * `OUTPUT_CHUNK_BYTES` of output.
+ */
 export function transformStreamToCSV(
   input: Readable,
   selector: string
@@ -51,6 +70,35 @@ export function transformStreamToCSV(
     currentRow: [],
     insideCell: false,
     currentCellText: "",
+  };
+
+  let outputBytes = 0;
+  let pendingOutput = "";
+  let pendingOutputBytes = 0;
+  // Downstream writers pay a per-chunk cost: a resumable GCS upload fed one chunk per CSV row is
+  // superlinear and starves the event loop for minutes on large sheets.
+  const flushPendingOutput = () => {
+    if (pendingOutput) {
+      htmlParsingTransform.push(pendingOutput);
+      pendingOutput = "";
+      pendingOutputBytes = 0;
+    }
+  };
+  const pushOutput = (text: string) => {
+    const textBytes = Buffer.byteLength(text);
+    outputBytes += textBytes;
+    if (outputBytes > MAX_CSV_OUTPUT_BYTES) {
+      throw new Error(
+        "The spreadsheet could not be processed: once converted, it is larger than " +
+          `${MAX_CSV_OUTPUT_BYTES / 1024 / 1024} MB. ` +
+          "Remove empty rows and columns, or split it into smaller files."
+      );
+    }
+    pendingOutput += text;
+    pendingOutputBytes += textBytes;
+    if (pendingOutputBytes >= OUTPUT_CHUNK_BYTES) {
+      flushPendingOutput();
+    }
   };
 
   // Create a single parser instance for the entire stream.
@@ -68,7 +116,7 @@ export function transformStreamToCSV(
         const currentTag = state.tags[state.tags.length - 1];
 
         if (currentTag === selector) {
-          htmlParsingTransform.push(`${TABLE_PREFIX}${text}\n`);
+          pushOutput(`${TABLE_PREFIX}${text}\n`);
         } else if (state.insideCell) {
           state.currentCellText += text;
         }
@@ -80,8 +128,7 @@ export function transformStreamToCSV(
           throw new Error("Invalid tag order");
         } else {
           if (lastTag === HTML_TAGS.ROW) {
-            const csv = stringify([state.currentRow]);
-            htmlParsingTransform.push(csv);
+            pushOutput(stringify([state.currentRow]));
             state.currentRow = [];
           }
           if (lastTag === HTML_TAGS.CELL) {
@@ -108,17 +155,7 @@ export function transformStreamToCSV(
         parser.write(chunk.toString());
         callback();
       } catch (error) {
-        if (error instanceof Error) {
-          callback(error);
-        } else {
-          callback(
-            new Error(
-              typeof error === "string"
-                ? error
-                : "Unknown error in htmlParsingTransform.transform()"
-            )
-          );
-        }
+        callback(normalizeError(error));
       }
     },
 
@@ -126,20 +163,11 @@ export function transformStreamToCSV(
       try {
         // Signal to the parser that we're done (end of the HTML input).
         parser.end();
+        flushPendingOutput();
 
         callback();
       } catch (error) {
-        if (error instanceof Error) {
-          callback(error);
-        } else {
-          callback(
-            new Error(
-              typeof error === "string"
-                ? error
-                : "Unknown error in htmlParsingTransform.flush()"
-            )
-          );
-        }
+        callback(normalizeError(error));
       }
     },
   });

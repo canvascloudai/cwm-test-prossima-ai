@@ -1,23 +1,3 @@
-// biome-ignore-all lint/plugin/noNextImports: Next.js-specific file
-import { HomeAIOperatorsCTASection } from "@marketing/components/home/content/Product/HomeAIOperatorsCTASection";
-import { FAQ, type FAQItem } from "@marketing/components/home/FAQ";
-import type { LandingLayoutProps } from "@marketing/components/home/LandingLayout";
-import LandingLayout from "@marketing/components/home/LandingLayout";
-import { PageMetadata } from "@marketing/components/home/PageMetadata";
-import {
-  formatPriceWithCurrency,
-  useUserBillingCurrency,
-} from "@marketing/lib/client/subscription";
-import {
-  TRACKING_ACTIONS,
-  TRACKING_AREAS,
-  trackEvent,
-  withTracking,
-} from "@marketing/lib/tracking";
-import { classNames } from "@marketing/lib/utils";
-import { appendUTMParams } from "@marketing/lib/utils/utm";
-import { useSignUpModal } from "@marketing/hooks/useSignUpModal";
-import { assertNeverAndIgnore } from "@marketing/types/shared/utils/assert_never";
 import {
   Button,
   Check,
@@ -31,6 +11,25 @@ import {
   SearchInput,
   Separator,
 } from "@uday-tt/sparkle";
+import { FAQ, type FAQItem } from "@marketing/components/home/FAQ";
+import type { LandingLayoutProps } from "@marketing/components/home/LandingLayout";
+import LandingLayout from "@marketing/components/home/LandingLayout";
+import { PageMetadata } from "@marketing/components/home/PageMetadata";
+import { HomeAIOperatorsCTASection } from "@marketing/components/home/content/Product/HomeAIOperatorsCTASection";
+import { useSignUpModal } from "@marketing/hooks/useSignUpModal";
+import {
+  formatPriceWithCurrency,
+  useUserBillingCurrency,
+} from "@marketing/lib/client/subscription";
+import {
+  TRACKING_ACTIONS,
+  TRACKING_AREAS,
+  trackEvent,
+  withTracking,
+} from "@marketing/lib/tracking";
+import { classNames } from "@marketing/lib/utils";
+import { appendUTMParams } from "@marketing/lib/utils/utm";
+import { assertNeverAndIgnore } from "@marketing/types/shared/utils/assert_never";
 import { AnimatePresence, MotionConfig, motion } from "framer-motion";
 import Link from "next/link";
 import { useRouter } from "next/router";
@@ -166,7 +165,7 @@ const PLANS: Plan[] = [
       "Unlimited connectors & MCP servers",
       "Workspace-pooled credits & volume pricing",
       "SCIM, audit logs & custom data retention",
-      "US data residency & single-tenant deployment",
+      "US & EU data residency & single-tenant deployment",
       "Dedicated CSM, priority support & SLA",
       "Custom legal terms (MSA, DPA)",
     ],
@@ -473,18 +472,18 @@ function BillingToggle({ billing, setBilling }: BillingToggleProps) {
   }, [billing]);
 
   const pillBase =
-    "relative z-[1] inline-flex h-11 items-center gap-2 whitespace-nowrap rounded-full px-4 heading-sm motion-safe:transition-colors motion-safe:duration-200 motion-safe:ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-muted";
+    "relative z-[1] inline-flex h-8 flex-1 items-center justify-center gap-2 whitespace-nowrap rounded-full px-3 heading-sm motion-safe:transition-colors motion-safe:duration-200 motion-safe:ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-muted";
 
   return (
     <div
       ref={wrapRef}
       role="group"
       aria-label="Billing period"
-      className="relative inline-flex items-center gap-1 rounded-full border border-border bg-muted p-1"
+      className="relative flex w-full items-center gap-1 rounded-full bg-muted p-0.5"
     >
       <span
         aria-hidden="true"
-        className="pointer-events-none absolute top-1 bottom-1 rounded-full border border-border bg-background shadow-sm motion-safe:transition-[left,width] motion-safe:duration-[220ms] motion-safe:ease-out"
+        className="pointer-events-none absolute top-0.5 bottom-0.5 rounded-full border border-border bg-background motion-safe:transition-[left,width] motion-safe:duration-[220ms] motion-safe:ease-out"
         style={{ left: sliderStyle.left, width: sliderStyle.width }}
       />
       <button
@@ -498,7 +497,7 @@ function BillingToggle({ billing, setBilling }: BillingToggleProps) {
         )}
       >
         Yearly
-        <Chip size="mini" color="success" label="Save 20%" />
+        <Chip size="mini" color="highlight" label="Save 20%" />
       </button>
       <button
         type="button"
@@ -519,6 +518,7 @@ function BillingToggle({ billing, setBilling }: BillingToggleProps) {
 interface PlanCardProps {
   plan: Plan;
   billing: Billing;
+  setBilling: (b: Billing) => void;
   onBusinessStart: () => void;
   onEnterpriseContact: () => void;
 }
@@ -526,6 +526,7 @@ interface PlanCardProps {
 function PlanCard({
   plan,
   billing,
+  setBilling,
   onBusinessStart,
   onEnterpriseContact,
 }: PlanCardProps) {
@@ -577,6 +578,9 @@ function PlanCard({
       {plan.seatTiers && (
         <>
           <Separator className="mb-4" />
+          <div className="mb-4">
+            <BillingToggle billing={billing} setBilling={setBilling} />
+          </div>
           <div className="mb-5">
             <div className="flex flex-col gap-4">
               {plan.seatTiers.map((tier) => {
@@ -631,6 +635,9 @@ function PlanCard({
                 );
               })}
             </div>
+            <p className="copy-xs mt-5 text-right text-primary-400">
+              Excluding VAT
+            </p>
           </div>
         </>
       )}
@@ -711,14 +718,13 @@ function Hero({
         enterprise-ready deployment, governance, and support
       </p>
 
-      <BillingToggle billing={billing} setBilling={setBilling} />
-
       <div className="mt-12 grid w-full grid-cols-1 items-stretch gap-5 md:grid-cols-2 md:max-w-3xl">
         {PLANS.map((p) => (
           <PlanCard
             key={p.id}
             plan={p}
             billing={billing}
+            setBilling={setBilling}
             onBusinessStart={onBusinessStart}
             onEnterpriseContact={onEnterpriseContact}
           />
@@ -981,7 +987,7 @@ function FAQSection() {
 
 // ---------- Page ----------
 
-// biome-ignore lint/plugin/nextjsPageComponentNaming: pre-existing
+// oxlint-disable-next-line uday/nextjsPageComponentNaming -- pre-existing
 export default function Pricing() {
   const router = useRouter();
   const [billing, setBilling] = useState<Billing>("yearly");
@@ -1004,7 +1010,6 @@ export default function Pricing() {
       action: TRACKING_ACTIONS.CLICK,
       extra: { plan: "enterprise", billing },
     });
-    // eslint-disable-next-line react-hooks/immutability
     window.location.href = appendUTMParams("/home/contact");
   };
 

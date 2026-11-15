@@ -1,18 +1,24 @@
-import type { AgentBuilderWebhookTriggerType } from "@app/components/agent_builder/AgentBuilderFormContext";
+import type { AgentBuilderWebhookTriggerType } from "@app/components/agent_builder/agentBuilderFormSchema";
 import { RecentWebhookRequests } from "@app/components/agent_builder/triggers/RecentWebhookRequests";
 import { TriggerPodSelector } from "@app/components/agent_builder/triggers/TriggerPodSelector";
+import { TriggerPoolSelector } from "@app/components/agent_builder/triggers/TriggerPoolSelector";
+import { TriggerStatusToggle } from "@app/components/agent_builder/triggers/TriggerStatusToggle";
 import type { TriggerViewsSheetFormValues } from "@app/components/agent_builder/triggers/triggerViewsSheetFormSchema";
 import { WebhookEditionFilters } from "@app/components/agent_builder/triggers/webhook/WebhookEditionFilters";
-import type { TriggerExecutionMode } from "@app/types/assistant/triggers";
+import { useAuth } from "@app/lib/auth/AuthContext";
+import { WEBHOOK_PRESETS } from "@app/lib/triggers/webhook_presets";
+import { isCreditPricedPlan } from "@app/types/plan";
+import { assertNever } from "@app/types/shared/utils/assert_never";
 import type { WebhookSourceViewType } from "@app/types/triggers/webhooks";
-import { WEBHOOK_PRESETS } from "@app/types/triggers/webhooks";
 import type {
-  BaseWebhookPreset,
-  WebhookEvent,
+  WebhookEventMetadata,
+  WebhookPresetMetadata,
 } from "@app/types/triggers/webhooks_source_preset";
 import type { LightWorkspaceType } from "@app/types/user";
+import type { MessageDescriptor } from "@lingui/core";
+import { msg } from "@lingui/core/macro";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
-  AlertCircle,
   Button,
   Checkbox,
   ContentMessage,
@@ -25,11 +31,9 @@ import {
   Label,
   LinkWrapper,
   Separator,
-  SliderToggle,
   TextArea,
 } from "@uday-tt/sparkle";
-// biome-ignore lint/correctness/noUnusedImports: ignored using `--suppress`
-import React, { useMemo } from "react";
+import { useMemo } from "react";
 import { useController, useFormContext } from "react-hook-form";
 
 interface WebhookEditionNameInputProps {
@@ -37,6 +41,7 @@ interface WebhookEditionNameInputProps {
 }
 
 function WebhookEditionNameInput({ isEditor }: WebhookEditionNameInputProps) {
+  const { t } = useLingui();
   const { control } = useFormContext<TriggerViewsSheetFormValues>();
   const {
     field,
@@ -45,10 +50,12 @@ function WebhookEditionNameInput({ isEditor }: WebhookEditionNameInputProps) {
 
   return (
     <div className="flex-grow space-y-1">
-      <Label htmlFor="webhook-name">Name</Label>
+      <Label htmlFor="webhook-name">
+        <Trans>Name</Trans>
+      </Label>
       <Input
         id="webhook-name"
-        placeholder="Enter trigger name"
+        placeholder={t`Enter trigger name`}
         disabled={!isEditor}
         {...field}
         isError={!!error}
@@ -59,84 +66,105 @@ function WebhookEditionNameInput({ isEditor }: WebhookEditionNameInputProps) {
   );
 }
 
-interface WebhookEditionStatusToggleProps {
-  isEditor: boolean;
-}
-
-function WebhookEditionStatusToggle({
-  isEditor,
-}: WebhookEditionStatusToggleProps) {
-  const { control } = useFormContext<TriggerViewsSheetFormValues>();
-  const {
-    field: { value: status, onChange: setStatus },
-  } = useController({ control, name: "webhook.status" });
-
-  const isEnabled = status === "enabled";
-
-  return (
-    <div className="space-y-1">
-      <Label>Status</Label>
-      <div className="flex flex-row items-center gap-2">
-        <span className="w-16">{isEnabled ? "Enabled" : "Disabled"}</span>
-        <SliderToggle
-          disabled={!isEditor}
-          selected={isEnabled}
-          onClick={() => setStatus(isEnabled ? "disabled" : "enabled")}
-        />
-      </div>
-    </div>
-  );
+function getQuotaDescription({
+  isCreditPooled,
+  executionMode,
+  t,
+}: {
+  isCreditPooled: boolean;
+  executionMode: "user_pool" | "workspace_pool";
+  t: (descriptor: MessageDescriptor) => string;
+}) {
+  if (isCreditPooled) {
+    switch (executionMode) {
+      case "user_pool":
+        return t(msg`This will count toward your personal credit pool.`);
+      case "workspace_pool":
+        return t(msg`This will count toward your workspace's credit pool.`);
+      default:
+        return assertNever(executionMode);
+    }
+  } else {
+    switch (executionMode) {
+      case "user_pool":
+        return t(msg`This will count toward your personal fair use limits.`);
+      case "workspace_pool":
+        return t(
+          msg`This will count toward your workspace's programmatic usage.`
+        );
+      default:
+        return assertNever(executionMode);
+    }
+  }
 }
 
 interface WebhookEditionExecutionLimitProps {
-  executionMode: TriggerExecutionMode;
+  isEditor: boolean;
 }
 
 function WebhookEditionExecutionLimit({
-  executionMode,
+  isEditor,
 }: WebhookEditionExecutionLimitProps) {
+  const { t } = useLingui();
   const { control } = useFormContext<TriggerViewsSheetFormValues>();
+  const { subscription } = useAuth();
   const {
-    field: { value: executionLimit },
+    field: limitField,
+    fieldState: { error },
   } = useController({
     control,
     name: "webhook.executionPerDayLimitOverride",
   });
+  const {
+    field: { value: executionMode },
+  } = useController({ control, name: "webhook.executionMode" });
 
   return (
     <div className="flex flex-col space-y-1">
-      <Label htmlFor="execution-limit">Rate limits</Label>
-      <p>Limits are set on a 24-hour window. </p>
-      <ContentMessage
-        variant="info"
-        size="lg"
-        icon={AlertCircle}
-        title={`Up to ${executionLimit} requests per day`}
-      >
-        This trigger can send a limited number of messages per day. This
-        prevents a single trigger from using up your workspace's message fair
-        use quota. This trigger is currently running on your workspace's{" "}
-        {executionMode === "fair_use" ? "fair use" : "programmatic usage"}{" "}
-        quota.
-        <br /> (
-        <LinkWrapper
-          href="https://uday.prossimatech.com/update/docs/rate-limiting#/"
-          target="_blank"
-          rel="noreferrer"
-          className="underline"
-        >
-          Learn more
-        </LinkWrapper>
-        )
-      </ContentMessage>
+      <Label htmlFor="execution-limit">
+        <Trans>Rate limits</Trans>
+      </Label>
+      <p className="text-sm text-muted-foreground">
+        <Trans>Maximum number of runs over a 24-hour window.</Trans>{" "}
+        {getQuotaDescription({
+          isCreditPooled: isCreditPricedPlan(subscription.plan),
+          executionMode,
+          t,
+        })}{" "}
+        <Trans>
+          (
+          <LinkWrapper
+            href="https://uday.prossimatech.com/docs/user-documentation/agents/triggers/credits-usage"
+            target="_blank"
+            rel="noreferrer"
+            className="underline"
+          >
+            Learn more
+          </LinkWrapper>
+          )
+        </Trans>
+      </p>
+      <Input
+        id="execution-limit"
+        type="number"
+        className="w-32"
+        disabled={!isEditor}
+        name={limitField.name}
+        value={String(limitField.value)}
+        onChange={(event) => limitField.onChange(event.target.valueAsNumber)}
+        onBlur={limitField.onBlur}
+        isError={!!error}
+        message={error?.message}
+        messageStatus="error"
+      />
     </div>
   );
 }
 
 interface WebhookEditionEventSelectorProps {
   isEditor: boolean;
-  selectedPreset: BaseWebhookPreset | null;
-  availableEvents: WebhookEvent[];
+  selectedPreset: WebhookPresetMetadata | null;
+  availableEvents: WebhookEventMetadata[];
 }
 
 function WebhookEditionEventSelector({
@@ -144,6 +172,7 @@ function WebhookEditionEventSelector({
   selectedPreset,
   availableEvents,
 }: WebhookEditionEventSelectorProps) {
+  const { t } = useLingui();
   const { control } = useFormContext<TriggerViewsSheetFormValues>();
   const {
     field: { value: selectedEvent, onChange: setSelectedEvent },
@@ -156,9 +185,11 @@ function WebhookEditionEventSelector({
 
   return (
     <div className="flex flex-col space-y-1">
-      <Label htmlFor="webhook-event">Listen for</Label>
+      <Label htmlFor="webhook-event">
+        <Trans>Listen for</Trans>
+      </Label>
       <p className="text-sm text-muted-foreground">
-        External event that will trigger a run of this agent.
+        <Trans>External event that will trigger a run of this agent.</Trans>
       </p>
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
@@ -170,12 +201,14 @@ function WebhookEditionEventSelector({
             disabled={!isEditor}
             label={
               availableEvents.find((e) => e.value === selectedEvent)?.name ??
-              "Select event"
+              t`Select event`
             }
           />
         </DropdownMenuTrigger>
         <DropdownMenuContent>
-          <DropdownMenuLabel label="Select" />
+          <DropdownMenuLabel
+            label={t({ message: "Select", context: "dropdown menu heading" })}
+          />
           {availableEvents.map((event) => (
             <DropdownMenuItem
               key={event.value}
@@ -210,7 +243,9 @@ function WebhookEditionIncludePayload({
         onClick={() => setIncludePayload(!includePayload)}
         disabled={!isEditor}
       />
-      <Label>Include webhook payload</Label>
+      <Label>
+        <Trans>Include webhook payload</Trans>
+      </Label>
     </div>
   );
 }
@@ -227,9 +262,11 @@ function WebhookEditionMessageInput({
 
   return (
     <div className="space-y-1">
-      <Label htmlFor="webhook-prompt">Message (optional)</Label>
+      <Label htmlFor="webhook-prompt">
+        <Trans>Message (optional)</Trans>
+      </Label>
       <p className="text-sm text-muted-foreground">
-        Message for the agent when the trigger runs.
+        <Trans>Message for the agent when the trigger runs.</Trans>
       </p>
       <TextArea
         id="webhook-prompt"
@@ -255,9 +292,11 @@ function WebhookEditionPodSelector({
 
   return (
     <div className="space-y-1">
-      <Label>Where to create this conversation? (optional)</Label>
+      <Label>
+        <Trans>Where to create this conversation? (optional)</Trans>
+      </Label>
       <p className="text-sm text-muted-foreground">
-        Run this trigger's conversation inside a Pod instead.
+        <Trans>Run this trigger's conversation inside a Pod instead.</Trans>
       </p>
       <TriggerPodSelector
         owner={owner}
@@ -284,7 +323,8 @@ export function WebhookEditionSheetContent({
   webhookSourceView,
   isEditor,
 }: WebhookEditionSheetContentProps) {
-  const selectedPreset = useMemo((): BaseWebhookPreset | null => {
+  const { t } = useLingui();
+  const selectedPreset = useMemo((): WebhookPresetMetadata | null => {
     if (!webhookSourceView || webhookSourceView.provider === null) {
       return null;
     }
@@ -301,21 +341,22 @@ export function WebhookEditionSheetContent({
     );
   }, [selectedPreset, webhookSourceView]);
 
+  const editorName = trigger?.editorName ?? t`another user`;
+
   return (
     <>
       {trigger && !isEditor && (
         <ContentMessage variant="info">
-          You cannot edit this trigger. It is managed by{" "}
-          <span className="font-semibold">
-            {trigger.editorName ?? "another user"}
-          </span>
-          .
+          <Trans>
+            You cannot edit this trigger. It is managed by{" "}
+            <span className="font-semibold">{editorName}</span>.
+          </Trans>
         </ContentMessage>
       )}
       <div className="space-y-8">
         <div className="flex flex-row items-center justify-between gap-4">
           <WebhookEditionNameInput isEditor={isEditor} />
-          <WebhookEditionStatusToggle isEditor={isEditor} />
+          <TriggerStatusToggle name="webhook.status" isEditor={isEditor} />
         </div>
 
         <WebhookEditionEventSelector
@@ -341,9 +382,13 @@ export function WebhookEditionSheetContent({
 
         <Separator />
 
-        <WebhookEditionExecutionLimit
-          executionMode={trigger?.executionMode ?? "fair_use"}
+        <TriggerPoolSelector
+          name="webhook.executionMode"
+          currentExecutionMode={trigger?.executionMode ?? null}
+          isEditor={isEditor}
         />
+
+        <WebhookEditionExecutionLimit isEditor={isEditor} />
 
         <Separator />
 

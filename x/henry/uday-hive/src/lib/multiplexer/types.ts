@@ -41,6 +41,8 @@ export interface LayoutConfig {
   warmCommand?: string | undefined;
   /** Optional initial command to run in the main shell before dropping to interactive shell */
   initialCommand?: string | undefined;
+  /** Optional input to submit once the initial command displays its ready prompt (tmux only) */
+  initialInput?: { text: string; readyPattern: string } | undefined;
 }
 
 /**
@@ -89,6 +91,9 @@ export interface MultiplexerAdapter {
    * List all uday-hive sessions (sessions with "uday-hive-" prefix)
    */
   listSessions(): Promise<string[]>;
+
+  /** Get each session's last activity time, when supported */
+  getSessionActivityTimes?(): Promise<Map<string, Date>>;
 
   /**
    * Check if a session with the given name exists
@@ -232,6 +237,10 @@ const TAB_NAMES: Record<ServiceName, string> = {
   "front-spa-poke": "spa-poke",
   "front-spa-app": "spa-app",
   viz: "viz",
+  storybook: "storybook",
+  "sqlite-worker": "sqlite-worker",
+  collab: "collab",
+  dfs: "dfs",
 };
 
 export function getTabName(service: ServiceName): string {

@@ -18,7 +18,7 @@ export type SandboxFunctionEventScope = {
   invocationId: string;
 };
 
-export interface ToolExecutionBase<
+interface ToolExecutionBase<
   T extends MCPValidationMetadataType = MCPValidationMetadataType,
 > {
   actionId: string;
@@ -34,7 +34,7 @@ export interface ToolExecutionBase<
 
   // For medium-stake tools: which arguments will be saved for future auto-approval.
   argumentsRequiringApproval?: string[];
-  // Human-readable label for the "always allow" approval checkbox.
+  // Human-readable label describing the scope of an "always allow" approval.
   approvalArgsLabel?: string;
 }
 
@@ -112,6 +112,7 @@ export type ToolFileAuthRequiredEvent =
 export interface AgentLoopMCPApproveExecutionEvent
   extends AgentLoopToolExecution {
   type: "tool_approve_execution";
+  editableArguments?: readonly string[];
 }
 
 export interface SandboxFunctionMCPApproveExecutionEvent

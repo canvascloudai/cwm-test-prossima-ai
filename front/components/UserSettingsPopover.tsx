@@ -1,99 +1,118 @@
-import { UsageUpgradeButton } from "@app/components/credits/UsageUpgradeButton";
+import { MarkdownEditor } from "@app/components/editor/MarkdownEditor";
+import { MODAL_SETTINGS_LIST_CLASSES } from "@app/components/me/modalSettingsList";
 import {
   NotificationPreferences,
   useNotificationPreferencesForm,
 } from "@app/components/me/NotificationPreferences";
 import { PendingInvitationsTable } from "@app/components/me/PendingInvitationsTable";
+import { PronounPresetChips } from "@app/components/me/PronounPresetChips";
 import {
   SoundNotificationPreferences,
   useSoundNotificationPreferencesForm,
 } from "@app/components/me/SoundNotificationPreferences";
-import { UserToolsTable } from "@app/components/me/UserToolsTable";
+import { ROLE_LABELS } from "@app/components/members/Roles";
+import { JOB_TYPE_LABELS } from "@app/components/onboarding/ProfileOnboardingSteps";
+import type { ConversationFont } from "@app/components/sparkle/ConversationFontContext";
+import {
+  CONVERSATION_FONT_LABELS,
+  CONVERSATION_FONTS,
+  ConversationFontContext,
+} from "@app/components/sparkle/ConversationFontContext";
 import { FormProvider } from "@app/components/sparkle/FormProvider";
 import { useTheme } from "@app/components/sparkle/ThemeContext";
-import { MyAwuUsageFromAnalyticsChart } from "@app/components/workspace/AwuUsageFromAnalyticsChart";
-import { CreditsCell } from "@app/components/workspace/analytics/creditsTableCells";
-import { AwuUsageBar } from "@app/components/workspace/MembersUsageTable";
+import { useAgentsSectionVisibility } from "@app/hooks/useAgentsSectionVisibility";
 import { useFileUploaderService } from "@app/hooks/useFileUploaderService";
 import { useIsMac } from "@app/hooks/useKeyboardShortcutLabel";
 import { useSendNotification } from "@app/hooks/useNotification";
-import { useAuth } from "@app/lib/auth/AuthContext";
+import { useUserLocale } from "@app/hooks/useUserLocale";
+import { useFeatureFlags } from "@app/lib/auth/AuthContext";
 import { isSubmitMessageKey } from "@app/lib/keymaps";
-import { useAppRouter } from "@app/lib/platform";
-import {
-  useMyTopConversations,
-  useMyUsage,
-  useSeatPlan,
-} from "@app/lib/swr/credits";
-import { useWorkspacePermissions } from "@app/lib/swr/permissions";
+import { useMemberDetails } from "@app/lib/swr/assistants";
 import {
   usePatchUser,
   usePendingInvitations,
   useUser,
-  useWorkspaceUsageStatus,
+  useUserMemory,
 } from "@app/lib/swr/user";
-import { getConversationRoute } from "@app/lib/utils/router";
+import { useAuthContext } from "@app/lib/swr/workspaces";
+import {
+  TRACKING_ACTIONS,
+  TRACKING_AREAS,
+  trackEvent,
+} from "@app/lib/tracking";
+import {
+  MAX_USER_MEMORY_CHARS,
+  MAX_USER_MEMORY_CONTENT_LENGTH,
+} from "@app/types/api/me/memory";
+import { JOB_TYPES } from "@app/types/job_type";
+import type { SupportedLocale } from "@app/types/locale";
+import { LOCALE_LABELS, SUPPORTED_LOCALES } from "@app/types/locale";
 import type { PendingInvitationOption } from "@app/types/membership_invitation";
-import { isCreditPricedPlan } from "@app/types/plan";
 import type { WorkspaceType } from "@app/types/user";
-import { ANONYMOUS_USER_IMAGE_URL } from "@app/types/user";
+import {
+  areConversationExternalNotificationsEnabled,
+  MAX_USER_PRONOUNS_LENGTH,
+} from "@app/types/user";
 import { zodResolver } from "@hookform/resolvers/zod";
+import type { MessageDescriptor } from "@lingui/core";
+import { msg } from "@lingui/core/macro";
+import { Trans, useLingui } from "@lingui/react/macro";
+import type { OptionTile } from "@uday-tt/sparkle";
 import {
   Avatar,
-  BarChart01,
   Bell01,
+  Brain,
   Button,
   ContentMessageInline,
+  cn,
   Dialog,
   DialogClose,
   DialogContent,
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
   DropdownMenuShortcut,
   DropdownMenuTrigger,
   Edit04,
   InfoCircle,
   Input,
-  Label,
   Mail01,
+  Monitor01,
   Moon01,
   NavigationList,
   NavigationListItem,
+  OptionTileGroup,
   Page,
-  Separator,
   Settings01,
-  ShapesPlus,
+  SettingsList,
+  SliderToggle,
   Spinner,
-  Stars02,
   Sun,
   Tabs,
-  TabsContent,
   TabsList,
   TabsTrigger,
-  Tooltip,
   User01,
   XClose,
-  Zap,
 } from "@uday-tt/sparkle";
-import { ExternalLinkIcon } from "lucide-react";
 import type React from "react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useController, useForm } from "react-hook-form";
 import { z } from "zod";
 
 type SettingsSection =
   | "personal"
-  | "usage"
   | "customization"
   | "notifications"
-  | "tools"
+  | "memory"
   | "invitations";
 
 interface UserSettingsPopoverProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   owner: WorkspaceType;
+  initialSection?: SettingsSection;
 }
 
 // ─── Shared section wrapper ───────────────────────────────────────────────────
@@ -115,7 +134,7 @@ function SectionContent({
     <div className="relative flex flex-1 flex-col overflow-hidden">
       <div className="flex flex-1 flex-col gap-6 overflow-y-auto px-5 pb-8 pt-5 sm:px-6 sm:pt-8">
         <header className="flex flex-col gap-1">
-          <h2 className="heading-2xl text-foreground">{title}</h2>
+          <h2 className="heading-xl text-foreground">{title}</h2>
           {description && (
             <p className="copy-sm text-muted-foreground">{description}</p>
           )}
@@ -131,245 +150,38 @@ function SectionContent({
   );
 }
 
-// ─── Usage ────────────────────────────────────────────────────────────────────
-
-function ordinalDay(day: number): string {
-  const suffix =
-    day >= 11 && day <= 13
-      ? "th"
-      : day % 10 === 1
-        ? "st"
-        : day % 10 === 2
-          ? "nd"
-          : day % 10 === 3
-            ? "rd"
-            : "th";
-  return `${day}${suffix}`;
-}
-
-interface MyTopConversationsSectionProps {
-  owner: WorkspaceType;
-  onClose: () => void;
-  visible: boolean;
-}
-
-// Conversations ranked by the user's own credit consumption over the last 30
-// days. Hidden when there is no consumption to show.
-function MyTopConversationsSection({
-  owner,
-  onClose,
-  visible,
-}: MyTopConversationsSectionProps) {
-  const router = useAppRouter();
-  const { topConversations, isTopConversationsLoading } = useMyTopConversations(
-    {
-      workspaceId: owner.sId,
-      disabled: !visible,
-    }
-  );
-
-  if (!isTopConversationsLoading && topConversations.length === 0) {
-    return null;
-  }
-
-  return (
-    <section className="flex flex-col gap-2">
-      <div className="flex items-center gap-1.5">
-        <span className="text-sm font-semibold text-foreground">
-          Most expensive recent conversations
-        </span>
-        <Tooltip
-          label="Conversations with your highest credit consumption over the last 30 days. Costs only reflect your own messages, not the whole conversation's cost."
-          trigger={<InfoCircle className="h-4 w-4 text-muted-foreground" />}
-        />
-      </div>
-      {isTopConversationsLoading ? (
-        <div className="flex justify-center py-2">
-          <Spinner size="sm" />
-        </div>
-      ) : (
-        <NavigationList>
-          {topConversations.map((conversation) => (
-            <NavigationListItem
-              key={conversation.conversationId}
-              label={conversation.title ?? "Untitled conversation"}
-              onClick={() => {
-                onClose();
-                void router.push(
-                  getConversationRoute(owner.sId, conversation.conversationId)
-                );
-              }}
-              suffix={<CreditsCell credits={conversation.totalCredits} />}
-            />
-          ))}
-        </NavigationList>
-      )}
-    </section>
-  );
-}
-
-interface UsageSectionProps {
-  owner: WorkspaceType;
-  onClose: () => void;
-  // The popover stays mounted while closed (animated exit), so gate fetches on
-  // visibility to avoid polling the analytics endpoint from a hidden dialog.
-  visible: boolean;
-}
-
-function UsageSection({ owner, onClose, visible }: UsageSectionProps) {
-  const { isManager, subscription } = useAuth();
-  const { hasPermission } = useWorkspacePermissions();
-  const canAccessBilling = hasPermission("admin", "billing");
-
-  const isCreditBased = isCreditPricedPlan(subscription.plan);
-
-  const { myUsage, nextCreditResetAt, isMyUsageLoading } = useMyUsage({
-    workspaceId: owner.sId,
-    disabled: !isCreditBased,
-  });
-  const { seatPlans } = useSeatPlan({
-    workspaceId: owner.sId,
-    disabled: !isCreditBased,
-  });
-
-  const { hasPendingUpgradeRequest } = useWorkspaceUsageStatus({
-    owner,
-    disabled: isManager || !isCreditBased,
-  });
-
-  const seatName =
-    (myUsage?.seatType ? seatPlans[myUsage.seatType]?.name : null) ??
-    subscription.plan.name;
-
-  const isLoading = isMyUsageLoading;
-
-  const hasPersonalUsage =
-    (myUsage?.spendLimitAwuCredits ?? myUsage?.memberUsageLimit ?? null) !==
-    null;
-
-  return (
-    <SectionContent
-      title="Usage"
-      description="Manage the usage of your Uday workspace"
-    >
-      {isCreditBased && (
-        <section className="flex flex-col gap-2 rounded-lg bg-muted-background p-4">
-          <div className="flex items-center justify-between">
-            <span className="flex items-center gap-2">
-              <span className="flex h-6 w-6 items-center justify-center rounded-lg bg-highlight-100 outline outline-1 outline-highlight-500/20">
-                <Stars02 className="h-3 w-3 text-highlight-500" />
-              </span>
-              <span className="text-base font-semibold text-foreground">
-                {seatName}
-              </span>
-            </span>
-            <UsageUpgradeButton
-              owner={owner}
-              hasPendingUpgradeRequest={hasPendingUpgradeRequest}
-              variant="button"
-              isManager={isManager}
-              onManagerNavigate={onClose}
-            />
-          </div>
-          <Separator />
-          {isLoading ? (
-            <div className="flex justify-center py-2">
-              <Spinner size="sm" />
-            </div>
-          ) : (
-            <div className="flex flex-col gap-3">
-              {hasPersonalUsage ? (
-                <>
-                  <div className="flex flex-col gap-0.5">
-                    <span className="text-sm font-medium text-foreground">
-                      Your Credits
-                    </span>
-                    {nextCreditResetAt &&
-                      myUsage?.seatType !== "free" &&
-                      (() => {
-                        const d = new Date(nextCreditResetAt);
-                        const month = d.toLocaleDateString("en-US", {
-                          month: "long",
-                          timeZone: "UTC",
-                        });
-                        return (
-                          <span className="text-xs text-muted-foreground">
-                            Resets on {month} {ordinalDay(d.getUTCDate())}
-                          </span>
-                        );
-                      })()}
-                  </div>
-                  <AwuUsageBar
-                    consumed={myUsage?.consumedAwuCredits ?? 0}
-                    consumedFromAllowance={
-                      myUsage?.consumedFromAllowanceAwuCredits ?? 0
-                    }
-                    consumedFromPool={myUsage?.consumedFromPoolAwuCredits ?? 0}
-                    memberUsageLimit={myUsage?.memberUsageLimit ?? null}
-                    seatBalanceAwu={myUsage?.seatBalanceAwu ?? null}
-                    effectiveLimit={myUsage?.spendLimitAwuCredits ?? 0}
-                    spendLimitSource={myUsage?.spendLimitSource ?? "none"}
-                    seatType={myUsage?.seatType ?? null}
-                    isTotalAllowedUsagePending={false}
-                  />
-                </>
-              ) : null}
-            </div>
-          )}
-        </section>
-      )}
-
-      <MyAwuUsageFromAnalyticsChart
-        workspaceId={owner.sId}
-        disabled={!visible}
-      />
-
-      <MyTopConversationsSection
-        owner={owner}
-        onClose={onClose}
-        visible={visible}
-      />
-
-      {canAccessBilling && (
-        <section className="flex items-center justify-between border-b border-border dark:border-border-dark pb-4">
-          <div className="flex flex-col gap-0.5">
-            <span className="text-sm font-semibold text-foreground">
-              Invoices
-            </span>
-            <span className="text-sm text-muted-foreground">
-              Access and download your invoices
-            </span>
-          </div>
-          <Button
-            variant="outline"
-            size="xs"
-            label="Billing"
-            icon={ExternalLinkIcon}
-            href={`/w/${owner.sId}/${isCreditBased ? "billing" : "subscription"}`}
-            target="_blank"
-          />
-        </section>
-      )}
-    </SectionContent>
-  );
-}
-
 // ─── Personal Information ─────────────────────────────────────────────────────
 
-const PersonalInfoSchema = z.object({
-  firstName: z.string().min(1, "First name is required."),
-  lastName: z.string().min(1, "Last name is required."),
-  profilePictureUrl: z.string().nullable(),
-});
+function getPersonalInfoSchema(t: (descriptor: MessageDescriptor) => string) {
+  return z.object({
+    firstName: z.string().min(1, t(msg`First name is required.`)),
+    lastName: z.string().min(1, t(msg`Last name is required.`)),
+    pronouns: z
+      .string()
+      .max(
+        MAX_USER_PRONOUNS_LENGTH,
+        t(msg`Pronouns must be at most ${MAX_USER_PRONOUNS_LENGTH} characters.`)
+      ),
+    jobType: z.enum(JOB_TYPES).nullable(),
+    profilePictureUrl: z.string().nullable(),
+  });
+}
 
-type PersonalInfoType = z.infer<typeof PersonalInfoSchema>;
+type PersonalInfoType = z.infer<ReturnType<typeof getPersonalInfoSchema>>;
 
 function PersonalInfoSection({ owner }: { owner: WorkspaceType }) {
+  const { t } = useLingui();
+  const personalInfoSchema = useMemo(() => getPersonalInfoSchema(t), [t]);
   const { user, isUserLoading } = useUser();
+  const { userDetails, isMembersLoading, mutateMembers } = useMemberDetails({
+    workspaceId: owner.sId,
+    userIds: user ? [user.sId] : [],
+  });
   const { patchUser } = usePatchUser();
   const isProvisioned = user?.origin === "provisioned";
   const [isUploadingImage, setIsUploadingImage] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const pronounsInputRef = useRef<HTMLInputElement | null>(null);
 
   const fileUploaderService = useFileUploaderService({
     hasSandboxTools: false,
@@ -378,10 +190,12 @@ function PersonalInfoSection({ owner }: { owner: WorkspaceType }) {
   });
 
   const form = useForm<PersonalInfoType>({
-    resolver: zodResolver(PersonalInfoSchema),
+    resolver: zodResolver(personalInfoSchema),
     defaultValues: {
       firstName: user?.firstName ?? "",
       lastName: user?.lastName ?? "",
+      pronouns: userDetails?.pronouns ?? "",
+      jobType: userDetails?.jobType ?? null,
       profilePictureUrl: user?.image ?? null,
     },
   });
@@ -390,17 +204,27 @@ function PersonalInfoSection({ owner }: { owner: WorkspaceType }) {
     name: "profilePictureUrl",
     control: form.control,
   });
-  const currentImageUrl = profilePictureField.value ?? ANONYMOUS_USER_IMAGE_URL;
+  const { field: jobTypeField } = useController({
+    name: "jobType",
+    control: form.control,
+  });
+  const { ref: registerPronounsInput, ...pronounsField } =
+    form.register("pronouns");
+  const [portalContainer] = useState<HTMLElement | undefined>(() =>
+    typeof document !== "undefined" ? document.body : undefined
+  );
 
   useEffect(() => {
     if (user) {
       form.reset({
         firstName: user.firstName,
         lastName: user.lastName ?? "",
+        pronouns: userDetails?.pronouns ?? "",
+        jobType: userDetails?.jobType ?? null,
         profilePictureUrl: user.image ?? null,
       });
     }
-  }, [user, form]);
+  }, [user, userDetails, form]);
 
   const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -415,19 +239,26 @@ function PersonalInfoSection({ owner }: { owner: WorkspaceType }) {
     }
   };
 
+  const { dirtyFields } = form.formState;
+
+  // Only edited optional fields are sent, so a save never overwrites values that were not loaded.
   const handleSave = async (data: PersonalInfoType) => {
-    await patchUser(
-      data.firstName,
-      data.lastName,
-      true,
-      undefined,
-      data.profilePictureUrl
-    );
+    await patchUser({
+      firstName: data.firstName,
+      lastName: data.lastName,
+      notifySuccess: true,
+      imageUrl: dirtyFields.profilePictureUrl
+        ? data.profilePictureUrl
+        : undefined,
+      pronouns: dirtyFields.pronouns ? data.pronouns : undefined,
+      jobType: dirtyFields.jobType ? (data.jobType ?? undefined) : undefined,
+    });
+    await mutateMembers();
   };
 
-  if (isUserLoading) {
+  if (isUserLoading || isMembersLoading) {
     return (
-      <SectionContent title="Personal Informations">
+      <SectionContent title={t`Personal information`}>
         <div className="flex justify-center p-6">
           <Spinner />
         </div>
@@ -437,10 +268,11 @@ function PersonalInfoSection({ owner }: { owner: WorkspaceType }) {
 
   return (
     <SectionContent
-      title="Personal Informations"
+      title={t`Personal information`}
+      description={t`How you appear to other members of the workspace`}
       footer={
         <Button
-          label="Save"
+          label={t`Save`}
           variant="primary"
           type="button"
           onClick={form.handleSubmit(handleSave)}
@@ -458,55 +290,184 @@ function PersonalInfoSection({ owner }: { owner: WorkspaceType }) {
           onChange={handleImageUpload}
         />
 
-        <div className="group relative w-fit">
-          <Avatar size="lg" visual={currentImageUrl} isRounded />
-          <Button
-            variant="outline"
-            size="sm"
-            icon={Edit04}
-            type="button"
-            onClick={() => fileInputRef.current?.click()}
-            className="absolute left-1/2 top-1/2 h-10 w-10 -translate-x-1/2 -translate-y-1/2 opacity-0 transition-opacity group-hover:opacity-100"
-            disabled={isUploadingImage || isProvisioned}
-            isLoading={isUploadingImage}
+        <SettingsList className={MODAL_SETTINGS_LIST_CLASSES} density="compact">
+          <SettingsList.Row
+            title={t`Profile picture`}
+            description={
+              isProvisioned
+                ? t`Managed by your identity provider`
+                : t`Shown next to your messages`
+            }
+            action={
+              <div className="group relative w-fit">
+                <Avatar
+                  size="md"
+                  name={user?.fullName}
+                  visual={profilePictureField.value}
+                  isRounded
+                />
+                <Button
+                  tooltip={t`Change profile picture`}
+                  variant="outline"
+                  size="sm"
+                  icon={Edit04}
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  // Circular overlay the exact size of the avatar, so the
+                  // hover state reads as "edit this picture", not a square
+                  // button floating over a circle.
+                  className="absolute inset-0 h-full w-full rounded-full opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100"
+                  disabled={isUploadingImage || isProvisioned}
+                  isLoading={isUploadingImage}
+                />
+              </div>
+            }
           />
-        </div>
 
-        <div className="flex flex-col gap-4">
-          <div className="flex gap-4">
-            <div className="flex-1">
-              <Input
-                label="First Name"
-                {...form.register("firstName")}
-                placeholder="First Name"
-                disabled={isProvisioned}
-                isError={!!form.formState.errors.firstName}
-                message={form.formState.errors.firstName?.message}
-                messageStatus={
-                  form.formState.errors.firstName ? "error" : undefined
+          <SettingsList.Row
+            title={t`First name`}
+            description={
+              isProvisioned ? t`Managed by your identity provider` : undefined
+            }
+            action={
+              <div className="w-64">
+                <Input
+                  {...form.register("firstName")}
+                  placeholder={t`First name`}
+                  disabled={isProvisioned}
+                  isError={!!form.formState.errors.firstName}
+                  message={form.formState.errors.firstName?.message}
+                  messageStatus={
+                    form.formState.errors.firstName ? "error" : undefined
+                  }
+                />
+              </div>
+            }
+          />
+
+          <SettingsList.Row
+            title={t`Last name`}
+            description={
+              isProvisioned ? t`Managed by your identity provider` : undefined
+            }
+            action={
+              <div className="w-64">
+                <Input
+                  {...form.register("lastName")}
+                  placeholder={t`Last name`}
+                  disabled={isProvisioned}
+                  isError={!!form.formState.errors.lastName}
+                  message={form.formState.errors.lastName?.message}
+                  messageStatus={
+                    form.formState.errors.lastName ? "error" : undefined
+                  }
+                />
+              </div>
+            }
+          />
+
+          <SettingsList.Row
+            title={t`Pronouns`}
+            action={
+              <div className="flex w-64 flex-col gap-2">
+                <Input
+                  {...pronounsField}
+                  ref={(element) => {
+                    registerPronounsInput(element);
+                    pronounsInputRef.current = element;
+                  }}
+                  placeholder={t`e.g. She/Her`}
+                  isError={!!form.formState.errors.pronouns}
+                  message={form.formState.errors.pronouns?.message}
+                  messageStatus={
+                    form.formState.errors.pronouns ? "error" : undefined
+                  }
+                />
+                <PronounPresetChips
+                  inputRef={pronounsInputRef}
+                  value={form.watch("pronouns")}
+                  onSelect={(pronouns) =>
+                    form.setValue("pronouns", pronouns, {
+                      shouldDirty: true,
+                      shouldValidate: true,
+                    })
+                  }
+                />
+              </div>
+            }
+          />
+
+          <SettingsList.Row
+            title={t`Job title`}
+            action={
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    label={
+                      jobTypeField.value
+                        ? t(JOB_TYPE_LABELS[jobTypeField.value])
+                        : t({
+                            message: "Select",
+                            context: "dropdown placeholder",
+                          })
+                    }
+                    isSelect
+                  />
+                </DropdownMenuTrigger>
+                <DropdownMenuContent
+                  align="end"
+                  mountPortalContainer={portalContainer}
+                >
+                  {JOB_TYPES.map((jobType) => (
+                    <DropdownMenuItem
+                      key={jobType}
+                      label={t(JOB_TYPE_LABELS[jobType])}
+                      onClick={() => jobTypeField.onChange(jobType)}
+                    />
+                  ))}
+                </DropdownMenuContent>
+              </DropdownMenu>
+            }
+          />
+
+          <SettingsList.Row
+            title={t`Email`}
+            description={t`Used to sign in and receive notifications`}
+            action={
+              <span className="copy-sm text-muted-foreground">
+                {user?.email}
+              </span>
+            }
+          />
+
+          {userDetails && (
+            <>
+              <SettingsList.Row
+                title={t`Groups`}
+                description={t`Defined in workspace settings`}
+                action={
+                  <span className="copy-sm block max-w-64 text-right text-muted-foreground">
+                    {userDetails.groups.length > 0
+                      ? userDetails.groups.join(", ")
+                      : t`No groups`}
+                  </span>
                 }
               />
-            </div>
-            <div className="flex-1">
-              <Input
-                label="Last Name"
-                {...form.register("lastName")}
-                placeholder="Last Name"
-                disabled={isProvisioned}
-                isError={!!form.formState.errors.lastName}
-                message={form.formState.errors.lastName?.message}
-                messageStatus={
-                  form.formState.errors.lastName ? "error" : undefined
+
+              <SettingsList.Row
+                title={t`Uday role`}
+                description={t`Defined in workspace settings`}
+                action={
+                  <span className="copy-sm text-muted-foreground">
+                    {t(ROLE_LABELS[userDetails.role])}
+                  </span>
                 }
               />
-            </div>
-          </div>
-
-          <div className="flex items-center gap-2">
-            <Label>Email</Label>
-            <span className="text-sm text-muted-foreground">{user?.email}</span>
-          </div>
-        </div>
+            </>
+          )}
+        </SettingsList>
       </FormProvider>
     </SectionContent>
   );
@@ -514,18 +475,82 @@ function PersonalInfoSection({ owner }: { owner: WorkspaceType }) {
 
 // ─── Customization ────────────────────────────────────────────────────────────
 
-function CustomizationSection() {
-  const { theme: currentTheme, setTheme } = useTheme();
-  const isMac = useIsMac();
+type ThemeChoice = "light" | "dark" | "system";
 
-  const modEnterLabel = useMemo(
-    () => (isMac ? "Cmd + Enter (⌘ + ↵)" : "Ctrl + Enter"),
-    [isMac]
+type TranslatableOptionTile<T extends string> = Omit<OptionTile<T>, "label"> & {
+  label: MessageDescriptor;
+};
+
+const THEME_OPTIONS: TranslatableOptionTile<ThemeChoice>[] = [
+  {
+    value: "light",
+    label: msg({ message: "Light", context: "theme" }),
+    icon: Sun,
+  },
+  {
+    value: "dark",
+    label: msg({ message: "Dark", context: "theme" }),
+    icon: Moon01,
+  },
+  {
+    value: "system",
+    label: msg({ message: "Auto", context: "theme" }),
+    icon: Monitor01,
+  },
+];
+
+// Each tile previews its option as a type specimen in that face.
+const CONVERSATION_FONT_SPECIMEN_CLASSES: Record<ConversationFont, string> = {
+  sans: "font-sans",
+  serif: "font-serif",
+  dyslexic: "font-dyslexic",
+};
+
+const CONVERSATION_FONT_OPTIONS: TranslatableOptionTile<ConversationFont>[] =
+  CONVERSATION_FONTS.map((font) => ({
+    value: font,
+    label: CONVERSATION_FONT_LABELS[font],
+    visual: (
+      <span
+        className={cn(
+          CONVERSATION_FONT_SPECIMEN_CLASSES[font],
+          "text-xl leading-none"
+        )}
+      >
+        Aa
+      </span>
+    ),
+  }));
+
+interface CustomizationSectionProps {
+  owner: WorkspaceType;
+}
+
+function CustomizationSection({ owner }: CustomizationSectionProps) {
+  const { t } = useLingui();
+  const { theme: currentTheme, setTheme } = useTheme();
+  // Null outside ConversationFontProvider: this
+  // popover also renders on pages without conversations (e.g. /no-workspace,
+  // /subscribe), where the font setting is hidden.
+  const fontContext = useContext(ConversationFontContext) ?? null;
+  const sendNotification = useSendNotification();
+  const [localConversationFont, setLocalConversationFont] =
+    useState<ConversationFont>(fontContext?.conversationFont ?? "sans");
+  const isMac = useIsMac();
+  const { isAgentsSectionVisible, setAgentsSectionVisible } =
+    useAgentsSectionVisibility();
+  const [localAgentsSectionVisible, setLocalAgentsSectionVisible] = useState(
+    isAgentsSectionVisible
   );
-  const modEnterMenuLabel = useMemo(
-    () => (isMac ? "Cmd + Enter" : "Ctrl + Enter"),
-    [isMac]
-  );
+  const {
+    userLocale,
+    isSaving: isSavingLocale,
+    doUpdateUserLocale,
+  } = useUserLocale({ owner });
+  const [localLocale, setLocalLocale] = useState<SupportedLocale | null>(null);
+
+  const modEnterLabel = isMac ? t`Cmd + Enter (⌘ + ↵)` : t`Ctrl + Enter`;
+  const modEnterMenuLabel = isMac ? t`Cmd + Enter` : t`Ctrl + Enter`;
   const modEnterShortcut = useMemo(
     () => (isMac ? "⌘ + ↵" : "Ctrl + ↵"),
     [isMac]
@@ -535,7 +560,9 @@ function CustomizationSection() {
     typeof document !== "undefined" ? document.body : undefined
   );
 
-  const [localTheme, setLocalTheme] = useState(currentTheme ?? "system");
+  const [localTheme, setLocalTheme] = useState<ThemeChoice>(
+    currentTheme ?? "system"
+  );
   const [submitKey, setSubmitKey] = useState<"enter" | "cmd+enter">(() => {
     if (typeof window === "undefined") {
       return "enter";
@@ -545,107 +572,184 @@ function CustomizationSection() {
   });
   const isDirty =
     localTheme !== currentTheme ||
+    (fontContext !== null &&
+      localConversationFont !== fontContext.conversationFont) ||
     submitKey !==
       (typeof window !== "undefined"
         ? (localStorage.getItem("submitMessageKey") ?? "enter")
-        : "enter");
+        : "enter") ||
+    localAgentsSectionVisible !== isAgentsSectionVisible ||
+    (localLocale !== null && localLocale !== userLocale);
 
   const handleSave = () => {
-    setTheme(localTheme as "light" | "dark" | "system");
+    if (localTheme !== currentTheme) {
+      trackEvent({
+        area: TRACKING_AREAS.SETTINGS,
+        object: "theme",
+        action: TRACKING_ACTIONS.SELECT,
+        extra: { theme: localTheme },
+      });
+    }
+    setTheme(localTheme);
     if (typeof window !== "undefined") {
       localStorage.setItem("submitMessageKey", submitKey);
+    }
+    setAgentsSectionVisible(localAgentsSectionVisible);
+    if (
+      fontContext !== null &&
+      localConversationFont !== fontContext.conversationFont
+    ) {
+      trackEvent({
+        area: TRACKING_AREAS.SETTINGS,
+        object: "conversation_font",
+        action: TRACKING_ACTIONS.SELECT,
+        extra: { font: localConversationFont },
+      });
+      void fontContext
+        .setConversationFont(localConversationFont)
+        .then((saved) => {
+          if (!saved) {
+            sendNotification({
+              type: "error",
+              title: t`Could not save the conversation font`,
+              description: t`It applies on this device, but could not be saved to your account.`,
+            });
+          }
+        });
+    }
+    if (localLocale !== null && localLocale !== userLocale) {
+      void doUpdateUserLocale(localLocale).then((saved) => {
+        if (saved) {
+          setLocalLocale(null);
+        }
+      });
     }
   };
 
   return (
     <SectionContent
-      title="Customization"
+      title={t`Customization`}
+      description={t`Adjust how Uday looks and behaves for you.`}
       footer={
         <Button
-          label="Save"
+          label={t`Save`}
           variant="primary"
           type="button"
           onClick={handleSave}
-          disabled={!isDirty}
+          disabled={!isDirty || isSavingLocale}
+          isLoading={isSavingLocale}
         />
       }
     >
-      <div className="flex w-full gap-4">
-        <div className="flex-1">
-          <div className="mb-2">
-            <Label>Theme</Label>
-          </div>
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button
-                variant="outline"
-                icon={
-                  localTheme === "light"
-                    ? Sun
-                    : localTheme === "dark"
-                      ? Moon01
-                      : Sun
-                }
-                label={
-                  localTheme === "light"
-                    ? "Light"
-                    : localTheme === "dark"
-                      ? "Dark"
-                      : "System"
-                }
-                isSelect
-                className="w-fit"
-              />
-            </DropdownMenuTrigger>
-            <DropdownMenuContent mountPortalContainer={portalContainer}>
-              <DropdownMenuItem
-                icon={Sun}
-                label="Light"
-                onClick={() => setLocalTheme("light")}
-              />
-              <DropdownMenuItem
-                icon={Moon01}
-                label="Dark"
-                onClick={() => setLocalTheme("dark")}
-              />
-              <DropdownMenuItem
-                icon={Sun}
-                label="System"
-                onClick={() => setLocalTheme("system")}
-              />
-            </DropdownMenuContent>
-          </DropdownMenu>
-        </div>
-
-        <div className="flex-1">
-          <div className="mb-2">
-            <Label>Keyboard Shortcuts</Label>
-          </div>
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <div className="copy-sm flex items-center gap-2 text-foreground">
-                Send message:
+      <SettingsList className={MODAL_SETTINGS_LIST_CLASSES}>
+        <SettingsList.Row
+          title={t`Language`}
+          description={t`Language used by Uday for you, across all your workspaces`}
+          action={
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
                 <Button
                   variant="outline"
-                  label={submitKey === "enter" ? "Enter (↵)" : modEnterLabel}
+                  size="sm"
+                  label={LOCALE_LABELS[localLocale ?? userLocale]}
                   isSelect
-                  className="w-fit"
+                  disabled={isSavingLocale}
                 />
-              </div>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent mountPortalContainer={portalContainer}>
-              <DropdownMenuItem onClick={() => setSubmitKey("enter")}>
-                Enter
-                <DropdownMenuShortcut>↵</DropdownMenuShortcut>
-              </DropdownMenuItem>
-              <DropdownMenuItem onClick={() => setSubmitKey("cmd+enter")}>
-                {modEnterMenuLabel}
-                <DropdownMenuShortcut>{modEnterShortcut}</DropdownMenuShortcut>
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
-        </div>
-      </div>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent mountPortalContainer={portalContainer}>
+                <DropdownMenuRadioGroup value={localLocale ?? userLocale}>
+                  {SUPPORTED_LOCALES.map((locale) => (
+                    <DropdownMenuRadioItem
+                      key={locale}
+                      value={locale}
+                      label={LOCALE_LABELS[locale]}
+                      onClick={() => setLocalLocale(locale)}
+                    />
+                  ))}
+                </DropdownMenuRadioGroup>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          }
+        />
+
+        <SettingsList.Row
+          title={t`Theme`}
+          description={t`Choose how Uday looks on this device`}
+          className="max-sm:flex-col max-sm:items-start"
+          action={
+            <OptionTileGroup
+              ariaLabel={t`Theme`}
+              options={THEME_OPTIONS.map((option) => ({
+                ...option,
+                label: t(option.label),
+              }))}
+              value={localTheme}
+              onValueChange={setLocalTheme}
+            />
+          }
+        />
+
+        {fontContext !== null && (
+          <SettingsList.Row
+            title={t`Conversation font`}
+            description={t`Font used for agent answers in conversations`}
+            className="max-sm:flex-col max-sm:items-start"
+            action={
+              <OptionTileGroup
+                ariaLabel={t`Conversation font`}
+                options={CONVERSATION_FONT_OPTIONS.map((option) => ({
+                  ...option,
+                  label: t(option.label),
+                }))}
+                value={localConversationFont}
+                onValueChange={setLocalConversationFont}
+              />
+            }
+          />
+        )}
+
+        <SettingsList.Row
+          title={t({ message: "Send message", context: "setting title" })}
+          description={t`Keyboard shortcut to send a message`}
+          action={
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  label={submitKey === "enter" ? t`Enter (↵)` : modEnterLabel}
+                  isSelect
+                />
+              </DropdownMenuTrigger>
+              <DropdownMenuContent mountPortalContainer={portalContainer}>
+                <DropdownMenuItem onClick={() => setSubmitKey("enter")}>
+                  <Trans context="keyboard key">Enter</Trans>
+                  <DropdownMenuShortcut>↵</DropdownMenuShortcut>
+                </DropdownMenuItem>
+                <DropdownMenuItem onClick={() => setSubmitKey("cmd+enter")}>
+                  {modEnterMenuLabel}
+                  <DropdownMenuShortcut>
+                    {modEnterShortcut}
+                  </DropdownMenuShortcut>
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          }
+        />
+
+        <SettingsList.Row
+          title={t`Show your agents on the home page`}
+          description={t`Access your favorite and most-used agents, or search for one from the home page.`}
+          action={
+            <SliderToggle
+              selected={localAgentsSectionVisible}
+              onClick={() =>
+                setLocalAgentsSectionVisible(!localAgentsSectionVisible)
+              }
+            />
+          }
+        />
+      </SettingsList>
     </SectionContent>
   );
 }
@@ -653,6 +757,7 @@ function CustomizationSection() {
 // ─── Notifications ────────────────────────────────────────────────────────────
 
 function NotificationsSection({ owner }: { owner: WorkspaceType }) {
+  const { t } = useLingui();
   const { user } = useUser();
   const sendNotification = useSendNotification();
   const sound = useSoundNotificationPreferencesForm();
@@ -678,7 +783,7 @@ function NotificationsSection({ owner }: { owner: WorkspaceType }) {
       if (soundSaved && notifSaved) {
         sendNotification({
           type: "success",
-          title: "Notification preferences saved",
+          title: t`Notification preferences saved`,
         });
       }
     } finally {
@@ -688,11 +793,11 @@ function NotificationsSection({ owner }: { owner: WorkspaceType }) {
 
   return (
     <SectionContent
-      title="Notifications"
-      description="Control how and when Uday notifies you"
+      title={t`Notifications`}
+      description={t`Control how and when Uday notifies you`}
       footer={
         <Button
-          label="Save"
+          label={t`Save`}
           variant="primary"
           type="button"
           onClick={handleSave}
@@ -708,59 +813,40 @@ function NotificationsSection({ owner }: { owner: WorkspaceType }) {
         <>
           <div className="flex flex-col gap-4">
             <Page.SectionHeader
-              title="Inbox notifications"
-              description="Sound alerts for items that need your attention"
+              title={t`Inbox notifications`}
+              description={t`Sound alerts for items that need your attention`}
             />
             <SoundNotificationPreferences
               control={sound.control}
               disabled={sound.isLoading}
             />
           </div>
-          {showNotificationPreferences && (
+          {showNotificationPreferences && notif.status === "error" && (
+            <ContentMessageInline variant="warning" icon={InfoCircle}>
+              <Trans>
+                We couldn't load your notification settings. Please try again
+                later.
+              </Trans>
+            </ContentMessageInline>
+          )}
+          {showNotificationPreferences && notif.status !== "error" && (
             <div className="flex flex-col gap-4">
               <Page.SectionHeader
-                title="Other channels"
-                description="Choose where else to receive notifications"
+                title={t`Other channels`}
+                description={t`Choose where else to receive notifications`}
               />
-              {notif.status === "error" ? (
-                <ContentMessageInline variant="warning" icon={InfoCircle}>
-                  We couldn't load your notification settings. Please try again
-                  later.
-                </ContentMessageInline>
-              ) : (
-                <NotificationPreferences
-                  control={notif.control}
-                  displaySlackOption={notif.displaySlackOption}
-                  workflowEnabled={notif.workflowEnabled}
-                />
-              )}
+              <NotificationPreferences
+                control={notif.control}
+                displaySlackOption={notif.displaySlackOption}
+                workflowEnabled={notif.workflowEnabled}
+                conversationExternalNotificationsEnabled={areConversationExternalNotificationsEnabled(
+                  owner
+                )}
+              />
             </div>
           )}
         </>
       )}
-    </SectionContent>
-  );
-}
-
-// ─── Tools & Triggers ─────────────────────────────────────────────────────────
-
-function ToolsSection({ owner }: { owner: WorkspaceType }) {
-  return (
-    <SectionContent title="Tools and Triggers">
-      <Tabs defaultValue="tools">
-        <TabsList border>
-          <TabsTrigger value="tools" label="Tools" icon={Zap} />
-          <TabsTrigger value="triggers" label="Triggers" icon={Bell01} />
-        </TabsList>
-        <TabsContent value="tools">
-          <UserToolsTable owner={owner} />
-        </TabsContent>
-        <TabsContent value="triggers">
-          <p className="py-8 text-center text-sm text-muted-foreground">
-            Coming soon
-          </p>
-        </TabsContent>
-      </Tabs>
     </SectionContent>
   );
 }
@@ -776,10 +862,11 @@ function InvitationsSection({
   invitations,
   isLoading,
 }: InvitationsSectionProps) {
+  const { t } = useLingui();
   return (
     <SectionContent
-      title="Invitations"
-      description="Workspaces you've been invited to join"
+      title={t`Invitations`}
+      description={t`Workspaces you've been invited to join`}
     >
       {isLoading ? (
         <div className="flex justify-center py-6">
@@ -792,50 +879,182 @@ function InvitationsSection({
   );
 }
 
+// ─── Memory ───────────────────────────────────────────────────────────────────
+
+function MemorySection({ owner }: { owner: WorkspaceType }) {
+  const { t } = useLingui();
+  const { content, isMemoryEnabled, isMemoryLoading, setMemory } =
+    useUserMemory({ owner });
+
+  const [draft, setDraft] = useState<string | null>(null);
+  const [enabledDraft, setEnabledDraft] = useState<boolean | null>(null);
+  const [isSaving, setIsSaving] = useState(false);
+
+  const value = draft ?? content;
+  const enabledValue = enabledDraft ?? isMemoryEnabled;
+
+  const isContentDirty = draft !== null && draft !== content;
+  const isEnabledDirty =
+    enabledDraft !== null && enabledDraft !== isMemoryEnabled;
+  const isDirty = isEnabledDirty || (enabledValue && isContentDirty);
+  // The editor shows the visible-character count; the Save gate uses the raw
+  // markdown length against the server cap so we never submit a rejected body.
+  const isOverLimit = value.length > MAX_USER_MEMORY_CONTENT_LENGTH;
+
+  const handleToggle = () => {
+    setEnabledDraft(!enabledValue);
+  };
+
+  const handleSave = async () => {
+    setIsSaving(true);
+    try {
+      const update: { content?: string; enabled?: boolean } = {};
+      if (isEnabledDirty) {
+        update.enabled = enabledValue;
+      }
+      if (enabledValue && isContentDirty) {
+        update.content = value;
+      }
+
+      const saved = await setMemory(update);
+      if (saved) {
+        setDraft(null);
+        setEnabledDraft(null);
+      }
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  return (
+    <SectionContent
+      title={t`Memory`}
+      footer={
+        <Button
+          label={t`Save`}
+          variant="primary"
+          type="button"
+          onClick={handleSave}
+          disabled={!isDirty || isOverLimit || isSaving}
+        />
+      }
+    >
+      {isMemoryLoading ? (
+        <div className="flex justify-center py-8">
+          <Spinner />
+        </div>
+      ) : (
+        <>
+          <div className="flex items-start justify-between gap-4 rounded-2xl border border-border dark:border-border-dark p-4">
+            <div className="flex flex-col gap-1">
+              <span className="heading-base text-foreground">
+                <Trans>Enable memory</Trans>
+              </span>
+              <span className="copy-sm text-muted-foreground">
+                <Trans>
+                  Uday builds a personal memory from your conversations and uses
+                  it to tailor future responses.
+                </Trans>{" "}
+                <Trans>
+                  Agents use your memory when answering, so their responses,
+                  including in Slack, can reflect what it contains.
+                </Trans>{" "}
+                <Trans>
+                  To keep your memory private, agents won't rely on it in
+                  conversations with other participants.
+                </Trans>
+              </span>
+            </div>
+            <SliderToggle selected={enabledValue} onClick={handleToggle} />
+          </div>
+
+          {enabledValue && (
+            <div className="flex flex-col gap-2">
+              <span className="heading-base text-foreground">
+                <Trans>About you</Trans>
+              </span>
+              <MarkdownEditor
+                value={value}
+                onChange={(markdown) => setDraft(markdown)}
+                readOnly={isSaving}
+                maxCharacterCount={MAX_USER_MEMORY_CHARS}
+                showCharacterCount
+                editorClassName="min-h-96"
+              />
+            </div>
+          )}
+        </>
+      )}
+    </SectionContent>
+  );
+}
+
 // ─── Root ─────────────────────────────────────────────────────────────────────
 
+// Order only. "Memory" (user_memory feature flag) and "Invitations" (pending
+// invitations) keep their position here and are filtered out below when not
+// applicable.
 const NAV_ITEMS: Array<{
   section: SettingsSection;
   icon: React.ComponentType;
-  label: string;
+  label: MessageDescriptor;
 }> = [
-  { section: "personal", icon: User01, label: "Personal Information" },
-  { section: "usage", icon: BarChart01, label: "Usage" },
-  { section: "customization", icon: Settings01, label: "Customization" },
-  { section: "notifications", icon: Bell01, label: "Notifications" },
-  { section: "tools", icon: ShapesPlus, label: "Tools and Triggers" },
+  { section: "personal", icon: User01, label: msg`Personal information` },
+  { section: "customization", icon: Settings01, label: msg`Customization` },
+  { section: "memory", icon: Brain, label: msg`Memory` },
+  { section: "notifications", icon: Bell01, label: msg`Notifications` },
+  { section: "invitations", icon: Mail01, label: msg`Invitations` },
 ];
 
+/**
+ * @cc [owner:sfriquet,label:product;react] opens-on-initial-section
+ * Each time the popover opens, the active section MUST be `initialSection`, or `"personal"` when
+ * it is not provided.
+ */
 export function UserSettingsPopover({
   open,
   onOpenChange,
   owner,
+  initialSection = "personal",
 }: UserSettingsPopoverProps) {
+  const { t } = useLingui();
   const [activeSection, setActiveSection] =
-    useState<SettingsSection>("personal");
+    useState<SettingsSection>(initialSection);
+
+  const { hasFeature } = useFeatureFlags();
+  const hasUserMemory = hasFeature("user_memory");
 
   // Only fetch while the popover is open: it is always mounted in the user menu.
   const { pendingInvitations, isPendingInvitationsLoading } =
     usePendingInvitations({ workspaceId: owner.sId, disabled: !open });
   const hasPendingInvitations = pendingInvitations.length > 0;
+  const { mutateAuthContext } = useAuthContext({
+    workspaceId: owner.sId,
+    disabled: true,
+  });
 
-  // The "Invitations" item only appears when the user has pending invitations.
-  const navItems = useMemo<typeof NAV_ITEMS>(
+  // "Memory" is gated on the user_memory feature flag; "Invitations" only
+  // appears when the user has pending invitations.
+  const navItems = useMemo(
     () =>
-      hasPendingInvitations
-        ? [
-            ...NAV_ITEMS,
-            { section: "invitations", icon: Mail01, label: "Invitations" },
-          ]
-        : NAV_ITEMS,
-    [hasPendingInvitations]
+      NAV_ITEMS.filter((item) => {
+        if (item.section === "memory") {
+          return hasUserMemory;
+        }
+        if (item.section === "invitations") {
+          return hasPendingInvitations;
+        }
+        return true;
+      }),
+    [hasUserMemory, hasPendingInvitations]
   );
 
   useEffect(() => {
     if (open) {
-      setActiveSection("personal");
+      setActiveSection(initialSection);
+      void mutateAuthContext();
     }
-  }, [open]);
+  }, [open, initialSection, mutateAuthContext]);
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -849,7 +1068,12 @@ export function UserSettingsPopover({
           <div className="flex flex-shrink-0 flex-col border-b border-border dark:border-border-dark sm:hidden">
             <div className="flex flex-shrink-0 items-center justify-end p-2">
               <DialogClose asChild>
-                <Button variant="ghost" size="mini" icon={XClose} />
+                <Button
+                  aria-label={t`Close`}
+                  variant="ghost"
+                  size="mini"
+                  icon={XClose}
+                />
               </DialogClose>
             </div>
             <Tabs
@@ -868,7 +1092,7 @@ export function UserSettingsPopover({
                     key={section}
                     value={section}
                     icon={icon}
-                    label={label}
+                    label={t(label)}
                   />
                 ))}
               </TabsList>
@@ -876,10 +1100,15 @@ export function UserSettingsPopover({
           </div>
 
           {/* Desktop: vertical sidebar */}
-          <div className="hidden w-64 flex-shrink-0 flex-col border-r border-border dark:border-border-dark sm:flex">
+          <div className="hidden w-72 flex-shrink-0 flex-col border-r border-border dark:border-border-dark sm:flex">
             <div className="flex-shrink-0 p-2">
               <DialogClose asChild>
-                <Button variant="ghost" size="mini" icon={XClose} />
+                <Button
+                  aria-label={t`Close`}
+                  variant="ghost"
+                  size="mini"
+                  icon={XClose}
+                />
               </DialogClose>
             </div>
             <NavigationList className="flex-1 px-2 pb-3">
@@ -887,7 +1116,7 @@ export function UserSettingsPopover({
                 <NavigationListItem
                   key={section}
                   icon={icon}
-                  label={label}
+                  label={t(label)}
                   selected={activeSection === section}
                   onClick={() => setActiveSection(section)}
                 />
@@ -899,18 +1128,13 @@ export function UserSettingsPopover({
             {activeSection === "personal" && (
               <PersonalInfoSection owner={owner} />
             )}
-            {activeSection === "usage" && (
-              <UsageSection
-                owner={owner}
-                onClose={() => onOpenChange(false)}
-                visible={open}
-              />
+            {activeSection === "customization" && (
+              <CustomizationSection owner={owner} />
             )}
-            {activeSection === "customization" && <CustomizationSection />}
             {activeSection === "notifications" && (
               <NotificationsSection owner={owner} />
             )}
-            {activeSection === "tools" && <ToolsSection owner={owner} />}
+            {activeSection === "memory" && <MemorySection owner={owner} />}
             {activeSection === "invitations" && (
               <InvitationsSection
                 invitations={pendingInvitations}

@@ -1,8 +1,14 @@
+import { CreditUsageCard } from "@app/components/app/CreditUsageCard";
 import { FairUsageModal } from "@app/components/FairUsageModal";
-import { formatCredits, formatFairUseTimeframe } from "@app/lib/client/credits";
+import { formatCredits, roundCredits } from "@app/lib/client/credits";
 import { AGENT_MESSAGE_COMPLETED_EVENT } from "@app/lib/notifications/events";
 import { useFairUseCredits } from "@app/lib/swr/fair_use_credits";
-import { cn, Hoverable } from "@uday-tt/sparkle";
+import type { MaxAwuCreditsTimeframeType } from "@app/types/plan";
+import { assertNeverAndIgnore } from "@app/types/shared/utils/assert_never";
+import type { MessageDescriptor } from "@lingui/core";
+import { msg, plural } from "@lingui/core/macro";
+import { Trans, useLingui } from "@lingui/react/macro";
+import { Hoverable } from "@uday-tt/sparkle";
 import { useEffect, useRef, useState } from "react";
 
 const CREDITS_USAGE_DISPLAY_THRESHOLD = 0.75;
@@ -12,11 +18,63 @@ const CREDITS_USAGE_CRITICAL_THRESHOLD = 0.9;
 // refreshing the gauge.
 const MUTATE_DELAY_MS = 3000;
 
+type Translate = (descriptor: MessageDescriptor) => string;
+
+function getCreditsUsageLabel(
+  used: number,
+  limit: number,
+  timeframe: MaxAwuCreditsTimeframeType,
+  t: Translate
+): string {
+  const usedCredits = formatCredits(used);
+  const limitCredits = formatCredits(limit);
+  const displayedLimit = roundCredits(limit);
+  switch (timeframe) {
+    case "day":
+      return t(
+        msg`${plural(displayedLimit, {
+          one: `${usedCredits} / ${limitCredits} credit per day`,
+          other: `${usedCredits} / ${limitCredits} credits per day`,
+        })}`
+      );
+    case "week":
+      return t(
+        msg`${plural(displayedLimit, {
+          one: `${usedCredits} / ${limitCredits} credit per week`,
+          other: `${usedCredits} / ${limitCredits} credits per week`,
+        })}`
+      );
+    case "month":
+      return t(
+        msg`${plural(displayedLimit, {
+          one: `${usedCredits} / ${limitCredits} credit per month`,
+          other: `${usedCredits} / ${limitCredits} credits per month`,
+        })}`
+      );
+    case "lifetime":
+      return t(
+        msg`${plural(displayedLimit, {
+          one: `${usedCredits} / ${limitCredits} credit`,
+          other: `${usedCredits} / ${limitCredits} credits`,
+        })}`
+      );
+    default:
+      assertNeverAndIgnore(timeframe);
+      return t(
+        msg`${plural(displayedLimit, {
+          one: `${usedCredits} / ${limitCredits} credit`,
+          other: `${usedCredits} / ${limitCredits} credits`,
+        })}`
+      );
+  }
+}
+
 interface FairUseCreditsUsageProps {
   workspaceId: string;
 }
 
 export function FairUseCreditsUsage({ workspaceId }: FairUseCreditsUsageProps) {
+  const { t } = useLingui();
   const { fairUseAwuCreditsState, mutateFairUseCredits } = useFairUseCredits({
     workspaceId,
   });
@@ -62,7 +120,7 @@ export function FairUseCreditsUsage({ workspaceId }: FairUseCreditsUsageProps) {
   }
 
   const isCritical = percentage >= CREDITS_USAGE_CRITICAL_THRESHOLD;
-  const timeframeLabel = formatFairUseTimeframe(timeframe);
+  const usageLabel = getCreditsUsageLabel(count, limit, timeframe, t);
 
   return (
     <>
@@ -71,48 +129,21 @@ export function FairUseCreditsUsage({ workspaceId }: FairUseCreditsUsageProps) {
         onClose={() => setIsFairUsageModalOpened(false)}
         seatLimit={{ kind: "credits", limit, timeframe }}
       />
-      <div
-        className={cn(
-          // Spacing lives here rather than on a wrapper so that it only applies when the gauge is
-          // actually visible.
-          "mx-3 mb-3",
-          "rounded-lg border p-3",
-          "border-border",
-          "bg-background"
-        )}
-      >
-        <div className="mb-2 flex items-center justify-between text-sm">
-          <span className="font-semibold text-foreground">Fair usage</span>
-          <span className="font-medium text-foreground">
-            <span className={cn(isCritical && "text-warning-600")}>
-              {formatCredits(count)}
-            </span>{" "}
-            / {formatCredits(limit)} credits
-            {timeframeLabel ? ` ${timeframeLabel}` : ""}
-          </span>
-        </div>
-        <div
-          className={cn(
-            "h-2 w-full overflow-hidden rounded-full",
-            "bg-primary-100"
-          )}
+      <div className="mx-3 mb-3">
+        <CreditUsageCard
+          label={t`Fair usage`}
+          usedPercentage={Math.round(percentage * 100)}
+          tone={isCritical ? "critical" : "elevated"}
+          variant="companion"
         >
-          <div
-            className={cn(
-              "h-full rounded-full transition-all",
-              isCritical ? "bg-warning-700" : "bg-foreground"
-            )}
-            style={{ width: `${Math.min(percentage * 100, 100)}%` }}
-          />
-        </div>
-        <div className="mt-2 text-xs">
+          {usageLabel} ·{" "}
           <Hoverable
             variant="highlight"
             onClick={() => setIsFairUsageModalOpened(true)}
           >
-            Fair Use policy
+            <Trans>Fair Use policy</Trans>
           </Hoverable>
-        </div>
+        </CreditUsageCard>
       </div>
     </>
   );

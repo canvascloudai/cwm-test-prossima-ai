@@ -7,8 +7,8 @@ import { DataSourceModel } from "@app/lib/resources/storage/models/data_source";
 import { concurrentExecutor } from "@app/lib/utils/async_utils";
 import logger from "@app/logger/logger";
 import { makeScript } from "@app/scripts/helpers";
-import type { ConnectorProvider } from "@app/types/data_source";
 import { CoreAPI } from "@app/types/core/core_api";
+import type { ConnectorProvider } from "@app/types/data_source";
 import { isConnectorProvider } from "@app/types/data_source";
 import { Ok } from "@app/types/shared/result";
 import { withRetries } from "@app/types/shared/retries";
@@ -85,7 +85,7 @@ export function isGithubCodeDirId(internalId: string): boolean {
 export function isGithubCodeFileId(internalId: string): boolean {
   return /^github-code-\d+-file-[a-f0-9]+$/.test(internalId);
 }
-export function isOldGithuRepoId(internalId: string): boolean {
+function isOldGithuRepoId(internalId: string): boolean {
   return /^\d+$/.test(internalId);
 }
 

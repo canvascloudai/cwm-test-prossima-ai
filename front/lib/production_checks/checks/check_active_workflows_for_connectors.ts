@@ -89,7 +89,7 @@ const providersToCheck: Partial<Record<ConnectorProvider, ProviderCheck>> = {
 
 async function listAllConnectorsForProvider(provider: ConnectorProvider) {
   const connectors: ConnectorBlob[] =
-    // biome-ignore lint/plugin/noRawSql: production check uses read replica
+    // oxlint-disable-next-line uday/noRawSql -- production check uses read replica
     await getConnectorsPrimaryDbConnection().query(
       `SELECT id, "dataSourceId", "workspaceId", "pausedAt" FROM connectors WHERE "type" = :provider and  "errorType" IS NULL`,
       {
@@ -220,9 +220,7 @@ async function getMissingTemporalSchedulesActive(
       if (description.state.paused) {
         missingEntities.push(scheduleId);
       }
-      // eslint-disable-next-line @typescript-eslint/no-unused-vars
-      // biome-ignore lint/correctness/noUnusedVariables: ignored using `--suppress`
-    } catch (err) {
+    } catch {
       missingEntities.push(scheduleId);
     }
   }

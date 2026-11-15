@@ -1,4 +1,4 @@
-// biome-ignore-all lint/plugin/noRawSql: relocation SQL file requires raw SQL
+/* oxlint-disable uday/noRawSql -- relocation SQL file requires raw SQL */
 import { getConnectorsPrimaryDbConnection } from "@app/lib/production_checks/utils";
 import logger from "@app/logger/logger";
 import type {
@@ -71,18 +71,18 @@ export async function getTablesWithConnectorIdOrder() {
 
 export async function readConnectorsTableChunk({
   connectorId,
-  destRegion,
+  destCell,
   lastId,
   limit,
-  sourceRegion,
+  sourceCell,
   tableName,
   workspaceId,
 }: ReadTableChunkParams & { connectorId: ModelId }) {
   const localLogger = logger.child({
     connectorId,
-    destRegion,
+    destCell,
     lastId,
-    sourceRegion,
+    sourceCell,
     tableName,
     workspaceId,
   });

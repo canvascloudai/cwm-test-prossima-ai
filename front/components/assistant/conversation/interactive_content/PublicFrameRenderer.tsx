@@ -2,17 +2,20 @@ import { VisualizationActionIframe } from "@app/components/assistant/conversatio
 import { CenteredState } from "@app/components/assistant/conversation/interactive_content/CenteredState";
 import { PublicInteractiveContentHeader } from "@app/components/assistant/conversation/interactive_content/PublicInteractiveContentHeader";
 import { hasSessionIndicator, UDAY_HAS_SESSION } from "@app/lib/cookies";
-import { formatFilenameForDisplay } from "@app/lib/files";
 import { usePublicFrame } from "@app/lib/swr/frames";
 import { useUser } from "@app/lib/swr/user";
+import type {
+  ScopedWorkspaceUserIdentity,
+  WorkspaceUserIdentity,
+} from "@app/types/assistant/visualization";
+import { Trans } from "@lingui/react/macro";
 import { Spinner } from "@uday-tt/sparkle";
-// biome-ignore lint/correctness/noUnusedImports: ignored using `--suppress`
-import React from "react";
 import { useCookies } from "react-cookie";
 
 interface PublicFrameRendererProps {
   fileId: string;
-  fileName?: string;
+  frameId?: string;
+  title: string;
   hideHeader?: boolean;
   logoUrl?: string | null;
   showSignUpCta?: boolean;
@@ -21,9 +24,45 @@ interface PublicFrameRendererProps {
   vizUrl: string;
 }
 
+interface PublicFrameViewer extends WorkspaceUserIdentity {
+  workspaces: { sId: string }[];
+}
+
+export function getPublicFrameUserIdentity(
+  user: PublicFrameViewer | null,
+  isAuthenticatedMember: boolean,
+  workspaceId: string,
+  // Standing of the viewer in the Pod hosting the Frame, resolved server-side by the public frame
+  // endpoint. Display-only: invocations are re-authorized server-side.
+  isPodMember = false,
+  isPodEditor = false
+): ScopedWorkspaceUserIdentity | undefined {
+  if (
+    !isAuthenticatedMember ||
+    !user ||
+    !user.workspaces.some((workspace) => workspace.sId === workspaceId)
+  ) {
+    return undefined;
+  }
+
+  return {
+    workspaceId,
+    isPodMember,
+    isPodEditor,
+    user: {
+      sId: user.sId,
+      firstName: user.firstName,
+      lastName: user.lastName,
+      fullName: user.fullName,
+      image: user.image,
+    },
+  };
+}
+
 export function PublicFrameRenderer({
   fileId,
-  fileName,
+  frameId,
+  title,
   hideHeader = false,
   logoUrl,
   showSignUpCta = false,
@@ -38,28 +77,50 @@ export function PublicFrameRenderer({
     error,
     accessToken,
     isAuthenticatedMember,
+    isPodMember,
+    isPodEditor,
+    framePath,
+    hasFrameFunctions,
   } = usePublicFrame({
     shareToken,
   });
 
-  // Members can call functions on shared frames; anonymous viewers cannot.
-  // Real authorization still happens server-side on invocation.
-  const access = isAuthenticatedMember ? "public-member" : "public-anonymous";
-
   const [cookies] = useCookies([UDAY_HAS_SESSION]);
   const hasSession = hasSessionIndicator(cookies[UDAY_HAS_SESSION]);
 
-  const { user } = useUser({
+  const { user, isUserLoading } = useUser({
     revalidateOnFocus: false,
     revalidateIfStale: false,
     disabled: !hasSession,
+    redirectOnUnauthenticated: false,
   });
+  const publicUserIdentity = getPublicFrameUserIdentity(
+    user,
+    isAuthenticatedMember,
+    workspaceId,
+    isPodMember,
+    isPodEditor
+  );
+  // The shared frame has no AuthProvider, so the viewer context the blocked-action cards need is
+  // built from the workspace the viewer is a member of.
+  const viewerWorkspace = user?.workspaces.find(
+    (workspace) => workspace.sId === workspaceId
+  );
+  const viewer =
+    publicUserIdentity && user && viewerWorkspace
+      ? { owner: viewerWorkspace, user }
+      : null;
 
-  if (isFrameLoading) {
+  if (
+    isFrameLoading ||
+    (isAuthenticatedMember && hasSession && isUserLoading)
+  ) {
     return (
       <CenteredState>
         <Spinner size="sm" />
-        <span>Loading the frame...</span>
+        <span>
+          <Trans>Loading the Frame...</Trans>
+        </span>
       </CenteredState>
     );
   }
@@ -67,7 +128,9 @@ export function PublicFrameRenderer({
   if (error) {
     return (
       <CenteredState>
-        <p className="text-warning-500">Error loading the frame: {error}</p>
+        <p className="text-warning-500">
+          <Trans>Error loading the Frame: {error}</Trans>
+        </p>
       </CenteredState>
     );
   }
@@ -76,12 +139,13 @@ export function PublicFrameRenderer({
     <div className="flex h-full flex-col">
       {!hideHeader && (
         <PublicInteractiveContentHeader
-          title={formatFilenameForDisplay(fileName ?? "Frame")}
+          title={title}
           user={user}
           conversationUrl={conversationUrl}
           projectUrl={projectUrl}
           logoUrl={logoUrl}
           showSignUpCta={showSignUpCta}
+          hasFrameFunctions={hasFrameFunctions}
         />
       )}
 
@@ -99,7 +163,15 @@ export function PublicFrameRenderer({
               identifier: `viz-${fileId}`,
             }}
             key={`viz-${fileId}`}
-            frameAccess={access}
+            canInvokeFunctions={publicUserIdentity !== undefined}
+            scopedUserIdentity={publicUserIdentity}
+            viewer={viewer}
+            framePackageRoot={
+              framePath && framePath.includes("/")
+                ? framePath.slice(0, framePath.lastIndexOf("/"))
+                : null
+            }
+            frameId={frameId}
             isInDrawer
           />
         </div>

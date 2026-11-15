@@ -1,6 +1,7 @@
 import config from "@app/lib/api/config";
 import type { PokeGetConversationConfig } from "@app/lib/api/poke/conversations";
 import { ConversationResource } from "@app/lib/resources/conversation_resource";
+import { ConversationSandboxAdapter } from "@app/lib/resources/conversation_sandbox_adapter";
 import { DataSourceResource } from "@app/lib/resources/data_source_resource";
 import { pokeApp } from "@front-api/middlewares/ctx";
 import { apiError, type HandlerResult } from "@front-api/middlewares/utils";
@@ -22,12 +23,10 @@ app.get(
     const auth = ctx.get("auth");
     const { cId } = ctx.req.valid("param");
 
-    const cRes = await ConversationResource.fetchConversationWithoutContent(
-      auth,
-      cId,
-      { includeDeleted: true }
-    );
-    if (cRes.isErr()) {
+    const conversation = await ConversationResource.fetchById(auth, cId, {
+      includeDeleted: true,
+    });
+    if (!conversation) {
       return apiError(ctx, {
         status_code: 404,
         api_error: {
@@ -39,12 +38,18 @@ app.get(
 
     const conversationDataSource = await DataSourceResource.fetchByConversation(
       auth,
-      cRes.value
+      conversation
+    );
+
+    const sandbox = await ConversationSandboxAdapter.fetchSandbox(
+      auth,
+      conversation
     );
 
     return ctx.json({
       conversationDataSourceId: conversationDataSource?.sId ?? null,
       langfuseUiBaseUrl: config.getLangfuseUiBaseUrl() ?? null,
+      sandbox: sandbox ? sandbox.toPokeJSON() : null,
       temporalWorkspace: config.getTemporalAgentNamespace() ?? "",
     });
   }

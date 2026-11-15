@@ -1,0 +1,16 @@
+import type { AgentConfigurationStatus } from "@app/types/assistant/agent";
+import type { APIErrorWithContentfulStatusCode } from "@app/types/error";
+
+export const ARCHIVED_AGENT_API_ERROR: APIErrorWithContentfulStatusCode = {
+  status_code: 400,
+  api_error: {
+    type: "agent_archived",
+    message: "An archived agent cannot be updated. Restore it first.",
+  },
+};
+
+export function isArchivedAgent(agent: {
+  status: AgentConfigurationStatus;
+}): boolean {
+  return agent.status === "archived";
+}

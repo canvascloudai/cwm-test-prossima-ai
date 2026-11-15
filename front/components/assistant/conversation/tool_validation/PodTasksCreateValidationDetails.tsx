@@ -3,8 +3,10 @@ import { inferProjectTaskSourceFromUrl } from "@app/lib/api/actions/servers/pod_
 import type { PodTasksCreateTasksInput } from "@app/lib/api/actions/servers/pod_tasks/types";
 import { useMemberDetails } from "@app/lib/swr/assistants";
 import type { PodTaskSourceType } from "@app/types/project_task";
-import { POD_TASK_NO_ASSIGNEE_LABEL } from "@app/types/project_task";
 import type { LightWorkspaceType, UserType } from "@app/types/user";
+import type { MessageDescriptor } from "@lingui/core";
+import { msg } from "@lingui/core/macro";
+import { Plural, Trans, useLingui } from "@lingui/react/macro";
 import {
   BookOpen01,
   Checkbox,
@@ -45,27 +47,29 @@ interface PodTasksCreateValidationDetailsProps {
 
 function formatAssigneeLabel({
   userId,
-  currentUserSId,
-  memberDisplayBySId,
+  currentUserId,
+  memberDisplayById,
   isMembersLoading,
+  t,
 }: {
   userId: string | null | undefined;
-  currentUserSId: string;
-  memberDisplayBySId: Record<string, { fullName: string }>;
+  currentUserId: string;
+  memberDisplayById: Record<string, { fullName: string }>;
   isMembersLoading: boolean;
+  t: (descriptor: MessageDescriptor) => string;
 }): string {
   if (userId === null || userId === undefined) {
-    return POD_TASK_NO_ASSIGNEE_LABEL;
+    return t(msg`No assignee`);
   }
-  if (userId === currentUserSId) {
-    return "You";
+  if (userId === currentUserId) {
+    return t(msg`You`);
   }
-  const member = memberDisplayBySId[userId];
+  const member = memberDisplayById[userId];
   if (member) {
     return member.fullName;
   }
   if (isMembersLoading) {
-    return "Loading…";
+    return t(msg`Loading…`);
   }
   return userId;
 }
@@ -76,61 +80,91 @@ export function PodTasksCreateValidationDetails({
   user,
   conversationId,
 }: PodTasksCreateValidationDetailsProps) {
+  const { t } = useLingui();
   const { podLabel, isPodLabelLoading } = usePodLabel({
     owner,
     udayPodUri: input.udayPod?.uri,
     conversationId,
   });
 
-  const assigneeSIds = useMemo(
+  const assigneeIds = useMemo(
     () =>
       input.tasks
         .map((task) => task.userId)
         .filter((userId): userId is string => typeof userId === "string"),
     [input.tasks]
   );
-  const { membersBySId, isMembersLoading } = useMemberDetails({
+  const { membersById, isMembersLoading } = useMemberDetails({
     workspaceId: owner.sId,
-    userIds: assigneeSIds,
+    userIds: assigneeIds,
   });
 
   const taskCount = input.tasks.length;
   const doneCount = input.tasks.filter((task) => task.doneRationale).length;
+  const podName = isPodLabelLoading ? t`Loading…` : podLabel;
 
   return (
     <div className="flex flex-col gap-3 pt-2">
       <p className="text-sm text-muted-foreground">
         {input.creatorType === "user" ? (
-          <>
-            Review the{" "}
-            <span className="font-medium text-foreground">{taskCount}</span>{" "}
-            task{taskCount === 1 ? "" : "s"} below before adding them to{" "}
-            <span className="font-medium text-foreground">
-              {isPodLabelLoading ? "Loading…" : podLabel}
-            </span>
-            .
-          </>
+          <Plural
+            value={taskCount}
+            one={
+              <Trans>
+                Review the{" "}
+                <span className="font-medium text-foreground">#</span> task
+                below before adding it to{" "}
+                <span className="font-medium text-foreground">{podName}</span>.
+              </Trans>
+            }
+            other={
+              <Trans>
+                Review the{" "}
+                <span className="font-medium text-foreground">#</span> tasks
+                below before adding them to{" "}
+                <span className="font-medium text-foreground">{podName}</span>.
+              </Trans>
+            }
+          />
         ) : (
+          <Plural
+            value={taskCount}
+            one={
+              <Trans>
+                The agent wants to create{" "}
+                <span className="font-medium text-foreground">#</span> task in{" "}
+                <span className="font-medium text-foreground">{podName}</span>.
+              </Trans>
+            }
+            other={
+              <Trans>
+                The agent wants to create{" "}
+                <span className="font-medium text-foreground">#</span> tasks in{" "}
+                <span className="font-medium text-foreground">{podName}</span>.
+              </Trans>
+            }
+          />
+        )}
+        {doneCount > 0 && (
           <>
-            The agent wants to create{" "}
-            <span className="font-medium text-foreground">{taskCount}</span>{" "}
-            task{taskCount === 1 ? "" : "s"} in{" "}
-            <span className="font-medium text-foreground">
-              {isPodLabelLoading ? "Loading…" : podLabel}
-            </span>
-            .
+            {" "}
+            <Plural
+              value={doneCount}
+              one="# will be marked as done immediately."
+              other="# will be marked as done immediately."
+            />
           </>
         )}
-        {doneCount > 0 && <> {doneCount} will be marked as done immediately.</>}
       </p>
 
       <div className="divide-y divide-separator overflow-hidden rounded-xl border border-separator bg-background">
         {input.tasks.map((task, index) => {
           const assigneeLabel = formatAssigneeLabel({
             userId: task.userId,
-            currentUserSId: user.sId,
-            memberDisplayBySId: membersBySId,
+            currentUserId: user.sId,
+            memberDisplayById: membersById,
             isMembersLoading,
+            t,
           });
           const isDone = Boolean(task.doneRationale);
 
@@ -147,10 +181,16 @@ export function PodTasksCreateValidationDetails({
                   <p className="min-w-0 flex-1 break-words text-sm leading-5 text-foreground">
                     {task.text}
                   </p>
-                  {isDone && <Chip size="xs" color="success" label="Done" />}
+                  {isDone && (
+                    <Chip
+                      size="xs"
+                      color="success"
+                      label={t({ message: "Done", context: "task status" })}
+                    />
+                  )}
                 </div>
                 <p className="text-xs text-muted-foreground">
-                  Assignee: {assigneeLabel}
+                  <Trans>Assignee: {assigneeLabel}</Trans>
                 </p>
                 {task.doneRationale && (
                   <p className="text-xs italic text-muted-foreground">

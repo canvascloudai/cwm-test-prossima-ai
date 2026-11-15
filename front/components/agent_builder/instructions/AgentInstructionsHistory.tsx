@@ -1,6 +1,11 @@
+import {
+  formatDateTime,
+  NUMERIC_DATE_TIME_OPTIONS,
+} from "@app/lib/i18n/format";
 import { useMembersLookup } from "@app/lib/swr/memberships";
 import type { LightAgentConfigurationType } from "@app/types/assistant/agent";
 import type { LightWorkspaceType } from "@app/types/user";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Button,
   ClockRewind,
@@ -14,9 +19,7 @@ import {
   Spinner,
 } from "@uday-tt/sparkle";
 import { compareDesc } from "date-fns";
-import { format } from "date-fns/format";
-// biome-ignore lint/correctness/noUnusedImports: ignored using `--suppress`
-import React, { useCallback, useMemo } from "react";
+import { useCallback, useMemo } from "react";
 
 interface AgentInstructionsHistoryProps {
   history: LightAgentConfigurationType[];
@@ -31,6 +34,7 @@ export function AgentInstructionsHistory({
   selectedConfig,
   owner,
 }: AgentInstructionsHistoryProps) {
+  const { t } = useLingui();
   const authorIdsToLookup = useMemo(() => {
     const ids = new Set<number>();
     history.forEach((config) => {
@@ -52,28 +56,32 @@ export function AgentInstructionsHistory({
   const authorMap = useMemo(() => {
     const map: Record<string, string> = {};
     authorLookupMembers.forEach((user) => {
-      map[user.id.toString()] = user.fullName || user.firstName || "Unknown";
+      map[user.id.toString()] = user.fullName || user.firstName || t`Unknown`;
     });
     return map;
-  }, [authorLookupMembers]);
+  }, [authorLookupMembers, t]);
 
   const formatVersionLabel = useCallback(
     (config: LightAgentConfigurationType) => {
+      const version = config.version;
       return config.versionCreatedAt
-        ? format(config.versionCreatedAt, "Pp")
-        : `v${config.version}`;
+        ? formatDateTime(
+            new Date(config.versionCreatedAt),
+            NUMERIC_DATE_TIME_OPTIONS
+          )
+        : t({ message: `v${version}`, context: "version number" });
     },
-    []
+    [t]
   );
 
   const getAuthorName = useCallback(
     (config: LightAgentConfigurationType) => {
       if (!config.versionAuthorId) {
-        return "System";
+        return t({ message: "System", context: "author of a version" });
       }
-      return authorMap[config.versionAuthorId.toString()] || "Unknown";
+      return authorMap[config.versionAuthorId.toString()] || t`Unknown`;
     },
-    [authorMap]
+    [authorMap, t]
   );
 
   const historyWithPrev = useMemo(() => {
@@ -116,7 +124,7 @@ export function AgentInstructionsHistory({
           variant="ghost-secondary"
           icon={ClockRewind}
           size="icon"
-          tooltip="Compare with previous versions"
+          tooltip={t`Compare with previous versions`}
           isSelect
         />
       </DropdownMenuTrigger>
@@ -125,7 +133,7 @@ export function AgentInstructionsHistory({
         className="h-96 w-72"
         dropdownHeaders={
           <>
-            <DropdownMenuLabel label="Choose version to compare" />
+            <DropdownMenuLabel label={t`Choose version to compare`} />
             <DropdownMenuSeparator />
           </>
         }
@@ -146,21 +154,24 @@ export function AgentInstructionsHistory({
               }
             }}
           >
-            {historyWithPrev.map((config) => (
-              <DropdownMenuRadioItem
-                key={config.version}
-                value={config.version.toString()}
-              >
-                <div className="flex w-full items-center justify-between">
-                  <div className="flex flex-col">
-                    <span>{formatVersionLabel(config)}</span>
-                    <span className="text-xs text-muted-foreground">
-                      by {getAuthorName(config)}
-                    </span>
+            {historyWithPrev.map((config) => {
+              const authorName = getAuthorName(config);
+              return (
+                <DropdownMenuRadioItem
+                  key={config.version}
+                  value={config.version.toString()}
+                >
+                  <div className="flex w-full items-center justify-between">
+                    <div className="flex flex-col">
+                      <span>{formatVersionLabel(config)}</span>
+                      <span className="text-xs text-muted-foreground">
+                        <Trans>by {authorName}</Trans>
+                      </span>
+                    </div>
                   </div>
-                </div>
-              </DropdownMenuRadioItem>
-            ))}
+                </DropdownMenuRadioItem>
+              );
+            })}
           </DropdownMenuRadioGroup>
         )}
       </DropdownMenuContent>

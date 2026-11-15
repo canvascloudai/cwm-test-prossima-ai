@@ -11,6 +11,9 @@ import type { AppType } from "@app/types/app";
 import { isString } from "@app/types/shared/utils/general";
 import type { SpaceType } from "@app/types/space";
 import type { LightWorkspaceType } from "@app/types/user";
+import type { MessageDescriptor } from "@lingui/core";
+import { msg } from "@lingui/core/macro";
+import { useLingui } from "@lingui/react/macro";
 import type { CellContext, ColumnDef } from "@tanstack/react-table";
 import { Button, DataTable, Plus, Spinner, Terminal } from "@uday-tt/sparkle";
 import sortBy from "lodash/sortBy";
@@ -28,10 +31,13 @@ type RowData = {
   onClick?: () => void;
 };
 
-const getTableColumns = (): ColumnDef<RowData, string>[] => {
+const getTableColumns = (
+  t: (descriptor: MessageDescriptor) => string
+): ColumnDef<RowData, string>[] => {
   return [
     {
       id: "name",
+      header: t(msg`Name`),
       cell: (info: CellContext<RowData, string>) => (
         <DataTable.CellContent icon={info.row.original.icon}>
           {info.getValue()}
@@ -44,6 +50,7 @@ const getTableColumns = (): ColumnDef<RowData, string>[] => {
     },
     {
       id: "description",
+      header: t(msg`Description`),
       cell: (info: CellContext<RowData, string>) => (
         <DataTable.CellContent>{info.getValue()}</DataTable.CellContent>
       ),
@@ -73,6 +80,7 @@ export const SpaceAppsList = ({
   space,
   onSelect,
 }: SpaceAppsListProps) => {
+  const { t } = useLingui();
   const router = useAppRouter();
   const [isCreateAppModalOpened, setIsCreateAppModalOpened] = useState(false);
 
@@ -126,14 +134,14 @@ export const SpaceAppsList = ({
     );
   }
 
-  const columns = getTableColumns();
+  const columns = getTableColumns(t);
   const isEmpty = rows.length === 0;
 
   const actionButtons = (
     <>
       {canAdministrateApps && (
         <Button
-          label="New App"
+          label={t`New app`}
           variant="primary"
           icon={Plus}
           size="sm"
@@ -151,7 +159,7 @@ export const SpaceAppsList = ({
       {isEmpty ? (
         <div className="flex h-36 w-full items-center justify-center gap-2 rounded-lg bg-muted-background">
           <Button
-            label="Create App"
+            label={t`Create app`}
             disabled={!canAdministrateApps}
             onClick={() => {
               setIsCreateAppModalOpened(true);

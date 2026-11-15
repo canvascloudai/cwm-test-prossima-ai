@@ -1,15 +1,12 @@
-import {
-  VOICE_LANGUAGES,
-  type VoiceGender,
-  type VoiceLanguage,
-  type VoiceUseCase,
+import type {
+  VoiceGender,
+  VoiceLanguage,
+  VoiceUseCase,
 } from "@app/lib/api/actions/servers/speech_generator/metadata";
-import { config as regionsConfig } from "@app/lib/api/regions/config";
+import { VOICE_LANGUAGES } from "@app/lib/api/actions/servers/speech_generator/metadata";
+import { getElevenLabs } from "@app/lib/utils/transcribe_service";
 import logger from "@app/logger/logger";
-import { udayManagedServiceCredentials } from "@app/types/api/credentials";
-import { ElevenLabsClient } from "@elevenlabs/elevenlabs-js";
 import type { Voice } from "@elevenlabs/elevenlabs-js/api/types";
-import { ElevenLabsEnvironment } from "@elevenlabs/elevenlabs-js/environments";
 
 interface VoiceDefinition {
   voiceId: string;
@@ -168,7 +165,7 @@ async function fetchVoices(): Promise<VoiceDefinition[]> {
   }
 
   try {
-    const client = getElevenLabsClient();
+    const client = getElevenLabs();
     const resp = await client.voices.getAll();
     const definitions = resp.voices
       .map(toVoiceDefinition)
@@ -255,19 +252,6 @@ export async function resolveDefaultVoiceId({
 
   // 5) Final safety fallback.
   return DEFAULT_GENDER_FALLBACK[gender];
-}
-
-export function getElevenLabsClient() {
-  const credentials = udayManagedServiceCredentials();
-  const environment =
-    regionsConfig.getCurrentRegion() === "europe-west1"
-      ? ElevenLabsEnvironment.ProductionEu
-      : ElevenLabsEnvironment.ProductionUs;
-
-  return new ElevenLabsClient({
-    apiKey: credentials.ELEVENLABS_API_KEY,
-    environment,
-  });
 }
 
 export async function streamToBase64(

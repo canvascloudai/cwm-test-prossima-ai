@@ -1,69 +1,77 @@
 import type { Authenticator } from "@app/lib/auth";
-import { GroupResource } from "@app/lib/resources/group_resource";
+import { UdayError } from "@app/lib/error";
+import { AgentResource } from "@app/lib/resources/agent_resource";
 import { UserResource } from "@app/lib/resources/user_resource";
 import type { LightAgentConfigurationType } from "@app/types/assistant/agent";
+import type { Result } from "@app/types/shared/result";
+import { Err, Ok } from "@app/types/shared/result";
 import { removeNulls } from "@app/types/shared/utils/general";
 import type { UserType } from "@app/types/user";
+import assert from "assert";
 
 export const getAuthors = async (
-  agentConfigurations: LightAgentConfigurationType[]
+  agents: AgentResource[]
 ): Promise<UserType[]> => {
-  const authorIds = new Set(
-    removeNulls(agentConfigurations.map((a) => a.versionAuthorId))
-  );
+  const authorIds = new Set(removeNulls(agents.map((a) => a.versionAuthorId)));
   const authors = await UserResource.fetchByModelIds(Array.from(authorIds));
   return authors.map((a) => a.toJSON());
 };
 
+/**
+ * @cc [owner:philipperolet,label:product] global-agents-have-no-editors
+ * A global agent has no editor grant and MUST NOT be treated as having an empty editor set:
+ * `getAgentEditors` fails with `group_not_found` so callers keep returning 404 rather than an
+ * editable empty list.
+ */
+export async function getAgentEditors(
+  auth: Authenticator,
+  agent: AgentResource
+): Promise<Result<UserResource[], UdayError<"group_not_found">>> {
+  if (agent.scope === "global") {
+    return new Err(
+      new UdayError("group_not_found", "Global agents have no editors.")
+    );
+  }
+
+  const editors = await agent.listEditors(auth);
+  assert(editors !== null);
+
+  return new Ok(editors);
+}
+
 export const getEditors = async (
   auth: Authenticator,
-  agentConfiguration: LightAgentConfigurationType
+  agentConfiguration: Pick<LightAgentConfigurationType, "sId">
 ): Promise<UserType[]> => {
-  const editorGroupRes = await GroupResource.findEditorGroupForAgent(
-    auth,
-    agentConfiguration
-  );
-  if (editorGroupRes.isErr()) {
+  const agent = await AgentResource.fetchById(auth, agentConfiguration.sId);
+  if (!agent) {
+    return [];
+  }
+  const editors = await getAgentEditors(auth, agent);
+  if (editors.isErr()) {
     // We could do better here but this is not a critical path.
     return [];
   }
-
-  const editorGroup = editorGroupRes.value;
-  const members = await editorGroup.getActiveMembers(auth);
-  const memberUsers = members.map((m) => m.toJSON());
-  return memberUsers;
+  return editors.value.map((editor) => editor.toJSON());
 };
 
+/**
+ * @cc [owner:philipperolet,label:product] active-agent-editors
+ * Returned editors must have active membership in the workspace and their agent's editor group.
+ */
 export const getAgentsEditors = async (
   auth: Authenticator,
-  agentConfigurations: LightAgentConfigurationType[]
+  agents: AgentResource[]
 ): Promise<Record<string, UserType[]>> => {
-  const editorGroups = await GroupResource.findEditorGroupsForAgents(
+  const editorsByAgent = await AgentResource.batchListEditors(
     auth,
-    agentConfigurations
-  );
-  if (editorGroups.isErr()) {
-    return {};
-  }
-
-  const activeMemberships = await GroupResource.getActiveMembershipsForGroups(
-    auth,
-    Object.values(editorGroups.value)
+    agents.filter((agent) => agent.scope !== "global")
   );
 
-  const users = await UserResource.fetchByModelIds([
-    ...new Set(Object.values(activeMemberships).flat()),
-  ]);
-
-  // Create a map from userId to UserType for quick lookup
-  const userMap = new Map(users.map((u) => [u.id, u.toJSON()]));
-
-  // Build the result map: { agentId: [editors] }
-  const result: Record<string, UserType[]> = {};
-  for (const [agentId, group] of Object.entries(editorGroups.value)) {
-    const userIds = activeMemberships[group.id] || [];
-    result[agentId] = removeNulls(userIds.map((userId) => userMap.get(userId)));
-  }
-
-  return result;
+  return Object.fromEntries(
+    [...editorsByAgent].map(([agent, editors]) => {
+      assert(editors !== null);
+      return [agent.sId, editors.map((editor) => editor.toJSON())];
+    })
+  );
 };

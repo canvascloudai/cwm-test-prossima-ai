@@ -1,53 +1,13 @@
-import * as spendLimits from "@app/lib/metronome/alerts/spend_limits";
-import * as planType from "@app/lib/metronome/plan_type";
-import * as seatTypes from "@app/lib/metronome/seat_types";
+import { Authenticator } from "@app/lib/auth";
+import { GroupPermissionResource } from "@app/lib/resources/group_permission_resource";
 import { GroupResource } from "@app/lib/resources/group_resource";
 import { createPrivateApiMockRequest } from "@app/tests/utils/generic_private_api_tests";
-import { buildCachedContractMock } from "@app/tests/utils/metronome_contracts";
 import { WorkspaceFactory } from "@app/tests/utils/WorkspaceFactory";
-import { Ok } from "@app/types/shared/result";
 import type { WorkspaceType } from "@app/types/user";
 import { honoApp } from "@front-api/app";
-import { beforeEach, describe, expect, it, vi } from "vitest";
-
-vi.mock("@app/lib/metronome/alerts/spend_limits", async () => {
-  const actual = await vi.importActual<typeof spendLimits>(
-    "@app/lib/metronome/alerts/spend_limits"
-  );
-  return {
-    ...actual,
-    upsertMetronomeGroupCapAlertForSeatType: vi.fn(),
-    upsertMetronomeGroupWarningAlertForSeatType: vi.fn(),
-    clearMetronomeGroupCapAlertForSeatType: vi.fn(),
-    clearMetronomeGroupWarningAlertForSeatType: vi.fn(),
-  };
-});
-
-vi.mock("@app/lib/metronome/plan_type", async () => {
-  const actual = await vi.importActual<typeof planType>(
-    "@app/lib/metronome/plan_type"
-  );
-  return { ...actual, getActiveContract: vi.fn() };
-});
-
-vi.mock("@app/lib/metronome/seat_types", async () => {
-  const actual = await vi.importActual<typeof seatTypes>(
-    "@app/lib/metronome/seat_types"
-  );
-  return {
-    ...actual,
-    getProductSeatTypes: vi.fn(),
-  };
-});
+import { describe, expect, it } from "vitest";
 
 const TEST_METRONOME_CUSTOMER_ID = "cust_test_xxx";
-const TEST_ALERT_ID = "alert_test_xxx";
-
-// Contract with one pro seat subscription carrying an 8000 AWU allowance —
-// the seat-type resolution runs against it for real, only the contract and
-// product fetches (cache/network) are mocked.
-const { contract: FAKE_CONTRACT, productSeatTypes: FAKE_PRODUCT_SEAT_TYPES } =
-  buildCachedContractMock({ seats: [{ seatType: "pro", awu: 8000 }] });
 
 async function makeMetronomeWorkspaceWithCustomer(): Promise<WorkspaceType> {
   return WorkspaceFactory.metronome({
@@ -78,29 +38,43 @@ function putLimit(wId: string, groupId: string, body: Record<string, unknown>) {
   });
 }
 
-beforeEach(() => {
-  vi.mocked(
-    spendLimits.upsertMetronomeGroupCapAlertForSeatType
-  ).mockResolvedValue(new Ok({ alertId: TEST_ALERT_ID }));
-  vi.mocked(
-    spendLimits.upsertMetronomeGroupWarningAlertForSeatType
-  ).mockResolvedValue(new Ok({ alertId: TEST_ALERT_ID }));
-  vi.mocked(
-    spendLimits.clearMetronomeGroupCapAlertForSeatType
-  ).mockResolvedValue(new Ok(undefined));
-  vi.mocked(
-    spendLimits.clearMetronomeGroupWarningAlertForSeatType
-  ).mockResolvedValue(new Ok(undefined));
-
-  vi.mocked(planType.getActiveContract).mockResolvedValue(FAKE_CONTRACT);
-  vi.mocked(seatTypes.getProductSeatTypes).mockResolvedValue(
-    FAKE_PRODUCT_SEAT_TYPES
-  );
-});
-
 describe("/api/w/[wId]/groups/[groupId]/spend_limit", () => {
   describe("auth", () => {
-    it("returns 403 when caller is not an admin", async () => {
+    it("lets a group manager change only a managed group's cap", async () => {
+      const workspace = await makeMetronomeWorkspaceWithCustomer();
+      const managed = await makeProvisionedGroup(workspace);
+      const other = await GroupResource.makeNew({
+        name: "Other",
+        workspaceId: workspace.id,
+        kind: "provisioned",
+        workOSGroupId: "fake-other",
+      });
+      const { user: delegate } = await createPrivateApiMockRequest({
+        method: "PUT",
+        role: "user",
+        workspace,
+      });
+      const adminAuth = await Authenticator.internalAdminForWorkspace(
+        workspace.sId
+      );
+      const grant = await GroupPermissionResource.grantToUser(adminAuth, {
+        user: delegate.toJSON(),
+        grantType: "group_manager",
+        resourceType: "group",
+        resourceId: managed.id,
+      });
+      expect(grant.isOk()).toBe(true);
+      const limit = { kind: "limited", awuCredits: 1500 };
+
+      expect((await putLimit(workspace.sId, other.sId, limit)).status).toBe(
+        403
+      );
+      expect((await putLimit(workspace.sId, managed.sId, limit)).status).toBe(
+        200
+      );
+    });
+
+    it("returns 403 when caller is neither an admin nor a manager", async () => {
       const workspace = await makeMetronomeWorkspaceWithCustomer();
       const group = await makeProvisionedGroup(workspace);
       await createPrivateApiMockRequest({
@@ -118,10 +92,10 @@ describe("/api/w/[wId]/groups/[groupId]/spend_limit", () => {
       expect((await response.json()).error.type).toBe("workspace_auth_error");
     });
 
-    it("returns 403 for a manager (admin-only write)", async () => {
+    it("lets a manager set the cap on a provisioned group", async () => {
       const workspace = await makeMetronomeWorkspaceWithCustomer();
       const group = await makeProvisionedGroup(workspace);
-      await createPrivateApiMockRequest({
+      const { auth } = await createPrivateApiMockRequest({
         method: "PUT",
         role: "manager",
         workspace,
@@ -132,8 +106,13 @@ describe("/api/w/[wId]/groups/[groupId]/spend_limit", () => {
         awuCredits: 1500,
       });
 
-      expect(response.status).toBe(403);
-      expect((await response.json()).error.type).toBe("workspace_auth_error");
+      expect(response.status).toBe(200);
+
+      const reloaded = await GroupResource.fetchById(auth, group.sId);
+      if (reloaded.isErr()) {
+        throw reloaded.error;
+      }
+      expect(reloaded.value.poolCapAwuCredits).toBe(1500);
     });
   });
 
@@ -175,29 +154,26 @@ describe("/api/w/[wId]/groups/[groupId]/spend_limit", () => {
 
     it("returns 400 on a non-provisioned group", async () => {
       const workspace = await makeMetronomeWorkspaceWithCustomer();
-      const regularGroup = await GroupResource.makeNew({
-        name: "Space group",
-        workspaceId: workspace.id,
-        kind: "regular_auto",
-      });
-      await createPrivateApiMockRequest({
+      const { globalGroup } = await createPrivateApiMockRequest({
         method: "PUT",
         role: "admin",
         workspace,
       });
 
-      const response = await putLimit(workspace.sId, regularGroup.sId, {
+      const response = await putLimit(workspace.sId, globalGroup.sId, {
         kind: "limited",
         awuCredits: 1500,
       });
 
       expect(response.status).toBe(400);
-      expect((await response.json()).error.type).toBe("invalid_request_error");
+      expect((await response.json()).error.type).toBe(
+        "group_kind_not_supported"
+      );
     });
   });
 
   describe("PUT", () => {
-    it("persists the cap and upserts per-seat-type alerts for limited", async () => {
+    it("persists the cap for limited", async () => {
       const workspace = await makeMetronomeWorkspaceWithCustomer();
       const group = await makeProvisionedGroup(workspace);
       const { auth } = await createPrivateApiMockRequest({
@@ -215,18 +191,6 @@ describe("/api/w/[wId]/groups/[groupId]/spend_limit", () => {
       expect(await response.json()).toEqual({
         limit: { kind: "limited", awuCredits: 25_000 },
       });
-      // Threshold = 8_000 (seat allowance) + 25_000 (group cap).
-      expect(
-        spendLimits.upsertMetronomeGroupCapAlertForSeatType
-      ).toHaveBeenCalledWith(
-        expect.objectContaining({
-          metronomeCustomerId: TEST_METRONOME_CUSTOMER_ID,
-          workspaceId: workspace.sId,
-          groupId: group.sId,
-          seatType: "pro",
-          awuCredits: 33_000,
-        })
-      );
 
       // The pool-only cap is persisted on the group.
       const reloaded = await GroupResource.fetchById(auth, group.sId);
@@ -236,7 +200,7 @@ describe("/api/w/[wId]/groups/[groupId]/spend_limit", () => {
       expect(reloaded.value.poolCapAwuCredits).toBe(25_000);
     });
 
-    it("clears the cap and the alerts for unlimited", async () => {
+    it("clears the cap for unlimited", async () => {
       const workspace = await makeMetronomeWorkspaceWithCustomer();
       const group = await makeProvisionedGroup(workspace);
       const { auth } = await createPrivateApiMockRequest({
@@ -244,7 +208,7 @@ describe("/api/w/[wId]/groups/[groupId]/spend_limit", () => {
         role: "admin",
         workspace,
       });
-      await group.updatePoolCap(auth, 25_000);
+      await group.updatePoolCap(25_000);
 
       const response = await putLimit(workspace.sId, group.sId, {
         kind: "unlimited",
@@ -252,12 +216,6 @@ describe("/api/w/[wId]/groups/[groupId]/spend_limit", () => {
 
       expect(response.status).toBe(200);
       expect(await response.json()).toEqual({ limit: { kind: "unlimited" } });
-      expect(
-        spendLimits.clearMetronomeGroupCapAlertForSeatType
-      ).toHaveBeenCalled();
-      expect(
-        spendLimits.upsertMetronomeGroupCapAlertForSeatType
-      ).not.toHaveBeenCalled();
 
       const reloaded = await GroupResource.fetchById(auth, group.sId);
       if (reloaded.isErr()) {

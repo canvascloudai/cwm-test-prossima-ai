@@ -2,7 +2,12 @@ import {
   buildAgentAnalyticsBaseQuery,
   daysToInstantRange,
 } from "@app/lib/api/assistant/observability/utils";
-import moment from "moment-timezone";
+import { tz } from "@date-fns/tz";
+import {
+  differenceInCalendarDays,
+  differenceInMinutes,
+  format,
+} from "date-fns";
 import { describe, expect, it } from "vitest";
 
 describe("buildAgentAnalyticsBaseQuery", () => {
@@ -110,17 +115,16 @@ describe("daysToInstantRange", () => {
     const timezone = "America/New_York";
     const { startDate, endDate } = daysToInstantRange(30, timezone);
 
-    const start = moment.tz(startDate, timezone);
-    const end = moment.tz(endDate, timezone);
-
-    expect(start.format("HH:mm:ss.SSS")).toBe("00:00:00.000");
-    expect(end.startOf("day").diff(start, "days")).toBe(29);
+    expect(format(startDate, "HH:mm:ss.SSS", { in: tz(timezone) })).toBe(
+      "00:00:00.000"
+    );
+    expect(
+      differenceInCalendarDays(endDate, startDate, { in: tz(timezone) })
+    ).toBe(29);
   });
 
   it("includes the whole current day (end is now, not start-of-day)", () => {
     const { endDate } = daysToInstantRange(7, "UTC");
-    expect(moment.utc(endDate).diff(moment.utc(), "minutes")).toBeGreaterThan(
-      -2
-    );
+    expect(differenceInMinutes(new Date(), new Date(endDate))).toBeLessThan(2);
   });
 });

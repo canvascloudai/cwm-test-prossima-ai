@@ -1,10 +1,11 @@
 import { usePodLabel } from "@app/components/assistant/conversation/tool_validation/usePodLabel";
 import type { PodManagerUpdateMembersInput } from "@app/lib/api/actions/servers/pod_manager/types";
-import {
-  type MemberDisplayInfo,
-  useMemberDetails,
-} from "@app/lib/swr/assistants";
+import type { MemberDisplayInfo } from "@app/lib/swr/assistants";
+import { useMemberDetails } from "@app/lib/swr/assistants";
 import type { LightWorkspaceType, UserType } from "@app/types/user";
+import type { MessageDescriptor } from "@lingui/core";
+import { msg } from "@lingui/core/macro";
+import { Plural, Trans, useLingui } from "@lingui/react/macro";
 import { Avatar, Chip, cn } from "@uday-tt/sparkle";
 import { useMemo } from "react";
 
@@ -16,52 +17,56 @@ interface PodMembersUpdateValidationDetailsProps {
 }
 
 function formatMemberName({
-  memberSId,
-  currentUserSId,
-  memberDisplayBySId,
+  memberId,
+  currentUserId,
+  memberDisplayById,
   isMembersLoading,
+  t,
 }: {
-  memberSId: string;
-  currentUserSId: string;
-  memberDisplayBySId: Record<string, MemberDisplayInfo>;
+  memberId: string;
+  currentUserId: string;
+  memberDisplayById: Record<string, MemberDisplayInfo>;
   isMembersLoading: boolean;
+  t: (descriptor: MessageDescriptor) => string;
 }): string {
-  if (memberSId === currentUserSId) {
-    return "You";
+  if (memberId === currentUserId) {
+    return t(msg`You`);
   }
-  const member = memberDisplayBySId[memberSId];
+  const member = memberDisplayById[memberId];
   if (member) {
     return member.fullName;
   }
   if (isMembersLoading) {
-    return "Loading…";
+    return t(msg`Loading…`);
   }
-  return memberSId;
+  return memberId;
 }
 
 interface MemberChangeRowProps {
-  memberSId: string;
+  memberId: string;
   action: "add" | "remove";
   role?: "member" | "editor";
-  currentUserSId: string;
-  memberDisplayBySId: Record<string, MemberDisplayInfo>;
+  currentUserId: string;
+  memberDisplayById: Record<string, MemberDisplayInfo>;
   isMembersLoading: boolean;
 }
 
 function MemberChangeRow({
-  memberSId,
+  memberId,
   action,
   role,
-  currentUserSId,
-  memberDisplayBySId,
+  currentUserId,
+  memberDisplayById,
   isMembersLoading,
 }: MemberChangeRowProps) {
-  const member = memberDisplayBySId[memberSId];
+  const { t } = useLingui();
+  const member = memberDisplayById[memberId];
   const displayName = formatMemberName({
-    memberSId,
-    currentUserSId,
-    memberDisplayBySId,
+    memberId,
+    currentUserId,
+    memberDisplayById,
     isMembersLoading,
+    t,
   });
 
   return (
@@ -87,13 +92,13 @@ function MemberChangeRow({
           <Chip
             size="xs"
             color={role === "editor" ? "highlight" : "primary"}
-            label={role === "editor" ? "Editor" : "Member"}
+            label={role === "editor" ? t`Editor` : t`Member`}
           />
         )}
         <Chip
           size="xs"
           color={action === "add" ? "success" : "warning"}
-          label={action === "add" ? "Will add" : "Will remove"}
+          label={action === "add" ? t`Will add` : t`Will remove`}
         />
       </div>
     </div>
@@ -106,6 +111,7 @@ export function PodMembersUpdateValidationDetails({
   user,
   conversationId,
 }: PodMembersUpdateValidationDetailsProps) {
+  const { t } = useLingui();
   const membersToAdd = input.membersToAdd ?? {};
   const membersToRemove = input.membersToRemove ?? [];
   const addEntries = Object.entries(membersToAdd);
@@ -115,57 +121,73 @@ export function PodMembersUpdateValidationDetails({
     conversationId,
   });
 
-  const memberSIds = useMemo(
+  const memberIds = useMemo(
     () => [
       ...new Set([...addEntries.map(([userId]) => userId), ...membersToRemove]),
     ],
+    // oxlint-disable-next-line react/exhaustive-deps -- not reported by the previous linter; deps kept as-is
     [addEntries, membersToRemove]
   );
-  const { membersBySId, isMembersLoading } = useMemberDetails({
+  const { membersById, isMembersLoading } = useMemberDetails({
     workspaceId: owner.sId,
-    userIds: memberSIds,
+    userIds: memberIds,
   });
 
-  const summaryParts: string[] = [];
-  if (addEntries.length > 0) {
-    summaryParts.push(
-      `add ${addEntries.length} user${addEntries.length === 1 ? "" : "s"}`
-    );
-  }
-  if (membersToRemove.length > 0) {
-    summaryParts.push(
-      `remove ${membersToRemove.length} user${membersToRemove.length === 1 ? "" : "s"}`
-    );
-  }
+  const addCount = addEntries.length;
+  const removeCount = membersToRemove.length;
+  const podName = isPodLabelLoading ? t`Loading…` : podLabel;
 
   return (
     <div className="flex flex-col gap-3 pt-2">
       <p className="text-sm text-muted-foreground">
-        The agent wants to {summaryParts.join(" and ")} in{" "}
-        <span className="font-medium text-foreground">
-          {isPodLabelLoading ? "Loading…" : podLabel}
-        </span>
-        .
+        {addCount > 0 && removeCount > 0 && (
+          <Trans>
+            The agent wants to add{" "}
+            <Plural value={addCount} one="# user" other="# users" /> and remove{" "}
+            <Plural value={removeCount} one="# user" other="# users" /> in{" "}
+            <span className="font-medium text-foreground">{podName}</span>.
+          </Trans>
+        )}
+        {addCount > 0 && removeCount === 0 && (
+          <Trans>
+            The agent wants to add{" "}
+            <Plural value={addCount} one="# user" other="# users" /> in{" "}
+            <span className="font-medium text-foreground">{podName}</span>.
+          </Trans>
+        )}
+        {addCount === 0 && removeCount > 0 && (
+          <Trans>
+            The agent wants to remove{" "}
+            <Plural value={removeCount} one="# user" other="# users" /> in{" "}
+            <span className="font-medium text-foreground">{podName}</span>.
+          </Trans>
+        )}
+        {addCount === 0 && removeCount === 0 && (
+          <Trans>
+            The agent wants to update members in{" "}
+            <span className="font-medium text-foreground">{podName}</span>.
+          </Trans>
+        )}
       </p>
 
       {addEntries.length > 0 && (
         <div className="flex flex-col gap-1.5">
           <div className="text-xs font-medium text-muted-foreground">
-            Users to add
+            <Trans>Users to add</Trans>
           </div>
           <div
             className={cn(
               "divide-y divide-separator overflow-hidden rounded-xl border border-separator bg-background"
             )}
           >
-            {addEntries.map(([memberSId, role]) => (
+            {addEntries.map(([memberId, role]) => (
               <MemberChangeRow
-                key={`add-${memberSId}`}
-                memberSId={memberSId}
+                key={`add-${memberId}`}
+                memberId={memberId}
                 action="add"
                 role={role}
-                currentUserSId={user.sId}
-                memberDisplayBySId={membersBySId}
+                currentUserId={user.sId}
+                memberDisplayById={membersById}
                 isMembersLoading={isMembersLoading}
               />
             ))}
@@ -176,20 +198,20 @@ export function PodMembersUpdateValidationDetails({
       {membersToRemove.length > 0 && (
         <div className="flex flex-col gap-1.5">
           <div className="text-xs font-medium text-muted-foreground">
-            Users to remove
+            <Trans>Users to remove</Trans>
           </div>
           <div
             className={cn(
               "divide-y divide-separator overflow-hidden rounded-xl border border-separator bg-background"
             )}
           >
-            {membersToRemove.map((memberSId) => (
+            {membersToRemove.map((memberId) => (
               <MemberChangeRow
-                key={`remove-${memberSId}`}
-                memberSId={memberSId}
+                key={`remove-${memberId}`}
+                memberId={memberId}
                 action="remove"
-                currentUserSId={user.sId}
-                memberDisplayBySId={membersBySId}
+                currentUserId={user.sId}
+                memberDisplayById={membersById}
                 isMembersLoading={isMembersLoading}
               />
             ))}

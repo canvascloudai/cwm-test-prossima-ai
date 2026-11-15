@@ -51,8 +51,13 @@ export async function retrieveDataSourceCoreIdsBatch({
     type: QueryTypes.SELECT,
   });
 
+  // An empty first or terminal batch must preserve the pagination cursor.
+  const batchLastId = dataSources.at(-1)?.id ?? lastId ?? 0;
+
   localLogger.info(
-    { dataSourceCount: dataSources.length },
+    {
+      dataSourceCount: dataSources.length,
+    },
     "[Core] Retrieved data source core ids"
   );
 
@@ -63,7 +68,7 @@ export async function retrieveDataSourceCoreIdsBatch({
       udayAPIProjectId: ds.udayAPIProjectId,
     })),
     hasMore: dataSources.length === BATCH_SIZE,
-    lastId: dataSources[dataSources.length - 1].id,
+    lastId: batchLastId,
   };
 }
 

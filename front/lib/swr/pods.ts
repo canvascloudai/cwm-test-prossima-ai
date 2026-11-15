@@ -1,20 +1,22 @@
+import type { TaskOwnerFilter } from "@app/components/assistant/conversation/space/conversations/project_tasks/projectTasksListScope";
 import {
   buildPodTasksListSwrKey,
   isPodTasksListSwrKey,
-  type TaskOwnerFilter,
 } from "@app/components/assistant/conversation/space/conversations/project_tasks/projectTasksListScope";
 import { usePodConversationsSummary } from "@app/hooks/conversations";
 import { useDebounce } from "@app/hooks/useDebounce";
-import { useSendNotification } from "@app/hooks/useNotification";
+import {
+  useSendApiErrorNotification,
+  useSendNotification,
+} from "@app/hooks/useNotification";
 import type {
   GetProjectContextResponseBody,
   PostProjectContextContentNodeResponseBody as PostPodContextContentNodeResponseBody,
 } from "@app/lib/api/projects/context";
-import { useFeatureFlags } from "@app/lib/auth/AuthContext";
 import { clientFetch } from "@app/lib/egress/client";
+import { compareStrings } from "@app/lib/i18n/format";
 import { flattenPodTasksWithStableAssigneeOrder } from "@app/lib/project_task/display_order";
 import type { PostSeedInitialPodTasksResponseBody } from "@app/lib/project_task/seed_initial_pod_tasks";
-import { useSkills } from "@app/lib/swr/skill_configurations";
 import { useSpaceInfo } from "@app/lib/swr/spaces";
 import {
   emptyArray,
@@ -26,6 +28,7 @@ import type { ContentFragmentInputWithContentNode } from "@app/types/api/assista
 import type {
   FileSystemEntry,
   GetSpaceFilesResponseBody,
+  PostExtractArchiveResponseBody,
 } from "@app/types/api/file_system/types";
 import type {
   GetPodMetadataResponseBody,
@@ -45,10 +48,12 @@ import type {
 } from "@app/types/api/projects/tasks";
 import type {
   GetPodEgressPolicyResponseBody,
+  PostPodEgressPolicyRequestResponseBody,
   PutPodEgressPolicyResponseBody,
 } from "@app/types/api/sandbox/egress_policy";
 import type {
   CheckNameResponseBody,
+  GetSpaceResponseBody,
   PatchPodMetadataBodyType,
 } from "@app/types/api/spaces";
 import type {
@@ -68,8 +73,11 @@ import type { Result } from "@app/types/shared/result";
 import { Err, Ok } from "@app/types/shared/result";
 import { normalizeError } from "@app/types/shared/utils/error_utils";
 import type { LightWorkspaceType } from "@app/types/user";
+import { plural } from "@lingui/core/macro";
+import { useLingui } from "@lingui/react/macro";
 import { useCallback, useMemo, useRef, useState } from "react";
-import { type Fetcher, useSWRConfig } from "swr";
+import type { Fetcher } from "swr";
+import { useSWRConfig } from "swr";
 
 export function usePodContextAttachments({
   owner,
@@ -86,19 +94,16 @@ export function usePodContextAttachments({
   const podContextFetcher: Fetcher<GetProjectContextResponseBody> = fetcher;
 
   const key = useMemo(() => {
-    if (disabled) {
-      return null;
-    }
     const params = new URLSearchParams();
     if (query && query.trim().length > 0) {
       params.set("query", query);
     }
     const qs = params.toString();
     return `/api/w/${owner.sId}/spaces/${podId}/project_context${qs ? `?${qs}` : ""}`;
-  }, [disabled, owner.sId, podId, query]);
+  }, [owner.sId, podId, query]);
 
   const { data, error, mutate, mutateRegardlessOfQueryParams } =
-    useSWRWithDefaults(key, podContextFetcher);
+    useSWRWithDefaults(key, podContextFetcher, { disabled });
 
   const refreshPodContextAttachments = useCallback(async () => {
     // Do not pass `undefined` as data — it clears the cache and causes UI flicker.
@@ -120,7 +125,7 @@ export function usePodFiles({
   disabled,
 }: {
   owner: LightWorkspaceType;
-  podId: string;
+  podId: string | null;
   disabled?: boolean;
 }) {
   const { fetcher } = useFetcher();
@@ -130,7 +135,7 @@ export function usePodFiles({
     useSWRWithDefaults(
       !podId ? null : `/api/w/${owner.sId}/spaces/${podId}/files`,
       podFilesFetcher,
-      { disabled, keepPreviousData: true }
+      { disabled: disabled || !podId, keepPreviousData: true }
     );
 
   const refreshPodFiles = useCallback(async () => {
@@ -147,9 +152,6 @@ export function usePodFiles({
   };
 }
 
-export type PodContextContentNodeFragment =
-  PostPodContextContentNodeResponseBody["contentFragments"][number];
-
 export function useAddPodContextContentNodes({
   owner,
   podId,
@@ -157,6 +159,8 @@ export function useAddPodContextContentNodes({
   owner: LightWorkspaceType;
   podId: string;
 }) {
+  const { t } = useLingui();
+  const sendApiErrorNotification = useSendApiErrorNotification();
   const sendNotification = useSendNotification();
 
   return async (
@@ -177,10 +181,9 @@ export function useAddPodContextContentNodes({
 
       if (!res.ok) {
         const errorData = await getErrorFromResponse(res);
-        sendNotification({
-          type: "error",
-          title: "Failed to add references to Pod",
-          description: errorData.message,
+        sendApiErrorNotification({
+          title: t`Failed to add references to Pod`,
+          error: errorData,
         });
         return new Err(new Error(errorData.message));
       }
@@ -192,72 +195,25 @@ export function useAddPodContextContentNodes({
       if (errorCount === 0) {
         sendNotification({
           type: "success",
-          title:
-            addedCount === 1
-              ? "Added to Pod files"
-              : `Added ${addedCount} items to Pod files`,
+          title: t`${plural(addedCount, {
+            one: "Added to Pod files",
+            other: "Added # items to Pod files",
+          })}`,
         });
       } else {
         sendNotification({
           type: "error",
-          title: "Some items could not be added",
-          description: `${addedCount} added, ${errorCount} failed.`,
+          title: t`Some items could not be added`,
+          description: t`${addedCount} added, ${errorCount} failed.`,
         });
       }
 
       return new Ok(responseData);
     } catch (e) {
       const errorMessage = normalizeError(e).message;
-      sendNotification({
-        type: "error",
-        title: "Failed to add references to Pod",
-        description: errorMessage,
-      });
-      return new Err(new Error(errorMessage));
-    }
-  };
-}
-
-export function useRemovePodContextFile({
-  owner,
-  podId,
-}: {
-  owner: LightWorkspaceType;
-  podId: string;
-}) {
-  const sendNotification = useSendNotification();
-
-  return async (fileId: string): Promise<Result<void, Error>> => {
-    try {
-      const res = await clientFetch(
-        `/api/w/${owner.sId}/spaces/${podId}/project_context/files/${fileId}`,
-        {
-          method: "DELETE",
-        }
-      );
-
-      if (!res.ok) {
-        const errorData = await getErrorFromResponse(res);
-        sendNotification({
-          type: "error",
-          title: "Failed to remove file from Pod",
-          description: errorData.message,
-        });
-        return new Err(new Error(errorData.message));
-      }
-
-      sendNotification({
-        type: "success",
-        title: "Removed from Pod files",
-      });
-
-      return new Ok(undefined);
-    } catch (e) {
-      const errorMessage = normalizeError(e).message;
-      sendNotification({
-        type: "error",
-        title: "Failed to remove file from Pod",
-        description: errorMessage,
+      sendApiErrorNotification({
+        title: t`Failed to add references to Pod`,
+        error: e,
       });
       return new Err(new Error(errorMessage));
     }
@@ -271,6 +227,8 @@ export function useRemovePodContextContentNodes({
   owner: LightWorkspaceType;
   podId: string;
 }) {
+  const { t } = useLingui();
+  const sendApiErrorNotification = useSendApiErrorNotification();
   const sendNotification = useSendNotification();
 
   return async (
@@ -291,84 +249,28 @@ export function useRemovePodContextContentNodes({
 
       if (!res.ok) {
         const errorData = await getErrorFromResponse(res);
-        sendNotification({
-          type: "error",
-          title: "Failed to remove content nodes from Pod",
-          description: errorData.message,
+        sendApiErrorNotification({
+          title: t`Failed to remove content nodes from Pod`,
+          error: errorData,
         });
         return new Err(new Error(errorData.message));
       }
 
+      const removedCount = items.length;
       sendNotification({
         type: "success",
-        title:
-          items.length === 1
-            ? "Removed from Pod files"
-            : `Removed ${items.length} items from Pod files`,
+        title: t`${plural(removedCount, {
+          one: "Removed from Pod files",
+          other: "Removed # items from Pod files",
+        })}`,
       });
 
       return new Ok(undefined);
     } catch (e) {
       const errorMessage = normalizeError(e).message;
-      sendNotification({
-        type: "error",
-        title: "Failed to remove content nodes from Pod",
-        description: errorMessage,
-      });
-      return new Err(new Error(errorMessage));
-    }
-  };
-}
-
-export function useRenamePodFile({
-  owner,
-  podId: _podId,
-}: {
-  owner: LightWorkspaceType;
-  podId: string;
-}) {
-  const sendNotification = useSendNotification();
-
-  return async (
-    canonicalPath: string,
-    newFileName: string
-  ): Promise<Result<void, Error>> => {
-    try {
-      const encoded = canonicalPath
-        .split("/")
-        .map(encodeURIComponent)
-        .join("/");
-      const res = await clientFetch(
-        `/api/w/${owner.sId}/files/path/${encoded}`,
-        {
-          method: "PATCH",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ action: "rename", fileName: newFileName }),
-        }
-      );
-
-      if (!res.ok) {
-        const errorData = await getErrorFromResponse(res);
-        sendNotification({
-          type: "error",
-          title: "Failed to rename file",
-          description: errorData.message,
-        });
-        return new Err(new Error(errorData.message));
-      }
-
-      sendNotification({
-        type: "success",
-        title: `File renamed to "${newFileName}"`,
-      });
-
-      return new Ok(undefined);
-    } catch (e) {
-      const errorMessage = normalizeError(e).message;
-      sendNotification({
-        type: "error",
-        title: "Failed to rename file",
-        description: errorMessage,
+      sendApiErrorNotification({
+        title: t`Failed to remove content nodes from Pod`,
+        error: e,
       });
       return new Err(new Error(errorMessage));
     }
@@ -382,6 +284,8 @@ export function useCreatePodFolder({
   owner: LightWorkspaceType;
   podId: string;
 }) {
+  const { t } = useLingui();
+  const sendApiErrorNotification = useSendApiErrorNotification();
   const sendNotification = useSendNotification();
 
   return async ({
@@ -403,74 +307,24 @@ export function useCreatePodFolder({
 
       if (!res.ok) {
         const errorData = await getErrorFromResponse(res);
-        sendNotification({
-          type: "error",
-          title: "Failed to create folder",
-          description: errorData.message,
+        sendApiErrorNotification({
+          title: t`Failed to create folder`,
+          error: errorData,
         });
         return new Err(new Error(errorData.message));
       }
 
       sendNotification({
         type: "success",
-        title: `Folder "${folderName}" created`,
+        title: t`Folder "${folderName}" created`,
       });
 
       return new Ok(undefined);
     } catch (e) {
       const errorMessage = normalizeError(e).message;
-      sendNotification({
-        type: "error",
-        title: "Failed to create folder",
-        description: errorMessage,
-      });
-      return new Err(new Error(errorMessage));
-    }
-  };
-}
-
-export function useDeletePodFile({
-  owner,
-  podId: _podId,
-}: {
-  owner: LightWorkspaceType;
-  podId: string;
-}) {
-  const sendNotification = useSendNotification();
-
-  return async (canonicalPath: string): Promise<Result<void, Error>> => {
-    try {
-      const encoded = canonicalPath
-        .split("/")
-        .map(encodeURIComponent)
-        .join("/");
-      const res = await clientFetch(
-        `/api/w/${owner.sId}/files/path/${encoded}`,
-        { method: "DELETE" }
-      );
-
-      if (!res.ok) {
-        const errorData = await getErrorFromResponse(res);
-        sendNotification({
-          type: "error",
-          title: "Failed to delete file",
-          description: errorData.message,
-        });
-        return new Err(new Error(errorData.message));
-      }
-
-      sendNotification({
-        type: "success",
-        title: "File deleted",
-      });
-
-      return new Ok(undefined);
-    } catch (e) {
-      const errorMessage = normalizeError(e).message;
-      sendNotification({
-        type: "error",
-        title: "Failed to delete file",
-        description: errorMessage,
+      sendApiErrorNotification({
+        title: t`Failed to create folder`,
+        error: e,
       });
       return new Err(new Error(errorMessage));
     }
@@ -478,6 +332,8 @@ export function useDeletePodFile({
 }
 
 export function useMovePodFile({ owner }: { owner: LightWorkspaceType }) {
+  const { t } = useLingui();
+  const sendApiErrorNotification = useSendApiErrorNotification();
   const sendNotification = useSendNotification();
 
   return async ({
@@ -505,26 +361,83 @@ export function useMovePodFile({ owner }: { owner: LightWorkspaceType }) {
 
       if (!res.ok) {
         const errorData = await getErrorFromResponse(res);
-        sendNotification({
-          type: "error",
-          title: "Failed to move file",
-          description: errorData.message,
+        sendApiErrorNotification({
+          title: t`Failed to move file`,
+          error: errorData,
         });
         return new Err(new Error(errorData.message));
       }
 
       sendNotification({
         type: "success",
-        title: "File moved",
+        title: t`File moved`,
       });
 
       return new Ok(undefined);
     } catch (e) {
       const errorMessage = normalizeError(e).message;
+      sendApiErrorNotification({
+        title: t`Failed to move file`,
+        error: e,
+      });
+      return new Err(new Error(errorMessage));
+    }
+  };
+}
+
+export function useExtractPodArchive({ owner }: { owner: LightWorkspaceType }) {
+  const { t } = useLingui();
+  const sendApiErrorNotification = useSendApiErrorNotification();
+  const sendNotification = useSendNotification();
+
+  return async ({
+    archive,
+    destCanonicalPath,
+  }: {
+    /** The ZIP file to expand. */
+    archive: File;
+    /** Canonical scoped path of the destination folder, e.g. `pod-{sId}/reports`. */
+    destCanonicalPath: string;
+  }): Promise<Result<void, Error>> => {
+    const archiveName = archive.name;
+    try {
+      const encoded = destCanonicalPath
+        .split("/")
+        .map(encodeURIComponent)
+        .join("/");
+      const res = await clientFetch(
+        `/api/w/${owner.sId}/files/path/${encoded}?action=extract`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/zip" },
+          body: archive,
+        }
+      );
+
+      if (!res.ok) {
+        const errorData = await getErrorFromResponse(res);
+        sendApiErrorNotification({
+          title: t`Failed to extract "${archiveName}"`,
+          error: errorData,
+        });
+        return new Err(new Error(errorData.message));
+      }
+
+      const { filesWritten }: PostExtractArchiveResponseBody = await res.json();
       sendNotification({
-        type: "error",
-        title: "Failed to move file",
-        description: errorMessage,
+        type: "success",
+        title: t`${plural(filesWritten, {
+          one: `Extracted # file from "${archiveName}"`,
+          other: `Extracted # files from "${archiveName}"`,
+        })}`,
+      });
+
+      return new Ok(undefined);
+    } catch (e) {
+      const errorMessage = normalizeError(e).message;
+      sendApiErrorNotification({
+        title: t`Failed to extract "${archiveName}"`,
+        error: e,
       });
       return new Err(new Error(errorMessage));
     }
@@ -590,17 +503,13 @@ export function usePodTasks({
   const { fetcher } = useFetcher();
   const tasksFetcher: Fetcher<GetPodTasksResponseBody> = fetcher;
   const tasksUrl = useMemo(
-    () =>
-      disabled
-        ? null
-        : buildPodTasksListSwrKey(owner.sId, podId, taskOwnerFilter),
-    [disabled, owner.sId, podId, taskOwnerFilter]
+    () => buildPodTasksListSwrKey(owner.sId, podId, taskOwnerFilter),
+    [owner.sId, podId, taskOwnerFilter]
   );
 
-  const { data, error, mutate } = useSWRWithDefaults(
-    disabled ? null : tasksUrl,
-    tasksFetcher
-  );
+  const { data, error, mutate } = useSWRWithDefaults(tasksUrl, tasksFetcher, {
+    disabled,
+  });
 
   const stableTaskOrderByAssigneeKeyRef = useRef<Map<string, string[]>>(
     new Map()
@@ -640,7 +549,7 @@ export function usePodTasks({
       if (aIsViewer !== bIsViewer) {
         return aIsViewer ? -1 : 1;
       }
-      return a.fullName.localeCompare(b.fullName, undefined, {
+      return compareStrings(a.fullName, b.fullName, {
         sensitivity: "base",
       });
     });
@@ -699,7 +608,8 @@ export function useSeedInitialPodTasks({
   owner: LightWorkspaceType;
   podId: string;
 }) {
-  const sendNotification = useSendNotification();
+  const { t } = useLingui();
+  const sendApiErrorNotification = useSendApiErrorNotification();
   const { mutate } = useSWRConfig();
   const [isSeeding, setIsSeeding] = useState(false);
 
@@ -720,10 +630,9 @@ export function useSeedInitialPodTasks({
 
       if (!res.ok) {
         const errorData = await getErrorFromResponse(res);
-        sendNotification({
-          type: "error",
-          title: "Failed to set up starter tasks",
-          description: errorData.message,
+        sendApiErrorNotification({
+          title: t`Failed to set up starter tasks`,
+          error: errorData,
         });
         return new Err(new Error(errorData.message));
       }
@@ -734,16 +643,15 @@ export function useSeedInitialPodTasks({
       return new Ok(responseData.tasks);
     } catch (e) {
       const errorMessage = normalizeError(e).message;
-      sendNotification({
-        type: "error",
-        title: "Failed to set up starter tasks",
-        description: errorMessage,
+      sendApiErrorNotification({
+        title: t`Failed to set up starter tasks`,
+        error: e,
       });
       return new Err(new Error(errorMessage));
     } finally {
       setIsSeeding(false);
     }
-  }, [mutate, owner.sId, sendNotification, podId]);
+  }, [mutate, owner.sId, sendApiErrorNotification, podId, t]);
 
   return { seedInitialPodTasks, isSeeding };
 }
@@ -755,7 +663,8 @@ export function useCreatePodTask({
   owner: LightWorkspaceType;
   podId: string;
 }) {
-  const sendNotification = useSendNotification();
+  const { t } = useLingui();
+  const sendApiErrorNotification = useSendApiErrorNotification();
 
   return async ({
     text,
@@ -781,10 +690,9 @@ export function useCreatePodTask({
 
       if (!res.ok) {
         const errorData = await getErrorFromResponse(res);
-        sendNotification({
-          type: "error",
-          title: "Failed to add task",
-          description: errorData.message,
+        sendApiErrorNotification({
+          title: t`Failed to add task`,
+          error: errorData,
         });
         return new Err(new Error(errorData.message));
       }
@@ -793,10 +701,9 @@ export function useCreatePodTask({
       return new Ok(responseData.task);
     } catch (e) {
       const errorMessage = normalizeError(e).message;
-      sendNotification({
-        type: "error",
-        title: "Failed to add task",
-        description: errorMessage,
+      sendApiErrorNotification({
+        title: t`Failed to add task`,
+        error: e,
       });
       return new Err(new Error(errorMessage));
     }
@@ -810,7 +717,8 @@ export function useUpdatePodTask({
   owner: LightWorkspaceType;
   podId: string;
 }) {
-  const sendNotification = useSendNotification();
+  const { t } = useLingui();
+  const sendApiErrorNotification = useSendApiErrorNotification();
 
   return async (
     taskId: string,
@@ -835,10 +743,9 @@ export function useUpdatePodTask({
 
       if (!res.ok) {
         const errorData = await getErrorFromResponse(res);
-        sendNotification({
-          type: "error",
-          title: "Failed to update task",
-          description: errorData.message,
+        sendApiErrorNotification({
+          title: t`Failed to update task`,
+          error: errorData,
         });
         return new Err(new Error(errorData.message));
       }
@@ -847,10 +754,9 @@ export function useUpdatePodTask({
       return new Ok(responseData.task);
     } catch (e) {
       const errorMessage = normalizeError(e).message;
-      sendNotification({
-        type: "error",
-        title: "Failed to update task",
-        description: errorMessage,
+      sendApiErrorNotification({
+        title: t`Failed to update task`,
+        error: e,
       });
       return new Err(new Error(errorMessage));
     }
@@ -864,7 +770,8 @@ export function useDeletePodTask({
   owner: LightWorkspaceType;
   podId: string;
 }) {
-  const sendNotification = useSendNotification();
+  const { t } = useLingui();
+  const sendApiErrorNotification = useSendApiErrorNotification();
 
   return async (taskId: string): Promise<Result<void, Error>> => {
     try {
@@ -875,10 +782,9 @@ export function useDeletePodTask({
 
       if (!res.ok) {
         const errorData = await getErrorFromResponse(res);
-        sendNotification({
-          type: "error",
-          title: "Failed to delete task",
-          description: errorData.message,
+        sendApiErrorNotification({
+          title: t`Failed to delete task`,
+          error: errorData,
         });
         return new Err(new Error(errorData.message));
       }
@@ -886,10 +792,9 @@ export function useDeletePodTask({
       return new Ok(undefined);
     } catch (e) {
       const errorMessage = normalizeError(e).message;
-      sendNotification({
-        type: "error",
-        title: "Failed to delete task",
-        description: errorMessage,
+      sendApiErrorNotification({
+        title: t`Failed to delete task`,
+        error: e,
       });
       return new Err(new Error(errorMessage));
     }
@@ -903,7 +808,8 @@ export function useStartPodTaskConversation({
   owner: LightWorkspaceType;
   podId: string;
 }) {
-  const sendNotification = useSendNotification();
+  const { t } = useLingui();
+  const sendApiErrorNotification = useSendApiErrorNotification();
 
   return async (
     taskId: string,
@@ -924,10 +830,9 @@ export function useStartPodTaskConversation({
 
       if (!res.ok) {
         const errorData = await getErrorFromResponse(res);
-        sendNotification({
-          type: "error",
-          title: "Failed to start task work",
-          description: errorData.message,
+        sendApiErrorNotification({
+          title: t`Failed to start task work`,
+          error: errorData,
         });
         return new Err(new Error(errorData.message));
       }
@@ -936,10 +841,9 @@ export function useStartPodTaskConversation({
       return new Ok(responseData.task);
     } catch (e) {
       const errorMessage = normalizeError(e).message;
-      sendNotification({
-        type: "error",
-        title: "Failed to start task work",
-        description: errorMessage,
+      sendApiErrorNotification({
+        title: t`Failed to start task work`,
+        error: e,
       });
       return new Err(new Error(errorMessage));
     }
@@ -956,21 +860,23 @@ export function useWorkspacePodTask({
   disabled?: boolean;
 }) {
   const { fetcher } = useFetcher();
-  const url =
-    !disabled && taskId
-      ? `/api/w/${workspaceId}/project_tasks/${encodeURIComponent(taskId)}`
-      : null;
+  const url = taskId
+    ? `/api/w/${workspaceId}/project_tasks/${encodeURIComponent(taskId)}`
+    : null;
   const podTaskFetcher: Fetcher<GetWorkspacePodTaskResponseBody> = fetcher;
 
   const { data, error, isLoading, mutate } = useSWRWithDefaults(
     url,
-    podTaskFetcher
+    podTaskFetcher,
+    {
+      disabled: disabled || !taskId,
+    }
   );
 
   return {
     task: data?.task ?? null,
     pod: data?.space ?? null,
-    isWorkspacePodTaskLoading: !error && isLoading && !!url,
+    isWorkspacePodTaskLoading: !disabled && !error && isLoading && !!taskId,
     isWorkspacePodTaskError: !!error,
     mutateWorkspacePodTask: mutate,
   };
@@ -987,6 +893,8 @@ export function useJoinPod({
   podName: string;
   userName: string;
 }) {
+  const { t } = useLingui();
+  const sendApiErrorNotification = useSendApiErrorNotification();
   const sendNotification = useSendNotification();
   const { mutateSpaceInfoRegardlessOfQueryParams } = useSpaceInfo({
     workspaceId: owner.sId,
@@ -1008,16 +916,15 @@ export function useJoinPod({
       void mutatePodSummary();
       sendNotification({
         type: "success",
-        title: `${userName} joined Pod ${podName}`,
-        description: "You can now participate in conversations.",
+        title: t`${userName} joined Pod ${podName}`,
+        description: t`You can now participate in conversations.`,
       });
       return true;
     } else {
       const errorData = await getErrorFromResponse(res);
-      sendNotification({
-        type: "error",
-        title: "Could not join Pod",
-        description: `Error: ${errorData.message}`,
+      sendApiErrorNotification({
+        title: t`Could not join Pod`,
+        error: errorData,
       });
       return false;
     }
@@ -1037,6 +944,8 @@ export function useLeavePod({
   podName: string;
   userName: string;
 }) {
+  const { t } = useLingui();
+  const sendApiErrorNotification = useSendApiErrorNotification();
   const sendNotification = useSendNotification();
   const { mutateSpaceInfoRegardlessOfQueryParams } = useSpaceInfo({
     workspaceId: owner.sId,
@@ -1058,16 +967,15 @@ export function useLeavePod({
       void mutateSpaceSummary();
       sendNotification({
         type: "success",
-        title: `${userName} left Pod ${podName}`,
-        description: "You have successfully left the Pod.",
+        title: t`${userName} left Pod ${podName}`,
+        description: t`You have successfully left the Pod.`,
       });
       return true;
     } else {
       const errorData = await getErrorFromResponse(res);
-      sendNotification({
-        type: "error",
-        title: "Could not leave Pod",
-        description: `Error: ${errorData.message}`,
+      sendApiErrorNotification({
+        title: t`Could not leave Pod`,
+        error: errorData,
       });
       return false;
     }
@@ -1096,6 +1004,7 @@ export function usePodMetadata({
 
   return {
     podMetadata: data?.projectMetadata ?? null,
+    defaultSkills: data?.defaultSkills ?? emptyArray(),
     isPodMetadataLoading: !error && !data && !disabled,
     isPodMetadataError: error,
     mutatePodMetadata: mutate,
@@ -1111,38 +1020,15 @@ export function usePodDefaultSkills({
   podId: string;
   disabled?: boolean;
 }) {
-  const { hasFeature } = useFeatureFlags();
-  const hasPodDefaultSkillsFeature = hasFeature("pod_default_skills");
-  const enabled = hasPodDefaultSkillsFeature && !disabled;
-
-  const { podMetadata, isPodMetadataLoading } = usePodMetadata({
+  const { defaultSkills, isPodMetadataLoading } = usePodMetadata({
     workspaceId: owner.sId,
     podId,
-    disabled: !enabled,
+    disabled,
   });
-  const { skills, isSkillsLoading } = useSkills({
-    owner,
-    status: "active",
-    disabled: !enabled,
-  });
-
-  const defaultSkills = useMemo(() => {
-    if (!hasPodDefaultSkillsFeature) {
-      return undefined;
-    }
-    const skillBySId = new Map(skills.map((skill) => [skill.sId, skill]));
-    // Preserve the stored order.
-    return (podMetadata?.defaultSkillIds ?? []).flatMap((skillId) => {
-      const skill = skillBySId.get(skillId);
-      return skill
-        ? [{ sId: skill.sId, name: skill.name, icon: skill.icon }]
-        : [];
-    });
-  }, [hasPodDefaultSkillsFeature, skills, podMetadata?.defaultSkillIds]);
 
   return {
     defaultSkills,
-    isDefaultSkillsLoading: isPodMetadataLoading || isSkillsLoading,
+    isDefaultSkillsLoading: isPodMetadataLoading,
   };
 }
 
@@ -1153,6 +1039,8 @@ export function useUpdatePodMetadata({
   owner: LightWorkspaceType;
   podId: string;
 }) {
+  const { t } = useLingui();
+  const sendApiErrorNotification = useSendApiErrorNotification();
   const sendNotification = useSendNotification();
   const { mutatePodMetadata } = usePodMetadata({
     workspaceId: owner.sId,
@@ -1164,59 +1052,166 @@ export function useUpdatePodMetadata({
     options: { disabled: true },
   });
 
-  const { mutateSpaceInfoRegardlessOfQueryParams } = useSpaceInfo({
-    workspaceId: owner.sId,
-    spaceId: podId,
-    disabled: true,
-  });
+  // `includeAllMembers: true` matches PodPage's live space-info key so
+  // optimistic updates land in the cache the settings UI reads from.
+  const { mutateSpaceInfo, mutateSpaceInfoRegardlessOfQueryParams } =
+    useSpaceInfo({
+      workspaceId: owner.sId,
+      spaceId: podId,
+      includeAllMembers: true,
+      disabled: true,
+    });
 
   return async (
     updates: PatchPodMetadataBodyType
   ): Promise<PodMetadataType | null> => {
     const url = `/api/w/${owner.sId}/spaces/${podId}/project_metadata`;
 
-    const res = await clientFetch(url, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(updates),
-    });
+    const applyMutationOnSpace =
+      updates.description !== undefined ||
+      updates.pinnedFramePath !== undefined ||
+      updates.frameTabs !== undefined ||
+      updates.tabsOrder !== undefined ||
+      updates.archive !== undefined;
 
-    if (!res.ok) {
-      const errorData = await getErrorFromResponse(res);
-      sendNotification({
-        type: "error",
-        title: "Error updating Pod metadata",
-        description: `Error: ${errorData.message}`,
+    const applySpaceOptimistic = (
+      data: GetSpaceResponseBody | undefined
+    ): GetSpaceResponseBody | undefined => {
+      if (!data) {
+        return data;
+      }
+      return {
+        ...data,
+        space: {
+          ...data.space,
+          ...(updates.description !== undefined
+            ? { description: updates.description }
+            : {}),
+          ...(updates.pinnedFramePath !== undefined
+            ? { pinnedFramePath: updates.pinnedFramePath }
+            : {}),
+          ...(updates.frameTabs !== undefined
+            ? { frameTabs: updates.frameTabs }
+            : {}),
+          ...(updates.tabsOrder !== undefined
+            ? { tabsOrder: updates.tabsOrder }
+            : {}),
+          ...(updates.archive === true
+            ? { archivedAt: data.space.archivedAt ?? Date.now() }
+            : updates.archive === false
+              ? { archivedAt: null }
+              : {}),
+        },
+      };
+    };
+
+    const applySpaceFromMetadata = (
+      data: GetSpaceResponseBody | undefined,
+      metadata: PodMetadataType
+    ): GetSpaceResponseBody | undefined => {
+      if (!data) {
+        return data;
+      }
+      return {
+        ...data,
+        space: {
+          ...data.space,
+          description: metadata.description,
+          pinnedFramePath: metadata.pinnedFramePath,
+          frameTabs: metadata.frameTabs,
+          tabsOrder: metadata.tabsOrder,
+          archivedAt: metadata.archivedAt,
+        },
+      };
+    };
+
+    const patchRequest = async (): Promise<PodMetadataType> => {
+      const res = await clientFetch(url, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(updates),
       });
+
+      if (!res.ok) {
+        const errorData = await getErrorFromResponse(res);
+        sendApiErrorNotification({
+          title: t`Error updating Pod metadata`,
+          error: errorData,
+        });
+        throw new Error(errorData.message);
+      }
+
+      const response: PatchPodMetadataResponseBody = await res.json();
+      return response.projectMetadata;
+    };
+
+    try {
+      let projectMetadata: PodMetadataType;
+
+      if (applyMutationOnSpace) {
+        // Official SWR optimistic update: write the pending space fields into
+        // cache immediately, roll back on error, then populate from the PATCH.
+        let patched: PodMetadataType | null = null;
+        await mutateSpaceInfo(
+          async (current) => {
+            patched = await patchRequest();
+            void mutatePodMetadata(
+              (current) =>
+                current ? { ...current, projectMetadata: patched } : current,
+              { revalidate: updates.defaultSkillIds !== undefined }
+            );
+            return applySpaceFromMetadata(current, patched);
+          },
+          {
+            optimisticData: (current) =>
+              applySpaceOptimistic(current) as GetSpaceResponseBody,
+            rollbackOnError: true,
+            populateCache: true,
+            revalidate: false,
+          }
+        );
+        if (!patched) {
+          return null;
+        }
+        projectMetadata = patched;
+        // Refresh any other space-info query-param variants (not the live key —
+        // we already populated it above).
+        void mutateSpaceInfoRegardlessOfQueryParams();
+      } else {
+        projectMetadata = await patchRequest();
+        void mutatePodMetadata(
+          (current) => (current ? { ...current, projectMetadata } : current),
+          { revalidate: updates.defaultSkillIds !== undefined }
+        );
+        void mutateSpaceInfoRegardlessOfQueryParams();
+      }
+
+      void mutatePodConversationsSummary();
+
+      const title =
+        updates.frameTabs !== undefined || updates.tabsOrder !== undefined
+          ? updates.frameTabs?.length === 0
+            ? t`Pod tabs cleared`
+            : t`Pod tabs updated`
+          : updates.pinnedFramePath !== undefined
+            ? updates.pinnedFramePath
+              ? t`Frame pinned as Pod banner`
+              : t`Banner unpinned`
+            : updates.archive !== undefined
+              ? updates.archive
+                ? t`Pod archived`
+                : t`Pod unarchived`
+              : t`Pod updated`;
+
+      sendNotification({
+        type: "success",
+        title,
+      });
+
+      return projectMetadata;
+    } catch {
       return null;
     }
-
-    void mutatePodMetadata();
-    void mutatePodConversationsSummary();
-    void mutateSpaceInfoRegardlessOfQueryParams();
-
-    const title =
-      updates.pinnedFramePath !== undefined
-        ? updates.pinnedFramePath
-          ? "Frame pinned as Pod banner"
-          : "Banner unpinned"
-        : updates.archive !== undefined
-          ? updates.archive
-            ? "Pod archived"
-            : "Pod unarchived"
-          : updates.todoGenerationEnabled !== undefined
-            ? updates.todoGenerationEnabled
-              ? "Automatic task suggestions turned on"
-              : "Automatic task suggestions turned off"
-            : "Pod updated";
-
-    sendNotification({
-      type: "success",
-      title,
-    });
-
-    const response: PatchPodMetadataResponseBody = await res.json();
-    return response.projectMetadata;
   };
 }
 
@@ -1253,6 +1248,8 @@ export function useUpdatePodNotificationPreference({
   workspaceId: string;
   podId: string | null;
 }) {
+  const { t } = useLingui();
+  const sendApiErrorNotification = useSendApiErrorNotification();
   const sendNotification = useSendNotification();
   const { mutatePodNotificationPreference } = usePodNotificationPreference({
     workspaceId,
@@ -1278,10 +1275,9 @@ export function useUpdatePodNotificationPreference({
 
     if (!res.ok) {
       const errorData = await getErrorFromResponse(res);
-      sendNotification({
-        type: "error",
-        title: "Error updating Pod notification preference",
-        description: `Error: ${errorData.message}`,
+      sendApiErrorNotification({
+        title: t`Error updating Pod notification preference`,
+        error: errorData,
       });
       return null;
     }
@@ -1290,7 +1286,7 @@ export function useUpdatePodNotificationPreference({
 
     sendNotification({
       type: "success",
-      title: "Pod notification preference updated",
+      title: t`Pod notification preference updated`,
     });
 
     const response: PatchUserPodNotificationPreferenceResponseBody =
@@ -1306,7 +1302,8 @@ export function useStarPod({
   workspaceId: string;
   podId: string | null;
 }) {
-  const sendNotification = useSendNotification();
+  const { t } = useLingui();
+  const sendApiErrorNotification = useSendApiErrorNotification();
   const { mutate: mutatePodConversationsSummary } = usePodConversationsSummary({
     workspaceId,
     options: { disabled: true },
@@ -1329,10 +1326,9 @@ export function useStarPod({
 
       if (!res.ok) {
         const errorData = await getErrorFromResponse(res);
-        sendNotification({
-          type: "error",
-          title: isStarred ? "Error starring Pod" : "Error unstarring Pod",
-          description: `Error: ${errorData.message}`,
+        sendApiErrorNotification({
+          title: isStarred ? t`Error starring Pod` : t`Error unstarring Pod`,
+          error: errorData,
         });
         return null;
       }
@@ -1358,7 +1354,13 @@ export function useStarPod({
 
       return response;
     },
-    [workspaceId, podId, mutatePodConversationsSummary, sendNotification]
+    [
+      workspaceId,
+      podId,
+      mutatePodConversationsSummary,
+      sendApiErrorNotification,
+      t,
+    ]
   );
 }
 
@@ -1385,6 +1387,7 @@ export function usePodEgressPolicy({
 
   return {
     policy: data?.policy ?? EMPTY_EGRESS_POLICY,
+    requestedDomains: data?.requestedDomains ?? emptyArray(),
     isPodEgressPolicyLoading: disabled ? false : isLoading,
     isPodEgressPolicyError: !!error,
     mutatePodEgressPolicy: mutate,
@@ -1398,6 +1401,8 @@ export function useUpdatePodEgressPolicy({
   owner: LightWorkspaceType;
   podId: string;
 }) {
+  const { t } = useLingui();
+  const sendApiErrorNotification = useSendApiErrorNotification();
   const sendNotification = useSendNotification();
   const [isUpdatingPodEgressPolicy, setIsUpdating] = useState(false);
   const { mutatePodEgressPolicy } = usePodEgressPolicy({
@@ -1419,28 +1424,35 @@ export function useUpdatePodEgressPolicy({
 
       if (!response.ok) {
         const error = await getErrorFromResponse(response);
-        sendNotification({
-          type: "error",
-          title: "Failed to update Pod network policy",
-          description: error.message,
+        sendApiErrorNotification({
+          title: t`Failed to update Pod network policy`,
+          error,
         });
         return false;
       }
 
       const data: PutPodEgressPolicyResponseBody = await response.json();
-      await mutatePodEgressPolicy({ policy: data.policy }, false);
+      // Keep requestedDomains, or the other pending rows vanish until refetch.
+      await mutatePodEgressPolicy(
+        {
+          policy: data.policy,
+          requestedDomains: (data.policy.requestedDomains ?? []).map(
+            ({ domain: d, requestedAtMs }) => ({ domain: d, requestedAtMs })
+          ),
+        },
+        false
+      );
       sendNotification({
         type: "success",
-        title: "Pod network policy updated",
-        description:
-          "Sandbox egress policy changes will be applied by the proxy cache shortly.",
+        title: t`Pod network policy updated`,
+        description: t`Sandbox egress policy changes will be applied by the proxy cache shortly.`,
       });
       return true;
     } catch {
       sendNotification({
         type: "error",
-        title: "Failed to update Pod network policy",
-        description: "An unexpected error occurred. Please try again.",
+        title: t`Failed to update Pod network policy`,
+        description: t`An unexpected error occurred. Please try again.`,
       });
       return false;
     } finally {
@@ -1449,4 +1461,150 @@ export function useUpdatePodEgressPolicy({
   };
 
   return { updatePodEgressPolicy, isUpdatingPodEgressPolicy };
+}
+
+export function useDismissPodEgressRequest({
+  owner,
+  podId,
+}: {
+  owner: LightWorkspaceType;
+  podId: string;
+}) {
+  const { t } = useLingui();
+  const sendApiErrorNotification = useSendApiErrorNotification();
+  const sendNotification = useSendNotification();
+  const [isDismissingRequest, setIsDismissing] = useState(false);
+  const { mutatePodEgressPolicy } = usePodEgressPolicy({
+    owner,
+    podId,
+    disabled: true,
+  });
+
+  const dismissPodEgressRequest = async (domain: string): Promise<boolean> => {
+    setIsDismissing(true);
+    try {
+      const response = await clientFetch(
+        `${podEgressPolicyUrl(owner.sId, podId)}/requests/dismiss`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ domain }),
+        }
+      );
+
+      if (!response.ok) {
+        const error = await getErrorFromResponse(response);
+        sendApiErrorNotification({
+          title: t`Failed to reject domain request`,
+          error,
+        });
+        return false;
+      }
+
+      const data: PutPodEgressPolicyResponseBody = await response.json();
+      await mutatePodEgressPolicy(
+        {
+          policy: data.policy,
+          requestedDomains: (data.policy.requestedDomains ?? []).map(
+            ({ domain: d, requestedAtMs }) => ({ domain: d, requestedAtMs })
+          ),
+        },
+        false
+      );
+      return true;
+    } catch {
+      sendNotification({
+        type: "error",
+        title: t`Failed to reject domain request`,
+        description: t`An unexpected error occurred. Please try again.`,
+      });
+      return false;
+    } finally {
+      setIsDismissing(false);
+    }
+  };
+
+  return { dismissPodEgressRequest, isDismissingRequest };
+}
+
+// Lets a Pod member request a domain (recorded for admin review, never
+// granted).
+export function useRequestPodEgressDomain({
+  owner,
+  podId,
+}: {
+  owner: LightWorkspaceType;
+  podId: string;
+}) {
+  const { t } = useLingui();
+  const sendApiErrorNotification = useSendApiErrorNotification();
+  const sendNotification = useSendNotification();
+  const [isRequestingPodEgressDomain, setIsRequesting] = useState(false);
+  const { mutatePodEgressPolicy } = usePodEgressPolicy({
+    owner,
+    podId,
+    disabled: true,
+  });
+
+  const requestPodEgressDomain = async (domain: string): Promise<boolean> => {
+    setIsRequesting(true);
+    try {
+      const response = await clientFetch(
+        `${podEgressPolicyUrl(owner.sId, podId)}/requests`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ domain }),
+        }
+      );
+
+      if (!response.ok) {
+        const error = await getErrorFromResponse(response);
+        sendApiErrorNotification({
+          title: t`Failed to request domain`,
+          error,
+        });
+        return false;
+      }
+
+      const data: PostPodEgressPolicyRequestResponseBody =
+        await response.json();
+      await mutatePodEgressPolicy(
+        {
+          policy: data.policy,
+          requestedDomains: (data.policy.requestedDomains ?? []).map(
+            ({ domain: d, requestedAtMs }) => ({ domain: d, requestedAtMs })
+          ),
+        },
+        false
+      );
+      sendNotification({
+        type: "success",
+        title:
+          data.outcome === "already_allowed"
+            ? t`Domain already allowed`
+            : data.outcome === "already_requested"
+              ? t`Domain already requested`
+              : t`Domain requested`,
+        description:
+          data.outcome === "requested"
+            ? t`A workspace admin will review your request.`
+            : data.outcome === "already_allowed"
+              ? t`${domain} is already allowed for this Pod.`
+              : t`${domain} is already pending review for this Pod.`,
+      });
+      return true;
+    } catch {
+      sendNotification({
+        type: "error",
+        title: t`Failed to request domain`,
+        description: t`An unexpected error occurred. Please try again.`,
+      });
+      return false;
+    } finally {
+      setIsRequesting(false);
+    }
+  };
+
+  return { requestPodEgressDomain, isRequestingPodEgressDomain };
 }

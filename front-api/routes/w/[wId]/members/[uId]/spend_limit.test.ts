@@ -1,6 +1,9 @@
-import * as spendLimits from "@app/lib/metronome/alerts/spend_limits";
-import * as planType from "@app/lib/metronome/plan_type";
-import * as seatTypes from "@app/lib/metronome/seat_types";
+import * as workosAudit from "@app/lib/api/audit/workos_audit";
+import { getUserSpendLimit } from "@app/lib/api/users/spend_limit";
+import { Authenticator } from "@app/lib/auth";
+import * as metronomeContracts from "@app/lib/metronome/contracts";
+import { GroupPermissionResource } from "@app/lib/resources/group_permission_resource";
+import { GroupResource } from "@app/lib/resources/group_resource";
 import { MembershipResource } from "@app/lib/resources/membership_resource";
 import { createPrivateApiMockRequest } from "@app/tests/utils/generic_private_api_tests";
 import { MembershipFactory } from "@app/tests/utils/MembershipFactory";
@@ -11,37 +14,36 @@ import type { WorkspaceType } from "@app/types/user";
 import { honoApp } from "@front-api/app";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("@app/lib/metronome/alerts/spend_limits", async () => {
-  const actual = await vi.importActual<typeof spendLimits>(
-    "@app/lib/metronome/alerts/spend_limits"
+vi.mock("@app/lib/api/audit/workos_audit", async () => {
+  const actual = await vi.importActual<typeof workosAudit>(
+    "@app/lib/api/audit/workos_audit"
+  );
+  return { ...actual, emitAuditLogEvent: vi.fn() };
+});
+
+vi.mock("@app/lib/metronome/contracts", async () => {
+  const actual = await vi.importActual<typeof metronomeContracts>(
+    "@app/lib/metronome/contracts"
   );
   return {
     ...actual,
-    upsertMetronomePerUserCapAlert: vi.fn(),
-    clearMetronomePerUserCapAlert: vi.fn(),
-  };
-});
-
-vi.mock("@app/lib/metronome/plan_type", async () => {
-  const actual = await vi.importActual<typeof planType>(
-    "@app/lib/metronome/plan_type"
-  );
-  return { ...actual, getActiveContract: vi.fn() };
-});
-
-vi.mock("@app/lib/metronome/seat_types", async () => {
-  const actual = await vi.importActual<typeof seatTypes>(
-    "@app/lib/metronome/seat_types"
-  );
-  return {
-    ...actual,
-    getProductSeatTypes: vi.fn(),
-    getAwuAllocationForSeatType: vi.fn(),
+    getCachedMetronomeCurrentBillingPeriod: vi.fn(),
   };
 });
 
 const TEST_METRONOME_CUSTOMER_ID = "cust_test_xxx";
-const TEST_ALERT_ID = "alert_test_xxx";
+const TEST_CYCLE_END = new Date("2026-10-01T00:00:00.000Z");
+
+beforeEach(() => {
+  vi.mocked(
+    metronomeContracts.getCachedMetronomeCurrentBillingPeriod
+  ).mockResolvedValue(
+    new Ok({
+      cycleStart: new Date("2026-09-01T00:00:00.000Z"),
+      cycleEnd: TEST_CYCLE_END,
+    })
+  );
+});
 
 async function makeMetronomeWorkspaceWithCustomer(): Promise<WorkspaceType> {
   return WorkspaceFactory.metronome({
@@ -52,20 +54,6 @@ async function makeMetronomeWorkspaceWithCustomer(): Promise<WorkspaceType> {
 function spendLimitUrl(wId: string, uId: string) {
   return `/api/w/${wId}/members/${uId}/spend_limit`;
 }
-
-beforeEach(() => {
-  vi.mocked(spendLimits.upsertMetronomePerUserCapAlert).mockResolvedValue(
-    new Ok({ alertId: TEST_ALERT_ID })
-  );
-  vi.mocked(spendLimits.clearMetronomePerUserCapAlert).mockResolvedValue(
-    new Ok(undefined)
-  );
-
-  // Seat allowance resolution mocks (resolveUserSeatAllowance).
-  vi.mocked(planType.getActiveContract).mockResolvedValue(null);
-  vi.mocked(seatTypes.getProductSeatTypes).mockResolvedValue(new Map());
-  vi.mocked(seatTypes.getAwuAllocationForSeatType).mockReturnValue(0);
-});
 
 describe("/api/w/[wId]/members/[uId]/spend_limit", () => {
   describe("auth", () => {
@@ -117,6 +105,34 @@ describe("/api/w/[wId]/members/[uId]/spend_limit", () => {
         kind: "limited",
         awuCredits: 1500,
       });
+    });
+
+    it("does not let a manager edit a former member's limit", async () => {
+      const workspace = await makeMetronomeWorkspaceWithCustomer();
+      const targetUser = await UserFactory.basic();
+      await MembershipFactory.associate(workspace, targetUser, {
+        role: "user",
+      });
+      await createPrivateApiMockRequest({
+        method: "PUT",
+        role: "manager",
+        workspace,
+      });
+      const revoked = await MembershipResource.revokeMembership({
+        user: targetUser,
+        workspace,
+      });
+      expect(revoked.isOk()).toBe(true);
+
+      const response = await honoApp.request(
+        spendLimitUrl(workspace.sId, targetUser.sId),
+        {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ kind: "limited", awuCredits: 1500 }),
+        }
+      );
+      expect(response.status).toBe(404);
     });
 
     it("returns 403 when workspace is not on Metronome billing", async () => {
@@ -238,6 +254,48 @@ describe("/api/w/[wId]/members/[uId]/spend_limit", () => {
   });
 
   describe("GET", () => {
+    it("shows a group manager only their group's member limit", async () => {
+      const workspace = await makeMetronomeWorkspaceWithCustomer();
+      const member = await UserFactory.basic();
+      const outsider = await UserFactory.basic();
+      await MembershipFactory.associate(workspace, member, { role: "user" });
+      await MembershipFactory.associate(workspace, outsider, { role: "user" });
+      const { user: delegate } = await createPrivateApiMockRequest({
+        method: "GET",
+        role: "user",
+        workspace,
+      });
+      const adminAuth = await Authenticator.internalAdminForWorkspace(
+        workspace.sId
+      );
+      const group = await GroupResource.makeNew(
+        { name: "Support", kind: "regular_manual", workspaceId: workspace.id },
+        { memberIds: [member.id] }
+      );
+      const grant = await GroupPermissionResource.grantToUser(adminAuth, {
+        user: delegate.toJSON(),
+        grantType: "group_manager",
+        resourceType: "group",
+        resourceId: group.id,
+      });
+      expect(grant.isOk()).toBe(true);
+      const delegateAuth = await Authenticator.fromUserIdAndWorkspaceId(
+        delegate.sId,
+        workspace.sId
+      );
+      expect(
+        (await getUserSpendLimit(delegateAuth, { userId: member.sId })).isOk()
+      ).toBe(true);
+
+      expect(
+        (await honoApp.request(spendLimitUrl(workspace.sId, member.sId))).status
+      ).toBe(200);
+      expect(
+        (await honoApp.request(spendLimitUrl(workspace.sId, outsider.sId)))
+          .status
+      ).toBe(404);
+    });
+
     it("returns unlimited when no override is persisted", async () => {
       const workspace = await makeMetronomeWorkspaceWithCustomer();
       const { user } = await createPrivateApiMockRequest({
@@ -262,7 +320,9 @@ describe("/api/w/[wId]/members/[uId]/spend_limit", () => {
         targetUser,
         { role: "user" }
       );
-      await membership.updatePoolCapOverride(2500);
+      await membership.updatePoolCapOverride({
+        poolCapOverrideAwuCredits: 2500,
+      });
 
       await createPrivateApiMockRequest({
         method: "GET",
@@ -283,7 +343,64 @@ describe("/api/w/[wId]/members/[uId]/spend_limit", () => {
   });
 
   describe("PUT", () => {
-    it("clears alert for unlimited", async () => {
+    it("lets a group manager edit only current group members", async () => {
+      const workspace = await makeMetronomeWorkspaceWithCustomer();
+      const member = await UserFactory.basic();
+      const outsider = await UserFactory.basic();
+      await MembershipFactory.associate(workspace, member, { role: "user" });
+      await MembershipFactory.associate(workspace, outsider, { role: "user" });
+      const { user: delegate } = await createPrivateApiMockRequest({
+        method: "PUT",
+        role: "user",
+        workspace,
+      });
+      const adminAuth = await Authenticator.internalAdminForWorkspace(
+        workspace.sId
+      );
+      const group = await GroupResource.makeNew(
+        { name: "Support", kind: "regular_manual", workspaceId: workspace.id },
+        { memberIds: [member.id] }
+      );
+      const grant = await GroupPermissionResource.grantToUser(adminAuth, {
+        user: delegate.toJSON(),
+        grantType: "group_manager",
+        resourceType: "group",
+        resourceId: group.id,
+      });
+      expect(grant.isOk()).toBe(true);
+      const putLimit = (userId: string) =>
+        honoApp.request(spendLimitUrl(workspace.sId, userId), {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ kind: "limited", awuCredits: 1500 }),
+        });
+
+      expect((await putLimit(outsider.sId)).status).toBe(403);
+      expect((await putLimit(member.sId)).status).toBe(200);
+      expect(workosAudit.emitAuditLogEvent).toHaveBeenCalledWith(
+        expect.objectContaining({
+          action: "member.spend_limit_updated",
+          metadata: {
+            kind: "limited",
+            awu_credits: "1500",
+            previous_kind: "unlimited",
+            previous_awu_credits: "unlimited",
+            authorizing_group_id: group.sId,
+            reset_at_next_billing_cycle: "false",
+            expires_at: "",
+            reset_to_awu_credits: "unlimited",
+          },
+        })
+      );
+
+      const removed = await group.dangerouslyRemoveMembers(adminAuth, {
+        users: [member.toJSON()],
+      });
+      expect(removed.isOk()).toBe(true);
+      expect((await putLimit(member.sId)).status).toBe(403);
+    });
+
+    it("clears the override for unlimited", async () => {
       const workspace = await makeMetronomeWorkspaceWithCustomer();
       const targetUser = await UserFactory.basic();
       const membership = await MembershipFactory.associate(
@@ -291,7 +408,9 @@ describe("/api/w/[wId]/members/[uId]/spend_limit", () => {
         targetUser,
         { role: "user" }
       );
-      await membership.updatePoolCapOverride(1200);
+      await membership.updatePoolCapOverride({
+        poolCapOverrideAwuCredits: 1200,
+      });
 
       await createPrivateApiMockRequest({
         method: "PUT",
@@ -310,14 +429,6 @@ describe("/api/w/[wId]/members/[uId]/spend_limit", () => {
 
       expect(response.status).toBe(200);
       expect(await response.json()).toEqual({ limit: { kind: "unlimited" } });
-      expect(spendLimits.clearMetronomePerUserCapAlert).toHaveBeenCalledWith(
-        expect.objectContaining({
-          metronomeCustomerId: TEST_METRONOME_CUSTOMER_ID,
-          workspaceId: workspace.sId,
-          userId: targetUser.sId,
-        })
-      );
-      expect(spendLimits.upsertMetronomePerUserCapAlert).not.toHaveBeenCalled();
 
       // The persisted override is cleared.
       const updatedMembership =
@@ -328,7 +439,7 @@ describe("/api/w/[wId]/members/[uId]/spend_limit", () => {
       expect(updatedMembership?.poolCapOverrideAwuCredits).toBeNull();
     });
 
-    it("upserts alert for limited", async () => {
+    it("persists the override for limited", async () => {
       const workspace = await makeMetronomeWorkspaceWithCustomer();
       const targetUser = await UserFactory.basic();
       await MembershipFactory.associate(workspace, targetUser, {
@@ -354,14 +465,6 @@ describe("/api/w/[wId]/members/[uId]/spend_limit", () => {
       expect(await response.json()).toEqual({
         limit: { kind: "limited", awuCredits: 1500 },
       });
-      expect(spendLimits.upsertMetronomePerUserCapAlert).toHaveBeenCalledWith(
-        expect.objectContaining({
-          metronomeCustomerId: TEST_METRONOME_CUSTOMER_ID,
-          workspaceId: workspace.sId,
-          userId: targetUser.sId,
-          awuCredits: 1500,
-        })
-      );
 
       // The pool-only override is persisted on the membership.
       const updatedMembership =
@@ -370,6 +473,51 @@ describe("/api/w/[wId]/members/[uId]/spend_limit", () => {
           workspace,
         });
       expect(updatedMembership?.poolCapOverrideAwuCredits).toBe(1500);
+    });
+
+    it("schedules a temporary override that restores the previous value", async () => {
+      const workspace = await makeMetronomeWorkspaceWithCustomer();
+      const targetUser = await UserFactory.basic();
+      const membership = await MembershipFactory.associate(
+        workspace,
+        targetUser,
+        { role: "user" }
+      );
+      await membership.updatePoolCapOverride({
+        poolCapOverrideAwuCredits: 800,
+      });
+
+      await createPrivateApiMockRequest({
+        method: "PUT",
+        role: "admin",
+        workspace,
+      });
+
+      const response = await honoApp.request(
+        spendLimitUrl(workspace.sId, targetUser.sId),
+        {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            kind: "limited",
+            awuCredits: 2000,
+            resetAtNextBillingCycle: true,
+          }),
+        }
+      );
+
+      expect(response.status).toBe(200);
+
+      const updatedMembership =
+        await MembershipResource.getActiveMembershipOfUserInWorkspace({
+          user: targetUser,
+          workspace,
+        });
+      expect(updatedMembership?.poolCapOverrideAwuCredits).toBe(2000);
+      expect(updatedMembership?.poolCapOverridePreviousAwuCredits).toBe(800);
+      expect(updatedMembership?.poolCapOverrideExpiresAt?.toISOString()).toBe(
+        TEST_CYCLE_END.toISOString()
+      );
     });
   });
 });

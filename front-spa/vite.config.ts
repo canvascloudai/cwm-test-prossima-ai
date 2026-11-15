@@ -5,6 +5,8 @@ import { visualizer } from "rollup-plugin-visualizer";
 import type { Plugin, PluginOption } from "vite";
 import { defineConfig, loadEnv } from "vite";
 
+import { linguiMergedCatalogPlugin } from "../front/scripts/i18n/merged_catalog";
+
 const require = createRequire(import.meta.url);
 
 const apps = {
@@ -72,6 +74,7 @@ function detectServerImportsPlugin(): Plugin {
   const SERVER_ONLY_PATTERNS = [
     /\/front\/temporal\//,
     /\/front\/lib\/resources\//,
+    /\/front\/lib\/api\/triggers\//,
   ];
 
   // Known exceptions that are tolerated.
@@ -293,7 +296,11 @@ export default defineConfig(({ mode }) => {
     : "treemap";
 
   return {
-    cacheDir: path.resolve(__dirname, ".vite"),
+    // Scoped per app: `dev:app` and `dev:poke` run concurrently from this same
+    // config. A shared cache dir makes each server treat the other's metadata
+    // as stale and re-optimize over it, which 504s the other's in-flight dep
+    // chunks and forces a full page reload.
+    cacheDir: path.resolve(__dirname, `.vite/${appName}`),
     base: basePath,
     root: path.resolve(__dirname, "."),
     publicDir: path.resolve(__dirname, "../front/public"),
@@ -302,7 +309,8 @@ export default defineConfig(({ mode }) => {
       serveHtmlPlugin(appDefinition),
       organizeMultiEntryOutputPlugin(appDefinition),
       reactScanPlugin(enableReactScan),
-      react(),
+      react({ babel: { plugins: ["@lingui/babel-plugin-lingui-macro"] } }),
+      linguiMergedCatalogPlugin(),
       enableAnalyzer &&
         visualizer({
           open: true,
@@ -379,7 +387,7 @@ export default defineConfig(({ mode }) => {
     },
     build: {
       outDir: path.resolve(__dirname, `dist/${appName}`),
-      sourcemap: true,
+      sourcemap: env.BUILD_SOURCEMAPS !== "false",
       rollupOptions: {
         input: appDefinition.inputs,
       },

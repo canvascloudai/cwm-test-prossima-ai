@@ -1,16 +1,121 @@
+import type { MCPServerType } from "@app/lib/api/mcp";
+import type { SkillPermissionFilteringMode } from "@app/lib/resources/skill/skill_resource";
 import type {
+  SkillAvailability,
+  SkillListItemType,
+  SkillStatus,
   SkillType,
   SkillWithoutInstructionsAndToolsType,
-  SkillWithoutInstructionsAndToolsWithRelationsType,
   SkillWithRelationsType,
 } from "@app/types/assistant/skill_configuration";
+import type { SpaceKind } from "@app/types/space";
+import type { UserType } from "@app/types/user";
 
-export type GetSkillsResponseBody = {
-  skills: SkillWithoutInstructionsAndToolsType[];
+export type GetSkillsReinforcementSettingsResponseBody = {
+  skills: (SkillWithoutInstructionsAndToolsType & {
+    editors: UserType[] | null;
+  })[];
 };
 
-export type GetSkillsWithRelationsResponseBody = {
-  skills: SkillWithoutInstructionsAndToolsWithRelationsType[];
+export type SkillSearchPermissionFiltering = Exclude<
+  SkillPermissionFilteringMode,
+  "dangerously_skip"
+>;
+
+// OR within a dimension, AND across dimensions. Selection never replaces ACLs.
+export interface SkillSearchFilters {
+  // Omitted means active only. Suggested skills are never searchable.
+  status?: Extract<SkillStatus, "active" | "archived">[];
+  mcpServerViewIds?: string[];
+  // Supports "edited by me", but not "not edited by me".
+  editedByMe?: true;
+  availability?: SkillAvailability[];
+  // True selects code-defined skills, false selects workspace skills, omitted selects both.
+  codeDefinedOnly?: boolean;
+  editorIds?: string[];
+  childSkillIds?: string[];
+  spaceIds?: string[];
+  // Inclusive bounds; skills without usage never match.
+  activeUsersCount?: { min?: number; max?: number };
+}
+
+export const SKILL_SEARCH_TERMS_FACETS = [
+  "availability",
+  "editors",
+  "childSkills",
+  "spaces",
+  "mcpServerViews",
+] as const;
+export type SkillSearchTermsFacet = (typeof SKILL_SEARCH_TERMS_FACETS)[number];
+
+export const SKILL_SEARCH_FACETS = [
+  ...SKILL_SEARCH_TERMS_FACETS,
+  "usage",
+] as const;
+export type SkillSearchFacet = (typeof SKILL_SEARCH_FACETS)[number];
+
+export interface SkillSearchFacetValue {
+  value: string;
+  count: number;
+}
+
+// Bounds of a numeric facet; null when no matching skill holds a value.
+export interface SkillSearchRangeFacetValue {
+  min: number | null;
+  max: number | null;
+}
+
+// Distinct indexed values of each requested facet, with the number of matching skills holding each.
+export type SkillSearchFacetValues = Partial<
+  Record<SkillSearchTermsFacet, SkillSearchFacetValue[]>
+> & { usage?: SkillSearchRangeFacetValue };
+
+export const SKILL_SEARCH_SORTS = [
+  "relevance",
+  "usage",
+  "name",
+  "updatedAt",
+] as const;
+export type SkillSearchSort = (typeof SKILL_SEARCH_SORTS)[number];
+
+export const SKILL_SEARCH_SORT_ORDERS = ["asc", "desc"] as const;
+export type SkillSearchSortOrder = (typeof SKILL_SEARCH_SORT_ORDERS)[number];
+
+export const SKILL_SEARCH_SELECTION_MODES = [
+  "favorites_only",
+  "favorites_or_all",
+  "all",
+] as const;
+export type SkillSearchSelectionMode =
+  (typeof SKILL_SEARCH_SELECTION_MODES)[number];
+
+export type SearchSkillsResponseBody = {
+  skills: (SkillListItemType & { isFavorite: boolean })[];
+  total: number;
+  hasMore: boolean;
+  // Whether this result is restricted to favorites, rather than ordinary search.
+  isFavoritesOnly: boolean;
+  facets: {
+    availability?: { availability: SkillAvailability; count: number }[];
+    editors?: (Pick<UserType, "sId" | "fullName" | "image"> & {
+      count: number;
+    })[];
+    childSkills?: {
+      sId: string;
+      name: string;
+      icon: string | null;
+      count: number;
+    }[];
+    spaces?: { sId: string; name: string; kind: SpaceKind; count: number }[];
+    mcpServerViews?: {
+      sId: string;
+      mcpServerId: string;
+      name: string;
+      icon: MCPServerType["icon"];
+      count: number;
+    }[];
+    usage?: SkillSearchRangeFacetValue;
+  };
 };
 
 export type PostSkillResponseBody = {
@@ -28,11 +133,11 @@ export type GetReinforcementDailySpendResponseBody = {
 };
 
 export type GetSkillResponseBody = {
-  skill: SkillType;
+  skill: SkillType & { isFavorite: boolean };
 };
 
 export type GetSkillWithRelationsResponseBody = {
-  skill: SkillWithRelationsType;
+  skill: SkillWithRelationsType & { isFavorite: boolean };
 };
 
 export type PatchSkillResponseBody = {

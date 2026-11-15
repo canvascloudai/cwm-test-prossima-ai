@@ -40,6 +40,7 @@ import type {
   Result,
   SearchRequestBodyType,
   SearchWarningCode,
+  SpaceType,
   UdayAPICredentials,
   UdayAppConfigType,
   UdayAppRunBlockExecutionEvent,
@@ -69,17 +70,20 @@ import {
   GetActiveMemberEmailsInWorkspaceResponseSchema,
   GetAgentConfigurationsResponseSchema,
   GetAppsResponseSchema,
+  GetAutoGroupIdsForSpacesResponseSchema,
   GetConversationResponseSchema,
   GetConversationsResponseSchema,
   GetDataSourcesResponseSchema,
   GetFeedbacksResponseSchema,
   GetMCPServerViewsResponseSchema,
+  GetMemberLocaleResponseSchema,
   GetMentionSuggestionsResponseBodySchema,
   GetProjectFilesResponseSchema,
   GetSpaceConversationIdsResponseSchema,
   GetSpaceConversationsForDataSourceResponseSchema,
   GetSpaceMetadataResponseSchema,
   GetSpacesResponseSchema,
+  GetWorkspaceExistsResponseSchema,
   GetWorkspaceFeatureFlagsResponseSchema,
   GetWorkspaceVerifiedDomainsResponseSchema,
   HeartbeatMCPResponseSchema,
@@ -466,7 +470,6 @@ export class UdayAPI {
       appHash: string;
     },
     config: UdayAppConfigType,
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
     inputs: any[],
     { useWorkspaceCredentials }: { useWorkspaceCredentials: boolean } = {
       useWorkspaceCredentials: false,
@@ -920,37 +923,6 @@ export class UdayAPI {
       return r;
     }
     return new Ok(r.value.message);
-  }
-
-  async postConversationTools({
-    conversationId,
-    action,
-    mcpServerViewId,
-    agentConfigurationId,
-  }: {
-    conversationId: string;
-    action: "add" | "delete";
-    mcpServerViewId: string;
-    agentConfigurationId?: string;
-  }) {
-    const res = await this.request({
-      method: "POST",
-      path: `assistant/conversations/${conversationId}/tools`,
-      body: {
-        action,
-        mcp_server_view_id: mcpServerViewId,
-        agent_configuration_id: agentConfigurationId,
-      },
-    });
-
-    const r = await this._resultFromResponse(
-      PatchConversationResponseSchema,
-      res
-    );
-    if (r.isErr()) {
-      return r;
-    }
-    return new Ok(r.value);
   }
 
   // Wait for the parent user message to move to `visible` when the agent message is not direclty
@@ -1782,9 +1754,7 @@ export class UdayAPI {
       const responseData = await response.json();
       return new Ok(responseData.file);
     } catch (err) {
-      return new Err(
-        new Error(err instanceof Error ? err.message : "Unknown error")
-      );
+      return new Err(normalizeError(err));
     }
   }
 
@@ -1813,6 +1783,43 @@ export class UdayAPI {
     }
 
     return new Ok(r.value.emails);
+  }
+
+  /**
+   * Returns the locales the UI of the active workspace member with this email would use, or only
+   * the workspace ones without email. System API key only.
+   */
+  async getMemberLocale({ email }: { email?: string }) {
+    const res = await this.request({
+      method: "POST",
+      path: "members/locale",
+      body: { email },
+    });
+
+    return this._resultFromResponse(GetMemberLocaleResponseSchema, res);
+  }
+
+  /**
+   * Probes the workspace behind the credentials. Errors when the workspace
+   * does not exist, has been relocated or is in maintenance. The endpoint does
+   * no work beyond authentication, so this is the cheapest availability check
+   * available on the public API.
+   */
+  async exists() {
+    const res = await this.request({
+      method: "GET",
+      path: "exists",
+    });
+
+    const r = await this._resultFromResponse(
+      GetWorkspaceExistsResponseSchema,
+      res
+    );
+    if (r.isErr()) {
+      return r;
+    }
+
+    return new Ok(r.value.exists);
   }
 
   async getWorkspaceVerifiedDomains() {
@@ -1914,10 +1921,31 @@ export class UdayAPI {
     return new Ok(r.value.apps);
   }
 
-  async getSpaces() {
+  async getAutoGroupIdsForSpaces({ spaceIds }: { spaceIds: string[] }) {
+    const res = await this.request({
+      method: "GET",
+      path: "spaces/groups",
+      query: new URLSearchParams({ spaceIds: spaceIds.join(",") }),
+    });
+
+    const r = await this._resultFromResponse(
+      GetAutoGroupIdsForSpacesResponseSchema,
+      res
+    );
+    if (r.isErr()) {
+      return r;
+    }
+
+    return new Ok(r.value.groupIds);
+  }
+
+  async getSpaces(options?: { kinds?: SpaceType["kind"][] }) {
     const res = await this.request({
       method: "GET",
       path: "spaces",
+      query: options?.kinds
+        ? new URLSearchParams({ kinds: options.kinds.join(",") })
+        : undefined,
     });
 
     const r = await this._resultFromResponse(GetSpacesResponseSchema, res);

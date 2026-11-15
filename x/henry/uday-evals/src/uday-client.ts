@@ -8,6 +8,8 @@ import { readFile } from "fs/promises"
 import { basename, extname } from "path"
 import type { Result, AgentResponse } from "./types"
 import { Ok, Err } from "./types"
+import type { AgentSpec, ModelSelection } from "./model-selection"
+import { parseAgentSpec } from "./model-selection"
 
 const CONTENT_TYPE_BY_EXTENSION: Record<string, string> = {
   ".csv": "text/csv",
@@ -24,8 +26,7 @@ const CONTENT_TYPE_BY_EXTENSION: Record<string, string> = {
   ".png": "image/png",
   ".txt": "text/plain",
   ".webp": "image/webp",
-  ".xlsx":
-    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
   ".xml": "application/xml",
   ".yaml": "application/x-yaml",
   ".yml": "application/x-yaml",
@@ -47,10 +48,10 @@ const UDAY_API_BASE_URL = "https://uday.prossimatech.com"
 
 // `costCredits` is computed in a post-success finalize step on the server, so it
 // is frequently still null in the first fetch right after the stream completes.
-// Poll a few times to give it a chance to be persisted.
-const COST_POLL_ATTEMPTS = 6
+// Poll for up to ~1 minute to give it a chance to be persisted.
+const COST_POLL_ATTEMPTS = 15
 const COST_POLL_INITIAL_DELAY_MS = 500
-const COST_POLL_MAX_DELAY_MS = 3000
+const COST_POLL_MAX_DELAY_MS = 5000
 
 function hasAgentMessageFor(
   conversation: ConversationPublicType,
@@ -187,6 +188,9 @@ export interface UdayClientConfig {
   retryBackoffMs: number
 }
 
+// Upper bound on a single backoff wait, so late retries don't stall for minutes.
+const MAX_RETRY_DELAY_MS = 60_000
+
 /**
  * Check if an error is retryable.
  * - 4xx errors (except 429 rate limit) should not be retried
@@ -264,9 +268,14 @@ function createLogger(verbose: boolean): LoggerInterface {
   }
 }
 
+// The post-message route validates `modelSelection` before rejecting an empty
+// `context.username`, so this error means the model override was accepted.
+const MODEL_PROBE_ACCEPTED_ERROR = "The context.username field is required."
+
 export class UdayClient {
   private client: UdayAPI
   private config: UdayClientConfig
+  private modelProbeConversationId: string | undefined
 
   constructor(config: UdayClientConfig) {
     this.config = config
@@ -335,7 +344,7 @@ export class UdayClient {
   }
 
   private async callAgentInternal(
-    agentId: string,
+    spec: AgentSpec,
     prompt: string,
     timeout: number,
     filePaths: string[]
@@ -369,7 +378,7 @@ export class UdayClient {
           content: prompt,
           mentions: [
             {
-              configurationId: agentId,
+              configurationId: spec.agentId,
             },
           ],
           context: {
@@ -377,6 +386,9 @@ export class UdayClient {
             timezone: "UTC",
             origin: "api" as const,
           },
+          ...(spec.modelSelection
+            ? { modelSelection: spec.modelSelection }
+            : {}),
         },
         ...(contentFragments.length > 0 ? { contentFragments } : {}),
       })
@@ -567,8 +579,14 @@ export class UdayClient {
     return null
   }
 
+  /**
+   * Call an agent. `agentSpec` is either a bare agent sId or an sId with a
+   * model-picker override (see `parseAgentSpec`); the spec string is echoed
+   * back as `agentId` on the response so reports break results down per
+   * model/effort.
+   */
   async callAgent(
-    agentId: string,
+    agentSpec: string,
     prompt: string,
     timeout: number,
     // Judges are agents too, but we only track the cost of the agent under
@@ -582,13 +600,20 @@ export class UdayClient {
     let lastError: Error | null = null
     let retryCount = 0
 
+    const parsed = parseAgentSpec(agentSpec)
+    if (!parsed.isOk) {
+      return Err(parsed.error)
+    }
+    const spec = parsed.value
+    const agentId = spec.label
+
     for (let attempt = 1; attempt <= maxRetries; attempt++) {
       if (this.config.verbose) {
         console.error(`    [Agent ${agentId}] Attempt ${attempt}/${maxRetries}`)
       }
 
       const result = await this.callAgentInternal(
-        agentId,
+        spec,
         prompt,
         timeout,
         filePaths
@@ -635,8 +660,11 @@ export class UdayClient {
       // Don't wait after the last attempt
       if (attempt < maxRetries) {
         retryCount++
-        // Exponential backoff with jitter
-        const baseDelay = retryBackoffMs * Math.pow(2, attempt - 1)
+        // Exponential backoff with jitter, capped
+        const baseDelay = Math.min(
+          retryBackoffMs * Math.pow(2, attempt - 1),
+          MAX_RETRY_DELAY_MS
+        )
         const jitter = Math.random() * 0.3 * baseDelay // 0-30% jitter
         const delay = Math.round(baseDelay + jitter)
 
@@ -698,9 +726,60 @@ export class UdayClient {
   }
 
   /**
-   * Validate that an agent exists and is accessible.
+   * Check that a model override is enabled and selectable for the workspace,
+   * without running an agent. Posts a message with an empty username into a
+   * single empty probe conversation: the server rejects an invalid model first
+   * (`model_disabled`), and otherwise rejects the empty username, so no message
+   * is ever created.
    */
-  async validateAgent(agentId: string): Promise<Result<{ name: string }>> {
+  private async validateModelSelection(
+    modelSelection: ModelSelection
+  ): Promise<Result<void>> {
+    if (!this.modelProbeConversationId) {
+      const conversationRes = await this.client.createConversation({
+        title: "uday-evals dry run: model check",
+        visibility: "unlisted",
+      })
+      if (!conversationRes.isOk()) {
+        return Err(
+          new Error(
+            `Failed to create model probe conversation: ${JSON.stringify(conversationRes.error)}`
+          )
+        )
+      }
+      this.modelProbeConversationId = conversationRes.value.conversation.sId
+    }
+
+    const probeRes = await this.client.postUserMessage({
+      conversationId: this.modelProbeConversationId,
+      message: {
+        content: "model check",
+        mentions: [],
+        context: { username: "", timezone: "UTC", origin: "api" },
+        modelSelection,
+      },
+    })
+    if (probeRes.isOk()) {
+      return Err(new Error("Model probe unexpectedly created a message"))
+    }
+    if (probeRes.error.message === MODEL_PROBE_ACCEPTED_ERROR) {
+      return Ok(undefined)
+    }
+    return Err(new Error(probeRes.error.message))
+  }
+
+  /**
+   * Validate that an agent exists and is accessible. Accepts a full agent spec
+   * (`<sId>#<providerId>/<modelId>@<effort>`); a model override is also checked
+   * to be enabled and selectable for the workspace.
+   */
+  async validateAgent(agentSpec: string): Promise<Result<{ name: string }>> {
+    const parsed = parseAgentSpec(agentSpec)
+    if (!parsed.isOk) {
+      return Err(parsed.error)
+    }
+    const { agentId, modelSelection } = parsed.value
+
     try {
       // API keys authenticate without an OAuth user, so the "list" view is
       // rejected (401). "all" returns every non-private agent and is the
@@ -722,7 +801,27 @@ export class UdayClient {
         return Err(new Error(`Agent '${agentId}' not found in workspace`))
       }
 
-      return Ok({ name: (agent as { name: string }).name })
+      const name = (agent as { name: string }).name
+      if (!modelSelection) {
+        return Ok({ name })
+      }
+
+      const modelRes = await this.validateModelSelection(modelSelection)
+      if (!modelRes.isOk) {
+        return Err(
+          new Error(
+            `Model '${modelSelection.providerId}/${modelSelection.modelId}' ` +
+              `rejected: ${modelRes.error.message}`
+          )
+        )
+      }
+
+      const effortSuffix = modelSelection.reasoningEffort
+        ? ` @${modelSelection.reasoningEffort}`
+        : ""
+      return Ok({
+        name: `${name} (${modelSelection.providerId}/${modelSelection.modelId}${effortSuffix})`,
+      })
     } catch (error) {
       return Err(
         error instanceof Error

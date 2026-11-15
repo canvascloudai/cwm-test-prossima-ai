@@ -1,9 +1,10 @@
-import { isCustomResourceIconType } from "@app/components/resources/resources_icons";
 import { DEFAULT_MCP_SERVER_ICON } from "@app/lib/actions/constants";
+import { isRemoteMCPServerError } from "@app/lib/actions/mcp_errors";
 import { requiresBearerTokenConfiguration } from "@app/lib/actions/mcp_helper";
 import {
   allowsMultipleInstancesOfInternalMCPServerByName,
   getInternalMCPServerInfo,
+  getInternalMCPServerMetadata,
   isInternalMCPServerName,
   matchesInternalMCPServerName,
 } from "@app/lib/actions/mcp_internal_actions/constants";
@@ -14,9 +15,13 @@ import { getMCPConnectionAccessToken } from "@app/lib/actions/mcp_oauth_access_t
 import type {
   MCPServerType,
   MCPServerTypeWithViews,
-  MCPServerViewType,
+  MCPServerViewLightType,
+  MCPServerViewNameConflict,
+  MCPToolType,
 } from "@app/lib/api/mcp";
+import { checkConnectionOwnership } from "@app/lib/api/oauth";
 import type { Authenticator } from "@app/lib/auth";
+import { UdayError } from "@app/lib/error";
 import { InternalMCPServerInMemoryResource } from "@app/lib/resources/internal_mcp_server_in_memory_resource";
 import { MCPServerConnectionResource } from "@app/lib/resources/mcp_server_connection_resource";
 import { MCPServerViewResource } from "@app/lib/resources/mcp_server_view_resource";
@@ -25,18 +30,34 @@ import { RemoteMCPServerResource } from "@app/lib/resources/remote_mcp_servers_r
 import { SpaceResource } from "@app/lib/resources/space_resource";
 import type { MCPOAuthUseCase } from "@app/types/oauth/lib";
 import { getOverridablePersonalAuthInputs } from "@app/types/oauth/lib";
+import { isCustomResourceIconType } from "@app/types/resources_icon_names";
 import type { Result } from "@app/types/shared/result";
 import { Err, Ok } from "@app/types/shared/result";
 import { headersArrayToRecord } from "@app/types/shared/utils/http_headers";
 
 const MAX_URL_LENGTH = 2048;
 const MAX_NAME_LENGTH = 2048;
+const MAX_VIEW_NAME_LENGTH = 255;
 
 type CustomHeader = { key: string; value: string };
 
+export type CreateMCPServerErrorCode =
+  | "missing_url"
+  | "url_too_long"
+  | "invalid_url"
+  | "invalid_name"
+  | "oauth_connection_error"
+  | "remote_server_error"
+  | "invalid_internal_server_name"
+  | "server_not_available"
+  | "server_already_installed"
+  | "system_view_not_found";
+
+export type CreateMCPServerError = UdayError<CreateMCPServerErrorCode>;
+
 export async function listMCPServersWithViews(
   auth: Authenticator
-): Promise<MCPServerTypeWithViews[]> {
+): Promise<MCPServerTypeWithViews<MCPServerViewLightType>[]> {
   const [remoteMCPs, internalMCPs] = await Promise.all([
     RemoteMCPServerResource.listByWorkspace(auth, {
       includeHeavyAttributes: [
@@ -47,7 +68,9 @@ export async function listMCPServersWithViews(
         "sharedSecret",
       ],
     }),
-    InternalMCPServerInMemoryResource.listByWorkspace(auth),
+    InternalMCPServerInMemoryResource.listByWorkspace(auth, {
+      includeCredentials: true,
+    }),
   ]);
 
   const servers = [...remoteMCPs, ...internalMCPs]
@@ -57,22 +80,13 @@ export async function listMCPServersWithViews(
   // Batch-fetch all views in a single query instead of N+1.
   const allViews = await MCPServerViewResource.listByMCPServers(
     auth,
-    servers.map((s) => s.sId),
-    {
-      includeHeavyAttributes: [
-        "authorization",
-        "cachedTools",
-        "customHeaders",
-        "lastError",
-        "sharedSecret",
-      ],
-    }
+    servers.map((s) => s.sId)
   );
 
-  const viewsByServerId = new Map<string, MCPServerViewType[]>();
+  const viewsByServerId = new Map<string, MCPServerViewLightType[]>();
   for (const view of allViews) {
     const existing = viewsByServerId.get(view.mcpServerId) ?? [];
-    existing.push(view.toJSON());
+    existing.push(view.toJSONLight());
     viewsByServerId.set(view.mcpServerId, existing);
   }
 
@@ -82,7 +96,7 @@ export async function listMCPServersWithViews(
   }));
 }
 
-export interface CreateRemoteMCPServerInput {
+interface CreateRemoteMCPServerInput {
   url: string;
   defaultServerId?: number;
   includeGlobal?: boolean;
@@ -90,38 +104,75 @@ export interface CreateRemoteMCPServerInput {
   useCase?: MCPOAuthUseCase;
   connectionId?: string;
   customHeaders?: CustomHeader[];
+  viewName?: string;
 }
 
 export async function createRemoteMCPServer(
   auth: Authenticator,
   input: CreateRemoteMCPServerInput
-): Promise<Result<MCPServerType, Error>> {
-  const { url, sharedSecret, customHeaders, connectionId, includeGlobal } =
-    input;
+): Promise<
+  Result<MCPServerType, CreateMCPServerError | MCPServerViewNameConflict>
+> {
+  const {
+    url,
+    sharedSecret,
+    customHeaders,
+    connectionId,
+    includeGlobal,
+    viewName,
+  } = input;
+  const normalizedViewName = viewName?.trim();
 
   if (!url) {
-    return new Err(new Error("URL is required"));
+    return new Err(new UdayError("missing_url", "URL is required"));
   }
   if (url.length > MAX_URL_LENGTH) {
     return new Err(
-      new Error(
+      new UdayError(
+        "url_too_long",
         `MCP server URL exceeds maximum length (${MAX_URL_LENGTH} characters).`
       )
     );
+  }
+  if (viewName !== undefined) {
+    if (
+      !normalizedViewName ||
+      normalizedViewName.length > MAX_VIEW_NAME_LENGTH
+    ) {
+      return new Err(
+        new UdayError(
+          "invalid_name",
+          `viewName must be a non-empty string of at most ${MAX_VIEW_NAME_LENGTH} characters.`
+        )
+      );
+    }
   }
 
   // Default to the shared secret if it exists.
   let bearerToken = sharedSecret ?? null;
   let authorization: AuthorizationInfo | null = null;
 
-  // If a connectionId is provided, we use it to fetch the access token that must
-  // have been created by the admin.
+  // If a connectionId is provided, verify ownership then fetch the access token.
   if (connectionId) {
+    const ownershipRes = await checkConnectionOwnership(auth, connectionId);
+    if (ownershipRes.isErr()) {
+      return new Err(
+        new UdayError(
+          "oauth_connection_error",
+          "Error fetching OAuth connection access token"
+        )
+      );
+    }
     const token = await getMCPConnectionAccessToken(auth, {
       connectionId,
     });
     if (token.isErr()) {
-      return new Err(new Error("Error fetching OAuth connection access token"));
+      return new Err(
+        new UdayError(
+          "oauth_connection_error",
+          "Error fetching OAuth connection access token"
+        )
+      );
     }
     bearerToken = token.value.access_token;
     authorization = {
@@ -142,7 +193,16 @@ export async function createRemoteMCPServer(
 
   const metadataRes = await fetchRemoteServerMetaDataByURL(auth, url, headers);
   if (metadataRes.isErr()) {
-    return metadataRes;
+    // The remote server rejected or failed the connection; any other error is
+    // the URL failing to parse.
+    return new Err(
+      new UdayError(
+        isRemoteMCPServerError(metadataRes.error)
+          ? "remote_server_error"
+          : "invalid_url",
+        metadataRes.error.message
+      )
+    );
   }
   const metadata = metadataRes.value;
 
@@ -157,16 +217,21 @@ export async function createRemoteMCPServer(
   const name = defaultConfig?.name ?? metadata.name;
   if (name.length > MAX_NAME_LENGTH) {
     return new Err(
-      new Error(
+      new UdayError(
+        "invalid_name",
         `MCP server name exceeds maximum length (${MAX_NAME_LENGTH} characters).`
       )
     );
   }
 
   if (includeGlobal) {
-    const conflict = await checkNameConflictInGlobalSpace(auth, name);
-    if (conflict.isErr()) {
-      return conflict;
+    const nameConflict = await checkNameConflictInGlobalSpace(
+      auth,
+      normalizedViewName ?? name,
+      metadata.tools
+    );
+    if (nameConflict) {
+      return new Err(nameConflict);
     }
   }
 
@@ -187,6 +252,7 @@ export async function createRemoteMCPServer(
     customHeaders: headersArrayToRecord(customHeaders),
     authorization,
     oAuthUseCase: input.useCase ?? null,
+    viewName: normalizedViewName,
   });
 
   if (connectionId) {
@@ -230,7 +296,7 @@ export async function createRemoteMCPServer(
   return new Ok(newRemoteMCPServer.toJSON());
 }
 
-export interface CreateInternalMCPServerInput {
+interface CreateInternalMCPServerInput {
   name: string;
   useCase?: MCPOAuthUseCase;
   connectionId?: string;
@@ -244,17 +310,40 @@ export interface CreateInternalMCPServerInput {
 export async function createInternalMCPServer(
   auth: Authenticator,
   input: CreateInternalMCPServerInput
-): Promise<Result<MCPServerType, Error>> {
+): Promise<
+  Result<MCPServerType, CreateMCPServerError | MCPServerViewNameConflict>
+> {
   const { name, viewName, connectionId, includeGlobal } = input;
 
   if (!isInternalMCPServerName(name)) {
-    return new Err(new Error("Invalid internal MCP server name"));
+    return new Err(
+      new UdayError(
+        "invalid_internal_server_name",
+        "Invalid internal MCP server name"
+      )
+    );
+  }
+
+  const isRestricted =
+    await InternalMCPServerInMemoryResource.isRestrictedForWorkspace(
+      auth,
+      name
+    );
+  if (isRestricted) {
+    return new Err(
+      new UdayError(
+        "server_not_available",
+        "This tool is not available for this workspace."
+      )
+    );
   }
 
   if (viewName !== undefined) {
     const trimmed = viewName.trim();
     if (trimmed.length === 0 || trimmed.length > MAX_NAME_LENGTH) {
-      return new Err(new Error("viewName must be a non-empty string."));
+      return new Err(
+        new UdayError("invalid_name", "viewName must be a non-empty string.")
+      );
     }
   }
 
@@ -268,7 +357,8 @@ export async function createInternalMCPServer(
     );
     if (alreadyUsed) {
       return new Err(
-        new Error(
+        new UdayError(
+          "server_already_installed",
           "This internal tool has already been added and only one instance is allowed."
         )
       );
@@ -279,12 +369,13 @@ export async function createInternalMCPServer(
   // otherwise fall back to the internal server name.
   const nameForConflictCheck = viewName ?? name;
   if (includeGlobal) {
-    const conflict = await checkNameConflictInGlobalSpace(
+    const nameConflict = await checkNameConflictInGlobalSpace(
       auth,
-      nameForConflictCheck
+      nameForConflictCheck,
+      getInternalMCPServerMetadata(name).tools
     );
-    if (conflict.isErr()) {
-      return conflict;
+    if (nameConflict) {
+      return new Err(nameConflict);
     }
   }
 
@@ -360,35 +451,35 @@ export async function createInternalMCPServer(
 
 async function checkNameConflictInGlobalSpace(
   auth: Authenticator,
-  name: string
-): Promise<Result<void, Error>> {
+  name: string,
+  tools: readonly MCPToolType[]
+): Promise<MCPServerViewNameConflict | null> {
   const globalSpace = await SpaceResource.fetchWorkspaceGlobalSpace(auth);
-  const { hasConflict } =
+  const { hasConflict, conflictDetails } =
     await MCPServerViewResource.hasNameConflictInSpaceByName(
       auth,
       name,
-      globalSpace
+      globalSpace,
+      tools
     );
-  if (hasConflict) {
-    return new Err(
-      new Error(`An existing Tool is already using the name "${name}"`)
-    );
-  }
-  return new Ok(undefined);
+  return hasConflict
+    ? { nameConflict: name, ...(conflictDetails ? { conflictDetails } : {}) }
+    : null;
 }
 
 async function createGlobalSpaceView(
   auth: Authenticator,
   serverId: string,
   serverType: "remote" | "internal"
-): Promise<Result<void, Error>> {
+): Promise<Result<void, CreateMCPServerError>> {
   const systemView = await MCPServerViewResource.getMCPServerViewForSystemSpace(
     auth,
     serverId
   );
   if (!systemView) {
     return new Err(
-      new Error(
+      new UdayError(
+        "system_view_not_found",
         `Missing system view for ${serverType} MCP server, it should have been created when creating the ${serverType} server.`
       )
     );

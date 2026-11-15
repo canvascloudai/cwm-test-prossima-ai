@@ -49,15 +49,12 @@ function quoteSnowflakeIdentifier(identifier: string): string {
   return `"${identifier.replace(/"/g, '""')}"`;
 }
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
 type SnowflakeRow = Record<string, any>;
 type SnowflakeRows = Array<SnowflakeRow>;
 
 class InvalidPrivateKeyError extends Error {
   // Keep original error context for logging and debugging
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   cause?: any;
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   constructor(message: string, cause?: any) {
     super(message);
     this.name = "InvalidPrivateKeyError";
@@ -470,7 +467,7 @@ export const fetchTree = async (
       connection,
     });
     if (schemasRes.isErr()) {
-      if (isSnowflakeObjectNotFoundError(schemasRes.error)) {
+      if (isSnowflakeDatabaseUnavailableError(schemasRes.error)) {
         localLogger.warn(
           { database: db.name },
           "Database no longer exists or is inaccessible, skipping."
@@ -488,7 +485,7 @@ export const fetchTree = async (
       connection,
     });
     if (tablesRes.isErr()) {
-      if (isSnowflakeObjectNotFoundError(tablesRes.error)) {
+      if (isSnowflakeDatabaseUnavailableError(tablesRes.error)) {
         localLogger.warn(
           { database: db.name },
           "Database no longer exists or is inaccessible, skipping."
@@ -653,7 +650,7 @@ async function _checkRoleGrants(
           )
         );
       }
-    } else if (grantOn === "WAREHOUSE") {
+    } else if (["WAREHOUSE", "DATABASE"].includes(grantOn)) {
       if (!["USAGE", "READ", "MONITOR"].includes(g.privilege)) {
         return new Err(
           new TestConnectionError(
@@ -662,12 +659,27 @@ async function _checkRoleGrants(
           )
         );
       }
-    } else if (["SCHEMA", "DATABASE"].includes(grantOn)) {
-      if (!["USAGE", "READ", "MONITOR"].includes(g.privilege)) {
+    } else if (grantOn === "SCHEMA") {
+      // CREATE WORKSPACE creates editor files without granting table write access.
+      if (
+        !["USAGE", "READ", "MONITOR", "CREATE WORKSPACE"].includes(g.privilege)
+      ) {
         return new Err(
           new TestConnectionError(
             "NOT_READONLY",
-            `Non-usage, read, or monitor grant found on ${grantOn} "${g.name}": privilege=${g.privilege} (connection must be read-only).`
+            `Non-usage, read, monitor, or create workspace grant found on ${grantOn} "${g.name}": privilege=${g.privilege} (connection must be read-only).`
+          )
+        );
+      }
+    } else if (grantOn === "WORKSPACE") {
+      // Shared workspaces only hold editor files (SQL, notebooks, ...). WRITE lets
+      // a role edit those files but grants no access to table data, and Snowsight
+      // grants it when a workspace is shared with "edit" access.
+      if (!["READ", "WRITE"].includes(g.privilege)) {
+        return new Err(
+          new TestConnectionError(
+            "NOT_READONLY",
+            `Non-read or write grant found on ${grantOn} "${g.name}": privilege=${g.privilege} (connection must be read-only).`
           )
         );
       }
@@ -681,6 +693,7 @@ async function _checkRoleGrants(
         "SEQUENCE",
         "MODEL",
         "CORTEX_SEARCH_SERVICE",
+        "CORTEX_AGENT_SERVER",
       ].includes(grantOn)
     ) {
       if (!["USAGE", "READ"].includes(g.privilege)) {
@@ -821,12 +834,16 @@ async function _closeConnection(
 }
 
 /**
- * Snowflake error code 002043: "Object does not exist, or operation cannot be
- * performed." Raised when a database or schema has been dropped / made
- * inaccessible after SHOW DATABASES returned it.
+ * Raised when a database has been dropped, made inaccessible, or its share was
+ * revoked after SHOW DATABASES returned it. These are database-scoped failures,
+ * so the rest of the account can still be synchronized.
  */
-function isSnowflakeObjectNotFoundError(err: Error): boolean {
-  return "code" in err && (err as Error & { code: string }).code === "002043";
+export function isSnowflakeDatabaseUnavailableError(err: Error): boolean {
+  return (
+    "code" in err &&
+    typeof err.code === "string" &&
+    ["002043", "003030"].includes(err.code)
+  );
 }
 
 /**

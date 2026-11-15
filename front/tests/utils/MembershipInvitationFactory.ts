@@ -10,7 +10,7 @@ export class MembershipInvitationFactory {
     overrides: {
       inviteEmail?: string;
       status?: "pending" | "consumed" | "revoked";
-      initialRole?: "user" | "builder" | "admin";
+      initialRole?: "user" | "manager" | "admin";
       createdAt?: Date;
     } = {}
   ): Promise<MembershipInvitationResource> {

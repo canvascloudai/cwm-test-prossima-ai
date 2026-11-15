@@ -51,7 +51,7 @@ export class NotionOAuthProvider implements BaseOAuthStrategyProvider {
       `&response_type=code` +
       `&client_id=${clientId}` +
       `&state=${connection.connection_id}` +
-      `&redirect_uri=${encodeURIComponent(finalizeUriForProvider("notion"))}`
+      `&redirect_uri=${encodeURIComponent(finalizeUriForProvider({ provider: "notion", connection }))}`
     );
   }
 
@@ -69,7 +69,10 @@ export class NotionOAuthProvider implements BaseOAuthStrategyProvider {
         return true;
       }
     }
-    return Object.keys(extraConfig).length === 0;
+    return (
+      Object.keys(extraConfig).length === 0 ||
+      (Object.keys(extraConfig).length === 1 && "mcp_server_id" in extraConfig)
+    );
   }
 
   async getUpdatedExtraConfig(
@@ -136,7 +139,6 @@ export class NotionOAuthProvider implements BaseOAuthStrategyProvider {
           ...restConfig,
           requested_notion_workspace_id: notionWorkspaceId,
           requested_notion_workspace_name:
-            // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
             notionWorkspaceName || "Unknown Workspace",
         };
 
@@ -191,13 +193,10 @@ export class NotionOAuthProvider implements BaseOAuthStrategyProvider {
             "You must connect to the Notion workspace configured by your admin (" +
             requestedNotionWorkspaceName +
             "), instead of the current workspace (" +
-            // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
             (currentNotionWorkspaceName || "Unknown") +
             ").",
         });
-        // eslint-disable-next-line @typescript-eslint/no-unused-vars
-        // biome-ignore lint/correctness/noUnusedVariables: ignored using `--suppress`
-      } catch (error) {
+      } catch {
         return new Err({
           message:
             "Unable to validate Notion workspace. Please try connecting again.",

@@ -12,7 +12,7 @@ import { makeExtractDataToolsMetadata } from "@app/lib/api/actions/servers/extra
 import type { MCPServerViewType } from "@app/lib/api/mcp";
 import { generateRandomModelSId } from "@app/lib/resources/string_ids_server";
 import { isJSONSchemaObject } from "@app/lib/utils/json_schemas";
-import type { WorkspaceType } from "@app/types/user";
+import { LightWorkspaceFactory } from "@app/tests/utils/LightWorkspaceFactory";
 import { INTERNAL_MIME_TYPES } from "@uday-tt/client";
 import type { JSONSchema7 as JSONSchema } from "json-schema";
 import { describe, expect, it } from "vitest";
@@ -20,19 +20,10 @@ import { z } from "zod";
 import { zodToJsonSchema } from "zod-to-json-schema";
 
 // Mock workspace for testing
-const mockWorkspace: WorkspaceType = {
-  id: 1,
+const mockWorkspace = LightWorkspaceFactory.build({
   sId: "test-workspace",
-  name: "Test Workspace",
-  role: "admin",
-  segmentation: null,
-  whiteListedProviders: null,
-  defaultEmbeddingProvider: null,
-  metadata: {},
-  metronomeCustomerId: null,
   sharingPolicy: "all_scopes",
-  regionalModelsOnly: false,
-};
+});
 
 // Helper function to create a basic MCP tool configuration
 function createBasicMCPConfiguration(
@@ -2544,23 +2535,21 @@ describe("findPathsToConfiguration", () => {
     };
   }
 
-  // Helper function to create a mock MCP server view similar to PrimitiveTypesDebugger
-
   function createMockMCPServerView(): MCPServerViewType {
     const schemas = createZodSchemas();
 
     return {
       id: 1,
       sId: "test-server-id",
-      name: "Primitive Types Debugger",
+      name: "Test Server",
       description: "Test server for primitive types",
       createdAt: Date.now(),
       updatedAt: Date.now(),
       spaceId: "space-id",
       serverType: "internal",
       server: {
-        sId: "primitive-types-debugger",
-        name: "primitive_types_debugger",
+        sId: "test-server",
+        name: "test_server",
         version: "1.0.0",
         description: "Super useful tool server",
         icon: "ActionBrainIcon",
@@ -2585,6 +2574,7 @@ describe("findPathsToConfiguration", () => {
       },
       oAuthUseCase: null,
       editedByUser: null,
+      isRestrictedToSkills: false,
       toolsMetadata: [
         {
           toolName: "tool_without_user_config",
@@ -2951,6 +2941,7 @@ describe("findPathsToConfiguration", () => {
       },
       oAuthUseCase: null,
       editedByUser: null,
+      isRestrictedToSkills: false,
       toolsMetadata: [{ toolName: "tool", permission: "high", enabled: true }],
     };
 
@@ -3057,6 +3048,7 @@ describe("findPathsToConfiguration", () => {
       },
       oAuthUseCase: null,
       editedByUser: null,
+      isRestrictedToSkills: false,
       toolsMetadata: [{ toolName: "tool", permission: "high", enabled: true }],
     };
 

@@ -1,58 +1,43 @@
 import { RequirePermissionLayout } from "@spa/app/layouts/RequirePermissionLayout";
 import { RequireRoleLayout } from "@spa/app/layouts/RequireRoleLayout";
 import { withSuspense } from "@spa/app/routes/withSuspense";
+import { AdminLayout } from "@uday-tt/front/components/layouts/AdminLayout";
+import Custom404 from "@uday-tt/front/components/pages/Custom404";
+import { useAuth } from "@uday-tt/front/lib/auth/AuthContext";
+import { hasGroupManagementScope } from "@uday-tt/front/types/api/auth_context";
+import { isCreditPricedPlan } from "@uday-tt/front/types/plan";
+import { isManager } from "@uday-tt/front/types/user";
 import type { RouteObject } from "react-router-dom";
+import { Navigate, useParams } from "react-router-dom";
 
-const AnalyticsPage = withSuspense(
-  () => import("@uday-tt/front/components/pages/workspace/AnalyticsPage"),
-  "AnalyticsPage"
-);
-const APIKeysPage = withSuspense(
-  () =>
-    import("@uday-tt/front/components/pages/workspace/developers/APIKeysPage"),
-  "APIKeysPage"
-);
-const CreditsUsagePage = withSuspense(
+const AnalyticsConsumptionPage = withSuspense(
   () =>
     import(
-      "@uday-tt/front/components/pages/workspace/developers/CreditsUsagePage"
+      "@uday-tt/front/components/pages/workspace/AnalyticsConsumptionPage"
     ),
-  "CreditsUsagePage"
+  "AnalyticsConsumptionPage"
 );
-const ProvidersPage = withSuspense(
+const AnalyticsAutomationsPage = withSuspense(
   () =>
     import(
-      "@uday-tt/front/components/pages/workspace/developers/ProvidersPage"
+      "@uday-tt/front/components/pages/workspace/AnalyticsAutomationsPage"
     ),
-  "ProvidersPage"
+  "AnalyticsAutomationsPage"
 );
-const SecretsPage = withSuspense(
-  () =>
-    import("@uday-tt/front/components/pages/workspace/developers/SecretsPage"),
-  "SecretsPage"
-);
-const SandboxPage = withSuspense(
-  () =>
-    import("@uday-tt/front/components/pages/workspace/developers/SandboxPage"),
-  "SandboxPage"
-);
-const SelfImprovingSkillsPage = withSuspense(
+const DevelopersPage = withSuspense(
   () =>
     import(
-      "@uday-tt/front/components/pages/workspace/developers/SelfImprovingSkillsPage"
+      "@uday-tt/front/components/pages/workspace/developers/DevelopersPage"
     ),
-  "SelfImprovingSkillsPage"
+  "DevelopersPage"
 );
 const MembersPage = withSuspense(
   () => import("@uday-tt/front/components/pages/workspace/MembersPage"),
   "MembersPage"
 );
-const WorkspaceIdentityProvisioningPage = withSuspense(
-  () =>
-    import(
-      "@uday-tt/front/components/pages/workspace/WorkspaceIdentityProvisioningPage.js"
-    ),
-  "WorkspaceIdentityProvisioningPage"
+const SecurityPage = withSuspense(
+  () => import("@uday-tt/front/components/pages/workspace/SecurityPage"),
+  "SecurityPage"
 );
 const ManageSubscriptionPage = withSuspense(
   () =>
@@ -68,26 +53,34 @@ const SubscriptionPage = withSuspense(
     ),
   "SubscriptionPage"
 );
-const WorkspaceSettingsPage = withSuspense(
-  () =>
-    import("@uday-tt/front/components/pages/workspace/WorkspaceSettingsPage"),
-  "WorkspaceSettingsPage"
-);
 const WorkspaceBrandingPage = withSuspense(
   () =>
     import("@uday-tt/front/components/pages/workspace/WorkspaceBrandingPage"),
   "WorkspaceBrandingPage"
 );
-const ModelProvidersPage = withSuspense(
-  () =>
-    import(
-      "@uday-tt/front/components/pages/workspace/model_providers/ModelProvidersPage"
-    ),
-  "ModelProvidersPage"
+const ModelsPage = withSuspense(
+  () => import("@uday-tt/front/components/pages/workspace/ModelsPage"),
+  "ModelsPage"
+);
+const IntegrationsPage = withSuspense(
+  () => import("@uday-tt/front/components/pages/workspace/IntegrationsPage"),
+  "IntegrationsPage"
 );
 const UsagePage = withSuspense(
   () => import("@uday-tt/front/components/pages/workspace/UsagePage"),
   "UsagePage"
+);
+const NonCreditPricedUsagePage = withSuspense(
+  () =>
+    import(
+      "@uday-tt/front/components/pages/workspace/NonCreditPricedUsagePage"
+    ),
+  "NonCreditPricedUsagePage"
+);
+const GroupManagerUsagePage = withSuspense(
+  () =>
+    import("@uday-tt/front/components/pages/workspace/GroupManagerUsagePage"),
+  "GroupManagerUsagePage"
 );
 const BillingPage = withSuspense(
   () => import("@uday-tt/front/components/pages/workspace/billing/BillingPage"),
@@ -101,49 +94,118 @@ const GovernancePage = withSuspense(
   "GovernancePage"
 );
 
+function PeopleRoute() {
+  const { isManager, groupManagement } = useAuth();
+  if (!isManager && !hasGroupManagementScope(groupManagement?.read_usage)) {
+    return <Custom404 />;
+  }
+  return (
+    <AdminLayout>
+      <MembersPage />
+    </AdminLayout>
+  );
+}
+
+function CreditsRoute() {
+  const { workspace, subscription, groupManagement } = useAuth();
+  if (isManager(workspace)) {
+    return (
+      <AdminLayout>
+        {isCreditPricedPlan(subscription.plan) ? (
+          <UsagePage />
+        ) : (
+          <NonCreditPricedUsagePage />
+        )}
+      </AdminLayout>
+    );
+  }
+  if (!hasGroupManagementScope(groupManagement?.read_usage)) {
+    return <Custom404 />;
+  }
+  return (
+    <AdminLayout>
+      <GroupManagerUsagePage />
+    </AdminLayout>
+  );
+}
+
+/** Preserve path params when redirecting legacy admin URLs. */
+function WorkspaceRedirect({ to, search }: { to: string; search?: string }) {
+  const { wId } = useParams();
+  const target = `/w/${wId}/${to}${search ?? ""}`;
+  return <Navigate to={target} replace />;
+}
+
 export const adminRoutes: RouteObject[] = [
   {
     // Accessible to admins and managers.
     element: <RequireRoleLayout requiredRole="manager" />,
     children: [
-      { path: "members", element: <MembersPage /> },
-      { path: "analytics", element: <AnalyticsPage /> },
-      { path: "usage", element: <UsagePage /> },
-      { path: "governance", element: <GovernancePage /> },
-    ],
-  },
-  {
-    // Admin-only areas.
-    element: <RequireRoleLayout requiredRole="admin" />,
-    children: [
-      { path: "model-providers", element: <ModelProvidersPage /> },
-      { path: "workspace", element: <WorkspaceSettingsPage /> },
-      { path: "branding", element: <WorkspaceBrandingPage /> },
-      { path: "developers/api-keys", element: <APIKeysPage /> },
       {
-        path: "developers/credits-usage",
-        element: <CreditsUsagePage />,
+        path: "analytics",
+        element: <Navigate to="../analytics/consumption" replace />,
       },
       {
-        path: "developers/providers",
-        element: <ProvidersPage />,
+        path: "analytics/consumption",
+        element: <AnalyticsConsumptionPage />,
+      },
+      {
+        path: "automations",
+        element: <AnalyticsAutomationsPage />,
+      },
+      { path: "governance", element: <GovernancePage /> },
+      // Legacy Workspace Settings page, merged into Governance.
+      { path: "workspace", element: <Navigate to="../governance" replace /> },
+    ],
+  },
+  { path: "members", element: <PeopleRoute /> },
+  { path: "credits", element: <CreditsRoute /> },
+  // Legacy Usage URL → Credits.
+  { path: "usage", element: <WorkspaceRedirect to="credits" /> },
+  {
+    element: <RequireRoleLayout requiredRole="admin" />,
+    children: [
+      { path: "models", element: <ModelsPage /> },
+      {
+        path: "model-providers",
+        element: <WorkspaceRedirect to="models" />,
+      },
+      { path: "integrations", element: <IntegrationsPage /> },
+      { path: "branding", element: <WorkspaceBrandingPage /> },
+      // Legacy short URL → Branding.
+      { path: "brand", element: <WorkspaceRedirect to="branding" /> },
+      { path: "developers", element: <DevelopersPage /> },
+      // Legacy developer URLs → new tabbed pages.
+      {
+        path: "developers/api-keys",
+        element: <WorkspaceRedirect to="developers" />,
       },
       {
         path: "developers/dev-secrets",
-        element: <SecretsPage />,
+        element: <WorkspaceRedirect to="developers" search="?tab=secrets" />,
       },
       {
         path: "developers/sandbox",
-        element: <SandboxPage />,
+        element: <WorkspaceRedirect to="security" search="?tab=network" />,
+      },
+      {
+        path: "developers/providers",
+        element: <WorkspaceRedirect to="models" search="?tab=apps" />,
       },
       {
         path: "developers/self-improving-skills",
-        element: <SelfImprovingSkillsPage />,
+        element: <WorkspaceRedirect to="governance" search="?tab=agents" />,
+      },
+      {
+        // Legacy non–credit-priced programmatic usage page → Credits tab.
+        path: "developers/credits-usage",
+        element: (
+          <WorkspaceRedirect to="credits" search="?tab=programmatic-usage" />
+        ),
       },
     ],
   },
   {
-    // Billing areas: accessible to admins and to members holding the billing admin permission.
     element: <RequirePermissionLayout verb="admin" resourceType="billing" />,
     children: [
       { path: "subscription", element: <SubscriptionPage /> },
@@ -153,9 +215,10 @@ export const adminRoutes: RouteObject[] = [
   {
     element: <RequirePermissionLayout verb="admin" resourceType="security" />,
     children: [
+      { path: "security", element: <SecurityPage /> },
       {
         path: "identity-and-provisioning",
-        element: <WorkspaceIdentityProvisioningPage />,
+        element: <WorkspaceRedirect to="security" />,
       },
     ],
   },

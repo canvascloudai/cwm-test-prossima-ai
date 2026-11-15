@@ -8,6 +8,7 @@ import {
 import type { RemoteMCPServerType } from "@app/lib/api/mcp";
 import type { Authenticator } from "@app/lib/auth";
 import { getFeatureFlags } from "@app/lib/auth";
+import { isCreditBasedPlan } from "@app/lib/plans/plan_codes";
 
 export class DefaultRemoteMCPServerInMemoryResource {
   readonly id: string;
@@ -35,14 +36,23 @@ export class DefaultRemoteMCPServerInMemoryResource {
     return new this(sId, config);
   }
 
+  /**
+   * @cc [owner:smb2268,label:product] credit-based-presets-hidden-from-other-plans
+   * A preset with `creditBasedPlansOnly` MUST be omitted unless the workspace's plan satisfies
+   * `isCreditBasedPlan` (credit-priced or Uday company), in addition to its `featureFlag` gate.
+   */
   static async listAvailableDefaultRemoteMCPServers(
     auth: Authenticator
   ): Promise<DefaultRemoteMCPServerInMemoryResource[]> {
     const resources: DefaultRemoteMCPServerInMemoryResource[] = [];
     const featureFlags = await getFeatureFlags(auth);
+    const isCreditBased = isCreditBasedPlan(auth.getNonNullablePlan());
 
     for (const config of DEFAULT_REMOTE_MCP_SERVERS) {
       if (config.featureFlag && !featureFlags.includes(config.featureFlag)) {
+        continue;
+      }
+      if (config.creditBasedPlansOnly && !isCreditBased) {
         continue;
       }
 
@@ -76,7 +86,6 @@ export class DefaultRemoteMCPServerInMemoryResource {
               }
             : null,
       tools: [], // There are no predefined tools for default remote servers
-      // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
       documentationUrl: this.config.documentationUrl || null,
       availability: "manual" as const,
       allowMultipleInstances: true,

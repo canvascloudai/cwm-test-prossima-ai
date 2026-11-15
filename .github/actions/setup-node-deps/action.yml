@@ -24,10 +24,14 @@ runs:
       uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f # v6.3.0
       with:
         node-version: ${{ inputs.node-version }}
+        # node_modules are already restored below via actions/cache, so npm ci
+        # is skipped on cache hit and this cache is never read. Downloading it
+        # anyway costs ~15s per job for nothing.
+        package-manager-cache: false
 
     - name: Upgrade npm
       shell: bash
-      run: npm install -g npm@11.10.0
+      run: npm install -g npm@11.19.0
 
     - name: Cache node_modules
       id: cache-node-modules

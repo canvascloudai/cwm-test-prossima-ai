@@ -1,6 +1,6 @@
+import { MedicalCross } from "@uday-tt/sparkle";
 import type { IndustryPageConfig } from "@marketing/components/home/content/Industry/configs/utils";
 import { createLayoutConfig } from "@marketing/components/home/content/Industry/configs/utils";
-import { MedicalCross } from "@uday-tt/sparkle";
 
 export const insuranceConfig: IndustryPageConfig = {
   seo: {

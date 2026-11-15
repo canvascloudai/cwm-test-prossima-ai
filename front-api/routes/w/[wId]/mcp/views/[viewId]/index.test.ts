@@ -1,13 +1,18 @@
+import { AgentMCPServerConfigurationModel } from "@app/lib/models/agent/actions/mcp";
+import { SkillMCPServerConfigurationModel } from "@app/lib/models/skill";
 import { InternalMCPServerInMemoryResource } from "@app/lib/resources/internal_mcp_server_in_memory_resource";
 import { MCPServerViewResource } from "@app/lib/resources/mcp_server_view_resource";
+import { AgentMCPServerConfigurationFactory } from "@app/tests/utils/AgentMCPServerConfigurationFactory";
 import { FeatureFlagFactory } from "@app/tests/utils/FeatureFlagFactory";
 import { createPrivateApiMockRequest } from "@app/tests/utils/generic_private_api_tests";
 import { MCPServerViewFactory } from "@app/tests/utils/MCPServerViewFactory";
 import { RemoteMCPServerFactory } from "@app/tests/utils/RemoteMCPServerFactory";
+import { SkillFactory } from "@app/tests/utils/SkillFactory";
+import type { MembershipRoleType } from "@app/types/memberships";
 import { honoApp } from "@front-api/app";
 import { describe, expect, it } from "vitest";
 
-async function setup(role: "builder" | "user" | "admin" = "admin") {
+async function setup(role: MembershipRoleType = "admin") {
   const { workspace, auth, globalSpace, systemSpace } =
     await createPrivateApiMockRequest({ role });
   return { workspace, globalSpace, systemSpace, auth };
@@ -24,6 +29,45 @@ function patchView(wId: string, viewId: string, body: unknown) {
     body: JSON.stringify(body),
   });
 }
+
+function getView(wId: string, viewId: string) {
+  return honoApp.request(viewUrl(wId, viewId), { method: "GET" });
+}
+
+describe("GET /api/w/:wId/mcp/views/:viewId", () => {
+  it("should return the view for a regular user", async () => {
+    const { workspace, globalSpace } = await setup("user");
+
+    const server = await RemoteMCPServerFactory.create(workspace);
+    const serverView = await MCPServerViewFactory.create(
+      workspace,
+      server.sId,
+      globalSpace
+    );
+
+    const response = await getView(workspace.sId, serverView.sId);
+
+    expect(response.status).toBe(200);
+    const data = await response.json();
+    expect(data.success).toBe(true);
+    expect(data.serverView.sId).toBe(serverView.sId);
+    expect(data.serverView.server.sId).toBe(server.sId);
+    // Full serialization: tools must be present so callers can resolve a view in one request.
+    expect(data.serverView.server.tools).toEqual([
+      { name: "tool", description: "Tool description" },
+    ]);
+  });
+
+  it("should return 404 when the view does not exist", async () => {
+    const { workspace } = await setup("user");
+
+    const response = await getView(workspace.sId, "mcpsv_nonexistent");
+
+    expect(response.status).toBe(404);
+    const data = await response.json();
+    expect(data.error.type).toBe("mcp_server_view_not_found");
+  });
+});
 
 describe("PATCH /api/w/:wId/mcp/views/:viewId", () => {
   it("should return 400 when no update fields are provided", async () => {
@@ -61,13 +105,13 @@ describe("PATCH /api/w/:wId/mcp/views/:viewId", () => {
 
     expect(response.status).toBe(400);
     const data = await response.json();
-    expect(data.error.type).toBe("invalid_request_error");
+    expect(data.error.type).toBe("system_view_required");
     expect(data.error.message).toBe(
       "Updates can only be performed on system views."
     );
   });
 
-  it("should update oAuthUseCase for all views of the same MCP server when admin", async () => {
+  it("should pin the authorized OAuth scope on all views of the same MCP server", async () => {
     const { workspace, auth, globalSpace } = await setup("admin");
 
     const server = await RemoteMCPServerFactory.create(workspace);
@@ -79,6 +123,68 @@ describe("PATCH /api/w/:wId/mcp/views/:viewId", () => {
     expect(systemView).toBeDefined();
 
     await MCPServerViewFactory.create(workspace, server.sId, globalSpace);
+
+    const oauthScope = "scope.read scope.write";
+    const response = await patchView(workspace.sId, systemView!.sId, {
+      oAuthUseCase: "personal_actions",
+      oauthScope,
+    });
+
+    expect(response.status).toBe(200);
+
+    const updatedViews = await MCPServerViewResource.listByMCPServer(
+      auth,
+      server.sId
+    );
+    expect(updatedViews.length).toBeGreaterThan(1);
+    for (const view of updatedViews) {
+      expect(view.oauthScope).toBe(oauthScope);
+    }
+
+    // A later update that carries no scope must leave the pin alone.
+    const useCaseOnlyResponse = await patchView(
+      workspace.sId,
+      systemView!.sId,
+      { oAuthUseCase: "platform_actions" }
+    );
+
+    expect(useCaseOnlyResponse.status).toBe(200);
+
+    const viewsAfterUseCaseOnly = await MCPServerViewResource.listByMCPServer(
+      auth,
+      server.sId
+    );
+    for (const view of viewsAfterUseCaseOnly) {
+      expect(view.oauthScope).toBe(oauthScope);
+    }
+  });
+
+  it("should update settings for all views of the same MCP server when admin", async () => {
+    const { workspace, auth, globalSpace } = await setup("admin");
+
+    const server = await RemoteMCPServerFactory.create(workspace);
+    const systemView =
+      await MCPServerViewResource.getMCPServerViewForSystemSpace(
+        auth,
+        server.sId
+      );
+    expect(systemView).toBeDefined();
+
+    const globalView = await MCPServerViewFactory.create(
+      workspace,
+      server.sId,
+      globalSpace
+    );
+    const directConfiguration = await AgentMCPServerConfigurationFactory.create(
+      auth,
+      globalSpace,
+      {
+        mcpServerView: globalView,
+      }
+    );
+    const skill = await SkillFactory.create(auth, {
+      mcpServerViews: [globalView],
+    });
 
     const initialViews = await MCPServerViewResource.listByMCPServer(
       auth,
@@ -104,6 +210,38 @@ describe("PATCH /api/w/:wId/mcp/views/:viewId", () => {
     for (const view of updatedViews) {
       expect(view.oAuthUseCase).toBe("platform_actions");
     }
+
+    const restrictionResponse = await patchView(
+      workspace.sId,
+      systemView!.sId,
+      {
+        isRestrictedToSkills: true,
+      }
+    );
+
+    expect(restrictionResponse.status).toBe(200);
+
+    const restrictedViews = await MCPServerViewResource.listByMCPServer(
+      auth,
+      server.sId
+    );
+    for (const view of restrictedViews) {
+      expect(view.isRestrictedToSkills).toBe(true);
+    }
+    const directConfigurationCount =
+      await AgentMCPServerConfigurationModel.count({
+        where: { id: directConfiguration.id },
+      });
+    expect(directConfigurationCount).toBe(0);
+
+    const skillConfigurationCount =
+      await SkillMCPServerConfigurationModel.count({
+        where: {
+          skillConfigurationId: skill.id,
+          mcpServerViewId: globalView.id,
+        },
+      });
+    expect(skillConfigurationCount).toBe(1);
   });
 
   it("should update name and description for all views of the same MCP server when admin", async () => {
@@ -164,9 +302,9 @@ describe("PATCH /api/w/:wId/mcp/views/:viewId", () => {
   it("should work with internal MCP servers and update all views", async () => {
     const { workspace, auth, globalSpace } = await setup("admin");
 
-    await FeatureFlagFactory.basic(auth, "dev_mcp_actions");
+    await FeatureFlagFactory.basic(auth, "http_client_tool");
     const server = await InternalMCPServerInMemoryResource.makeNew(auth, {
-      name: "primitive_types_debugger",
+      name: "http_client",
       useCase: null,
     });
 
@@ -235,8 +373,39 @@ describe("PATCH /api/w/:wId/mcp/views/:viewId", () => {
 
     expect(response.status).toBe(400);
     const data = await response.json();
-    expect(data.error.type).toBe("invalid_request_error");
+    expect(data.error.type).toBe("mcp_server_view_already_exists");
     expect(data.error.message).toContain("server-two");
+  });
+
+  it("should return 400 when renaming generates a duplicate cropped tool name", async () => {
+    const { workspace, auth } = await setup("admin");
+    const sharedPrefix = "a".repeat(80);
+    const existingName = `${sharedPrefix}-existing`;
+    const candidateName = `${sharedPrefix}-candidate`;
+
+    const server1 = await RemoteMCPServerFactory.create(workspace, {
+      name: "server-one",
+    });
+    await RemoteMCPServerFactory.create(workspace, {
+      name: existingName,
+    });
+
+    const systemView1 =
+      await MCPServerViewResource.getMCPServerViewForSystemSpace(
+        auth,
+        server1.sId
+      );
+    expect(systemView1).toBeDefined();
+
+    const response = await patchView(workspace.sId, systemView1!.sId, {
+      name: candidateName,
+      description: "updated",
+    });
+
+    expect(response.status).toBe(400);
+    const data = await response.json();
+    expect(data.error.type).toBe("mcp_server_view_already_exists");
+    expect(data.error.message).toContain(candidateName);
   });
 
   it("should allow renaming when the new name is unique", async () => {

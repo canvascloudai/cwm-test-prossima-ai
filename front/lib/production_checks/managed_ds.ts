@@ -8,7 +8,7 @@ import { Err, Ok } from "@app/types/shared/result";
 import { withRetries } from "@app/types/shared/retries";
 import { QueryTypes } from "sequelize";
 
-export type CoreDSDocument = {
+type CoreDSDocument = {
   id: number;
   document_id: string;
 };
@@ -21,7 +21,7 @@ async function _getCoreDocuments(
   const coreReplica = getCoreReplicaDbConnection();
   const frontReplica = getFrontReplicaDbConnection();
 
-  // biome-ignore lint/plugin/noRawSql: Leggit
+  // oxlint-disable-next-line uday/noRawSql -- Leggit
   const managedDsData = await frontReplica.query(
     'SELECT id, "connectorId", "connectorProvider", "udayAPIProjectId" \
          FROM data_sources WHERE id = :frontDataSourceId',
@@ -42,7 +42,7 @@ async function _getCoreDocuments(
     );
   }
   const ds = managedDs[0];
-  // biome-ignore lint/plugin/noRawSql: production check uses read replica
+  // oxlint-disable-next-line uday/noRawSql -- production check uses read replica
   const coreDsData = await coreReplica.query(
     `SELECT id FROM data_sources WHERE "project" = :udayAPIProjectId`,
     {
@@ -64,7 +64,7 @@ async function _getCoreDocuments(
   let batchDocuments: CoreDSDocument[] = [];
 
   do {
-    // biome-ignore lint/plugin/noRawSql: production check uses read replica
+    // oxlint-disable-next-line uday/noRawSql -- production check uses read replica
     const batch = await coreReplica.query(
       `SELECT id, document_id
        FROM data_sources_documents

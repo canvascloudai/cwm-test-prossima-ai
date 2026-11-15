@@ -1,5 +1,7 @@
 import { Authenticator } from "@app/lib/auth";
+import { InternalMCPServerInMemoryResource } from "@app/lib/resources/internal_mcp_server_in_memory_resource";
 import { MCPServerConnectionResource } from "@app/lib/resources/mcp_server_connection_resource";
+import { MCPServerViewResource } from "@app/lib/resources/mcp_server_view_resource";
 import { WorkspaceResource } from "@app/lib/resources/workspace_resource";
 import { createPrivateApiMockRequest } from "@app/tests/utils/generic_private_api_tests";
 import { MCPServerConnectionFactory } from "@app/tests/utils/MCPServerConnectionFactory";
@@ -65,6 +67,45 @@ describe("MCP connections handler", () => {
 
     expect(response.status).toBe(200);
     expect((await response.json()).connection.sId).toBe(connection.sId);
+  });
+
+  it("GET should return 404 when the connection type does not match", async () => {
+    const { workspace, auth } = await createPrivateApiMockRequest({
+      method: "GET",
+    });
+
+    const remoteServer = await RemoteMCPServerFactory.create(workspace);
+    const connection = await MCPServerConnectionFactory.remote(
+      auth,
+      remoteServer,
+      "personal"
+    );
+
+    const response = await get(workspace, "workspace", connection.sId);
+
+    expect(response.status).toBe(404);
+    expect(await response.json()).toEqual({
+      error: {
+        type: "mcp_server_connection_not_found",
+        message: "Connection not found",
+      },
+    });
+  });
+
+  it("GET should return 400 for an invalid connection type", async () => {
+    const { workspace } = await createPrivateApiMockRequest({
+      method: "GET",
+    });
+
+    const response = await get(workspace, "invalid", "connection_id");
+
+    expect(response.status).toBe(400);
+    expect(await response.json()).toEqual({
+      error: {
+        type: "invalid_request_error",
+        message: "Invalid connection type",
+      },
+    });
   });
 
   it("GET cannot return a connection from another workspace", async () => {
@@ -167,6 +208,28 @@ describe("MCP connections handler", () => {
     expect(remainingForSecondUser).toHaveLength(1);
   });
 
+  it("DELETE should not delete a connection when the connection type does not match", async () => {
+    const { workspace, auth } = await createPrivateApiMockRequest({
+      method: "DELETE",
+    });
+    const remoteServer = await RemoteMCPServerFactory.create(workspace);
+    const connection = await MCPServerConnectionFactory.remote(
+      auth,
+      remoteServer,
+      "personal"
+    );
+
+    const response = await del(workspace, "workspace", connection.sId);
+
+    expect(response.status).toBe(404);
+    const connectionRes = await MCPServerConnectionResource.fetchById(
+      auth,
+      connection.sId,
+      { connectionType: "personal" }
+    );
+    expect(connectionRes.isOk()).toBe(true);
+  });
+
   it("DELETE workspace connection deletes all connections for the same server", async () => {
     const { workspace, auth } = await createPrivateApiMockRequest({
       method: "DELETE",
@@ -197,6 +260,32 @@ describe("MCP connections handler", () => {
       { connectionType: "personal" }
     );
     expect(remainingPersonal).toHaveLength(0);
+  });
+
+  it("DELETE workspace connection clears the pinned OAuth scope when the server has no admin-defined scopes", async () => {
+    const { workspace, auth } = await createPrivateApiMockRequest({
+      method: "DELETE",
+      role: "admin",
+    });
+
+    const server = await InternalMCPServerInMemoryResource.makeNew(auth, {
+      name: "gmail",
+      useCase: "personal_actions",
+      oauthScope: "https://www.googleapis.com/auth/gmail.readonly",
+    });
+    const workspaceConnection = await MCPServerConnectionFactory.internal(
+      auth,
+      server.id,
+      "workspace"
+    );
+
+    const response = await del(workspace, "workspace", workspaceConnection.sId);
+
+    expect(response.status).toBe(200);
+
+    const views = await MCPServerViewResource.listByMCPServer(auth, server.id);
+    expect(views.length).toBeGreaterThan(0);
+    expect(views.map((view) => view.oauthScope)).toEqual(views.map(() => null));
   });
 
   it("GET a non-existing connection should return 404", async () => {

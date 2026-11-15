@@ -46,7 +46,10 @@ export async function resolveSpaceId(
     return undefined;
   }
 
-  const spacesRes = await udayClient.getSpaces();
+  // Projects are not listed by default by the public API, they have to be asked for explicitly.
+  const spacesRes = await udayClient.getSpaces({
+    kinds: ["system", "global", "regular", "project"],
+  });
   if (spacesRes.isErr()) {
     throw new Error(`Failed to fetch spaces: ${spacesRes.error.message}`);
   }

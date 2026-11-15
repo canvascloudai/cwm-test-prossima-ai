@@ -3,19 +3,24 @@ import {
   useConnectorConfig,
   useTogglePdfEnabled,
 } from "@app/lib/swr/connectors";
+import type { MessageDescriptor } from "@lingui/core";
+import { useLingui } from "@lingui/react/macro";
 import {
   ContextItem,
   GooglePdfLogo as GenericPdfLogo,
   SliderToggle,
 } from "@uday-tt/sparkle";
 
-export const createConnectorOptionsPdfEnabled = (description: string) => {
+export const createConnectorOptionsPdfEnabled = (
+  description: MessageDescriptor
+) => {
   const ConnectorOptionsPdfEnabled = ({
     owner,
     readOnly,
     isAdmin,
     dataSource,
   }: ConnectorOptionsProps) => {
+    const { t } = useLingui();
     const { configValue } = useConnectorConfig({
       owner,
       dataSource,
@@ -35,7 +40,7 @@ export const createConnectorOptionsPdfEnabled = (description: string) => {
     return (
       <ContextItem.List>
         <ContextItem
-          title="Enable PDF syncing"
+          title={t`Enable PDF syncing`}
           visual={<ContextItem.Visual visual={GenericPdfLogo} />}
           action={
             <div className="relative">
@@ -50,7 +55,7 @@ export const createConnectorOptionsPdfEnabled = (description: string) => {
           }
         >
           <ContextItem.Description>
-            <div className="text-muted-foreground">{description}</div>
+            <div className="text-muted-foreground">{t(description)}</div>
           </ContextItem.Description>
         </ContextItem>
       </ContextItem.List>

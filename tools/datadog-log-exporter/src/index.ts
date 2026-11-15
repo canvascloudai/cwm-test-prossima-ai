@@ -1,8 +1,8 @@
 #!/usr/bin/env node
-import { setTimeout as sleep } from "node:timers/promises";
 import { promises as fsp } from "node:fs";
 import fs from "node:fs";
 import path from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import { Args, LogEvent, LogsResponse, StateFile } from "./types.js";
 
 function parseDuration(str: string): number {
@@ -70,7 +70,7 @@ function csvEscape(val: unknown): string {
 function get(obj: unknown, pathStr: string): unknown {
   if (obj == null) return undefined;
   const parts = pathStr.split(".");
-  let cur: any = obj as any; // eslint-disable-line @typescript-eslint/no-explicit-any
+  let cur: any = obj as any;
   for (const p of parts) {
     if (cur == null) return undefined;
     cur = cur[p];
@@ -99,8 +99,15 @@ async function writeCsvHeader(
   const header = columns.join(",") + "\n";
   try {
     await fsp.writeFile(outPath, header, { flag: "wx" });
-  } catch (e: any) {
-    if (e && e.code === "EEXIST") return;
+  } catch (e) {
+    if (
+      typeof e === "object" &&
+      e !== null &&
+      "code" in e &&
+      e.code === "EEXIST"
+    ) {
+      return;
+    }
     throw e;
   }
 }
@@ -109,7 +116,7 @@ function resolveColumn(e: LogEvent, col: string): unknown {
   if (col === "id") return e.id;
   if (col === "timestamp") return e.attributes?.timestamp;
   const attrs = e.attributes || {};
-  const nested = (attrs as any).attributes || {}; // eslint-disable-line @typescript-eslint/no-explicit-any
+  const nested = (attrs as any).attributes || {};
   let v = get(nested, col);
   if (v === undefined) v = get(attrs, col);
   return v;
@@ -211,7 +218,7 @@ async function queryLogs(params: {
     page: { limit: Math.min(1000, pageLimit) },
     sort: "desc",
   };
-  if (cursor) (body.page as any).cursor = cursor; // eslint-disable-line @typescript-eslint/no-explicit-any
+  if (cursor) (body.page as any).cursor = cursor;
 
   const res = await fetchWithBackoff(url, {
     method: "POST",
@@ -414,6 +421,6 @@ async function main(): Promise<void> {
 
 // Execute
 main().catch((err) => {
-  console.error(err?.stack || String(err));
+  console.error((err instanceof Error && err.stack) || String(err));
   process.exit(1);
 });

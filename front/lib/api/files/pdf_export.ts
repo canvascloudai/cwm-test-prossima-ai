@@ -1,4 +1,5 @@
 import config from "@app/lib/api/config";
+import { canAccessFrame } from "@app/lib/api/files/frame_access";
 import { PDF_FOOTER_HTML } from "@app/lib/api/files/pdf_footer";
 import { generateVizAccessToken } from "@app/lib/api/viz/access_tokens";
 import type { Authenticator } from "@app/lib/auth";
@@ -7,12 +8,11 @@ import {
   isFriendsAndFamilyPlan,
   isUdayCompanyPlan,
 } from "@app/lib/plans/plan_codes";
-import { ConversationResource } from "@app/lib/resources/conversation_resource";
 import { FileResource } from "@app/lib/resources/file_resource";
 import logger from "@app/logger/logger";
 import {
   frameSlideshowContentType,
-  isInteractiveContentType,
+  isFrameContentType,
 } from "@app/types/files";
 import type {
   PdfOptions,
@@ -24,7 +24,7 @@ import { Err, Ok } from "@app/types/shared/result";
 
 // Shared by pdf_export and screenshot — kept here as the primary export file.
 export type FrameExportError = {
-  type: "file_not_found" | "invalid_request" | "render_failed";
+  type: "file_not_found" | "not_frame" | "not_shareable" | "render_failed";
   message: string;
 };
 
@@ -51,30 +51,26 @@ export async function exportInteractiveContentFileAsPdf(
     return new Err({ type: "file_not_found", message: "File not found." });
   }
 
-  if (
-    !file.isInteractiveContent ||
-    !isInteractiveContentType(file.contentType)
-  ) {
+  if (!isFrameContentType(file.contentType)) {
     return new Err({
-      type: "invalid_request",
+      type: "not_frame",
       message: "Only Frame files can be exported as PDF.",
     });
   }
 
-  if (file.useCaseMetadata?.conversationId) {
-    const conversation = await ConversationResource.fetchById(
-      auth,
-      file.useCaseMetadata.conversationId
-    );
-    if (!conversation) {
-      return new Err({ type: "file_not_found", message: "File not found." });
-    }
+  const canAccess = await canAccessFrame(auth, file);
+  if (!canAccess) {
+    return new Err({ type: "file_not_found", message: "File not found." });
+  }
+
+  if (file.isFrameV2) {
+    await file.ensureShareableFrame(auth);
   }
 
   const shareInfo = await file.getShareInfo();
   if (!shareInfo) {
     return new Err({
-      type: "invalid_request",
+      type: "not_shareable",
       message: "File is not shareable.",
     });
   }

@@ -29,9 +29,31 @@ export const DRIVE_ITEM_EXPANDS_AND_SELECTS =
 export const DRIVE_ITEM_EXPANDS_AND_SELECTS_WITH_LABELS =
   "$select=id,name,parentReference,webUrl,file,folder,root,deleted,createdBy,lastModifiedBy,createdDateTime,lastModifiedDateTime,size,sharepointIds&$expand=listItem($expand=fields($select=_IpLabelId))&select=@microsoft.graph.downloadUrl";
 
+// Lean projection used for delta pagination and for listing folder children. Unlike the
+// projections above it omits the `$expand=listItem($expand=fields)` expansion and the
+// `@microsoft.graph.downloadUrl` select. Those two are the heavy parts of a `DriveItem`:
+// expanded SharePoint custom-column payloads and a per-item download URL.
+// - Delta: `getFullDeltaResults` keeps every latest `DriveItem` in an in-memory map until
+//   pagination completes, so carrying that metadata for every folder, root marker and
+//   deleted entry (none of which need it) inflates the worker's footprint and can OOM the
+//   pod on large drives.
+// - Children: on large folders (e.g. thousands of images), expanding every item's fields
+//   makes Graph time out (504) on the page.
+// `syncOneFile` already re-hydrates the download URL and list-item fields per file on
+// demand (see connectors/src/connectors/microsoft/temporal/file.ts), so files that are
+// actually synced still get the full metadata.
+export const DRIVE_ITEM_LEAN_SELECTS =
+  "$select=id,name,parentReference,webUrl,file,folder,root,deleted,createdBy,lastModifiedBy,createdDateTime,lastModifiedDateTime,size,sharepointIds";
+
 // Value stored in `microsoft_nodes.skipReason` when a file is excluded by sensitivity label allowlist.
 export const MICROSOFT_SKIP_REASON_SENSITIVITY_LABEL_NOT_ALLOWED =
   "sensitivity_label_not_allowed" as const;
+
+// SharePoint list items are fetched with their `fields` expanded so we get every
+// custom column value in a single call. Unlike driveItems, list items carry no
+// download URL and no heavy binary payload, so this projection stays lean.
+export const LIST_ITEM_EXPANDS_AND_SELECTS =
+  "$expand=fields&$select=id,webUrl,createdDateTime,lastModifiedDateTime,createdBy,lastModifiedBy";
 
 export const MICROSOFT_NODE_TYPES = [
   "sites-root",
@@ -42,6 +64,7 @@ export const MICROSOFT_NODE_TYPES = [
   "page",
   "message",
   "worksheet",
+  "list",
 ] as const;
 export type MicrosoftNodeType = (typeof MICROSOFT_NODE_TYPES)[number];
 
@@ -56,7 +79,7 @@ export function isValidNodeType(
  * own `internal id`. This is because the Microsoft API does not allow to query a document or
  * list its children using its id alone. We compute an internal id that contains all
  * information. More details
- * [here](https://www.notion.so/uday-tt/Design-Doc-Microsoft-ids-parents-c27726652aae45abafaac587b971a41d?pvs=4)
+ * [here](https://app.notion.com/p/uday-tt/Design-Doc-Microsoft-ids-parents-c27726652aae45abafaac587b971a41d?pvs=4)
  */
 export type MicrosoftNode = {
   nodeType: MicrosoftNodeType;

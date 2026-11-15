@@ -32,7 +32,7 @@ export class GongOAuthProvider implements BaseOAuthStrategyProvider {
       `&scope=${encodeURIComponent(scopes.join(" "))}` +
       `&response_type=code` +
       `&state=${connection.connection_id}` +
-      `&redirect_uri=${encodeURIComponent(finalizeUriForProvider("gong"))}`
+      `&redirect_uri=${encodeURIComponent(finalizeUriForProvider({ provider: "gong", connection }))}`
     );
   }
 
@@ -51,6 +51,9 @@ export class GongOAuthProvider implements BaseOAuthStrategyProvider {
       );
     }
 
-    return Object.keys(extraConfig).length === 0;
+    return (
+      Object.keys(extraConfig).length === 0 ||
+      (Object.keys(extraConfig).length === 1 && "mcp_server_id" in extraConfig)
+    );
   }
 }

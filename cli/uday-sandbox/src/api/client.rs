@@ -6,12 +6,22 @@ use reqwest::header::{HeaderMap, HeaderValue, AUTHORIZATION, CONTENT_TYPE};
 use serde::{de::DeserializeOwned, Serialize};
 use tokio::time::sleep;
 
+use super::error::UdayApiError;
 use super::types::{
-    parse_action_poll_response, ActionPollResponse, CallToolPostResponse, CallToolRequest,
-    CallToolResponse, CallToolResult, MCPServerView, SandboxServerViewsResponse,
+    interpret_call_tool_post_response, parse_action_poll_response, ActionPollResponse,
+    CallToolPostOutcome, CallToolPostResponse, CallToolRequest, CallToolResponse, CallToolResult,
+    FrameCallByIdRequest, FrameCallFromSourceRequest, FrameCallResponse, FrameDatabaseListResponse,
+    FrameDatabaseQueryRequest, FrameDatabaseQueryResponse, FramePublishRequest,
+    FramePublishResponse, FrameShareLinkResponse, MCPServerView, SandboxServerViewsResponse,
 };
 
-const POLL_INTERVAL: Duration = Duration::from_millis(500);
+// Action poll schedule after a 202 create: Temporal + MCP need time before
+// the first GET can succeed, so skip the useless immediate check. Then poll
+// denser while warm tools usually finish, and ease off for long runners.
+const POLL_INITIAL_DELAY: Duration = Duration::from_millis(500);
+const POLL_FAST_INTERVAL: Duration = Duration::from_millis(200);
+const POLL_FAST_WINDOW: Duration = Duration::from_secs(2);
+const POLL_SLOW_INTERVAL: Duration = Duration::from_millis(500);
 // Hard cap so a wedged action can't pin the CLI forever.
 const POLL_MAX_DURATION: Duration = Duration::from_secs(10 * 60);
 const HTTP_REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
@@ -23,6 +33,14 @@ const HTTP_REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 const POLL_MAX_CONSECUTIVE_NETWORK_ERRORS: u32 = 30;
 const POLL_RETRY_BACKOFF_BASE: Duration = Duration::from_millis(500);
 const POLL_RETRY_BACKOFF_CAP: Duration = Duration::from_secs(5);
+
+fn pending_poll_interval(elapsed: Duration) -> Duration {
+    if elapsed < POLL_FAST_WINDOW {
+        POLL_FAST_INTERVAL
+    } else {
+        POLL_SLOW_INTERVAL
+    }
+}
 
 const SANDBOX_TOKEN_ENV: &str = "UDAY_SANDBOX_TOKEN";
 const API_URL_ENV: &str = "UDAY_API_URL";
@@ -67,10 +85,21 @@ impl UdayApiClient {
         path: &str,
         query: &[(&str, &str)],
     ) -> anyhow::Result<T> {
+        self.get_with_timeout(path, query, HTTP_REQUEST_TIMEOUT)
+            .await
+    }
+
+    async fn get_with_timeout<T: DeserializeOwned>(
+        &self,
+        path: &str,
+        query: &[(&str, &str)],
+        timeout: Duration,
+    ) -> anyhow::Result<T> {
         let url = self.url(path);
         let resp = self
             .client
             .get(&url)
+            .timeout(timeout)
             .query(query)
             .send()
             .await
@@ -79,7 +108,11 @@ impl UdayApiClient {
         let status = resp.status();
         if !status.is_success() {
             let body = resp.text().await.unwrap_or_default();
-            bail!("GET {url} returned {status}: {body}");
+            return Err(anyhow::Error::new(UdayApiError::from_http_response(
+                status.as_u16(),
+                &body,
+            ))
+            .context(format!("GET {url}")));
         }
 
         resp.json::<T>()
@@ -92,10 +125,21 @@ impl UdayApiClient {
         path: &str,
         body: &B,
     ) -> anyhow::Result<T> {
+        self.post_with_timeout(path, body, HTTP_REQUEST_TIMEOUT)
+            .await
+    }
+
+    async fn post_with_timeout<B: Serialize, T: DeserializeOwned>(
+        &self,
+        path: &str,
+        body: &B,
+        timeout: Duration,
+    ) -> anyhow::Result<T> {
         let url = self.url(path);
         let resp = self
             .client
             .post(&url)
+            .timeout(timeout)
             .json(body)
             .send()
             .await
@@ -104,12 +148,104 @@ impl UdayApiClient {
         let status = resp.status();
         if !status.is_success() {
             let body = resp.text().await.unwrap_or_default();
-            bail!("POST {url} returned {status}: {body}");
+            return Err(anyhow::Error::new(UdayApiError::from_http_response(
+                status.as_u16(),
+                &body,
+            ))
+            .context(format!("POST {url}")));
         }
 
         resp.json::<T>()
             .await
             .context(format!("failed to parse response from POST {url}"))
+    }
+
+    pub async fn publish_frame(
+        &self,
+        source_path: &str,
+        replaces_path: Option<&str>,
+    ) -> anyhow::Result<FramePublishResponse> {
+        self.post_with_timeout(
+            "sandbox/frames/publish",
+            &FramePublishRequest {
+                manifest_path: source_path,
+                replaces_path,
+            },
+            POLL_MAX_DURATION,
+        )
+        .await
+    }
+
+    pub async fn call_frame_by_id(
+        &self,
+        frame_id: &str,
+        function_name: &str,
+        input: Option<&serde_json::Value>,
+    ) -> anyhow::Result<FrameCallResponse> {
+        self.post_with_timeout(
+            &format!("sandbox/frames/{frame_id}/call"),
+            &FrameCallByIdRequest {
+                function_name,
+                input,
+            },
+            POLL_MAX_DURATION,
+        )
+        .await
+    }
+
+    pub async fn call_frame_from_source(
+        &self,
+        source_path: &str,
+        function_name: &str,
+        input: Option<&serde_json::Value>,
+    ) -> anyhow::Result<FrameCallResponse> {
+        self.post_with_timeout(
+            "sandbox/frames/call",
+            &FrameCallFromSourceRequest {
+                source_path,
+                function_name,
+                input,
+            },
+            POLL_MAX_DURATION,
+        )
+        .await
+    }
+
+    pub async fn get_frame_share_link(
+        &self,
+        source_directory_path: &str,
+    ) -> anyhow::Result<FrameShareLinkResponse> {
+        self.get(
+            "sandbox/frames/share",
+            &[("sourceDirectoryPath", source_directory_path)],
+        )
+        .await
+    }
+
+    pub async fn list_frame_databases(
+        &self,
+        frame_id: &str,
+    ) -> anyhow::Result<FrameDatabaseListResponse> {
+        self.get_with_timeout(
+            &format!("sandbox/frames/{frame_id}/databases"),
+            &[],
+            POLL_MAX_DURATION,
+        )
+        .await
+    }
+
+    pub async fn query_frame_database(
+        &self,
+        frame_id: &str,
+        database: &str,
+        sql: &str,
+    ) -> anyhow::Result<FrameDatabaseQueryResponse> {
+        self.post_with_timeout(
+            &format!("sandbox/frames/{frame_id}/databases/{database}/query"),
+            &FrameDatabaseQueryRequest { sql },
+            POLL_MAX_DURATION,
+        )
+        .await
     }
 
     pub async fn list_tools(
@@ -144,18 +280,33 @@ impl UdayApiClient {
             .await
             .context(format!("failed to read response from GET {url}"))?;
 
+        if !status.is_success() {
+            return Err(anyhow::Error::new(UdayApiError::from_http_response(
+                status.as_u16(),
+                &body,
+            ))
+            .context(format!("GET {url}")));
+        }
+
         match parse_action_poll_response(&body) {
             Ok(poll) => Ok(poll),
-            Err(parse_err) if status.is_success() => Err(parse_err)
+            // A 2xx body carrying an error envelope is already typed; anything
+            // else failing to parse is a malformed success body.
+            Err(err) if err.downcast_ref::<UdayApiError>().is_some() => Err(err),
+            Err(parse_err) => Err(parse_err)
                 .with_context(|| format!("GET {url} (status {status}) returned unparseable body")),
-            Err(_) => bail!("GET {url} returned {status}: {body}"),
         }
     }
 
     async fn poll_action_result(&self, action_id: &str) -> anyhow::Result<CallToolResponse> {
-        let deadline = Instant::now() + POLL_MAX_DURATION;
+        let started = Instant::now();
+        let deadline = started + POLL_MAX_DURATION;
         let mut announced = false;
         let mut consecutive_network_errors: u32 = 0;
+
+        // Fresh creates are never done yet; wait before the first GET.
+        sleep(POLL_INITIAL_DELAY).await;
+
         loop {
             let poll_result = self.get_action_status(action_id).await;
             let response = match poll_result {
@@ -204,14 +355,23 @@ impl UdayApiClient {
                         eprintln!("waiting on action {action_id}...");
                         announced = true;
                     }
-                    sleep(POLL_INTERVAL).await;
+                    sleep(pending_poll_interval(started.elapsed())).await;
                 }
                 ActionPollResponse::Rejected => {
                     bail!("action {action_id} was rejected");
                 }
-                ActionPollResponse::Success { content, is_error } => {
+                ActionPollResponse::Success {
+                    content,
+                    structured_content,
+                    is_error,
+                } => {
                     return Ok(CallToolResponse {
-                        result: CallToolResult { content, is_error },
+                        result: CallToolResult {
+                            content,
+                            structured_content,
+                            is_error,
+                            timings_ms: None,
+                        },
                     });
                 }
             }
@@ -224,42 +384,121 @@ impl UdayApiClient {
         tool_name: &str,
         arguments: Option<serde_json::Value>,
     ) -> anyhow::Result<CallToolResponse> {
+        let started = Instant::now();
         let body = CallToolRequest {
             server_view_id: view_id.to_string(),
             tool_name: tool_name.to_string(),
             arguments,
         };
-        let CallToolPostResponse::Pending { action_id } =
-            self.post("sandbox/actions/call", &body).await?;
+        let post_started = Instant::now();
+        let post_response: CallToolPostResponse = self.post("sandbox/actions/call", &body).await?;
+        let post_ms = post_started.elapsed().as_millis() as u64;
 
-        self.poll_action_result(&action_id).await
+        match interpret_call_tool_post_response(post_response) {
+            CallToolPostOutcome::Ready {
+                content,
+                structured_content,
+                is_error,
+                server_timings_ms,
+            } => Ok(CallToolResponse {
+                result: CallToolResult {
+                    content,
+                    structured_content,
+                    is_error,
+                    timings_ms: Some(super::types::ToolCallTimingsMs {
+                        post: post_ms,
+                        poll: 0,
+                        offload: None,
+                        server: server_timings_ms,
+                        total: started.elapsed().as_millis() as u64,
+                    }),
+                },
+            }),
+            CallToolPostOutcome::Rejected => {
+                bail!("action was rejected");
+            }
+            CallToolPostOutcome::Pending {
+                action_id,
+                server_timings_ms,
+            } => {
+                let poll_started = Instant::now();
+                let mut response = self.poll_action_result(&action_id).await?;
+                let poll_ms = poll_started.elapsed().as_millis() as u64;
+                response.result.timings_ms = Some(super::types::ToolCallTimingsMs {
+                    post: post_ms,
+                    poll: poll_ms,
+                    offload: None,
+                    server: server_timings_ms,
+                    total: started.elapsed().as_millis() as u64,
+                });
+                Ok(response)
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::net::TcpListener;
+
+    use super::{
+        pending_poll_interval, UdayApiClient, POLL_FAST_INTERVAL, POLL_FAST_WINDOW,
+        POLL_SLOW_INTERVAL,
+    };
+
+    #[test]
+    fn pending_poll_interval_is_fast_until_two_seconds_then_slow() {
+        assert_eq!(
+            pending_poll_interval(Duration::from_millis(500)),
+            POLL_FAST_INTERVAL
+        );
+        assert_eq!(
+            pending_poll_interval(POLL_FAST_WINDOW - Duration::from_millis(1)),
+            POLL_FAST_INTERVAL
+        );
+        assert_eq!(pending_poll_interval(POLL_FAST_WINDOW), POLL_SLOW_INTERVAL);
+        assert_eq!(
+            pending_poll_interval(Duration::from_secs(30)),
+            POLL_SLOW_INTERVAL
+        );
     }
 
-    /// Deliver a completed function's response to the sandbox-functions result
-    /// endpoint (`/api/v1/sandbox/sandbox-functions/result`, relative to
-    /// `UDAY_API_URL`). The body carries the function name and the runner's
-    /// response JSON. Returns `Ok` on a 2xx; the response body is ignored, so an
-    /// empty/ack response is fine.
-    pub async fn post_function_result(
-        &self,
-        function: &str,
-        result: &serde_json::Value,
-    ) -> anyhow::Result<()> {
-        let url = self.url("sandbox/sandbox-functions/result");
-        let body = serde_json::json!({ "function": function, "result": result });
-        let resp = self
-            .client
-            .post(&url)
-            .json(&body)
-            .send()
+    #[tokio::test]
+    async fn frame_database_list_survives_a_cold_start_beyond_the_default_timeout() {
+        let listener = TcpListener::bind("127.0.0.1:0")
             .await
-            .context(format!("POST {url}"))?;
+            .expect("bind test server");
+        let address = listener.local_addr().expect("read test server address");
+        let server = tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.expect("accept request");
+            let mut request = [0_u8; 1024];
+            let bytes_read = stream.read(&mut request).await.expect("read request");
+            assert!(bytes_read > 0, "request must contain bytes");
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            let _ = stream
+                .write_all(
+                    b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 12\r\nConnection: close\r\n\r\n{\"items\":[]}",
+                )
+                .await;
+        });
+        let client = reqwest::Client::builder()
+            .timeout(Duration::from_millis(20))
+            .build()
+            .expect("build test client");
+        let api = UdayApiClient {
+            client,
+            base_url: format!("http://{address}"),
+        };
 
-        let status = resp.status();
-        if !status.is_success() {
-            let text = resp.text().await.unwrap_or_default();
-            bail!("POST {url} returned {status}: {text}");
-        }
-        Ok(())
+        let response = api
+            .list_frame_databases("fil_abc123")
+            .await
+            .expect("Frame database listing should override the default request timeout");
+
+        assert!(response.items.is_empty());
+        server.await.expect("test server completes");
     }
 }

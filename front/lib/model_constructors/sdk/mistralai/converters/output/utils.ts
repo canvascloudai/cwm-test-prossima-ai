@@ -9,7 +9,8 @@ import type {
   ToolCallEvent,
 } from "@app/lib/model_constructors/types/output/events";
 import { buildErrorEvent } from "@app/lib/model_constructors/utils/build_error_event";
-import { normalizeError } from "@app/types/shared/utils/error_utils";
+import { buildHttpStatusErrorEvent } from "@app/lib/model_constructors/utils/classify_http_status";
+import { classifyStreamError } from "@app/lib/model_constructors/utils/classify_stream_error";
 import { isRecord, isString } from "@app/types/shared/utils/general";
 import { safeParseJSON } from "@app/types/shared/utils/json_utils";
 import type {
@@ -25,6 +26,7 @@ import {
   CompletionResponseStreamChoiceFinishReason,
 } from "@mistralai/mistralai/models/components";
 import { MistralError } from "@mistralai/mistralai/models/errors/mistralerror";
+import { z } from "zod";
 
 // Parses tool-call arguments into an object, falling back to `{}` for malformed
 // or non-object JSON.
@@ -42,18 +44,44 @@ function thinkingChunkToText(thinking: ThinkChunk["thinking"]): string {
     .join("");
 }
 
-function usageToTokenUsageEvent(
+// `UsageInfo` does not declare the cached-token breakdown, so the SDK leaves it
+// in `additionalProperties` under its raw wire name — camelCasing is generated
+// per declared field. Both spellings are accepted so a later SDK declaring the
+// field does not silently drop the cache credit and bill reads at full price.
+const cachedPromptTokensSchema = z.object({
+  prompt_tokens_details: z.object({ cached_tokens: z.number() }).optional(),
+  promptTokensDetails: z.object({ cachedTokens: z.number() }).optional(),
+});
+
+function cachedTokensFromUsage(usage: UsageInfo | undefined): number {
+  const parsed = cachedPromptTokensSchema.safeParse(usage);
+  if (!parsed.success) {
+    return 0;
+  }
+
+  return (
+    parsed.data.prompt_tokens_details?.cached_tokens ??
+    parsed.data.promptTokensDetails?.cachedTokens ??
+    0
+  );
+}
+
+export function usageToTokenUsageEvent(
   metadata: EndpointMetadata,
   usage: UsageInfo | undefined
 ): TokenUsageEvent {
+  const cacheHit = cachedTokensFromUsage(usage);
   return {
     type: "token_usage",
     content: {
+      // Caching is implicit prefix matching and Mistral publishes no cache-write
+      // dimension: reads are reported, writes are billed as standard input.
       cacheCreated: 0,
       longCacheCreated: 0,
       shortCacheCreated: 0,
-      cacheHit: 0,
-      standardInput: usage?.promptTokens ?? 0,
+      cacheHit,
+      // `promptTokens` counts cached reads too, so they come back out here.
+      standardInput: Math.max(0, (usage?.promptTokens ?? 0) - cacheHit),
       // Mistral exposes one aggregate completion count with no reasoning-token
       // breakdown, so the inclusive total remains unattributed.
       totalOutput: usage?.completionTokens ?? 0,
@@ -62,79 +90,46 @@ function usageToTokenUsageEvent(
   };
 }
 
+function isMistralError(error: unknown): error is MistralError {
+  return error instanceof MistralError;
+}
+
 // Maps any error thrown by the Mistral SDK while streaming into a unified
 // `ErrorEvent`, so everything leaving the endpoint is an event, not an exception.
 export function streamErrorToErrorEvent(
   metadata: EndpointMetadata,
   error: unknown
 ): ErrorEvent {
-  if (error instanceof MistralError) {
-    const status = error.statusCode;
-    switch (status) {
-      case 400:
-        return buildErrorEvent({
-          metadata,
-          type: "invalid_request_error",
-          message: `Invalid request to Mistral: ${error.message}`,
-          originalError: error,
-        });
-      case 401:
-        return buildErrorEvent({
-          metadata,
-          type: "authentication_error",
-          message: `Authentication failed for Mistral: ${error.message}`,
-          originalError: error,
-        });
-      case 403:
-        return buildErrorEvent({
-          metadata,
-          type: "permission_error",
-          message: `Permission denied for Mistral: ${error.message}`,
-          originalError: error,
-        });
-      case 404:
-        return buildErrorEvent({
-          metadata,
-          type: "not_found_error",
-          message: `Resource not found for Mistral: ${error.message}`,
-          originalError: error,
-        });
-      case 429:
-        return buildErrorEvent({
-          metadata,
-          type: "rate_limit_error",
-          message: `Rate limit exceeded for Mistral/${metadata.model}: ${error.message}`,
-          originalError: error,
-        });
-      default:
-        if (status >= 500 && status < 600) {
-          return buildErrorEvent({
-            metadata,
-            type: "server_error",
-            message: `Server error from Mistral (${status}): ${error.message}`,
-            originalError: error,
-          });
-        }
-        return buildErrorEvent({
-          metadata,
-          type: "unknown_error",
-          message: `Error from Mistral (${status}): ${error.message}`,
-          originalError: error,
-        });
-    }
+  if (isMistralError(error)) {
+    return buildHttpStatusErrorEvent({
+      metadata,
+      status: error.statusCode,
+      provider: "Mistral",
+      detail: error.message,
+      originalError: error,
+    });
   }
-  return buildErrorEvent({
+
+  return classifyStreamError({
+    error,
     metadata,
-    type: "unknown_error",
-    message: `Unknown error from Mistral: ${normalizeError(error).message}`,
-    originalError: error,
+    providerName: "Mistral",
   });
 }
+
+type PendingToolCall = {
+  id: string;
+  name: string;
+  arguments: ToolCall["function"]["arguments"];
+};
 
 type Accumulator = {
   textParts: string;
   reasoningParts: string;
   toolCallIndex: number;
+  // Keyed by the delta's `index`: third-party models (GLM-5.3) stream one call
+  // across deltas, whose continuations carry `id: "null"` and an empty name.
+  pendingToolCalls: Map<number, PendingToolCall>;
 };
 
 // Flushes pending reasoning then text as accumulated events, appending them to
@@ -215,38 +210,62 @@ function contentToEvents(
   return events;
 }
 
-function toolCallToEvents(
+function toolCallDeltaToEvents(
   toolCall: ToolCall,
   acc: Accumulator,
-  metadata: EndpointMetadata,
-  aggregated: (TextEvent | ReasoningEvent | ToolCallEvent)[]
+  metadata: EndpointMetadata
 ): ModelResponseEvent[] {
+  const index = toolCall.index ?? acc.pendingToolCalls.size;
+  const pending = acc.pendingToolCalls.get(index);
+
+  if (pending) {
+    const { arguments: args } = toolCall.function;
+    pending.arguments =
+      isString(pending.arguments) && isString(args)
+        ? pending.arguments + args
+        : args;
+    return [];
+  }
+
   if (!toolCall.id) {
     return [];
   }
-  const args = isString(toolCall.function.arguments)
-    ? parseToolArguments(toolCall.function.arguments)
-    : toolCall.function.arguments;
-
-  const events: ModelResponseEvent[] = [
-    {
-      type: "tool_call_started",
-      content: {
-        id: toolCall.id,
-        index: acc.toolCallIndex,
-        name: toolCall.function.name,
-      },
-      metadata,
+  acc.pendingToolCalls.set(index, {
+    id: toolCall.id,
+    name: toolCall.function.name,
+    arguments: toolCall.function.arguments,
+  });
+  const started: ModelResponseEvent = {
+    type: "tool_call_started",
+    content: {
+      id: toolCall.id,
+      index: acc.toolCallIndex,
+      name: toolCall.function.name,
     },
-  ];
-  const toolCallEvent: ToolCallEvent = {
-    type: "tool_call",
-    content: { id: toolCall.id, name: toolCall.function.name, arguments: args },
     metadata,
   };
-  aggregated.push(toolCallEvent);
-  events.push(toolCallEvent);
   acc.toolCallIndex += 1;
+  return [started];
+}
+
+function flushToolCalls(
+  acc: Accumulator,
+  metadata: EndpointMetadata,
+  aggregated: (TextEvent | ReasoningEvent | ToolCallEvent)[]
+): ToolCallEvent[] {
+  const events = [...acc.pendingToolCalls.values()].map(
+    ({ id, name, arguments: args }): ToolCallEvent => ({
+      type: "tool_call",
+      content: {
+        id,
+        name,
+        arguments: isString(args) ? parseToolArguments(args) : args,
+      },
+      metadata,
+    })
+  );
+  acc.pendingToolCalls.clear();
+  aggregated.push(...events);
   return events;
 }
 
@@ -261,9 +280,11 @@ export async function* rawOutputToEvents(
     textParts: "",
     reasoningParts: "",
     toolCallIndex: 0,
+    pendingToolCalls: new Map(),
   };
   let hasYieldedResponseId = false;
   let usage: UsageInfo | undefined;
+  let stopReason: string | null = null;
 
   while (true) {
     let result: IteratorResult<CompletionEvent>;
@@ -300,7 +321,7 @@ export async function* rawOutputToEvents(
         yield e;
       }
       for (const toolCall of delta.toolCalls) {
-        for (const e of toolCallToEvents(toolCall, acc, metadata, aggregated)) {
+        for (const e of toolCallDeltaToEvents(toolCall, acc, metadata)) {
           yield e;
         }
       }
@@ -313,9 +334,11 @@ export async function* rawOutputToEvents(
     if (!finishReason) {
       continue;
     }
+    stopReason = finishReason;
     switch (finishReason) {
       case CompletionResponseStreamChoiceFinishReason.Length:
         yield buildErrorEvent({
+          errorSource: "uday",
           metadata,
           type: "stop_error",
           message: "The maximum response length was reached.",
@@ -323,13 +346,18 @@ export async function* rawOutputToEvents(
         return;
       case CompletionResponseStreamChoiceFinishReason.Error:
         yield buildErrorEvent({
+          errorSource: "provider",
           metadata,
           type: "server_error",
           message: "Mistral reported an error during completion.",
         });
         return;
-      // Stop / ToolCalls: flush any pending text/reasoning before success.
+      // Stop / ToolCalls: flush completed tool calls, then any pending
+      // text/reasoning, before success.
       default:
+        for (const e of flushToolCalls(acc, metadata, aggregated)) {
+          yield e;
+        }
         for (const e of flushAccumulated(acc, metadata, aggregated)) {
           yield e;
         }
@@ -337,8 +365,16 @@ export async function* rawOutputToEvents(
     }
   }
 
+  // A stream can end without a finish reason; do not drop its tool calls.
+  for (const e of flushToolCalls(acc, metadata, aggregated)) {
+    yield e;
+  }
   yield usageToTokenUsageEvent(metadata, usage);
-  yield { type: "success", content: { aggregated }, metadata };
+  yield {
+    type: "success",
+    content: { aggregated, ...(stopReason ? { stopReason } : {}) },
+    metadata,
+  };
 }
 
 // -- Non-streaming entry point: a complete batch response → events --
@@ -361,12 +397,14 @@ function finishReasonToErrorEvent(
     case ChatCompletionChoiceFinishReason.Length:
     case ChatCompletionChoiceFinishReason.ModelLength:
       return buildErrorEvent({
+        errorSource: "uday",
         metadata,
         type: "stop_error",
         message: "The maximum response length was reached.",
       });
     case ChatCompletionChoiceFinishReason.Error:
       return buildErrorEvent({
+        errorSource: "provider",
         metadata,
         type: "server_error",
         message: "Mistral reported an error during completion.",
@@ -391,6 +429,7 @@ export function responseToEvents(
     textParts: "",
     reasoningParts: "",
     toolCallIndex: 0,
+    pendingToolCalls: new Map(),
   };
 
   if (response.id) {
@@ -419,17 +458,10 @@ export function responseToEvents(
   }
 
   if (message?.toolCalls) {
+    // Complete calls: flush each one so calls sharing an `index` stay apart.
     for (const toolCall of message.toolCalls) {
-      for (const event of toolCallToEvents(
-        toolCall,
-        acc,
-        metadata,
-        aggregated
-      )) {
-        if (isNonDeltaEvent(event)) {
-          events.push(event);
-        }
-      }
+      toolCallDeltaToEvents(toolCall, acc, metadata);
+      events.push(...flushToolCalls(acc, metadata, aggregated));
     }
   }
 

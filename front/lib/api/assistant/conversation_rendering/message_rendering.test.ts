@@ -10,6 +10,17 @@ import type {
 import type { ModelConfigurationType } from "@app/types/assistant/models/types";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+// These cases exercise message ordering and visibility, not attachments, so the capability lookup
+// is stubbed out rather than backed by a workspace.
+vi.mock(
+  import("@app/lib/api/assistant/conversation/attachment_capabilities"),
+  () => ({
+    getAttachmentCapabilityContext: vi
+      .fn()
+      .mockReturnValue({ isNewFileExplorer: false, hasSandboxTools: false }),
+  })
+);
+
 // Mock the helpers module
 vi.mock(import("./helpers"), async (importOriginal) => {
   const mod = await importOriginal();
@@ -183,8 +194,8 @@ describe("renderAllMessages", () => {
       content: content as ConversationType["content"],
       triggerId: null,
       metadata: {},
-      branchId: null,
       isRunningAgentLoop: false,
+      isParticipant: false,
     } as ConversationType;
   }
 
@@ -389,6 +400,7 @@ describe("renderAllMessages", () => {
                 content: "result",
               },
               enabledSkillMessages: [],
+              effortChangeMessage: null,
             },
           ],
         },
@@ -443,6 +455,7 @@ describe("renderAllMessages", () => {
                 content: "result",
               },
               enabledSkillMessages: [],
+              effortChangeMessage: null,
             },
           ],
         },
@@ -501,6 +514,7 @@ describe("renderAllMessages", () => {
                 ],
               },
             ],
+            effortChangeMessage: null,
             result: {
               role: "function",
               name: "skill_management__enable_skill",

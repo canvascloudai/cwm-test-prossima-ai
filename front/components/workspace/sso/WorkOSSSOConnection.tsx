@@ -1,5 +1,7 @@
+import { AdminSectionAnchor } from "@app/components/layouts/AdminSectionAnchor";
 import { ToggleEnforceEnterpriseConnectionModal } from "@app/components/workspace/sso/Toggle";
 import { UpgradePlanDialog } from "@app/components/workspace/UpgradePlanDialog";
+import { ADMIN_SECTION_IDS } from "@app/lib/admin/adminSectionIds";
 import { isUpgraded } from "@app/lib/plans/plan_codes";
 import {
   useDisableWorkOSSSOConnection,
@@ -8,9 +10,9 @@ import {
 import type { WorkOSConnectionSyncStatus } from "@app/lib/types/workos";
 import type { PlanType } from "@app/types/plan";
 import type { WorkspaceType } from "@app/types/user";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Button,
-  Checkbox,
   Chip,
   Dialog,
   DialogContainer,
@@ -18,15 +20,12 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-  Label,
   LoadingBlock,
-  Lock01,
-  Page,
+  SettingsList,
+  SliderToggle,
 } from "@uday-tt/sparkle";
 import type { Organization } from "@workos-inc/node";
 import React from "react";
-
-import { WorkspaceSection } from "../WorkspaceSection";
 
 interface WorkOSSSOConnectionProps {
   domains: Organization["domains"];
@@ -39,6 +38,7 @@ export default function WorkOSSSOConnection({
   owner,
   plan,
 }: WorkOSSSOConnectionProps) {
+  const { t } = useLingui();
   const [showUpgradePlanDialog, setShowUpgradePlanDialog] =
     React.useState(false);
   const [
@@ -55,99 +55,106 @@ export default function WorkOSSSOConnection({
   const isSSOConfigured = ssoStatus?.status === "configured";
 
   return (
-    <WorkspaceSection title="Authentication and access" icon={Lock01}>
-      <div className="flex w-full flex-row items-center gap-2">
-        <div className="flex-1">
-          <div className="flex flex-row items-center gap-2">
-            <Page.H variant="h5">Single Sign-On (SSO)</Page.H>
-            {isSSOConfigured && (
-              <>
-                <Chip label="Enabled" color="success" size="xs" />
-                <span className="text-base font-normal text-muted-foreground">
-                  {ssoStatus.connection?.type}
-                </span>
-              </>
-            )}
-          </div>
-          <Page.P variant="secondary">
-            Manage your enterprise Identity Provider (IdP) settings and user
-            provisioning via WorkOS.
-          </Page.P>
-        </div>
-        <div className="flex justify-end gap-2">
-          {isLoadingSSO ? (
-            <LoadingBlock className="h-8 w-32 rounded-xl" />
-          ) : isSSOConfigured ? (
+    <AdminSectionAnchor sectionId={ADMIN_SECTION_IDS.identity.sso}>
+      <SettingsList title={<Trans>Authentication and access</Trans>}>
+        <SettingsList.Row
+          title={
             <>
-              <Button
-                label="Configure SSO"
-                size="sm"
-                variant="outline"
-                onClick={() => {
-                  window.open(ssoStatus?.setupLink, "_blank");
-                }}
-              />
-
-              <Button
-                label="De-activate SSO"
-                size="sm"
-                variant="outline"
-                onClick={() => {
-                  setShowDisableWorkOSSSOConnectionModal(true);
-                }}
-              />
+              <Trans>Single Sign-On (SSO)</Trans>{" "}
+              {isSSOConfigured && (
+                <>
+                  <Chip label={t`Enabled`} color="success" size="xs" />
+                  <span className="text-base font-normal text-muted-foreground">
+                    {ssoStatus.connection?.type}
+                  </span>
+                </>
+              )}
             </>
-          ) : (
-            <Button
-              label="Activate SSO"
-              size="sm"
-              variant="primary"
-              tooltip={
-                domains.length === 0 ? "Add a domain to enable SSO" : undefined
-              }
-              disabled={
-                isSSOConfigured || !domains.length || !ssoStatus?.setupLink
-              }
-              onClick={() => {
-                if (!isUpgraded(plan)) {
-                  setShowUpgradePlanDialog(true);
-                } else {
-                  window.open(ssoStatus?.setupLink, "_blank");
-                }
-              }}
-            />
-          )}
-        </div>
-      </div>
-      {/* TODO(workos): Remove this once we have a clear way to enforce SSO with workos */}
-      {isSSOConfigured ? (
-        <div className="w-full space-y-4">
-          <div className="flex flex-col space-y-4">
-            <div className="flex flex-row items-center space-x-2">
-              <Checkbox
-                id="sso-enforced"
-                checked={owner.ssoEnforced}
+          }
+          description={
+            <Trans>
+              Manage your enterprise identity provider (IdP) settings and user
+              provisioning via WorkOS.
+            </Trans>
+          }
+          action={
+            <div className="flex justify-end gap-2">
+              {isLoadingSSO ? (
+                <LoadingBlock className="h-8 w-32 rounded-xl" />
+              ) : isSSOConfigured ? (
+                <>
+                  <Button
+                    label={t`Configure SSO`}
+                    size="sm"
+                    variant="outline"
+                    onClick={() => {
+                      window.open(ssoStatus?.setupLink, "_blank");
+                    }}
+                  />
+
+                  <Button
+                    label={t`De-activate SSO`}
+                    size="sm"
+                    variant="outline"
+                    onClick={() => {
+                      setShowDisableWorkOSSSOConnectionModal(true);
+                    }}
+                  />
+                </>
+              ) : (
+                <Button
+                  label={t`Activate SSO`}
+                  size="sm"
+                  variant="primary"
+                  tooltip={
+                    domains.length === 0
+                      ? t`Add a domain to enable SSO`
+                      : undefined
+                  }
+                  disabled={
+                    isSSOConfigured || !domains.length || !ssoStatus?.setupLink
+                  }
+                  onClick={() => {
+                    if (!isUpgraded(plan)) {
+                      setShowUpgradePlanDialog(true);
+                    } else {
+                      window.open(ssoStatus?.setupLink, "_blank");
+                    }
+                  }}
+                />
+              )}
+            </div>
+          }
+        />
+        {/* TODO(workos): Remove this once we have a clear way to enforce SSO with workos */}
+        {isSSOConfigured ? (
+          <SettingsList.Row
+            title={<Trans>Enforce SSO login</Trans>}
+            description={
+              <Trans>
+                When SSO is enforced, users will no longer be able to use social
+                logins and will be redirected to the SSO portal.
+              </Trans>
+            }
+            action={
+              <SliderToggle
+                selected={owner.ssoEnforced}
                 onClick={async () => {
-                  setIsToggleEnforceEnterpriseConnectionModalOpened(true);
+                  setIsToggleEnforceEnterpriseConnectionModalOpened(
+                    !owner.ssoEnforced
+                  );
                 }}
               />
-              <Label htmlFor="sso-enforced" className="text-md font-normal">
-                Enforce SSO login
-              </Label>
-            </div>
-            <Page.P variant="secondary">
-              When SSO is enforced, users will no longer be able to use social
-              logins and will be redirected to the SSO portal.
-            </Page.P>
-          </div>
-        </div>
-      ) : null}
+            }
+          />
+        ) : null}
+      </SettingsList>
       <UpgradePlanDialog
         isOpen={showUpgradePlanDialog}
         onClose={() => setShowUpgradePlanDialog(false)}
         workspaceId={owner.sId}
-        title="Free plan"
-        description="You cannot enable SSO with the free plan. Upgrade your plan to access SSO features."
+        title={t`Free plan`}
+        description={t`You cannot enable SSO with the free plan. Upgrade your plan to access SSO features.`}
       />
       <ToggleEnforceEnterpriseConnectionModal
         isOpen={isToggleEnforceEnterpriseConnectionModalOpened}
@@ -168,7 +175,7 @@ export default function WorkOSSSOConnection({
         owner={owner}
         ssoStatus={ssoStatus}
       />
-    </WorkspaceSection>
+    </AdminSectionAnchor>
   );
 }
 
@@ -185,6 +192,7 @@ function DisableWorkOSSSOConnectionModal({
   owner,
   ssoStatus,
 }: DisableWorkOSSSOConnectionModalProps) {
+  const { t } = useLingui();
   const { doDisableWorkOSSSOConnection } = useDisableWorkOSSSOConnection({
     owner,
   });
@@ -192,6 +200,8 @@ function DisableWorkOSSSOConnectionModal({
   if (!ssoStatus?.connection) {
     return <></>;
   }
+
+  const connectionType = ssoStatus.connection.type;
 
   return (
     <Dialog
@@ -205,20 +215,22 @@ function DisableWorkOSSSOConnectionModal({
       <DialogContent size="md">
         <DialogHeader>
           <DialogTitle>
-            Disable {ssoStatus.connection.type} Single Sign On
+            <Trans>Disable {connectionType} Single Sign-On</Trans>
           </DialogTitle>
         </DialogHeader>
         <DialogContainer>
-          Anyone with an {ssoStatus.connection.type} account won't be able to
-          access your Uday workspace anymore.
+          <Trans>
+            Anyone with an {connectionType} account won't be able to access your
+            Uday workspace anymore.
+          </Trans>
         </DialogContainer>
         <DialogFooter
           leftButtonProps={{
-            label: "Cancel",
+            label: t`Cancel`,
             variant: "outline",
           }}
           rightButtonProps={{
-            label: `Disable ${ssoStatus.connection.type} Single Sign On`,
+            label: t`Disable ${connectionType} Single Sign-On`,
             variant: "warning",
             onClick: async () => {
               await doDisableWorkOSSSOConnection();

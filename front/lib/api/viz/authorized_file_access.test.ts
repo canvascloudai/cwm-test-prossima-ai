@@ -23,20 +23,26 @@ import { AuthorizedFileAccessModel } from "@app/lib/resources/storage/models/fil
 import { ConversationFactory } from "@app/tests/utils/ConversationFactory";
 import { FileFactory } from "@app/tests/utils/FileFactory";
 import { createResourceTest } from "@app/tests/utils/generic_resource_tests";
+import { KeyFactory } from "@app/tests/utils/KeyFactory";
 import { MembershipFactory } from "@app/tests/utils/MembershipFactory";
 import { fileStorageMock } from "@app/tests/utils/mocks/file_storage";
 import { SpaceFactory } from "@app/tests/utils/SpaceFactory";
 import { UserFactory } from "@app/tests/utils/UserFactory";
+import { FRAME_MANIFEST_FILE } from "@app/types/api/frame_manifest";
 import { GLOBAL_AGENTS_SID } from "@app/types/assistant/assistant";
+import type {
+  AuthorizedFileAccessAllowlist,
+  FileUseCase,
+} from "@app/types/files";
 import {
-  type AuthorizedFileAccessAllowlist,
-  type FileUseCase,
   frameContentType,
+  frameV2ContentType,
   isUnverifiableFrameFileRefsShareError,
 } from "@app/types/files";
+import { getConversationFilesBasePath } from "@app/types/mount_path";
 import { Ok } from "@app/types/shared/result";
 import { Readable } from "stream";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { assert, beforeEach, describe, expect, it, vi } from "vitest";
 
 beforeEach(() => {
   vi.restoreAllMocks();
@@ -139,6 +145,27 @@ describe("isAuthorizedFileRef", () => {
     );
   });
 
+  it("matches frame_relative_path refs and resolves against packageRoot", () => {
+    const allowlist = makeAllowlist({
+      refs: [
+        {
+          kind: "frame_relative_path",
+          ref: "./data.csv",
+          fileName: "data.csv",
+        },
+      ],
+    });
+
+    expect(isAuthorizedFileRef(allowlist, "./data.csv")).toBe(true);
+    expect(
+      resolveAllowlistedCanonicalPath(allowlist, "./data.csv", {
+        packageRoot: "conversation-conv_123/MyFrame",
+      })
+    ).toBe("conversation-conv_123/MyFrame/data.csv");
+    expect(resolveAllowlistedCanonicalPath(allowlist, "./data.csv")).toBeNull();
+    expect(isAuthorizedFileRef(allowlist, "data.csv")).toBe(false);
+  });
+
   it("matches project/ requests against pod/ legacy aliases", () => {
     const allowlist = makeAllowlist({
       refs: [
@@ -156,6 +183,33 @@ describe("isAuthorizedFileRef", () => {
 });
 
 describe("computeAuthorizedFileAccess", () => {
+  it("returns a handled error for a workspace API key", async () => {
+    const {
+      authenticator: auth,
+      workspace,
+      globalGroup,
+    } = await createResourceTest({});
+    const key = await KeyFactory.regular(globalGroup);
+    const apiKeyAuth = await Authenticator.fromKey(key, workspace.sId);
+    const frameFile = await FileFactory.create(auth, null, {
+      contentType: frameContentType,
+      fileName: "Frame.tsx",
+      fileSize: 100,
+      status: "ready",
+      useCase: "conversation",
+    });
+
+    const result = await frameFile.computeAuthorizedFileAccess(apiKeyAuth, {
+      frameContent: "export default function Frame() {}",
+    });
+
+    assert(result.isErr());
+    expect(result.error.code).toBe("frame_user_required");
+    expect(result.error.message).toBe(
+      "Frame file access requires a user signed in to Uday. Create or update this Frame in the Uday app."
+    );
+  });
+
   it("records verified fil_ refs and inaccessible refs as unverifiable", async () => {
     const { authenticator: auth } = await createResourceTest({});
 
@@ -193,17 +247,20 @@ describe("computeAuthorizedFileAccess", () => {
     const result = await frameFile.computeAuthorizedFileAccess(auth, {
       frameContent,
     });
+    assert(result.isOk());
 
-    expect(result.refs).toEqual([
+    expect(result.value.refs).toEqual([
       {
         kind: "file_id",
         ref: accessibleFile.sId,
         fileName: "data.txt",
       },
     ]);
-    expect(result.unverifiableRefs).toEqual(["fil_ZZZZZZZZZZ"]);
-    expect(result.generatedByUserId).toBe(auth.user()!.id);
-    expect(result.frameContentHash).toBe(computeFrameContentHash(frameContent));
+    expect(result.value.unverifiableRefs).toEqual(["fil_ZZZZZZZZZZ"]);
+    expect(result.value.generatedByUserId).toBe(auth.user()!.id);
+    expect(result.value.frameContentHash).toBe(
+      computeFrameContentHash(frameContent)
+    );
   });
 
   it("stores canonical paths and legacy aliases from scoped refs", async () => {
@@ -244,8 +301,9 @@ describe("computeAuthorizedFileAccess", () => {
     const result = await frameFile.computeAuthorizedFileAccess(auth, {
       frameContent,
     });
+    assert(result.isOk());
 
-    expect(result.refs).toEqual(
+    expect(result.value.refs).toEqual(
       expect.arrayContaining([
         {
           kind: "canonical_path",
@@ -260,7 +318,117 @@ describe("computeAuthorizedFileAccess", () => {
         },
       ])
     );
-    expect(result.unverifiableRefs).toBeUndefined();
+    expect(result.value.unverifiableRefs).toBeUndefined();
+  });
+
+  it("resolves package-relative useFile refs against the Frame v2 source root", async () => {
+    const { authenticator: auth, workspace } = await createResourceTest({});
+
+    const conversation = await ConversationFactory.create(auth, {
+      agentConfigurationId: GLOBAL_AGENTS_SID.UDAY,
+      messagesCreatedAt: [new Date()],
+    });
+
+    const frameFile = await FileFactory.create(auth, null, {
+      contentType: frameV2ContentType,
+      fileName: FRAME_MANIFEST_FILE,
+      fileSize: 100,
+      status: "ready",
+      useCase: "conversation",
+      useCaseMetadata: { conversationId: conversation.sId },
+      mountFilePath: `${getConversationFilesBasePath({
+        workspaceId: workspace.sId,
+        conversationId: conversation.sId,
+      })}MyFrame/${FRAME_MANIFEST_FILE}`,
+    });
+
+    const frameContent = `useFile("./data.csv");`;
+    const canonicalPath = `conversation-${conversation.sId}/MyFrame/data.csv`;
+
+    const mockFs = {
+      stat: vi.fn().mockResolvedValue(
+        new Ok({
+          contentType: "text/csv",
+          sizeBytes: 12,
+          isDirectory: false,
+        })
+      ),
+      read: vi.fn(),
+    };
+
+    vi.spyOn(UdayFileSystem, "fromScopedPath").mockResolvedValue(
+      new Ok(mockFs as unknown as UdayFileSystem)
+    );
+
+    const result = await frameFile.computeAuthorizedFileAccess(auth, {
+      frameContent,
+    });
+    assert(result.isOk());
+
+    expect(result.value.refs).toEqual([
+      {
+        kind: "frame_relative_path",
+        ref: "./data.csv",
+        fileName: "data.csv",
+      },
+    ]);
+    expect(result.value.unverifiableRefs).toBeUndefined();
+    expect(mockFs.stat).toHaveBeenCalledWith(canonicalPath);
+  });
+
+  it("allowlists package-relative unknown extensions that exist under packageRoot", async () => {
+    const { authenticator: auth, workspace } = await createResourceTest({});
+
+    const conversation = await ConversationFactory.create(auth, {
+      agentConfigurationId: GLOBAL_AGENTS_SID.UDAY,
+      messagesCreatedAt: [new Date()],
+    });
+
+    const frameFile = await FileFactory.create(auth, null, {
+      contentType: frameV2ContentType,
+      fileName: FRAME_MANIFEST_FILE,
+      fileSize: 100,
+      status: "ready",
+      useCase: "conversation",
+      useCaseMetadata: { conversationId: conversation.sId },
+      mountFilePath: `${getConversationFilesBasePath({
+        workspaceId: workspace.sId,
+        conversationId: conversation.sId,
+      })}MyFrame/${FRAME_MANIFEST_FILE}`,
+    });
+
+    const frameContent = `useFile("./assets/file.something");`;
+    const canonicalPath = `conversation-${conversation.sId}/MyFrame/assets/file.something`;
+
+    const mockFs = {
+      stat: vi.fn().mockResolvedValue(
+        new Ok({
+          contentType: "application/octet-stream",
+          sizeBytes: 12,
+          isDirectory: false,
+        })
+      ),
+      read: vi.fn(),
+    };
+
+    vi.spyOn(UdayFileSystem, "fromScopedPath").mockResolvedValue(
+      new Ok(mockFs as unknown as UdayFileSystem)
+    );
+
+    const result = await frameFile.computeAuthorizedFileAccess(auth, {
+      frameContent,
+    });
+    assert(result.isOk());
+
+    expect(result.value.refs).toEqual([
+      {
+        kind: "frame_relative_path",
+        ref: "./assets/file.something",
+        fileName: "file.something",
+      },
+    ]);
+    expect(result.value.unverifiableRefs).toBeUndefined();
+    expect(mockFs.stat).toHaveBeenCalledWith(canonicalPath);
   });
 
   it("merges refs from nested frame imports", async () => {
@@ -324,8 +492,9 @@ describe("computeAuthorizedFileAccess", () => {
     const result = await parentFrame.computeAuthorizedFileAccess(auth, {
       frameContent: parentContent,
     });
+    assert(result.isOk());
 
-    expect(result.refs).toEqual(
+    expect(result.value.refs).toEqual(
       expect.arrayContaining([
         {
           kind: "file_id",
@@ -339,7 +508,7 @@ describe("computeAuthorizedFileAccess", () => {
         },
       ])
     );
-    expect(result.unverifiableRefs).toBeUndefined();
+    expect(result.value.unverifiableRefs).toBeUndefined();
   });
 
   it("verifies pod-scoped refs for project-scoped frames", async () => {
@@ -375,8 +544,9 @@ describe("computeAuthorizedFileAccess", () => {
     const result = await frameFile.computeAuthorizedFileAccess(auth, {
       frameContent,
     });
+    assert(result.isOk());
 
-    expect(result.refs).toEqual([
+    expect(result.value.refs).toEqual([
       {
         kind: "canonical_path",
         ref: `pod-${project.sId}/report.csv`,
@@ -400,16 +570,13 @@ describe("computeAuthorizedFileAccess", () => {
         workspaceId: globalGroup.workspaceId,
         isSystem: false,
         status: "active",
-        role: "builder",
+        role: "user",
         userId: user.id,
       },
       [globalGroup]
     );
 
-    const { workspaceAuth: apiKeyAuth } = await Authenticator.fromKey(
-      key,
-      workspace.sId
-    );
+    const apiKeyAuth = await Authenticator.fromKey(key, workspace.sId);
     expect(apiKeyAuth.user()).toBeNull();
 
     const conversation = await ConversationFactory.create(userAuth, {
@@ -445,8 +612,9 @@ describe("computeAuthorizedFileAccess", () => {
     const result = await frameFile.computeAuthorizedFileAccess(apiKeyAuth, {
       frameContent,
     });
+    assert(result.isOk());
 
-    expect(result.generatedByUserId).toBe(user.id);
+    expect(result.value.generatedByUserId).toBe(user.id);
   });
 
   it("marks file_id refs without conversation or space metadata as unverifiable", async () => {
@@ -477,9 +645,10 @@ describe("computeAuthorizedFileAccess", () => {
     const result = await frameFile.computeAuthorizedFileAccess(auth, {
       frameContent: `useFile("${fileWithoutContext.sId}");`,
     });
+    assert(result.isOk());
 
-    expect(result.refs).toEqual([]);
-    expect(result.unverifiableRefs).toEqual([fileWithoutContext.sId]);
+    expect(result.value.refs).toEqual([]);
+    expect(result.value.unverifiableRefs).toEqual([fileWithoutContext.sId]);
   });
 
   it("verifies tool_output file_id refs with conversation metadata", async () => {
@@ -511,15 +680,16 @@ describe("computeAuthorizedFileAccess", () => {
     const result = await frameFile.computeAuthorizedFileAccess(auth, {
       frameContent: `useFile("${toolOutputFile.sId}");`,
     });
+    assert(result.isOk());
 
-    expect(result.refs).toEqual([
+    expect(result.value.refs).toEqual([
       {
         kind: "file_id",
         ref: toolOutputFile.sId,
         fileName: "tool-output.txt",
       },
     ]);
-    expect(result.unverifiableRefs).toBeUndefined();
+    expect(result.value.unverifiableRefs).toBeUndefined();
   });
 
   it.each([
@@ -558,9 +728,10 @@ describe("computeAuthorizedFileAccess", () => {
     const result = await frameFile.computeAuthorizedFileAccess(auth, {
       frameContent: `useFile("${excludedFile.sId}");`,
     });
+    assert(result.isOk());
 
-    expect(result.refs).toEqual([]);
-    expect(result.unverifiableRefs).toEqual([excludedFile.sId]);
+    expect(result.value.refs).toEqual([]);
+    expect(result.value.unverifiableRefs).toEqual([excludedFile.sId]);
   });
 
   it("verifies file_id refs from another accessible conversation", async () => {
@@ -597,15 +768,16 @@ describe("computeAuthorizedFileAccess", () => {
     const result = await frameFile.computeAuthorizedFileAccess(auth, {
       frameContent: `useFile("${crossConversationFile.sId}");`,
     });
+    assert(result.isOk());
 
-    expect(result.refs).toEqual([
+    expect(result.value.refs).toEqual([
       {
         kind: "file_id",
         ref: crossConversationFile.sId,
         fileName: "cross.txt",
       },
     ]);
-    expect(result.unverifiableRefs).toBeUndefined();
+    expect(result.value.unverifiableRefs).toBeUndefined();
   });
 
   it("verifies file_id refs from an accessible pod space", async () => {
@@ -641,15 +813,16 @@ describe("computeAuthorizedFileAccess", () => {
     const result = await frameFile.computeAuthorizedFileAccess(auth, {
       frameContent: `useFile("${podFile.sId}");`,
     });
+    assert(result.isOk());
 
-    expect(result.refs).toEqual([
+    expect(result.value.refs).toEqual([
       {
         kind: "file_id",
         ref: podFile.sId,
         fileName: "pod-data.txt",
       },
     ]);
-    expect(result.unverifiableRefs).toBeUndefined();
+    expect(result.value.unverifiableRefs).toBeUndefined();
   });
 
   it("marks file_id refs from inaccessible spaces as unverifiable", async () => {
@@ -686,9 +859,10 @@ describe("computeAuthorizedFileAccess", () => {
     const result = await frameFile.computeAuthorizedFileAccess(auth, {
       frameContent: `useFile("${restrictedFile.sId}");`,
     });
+    assert(result.isOk());
 
-    expect(result.refs).toEqual([]);
-    expect(result.unverifiableRefs).toEqual([restrictedFile.sId]);
+    expect(result.value.refs).toEqual([]);
+    expect(result.value.unverifiableRefs).toEqual([restrictedFile.sId]);
   });
 
   it("marks file_id refs from inaccessible conversations as unverifiable", async () => {
@@ -749,13 +923,51 @@ describe("computeAuthorizedFileAccess", () => {
     const result = await frameFile.computeAuthorizedFileAccess(otherAuth, {
       frameContent: `useFile("${restrictedFile.sId}");`,
     });
+    assert(result.isOk());
 
-    expect(result.refs).toEqual([]);
-    expect(result.unverifiableRefs).toEqual([restrictedFile.sId]);
+    expect(result.value.refs).toEqual([]);
+    expect(result.value.unverifiableRefs).toEqual([restrictedFile.sId]);
   });
 });
 
 describe("ensureAuthorizedFileAccessForShare", () => {
+  it("preserves the allowlist when a workspace API key cannot refresh it", async () => {
+    const {
+      authenticator: auth,
+      workspace,
+      globalGroup,
+      user,
+    } = await createResourceTest({});
+    const key = await KeyFactory.regular(globalGroup);
+    const apiKeyAuth = await Authenticator.fromKey(key, workspace.sId);
+    const frameFile = await FileFactory.create(auth, null, {
+      contentType: frameContentType,
+      fileName: "Frame.tsx",
+      fileSize: 100,
+      status: "ready",
+      useCase: "conversation",
+    });
+    const previous = makeAllowlist({
+      generatedByUserId: user.id,
+      refs: [{ kind: "file_id", ref: "fil_OLDREF0001" }],
+    });
+    await frameFile.persistAuthorizedFileAccess(previous);
+
+    const result = await ensureAuthorizedFileAccessForShare(
+      apiKeyAuth,
+      frameFile,
+      { frameContent: "export default function Frame() {}" }
+    );
+
+    assert(result.isErr());
+    expect(result.error.code).toBe("frame_user_required");
+    expect(result.error.message).toContain(
+      "Create or update this Frame in the Uday app."
+    );
+    const active = await frameFile.getActiveAuthorizedFileAccessAllowlist();
+    expect(active).toEqual(previous);
+  });
+
   it("blocks sharing when static refs cannot be verified", async () => {
     const { authenticator: auth } = await createResourceTest({});
 
@@ -1249,6 +1461,92 @@ describe("reverifyAuthorAccess", () => {
         workspace
       )
     ).toBe(false);
+  });
+
+  it("denies file_id refs once the author is removed from the file's pod", async () => {
+    const { authenticator: auth, workspace } = await createResourceTest({});
+    const internalAdminAuth = await Authenticator.internalAdminForWorkspace(
+      workspace.sId
+    );
+
+    const project = await SpaceFactory.project(workspace);
+    await project.addMembers(internalAdminAuth, {
+      userIds: [auth.user()!.sId],
+    });
+    await auth.refresh();
+
+    const podFile = await FileFactory.create(auth, null, {
+      contentType: "text/plain",
+      fileName: "pod-data.txt",
+      fileSize: 10,
+      status: "ready",
+      useCase: "project_context",
+      useCaseMetadata: { spaceId: project.sId },
+    });
+
+    const allowlist = makeAllowlist({
+      generatedByUserId: auth.user()!.id,
+      refs: [{ kind: "file_id", ref: podFile.sId, fileName: "pod-data.txt" }],
+    });
+
+    expect(await reverifyAuthorAccess(allowlist, podFile.sId, workspace)).toBe(
+      true
+    );
+
+    const removed = await project.removeMembers(internalAdminAuth, {
+      userIds: [auth.user()!.sId],
+    });
+    assert(removed.isOk());
+
+    expect(await reverifyAuthorAccess(allowlist, podFile.sId, workspace)).toBe(
+      false
+    );
+  });
+
+  it("denies file_id refs once the author can no longer read the file's conversation", async () => {
+    const { authenticator: auth, workspace } = await createResourceTest({});
+    const internalAdminAuth = await Authenticator.internalAdminForWorkspace(
+      workspace.sId
+    );
+
+    const project = await SpaceFactory.project(workspace);
+    await project.addMembers(internalAdminAuth, {
+      userIds: [auth.user()!.sId],
+    });
+    await auth.refresh();
+
+    const podConversation = await ConversationFactory.create(auth, {
+      agentConfigurationId: GLOBAL_AGENTS_SID.UDAY,
+      messagesCreatedAt: [new Date()],
+      spaceId: project.id,
+    });
+
+    const dataFile = await FileFactory.create(auth, null, {
+      contentType: "text/plain",
+      fileName: "data.txt",
+      fileSize: 10,
+      status: "ready",
+      useCase: "conversation",
+      useCaseMetadata: { conversationId: podConversation.sId },
+    });
+
+    const allowlist = makeAllowlist({
+      generatedByUserId: auth.user()!.id,
+      refs: [{ kind: "file_id", ref: dataFile.sId, fileName: "data.txt" }],
+    });
+
+    expect(await reverifyAuthorAccess(allowlist, dataFile.sId, workspace)).toBe(
+      true
+    );
+
+    const removed = await project.removeMembers(internalAdminAuth, {
+      userIds: [auth.user()!.sId],
+    });
+    assert(removed.isOk());
+
+    expect(await reverifyAuthorAccess(allowlist, dataFile.sId, workspace)).toBe(
+      false
+    );
   });
 });
 

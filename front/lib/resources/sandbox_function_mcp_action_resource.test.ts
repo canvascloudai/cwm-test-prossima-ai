@@ -1,42 +1,53 @@
 import { SandboxFunctionInvocationResource } from "@app/lib/resources/sandbox_function_invocation_resource";
 import { SandboxFunctionMCPActionResource } from "@app/lib/resources/sandbox_function_mcp_action_resource";
-import { SandboxFunctionResource } from "@app/lib/resources/sandbox_function_resource";
 import { frontSequelize } from "@app/lib/resources/storage";
-import { FileFactory } from "@app/tests/utils/FileFactory";
+import { createTestFrameFunction } from "@app/tests/utils/FrameFunctionFactory";
 import { createResourceTest } from "@app/tests/utils/generic_resource_tests";
 import { MCPServerViewFactory } from "@app/tests/utils/MCPServerViewFactory";
 import { RemoteMCPServerFactory } from "@app/tests/utils/RemoteMCPServerFactory";
 import { SandboxFunctionMCPActionFactory } from "@app/tests/utils/SandboxFunctionMCPActionFactory";
 import { SpaceFactory } from "@app/tests/utils/SpaceFactory";
-import { sandboxFunctionContentType } from "@app/types/files";
 import type { JSONSchema7 as JSONSchema } from "json-schema";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 // In-memory GCS mock: writes persist content that reads can return.
 const gcsStore = new Map<string, Buffer>();
 
-vi.mock("@app/lib/file_storage", () => ({
-  getPrivateUploadBucket: vi.fn(() => ({
-    file: vi.fn((path: string) => ({
-      save: vi.fn(async (data: Buffer) => {
-        gcsStore.set(path, data);
-      }),
-      download: vi.fn(async () => {
-        const buf = gcsStore.get(path);
-        if (!buf) {
-          throw new Error(`GCS file not found: ${path}`);
+vi.mock("@app/lib/file_storage", async (importOriginal) => {
+  const original =
+    await importOriginal<typeof import("@app/lib/file_storage")>();
+
+  return {
+    ...original,
+    getPrivateUploadBucket: vi.fn(() => ({
+      file: vi.fn((path: string) => ({
+        save: vi.fn(async (data: Buffer) => {
+          gcsStore.set(path, data);
+        }),
+        download: vi.fn(async () => {
+          const buf = gcsStore.get(path);
+          if (!buf) {
+            throw new Error(`GCS file not found: ${path}`);
+          }
+          return [buf];
+        }),
+      })),
+      delete: vi.fn(
+        async (path: string, opts?: { ignoreNotFound?: boolean }) => {
+          if (!gcsStore.has(path) && !opts?.ignoreNotFound) {
+            throw new Error(`GCS file not found: ${path}`);
+          }
+          gcsStore.delete(path);
         }
-        return [buf];
-      }),
+      ),
+      uploadBufferToBucket: vi.fn(
+        async ({ buffer, filePath }: { buffer: Buffer; filePath: string }) => {
+          gcsStore.set(filePath, buffer);
+        }
+      ),
     })),
-    delete: vi.fn(async (path: string, opts?: { ignoreNotFound?: boolean }) => {
-      if (!gcsStore.has(path) && !opts?.ignoreNotFound) {
-        throw new Error(`GCS file not found: ${path}`);
-      }
-      gcsStore.delete(path);
-    }),
-  })),
-}));
+  };
+});
 
 const inputSchema: JSONSchema = {
   type: "object",
@@ -56,22 +67,10 @@ async function setup() {
   });
 
   const podSpace = await SpaceFactory.project(workspace);
-  const file = await FileFactory.create(authenticator, null, {
-    contentType: sandboxFunctionContentType,
-    fileName: "greet.ts",
-    fileSize: 100,
-    status: "created",
-    useCase: "project_context",
-    useCaseMetadata: { spaceId: podSpace.sId },
-  });
-  const sandboxFunction = await SandboxFunctionResource.makeNew(authenticator, {
-    space: podSpace,
-    file,
-    slug: "greet",
-    description: "Greet someone.",
-    inputSchema,
-    outputSchema,
-  });
+  const { frame, sandboxFunction } = await createTestFrameFunction(
+    authenticator,
+    { space: podSpace, inputSchema, outputSchema }
+  );
   const invocation = await SandboxFunctionInvocationResource.makeNew(
     authenticator,
     { sandboxFunction, input: undefined }
@@ -87,6 +86,7 @@ async function setup() {
   return {
     authenticator,
     workspace,
+    frame,
     sandboxFunction,
     invocation,
     mcpServerView,
@@ -157,11 +157,105 @@ describe("SandboxFunctionMCPActionResource", () => {
     expect(outputRes.isOk()).toBe(true);
     expect(action.outputGcsPath).toContain(action.sId);
 
+    // Without structuredContent the stored object stays a bare content array, so readers of
+    // older deploys keep working.
+    const storedBuffer = gcsStore.get(
+      action.outputGcsPath ?? "missing-output-path"
+    );
+    expect(JSON.parse(storedBuffer?.toString("utf-8") ?? "")).toEqual(content);
+
     const readBack = await action.readOutput();
     expect(readBack.isOk()).toBe(true);
     if (readBack.isOk()) {
-      expect(readBack.value).toEqual(content);
+      expect(readBack.value).toEqual({ content });
     }
+  });
+
+  it("writes a versioned envelope when the output carries structuredContent", async () => {
+    const { authenticator, invocation, mcpServerView } = await setup();
+    const action = await SandboxFunctionMCPActionFactory.create(authenticator, {
+      invocation,
+      mcpServerView,
+    });
+
+    const content = [{ type: "text" as const, text: "4" }];
+    const structuredContent = { items: [{ id: 1 }], nextCursor: "abc" };
+    const outputRes = await action.createOutputItems(
+      authenticator,
+      content.map((c) => ({ content: c })),
+      { structuredContent }
+    );
+    expect(outputRes.isOk()).toBe(true);
+
+    const storedBuffer = gcsStore.get(
+      action.outputGcsPath ?? "missing-output-path"
+    );
+    expect(JSON.parse(storedBuffer?.toString("utf-8") ?? "")).toEqual({
+      version: 2,
+      content,
+      structuredContent,
+    });
+
+    const readBack = await action.readOutput();
+    expect(readBack.isOk()).toBe(true);
+    if (readBack.isOk()) {
+      expect(readBack.value).toEqual({ content, structuredContent });
+    }
+  });
+
+  it("dual-reads legacy bare-array outputs", async () => {
+    const { authenticator, invocation, mcpServerView } = await setup();
+    const action = await SandboxFunctionMCPActionFactory.create(authenticator, {
+      invocation,
+      mcpServerView,
+    });
+
+    // Persist a modern output to record the GCS path on the row, then overwrite the object with
+    // the legacy bare-array format written by previous deploys.
+    const content = [{ type: "text" as const, text: "legacy" }];
+    const outputRes = await action.createOutputItems(authenticator, [
+      { content: { type: "text", text: "placeholder" } },
+    ]);
+    expect(outputRes.isOk()).toBe(true);
+    gcsStore.set(
+      action.outputGcsPath ?? "missing-output-path",
+      Buffer.from(JSON.stringify(content), "utf-8")
+    );
+
+    const readBack = await action.readOutput();
+    expect(readBack.isOk()).toBe(true);
+    if (readBack.isOk()) {
+      expect(readBack.value).toEqual({ content });
+    }
+  });
+
+  it("errors on an unrecognized output format", async () => {
+    const { authenticator, invocation, mcpServerView } = await setup();
+    const action = await SandboxFunctionMCPActionFactory.create(authenticator, {
+      invocation,
+      mcpServerView,
+    });
+
+    const outputRes = await action.createOutputItems(authenticator, [
+      { content: { type: "text", text: "placeholder" } },
+    ]);
+    expect(outputRes.isOk()).toBe(true);
+    const gcsPath = action.outputGcsPath ?? "missing-output-path";
+
+    gcsStore.set(
+      gcsPath,
+      Buffer.from(JSON.stringify({ not: "an output" }), "utf-8")
+    );
+    const readBack = await action.readOutput();
+    expect(readBack.isErr()).toBe(true);
+
+    // An envelope with an unknown version fails loudly instead of being silently misparsed.
+    gcsStore.set(
+      gcsPath,
+      Buffer.from(JSON.stringify({ version: 3, content: [] }), "utf-8")
+    );
+    const unknownVersionReadBack = await action.readOutput();
+    expect(unknownVersionReadBack.isErr()).toBe(true);
   });
 
   it("marks the action as succeeded or errored with a duration", async () => {
@@ -200,7 +294,9 @@ describe("SandboxFunctionMCPActionResource", () => {
     expect(gcsStore.size).toBe(0);
   });
 
-  it("deletes actions across invocations when the sandbox function is deleted", async () => {
+  // A Frame function's rows belong to the Frame: deleting it cascades through
+  // `deleteAllForSandboxFunctionModelIds`, which is the unit under test here.
+  it("deletes actions across invocations when the function's rows are deleted", async () => {
     const { authenticator, sandboxFunction, invocation, mcpServerView } =
       await setup();
     const action = await SandboxFunctionMCPActionFactory.create(authenticator, {
@@ -211,8 +307,12 @@ describe("SandboxFunctionMCPActionResource", () => {
       { content: { type: "text", text: "4" } },
     ]);
 
-    const deleteResult = await sandboxFunction.delete(authenticator);
-    expect(deleteResult.isOk()).toBe(true);
+    await SandboxFunctionInvocationResource.deleteAllForSandboxFunctionModelIds(
+      {
+        workspaceModelId: sandboxFunction.workspaceId,
+        sandboxFunctionModelIds: [sandboxFunction.id],
+      }
+    );
 
     expect(
       await SandboxFunctionMCPActionResource.fetchById(

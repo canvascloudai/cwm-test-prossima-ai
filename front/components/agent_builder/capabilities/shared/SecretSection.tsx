@@ -1,9 +1,11 @@
 import { useAgentBuilderContext } from "@app/components/agent_builder/AgentBuilderContext";
-import type { MCPFormData } from "@app/components/agent_builder/AgentBuilderFormContext";
+import type { MCPFormData } from "@app/components/agent_builder/agentBuilderFormSchema";
 import { ConfigurationSectionContainer } from "@app/components/agent_builder/capabilities/shared/ConfigurationSectionContainer";
+import { useFormatErrorDescription } from "@app/hooks/useFormatErrorDescription";
 import { useUdayAppSecrets } from "@app/lib/swr/apps";
 import type { UdayAppSecretType } from "@app/types/uday_app_secret";
 import { KeyIcon, PencilIcon } from "@heroicons/react/20/solid";
+import { Trans, useLingui } from "@lingui/react/macro";
 import type { ColumnDef } from "@tanstack/react-table";
 import {
   Button,
@@ -14,8 +16,7 @@ import {
   Spinner,
 } from "@uday-tt/sparkle";
 import sortBy from "lodash/sortBy";
-// biome-ignore lint/correctness/noUnusedImports: ignored using `--suppress`
-import React, { useMemo } from "react";
+import { useMemo } from "react";
 import { useController } from "react-hook-form";
 
 interface SecretTableData extends UdayAppSecretType {
@@ -48,6 +49,7 @@ export function SecretSection({
 }: {
   customDescription?: string;
 }) {
+  const { t } = useLingui();
   const { owner } = useAgentBuilderContext();
   const { field, fieldState } = useController<
     MCPFormData,
@@ -58,6 +60,7 @@ export function SecretSection({
 
   const { secrets, isSecretsLoading, isSecretsError } =
     useUdayAppSecrets(owner);
+  const formatErrorDescription = useFormatErrorDescription();
 
   const availableSecrets = useMemo(() => sortBy(secrets, "name"), [secrets]);
 
@@ -78,6 +81,7 @@ export function SecretSection({
     {
       id: "name",
       accessorKey: "name",
+      header: t`Name`,
       cell: ({ row }) => (
         <DataTable.CellContent icon={KeyIcon}>
           <div className="flex flex-col gap-1">
@@ -94,7 +98,7 @@ export function SecretSection({
   if (isSecretsLoading) {
     return (
       <ConfigurationSectionContainer
-        title="Select a Secret"
+        title={t`Select a secret`}
         error={fieldState.error?.message}
       >
         <div className="flex h-40 w-full items-center justify-center">
@@ -106,14 +110,14 @@ export function SecretSection({
 
   if (isSecretsError) {
     return (
-      <ConfigurationSectionContainer title="Select a Secret">
+      <ConfigurationSectionContainer title={t`Select a secret`}>
         <ContentMessage
-          title="Failed to load secrets"
+          title={t`Failed to load secrets`}
           icon={InfoCircle}
           variant="warning"
           size="sm"
         >
-          {isSecretsError.message}
+          {formatErrorDescription(isSecretsError)}
         </ContentMessage>
       </ConfigurationSectionContainer>
     );
@@ -121,16 +125,16 @@ export function SecretSection({
 
   return (
     <ConfigurationSectionContainer
-      title="Select a Secret"
+      title={t`Select a secret`}
       error={fieldState.error?.message}
     >
       <div className="flex h-full flex-col gap-3">
         <div className="text-sm text-muted-foreground">
           {customDescription ?? (
-            <>
+            <Trans>
               The agent will use the selected secret to authenticate with the
               service. The secret value will be securely injected at runtime.
-            </>
+            </Trans>
           )}
         </div>
 
@@ -148,7 +152,7 @@ export function SecretSection({
                 size="sm"
                 icon={PencilIcon}
                 onClick={handleEditClick}
-                label="Change"
+                label={t`Change`}
               />
             </div>
           </Card>
@@ -158,8 +162,10 @@ export function SecretSection({
               <div className="flex h-40 flex-col items-center justify-center gap-3 text-center">
                 <KeyIcon className="h-8 w-8 text-muted-foreground" />
                 <div className="text-sm text-muted-foreground">
-                  No secrets found. Create a secret in your workspace settings
-                  first.
+                  <Trans>
+                    No secrets found. Create a secret in your workspace settings
+                    first.
+                  </Trans>
                 </div>
               </div>
             ) : (

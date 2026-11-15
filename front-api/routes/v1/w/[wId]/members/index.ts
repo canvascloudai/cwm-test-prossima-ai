@@ -1,13 +1,12 @@
 import { getMembers } from "@app/lib/api/workspace";
+import { toBaseSeatType } from "@app/types/memberships";
 import { publicApiApp } from "@front-api/middlewares/ctx";
 import { ensureIsAdmin } from "@front-api/middlewares/ensure_role";
 import type { HandlerResult } from "@front-api/middlewares/utils";
-import type {
-  GetWorkspaceMembersResponseBody,
-  UserType,
-} from "@uday-tt/client";
+import type { GetWorkspaceMembersResponseBody } from "@uday-tt/client";
 
 import emails from "./emails";
+import locale from "./locale";
 import validate from "./validate";
 
 // Mounted at /api/v1/w/:wId/members. publicApiAuth is applied by the parent
@@ -27,18 +26,18 @@ app.get(
     const { members: users } = await getMembers(auth, { activeOnly: true });
 
     return ctx.json({
-      users: users.map(
-        (user): Pick<UserType, "sId" | "id" | "email"> => ({
-          sId: user.sId,
-          id: user.id,
-          email: user.email,
-        })
-      ),
+      users: users.map((user) => ({
+        sId: user.sId,
+        id: user.id,
+        email: user.email,
+        seatType: toBaseSeatType(user.seatType),
+      })),
     });
   }
 );
 
 app.route("/emails", emails);
+app.route("/locale", locale);
 app.route("/validate", validate);
 
 export default app;

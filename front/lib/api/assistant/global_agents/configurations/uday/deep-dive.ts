@@ -34,14 +34,15 @@ import { GLOBAL_AGENTS_SID } from "@app/types/assistant/assistant";
 import { UDAY_AVATAR_URL } from "@app/types/assistant/avatar";
 import {
   CLAUDE_OPUS_5_DEFAULT_MODEL_CONFIG,
-  CLAUDE_SONNET_4_6_DEFAULT_MODEL_CONFIG,
+  CLAUDE_SONNET_5_DEFAULT_MODEL_CONFIG,
 } from "@app/types/assistant/models/anthropic";
-import { GPT_5_5_MODEL_CONFIG } from "@app/types/assistant/models/openai";
 import {
-  getMinimumReasoningEffort,
-  type ModelConfigurationType,
-  type ModelProviderIdType,
-  type ReasoningEffort,
+  GPT_5_6_LUNA_MODEL_CONFIG,
+  GPT_5_6_SOL_MODEL_CONFIG,
+} from "@app/types/assistant/models/openai";
+import type {
+  ModelConfigurationType,
+  ReasoningEffort,
 } from "@app/types/assistant/models/types";
 import type { WhitelistableFeature } from "@app/types/shared/feature_flags";
 
@@ -169,16 +170,13 @@ For complex requests that require a lot of research, you should default to produ
 </complex_request_guidelines>
 `;
 
-function getSubAgentGuidelines({ hasSandbox }: { hasSandbox?: boolean }) {
-  const sandboxNote = hasSandbox
-    ? `\nIMPORTANT: Each sub-agent runs in its OWN Computer, isolated from yours. Files in your Computer are not visible to sub-agents, and files a sub-agent creates in its Computer do not come back to you (only its text output does). So any code execution, scripts, or shell commands whose inputs or outputs live in your Computer must be run by you directly, not delegated to a sub-agent.\n`
-    : "";
-
-  return `<sub_agent_guidelines>
+const subAgentGuidelines = `<sub_agent_guidelines>
 The sub-agents you spawn are each independent, they do not have any prior context on the request you are trying to solve and they do not have any memory of previous interactions you had with sub agents.
 Queries that you provide to sub agents must be comprehensive, clear and fully self-contained. The sub agents you spawn have access to the web tools (search / browse), the company data file system and the data warehouses (if any).
 You can pre-enable additional toolsets for a sub-agent using the \`toolsetsToAdd\` parameter. You can review available toolsets using the \`toolsets\` tool before calling the sub-agent.
-${sandboxNote}
+
+IMPORTANT: Each sub-agent runs in its OWN Computer, isolated from yours. Files in your Computer are not visible to sub-agents, and files a sub-agent creates in its Computer do not come back to you (only its text output does). So any code execution, scripts, or shell commands whose inputs or outputs live in your Computer must be run by you directly, not delegated to a sub-agent.
+
 Never delegate the whole request as a single sub-agent task.
 Each sub-agent task must be atomic, outcome-scoped, and self-contained. Prefer parallel sub-agent calls for independent sub-tasks; run sequentially only when necessary.
 If decomposition is not feasible, the primary agent should execute the task directly (enable any needed toolset on yourself rather than delegating).
@@ -188,7 +186,6 @@ When using sub-agents for data analytics tasks or querying data warehouses, do n
 
 Sub-agent outputs should be summaries, extractions, or pointers (file/node ids, URLs) — never verbatim copies of source documents or web pages. Short verbatim excerpts (a quote, a key sentence, a code snippet) are fine when they directly support the answer. If you need the full raw content of a source, ask the sub-agent to locate it and read it yourself rather than asking the sub-agent to reproduce it.
 </sub_agent_guidelines>`;
-}
 
 function getToolsPrompt({
   includeToolsetsPrompt,
@@ -296,12 +293,10 @@ Heavily bias against using the interactive_content tool for what could be writte
 
 export function getDeepDiveInstructions({
   includeToolsetsPrompt,
-  hasSandbox,
 }: {
   includeToolsetsPrompt: boolean;
-  hasSandbox?: boolean;
 }) {
-  return `${deepDivePrimaryGoal}\n${requestComplexityPrompt}\n${getSubAgentGuidelines({ hasSandbox })}\n${getToolsPrompt({ includeToolsetsPrompt })}\n${outputPrompt}`;
+  return `${deepDivePrimaryGoal}\n${requestComplexityPrompt}\n${subAgentGuidelines}\n${getToolsPrompt({ includeToolsetsPrompt })}\n${outputPrompt}`;
 }
 
 const subAgentInstructions = `${subAgentPrimaryGoal}\n${offloadedBrowsingPrompt}\n${getToolsPrompt({ includeToolsetsPrompt: true })}
@@ -344,42 +339,29 @@ These instructions are NOT your own instructions, but you may use them to unders
 </additional_context>
 `;
 
-// Tries Anthropic first, then OpenAI, then the best available large model.
-function getModelConfig(
-  auth: Authenticator,
-  {
-    featureFlags,
-    reasoning = true,
-    excludeProviders = new Set<ModelProviderIdType>(),
-  }: {
-    featureFlags: WhitelistableFeature[];
-    reasoning?: boolean;
-    excludeProviders?: ReadonlySet<ModelProviderIdType>;
-  }
-): {
+type ModelConfigWithReasoning = {
   modelConfiguration: ModelConfigurationType;
   reasoningEffort: ReasoningEffort;
-} | null {
-  const candidates = [
-    CLAUDE_SONNET_4_6_DEFAULT_MODEL_CONFIG,
-    GPT_5_5_MODEL_CONFIG,
-  ];
+};
 
-  const model = selectEnabledModel(auth, candidates, {
+function getEnabledModelConfig(
+  auth: Authenticator,
+  modelConfiguration: ModelConfigurationType,
+  reasoningEffort: ReasoningEffort,
+  featureFlags: WhitelistableFeature[]
+): ModelConfigWithReasoning | null {
+  const model = selectEnabledModel(auth, [modelConfiguration], {
     featureFlags,
-    excludeProviders,
   });
-  if (model) {
-    return {
-      modelConfiguration: model,
-      reasoningEffort: reasoning
-        ? "light"
-        : getMinimumReasoningEffort(model.supportedReasoningEfforts),
-    };
-  }
 
-  // Otherwise we use whatever the default large model is, using the default reasoning effort.
-  const modelConfiguration = getLargeWhitelistedModel(auth, excludeProviders, {
+  return model ? { modelConfiguration: model, reasoningEffort } : null;
+}
+
+function getLargeModelFallback(
+  auth: Authenticator,
+  featureFlags: WhitelistableFeature[]
+): ModelConfigWithReasoning | null {
+  const modelConfiguration = getLargeWhitelistedModel(auth, undefined, {
     featureFlags,
   });
   if (!modelConfiguration) {
@@ -391,37 +373,72 @@ function getModelConfig(
   };
 }
 
-function getMaxReasoningModelConfig(
+function getDeepDiveModelConfig(
   auth: Authenticator,
-  featureFlags: WhitelistableFeature[],
-  excludeProviders: ReadonlySet<ModelProviderIdType> = new Set()
-): {
-  modelConfiguration: ModelConfigurationType;
-  reasoningEffort: ReasoningEffort;
-} | null {
-  if (
-    selectEnabledModel(auth, [GPT_5_5_MODEL_CONFIG], {
-      featureFlags,
-      excludeProviders,
-    })
-  ) {
-    return {
-      modelConfiguration: GPT_5_5_MODEL_CONFIG,
-      reasoningEffort: "high",
-    };
+  featureFlags: WhitelistableFeature[]
+): ModelConfigWithReasoning | null {
+  const primaryModelConfig = getEnabledModelConfig(
+    auth,
+    GPT_5_6_SOL_MODEL_CONFIG,
+    "medium",
+    featureFlags
+  );
+  if (primaryModelConfig) {
+    return primaryModelConfig;
   }
-  if (
-    selectEnabledModel(auth, [CLAUDE_SONNET_4_6_DEFAULT_MODEL_CONFIG], {
-      featureFlags,
-      excludeProviders,
-    })
-  ) {
-    return {
-      modelConfiguration: CLAUDE_SONNET_4_6_DEFAULT_MODEL_CONFIG,
-      reasoningEffort: "high",
-    };
-  }
-  return getModelConfig(auth, { featureFlags, excludeProviders });
+
+  const fallbackModelConfig = getEnabledModelConfig(
+    auth,
+    shouldUseOpus(auth)
+      ? CLAUDE_OPUS_5_DEFAULT_MODEL_CONFIG
+      : CLAUDE_SONNET_5_DEFAULT_MODEL_CONFIG,
+    "low",
+    featureFlags
+  );
+
+  return fallbackModelConfig ?? getLargeModelFallback(auth, featureFlags);
+}
+
+function getUdayTaskModelConfig(
+  auth: Authenticator,
+  featureFlags: WhitelistableFeature[]
+): ModelConfigWithReasoning | null {
+  return (
+    getEnabledModelConfig(
+      auth,
+      GPT_5_6_LUNA_MODEL_CONFIG,
+      "high",
+      featureFlags
+    ) ??
+    getEnabledModelConfig(
+      auth,
+      CLAUDE_SONNET_5_DEFAULT_MODEL_CONFIG,
+      "low",
+      featureFlags
+    ) ??
+    getLargeModelFallback(auth, featureFlags)
+  );
+}
+
+function getPlanningModelConfig(
+  auth: Authenticator,
+  featureFlags: WhitelistableFeature[]
+): ModelConfigWithReasoning | null {
+  return (
+    getEnabledModelConfig(
+      auth,
+      GPT_5_6_SOL_MODEL_CONFIG,
+      "high",
+      featureFlags
+    ) ??
+    getEnabledModelConfig(
+      auth,
+      CLAUDE_OPUS_5_DEFAULT_MODEL_CONFIG,
+      "high",
+      featureFlags
+    ) ??
+    getLargeModelFallback(auth, featureFlags)
+  );
 }
 
 export function _getDeepDiveGlobalAgent(
@@ -430,41 +447,24 @@ export function _getDeepDiveGlobalAgent(
     settings,
     preFetchedDataSources,
     mcpServerViews,
-    hasSandbox,
-    excludeProviders,
     featureFlags,
   }: {
     settings: GlobalAgentSettingsModel | null;
     preFetchedDataSources: PrefetchedDataSourcesType | null;
     mcpServerViews: MCPServerViewsForGlobalAgentsMap;
-    hasSandbox?: boolean;
-    excludeProviders: ReadonlySet<ModelProviderIdType>;
     featureFlags: WhitelistableFeature[];
   }
 ): AgentConfigurationType | null {
   const { run_agent: runAgentMCPServerView } = mcpServerViews;
   const pictureUrl = UDAY_AVATAR_URL;
-  const modelConfig = getModelConfig(auth, { featureFlags, excludeProviders });
-
-  const enterpriseModelConfig =
-    shouldUseOpus(auth) &&
-    selectEnabledModel(auth, [CLAUDE_OPUS_5_DEFAULT_MODEL_CONFIG], {
-      featureFlags,
-      excludeProviders,
-    })
-      ? {
-          modelConfiguration: CLAUDE_OPUS_5_DEFAULT_MODEL_CONFIG,
-          reasoningEffort: modelConfig?.reasoningEffort ?? ("medium" as const),
-        }
-      : null;
-
-  const effectiveModelConfig = enterpriseModelConfig ?? modelConfig;
+  const modelConfig = getDeepDiveModelConfig(auth, featureFlags);
 
   const deepAgent: Omit<
     AgentConfigurationType,
     "status" | "maxStepsPerRun" | "actions"
   > = {
     id: -1,
+    agentModelId: null,
     sId: GLOBAL_AGENTS_SID.DEEP_DIVE,
     version: 0,
     versionCreatedAt: null,
@@ -473,7 +473,6 @@ export function _getDeepDiveGlobalAgent(
     description: DEEP_DIVE_DESC,
     instructions: getDeepDiveInstructions({
       includeToolsetsPrompt: true,
-      hasSandbox,
     }),
     instructionsHtml: null,
     pictureUrl,
@@ -488,7 +487,7 @@ export function _getDeepDiveGlobalAgent(
     canEdit: false,
   };
 
-  if (settings?.status === "disabled_by_admin" || !effectiveModelConfig) {
+  if (settings?.status === "disabled_by_admin" || !modelConfig) {
     return {
       ...deepAgent,
       status: "disabled_by_admin",
@@ -498,10 +497,10 @@ export function _getDeepDiveGlobalAgent(
   }
 
   const model: AgentModelConfigurationType = {
-    providerId: effectiveModelConfig.modelConfiguration.providerId,
-    modelId: effectiveModelConfig.modelConfiguration.modelId,
+    providerId: modelConfig.modelConfiguration.providerId,
+    modelId: modelConfig.modelConfiguration.modelId,
     temperature: 1.0,
-    reasoningEffort: effectiveModelConfig.reasoningEffort,
+    reasoningEffort: modelConfig.reasoningEffort,
   };
 
   deepAgent.model = model;
@@ -593,7 +592,7 @@ export function _getDeepDiveGlobalAgent(
     // The "sandbox" (Computer) skill is auto-equipped for all agents unless
     // the workspace has disabled Computer, so it no longer needs to be listed
     // here.
-    skills: ["frames", "discover_skills", "skill-authoring"],
+    codeDefinedSkillIds: ["frames", "discover_skills", "skill-authoring"],
     maxStepsPerRun: MAX_STEPS_USE_PER_RUN_LIMIT,
   };
 }
@@ -604,13 +603,11 @@ export function _getUdayTaskGlobalAgent(
     settings,
     preFetchedDataSources,
     mcpServerViews,
-    excludeProviders,
     featureFlags,
   }: {
     settings: GlobalAgentSettingsModel | null;
     preFetchedDataSources: PrefetchedDataSourcesType | null;
     mcpServerViews: MCPServerViewsForGlobalAgentsMap;
-    excludeProviders: ReadonlySet<ModelProviderIdType>;
     featureFlags: WhitelistableFeature[];
   }
 ): AgentConfigurationType | null {
@@ -625,6 +622,7 @@ export function _getUdayTaskGlobalAgent(
     "status" | "maxStepsPerRun" | "actions"
   > = {
     id: -1,
+    agentModelId: null,
     sId: GLOBAL_AGENTS_SID.UDAY_TASK,
     version: 0,
     versionCreatedAt: null,
@@ -645,11 +643,7 @@ export function _getUdayTaskGlobalAgent(
     canEdit: false,
   };
 
-  const modelConfig = getModelConfig(auth, {
-    featureFlags,
-    reasoning: false,
-    excludeProviders,
-  });
+  const modelConfig = getUdayTaskModelConfig(auth, featureFlags);
 
   if (!modelConfig || settings?.status === "disabled_by_admin") {
     return {
@@ -726,11 +720,9 @@ export function _getPlanningAgent(
   auth: Authenticator,
   {
     settings,
-    excludeProviders,
     featureFlags,
   }: {
     settings: GlobalAgentSettingsModel | null;
-    excludeProviders: ReadonlySet<ModelProviderIdType>;
     featureFlags: WhitelistableFeature[];
   }
 ): AgentConfigurationType | null {
@@ -745,6 +737,7 @@ export function _getPlanningAgent(
     "status" | "maxStepsPerRun" | "actions"
   > = {
     id: -1,
+    agentModelId: null,
     sId: GLOBAL_AGENTS_SID.UDAY_PLANNING,
     version: 0,
     versionCreatedAt: null,
@@ -765,11 +758,7 @@ export function _getPlanningAgent(
     canEdit: false,
   };
 
-  const modelConfig = getMaxReasoningModelConfig(
-    auth,
-    featureFlags,
-    excludeProviders
-  );
+  const modelConfig = getPlanningModelConfig(auth, featureFlags);
   if (!modelConfig || settings?.status === "disabled_by_admin") {
     return {
       ...planningAgent,
@@ -804,6 +793,7 @@ export function _getArchivedBrowserSummaryAgent(): AgentConfigurationType {
 
   return {
     id: -1,
+    agentModelId: null,
     sId: GLOBAL_AGENTS_SID.UDAY_BROWSER_SUMMARY,
     version: 0,
     versionCreatedAt: null,

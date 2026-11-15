@@ -1,7 +1,5 @@
-import {
-  computeTextByteSize,
-  FILE_OFFLOAD_TEXT_SIZE_BYTES,
-} from "@app/lib/actions/action_output_limits";
+import { Readable } from "node:stream";
+import { FILE_OFFLOAD_TEXT_SIZE_BYTES } from "@app/lib/actions/action_output_limits";
 import { MCPError } from "@app/lib/actions/mcp_errors";
 import { getDataSourceURI } from "@app/lib/actions/mcp_internal_actions/input_configuration";
 import type { ToolHandlers } from "@app/lib/actions/mcp_internal_actions/tool_definition";
@@ -15,9 +13,17 @@ import {
   CONVERSATION_LIST_FILES_ACTION_NAME,
   CONVERSATION_SEARCH_FILES_ACTION_NAME,
 } from "@app/lib/api/actions/servers/conversation_files/metadata";
+import {
+  collectGrepMatches,
+  compileGrepPattern,
+} from "@app/lib/api/actions/servers/files/tools/grep_regex";
 import { searchFunction } from "@app/lib/api/actions/servers/search/tools";
 import type { DataSourceConfiguration } from "@app/lib/api/assistant/configuration/types";
+import { getAttachmentCapabilityContext } from "@app/lib/api/assistant/conversation/attachment_capabilities";
+import type { AttachmentUsageHints } from "@app/lib/api/assistant/conversation/attachments";
 import {
+  attachmentUsageHintsFor,
+  contentNodeAttachmentsDataSourceConfigurations,
   conversationAttachmentId,
   isContentNodeAttachmentType,
   renderAttachmentXml,
@@ -33,7 +39,7 @@ import type {
   ContentNodeAttachmentType,
   ConversationAttachmentType,
 } from "@app/types/api/assistant/conversation/attachments";
-import type { ConversationType } from "@app/types/assistant/conversation";
+import type { ConversationWithoutContentType } from "@app/types/assistant/conversation";
 import type {
   ImageContent,
   TextContent,
@@ -42,16 +48,17 @@ import { isImageContent, isTextContent } from "@app/types/assistant/generation";
 import type { ModelConfigurationType } from "@app/types/assistant/models/types";
 import type { Result } from "@app/types/shared/result";
 import { Err, Ok } from "@app/types/shared/result";
-import { normalizeError } from "@app/types/shared/utils/error_utils";
 import { INTERNAL_MIME_TYPES } from "@uday-tt/client";
 import assert from "assert";
 
-const MAX_FILE_SIZE_FOR_GREP = 20 * 1024 * 1024; // 20MB.
 const MAX_CONTENT_SIZE_FOR_LIST_FILES = 1024 * 256; // 256KB.
 
 export const contentFromAttachments = (
   attachments: ConversationAttachmentType[],
-  snippetContent?: string
+  {
+    usage,
+    snippetContent,
+  }: { usage: AttachmentUsageHints; snippetContent?: string }
 ) => {
   let content = "";
 
@@ -65,7 +72,11 @@ export const contentFromAttachments = (
       } else {
         content += "\n";
       }
-      content += renderAttachmentXml({ attachment, content: snippetContent });
+      content += renderAttachmentXml({
+        attachment,
+        content: snippetContent,
+        usage,
+      });
     });
 
   // Project context attached files.
@@ -78,14 +89,18 @@ export const contentFromAttachments = (
       } else {
         content += "\n";
       }
-      content += renderAttachmentXml({ attachment, content: snippetContent });
+      content += renderAttachmentXml({
+        attachment,
+        content: snippetContent,
+        usage,
+      });
     });
   return content;
 };
 
 // Shared list handler used under two action names: the legacy `list` (all attachments) and the
-// file-system-mode `list_content_nodes_and_tables` (narrowed). Filtering is driven by the
-// conversation's `useFileSystem` flag so the same handler is correct under either name.
+// file-system-mode `list_content_nodes` (narrowed). Filtering is driven by the conversation's
+// `useFileSystem` flag so the same handler is correct under either name.
 const listAttachmentsHandler: ToolHandlers<
   typeof CONVERSATION_FILES_TOOLS_METADATA
 >[typeof CONVERSATION_LIST_FILES_ACTION_NAME] = async (
@@ -95,15 +110,13 @@ const listAttachmentsHandler: ToolHandlers<
   assert(isAgentLoopRunContext(runContext), "AgentLoopRunContext expected");
 
   const conversation = runContext.conversation;
+  const capabilities = getAttachmentCapabilityContext(conversation);
   const allAttachments = await listAttachments(auth, { conversation });
 
-  // When the conversation uses the new file system, regular files are surfaced via the
-  // `files` server. Only list content nodes and queryable attachments (tables) here.
-  const useFileSystem = conversation.metadata?.useFileSystem === true;
-  const attachments = useFileSystem
-    ? allAttachments.filter(
-        (a) => isContentNodeAttachmentType(a) || a.isQueryable
-      )
+  // When the conversation uses the new file system, regular files are surfaced via the `files`
+  // server, so only content nodes remain listable here.
+  const attachments = capabilities.isNewFileExplorer
+    ? allAttachments.filter(isContentNodeAttachmentType)
     : allAttachments;
 
   if (attachments.length === 0) {
@@ -115,10 +128,14 @@ const listAttachmentsHandler: ToolHandlers<
     ]);
   }
 
-  let content = contentFromAttachments(attachments);
+  const usage = attachmentUsageHintsFor(capabilities);
+  let content = contentFromAttachments(attachments, { usage });
 
   if (content.length > MAX_CONTENT_SIZE_FOR_LIST_FILES) {
-    content = contentFromAttachments(attachments, "Snippet content too large.");
+    content = contentFromAttachments(attachments, {
+      usage,
+      snippetContent: "Snippet content too large.",
+    });
   }
 
   return new Ok([
@@ -180,7 +197,6 @@ const handlers: ToolHandlers<typeof CONVERSATION_FILES_TOOLS_METADATA> = {
     }
 
     // Apply offset and limit.
-    // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
     const start = offset || 0;
 
     if (start > totalLength) {
@@ -212,37 +228,39 @@ const handlers: ToolHandlers<typeof CONVERSATION_FILES_TOOLS_METADATA> = {
 
     // Apply grep filter if provided.
     if (grep) {
-      // Check if the grep pattern is too large.
-      const grepByteSize = computeTextByteSize(grep);
-      if (grepByteSize > MAX_FILE_SIZE_FOR_GREP) {
+      const regexResult = compileGrepPattern(grep);
+      if (regexResult.isErr()) {
         return new Err(
           new MCPError(
-            `Grep pattern is too large (${(grepByteSize / 1024 / 1024).toFixed(2)}MB) to apply grep filtering. ` +
-              `Maximum supported size is ${MAX_FILE_SIZE_FOR_GREP / 1024 / 1024}MB. ` +
-              `Consider using offset/limit to read smaller portions of the file.`,
-            {
-              tracked: false,
-            }
-          )
-        );
-      }
-
-      try {
-        const regex = new RegExp(grep, "gm");
-        const lines = text.split("\n");
-        const matchedLines = lines.filter((line) => regex.test(line));
-        text = matchedLines.join("\n");
-      } catch (e) {
-        return new Err(
-          new MCPError(
-            `Invalid regular expression: ${grep}. Error: ${normalizeError(e)}`,
+            `Unsupported or invalid regular expression. Error: ${regexResult.error.message}`,
             { tracked: false }
           )
         );
       }
+
+      const grepResult = await collectGrepMatches(
+        Readable.from([text]),
+        regexResult.value,
+        {
+          formatMatch: (line) => line,
+          maxMatches: Number.MAX_SAFE_INTEGER,
+        }
+      );
+      if (grepResult.isErr()) {
+        return new Err(
+          new MCPError(
+            `Failed to search file ${title}: ${grepResult.error.message}`,
+            { tracked: false }
+          )
+        );
+      }
+      text = grepResult.value.matches.join("\n");
+      if (grepResult.value.capped) {
+        text += "\n\n[Results truncated to the grep output limit.]";
+      }
       if (text.length === 0) {
         return new Err(
-          new MCPError(`No lines matched the grep pattern: ${grep}.`, {
+          new MCPError(`No lines matched the grep pattern.`, {
             tracked: false,
           })
         );
@@ -296,19 +314,11 @@ const handlers: ToolHandlers<typeof CONVERSATION_FILES_TOOLS_METADATA> = {
       }
     }
 
-    const dataSources: DataSourceConfiguration[] = contentNodeAttachments.map(
-      (f) => ({
-        workspaceId: auth.getNonNullableWorkspace().sId,
-        dataSourceViewId: f.nodeDataSourceViewId,
-        filter: {
-          parents: {
-            in: [f.nodeId],
-            not: [],
-          },
-          tags: null,
-        },
-      })
-    );
+    const dataSources: DataSourceConfiguration[] =
+      contentNodeAttachmentsDataSourceConfigurations(
+        auth.getNonNullableWorkspace().sId,
+        contentNodeAttachments
+      );
 
     const dataSourceIds = new Set(
       [...fileIdToDataSourceViewMap.values()].map(
@@ -341,7 +351,7 @@ const handlers: ToolHandlers<typeof CONVERSATION_FILES_TOOLS_METADATA> = {
 async function getFileFromConversation(
   auth: Authenticator,
   fileId: string,
-  conversation: ConversationType,
+  conversation: ConversationWithoutContentType,
   model: ModelConfigurationType
 ): Promise<
   Result<
@@ -361,9 +371,12 @@ async function getFileFromConversation(
   const attachment = attachments.find(
     (a) => conversationAttachmentId(a) === fileId
   );
+  // In file system mode only content nodes stay includable: regular files are read by path through
+  // the `files` server.
   if (!attachment || !attachment.isIncludable) {
     return new Err(`File \`${fileId}\` not found in conversation`);
   }
+
   if (attachment.contentFragmentVersion === "superseded") {
     return new Ok({
       fileId,

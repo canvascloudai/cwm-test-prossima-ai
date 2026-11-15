@@ -2,12 +2,14 @@ import { EMBEDDING_PROVIDER_IDS } from "@app/types/assistant/models/embedding";
 import type { ModelProviderIdType } from "@app/types/assistant/models/types";
 import { PRETTIFIED_PROVIDER_NAMES } from "@app/types/provider_selection";
 import type { WorkspaceType } from "@app/types/user";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Button,
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
+  SettingsList,
 } from "@uday-tt/sparkle";
 import { useEffect, useState } from "react";
 
@@ -18,6 +20,7 @@ interface EmbeddingModelSelectProps {
 const DEFAULT_EMBEDDING_PROVIDER: ModelProviderIdType = "openai";
 
 export function EmbeddingModelSelect({ workspace }: EmbeddingModelSelectProps) {
+  const { t } = useLingui();
   const [embeddingProvider, setEmbeddingProvider] =
     useState<ModelProviderIdType>(DEFAULT_EMBEDDING_PROVIDER);
 
@@ -28,37 +31,41 @@ export function EmbeddingModelSelect({ workspace }: EmbeddingModelSelectProps) {
   }, [workspace?.defaultEmbeddingProvider]);
 
   return (
-    <div className="flex flex-col gap-2 p-3">
-      <div className="flex items-center justify-between">
-        <div className="font-semibold">Embedding Provider:</div>
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild disabled>
-            <Button
-              disabled
-              tooltip="Please contact us if you want to change this setting."
-              isSelect
-              label={PRETTIFIED_PROVIDER_NAMES[embeddingProvider]}
-              variant="outline"
-              size="sm"
-            />
-          </DropdownMenuTrigger>
-          <DropdownMenuContent>
-            {EMBEDDING_PROVIDER_IDS.map((provider) => (
-              <DropdownMenuItem
-                key={provider}
-                label={PRETTIFIED_PROVIDER_NAMES[provider]}
-                onClick={() => {
-                  setEmbeddingProvider(provider);
-                }}
+    <SettingsList title={<Trans>Embedding provider</Trans>}>
+      <SettingsList.Row
+        title={t`Embedding provider`}
+        description={
+          <Trans>
+            Embedding models are used to create numerical representations of
+            your data powering the semantic search capabilities of your agents.
+          </Trans>
+        }
+        action={
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild disabled>
+              <Button
+                disabled
+                tooltip={t`Please contact us if you want to change this setting.`}
+                isSelect
+                label={PRETTIFIED_PROVIDER_NAMES[embeddingProvider]}
+                variant="outline"
+                size="sm"
               />
-            ))}
-          </DropdownMenuContent>
-        </DropdownMenu>
-      </div>
-      <div className="text-sm text-muted-foreground">
-        Embedding models are used to create numerical representations of your
-        data powering the semantic search capabilities of your agents.
-      </div>
-    </div>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent>
+              {EMBEDDING_PROVIDER_IDS.map((provider) => (
+                <DropdownMenuItem
+                  key={provider}
+                  label={PRETTIFIED_PROVIDER_NAMES[provider]}
+                  onClick={() => {
+                    setEmbeddingProvider(provider);
+                  }}
+                />
+              ))}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        }
+      />
+    </SettingsList>
   );
 }

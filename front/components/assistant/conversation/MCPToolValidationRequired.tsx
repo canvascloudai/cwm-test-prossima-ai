@@ -1,16 +1,23 @@
 import { ToolValidationCard } from "@app/components/actions/blocked/ToolValidationCard";
 import { useBlockedActionsContext } from "@app/components/assistant/conversation/BlockedActionsProvider";
+import {
+  EditableToolValidation,
+  isEditableToolValidationSupported,
+} from "@app/components/assistant/conversation/editable_tool_validation/EditableToolValidation";
+import type { ValidationRequiredToolExecution } from "@app/components/assistant/conversation/editable_tool_validation/types";
+import { useSendApiErrorNotification } from "@app/hooks/useNotification";
 import type { MCPValidationOutputType } from "@app/lib/actions/constants";
-import type { AgentLoopBlockedToolExecution } from "@app/lib/actions/mcp";
-import { useAuth } from "@app/lib/auth/AuthContext";
+import { canCurrentUserRespondToParentUserMessage } from "@app/lib/api/assistant/conversation/can_current_user_respond";
+import { useAuth, useFeatureFlags } from "@app/lib/auth/AuthContext";
 import { useValidateAction } from "@app/lib/swr/tool_actions";
 import type { LightWorkspaceType, UserType } from "@app/types/user";
-import { useState } from "react";
+import { useLingui } from "@lingui/react/macro";
+import { useEffect, useMemo, useRef } from "react";
 
 interface MCPToolValidationRequiredProps {
   triggeringUser: UserType | null;
   owner: LightWorkspaceType;
-  blockedAction: AgentLoopBlockedToolExecution;
+  blockedAction: ValidationRequiredToolExecution;
   conversationId?: string | null;
 }
 
@@ -20,27 +27,54 @@ export function MCPToolValidationRequired({
   blockedAction,
   conversationId,
 }: MCPToolValidationRequiredProps) {
+  const { t } = useLingui();
   const { user } = useAuth();
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const { hasFeature } = useFeatureFlags();
+  const sendApiErrorNotification = useSendApiErrorNotification();
 
   const {
     getBlockedActions,
+    getApprovalProgress,
     removeCompletedAction,
     isActionPulsing,
     stopPulsingAction,
+    isToolApprovedForConversation,
+    approveToolForConversation,
   } = useBlockedActionsContext();
-  const { validateAction, isValidating } = useValidateAction({
-    owner,
-    onError: setErrorMessage,
-  });
+  const { validateAction, isValidating } = useValidateAction({ owner });
 
+  const canCurrentUserRespond = useMemo(
+    () =>
+      canCurrentUserRespondToParentUserMessage({
+        parentUserId: blockedAction.userId,
+        currentUserId: user?.sId,
+      }),
+    [blockedAction.userId, user?.sId]
+  );
+
+  const isPulsing = isActionPulsing(blockedAction.actionId);
+
+  const approvalProgress = user
+    ? getApprovalProgress({
+        actionId: blockedAction.actionId,
+        userId: user.sId,
+      })
+    : undefined;
+
+  const handleValidationStart = () => {
+    // Stop pulsing immediately when the user takes an action.
+    stopPulsingAction(blockedAction.actionId);
+  };
+
+  /**
+   * @cc [owner:achilleburah,label:security;product] always-allow-cascades-queued-calls
+   * "Always allow" must apply "always_approved" to all queued calls to the same tool
+   * (mcpServerName/toolName) for this user in this conversation.
+   */
   const handleValidation = async (
     approved: MCPValidationOutputType
   ): Promise<boolean> => {
-    // Stop pulsing immediately when the user takes an action.
-    stopPulsingAction(blockedAction.actionId);
-
-    setErrorMessage(null);
+    handleValidationStart();
 
     const result = await validateAction({
       contextType: "agent_loop",
@@ -51,7 +85,10 @@ export function MCPToolValidationRequired({
     });
 
     if (!result.success) {
-      setErrorMessage("Failed to assess action approval. Please try again.");
+      sendApiErrorNotification({
+        title: t`Failed to assess action approval`,
+        error: result.error,
+      });
       return false;
     }
     removeCompletedAction(blockedAction.actionId);
@@ -73,7 +110,7 @@ export function MCPToolValidationRequired({
           conversationId: cascadeAction.conversationId,
           messageId: cascadeAction.messageId,
           actionId: cascadeAction.actionId,
-          approved: "approved",
+          approved: "always_approved",
         });
         if (cascadeResult.success) {
           removeCompletedAction(cascadeAction.actionId);
@@ -84,16 +121,76 @@ export function MCPToolValidationRequired({
     return true;
   };
 
+  const { mcpServerName, toolName } = blockedAction.metadata;
+
+  // Grant an ephemeral, conversation-scoped approval for this tool, then unblock
+  // the current action as a one-off "approved" (nothing is persisted server-side).
+  const handleApproveForConversation = async (): Promise<boolean> => {
+    approveToolForConversation({ mcpServerName, toolName });
+    return handleValidation("approved");
+  };
+
+  /**
+   * @cc [owner:tdraier,label:react;product] conversation-approval-auto-submit
+   * When the tool has an ephemeral conversation approval and the current user can
+   * respond, the blocked action MUST be auto-submitted once as "approved" (never
+   * "always_approved", which would persist) and the validation card MUST NOT be
+   * rendered. Auto-submission MUST fire at most once per mounted action.
+   */
+  const isAutoApproved =
+    canCurrentUserRespond &&
+    isToolApprovedForConversation({ mcpServerName, toolName });
+
+  // Keep a ref to the latest `handleValidation` so the one-shot auto-approve
+  // effect never fires with a stale closure while depending only on the trigger.
+  // The ref is synced in an effect (not during render) to keep render pure.
+  const handleValidationRef = useRef(handleValidation);
+  useEffect(() => {
+    handleValidationRef.current = handleValidation;
+  });
+
+  const hasAutoApprovedRef = useRef(false);
+  useEffect(() => {
+    if (isAutoApproved && !hasAutoApprovedRef.current) {
+      hasAutoApprovedRef.current = true;
+      void handleValidationRef.current("approved");
+    }
+  }, [isAutoApproved]);
+
+  if (isAutoApproved) {
+    return null;
+  }
+
+  const shouldUseEditableToolValidation =
+    canCurrentUserRespond &&
+    hasFeature("editable_tool_inputs") &&
+    isEditableToolValidationSupported(blockedAction);
+
+  if (shouldUseEditableToolValidation) {
+    return (
+      <EditableToolValidation
+        blockedAction={blockedAction}
+        owner={owner}
+        isPulsing={isPulsing}
+        isValidating={isValidating}
+        onActionCompleted={() => removeCompletedAction(blockedAction.actionId)}
+        onValidationStart={handleValidationStart}
+      />
+    );
+  }
+
   return (
     <ToolValidationCard
       validationRequest={blockedAction}
+      approvalProgress={approvalProgress}
       triggeringUser={triggeringUser}
+      currentUser={user}
       owner={owner}
       conversationId={conversationId}
-      errorMessage={errorMessage}
       isValidating={isValidating}
-      isPulsing={isActionPulsing(blockedAction.actionId)}
+      isPulsing={isPulsing}
       onValidate={handleValidation}
+      onApproveForConversation={handleApproveForConversation}
     />
   );
 }

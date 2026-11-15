@@ -1,3 +1,4 @@
+import { WorkspaceResource } from "@app/lib/resources/workspace_resource";
 import { getMembershipInvitationToken } from "@app/lib/utils/invitation_token";
 import { MembershipInvitationFactory } from "@app/tests/utils/MembershipInvitationFactory";
 import { WorkspaceFactory } from "@app/tests/utils/WorkspaceFactory";
@@ -5,9 +6,9 @@ import { honoApp } from "@front-api/app";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 
 // Mock region redirect to always return null (same region).
-vi.mock("@app/lib/api/regions/lookup", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@app/lib/api/regions/lookup")>()),
-  getWorkspaceRegionRedirect: vi.fn().mockResolvedValue(null),
+vi.mock("@app/lib/api/cells/lookup", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@app/lib/api/cells/lookup")>()),
+  getWorkspaceCellRedirect: vi.fn().mockResolvedValue(null),
 }));
 
 // Mock WorkOS user lookup — use importOriginal to preserve other exports.
@@ -60,12 +61,52 @@ describe("GET /api/w/:wId/join", () => {
     expect(response.status).toBe(200);
     const data = (await response.json()) as {
       onboardingType: string;
-      workspace: { sId: string };
+      workspace: { sId: string; name: string; locale: string };
       signInUrl: string;
     };
     expect(data.onboardingType).toBe("email_invite");
-    expect(data.workspace.sId).toBe(workspace.sId);
+    expect(data.workspace).toEqual({
+      sId: workspace.sId,
+      name: workspace.name,
+      locale: "en-US",
+    });
     expect(data.signInUrl).toBeDefined();
+  });
+
+  it("returns the workspace locale", async () => {
+    const workspace = await WorkspaceFactory.basic();
+    const workspaceResource = await WorkspaceResource.fetchById(workspace.sId);
+    await workspaceResource?.updateWorkspaceSettings({ locale: "fr-FR" });
+
+    const invitation = await MembershipInvitationFactory.create(workspace, {
+      inviteEmail: "test@example.com",
+    });
+    const token = getMembershipInvitationToken(invitation.toJSON());
+
+    const response = await joinRequest(workspace.sId, { t: token });
+
+    expect(response.status).toBe(200);
+    const data = (await response.json()) as {
+      workspace: { locale: string };
+    };
+    expect(data.workspace.locale).toBe("fr-FR");
+  });
+
+  it("returns 404 for an invite token belonging to another workspace", async () => {
+    const invitingWorkspace = await WorkspaceFactory.basic();
+    const otherWorkspace = await WorkspaceFactory.basic();
+
+    const invitation = await MembershipInvitationFactory.create(
+      invitingWorkspace,
+      { inviteEmail: "test@example.com" }
+    );
+    const token = getMembershipInvitationToken(invitation.toJSON());
+
+    const response = await joinRequest(otherWorkspace.sId, { t: token });
+
+    expect(response.status).toBe(404);
+    const data = (await response.json()) as Record<string, unknown>;
+    expect(data.workspace).toBeUndefined();
   });
 
   it("returns 400 with redirectUrl for an invalid (mangled) token", async () => {

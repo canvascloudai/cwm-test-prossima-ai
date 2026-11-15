@@ -4,9 +4,10 @@ import {
   isContentNodeAttachmentType,
   isFileAttachmentType,
 } from "@app/lib/api/assistant/conversation/attachments";
+import { getSafeSourceUrl, openSourceUrl } from "@app/lib/utils/source_urls";
 import {
   frameSlideshowContentType,
-  isInteractiveContentType,
+  isFrameContentType,
 } from "@app/types/files";
 import { assertNever } from "@app/types/shared/utils/assert_never";
 
@@ -15,14 +16,14 @@ import type {
   ConversationAttachmentRow,
 } from "./types";
 
-export function getFilePanelCategory(
+function getFilePanelCategory(
   item: ConversationAttachmentItem
 ): FilePanelCategory {
   if (isContentNodeAttachmentType(item)) {
     return "knowledge";
   }
 
-  if (isInteractiveContentType(item.contentType)) {
+  if (isFrameContentType(item.contentType)) {
     return item.contentType === frameSlideshowContentType
       ? "slideshow"
       : "frame";
@@ -52,7 +53,8 @@ export function conversationAttachmentToRow(
       onClick: () => onFileClick(item),
     };
   } else if (isContentNodeAttachmentType(item)) {
-    const { title, contentType, sourceUrl, isInProjectContext, creator } = item;
+    const { title, contentType, isInProjectContext, creator } = item;
+    const sourceUrl = getSafeSourceUrl(item.sourceUrl);
     return {
       title,
       contentType,
@@ -62,9 +64,7 @@ export function conversationAttachmentToRow(
       isInProjectContext,
       creator,
       date: null,
-      onClick: sourceUrl
-        ? () => window.open(sourceUrl, "_blank", "noopener,noreferrer")
-        : undefined,
+      onClick: sourceUrl ? () => openSourceUrl(sourceUrl) : undefined,
     };
   } else {
     assertNever(item);

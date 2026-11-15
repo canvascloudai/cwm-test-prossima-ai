@@ -11,15 +11,17 @@
  */
 
 import { buildSkillInstructionsExtensions } from "@app/lib/editor/build_skill_instructions_extensions";
+import { getMarkdownPipeline } from "@app/lib/editor/server_markdown_pipeline";
+import { convertMarkdownToBlockHtml } from "@app/lib/editor/skill_instructions_html";
 import { postProcessMarkdown } from "@app/lib/editor/skill_instructions_preprocessing";
 import { SkillConfigurationModel } from "@app/lib/models/skill";
-import { convertMarkdownToBlockHtml } from "@app/lib/reinforcement/skill_instructions_html";
+import type { Logger } from "@app/logger/logger";
 import { makeScript } from "@app/scripts/helpers";
 import { runOnAllWorkspaces } from "@app/scripts/workspace_helpers";
 import type { LightWorkspaceType } from "@app/types/user";
 import { generateJSON } from "@tiptap/html/server";
 import { MarkdownManager } from "@tiptap/markdown";
-import { unescape } from "html-escaper";
+import unescape from "lodash/unescape";
 import { Op } from "sequelize";
 
 const SKILL_EDITOR_EXTENSIONS = buildSkillInstructionsExtensions(true);
@@ -136,7 +138,7 @@ type WorkspaceStats = {
 async function processSkillsForWorkspace(
   workspace: LightWorkspaceType,
   execute: boolean,
-  logger: { info: (obj: object, msg: string) => void }
+  logger: Logger
 ): Promise<WorkspaceStats> {
   const skills = await SkillConfigurationModel.findAll({
     where: {
@@ -152,7 +154,10 @@ async function processSkillsForWorkspace(
 
   for (const skill of skills) {
     const { instructions } = skill;
-    const html = convertMarkdownToBlockHtml(instructions);
+    const html = convertMarkdownToBlockHtml(
+      instructions,
+      getMarkdownPipeline("skill")
+    );
 
     if (!execute) {
       const roundTripMarkdown = convertBlockHtmlToMarkdown(html);

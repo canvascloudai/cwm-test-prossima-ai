@@ -3,25 +3,37 @@ import {
   getWorkspaceLimitForSubmitError,
   ReachedLimitPopup,
 } from "@app/components/app/ReachedLimitPopup";
-import { ActivationNextSteps } from "@app/components/assistant/conversation/ActivationNextSteps";
 import { AgentBrowserContainer } from "@app/components/assistant/conversation/AgentBrowserContainer";
 import { ConversationViewer } from "@app/components/assistant/conversation/ConversationViewer";
+import { DiscoverButton } from "@app/components/assistant/conversation/discover/DiscoverButton";
+import { DiscoverButtonTeaser } from "@app/components/assistant/conversation/discover/DiscoverButtonTeaser";
+import { DiscoverContainer } from "@app/components/assistant/conversation/discover/DiscoverContainer";
+import { DiscoveryHomepageOptInLine } from "@app/components/assistant/conversation/discover/DiscoveryHomepageOptInLine";
+import { HomepageAnnouncement } from "@app/components/assistant/conversation/discover/HomepageAnnouncement";
+import { HomepageUseCases } from "@app/components/assistant/conversation/discover/HomepageUseCases";
+import { HOMEPAGE_USE_CASE_MESSAGES } from "@app/components/assistant/conversation/discover/homepageUseCaseMessages";
+import { useDiscoverScroll } from "@app/components/assistant/conversation/discover/useDiscoverScroll";
 import { InputBar } from "@app/components/assistant/conversation/input_bar/InputBar";
 import { InputBarContext } from "@app/components/assistant/conversation/input_bar/InputBarContext";
 import { useWelcomeTourGuide } from "@app/components/assistant/WelcomeTourGuideProvider";
 import { DropzoneContainer } from "@app/components/misc/DropzoneContainer";
 import { useConversations } from "@app/hooks/conversations";
 import { useActiveConversationId } from "@app/hooks/useActiveConversationId";
+import { useAgentsSectionVisibility } from "@app/hooks/useAgentsSectionVisibility";
 import { useCreateConversationWithMessage } from "@app/hooks/useCreateConversationWithMessage";
-import { useSendNotification } from "@app/hooks/useNotification";
+import { useDiscoveryHomepageOptIn } from "@app/hooks/useDiscoveryHomepageOptIn";
+import { useSendApiErrorNotification } from "@app/hooks/useNotification";
 import { useFeatureFlags } from "@app/lib/auth/AuthContext";
 import { getRandomGreetingForName } from "@app/lib/client/greetings";
 import type { UdayError } from "@app/lib/error";
 import { useAppRouter } from "@app/lib/platform";
+import { serializeSkillTag } from "@app/lib/skills/format";
 import { useIsMobile } from "@app/lib/swr/useIsMobile";
 import { useWorkspaceUsageStatus } from "@app/lib/swr/user";
+import { serializeToolTag } from "@app/lib/tools/format";
 import { classNames } from "@app/lib/utils";
 import { getConversationRoute } from "@app/lib/utils/router";
+import type { HomepageUseCaseType } from "@app/types/api/homepage_use_cases";
 import type {
   ConversationListItemType,
   SubmitMessageError,
@@ -39,15 +51,93 @@ import { Err, Ok } from "@app/types/shared/result";
 import { assertNeverAndIgnore } from "@app/types/shared/utils/assert_never";
 import type { UserType, WorkspaceType } from "@app/types/user";
 import { getWorkspaceDefaultAgentId, isAdmin } from "@app/types/user";
+import type { MessageDescriptor } from "@lingui/core";
+import { useLingui } from "@lingui/react/macro";
 import {
   Button,
   Card,
   Lightbulb04,
+  MOTION_EASINGS,
   Page,
   ScrollArea,
   XClose,
 } from "@uday-tt/sparkle";
+import { useReducedMotion } from "framer-motion";
+import type { CSSProperties } from "react";
 import { useCallback, useContext, useEffect, useState } from "react";
+
+// Shared "fade + rise + blur" entrance for the empty-state hero: the
+// greeting words, the composer, and "Chat with..." each play it once, offset
+// so the three appear in that order without waiting on one another to
+// finish. See `fade-rise-blur-in` in theme-extras.css for the keyframe.
+const HERO_ENTER_EASE = `cubic-bezier(${MOTION_EASINGS.emphasized.join(", ")})`;
+
+interface HeroEntranceStyle extends CSSProperties {
+  "--hero-entrance-y": string;
+  "--hero-entrance-blur": string;
+}
+
+function heroEntranceStyle({
+  yPx,
+  blurPx,
+  durationSeconds,
+  delaySeconds,
+}: {
+  yPx: number;
+  blurPx: number;
+  durationSeconds: number;
+  delaySeconds: number;
+}): HeroEntranceStyle {
+  return {
+    "--hero-entrance-y": `${yPx}px`,
+    "--hero-entrance-blur": `${blurPx}px`,
+    animation:
+      `fade-rise-blur-in ${durationSeconds}s ${HERO_ENTER_EASE} ` +
+      `${delaySeconds}s backwards`,
+  };
+}
+
+const GREETING_WORD_ENTER_Y_PX = 4;
+const GREETING_WORD_ENTER_BLUR_PX = 3;
+const GREETING_WORD_DURATION_SECONDS = 0.43;
+const GREETING_WORD_STAGGER_SECONDS = 0.07;
+
+function greetingWordStyle(index: number): HeroEntranceStyle {
+  return heroEntranceStyle({
+    yPx: GREETING_WORD_ENTER_Y_PX,
+    blurPx: GREETING_WORD_ENTER_BLUR_PX,
+    durationSeconds: GREETING_WORD_DURATION_SECONDS,
+    delaySeconds: index * GREETING_WORD_STAGGER_SECONDS,
+  });
+}
+
+// Starts while the greeting is still animating in, rather than waiting for
+// it to finish, so the hero appears as one flowing wave.
+const COMPOSER_ENTER_DELAY_SECONDS = 0.13;
+const composerEntranceStyle = heroEntranceStyle({
+  yPx: 6,
+  blurPx: 3,
+  durationSeconds: 0.28,
+  delaySeconds: COMPOSER_ENTER_DELAY_SECONDS,
+});
+
+const CHAT_WITH_ENTER_DELAY_SECONDS = 0.3;
+const chatWithEntranceStyle = heroEntranceStyle({
+  yPx: 8,
+  blurPx: 3,
+  durationSeconds: 0.28,
+  delaySeconds: CHAT_WITH_ENTER_DELAY_SECONDS,
+});
+
+const USE_CASES_ENTER_DELAY_SECONDS = 0.22;
+
+const DISCOVER_BUTTON_ENTER_DELAY_SECONDS = 0.42;
+const discoverButtonEntranceStyle = heroEntranceStyle({
+  yPx: 8,
+  blurPx: 3,
+  durationSeconds: 0.28,
+  delaySeconds: DISCOVER_BUTTON_ENTER_DELAY_SECONDS,
+});
 
 interface ConversationContainerProps {
   owner: WorkspaceType;
@@ -72,6 +162,7 @@ export function ConversationContainerVirtuoso({
   suggestion,
   onDismissSuggestion,
 }: ConversationContainerProps) {
+  const { t } = useLingui();
   const conversationIdFromRouter = useActiveConversationId();
   const activeConversationId =
     conversationIdProp !== undefined
@@ -80,16 +171,37 @@ export function ConversationContainerVirtuoso({
 
   const [limitReachedCode, setLimitReachedCode] =
     useState<WorkspaceLimit | null>(null);
-  const { setSelectedSingleAgent } = useContext(InputBarContext);
+  const {
+    selectedSingleAgent,
+    setPendingInputText,
+    setSelectedSingleAgent,
+    setPendingSkill,
+  } = useContext(InputBarContext);
 
   const router = useAppRouter();
 
-  const sendNotification = useSendNotification();
+  const sendApiErrorNotification = useSendApiErrorNotification();
 
   const { hasFeature } = useFeatureFlags();
   const workspaceDefaultAgentId = hasFeature("workspace_default_agent")
     ? getWorkspaceDefaultAgentId(owner)
     : null;
+
+  const { isAgentsSectionVisible } = useAgentsSectionVisibility();
+  const { isDiscoveryHomepage } = useDiscoveryHomepageOptIn();
+
+  const handleUseCasePick = (useCase: HomepageUseCaseType) => {
+    const references = [
+      ...useCase.skills.map((skill) => serializeSkillTag(skill)),
+      ...useCase.tools.map((tool) => serializeToolTag(tool)),
+    ].join(" ");
+    const prompt = t(HOMEPAGE_USE_CASE_MESSAGES[useCase.id].prompt);
+
+    setPendingInputText(references, {
+      replace: true,
+      typedSuffix: references ? ` ${prompt}` : prompt,
+    });
+  };
 
   const { mutateConversations } = useConversations({
     workspaceId: owner.sId,
@@ -119,14 +231,13 @@ export function ConversationContainerVirtuoso({
       if (limitCode) {
         setLimitReachedCode(limitCode);
       } else {
-        sendNotification({
+        sendApiErrorNotification({
           title: error.title,
-          description: error.message,
-          type: "error",
+          error: error.error,
         });
       }
     },
-    [sendNotification]
+    [sendApiErrorNotification]
   );
 
   const handleConversationCreation = useCallback(
@@ -159,6 +270,9 @@ export function ConversationContainerVirtuoso({
             break;
           case "user_cap_reached":
             limitCode = "user_credits_exhausted";
+            break;
+          case "group_shared_usage_limit_reached":
+            limitCode = "group_shared_usage_limit_reached";
             break;
           case "credits_exhausted":
             limitCode = "pool_credits_exhausted";
@@ -205,7 +319,7 @@ export function ConversationContainerVirtuoso({
         return new Err({
           code: "internal_error",
           name: conversationRes.error.title,
-          message: conversationRes.error.message,
+          message: conversationRes.error.title,
         });
       } else {
         // We start the push before creating the message to optimize for instantaneity as well.
@@ -239,22 +353,142 @@ export function ConversationContainerVirtuoso({
     ]
   );
 
-  const [greeting, setGreeting] = useState<string>("");
+  const [greetingMessage, setGreetingMessage] =
+    useState<MessageDescriptor | null>(null);
   useEffect(() => {
-    setGreeting(getRandomGreetingForName(user.firstName));
+    setGreetingMessage(getRandomGreetingForName(user.firstName));
   }, [user]);
+  const greeting = greetingMessage ? t(greetingMessage) : "";
+
+  const shouldReduceMotion = useReducedMotion();
 
   const { startConversationRef } = useWelcomeTourGuide();
   const isMobile = useIsMobile();
+
+  const {
+    alignDiscover,
+    discoverRef,
+    goToDiscover,
+    goToHome,
+    inputBarRef,
+    isScrollLocked,
+    pullProgress,
+    scrollerRef,
+  } = useDiscoverScroll({ isLockEnabled: isDiscoveryHomepage && !isMobile });
 
   // Forces a full remount of ConversationViewer (Virtuoso list, messages, InputBar)
   // when switching conversations.
   const conversationViewerKey = activeConversationId;
 
+  const homeHero = (
+    <>
+      <div
+        id="agent-input-header"
+        className={classNames(
+          // Carries the Page.Header top padding so the announcement sits one gap above the title.
+          "flex h-fit w-full max-w-conversation flex-col items-center justify-end gap-4 pb-8 pt-8 sm:pt-10 md:pt-12",
+          isDiscoveryHomepage ? "md:basis-[36vh]" : "md:min-h-[36vh]"
+        )}
+        ref={startConversationRef}
+      >
+        <HomepageAnnouncement
+          // Leads the greeting so the hero reads top-down.
+          style={shouldReduceMotion ? undefined : greetingWordStyle(0)}
+        />
+        <Page.Header
+          noTopPadding
+          title={
+            <h3
+              key={greeting}
+              className="heading-3xl font-medium text-foreground"
+            >
+              {greeting.split(" ").map((word, index) => (
+                <span
+                  key={`${index}-${word}`}
+                  className="inline-block whitespace-pre"
+                  style={
+                    shouldReduceMotion ? undefined : greetingWordStyle(index)
+                  }
+                >
+                  {index === 0 ? word : ` ${word}`}
+                </span>
+              ))}
+            </h3>
+          }
+        />
+      </div>
+      <div
+        className={classNames(
+          "flex max-h-dvh w-full",
+          "pb-2",
+          // px-1 keeps a constant gutter so the card's shadow ring never
+          // clips at the scroller edge; max-w compensates so the card
+          // still measures exactly --container-conversation when wide.
+          "md:w-full md:max-w-[calc(var(--container-conversation)+0.5rem)] md:px-1 md:pb-4",
+          // A sticky composer would ride along on the way down to Discover.
+          isDiscoveryHomepage ? "" : "sticky bottom-0 z-20"
+        )}
+        style={{
+          ...(shouldReduceMotion ? {} : composerEntranceStyle),
+          viewTransitionName: "home-composer",
+        }}
+        ref={inputBarRef}
+      >
+        <InputBar
+          owner={owner}
+          user={user}
+          onSubmit={handleConversationCreation}
+          draftKey="home-new-conversation"
+          homepageVariant={isDiscoveryHomepage ? "discovery" : "classic"}
+          disableAutoFocus={false}
+          defaultAgentId={workspaceDefaultAgentId}
+        />
+      </div>
+
+      {isDiscoveryHomepage && (
+        <HomepageUseCases
+          agentId={selectedSingleAgent?.id ?? null}
+          enterDelaySeconds={USE_CASES_ENTER_DELAY_SECONDS}
+          onPick={handleUseCasePick}
+          onPickPrompt={(prompt) =>
+            setPendingInputText("", { replace: true, typedSuffix: prompt })
+          }
+          workspaceId={owner.sId}
+        />
+      )}
+
+      {suggestion && (
+        <div className="w-full max-w-conversation mt-1">
+          <Card variant="highlight" size="md" containerClassName="w-full group">
+            <div className="flex w-full flex-col gap-2 text-sm">
+              <div className="flex w-full items-center gap-2 font-semibold text-highlight-600">
+                <Lightbulb04 className="text-highlight-600 h-5 w-5" />
+                <div className="w-full">{suggestion.title}</div>
+                <div className="opacity-0 transition-opacity group-hover:opacity-100">
+                  <Button
+                    variant="ghost"
+                    size="xs"
+                    icon={XClose}
+                    tooltip={t`Dismiss`}
+                    onClick={() => onDismissSuggestion?.(suggestion.id)}
+                    className="text-highlight-600"
+                  />
+                </div>
+              </div>
+              <div className="text-sm text-muted-foreground">
+                {suggestion.description}
+              </div>
+            </div>
+          </Card>
+        </div>
+      )}
+    </>
+  );
+
   const body = (
     <DropzoneContainer
-      description="Drag and drop your text files (txt, doc, pdf) and image files (jpg, png) here."
-      title="Attach files to the conversation"
+      description={t`Drag and drop your text files (txt, doc, pdf) and image files (jpg, png) here.`}
+      title={t`Attach files to the conversation`}
     >
       {activeConversationId ? (
         <ConversationViewer
@@ -268,69 +502,69 @@ export function ConversationContainerVirtuoso({
         />
       ) : (
         <>
+          <DiscoveryHomepageOptInLine />
           <div
-            id="agent-input-header"
-            className="flex h-fit w-full max-w-conversation flex-col items-center justify-end gap-4 py-4 md:min-h-[20vh]"
-            ref={startConversationRef}
+            className={
+              isDiscoveryHomepage
+                ? "flex h-panel w-full shrink-0 flex-col items-center"
+                : "contents"
+            }
           >
-            <div className="flex w-full justify-center">
-              <ActivationNextSteps owner={owner} />
+            <div
+              className={
+                isDiscoveryHomepage
+                  ? "flex min-h-0 w-full flex-1 flex-col items-center justify-center md:justify-start"
+                  : "contents"
+              }
+            >
+              {homeHero}
             </div>
-            <Page.Header title={greeting} />
-          </div>
-          <div
-            className={classNames(
-              "sticky bottom-0 z-20 flex max-h-dvh w-full",
-              "pb-2",
-              "md:w-full md:max-w-conversation md:pb-4"
+            {isDiscoveryHomepage && (
+              <div
+                className="flex shrink-0 pb-6"
+                style={
+                  shouldReduceMotion ? undefined : discoverButtonEntranceStyle
+                }
+              >
+                <DiscoverButtonTeaser
+                  workspaceId={owner.sId}
+                  pullProgress={pullProgress}
+                >
+                  <DiscoverButton onClick={goToDiscover} />
+                </DiscoverButtonTeaser>
+              </div>
             )}
-          >
-            <InputBar
+          </div>
+          {isDiscoveryHomepage ? (
+            <DiscoverContainer
+              ref={discoverRef}
+              onAgentConfigurationClick={async (agent) => {
+                await goToHome();
+                setSelectedSingleAgent(toRichAgentMentionType(agent));
+              }}
+              onFiltersChange={alignDiscover}
+              onSkillClick={async (skill) => {
+                await goToHome();
+                setPendingSkill(skill);
+              }}
               owner={owner}
               user={user}
-              onSubmit={handleConversationCreation}
-              draftKey="home-new-conversation"
-              disableAutoFocus={false}
-              defaultAgentId={workspaceDefaultAgentId}
             />
-          </div>
-
-          {suggestion && (
-            <div className="w-full max-w-conversation mt-1">
-              <Card
-                variant="highlight"
-                size="md"
-                containerClassName="w-full group"
-              >
-                <div className="flex w-full flex-col gap-2 text-sm">
-                  <div className="flex w-full items-center gap-2 font-semibold text-highlight-600">
-                    <Lightbulb04 className="text-highlight-600 h-5 w-5" />
-                    <div className="w-full">{suggestion.title}</div>
-                    <div className="opacity-0 transition-opacity group-hover:opacity-100">
-                      <Button
-                        variant="ghost"
-                        size="xs"
-                        icon={XClose}
-                        tooltip="Dismiss"
-                        onClick={() => onDismissSuggestion?.(suggestion.id)}
-                        className="text-highlight-600"
-                      />
-                    </div>
-                  </div>
-                  <div className="text-sm text-muted-foreground">
-                    {suggestion.description}
-                  </div>
-                </div>
-              </Card>
-            </div>
+          ) : (
+            isAgentsSectionVisible && (
+              <AgentBrowserContainer
+                onAgentConfigurationClick={(agent) => {
+                  setSelectedSingleAgent(toRichAgentMentionType(agent));
+                }}
+                owner={owner}
+                style={{
+                  ...(shouldReduceMotion ? {} : chatWithEntranceStyle),
+                  viewTransitionName: "home-agents",
+                }}
+                user={user}
+              />
+            )
           )}
-          <AgentBrowserContainer
-            onAgentConfigurationClick={(agent) => {
-              setSelectedSingleAgent(toRichAgentMentionType(agent));
-            }}
-            owner={owner}
-            user={user}
-          />
         </>
       )}
       <ReachedLimitPopup
@@ -351,6 +585,14 @@ export function ConversationContainerVirtuoso({
   ) : isMobile ? (
     <div className="px-4">{body}</div>
   ) : (
-    <ScrollArea className="px-4 md:px-8">{body}</ScrollArea>
+    <ScrollArea
+      className="px-4 md:px-8"
+      hideScrollBar={isScrollLocked}
+      // oxlint-disable-next-line uday/noCssImportant -- Radix's inline overflow must not re-enable scrolling on Home.
+      viewportClassName={isScrollLocked ? "overflow-y-hidden!" : undefined}
+      viewportRef={scrollerRef}
+    >
+      {body}
+    </ScrollArea>
   );
 }

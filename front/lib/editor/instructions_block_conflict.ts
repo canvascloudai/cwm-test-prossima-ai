@@ -1,5 +1,15 @@
 import { INSTRUCTIONS_ROOT_TARGET_BLOCK_ID } from "@app/types/suggestions/agent_suggestion";
-import { JSDOM } from "jsdom";
+import type { JSDOM as JSDOMConstructor } from "jsdom";
+
+// jsdom is 622 modules and 4.9 MB, and only the three helpers below need it.
+// These are synchronous (their callers are too), so it is resolved on first use
+// with a require rather than a dynamic import.
+let jsdomConstructor: typeof JSDOMConstructor | undefined;
+
+function getJSDOM(): typeof JSDOMConstructor {
+  jsdomConstructor ??= (require("jsdom") as typeof import("jsdom")).JSDOM;
+  return jsdomConstructor;
+}
 
 function getDescendantBlockIdsFromDoc(
   doc: Document,
@@ -20,22 +30,10 @@ function getDescendantBlockIdsFromDoc(
 }
 
 /**
- * Returns every `data-block-id` nested under `targetBlockId` in serialized
- * instructions HTML
- */
-export function getDescendantBlockIds(
-  instructionsHtml: string,
-  targetBlockId: string
-): Set<string> {
-  const dom = new JSDOM(instructionsHtml);
-  return getDescendantBlockIdsFromDoc(dom.window.document, targetBlockId);
-}
-
-/**
  * Returns every `data-block-id` present anywhere in serialized instructions HTML.
  */
 export function getAllBlockIds(instructionsHtml: string): Set<string> {
-  const doc = new JSDOM(instructionsHtml).window.document;
+  const doc = new (getJSDOM())(instructionsHtml).window.document;
   const blockIds = new Set<string>();
   doc.querySelectorAll("[data-block-id]").forEach((element) => {
     const id = element.getAttribute("data-block-id");
@@ -47,6 +45,20 @@ export function getAllBlockIds(instructionsHtml: string): Set<string> {
 }
 
 /**
+ * Returns the targeted block ids that do not exist in the instructions HTML. The instructions root
+ * is always a valid target.
+ */
+export function findUnknownTargetBlockIds(
+  instructionsHtml: string,
+  targetBlockIds: string[]
+): string[] {
+  const blockIds = getAllBlockIds(instructionsHtml);
+  return targetBlockIds.filter(
+    (id) => id !== INSTRUCTIONS_ROOT_TARGET_BLOCK_ID && !blockIds.has(id)
+  );
+}
+
+/**
  * Parses instructions HTML once and returns a map of blockId -> descendant block IDs
  * for the given block IDs. Use this to avoid repeated HTML parsing when checking
  * conflicts for multiple block IDs.
@@ -55,7 +67,7 @@ export function buildDescendantMap(
   instructionsHtml: string,
   blockIds: Iterable<string>
 ): Map<string, Set<string>> {
-  const dom = new JSDOM(instructionsHtml);
+  const dom = new (getJSDOM())(instructionsHtml);
   const doc = dom.window.document;
   const map = new Map<string, Set<string>>();
   for (const blockId of blockIds) {

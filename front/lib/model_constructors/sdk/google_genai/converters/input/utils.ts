@@ -259,12 +259,40 @@ function assistantMessageToContent(
   }
 }
 
+function hasFunctionResponse(content: Content): boolean {
+  return (
+    content.parts?.some((part) => part.functionResponse !== undefined) ?? false
+  );
+}
+
+function canMergeContents(previous: Content, content: Content): boolean {
+  if (previous.role !== content.role) {
+    return false;
+  }
+
+  if (previous.role === "model") {
+    return true;
+  }
+
+  // A function-response turn must remain distinct from a following user
+  // message. This matters for enable_skill: its result is immediately followed
+  // by a user message containing the enabled skill's instructions.
+  return hasFunctionResponse(previous) === hasFunctionResponse(content);
+}
+
+/**
+ * @cc [owner:frankaloia,label:backend] preserve-function-response-boundary
+ * A Gemini `user` Content containing a functionResponse MUST NOT be merged with an adjacent user
+ * Content that does not contain one. Adjacent functionResponse Contents still merge so their count
+ * matches the preceding functionCall count, and adjacent model Contents still merge so replayed
+ * thought signatures remain attached to their logical model turn.
+ */
 export async function conversationToContents(
   conversation: BaseConversation,
   converters: ContentBlockConverters
 ): Promise<Content[]> {
   // User messages may fan out to external image fetches, so convert with
-  // bounded concurrency instead of an unbounded `Promise.all` ([BACK7]).
+  // bounded concurrency instead of an unbounded `Promise.all` ([bounded-promise-all]).
   const contents = removeNulls(
     await concurrentExecutor(
       conversation.messages,
@@ -276,6 +304,9 @@ export async function conversationToContents(
             return Promise.resolve(
               assistantMessageToContent(message, converters)
             );
+          case "system":
+            // Per-message reasoning effort is Anthropic-only.
+            return Promise.resolve(null);
           default:
             assertNever(message);
         }
@@ -284,8 +315,7 @@ export async function conversationToContents(
     )
   );
 
-  // Merge consecutive same-role turns into a single Content. This serves two
-  // purposes:
+  // Merge compatible consecutive same-role Contents. This serves two purposes:
   // - Function-response turns: Gemini requires the functionResponse part count
   //   to match the functionCall count of the preceding model turn.
   // - Model turns: a single assistant turn is split into one BaseMessage per
@@ -294,11 +324,13 @@ export async function conversationToContents(
   //   over the whole turn (e.g. reasoning followed by the functionCall), so the
   //   parts must be replayed together in one Content or the signature is
   //   rejected as corrupted.
-  // Consecutive same-role Contents only arise from one logical turn being split:
-  // distinct assistant turns are always separated by a tool-result/user turn.
+  // Keep a function-response Content separate from adjacent ordinary user
+  // content. In particular, enable_skill emits its result followed by a user
+  // message carrying the skill instructions; mixing those parts makes the
+  // function-response boundary ambiguous to Gemini.
   return contents.reduce<Content[]>((merged, content) => {
     const previous = merged[merged.length - 1];
-    if (previous && previous.role === content.role) {
+    if (previous && canMergeContents(previous, content)) {
       return [
         ...merged.slice(0, -1),
         {
@@ -323,7 +355,7 @@ export function systemMessagesToSystemInstruction(
     text: system
       .map((message) => converters.systemMessageToPart(message).text ?? "")
       .filter(Boolean)
-      .join("\n"),
+      .join("\n\n"),
   };
 }
 
@@ -374,9 +406,13 @@ export function effortToThinkingConfig(
 ): ThinkingConfig {
   switch (effort) {
     case "none":
-      // Gemini 3 has no "off" thinking level; matching the legacy router, the
-      // minimum budget with thoughts hidden is the closest to disabling it.
-      return { thinkingBudget: 128, includeThoughts: false };
+      // `thinkingBudget: 0` genuinely turns thinking off — verified live on
+      // 2026-07-27, 0 thought tokens. The previous mapping (budget 128 with
+      // thoughts hidden) only *hid* the thinking: gemini-3.5-flash still spent
+      // 158 thought tokens on it. Only the models that accept budget 0 expose
+      // effort "none" at all; the others reject it in their schema, so this
+      // branch is unreachable for them.
+      return { thinkingBudget: 0, includeThoughts: false };
     case "minimal":
       return { thinkingLevel: ThinkingLevel.MINIMAL, includeThoughts: true };
     case "low":
