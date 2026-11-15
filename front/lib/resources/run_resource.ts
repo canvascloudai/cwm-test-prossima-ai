@@ -1,23 +1,31 @@
 import {
   computeTokensCostForUsageInMicroUsd,
-  type InferenceRegionType,
+  inferenceRegionForEndpointRegion,
 } from "@app/lib/api/assistant/token_pricing";
 import type { TokenUsage } from "@app/lib/api/llm/types/events";
 import type { Authenticator } from "@app/lib/auth";
 import { getModelConfigByModelId } from "@app/lib/llms/model_configurations";
+import type { UsageType } from "@app/lib/metronome/types";
+import type { ServiceTier } from "@app/lib/model_constructors/types/input/configuration";
+import type { Region } from "@app/lib/model_constructors/types/regions";
 import { BaseResource } from "@app/lib/resources/base_resource";
+import { destroyAllForWorkspaceInBatches } from "@app/lib/resources/storage/destroy_in_batches";
 import { AppModel } from "@app/lib/resources/storage/models/apps";
+import type { RunUsageState } from "@app/lib/resources/storage/models/runs";
 import {
   RunModel,
   RunUsageModel,
 } from "@app/lib/resources/storage/models/runs";
 import type { ReadonlyAttributesType } from "@app/lib/resources/storage/types";
 import type { ResourceFindOptions } from "@app/lib/resources/types";
+import { withTransaction } from "@app/lib/utils/sql_utils";
 import logger from "@app/logger/logger";
 import { getRunExecutionsDeletionCutoffDate } from "@app/temporal/hard_delete/utils";
+import { isReasoningEffort } from "@app/types/assistant/models/reasoning";
 import type {
   ModelIdType,
   ModelProviderIdType,
+  ReasoningEffort,
 } from "@app/types/assistant/models/types";
 import type { ModelId } from "@app/types/shared/model_id";
 import type { Result } from "@app/types/shared/result";
@@ -36,7 +44,52 @@ import { Op, Sequelize } from "sequelize";
 
 type RunResourceWithApp = RunResource & { app: AppModel };
 
-export type FetchRunOptions<T extends boolean> = {
+export interface RunUsageType {
+  completionTokens: number;
+  // Provider-reported reasoning subset of completionTokens.
+  reasoningTokens: number | null;
+  modelId: ModelIdType;
+  promptTokens: number;
+  providerId: ModelProviderIdType;
+  cachedTokens: number | null;
+  // Optional: tokens spent writing to cache (e.g., Anthropic cache creation)
+  cacheCreationTokens?: number | null;
+  costMicroUsd: number;
+  isBatch: boolean;
+  serviceTier?: ServiceTier;
+}
+
+export interface RunUsageWithRunKeyType extends RunUsageType {
+  inferenceProvider: string | null;
+  reasoningEffort: ReasoningEffort | null;
+  region: Region | null;
+  runKey: string | null;
+  runUsageModelId: ModelId;
+  runModelId: ModelId;
+  usageState: RunUsageState | null;
+  usageType: UsageType | null;
+}
+
+export interface RunUsageAttemptType extends RunUsageType {
+  inferenceProvider: string | null;
+  region: Region | null;
+  runUsageModelId: ModelId;
+  usageState: RunUsageState | null;
+  usageType: UsageType | null;
+  useWorkspaceCredentials: boolean;
+}
+
+interface PendingRunUsageParameters {
+  inferenceProvider: string;
+  modelId: ModelIdType;
+  providerId: ModelProviderIdType;
+  reasoningEffort: ReasoningEffort;
+  region: Region | null;
+  usageType: UsageType;
+  useWorkspaceCredentials: boolean;
+}
+
+type FetchRunOptions<T extends boolean> = {
   includeApp?: T;
   since?: Date;
   order?: [string, "ASC" | "DESC"][];
@@ -44,9 +97,7 @@ export type FetchRunOptions<T extends boolean> = {
   offset?: number;
 };
 
-// eslint-disable-next-line @typescript-eslint/no-unsafe-declaration-merging
 export interface RunResource extends ReadonlyAttributesType<RunModel> {}
-// eslint-disable-next-line @typescript-eslint/no-unsafe-declaration-merging
 export class RunResource extends BaseResource<RunModel> {
   static model: ModelStatic<RunModel> = RunModel;
 
@@ -58,6 +109,43 @@ export class RunResource extends BaseResource<RunModel> {
     const run = await RunResource.model.create(blob);
 
     return new this(RunResource.model, run.get());
+  }
+
+  static async makeNewWithPendingUsage(
+    blob: CreationAttributes<RunModel>,
+    usage: PendingRunUsageParameters
+  ): Promise<{ run: RunResource; runUsageModelId: ModelId }> {
+    return withTransaction(async (transaction) => {
+      const runModel = await RunResource.model.create(blob, { transaction });
+      const runUsageModel = await RunUsageModel.create(
+        {
+          runId: runModel.id,
+          workspaceId: blob.workspaceId,
+          providerId: usage.providerId,
+          inferenceProvider: usage.inferenceProvider,
+          region: usage.region,
+          modelId: usage.modelId,
+          reasoningEffort: usage.reasoningEffort,
+          promptTokens: 0,
+          completionTokens: 0,
+          reasoningTokens: null,
+          cachedTokens: null,
+          cacheCreationTokens: null,
+          costMicroUsd: 0,
+          isBatch: false,
+          serviceTier: "default",
+          usageType: usage.usageType,
+          useWorkspaceCredentials: usage.useWorkspaceCredentials,
+          usageState: "pending",
+        },
+        { transaction }
+      );
+
+      return {
+        run: new this(RunResource.model, runModel.get()),
+        runUsageModelId: runUsageModel.id,
+      };
+    });
   }
 
   private static getOptions<T extends boolean>(
@@ -102,7 +190,6 @@ export class RunResource extends BaseResource<RunModel> {
     workspace: LightWorkspaceType,
     options: FetchRunOptions<T>
   ): Promise<T extends true ? RunResourceWithApp[] : RunResource[]> {
-    // eslint-disable-next-line @typescript-eslint/no-unused-vars -- Disabled error for unused includeDeleted
     const { where, includes, includeDeleted, ...opts } =
       this.getOptions(options);
 
@@ -187,6 +274,30 @@ export class RunResource extends BaseResource<RunModel> {
         where: {
           udayRunId: { [Op.in]: udayRunIds },
           workspaceId: auth.getNonNullableWorkspace().id,
+          // The finalize and analytics paths both tag with the same deterministic key:
+          // skip rows already tagged so repeat tagging does not rewrite identical rows.
+          [Op.or]: [{ runKey: null }, { runKey: { [Op.ne]: runKey } }],
+        },
+      }
+    );
+  }
+
+  // Classify legacy usage rows without ever changing an existing classification.
+  static async setUsageTypeForRunsIfMissing(
+    auth: Authenticator,
+    { runs, usageType }: { runs: RunResource[]; usageType: UsageType }
+  ): Promise<void> {
+    const runModelIds = runs.map((run) => run.id);
+    if (runModelIds.length === 0) {
+      return;
+    }
+    await RunUsageModel.update(
+      { usageType },
+      {
+        where: {
+          runId: { [Op.in]: runModelIds },
+          usageType: null,
+          workspaceId: auth.getNonNullableWorkspace().id,
         },
       }
     );
@@ -195,13 +306,15 @@ export class RunResource extends BaseResource<RunModel> {
   static async listRunUsagesForRuns(
     auth: Authenticator,
     {
+      includeUnavailable = false,
       runs,
     }: {
+      // Unavailable attempts carry no tokens and no cost, so billing never needs them. Consumption
+      // attribution does: their run may still have emitted billed tool calls.
+      includeUnavailable?: boolean;
       runs: RunResource[];
     }
-  ): Promise<
-    (RunUsageType & { runModelId: ModelId; runKey: string | null })[]
-  > {
+  ): Promise<RunUsageWithRunKeyType[]> {
     const runModelIds = runs.map((run) => run.id);
     if (runModelIds.length === 0) {
       return [];
@@ -214,17 +327,35 @@ export class RunResource extends BaseResource<RunModel> {
       runs.map((run) => [run.id, run.runKey])
     );
 
+    const usageStates: RunUsageState[] = includeUnavailable
+      ? ["reported", "unavailable"]
+      : ["reported"];
     const usages = await RunUsageModel.findAll({
       where: {
         runId: { [Op.in]: runModelIds },
         workspaceId: auth.getNonNullableWorkspace().id,
+        // Pending and unavailable attempts are reconciliation records, not
+        // billable usage, and pending ones are not final yet. Null supports
+        // rows written during rolling deploys.
+        [Op.or]: [
+          { usageState: { [Op.in]: usageStates } },
+          { usageState: null },
+        ],
       },
     });
 
     return usages.map((usage) => ({
+      runUsageModelId: usage.id,
       runModelId: usage.runId,
       runKey: runKeyByModelId.get(usage.runId) ?? null,
       completionTokens: usage.completionTokens,
+      reasoningTokens: usage.reasoningTokens,
+      inferenceProvider: usage.inferenceProvider,
+      reasoningEffort:
+        usage.reasoningEffort && isReasoningEffort(usage.reasoningEffort)
+          ? usage.reasoningEffort
+          : null,
+      region: usage.region,
       modelId: usage.modelId as ModelIdType,
       promptTokens: usage.promptTokens,
       providerId: usage.providerId as ModelProviderIdType,
@@ -232,6 +363,9 @@ export class RunResource extends BaseResource<RunModel> {
       cacheCreationTokens: usage.cacheCreationTokens,
       costMicroUsd: usage.costMicroUsd,
       isBatch: usage.isBatch,
+      serviceTier: usage.serviceTier,
+      usageState: usage.usageState,
+      usageType: usage.usageType,
     }));
   }
 
@@ -292,25 +426,11 @@ export class RunResource extends BaseResource<RunModel> {
   }
 
   static async deleteAllForWorkspace(auth: Authenticator) {
-    const workspace = auth.getNonNullableWorkspace();
+    const workspaceModelId = auth.getNonNullableWorkspace().id;
 
-    assert(typeof workspace.id === "number");
-    await RunUsageModel.destroy({
-      where: {
-        workspaceId: workspace.id,
-        runId: {
-          [Op.in]: Sequelize.literal(
-            // Sequelize prevents other safer constructs due to typing with the destroy method.
-            // `workspace.id` cannot cannot be user provided + assert above.
-            `(SELECT id FROM runs WHERE "workspaceId" = '${workspace.id}')`
-          ),
-        },
-      },
-    });
+    await destroyAllForWorkspaceInBatches(RunUsageModel, { workspaceModelId });
 
-    return this.model.destroy({
-      where: { workspaceId: workspace.id },
-    });
+    return destroyAllForWorkspaceInBatches(this.model, { workspaceModelId });
   }
 
   async delete(
@@ -344,7 +464,28 @@ export class RunResource extends BaseResource<RunModel> {
    * Run usage.
    */
 
-  async recordRunUsage(auth: Authenticator, usages: RunUsageType[]) {
+  // Billing classification and credential owner are immutable event-time
+  // metadata. Every new usage row must carry both when it is created.
+  /**
+   * @cc [owner:sfriquet,label:product] region-matches-cost-pricing
+   * Each recorded row's `region` MUST be the endpoint region whose pricing produced its
+   * `costMicroUsd`. `null` is only valid when that cost was priced at global rates.
+   */
+  async recordRunUsage(
+    auth: Authenticator,
+    usages: RunUsageType[],
+    {
+      inferenceProvider,
+      region,
+      usageType,
+      useWorkspaceCredentials,
+    }: {
+      inferenceProvider: string | null;
+      region: Region | null;
+      usageType: UsageType;
+      useWorkspaceCredentials: boolean;
+    }
+  ) {
     await RunUsageModel.bulkCreate(
       usages.map(
         ({
@@ -352,37 +493,38 @@ export class RunResource extends BaseResource<RunModel> {
           modelId,
           promptTokens,
           completionTokens,
+          reasoningTokens,
           cachedTokens,
           cacheCreationTokens,
           costMicroUsd,
           isBatch,
+          serviceTier,
         }) => ({
           runId: this.id,
           workspaceId: this.workspaceId,
           providerId,
+          inferenceProvider,
+          region,
           modelId,
           promptTokens,
           completionTokens,
+          reasoningTokens,
           cachedTokens,
           cacheCreationTokens: cacheCreationTokens ?? null,
           costMicroUsd,
           isBatch,
+          serviceTier: serviceTier ?? "default",
+          usageType,
+          useWorkspaceCredentials,
+          usageState: "reported",
         })
       )
     );
-
-    for (const usage of usages) {
-      const _tags = [
-        `provider_id:${usage.providerId}`,
-        `model_id:${usage.modelId}`,
-      ];
-
-      if (usage.cachedTokens) {
-      }
-      if (usage.cacheCreationTokens) {
-      }
-    }
   }
+
+  // NOTE(upstream-absorb T7): upstream emits per-run usage metrics to statsD
+  // from recordTokenUsage / recordRunUsages (emitRunUsageMetrics); this
+  // deployment purged statsD server-side, so the emission is dropped.
 
   async recordTokenUsage(
     auth: Authenticator,
@@ -390,14 +532,160 @@ export class RunResource extends BaseResource<RunModel> {
     modelId: ModelIdType,
     {
       isBatch = false,
-      inferenceRegion = "global",
-    }: { isBatch?: boolean; inferenceRegion?: InferenceRegionType } = {}
+      inferenceProvider = null,
+      region,
+      usageType,
+      useWorkspaceCredentials,
+    }: {
+      isBatch?: boolean;
+      inferenceProvider?: string | null;
+      region: Region | null;
+      usageType: UsageType;
+      useWorkspaceCredentials: boolean;
+    }
   ) {
+    const runUsage = this.tokenUsageToRunUsage(usage, modelId, {
+      isBatch,
+      region,
+    });
+    if (!runUsage) {
+      return;
+    }
+
+    await this.recordRunUsage(auth, [runUsage], {
+      inferenceProvider,
+      region,
+      usageType,
+      useWorkspaceCredentials,
+    });
+
+    // Return the computed cost so callers can meter it (e.g. the free-usage cost
+    // cap). The result is undefined when the model is unknown and nothing was recorded.
+    return runUsage.costMicroUsd;
+  }
+
+  async markPendingRunUsageUnavailable(
+    auth: Authenticator,
+    runUsageModelId: ModelId
+  ): Promise<void> {
+    await RunUsageModel.update(
+      { usageState: "unavailable" },
+      {
+        where: {
+          id: runUsageModelId,
+          runId: this.id,
+          workspaceId: auth.getNonNullableWorkspace().id,
+          usageState: "pending",
+        },
+      }
+    );
+  }
+
+  async finalizePendingRunUsage(
+    auth: Authenticator,
+    runUsageModelId: ModelId,
+    usages: RunUsageType[]
+  ): Promise<boolean> {
+    const [firstUsage, ...additionalUsages] = usages;
+    if (!firstUsage) {
+      return false;
+    }
+
+    const [updatedCount, updatedUsages] = await RunUsageModel.update(
+      {
+        providerId: firstUsage.providerId,
+        modelId: firstUsage.modelId,
+        promptTokens: firstUsage.promptTokens,
+        completionTokens: firstUsage.completionTokens,
+        reasoningTokens: firstUsage.reasoningTokens,
+        cachedTokens: firstUsage.cachedTokens,
+        cacheCreationTokens: firstUsage.cacheCreationTokens ?? null,
+        costMicroUsd: firstUsage.costMicroUsd,
+        isBatch: firstUsage.isBatch,
+        serviceTier: firstUsage.serviceTier ?? "default",
+        usageState: "reported",
+      },
+      {
+        returning: true,
+        where: {
+          id: runUsageModelId,
+          runId: this.id,
+          workspaceId: auth.getNonNullableWorkspace().id,
+          usageState: "pending",
+        },
+      }
+    );
+
+    // Provider streams report usage once. Treat repeated finalization as an
+    // idempotent replay instead of inserting duplicate billable rows.
+    if (updatedCount === 0) {
+      return false;
+    }
+
+    if (additionalUsages.length > 0) {
+      const finalizedUsage = updatedUsages[0];
+      if (!finalizedUsage?.usageType) {
+        throw new Error(
+          "Cannot record additional usage for a run without a billing classification"
+        );
+      }
+      // The credential owner is event-time metadata: carry the finalized row's value instead of
+      // recomputing it from a plan that may have changed since the run started.
+      await this.recordRunUsage(auth, additionalUsages, {
+        inferenceProvider: finalizedUsage.inferenceProvider,
+        region: finalizedUsage.region,
+        usageType: finalizedUsage.usageType,
+        useWorkspaceCredentials: finalizedUsage.useWorkspaceCredentials,
+      });
+    }
+    return true;
+  }
+
+  /**
+   * @cc [owner:sfriquet,label:product] region-matches-pending-row
+   * `region` MUST be the `region` stored on the pending row `runUsageModelId`: the finalized
+   * `costMicroUsd` is priced at that region's rates, and `null` prices at global rates.
+   */
+  async finalizePendingTokenUsage(
+    auth: Authenticator,
+    runUsageModelId: ModelId,
+    usage: TokenUsage,
+    modelId: ModelIdType,
+    { region }: { region: Region | null }
+  ): Promise<number | undefined> {
+    const runUsage = this.tokenUsageToRunUsage(usage, modelId, {
+      isBatch: false,
+      region,
+    });
+    if (!runUsage) {
+      return undefined;
+    }
+
+    const wasFinalized = await this.finalizePendingRunUsage(
+      auth,
+      runUsageModelId,
+      [runUsage]
+    );
+    return wasFinalized ? runUsage.costMicroUsd : undefined;
+  }
+
+  private tokenUsageToRunUsage(
+    usage: TokenUsage,
+    modelId: ModelIdType,
+    {
+      isBatch,
+      region,
+    }: {
+      isBatch: boolean;
+      region: Region | null;
+    }
+  ): RunUsageType | null {
     const modelConfig = getModelConfigByModelId(modelId);
 
     if (!modelConfig) {
       logger.warn({ modelId }, "Unsupported model for usage recording");
-      return;
+
+      return null;
     }
 
     // totalOutputTokens is the canonical inclusive billed output total. Any
@@ -410,21 +698,26 @@ export class RunResource extends BaseResource<RunModel> {
       cacheCreationTokens: usage.cacheCreationTokens ?? null,
       longCacheCreationTokens: usage.longCacheCreationTokens ?? null,
       isBatch,
-      inferenceRegion,
+      serviceTier: usage.serviceTier,
+      inferenceRegion: region
+        ? inferenceRegionForEndpointRegion(region)
+        : "global",
     });
 
-    return this.recordRunUsage(auth, [
-      {
-        cacheCreationTokens: usage.cacheCreationTokens,
-        cachedTokens: usage.cachedTokens ?? null,
-        completionTokens: usage.totalOutputTokens,
-        modelId: modelConfig.modelId,
-        promptTokens: usage.inputTokens,
-        providerId: modelConfig.providerId,
-        costMicroUsd: usageCostMicroUsd,
-        isBatch,
-      },
-    ]);
+    return {
+      cacheCreationTokens: usage.cacheCreationTokens,
+      cachedTokens: usage.cachedTokens ?? null,
+      completionTokens: usage.totalOutputTokens,
+      reasoningTokens: usage.reasoningTokens ?? null,
+      modelId: modelConfig.modelId,
+      promptTokens: usage.inputTokens,
+      providerId: modelConfig.providerId,
+      // Token pricing can produce fractional micro-dollar values. Run usage stores a BIGINT, so
+      // normalize explicitly instead of relying on coercion that differs between inserts and updates.
+      costMicroUsd: Math.round(usageCostMicroUsd),
+      isBatch,
+      serviceTier: usage.serviceTier ?? "default",
+    };
   }
 
   async listRunUsages(auth: Authenticator): Promise<RunUsageType[]> {
@@ -433,6 +726,37 @@ export class RunResource extends BaseResource<RunModel> {
     });
 
     return usages.map(({ runModelId, ...usage }) => usage);
+  }
+
+  async listRunUsageAttempts(
+    auth: Authenticator
+  ): Promise<RunUsageAttemptType[]> {
+    const usages = await RunUsageModel.findAll({
+      where: {
+        runId: this.id,
+        workspaceId: auth.getNonNullableWorkspace().id,
+      },
+      order: [["id", "ASC"]],
+    });
+
+    return usages.map((usage) => ({
+      runUsageModelId: usage.id,
+      completionTokens: usage.completionTokens,
+      reasoningTokens: usage.reasoningTokens,
+      inferenceProvider: usage.inferenceProvider,
+      region: usage.region,
+      modelId: usage.modelId as ModelIdType,
+      promptTokens: usage.promptTokens,
+      providerId: usage.providerId as ModelProviderIdType,
+      cachedTokens: usage.cachedTokens,
+      cacheCreationTokens: usage.cacheCreationTokens,
+      costMicroUsd: usage.costMicroUsd,
+      isBatch: usage.isBatch,
+      serviceTier: usage.serviceTier,
+      usageType: usage.usageType,
+      useWorkspaceCredentials: usage.useWorkspaceCredentials,
+      usageState: usage.usageState,
+    }));
   }
 }
 
@@ -443,16 +767,4 @@ function addCreatedAtClause(where: WhereOptions<RunModel>) {
     ...where,
     createdAt: { [Op.gt]: getRunExecutionsDeletionCutoffDate() },
   };
-}
-
-export interface RunUsageType {
-  completionTokens: number;
-  modelId: ModelIdType;
-  promptTokens: number;
-  providerId: ModelProviderIdType;
-  cachedTokens: number | null;
-  // Optional: tokens spent writing to cache (e.g., Anthropic cache creation)
-  cacheCreationTokens?: number | null;
-  costMicroUsd: number;
-  isBatch: boolean;
 }

@@ -9,31 +9,32 @@ import {
   isValidConversationsRetentionDays,
 } from "@app/lib/conversations_retention";
 import { FeatureFlagModel } from "@app/lib/models/feature_flag";
-import type { ResourceLogJSON } from "@app/lib/resources/base_resource";
+import type { PlanLimitOverride } from "@app/lib/plans/plan_limit_overrides";
+import {
+  hasAnyPlanLimitOverride,
+  OVERRIDABLE_PLAN_LIMITS,
+} from "@app/lib/plans/plan_limit_overrides";
+import type { KillSwitchType } from "@app/lib/poke/types";
+import type {
+  ResourceLogJSON,
+  ResourceUpdateBlob,
+} from "@app/lib/resources/base_resource";
 import { BaseResource } from "@app/lib/resources/base_resource";
+import { defineCachedResourceStore } from "@app/lib/resources/cached_resource_store";
 import { KillSwitchResource } from "@app/lib/resources/kill_switch_resource";
-import type { ModelProviderIdType } from "@app/lib/resources/storage/models/workspace";
 import { WorkspaceModel } from "@app/lib/resources/storage/models/workspace";
 import { WorkspaceHasDomainModel } from "@app/lib/resources/storage/models/workspace_has_domain";
+import { WorkspacePlanLimitOverrideModel } from "@app/lib/resources/storage/models/workspace_plan_limit_override";
 import type { ReadonlyAttributesType } from "@app/lib/resources/storage/types";
 import type { ModelStaticWorkspaceAware } from "@app/lib/resources/storage/wrappers/workspace_models";
 import { UserResource } from "@app/lib/resources/user_resource";
 import type { GitHubConnectionStatus } from "@app/lib/skill_detection";
-import {
-  cacheWithRedis,
-  invalidateCacheAfterCommit,
-  invalidateCacheWithRedis,
-} from "@app/lib/utils/cache";
 import { renderLightWorkspaceType } from "@app/lib/workspace";
 import logger from "@app/logger/logger";
 import { terminateAllAgentLoopWorkflowsForConversation } from "@app/temporal/agent_loop/terminate";
-import { MODEL_PROVIDER_IDS } from "@app/types/assistant/models/providers";
-import type { EmbeddingProviderIdType } from "@app/types/assistant/models/types";
-import type {
-  WorkspacePoolCreditState,
-  WorkspaceProgrammaticCreditState,
-} from "@app/types/credits";
-import { WORKSPACE_CACHE_KEY_VERSION } from "@app/types/shared/cache_resource_registry";
+import { WHITELISTABLE_MODEL_MAKER_IDS } from "@app/types/assistant/models/providers";
+import type { WhitelistableModelMakerIdType } from "@app/types/assistant/models/types";
+import type { WorkspacePoolCreditState } from "@app/types/credits";
 import type { WhitelistableFeature } from "@app/types/shared/feature_flags";
 import type { ModelId } from "@app/types/shared/model_id";
 import type { Result } from "@app/types/shared/result";
@@ -42,8 +43,8 @@ import { assertNever } from "@app/types/shared/utils/assert_never";
 import { normalizeError } from "@app/types/shared/utils/error_utils";
 import { isString, isStringArray } from "@app/types/shared/utils/general";
 import type {
+  LightWorkspaceType,
   WorkspaceSegmentationType,
-  WorkspaceSharingPolicy,
 } from "@app/types/user";
 import type { WorkspaceDomain } from "@app/types/workspace";
 import type {
@@ -51,50 +52,36 @@ import type {
   CreationAttributes,
   ModelStatic,
   Transaction,
+  WhereOptions,
 } from "sequelize";
 import { Op } from "sequelize";
+import { z } from "zod";
 
 const WORKSPACE_FULLY_BLOCKED_ERROR_MESSAGE =
   "Workspace is fully blocked. Use `workspace unblock` before managing conversation blocks.";
 const INVALID_WORKSPACE_KILL_SWITCH_METADATA_ERROR_PREFIX =
   "Invalid workspace kill switch metadata:";
+/**
+ * @cc [owner:sfriquet,label:backend;performance] cache-version-bump-keeps-previous-key-in-sync
+ * When `WORKSPACE_CACHE_KEY_VERSION` is bumped, the store's `migration.previousKey` MUST resolve to
+ * the key of the previous version, so that pods still running the previous version (during a
+ * rolling deploy or after a rollback) never read a snapshot that the current version failed to
+ * invalidate.
+ */
+const WORKSPACE_CACHE_KEY_VERSION = 4;
+const PREVIOUS_WORKSPACE_CACHE_KEY_VERSION = 3;
 
 export type WorkspaceConversationKillSwitchValue = {
   conversationIds: string[];
 };
 
-// We use this to avoid accidentaly inflating the cache footprint
-// Add new attributes with caution
-type CachedWorkspaceData = {
-  id: ModelId;
-  sId: string;
-  name: string;
-  description: string | null;
-  segmentation: WorkspaceSegmentationType | null;
-  ssoEnforced: boolean;
-  regionalModelsOnly: boolean;
-  workOSOrganizationId: string | null;
-  whiteListedProviders: ModelProviderIdType[] | null;
-  defaultEmbeddingProvider: EmbeddingProviderIdType | null;
-  metadata: Record<string, string | number | boolean | object> | null;
-  sharingPolicy: WorkspaceSharingPolicy;
-  conversationsRetentionDays: number | null;
-  metronomeCustomerId: string | null;
-  stripeCustomerId: string | null;
-  poolCreditState: WorkspacePoolCreditState;
-  programmaticCreditState: WorkspaceProgrammaticCreditState;
-  createdAt: number;
-  updatedAt: number;
-};
-
-export type WorkspaceModelIdBatchRow = {
+type WorkspaceModelIdBatchRow = {
   workspaceModelId: ModelId;
   workspaceId: string;
 };
 
 // Attributes are marked as read-only to reflect the stateless nature of our Resource.
 // This design will be moved up to BaseResource once we transition away from Sequelize.
-// eslint-disable-next-line @typescript-eslint/no-unsafe-declaration-merging
 export interface WorkspaceResource
   extends ReadonlyAttributesType<WorkspaceModel> {}
 
@@ -107,18 +94,53 @@ export type WorkspaceConversationKillSwitchOperation =
 export const WORKSPACE_KILL_SWITCH_OPERATIONS = ["block", "unblock"] as const;
 export type WorkspaceKillSwitchOperation =
   (typeof WORKSPACE_KILL_SWITCH_OPERATIONS)[number];
-export type UpdateWorkspaceKillSwitchResult = {
+type UpdateWorkspaceKillSwitchResult = {
   wasUpdated: boolean;
 };
-export type UpdateWorkspaceConversationKillSwitchResult = {
+type UpdateWorkspaceConversationKillSwitchResult = {
   wasUpdated: boolean;
 };
 
-// eslint-disable-next-line @typescript-eslint/no-unsafe-declaration-merging
+function renderPlanLimitOverride(
+  row: WorkspacePlanLimitOverrideModel
+): PlanLimitOverride {
+  return {
+    maxUsersInWorkspace: row.maxUsersInWorkspace,
+    maxFreeUsersInWorkspace: row.maxFreeUsersInWorkspace,
+    maxLifetimeFreeUsersInWorkspace: row.maxLifetimeFreeUsersInWorkspace,
+    maxVaultsInWorkspace: row.maxVaultsInWorkspace,
+    maxDataSourcesCount: row.maxDataSourcesCount,
+    maxConnectionsCount: row.maxConnectionsCount,
+    isSSOAllowed: row.isSSOAllowed,
+    isSCIMAllowed: row.isSCIMAllowed,
+  };
+}
+
+// A numeric limit is `null` (not overridden), `-1` (unlimited) or a non-negative
+// count, matching the plan convention. Boolean flags need no range check.
+function validatePlanLimitOverride(
+  override: PlanLimitOverride
+): Result<undefined, Error> {
+  for (const key of OVERRIDABLE_PLAN_LIMITS) {
+    const value = override[key];
+    if (value !== null && (!Number.isInteger(value) || value < -1)) {
+      return new Err(
+        new Error(
+          `${key} must be -1 (unlimited) or a non-negative integer, got ${value}.`
+        )
+      );
+    }
+  }
+
+  return new Ok(undefined);
+}
+
 export class WorkspaceResource extends BaseResource<WorkspaceModel> {
   static model: ModelStatic<WorkspaceModel> = WorkspaceModel;
   private static workspaceDomainModel: ModelStaticWorkspaceAware<WorkspaceHasDomainModel> =
     WorkspaceHasDomainModel;
+  private static planLimitOverrideModel: ModelStaticWorkspaceAware<WorkspacePlanLimitOverrideModel> =
+    WorkspacePlanLimitOverrideModel;
   static readonly KILL_SWITCH_METADATA_KEY = "killSwitched";
   static readonly FULL_WORKSPACE_KILL_SWITCH_VALUE = "full";
 
@@ -132,8 +154,40 @@ export class WorkspaceResource extends BaseResource<WorkspaceModel> {
     this.blob = blob;
   }
 
-  private static readonly workspaceCacheKeyResolver = (wId: string) =>
-    `workspace:v${WORKSPACE_CACHE_KEY_VERSION}:${wId}`;
+  private static readonly store = defineCachedResourceStore({
+    model: WorkspaceModel,
+    materialize: (blobs) => WorkspaceResource.materialize(blobs),
+    cache: {
+      id: "workspace_by_sid",
+      version: WORKSPACE_CACHE_KEY_VERSION,
+      keyAttribute: "sId",
+      migration: {
+        previousKey: {
+          cacheId: "workspace_by_sid",
+          key: (workspaceId: string) =>
+            `v${PREVIOUS_WORKSPACE_CACHE_KEY_VERSION}:${workspaceId}`,
+          keyPattern: `v${PREVIOUS_WORKSPACE_CACHE_KEY_VERSION}:*`,
+        },
+        readFrom: "new",
+        copyToOtherKey: "after_read",
+      },
+    },
+  });
+
+  static readonly byIdCacheOperations =
+    WorkspaceResource.store.createCacheOperations({
+      label: "Workspace (by sId)",
+      inputSchema: z.object({ wId: z.string().min(1) }),
+      params: [
+        {
+          key: "wId",
+          label: "Workspace sId",
+          type: "string",
+          placeholder: "e.g. abc123",
+        },
+      ],
+      toLookupInput: ({ wId }) => wId,
+    });
 
   static isWorkspaceConversationKillSwitchValue(
     killSwitched: unknown
@@ -166,12 +220,10 @@ export class WorkspaceResource extends BaseResource<WorkspaceModel> {
     return killSwitched.conversationIds.includes(conversationId);
   }
 
-  public static async getWhiteListedProvidersFilteredByKillSwitches(
-    whiteListedProviders: ModelProviderIdType[] | null
-  ): Promise<ModelProviderIdType[] | null> {
-    const enabledKillSwitches =
-      await KillSwitchResource.listEnabledKillSwitches();
-
+  private static filterKillSwitchedProviders(
+    whiteListedProviders: WhitelistableModelMakerIdType[] | null,
+    enabledKillSwitches: KillSwitchType[]
+  ): WhitelistableModelMakerIdType[] | null {
     const isAnthropicBlacklisted = enabledKillSwitches.includes(
       "global_blacklist_anthropic"
     );
@@ -179,7 +231,7 @@ export class WorkspaceResource extends BaseResource<WorkspaceModel> {
       "global_blacklist_openai"
     );
     if (isAnthropicBlacklisted || isOpenaiBlacklisted) {
-      return (whiteListedProviders ?? MODEL_PROVIDER_IDS).filter(
+      return (whiteListedProviders ?? WHITELISTABLE_MODEL_MAKER_IDS).filter(
         (p) =>
           (isAnthropicBlacklisted ? p !== "anthropic" : true) &&
           (isOpenaiBlacklisted ? p !== "openai" : true)
@@ -188,92 +240,53 @@ export class WorkspaceResource extends BaseResource<WorkspaceModel> {
     return whiteListedProviders;
   }
 
-  private static async _fetchByIdUncached(
-    wId: string
-  ): Promise<CachedWorkspaceData | null> {
-    const workspace = await WorkspaceModel.findOne({
-      where: { sId: wId },
-    });
-    if (!workspace) {
-      return null;
+  public static async getWhiteListedProvidersFilteredByKillSwitches(
+    whiteListedProviders: WhitelistableModelMakerIdType[] | null
+  ): Promise<WhitelistableModelMakerIdType[] | null> {
+    const enabledKillSwitches =
+      await KillSwitchResource.listEnabledKillSwitches();
+    return WorkspaceResource.filterKillSwitchedProviders(
+      whiteListedProviders,
+      enabledKillSwitches
+    );
+  }
+
+  // Materialization: the single seam where fetched blobs become resources, run by every fetch
+  // path (cached or not). This is where context outside the row is folded in: provider kill
+  // switches here, so a WorkspaceResource always carries the effective whiteListedProviders while
+  // the cache keeps the raw column value. Never persist whiteListedProviders read from a
+  // materialized resource: that would make a temporary kill switch permanent.
+  // TODO(2026-08-21 flav): Move the kill-switch overlay to its consumption points (Authenticator
+  // and model gating) so workspace fetches stay pure and this materialize becomes plain
+  // construction.
+  private static async materialize(
+    blobs: Attributes<WorkspaceModel>[]
+  ): Promise<WorkspaceResource[]> {
+    if (blobs.length === 0) {
+      return [];
     }
-
-    const whiteListedProviders =
-      await WorkspaceResource.getWhiteListedProvidersFilteredByKillSwitches(
-        workspace.whiteListedProviders
-      );
-
-    return {
-      id: workspace.id,
-      sId: workspace.sId,
-      name: workspace.name,
-      description: workspace.description,
-      segmentation: workspace.segmentation,
-      ssoEnforced: workspace.ssoEnforced ?? false,
-      regionalModelsOnly: workspace.regionalModelsOnly,
-      workOSOrganizationId: workspace.workOSOrganizationId,
-      whiteListedProviders: whiteListedProviders,
-      defaultEmbeddingProvider: workspace.defaultEmbeddingProvider,
-      metadata: workspace.metadata,
-      sharingPolicy: workspace.sharingPolicy,
-      conversationsRetentionDays: workspace.conversationsRetentionDays,
-      metronomeCustomerId: workspace.metronomeCustomerId ?? null,
-      stripeCustomerId: workspace.stripeCustomerId ?? null,
-      poolCreditState: workspace.poolCreditState,
-      programmaticCreditState: workspace.programmaticCreditState,
-      createdAt: workspace.createdAt.getTime(),
-      updatedAt: workspace.updatedAt.getTime(),
-    };
+    const enabledKillSwitches =
+      await KillSwitchResource.listEnabledKillSwitches();
+    return blobs.map(
+      (blob) =>
+        new WorkspaceResource(WorkspaceModel, {
+          ...blob,
+          whiteListedProviders: WorkspaceResource.filterKillSwitchedProviders(
+            blob.whiteListedProviders,
+            enabledKillSwitches
+          ),
+        })
+    );
   }
 
-  // Cache eviction is handled by Redis's allkeys-lfu eviction policy.
-  private static fetchByIdCached = cacheWithRedis(
-    WorkspaceResource._fetchByIdUncached,
-    WorkspaceResource.workspaceCacheKeyResolver,
-    { cacheNullValues: false }
-  );
-
-  private static invalidateWorkspaceCache = invalidateCacheWithRedis(
-    WorkspaceResource._fetchByIdUncached,
-    WorkspaceResource.workspaceCacheKeyResolver
-  );
-
-  /**
-   * Public cache invalidation — for use in scripts where the fire-and-forget
-   * invalidation in update() may not complete before process.exit().
-   */
-  static async invalidateCache(sId: string): Promise<void> {
-    await this.invalidateWorkspaceCache(sId);
-  }
-
-  private static fromCachedData(data: CachedWorkspaceData): WorkspaceResource {
-    const blob: Attributes<WorkspaceModel> = {
-      id: data.id,
-      sId: data.sId,
-      name: data.name,
-      description: data.description,
-      segmentation: data.segmentation,
-      ssoEnforced: data.ssoEnforced,
-      regionalModelsOnly: data.regionalModelsOnly,
-      workOSOrganizationId: data.workOSOrganizationId,
-      whiteListedProviders: data.whiteListedProviders,
-      defaultEmbeddingProvider: data.defaultEmbeddingProvider,
-      metadata: data.metadata,
-      sharingPolicy: data.sharingPolicy,
-      conversationsRetentionDays: data.conversationsRetentionDays,
-      metronomeCustomerId: data.metronomeCustomerId ?? null,
-      stripeCustomerId: data.stripeCustomerId ?? null,
-      poolCreditState: data.poolCreditState,
-      programmaticCreditState: data.programmaticCreditState,
-      createdAt: new Date(data.createdAt),
-      updatedAt: new Date(data.updatedAt),
-    };
-    return new WorkspaceResource(WorkspaceModel, blob);
+  static async invalidateCache(workspaceId: string): Promise<void> {
+    await WorkspaceResource.store.invalidateCached(workspaceId);
   }
 
   protected override async update(
-    blob: Partial<Attributes<WorkspaceModel>>,
-    transaction?: Transaction
+    blob: ResourceUpdateBlob<WorkspaceModel>,
+    transaction?: Transaction,
+    where?: WhereOptions<Attributes<WorkspaceModel>>
   ): Promise<[affectedCount: number]> {
     // Dual write: keep sharingPolicy in sync when metadata.allowContentCreationFileSharing changes.
     // TODO(2026-03-19: Frame sharing) Remove dual write once reads switch to sharingPolicy.
@@ -287,80 +300,48 @@ export class WorkspaceResource extends BaseResource<WorkspaceModel> {
       }
     }
 
-    const result = await super.update(blob, transaction);
-    const sId = this.sId;
-    invalidateCacheAfterCommit(transaction, () =>
-      WorkspaceResource.invalidateWorkspaceCache(sId)
-    );
+    const result = await super.update(blob, transaction, where);
+    await WorkspaceResource.store.invalidateBlob(this.blob, transaction);
     return result;
   }
 
   static async makeNew(
-    blob: CreationAttributes<WorkspaceModel>
+    blob: CreationAttributes<WorkspaceModel>,
+    transaction?: Transaction
   ): Promise<WorkspaceResource> {
-    const workspace = await this.model.create(blob);
-    const workspaceResource = new this(this.model, workspace.get());
-
-    await WorkspaceResource.invalidateWorkspaceCache(workspaceResource.sId);
-
-    return workspaceResource;
+    return WorkspaceResource.store.create(blob, transaction);
   }
 
   static async fetchById(
     wId: string,
     transaction?: Transaction
   ): Promise<WorkspaceResource | null> {
-    if (transaction) {
-      const workspace = await this.model.findOne({
-        where: { sId: wId },
-        transaction,
-      });
-      return workspace ? new this(this.model, workspace.get()) : null;
-    }
-
-    const cached = await this.fetchByIdCached(wId);
-    if (!cached) {
-      return null;
-    }
-
-    const whiteListedProviders =
-      await WorkspaceResource.getWhiteListedProvidersFilteredByKillSwitches(
-        cached.whiteListedProviders
-      );
-
-    return this.fromCachedData({
-      ...cached,
-      whiteListedProviders: whiteListedProviders,
-    });
+    return WorkspaceResource.store.fetch(wId, transaction);
   }
 
   static async fetchByName(name: string): Promise<WorkspaceResource | null> {
-    const workspace = await this.model.findOne({
+    const [workspace] = await this.store.baseFetch({
       where: { name },
+      limit: 1,
     });
-    return workspace ? new this(this.model, workspace.get()) : null;
+    return workspace ?? null;
   }
 
   static async fetchByModelIds(ids: ModelId[]): Promise<WorkspaceResource[]> {
-    const workspaces = await this.model.findAll({
+    return this.store.baseFetch({
       where: {
         id: {
           [Op.in]: ids,
         },
       },
     });
-    return workspaces.map((workspace) => new this(this.model, workspace.get()));
   }
 
-  static async fetchByIds(wIds: string[]): Promise<WorkspaceResource[]> {
-    const workspaces = await this.model.findAll({
-      where: {
-        sId: {
-          [Op.in]: wIds,
-        },
-      },
-    });
-    return workspaces.map((workspace) => new this(this.model, workspace.get()));
+  static async fetchByIds(
+    wIds: string[],
+    transaction?: Transaction
+  ): Promise<WorkspaceResource[]> {
+    return this.store.fetchMany(wIds, transaction);
   }
 
   static async fetchModelIdsByIds(wIds: string[]): Promise<ModelId[]> {
@@ -382,7 +363,7 @@ export class WorkspaceResource extends BaseResource<WorkspaceModel> {
     const workspaceDomain = await this.workspaceDomainModel.findOne({
       where: { domain },
       // WORKSPACE_ISOLATION_BYPASS: Looking up which workspace owns a domain requires cross-workspace query.
-      // biome-ignore lint/plugin/noUnverifiedWorkspaceBypass: WORKSPACE_ISOLATION_BYPASS verified
+      // oxlint-disable-next-line uday/noUnverifiedWorkspaceBypass -- WORKSPACE_ISOLATION_BYPASS verified
       dangerouslyBypassWorkspaceIsolationSecurity: true,
     });
 
@@ -390,8 +371,9 @@ export class WorkspaceResource extends BaseResource<WorkspaceModel> {
       return null;
     }
 
-    const workspace = await this.model.findOne({
+    const [workspace] = await this.store.baseFetch({
       where: { id: workspaceDomain.workspaceId },
+      limit: 1,
     });
 
     if (!workspace) {
@@ -399,7 +381,7 @@ export class WorkspaceResource extends BaseResource<WorkspaceModel> {
     }
 
     return {
-      workspace: new this(this.model, workspace.get()),
+      workspace,
       domainInfo: {
         domain: workspaceDomain.domain,
         domainAutoJoinEnabled: workspaceDomain.domainAutoJoinEnabled,
@@ -429,26 +411,35 @@ export class WorkspaceResource extends BaseResource<WorkspaceModel> {
   static async fetchByMetronomeCustomerId(
     metronomeCustomerId: string
   ): Promise<WorkspaceResource | null> {
-    const workspace = await this.model.findOne({
+    const [workspace] = await this.store.baseFetch({
       where: { metronomeCustomerId },
+      limit: 1,
     });
-    return workspace ? new this(this.model, workspace.get()) : null;
+    return workspace ?? null;
   }
 
   static async fetchByWorkOSOrganizationId(
     workOSOrganizationId: string
   ): Promise<WorkspaceResource | null> {
-    const workspace = await this.model.findOne({
+    const [workspace] = await this.store.baseFetch({
       where: { workOSOrganizationId },
+      limit: 1,
     });
-    return workspace ? new this(this.model, workspace.get()) : null;
+    return workspace ?? null;
   }
 
-  static async listAll(order?: "ASC" | "DESC"): Promise<WorkspaceResource[]> {
-    const workspaces = await this.model.findAll({
+  static async listAll(
+    order?: "ASC" | "DESC",
+    {
+      where,
+    }: {
+      where?: WhereOptions<Attributes<WorkspaceModel>>;
+    } = {}
+  ): Promise<WorkspaceResource[]> {
+    return this.store.baseFetch({
       ...(order && { order: [["id", order]] }),
+      ...(where && { where }),
     });
-    return workspaces.map((workspace) => new this(this.model, workspace.get()));
   }
 
   static async listAllModelIds(order?: "ASC" | "DESC"): Promise<ModelId[]> {
@@ -505,7 +496,7 @@ export class WorkspaceResource extends BaseResource<WorkspaceModel> {
       },
       // WORKSPACE_ISOLATION_BYPASS: cross-workspace listing of workspaces with a given feature flag enabled.
       // @ts-expect-error -- Cross-workspace query by design.
-      // biome-ignore lint/plugin/noUnverifiedWorkspaceBypass: WORKSPACE_ISOLATION_BYPASS verified
+      // oxlint-disable-next-line uday/noUnverifiedWorkspaceBypass -- WORKSPACE_ISOLATION_BYPASS verified
       dangerouslyBypassWorkspaceIsolationSecurity: true,
     });
     const workspaceModelIds = Array.from(
@@ -514,10 +505,9 @@ export class WorkspaceResource extends BaseResource<WorkspaceModel> {
     if (workspaceModelIds.length === 0) {
       return [];
     }
-    const workspaces = await this.model.findAll({
+    return this.store.baseFetch({
       where: { id: { [Op.in]: workspaceModelIds } },
     });
-    return workspaces.map((w) => new this(this.model, w.get()));
   }
 
   async updateSegmentation(segmentation: WorkspaceSegmentationType) {
@@ -529,13 +519,6 @@ export class WorkspaceResource extends BaseResource<WorkspaceModel> {
     transaction?: Transaction
   ): Promise<void> {
     await this.update({ poolCreditState }, transaction);
-  }
-
-  async updateProgrammaticCreditState(
-    programmaticCreditState: WorkspaceProgrammaticCreditState,
-    transaction?: Transaction
-  ): Promise<void> {
-    await this.update({ programmaticCreditState }, transaction);
   }
 
   async updateWorkspaceSettings(
@@ -550,6 +533,7 @@ export class WorkspaceResource extends BaseResource<WorkspaceModel> {
         | "workOSOrganizationId"
         | "metadata"
         | "sharingPolicy"
+        | "locale"
       >
     >
   ) {
@@ -633,7 +617,7 @@ export class WorkspaceResource extends BaseResource<WorkspaceModel> {
       await WorkspaceResource.workspaceDomainModel.findOne({
         where: { domain },
         // WORKSPACE_ISOLATION_BYPASS: Need to check domain across all workspaces.
-        // biome-ignore lint/plugin/noUnverifiedWorkspaceBypass: WORKSPACE_ISOLATION_BYPASS verified
+        // oxlint-disable-next-line uday/noUnverifiedWorkspaceBypass -- WORKSPACE_ISOLATION_BYPASS verified
         dangerouslyBypassWorkspaceIsolationSecurity: true,
       });
 
@@ -818,15 +802,6 @@ export class WorkspaceResource extends BaseResource<WorkspaceModel> {
     });
   }
 
-  static async updateStripeCustomerId(
-    id: ModelId,
-    stripeCustomerId: string | null
-  ): Promise<Result<void, Error>> {
-    return this.updateByModelIdAndCheckExistence(id, {
-      stripeCustomerId,
-    });
-  }
-
   async updateConversationKillSwitch({
     conversationId,
     operation,
@@ -971,9 +946,14 @@ export class WorkspaceResource extends BaseResource<WorkspaceModel> {
 
   static async updateWorkOSOrganizationId(
     id: ModelId,
-    workOSOrganizationId: string | null
+    workOSOrganizationId: string | null,
+    transaction?: Transaction
   ): Promise<Result<void, Error>> {
-    return this.updateByModelIdAndCheckExistence(id, { workOSOrganizationId });
+    return this.updateByModelIdAndCheckExistence(
+      id,
+      { workOSOrganizationId },
+      transaction
+    );
   }
 
   static async disableSSOEnforcement(
@@ -994,6 +974,107 @@ export class WorkspaceResource extends BaseResource<WorkspaceModel> {
   }
 
   /**
+   * Plan limit overrides
+   *
+   * A workspace has at most one override row, and callers only ever need its
+   * values — never a row identity — so these statics return plain
+   * {@link PlanLimitOverride} objects.
+   */
+
+  /**
+   * Returns the plan-limit overrides for a workspace, or `null` when the
+   * workspace has none. Used by `SubscriptionResource` when resolving the plan.
+   */
+  static async fetchPlanLimitOverride(
+    workspaceModelId: ModelId,
+    transaction?: Transaction
+  ): Promise<PlanLimitOverride | null> {
+    const row = await this.planLimitOverrideModel.findOne({
+      where: { workspaceId: workspaceModelId },
+      transaction,
+    });
+
+    return row ? renderPlanLimitOverride(row) : null;
+  }
+
+  /**
+   * Batched variant of {@link fetchPlanLimitOverride}: returns one entry per
+   * workspace that has overrides (workspaces without any are simply absent).
+   */
+  static async fetchPlanLimitOverridesByWorkspaceModelIds(
+    workspaceModelIds: ModelId[],
+    transaction?: Transaction
+  ): Promise<Map<ModelId, PlanLimitOverride>> {
+    if (workspaceModelIds.length === 0) {
+      return new Map();
+    }
+
+    const rows = await this.planLimitOverrideModel.findAll({
+      where: { workspaceId: workspaceModelIds },
+      transaction,
+      // WORKSPACE_ISOLATION_BYPASS: Plans are resolved for several workspaces at
+      // once (`SubscriptionResource.fetchActiveByWorkspacesModelId`); the query
+      // is scoped to exactly the requested workspaces.
+      // oxlint-disable-next-line uday/noUnverifiedWorkspaceBypass -- WORKSPACE_ISOLATION_BYPASS verified
+      dangerouslyBypassWorkspaceIsolationSecurity: true,
+    });
+
+    return new Map(
+      rows.map((row) => [row.workspaceId, renderPlanLimitOverride(row)])
+    );
+  }
+
+  /**
+   * Sets the overrides for a workspace. Fields set to `null` are cleared, so the
+   * workspace falls back to its plan value. When no override remains, the row is
+   * deleted rather than kept fully null. Rejects out-of-range limits.
+   *
+   * The caller is responsible for invalidating the subscription cache — see
+   * `setWorkspacePlanLimitOverrides`, which is the entry point to use.
+   */
+  static async upsertPlanLimitOverride(
+    workspaceModelId: ModelId,
+    override: PlanLimitOverride
+  ): Promise<Result<undefined, Error>> {
+    const validation = validatePlanLimitOverride(override);
+    if (validation.isErr()) {
+      return validation;
+    }
+
+    if (!hasAnyPlanLimitOverride(override)) {
+      await this.planLimitOverrideModel.destroy({
+        where: { workspaceId: workspaceModelId },
+      });
+      return new Ok(undefined);
+    }
+
+    const existing = await this.planLimitOverrideModel.findOne({
+      where: { workspaceId: workspaceModelId },
+    });
+
+    if (existing) {
+      await existing.update(override);
+    } else {
+      await this.planLimitOverrideModel.create({
+        ...override,
+        workspaceId: workspaceModelId,
+      });
+    }
+
+    return new Ok(undefined);
+  }
+
+  static async deleteAllPlanLimitOverridesForWorkspace(
+    workspaceModelId: ModelId,
+    transaction?: Transaction
+  ): Promise<void> {
+    await this.planLimitOverrideModel.destroy({
+      where: { workspaceId: workspaceModelId },
+      transaction,
+    });
+  }
+
+  /**
    * Getters
    */
 
@@ -1010,10 +1091,7 @@ export class WorkspaceResource extends BaseResource<WorkspaceModel> {
         where: { id: this.blob.id },
         transaction,
       });
-      const sId = this.sId;
-      invalidateCacheAfterCommit(transaction, () =>
-        WorkspaceResource.invalidateWorkspaceCache(sId)
-      );
+      await WorkspaceResource.store.invalidateBlob(this.blob, transaction);
       return new Ok(deletedCount);
     } catch (error) {
       return new Err(normalizeError(error));
@@ -1026,9 +1104,30 @@ export class WorkspaceResource extends BaseResource<WorkspaceModel> {
     };
   }
 
+  /**
+   * @cc [owner:fabiencelier,label:security] public-json-name-only
+   * Returned to callers who are not members of the workspace. MUST NOT include any field other than
+   * `sId` and `name`.
+   */
+  toPublicJSON(): Pick<LightWorkspaceType, "sId" | "name"> {
+    return {
+      sId: this.blob.sId,
+      name: this.blob.name,
+    };
+  }
+
+  toInviteeJSON(): Pick<LightWorkspaceType, "sId" | "name" | "locale"> {
+    return {
+      sId: this.blob.sId,
+      name: this.blob.name,
+      locale: this.blob.locale,
+    };
+  }
+
   static async updateByModelIdAndCheckExistence(
     id: ModelId,
-    updateValues: Partial<Attributes<WorkspaceModel>>
+    updateValues: ResourceUpdateBlob<WorkspaceModel>,
+    transaction?: Transaction
   ): Promise<Result<void, Error>> {
     if (updateValues.conversationsRetentionDays !== undefined) {
       const retentionDays = updateValues.conversationsRetentionDays;
@@ -1047,6 +1146,7 @@ export class WorkspaceResource extends BaseResource<WorkspaceModel> {
 
     const workspace = await this.model.findOne({
       where: { id },
+      transaction,
     });
 
     if (!workspace) {
@@ -1054,7 +1154,7 @@ export class WorkspaceResource extends BaseResource<WorkspaceModel> {
     }
 
     const workspaceResource = new this(this.model, workspace.get());
-    await workspaceResource.update(updateValues);
+    await workspaceResource.update(updateValues, transaction);
 
     return new Ok(undefined);
   }

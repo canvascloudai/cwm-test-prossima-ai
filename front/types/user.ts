@@ -4,8 +4,9 @@ import * as t from "io-ts";
 import { z } from "zod";
 import type {
   EmbeddingProviderIdType,
-  ModelProviderIdType,
+  WhitelistableModelMakerIdType,
 } from "./assistant/models/types";
+import type { SupportedLocale } from "./locale";
 import type { MembershipOriginType, MembershipSeatType } from "./memberships";
 import type { ModelId } from "./shared/model_id";
 import { DbModelIdSchema } from "./shared/model_id";
@@ -14,9 +15,13 @@ import { decodeUtf8HeaderValue } from "./shared/utils/http_headers";
 
 export type WorkspaceSegmentationType = "interesting" | null;
 
+// NOTE(upstream-absorb T7): upstream removed the "builder" role entirely; our
+// tree still carries builder-role call sites (isBuilder etc.), so the role
+// stays until that sweep lands. `ASSIGNABLE_ROLES` follows upstream: builder
+// can no longer be newly assigned.
 export const ROLES = ["admin", "manager", "builder", "user", "none"] as const;
 export const ACTIVE_ROLES = ["admin", "manager", "builder", "user"] as const;
-export const ANONYMOUS_USER_IMAGE_URL = "/static/humanavatar/anonymous.png";
+export const ASSIGNABLE_ROLES = ["admin", "manager", "user"] as const;
 
 export const MANAGER_ROLE_NAME = "manager";
 
@@ -36,6 +41,21 @@ export function isRoleType(role: string): role is RoleType {
   return ROLES.includes(role as RoleType);
 }
 
+// `ROLES` is ordered from most to least privileged.
+export function lowestRole(a: RoleType, b: RoleType): RoleType {
+  return ROLES.indexOf(a) >= ROLES.indexOf(b) ? a : b;
+}
+
+// `ROLES` is ordered from most to least privileged.
+export function highestRole<T extends RoleType>(a: T, b: T): T {
+  return ROLES.indexOf(a) <= ROLES.indexOf(b) ? a : b;
+}
+
+// Whether `a` is strictly more privileged than `b` (per `ROLES` ordering).
+export function isMorePrivilegedRole(a: RoleType, b: RoleType): boolean {
+  return ROLES.indexOf(a) < ROLES.indexOf(b);
+}
+
 export const ActiveRoleSchema = z.enum(ACTIVE_ROLES);
 
 export type ActiveRoleType = z.infer<typeof ActiveRoleSchema>;
@@ -43,6 +63,14 @@ export type ActiveRoleType = z.infer<typeof ActiveRoleSchema>;
 export function isActiveRoleType(role: string): role is ActiveRoleType {
   return ACTIVE_ROLES.includes(role as ActiveRoleType);
 }
+
+export type AssignableRoleType = (typeof ASSIGNABLE_ROLES)[number];
+
+export function isAssignableRoleType(role: string): role is AssignableRoleType {
+  return ASSIGNABLE_ROLES.includes(role as AssignableRoleType);
+}
+
+export const AssignableRoleSchema = ActiveRoleSchema;
 
 export type WorkspaceSharingPolicy =
   | "workspace_only"
@@ -58,13 +86,15 @@ export type LightWorkspaceType = {
   name: string;
   role: RoleType;
   segmentation: WorkspaceSegmentationType;
-  whiteListedProviders: ModelProviderIdType[] | null;
+  // Despite the name, holds whitelisted model labs (makers), not hosts.
+  whiteListedProviders: WhitelistableModelMakerIdType[] | null;
   defaultEmbeddingProvider: EmbeddingProviderIdType | null;
   regionalModelsOnly: boolean;
   metadata?: {
     [key: string]: string | number | boolean | object | undefined;
   } | null;
   sharingPolicy: WorkspaceSharingPolicy;
+  locale: SupportedLocale;
   metronomeCustomerId: string | null;
   // Optional for backward compatibility with persisted/partial shapes.
   stripeCustomerId?: string | null;
@@ -86,6 +116,23 @@ export function isWorkspaceAnalyticsEnabled(
   owner: LightWorkspaceType
 ): boolean {
   return owner.metadata?.disableWorkspaceAnalytics !== true;
+}
+
+// Conversation unread email and Slack are on by default. Admins can turn them
+// off workspace-wide; in-app Uday notifications are not affected.
+export function areConversationExternalNotificationsEnabled(
+  owner: LightWorkspaceType
+): boolean {
+  return owner.metadata?.allowConversationExternalNotifications !== false;
+}
+
+// Automatic archival of agents nobody mentions is opt-in per workspace: with no threshold set,
+// nothing is ever archived. There is no default number of days.
+export function getInactiveAgentArchivalThresholdDays(
+  owner: LightWorkspaceType
+): number | null {
+  const value = owner.metadata?.inactiveAgentArchivalThresholdDays;
+  return typeof value === "number" ? value : null;
 }
 
 // When enabled, members can run published agents even if the agent's model
@@ -140,6 +187,8 @@ export const UserProviderSchema = z
 
 export type UserProviderType = z.infer<typeof UserProviderSchema>;
 
+export const MAX_USER_PRONOUNS_LENGTH = 32;
+
 export const UserSchema = z.object({
   sId: z.string(),
   id: DbModelIdSchema,
@@ -151,6 +200,7 @@ export const UserSchema = z.object({
   lastName: z.string().nullable(),
   fullName: z.string(),
   image: z.string().nullable(),
+  pronouns: z.string().nullable(),
   lastLoginAt: z.number().nullable(),
 });
 

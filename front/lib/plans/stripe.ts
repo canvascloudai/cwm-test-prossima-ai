@@ -1,10 +1,9 @@
 import type { CheckoutSeatType } from "@app/lib/api/checkout/types";
 import config from "@app/lib/api/config";
+import { countActiveSeatsForWorkspace } from "@app/lib/api/workspace_seats";
 import { getMetronomeCustomerStripeCustomerId } from "@app/lib/metronome/client";
 import { CONTRACT_CREDIT_TYPE_POOL } from "@app/lib/metronome/constants";
-import { PlanModel, SubscriptionModel } from "@app/lib/models/plan";
-import { isOldFreePlan } from "@app/lib/plans/plan_codes";
-import { PHONE_TRIAL_ENABLED } from "@app/lib/plans/trial/constants";
+import { PlanModel } from "@app/lib/models/plan";
 import {
   isEnterpriseReportUsage,
   isMauReportUsage,
@@ -12,7 +11,6 @@ import {
   SUPPORTED_REPORT_USAGE,
 } from "@app/lib/plans/usage/types";
 import { CreditUsageConfigurationResource } from "@app/lib/resources/credit_usage_configuration_resource";
-import { MembershipResource } from "@app/lib/resources/membership_resource";
 import { DEFAULT_AUTO_INVOICE_FINALIZATION_ENABLED } from "@app/lib/resources/storage/models/credit_usage_configurations";
 import { WorkspaceResource } from "@app/lib/resources/workspace_resource";
 import logger from "@app/logger/logger";
@@ -20,10 +18,10 @@ import type { SupportedCurrency } from "@app/types/currency";
 import { SUPPORTED_CURRENCIES } from "@app/types/currency";
 import type { BillingPeriod, SubscriptionType } from "@app/types/plan";
 import { isDevelopment } from "@app/types/shared/env";
+import { EnvironmentConfig } from "@app/types/shared/utils/config";
 import type { Result } from "@app/types/shared/result";
 import { Err, Ok } from "@app/types/shared/result";
 import { assertNever } from "@app/types/shared/utils/assert_never";
-import { EnvironmentConfig } from "@app/types/shared/utils/config";
 import { normalizeError } from "@app/types/shared/utils/error_utils";
 import { isString } from "@app/types/shared/utils/general";
 import type { StripePricingData } from "@app/types/stripe/pricing";
@@ -51,7 +49,7 @@ export function getBusinessProPlanProductId() {
     : PROD_BUSINESS_PRO_PLAN_PRODUCT_ID;
 }
 
-export function getStripeCheckoutSessionProductId(owner: WorkspaceType) {
+function getStripeCheckoutSessionProductId(owner: WorkspaceType) {
   const isBusiness = owner.metadata?.isBusiness;
   return isBusiness ? getBusinessProPlanProductId() : getProPlanProductId();
 }
@@ -77,7 +75,7 @@ export function getCreditPurchasePriceId() {
   return isDevelopment() ? devCreditPurchasePriceId : prodCreditPurchasePriceId;
 }
 
-export function getPAYGCreditPriceId() {
+function getPAYGCreditPriceId() {
   const devPAYGPriceId = "price_1SZviPDKd2JRwZF6XHCzjgqp";
   const prodPAYGPriceId = "price_1SZvmdDKd2JRwZF64DE4tZ6c";
 
@@ -162,7 +160,6 @@ async function getDefautPriceFromMetadata(
   return null;
 }
 
-// eslint-disable-next-line @typescript-eslint/no-unused-vars
 const SUPPORTED_PAYMENT_METHODS = ["card", "sepa_debit"] as const;
 
 export const ENTERPRISE_N30_PAYMENTS_DAYS = 30;
@@ -226,23 +223,6 @@ export const createStripeSubscriptionCheckoutSession = async ({
     );
   }
 
-  // Determine if Stripe trial is allowed.
-  // When phone trial is enabled, we don't offer Stripe trials (users get phone trial instead).
-  // When phone trial is disabled, we allow Stripe trial only if the workspace never had a
-  // subscription before (except for the grandfathered old free plan).
-  let stripeTrialDays: number | undefined = undefined;
-  if (!PHONE_TRIAL_ENABLED && plan.trialPeriodDays) {
-    const existingSubscription = await SubscriptionModel.findOne({
-      where: { workspaceId: owner.id },
-      include: [PlanModel],
-    });
-    const trialAllowed =
-      !existingSubscription || isOldFreePlan(existingSubscription.plan.code);
-    if (trialAllowed) {
-      stripeTrialDays = plan.trialPeriodDays;
-    }
-  }
-
   const session = await stripe.checkout.sessions.create({
     mode: "subscription",
     client_reference_id: owner.sId,
@@ -253,7 +233,6 @@ export const createStripeSubscriptionCheckoutSession = async ({
         planCode: planCode,
         workspaceId: owner.sId,
       },
-      trial_period_days: stripeTrialDays,
     },
     metadata: {
       planCode: planCode,
@@ -263,9 +242,7 @@ export const createStripeSubscriptionCheckoutSession = async ({
     line_items: [
       {
         price: priceId,
-        quantity: await MembershipResource.countActiveSeatsInWorkspace(
-          owner.sId
-        ),
+        quantity: await countActiveSeatsForWorkspace(owner.sId),
       },
     ],
     allow_promotion_codes: true,
@@ -284,7 +261,7 @@ export const createStripeSubscriptionCheckoutSession = async ({
     custom_text: {
       terms_of_service_acceptance: {
         message:
-          "I have read and accept the [Master Services Agreement](https://uday-tt.notion.site/Master-Services-Agreement-2bdcf30156db4a40bcb20d27b0b1bd4e?pvs=4) and [Data Processing Addendum](https://www.notion.so/uday-tt/Data-Processing-Addendum-466528e861e34f08949428e06eecd5f4?pvs=4).",
+          "I have read and accept the [Master Services Agreement](https://uday-tt.notion.site/Master-Services-Agreement-2bdcf30156db4a40bcb20d27b0b1bd4e?pvs=4) and [Data Processing Addendum](https://uday-tt.notion.site/Data-Processing-Addendum-466528e861e34f08949428e06eecd5f4?pvs=4).",
       },
     },
   });
@@ -379,7 +356,7 @@ export const createEmbeddedMetronomeSetupCheckoutSession = async ({
     custom_text: {
       terms_of_service_acceptance: {
         message:
-          "I have read and accept the [Master Services Agreement](https://uday-tt.notion.site/Master-Services-Agreement-2bdcf30156db4a40bcb20d27b0b1bd4e?pvs=4) and [Data Processing Addendum](https://www.notion.so/uday-tt/Data-Processing-Addendum-466528e861e34f08949428e06eecd5f4?pvs=4).",
+          "I have read and accept the [Master Services Agreement](https://uday-tt.notion.site/Master-Services-Agreement-2bdcf30156db4a40bcb20d27b0b1bd4e?pvs=4) and [Data Processing Addendum](https://uday-tt.notion.site/Data-Processing-Addendum-466528e861e34f08949428e06eecd5f4?pvs=4).",
       },
     },
   });
@@ -494,76 +471,15 @@ export async function setStripeCustomerDefaultPaymentMethod({
 }
 
 /**
- * Ensure the Stripe customer has a default payment method
- * (`invoice_settings.default_payment_method`). A paid Stripe subscription can
- * keep its card on the subscription without the customer having a default;
- * Metronome bills the customer's default, so a missing one makes Metronome
- * invoices fail. No-op when a default is already set; otherwise adopt the
- * subscription's payment method (or, failing that, the customer's most recent
- * card). Returns the resolved default (null when none could be found to set).
- */
-export async function ensureStripeCustomerDefaultPaymentMethod({
-  stripeCustomerId,
-  stripeSubscription,
-  workspaceId,
-}: {
-  stripeCustomerId: string;
-  stripeSubscription: Stripe.Subscription;
-  workspaceId: string;
-}): Promise<
-  Result<
-    { defaultPaymentMethodId: string | null; updated: boolean },
-    { error_message: string }
-  >
-> {
-  const stripe = getStripeClient();
-  const customer = await getStripeCustomer(stripeCustomerId);
-  if (!customer) {
-    return new Err({
-      error_message: `Stripe customer not found: ${stripeCustomerId}.`,
-    });
-  }
-
-  const existing = customer.invoice_settings?.default_payment_method;
-  if (existing) {
-    return new Ok({
-      defaultPaymentMethodId: isString(existing) ? existing : existing.id,
-      updated: false,
-    });
-  }
-
-  // Adopt the subscription's payment method, else the customer's most recent card.
-  let paymentMethodId = getDefaultPaymentMethodId(stripeSubscription);
-  if (!paymentMethodId) {
-    const paymentMethods = await stripe.paymentMethods.list({
-      customer: stripeCustomerId,
-      type: "card",
-      limit: 1,
-    });
-    paymentMethodId = paymentMethods.data[0]?.id;
-  }
-  if (!paymentMethodId) {
-    logger.warn(
-      { workspaceId, stripeCustomerId },
-      "[Stripe] No payment method available to set as customer default"
-    );
-    return new Ok({ defaultPaymentMethodId: null, updated: false });
-  }
-
-  const result = await setStripeCustomerDefaultPaymentMethod({
-    stripeCustomerId,
-    paymentMethodId,
-    workspaceId,
-  });
-  if (result.isErr()) {
-    return new Err(result.error);
-  }
-  return new Ok({ defaultPaymentMethodId: paymentMethodId, updated: true });
-}
-
-/**
  * Calls the Stripe API to create a customer portal session for a given workspace/plan.
- * This allows the user to access her Stripe dashbaord without having to log in on Stripe.
+ * This allows the user to access her Stripe dashboard without having to log in on Stripe.
+ */
+/**
+ * @cc [owner:rfrenoy,label:security;backend] portal-session-only-to-billing-admins
+ * The returned URL is a short-lived bearer capability on the workspace's Stripe Customer: anyone
+ * holding it can act on the billing portal without authenticating. It MUST only be returned to an
+ * authenticated caller that passed `hasWorkspacePermission("admin", "billing")` for `owner`, and
+ * MUST NOT be emailed, logged, or persisted.
  */
 export const createCustomerPortalSession = async ({
   owner,
@@ -635,17 +551,6 @@ export async function getBillingStripeCustomerId({
 }
 
 /**
- * Calls the Stripe API to retrieve a product by its ID.
- */
-export const getProduct = async (
-  productId: string
-): Promise<Stripe.Product> => {
-  const stripe = getStripeClient();
-  const product = await stripe.products.retrieve(productId);
-  return product;
-};
-
-/**
  * Calls the Stripe API to retrieve a subscription by its ID.
  */
 export const getStripeSubscription = async (
@@ -661,9 +566,7 @@ export const getStripeSubscription = async (
     } else {
       return await stripe.subscriptions.retrieve(stripeSubscriptionId);
     }
-    // eslint-disable-next-line @typescript-eslint/no-unused-vars
-    // biome-ignore lint/correctness/noUnusedVariables: ignored using `--suppress`
-  } catch (error) {
+  } catch {
     return null;
   }
 };
@@ -710,41 +613,12 @@ export async function getSubscriptionInvoices({
   );
 }
 
-const DAY_IN_SECONDS = 24 * 60 * 60;
-
-export const extendStripeSubscriptionTrial = async (
-  stripeSubscriptionId: string,
-  { days }: { days: number }
-): Promise<Result<{ trialEnd: number | null }, Error>> => {
-  const stripe = getStripeClient();
-  const subscription = await getStripeSubscription(stripeSubscriptionId);
-  if (!subscription) {
-    return new Err(new Error("The subscription does not exist."));
-  }
-
-  if (!subscription.trial_end) {
-    return new Err(new Error("The subscription is not in trial."));
-  }
-
-  const newTrialEnd = Math.floor(Date.now() / 1000) + days * DAY_IN_SECONDS;
-
-  const updatedSubscription = await stripe.subscriptions.update(
-    stripeSubscriptionId,
-    {
-      trial_end: newTrialEnd,
-      proration_behavior: "none",
-    }
-  );
-
-  return new Ok({ trialEnd: updatedSubscription.trial_end });
-};
-
 /**
  * Calls the Stripe API to update the quantity of a subscription. Used for
  * subscription items with prices of type "licensed" (that is, per seat).
  * https://stripe.com/docs/billing/subscriptions/upgrade-downgrade
  */
-export const updateStripeQuantityForSubscriptionItem = async (
+const updateStripeQuantityForSubscriptionItem = async (
   subscriptionItem: Stripe.SubscriptionItem,
   quantity: number
 ): Promise<void> => {
@@ -781,22 +655,6 @@ export async function updateStripeActiveUsersForSubscriptionItem(
 }
 
 /**
- *
- * Move a subscription from a free trial state to a paying state,
- * immediately charging the customer.
- */
-export async function skipSubscriptionFreeTrial({
-  stripeSubscriptionId,
-}: {
-  stripeSubscriptionId: string;
-}) {
-  const stripe = getStripeClient();
-  return stripe.subscriptions.update(stripeSubscriptionId, {
-    trial_end: "now",
-  });
-}
-
-/**
  * Cancel a subscription immediately,
  * without waiting for the end of the billing period.
  */
@@ -815,28 +673,17 @@ export async function cancelSubscriptionImmediately({
 }
 
 /**
- * Cancel a subscription at the end of the current period,
- * allowing users to retain access until that time.
- */
-export async function cancelSubscriptionAtPeriodEnd({
-  stripeSubscriptionId,
-}: {
-  stripeSubscriptionId: string;
-}) {
-  const stripe = getStripeClient();
-  await stripe.subscriptions.update(stripeSubscriptionId, {
-    cancel_at_period_end: true,
-  });
-
-  return true;
-}
-
-/**
  * Schedule a subscription to cancel at a future timestamp. Used by the
  * switch_contract flow when migrating a Stripe-billed workspace to Metronome:
  * the Stripe sub stops at the new Metronome contract's start time, so the two
  * rails don't double-bill. Prorations at cancellation follow the subscription's
  * existing proration settings (default: a credit for the unused portion).
+ *
+ * @cc [owner:tdraier,label:backend] cancels-schedule-managed-subscriptions
+ * `scheduleSubscriptionCancellation` schedules the subscription to cancel at `cancelAt`, including
+ * when the subscription is managed by a subscription schedule: it releases the schedule before
+ * setting `cancel_at`, since Stripe rejects direct cancelation edits on schedule-managed
+ * subscriptions.
  */
 export async function scheduleSubscriptionCancellation({
   stripeSubscriptionId,
@@ -846,6 +693,22 @@ export async function scheduleSubscriptionCancellation({
   cancelAt: Date;
 }) {
   const stripe = getStripeClient();
+
+  // A subscription driven by a subscription schedule rejects direct `cancel_at`
+  // edits ("updating any cancelation behavior directly is not allowed"). Release
+  // the schedule so the subscription becomes standalone before scheduling the
+  // cancellation. Releasing keeps the subscription running with its current items
+  // and discards future scheduled phases, which is the intended outcome here: the
+  // subscription is being wound down.
+  const subscription =
+    await stripe.subscriptions.retrieve(stripeSubscriptionId);
+  const scheduleId = isString(subscription.schedule)
+    ? subscription.schedule
+    : subscription.schedule?.id;
+  if (scheduleId) {
+    await stripe.subscriptionSchedules.release(scheduleId);
+  }
+
   await stripe.subscriptions.update(stripeSubscriptionId, {
     cancel_at: Math.floor(cancelAt.getTime() / 1000),
   });
@@ -873,6 +736,108 @@ export async function clearScheduledSubscriptionCancellation({
   } catch (err) {
     return new Err(normalizeError(err));
   }
+}
+
+/**
+ * Creates a new Stripe Business subscription for upgrading Pro → Business.
+ * The old subscription is cancelled separately after the DB flip.
+ */
+export async function createStripeBusinessSubscription({
+  stripeSubscriptionId,
+  owner,
+  planCode,
+}: {
+  stripeSubscriptionId: string;
+  owner: WorkspaceType;
+  planCode: string;
+}): Promise<Result<{ stripeSubscriptionId: string }, Error>> {
+  const stripe = getStripeClient();
+
+  const existingSubscription =
+    await getStripeSubscription(stripeSubscriptionId);
+  if (!existingSubscription) {
+    return new Err(new Error("Existing subscription not found"));
+  }
+
+  const businessProductId = getBusinessProPlanProductId();
+  const newPriceId = await getDefautPriceFromMetadata(
+    businessProductId,
+    "IS_DEFAULT_MONHTLY_PRICE"
+  );
+  if (!newPriceId) {
+    return new Err(new Error("Business monthly price not found"));
+  }
+
+  const defaultPaymentMethodId =
+    getDefaultPaymentMethodId(existingSubscription);
+
+  const quantity = await countActiveSeatsForWorkspace(owner.sId);
+
+  const newSubscription = await stripe.subscriptions.create({
+    customer: getCustomerId(existingSubscription),
+    currency: existingSubscription.currency,
+    items: [{ price: newPriceId, quantity }],
+    default_payment_method: defaultPaymentMethodId,
+    automatic_tax: {
+      enabled: existingSubscription.automatic_tax.enabled,
+    },
+    metadata: {
+      planCode,
+      workspaceId: owner.sId,
+    },
+  });
+
+  return new Ok({ stripeSubscriptionId: newSubscription.id });
+}
+
+/**
+ * Checks that a subscription created in Stripe is usable by Uday, returns an
+ * error otherwise.
+ */
+export function assertStripeSubscriptionIsValid(
+  stripeSubscription: Stripe.Subscription
+): Result<true, { invalidity_message: string }> {
+  // very unlikely, so handling is overkill at time of writing
+  if (stripeSubscription.items.has_more) {
+    return new Err({
+      invalidity_message: "Subscription has too many items.",
+    });
+  }
+
+  const itemsToCheck = stripeSubscription.items.data.filter(
+    (item) => !item.deleted
+  );
+
+  if (itemsToCheck.length === 0) {
+    return new Err({ invalidity_message: "Subscription has no items." });
+  }
+
+  // All the business logic checks below are validating that the stripe
+  // subscription doesn't have a configuration that we don't support
+  for (const item of itemsToCheck) {
+    const itemValidation = assertStripeSubscriptionItemIsValid({ item });
+    if (itemValidation.isErr()) {
+      return itemValidation;
+    }
+  }
+
+  return new Ok(true);
+} // TODO(2024-04-05,pr): immediately after flav's merge, use the global constant
+
+// "Cheap" way to verify if a Stripe subscription can be considered an enterprise subscription.
+export function isEnterpriseSubscription(
+  stripeSubscription: Stripe.Subscription
+) {
+  const activeItems = stripeSubscription.items.data.filter(
+    (item) => !item.deleted
+  );
+
+  return activeItems.every((item) => {
+    const isRecurring = Boolean(item.price.recurring);
+    const reportUsage = item.price.metadata?.REPORT_USAGE;
+
+    return isRecurring && isEnterpriseReportUsage(reportUsage);
+  });
 }
 
 // Marks a Stripe subscription (via metadata) as cut short by the legacy →
@@ -1115,110 +1080,6 @@ async function reverseMigrationBalanceCredit({
 }
 
 /**
- * Creates a new Stripe Business subscription for upgrading Pro → Business.
- * The old subscription is cancelled separately after the DB flip.
- */
-export async function createStripeBusinessSubscription({
-  stripeSubscriptionId,
-  owner,
-  planCode,
-}: {
-  stripeSubscriptionId: string;
-  owner: WorkspaceType;
-  planCode: string;
-}): Promise<Result<{ stripeSubscriptionId: string }, Error>> {
-  const stripe = getStripeClient();
-
-  const existingSubscription =
-    await getStripeSubscription(stripeSubscriptionId);
-  if (!existingSubscription) {
-    return new Err(new Error("Existing subscription not found"));
-  }
-
-  const businessProductId = getBusinessProPlanProductId();
-  const newPriceId = await getDefautPriceFromMetadata(
-    businessProductId,
-    "IS_DEFAULT_MONHTLY_PRICE"
-  );
-  if (!newPriceId) {
-    return new Err(new Error("Business monthly price not found"));
-  }
-
-  const defaultPaymentMethodId =
-    getDefaultPaymentMethodId(existingSubscription);
-
-  const quantity = await MembershipResource.countActiveSeatsInWorkspace(
-    owner.sId
-  );
-
-  const newSubscription = await stripe.subscriptions.create({
-    customer: getCustomerId(existingSubscription),
-    currency: existingSubscription.currency,
-    items: [{ price: newPriceId, quantity }],
-    default_payment_method: defaultPaymentMethodId,
-    automatic_tax: {
-      enabled: existingSubscription.automatic_tax.enabled,
-    },
-    metadata: {
-      planCode,
-      workspaceId: owner.sId,
-    },
-  });
-
-  return new Ok({ stripeSubscriptionId: newSubscription.id });
-}
-
-/**
- * Checks that a subscription created in Stripe is usable by Uday, returns an
- * error otherwise.
- */
-export function assertStripeSubscriptionIsValid(
-  stripeSubscription: Stripe.Subscription
-): Result<true, { invalidity_message: string }> {
-  // very unlikely, so handling is overkill at time of writing
-  if (stripeSubscription.items.has_more) {
-    return new Err({
-      invalidity_message: "Subscription has too many items.",
-    });
-  }
-
-  const itemsToCheck = stripeSubscription.items.data.filter(
-    (item) => !item.deleted
-  );
-
-  if (itemsToCheck.length === 0) {
-    return new Err({ invalidity_message: "Subscription has no items." });
-  }
-
-  // All the business logic checks below are validating that the stripe
-  // subscription doesn't have a configuration that we don't support
-  for (const item of itemsToCheck) {
-    const itemValidation = assertStripeSubscriptionItemIsValid({ item });
-    if (itemValidation.isErr()) {
-      return itemValidation;
-    }
-  }
-
-  return new Ok(true);
-} // TODO(2024-04-05,pr): immediately after flav's merge, use the global constant
-
-// "Cheap" way to verify if a Stripe subscription can be considered an enterprise subscription.
-export function isEnterpriseSubscription(
-  stripeSubscription: Stripe.Subscription
-) {
-  const activeItems = stripeSubscription.items.data.filter(
-    (item) => !item.deleted
-  );
-
-  return activeItems.every((item) => {
-    const isRecurring = Boolean(item.price.recurring);
-    const reportUsage = item.price.metadata?.REPORT_USAGE;
-
-    return isRecurring && isEnterpriseReportUsage(reportUsage);
-  });
-}
-
-/**
  * Extracts the customer ID from a Stripe subscription.
  * Handles both string and expanded customer object.
  */
@@ -1228,7 +1089,7 @@ export function getCustomerId(subscription: Stripe.Subscription): string {
     : subscription.customer.id;
 }
 
-export function getDefaultPaymentMethodId(
+function getDefaultPaymentMethodId(
   subscription: Stripe.Subscription
 ): string | undefined {
   return isString(subscription.default_payment_method)
@@ -1580,9 +1441,7 @@ export async function reportActiveSeats(
   stripeSubscriptionItem: Stripe.SubscriptionItem,
   workspace: LightWorkspaceType
 ): Promise<void> {
-  const activeSeats = await MembershipResource.countActiveSeatsInWorkspace(
-    workspace.sId
-  );
+  const activeSeats = await countActiveSeatsForWorkspace(workspace.sId);
 
   await updateStripeQuantityForSubscriptionItem(
     stripeSubscriptionItem,
@@ -1721,13 +1580,16 @@ const METRONOME_INVOICE_LINES_CLEANED_FLAG = "lines_cleaned";
  * Metronome represents a fully-applied commit/credit as a pair of lines on the
  * same invoice with equal and opposite amounts: a negative line whose
  * description is "<label> applied", and the positive usage/subscription line
- * it offsets, whose description contains "(<label>)" (e.g. a negative
+ * it offsets. The positive line references the label in one of two formats:
+ * as its own parenthesized group, "(<label>)" (e.g. a negative
  * "Platform Seat (Yearly) commitment: 53 seats applied" line offsetting a
  * positive "Platform Seat (Yearly) (Platform Seat (Yearly) commitment: 53
- * seats)" line). Neither line carries metadata identifying the pairing (there
- * is no such thing as `metronome_commit_id` on Stripe line items — Metronome
- * does not document or set one), so we match them by description + amount
- * instead.
+ * seats)" line), or as the last comma-separated element of the quantity/price
+ * group, ", <label>)" (e.g. "Max Seat (0.0013, $150.00, Business subscription
+ * activation (max monthly))"). Neither line carries metadata identifying the
+ * pairing (there is no such thing as `metronome_commit_id` on Stripe line
+ * items — Metronome does not document or set one), so we match them by
+ * description + amount instead.
  */
 function findCommitAppliedLineIds(
   lines: Stripe.InvoiceLineItem[]
@@ -1752,7 +1614,8 @@ function findCommitAppliedLineIds(
         !matchedLineIds.has(candidate.id) &&
         candidate.amount === -creditLine.amount &&
         candidate.currency === creditLine.currency &&
-        candidate.description?.includes(`(${label})`)
+        (candidate.description?.includes(`(${label})`) ||
+          candidate.description?.includes(`, ${label})`))
     );
 
     if (offsetLine) {
@@ -2046,7 +1909,11 @@ export async function cleanAndFinalizeMetronomeDraftInvoice({
 
     if (invoice.status !== "draft") {
       logger.info(
-        { stripeInvoiceId: invoiceId, workspaceId, status: invoice.status },
+        {
+          stripeInvoiceId: invoiceId,
+          workspaceId,
+          invoiceStatus: invoice.status,
+        },
         "[Stripe] Skipping invoice clean: invoice is no longer a draft"
       );
       return new Ok({ outcome: "skipped" });

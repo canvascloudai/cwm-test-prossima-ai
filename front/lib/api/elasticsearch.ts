@@ -12,6 +12,13 @@ export const ANALYTICS_ALIAS_NAME = "front.agent_message_analytics";
 export const USER_SEARCH_ALIAS_NAME = "front.user_search";
 export const AGENT_DOCUMENT_OUTPUTS_ALIAS_NAME = "front.agent_document_outputs";
 export const CONVERSATION_SEARCH_ALIAS_NAME = "front.conversation_search";
+// NOTE(upstream-absorb T7): the consumption ledger, skill search and agent
+// search aliases are upstream's; ours previously lacked them, and the merged
+// consumption-analytics + search modules import them from here.
+export const CONSUMPTION_ANALYTICS_ALIAS_NAME =
+  "front.agent_message_consumption_analytics";
+export const SKILL_SEARCH_ALIAS_NAME = "front.skills";
+export const AGENT_SEARCH_ALIAS_NAME = "front.agents";
 
 /**
  * Mapping of index names to their directory locations.
@@ -68,6 +75,10 @@ type SearchParams = {
   from?: number;
   sort?: estypes.SearchSort;
   search_after?: estypes.SearchSortResults;
+  // Used by the consumption-analytics search (aggregation-heavy queries).
+  allow_partial_search_results?: boolean;
+  track_total_hits?: boolean | number;
+  _source?: boolean | { includes?: string[]; excludes?: string[] };
 };
 
 function hasProp<K extends string>(
@@ -286,5 +297,43 @@ export async function searchAnalytics<
     from: options?.from,
     sort: options?.sort,
     search_after: options?.search_after,
+  });
+}
+
+/**
+ * High-level consumption-analytics-specific interface (the per-call
+ * consumption ledger index). This interface enforces proper usage and makes
+ * it harder to accidentally query other indices from the front service.
+ */
+export async function searchConsumptionAnalytics<
+  TDocument extends ElasticsearchBaseDocument | never,
+  TAggregations = unknown,
+>(
+  query: estypes.QueryDslQueryContainer,
+  options?: {
+    aggregations?: Record<string, estypes.AggregationsAggregationContainer>;
+    size?: number;
+    from?: number;
+    sort?: estypes.SearchSort;
+    search_after?: estypes.SearchSortResults;
+    allow_partial_search_results?: boolean;
+    track_total_hits?: boolean | number;
+  }
+): Promise<
+  Result<EsSearchResponse<TDocument, TAggregations>, ElasticsearchError>
+> {
+  return esSearch<TDocument, TAggregations>({
+    index: CONSUMPTION_ANALYTICS_ALIAS_NAME,
+    query,
+    aggregations: options?.aggregations,
+    size: options?.size,
+    from: options?.from,
+    sort: options?.sort,
+    search_after: options?.search_after,
+    allow_partial_search_results: options?.allow_partial_search_results,
+    track_total_hits: options?.track_total_hits,
+    // Never needed for aggregation-only queries (size: 0); excluded unconditionally
+    // to keep the raw-lines export from pulling the large tokens payload.
+    _source: { excludes: ["tokens"] },
   });
 }

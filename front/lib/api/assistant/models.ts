@@ -85,13 +85,12 @@ export function getWhitelistedProviders(
 ): Set<WhitelistableModelMakerIdType> {
   const owner = auth.getNonNullableWorkspace();
   const plan = auth.getNonNullablePlan();
-  // Workspace field is still provider-typed on our side (upstream renamed the
-  // semantics to makers with their 2026-09 migrations; our workspace_resource
-  // placeholder catches up in T8). Convert providers -> makers here.
+  // The workspace field is makers-typed (upstream's 2026-09 semantics, now in
+  // our workspace model + resource), so the main path reads it directly.
+  // getMakersForProviders survives only where PROVIDER ids legitimately
+  // appear: the BYOK branches below, which reason about serving providers.
   const whiteListedProviders = new Set<WhitelistableModelMakerIdType>(
-    owner.whiteListedProviders
-      ? getMakersForProviders(owner.whiteListedProviders)
-      : WHITELISTABLE_MODEL_MAKER_IDS
+    owner.whiteListedProviders ?? WHITELISTABLE_MODEL_MAKER_IDS
   );
 
   // noop never sees user data, always whitelisted.

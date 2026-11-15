@@ -49,7 +49,7 @@ export interface CouponRedemptionType {
   status: CouponRedemptionStatus;
 }
 
-export const CouponDiscountTypeSchema = z.enum([
+const CouponDiscountTypeSchema = z.enum([
   "seat",
   "credit_pool_top_up",
   "free_access",

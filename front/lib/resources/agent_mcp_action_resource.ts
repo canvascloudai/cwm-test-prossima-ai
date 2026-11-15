@@ -1461,4 +1461,18 @@ export class AgentMCPActionResource extends BaseResource<AgentMCPActionModel> {
   get functionCallName(): string {
     return this.stepContent.value.value.name;
   }
+
+  /**
+   * @cc [owner:davidebbo,label:product] tool-name-from-tool-configuration
+   * MUST return the tool's unprefixed name from its persisted tool configuration, never from
+   * `functionCallName`, which sandbox child actions share with their parent `sandbox` call. Only
+   * actions created before `toolConfiguration.originalName` existed fall back to
+   * `functionCallName`.
+   */
+  get toolName(): string {
+    return (
+      this.toolConfiguration.originalName ??
+      getToolNameFromFunctionCallName(this.functionCallName)
+    );
+  }
 }

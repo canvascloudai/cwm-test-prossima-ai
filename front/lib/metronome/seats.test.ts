@@ -1,7 +1,10 @@
+import { getMetronomeContractById } from "@app/lib/metronome/client";
 import type { CachedContract } from "@app/lib/metronome/plan_type";
 import {
   classifySeatChange,
   computeSeatCreditTransfers,
+  contractHasPersonalCreditSeats,
+  getCachedSeatDataByUserId,
   getSeatCreditNameForSeatType,
   hasContractSeatSubscription,
   promoteNoneSeatTypesForContract,
@@ -14,11 +17,13 @@ import {
 } from "@app/lib/metronome/setup_common";
 import type { SeatLimit } from "@app/lib/resources/workspace_seat_limit_resource";
 import type { MembershipSeatType } from "@app/types/memberships";
+import { Err } from "@app/types/shared/result";
 import type { LightWorkspaceType } from "@app/types/user";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@app/lib/metronome/client", () => ({
   getMetronomeContractById: vi.fn(),
+  getMetronomeSubscriptionSeatState: vi.fn(),
   updateSubscriptionQuantity: vi.fn(),
 }));
 
@@ -184,6 +189,49 @@ describe("hasContractSeatSubscription", () => {
     const { contract } = makeContract();
     mockGetProductSeatTypes.mockResolvedValue(new Map());
     expect(await hasContractSeatSubscription(contract)).toBe(false);
+  });
+});
+
+describe("contractHasPersonalCreditSeats", () => {
+  beforeEach(() => {
+    mockGetProductSeatTypes.mockReset();
+  });
+
+  it("is false for a pool-only contract (workspace seats only)", async () => {
+    const { contract, productSeatTypes } = makeContract({
+      seats: [{ seatType: "workspace_yearly", entitled: true }],
+    });
+    mockGetProductSeatTypes.mockResolvedValue(productSeatTypes);
+    expect(await contractHasPersonalCreditSeats(contract)).toBe(false);
+  });
+
+  it("is true when a personal-credit seat is sold", async () => {
+    const { contract, productSeatTypes } = makeContract({
+      seats: [{ seatType: "pro", entitled: true }],
+    });
+    mockGetProductSeatTypes.mockResolvedValue(productSeatTypes);
+    expect(await contractHasPersonalCreditSeats(contract)).toBe(true);
+  });
+
+  it("ignores personal-credit seats the package carries but does not sell", async () => {
+    const { contract, productSeatTypes } = makeContract({
+      seats: [
+        { seatType: "workspace_yearly", entitled: true },
+        { seatType: "pro" },
+        { seatType: "free" },
+      ],
+    });
+    mockGetProductSeatTypes.mockResolvedValue(productSeatTypes);
+    expect(await contractHasPersonalCreditSeats(contract)).toBe(false);
+  });
+
+  it("is false on MAU contracts", async () => {
+    const { contract, productSeatTypes } = makeContract({
+      seats: [{ seatType: "pro", entitled: true }],
+      isMau: true,
+    });
+    mockGetProductSeatTypes.mockResolvedValue(productSeatTypes);
+    expect(await contractHasPersonalCreditSeats(contract)).toBe(false);
   });
 });
 
@@ -572,11 +620,12 @@ describe("remapMembershipSeatTypesForContract — scheduled-remap no-op", () => 
     seats: [{ seatType: "pro", awu: 8000 }],
   });
   const workspace = { sId: "ws_1", id: 1 } as unknown as LightWorkspaceType;
-  // Always-future: the implementation schedules ONLY when
-  // startingAt > now (otherwise it applies immediately and never calls
-  // scheduleSeatChange). A hardcoded date time-bombs these tests the day
-  // it passes — which is exactly how they broke on 2026-08-17.
-  const startingAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
+  // `remapMembershipSeatTypesForContract` only schedules when `startingAt` is
+  // still in the future — a past `startingAt` applies immediately instead. The
+  // clock is pinned ahead of it so these tests don't start failing once the
+  // wall clock passes `startingAt`.
+  const now = new Date("2026-06-01T00:00:00.000Z");
+  const startingAt = new Date("2026-08-01T00:00:00.000Z");
 
   function makeMembership(userId: number, seatType: MembershipSeatType) {
     return {
@@ -589,9 +638,15 @@ describe("remapMembershipSeatTypesForContract — scheduled-remap no-op", () => 
 
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.useFakeTimers();
+    vi.setSystemTime(now);
     mockGetProductSeatTypes.mockResolvedValue(productSeatTypes);
     mockFetchSeatLimitsByWorkspace.mockResolvedValue(new Map());
     mockFetchUsersByModelIds.mockResolvedValue([{ id: 1, sId: "user_1" }]);
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
   });
 
   it("schedules the change when there is no existing matching schedule", async () => {
@@ -979,7 +1034,7 @@ describe("computeSeatCreditTransfers", () => {
     });
     expect(transfers).toEqual([
       {
-        userSId: "u1",
+        userId: "u1",
         oldSeatType: "pro",
         newSeatType: "max",
         oldCreditName: PRO_SEAT_CREDIT_NAME,
@@ -1001,13 +1056,62 @@ describe("computeSeatCreditTransfers", () => {
     ).toEqual([]);
   });
 
-  it("is idempotent: skips an already-emptied origin credit", () => {
-    // After a prior transfer the old credit is at 0 → nothing to carry over.
+  it("carries the full allocation when the origin was fully consumed (remaining 0)", () => {
+    // 8000/8000 spent on pro → the whole allocation must carry over so max ends
+    // at 8000/40000 (remaining 32000), NOT a fresh 40000 on top of the 8000
+    // already spent (which would let the user spend 48000). A zero balance is a
+    // fully-consumed origin, not a signal to skip.
+    const transfers = computeSeatCreditTransfers({
+      metronomeSeatByUser: new Map([["u1", "pro"]]),
+      desiredSeatByUser: new Map([["u1", "max"]]),
+      balanceByUser: new Map([["u1", 0]]),
+      allocationBySeatType: ALLOCATIONS,
+    });
+    expect(transfers).toEqual([
+      {
+        userId: "u1",
+        oldSeatType: "pro",
+        newSeatType: "max",
+        oldCreditName: PRO_SEAT_CREDIT_NAME,
+        newCreditName: MAX_SEAT_CREDIT_NAME,
+        remaining: 0,
+        consumed: 8000,
+      },
+    ]);
+  });
+
+  it("carries an overdrawn origin (negative remaining)", () => {
+    // Overspent pro by 500 (remaining -500) → consumed is 8500, so max ends at
+    // 40000 − 8500 = 31500.
+    const transfers = computeSeatCreditTransfers({
+      metronomeSeatByUser: new Map([["u1", "pro"]]),
+      desiredSeatByUser: new Map([["u1", "max"]]),
+      balanceByUser: new Map([["u1", -500]]),
+      allocationBySeatType: ALLOCATIONS,
+    });
+    expect(transfers).toEqual([
+      {
+        userId: "u1",
+        oldSeatType: "pro",
+        newSeatType: "max",
+        oldCreditName: PRO_SEAT_CREDIT_NAME,
+        newCreditName: MAX_SEAT_CREDIT_NAME,
+        remaining: -500,
+        consumed: 8500,
+      },
+    ]);
+  });
+
+  it("skips a user with no balance reading (undefined): consumption can't be derived", () => {
+    // Idempotency lives in seat reassignment + the absolute destination
+    // reconcile, so a genuinely already-transferred move is caught by the
+    // seat-match check above — not by the balance. An undefined balance is the
+    // only case we skip here, because we cannot compute `consumed`.
     expect(
       computeSeatCreditTransfers({
         metronomeSeatByUser: new Map([["u1", "pro"]]),
         desiredSeatByUser: new Map([["u1", "max"]]),
-        balanceByUser: new Map([["u1", 0]]),
+        balanceByUser: new Map(),
         allocationBySeatType: ALLOCATIONS,
       })
     ).toEqual([]);
@@ -1024,7 +1128,7 @@ describe("computeSeatCreditTransfers", () => {
     });
     expect(transfers).toEqual([
       {
-        userSId: "u1",
+        userId: "u1",
         oldSeatType: "max",
         newSeatType: "max_yearly",
         oldCreditName: MAX_SEAT_CREDIT_NAME,
@@ -1048,9 +1152,9 @@ describe("computeSeatCreditTransfers", () => {
     expect(transfers[0]).toMatchObject({ remaining: 39994, consumed: 6 });
   });
 
-  it("skips moves involving non-recurring-credit seats (workspace, free, none)", () => {
+  it("skips moves whose ORIGIN has no recurring seat credit (workspace/none → anything)", () => {
     const balanceByUser = new Map([["u1", 6000]]);
-    // workspace → pro: origin has no recurring seat credit.
+    // workspace → pro: origin has no recurring seat credit, nothing to drain.
     expect(
       computeSeatCreditTransfers({
         metronomeSeatByUser: new Map([["u1", "workspace"]]),
@@ -1059,15 +1163,39 @@ describe("computeSeatCreditTransfers", () => {
         allocationBySeatType: ALLOCATIONS,
       })
     ).toEqual([]);
-    // pro → none: destination has no recurring seat credit (downgrade anyway).
+    // none → pro: origin has no recurring seat credit.
     expect(
       computeSeatCreditTransfers({
-        metronomeSeatByUser: new Map([["u1", "pro"]]),
-        desiredSeatByUser: new Map([["u1", "none"]]),
+        metronomeSeatByUser: new Map([["u1", "none"]]),
+        desiredSeatByUser: new Map([["u1", "pro"]]),
         balanceByUser,
         allocationBySeatType: ALLOCATIONS,
       })
     ).toEqual([]);
+  });
+
+  it("empties the origin (no carry) on a downgrade to a non-credit-bearing seat (max → none)", () => {
+    // 11000/40000 consumed on max, then removed to None. The max credit must be
+    // drained (remaining 29000) or it is left live on the now-unassigned seat.
+    // The destination (none) has no credit, so `newCreditName` is null and the
+    // carry step skips it.
+    const transfers = computeSeatCreditTransfers({
+      metronomeSeatByUser: new Map([["u1", "max"]]),
+      desiredSeatByUser: new Map([["u1", "none"]]),
+      balanceByUser: new Map([["u1", 29000]]),
+      allocationBySeatType: ALLOCATIONS,
+    });
+    expect(transfers).toEqual([
+      {
+        userId: "u1",
+        oldSeatType: "max",
+        newSeatType: "none",
+        oldCreditName: MAX_SEAT_CREDIT_NAME,
+        newCreditName: null,
+        remaining: 29000,
+        consumed: 11000,
+      },
+    ]);
   });
 
   it("handles multiple users moving in one sync", () => {
@@ -1089,10 +1217,57 @@ describe("computeSeatCreditTransfers", () => {
       ]),
       allocationBySeatType: ALLOCATIONS,
     });
-    expect(transfers.map((t) => t.userSId).sort()).toEqual(["u1", "u3"]);
-    expect(transfers.find((t) => t.userSId === "u3")).toMatchObject({
+    expect(transfers.map((t) => t.userId).sort()).toEqual(["u1", "u3"]);
+    expect(transfers.find((t) => t.userId === "u3")).toMatchObject({
       remaining: 8000,
       consumed: 0,
     });
+  });
+});
+
+// Regression tests for the Metronome 429 storm of 2026-08: the seat-data cache
+// must dedupe fetches fleet-wide (distributed lock + skipIfLocked) and surface
+// loader failures instead of returning empty data. The lock/skip semantics of
+// cacheWithRedisResult itself are covered by lib/utils/cache.test.ts;
+// vite.setup.ts replaces cacheWithRedisResult with a passthrough here, so we
+// pin the registration options rather than the runtime behavior.
+describe("getCachedSeatDataByUserId", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("registers the seat-data cache with fleet-wide fetch dedup", async () => {
+    // Re-import so the module-level cacheWithRedisResult registration call is
+    // recorded on a fresh mock (earlier clearAllMocks wiped the original).
+    vi.resetModules();
+    const cache = await import("@app/lib/utils/cache");
+    await import("@app/lib/metronome/seats");
+
+    const registration = vi
+      .mocked(cache.cacheWithRedisResult)
+      .mock.calls.find((call) => call[0]?.name === "fetchSeatDataRecord");
+    // Coupled to the loader's function name: if this is undefined after a
+    // rename in seats.ts, update the string above (the dedup is likely fine).
+    expect(registration).toBeDefined();
+    expect(registration?.[2]).toMatchObject({
+      useDistributedLock: true,
+      skipIfLocked: true,
+    });
+  });
+
+  it("surfaces a loader failure to the caller instead of returning empty data", async () => {
+    vi.mocked(getMetronomeContractById).mockResolvedValue(
+      new Err(new Error("429 rate limit exceeded"))
+    );
+
+    const result = await getCachedSeatDataByUserId({
+      metronomeCustomerId: "cust_err",
+      contractId: "contract_1",
+    });
+
+    expect(result.isErr()).toBe(true);
+    if (result.isErr()) {
+      expect(result.error.message).toContain("429");
+    }
   });
 });

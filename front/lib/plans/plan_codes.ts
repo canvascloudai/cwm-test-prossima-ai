@@ -22,11 +22,6 @@ export const PRO_PLAN_120_CODE = "PRO_PLAN_120";
 // non-destructively to the free plan after its window ends.
 export const PRO_PLAN_30_CODE = "PRO_PLAN_30";
 
-// Legacy pro plans (kept for the legacy Pro → Business migration).
-export const PRO_PLAN_LARGE_FILES_10SPACES_CODE =
-  "PRO_PLAN_LARGE_FILES_10SPACES";
-export const PRO_PLAN_PLUS_SEAT_29_CODE = "PRO_PLAN_PLUS_SEAT_29";
-
 // Credit-priced plans:
 export const CREDIT_PRICED_BUSINESS_PLAN_CODE = "CP_BUSINESS_PLAN";
 // Business variant whose limits are permissive enough to fit any legacy PRO_*
@@ -36,16 +31,16 @@ export const CREDIT_PRICED_BUSINESS_LEGACY_LARGE_PLAN_CODE =
   "CP_BUSINESS_LEGACY_LARGE_PLAN";
 export const CREDIT_PRICED_FREE_PLAN_CODE = "CP_FREE_PLAN";
 export const CREDIT_PRICED_ENTERPRISE_DEFAULT_PLAN_CODE = "CP_ENT_DEFAULT_PLAN";
+export const CREDIT_PRICED_ENTERPRISE_PILOT_PLAN_CODE = "CP_ENT_PILOT_PLAN";
 export const CREDIT_PRICED_UDAY_COMPANY_PLAN_CODE = "CP_UDAY_COMPANY";
 
 // BYOK plan:
+// NOTE(upstream-absorb T7): upstream deleted FREE_BYOK_TRANSITIONING and
+// isByokTransitioningPlan; our fork still routes BYOK key fallback through
+// them (api/assistant/models.ts, api/provider_credentials.ts, pro_plans.ts),
+// so they stay until those call sites are migrated.
 export const FREE_BYOK_TRANSITIONING_PLAN_CODE = "FREE_BYOK_TRANSITIONING";
 export const FREE_BYOK_PLAN_CODE = "FREE_BYOK";
-
-/**
- * ENT_PLAN_FAKE is not subscribable and is only used to display the Enterprise plan in the UI (hence it's not stored on the db).
- */
-export const ENT_PLAN_FAKE_CODE = "ENT_PLAN_FAKE_CODE";
 
 // Uday's own workspace plan.
 export const UDAY_COMPANY_PLAN_CODE = "UDAY_COMPANY";
@@ -75,22 +70,22 @@ export const isProPlanPrefix = (planCode: string) =>
 export const isFriendsAndFamilyPlan = (planCode: string) =>
   planCode === "FREE_FRIENDSAMILY";
 
-export const isCreditPricedBusinessPlan = (planCode: string) =>
-  planCode === CREDIT_PRICED_BUSINESS_PLAN_CODE ||
-  planCode === CREDIT_PRICED_BUSINESS_LEGACY_LARGE_PLAN_CODE;
-
 export const isCreditPricedFreePlan = (planCode: string) =>
   planCode === CREDIT_PRICED_FREE_PLAN_CODE;
 
 export const isBusinessPlanPrefix = (planCode: string) =>
   planCode.startsWith("CP_BUSINESS_");
 
+// Credit-based plans: the credit-priced plans plus Uday's own workspace, billed the same way.
+export const isCreditBasedPlan = (plan: PlanType) =>
+  isCreditPricedPlanPrefix(plan.code) || isUdayCompanyPlan(plan.code);
+
 // Everything else is free
 export const isFreePlan = (planCode: string) =>
   !isEnterprisePlanPrefix(planCode) &&
   !isUdayCompanyPlan(planCode) &&
   !isProPlanPrefix(planCode) &&
-  !isCreditPricedBusinessPlan(planCode);
+  !isBusinessPlanPrefix(planCode);
 
 export const isFreeTrialPhonePlan = (planCode: string) =>
   planCode === FREE_TRIAL_PHONE_PLAN_CODE;
@@ -173,9 +168,9 @@ export function isProOrBusinessPlanCode(plan?: PlanType) {
 }
 
 /**
- * `isUpgraded` returns true if the plan has access to all features of Uday, including large
- * language models (meaning it's either a paid plan or free plan with (eg friends and family, or
- * free trial plan)).
+ * `isUpgraded` returns true if the plan has access to paid Uday features (meaning it's either a
+ * paid plan or a free plan with upgraded access, such as friends and family or a free trial).
+ * Plan-specific entitlements such as large-model access must use their dedicated checks instead.
  *
  * Note: We didn't go for isFree or isPayingWorkspace as we have "upgraded" plans that are free.
  */

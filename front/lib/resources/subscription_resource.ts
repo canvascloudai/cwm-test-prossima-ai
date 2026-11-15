@@ -1,9 +1,13 @@
-import { sendProactiveTrialCancelledEmail } from "@app/lib/api/email";
 import { getOrCreateWorkOSOrganization } from "@app/lib/api/workos/organization";
 import { getWorkspaceInfos } from "@app/lib/api/workspace";
+import { countActiveSeatsForWorkspace } from "@app/lib/api/workspace_seats";
 import type { Authenticator } from "@app/lib/auth";
 import type { UdayError } from "@app/lib/error";
-import { scheduleMetronomeContractEnd } from "@app/lib/metronome/client";
+import {
+  scheduleMetronomeContractEnd,
+  setMetronomeContractCustomFields,
+} from "@app/lib/metronome/client";
+import { PLAN_CODE_CUSTOM_FIELD_KEY } from "@app/lib/metronome/constants";
 import {
   ensureMetronomeCustomerForWorkspace,
   provisionMetronomeContract,
@@ -12,8 +16,6 @@ import {
 import { invalidateContractCache } from "@app/lib/metronome/plan_type";
 import { syncSeatCount } from "@app/lib/metronome/seats";
 import { LEGACY_BUSINESS_PACKAGE_ALIAS } from "@app/lib/metronome/types";
-import { AgentConfigurationModel } from "@app/lib/models/agent/agent";
-import { ConversationModel } from "@app/lib/models/agent/conversation";
 import { PlanModel, SubscriptionModel } from "@app/lib/models/plan";
 import { resolvePackageAliasForCurrency } from "@app/lib/plans/billing_currency";
 import type { PlanAttributes } from "@app/lib/plans/free_plans";
@@ -33,6 +35,8 @@ import {
   PRO_PLAN_120_CODE,
   PRO_PLAN_SEAT_39_CODE,
 } from "@app/lib/plans/plan_codes";
+import type { PlanLimitOverride } from "@app/lib/plans/plan_limit_overrides";
+import { applyPlanLimitOverrides } from "@app/lib/plans/plan_limit_overrides";
 import { renderPlanFromModel } from "@app/lib/plans/renderers";
 import {
   cancelSubscriptionImmediately,
@@ -41,10 +45,8 @@ import {
   getProPlanProductId,
   getStripeSubscription,
 } from "@app/lib/plans/stripe";
-import { getTrialVersionForPlan, isTrial } from "@app/lib/plans/trial/limits";
 import { REPORT_USAGE_METADATA_KEY } from "@app/lib/plans/usage/types";
 import { BaseResource } from "@app/lib/resources/base_resource";
-import { DataSourceResource } from "@app/lib/resources/data_source_resource";
 import { MembershipResource } from "@app/lib/resources/membership_resource";
 import { WorkspaceModel } from "@app/lib/resources/storage/models/workspace";
 import type { ReadonlyAttributesType } from "@app/lib/resources/storage/types";
@@ -59,24 +61,20 @@ import {
   invalidateCacheWithRedis,
 } from "@app/lib/utils/cache";
 import { withTransaction } from "@app/lib/utils/sql_utils";
-import {
-  getWorkspaceFirstAdmin,
-  renderLightWorkspaceType,
-} from "@app/lib/workspace";
+import { renderLightWorkspaceType } from "@app/lib/workspace";
 import logger from "@app/logger/logger";
-import {
-  type EnterpriseUpgradeFormType,
-  isSubscriptionMetronomeBilled,
-  type PlanType,
-  type SubscriptionPerSeatPricing,
-  type SubscriptionStatusType,
-  type SubscriptionType,
+import type {
+  EnterpriseUpgradeFormType,
+  PlanType,
+  SubscriptionPerSeatPricing,
+  SubscriptionStatusType,
+  SubscriptionType,
 } from "@app/types/plan";
+import { isSubscriptionMetronomeBilled } from "@app/types/plan";
 import { SUBSCRIPTION_CACHE_KEY_VERSION } from "@app/types/shared/cache_resource_registry";
 import type { ModelId } from "@app/types/shared/model_id";
 import type { Result } from "@app/types/shared/result";
 import { Err, Ok } from "@app/types/shared/result";
-import { sendUserOperationMessage } from "@app/types/shared/user_operation";
 import type { LightWorkspaceType, WorkspaceType } from "@app/types/user";
 import keyBy from "lodash/keyBy";
 import type {
@@ -121,7 +119,6 @@ type CachedSubscription = {
   planId: number;
   sId: string;
   status: SubscriptionStatusType;
-  trialing: boolean;
   stripeSubscriptionId: string | null;
   metronomeContractId: string | null;
   startDate: number;
@@ -133,11 +130,8 @@ type CachedSubscription = {
 
 // Attributes are marked as read-only to reflect the stateless nature of our Resource.
 // This design will be moved up to BaseResource once we transition away from Sequelize.
-
-// eslint-disable-next-line @typescript-eslint/no-unsafe-declaration-merging
 export interface SubscriptionResource
   extends ReadonlyAttributesType<SubscriptionModel> {}
-// eslint-disable-next-line @typescript-eslint/no-unsafe-declaration-merging
 export class SubscriptionResource extends BaseResource<SubscriptionModel> {
   static model: ModelStaticWorkspaceAware<SubscriptionModel> =
     SubscriptionModel;
@@ -253,7 +247,6 @@ export class SubscriptionResource extends BaseResource<SubscriptionModel> {
           workspaceId: workspaceModelId,
           planId: plan.id,
           status: "active",
-          trialing: false,
           startDate: now,
           metronomeContractId,
         },
@@ -282,7 +275,6 @@ export class SubscriptionResource extends BaseResource<SubscriptionModel> {
       planId: subscription.planId,
       sId: subscription.sId,
       status: subscription.status,
-      trialing: subscription.trialing ?? false,
       stripeSubscriptionId: subscription.stripeSubscriptionId,
       metronomeContractId: subscription.metronomeContractId ?? null,
       startDate: subscription.startDate?.getTime() ?? Date.now(),
@@ -336,7 +328,7 @@ export class SubscriptionResource extends BaseResource<SubscriptionModel> {
       attributes: ["workspaceId"],
       where: { planId, status: "active" },
       // WORKSPACE_ISOLATION_BYPASS: We need to invalidate caches across all workspaces on this plan.
-      // biome-ignore lint/plugin/noUnverifiedWorkspaceBypass: WORKSPACE_ISOLATION_BYPASS verified
+      // oxlint-disable-next-line uday/noUnverifiedWorkspaceBypass -- WORKSPACE_ISOLATION_BYPASS verified
       dangerouslyBypassWorkspaceIsolationSecurity: true,
     });
 
@@ -362,7 +354,6 @@ export class SubscriptionResource extends BaseResource<SubscriptionModel> {
       updatedAt: now,
       startDate: data.startDate ? new Date(data.startDate) : now,
       endDate: data.endDate ? new Date(data.endDate) : null,
-      trialing: data.trialing,
       paymentFailingSince: data.paymentFailingSince
         ? new Date(data.paymentFailingSince)
         : null,
@@ -436,9 +427,15 @@ export class SubscriptionResource extends BaseResource<SubscriptionModel> {
       return null;
     }
 
+    const planLimitOverride = await WorkspaceResource.fetchPlanLimitOverride(
+      workspace.id,
+      transaction
+    );
+
     const plan = this.determinePlanFromSubscription(
       lastSubscription,
-      workspace.sId
+      workspace.sId,
+      planLimitOverride
     );
 
     return new SubscriptionResource(
@@ -481,7 +478,6 @@ export class SubscriptionResource extends BaseResource<SubscriptionModel> {
           "startDate",
           "status",
           "stripeSubscriptionId",
-          "trialing",
           "workspaceId",
         ],
         where: {
@@ -489,7 +485,7 @@ export class SubscriptionResource extends BaseResource<SubscriptionModel> {
           status: "active",
         },
         // WORKSPACE_ISOLATION_BYPASS: workspaceId is filtered just above, but the check is refusing more than 1 elements in the array. It's ok here to have more than 1 element.
-        // biome-ignore lint/plugin/noUnverifiedWorkspaceBypass: WORKSPACE_ISOLATION_BYPASS verified
+        // oxlint-disable-next-line uday/noUnverifiedWorkspaceBypass -- WORKSPACE_ISOLATION_BYPASS verified
         dangerouslyBypassWorkspaceIsolationSecurity: true,
         include: [
           {
@@ -503,6 +499,12 @@ export class SubscriptionResource extends BaseResource<SubscriptionModel> {
       "workspaceId"
     );
 
+    const planLimitOverrideByWorkspaceModelId =
+      await WorkspaceResource.fetchPlanLimitOverridesByWorkspaceModelIds(
+        workspaceModelIds,
+        transaction
+      );
+
     const subscriptionResourceByWorkspaceModelId: Record<
       ModelId,
       SubscriptionResource
@@ -514,7 +516,8 @@ export class SubscriptionResource extends BaseResource<SubscriptionModel> {
 
       const plan = this.determinePlanFromSubscription(
         activeSubscription ?? null,
-        workspaceModelId.toString()
+        workspaceModelId.toString(),
+        planLimitOverrideByWorkspaceModelId.get(workspaceModelId) ?? null
       );
 
       subscriptionResourceByWorkspaceModelId[workspaceModelId] =
@@ -558,7 +561,7 @@ export class SubscriptionResource extends BaseResource<SubscriptionModel> {
       order: [["createdAt", "DESC"]],
 
       // WORKSPACE_ISOLATION_BYPASS: Used to check if a subscription is not attached to a workspace.
-      // biome-ignore lint/plugin/noUnverifiedWorkspaceBypass: WORKSPACE_ISOLATION_BYPASS verified
+      // oxlint-disable-next-line uday/noUnverifiedWorkspaceBypass -- WORKSPACE_ISOLATION_BYPASS verified
       dangerouslyBypassWorkspaceIsolationSecurity: true,
     });
 
@@ -660,7 +663,6 @@ export class SubscriptionResource extends BaseResource<SubscriptionModel> {
           workspaceId: workspaceModelId,
           planId: plan.id,
           status: "created_backend_only",
-          trialing: false,
           startDate,
           endDate: null,
           stripeSubscriptionId: null,
@@ -680,7 +682,7 @@ export class SubscriptionResource extends BaseResource<SubscriptionModel> {
       where: { stripeSubscriptionId },
 
       // WORKSPACE_ISOLATION_BYPASS: Used to check across all workspaces.
-      // biome-ignore lint/plugin/noUnverifiedWorkspaceBypass: WORKSPACE_ISOLATION_BYPASS verified
+      // oxlint-disable-next-line uday/noUnverifiedWorkspaceBypass -- WORKSPACE_ISOLATION_BYPASS verified
       dangerouslyBypassWorkspaceIsolationSecurity: true,
     });
 
@@ -693,7 +695,7 @@ export class SubscriptionResource extends BaseResource<SubscriptionModel> {
     const res = await this.model.findOne({
       where: { metronomeContractId },
       // WORKSPACE_ISOLATION_BYPASS: Used to check across all workspaces.
-      // biome-ignore lint/plugin/noUnverifiedWorkspaceBypass: WORKSPACE_ISOLATION_BYPASS verified
+      // oxlint-disable-next-line uday/noUnverifiedWorkspaceBypass -- WORKSPACE_ISOLATION_BYPASS verified
       dangerouslyBypassWorkspaceIsolationSecurity: true,
     });
 
@@ -707,7 +709,11 @@ export class SubscriptionResource extends BaseResource<SubscriptionModel> {
   // - PAID-class plans (free-access coupons, prepaid packs, operator grants)
   //   lapse non-destructively: the workspace is downgraded to the free plan
   //   with all data intact.
-  private static async fetchWorkspacesWithEndedBackendSubscriptions(): Promise<{
+  private static async fetchWorkspacesWithEndedBackendSubscriptions({
+    limit,
+  }: {
+    limit?: number;
+  } = {}): Promise<{
     freeClass: LightWorkspaceType[];
     paidClass: LightWorkspaceType[];
   }> {
@@ -720,6 +726,9 @@ export class SubscriptionResource extends BaseResource<SubscriptionModel> {
         },
       },
       include: [WorkspaceModel, PlanModel],
+      // Oldest expiry first, so a capped run drains the backlog deterministically.
+      order: [["endDate", "ASC"]],
+      limit,
     });
 
     const freeClass: LightWorkspaceType[] = [];
@@ -735,11 +744,16 @@ export class SubscriptionResource extends BaseResource<SubscriptionModel> {
     return { freeClass, paidClass };
   }
 
-  static async internalFetchWorkspacesWithFreeEndedSubscriptions(): Promise<{
+  static async internalFetchWorkspacesWithFreeEndedSubscriptions({
+    limit,
+  }: {
+    limit?: number;
+  } = {}): Promise<{
     workspaces: LightWorkspaceType[];
   }> {
-    const { freeClass } =
-      await this.fetchWorkspacesWithEndedBackendSubscriptions();
+    const { freeClass } = await this.fetchWorkspacesWithEndedBackendSubscriptions(
+      { limit }
+    );
     return { workspaces: freeClass };
   }
 
@@ -763,7 +777,7 @@ export class SubscriptionResource extends BaseResource<SubscriptionModel> {
       },
       // WORKSPACE_ISOLATION_BYPASS: Internal use to actively down the callstack get the list
       // of workspaces that are active
-      // biome-ignore lint/plugin/noUnverifiedWorkspaceBypass: WORKSPACE_ISOLATION_BYPASS verified
+      // oxlint-disable-next-line uday/noUnverifiedWorkspaceBypass -- WORKSPACE_ISOLATION_BYPASS verified
       dangerouslyBypassWorkspaceIsolationSecurity: true,
       include: [
         {
@@ -812,7 +826,7 @@ export class SubscriptionResource extends BaseResource<SubscriptionModel> {
       // WORKSPACE_ISOLATION_BYPASS: Internal use to compute the (small,
       // non-free) workspace id set to exclude for poke's "free" plan-type
       // filter, across all workspaces.
-      // biome-ignore lint/plugin/noUnverifiedWorkspaceBypass: WORKSPACE_ISOLATION_BYPASS verified
+      // oxlint-disable-next-line uday/noUnverifiedWorkspaceBypass -- WORKSPACE_ISOLATION_BYPASS verified
       dangerouslyBypassWorkspaceIsolationSecurity: true,
       include: [
         {
@@ -839,7 +853,7 @@ export class SubscriptionResource extends BaseResource<SubscriptionModel> {
       },
       // WORKSPACE_ISOLATION_BYPASS: Internal maintenance script that reconciles
       // stranded subscriptions across all workspaces.
-      // biome-ignore lint/plugin/noUnverifiedWorkspaceBypass: WORKSPACE_ISOLATION_BYPASS verified
+      // oxlint-disable-next-line uday/noUnverifiedWorkspaceBypass -- WORKSPACE_ISOLATION_BYPASS verified
       dangerouslyBypassWorkspaceIsolationSecurity: true,
       include: [PlanModel],
     });
@@ -870,7 +884,8 @@ export class SubscriptionResource extends BaseResource<SubscriptionModel> {
 
     await this.endActiveSubscription(workspace);
 
-    // No plan anymore: clear billed seat assignments and plan-level seat caps.
+    // No plan anymore: clear billed seat assignments, plan-level seat caps and
+    // any negotiated plan-limit override.
     await withTransaction(async (t) => {
       await MembershipResource.resetAllSeatsToNoneForWorkspace({
         workspace,
@@ -880,6 +895,10 @@ export class SubscriptionResource extends BaseResource<SubscriptionModel> {
         workspace,
         transaction: t,
       });
+      await WorkspaceResource.deleteAllPlanLimitOverridesForWorkspace(
+        workspace.id,
+        t
+      );
     });
 
     await SubscriptionResource.invalidateSubscriptionCache(workspace.id);
@@ -925,12 +944,16 @@ export class SubscriptionResource extends BaseResource<SubscriptionModel> {
       );
     }
 
-    // Prevent subscribing if the new plan has less users allowed then the current one on the workspace
-    if (newPlan.maxUsersInWorkspace !== -1) {
-      const activeSeats = await MembershipResource.countActiveSeatsInWorkspace(
-        workspace.sId
-      );
-      if (activeSeats > newPlan.maxUsersInWorkspace) {
+    // Prevent subscribing if the new plan has less users allowed then the current one on the
+    // workspace. The workspace's own plan-limit overrides apply to the new plan too, so compare
+    // against the effective cap.
+    const { maxUsersInWorkspace } = applyPlanLimitOverrides(
+      newPlan.get(),
+      await WorkspaceResource.fetchPlanLimitOverride(workspace.id)
+    );
+    if (maxUsersInWorkspace !== -1) {
+      const activeSeats = await countActiveSeatsForWorkspace(workspace.sId);
+      if (activeSeats > maxUsersInWorkspace) {
         throw new Error(
           `Cannot subscribe to plan ${planCode}: new plan has less users allowed than currently in workspace.`
         );
@@ -1158,7 +1181,7 @@ export class SubscriptionResource extends BaseResource<SubscriptionModel> {
     auth: Authenticator;
     planCode: string;
     endDate: Date | null;
-  }) {
+  }): Promise<Result<undefined, Error>> {
     const owner = auth.getNonNullableWorkspace();
 
     if (!auth.isUdaySuperUser()) {
@@ -1170,8 +1193,12 @@ export class SubscriptionResource extends BaseResource<SubscriptionModel> {
     // We search for an active subscription for this workspace
     const activeSubscription = auth.subscriptionResource();
     if (activeSubscription && activeSubscription.plan.code === newPlan.code) {
+      const hasSameEndDate =
+        activeSubscription.endDate && endDate
+          ? activeSubscription.endDate.getTime() === endDate.getTime()
+          : activeSubscription.endDate === endDate;
       // If you are already on this free plan and you want to change the end date, we let you do it.
-      if (isFreePlan(newPlan.code) && activeSubscription.endDate !== endDate) {
+      if (isFreePlan(newPlan.code) && !hasSameEndDate) {
         await SubscriptionModel.update(
           { endDate },
           {
@@ -1179,17 +1206,19 @@ export class SubscriptionResource extends BaseResource<SubscriptionModel> {
           }
         );
         await SubscriptionResource.invalidateSubscriptionCache(owner.id);
-        return;
+        return new Ok(undefined);
       }
-      throw new Error(
-        `Cannot subscribe to plan ${planCode}: already subscribed.`
+      return new Err(
+        new Error(`Cannot subscribe to plan ${planCode}: already subscribed.`)
       );
     }
 
     // Ugrade to Enterprise is not allowed through this function.
     if (isEnterprisePlanPrefix(newPlan.code)) {
-      throw new Error(
-        `Cannot subscribe to plan ${planCode}: Enterprise Plans requires a special process.`
+      return new Err(
+        new Error(
+          `Cannot subscribe to plan ${planCode}: Enterprise Plans requires a special process.`
+        )
       );
     }
 
@@ -1204,8 +1233,10 @@ export class SubscriptionResource extends BaseResource<SubscriptionModel> {
         !activeSubscription.sId ||
         !activeSubscription.stripeSubscriptionId
       ) {
-        throw new Error(
-          `Cannot subscribe to ${planCode}: Workspace has no subscription. It needs to be on Pro Plan already (stripe checkout session must be done on the product).`
+        return new Err(
+          new Error(
+            `Cannot subscribe to ${planCode}: Workspace has no subscription. It needs to be on Pro Plan already (stripe checkout session must be done on the product).`
+          )
         );
       }
 
@@ -1213,8 +1244,10 @@ export class SubscriptionResource extends BaseResource<SubscriptionModel> {
         await activeSubscription.isSubscriptionOnProOrBusinessPlan(owner);
 
       if (!isAlreadyOnProPlan) {
-        throw new Error(
-          `Cannot subscribe to ${planCode}: Workspace has a subscription but it's not a Pro Plan.`
+        return new Err(
+          new Error(
+            `Cannot subscribe to ${planCode}: Workspace has a subscription but it's not a Pro Plan.`
+          )
         );
       }
 
@@ -1228,7 +1261,7 @@ export class SubscriptionResource extends BaseResource<SubscriptionModel> {
       );
 
       await SubscriptionResource.invalidateSubscriptionCache(owner.id);
-      return;
+      return new Ok(undefined);
     }
 
     const newSubscription = await this.internalSubscribeWorkspaceToFreePlan({
@@ -1240,6 +1273,91 @@ export class SubscriptionResource extends BaseResource<SubscriptionModel> {
     if (isUpgraded(newSubscription.getPlan())) {
       await getOrCreateWorkOSOrganization(owner);
     }
+
+    return new Ok(undefined);
+  }
+
+  /**
+   * Low-level plan change for Poke: repoints the active subscription row to a
+   * different plan, mirrors the new plan code onto the Metronome contract (when
+   * the workspace is Metronome-billed) and flushes the subscription + contract
+   * caches. Unlike `pokeUpgradeWorkspaceToPlan` this does not create or end any
+   * subscription, touch Stripe, or run any plan-family guardrails — it is a raw
+   * override for fixing up a workspace's plan.
+   */
+  static async pokeChangePlan({
+    auth,
+    planCode,
+  }: {
+    auth: Authenticator;
+    planCode: string;
+  }): Promise<
+    Result<
+      { previousPlanCode: string; metronomeContractUpdated: boolean },
+      Error
+    >
+  > {
+    const owner = auth.getNonNullableWorkspace();
+
+    if (!auth.isUdaySuperUser()) {
+      throw new Error("Cannot change workspace plan: not allowed.");
+    }
+
+    const newPlan = await this.findPlanOrThrow(planCode);
+
+    const activeSubscription = auth.subscriptionResource();
+    if (!activeSubscription) {
+      return new Err(
+        new Error("Workspace has no active subscription to change.")
+      );
+    }
+
+    const previousPlanCode = activeSubscription.plan.code;
+    if (previousPlanCode === newPlan.code) {
+      return new Err(
+        new Error(`Workspace is already on plan ${newPlan.code}.`)
+      );
+    }
+
+    // Repoint the subscription row to the new plan.
+    await SubscriptionModel.update(
+      { planId: newPlan.id },
+      {
+        where: { sId: activeSubscription.sId },
+      }
+    );
+
+    // Mirror the plan code onto the Metronome contract when the workspace is
+    // Metronome-billed, so billing stays consistent with the DB.
+    let metronomeContractUpdated = false;
+    const { metronomeContractId } = activeSubscription;
+    if (metronomeContractId) {
+      const res = await setMetronomeContractCustomFields({
+        contractId: metronomeContractId,
+        customFields: { [PLAN_CODE_CUSTOM_FIELD_KEY]: newPlan.code },
+      });
+      if (res.isErr()) {
+        return res;
+      }
+      metronomeContractUpdated = true;
+    }
+
+    // Flush both the active-subscription cache and the Metronome contract cache.
+    await SubscriptionResource.invalidateSubscriptionCache(owner.id);
+    await invalidateContractCache(owner.sId);
+
+    logger.info(
+      {
+        workspaceId: owner.sId,
+        previousPlanCode,
+        newPlanCode: newPlan.code,
+        metronomeContractUpdated,
+        method: "SubscriptionResource.pokeChangePlan",
+      },
+      "Changed workspace subscription plan via Poke"
+    );
+
+    return new Ok({ previousPlanCode, metronomeContractUpdated });
   }
 
   /**
@@ -1323,7 +1441,6 @@ export class SubscriptionResource extends BaseResource<SubscriptionModel> {
           workspaceId: this.workspaceId,
           planId: businessPlan.id,
           status: "active",
-          trialing: false,
           startDate: new Date(),
           endDate: null,
           stripeSubscriptionId: newStripeSubscriptionId,
@@ -1342,68 +1459,6 @@ export class SubscriptionResource extends BaseResource<SubscriptionModel> {
     }
 
     return new Ok(undefined);
-  }
-
-  static async maybeCancelInactiveTrials(
-    auth: Authenticator,
-    eventStripeSubscription: Stripe.Subscription
-  ) {
-    const { id: stripeSubscriptionId } = eventStripeSubscription;
-
-    const subscription = await SubscriptionModel.findOne({
-      where: { stripeSubscriptionId },
-      include: [WorkspaceModel],
-    });
-
-    // Bail early if the DB subscription is not in trial mode.
-    if (!subscription || !subscription.trialing) {
-      return;
-    }
-
-    const { workspace } = subscription;
-
-    // This function can get called if the subscription is upgraded before the end of the trial.
-    // Ensure that the Stripe subscription still has a status set to `trialing`.
-    const stripeSubscription =
-      await getStripeSubscription(stripeSubscriptionId);
-    if (!stripeSubscription || stripeSubscription.status !== "trialing") {
-      logger.info(
-        { action: "cancelling-trial", workspaceId: workspace.sId },
-        "Proactive trial cancellation skipped due to active subscription."
-      );
-
-      return;
-    }
-
-    const isWorkspaceActive = await checkWorkspaceActivity(auth);
-
-    if (!isWorkspaceActive) {
-      logger.info(
-        { action: "cancelling-trial", workspaceId: workspace.sId },
-        "Cancelling inactive trial."
-      );
-
-      await cancelSubscriptionImmediately({
-        stripeSubscriptionId,
-      });
-
-      const firstAdmin = await getWorkspaceFirstAdmin(workspace);
-      if (!firstAdmin) {
-        logger.info(
-          { action: "cancelling-trial", workspaceId: auth.workspace()?.sId },
-          "No first adming found -- skipping email."
-        );
-
-        return;
-      } else {
-        await sendProactiveTrialCancelledEmail(firstAdmin.email);
-      }
-
-      await sendUserOperationMessage({
-        logger,
-        message: `Trial for workspace ${workspace.sId} cancelled proactively!`,
-      });
-    }
   }
 
   async delete(
@@ -1427,8 +1482,9 @@ export class SubscriptionResource extends BaseResource<SubscriptionModel> {
     const subscription = await SubscriptionResource.model.findOne({
       where: { id: subscriptionModelId },
       include: [WorkspaceModel],
-      // subscription ID is already trusted.
-      // biome-ignore lint/plugin/noUnverifiedWorkspaceBypass: WORKSPACE_ISOLATION_BYPASS verified
+      // WORKSPACE_ISOLATION_BYPASS: Billing flows supply a trusted subscription ID before its
+      // workspace is resolved by this query.
+      // oxlint-disable-next-line uday/noUnverifiedWorkspaceBypass -- WORKSPACE_ISOLATION_BYPASS verified
       dangerouslyBypassWorkspaceIsolationSecurity: true,
     });
     if (!subscription) {
@@ -1472,7 +1528,6 @@ export class SubscriptionResource extends BaseResource<SubscriptionModel> {
           workspaceId: this.workspaceId,
           planId: newPlan.id,
           status: "active",
-          trialing: false,
           startDate: new Date(),
           endDate: null,
           stripeSubscriptionId: null,
@@ -1609,15 +1664,11 @@ export class SubscriptionResource extends BaseResource<SubscriptionModel> {
   toJSON(): SubscriptionType {
     return {
       status: this.status ?? "active",
-      trialing: this.trialing === true,
       sId: this.sId || null,
-      // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
       stripeSubscriptionId: this.stripeSubscriptionId || null,
       metronomeContractId: this.metronomeContractId ?? null,
       startDate: this.startDate?.getTime() || null,
-      // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
       endDate: this.endDate?.getTime() || null,
-      // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
       paymentFailingSince: this.paymentFailingSince?.getTime() || null,
       plan: this.getPlan(),
       requestCancelAt: this.requestCancelAt?.getTime() ?? null,
@@ -1637,7 +1688,6 @@ export class SubscriptionResource extends BaseResource<SubscriptionModel> {
       updatedAt: now,
       startDate: now,
       endDate: now,
-      trialing: false,
       paymentFailingSince: null,
       planId: -1,
       stripeSubscriptionId: null,
@@ -1676,16 +1726,16 @@ export class SubscriptionResource extends BaseResource<SubscriptionModel> {
 
   private static determinePlanFromSubscription(
     subscription: SubscriptionModel | null,
-    workspaceId: string
+    workspaceId: string,
+    planLimitOverride: PlanLimitOverride | null
   ): PlanAttributes {
     let plan: PlanAttributes = DEFAULT_PLAN_WHEN_NO_SUBSCRIPTION;
 
     if (subscription) {
-      // If the subscription is in trial, temporarily override the plan until the FREE_TEST_PLAN is phased out.
-      if (isTrial(subscription)) {
-        plan = getTrialVersionForPlan(subscription.plan);
-      } else if (subscription.plan) {
-        plan = subscription.plan;
+      if (subscription.plan) {
+        // `.get()` so that `plan` is always plain attributes: spreading a
+        // Sequelize instance would drop every attribute.
+        plan = subscription.plan.get();
       } else {
         logger.error(
           {
@@ -1697,7 +1747,9 @@ export class SubscriptionResource extends BaseResource<SubscriptionModel> {
       }
     }
 
-    return plan;
+    // Applied last: a per-workspace override wins over the plan value and over
+    // the trial limits above.
+    return applyPlanLimitOverrides(plan, planLimitOverride);
   }
 
   private static async findPlanOrThrow(planCode: string): Promise<PlanModel> {
@@ -1780,17 +1832,6 @@ export class SubscriptionResource extends BaseResource<SubscriptionModel> {
     );
   }
 
-  async markAsActive(
-    { trialing }: { trialing: boolean },
-    transaction?: Transaction
-  ): Promise<void> {
-    await this.update({ status: "active", trialing }, transaction);
-    const workspaceId = this.workspaceId;
-    invalidateCacheAfterCommit(transaction, () =>
-      SubscriptionResource.invalidateSubscriptionCache(workspaceId)
-    );
-  }
-
   /**
    * Helper method to end an active subscription if it exists
    * @param workspaceId The ID of the workspace
@@ -1863,32 +1904,4 @@ export class SubscriptionResource extends BaseResource<SubscriptionModel> {
 
     return false;
   }
-}
-
-/**
- * Check if a workspace is active during a trial based on the following conditions:
- *   - Existence of a connected data source
- *   - Existence of a custom agent
- *   - A conversation occurred within the past 7 days
- */
-export async function checkWorkspaceActivity(auth: Authenticator) {
-  const sevenDaysAgo = new Date();
-  sevenDaysAgo.setDate(sevenDaysAgo.getDate() - 7);
-  const hasDataSource =
-    (await DataSourceResource.listByWorkspace(auth, { limit: 1 })).length > 0;
-
-  const hasCreatedAssistant = await AgentConfigurationModel.findOne({
-    where: { workspaceId: auth.getNonNullableWorkspace().id },
-  });
-
-  const hasRecentConversation = !!(await ConversationModel.findOne({
-    where: {
-      workspaceId: auth.getNonNullableWorkspace().id,
-      visibility: { [Op.ne]: "deleted" },
-      updatedAt: { [Op.gte]: sevenDaysAgo },
-    },
-  }));
-
-  // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
-  return hasDataSource || hasCreatedAssistant || hasRecentConversation;
 }

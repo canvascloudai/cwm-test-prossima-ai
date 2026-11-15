@@ -28,7 +28,7 @@ createNewWorkspaceApp.post("/", async (ctx) => {
     return apiError(ctx, {
       status_code: 401,
       api_error: {
-        type: "invalid_request_error",
+        type: "user_not_found",
         message: "The user is not found.",
       },
     });

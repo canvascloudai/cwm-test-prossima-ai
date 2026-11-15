@@ -1,11 +1,7 @@
-import {
-  sendAdminSubscriptionPaymentFailedEmail,
-  sendCancelSubscriptionEmail,
-  sendReactivateSubscriptionEmail,
-} from "@app/lib/api/email";
 import { storeStripeCheckoutSessionStatus } from "@app/lib/api/stripe/checkout_status";
 import { restoreWorkspaceAfterSubscription } from "@app/lib/api/subscription";
-import { getMembers } from "@app/lib/api/workspace";
+import { getMembers, isWorkspaceRelocationDone } from "@app/lib/api/workspace";
+import { countActiveSeatsForWorkspace } from "@app/lib/api/workspace_seats";
 import { Authenticator } from "@app/lib/auth";
 import {
   deleteCreditFromVoidedInvoice,
@@ -30,6 +26,12 @@ import {
   provisionMetronomeContract,
 } from "@app/lib/metronome/contracts";
 import { PlanModel } from "@app/lib/models/plan";
+import { emailRecipientFromUser } from "@app/lib/notifications/transactional_emails";
+import {
+  notifyAdminsSubscriptionCanceled,
+  notifyAdminsSubscriptionPaymentFailed,
+  notifyAdminsSubscriptionReactivated,
+} from "@app/lib/notifications/triggers/subscription-lifecycle";
 import {
   resolveCurrencyFromStripe,
   resolvePackageAliasForCurrency,
@@ -41,17 +43,14 @@ import {
 import { renderPlanFromModel } from "@app/lib/plans/renderers";
 import {
   assertStripeSubscriptionIsValid,
-  createCustomerPortalSession,
   getStripeSubscription,
   isAwuPurchaseInvoice,
   isCreditPurchaseInvoice,
   isEnterpriseSubscription,
   isMetronomePushedInvoice,
   isSubscriptionActivationInvoice,
-  refundYearlyMigrationProration,
 } from "@app/lib/plans/stripe";
 import { CreditResource } from "@app/lib/resources/credit_resource";
-import { MembershipResource } from "@app/lib/resources/membership_resource";
 import { generateRandomModelSId } from "@app/lib/resources/string_ids_server";
 import { SubscriptionResource } from "@app/lib/resources/subscription_resource";
 import { WorkspaceResource } from "@app/lib/resources/workspace_resource";
@@ -310,10 +309,37 @@ async function resolveCreditPurchaseInvoiceCtx(
 /**
  * Single entry point for resolving any invoice (subscription or credit
  * purchase, Stripe-billed or Metronome-pushed) to a uniform context.
+ * Returns null if the workspace was relocated to another region.
+ */
+async function resolveInvoiceCtx(
+  invoice: Stripe.Invoice
+): Promise<SubscriptionInvoiceCtx | null> {
+  const ctx = await resolveInvoiceCtxByKind(invoice);
+
+  // Every region receives every Stripe event, and a relocated workspace's row
+  // stays in the source region until purge. Only the destination region may
+  // act on its invoices.
+  if (
+    ctx &&
+    isWorkspaceRelocationDone(
+      renderLightWorkspaceType({ workspace: ctx.workspace })
+    )
+  ) {
+    logger.info(
+      { invoiceId: invoice.id, workspaceId: ctx.workspace.sId },
+      "[Stripe Webhook] Workspace has been relocated, skipping invoice event"
+    );
+    return null;
+  }
+
+  return ctx;
+}
+
+/**
  * Picks the right underlying resolver based on which identifiers are present
  * on the invoice.
  */
-async function resolveInvoiceCtx(
+async function resolveInvoiceCtxByKind(
   invoice: Stripe.Invoice
 ): Promise<SubscriptionInvoiceCtx | null> {
   // Stripe-subscription invoice (regular or credit-purchase).
@@ -460,8 +486,22 @@ async function enableSepaOnFinalizedEnterpriseInvoice(
 /**
  * Shared payment-failure handling for a workspace subscription. Skips
  * enterprise plans (paid by wire on 30-day terms), flags the subscription as
- * payment-failing, and emails admins + the Stripe customer email.
+ * payment-failing, and emails the active admins a link to the workspace's
+ * subscription management page, which opens the Stripe billing portal once
+ * they are authenticated.
  * Used by both the Stripe-subscription and Metronome-subscription paths.
+ */
+/**
+ * @cc [owner:rfrenoy,label:security;product] payment-failure-email-recipients
+ * The payment-failure email MUST only be sent to the workspace's currently active admins.
+ * Addresses carried by the Stripe invoice (such as `customer_email`) MUST NOT be used as
+ * recipients: they reflect who initiated checkout, not who holds billing access today.
+ */
+/**
+ * @cc [owner:rfrenoy,label:security] payment-failure-email-no-portal-session
+ * The payment-failure email MUST NOT contain a Stripe billing-portal session URL. It MUST link to
+ * the workspace's `/subscription/manage` page, which requires authentication and obtains the portal
+ * through `POST /api/stripe/portal` and its billing-permission check, for every billing rail.
  */
 async function notifyAdminsOfPaymentFailure({
   auth,
@@ -500,21 +540,21 @@ async function notifyAdminsOfPaymentFailure({
       paymentFailingSince: now,
     });
   }
-  const { members } = await getMembers(auth, {
+  const { members: admins } = await getMembers(auth, {
     roles: ["admin"],
     activeOnly: true,
   });
-  const adminEmails = members.map((u) => u.email);
-  const customerEmail = invoice.customer_email;
-  if (customerEmail && !adminEmails.includes(customerEmail)) {
-    adminEmails.push(customerEmail);
-  }
-  const portalUrl = await createCustomerPortalSession({
-    owner,
-    subscription: subscriptionType,
+  // The email links to `/w/:wId/subscription/manage`, built by the workflow from `workspaceId`.
+  const result = await notifyAdminsSubscriptionPaymentFailed({
+    admins: admins.map(emailRecipientFromUser),
+    workspaceId: owner.sId,
+    workspaceName: owner.name,
   });
-  for (const adminEmail of adminEmails) {
-    await sendAdminSubscriptionPaymentFailedEmail(adminEmail, portalUrl);
+  if (result.isErr()) {
+    logger.error(
+      { error: result.error, workspaceId: owner.sId, stripeError: true },
+      "[Stripe Webhook] Failed to send payment failed email."
+    );
   }
 }
 
@@ -624,7 +664,6 @@ async function handleStripeCheckoutCompleted({
           workspaceId: workspace.id,
           planId: plan.id,
           status: "active",
-          trialing: checkoutStripeSubscription.status === "trialing",
           startDate: now,
           stripeSubscriptionId,
         },
@@ -640,9 +679,7 @@ async function handleStripeCheckoutCompleted({
 
     const auth = await Authenticator.internalAdminForWorkspace(workspace.sId);
 
-    const workspaceSeats = await MembershipResource.countActiveSeatsInWorkspace(
-      workspace.sId
-    );
+    const workspaceSeats = await countActiveSeatsForWorkspace(workspace.sId);
     await ServerSideTracking.trackSubscriptionCreated({
       workspace: renderLightWorkspaceType({ workspace }),
       planCode,
@@ -702,6 +739,12 @@ async function handleStripeCheckoutCompleted({
  * Returns `Ok(undefined)` on success (route should respond 200) and an
  * `APIErrorWithContentfulStatusCode` on failures the caller should surface as an HTTP
  * error response.
+ */
+/**
+ * @cc [owner:philipperolet,label:product] skip-relocated-workspace-invoices
+ * For invoice events (`invoice.*`, `charge.dispute.created`) whose workspace row in this region is
+ * marked `relocation-done`, the handler MUST have no side effect other than logging (no database,
+ * Stripe, Metronome, Temporal or email writes): the destination region handles them.
  */
 export async function processStripeWebhookEvent({
   event,
@@ -829,6 +872,16 @@ export async function processStripeWebhookEvent({
         logger.warn(
           { invoiceId: invoice.id, metronomeCustomerId },
           "[Stripe Webhook] invoice.created: workspace not found for Metronome invoice, skipping clean"
+        );
+        break;
+      }
+
+      // Same rule as in `resolveInvoiceCtx`: only the destination region of a
+      // relocated workspace may act on its invoices.
+      if (isWorkspaceRelocationDone(renderLightWorkspaceType({ workspace }))) {
+        logger.info(
+          { invoiceId: invoice.id, workspaceId: workspace.sId },
+          "[Stripe Webhook] invoice.created: workspace has been relocated, skipping clean"
         );
         break;
       }
@@ -1247,48 +1300,6 @@ export async function processStripeWebhookEvent({
         }
       }
 
-      if (stripeSubscription.status === "trialing") {
-        // We check if the trialing subscription is being canceled.
-        if (
-          stripeSubscription.cancel_at_period_end &&
-          stripeSubscription.cancel_at
-        ) {
-          const endDate = new Date(stripeSubscription.cancel_at * 1000);
-          const subscription = await SubscriptionResource.fetchByStripeId(
-            stripeSubscription.id
-          );
-          if (!subscription) {
-            logger.warn(
-              {
-                event,
-                stripeSubscriptionId: stripeSubscription.id,
-              },
-              "[Stripe Webhook] Subscription not found."
-            );
-            // We return a 200 here to handle multiple regions, DD will watch
-            // the warnings and create an alert if this log appears in all regions.
-            return new Ok(undefined);
-          }
-          await subscription.markAsCanceled({
-            endDate,
-          });
-
-          // Schedule the Metronome contract end (always shadow-billed here).
-          if (subscription.metronomeContractId) {
-            const trialingWorkspace = await WorkspaceResource.fetchByModelId(
-              subscription.workspaceId
-            );
-            if (trialingWorkspace?.metronomeCustomerId) {
-              void scheduleMetronomeContractEnd({
-                metronomeCustomerId: trialingWorkspace.metronomeCustomerId,
-                contractId: subscription.metronomeContractId,
-                endingBefore: endDate,
-              });
-            }
-          }
-        }
-      }
-
       if (
         // The subscription is canceled (but not yet ended) or reactivated
         stripeSubscription.status === "active" &&
@@ -1395,24 +1406,34 @@ export async function processStripeWebhookEvent({
           roles: ["admin"],
           activeOnly: true,
         });
-        const adminEmails = members.map((u) => u.email);
-        if (adminEmails.length === 0) {
+        if (members.length === 0) {
           logger.warn(
             { workspaceId: workspace.sId, stripeError: true },
             "[Stripe Webhook] No active admins found, skipping cancel/reactivate email."
           );
         }
-        // send email to admins
-        for (const adminEmail of adminEmails) {
-          if (endDate) {
-            await sendCancelSubscriptionEmail(
-              adminEmail,
-              workspace.sId,
-              endDate
-            );
-          } else {
-            await sendReactivateSubscriptionEmail(adminEmail);
-          }
+        const admins = members.map(emailRecipientFromUser);
+        const emailResult = endDate
+          ? await notifyAdminsSubscriptionCanceled({
+              admins,
+              workspaceId: workspace.sId,
+              workspaceName: workspace.name,
+              endDate: endDate.toISOString(),
+            })
+          : await notifyAdminsSubscriptionReactivated({
+              admins,
+              workspaceId: workspace.sId,
+              workspaceName: workspace.name,
+            });
+        if (emailResult.isErr()) {
+          logger.error(
+            {
+              error: emailResult.error,
+              workspaceId: workspace.sId,
+              stripeError: true,
+            },
+            "[Stripe Webhook] Failed to send cancel/reactivate email."
+          );
         }
       } else if (stripeSubscription.status === "active") {
         const subscription = await SubscriptionResource.fetchByStripeId(
@@ -1429,9 +1450,6 @@ export async function processStripeWebhookEvent({
           // We return a 200 here to handle multiple regions, DD will watch
           // the warnings and create an alert if this log appears in all regions
           return new Ok(undefined);
-        }
-        if (subscription.trialing) {
-          await subscription.markAsActive({ trialing: false });
         }
       }
 
@@ -1469,29 +1487,12 @@ export async function processStripeWebhookEvent({
           {
             event,
             stripeSubscriptionId: stripeSubscription.id,
-            status: stripeSubscription.status,
+            subscriptionStatus: stripeSubscription.status,
             stripeError: true,
           },
           `[Stripe Webhook] Received customer.subscription.deleted with unknown status = ${stripeSubscription.status}. Expected status = canceled.`
         );
         return new Ok(undefined);
-      }
-
-      // If this yearly subscription was cut over early by the legacy → Business
-      // migration, refund the unused prepaid days. Best-effort — a refund
-      // failure must not fail the webhook (it can be reconciled manually).
-      const migrationRefund = await refundYearlyMigrationProration({
-        stripeSubscription,
-      });
-      if (migrationRefund.isErr()) {
-        logger.error(
-          {
-            event,
-            stripeSubscriptionId: stripeSubscription.id,
-            err: migrationRefund.error.message,
-          },
-          "[Stripe Webhook] Yearly migration prorated refund failed"
-        );
       }
 
       const matchingSubscription = await SubscriptionResource.fetchByStripeId(
@@ -1619,41 +1620,6 @@ export async function processStripeWebhookEvent({
         default:
           assertNever(matchingSubscription.status);
       }
-
-      break;
-
-    case "customer.subscription.trial_will_end":
-      logger.info(
-        { event },
-        "[Stripe Webhook] Received customer.subscription.trial_will_end."
-      );
-      stripeSubscription = event.data.object as Stripe.Subscription;
-
-      const trialingSubscription = await SubscriptionResource.fetchByStripeId(
-        stripeSubscription.id
-      );
-      if (!trialingSubscription) {
-        logger.warn(
-          {
-            event,
-            stripeSubscriptionId: stripeSubscription.id,
-          },
-          "[Stripe Webhook] Subscription not found."
-        );
-        // We return a 200 here to handle multiple regions, DD will watch
-        // the warnings and create an alert if this log appears in all regions
-        return new Ok(undefined);
-      }
-
-      const w = await WorkspaceResource.fetchByModelId(
-        trialingSubscription.workspaceId
-      );
-      assert(w, "Workspace not found for ending trial subscription.");
-
-      await SubscriptionResource.maybeCancelInactiveTrials(
-        await Authenticator.internalAdminForWorkspace(w.sId),
-        stripeSubscription
-      );
 
       break;
 

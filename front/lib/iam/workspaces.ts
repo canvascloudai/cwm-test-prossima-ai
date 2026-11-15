@@ -1,7 +1,7 @@
 import { seedWorkspaceCapabilities } from "@app/lib/api/permissions/governance_seeding";
 import { activateCreditPricedFreePlanForWorkspace } from "@app/lib/api/subscription";
 import { getOrCreateWorkOSOrganization } from "@app/lib/api/workos/organization";
-import { Authenticator, hasFeatureFlag } from "@app/lib/auth";
+import { Authenticator } from "@app/lib/auth";
 import type { SessionWithUser } from "@app/lib/iam/provider";
 import { PlanModel } from "@app/lib/models/plan";
 import {
@@ -9,7 +9,6 @@ import {
   FREE_UPGRADED_PLAN_CODE,
   isCreditPricedFreePlan,
   isFreePlan,
-  isUpgraded,
 } from "@app/lib/plans/plan_codes";
 import { FeatureFlagResource } from "@app/lib/resources/feature_flag_resource";
 import { GroupResource } from "@app/lib/resources/group_resource";
@@ -18,10 +17,13 @@ import { SpaceResource } from "@app/lib/resources/space_resource";
 import { generateRandomModelSId } from "@app/lib/resources/string_ids_server";
 import { SubscriptionResource } from "@app/lib/resources/subscription_resource";
 import { WorkspaceResource } from "@app/lib/resources/workspace_resource";
+import { withTransaction } from "@app/lib/utils/sql_utils";
 import type { UTMParams } from "@app/lib/utils/utm";
 import { renderLightWorkspaceType } from "@app/lib/workspace";
 import logger from "@app/logger/logger";
-import { startActivationWorkspaceSchedule } from "@app/temporal/activation_scheduler/client";
+import { launchImmediateWorkspaceScrubWorkflow } from "@app/temporal/scrub_workspace/client";
+import type { SupportedLocale } from "@app/types/locale";
+import { DEFAULT_LOCALE } from "@app/types/locale";
 import { isDevelopment } from "@app/types/shared/env";
 
 export async function createWorkspace(
@@ -54,12 +56,14 @@ export async function createWorkspaceInternal({
   planCode,
   endDate,
   utmParams,
+  locale = DEFAULT_LOCALE,
 }: {
   name: string;
   isBusiness: boolean;
   planCode: string | null;
   endDate: Date | null;
   utmParams?: UTMParams;
+  locale?: SupportedLocale;
 }) {
   // If planCode is provided, it must be a free plan that exists in the database.
   if (planCode) {
@@ -92,24 +96,93 @@ export async function createWorkspaceInternal({
     };
   }
 
-  const workspace = await WorkspaceResource.makeNew({
-    sId: generateRandomModelSId(),
-    name,
-    metadata,
+  // Keep the DB transaction to core Uday rows only. WorkOS is an external call
+  // (bounded by the WorkOS client timeout) and must not hold a DB transaction.
+  const workspace = await withTransaction(async (transaction) => {
+    const created = await WorkspaceResource.makeNew(
+      {
+        sId: generateRandomModelSId(),
+        name,
+        metadata,
+        locale,
+      },
+      transaction
+    );
+
+    const lightWorkspace = renderLightWorkspaceType({ workspace: created });
+
+    const { systemGroup, globalGroup } =
+      await GroupResource.makeDefaultsForWorkspace(lightWorkspace, {
+        transaction,
+      });
+
+    const auth = await Authenticator.internalAdminForWorkspace(
+      lightWorkspace.sId,
+      { transaction }
+    );
+    await SpaceResource.makeDefaultsForWorkspace(
+      auth,
+      {
+        systemGroup,
+        globalGroup,
+      },
+      transaction
+    );
+
+    return created;
   });
 
   const lightWorkspace = renderLightWorkspaceType({ workspace });
+  const orgRes = await getOrCreateWorkOSOrganization(lightWorkspace);
+  if (orgRes.isErr()) {
+    logger.error(
+      {
+        error: orgRes.error,
+        workspaceId: workspace.sId,
+      },
+      "Failed to create WorkOS organization during workspace creation; launching scrub"
+    );
 
-  const { systemGroup, globalGroup } =
-    await GroupResource.makeDefaultsForWorkspace(lightWorkspace);
+    const scrubRes = await launchImmediateWorkspaceScrubWorkflow({
+      workspaceId: workspace.sId,
+    });
+    if (scrubRes.isErr()) {
+      logger.error(
+        {
+          error: scrubRes.error,
+          workspaceId: workspace.sId,
+        },
+        "Failed to launch workspace scrub after WorkOS organization creation failure"
+      );
+    }
+
+    throw orgRes.error;
+  }
+
+  const refreshedWorkspace = await WorkspaceResource.fetchByModelId(
+    workspace.id
+  );
+  if (!refreshedWorkspace?.workOSOrganizationId) {
+    const scrubRes = await launchImmediateWorkspaceScrubWorkflow({
+      workspaceId: workspace.sId,
+    });
+    if (scrubRes.isErr()) {
+      logger.error(
+        {
+          error: scrubRes.error,
+          workspaceId: workspace.sId,
+        },
+        "Failed to launch workspace scrub after missing WorkOS organization id"
+      );
+    }
+    throw new Error(
+      "WorkOS organization was created but workspace was not updated."
+    );
+  }
 
   const auth = await Authenticator.internalAdminForWorkspace(
-    lightWorkspace.sId
+    refreshedWorkspace.sId
   );
-  await SpaceResource.makeDefaultsForWorkspace(auth, {
-    systemGroup,
-    globalGroup,
-  });
 
   // Seed default governance capability state (no-op until Phase 2 capabilities register seeders).
   await seedWorkspaceCapabilities(auth);
@@ -123,44 +196,21 @@ export async function createWorkspaceInternal({
   // flag explicitly so the rail is live for them — purchases still fail
   // honestly server-side (`payments_disabled`) until the Razorpay keys are
   // staged.
-  await FeatureFlagResource.enable(workspace, "prepaid_packs_razorpay");
-
-  if (await hasFeatureFlag(auth, "activation_scheduler")) {
-    const scheduleRes = await startActivationWorkspaceSchedule({
-      workspaceId: workspace.sId,
-    });
-    if (scheduleRes.isErr()) {
-      logger.error(
-        { workspaceId: workspace.sId, error: scheduleRes.error },
-        "Failed to start activation schedule for new workspace"
-      );
-    }
-  }
+  await FeatureFlagResource.enable(refreshedWorkspace, "prepaid_packs_razorpay");
 
   if (planCode) {
     if (isCreditPricedFreePlan(planCode)) {
       await activateCreditPricedFreePlanForWorkspace(auth);
     } else {
-      const newSubscription =
-        await SubscriptionResource.internalSubscribeWorkspaceToFreePlan({
-          workspaceId: workspace.sId,
-          planCode,
-          endDate,
-        });
-
-      if (isUpgraded(newSubscription.getPlan())) {
-        const orgRes = await getOrCreateWorkOSOrganization(lightWorkspace);
-        if (orgRes.isErr()) {
-          logger.error(
-            { error: orgRes.error, workspaceId: workspace.sId },
-            "Failed to create WorkOS organization during workspace creation"
-          );
-        }
-      }
+      await SubscriptionResource.internalSubscribeWorkspaceToFreePlan({
+        workspaceId: refreshedWorkspace.sId,
+        planCode,
+        endDate,
+      });
     }
   }
 
-  return workspace;
+  return refreshedWorkspace;
 }
 
 export async function findWorkspaceWithVerifiedDomain(user: {

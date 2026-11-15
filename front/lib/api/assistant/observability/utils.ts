@@ -1,7 +1,6 @@
 import { contextOriginFilter } from "@app/lib/api/assistant/observability/context_origin";
 import type { Authenticator } from "@app/lib/auth";
 import { FREE_ORIGINS } from "@app/lib/metronome/events";
-import { AGENT_MESSAGE_STATUSES_TO_TRACK } from "@app/types/assistant/conversation";
 import type { opensearchtypes as estypes } from "@opensearch-project/opensearch";
 import moment from "moment-timezone";
 
@@ -40,6 +39,9 @@ export function daysToInstantRange(
 // filterable id, so grouping by API key still sums to the total consumption.
 export const NOT_API_GROUP_KEY = "__not_api__";
 export const NOT_API_GROUP_NAME = "Not API";
+
+// Model that actually ran the message, resolved at message creation.
+export const MODEL_ID_FIELD = "model.model_id";
 
 // api_key_name is only set on API-key authenticated messages. The sentinel
 // selects everything else (missing field), so a mixed selection becomes a
@@ -94,6 +96,7 @@ export function buildAgentAnalyticsBaseQuery({
   agentTagIds,
   userIds,
   apiKeyNames,
+  modelIds,
   contextOrigin,
   days,
   startDate,
@@ -105,6 +108,7 @@ export function buildAgentAnalyticsBaseQuery({
   agentTagIds?: string[];
   userIds?: string[];
   apiKeyNames?: string[];
+  modelIds?: string[];
   contextOrigin?: string | string[];
   days?: number;
   startDate?: string;
@@ -122,6 +126,7 @@ export function buildAgentAnalyticsBaseQuery({
     ...termFilter("agent_tag_ids", agentTagIds),
     ...termFilter("user_id", userIds),
     ...apiKeyNamesFilter(apiKeyNames),
+    ...termFilter(MODEL_ID_FIELD, modelIds),
     ...contextOriginFilter(contextOrigin),
   ];
 
@@ -146,14 +151,14 @@ export function buildAgentAnalyticsBaseQuery({
   };
 }
 
-// Workspace query scoped to the window, with free origins excluded and only the
-// billed message statuses kept, to mirror the non-free billed scope. Metronome
-// only emits usage events and credits for AGENT_MESSAGE_STATUSES_TO_TRACK (see
-// usage_queue activities and credit_cost), so failed messages carry a non-zero
-// `cost.full_awu` in the index but are never billed; without the status filter
-// the credit totals over-count failed runs and diverge from Metronome. Shared by
-// the credit fetchers (timeseries, breakdown, per-user and per-agent tables) so
-// the scope stays identical across them. `extraFilters` / `extraMustNot` carry
+// Workspace query scoped to the window, with free origins excluded. No status
+// filter: credit sums use `cost.billable_awu`, which already encodes the billed
+// amount per execution (a failed-terminal message contributes only its non-error
+// executions' work, 0 when the only/last execution errored), so it matches
+// Metronome without excluding `failed` docs — and, unlike a status filter, it
+// keeps the non-error work of failed multi-execution messages. Shared by the
+// credit fetchers (timeseries, breakdown, per-user and per-agent tables) so the
+// scope stays identical across them. `extraFilters` / `extraMustNot` carry
 // per-caller constraints (e.g. requiring an agent_id, or excluding the
 // programmatic "unknown" user).
 export function buildCreditsScopeQuery(
@@ -166,6 +171,7 @@ export function buildCreditsScopeQuery(
     userIds,
     apiKeyNames,
     agentTagIds,
+    modelIds,
     extraFilters = [],
     extraMustNot = [],
   }: {
@@ -176,6 +182,7 @@ export function buildCreditsScopeQuery(
     userIds?: string[];
     apiKeyNames?: string[];
     agentTagIds?: string[];
+    modelIds?: string[];
     extraFilters?: estypes.QueryDslQueryContainer[];
     extraMustNot?: estypes.QueryDslQueryContainer[];
   }
@@ -188,15 +195,12 @@ export function buildCreditsScopeQuery(
     agentIds,
     userIds,
     apiKeyNames,
+    modelIds,
     agentTagIds,
   });
   return {
     bool: {
-      filter: [
-        baseQuery,
-        { terms: { status: AGENT_MESSAGE_STATUSES_TO_TRACK } },
-        ...extraFilters,
-      ],
+      filter: [baseQuery, ...extraFilters],
       must_not: [
         { terms: { context_origin: [...FREE_ORIGINS] } },
         ...extraMustNot,

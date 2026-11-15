@@ -1,20 +1,16 @@
 import { UdayLogoSquare } from "@app/components/UdayBrand";
 import { useAuth, useFeatureFlags } from "@app/lib/auth/AuthContext";
 import { useAppRouter } from "@app/lib/platform";
-import { useKillSwitches } from "@app/lib/swr/kill";
+import { Trans, useLingui } from "@lingui/react/macro";
 import { Button, Check, Icon, Page } from "@uday-tt/sparkle";
-// biome-ignore lint/correctness/noUnusedImports: ignored using `--suppress`
-import React from "react";
 
 export function TrialPage() {
   const { workspace } = useAuth();
   const router = useAppRouter();
   const { hasFeature } = useFeatureFlags();
-  const { killSwitches } = useKillSwitches();
+  const { t } = useLingui();
 
-  const isMetronome =
-    !hasFeature("legacy_billing") &&
-    !killSwitches?.includes("global_disable_metronome_billing");
+  const isMetronome = !hasFeature("legacy_billing");
 
   const skip = async () => {
     void router.push(`/w/${workspace.sId}/subscribe`);
@@ -25,21 +21,21 @@ export function TrialPage() {
   };
 
   const legacyFeatures = [
-    "Free 14-day trial",
-    "Advanced models (GPT-5, Claude..)",
-    "Custom agents which can execute actions",
-    "Connections (GitHub, Google Drive, Notion, Slack...)",
-    "Native integrations (Zendesk, Slack, Chrome Extension)",
-    "100 free messages",
+    t`Free 14-day trial`,
+    t`Advanced models (GPT-5, Claude..)`,
+    t`Custom agents which can execute actions`,
+    t`Connections (GitHub, Google Drive, Notion, Slack...)`,
+    t`Native integrations (Zendesk, Slack, Chrome extension)`,
+    t`100 free messages`,
   ];
 
   // TODO: improve copy and design in a follow-up
   const freePlanFeatures = [
-    "Up to 5 users",
-    "300 AI credits per user (lifetime)",
-    "Advanced models (GPT-5, Claude..)",
-    "Custom agents which can execute actions",
-    "No credit card required · No time limit",
+    t`Up to 5 users`,
+    t`300 AI credits per user (lifetime)`,
+    t`Advanced models (GPT-5, Claude..)`,
+    t`Custom agents which can execute actions`,
+    t`No credit card required · No time limit`,
   ];
 
   if (isMetronome) {
@@ -49,12 +45,10 @@ export function TrialPage() {
         <div className="flex h-full flex-col justify-center">
           <Page.Horizontal>
             <Page.Vertical sizing="grow" gap="lg">
-              <Page.Header
-                title="Get started for free"
-                icon={() => <UdayLogoSquare className="-ml-11 h-10 w-32" />}
-              />
+              <UdayLogoSquare className="-ml-11 h-10 w-32" />
+              <Page.Header title={t`Get started for free`} />
               <p className="-mt-4 text-muted-foreground">
-                No credit card required · No time limit
+                <Trans>No credit card required · No time limit</Trans>
               </p>
 
               <ul className="flex flex-col gap-4">
@@ -74,12 +68,12 @@ export function TrialPage() {
                 <Button
                   onClick={startFreePlan}
                   variant="primary"
-                  label="Start for free"
+                  label={t`Start for free`}
                 />
                 <Button
                   onClick={skip}
                   variant="outline"
-                  label="Subscribe now"
+                  label={t`Subscribe now`}
                 />
               </div>
             </Page.Vertical>
@@ -94,12 +88,10 @@ export function TrialPage() {
       <div className="flex h-full flex-col justify-center">
         <Page.Horizontal>
           <Page.Vertical sizing="grow" gap="lg">
-            <Page.Header
-              title="Start your free trial"
-              icon={() => <UdayLogoSquare className="-ml-11 h-10 w-32" />}
-            />
+            <UdayLogoSquare className="-ml-11 h-10 w-32" />
+            <Page.Header title={t`Start your free trial`} />
             <p className="-mt-4 text-muted-foreground">
-              No credit card required
+              <Trans>No credit card required</Trans>
             </p>
             <ul className="flex flex-col gap-4">
               {legacyFeatures.map((feature, index) => (
@@ -113,9 +105,13 @@ export function TrialPage() {
               <Button
                 onClick={startFreePlan}
                 variant="primary"
-                label="Start free trial"
+                label={t`Start free trial`}
               />
-              <Button onClick={skip} variant="outline" label="Subscribe now" />
+              <Button
+                onClick={skip}
+                variant="outline"
+                label={t`Subscribe now`}
+              />
             </div>
           </Page.Vertical>
         </Page.Horizontal>

@@ -2,41 +2,45 @@ import { sourceLabelForOrigin } from "@app/lib/api/analytics/source_labels";
 import { resolveAnalyticsAgentLabels } from "@app/lib/api/assistant/observability/agent_labels";
 import {
   buildCreditsScopeQuery,
+  MODEL_ID_FIELD,
   NOT_API_GROUP_KEY,
   NOT_API_GROUP_NAME,
 } from "@app/lib/api/assistant/observability/utils";
 import type { ElasticsearchError } from "@app/lib/api/elasticsearch";
-import {
-  bucketsToArray,
-  formatDateFromMillis,
-  searchAnalytics,
-} from "@app/lib/api/elasticsearch";
+import { bucketsToArray, searchAnalytics } from "@app/lib/api/elasticsearch";
 import { getProgrammaticUsageFilterClause } from "@app/lib/api/programmatic_usage/common";
 import type { Authenticator } from "@app/lib/auth";
+import { getModelConfigByModelId } from "@app/lib/llms/model_configurations";
 import { ConversationResource } from "@app/lib/resources/conversation_resource";
 import { UserResource } from "@app/lib/resources/user_resource";
 import type { TopConversationCreditsRow } from "@app/types/api/credits/my_top_conversations";
 import type { Result } from "@app/types/shared/result";
 import { Ok } from "@app/types/shared/result";
 import { assertNever } from "@app/types/shared/utils/assert_never";
+import { formatDateFromMillis } from "@app/types/shared/utils/date_utils";
 import type { opensearchtypes as estypes } from "@opensearch-project/opensearch";
 
-export type CreditBreakdownBy = "agent" | "user" | "origin" | "api_key";
+export type CreditBreakdownBy =
+  | "agent"
+  | "user"
+  | "origin"
+  | "api_key"
+  | "model";
 
-export type CreditGroupBy = CreditBreakdownBy | "none";
+type CreditGroupBy = CreditBreakdownBy | "none";
 
-export type CreditUsageRow = {
+type CreditUsageRow = {
   groupKey: string;
   name: string;
   totalCredits: number;
 };
 
-export type CreditUsageResult = {
+type CreditUsageResult = {
   totalCredits: number;
   rows: CreditUsageRow[];
 };
 
-export type CreditTimeseriesPoint = {
+type CreditTimeseriesPoint = {
   timestamp: number;
   date: string;
   totalCredits: number;
@@ -69,7 +73,7 @@ type CreditTimeseriesBreakdownAggs = {
   by_date?: estypes.AggregationsMultiBucketAggregate<BreakdownDateBucket>;
 };
 
-export type CreditTimeseriesBreakdownPoint = {
+type CreditTimeseriesBreakdownPoint = {
   timestamp: number;
   date: string;
   totalCredits: number;
@@ -77,12 +81,12 @@ export type CreditTimeseriesBreakdownPoint = {
   groupCredits: number[];
 };
 
-export type CreditTimeseriesBreakdown = {
+type CreditTimeseriesBreakdown = {
   groups: { groupKey: string; name: string }[];
   points: CreditTimeseriesBreakdownPoint[];
 };
 
-export type CreditUsageTypePoint = {
+type CreditUsageTypePoint = {
   timestamp: number;
   date: string;
   userCredits: number;
@@ -100,7 +104,7 @@ type CreditUsageTypeAggs = {
 };
 
 const creditSubAggs = {
-  total_cost: { sum: { field: "cost.full_awu" } },
+  total_cost: { sum: { field: "cost.billable_awu" } },
 } satisfies Record<string, estypes.AggregationsAggregationContainer>;
 
 function totalCreditsFromSlice(slice: CreditSlice): number {
@@ -109,7 +113,12 @@ function totalCreditsFromSlice(slice: CreditSlice): number {
 
 function groupFieldFor(
   groupBy: CreditBreakdownBy
-): "agent_id" | "user_id" | "context_origin" | "api_key_name" {
+):
+  | "agent_id"
+  | "user_id"
+  | "context_origin"
+  | "api_key_name"
+  | typeof MODEL_ID_FIELD {
   switch (groupBy) {
     case "agent":
       return "agent_id";
@@ -119,6 +128,8 @@ function groupFieldFor(
       return "context_origin";
     case "api_key":
       return "api_key_name";
+    case "model":
+      return MODEL_ID_FIELD;
     default:
       return assertNever(groupBy);
   }
@@ -141,16 +152,18 @@ function groupTermsAggFor(
   return terms;
 }
 
-function fallbackGroupName(groupBy: CreditBreakdownBy): string {
+function fallbackGroupName(
+  groupBy: Exclude<CreditBreakdownBy, "agent">
+): string {
   switch (groupBy) {
-    case "agent":
-      return "Unknown agent";
     case "user":
       return "Programmatic usage";
     case "origin":
       return "Unknown source";
     case "api_key":
       return "Unknown API key";
+    case "model":
+      return "Unknown model";
     default:
       return assertNever(groupBy);
   }
@@ -193,6 +206,12 @@ async function resolveGroupNames(
           id === NOT_API_GROUP_KEY ? NOT_API_GROUP_NAME : id,
         ])
       );
+    case "model":
+      // The group key is the resolved model id; fall back to the raw id for
+      // models that are no longer part of the catalog.
+      return new Map(
+        ids.map((id) => [id, getModelConfigByModelId(id)?.displayName ?? id])
+      );
     default:
       return assertNever(groupBy);
   }
@@ -233,10 +252,10 @@ function buildCreditDateHistogram({
   };
 }
 
-// Sums the per-message AWU credits (cost.full_awu) precomputed at index time
-// with the billing pipeline's conversion. Still an estimate vs the billed
+// Sums the per-message billed AWU credits (cost.billable_awu) precomputed at index
+// time with the billing pipeline's conversion. Still an estimate vs the billed
 // figure on the usage page (indexing lag, docs indexed before the cost fields
-// shipped). Groups are ranked exactly by cost.full_awu inside ES.
+// shipped). Groups are ranked exactly by cost.billable_awu inside ES.
 export async function fetchCreditUsage(
   auth: Authenticator,
   {
@@ -249,6 +268,7 @@ export async function fetchCreditUsage(
     userIds,
     apiKeyNames,
     agentTagIds,
+    modelIds,
   }: {
     startDate: string;
     endDate: string;
@@ -259,6 +279,7 @@ export async function fetchCreditUsage(
     userIds?: string[];
     apiKeyNames?: string[];
     agentTagIds?: string[];
+    modelIds?: string[];
   }
 ): Promise<Result<CreditUsageResult, ElasticsearchError>> {
   const aggregations: Record<string, estypes.AggregationsAggregationContainer> =
@@ -282,6 +303,7 @@ export async function fetchCreditUsage(
     userIds,
     apiKeyNames,
     agentTagIds,
+    modelIds,
     extraFilters:
       // api_key buckets missing values under "Not API" instead of dropping
       // them, so the rows keep summing to the total.
@@ -320,10 +342,13 @@ export async function fetchCreditUsage(
     ranked.map((row) => row.groupKey)
   );
 
-  const rows: CreditUsageRow[] = ranked.map((row) => ({
-    ...row,
-    name: namesById.get(row.groupKey) ?? fallbackGroupName(groupBy),
-  }));
+  const rows: CreditUsageRow[] = ranked.flatMap((row) => {
+    const name = namesById.get(row.groupKey);
+    if (groupBy === "agent") {
+      return name ? [{ ...row, name }] : [];
+    }
+    return [{ ...row, name: name ?? fallbackGroupName(groupBy) }];
+  });
 
   return new Ok({ totalCredits, rows });
 }
@@ -332,7 +357,7 @@ type TopConversationsAggs = {
   by_conversation?: estypes.AggregationsMultiBucketAggregate<GroupBucket>;
 };
 
-// Conversations ranked by summed per-message AWU credits (cost.full_awu) over
+// Conversations ranked by summed per-message billed AWU credits (cost.billable_awu) over
 // the window. Same source and scope as fetchCreditUsage; scope to a user via
 // `userIds` so the ranking only counts that user's messages. Conversations
 // that can no longer be fetched (deleted, or the caller lost access) are
@@ -419,6 +444,7 @@ export async function fetchCreditTimeseries(
     userIds,
     apiKeyNames,
     agentTagIds,
+    modelIds,
     fillWindow,
   }: {
     startDate: string;
@@ -430,6 +456,7 @@ export async function fetchCreditTimeseries(
     userIds?: string[];
     apiKeyNames?: string[];
     agentTagIds?: string[];
+    modelIds?: string[];
     fillWindow?: boolean;
   }
 ): Promise<Result<CreditTimeseriesPoint[], ElasticsearchError>> {
@@ -441,6 +468,7 @@ export async function fetchCreditTimeseries(
     userIds,
     apiKeyNames,
     agentTagIds,
+    modelIds,
   });
 
   const result = await searchAnalytics<never, CreditTimeseriesAggs>(query, {
@@ -493,6 +521,7 @@ export async function fetchCreditTimeseriesByUsageType(
     userIds,
     apiKeyNames,
     agentTagIds,
+    modelIds,
     fillWindow,
   }: {
     startDate: string;
@@ -504,6 +533,7 @@ export async function fetchCreditTimeseriesByUsageType(
     userIds?: string[];
     apiKeyNames?: string[];
     agentTagIds?: string[];
+    modelIds?: string[];
     fillWindow?: boolean;
   }
 ): Promise<Result<CreditUsageTypePoint[], ElasticsearchError>> {
@@ -515,6 +545,7 @@ export async function fetchCreditTimeseriesByUsageType(
     userIds,
     apiKeyNames,
     agentTagIds,
+    modelIds,
   });
 
   const programmaticFilter = getProgrammaticUsageFilterClause();
@@ -580,6 +611,7 @@ export async function fetchCreditTimeseriesBreakdown(
     userIds,
     apiKeyNames,
     agentTagIds,
+    modelIds,
     fillWindow,
   }: {
     startDate: string;
@@ -593,6 +625,7 @@ export async function fetchCreditTimeseriesBreakdown(
     userIds?: string[];
     apiKeyNames?: string[];
     agentTagIds?: string[];
+    modelIds?: string[];
     fillWindow?: boolean;
   }
 ): Promise<Result<CreditTimeseriesBreakdown, ElasticsearchError>> {
@@ -606,6 +639,7 @@ export async function fetchCreditTimeseriesBreakdown(
     userIds,
     apiKeyNames,
     agentTagIds,
+    modelIds,
   });
   if (ranking.isErr()) {
     return ranking;
@@ -628,6 +662,7 @@ export async function fetchCreditTimeseriesBreakdown(
     userIds,
     apiKeyNames,
     agentTagIds,
+    modelIds,
   });
 
   const result = await searchAnalytics<never, CreditTimeseriesBreakdownAggs>(
