@@ -31,6 +31,7 @@ import type { AllSupportedFileContentType } from "@app/types/files";
 import type { Result } from "@app/types/shared/result";
 import { Err, Ok } from "@app/types/shared/result";
 import { normalizeError } from "@app/types/shared/utils/error_utils";
+import { isString } from "@app/types/shared/utils/general";
 import { stripNullBytes } from "@app/types/shared/utils/string_utils";
 import type { Bucket, File, SaveOptions } from "@google-cloud/storage";
 import { RETRYABLE_ERR_FN_DEFAULT, Storage } from "@google-cloud/storage";
@@ -49,7 +50,10 @@ const GCS_MAX_RETRIES = 3; // Same as the SDK default.
 const GCS_EXTRA_RETRYABLE_ERROR_MESSAGE_REGEX = /socket hang up/i;
 // GCS generations are object versions. Matching generation 0 means "create only
 // if the object does not already exist", which makes the create safe to retry.
-const GCS_OBJECT_DOES_NOT_EXIST_GENERATION_MATCH = 0;
+export const GCS_OBJECT_DOES_NOT_EXIST_GENERATION_MATCH = 0;
+
+// GCS hard limit: https://cloud.google.com/storage/docs/json_api/v1/objects/compose
+export const GCS_COMPOSE_MAX_SOURCES = 32;
 
 export const DEFAULT_SIGNED_URL_EXPIRATION_DELAY_MS = 5 * 60 * 1000; // 5 minutes.
 
@@ -85,7 +89,7 @@ function isRetryableGCSError(err: unknown): boolean {
  * Retry an operation that fails with a transient GCS error ("socket hang up"
  * and other errors the SDK considers retryable).
  *
- * Needed for streamed uploads, which bypass the SDK's built-in retryOptions.
+ * Needed for non-resumable streamed uploads, which bypass the SDK's built-in retryOptions.
  * Only use when the operation can safely be re-run from scratch (e.g. the
  * source stream can be re-created on each attempt).
  */
@@ -152,7 +156,7 @@ export class GCSFileHandle implements StorageFileHandle {
     opts?: {
       contentType?: string;
       resumable?: boolean;
-      preconditionOpts?: { ifGenerationMatch?: number };
+      preconditionOpts?: { ifGenerationMatch?: number | string };
     }
   ): Promise<unknown> {
     // Build the GCS SaveOptions explicitly from the neutral fields so no `as`
@@ -172,8 +176,21 @@ export class GCSFileHandle implements StorageFileHandle {
   createReadStream(opts?: {
     userProject?: string;
     validation?: boolean;
+    generation?: string;
   }): Readable {
-    return this.gcsFile.createReadStream(opts);
+    // A pinned generation is a different object identity in GCS: bind a new
+    // File to that generation instead of reading the current one.
+    const file =
+      opts?.generation !== undefined
+        ? this.gcsFile.bucket.file(this.gcsFile.name, {
+            generation: opts.generation,
+          })
+        : this.gcsFile;
+    return file.createReadStream(
+      opts?.generation !== undefined
+        ? { userProject: opts?.userProject, validation: opts?.validation }
+        : opts
+    );
   }
 
   createWriteStream(opts?: {
@@ -191,9 +208,26 @@ export class GCSFileHandle implements StorageFileHandle {
 
   async getMetadata(): Promise<[StorageFileMetadata, unknown]> {
     const [meta, apiResponse] = await this.gcsFile.getMetadata();
-    // Spread into a fresh literal so the result satisfies the index signature
-    // of StorageFileMetadata without a cast on the GCS FileMetadata.
-    return [{ ...meta }, apiResponse];
+    // Project the loosely-typed GCS FileMetadata into the neutral typed
+    // shape (SDK fields arrive as string|number and are coerced) while
+    // keeping the spread for index-signature extras.
+    return [
+      {
+        ...meta,
+        contentType:
+          typeof meta.contentType === "string" ? meta.contentType : undefined,
+        size:
+          typeof meta.size === "number"
+            ? meta.size
+            : meta.size != null
+              ? Number(meta.size)
+              : undefined,
+        generation:
+          meta.generation != null ? String(meta.generation) : undefined,
+        updated: meta.updated != null ? String(meta.updated) : undefined,
+      },
+      apiResponse,
+    ];
   }
 
   copy(destination: StorageFileHandle | string): Promise<unknown> {
@@ -221,6 +255,12 @@ export class GCSFileHandle implements StorageFileHandle {
  *
  * Renamed from `FileStorage`; the historical name is preserved as a deprecated
  * alias at the bottom of this file.
+ *
+ * @cc [owner:philipperolet,label:performance] sdk-retries-reads
+ * A transient GCS error (e.g. "socket hang up") that occurs before GCS responds to a read
+ * (download, metadata, read stream) MUST be retried by the SDK (up to `GCS_MAX_RETRIES` times),
+ * including when the read happens during or after a write without a precondition on this class's
+ * `Storage` client.
  */
 export class GCSStorageBackend implements StorageBackend {
   readonly copyProtocol: CopyProtocol = "gcs";
@@ -237,7 +277,8 @@ export class GCSStorageBackend implements StorageBackend {
     // GOOGLE_APPLICATION_CREDENTIALS (from `gcloud auth application-default
     // login`). Useful when the GCP org blocks service-account key creation
     // (constraints/iam.disableServiceAccountKeyCreation) — no JSON key is ever
-    // created, so the policy never triggers.
+    // created, so the policy never triggers. An unset SERVICE_ACCOUNT (optional
+    // env) also selects ADC / Workload Identity.
     const useAdc = appConfig.getGcpUseAdc();
     this.storage = new Storage({
       keyFilename:
@@ -246,6 +287,15 @@ export class GCSStorageBackend implements StorageBackend {
         maxRetries: GCS_MAX_RETRIES,
         retryableErrorFn: isRetryableGCSError,
       },
+      // NOTE(upstream-absorb): upstream also sets
+      // `idempotencyStrategy: IdempotencyStrategy.RetryAlways` here — with the
+      // default strategy (RetryConditional), a write without a precondition
+      // (e.g. `save()`) sets the client's shared `autoRetry` flag to false and
+      // never restores it, silently disabling retries for every later call on
+      // this client, reads included. The merged lockfile resolves
+      // @google-cloud/storage 7.19.0, which predates that option, so it is
+      // omitted here; add it together with the SDK bump that upstream's
+      // lockfile carries.
     });
 
     this.bucket = this.storage.bucket(bucketKey);
@@ -289,9 +339,9 @@ export class GCSStorageBackend implements StorageBackend {
     contentType: AllSupportedFileContentType;
     filePath: string;
   }) {
-    // A single-request upload without preconditions is not retried by the
-    // SDK (conditional idempotency), so retry transient errors at the
-    // application level: the buffer is replayable.
+    // The SDK already retries transient errors (RetryAlways strategy); this
+    // application-level retry is a slower second layer, safe because the
+    // buffer is replayable.
     await withRetryOnTransientGCSError(
       () => this.file(filePath).save(buffer, { contentType, resumable: false }),
       {
@@ -470,6 +520,94 @@ export class GCSStorageBackend implements StorageBackend {
     };
   }
 
+  /**
+   * The `prefixes` of a delimited list response, i.e. the common prefixes GCS rolled up. The Node
+   * client types the raw API response as `{}`, so read the field defensively rather than asserting a
+   * shape the types do not promise.
+   */
+  private extractCommonPrefixes(apiResponse: unknown): string[] {
+    if (
+      !apiResponse ||
+      typeof apiResponse !== "object" ||
+      !("prefixes" in apiResponse)
+    ) {
+      return [];
+    }
+
+    const { prefixes } = apiResponse;
+
+    return Array.isArray(prefixes) ? prefixes.filter(isString) : [];
+  }
+
+  /**
+   * Names of the immediate "subdirectories" under `prefix`, using a GCS delimited list so the
+   * objects inside them are never enumerated. Use this instead of `getAllFilesByPrefix` whenever the
+   * directory names are all you need and the subtrees can be large.
+   */
+  async listSubdirectoryNames({
+    prefix,
+    pageSize = 1000,
+  }: {
+    prefix: string;
+    pageSize?: number;
+  }): Promise<string[]> {
+    const normalizedPrefix = prefix.endsWith("/") ? prefix : `${prefix}/`;
+    const names: string[] = [];
+    let pageToken: string | undefined;
+
+    do {
+      const [, nextQuery, apiResponse] = await this.bucket.getFiles({
+        prefix: normalizedPrefix,
+        delimiter: "/",
+        maxResults: pageSize,
+        pageToken,
+        autoPaginate: false,
+      });
+
+      for (const commonPrefix of this.extractCommonPrefixes(apiResponse)) {
+        const name = commonPrefix
+          .slice(normalizedPrefix.length)
+          .replace(/\/$/, "");
+        if (name) {
+          names.push(name);
+        }
+      }
+
+      const nextToken =
+        nextQuery &&
+        typeof nextQuery === "object" &&
+        "pageToken" in nextQuery &&
+        nextQuery.pageToken
+          ? String(nextQuery.pageToken)
+          : undefined;
+      pageToken = nextToken || undefined;
+    } while (pageToken);
+
+    return names;
+  }
+
+  /**
+   * Concatenates `sourcePaths` (in order) into `destinationPath`, entirely server-side: no
+   * bytes are downloaded to or uploaded from this process. GCS caps a single compose call
+   * at `GCS_COMPOSE_MAX_SOURCES` source objects; callers with more sources than that must
+   * batch across multiple calls themselves (e.g. composing into intermediate objects first).
+   *
+   * Retried at the application level on top of the SDK's own retries: since the same sources
+   * produce the same destination bytes, retrying from scratch is safe.
+   */
+  async composeFiles(
+    sourcePaths: string[],
+    destinationPath: string
+  ): Promise<void> {
+    await withRetryOnTransientGCSError(
+      () => this.bucket.combine(sourcePaths, this.gcsFile(destinationPath)),
+      {
+        operationName: "file compose",
+        logContext: { destinationPath, sourceCount: sourcePaths.length },
+      }
+    );
+  }
+
   async getSortedFileVersions({
     filePath,
     maxResults,
@@ -587,10 +725,9 @@ export class GCSStorageBackend implements StorageBackend {
    * reach any GCS bucket by name (the destination's `name`), so no access to
    * the destination's internals is required.
    *
-   * Retry logic applies to the native path: the GCS SDK's built-in autoRetry is
-   * effectively disabled for copy operations and "socket hang up" errors aren't
-   * in the SDK's retryable error list anyway. Since copy is idempotent (same
-   * source, same destination), retrying is safe.
+   * Retry logic applies to the native path: the GCS SDK already retries transient errors
+   * (RetryAlways strategy); this loop is a slower second layer. Since copy is idempotent
+   * (same source, same destination), retrying is safe.
    */
   async copyFile(
     srcPath: string,
@@ -755,6 +892,9 @@ export const getPublicUploadBucket = (options?: FileStorageOptions) =>
 
 export const getUpsertQueueBucket = (options?: FileStorageOptions) =>
   getBucketInstance(config.getUpsertQueueBucket(), options);
+
+export const getTmpWorkloadsBucket = (options?: FileStorageOptions) =>
+  getBucketInstance(config.getTmpWorkloadsBucket(), options);
 
 export const getUdayDataSourcesBucket = (options?: FileStorageOptions) =>
   getBucketInstance(config.getUdayDataSourcesBucket(), options);

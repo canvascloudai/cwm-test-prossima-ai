@@ -57,7 +57,16 @@ export interface SandboxMountSession {
 
 /** The mount a session name identifies (the FileSystemMount / SandboxOnlyMount kinds). */
 export interface SandboxMountSessionNameTarget {
-  kind: "conversation" | "pod" | "pod_sandbox_functions" | "pod_state";
+  kind:
+    | "conversation"
+    | "conversation_metadata"
+    | "pod"
+    | "user"
+    | "pod_sandbox_functions"
+    | "pod_state"
+    | "frame_publications"
+    | "frame_database_replicas"
+    | "frame_persistent_files";
   id: string;
 }
 

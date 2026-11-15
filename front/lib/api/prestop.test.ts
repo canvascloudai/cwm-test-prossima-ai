@@ -1,20 +1,11 @@
 import { DEFAULT_PRESTOP_DRAIN_DURATION_MS } from "@app/lib/constants/timeouts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const { childLogger, statsDClient } = vi.hoisted(() => ({
+const { childLogger } = vi.hoisted(() => ({
   childLogger: {
     info: vi.fn(),
     warn: vi.fn(),
   },
-  statsDClient: {
-    distribution: vi.fn(),
-    gauge: vi.fn(),
-    increment: vi.fn(),
-  },
-}));
-
-vi.mock("@app/lib/utils/statsd", () => ({
-  statsDMetrics: statsDClient,
 }));
 
 vi.mock("@app/logger/logger", () => ({
@@ -55,13 +46,6 @@ describe("runPreStop", () => {
     await preStopPromise;
 
     expect(completed).toBe(true);
-    expect(statsDClient.distribution).toHaveBeenCalledWith(
-      "prestop.total_duration_ms",
-      DEFAULT_PRESTOP_DRAIN_DURATION_MS
-    );
-    expect(statsDClient.increment).toHaveBeenCalledWith(
-      "prestop.wake_locks_cleared"
-    );
   });
 
   it("finishes at the drain deadline when a wake lock remains active", async () => {
@@ -75,11 +59,6 @@ describe("runPreStop", () => {
     await vi.advanceTimersByTimeAsync(DEFAULT_PRESTOP_DRAIN_DURATION_MS);
     await preStopPromise;
 
-    expect(statsDClient.increment).toHaveBeenCalledWith("prestop.timeouts");
-    expect(statsDClient.gauge).toHaveBeenCalledWith(
-      "prestop.timeout_wake_locks",
-      1
-    );
     expect(childLogger.warn).toHaveBeenCalledWith(
       expect.objectContaining({
         totalDurationMs: DEFAULT_PRESTOP_DRAIN_DURATION_MS,
@@ -112,10 +91,5 @@ describe("runPreStop", () => {
 
     await vi.advanceTimersByTimeAsync(90_000);
     await Promise.all([firstPreStopPromise, duplicatePreStopPromise]);
-    expect(
-      statsDClient.increment.mock.calls.filter(
-        ([metricName]) => metricName === "prestop.requests"
-      )
-    ).toHaveLength(1);
   });
 });

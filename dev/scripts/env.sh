@@ -31,32 +31,6 @@ export UDAY_TEMPORAL_DB_FILE="${UDAY_TEMPORAL_DB_FILE:-${UDAY_DATA_ROOT}/tempora
 # Qdrant has no CLI flags for these; it reads QDRANT__* overrides from the env.
 export QDRANT__STORAGE__STORAGE_PATH="${QDRANT__STORAGE__STORAGE_PATH:-${UDAY_DATA_ROOT}/qdrant/storage}"
 export QDRANT__STORAGE__SNAPSHOTS_PATH="${QDRANT__STORAGE__SNAPSHOTS_PATH:-${UDAY_DATA_ROOT}/qdrant/snapshots}"
-# FoundationDB: one local process. FDB_CLUSTER_FILE is read by fdbcli and libfdb_c directly.
-export UDAY_FDB_DATA_DIR="${UDAY_FDB_DATA_DIR:-${UDAY_DATA_ROOT}/fdb/data}"
-export UDAY_FDB_LOG_DIR="${UDAY_FDB_LOG_DIR:-${UDAY_INFRA_LOG_DIR}/fdb}"
-export FDB_PORT="${FDB_PORT:-4500}"
-export FDB_CLUSTER_FILE="${FDB_CLUSTER_FILE:-${UDAY_DATA_ROOT}/fdb/fdb.cluster}"
-# Uday File System (dfs-api). Master key must be 64 printable ASCII chars (dfs/server auth).
-# Same names as uday-hive envgen: DFS_MASTER_KEY for the server, DFS_API_* for front.
-ensure_dfs_master_key() {
-  local key_file="${DFS_MASTER_KEY_FILE:-${UDAY_INFRA_LOG_DIR}/dfs-master-key}"
-  if [ -z "${DFS_MASTER_KEY:-}" ]; then
-    if [ -f "${key_file}" ]; then
-      DFS_MASTER_KEY="$(tr -d '\n' <"${key_file}")"
-    else
-      mkdir -p "$(dirname "${key_file}")"
-      DFS_MASTER_KEY="$(openssl rand -hex 32)"
-      echo "$DFS_MASTER_KEY" >"${key_file}"
-    fi
-  fi
-  export DFS_MASTER_KEY
-}
-
-export DFS_PORT="${DFS_PORT:-50051}"
-export DFS_LISTEN="${DFS_LISTEN:-127.0.0.1:${DFS_PORT}}"
-ensure_dfs_master_key
-export DFS_API_URL="${DFS_API_URL:-http://127.0.0.1:${DFS_PORT}}"
-export DFS_API_MASTER_KEY="${DFS_API_MASTER_KEY:-$DFS_MASTER_KEY}"
 
 export POSTGRES_HOST="${POSTGRES_HOST:-localhost}"
 export POSTGRES_PORT="${POSTGRES_PORT:-5432}"
@@ -164,13 +138,6 @@ apply_local_overrides() {
   export UDAY_FRONT_API="http://localhost:3000"
   export UDAY_FRONT_INTERNAL_API="http://localhost:3000"
   export NEXT_PUBLIC_UDAY_STATIC_WEBSITE_URL="http://localhost:3000"
-
-  # Local dfs-api (mprocs bacon dfs-api). Cloud DFS_* from 1Password must not win.
-  export DFS_PORT="${DFS_PORT:-50051}"
-  export DFS_LISTEN="${DFS_LISTEN:-127.0.0.1:${DFS_PORT}}"
-  ensure_dfs_master_key
-  export DFS_API_URL="http://127.0.0.1:${DFS_PORT}"
-  export DFS_API_MASTER_KEY="$DFS_MASTER_KEY"
 
   if [[ -n "${CODESPACE_NAME:-}" ]]; then
     BASE_API_URL="https://${CODESPACE_NAME}-3000.${GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN}"

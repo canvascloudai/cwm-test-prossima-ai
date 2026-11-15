@@ -18,7 +18,6 @@ import {
 } from "@app/lib/resources/trigger_resource";
 import { WebhookSourcesViewResource } from "@app/lib/resources/webhook_sources_view_resource";
 import { describeScheduleConfig } from "@app/lib/utils/schedule_description";
-import { statsDMetrics } from "@app/lib/utils/statsd";
 import logger from "@app/logger/logger";
 import type {
   ScheduleTriggerType,
@@ -222,11 +221,6 @@ export function createTriggersManagementTools(
         );
       }
 
-      statsDMetrics.increment("tools.triggers_management.created", 1, [
-        `workspace_id:${owner.sId}`,
-        `agent_id:${agentConfiguration.sId}`,
-      ]);
-
       const trigger = result.value.toJSON();
       if (!isScheduleTrigger(trigger)) {
         return new Err(new MCPError("Unexpected trigger type"));
@@ -255,9 +249,7 @@ export function createTriggersManagementTools(
         "AgentLoopRunContext expected"
       );
 
-      const owner = auth.getNonNullableWorkspace();
       const userModelId = auth.getNonNullableUser().id;
-
       const { agentConfiguration } = toolContext.runContext;
 
       const triggersResult =
@@ -271,11 +263,6 @@ export function createTriggersManagementTools(
           new MCPError("Error while fetching triggers for this agent")
         );
       }
-
-      statsDMetrics.increment("tools.triggers_management.listed", 1, [
-        `workspace_id:${owner.sId}`,
-        `agent_id:${agentConfiguration.sId}`,
-      ]);
 
       const allTriggers = triggersResult.value.map((t) => t.toJSON());
       const triggers = podId
@@ -364,9 +351,7 @@ export function createTriggersManagementTools(
         "AgentLoopRunContext expected"
       );
 
-      const owner = auth.getNonNullableWorkspace();
       const userModelId = auth.getNonNullableUser().id;
-
       const { agentConfiguration } = toolContext.runContext;
 
       const triggersResult =
@@ -401,11 +386,6 @@ export function createTriggersManagementTools(
         );
       }
 
-      statsDMetrics.increment("tools.triggers_management.disabled", 1, [
-        `workspace_id:${owner.sId}`,
-        `agent_id:${agentConfiguration.sId}`,
-      ]);
-
       return new Ok([
         {
           type: "text" as const,
@@ -420,16 +400,7 @@ export function createTriggersManagementTools(
         "AgentLoopRunContext expected"
       );
 
-      const owner = auth.getNonNullableWorkspace();
-      const { agentConfiguration } = toolContext.runContext;
-
       const views = await getAccessibleWebhookSourceViews(auth);
-
-      statsDMetrics.increment(
-        "tools.triggers_management.event_sources_listed",
-        1,
-        [`workspace_id:${owner.sId}`, `agent_id:${agentConfiguration.sId}`]
-      );
 
       if (views.length === 0) {
         return new Ok([
@@ -602,12 +573,6 @@ export function createTriggersManagementTools(
           )
         );
       }
-
-      statsDMetrics.increment(
-        "tools.triggers_management.event_trigger_created",
-        1,
-        [`workspace_id:${owner.sId}`, `agent_id:${agentConfiguration.sId}`]
-      );
 
       const trigger = result.value.toJSON();
       if (!isWebhookTrigger(trigger)) {

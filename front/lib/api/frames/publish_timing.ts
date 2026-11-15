@@ -1,5 +1,3 @@
-import { config as regionConfig } from "@app/lib/api/regions/config";
-import { statsDMetrics } from "@app/lib/utils/statsd";
 import logger from "@app/logger/logger";
 import type { Result } from "@app/types/shared/result";
 
@@ -27,11 +25,6 @@ function recordFramePublishTiming(
   durationMs: number,
   status: "success" | "error"
 ): void {
-  statsDMetrics.distribution("frame.publish.step.duration", durationMs, [
-    `region:${regionConfig.getCurrentRegion()}`,
-    `step:${step}`,
-    `status:${status}`,
-  ]);
   logger.info(
     {
       ...context,

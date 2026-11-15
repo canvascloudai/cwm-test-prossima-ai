@@ -43,6 +43,11 @@ class FileStorageMock {
   private _saveFileCalls: SaveFileCall[] = [];
   private _signedUrlCalls: SignedUrlCall[] = [];
   private _objectStore = new Map<string, string>();
+  private _filesByPrefix: (
+    prefix: string
+  ) => { name: string; metadata: Record<string, unknown> }[] | null = () =>
+    null;
+  private _onDeleteByPrefix: (prefix: string) => void = () => {};
   private _fetchNotFoundPredicate: (filePath: string) => boolean = () => false;
   private _existsPredicate: (filePath: string) => boolean = () => true;
   private _saveShouldFail: (filePath: string) => boolean = () => false;
@@ -160,6 +165,36 @@ class FileStorageMock {
     return this._objectStore.get(filePath);
   }
 
+  /**
+   * Writes `content` into the in-memory object store (the upstream-tests
+   * entry point; equivalent to an upload followed by a read-back).
+   */
+  setObject(filePath: string, content: string): void {
+    this._objectStore.set(filePath, content);
+  }
+
+  /**
+   * Controls what `getAllFilesByPrefix` / `getFiles` resolve to, keyed by
+   * prefix. Files carry the raw GCS-style nested `metadata` record; the mock
+   * projects them into the flat StorageFile shape the provider-neutral
+   * backends consume. Return null (the default) for the empty-list fallback.
+   */
+  setFilesByPrefix(
+    fn: (
+      prefix: string
+    ) => { name: string; metadata: Record<string, unknown> }[] | null
+  ): void {
+    this._filesByPrefix = fn;
+  }
+
+  /**
+   * Registers a callback fired by `deleteByPrefix`. Reset between tests via
+   * `reset()`.
+   */
+  setOnDeleteByPrefix(fn: (prefix: string) => void): void {
+    this._onDeleteByPrefix = fn;
+  }
+
   reset(): void {
     this._writeStreamCalls.length = 0;
     this._readStreamCalls.length = 0;
@@ -174,6 +209,8 @@ class FileStorageMock {
     this._sortedFileVersions = () => null;
     this._copyFileShouldFail = () => false;
     this._publicUrlForPath = () => "https://public-url.test";
+    this._filesByPrefix = () => null;
+    this._onDeleteByPrefix = () => {};
   }
 
   /**
@@ -195,6 +232,8 @@ class FileStorageMock {
       getUdayDataSourcesBucket: vi.fn(createStorage),
       getWebhookRequestsBucket: vi.fn(createStorage),
       getLLMTracesBucket: vi.fn(createStorage),
+      getTmpWorkloadsBucket: vi.fn(createStorage),
+      getTablesBucket: vi.fn(createStorage),
     };
   }
 
@@ -347,9 +386,36 @@ class FileStorageMock {
         return Promise.resolve(undefined);
       }),
       deleteFiles: vi.fn().mockResolvedValue(undefined),
-      getAllFilesByPrefix: vi
-        .fn()
-        .mockResolvedValue({ files: [], pageFetchCount: 1 }),
+      getAllFilesByPrefix: vi.fn(
+        ({ prefix }: { prefix: string; pageSize?: number }) => {
+          const raw = this._filesByPrefix(prefix);
+          const files = (raw ?? []).map((f) => ({
+            name: f.name,
+            contentType:
+              typeof f.metadata["contentType"] === "string"
+                ? f.metadata["contentType"]
+                : undefined,
+            size:
+              f.metadata["size"] !== undefined
+                ? Number(f.metadata["size"])
+                : undefined,
+            updated:
+              typeof f.metadata["updated"] === "string"
+                ? f.metadata["updated"]
+                : undefined,
+          }));
+          return Promise.resolve({ files, pageFetchCount: 1 });
+        }
+      ),
+      deleteByPrefix: vi.fn((prefix: string) => {
+        for (const key of this._objectStore.keys()) {
+          if (key.startsWith(prefix)) {
+            this._objectStore.delete(key);
+          }
+        }
+        this._onDeleteByPrefix(prefix);
+        return Promise.resolve(undefined);
+      }),
       getSortedFileVersions: vi.fn(({ filePath }: { filePath: string }) =>
         Promise.resolve(new Ok(this._sortedFileVersions(filePath) ?? []))
       ),

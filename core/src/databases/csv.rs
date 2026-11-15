@@ -22,6 +22,10 @@ pub const MAX_TABLE_COLUMNS: usize = 512;
 pub const MAX_COLUMN_NAME_LENGTH: usize = 1024;
 const MAX_TABLE_ROWS: usize = 500_000;
 
+// Every cell is materialized as a `serde_json::Value`, so the parsed table's memory footprint
+// follows the cell count rather than the file size.
+const MAX_TABLE_CELLS: usize = 10_000_000;
+
 // TODO(2026-02-26 INCIDENT): Revisit once we found limit.
 pub const MAX_CSV_FILE_SIZE_BYTES: u64 = 100 * 1024 * 1024; // 100MB
 
@@ -275,6 +279,10 @@ impl BucketCSVContent {
         ))
     }
 
+    /// @cc [owner:davidebbo,label:performance;security] bounded-cell-count
+    /// Parsing MUST fail with an error once the total number of cells across all records exceeds
+    /// `MAX_TABLE_CELLS`, before any further row is materialized. The file size cap alone does not
+    /// bound memory, since a file of one-character cells expands ~20x once parsed.
     async fn csv_to_rows<R>(rdr: R, delimiter: u8) -> Result<Vec<Row>>
     where
         R: tokio::io::AsyncRead + Unpin + Send,
@@ -309,9 +317,14 @@ impl BucketCSVContent {
 
         let mut records = csv.records();
         let mut row_idx = 0;
+        let mut cell_count: usize = headers.len();
         while let Some(record) = records.next().await {
             let record = record?;
             let mut record = record.iter().collect::<Vec<_>>();
+            cell_count += record.len();
+            if cell_count > MAX_TABLE_CELLS {
+                Err(anyhow!("Too many cells in CSV file"))?;
+            }
 
             // If we have a __uday_id column, we need to remove it from the record and use it as the row id.
             // It has been removed from the headers already.
@@ -523,6 +536,25 @@ BAR,acme";
         }
         let (delimiter, rdr) = BucketCSVContent::find_delimiter(std::io::Cursor::new(csv)).await?;
         assert!(BucketCSVContent::csv_to_rows(rdr, delimiter).await.is_err());
+
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn test_csv_to_rows_rejects_too_many_cells() -> anyhow::Result<()> {
+        let row_count = MAX_TABLE_CELLS / MAX_TABLE_COLUMNS + 1;
+        let header = (0..MAX_TABLE_COLUMNS)
+            .map(|i| format!("c{}", i))
+            .collect::<Vec<_>>()
+            .join(",");
+        let row = vec!["1"; MAX_TABLE_COLUMNS].join(",");
+        let csv = std::iter::once(header)
+            .chain(std::iter::repeat(row).take(row_count))
+            .collect::<Vec<_>>()
+            .join("\n");
+
+        let err = BucketCSVContent::csv_to_rows(std::io::Cursor::new(csv), b',').await;
+        assert!(err.is_err());
 
         Ok(())
     }

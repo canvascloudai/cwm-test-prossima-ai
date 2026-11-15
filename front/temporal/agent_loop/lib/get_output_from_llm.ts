@@ -94,7 +94,7 @@ function makeLLMTimeoutResponse(kind: LLMStreamTimeoutKind): GetOutputResponse {
 
 // Wraps an async iterator and ensures heartbeat() is called at regular intervals
 // even when the source is slow to yield values.
-async function* withPeriodicHeartbeat<T>(
+export async function* withPeriodicHeartbeat<T>(
   stream: AsyncIterator<T>,
   activityTimeoutDeadlineMs: number,
   logContext?: {

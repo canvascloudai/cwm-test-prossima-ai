@@ -9,14 +9,7 @@ import type {
   LLMAttemptOutcome,
   LLMAttemptOutcomeTelemetry,
 } from "@app/lib/api/llm/telemetry";
-import {
-  emitLLMDurationMs,
-  emitLLMTimeToFirstEventMs,
-  emitLLMTimeToFirstTokenMs,
-  llmAttemptLogFields,
-  requestedReasoningEffortTag,
-  serviceTierTags,
-} from "@app/lib/api/llm/telemetry";
+import { llmAttemptLogFields } from "@app/lib/api/llm/telemetry";
 import type { LLMTraceId } from "@app/lib/api/llm/traces/buffer";
 import {
   createLLMTraceId,
@@ -163,56 +156,9 @@ export abstract class LLM<
     }
   }
 
-  // Identity tags for attempt counters. Adding a tag here splits existing
-  // Datadog series for llm_interaction.count, llm_success.count, and
-  // llm_error.count.
-  private getTelemetryTags({
-    surface,
-  }: {
-    surface: "stream" | "batch";
-  }): string[] {
-    return [
-      `model_id:${this.modelId}`,
-      `provider_id:${this.modelConfig.providerId}`,
-      `client_id:${this.metadata.clientId}`,
-      `inference_provider:${this.metadata.inferenceProvider}`,
-      ...(this.metadata.region ? [`region:${this.metadata.region}`] : []),
-      `operation_type:${this.context?.operationType ?? "unknown"}`,
-      `surface:${surface}`,
-    ];
-  }
-
-  private getLatencyTelemetryTags({
-    surface,
-    reasoningEffort,
-  }: {
-    surface: "stream" | "batch";
-    reasoningEffort: ReasoningEffort;
-  }): string[] {
-    return [
-      ...this.getTelemetryTags({ surface }),
-      requestedReasoningEffortTag(reasoningEffort),
-      ...serviceTierTags(this.serviceTier),
-    ];
-  }
-
-  private emitStreamAttemptTelemetry({
-    durationMs,
-    timeToFirstEventMs,
-    timeToFirstTokenMs,
-    reasoningEffort,
-    ...outcomeTelemetry
-  }: {
-    durationMs: number;
-    timeToFirstEventMs: number | undefined;
-    timeToFirstTokenMs: number | undefined;
-    reasoningEffort: ReasoningEffort;
-  } & LLMAttemptOutcomeTelemetry): void {
-    const latencyTags = this.getLatencyTelemetryTags({
-      surface: "stream",
-      reasoningEffort,
-    });
-
+  private recordAttemptTelemetry(
+    outcomeTelemetry: LLMAttemptOutcomeTelemetry
+  ): void {
     void recordLLMAttempt({
       endpoint: {
         modelId: this.modelId,
@@ -222,14 +168,6 @@ export abstract class LLM<
       outcome: outcomeTelemetry,
       auth: this.authenticator,
     });
-
-    emitLLMDurationMs({
-      durationMs,
-      tags: latencyTags,
-      ...outcomeTelemetry,
-    });
-    emitLLMTimeToFirstEventMs(timeToFirstEventMs, latencyTags);
-    emitLLMTimeToFirstTokenMs(timeToFirstTokenMs, latencyTags);
   }
 
   /**
@@ -393,12 +331,8 @@ export abstract class LLM<
             : currentEvent.content.type;
           const errorSource = currentEvent.content.errorSource;
 
-          this.emitStreamAttemptTelemetry({
+          this.recordAttemptTelemetry({
             outcome: "error",
-            durationMs,
-            timeToFirstEventMs,
-            timeToFirstTokenMs,
-            reasoningEffort,
             errorType,
             errorSource,
           });
@@ -433,13 +367,7 @@ export abstract class LLM<
             ? "success"
             : "success_without_usage";
 
-          this.emitStreamAttemptTelemetry({
-            outcome,
-            durationMs,
-            timeToFirstEventMs,
-            timeToFirstTokenMs,
-            reasoningEffort,
-          });
+          this.recordAttemptTelemetry({ outcome });
 
           const logContext = {
             router: this.router,

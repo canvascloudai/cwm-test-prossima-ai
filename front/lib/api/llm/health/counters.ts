@@ -18,7 +18,6 @@ import type { Authenticator } from "@app/lib/auth";
 import type { DegradedModelEndpointType } from "@app/lib/model_constructors/types/degradations";
 import { degradedModelEndpointKey } from "@app/lib/model_constructors/types/degradations";
 import { NOOP_HOST } from "@app/lib/model_constructors/types/hosts";
-import { statsDMetrics } from "@app/lib/utils/statsd";
 import { assertNever } from "@app/types/shared/utils/assert_never";
 
 // The soonest each endpoint may be evaluated again, per pod.
@@ -152,9 +151,8 @@ export async function recordLLMAttempt({
       );
     }
   } catch {
-    // Counted rather than logged: this runs once per attempt, so a Redis outage
-    // would put one line per attempt in the logs. The connection error itself is
-    // already logged once by the client's `error` handler in `lib/api/redis`.
-    statsDMetrics.increment("model_health.write_error.count", 1);
+    // Swallowed: this runs once per attempt, so a Redis outage would put one
+    // line per attempt in the logs. The connection error itself is already
+    // logged once by the client's `error` handler in `lib/api/redis`.
   }
 }

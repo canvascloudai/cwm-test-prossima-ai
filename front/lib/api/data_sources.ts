@@ -2,7 +2,6 @@
 
 import { default as apiConfig, default as config } from "@app/lib/api/config";
 import { UNTITLED_TITLE } from "@app/lib/api/content_nodes";
-import { sendGitHubDeletionEmail } from "@app/lib/api/email";
 import {
   getLlmCredentials,
   MISSING_EMBEDDING_API_KEY_ERROR_MESSAGE,
@@ -19,12 +18,12 @@ import { isRemoteDatabase } from "@app/lib/data_sources";
 import { UdayError } from "@app/lib/error";
 import { getUdayDataSourcesBucket } from "@app/lib/file_storage";
 import { isGCSNotFoundError } from "@app/lib/file_storage/types";
-import { executeWithLock } from "@app/lib/lock";
+import { emailRecipientFromUser } from "@app/lib/notifications/transactional_emails";
+import { notifyAdminsGitHubConnectionDeleted } from "@app/lib/notifications/triggers/github-connection-deleted";
 import { DataSourceResource } from "@app/lib/resources/data_source_resource";
 import { DataSourceViewResource } from "@app/lib/resources/data_source_view_resource";
 import { FileResource } from "@app/lib/resources/file_resource";
 import { SpaceResource } from "@app/lib/resources/space_resource";
-import { generateRandomModelSId } from "@app/lib/resources/string_ids_server";
 import { ServerSideTracking } from "@app/lib/tracking/server";
 import { enqueueUpsertTable } from "@app/lib/upsert_queue";
 import { concurrentExecutor } from "@app/lib/utils/async_utils";
@@ -70,11 +69,11 @@ import type {
   DataSourceFolderSpreadsheetMimeType,
   DataSourceSearchQuery,
   DataSourceSearchResponseType,
-  // biome-ignore lint/plugin/enforceClientTypesInPublicApi: existing usage
+  // oxlint-disable-next-line uday/enforceClientTypesInPublicApi -- existing usage
 } from "@uday-tt/client";
 import assert from "assert";
 import type { Transaction } from "sequelize";
-import { ConversationResource } from "../resources/conversation_resource";
+import type { ConversationResource } from "../resources/conversation_resource";
 
 const CORE_UNKNOWN_DATA_SOURCE_DELETE_ERROR_PREFIX =
   "Failed to delete data source (error: Unknown DataSource: ";
@@ -217,14 +216,14 @@ export async function softDeleteDataSourceAndLaunchScrubWorkflow(
 > {
   const owner = auth.getNonNullableWorkspace();
   const isAuthorized =
-    dataSource.space.canWrite(auth) ||
+    auth.can("write", dataSource.space) ||
     // Only allow to remote database connectors if the user is an admin.
-    (dataSource.space.canAdministrate(auth) && isRemoteDatabase(dataSource));
+    (auth.can("admin", dataSource.space) && isRemoteDatabase(dataSource));
 
   if (!isAuthorized) {
     return new Err({
       code: "unauthorized_deletion",
-      message: "Only builders can delete data sources.",
+      message: "You do not have permission to delete this data source.",
     });
   }
 
@@ -280,9 +279,11 @@ export async function hardDeleteDataSource(
   const { udayAPIProjectId } = dataSource;
   const prefix = `${udayAPIProjectId}/`;
 
-  let files;
-
+  // D0: the file-storage facade bucket (STORAGE_BACKEND switch) — one handle,
+  // GCS-compatible listing, path-based delete.
   const dataSourcesBucket = getUdayDataSourcesBucket();
+
+  let files;
 
   do {
     files = await dataSourcesBucket.getFiles({
@@ -380,13 +381,11 @@ export async function hardDeleteDataSource(
 
   // Delete the data source from core.
   const coreAPI = new CoreAPI(config.getCoreAPIConfig(), logger);
-  const coreDeleteRes = await (async () => {
-    return coreAPI.deleteDataSource({
-      projectId: udayAPIProjectId,
-      dataSourceId: dataSource.udayAPIDataSourceId,
-      caller: "data-sources-api-hard-delete",
-    });
-  })();
+  const coreDeleteRes = await coreAPI.deleteDataSource({
+    projectId: udayAPIProjectId,
+    dataSourceId: dataSource.udayAPIDataSourceId,
+    caller: "data-sources-api-hard-delete",
+  });
   if (coreDeleteRes.isErr()) {
     // Same as above we proceed with the deletion if the data source is not found in core. Otherwise
     // we throw as this is unexpected.
@@ -421,10 +420,17 @@ async function warnPostDeletion(
         roles: ["admin"],
         activeOnly: true,
       });
-      const adminEmails = members.map((u) => u.email);
-      // send email to admins
-      for (const email of adminEmails) {
-        await sendGitHubDeletionEmail(email);
+      const owner = auth.getNonNullableWorkspace();
+      const result = await notifyAdminsGitHubConnectionDeleted({
+        admins: members.map(emailRecipientFromUser),
+        workspaceId: owner.sId,
+        workspaceName: owner.name,
+      });
+      if (result.isErr()) {
+        logger.error(
+          { error: result.error, workspaceId: owner.sId },
+          "Failed to send GitHub connection deletion email"
+        );
       }
       break;
 
@@ -452,9 +458,7 @@ export async function augmentDataSourceWithConnectorDetails(
     } else {
       connector = { ...statusRes.value, connectionId: null };
     }
-    // eslint-disable-next-line @typescript-eslint/no-unused-vars
-    // biome-ignore lint/correctness/noUnusedVariables: ignored using `--suppress`
-  } catch (e) {
+  } catch {
     // Probably means `connectors` is down, we don't fail to avoid a 500 when just displaying
     // the datasources (eventual actions will fail but a 500 just at display is not desirable).
     // When that happens the managed data sources are shown as failed.
@@ -515,7 +519,6 @@ export async function upsertDocument({
 > {
   // enforcing validation on the parents and parent_id
   const documentId = document_id;
-  // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
   const documentParents = parents || [documentId];
   const documentParentId = parent_id ?? null;
 
@@ -574,10 +577,8 @@ export async function upsertDocument({
           content: text,
           sections: [],
         }
-      : // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
-        section || null;
+      : section || null;
 
-  // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
   const nonNullTags = tags || [];
 
   const titleInTags = nonNullTags
@@ -630,7 +631,7 @@ export async function upsertDocument({
     );
     return new Err(
       new UdayError(
-        "invalid_request_error",
+        "embedding_api_key_missing",
         MISSING_EMBEDDING_API_KEY_ERROR_MESSAGE
       )
     );
@@ -1053,9 +1054,7 @@ export async function createDataSourceFolder(
     dataSourceId: dataSource.udayAPIDataSourceId,
     folderId,
     mimeType,
-    // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
     parentId: parentId || null,
-    // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
     parents: parents || [folderId],
     projectId: dataSource.udayAPIProjectId,
     providerVisibility: "public",
@@ -1072,7 +1071,12 @@ export async function createDataSourceFolder(
 }
 
 type DataSourceCreationError = Omit<UdayError, "code"> & {
-  code: "invalid_request_error" | "plan_limit_error" | "internal_server_error";
+  code:
+    | "data_source_name_not_allowed"
+    | "data_source_already_exists"
+    | "embedding_api_key_missing"
+    | "plan_limit_error"
+    | "internal_server_error";
   dataSourceError?: CoreAPIError;
 };
 
@@ -1094,20 +1098,20 @@ export async function createDataSourceWithoutProvider(
     space: SpaceResource;
     name: string;
     description: string | null;
-    conversation?: ConversationWithoutContentType;
+    conversation?: ConversationWithoutContentType | ConversationResource;
   }
 ): Promise<Result<DataSourceViewResource, DataSourceCreationError>> {
   if (name.startsWith("managed-")) {
     return new Err({
       name: "uday_error",
-      code: "invalid_request_error",
+      code: "data_source_name_not_allowed",
       message: "The data source name cannot start with `managed-`.",
     });
   }
   if (!isDataSourceNameValid(name)) {
     return new Err({
       name: "uday_error",
-      code: "invalid_request_error",
+      code: "data_source_name_not_allowed",
       message: "Data source names cannot be empty.",
     });
   }
@@ -1141,7 +1145,7 @@ export async function createDataSourceWithoutProvider(
       if (dataSources.some((ds) => ds.name === name)) {
         return new Err({
           name: "uday_error",
-          code: "invalid_request_error",
+          code: "data_source_already_exists",
           message: "Data source with that name already exist.",
         });
       }
@@ -1169,12 +1173,11 @@ export async function createDataSourceWithoutProvider(
           { error: normalizeError(err) },
           "Failed to get LLM credentials to create data source"
         );
-        return new Err(
-          new UdayError(
-            "invalid_request_error",
-            MISSING_EMBEDDING_API_KEY_ERROR_MESSAGE
-          )
-        );
+        return new Err({
+          name: "uday_error",
+          code: "embedding_api_key_missing",
+          message: MISSING_EMBEDDING_API_KEY_ERROR_MESSAGE,
+        });
       }
 
       const udayDataSource = await coreAPI.createDataSource({
@@ -1242,116 +1245,6 @@ export async function createDataSourceWithoutProvider(
       return new Ok(dataSourceView);
     }
   );
-}
-
-async function getOrCreateConversationDataSource(
-  auth: Authenticator,
-  conversation: ConversationWithoutContentType
-): Promise<
-  Result<
-    DataSourceResource,
-    Omit<UdayError, "code"> & {
-      code: "internal_server_error" | "invalid_request_error";
-    }
-  >
-> {
-  const lockName = "conversationDataSource" + conversation.id;
-
-  const res = await executeWithLock(
-    lockName,
-    async (): Promise<
-      Result<
-        DataSourceResource,
-        Omit<UdayError, "code"> & {
-          code: "internal_server_error" | "invalid_request_error";
-        }
-      >
-    > => {
-      // Fetch the datasource linked to the conversation...
-      let dataSource = await DataSourceResource.fetchByConversation(
-        auth,
-        conversation
-      );
-
-      if (!dataSource) {
-        // ...or create a new one.
-        const conversationsSpace =
-          await SpaceResource.fetchWorkspaceConversationsSpace(auth);
-
-        // IMPORTANT: never use the conversation sID in the name or description, as conversation sIDs
-        // are used as secrets to share the conversation within the workspace users.
-        const r = await createDataSourceWithoutProvider(auth, {
-          plan: auth.getNonNullablePlan(),
-          owner: auth.getNonNullableWorkspace(),
-          space: conversationsSpace,
-          name: generateRandomModelSId("conv"),
-          description: "Files uploaded to conversation",
-          conversation: conversation,
-        });
-
-        if (r.isErr()) {
-          return new Err({
-            name: "uday_error",
-            code: "internal_server_error",
-            message: `Failed to create datasource : ${r.error}`,
-          });
-        }
-
-        dataSource = r.value.dataSource;
-      }
-
-      return new Ok(dataSource);
-    }
-  );
-
-  return res;
-}
-
-function validateFileMetadataForConversation(
-  file: FileResource
-): Result<string, Error> {
-  const conversationId = file.useCaseMetadata?.conversationId;
-  if (!conversationId) {
-    return new Err(new Error("Field conversationId is missing from metadata"));
-  }
-
-  return new Ok(conversationId);
-}
-
-export async function getOrCreateConversationDataSourceFromFile(
-  auth: Authenticator,
-  file: FileResource
-): Promise<
-  Result<
-    DataSourceResource,
-    Omit<UdayError, "code"> & {
-      code: "internal_server_error" | "invalid_request_error";
-    }
-  >
-> {
-  // Note: this assume that if we don't have useCaseMetadata, the file is fine.
-  const metadataResult = validateFileMetadataForConversation(file);
-  if (metadataResult.isErr()) {
-    return new Err({
-      name: "uday_error",
-      code: "invalid_request_error",
-      message: metadataResult.error.message,
-    });
-  }
-
-  const cRes = await ConversationResource.fetchConversationWithoutContent(
-    auth,
-    metadataResult.value
-  );
-  if (cRes.isErr()) {
-    return new Err({
-      name: "uday_error",
-      code: "internal_server_error",
-      message: `Failed to fetch conversation.`,
-    });
-  }
-
-  return getOrCreateConversationDataSource(auth, cRes.value);
 }
 
 async function getAllManagedDataSources(auth: Authenticator) {

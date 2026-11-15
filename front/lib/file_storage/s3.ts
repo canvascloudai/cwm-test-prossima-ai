@@ -43,7 +43,10 @@ import { Err, Ok } from "@app/types/shared/result";
 import { normalizeError } from "@app/types/shared/utils/error_utils";
 import { stripNullBytes } from "@app/types/shared/utils/string_utils";
 import {
+  AbortMultipartUploadCommand,
+  CompleteMultipartUploadCommand,
   CopyObjectCommand,
+  CreateMultipartUploadCommand,
   DeleteObjectCommand,
   DeleteObjectsCommand,
   GetObjectCommand,
@@ -52,6 +55,7 @@ import {
   ListObjectVersionsCommand,
   PutObjectCommand,
   S3Client,
+  UploadPartCopyCommand,
 } from "@aws-sdk/client-s3";
 import { Upload } from "@aws-sdk/lib-storage";
 import { getSignedUrl as getSignedUrlAws } from "@aws-sdk/s3-request-presigner";
@@ -204,13 +208,22 @@ class S3FileHandle implements StorageFileHandle {
     opts?: {
       contentType?: string;
       resumable?: boolean;
-      preconditionOpts?: { ifGenerationMatch?: number };
+      preconditionOpts?: { ifGenerationMatch?: number | string };
     }
   ): Promise<void> {
     // ifGenerationMatch=0 means "create only"; S3 analog is IfNoneMatch: '*'
     // (rejects if any current version of the key exists).
-    const ifNoneMatch =
-      opts?.preconditionOpts?.ifGenerationMatch === 0 ? "*" : undefined;
+    const precondition = opts?.preconditionOpts?.ifGenerationMatch;
+    if (precondition !== undefined && precondition !== 0) {
+      // A non-zero revision precondition is a GCS generation match; S3's
+      // PutObject conditionals key on ETag, not VersionId, so the check
+      // cannot be enforced here. Fail loudly rather than silently ignoring
+      // the precondition (the write would not be atomic as promised).
+      throw new Error(
+        "S3StorageBackend.save: a non-zero ifGenerationMatch precondition is not enforceable on S3 (ETag-based If-Match needed); refusing to write without the revision guarantee."
+      );
+    }
+    const ifNoneMatch = precondition === 0 ? "*" : undefined;
     await this.client.send(
       new PutObjectCommand({
         Bucket: this.bucket,
@@ -245,14 +258,19 @@ class S3FileHandle implements StorageFileHandle {
   createReadStream(_opts?: {
     userProject?: string;
     validation?: boolean;
+    generation?: string;
   }): Readable {
     // The AWS SDK GetObject body is itself a Readable; fetch and pipe lazily.
     // Returned as a Readable so callers can consume it exactly like the GCS
-    // createReadStream result.
+    // createReadStream result. `generation` pins a VersionId (revision read).
     return ReadableFrom.from(
-      (async function* (self: S3FileHandle) {
+      (async function* (self: S3FileHandle, versionId?: string) {
         const res = await self.client.send(
-          new GetObjectCommand({ Bucket: self.bucket, Key: self.name })
+          new GetObjectCommand({
+            Bucket: self.bucket,
+            Key: self.name,
+            ...(versionId !== undefined && { VersionId: versionId }),
+          })
         );
         if (!res.Body) {
           return;
@@ -266,7 +284,7 @@ class S3FileHandle implements StorageFileHandle {
         // downstream consumers see a normal byte Readable.
         const bytes = await res.Body.transformToByteArray();
         yield Buffer.from(bytes);
-      })(this)
+      })(this, _opts?.generation)
     );
   }
 
@@ -654,6 +672,124 @@ export class S3StorageBackend implements StorageBackend {
         : undefined;
     } while (continuationToken);
     return { files: allFiles, pageFetchCount };
+  }
+
+  async listSubdirectoryNames({
+    prefix,
+    pageSize = 1000,
+  }: {
+    prefix: string;
+    pageSize?: number;
+  }): Promise<string[]> {
+    // S3's delimited-listing equivalent of a GCS rolled-up prefix listing:
+    // CommonPrefixes carries the "subdirectories" without enumerating their
+    // contents.
+    const normalizedPrefix = prefix.endsWith("/") ? prefix : `${prefix}/`;
+    const names: string[] = [];
+    let continuationToken: string | undefined;
+    do {
+      const res = await this.client.send(
+        new ListObjectsV2Command({
+          Bucket: this.bucketName,
+          Prefix: normalizedPrefix,
+          Delimiter: "/",
+          MaxKeys: pageSize,
+          ContinuationToken: continuationToken,
+        })
+      );
+      for (const p of res.CommonPrefixes ?? []) {
+        if (p.Prefix === undefined) {
+          continue;
+        }
+        const name = p.Prefix.slice(normalizedPrefix.length).replace(/\/$/, "");
+        if (name) {
+          names.push(name);
+        }
+      }
+      continuationToken = res.IsTruncated
+        ? res.NextContinuationToken
+        : undefined;
+    } while (continuationToken);
+    return names;
+  }
+
+  async composeFiles(
+    sourcePaths: string[],
+    destinationPath: string
+  ): Promise<void> {
+    // S3 has no compose API; the server-side equivalent is a multipart upload
+    // whose parts are copied from the sources (UploadPartCopy). Multipart
+    // parts other than the last MUST be >= 5 MiB, and export chunks are often
+    // smaller, so when any non-final source is too small fall back to a
+    // buffered download-concat-upload: byte-identical result, just not
+    // server-side-only. Callers batch to GCS_COMPOSE_MAX_SOURCES sources
+    // (well under S3's 10,000-part limit) either way.
+    const S3_MIN_PART_BYTES = 5 * 1024 * 1024;
+    const stats = await Promise.all(sourcePaths.map((p) => this.stat(p)));
+    const eligibleForPartCopy = stats
+      .slice(0, -1)
+      .every((s) => (s.size ?? 0) >= S3_MIN_PART_BYTES);
+
+    if (!eligibleForPartCopy) {
+      const buffers = await Promise.all(
+        sourcePaths.map((p) => this.fetchFileBuffer(p))
+      );
+      await this.save(
+        destinationPath,
+        Buffer.concat(buffers.map((b) => Buffer.from(b)))
+      );
+      return;
+    }
+
+    const create = await this.client.send(
+      new CreateMultipartUploadCommand({
+        Bucket: this.bucketName,
+        Key: destinationPath,
+      })
+    );
+    const uploadId = create.UploadId;
+    if (uploadId === undefined) {
+      throw new Error(
+        `S3 composeFiles: CreateMultipartUpload returned no UploadId for ${destinationPath}`
+      );
+    }
+
+    try {
+      const completedParts: { ETag?: string; PartNumber: number }[] = [];
+      for (const [index, sourcePath] of sourcePaths.entries()) {
+        const copy = await this.client.send(
+          new UploadPartCopyCommand({
+            Bucket: this.bucketName,
+            Key: destinationPath,
+            CopySource: `${this.bucketName}/${sourcePath}`,
+            UploadId: uploadId,
+            PartNumber: index + 1,
+          })
+        );
+        completedParts.push({
+          ETag: copy.CopyPartResult?.ETag,
+          PartNumber: index + 1,
+        });
+      }
+
+      await this.client.send(
+        new CompleteMultipartUploadCommand({
+          Bucket: this.bucketName,
+          Key: destinationPath,
+          UploadId: uploadId,
+          MultipartUpload: { Parts: completedParts },
+        })
+      );
+    } catch (err) {
+      await this.client.send(
+        new AbortMultipartUploadCommand({
+          Bucket: this.bucketName,
+          Key: destinationPath,
+          UploadId: uploadId,
+        })
+      );
+      throw err;
+    }
   }
 
   async getSortedFileVersions({

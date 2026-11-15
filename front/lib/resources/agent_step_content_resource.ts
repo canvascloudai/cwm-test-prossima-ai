@@ -13,7 +13,6 @@ import type { ReadonlyAttributesType } from "@app/lib/resources/storage/types";
 import type { ModelStaticWorkspaceAware } from "@app/lib/resources/storage/wrappers/workspace_models";
 import { makeSId } from "@app/lib/resources/string_ids";
 import { concurrentExecutor } from "@app/lib/utils/async_utils";
-import { statsDMetrics } from "@app/lib/utils/statsd";
 import logger from "@app/logger/logger";
 import type {
   AgentFunctionCallContentType,
@@ -373,11 +372,6 @@ export class AgentStepContentResource extends BaseResource<AgentStepContentModel
     });
 
     if (!cacheResult) {
-      statsDMetrics.increment(
-        "agent_step_content.fetch.count",
-        agentMessageIds.length,
-        ["source:postgres", "cache:error"]
-      );
       return this.fetchByAgentMessagesFromPostgres(auth, {
         agentMessageIds,
         textContentOnly,
@@ -385,17 +379,6 @@ export class AgentStepContentResource extends BaseResource<AgentStepContentModel
     }
 
     const { hitsByAgentMessageId, missAgentMessageIds } = cacheResult;
-
-    statsDMetrics.increment(
-      "agent_step_content.fetch.count",
-      hitsByAgentMessageId.size,
-      ["source:cache"]
-    );
-    statsDMetrics.increment(
-      "agent_step_content.fetch.count",
-      missAgentMessageIds.length,
-      ["source:postgres"]
-    );
 
     const hitResources = [...hitsByAgentMessageId.values()].flatMap((cached) =>
       cached.map((c) => this.fromCached(c))

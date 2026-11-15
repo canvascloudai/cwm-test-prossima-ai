@@ -1,9 +1,7 @@
 import { isUdayLikeAgent } from "@app/lib/api/assistant/global_agents/prompt_context";
-import { TOOL_OUTPUTS_FOLDER_NAME } from "@app/lib/api/files/mount_path";
 import { readWorkspacePolicy } from "@app/lib/api/sandbox/egress_policy";
 import {
   createToolManifest,
-  filterDsbxToolEntries,
   getSandboxImage,
   getToolsForProvider,
   toolManifestToCompactText,
@@ -14,48 +12,92 @@ import { getFeatureFlags } from "@app/lib/auth";
 import type { GlobalSkillDefinition } from "@app/lib/resources/skill/code_defined/shared";
 import logger from "@app/logger/logger";
 import type { AgentLoopExecutionData } from "@app/types/assistant/agent_run";
+import { GLOBAL_AGENTS_SID } from "@app/types/assistant/assistant";
 import { isPodConversation } from "@app/types/assistant/conversation";
 import type { ModelProviderIdType } from "@app/types/assistant/models/types";
-import { isComputerFeatureEnabled } from "@app/types/shared/feature_flags";
+import { TOOL_OUTPUTS_FOLDER_NAME } from "@app/types/mount_path";
+import { isFramesV2FunctionsEnabled } from "@app/types/shared/feature_flags";
 import { Ok } from "@app/types/shared/result";
 
 function buildSandboxInstructionProse({
-  hasDsbxTools,
+  hasFramesV2,
+  hasFramesV2Functions,
 }: {
-  hasDsbxTools: boolean;
+  hasFramesV2: boolean;
+  hasFramesV2Functions: boolean;
 }): string {
   const instructions = [
     'The sandbox provides an isolated Linux environment for running code, scripts, and shell commands. Always call this environment "the Computer" in any text you send to the user.',
     "Use `bash` to run commands and scripts.",
     "The sandbox persists for the conversation duration.",
+    "You can use the `dsbx` command line tool to list and run tools programmatically in the sandbox.",
+    "Use it with `dsbx tools [SERVER_NAME] [TOOL_NAME] [ARGS]...`. Run `dsbx tools --help` for more information.",
+    "`dsbx` tool calls only work while the `bash` command that started them is running: once it returns or hits its timeout, its credentials are revoked and any leftover call fails. Do not background them, and do not start more calls than fit in the timeout — split large batches across several `bash` calls, or raise `timeoutMs`.",
+    "For very large argument values, write the value to a file in the sandbox and pass the path with a `__file__:` prefix (e.g. `--query __file__:/tmp/q.txt`) instead of inlining the value on the command line. Any value starting with `__file__:` is read from the file (UTF-8, max 100 MB) and used as the value for that key. File contents that are a JSON object or array are parsed into structured data (e.g. `--files __file__:/tmp/files.json` for a tool expecting an array), exactly as if the same JSON had been passed inline; any other content is used as a string. The file must already exist in the sandbox filesystem.",
+    "Pass `--json` (before the server and tool names, e.g. `dsbx tools --json [SERVER_NAME] [TOOL_NAME] [ARGS]...`) to get the tool result as structured JSON (`{ content, isError }`) instead of plain text, which is easier to parse programmatically. Placed after the positional arguments it is treated as a tool argument instead.",
   ];
 
-  if (hasDsbxTools) {
+  if (hasFramesV2Functions) {
     instructions.push(
-      "You can use the `dsbx` command line tool to list and run tools programmatically in the sandbox.",
-      "Use it with `dsbx tools [SERVER_NAME] [TOOL_NAME] [ARGS]...`. Run `dsbx tools --help` for more information.",
-      "For very large argument values, write the value to a file in the sandbox and pass the path with a `__file__:` prefix (e.g. `--query __file__:/tmp/q.txt`) instead of inlining the value on the command line. Any value starting with `__file__:` is read from the file (UTF-8, max 100 MB) and used as the value for that key. File contents that are a JSON object or array are parsed into structured data (e.g. `--files __file__:/tmp/files.json` for a tool expecting an array), exactly as if the same JSON had been passed inline; any other content is used as a string. The file must already exist in the sandbox filesystem.",
-      "Pass `--json` (before the server and tool names, e.g. `dsbx tools --json [SERVER_NAME] [TOOL_NAME] [ARGS]...`) to get the tool result as structured JSON (`{ content, isError }`) instead of plain text, which is easier to parse programmatically. Placed after the positional arguments it is treated as a tool argument instead."
+      "The `dsbx tools` CLI is for the Computer (this bash session) only. Inside Frame function source, call Uday tools with `tools.call` from `@Uday/pod` — see the Create Frames skill. Do not shell out to `dsbx tools` from a Frame function's `fetch()`."
+    );
+  } else if (!hasFramesV2) {
+    instructions.push(
+      "For any Frame task, enable the `Create Frames` skill and use its interactive-content tools; publish or republish with `publish_interactive_content_file`. Never use `dsbx frame`."
     );
   }
 
   return instructions.join(" ");
 }
 
-function buildConversationFilesSection(): string {
-  return `#### Sandbox Conversation File System
+function buildFilesSection({ hasPod }: { hasPod: boolean }): string {
+  const podMountLine = hasPod
+    ? `
+- \`/files/pod\` — the Pod's file system, shared across every conversation
+  in the same Pod. Anything you write or delete here is visible to the
+  other conversations of that Pod.`
+    : "";
 
-The conversation file system is mounted read-write inside the sandbox at
-\`/files/conversation\`. This is the canonical surface for navigating,
-inspecting, and producing conversation files — strongly prefer it over the
-\`files\` MCP server when the sandbox is available.
+  const podUsageSection = hasPod
+    ? `
 
-Layout:
+This conversation belongs to a Pod. \`/files/pod\` holds what belongs to the
+Pod as a whole (specs, knowledge bases, shared scripts, recurring data
+sets) and outlives this conversation; \`/files/conversation\` holds this
+conversation's own artifacts. Pod files are also exposed by the \`files\`
+MCP server under scoped paths like \`pod-{podId}/<rel>\`.`
+    : "";
 
-- \`/files/conversation/\` — files uploaded by the user and files you write
-  for the user (scripts, exports, reports, charts). Anything you write here
-  is delivered to the user as a conversation file. Put deliverables
-  directly in this directory; do not write your own files into
+  return `#### Sandbox File System
+
+${hasPod ? "Two paths are" : "One path is"} mounted read-write and ${hasPod ? "hold" : "holds"} persistent files:
+
+- \`/files/conversation\` — files uploaded by the user and files you write
+  for the user. This is the canonical surface for navigating, inspecting,
+  and producing conversation files — strongly prefer it over the \`files\`
+  MCP server when the sandbox is available.${podMountLine}
+
+${
+  hasPod
+    ? "Both paths are symlinks to the actual mount points\n(`/files/conversation-<conversationId>` and `/files/pod-<podId>`)"
+    : "That path is a symlink to the actual mount point\n(`/files/conversation-<conversationId>`)"
+}, so tools that do not follow symlinks by default need to be told to:
+\`find -L /files/conversation ...\`, \`rg --follow\`, \`ls -L\`.
+
+These mounts are backed by GCS: their contents persist and are visible
+to the user, but reads and writes are much slower than the local file
+system. For heavy or repeated I/O, copy what you need to a local path such
+as \`/tmp\`, work there, and write the result back.
+
+Everything outside ${hasPod ? "these two mounts" : "this mount"} is temporary, including other
+paths under \`/files/\`: it is deleted when the sandbox is recycled and is
+never shown to the user.${podUsageSection}
+
+Conversation layout:
+
+- \`/files/conversation/\` — put deliverables (scripts, exports, reports,
+  charts) directly in this directory; anything you write here is delivered
+  to the user as a conversation file. Do not write your own files into
   \`${TOOL_OUTPUTS_FOLDER_NAME}/\`, that path is managed automatically.
 - \`/files/conversation/${TOOL_OUTPUTS_FOLDER_NAME}/\` — **tool outputs are automatically
   persisted here as a side effect of every tool call you make.** Two cases
@@ -99,27 +141,6 @@ or the standard csv module. For very large files prefer chunked reads
 (\`pandas.read_csv(..., chunksize=...)\`) or DuckDB to keep memory bounded.`;
 }
 
-function buildProjectFilesSection(): string {
-  return `#### Sandbox Project File System
-
-This conversation belongs to a Pod, so the Pod's file system is also
-mounted read-write inside the sandbox at \`/files/pod\`. These files are
-shared across every conversation in the same Pod and **persist beyond
-this conversation** — anything you write or delete here is visible to other
-conversations in the same Pod.
-
-Use this surface for files that belong to the Pod as a whole (specs,
-knowledge bases, shared scripts, recurring data sets), and use
-\`/files/conversation\` for ephemeral or per-conversation artifacts. When
-both are relevant, prefer reading from \`/files/pod\` and writing
-deliverables to \`/files/conversation\` unless the user has asked you to
-update the Pod's files specifically.
-
-The same files are also exposed by the \`files\` MCP server under scoped
-paths like \`pod-{podId}/<rel>\`. Sandbox writes and MCP writes are two views on
-the same underlying storage.`;
-}
-
 function formatWorkspaceAllowlist(domains: string[]): string {
   if (domains.length === 0) {
     return "_(none — this workspace has no preapproved domains)_";
@@ -128,12 +149,9 @@ function formatWorkspaceAllowlist(domains: string[]): string {
 }
 
 async function buildNetworkAccessSection(auth: Authenticator): Promise<string> {
-  const flags = await getFeatureFlags(auth);
-  const hasWorkspaceAdmin = isComputerFeatureEnabled(flags);
   const allowAgentRequests =
-    hasWorkspaceAdmin &&
     auth.getNonNullableWorkspace().metadata?.sandboxAllowAgentEgressRequests ===
-      true;
+    true;
   const policyResult = await readWorkspacePolicy(auth);
   let workspaceDomains: string[] = [];
   if (policyResult.isErr()) {
@@ -313,38 +331,38 @@ function buildToolDetailsSection(
 async function buildSandboxInstructions(
   auth: Authenticator,
   providerId: ModelProviderIdType | undefined,
-  { hasDsbxTools, isProject }: { hasDsbxTools: boolean; isProject: boolean }
+  {
+    hasFramesV2,
+    hasFramesV2Functions,
+    isProject,
+  }: {
+    hasFramesV2: boolean;
+    hasFramesV2Functions: boolean;
+    isProject: boolean;
+  }
 ): Promise<string> {
   const networkAccessSection = await buildNetworkAccessSection(auth);
   const environmentVariablesSection = buildEnvironmentVariablesSection();
-  const conversationFilesSection = buildConversationFilesSection();
-  const projectFilesSection = isProject ? buildProjectFilesSection() : null;
-  const sandboxInstructions = buildSandboxInstructionProse({ hasDsbxTools });
+  const filesSection = buildFilesSection({ hasPod: isProject });
+  const sandboxInstructions = buildSandboxInstructionProse({
+    hasFramesV2,
+    hasFramesV2Functions,
+  });
 
   let toolsResult;
 
-  const filesSections = [conversationFilesSection, projectFilesSection]
-    .filter((s): s is string => s !== null)
-    .join("\n\n");
-
   if (providerId) {
-    toolsResult = getToolsForProvider(auth, providerId, {
-      includeDsbxTools: hasDsbxTools,
-    });
+    toolsResult = getToolsForProvider(auth, providerId);
   } else {
     const imageResult = getSandboxImage(auth);
     if (imageResult.isErr()) {
-      return `${sandboxInstructions}\n\n${filesSections}\n\n${networkAccessSection}\n\n${environmentVariablesSection}`;
+      return `${sandboxInstructions}\n\n${filesSection}\n\n${networkAccessSection}\n\n${environmentVariablesSection}`;
     }
-    toolsResult = new Ok(
-      filterDsbxToolEntries(imageResult.value.tools, {
-        includeDsbxTools: hasDsbxTools,
-      })
-    );
+    toolsResult = new Ok(imageResult.value.tools);
   }
 
   if (toolsResult.isErr()) {
-    return `${sandboxInstructions}\n\n${filesSections}\n\n${networkAccessSection}\n\n${environmentVariablesSection}`;
+    return `${sandboxInstructions}\n\n${filesSection}\n\n${networkAccessSection}\n\n${environmentVariablesSection}`;
   }
 
   const manifest = createToolManifest(toolsResult.value);
@@ -356,7 +374,7 @@ async function buildSandboxInstructions(
 
   return `${sandboxInstructions}
 
-${filesSections}
+${filesSection}
 
 ${networkAccessSection}
 
@@ -387,8 +405,8 @@ export const sandboxSkill = {
     "Execute code and commands in an isolated Linux sandbox. Useful to parse lengthy tool outputs, run code, " +
     "process data, manipulate files, or perform any task requiring shell access. " +
     "You must enable this skill proactively as soon as the user uploads files or you need to work with files, " +
-    "including PDFs, spreadsheets, archives, or generated artifacts. Use it to extract text from files, " +
-    "parse lengthy tool outputs, run code and shell commands, process data, manipulate files, or perform " +
+    "including PDFs, spreadsheets, archives, generated artifacts, or data pulled from tools. Use it to extract text " +
+    "from files, parse lengthy tool outputs, run code and shell commands, process data, manipulate files, or perform " +
     "any computer-related task. " +
     "Always call this environment 'the Computer' in any text you send to the user.",
   fetchInstructions: async (
@@ -399,31 +417,31 @@ export const sandboxSkill = {
   ) => {
     const providerId = agentLoopData?.modelInfo.endpoint.modelConfig.providerId;
     const flags = await getFeatureFlags(auth);
-    const hasDsbxTools = isComputerFeatureEnabled(flags);
+    const hasFramesV2 = flags.includes("frames_v2");
+    const hasFramesV2Functions = isFramesV2FunctionsEnabled(flags);
     const isProject = agentLoopData?.conversation
       ? isPodConversation(agentLoopData.conversation)
       : false;
 
     return buildSandboxInstructions(auth, providerId, {
-      hasDsbxTools,
+      hasFramesV2,
+      hasFramesV2Functions,
       isProject,
     });
   },
   mcpServers: [{ name: "sandbox" }],
-  version: 1,
-  icon: "CommandLineIcon",
+  warmsConversationSandbox: async () => true,
+  version: 2,
+  icon: "TerminalSquareIcon",
   // Auto-enabled for uday-like agents, which are heavy users of it.
   // This allows adding the bash tool eagerly, as it's used for a wide variety of use cases and deferring it would
   // increase significantly the number of tool searches ran overall.
-  // Auto-equipped for every other agent unless the workspace has disabled the
-  // Computer, but not enabled until the agent decides to use it.
-  getAutoEnabledOrEquippedForAgentLoop: ({ agentConfiguration }) =>
-    isUdayLikeAgent(agentConfiguration.sId) ? "enabled" : "equipped",
-  isRestricted: async (auth: Authenticator) => {
-    const flags = await getFeatureFlags(auth);
-
-    // isComputerFeatureEnabled folds the global kill-switch
-    // (DISABLE_SANDBOX_TOOLS) — see feature_flags.ts.
-    return !isComputerFeatureEnabled(flags);
+  // Auto-equipped for every other agent except uday-lean, but not enabled until the agent decides
+  // to use it.
+  getAutoEnabledOrEquippedForAgentLoop: ({ agentConfiguration }) => {
+    if (agentConfiguration.sId === GLOBAL_AGENTS_SID.UDAY_LEAN) {
+      return undefined;
+    }
+    return isUdayLikeAgent(agentConfiguration.sId) ? "enabled" : "equipped";
   },
 } as const satisfies GlobalSkillDefinition;

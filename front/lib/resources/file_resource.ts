@@ -1,5 +1,4 @@
-// Attributes are marked as read-only to reflect the stateless nature of our Resource.
-// This design will be moved up to BaseResource once we transition away from Sequelize.
+import path from "node:path";
 
 import config from "@app/lib/api/config";
 import {
@@ -9,33 +8,24 @@ import {
 } from "@app/lib/api/file_system";
 import { UdayFileSystem } from "@app/lib/api/file_system/uday_file_system";
 import {
-  disambiguateFileName,
-  type FrameScopedPathContext,
-  getConversationFilePath,
-  getConversationFilesBasePath,
-  getPodFilesBasePath,
-  getPodSandboxFunctionsBasePath,
-  isLegacyScopedPath,
-  makeProcessedMountFileName,
-  resolveCanonicalScopedPath,
-} from "@app/lib/api/files/mount_path";
-import {
   getProcessedContentType,
   hasProcessedVersion,
 } from "@app/lib/api/files/processing";
-import { fetchProjectDataSource } from "@app/lib/api/projects/data_sources";
+import { withFramePublishLock } from "@app/lib/api/frames/operation_lock";
 import {
-  getDefaultFrameShareScope,
-  sendFrameSharedEmail,
-} from "@app/lib/api/share/frame_sharing";
+  formatFramePackageRelativePath,
+  resolvePackageRelativeToScopedPath,
+} from "@app/lib/api/frames/package_file_ref_paths";
+import { fetchProjectDataSource } from "@app/lib/api/projects/data_sources";
+import { cleanupProjectFileFragments } from "@app/lib/api/projects/file_cleanup";
+import { requestUdayProjectIncrementalSync } from "@app/lib/api/projects/request_incremental_sync";
+import { getDefaultFrameShareScope } from "@app/lib/api/share/frame_sharing";
 import {
   computeFrameContentHash,
   isVerifiableAuthorizedFileIdRefUseCase,
 } from "@app/lib/api/viz/authorized_file_access_policy";
-import {
-  extractFileRefs,
-  type FileRef,
-} from "@app/lib/api/viz/extract_file_refs";
+import type { FileRef } from "@app/lib/api/viz/extract_file_refs";
+import { extractFileRefs } from "@app/lib/api/viz/extract_file_refs";
 import type { ShareFrameViewerFile } from "@app/lib/api/viz/share_frame_viewer_files";
 import { Authenticator } from "@app/lib/auth";
 import { UdayError } from "@app/lib/error";
@@ -47,25 +37,47 @@ import {
   getUpsertQueueBucket,
 } from "@app/lib/file_storage";
 import type { StorageFile } from "@app/lib/file_storage/backend";
+import { isGCSNotFoundError } from "@app/lib/file_storage/types";
 import { BaseResource } from "@app/lib/resources/base_resource";
 import { ConversationResource } from "@app/lib/resources/conversation_resource";
 import { DataSourceResource } from "@app/lib/resources/data_source_resource";
+import type { FileViewerSummary } from "@app/lib/resources/file_viewer_queries";
+import {
+  deleteFileViews,
+  deleteFileViewsForWorkspace,
+  getFileViewerSummaries,
+  recordFileView,
+} from "@app/lib/resources/file_viewer_queries";
+import { FramePublicationResource } from "@app/lib/resources/frame_publication_resource";
+import { FrameSandboxAdapter } from "@app/lib/resources/frame_sandbox_adapter";
+import { ProjectMetadataResource } from "@app/lib/resources/project_metadata_resource";
+import { SandboxFunctionInvocationResource } from "@app/lib/resources/sandbox_function_invocation_resource";
+import { SharingGrantResource } from "@app/lib/resources/sharing_grant_resource";
 import { SpaceResource } from "@app/lib/resources/space_resource";
+import { destroyAllForWorkspaceInBatches } from "@app/lib/resources/storage/destroy_in_batches";
 import {
   AuthorizedFileAccessModel,
   ExternalViewerSessionModel,
   FileModel,
   ShareableFileModel,
-  SharingGrantModel,
 } from "@app/lib/resources/storage/models/files";
+import { SandboxOwnerModel } from "@app/lib/resources/storage/models/sandbox";
+import { SandboxFunctionModel } from "@app/lib/resources/storage/models/sandbox_function";
 import type { ReadonlyAttributesType } from "@app/lib/resources/storage/types";
 import { getResourceIdFromSId, makeSId } from "@app/lib/resources/string_ids";
 import { UserResource } from "@app/lib/resources/user_resource";
 import { WorkspaceResource } from "@app/lib/resources/workspace_resource";
 import { copyContent } from "@app/lib/utils/files";
+import { withTransaction } from "@app/lib/utils/sql_utils";
 import { streamToBuffer } from "@app/lib/utils/streams";
 import { renderLightWorkspaceType } from "@app/lib/workspace";
 import logger from "@app/logger/logger";
+import { FRAME_MANIFEST_FILE } from "@app/types/api/frame_manifest";
+import {
+  getFrameBasePath,
+  getFramePublicationUiBundlePath,
+  getFramesBasePath,
+} from "@app/types/api/frame_storage";
 import { CoreAPI } from "@app/types/core/core_api";
 import type {
   AuthorizedFileAccessAllowlist,
@@ -83,10 +95,24 @@ import {
   ALL_FILE_FORMATS,
   frameContentType,
   frameSlideshowContentType,
+  frameV2ContentType,
   isConversationFileUseCase,
+  isFrameContentType,
   isInteractiveContentType,
   isSandboxFunctionContentType,
+  isWorkspaceVisibleShareScope,
 } from "@app/types/files";
+import type { FrameScopedPathContext } from "@app/types/mount_path";
+import {
+  disambiguateFileName,
+  getConversationFilePath,
+  getConversationFilesBasePath,
+  getPodFilesBasePath,
+  getPodSandboxFunctionsBasePath,
+  isLegacyScopedPath,
+  makeProcessedMountFileName,
+  resolveCanonicalScopedPath,
+} from "@app/types/mount_path";
 import type { ModelId } from "@app/types/shared/model_id";
 import type { Result } from "@app/types/shared/result";
 import { Err, Ok } from "@app/types/shared/result";
@@ -102,6 +128,7 @@ import assert from "assert";
 import type {
   Attributes,
   CreationAttributes,
+  InferAttributes,
   Transaction,
   WhereOptions,
 } from "sequelize";
@@ -112,11 +139,6 @@ import type { ModelStaticWorkspaceAware } from "./storage/wrappers/workspace_mod
 
 export type FileVersion = "processed" | "original" | "public";
 
-const FRAME_CONTENT_TYPES = new Set([
-  frameContentType,
-  frameSlideshowContentType,
-]);
-
 // C7 (issue #50): expiry of the signed-URL fallback for avatar public URLs
 // when public delivery is unconfigured (S3 without S3_PUBLIC_BASE_URL). The
 // 7-day value is the v4/SigV4 signing maximum on both GCS and S3; the URL is
@@ -125,6 +147,11 @@ const FRAME_CONTENT_TYPES = new Set([
 // session credentials cap the EFFECTIVE lifetime at the session length
 // (hours) regardless of this value.
 const AVATAR_SIGNED_URL_FALLBACK_MS = 7 * 24 * 60 * 60 * 1000;
+
+const FRAME_CONTENT_TYPES = new Set([
+  frameContentType,
+  frameSlideshowContentType,
+]);
 
 export interface FileUploadedRequestResponseBody {
   file: FileType & {
@@ -140,9 +167,29 @@ export type ShareFileResponseBody = {
   viewerFiles: ShareFrameViewerFile[];
 };
 
-// eslint-disable-next-line @typescript-eslint/no-unsafe-declaration-merging
+/** Where a legacy Frame's FileResource lives once converted to a Frames v2 manifest. */
+export type LegacyFrameConversionTarget = {
+  fileSize: number;
+  mountFilePath: string;
+  useCase: FileUseCase;
+  useCaseMetadata: FileUseCaseMetadata;
+};
+
+/** The legacy Frame fields a conversion overwrites, kept to undo it. */
+export type LegacyFrameFields = Pick<
+  FileModel,
+  | "contentType"
+  | "fileName"
+  | "fileSize"
+  | "mountFilePath"
+  | "status"
+  | "useCase"
+  | "useCaseMetadata"
+>;
+
+// Attributes are marked as read-only to reflect the stateless nature of our Resource.
+// This design will be moved up to BaseResource once we transition away from Sequelize.
 export interface FileResource extends ReadonlyAttributesType<FileModel> {}
-// eslint-disable-next-line @typescript-eslint/no-unsafe-declaration-merging
 export class FileResource extends BaseResource<FileModel> {
   static model: ModelStaticWorkspaceAware<FileModel> = FileModel;
   static shareableFileModel: ModelStaticWorkspaceAware<ShareableFileModel> =
@@ -157,15 +204,43 @@ export class FileResource extends BaseResource<FileModel> {
     super(FileModel, blob);
   }
 
+  /**
+   * @cc [owner:flvndvd,label:security] authorized-verified-viewer
+   * Callers MUST authorize the file access and resolve verifiedEmail from a trusted
+   * identity before recording. A viewer record MUST NOT confer access to the file.
+   */
+  async recordView({
+    verifiedEmail,
+    viewedAt,
+  }: {
+    verifiedEmail: string;
+    viewedAt: Date;
+  }): Promise<void> {
+    return recordFileView(this, { verifiedEmail, viewedAt });
+  }
+
+  /**
+   * @cc [owner:flvndvd,label:security] viewer-summary-read-permission
+   * Callers MUST verify permission to manage file sharing before listing viewer
+   * emails. A share token or an external viewer session alone is insufficient.
+   */
+  async getViewerSummaries(): Promise<FileViewerSummary[]> {
+    return getFileViewerSummaries(this);
+  }
+
   static async makeNew(
-    blob: Omit<CreationAttributes<FileModel>, "status" | "sId" | "version">
+    blob: Omit<CreationAttributes<FileModel>, "status" | "sId" | "version">,
+    { transaction }: { transaction?: Transaction } = {}
   ) {
-    const key = await FileResource.model.create({
-      ...blob,
-      fileName: sanitizeFileSystemName(blob.fileName),
-      status: "created",
-      version: 0,
-    });
+    const key = await FileResource.model.create(
+      {
+        ...blob,
+        fileName: sanitizeFileSystemName(blob.fileName),
+        status: "created",
+        version: 0,
+      },
+      { transaction }
+    );
 
     return new this(FileResource.model, key.get());
   }
@@ -195,6 +270,108 @@ export class FileResource extends BaseResource<FileModel> {
     });
 
     return blobs.map((blob) => new this(this.model, blob.get()));
+  }
+
+  /** Cross-workspace lookup for the sandbox reaper only. */
+  static async dangerouslyFetchFrameV2ByModelIds(
+    ids: ModelId[]
+  ): Promise<FileResource[]> {
+    if (ids.length === 0) {
+      return [];
+    }
+
+    const frames = await this.model.findAll({
+      // WORKSPACE_ISOLATION_BYPASS: The sandbox reaper operates across workspaces; these IDs come
+      // from workspace-scoped sandbox ownership rows.
+      // oxlint-disable-next-line uday/noUnverifiedWorkspaceBypass -- WORKSPACE_ISOLATION_BYPASS verified
+      dangerouslyBypassWorkspaceIsolationSecurity: true,
+      where: {
+        contentType: frameV2ContentType,
+        id: { [Op.in]: ids },
+      },
+    });
+    return frames.map((frame) => new this(this.model, frame.get()));
+  }
+
+  /**
+   * One ascending page of Frames v2 files across every workspace, resuming after `afterModelId`.
+   * Used by the publication retention sweep, which has no workspace to scope to.
+   *
+   * WORKSPACE_ISOLATION_BYPASS: retention sweeps every workspace. Callers act on one frame at a
+   * time, with an authenticator built for that frame's own workspace.
+   */
+  static async dangerouslyListFrameV2Batch({
+    afterModelId,
+    batchSize,
+  }: {
+    afterModelId: ModelId | null;
+    batchSize: number;
+  }): Promise<FileResource[]> {
+    const frames = await this.model.findAll({
+      // oxlint-disable-next-line uday/noUnverifiedWorkspaceBypass -- WORKSPACE_ISOLATION_BYPASS verified
+      dangerouslyBypassWorkspaceIsolationSecurity: true,
+      where: {
+        contentType: frameV2ContentType,
+        ...(afterModelId ? { id: { [Op.gt]: afterModelId } } : {}),
+      },
+      order: [["id", "ASC"]],
+      limit: batchSize,
+    });
+
+    return frames.map((frame) => new this(this.model, frame.get()));
+  }
+
+  /**
+   * Poke's workspace Frames list. Keyset paginated on `updatedAt` (epoch ms in `lastValue`),
+   * backed by the partial index on ("workspaceId", "updatedAt" DESC) for this content type.
+   */
+  static async listFrameV2ForWorkspacePaginated(
+    auth: Authenticator,
+    {
+      limit,
+      offset,
+      orderDirection,
+      hasSandbox = false,
+    }: {
+      limit: number;
+      offset: number;
+      orderDirection: "asc" | "desc";
+      hasSandbox?: boolean;
+    }
+  ): Promise<{ frames: FileResource[]; totalCount: number }> {
+    const where: WhereOptions<InferAttributes<FileModel>> = {
+      workspaceId: auth.getNonNullableWorkspace().id,
+      contentType: frameV2ContentType,
+    };
+
+    const { rows, count } = await this.model.findAndCountAll({
+      where,
+      // A Frame has at most one sandbox owner link (unique index), so the inner join never
+      // duplicates rows. `subQuery: false` keeps the join out of the LIMIT subquery.
+      include: hasSandbox
+        ? [
+            {
+              model: SandboxOwnerModel,
+              as: "sandboxOwnerLinks",
+              required: true,
+              attributes: [],
+            },
+          ]
+        : [],
+      subQuery: false,
+      // `id` breaks ties so a row cannot drift between pages as the offset moves.
+      order: [
+        ["updatedAt", orderDirection === "desc" ? "DESC" : "ASC"],
+        ["id", "DESC"],
+      ],
+      limit,
+      offset,
+    });
+
+    return {
+      frames: rows.map((row) => new this(this.model, row.get())),
+      totalCount: count,
+    };
   }
 
   static override async fetchByModelId(
@@ -236,6 +413,12 @@ export class FileResource extends BaseResource<FileModel> {
     return file ?? null;
   }
 
+  /** Re-fetch this stable identity and keep only a Frames v2 resource. */
+  async fetchFreshFrameV2(auth: Authenticator): Promise<FileResource | null> {
+    const fresh = await FileResource.fetchByModelIdWithAuth(auth, this.id);
+    return fresh?.isFrameV2 ? fresh : null;
+  }
+
   static async fetchByShareTokenWithContent(token: string): Promise<{
     file: FileResource;
     content: string;
@@ -249,11 +432,7 @@ export class FileResource extends BaseResource<FileModel> {
       return null;
     }
 
-    // Serve what renders: a published frame's bundle (processed), else the source.
-    const content = await r.value.file.getFileContent(
-      r.value.workspace,
-      r.value.file.getRenderableVersion()
-    );
+    const content = await r.value.file.getRenderableContent(r.value.workspace);
     if (!content) {
       return null;
     }
@@ -285,7 +464,7 @@ export class FileResource extends BaseResource<FileModel> {
       where: { token },
       // WORKSPACE_ISOLATION_BYPASS: Used when a frame is accessed through a public token, at this
       // point we don't know the workspaceId.
-      // biome-ignore lint/plugin/noUnverifiedWorkspaceBypass: WORKSPACE_ISOLATION_BYPASS verified
+      // oxlint-disable-next-line uday/noUnverifiedWorkspaceBypass -- WORKSPACE_ISOLATION_BYPASS verified
       dangerouslyBypassWorkspaceIsolationSecurity: true,
     });
     if (!shareableFile) {
@@ -316,9 +495,7 @@ export class FileResource extends BaseResource<FileModel> {
       fileRes.useCase === "conversation" &&
       fileRes.useCaseMetadata?.conversationId
     ) {
-      const auth = await Authenticator.internalBuilderForWorkspace(
-        workspace.sId
-      );
+      const auth = await Authenticator.internalUserForWorkspace(workspace.sId);
       const conversation = await ConversationResource.fetchById(
         auth,
         fileRes.useCaseMetadata.conversationId,
@@ -341,43 +518,6 @@ export class FileResource extends BaseResource<FileModel> {
       shareableFileId: shareableFile.id,
       authorizedFileAccess,
     });
-  }
-
-  static async getActiveGrantForEmail(
-    workspace: LightWorkspaceType | WorkspaceResource,
-    {
-      email,
-      shareableFileId,
-    }: {
-      email: string;
-      shareableFileId: ModelId;
-    }
-  ): Promise<SharingGrantType | null> {
-    // Note: expiresAt is not enforced here because it cannot be set yet.
-    // When grant expiration is implemented, add query clause + index
-    // expiresAt: { [Op.or]: [null, { [Op.gt]: new Date() }] }
-    const grant = await SharingGrantModel.findOne({
-      where: {
-        workspaceId: workspace.id,
-        shareableFileId,
-        email: email.toLowerCase(),
-        revokedAt: null,
-      },
-    });
-
-    if (!grant) {
-      return null;
-    }
-
-    const usersById: Map<ModelId, UserResource> = new Map();
-    if (grant?.grantedBy) {
-      const user = await UserResource.fetchByModelId(grant.grantedBy);
-      if (user) {
-        usersById.set(grant.grantedBy, user);
-      }
-    }
-
-    return renderSharingGrant(grant, usersById);
   }
 
   static async unsafeFetchByIdInWorkspace(
@@ -443,36 +583,114 @@ export class FileResource extends BaseResource<FileModel> {
     return files.map((f) => new this(this.model, f.get()));
   }
 
+  static async fetchFrameV2Descendants(
+    auth: Authenticator,
+    parent: FileResource
+  ): Promise<FileResource[]> {
+    if (!parent.mountFilePath) {
+      return [];
+    }
+    const owner = auth.getNonNullableWorkspace();
+    const directoryPrefix = parent.mountFilePath.slice(
+      0,
+      parent.mountFilePath.lastIndexOf("/") + 1
+    );
+    const files = await this.model.findAll({
+      where: {
+        workspaceId: owner.id,
+        contentType: frameV2ContentType,
+        status: "ready",
+        mountFilePath: { [Op.startsWith]: directoryPrefix },
+      },
+    });
+
+    return files
+      .map((file) => new this(this.model, file.get()))
+      .filter((file) => file.id !== parent.id);
+  }
+
   static async deleteAllForWorkspace(auth: Authenticator) {
-    const workspaceId = auth.getNonNullableWorkspace().id;
+    const owner = auth.getNonNullableWorkspace();
+    const workspaceModelId = owner.id;
+
+    await deleteFileViewsForWorkspace(auth);
+    await FrameSandboxAdapter.deleteAllForWorkspace(auth);
+    // Invocations FK their function, so they go first.
+    await SandboxFunctionInvocationResource.deleteAllForWorkspace(auth);
+    await destroyAllForWorkspaceInBatches(SandboxFunctionModel, {
+      workspaceModelId,
+    });
+    await FramePublicationResource.deleteAllForWorkspace(auth);
+    await getPrivateUploadBucket().deleteByPrefix(
+      getFramesBasePath({ workspaceId: owner.sId })
+    );
 
     await AuthorizedFileAccessModel.destroy({
-      where: { workspaceId },
+      where: { workspaceId: workspaceModelId },
     });
 
     // Delete external viewer sessions before shareable files (FK constraint).
     await ExternalViewerSessionModel.destroy({
-      where: { workspaceId },
+      where: { workspaceId: workspaceModelId },
     });
 
     // Delete sharing grants before shareable files (FK constraint).
-    await SharingGrantModel.destroy({
-      where: { workspaceId },
-    });
+    await SharingGrantResource.deleteAllForWorkspace(auth);
 
     // Delete authorized file accesses before shareable files (FK constraint).
     await this.authorizedFileAccessModel.destroy({
-      where: { workspaceId },
+      where: { workspaceId: workspaceModelId },
     });
 
     // Delete all shareable file records.
     await this.shareableFileModel.destroy({
-      where: { workspaceId },
+      where: { workspaceId: workspaceModelId },
     });
 
-    return this.model.destroy({
-      where: { workspaceId },
+    return destroyAllForWorkspaceInBatches(this.model, {
+      workspaceModelId,
     });
+  }
+
+  private static async deleteFrameFunctionModelIds(
+    workspaceModelId: ModelId,
+    sandboxFunctionModelIds: ModelId[]
+  ): Promise<number> {
+    if (sandboxFunctionModelIds.length === 0) {
+      return 0;
+    }
+
+    await SandboxFunctionInvocationResource.deleteAllForSandboxFunctionModelIds(
+      { workspaceModelId, sandboxFunctionModelIds }
+    );
+
+    return SandboxFunctionModel.destroy({
+      where: {
+        id: sandboxFunctionModelIds,
+        workspaceId: workspaceModelId,
+      },
+    });
+  }
+
+  private async deleteFrameFunctions(auth: Authenticator): Promise<void> {
+    assert(this.isFrameV2, "Frame function cleanup requires a Frames v2 file.");
+    const workspaceModelId = auth.getNonNullableWorkspace().id;
+    assert(
+      this.workspaceId === workspaceModelId,
+      "The Frame must belong to the authenticated workspace."
+    );
+
+    const sandboxFunctions = await SandboxFunctionModel.findAll({
+      attributes: ["id"],
+      where: {
+        workspaceId: workspaceModelId,
+        fileId: this.id,
+      },
+    });
+    await FileResource.deleteFrameFunctionModelIds(
+      workspaceModelId,
+      sandboxFunctions.map(({ id }) => id)
+    );
   }
 
   static async deleteAllForUser(
@@ -507,38 +725,58 @@ export class FileResource extends BaseResource<FileModel> {
     );
   }
 
-  async delete(auth: Authenticator): Promise<Result<undefined, Error>> {
+  /**
+   * @cc [owner:flvndvd,label:backend;concurrency] explicit-file-viewer-cleanup
+   * Viewer rows and their file MUST be deleted in the same transaction. The file
+   * row MUST be locked before viewer cleanup to block concurrent viewer inserts.
+   */
+  private async deleteAfterSandboxCleanup(
+    auth: Authenticator
+  ): Promise<Result<undefined, Error>> {
     try {
+      if (this.isFrameV2) {
+        await this.deleteFrameFunctions(auth);
+        await FramePublicationResource.deleteAllForFrame(auth, this);
+        await getPrivateUploadBucket().deleteByPrefix(
+          getFrameBasePath({
+            workspaceId: auth.getNonNullableWorkspace().sId,
+            frameId: this.sId,
+          })
+        );
+      }
+
       if (this.isReady) {
         await maybeDeleteCoreArtifactsForIndexedFile(auth, this);
 
-        // Delete mount file copies if set.
-        await this.deleteMountFileCopies();
+        // Frames v2 source is the package folder deleted before sandbox cleanup. It has no
+        // canonical original/processed/public objects.
+        if (!this.isFrameV2) {
+          // Delete mount file copies if set.
+          await this.deleteMountFileCopies();
 
-        await this.getBucketForVersion("original")
-          .file(this.getCloudStoragePath(auth, "original"))
-          .delete();
+          await this.getBucketForVersion("original")
+            .file(this.getCloudStoragePath(auth, "original"))
+            .delete();
 
-        // Delete the processed file if it exists.
-        await this.getBucketForVersion("processed")
-          .file(this.getCloudStoragePath(auth, "processed"))
-          .delete({ ignoreNotFound: true });
-        // Delete the public file if it exists.
-        await this.getBucketForVersion("public")
-          .file(this.getCloudStoragePath(auth, "public"))
-          .delete({ ignoreNotFound: true });
+          // Delete the processed file if it exists.
+          await this.getBucketForVersion("processed")
+            .file(this.getCloudStoragePath(auth, "processed"))
+            .delete({ ignoreNotFound: true });
+          // Delete the public file if it exists.
+          await this.getBucketForVersion("public")
+            .file(this.getCloudStoragePath(auth, "public"))
+            .delete({ ignoreNotFound: true });
+        }
 
         // Delete sharing grants and access snapshots before shareable file (FK constraint).
         const shareableFile = await FileResource.shareableFileModel.findOne({
           where: { fileId: this.id, workspaceId: this.workspaceId },
         });
         if (shareableFile) {
-          await SharingGrantModel.destroy({
-            where: {
-              shareableFileId: shareableFile.id,
-              workspaceId: this.workspaceId,
-            },
-          });
+          await SharingGrantResource.deleteForShareableFile(
+            auth.getNonNullableWorkspace(),
+            shareableFile.id
+          );
           await FileResource.authorizedFileAccessModel.destroy({
             where: {
               shareableFileId: shareableFile.id,
@@ -556,17 +794,175 @@ export class FileResource extends BaseResource<FileModel> {
         });
       }
 
-      await this.model.destroy({
-        where: {
+      await withTransaction(async (transaction) => {
+        const where: WhereOptions<InferAttributes<FileModel>> = {
           id: this.id,
           workspaceId: this.workspaceId,
-        },
+        };
+        // Lock the file before clearing its viewer rows. A concurrent view insert
+        // waits on its foreign key check, then fails once deletion commits, instead
+        // of adding a row between the two deletes and making file deletion fail.
+        await this.model.findOne({
+          attributes: ["id"],
+          where,
+          transaction,
+          lock: transaction.LOCK.UPDATE,
+        });
+        await deleteFileViews(this, { transaction });
+        await this.model.destroy({ where, transaction });
       });
 
       return new Ok(undefined);
     } catch (error) {
       return new Err(normalizeError(error));
     }
+  }
+
+  /**
+   * @cc [owner:davidebbo,label:product] frame-source-directory-is-a-folder
+   * Returns the scoped path of the folder holding this Frames v2 package's sources, and null
+   * unless this file is a `manifest.json` mounted in a folder under a mount root. A manifest
+   * sitting directly at a mount root has no source folder of its own and must return null.
+   */
+  getFrameV2SourceDirectoryPath(auth: Authenticator): string | null {
+    const manifestPath = this.toScopedPath(auth);
+    if (
+      !manifestPath ||
+      path.posix.basename(manifestPath) !== FRAME_MANIFEST_FILE
+    ) {
+      return null;
+    }
+
+    const sourceDirectory = UdayFileSystem.normalizeScopedPath(
+      path.posix.dirname(manifestPath)
+    );
+
+    return sourceDirectory?.includes("/") ? sourceDirectory : null;
+  }
+
+  private async deleteFrameV2(
+    auth: Authenticator
+  ): Promise<Result<undefined, Error>> {
+    const owner = auth.getNonNullableWorkspace();
+    if (this.workspaceId !== owner.id) {
+      return new Err(
+        new Error("The Frame must belong to the authenticated workspace.")
+      );
+    }
+
+    const manifestPath = this.toScopedPath(auth);
+    if (!manifestPath) {
+      return new Err(new Error("Frame source path not found."));
+    }
+    const sourceDirectory = this.getFrameV2SourceDirectoryPath(auth);
+    if (!sourceDirectory) {
+      return new Err(
+        new Error("Frame deletion requires its source folder under /files.")
+      );
+    }
+
+    const fileSystemResult = await UdayFileSystem.fromScopedPath(
+      auth,
+      manifestPath
+    );
+    if (fileSystemResult.isErr()) {
+      return new Err(fileSystemResult.error);
+    }
+    const udayFileSystem = fileSystemResult.value;
+    const writeAccess = udayFileSystem.checkWriteAccess(sourceDirectory);
+    if (writeAccess.isErr()) {
+      return new Err(writeAccess.error);
+    }
+
+    return withFramePublishLock(this.sId, async () => {
+      const frame = await this.fetchFreshFrameV2(auth);
+      if (!frame || frame.toScopedPath(auth) !== manifestPath) {
+        return new Err(
+          new Error(
+            "The Frame source changed while it was being deleted; retry from its current path."
+          )
+        );
+      }
+
+      const descendantFrames = await FileResource.fetchFrameV2Descendants(
+        auth,
+        frame
+      );
+      if (descendantFrames.length > 0) {
+        return new Err(
+          new Error(
+            "Delete nested Frames before deleting their parent package."
+          )
+        );
+      }
+
+      let projectSpace: SpaceResource | null = null;
+      let projectMetadata: ProjectMetadataResource | null = null;
+      if (frame.useCase === "project_context") {
+        const spaceId = frame.useCaseMetadata?.spaceId;
+        projectSpace = spaceId
+          ? await SpaceResource.fetchById(auth, spaceId)
+          : null;
+        if (!projectSpace?.isProject()) {
+          return new Err(new Error("Frame source Pod not found."));
+        }
+        projectMetadata = await ProjectMetadataResource.fetchBySpace(
+          auth,
+          projectSpace
+        );
+      }
+
+      const sourceResult = await udayFileSystem.delete(sourceDirectory, {
+        ignoreNotFound: true,
+      });
+      if (sourceResult.isErr()) {
+        return sourceResult;
+      }
+
+      try {
+        if (projectSpace) {
+          await projectMetadata?.removeFramePath(manifestPath);
+          await cleanupProjectFileFragments({
+            fileModelId: frame.id,
+            spaceModelId: projectSpace.id,
+            workspaceModelId: owner.id,
+          });
+          requestUdayProjectIncrementalSync(auth, projectSpace);
+        }
+      } catch (error) {
+        return new Err(normalizeError(error));
+      }
+
+      const deleteResult = await FrameSandboxAdapter.deleteSandbox(
+        auth,
+        frame,
+        {
+          afterSandboxCleanup: () => frame.deleteAfterSandboxCleanup(auth),
+        }
+      );
+      if (deleteResult.isOk()) {
+        logger.info(
+          {
+            activePublicationId:
+              frame.useCaseMetadata?.activePublicationId ?? "",
+            frameId: frame.sId,
+            source: "api",
+            sourceDirectoryPath: sourceDirectory,
+            workspaceId: owner.sId,
+          },
+          "Deleted Frame v2"
+        );
+      }
+      return deleteResult;
+    });
+  }
+
+  async delete(auth: Authenticator): Promise<Result<undefined, Error>> {
+    if (this.isFrameV2) {
+      return this.deleteFrameV2(auth);
+    }
+
+    return this.deleteAfterSandboxCleanup(auth);
   }
 
   get sId(): string {
@@ -603,26 +999,82 @@ export class FileResource extends BaseResource<FileModel> {
 
     const updateResult = await this.update({ status: "ready" });
 
-    // For Interactive Content conversation files, automatically create a ShareableFileModel with
-    // a default scope based on the workspace sharing policy.
-    if (this.isInteractiveContent) {
-      const defaultScope = getDefaultFrameShareScope(
-        auth.getNonNullableWorkspace().sharingPolicy
-      );
-
-      await FileResource.shareableFileModel.upsert({
-        fileId: this.id,
-        shareScope: defaultScope,
-        sharedBy: this.userId ?? null,
-        workspaceId: this.workspaceId,
-        sharedAt: new Date(),
-        token: crypto.randomUUID(),
-      });
-    }
+    await this.ensureShareableFrame(auth);
 
     await this.resolveAndSetMountFilePath(auth);
 
     return updateResult;
+  }
+
+  /**
+   * Mark a Frames v2 manifest that already exists at its mount path as ready.
+   * Unlike markAsReady(), this must not copy from the canonical upload path.
+   */
+  async markFrameV2AsReadyFromMount(
+    auth: Authenticator,
+    { transaction }: { transaction?: Transaction } = {}
+  ) {
+    assert(this.isFrameV2, "Only Frames v2 can be adopted from a mount path");
+    assert(this.mountFilePath, "A mounted Frames v2 manifest requires a path");
+
+    await this.ensureShareableFrame(auth, { transaction });
+
+    if (this.status === "ready") {
+      return;
+    }
+
+    return this.update({ status: "ready" }, transaction);
+  }
+
+  /**
+   * @cc [owner:pierremilliotte,label:product;backend] legacy-frame-conversion-keeps-identity
+   * Converting a legacy Frame to Frames v2 MUST reuse its FileResource, so its sId, share link,
+   * sharing grants and conversation references survive the migration. The returned fields MUST
+   * be enough for `restoreLegacyFrame` to undo the conversion.
+   */
+  async convertLegacyFrameToFrameV2(
+    auth: Authenticator,
+    {
+      fileSize,
+      mountFilePath,
+      useCase,
+      useCaseMetadata,
+    }: LegacyFrameConversionTarget,
+    { transaction }: { transaction?: Transaction } = {}
+  ): Promise<LegacyFrameFields> {
+    assert(this.isInteractiveContent, "Only a legacy Frame can be converted");
+
+    const legacyFields: LegacyFrameFields = {
+      contentType: this.contentType,
+      fileName: this.fileName,
+      fileSize: this.fileSize,
+      mountFilePath: this.mountFilePath,
+      status: this.status,
+      useCase: this.useCase,
+      useCaseMetadata: this.useCaseMetadata,
+    };
+
+    await this.update(
+      {
+        contentType: frameV2ContentType,
+        fileName: FRAME_MANIFEST_FILE,
+        fileSize,
+        mountFilePath,
+        useCase,
+        useCaseMetadata,
+      },
+      transaction
+    );
+    await this.markFrameV2AsReadyFromMount(auth, { transaction });
+
+    return legacyFields;
+  }
+
+  async restoreLegacyFrame(
+    legacyFields: LegacyFrameFields,
+    { transaction }: { transaction?: Transaction } = {}
+  ): Promise<void> {
+    await this.update(legacyFields, transaction);
   }
 
   get isReady(): boolean {
@@ -641,6 +1093,83 @@ export class FileResource extends BaseResource<FileModel> {
     return isInteractiveContentType(this.contentType);
   }
 
+  get isFrameV2(): boolean {
+    return this.contentType === frameV2ContentType;
+  }
+
+  get isShareableFrame(): boolean {
+    return isFrameContentType(this.contentType);
+  }
+
+  async ensureShareableFrame(
+    auth: Authenticator,
+    { transaction }: { transaction?: Transaction } = {}
+  ): Promise<void> {
+    if (!this.isShareableFrame) {
+      return;
+    }
+
+    const defaultScope = getDefaultFrameShareScope(
+      auth.getNonNullableWorkspace().sharingPolicy
+    );
+
+    await FileResource.shareableFileModel.findOrCreate({
+      where: {
+        fileId: this.id,
+        workspaceId: this.workspaceId,
+      },
+      defaults: {
+        fileId: this.id,
+        shareScope: defaultScope,
+        sharedBy: this.userId ?? null,
+        workspaceId: this.workspaceId,
+        sharedAt: new Date(),
+        token: crypto.randomUUID(),
+      },
+      transaction,
+    });
+  }
+
+  /**
+   * @cc [owner:davidebbo,label:product;backend] frame-publication-records-agent
+   * When `publishedByAgentConfigurationId` is given, `useCaseMetadata.lastEditedByAgentConfigurationId`
+   * MUST be set to it. The conversation UI reads this field to enable "Ask agent to fix" on a
+   * Frame runtime error; if a publication path omits it, the retry affordance stays silently
+   * unavailable for every publication of that Frame, not just the failing one.
+   *
+   * The Frame's name is not part of a publication: it is the source folder's basename. See the
+   * `frame-name-is-the-source-folder` contract in `types/api/frame_manifest.ts`.
+   */
+  async setActiveFramePublication(
+    {
+      publicationId,
+      description,
+      publishedByAgentConfigurationId,
+    }: {
+      publicationId: string;
+      description: string;
+      publishedByAgentConfigurationId?: string;
+    },
+    transaction?: Transaction
+  ) {
+    return this.update(
+      {
+        useCaseMetadata: {
+          ...this.useCaseMetadata,
+          activePublicationId: publicationId,
+          frameDescription: description,
+          ...(publishedByAgentConfigurationId
+            ? {
+                lastEditedByAgentConfigurationId:
+                  publishedByAgentConfigurationId,
+              }
+            : {}),
+        },
+      },
+      transaction
+    );
+  }
+
   // Content access logic.
   //
   // Files may have a "processed" version (text extraction, image resize, audio transcription) or
@@ -650,7 +1179,7 @@ export class FileResource extends BaseResource<FileModel> {
   /**
    * Returns the file version to read for "best available" content.
    */
-  private getContentVersion(): FileVersion {
+  getContentVersion(): FileVersion {
     if (this.useCaseMetadata?.skipFileProcessing === true) {
       return "original";
     }
@@ -658,6 +1187,17 @@ export class FileResource extends BaseResource<FileModel> {
     return hasProcessedVersion(this.contentType, this.useCase)
       ? "processed"
       : "original";
+  }
+
+  /**
+   * Whether this is a frame that has been published, i.e. a built bundle exists for it. Reads the
+   * same `frameBundleRootPath` signal as `getRenderableVersion`, kept here so callers never have to
+   * know which field carries it.
+   */
+  isPublishedFrame(): boolean {
+    return (
+      this.isInteractiveContent && !!this.useCaseMetadata?.frameBundleRootPath
+    );
   }
 
   /**
@@ -676,6 +1216,74 @@ export class FileResource extends BaseResource<FileModel> {
       return "processed";
     }
     return "original";
+  }
+
+  async getRenderableContent(
+    owner: LightWorkspaceType
+  ): Promise<string | null> {
+    if (!this.isFrameV2) {
+      return this.getFileContent(owner, this.getRenderableVersion());
+    }
+
+    const publicationId = this.useCaseMetadata?.activePublicationId;
+    if (!publicationId || owner.id !== this.workspaceId) {
+      return null;
+    }
+
+    try {
+      return await getPrivateUploadBucket().fetchFileContent(
+        getFramePublicationUiBundlePath({
+          workspaceId: owner.sId,
+          frameId: this.sId,
+          publicationId,
+        })
+      );
+    } catch (error) {
+      if (!isGCSNotFoundError(error)) {
+        throw error;
+      }
+      logger.error(
+        {
+          err: normalizeError(error),
+          fileId: this.sId,
+          publicationId,
+          workspaceId: owner.sId,
+        },
+        "getRenderableContent failed"
+      );
+      return null;
+    }
+  }
+
+  /**
+   * Mount path of the processed sibling `copyMountFiles` writes next to the original (e.g.
+   * `voice.processed.txt`), or null when this file has no processed version.
+   */
+  getProcessedMountFilePath(): string | null {
+    const { mountFilePath } = this;
+    if (!mountFilePath || this.getContentVersion() !== "processed") {
+      return null;
+    }
+
+    return makeProcessedMountFileName({
+      mountFilePath,
+      processedContentType: getProcessedContentType(
+        this.contentType,
+        this.useCase
+      ),
+    });
+  }
+
+  /**
+   * Same, restricted to files whose processed version is plain text (audio transcripts, text
+   * extraction). This is the only processed sibling worth pointing an agent at: none of our tools
+   * can read the binary original, while images process to a resized image the agent already sees.
+   */
+  getTextProcessedMountFilePath(): string | null {
+    return getProcessedContentType(this.contentType, this.useCase) ===
+      "text/plain"
+      ? this.getProcessedMountFilePath()
+      : null;
   }
 
   /**
@@ -745,11 +1353,11 @@ export class FileResource extends BaseResource<FileModel> {
     return `files/w/${workspaceId}/`;
   }
 
-  // Available when the file has been pre-processed with uploadToPublicBucket.
   // The configured public URL when the backend has one (always on GCS; on S3
   // once S3_PUBLIC_BASE_URL / CloudFront is configured), else null — the
   // typed non-throwing outcome the sync serializers and the async fallback
-  // below branch on.
+  // below branch on. Available when the file has been pre-processed with
+  // uploadToPublicBucket.
   private getConfiguredPublicUrl(auth: Authenticator): string | null {
     return getPublicUploadBucket()
       .file(this.getCloudStoragePath(auth, "public"))
@@ -900,7 +1508,9 @@ export class FileResource extends BaseResource<FileModel> {
       lastEditedByAgentConfigurationId: revertedByAgentConfigurationId,
     });
 
-    // Use GCS copy function to make a copy of the previous version the current version
+    // Copy the previous version's content over the current path. Portable
+    // across storage backends: the neutral `copyFile` with `sourceGeneration`
+    // (a GCS generation / S3 VersionId) instead of native File handles.
     const filePath = this.getCloudStoragePath(auth, "original");
     const bucket = this.getBucketForVersion("original");
 
@@ -949,12 +1559,12 @@ export class FileResource extends BaseResource<FileModel> {
     const currentGeneration = currentVersion.generation;
     const previousGeneration = previousVersion.generation;
     try {
+      // Decrement version after deletion to ensure version counter only changes on success
       if (currentGeneration === undefined || previousGeneration === undefined) {
         throw new Error(
           "Cannot prune versions after revert: a version's generation is missing"
         );
       }
-      // Decrement version after deletion to ensure version counter only changes on success
       await bucket.deleteVersion(currentVersion.name, currentGeneration);
       await bucket.deleteVersion(previousVersion.name, previousGeneration);
       await this.decrementVersion();
@@ -1132,14 +1742,6 @@ export class FileResource extends BaseResource<FileModel> {
     const result = await this.update({ useCaseMetadata: metadata });
     await this.resolveAndSetMountFilePath(auth);
     return result;
-  }
-
-  /**
-   * Public entry point to trigger mount path resolution. Idempotent — no-ops when a path is
-   * already set or when the file's use case isn't mount-eligible. Used by backfill scripts.
-   */
-  async ensureMountFilePath(auth: Authenticator): Promise<void> {
-    await this.resolveAndSetMountFilePath(auth);
   }
 
   // Mount file path logic.
@@ -1351,12 +1953,9 @@ export class FileResource extends BaseResource<FileModel> {
     await bucket.copyFile(srcOriginalPath, mountFilePath);
 
     // Copy processed version only if this file type has real processing.
-    if (this.getContentVersion() === "processed") {
+    const processedMountPath = this.getProcessedMountFilePath();
+    if (processedMountPath) {
       const srcProcessedPath = this.getCloudStoragePath(auth, "processed");
-      const processedMountPath = makeProcessedMountFileName({
-        mountFilePath,
-        processedContentType: getProcessedContentType(this.contentType),
-      });
       await bucket.copyFile(srcProcessedPath, processedMountPath);
     }
   }
@@ -1381,22 +1980,11 @@ export class FileResource extends BaseResource<FileModel> {
     const bucket = getPrivateUploadBucket();
     await bucket.delete(this.mountFilePath, { ignoreNotFound: true });
 
-    if (
-      this.useCaseMetadata?.skipFileProcessing === true ||
-      !hasProcessedVersion(this.contentType, this.useCase)
-    ) {
-      return;
-    }
-
     // Only delete processed mount file if this file type has real processing.
-    const processedMountPath = makeProcessedMountFileName({
-      mountFilePath: this.mountFilePath,
-      processedContentType: getProcessedContentType(
-        this.contentType,
-        this.useCase
-      ),
-    });
-    await bucket.delete(processedMountPath, { ignoreNotFound: true });
+    const processedMountPath = this.getProcessedMountFilePath();
+    if (processedMountPath) {
+      await bucket.delete(processedMountPath, { ignoreNotFound: true });
+    }
   }
 
   static async bulkSetUseCaseMetadata(
@@ -1493,31 +2081,30 @@ export class FileResource extends BaseResource<FileModel> {
     shareableFileToken: string;
   }): string {
     assert(
-      this.isInteractiveContent,
-      "getShareUrlForShareableFile called on non-interactive content file"
+      this.isShareableFrame,
+      "getShareUrlForShareableFile called on a non-Frame file"
     );
 
-    if (isInteractiveContentType(this.contentType)) {
-      return `${config.getAppUrl()}/share/frame/${shareableFileToken}`;
-    }
-
-    return `${config.getAppUrl()}/share/file/${shareableFileToken}`;
+    return `${config.getAppUrl()}/share/frame/${shareableFileToken}`;
   }
 
   async setShareScope(
     auth: Authenticator,
-    scope: FileShareScope
+    scope: FileShareScope,
+    transaction?: Transaction
   ): Promise<void> {
-    // Only Interactive Content files can be shared.
-    if (!this.isInteractiveContent) {
-      throw new Error("Only Interactive Content files can be shared");
+    if (!this.isShareableFrame) {
+      throw new Error("Only Frame files can be shared");
     }
+
+    await this.ensureShareableFrame(auth);
 
     const user = auth.getNonNullableUser();
 
     // Always update the existing ShareableFileModel record (never delete).
     const existingShare = await FileResource.shareableFileModel.findOne({
       where: { fileId: this.id, workspaceId: this.workspaceId },
+      transaction,
     });
 
     assert(
@@ -1525,11 +2112,14 @@ export class FileResource extends BaseResource<FileModel> {
       `ShareableFileModel record not found for file ${this.sId}`
     );
 
-    await existingShare.update({
-      shareScope: scope,
-      sharedBy: user.id,
-      sharedAt: new Date(),
-    });
+    await existingShare.update(
+      {
+        shareScope: scope,
+        sharedBy: user.id,
+        sharedAt: new Date(),
+      },
+      { transaction }
+    );
   }
 
   async getShareInfo(): Promise<{
@@ -1537,7 +2127,7 @@ export class FileResource extends BaseResource<FileModel> {
     sharedAt: number;
     shareUrl: string;
   } | null> {
-    if (!this.isInteractiveContent) {
+    if (!this.isShareableFrame) {
       return null;
     }
 
@@ -1556,6 +2146,83 @@ export class FileResource extends BaseResource<FileModel> {
     }
 
     return null;
+  }
+
+  /**
+   * Whether the current workspace member holds the Frame's use right. Source-path access is an
+   * authoring concern and deliberately does not participate here.
+   */
+  async canCurrentUserUseFrame(auth: Authenticator): Promise<boolean> {
+    if (
+      !this.isFrameV2 ||
+      this.workspaceId !== auth.getNonNullableWorkspace().id ||
+      !auth.isUser()
+    ) {
+      return false;
+    }
+
+    const user = auth.user();
+    if (!user) {
+      return false;
+    }
+    const shareableFile = await FileResource.shareableFileModel.findOne({
+      where: { fileId: this.id, workspaceId: this.workspaceId },
+    });
+    if (!shareableFile) {
+      return false;
+    }
+
+    if (
+      shareableFile.shareScope === "public" ||
+      isWorkspaceVisibleShareScope(shareableFile.shareScope) ||
+      this.userId === user.id
+    ) {
+      return true;
+    }
+
+    return (await SharingGrantResource.findForEmail(this, user.email)) !== null;
+  }
+
+  /**
+   * @cc [owner:pmilliotte;davidebbo,label:product;security] shared-frame-with-functions-needs-workspace-user
+   * A Frame v2 whose active publication declares functions must not be served to a viewer who is
+   * not an authenticated workspace user. Invocation is fail-closed on
+   * `getAuthenticatedWorkspaceUser`, so such a viewer would only ever see a Frame whose every
+   * function call errors. Every public entry point onto a shared Frame — the share metadata
+   * endpoint and the frame payload endpoint — must gate on this predicate and 404, giving the
+   * viewer the same page an unshared link gives them. Gating the payload endpoint alone is not
+   * enough: the share page renders its 404 off the metadata endpoint.
+   *
+   * The write path carries the mirror obligation: an editor must not be able to create a share
+   * whose audience this predicate would then lock out, or sharing succeeds and mints a link that
+   * 404s for everyone it reached. `checkFrameShareScopePermission` refuses `public` and
+   * `checkFrameEmailGrantPermission` refuses invites to non-members, both regardless of the
+   * workspace sharing policy and of the caller's publish/invite permission. Narrowing a scope and
+   * revoking a grant stay allowed so an over-broad earlier share can still be fixed, and
+   * `GET /share/grants` reports its external grants as `blockedByPolicy`.
+   *
+   * Whether this Frame's *active* publication declares any function. Scoped to the active
+   * publication because a Frame keeps every past publication's function rows: a plain per-file
+   * count would keep reporting functions for a Frame since republished without any.
+   *
+   * Takes no `Authenticator`: the public share endpoints resolve a Frame from its share token and
+   * have no workspace auth to pass.
+   */
+  async hasActiveFrameFunctions(): Promise<boolean> {
+    const publicationId = this.useCaseMetadata?.activePublicationId;
+    if (!this.isFrameV2 || !publicationId) {
+      return false;
+    }
+
+    const count = await SandboxFunctionModel.count({
+      where: {
+        workspaceId: this.workspaceId,
+        fileId: this.id,
+        publicationId,
+      },
+    });
+
+    return count > 0;
   }
 
   static async revokePublicSharingInWorkspace(
@@ -1607,7 +2274,7 @@ export class FileResource extends BaseResource<FileModel> {
     return { conversationId, spaceId };
   }
 
-  private async verifyAuthorizedFileIdRef(
+  static async verifyAuthorizedFileIdRef(
     auth: Authenticator,
     {
       fileId,
@@ -1649,7 +2316,7 @@ export class FileResource extends BaseResource<FileModel> {
         auth,
         file.useCaseMetadata.spaceId
       );
-      if (!space || !space.canRead(auth)) {
+      if (!space || !auth.can("read", space)) {
         return { verified: false };
       }
     }
@@ -1662,9 +2329,11 @@ export class FileResource extends BaseResource<FileModel> {
     {
       fileRef,
       frameContext,
+      packageRoot,
     }: {
       fileRef: FileRef;
       frameContext: FrameScopedPathContext;
+      packageRoot: string | null;
     }
   ): Promise<
     | {
@@ -1677,9 +2346,12 @@ export class FileResource extends BaseResource<FileModel> {
   > {
     switch (fileRef.type) {
       case "fileId": {
-        const verifyResult = await this.verifyAuthorizedFileIdRef(auth, {
-          fileId: fileRef.fileId,
-        });
+        const verifyResult = await FileResource.verifyAuthorizedFileIdRef(
+          auth,
+          {
+            fileId: fileRef.fileId,
+          }
+        );
         if (!verifyResult.verified) {
           return { verified: false };
         }
@@ -1764,6 +2436,50 @@ export class FileResource extends BaseResource<FileModel> {
           nestedContentType: contentType,
         };
       }
+      case "frameRelative": {
+        if (!packageRoot) {
+          return { verified: false };
+        }
+
+        const packageRelativeRef = formatFramePackageRelativePath(
+          fileRef.relativePath
+        );
+        const canonicalPath = resolvePackageRelativeToScopedPath({
+          relativePath: packageRelativeRef,
+          frameRoot: packageRoot,
+        });
+        if (!canonicalPath) {
+          return { verified: false };
+        }
+
+        const fsResult = await UdayFileSystem.fromScopedPath(
+          auth,
+          canonicalPath
+        );
+        if (fsResult.isErr()) {
+          return { verified: false };
+        }
+
+        const statResult = await fsResult.value.stat(canonicalPath);
+        if (statResult.isErr() || !statResult.value) {
+          return { verified: false };
+        }
+
+        const fileName = canonicalPath.split("/").pop();
+        // Store the portable `./…` identity; resolve against the current package root at read.
+        const entry: AuthorizedFileRef = {
+          kind: "frame_relative_path",
+          ref: packageRelativeRef,
+          ...(fileName ? { fileName } : {}),
+        };
+
+        return {
+          verified: true,
+          entry,
+          nestedContent: undefined,
+          nestedContentType: statResult.value.contentType,
+        };
+      }
       default:
         return assertNever(fileRef);
     }
@@ -1774,10 +2490,12 @@ export class FileResource extends BaseResource<FileModel> {
     {
       frameContent,
       frameContext,
+      packageRoot,
       visited,
     }: {
       frameContent: string;
       frameContext: FrameScopedPathContext;
+      packageRoot: string | null;
       visited: Set<string>;
     }
   ): Promise<{
@@ -1797,6 +2515,9 @@ export class FileResource extends BaseResource<FileModel> {
         case "path":
           key = fileRef.scopedPath;
           break;
+        case "frameRelative":
+          key = formatFramePackageRelativePath(fileRef.relativePath);
+          break;
         default:
           assertNever(fileRef);
       }
@@ -1808,6 +2529,7 @@ export class FileResource extends BaseResource<FileModel> {
       const result = await this.verifyAndNormalizeAuthorizedFileRef(auth, {
         fileRef,
         frameContext,
+        packageRoot,
       });
       if (!result.verified) {
         unverifiableRefs.push(key);
@@ -1821,9 +2543,20 @@ export class FileResource extends BaseResource<FileModel> {
         result.nestedContentType &&
         FRAME_CONTENT_TYPES.has(result.nestedContentType)
       ) {
+        const nestedPackageRoot =
+          result.entry.kind === "file_id"
+            ? ((
+                await FileResource.fetchById(auth, result.entry.ref)
+              )?.getFrameV2SourceDirectoryPath(auth) ?? null)
+            : result.entry.kind === "canonical_path"
+              ? path.posix.dirname(result.entry.ref)
+              : // frame_relative_path assets are data files, not nested frames.
+                null;
+
         const nested = await this.collectVerifiedAuthorizedFileRefs(auth, {
           frameContent: result.nestedContent,
           frameContext,
+          packageRoot: nestedPackageRoot,
           visited,
         });
         refs.push(...nested.refs);
@@ -1837,48 +2570,49 @@ export class FileResource extends BaseResource<FileModel> {
   async computeAuthorizedFileAccess(
     auth: Authenticator,
     { frameContent }: { frameContent: string }
-  ): Promise<ComputedAuthorizedFileAccess> {
+  ): Promise<
+    Result<ComputedAuthorizedFileAccess, UdayError<"frame_user_required">>
+  > {
+    const generatedByUserId =
+      auth.user()?.id ?? auth.key()?.userModelId ?? null;
+    if (!generatedByUserId) {
+      return new Err(
+        new UdayError(
+          "frame_user_required",
+          "Frame file access requires a user signed in to Uday. Create or update this Frame in the Uday app."
+        )
+      );
+    }
+
+    let generatedByUser = auth.user();
+    if (!generatedByUser) {
+      generatedByUser = await UserResource.fetchByModelId(generatedByUserId);
+    }
+    if (!generatedByUser) {
+      return new Err(
+        new UdayError(
+          "frame_user_required",
+          "The user associated with this request no longer exists. Create or update this Frame in the Uday app."
+        )
+      );
+    }
+
     const frameContext = await this.resolveFrameScopedPathContext(auth);
+    const packageRoot = this.getFrameV2SourceDirectoryPath(auth);
     const { refs, unverifiableRefs } =
       await this.collectVerifiedAuthorizedFileRefs(auth, {
         frameContent,
         frameContext,
+        packageRoot,
         visited: new Set(),
       });
 
-    const generatedByUserId =
-      auth.user()?.id ?? auth.key()?.userModelId ?? null;
-    if (!generatedByUserId) {
-      logger.error(
-        {
-          workspaceId: auth.getNonNullableWorkspace().sId,
-          hasApiKey: auth.key() != null,
-        },
-        "Cannot compute authorized file access without a userId"
-      );
-
-      throw new Error("Cannot compute authorized file access without a userId");
-    }
-
-    const generatedByUser =
-      auth.user() ?? (await UserResource.fetchByModelId(generatedByUserId));
-    if (!generatedByUser) {
-      logger.error(
-        {
-          workspaceId: auth.getNonNullableWorkspace().sId,
-          hasApiKey: auth.key() != null,
-        },
-        "Cannot compute authorized file access without a user"
-      );
-      throw new Error("Cannot compute authorized file access without a user");
-    }
-
-    return {
+    return new Ok({
       generatedByUserId,
       frameContentHash: computeFrameContentHash(frameContent),
       refs,
       ...(unverifiableRefs.length > 0 ? { unverifiableRefs } : {}),
-    };
+    });
   }
 
   private static modelToAuthorizedFileRef(
@@ -1898,6 +2632,12 @@ export class FileResource extends BaseResource<FileModel> {
           kind: "canonical_path",
           ref: row.ref,
           ...(row.legacyPath ? { legacyPath: row.legacyPath } : {}),
+          ...(row.fileName ? { fileName: row.fileName } : {}),
+        };
+      case "frame_relative_path":
+        return {
+          kind: "frame_relative_path",
+          ref: row.ref,
           ...(row.fileName ? { fileName: row.fileName } : {}),
         };
       default:
@@ -1930,14 +2670,17 @@ export class FileResource extends BaseResource<FileModel> {
     };
   }
 
-  private async getShareableFile(): Promise<ShareableFileModel> {
+  private async getShareableFile(
+    transaction?: Transaction
+  ): Promise<ShareableFileModel> {
     assert(
-      this.isInteractiveContent,
-      `Shareable file access requires interactive content (file: ${this.sId})`
+      this.isShareableFrame,
+      `Shareable file access requires a Frame (file: ${this.sId})`
     );
 
     const shareableFile = await FileResource.shareableFileModel.findOne({
       where: { fileId: this.id, workspaceId: this.workspaceId },
+      transaction,
     });
 
     assert(
@@ -1980,9 +2723,12 @@ export class FileResource extends BaseResource<FileModel> {
 
   async persistAuthorizedFileAccess(
     computed: ComputedAuthorizedFileAccess,
-    allowedAt: Date = new Date()
+    {
+      allowedAt = new Date(),
+      transaction,
+    }: { allowedAt?: Date; transaction?: Transaction } = {}
   ): Promise<void> {
-    const shareableFile = await this.getShareableFile();
+    const shareableFile = await this.getShareableFile(transaction);
 
     const baseRow = {
       workspaceId: this.workspaceId,
@@ -2016,10 +2762,13 @@ export class FileResource extends BaseResource<FileModel> {
         shareableFileId: shareableFile.id,
         workspaceId: this.workspaceId,
       },
+      transaction,
     });
 
     if (rows.length > 0) {
-      await FileResource.authorizedFileAccessModel.bulkCreate(rows);
+      await FileResource.authorizedFileAccessModel.bulkCreate(rows, {
+        transaction,
+      });
     }
   }
 
@@ -2040,198 +2789,67 @@ export class FileResource extends BaseResource<FileModel> {
 
   async refreshAuthorizedFileAccess(
     auth: Authenticator
-  ): Promise<ComputedAuthorizedFileAccess> {
+  ): Promise<
+    Result<
+      ComputedAuthorizedFileAccess,
+      UdayError<"frame_user_required" | "internal_error">
+    >
+  > {
     const frameContent = await this.readOriginalContent(auth);
     if (frameContent === null) {
-      throw new Error(
-        `Failed to read frame content for authorized file access refresh (file: ${this.sId})`
+      return new Err(
+        new UdayError(
+          "internal_error",
+          `Failed to read frame content for authorized file access refresh (file: ${this.sId})`
+        )
       );
     }
 
     const authorized = await this.computeAuthorizedFileAccess(auth, {
       frameContent,
     });
-    await this.persistAuthorizedFileAccess(authorized);
+    if (authorized.isErr()) {
+      return authorized;
+    }
+    await this.persistAuthorizedFileAccess(authorized.value);
 
     return authorized;
   }
 
   // Sharing grants logic.
 
-  private async getShareableFileId(): Promise<ModelId> {
-    return (await this.getShareableFile()).id;
-  }
-
-  async addSharingGrants(
+  async revokeSharingGrant(
     auth: Authenticator,
-    { emails }: { emails: string[] }
-  ): Promise<SharingGrantType[]> {
-    assert(
-      this.isInteractiveContent,
-      "addSharingGrants requires interactive content file"
-    );
-    const user = auth.getNonNullableUser();
-    const shareableFileId = await this.getShareableFileId();
-
-    const normalizedEmails = emails.map((e) => e.toLowerCase().trim());
-
-    // Find existing active grants for these emails.
-    const existingGrants = await SharingGrantModel.findAll({
-      where: {
-        workspaceId: this.workspaceId,
-        shareableFileId,
-        email: { [Op.in]: normalizedEmails },
-        revokedAt: null,
-      },
-    });
-
-    const existingEmails = new Set(existingGrants.map((g) => g.email));
-
-    const newEmails = normalizedEmails.filter((e) => !existingEmails.has(e));
-
-    if (newEmails.length > 0) {
-      await SharingGrantModel.bulkCreate(
-        newEmails.map((email) => ({
-          workspaceId: this.workspaceId,
-          shareableFileId,
-          email,
-          grantedBy: user.id,
-          grantedAt: new Date(),
-        }))
-      );
-
-      const shareInfo = await this.getShareInfo();
-      if (shareInfo) {
-        const sharedByName = user.toJSON().fullName;
-        const frameUrl = shareInfo.shareUrl;
-        const shareToken = frameUrl.split("/").at(-1) ?? "";
-
-        // Fire-and-forget: don't block grant creation on email delivery.
-        // TODO: Consider moving email delivery to a dedicated worker/queue  to avoid unbounded
-        // parallelism and improve reliability/retry handling.
-        void Promise.all(
-          newEmails.map((email) =>
-            sendFrameSharedEmail({
-              to: email,
-              sharedByName,
-              frameUrl,
-              shareToken,
-            }).catch(() => {
-              // Silently ignore, email failures should not affect grant creation.
-              logger.info(
-                {
-                  email,
-                  fileId: this.sId,
-                  workspaceId: this.workspaceId,
-                },
-                "Failed to send sharing notification email"
-              );
-            })
-          )
-        );
-      }
-    }
-
-    return this.listActiveSharingGrants();
-  }
-
-  async revokeSharingGrant({
-    grantId,
-  }: {
-    grantId: ModelId;
-  }): Promise<Result<undefined, UdayError>> {
-    assert(
-      this.isInteractiveContent,
-      "revokeSharingGrant requires interactive content file"
-    );
-    const shareableFileId = await this.getShareableFileId();
-
-    const grant = await SharingGrantModel.findOne({
-      where: {
-        id: grantId,
-        workspaceId: this.workspaceId,
-        shareableFileId,
-        revokedAt: null,
-      },
-    });
-
-    if (!grant) {
+    { grantId }: { grantId: ModelId }
+  ): Promise<Result<{ email: string }, UdayError>> {
+    assert(this.isShareableFrame, "revokeSharingGrant requires a Frame file");
+    if (!Number.isSafeInteger(grantId) || grantId < 0) {
       return new Err(
         new UdayError("file_not_found", "Sharing grant not found")
       );
     }
-
-    await grant.update({ revokedAt: new Date() });
-
-    return new Ok(undefined);
-  }
-
-  static async recordGrantView(
-    workspace: WorkspaceResource,
-    {
-      email,
-      shareableFileId,
-    }: {
-      email: string;
-      shareableFileId: ModelId;
+    const grant = await SharingGrantResource.fetchById(
+      this,
+      makeSId("sharing_grant", { id: grantId, workspaceId: this.workspaceId })
+    );
+    if (!grant || grant.email === null) {
+      return new Err(
+        new UdayError("file_not_found", "Sharing grant not found")
+      );
     }
-  ): Promise<void> {
-    await SharingGrantModel.update(
-      { lastViewedAt: new Date() },
-      {
-        where: {
-          shareableFileId,
-          email: email.toLowerCase(),
-          revokedAt: null,
-          workspaceId: workspace.id,
-        },
-      }
-    );
-  }
-
-  async listActiveSharingGrants(): Promise<SharingGrantType[]> {
-    assert(
-      this.isInteractiveContent,
-      "listActiveSharingGrants requires interactive content file"
-    );
-    const shareableFileId = await this.getShareableFileId();
-
-    const grants = await SharingGrantModel.findAll({
-      where: {
-        workspaceId: this.workspaceId,
-        shareableFileId,
-        revokedAt: null,
-      },
-      order: [["grantedAt", "DESC"]],
-    });
-
-    const userIds = removeNulls(grants.map((g) => g.grantedBy));
-    const users = await UserResource.fetchByModelIds(userIds);
-    const usersById = new Map(users.map((u) => [u.id, u]));
-
-    return grants.map((grant) => renderSharingGrant(grant, usersById));
+    const revoked = await grant.revoke(auth);
+    if (revoked.isErr()) {
+      return revoked;
+    }
+    return new Ok({ email: grant.email });
   }
 
   async listAllSharingGrants(): Promise<SharingGrantType[]> {
-    assert(
-      this.isInteractiveContent,
-      "listAllSharingGrants requires interactive content file"
-    );
-    const shareableFileId = await this.getShareableFileId();
-
-    const grants = await SharingGrantModel.findAll({
-      where: {
-        workspaceId: this.workspaceId,
-        shareableFileId,
-      },
-      order: [["grantedAt", "DESC"]],
+    assert(this.isShareableFrame, "listAllSharingGrants requires a Frame file");
+    const grants = await SharingGrantResource.listForFile(this, {
+      includeRevoked: true,
     });
-
-    const userIds = removeNulls(grants.map((g) => g.grantedBy));
-    const users = await UserResource.fetchByModelIds(userIds);
-    const usersById = new Map(users.map((u) => [u.id, u]));
-
-    return grants.map((grant) => renderSharingGrant(grant, usersById));
+    return removeNulls(grants.map((grant) => grant.toLegacyJSON()));
   }
 
   // Serialization logic.
@@ -2274,12 +2892,12 @@ export class FileResource extends BaseResource<FileModel> {
 
   // Full avatar serialization: the sync toJSON plus the C7 signed-URL
   // fallback for publicUrl when the backend has no configured public URL
-  // (S3 with S3_PUBLIC_BASE_URL unset). The two avatar-upload endpoints use
+  // (S3 with S3_PUBLIC_BASE_URL unset). The avatar-upload endpoints use
   // this; signing is async, hence the twin rather than widening toJSON.
   async toJSONWithPublicUrl(auth: Authenticator): Promise<FileType> {
     const blob = this.toJSON(auth);
 
-    if (auth && this.useCase === "avatar" && blob.publicUrl === undefined) {
+    if (blob.publicUrl === undefined && this.useCase === "avatar") {
       blob.publicUrl = await this.getPublicUrlWithSignedFallback(auth);
     }
 
@@ -2344,6 +2962,28 @@ export class FileResource extends BaseResource<FileModel> {
 
   isSafeToDisplay(): boolean {
     return ALL_FILE_FORMATS[this.contentType].isSafeToDisplay;
+  }
+
+  /**
+   * @cc [owner:matteotrab,label:security] unattached-conversation-file-uploader-only
+   * A `conversation` or `tool_output` file without `useCaseMetadata.conversationId` (uploaded
+   * before its message is sent, or never sent) MUST be accessible only to: the uploading user when
+   * `userId` is set; any non-system API key when `userId` is null (uploaded with an API key). Any
+   * other caller MUST be denied. Files with a `conversationId` are out of scope: callers MUST
+   * authorize them through the conversation instead.
+   */
+  canAccessUnattachedConversationFile(auth: Authenticator): boolean {
+    assert(
+      isConversationFileUseCase(this.useCase) &&
+        !this.useCaseMetadata?.conversationId,
+      "Only unattached conversation files are authorized by their uploader."
+    );
+
+    if (this.userId !== null) {
+      return auth.user()?.id === this.userId;
+    }
+
+    return auth.isKey();
   }
 
   private static async fetchReadyFileForCopy(
@@ -2490,54 +3130,52 @@ async function deleteCoreFileArtifactsFromDataSource(
   dataSource: DataSourceResource,
   file: FileResource
 ): Promise<void> {
-  return (async () => {
-    const coreAPI = new CoreAPI(config.getCoreAPIConfig(), logger);
-    const projectId = dataSource.udayAPIProjectId;
-    const dataSourceId = dataSource.udayAPIDataSourceId;
-    const logCtx = {
-      workspaceId: auth.workspace()?.sId,
-      fileId: file.sId,
-      dataSourceSId: dataSource.sId,
-    };
+  const coreAPI = new CoreAPI(config.getCoreAPIConfig(), logger);
+  const projectId = dataSource.udayAPIProjectId;
+  const udayAPIDataSourceId = dataSource.udayAPIDataSourceId;
+  const logCtx = {
+    workspaceId: auth.workspace()?.sId,
+    fileId: file.sId,
+    dataSourceId: dataSource.sId,
+  };
 
-    const tableIds = new Set<string>([
-      ...(file.useCaseMetadata?.generatedTables ?? []),
-      file.sId,
-    ]);
+  const tableIds = new Set<string>([
+    ...(file.useCaseMetadata?.generatedTables ?? []),
+    file.sId,
+  ]);
 
-    for (const tableId of tableIds) {
-      const delTableRes = await coreAPI.deleteTable({
-        projectId,
-        dataSourceId,
-        tableId,
-      });
-      if (
-        delTableRes.isErr() &&
-        !isBenignCoreIndexedFileDeleteError(delTableRes.error.code)
-      ) {
-        logger.warn(
-          { ...logCtx, tableId, error: delTableRes.error },
-          "File delete: failed to remove table from Core data source."
-        );
-      }
-    }
-
-    const delDocRes = await coreAPI.deleteDataSourceDocument({
+  for (const tableId of tableIds) {
+    const delTableRes = await coreAPI.deleteTable({
       projectId,
-      dataSourceId,
-      documentId: file.sId,
-      caller: "file-resource",
+      dataSourceId: udayAPIDataSourceId,
+      tableId,
     });
     if (
-      delDocRes.isErr() &&
-      !isBenignCoreIndexedFileDeleteError(delDocRes.error.code)
+      delTableRes.isErr() &&
+      !isBenignCoreIndexedFileDeleteError(delTableRes.error.code)
     ) {
       logger.warn(
-        { ...logCtx, error: delDocRes.error },
-        "File delete: failed to remove document from Core data source."
+        { ...logCtx, tableId, error: delTableRes.error },
+        "File delete: failed to remove table from Core data source."
       );
     }
-  })();
+  }
+
+  const delDocRes = await coreAPI.deleteDataSourceDocument({
+    projectId,
+    dataSourceId: udayAPIDataSourceId,
+    documentId: file.sId,
+    caller: "file-resource",
+  });
+  if (
+    delDocRes.isErr() &&
+    !isBenignCoreIndexedFileDeleteError(delDocRes.error.code)
+  ) {
+    logger.warn(
+      { ...logCtx, error: delDocRes.error },
+      "File delete: failed to remove document from Core data source."
+    );
+  }
 }
 
 async function maybeDeleteCoreArtifactsForIndexedFile(
@@ -2545,17 +3183,17 @@ async function maybeDeleteCoreArtifactsForIndexedFile(
   file: FileResource
 ): Promise<void> {
   if (file.useCase === "project_context") {
-    const spaceSId = file.useCaseMetadata?.spaceId;
-    if (!spaceSId) {
+    const spaceId = file.useCaseMetadata?.spaceId;
+    if (!spaceId) {
       return;
     }
-    const space = await SpaceResource.fetchById(auth, spaceSId);
+    const space = await SpaceResource.fetchById(auth, spaceId);
     if (!space) {
       logger.warn(
         {
           workspaceId: auth.workspace()?.sId,
           fileId: file.sId,
-          spaceSId,
+          spaceId,
         },
         "File delete: project space not found; skipping Core cleanup."
       );
@@ -2567,7 +3205,7 @@ async function maybeDeleteCoreArtifactsForIndexedFile(
         {
           workspaceId: auth.workspace()?.sId,
           fileId: file.sId,
-          spaceSId,
+          spaceId,
           error: dsRes.error,
         },
         "File delete: project uday_project data source not found; skipping Core cleanup."
@@ -2583,11 +3221,11 @@ async function maybeDeleteCoreArtifactsForIndexedFile(
     if (!conversationId) {
       return;
     }
-    const cRes = await ConversationResource.fetchConversationWithoutContent(
+    const conversation = await ConversationResource.fetchById(
       auth,
       conversationId
     );
-    if (cRes.isErr()) {
+    if (!conversation) {
       logger.warn(
         {
           workspaceId: auth.workspace()?.sId,
@@ -2600,7 +3238,7 @@ async function maybeDeleteCoreArtifactsForIndexedFile(
     }
     const dataSource = await DataSourceResource.fetchByConversation(
       auth,
-      cRes.value
+      conversation
     );
     if (!dataSource) {
       logger.warn(
@@ -2615,21 +3253,4 @@ async function maybeDeleteCoreArtifactsForIndexedFile(
     }
     await deleteCoreFileArtifactsFromDataSource(auth, dataSource, file);
   }
-}
-
-function renderSharingGrant(
-  grant: SharingGrantModel,
-  usersById: Map<ModelId, UserResource>
-): SharingGrantType {
-  const user = grant.grantedBy ? usersById.get(grant.grantedBy) : null;
-
-  return {
-    id: grant.id,
-    email: grant.email,
-    grantedAt: grant.grantedAt.getTime(),
-    grantedBy: user?.toJSON() ?? null,
-    expiresAt: grant.expiresAt ? grant.expiresAt.getTime() : null,
-    revokedAt: grant.revokedAt ? grant.revokedAt.getTime() : null,
-    lastViewedAt: grant.lastViewedAt ? grant.lastViewedAt.getTime() : null,
-  };
 }

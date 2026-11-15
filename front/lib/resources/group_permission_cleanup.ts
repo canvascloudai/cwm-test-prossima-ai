@@ -3,7 +3,6 @@ import type { Authenticator } from "@app/lib/auth";
 import { GroupPermissionModel } from "@app/lib/resources/storage/models/group_permissions";
 import { GroupModel } from "@app/lib/resources/storage/models/groups";
 import { invalidateCacheAfterCommit } from "@app/lib/utils/cache";
-import { statsDMetrics } from "@app/lib/utils/statsd";
 import logger from "@app/logger/logger";
 import type { GroupPermissionResourceType } from "@app/types/group_permissions";
 import { WHOLE_TYPE_RESOURCE_ID } from "@app/types/group_permissions";
@@ -88,9 +87,6 @@ export function invalidateGroupGrantsAfterCommit(
         groupPermissionCacheKey(workspaceId),
         [...new Set(groupModelIds)].map(String)
       );
-      statsDMetrics.increment("group_permissions_cache.invalidate", 1, [
-        "result:ok",
-      ]);
     } catch (err) {
       // A lost delete keeps revoked grants readable until the hash expires, the next mutation on
       // those groups or a Poke flush.
@@ -98,9 +94,6 @@ export function invalidateGroupGrantsAfterCommit(
         { panic: true, err: normalizeError(err), workspaceId },
         "group_permissions cache invalidation failed"
       );
-      statsDMetrics.increment("group_permissions_cache.invalidate", 1, [
-        "result:error",
-      ]);
     }
   });
 }

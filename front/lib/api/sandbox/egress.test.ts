@@ -180,6 +180,26 @@ describe("sandbox egress helpers", () => {
     expect(payload.wId).toBe("workspace-id");
     expect(payload.ownerId).toBe("owner-id");
     expect(payload.exp).toBeGreaterThan(payload.iat ?? 0);
+    // Back-compat contract: no podId means the claim is absent from the
+    // payload entirely, not present with an empty value.
+    expect(payload).not.toHaveProperty("podId");
+  });
+
+  it("mints the podId claim for sandboxes running inside a pod", () => {
+    const token = mintEgressJwt({
+      providerId: "provider-sandbox-id",
+      workspaceId: "workspace-id",
+      ownerId: "conversation-id",
+      podId: "pod-space-id",
+    });
+    const payload = jwt.verify(token, "egress-secret", {
+      algorithms: ["HS256"],
+      audience: "uday-egress-proxy",
+      issuer: "uday-front",
+    }) as jwt.JwtPayload;
+
+    expect(payload.ownerId).toBe("conversation-id");
+    expect(payload.podId).toBe("pod-space-id");
   });
 
   it("returns Err (does not throw) when the JWT secret getter throws — the F5 error-contract fix", async () => {
@@ -256,7 +276,11 @@ describe("sandbox egress helpers", () => {
       "/usr/bin/install -o root -g root -m 600 /dev/stdin"
     );
     expect(tokenCall).toContain("/etc/uday/egress-token");
-    expect(mockWriteEgressSecretsFile).toHaveBeenCalledWith(auth, sandbox);
+    expect(mockWriteEgressSecretsFile).toHaveBeenCalledWith(
+      auth,
+      sandbox,
+      runtimeOwner
+    );
     expect(mockWriteSandboxEnvManifestFile).toHaveBeenCalledWith(
       auth,
       sandbox,
@@ -290,7 +314,7 @@ describe("sandbox egress helpers", () => {
       3,
       auth,
       expect.any(Object),
-      { timeoutMs: 1_000 }
+      { timeoutMs: 5_000 }
     );
     const installCall = getRootCommandCall(sandbox.execRoot, 4);
     expect(installCall).toContain("/usr/local/bin/uday-install-trust-bundle");
@@ -298,6 +322,17 @@ describe("sandbox egress helpers", () => {
     expect(
       installCall.indexOf("/usr/local/bin/uday-install-trust-bundle")
     ).toBeLessThan(installCall.indexOf("/etc/uday/.ca-bundle.merged"));
+    // Concurrent installs serialize on a root-only flock (upstream): the
+    // lock is acquired BEFORE the CA check and installer run.
+    expect(installCall).toContain(
+      "/usr/bin/install -d -o root -g root -m 700 '/run/uday-trust-bundle'"
+    );
+    expect(installCall).toContain(
+      "exec 9>'/run/uday-trust-bundle/install.lock'"
+    );
+    expect(installCall.indexOf("/usr/bin/flock")).toBeLessThan(
+      installCall.indexOf("/run/uday/egress-ca.pem")
+    );
     // Pre-0.8.8 sandbox fallback: when the helper script is missing, the
     // exec must inline the system-store + merged-bundle install so old
     // sandboxes don't fail on wake. Remove with the fallback in egress.ts.
@@ -549,7 +584,11 @@ describe("sandbox egress helpers", () => {
     const result = await ensure(sandbox, { wokeFromSleep: true });
 
     expect(result).toEqual(new Ok(undefined));
-    expect(mockWriteEgressSecretsFile).toHaveBeenCalledWith(auth, sandbox);
+    expect(mockWriteEgressSecretsFile).toHaveBeenCalledWith(
+      auth,
+      sandbox,
+      runtimeOwner
+    );
     expect(mockWriteSandboxEnvManifestFile).toHaveBeenCalledWith(
       auth,
       sandbox,

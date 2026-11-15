@@ -1,13 +1,17 @@
 /**
  * UdayFileSystem is the single entry point for all file system operations in the Uday platform.
  *
- * Scoped path: the agent/API-visible path format, e.g. `conversation-{cId}/report.pdf` or
- * `pod-{pId}/data.csv`. Every public method accepts and returns scoped paths.
- * Legacy paths (`conversation/...`, `project/...`) are accepted for backward compat.
+ * Scoped path: the agent/API-visible path format, e.g. `conversation-{cId}/report.pdf`,
+ * `pod-{pId}/data.csv`, or `user-{uId}/MEMORY.md`. Every public method accepts and returns
+ * scoped paths. Legacy paths (`conversation/...`, `project/...`) are accepted for backward compat.
  *
  * Factories:
  *   UdayFileSystem.forConversation(auth, conversation)   single conversation mount (+pod if project space)
  *   UdayFileSystem.forConversations(auth, conversations) multiple conversation mounts (+pod if project space)
+ *   UdayFileSystem.forPod(auth, space)                   single pod mount
+ *   UdayFileSystem.forUser(auth)                         the authenticated user's own memory scope
+ *   UdayFileSystem.forConversationMetadata(auth, conversation)
+ *       a conversation's metadata (never agent-facing) plus the user's own scope
  *   UdayFileSystem.fromScopedPath(auth, scopedPath)     infers context from the path prefix
  *   UdayFileSystem.forAgentLoop(auth, { conversation, scopedPaths })
  *       defaults to the agent loop conversation (+ its pod when applicable), plus any
@@ -19,21 +23,11 @@ import type { FileSystemBackend } from "@app/lib/api/file_system/backends/file_s
 import { GCSFileSystemBackend } from "@app/lib/api/file_system/backends/gcs_file_system_backend";
 import { S3FileSystemBackend } from "@app/lib/api/file_system/backends/s3_file_system_backend";
 import type { SandboxMountAdapter } from "@app/lib/api/file_system/sandbox/sandbox_mount_adapter";
-import type {
-  FileSystemMount,
-  SandboxOnlyMount,
-} from "@app/lib/api/file_system/types";
-import {
-  LEGACY_PREFIX_CONVERSATION,
-  LEGACY_PREFIX_PROJECT,
-  SCOPED_PREFIX_CONVERSATION,
-  SCOPED_PREFIX_POD,
-  UdayFileSystemError,
-} from "@app/lib/api/file_system/types";
 import type { SandboxImage } from "@app/lib/api/sandbox/image/sandbox_image";
 import type { Authenticator } from "@app/lib/auth";
 import fileStorageConfig from "@app/lib/file_storage/config";
 import { ConversationResource } from "@app/lib/resources/conversation_resource";
+import type { FileResource } from "@app/lib/resources/file_resource";
 import type { SandboxResource } from "@app/lib/resources/sandbox_resource";
 import { SpaceResource } from "@app/lib/resources/space_resource";
 import logger from "@app/logger/logger";
@@ -44,17 +38,28 @@ import type {
 } from "@app/types/api/file_system/types";
 import type { ConversationWithoutContentType } from "@app/types/assistant/conversation";
 import { isPodConversation } from "@app/types/assistant/conversation";
+import type { FileSystemMount, SandboxOnlyMount } from "@app/types/file_system";
+import {
+  LEGACY_PREFIX_CONVERSATION,
+  LEGACY_PREFIX_PROJECT,
+  SCOPED_PREFIX_CONVERSATION,
+  SCOPED_PREFIX_CONVERSATION_METADATA,
+  SCOPED_PREFIX_POD,
+  SCOPED_PREFIX_USER,
+  UdayFileSystemError,
+} from "@app/types/file_system";
 import { isSupportedImageContentType } from "@app/types/files";
-import { Err, Ok, type Result } from "@app/types/shared/result";
+import type { Result } from "@app/types/shared/result";
+import { Err, Ok } from "@app/types/shared/result";
 import { assertNever } from "@app/types/shared/utils/assert_never";
+import assert from "assert";
 import * as path from "path";
 import type { Readable } from "stream";
 
-export type { FileSystemMount } from "@app/lib/api/file_system/types";
-export { UdayFileSystemError } from "@app/lib/api/file_system/types";
 export type { FileSystemEntry } from "@app/types/api/file_system/types";
+export type { FileSystemMount } from "@app/types/file_system";
+export { UdayFileSystemError } from "@app/types/file_system";
 
-// eslint-disable-next-line no-control-regex
 const CONTROL_CHAR_RE = /[\x00-\x1F\x7F-\x9F]/g;
 
 // Strip control characters, replace path separators, trim whitespace, and NFC-normalize.
@@ -71,7 +76,9 @@ export function sanitizeFileSystemName(name: string): string {
 
 type ParsedScopedPrefix =
   | { kind: "conversation"; id: string }
-  | { kind: "pod"; id: string };
+  | { kind: "conversation_metadata"; id: string }
+  | { kind: "pod"; id: string }
+  | { kind: "user"; id: string };
 
 export function parseScopedPrefix(
   scopedPath: string
@@ -86,10 +93,22 @@ export function parseScopedPrefix(
     return id ? { kind: "conversation", id } : null;
   }
 
+  if (prefix.startsWith(SCOPED_PREFIX_CONVERSATION_METADATA)) {
+    const id = prefix.slice(SCOPED_PREFIX_CONVERSATION_METADATA.length);
+
+    return id ? { kind: "conversation_metadata", id } : null;
+  }
+
   if (prefix.startsWith(SCOPED_PREFIX_POD)) {
     const id = prefix.slice(SCOPED_PREFIX_POD.length);
 
     return id ? { kind: "pod", id } : null;
+  }
+
+  if (prefix.startsWith(SCOPED_PREFIX_USER)) {
+    const id = prefix.slice(SCOPED_PREFIX_USER.length);
+
+    return id ? { kind: "user", id } : null;
   }
 
   return null;
@@ -113,6 +132,20 @@ function createConversationMount(
   };
 }
 
+function createConversationMetadataMount(
+  conversation: ConversationWithoutContentType
+): FileSystemMount {
+  return {
+    kind: "conversation_metadata",
+    id: conversation.sId,
+    scopedPrefix: `${SCOPED_PREFIX_CONVERSATION_METADATA}${conversation.sId}`,
+    sandboxMountPoint: null,
+    legacyPrefix: null,
+    legacySandboxMountPoint: null,
+    permissions: { canRead: true, canWrite: true },
+  };
+}
+
 function createPodMount(
   auth: Authenticator,
   space: SpaceResource,
@@ -126,8 +159,23 @@ function createPodMount(
     legacyPrefix: includeLegacy ? LEGACY_PREFIX_PROJECT : null,
     legacySandboxMountPoint: includeLegacy ? `/files/pod` : null,
     permissions: {
-      canRead: space.canRead(auth),
-      canWrite: space.canWrite(auth),
+      canRead: auth.can("read", space),
+      canWrite: auth.can("write", space),
+    },
+  };
+}
+
+function createUserMount(userId: string): FileSystemMount {
+  return {
+    kind: "user",
+    id: userId,
+    scopedPrefix: `${SCOPED_PREFIX_USER}${userId}`,
+    sandboxMountPoint: null,
+    legacyPrefix: null,
+    legacySandboxMountPoint: null,
+    permissions: {
+      canRead: true,
+      canWrite: true,
     },
   };
 }
@@ -135,9 +183,11 @@ function createPodMount(
 function collectScopedPrefixesFromPaths(scopedPaths: string[]): {
   conversationIds: Set<string>;
   podIds: Set<string>;
+  userIds: Set<string>;
 } {
   const conversationIds = new Set<string>();
   const podIds = new Set<string>();
+  const userIds = new Set<string>();
 
   for (const scopedPath of scopedPaths) {
     const parsed = parseScopedPrefix(scopedPath);
@@ -149,8 +199,16 @@ function collectScopedPrefixesFromPaths(scopedPaths: string[]): {
         conversationIds.add(parsed.id);
         break;
 
+      // Conversation metadata is never mounted from caller-provided paths.
+      case "conversation_metadata":
+        break;
+
       case "pod":
         podIds.add(parsed.id);
+        break;
+
+      case "user":
+        userIds.add(parsed.id);
         break;
 
       default:
@@ -158,7 +216,7 @@ function collectScopedPrefixesFromPaths(scopedPaths: string[]): {
     }
   }
 
-  return { conversationIds, podIds };
+  return { conversationIds, podIds, userIds };
 }
 
 function hasMount(mounts: FileSystemMount[], scopedPrefix: string): boolean {
@@ -233,6 +291,17 @@ export class UdayFileSystem {
     private readonly sandboxOnlyMounts: ReadonlyArray<SandboxOnlyMount> = []
   ) {}
 
+  private static createBackend(auth: Authenticator): FileSystemBackend {
+    // The data plane is storage-neutral: GCSFileSystemBackend routes through
+    // FileStorage, which follows STORAGE_BACKEND (gcs or s3). The
+    // storage-specific choice only matters for the sandbox mount adapter —
+    // see selectSandboxAdapter.
+    return new GCSFileSystemBackend(
+      auth.getNonNullableWorkspace().sId,
+      fileStorageConfig.getPrivateUploadsBucket()
+    );
+  }
+
   // --------------------------------------------------------------------------
   // Factories
   // --------------------------------------------------------------------------
@@ -252,7 +321,6 @@ export class UdayFileSystem {
     // TODO(FILE SYSTEM MIGRATION): Ideally, we accept ConversationResource directly.
     conversations: ConversationWithoutContentType[]
   ): Promise<Result<UdayFileSystem, UdayFileSystemError>> {
-    const owner = auth.getNonNullableWorkspace();
     const mounts: FileSystemMount[] = [];
 
     // Legacy mount points are only meaningful for sandbox use, which is always single-conversation.
@@ -265,11 +333,13 @@ export class UdayFileSystem {
     // Collect unique pod space IDs, then batch-fetch to avoid N+1 queries.
     const podConversations = conversations.filter(isPodConversation);
     const uniqueSpaceIds = [...new Set(podConversations.map((c) => c.spaceId))];
+    const spaces =
+      uniqueSpaceIds.length > 0
+        ? await SpaceResource.fetchByIds(auth, uniqueSpaceIds)
+        : [];
+    const spaceById = new Map(spaces.map((space) => [space.sId, space]));
 
     if (uniqueSpaceIds.length > 0) {
-      const spaces = await SpaceResource.fetchByIds(auth, uniqueSpaceIds);
-      const spaceById = new Map(spaces.map((s) => [s.sId, s]));
-
       for (const spaceId of uniqueSpaceIds) {
         const space = spaceById.get(spaceId);
         if (space) {
@@ -278,12 +348,20 @@ export class UdayFileSystem {
       }
     }
 
-    const backend = new GCSFileSystemBackend(
-      owner.sId,
-      fileStorageConfig.getPrivateUploadsBucket()
-    );
+    for (const conversation of podConversations) {
+      if (!spaceById.has(conversation.spaceId)) {
+        return new Err(
+          new UdayFileSystemError(
+            "not_found",
+            `Pod not found: ${conversation.spaceId}`
+          )
+        );
+      }
+    }
 
-    return new Ok(new UdayFileSystem(auth, mounts, backend));
+    return new Ok(
+      new UdayFileSystem(auth, mounts, UdayFileSystem.createBackend(auth))
+    );
   }
 
   /**
@@ -309,7 +387,7 @@ export class UdayFileSystem {
     // Decided by the caller that owns that concern (the file system only passes them to setup).
     { sandboxOnlyMounts = [] }: { sandboxOnlyMounts?: SandboxOnlyMount[] } = {}
   ): Promise<Result<UdayFileSystem, UdayFileSystemError>> {
-    if (!space.canRead(auth)) {
+    if (!auth.can("read", space)) {
       return new Err(
         new UdayFileSystemError(
           "unauthorized",
@@ -318,16 +396,108 @@ export class UdayFileSystem {
       );
     }
 
-    const owner = auth.getNonNullableWorkspace();
     const mount = createPodMount(auth, space, { includeLegacy: false });
 
-    const backend = new GCSFileSystemBackend(
-      owner.sId,
-      fileStorageConfig.getPrivateUploadsBucket()
+    return new Ok(
+      new UdayFileSystem(
+        auth,
+        [mount],
+        UdayFileSystem.createBackend(auth),
+        sandboxOnlyMounts
+      )
     );
+  }
+
+  /**
+   * Build the publication-only filesystem mounted into a Frame-owned sandbox. No agent-visible
+   * source mount is included.
+   */
+  static async forFrameSandboxProvisioning(
+    auth: Authenticator,
+    frame: Pick<FileResource, "sId" | "workspaceId" | "isFrameV2">,
+    { sandboxOnlyMounts = [] }: { sandboxOnlyMounts?: SandboxOnlyMount[] } = {}
+  ): Promise<Result<UdayFileSystem, UdayFileSystemError>> {
+    const owner = auth.getNonNullableWorkspace();
+    if (frame.workspaceId !== owner.id || !frame.isFrameV2) {
+      return new Err(
+        new UdayFileSystemError(
+          "unauthorized",
+          "Frame sandbox provisioning requires a Frames v2 resource in this workspace."
+        )
+      );
+    }
 
     return new Ok(
-      new UdayFileSystem(auth, [mount], backend, sandboxOnlyMounts)
+      new UdayFileSystem(
+        auth,
+        [],
+        UdayFileSystem.createBackend(auth),
+        sandboxOnlyMounts
+      )
+    );
+  }
+
+  /**
+   * Build a UdayFileSystem scoped to the authenticated user's own memory space.
+   *
+   * The scope is always `auth.user()` and cannot be overridden, so an agent can never
+   * read or write another user's files. Returns `Err("unauthorized")` when there is no
+   * authenticated user.
+   */
+  static async forUser(
+    auth: Authenticator
+  ): Promise<Result<UdayFileSystem, UdayFileSystemError>> {
+    const user = auth.user();
+    if (!user) {
+      return new Err(
+        new UdayFileSystemError(
+          "unauthorized",
+          "No authenticated user for the user file system."
+        )
+      );
+    }
+
+    return new Ok(
+      new UdayFileSystem(
+        auth,
+        [createUserMount(user.sId)],
+        UdayFileSystem.createBackend(auth)
+      )
+    );
+  }
+
+  /**
+   * Build a UdayFileSystem mounting the conversation's metadata, stored at the conversation's GCS
+   * root outside its files, plus the authenticated user's own scope so user files can be copied
+   * into it server side. Returns `Err("unauthorized")` when there is no authenticated user.
+   */
+  /**
+   * @cc [owner:aubin-tchoi,label:performance] not-agent-facing
+   * The returned file system MUST NOT be exposed to agent tools: agents must not modify conversation
+   * metadata such as the memory file. It is rendered on every model call, so a change would
+   * retroactively change the conversation prefix and invalidate the prompt cache.
+   */
+  static async forConversationMetadata(
+    auth: Authenticator,
+    conversation: ConversationWithoutContentType
+  ): Promise<Result<UdayFileSystem, UdayFileSystemError>> {
+    const user = auth.user();
+    if (!user) {
+      return new Err(
+        new UdayFileSystemError(
+          "unauthorized",
+          "No authenticated user for the user file system."
+        )
+      );
+    }
+
+    const mounts = [
+      createConversationMetadataMount(conversation),
+      createUserMount(user.sId),
+    ];
+
+    return new Ok(
+      new UdayFileSystem(auth, mounts, UdayFileSystem.createBackend(auth))
     );
   }
 
@@ -338,6 +508,9 @@ export class UdayFileSystem {
    * (same as {@link forConversation}). Additionally mounts any conversation or Pod referenced
    * in `scopedPaths` that the caller can access, so cross-scope operations (e.g. copy between
    * two conversations) can resolve both endpoints in a single filesystem instance.
+   *
+   * User-scoped paths are not supported here and trigger an assert, user filesystem is only
+   * reachable through forUser. Conversation metadata paths are never mounted.
    */
   static async forAgentLoop(
     auth: Authenticator,
@@ -349,8 +522,13 @@ export class UdayFileSystem {
       scopedPaths?: string[];
     }
   ): Promise<Result<UdayFileSystem, UdayFileSystemError>> {
-    const { conversationIds, podIds } =
+    const { conversationIds, podIds, userIds } =
       collectScopedPrefixesFromPaths(scopedPaths);
+
+    assert(
+      userIds.size === 0,
+      `User-scoped paths are not supported in the agent loop, access user files through UdayFileSystem.forUser`
+    );
 
     const additionalConversationIds = [...conversationIds].filter(
       (conversationId) => conversationId !== conversation.sId
@@ -420,13 +598,9 @@ export class UdayFileSystem {
       return fsResult;
     }
 
-    const owner = auth.getNonNullableWorkspace();
-    const backend = new GCSFileSystemBackend(
-      owner.sId,
-      fileStorageConfig.getPrivateUploadsBucket()
+    return new Ok(
+      new UdayFileSystem(auth, mounts, UdayFileSystem.createBackend(auth))
     );
-
-    return new Ok(new UdayFileSystem(auth, mounts, backend));
   }
 
   /**
@@ -470,6 +644,14 @@ export class UdayFileSystem {
         return UdayFileSystem.forConversation(auth, conversation.toJSON());
       }
 
+      case "conversation_metadata":
+        return new Err(
+          new UdayFileSystemError(
+            "invalid_path",
+            `Conversation metadata cannot be accessed by path: ${scopedPath}`
+          )
+        );
+
       case "pod": {
         const space = await SpaceResource.fetchById(auth, parsed.id);
         if (!space) {
@@ -482,6 +664,19 @@ export class UdayFileSystem {
         }
 
         return UdayFileSystem.forPod(auth, space);
+      }
+
+      case "user": {
+        const user = auth.user();
+        if (!user || user.sId !== parsed.id) {
+          return new Err(
+            new UdayFileSystemError(
+              "unauthorized",
+              "You do not have access to this user's file system."
+            )
+          );
+        }
+        return UdayFileSystem.forUser(auth);
       }
 
       default:
@@ -541,9 +736,10 @@ export class UdayFileSystem {
     return normalized;
   }
 
-  private requireReadMount(
+  /** `normalizeScopedPath` as a Result, with the error every path check reports for traversal. */
+  static resolveScopedPath(
     scopedPath: string
-  ): Result<{ mount: FileSystemMount; path: string }, UdayFileSystemError> {
+  ): Result<string, UdayFileSystemError> {
     const normalized = UdayFileSystem.normalizeScopedPath(scopedPath);
     if (!normalized) {
       return new Err(
@@ -553,6 +749,17 @@ export class UdayFileSystem {
         )
       );
     }
+    return new Ok(normalized);
+  }
+
+  private requireReadMount(
+    scopedPath: string
+  ): Result<{ mount: FileSystemMount; path: string }, UdayFileSystemError> {
+    const resolved = UdayFileSystem.resolveScopedPath(scopedPath);
+    if (resolved.isErr()) {
+      return resolved;
+    }
+    const normalized = resolved.value;
 
     const mount = this.findMount(normalized);
     if (!mount) {
@@ -588,15 +795,11 @@ export class UdayFileSystem {
   private requireWriteMount(
     scopedPath: string
   ): Result<{ mount: FileSystemMount; path: string }, UdayFileSystemError> {
-    const normalized = UdayFileSystem.normalizeScopedPath(scopedPath);
-    if (!normalized) {
-      return new Err(
-        new UdayFileSystemError(
-          "invalid_path",
-          `Path traversal detected: \`${scopedPath}\` is not allowed.`
-        )
-      );
+    const resolved = UdayFileSystem.resolveScopedPath(scopedPath);
+    if (resolved.isErr()) {
+      return resolved;
     }
+    const normalized = resolved.value;
 
     const mount = this.findMount(normalized);
     if (!mount) {
@@ -635,6 +838,11 @@ export class UdayFileSystem {
 
   getMounts(): ReadonlyArray<FileSystemMount> {
     return this.mounts;
+  }
+
+  checkWriteAccess(scopedPath: string): Result<void, UdayFileSystemError> {
+    const resolved = this.requireWriteMount(scopedPath);
+    return resolved.isErr() ? new Err(resolved.error) : new Ok(undefined);
   }
 
   /**
@@ -823,7 +1031,7 @@ export class UdayFileSystem {
 
   async mkdir(
     scopedPath: string
-  ): Promise<Result<FileSystemDirectoryEntry, UdayFileSystemError>> {
+  ): Promise<Result<{ entry: FileSystemDirectoryEntry }, UdayFileSystemError>> {
     const resolved = this.requireWriteMount(scopedPath);
     if (resolved.isErr()) {
       return resolved;
@@ -865,12 +1073,10 @@ export class UdayFileSystem {
    * No-ops when `newFileName` is identical to the current filename, returning
    * `Ok({ dest: scopedPath, sourceDeletionFailed: false })`.
    */
-  async rename(
-    scopedPath: string,
+  /** The name a `rename` accepts: non-empty, without path separators. */
+  static validateFileName(
     newFileName: string
-  ): Promise<
-    Result<{ dest: string; sourceDeletionFailed: boolean }, UdayFileSystemError>
-  > {
+  ): Result<void, UdayFileSystemError> {
     if (
       !newFileName ||
       newFileName.includes("/") ||
@@ -882,6 +1088,19 @@ export class UdayFileSystem {
           "newFileName must be a non-empty string without path separators."
         )
       );
+    }
+    return new Ok(undefined);
+  }
+
+  async rename(
+    scopedPath: string,
+    newFileName: string
+  ): Promise<
+    Result<{ dest: string; sourceDeletionFailed: boolean }, UdayFileSystemError>
+  > {
+    const validName = UdayFileSystem.validateFileName(newFileName);
+    if (validName.isErr()) {
+      return validName;
     }
 
     const lastSlash = scopedPath.lastIndexOf("/");
@@ -900,13 +1119,7 @@ export class UdayFileSystem {
     return new Ok({ dest, ...moveResult.value });
   }
 
-  /**
-   * Move `src` to `dest` (copy then delete source).
-   *
-   * GCS has no atomic rename so this is copy-then-delete. When the source deletion fails
-   * after a successful copy, returns `Ok({ sourceDeletionFailed: true })` rather than
-   * `Err` because the destination is already the authoritative copy.
-   */
+  /** Move `src` to `dest` using the selected backend. */
   async move({
     src,
     dest,
@@ -923,41 +1136,10 @@ export class UdayFileSystem {
       return resolvedDest;
     }
 
-    const destExists = await this.backend.exists(resolvedDest.value.path);
-    if (destExists.isErr()) {
-      return destExists;
-    }
-    if (destExists.value) {
-      return new Err(
-        new UdayFileSystemError(
-          "already_exists",
-          "File name already exists in the destination directory."
-        )
-      );
-    }
-
-    const copyResult = await this.backend.copy({
+    return this.backend.move({
       src: resolvedSrc.value.path,
       dest: resolvedDest.value.path,
     });
-    if (copyResult.isErr()) {
-      return copyResult;
-    }
-
-    const deleteResult = await this.backend.delete(resolvedSrc.value.path);
-    if (deleteResult.isErr()) {
-      logger.error(
-        {
-          err: deleteResult.error,
-          src: resolvedSrc.value.path,
-          dest: resolvedDest.value.path,
-        },
-        "UdayFileSystem.move: source delete failed after successful copy"
-      );
-      return new Ok({ sourceDeletionFailed: true });
-    }
-
-    return new Ok({ sourceDeletionFailed: false });
   }
 
   async getDownloadUrl(
@@ -1020,6 +1202,14 @@ export class UdayFileSystem {
     }
 
     const { mount, path: normalized } = resolved.value;
+    if (mount.sandboxMountPoint === null) {
+      return new Err(
+        new UdayFileSystemError(
+          "invalid_path",
+          `Scope is not available in the sandbox: ${scopedPath}`
+        )
+      );
+    }
     if (normalized === mount.scopedPrefix) {
       return new Err(
         new UdayFileSystemError(
@@ -1033,6 +1223,7 @@ export class UdayFileSystem {
     return new Ok(`${mount.sandboxMountPoint}/${rel}`);
   }
 
+  /** No-ops when the sandbox image does not support the required capability. */
   /** Storage-backend-aware sandbox adapter (see {@link selectSandboxAdapter}). */
   private createSandboxAdapter(): SandboxMountAdapter {
     return selectSandboxAdapter({

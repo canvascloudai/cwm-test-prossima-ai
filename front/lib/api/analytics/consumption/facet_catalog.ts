@@ -15,7 +15,6 @@ import { MCPServerViewResource } from "@app/lib/resources/mcp_server_view_resour
 import { SkillResource } from "@app/lib/resources/skill/skill_resource";
 import { SpaceResource } from "@app/lib/resources/space_resource";
 import { TriggerResource } from "@app/lib/resources/trigger_resource";
-import tracer from "@app/logger/tracer";
 import type { AgentConfigurationScope } from "@app/types/assistant/agent";
 import { isHiddenHelperSubAgentId } from "@app/types/assistant/assistant";
 import { isModelStreamId } from "@app/types/assistant/models/auto";
@@ -64,16 +63,7 @@ function traceFacetCatalogLoad<T>(
     return Promise.resolve([]);
   }
 
-  return tracer.trace(
-    "analytics.consumption.facets.catalog.load",
-    { resource: source },
-    async (span) => {
-      span?.setTag("facet.catalog_source", source);
-      const entries = await fn();
-      span?.setTag("facet.catalog_source_entry_count", entries.length);
-      return entries;
-    }
-  );
+  return fn();
 }
 
 function toolFacetCatalogEntries(
@@ -281,8 +271,5 @@ export async function listConsumptionFacetCatalog(
   auth: Authenticator,
   dimensions: ConsumptionScopeDimension[] | null = null
 ): Promise<ConsumptionFacetCatalog> {
-  return tracer.trace("analytics.consumption.facets.catalog", async (span) => {
-    span?.setTag("workspace.id", auth.getNonNullableWorkspace().sId);
-    return listConsumptionFacetCatalogWithoutTracing(auth, dimensions);
-  });
+  return listConsumptionFacetCatalogWithoutTracing(auth, dimensions);
 }

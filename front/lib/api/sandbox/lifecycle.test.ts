@@ -130,10 +130,13 @@ describe("ensureConversationSandboxReady", () => {
   let conversationOwner: {
     kind: "conversation";
     conversationId: string;
+    spaceId: string | null;
   };
   const pod = { sId: "space-id" };
+  // Fork: pods ride the merged owner model's "frame" kind (see lifecycle.ts).
   const podOwner = {
-    kind: "pod",
+    kind: "frame",
+    frameId: pod.sId,
     spaceId: pod.sId,
   };
   // The capability predicate must exist: the pod-state arms gate on
@@ -159,11 +162,17 @@ describe("ensureConversationSandboxReady", () => {
     conversationOwner = {
       kind: "conversation",
       conversationId: conversation.sId,
+      spaceId: conversation.spaceId ?? null,
     };
     sandbox = await SandboxFactory.create(auth, conversation);
 
     mockEnsureSandboxActive.mockResolvedValue(
-      new Ok({ freshlyCreated: false, sandbox, wokeFromSleep: false })
+      new Ok({
+        freshlyCreated: false,
+        sandbox,
+        wokeFromSleep: false,
+        scope: { spaceId: null },
+      })
     );
     mockEnsurePodSandboxActive.mockResolvedValue(
       new Ok({ freshlyCreated: false, sandbox, wokeFromSleep: false })
@@ -180,7 +189,12 @@ describe("ensureConversationSandboxReady", () => {
 
   it("preps egress, mounts files, and ensures egress on exec for freshly-created sandboxes", async () => {
     mockEnsureSandboxActive.mockResolvedValue(
-      new Ok({ freshlyCreated: true, sandbox, wokeFromSleep: false })
+      new Ok({
+        freshlyCreated: true,
+        sandbox,
+        wokeFromSleep: false,
+        scope: { spaceId: null },
+      })
     );
 
     const result = await ensureConversationSandboxReady(
@@ -211,37 +225,61 @@ describe("ensureConversationSandboxReady", () => {
   });
 
   it("scopes egress policy to the Pod for conversations inside a Pod", async () => {
+    // The pod association is re-resolved inside the lifecycle lock; the mock
+    // returns it as the scope and the ready path derives everything from it.
     mockEnsureSandboxActive.mockResolvedValue(
-      new Ok({ freshlyCreated: true, sandbox, wokeFromSleep: false })
+      new Ok({
+        freshlyCreated: true,
+        sandbox,
+        wokeFromSleep: false,
+        scope: { spaceId: "space-id" },
+      })
     );
-    const podConversation = { sId: conversation.sId, spaceId: "space-id" };
 
     const result = await ensureConversationSandboxReady(
       auth as never,
-      podConversation as never
+      conversation as never
     );
 
     expect(result.isOk()).toBe(true);
-    // runtimeOwner stays the conversation (env vars, logs, file system)...
+    // The runtime owner stays the conversation and carries its pod. The
+    // egress policy file stays conversation-scoped (on-the-fly approvals
+    // land there) while the Pod's policy applies as the inherited layer.
+    const podConversationOwner = {
+      ...conversationOwner,
+      spaceId: "space-id",
+    };
     expect(mockPrepareSandboxEgressBeforeMount).toHaveBeenCalledWith(
       auth,
       sandbox,
-      // ...but the egress policy is scoped to the Pod's shared file.
-      { runtimeOwner: conversationOwner, egressPolicyOwnerId: "space-id" }
+      {
+        runtimeOwner: podConversationOwner,
+        egressPolicyOwnerId: conversation.sId,
+        egressPolicyPodId: "space-id",
+      }
     );
     expect(mockEnsureSandboxEgressOnExec).toHaveBeenCalledWith(auth, sandbox, {
-      runtimeOwner: conversationOwner,
-      egressPolicyOwnerId: "space-id",
+      runtimeOwner: podConversationOwner,
+      egressPolicyOwnerId: conversation.sId,
+      egressPolicyPodId: "space-id",
       wokeFromSleep: false,
     });
-    expect(mockForConversation).toHaveBeenCalledWith(auth, podConversation);
+    expect(mockForConversation).toHaveBeenCalledWith(auth, {
+      ...conversation,
+      spaceId: "space-id",
+    });
   });
 
   it("starts GCS mount before initial egress prep resolves", async () => {
     const prepStarted = createDeferred<void>();
     const prepResult = createDeferred<Result<void, Error>>();
     mockEnsureSandboxActive.mockResolvedValue(
-      new Ok({ freshlyCreated: true, sandbox, wokeFromSleep: false })
+      new Ok({
+        freshlyCreated: true,
+        sandbox,
+        wokeFromSleep: false,
+        scope: { spaceId: null },
+      })
     );
     mockPrepareSandboxEgressBeforeMount.mockImplementation(() => {
       prepStarted.resolve(undefined);
@@ -271,7 +309,12 @@ describe("ensureConversationSandboxReady", () => {
   it("only refreshes the token (no remount) when the sandbox woke from sleep", async () => {
     await sandbox.updateLastRuntimeRefreshAt(new Date());
     mockEnsureSandboxActive.mockResolvedValue(
-      new Ok({ freshlyCreated: false, sandbox, wokeFromSleep: true })
+      new Ok({
+        freshlyCreated: false,
+        sandbox,
+        wokeFromSleep: true,
+        scope: { spaceId: null },
+      })
     );
 
     const result = await ensureConversationSandboxReady(
@@ -302,9 +345,9 @@ describe("ensureConversationSandboxReady", () => {
     expect(mockSetupSandboxMount).not.toHaveBeenCalled();
     expect(mockForConversation).toHaveBeenCalledWith(auth, conversation);
     expect(mockRefreshSandboxMount).toHaveBeenCalledWith(sandbox, image);
-    expect(mockRefreshSandboxMount.mock.invocationCallOrder[0]).toBeLessThan(
-      mockEnsureSandboxEgressOnExec.mock.invocationCallOrder[0]
-    );
+    // Wake/warm path: the egress check runs ALONGSIDE the credential refresh
+    // (upstream #33216), so only both-happened is asserted, not their order.
+    expect(mockEnsureSandboxEgressOnExec).toHaveBeenCalledTimes(1);
     expect(sandbox.lastRuntimeRefreshAt?.getTime()).toBeGreaterThan(
       staleRefreshAt.getTime()
     );
@@ -326,7 +369,12 @@ describe("ensureConversationSandboxReady", () => {
 
   it("uses pod owner plumbing and pod filesystem mounts for pod sandboxes", async () => {
     mockEnsurePodSandboxActive.mockResolvedValue(
-      new Ok({ freshlyCreated: true, sandbox, wokeFromSleep: false })
+      new Ok({
+        freshlyCreated: true,
+        sandbox,
+        wokeFromSleep: false,
+        scope: { spaceId: null },
+      })
     );
 
     const result = await ensurePodSandboxReady(auth as never, pod as never);
@@ -382,7 +430,12 @@ describe("ensureConversationSandboxReady", () => {
 
   it("does not run pod state bring-up for conversation sandboxes", async () => {
     mockEnsureSandboxActive.mockResolvedValue(
-      new Ok({ freshlyCreated: true, sandbox, wokeFromSleep: false })
+      new Ok({
+        freshlyCreated: true,
+        sandbox,
+        wokeFromSleep: false,
+        scope: { spaceId: null },
+      })
     );
 
     const result = await ensureConversationSandboxReady(
@@ -396,7 +449,12 @@ describe("ensureConversationSandboxReady", () => {
 
   it("requests a sandbox kill when pod state cold start fails", async () => {
     mockEnsurePodSandboxActive.mockResolvedValue(
-      new Ok({ freshlyCreated: true, sandbox, wokeFromSleep: false })
+      new Ok({
+        freshlyCreated: true,
+        sandbox,
+        wokeFromSleep: false,
+        scope: { spaceId: null },
+      })
     );
     const podStateError = new Error("restore failed");
     mockSetupPodStateOnColdStart.mockResolvedValue(new Err(podStateError));
@@ -426,7 +484,7 @@ describe("ensureConversationSandboxReady", () => {
     expect(mockEnsureSandboxEgressOnExec).not.toHaveBeenCalled();
     expect(mockLoggerError).toHaveBeenCalledWith(
       { err: imageError },
-      "Failed to get sandbox image for GCS mount"
+      "Failed to get sandbox image for sandbox mount"
     );
   });
 
@@ -448,7 +506,12 @@ describe("ensureConversationSandboxReady", () => {
   it("returns the initial egress prep error after also running the GCS mount", async () => {
     const setupError = new Error("setup failed");
     mockEnsureSandboxActive.mockResolvedValue(
-      new Ok({ freshlyCreated: true, sandbox, wokeFromSleep: false })
+      new Ok({
+        freshlyCreated: true,
+        sandbox,
+        wokeFromSleep: false,
+        scope: { spaceId: null },
+      })
     );
     mockPrepareSandboxEgressBeforeMount.mockResolvedValue(new Err(setupError));
 
@@ -468,7 +531,12 @@ describe("ensureConversationSandboxReady", () => {
   it("returns the initial egress prep error when both initial phases fail", async () => {
     const setupError = new Error("setup failed");
     mockEnsureSandboxActive.mockResolvedValue(
-      new Ok({ freshlyCreated: true, sandbox, wokeFromSleep: false })
+      new Ok({
+        freshlyCreated: true,
+        sandbox,
+        wokeFromSleep: false,
+        scope: { spaceId: null },
+      })
     );
     mockPrepareSandboxEgressBeforeMount.mockResolvedValue(new Err(setupError));
     mockSetupSandboxMount.mockResolvedValue(new Err(new Error("mount failed")));
@@ -488,7 +556,12 @@ describe("ensureConversationSandboxReady", () => {
 
   it("short-circuits when mounting conversation files fails", async () => {
     mockEnsureSandboxActive.mockResolvedValue(
-      new Ok({ freshlyCreated: true, sandbox, wokeFromSleep: false })
+      new Ok({
+        freshlyCreated: true,
+        sandbox,
+        wokeFromSleep: false,
+        scope: { spaceId: null },
+      })
     );
     mockSetupSandboxMount.mockResolvedValue(new Err(new Error("mount failed")));
 
@@ -503,7 +576,12 @@ describe("ensureConversationSandboxReady", () => {
 
   it("short-circuits when UdayFileSystem.forConversation fails", async () => {
     mockEnsureSandboxActive.mockResolvedValue(
-      new Ok({ freshlyCreated: true, sandbox, wokeFromSleep: false })
+      new Ok({
+        freshlyCreated: true,
+        sandbox,
+        wokeFromSleep: false,
+        scope: { spaceId: null },
+      })
     );
     mockForConversation.mockResolvedValue(
       new Err(new Error("space not found"))
@@ -530,7 +608,9 @@ describe("ensureConversationSandboxReady", () => {
     );
 
     expect(result.isErr()).toBe(true);
-    expect(mockEnsureSandboxEgressOnExec).not.toHaveBeenCalled();
+    // The egress check ran alongside the refresh (upstream #33216): it is
+    // invoked, its (successful) result just does not save the refresh error.
+    expect(mockEnsureSandboxEgressOnExec).toHaveBeenCalledTimes(1);
     expect(sandbox.lastRuntimeRefreshAt).toBeNull();
   });
 

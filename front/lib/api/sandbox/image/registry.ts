@@ -32,8 +32,8 @@ const UDAY_BEDROCK_IMAGE_VERSION = "1.12.0";
 const UDAY_BASE_IMAGE_VERSION = "0.8.61";
 const DSBX_CLI_VERSION = "0.1.38";
 // Identity, not coverage list: agent-proxied is a specific Linux user. The
-// nftables ruleset covers SANDBOX_UNTRUSTED_UIDS as a set; reordering that
-// list must not silently change this user's UID.
+// nftables ruleset covers SANDBOX_EGRESS_CONTROLLED_UIDS; this constant is
+// the stable identity used when creating the workload account.
 const AGENT_PROXIED_UID = SANDBOX_AGENT_PROXIED_UID;
 // Built from https://github.com/openai/codex at tag rust-v0.115.0 (Apache-2.0).
 // Released via the "Release sandbox tool" GitHub Actions workflow.
@@ -218,7 +218,7 @@ function getUdayStateUserSetupCommand(): string {
   // uday-state runs the litestream replication daemon (pod state). Primary
   // group uday-state owns the replica mount point; supplementary membership
   // in `agent` grants rw on the live databases dir shared with agent-proxied
-  // function code. Deliberately NOT in SANDBOX_UNTRUSTED_UIDS: it never
+  // function code. Deliberately not egress-controlled: it never
   // executes workload code.
   return [
     "groupadd --system uday-state",

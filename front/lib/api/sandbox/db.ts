@@ -1,5 +1,5 @@
 import config from "@app/lib/api/config";
-import { getPodStateBasePath } from "@app/lib/api/files/mount_path";
+import { getPodStateBasePath } from "@app/types/mount_path";
 import type { SandboxImage } from "@app/lib/api/sandbox/image/sandbox_image";
 import {
   buildLitestreamAwsConfigContent,
@@ -126,6 +126,10 @@ const SYNC_WAIT_TIMEOUT_SECONDS = 10;
 const SYNC_EXEC_TIMEOUT_MS = 15_000;
 // Cheap probes and file operations stay tightly bounded.
 const PROBE_EXEC_TIMEOUT_MS = 10_000;
+// A restart waits out the stop half, and litestream's graceful shutdown syncs
+// every managed database before exiting: seconds normally, up to the unit's
+// 90s TimeoutStopSec when one of them cannot reach its replica.
+const DAEMON_RESTART_EXEC_TIMEOUT_MS = 120_000;
 // Cold-start restore may pull a large snapshot + LTX chain through gcsfuse.
 const RESTORE_EXEC_TIMEOUT_MS = 120_000;
 
@@ -1064,6 +1068,40 @@ async function startLitestreamDaemon(
 }
 
 /**
+ * Restart the litestream daemon: re-derive the managed set from what is live
+ * on disk right now (upstream's rationale for the extraction).
+ *
+ * The directory watcher only enumerates the databases dir at start, so a
+ * database whose live files were just deleted stays open in the running
+ * daemon — free to keep writing to, and so recreate, the replica prefix a
+ * delete is about to wipe. A restart is what makes the daemon let go of it,
+ * and the static config (baked at image build) brings back every database
+ * that IS still live.
+ *
+ * The default budget covers a full graceful shutdown; callers on a tight path
+ * (the pre-sleep check runs inside the reaper's per-batch budget) pass their
+ * own and accept a timeout instead.
+ */
+export async function restartLitestreamDaemon(
+  auth: Authenticator,
+  sandbox: SandboxResource,
+  { timeoutMs = DAEMON_RESTART_EXEC_TIMEOUT_MS }: { timeoutMs?: number } = {}
+): Promise<Result<void, Error>> {
+  const result = await sandbox.execRoot(
+    auth,
+    rootCommand.exec(SYSTEMCTL_BIN, ["restart", LITESTREAM_UNIT_NAME]),
+    { timeoutMs }
+  );
+  if (result.isErr()) {
+    return result;
+  }
+  if (result.value.exitCode !== 0) {
+    return new Err(execFailure("litestream daemon restart", result.value));
+  }
+  return new Ok(undefined);
+}
+
+/**
  * Shared pre-sleep failure triage: a sandbox that is already gone is a no-op
  * success; anything else records the failure health metric, logs with the
  * stable "not pausing" message, and propagates the error (the caller must
@@ -1254,11 +1292,9 @@ export async function ensurePodStateHealthOnSleep(
       // survive a plain restart with it) — and the directory watcher
       // re-discovers every live database on start, so a plain restart
       // recovers the full managed set on BOTH arms.
-      await sandbox.execRoot(
-        auth,
-        rootCommand.exec(SYSTEMCTL_BIN, ["restart", LITESTREAM_UNIT_NAME]),
-        { timeoutMs: PROBE_EXEC_TIMEOUT_MS }
-      );
+      await restartLitestreamDaemon(auth, sandbox, {
+        timeoutMs: PROBE_EXEC_TIMEOUT_MS,
+      });
       return new Err(failure);
     }
   }
@@ -1429,3 +1465,12 @@ export async function deletePodStatePrefix(
     return new Err(normalizeError(err));
   }
 }
+
+/**
+ * Upstream's name for the pre-sleep health check (`ensureSandboxStateHealthOnSleep`
+ * upstream), kept as an alias so the merged Frame adapter
+ * (frame_sandbox_adapter.ts) compiles against this fork's two-arm
+ * implementation. Signature-compatible: the frame chain only ever passes
+ * `refreshMountCredential` (the GCS arm).
+ */
+export const ensureSandboxStateHealthOnSleep = ensurePodStateHealthOnSleep;

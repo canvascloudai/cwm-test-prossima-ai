@@ -17,6 +17,7 @@ import { concurrentExecutor } from "@app/lib/utils/async_utils";
 import { withTransaction } from "@app/lib/utils/sql_utils";
 import type { ModelId } from "@app/types/shared/model_id";
 import type { Result } from "@app/types/shared/result";
+import { Ok } from "@app/types/shared/result";
 import assert from "assert";
 import { Op, type Transaction } from "sequelize";
 
@@ -85,6 +86,10 @@ export class PodSandboxAdapter {
 
     return {
       lockKey: pod.sId,
+      // The merged owner model has conversation|frame kinds; this fork's
+      // pods ride the "frame" kind (see lifecycle.ts) with the pod space's
+      // sId as the owner id.
+      sandboxType: "frame",
       fetchSandbox: () => this.fetchSandboxByPod(auth, pod),
     };
   }
@@ -133,6 +138,7 @@ export class PodSandboxAdapter {
 
     return {
       lockKey: pod.sId,
+      sandboxType: "frame",
       fetchSandbox: () => this.fetchSandboxByPod(auth, pod),
       deleteSandbox: async (
         sandbox: SandboxResource,
@@ -168,9 +174,11 @@ export class PodSandboxAdapter {
       {
         ...this.toSandboxLifecycleOwner(auth, pod),
         envVars: { SPACE_ID: pod.sId },
-        logLabel: "pod",
         createSandbox: (blob) =>
           this.createSandboxRecordForPod(auth, pod, blob),
+        // Pod scope is immutable: the pod space owns the sandbox for its
+        // whole lifetime, so the lock-resolved scope is a constant.
+        resolveScope: async () => new Ok(undefined),
       },
       { beforeSleep: this.podPreSleepCheck(auth, pod) }
     );

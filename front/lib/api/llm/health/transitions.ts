@@ -1,14 +1,13 @@
 import { healthLogger } from "@app/lib/api/llm/health/logger";
 import type { ModelHealthWindowType } from "@app/lib/api/llm/health/types";
 import type { DegradedModelEndpointType } from "@app/lib/model_constructors/types/degradations";
-import { statsDMetrics } from "@app/lib/utils/statsd";
 
 export type ModelHealthTransitionType =
   | "degraded"
   | "recovered"
   | "probe_failed";
 
-/** Logs and counts each breaker state transition. */
+/** Logs each breaker state transition. */
 export function logModelHealthTransition({
   endpoint,
   transition,
@@ -49,11 +48,4 @@ export function logModelHealthTransition({
     },
     "Model health transition"
   );
-
-  statsDMetrics.increment("model_health.transition.count", 1, [
-    `transition:${transition}`,
-    `model_id:${modelId}`,
-    `provider_id:${providerId}`,
-    `model_host:${host}`,
-  ]);
 }

@@ -35,13 +35,14 @@ function gcsFile({
   size?: number;
   updated?: string;
 }) {
+  // Flat StorageFile shape (front/lib/file_storage/backend.ts): contentType
+  // / size / updated are top-level on the provider-neutral file object the
+  // storage layer returns from getAllFilesByPrefix.
   return {
     name,
-    metadata: {
-      contentType,
-      size: String(size),
-      updated: updated ?? new Date().toISOString(),
-    },
+    contentType,
+    size,
+    updated: updated ?? new Date().toISOString(),
   };
 }
 

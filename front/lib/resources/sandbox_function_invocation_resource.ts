@@ -10,7 +10,6 @@ import {
   generateSandboxFunctionInvocationToken,
 } from "@app/lib/api/sandbox/access_tokens";
 import { isSandboxNotRunningError } from "@app/lib/api/sandbox/errors";
-import { recordSandboxFunctionRun } from "@app/lib/api/sandbox/instrumentation";
 import type { EnsureSandboxReadyResult } from "@app/lib/api/sandbox/lifecycle";
 import { ensureFrameSandboxReady } from "@app/lib/api/sandbox/lifecycle";
 import { shellEscape } from "@app/lib/api/sandbox/shell";
@@ -53,7 +52,6 @@ import type { UserResource } from "@app/lib/resources/user_resource";
 import { concurrentExecutor, withRetry } from "@app/lib/utils/async_utils";
 import { withTransaction } from "@app/lib/utils/sql_utils";
 import logger from "@app/logger/logger";
-import tracer from "@app/logger/tracer";
 import { launchSandboxFunctionInvocationWorkflow } from "@app/temporal/sandbox_functions/client";
 import type {
   PostSandboxFunctionInvocationRequestBody,
@@ -854,74 +852,40 @@ export class SandboxFunctionInvocationResource extends BaseResource<SandboxFunct
       const databaseEnvVars = sandboxDatabaseExecEnvVars();
 
       const execStartedAtMs = Date.now();
-      const execResult = await tracer.trace(
-        "sandbox.function.execute",
-        { resource: "frame" },
-        async (span) => {
-          span?.setTag("workspace.id", auth.getNonNullableWorkspace().sId);
-          span?.setTag("function.owner_kind", "frame");
-          span?.setTag("sandbox_function.id", sandboxFunction.sId);
-          span?.setTag("function.name", sandboxFunction.slug);
-          span?.setTag("invocation.id", this.sId);
-          span?.setTag("frame.id", frame.sId);
-          span?.setTag("frame.publication_id", publicationId);
-          span?.setTag(
-            "frame.source_scope",
-            frame.useCaseMetadata?.spaceId
-              ? "pod"
-              : frame.useCaseMetadata?.conversationId
-                ? "conversation"
-                : "unknown"
-          );
-          span?.setTag(
-            "frame.source_scope_id",
-            frame.useCaseMetadata?.spaceId ??
-              frame.useCaseMetadata?.conversationId ??
-              "unknown"
-          );
+      const execResult = await sandbox.exec(auth, command, {
+        workingDirectory: SANDBOX_FUNCTION_WORKING_DIRECTORY,
+        envVars: {
+          UDAY_API_URL: `${udayAPIBaseUrlForSandbox()}/api/v1/w/${auth.getNonNullableWorkspace().sId}`,
+          UDAY_FUNCTIONS_DIR: functionsDirectory,
+          [FRAME_PERSISTENT_FILES_DIR_ENV]: getFramePersistentFilesMountPoint(
+            frame.sId
+          ),
+          // The app prefix comes from the slug, so `db("chat")` in the bundle resolves to this
+          // app's own database without the source naming the app.
+          ...databaseEnvVars,
+          UDAY_SANDBOX_TOKEN: token,
+          // Durable functions may still spawn tool clients that inherit the function process's
+          // native environment. Keep them cold until all tool calls read the invocation context;
+          // fast functions cannot call tools and are safe to serve from a resident worker.
+          [FUNCTION_WARM_ENABLED_ENV]: noTools ? "1" : "0",
+          // Set this for every invocation so userless calls cannot inherit a sandbox-level value.
+          [POD_USER_IDENTITY_ENV]: userIdentity
+            ? JSON.stringify(userIdentity)
+            : "",
+        },
+        stdin: JSON.stringify(inputEnvelope),
+        // The envelope is this function's own input, and the same exec already hands it a token
+        // through the environment, so there is nothing here that the environment newly exposes.
+        // Worth two fewer round trips to the sandbox on the latency-sensitive path.
+        allowStdinInEnvironment: true,
+        timeoutMs: inline
+          ? SANDBOX_FUNCTION_INLINE_EXEC_TIMEOUT_MS
+          : SANDBOX_FUNCTION_EXEC_TIMEOUT_MS,
+        user: "agent-proxied",
+      });
 
-          return sandbox.exec(auth, command, {
-            workingDirectory: SANDBOX_FUNCTION_WORKING_DIRECTORY,
-            envVars: {
-              UDAY_API_URL: `${udayAPIBaseUrlForSandbox()}/api/v1/w/${auth.getNonNullableWorkspace().sId}`,
-              UDAY_FUNCTIONS_DIR: functionsDirectory,
-              [FRAME_PERSISTENT_FILES_DIR_ENV]:
-                getFramePersistentFilesMountPoint(frame.sId),
-              // The app prefix comes from the slug, so `db("chat")` in the bundle resolves to this
-              // app's own database without the source naming the app.
-              ...databaseEnvVars,
-              UDAY_SANDBOX_TOKEN: token,
-              // Durable functions may still spawn tool clients that inherit the function process's
-              // native environment. Keep them cold until all tool calls read the invocation context;
-              // fast functions cannot call tools and are safe to serve from a resident worker.
-              [FUNCTION_WARM_ENABLED_ENV]: noTools ? "1" : "0",
-              // Set this for every invocation so userless calls cannot inherit a sandbox-level value.
-              [POD_USER_IDENTITY_ENV]: userIdentity
-                ? JSON.stringify(userIdentity)
-                : "",
-            },
-            stdin: JSON.stringify(inputEnvelope),
-            // The envelope is this function's own input, and the same exec already hands it a token
-            // through the environment, so there is nothing here that the environment newly exposes.
-            // Worth two fewer round trips to the sandbox on the latency-sensitive path.
-            allowStdinInEnvironment: true,
-            timeoutMs: inline
-              ? SANDBOX_FUNCTION_INLINE_EXEC_TIMEOUT_MS
-              : SANDBOX_FUNCTION_EXEC_TIMEOUT_MS,
-            user: "agent-proxied",
-          });
-        }
-      );
       execMs = Date.now() - execStartedAtMs;
       if (execResult.isErr()) {
-        // Exec-level failures (timeouts included) must land in the same metric as served runs,
-        // or the duration distribution silently drops the slowest attempts.
-        recordSandboxFunctionRun({
-          ownerKind: frame ? "frame" : "pod",
-          runnerKind: "unknown",
-          status: "error",
-          durationMs: execMs,
-        });
         if (inline) {
           // An inline exec that fails is usually one that ran past its ceiling, but nothing in the
           // provider result says so: the timeout is handed to the sandbox provider and comes back
@@ -987,12 +951,6 @@ export class SandboxFunctionInvocationResource extends BaseResource<SandboxFunct
           : await resolveSpilledResult(parsed.spill, (path, opts) =>
               sandbox.readFile(auth, path, opts)
             );
-      recordSandboxFunctionRun({
-        ownerKind: frame ? "frame" : "pod",
-        runnerKind: timings?.runnerKind ?? "unknown",
-        status: normalized.ok ? "success" : "error",
-        durationMs: execMs ?? Date.now() - execStartedAtMs,
-      });
       if (!normalized.ok || exitCode !== 0) {
         // Without the raw stdout/stderr there is no way to diagnose a rejected envelope.
         logger.error(

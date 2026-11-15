@@ -63,11 +63,13 @@ struct MockPolicies {
     workspace: Option<MockS3Response>,
     workspace_new: Option<MockS3Response>,
     owner: Option<MockS3Response>,
-    sandbox: Option<MockS3Response>,
+    pod: Option<MockS3Response>,
 }
 
 const TEST_WORKSPACE_ID: &str = "workspace-456";
 const TEST_OWNER_ID: &str = "owner-789";
+const TEST_POD_ID: &str = "pod-space-123";
+const TEST_OTHER_OWNER_ID: &str = "owner-999";
 
 #[derive(Debug, Serialize)]
 struct TestClaims {
@@ -77,6 +79,8 @@ struct TestClaims {
     w_id: Option<String>,
     #[serde(rename = "ownerId", skip_serializing_if = "Option::is_none")]
     owner_id: Option<String>,
+    #[serde(rename = "podId", skip_serializing_if = "Option::is_none")]
+    pod_id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     action: Option<String>,
     iss: String,
@@ -156,7 +160,7 @@ async fn missing_policy_bucket_fails_startup() -> Result<()> {
 async fn allowed_domain_forwards_bytes() -> Result<()> {
     let (upstream_port, mut upstream_handles) =
         start_localhost_servers(UpstreamBehavior::EchoFixed { read_len: 4 }).await?;
-    let proxy = start_proxy_with_sandbox_policy(&["localhost"], true, "test").await?;
+    let proxy = start_proxy_with_workspace_policy(&["localhost"], true, "test").await?;
     let token = make_token(SECRET, 60);
     let mut stream = connect_forwarder(&proxy).await?;
 
@@ -187,7 +191,7 @@ async fn workspace_policy_allows_domain() -> Result<()> {
             workspace: Some(policy_response(&["localhost"])),
             workspace_new: None,
             owner: None,
-            sandbox: None,
+            pod: None,
         },
         None,
         true,
@@ -216,7 +220,10 @@ async fn workspace_policy_allows_domain() -> Result<()> {
 }
 
 #[tokio::test]
-async fn sandbox_policy_allows_when_workspace_has_no_policy() -> Result<()> {
+async fn pod_policy_allows_conversation_inside_pod() -> Result<()> {
+    // A conversation sandbox inside a pod carries ownerId=<conversation> and
+    // podId=<pod>: the pod's policy applies as the inherited layer even when
+    // the conversation's own file grants nothing.
     let (upstream_port, mut upstream_handles) =
         start_localhost_servers(UpstreamBehavior::EchoFixed { read_len: 4 }).await?;
     let proxy = start_proxy_with_mock_s3(
@@ -224,14 +231,14 @@ async fn sandbox_policy_allows_when_workspace_has_no_policy() -> Result<()> {
             workspace: None,
             workspace_new: None,
             owner: None,
-            sandbox: Some(policy_response(&["localhost"])),
+            pod: Some(policy_response(&["localhost"])),
         },
         None,
         true,
         "test",
     )
     .await?;
-    let token = make_token_with_workspace(SECRET, 60);
+    let token = make_token_with_owner_and_pod(SECRET, 60);
     let mut stream = connect_forwarder(&proxy).await?;
 
     stream
@@ -249,6 +256,86 @@ async fn sandbox_policy_allows_when_workspace_has_no_policy() -> Result<()> {
 
     drop(stream);
     wait_for_upstream_completion(&mut upstream_handles, Duration::from_secs(2)).await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn pod_policy_ignored_without_pod_id_claim() -> Result<()> {
+    // Fail-closed: the same conversation token without the podId claim must
+    // not pick up pod-level grants, even when the pod policy file exists.
+    let (upstream_port, _upstream_handles) =
+        start_localhost_servers(UpstreamBehavior::EchoFixed { read_len: 4 }).await?;
+    let proxy = start_proxy_with_mock_s3(
+        MockPolicies {
+            workspace: None,
+            workspace_new: None,
+            owner: None,
+            pod: Some(policy_response(&["localhost"])),
+        },
+        None,
+        true,
+        "test",
+    )
+    .await?;
+    let token = make_token_with_owner(SECRET, 60);
+
+    let response = send_handshake(&proxy, &token, "localhost", upstream_port).await?;
+
+    assert_eq!(response, Some(DENY_RESPONSE));
+    Ok(())
+}
+
+#[tokio::test]
+async fn pod_id_without_owner_id_is_rejected() -> Result<()> {
+    // Boundary hardening: a signed token carrying podId but no ownerId is a
+    // shape no legitimate minter produces — it must be denied before policy
+    // evaluation, even when the pod policy would allow the domain.
+    let (upstream_port, _upstream_handles) =
+        start_localhost_servers(UpstreamBehavior::EchoFixed { read_len: 4 }).await?;
+    let proxy = start_proxy_with_mock_s3(
+        MockPolicies {
+            workspace: None,
+            workspace_new: None,
+            owner: None,
+            pod: Some(policy_response(&["localhost"])),
+        },
+        None,
+        true,
+        "test",
+    )
+    .await?;
+    let token = make_malformed_pod_token(SECRET, 60);
+
+    let response = send_handshake(&proxy, &token, "localhost", upstream_port).await?;
+
+    assert_eq!(response, Some(DENY_RESPONSE));
+    Ok(())
+}
+
+#[tokio::test]
+async fn owner_policy_does_not_apply_to_a_different_owner() -> Result<()> {
+    // Owner policies are keyed strictly by the ownerId claim: one sandbox's
+    // on-the-fly approvals must not leak to another's. This is what keeps a
+    // conversation's grants out of a Frame sandbox running beside it.
+    let (upstream_port, _upstream_handles) =
+        start_localhost_servers(UpstreamBehavior::EchoFixed { read_len: 4 }).await?;
+    let proxy = start_proxy_with_mock_s3(
+        MockPolicies {
+            workspace: None,
+            workspace_new: None,
+            owner: Some(policy_response(&["localhost"])),
+            pod: None,
+        },
+        None,
+        true,
+        "test",
+    )
+    .await?;
+    let token = make_token_with_other_owner(SECRET, 60);
+
+    let response = send_handshake(&proxy, &token, "localhost", upstream_port).await?;
+
+    assert_eq!(response, Some(DENY_RESPONSE));
     Ok(())
 }
 
@@ -261,7 +348,7 @@ async fn workspace_policy_new_layout_allows_domain() -> Result<()> {
             workspace: None,
             workspace_new: Some(policy_response(&["localhost"])),
             owner: None,
-            sandbox: None,
+            pod: None,
         },
         None,
         true,
@@ -298,7 +385,7 @@ async fn workspace_policy_new_layout_preferred_over_legacy() -> Result<()> {
             workspace: Some(policy_response(&["localhost"])),
             workspace_new: Some(policy_response(&["other.example.com"])),
             owner: None,
-            sandbox: None,
+            pod: None,
         },
         None,
         false,
@@ -322,7 +409,7 @@ async fn owner_policy_allows_domain() -> Result<()> {
             workspace: None,
             workspace_new: None,
             owner: Some(policy_response(&["localhost"])),
-            sandbox: None,
+            pod: None,
         },
         None,
         true,
@@ -361,7 +448,7 @@ async fn owner_policy_ignored_without_owner_id_claim() -> Result<()> {
             workspace: None,
             workspace_new: None,
             owner: Some(policy_response(&["localhost"])),
-            sandbox: None,
+            pod: None,
         },
         None,
         true,
@@ -377,81 +464,26 @@ async fn owner_policy_ignored_without_owner_id_claim() -> Result<()> {
 }
 
 #[tokio::test]
-async fn legacy_sandbox_policy_unioned_with_owner_policy() -> Result<()> {
-    // In-flight approvals from before the layout migration live in the legacy
-    // per-sandbox file; tokens that already carry ownerId must still honor
-    // them until those sandboxes age out.
-    let (upstream_port, mut upstream_handles) =
-        start_localhost_servers(UpstreamBehavior::EchoFixed { read_len: 4 }).await?;
-    let proxy = start_proxy_with_mock_s3(
-        MockPolicies {
-            workspace: None,
-            workspace_new: None,
-            owner: Some(policy_response(&["other.example.com"])),
-            sandbox: Some(policy_response(&["localhost"])),
-        },
-        None,
-        true,
-        "test",
-    )
-    .await?;
-    let token = make_token_with_owner(SECRET, 60);
-    let mut stream = connect_forwarder(&proxy).await?;
-
-    stream
-        .write_all(&build_frame(&token, "localhost", upstream_port)?)
-        .await?;
-
-    let mut response = [0; 1];
-    stream.read_exact(&mut response).await?;
-    assert_eq!(response[0], ALLOW_RESPONSE);
-
-    stream.write_all(b"ping").await?;
-    let mut echoed = [0; 4];
-    stream.read_exact(&mut echoed).await?;
-    assert_eq!(&echoed, b"ping");
-
-    drop(stream);
-    wait_for_upstream_completion(&mut upstream_handles, Duration::from_secs(2)).await?;
-    Ok(())
-}
-
-#[tokio::test]
-async fn owner_s3_failure_falls_back_to_legacy_sandbox() -> Result<()> {
-    // An owner policy lookup error fails closed for the owner policy but the
-    // union still consults the legacy sandbox policy.
-    let (upstream_port, mut upstream_handles) =
-        start_localhost_servers(UpstreamBehavior::EchoFixed { read_len: 4 }).await?;
+async fn owner_s3_failure_denies_connection() -> Result<()> {
+    // An owner policy lookup error fails closed: the connection is denied
+    // (no other layer grants the domain).
     let proxy = start_proxy_with_mock_s3(
         MockPolicies {
             workspace: None,
             workspace_new: None,
             owner: Some(MockS3Response::Status(StatusCode::INTERNAL_SERVER_ERROR)),
-            sandbox: Some(policy_response(&["localhost"])),
+            pod: None,
         },
         None,
-        true,
-        "test",
+        false,
+        "production",
     )
     .await?;
     let token = make_token_with_owner(SECRET, 60);
-    let mut stream = connect_forwarder(&proxy).await?;
 
-    stream
-        .write_all(&build_frame(&token, "localhost", upstream_port)?)
-        .await?;
+    let response = send_handshake(&proxy, &token, "example.com", 443).await?;
 
-    let mut response = [0; 1];
-    stream.read_exact(&mut response).await?;
-    assert_eq!(response[0], ALLOW_RESPONSE);
-
-    stream.write_all(b"ping").await?;
-    let mut echoed = [0; 4];
-    stream.read_exact(&mut echoed).await?;
-    assert_eq!(&echoed, b"ping");
-
-    drop(stream);
-    wait_for_upstream_completion(&mut upstream_handles, Duration::from_secs(2)).await?;
+    assert_eq!(response, Some(DENY_RESPONSE));
     Ok(())
 }
 
@@ -462,7 +494,7 @@ async fn denied_when_no_policy_allows_with_owner_id() -> Result<()> {
             workspace: Some(policy_response(&["a.example.com"])),
             workspace_new: Some(policy_response(&["b.example.com"])),
             owner: Some(policy_response(&["c.example.com"])),
-            sandbox: Some(policy_response(&["d.example.com"])),
+            pod: Some(policy_response(&["d.example.com"])),
         },
         None,
         false,
@@ -478,13 +510,13 @@ async fn denied_when_no_policy_allows_with_owner_id() -> Result<()> {
 }
 
 #[tokio::test]
-async fn denied_when_neither_workspace_nor_sandbox_allows_domain() -> Result<()> {
+async fn denied_when_neither_workspace_nor_pod_allows_domain() -> Result<()> {
     let proxy = start_proxy_with_mock_s3(
         MockPolicies {
             workspace: Some(policy_response(&["other.example.com"])),
             workspace_new: None,
             owner: None,
-            sandbox: Some(policy_response(&["another.example.com"])),
+            pod: Some(policy_response(&["another.example.com"])),
         },
         None,
         false,
@@ -500,7 +532,22 @@ async fn denied_when_neither_workspace_nor_sandbox_allows_domain() -> Result<()>
 }
 
 #[tokio::test]
-async fn workspace_s3_failure_falls_back_to_sandbox() -> Result<()> {
+async fn token_without_workspace_id_is_denied() -> Result<()> {
+    // A sandbox token with no wId claim has no policy scope at all: neither
+    // the workspace, owner, nor pod lookups can resolve, so the proxy denies.
+    let proxy = start_proxy(false, "production").await?;
+    let token = make_token_without_workspace_id(SECRET, 60);
+
+    let response = send_handshake(&proxy, &token, "example.com", 443).await?;
+
+    assert_eq!(response, Some(DENY_RESPONSE));
+    Ok(())
+}
+
+#[tokio::test]
+async fn workspace_s3_failure_falls_through_to_pod_policy() -> Result<()> {
+    // A workspace policy lookup error fails closed for that layer only; the
+    // union still consults the pod layer, which grants the domain here.
     let (upstream_port, mut upstream_handles) =
         start_localhost_servers(UpstreamBehavior::EchoFixed { read_len: 4 }).await?;
     let proxy = start_proxy_with_mock_s3(
@@ -508,14 +555,14 @@ async fn workspace_s3_failure_falls_back_to_sandbox() -> Result<()> {
             workspace: Some(MockS3Response::Status(StatusCode::INTERNAL_SERVER_ERROR)),
             workspace_new: None,
             owner: None,
-            sandbox: Some(policy_response(&["localhost"])),
+            pod: Some(policy_response(&["localhost"])),
         },
         None,
         true,
         "test",
     )
     .await?;
-    let token = make_token_with_workspace(SECRET, 60);
+    let token = make_token_with_owner_and_pod(SECRET, 60);
     let mut stream = connect_forwarder(&proxy).await?;
 
     stream
@@ -537,20 +584,20 @@ async fn workspace_s3_failure_falls_back_to_sandbox() -> Result<()> {
 }
 
 #[tokio::test]
-async fn sandbox_s3_failure_denies_connection() -> Result<()> {
+async fn pod_s3_failure_denies_connection() -> Result<()> {
     let proxy = start_proxy_with_mock_s3(
         MockPolicies {
             workspace: None,
             workspace_new: None,
             owner: None,
-            sandbox: Some(MockS3Response::Status(StatusCode::INTERNAL_SERVER_ERROR)),
+            pod: Some(MockS3Response::Status(StatusCode::INTERNAL_SERVER_ERROR)),
         },
         None,
         false,
         "production",
     )
     .await?;
-    let token = make_token(SECRET, 60);
+    let token = make_token_with_owner_and_pod(SECRET, 60);
 
     let response = send_handshake(&proxy, &token, "example.com", 443).await?;
 
@@ -627,6 +674,7 @@ async fn invalid_issuer_returns_deny() -> Result<()> {
             sb_id: Some(TEST_SANDBOX_ID),
             w_id: None,
             owner_id: None,
+            pod_id: None,
             action: None,
             iss: "wrong-front",
             aud: "uday-egress-proxy",
@@ -649,6 +697,7 @@ async fn invalid_audience_returns_deny() -> Result<()> {
             sb_id: Some(TEST_SANDBOX_ID),
             w_id: None,
             owner_id: None,
+            pod_id: None,
             action: None,
             iss: "uday-front",
             aud: "wrong-audience",
@@ -671,6 +720,7 @@ async fn empty_sandbox_id_claim_returns_deny() -> Result<()> {
             sb_id: Some("   "),
             w_id: None,
             owner_id: None,
+            pod_id: None,
             action: None,
             iss: "uday-front",
             aud: "uday-egress-proxy",
@@ -686,7 +736,7 @@ async fn empty_sandbox_id_claim_returns_deny() -> Result<()> {
 
 #[tokio::test]
 async fn allowed_loopback_without_ssrf_bypass_returns_deny() -> Result<()> {
-    let proxy = start_proxy_with_sandbox_policy(&["localhost"], false, "production").await?;
+    let proxy = start_proxy_with_workspace_policy(&["localhost"], false, "production").await?;
     let token = make_token(SECRET, 60);
 
     let response = send_handshake(&proxy, &token, "localhost", 443).await?;
@@ -739,7 +789,7 @@ async fn globally_blocklisted_domain_returns_deny() -> Result<()> {
 #[tokio::test]
 async fn dns_resolution_failure_returns_deny() -> Result<()> {
     let unresolved_domain = "sandbox-egress-contract-test.invalid";
-    let proxy = start_proxy_with_sandbox_policy(&[unresolved_domain], false, "production").await?;
+    let proxy = start_proxy_with_workspace_policy(&[unresolved_domain], false, "production").await?;
     let token = make_token(SECRET, 60);
 
     let response = send_handshake(&proxy, &token, unresolved_domain, 443).await?;
@@ -762,7 +812,7 @@ async fn empty_domain_returns_deny() -> Result<()> {
 #[tokio::test]
 async fn upstream_connect_failure_returns_deny() -> Result<()> {
     let upstream_addr = free_addr()?;
-    let proxy = start_proxy_with_sandbox_policy(&["localhost"], true, "test").await?;
+    let proxy = start_proxy_with_workspace_policy(&["localhost"], true, "test").await?;
     let token = make_token(SECRET, 60);
 
     let response = send_handshake(&proxy, &token, "localhost", upstream_addr.port()).await?;
@@ -881,7 +931,7 @@ async fn relay_supports_upstream_banner_and_large_response() -> Result<()> {
             response: response.clone(),
         })
         .await?;
-    let proxy = start_proxy_with_sandbox_policy(&["localhost"], true, "test").await?;
+    let proxy = start_proxy_with_workspace_policy(&["localhost"], true, "test").await?;
     let token = make_token(SECRET, 60);
     let mut stream = connect_forwarder(&proxy).await?;
 
@@ -915,7 +965,7 @@ async fn sigterm_keeps_active_tunnel_alive_until_client_closes() -> Result<()> {
             chunks: vec![b"pingpong".to_vec(), b"pingpong".to_vec()],
         })
         .await?;
-    let mut proxy = start_proxy_with_sandbox_policy(&["localhost"], true, "test").await?;
+    let mut proxy = start_proxy_with_workspace_policy(&["localhost"], true, "test").await?;
     let token = make_token(SECRET, 60);
     let mut stream = connect_forwarder(&proxy).await?;
 
@@ -949,7 +999,7 @@ async fn sigterm_keeps_active_tunnel_alive_until_client_closes() -> Result<()> {
 async fn sigterm_aborts_stuck_tunnel_after_drain_timeout() -> Result<()> {
     let (upstream_port, mut upstream_handles) =
         start_localhost_servers(UpstreamBehavior::HoldUntilPeerCloses).await?;
-    let mut proxy = start_proxy_with_sandbox_policy(&["localhost"], true, "test").await?;
+    let mut proxy = start_proxy_with_workspace_policy(&["localhost"], true, "test").await?;
     let token = make_token(SECRET, 60);
     let mut stream = connect_forwarder(&proxy).await?;
 
@@ -991,7 +1041,7 @@ async fn invalidate_policy_evicts_cached_workspace_entry() -> Result<()> {
             workspace: Some(policy_response(&["localhost"])),
             workspace_new: None,
             owner: None,
-            sandbox: None,
+            pod: None,
         },
         None,
         true,
@@ -1071,6 +1121,7 @@ async fn invalidate_policy_rejects_token_with_both_wid_and_sbid() -> Result<()> 
             sb_id: Some(TEST_SANDBOX_ID),
             w_id: Some(TEST_WORKSPACE_ID),
             owner_id: None,
+            pod_id: None,
             action: Some("invalidate-policy"),
             iss: "uday-front",
             aud: "uday-egress-proxy",
@@ -1094,7 +1145,7 @@ async fn invalidate_policy_evicts_cached_owner_entry() -> Result<()> {
             workspace: None,
             workspace_new: None,
             owner: Some(policy_response(&["localhost"])),
-            sandbox: None,
+            pod: None,
         },
         None,
         true,
@@ -1145,7 +1196,7 @@ async fn invalidate_policy_workspace_evicts_both_layouts() -> Result<()> {
             workspace: None,
             workspace_new: Some(policy_response(&["localhost"])),
             owner: None,
-            sandbox: None,
+            pod: None,
         },
         None,
         true,
@@ -1195,6 +1246,7 @@ async fn invalidate_policy_rejects_owner_without_wid() -> Result<()> {
             sb_id: None,
             w_id: None,
             owner_id: Some(TEST_OWNER_ID),
+            pod_id: None,
             action: Some("invalidate-policy"),
             iss: "uday-front",
             aud: "uday-egress-proxy",
@@ -1228,7 +1280,7 @@ async fn invalidate_policy_rejects_sandbox_token_without_action() -> Result<()> 
 
 #[tokio::test]
 async fn forwarder_rejects_token_with_action_claim() -> Result<()> {
-    let proxy = start_proxy_with_sandbox_policy(&["localhost"], true, "test").await?;
+    let proxy = start_proxy_with_workspace_policy(&["localhost"], true, "test").await?;
     // An invalidation token (has action claim) should be rejected by the forwarder.
     let token = make_invalidation_token(SECRET, 60);
 
@@ -1246,10 +1298,10 @@ async fn nlb_terminated_mode_serves_plaintext_handshake() -> Result<()> {
         start_localhost_servers(UpstreamBehavior::EchoFixed { read_len: 4 }).await?;
     let proxy = start_proxy_nlb_terminated(
         MockPolicies {
-            workspace: None,
+            workspace: Some(policy_response(&["localhost"])),
             workspace_new: None,
             owner: None,
-            sandbox: Some(policy_response(&["localhost"])),
+            pod: None,
         },
         None,
         true,
@@ -1328,17 +1380,17 @@ async fn start_proxy(unsafe_skip_ssrf_check: bool, environment: &str) -> Result<
     .await
 }
 
-async fn start_proxy_with_sandbox_policy(
+async fn start_proxy_with_workspace_policy(
     allowed_domains: &[&str],
     unsafe_skip_ssrf_check: bool,
     environment: &str,
 ) -> Result<ProxyProcess> {
     start_proxy_with_mock_s3(
         MockPolicies {
-            workspace: None,
+            workspace: Some(policy_response(allowed_domains)),
             workspace_new: None,
             owner: None,
-            sandbox: Some(policy_response(allowed_domains)),
+            pod: None,
         },
         None,
         unsafe_skip_ssrf_check,
@@ -1473,8 +1525,11 @@ async fn start_mock_s3_server(policies: MockPolicies) -> Result<MockS3Server> {
             owner,
         );
     }
-    if let Some(sandbox) = policies.sandbox {
-        objects.insert(format!("sandboxes/{TEST_SANDBOX_ID}.json"), sandbox);
+    if let Some(pod) = policies.pod {
+        objects.insert(
+            format!("w/{TEST_WORKSPACE_ID}/sandboxes/{TEST_POD_ID}.json"),
+            pod,
+        );
     }
 
     let listener = TcpListener::bind("127.0.0.1:0").await?;
@@ -1712,8 +1767,25 @@ fn make_token(secret: &str, exp_offset_seconds: i64) -> String {
         secret,
         FullClaims {
             sb_id: Some(TEST_SANDBOX_ID),
+            w_id: Some(TEST_WORKSPACE_ID),
+            owner_id: None,
+            pod_id: None,
+            action: None,
+            iss: "uday-front",
+            aud: "uday-egress-proxy",
+            exp_offset_seconds,
+        },
+    )
+}
+
+fn make_token_without_workspace_id(secret: &str, exp_offset_seconds: i64) -> String {
+    make_token_with_claims(
+        secret,
+        FullClaims {
+            sb_id: Some(TEST_SANDBOX_ID),
             w_id: None,
             owner_id: None,
+            pod_id: None,
             action: None,
             iss: "uday-front",
             aud: "uday-egress-proxy",
@@ -1729,6 +1801,7 @@ fn make_token_with_workspace(secret: &str, exp_offset_seconds: i64) -> String {
             sb_id: Some(TEST_SANDBOX_ID),
             w_id: Some(TEST_WORKSPACE_ID),
             owner_id: None,
+            pod_id: None,
             action: None,
             iss: "uday-front",
             aud: "uday-egress-proxy",
@@ -1744,6 +1817,7 @@ fn make_invalidation_token(secret: &str, exp_offset_seconds: i64) -> String {
             sb_id: None,
             w_id: Some(TEST_WORKSPACE_ID),
             owner_id: None,
+            pod_id: None,
             action: Some("invalidate-policy"),
             iss: "uday-front",
             aud: "uday-egress-proxy",
@@ -1759,6 +1833,55 @@ fn make_token_with_owner(secret: &str, exp_offset_seconds: i64) -> String {
             sb_id: Some(TEST_SANDBOX_ID),
             w_id: Some(TEST_WORKSPACE_ID),
             owner_id: Some(TEST_OWNER_ID),
+            pod_id: None,
+            action: None,
+            iss: "uday-front",
+            aud: "uday-egress-proxy",
+            exp_offset_seconds,
+        },
+    )
+}
+
+fn make_token_with_owner_and_pod(secret: &str, exp_offset_seconds: i64) -> String {
+    make_token_with_claims(
+        secret,
+        FullClaims {
+            sb_id: Some(TEST_SANDBOX_ID),
+            w_id: Some(TEST_WORKSPACE_ID),
+            owner_id: Some(TEST_OWNER_ID),
+            pod_id: Some(TEST_POD_ID),
+            action: None,
+            iss: "uday-front",
+            aud: "uday-egress-proxy",
+            exp_offset_seconds,
+        },
+    )
+}
+
+fn make_malformed_pod_token(secret: &str, exp_offset_seconds: i64) -> String {
+    make_token_with_claims(
+        secret,
+        FullClaims {
+            sb_id: Some(TEST_SANDBOX_ID),
+            w_id: Some(TEST_WORKSPACE_ID),
+            owner_id: None,
+            pod_id: Some(TEST_POD_ID),
+            action: None,
+            iss: "uday-front",
+            aud: "uday-egress-proxy",
+            exp_offset_seconds,
+        },
+    )
+}
+
+fn make_token_with_other_owner(secret: &str, exp_offset_seconds: i64) -> String {
+    make_token_with_claims(
+        secret,
+        FullClaims {
+            sb_id: Some(TEST_SANDBOX_ID),
+            w_id: Some(TEST_WORKSPACE_ID),
+            owner_id: Some(TEST_OTHER_OWNER_ID),
+            pod_id: None,
             action: None,
             iss: "uday-front",
             aud: "uday-egress-proxy",
@@ -1774,6 +1897,7 @@ fn make_owner_invalidation_token(secret: &str, exp_offset_seconds: i64) -> Strin
             sb_id: None,
             w_id: Some(TEST_WORKSPACE_ID),
             owner_id: Some(TEST_OWNER_ID),
+            pod_id: None,
             action: Some("invalidate-policy"),
             iss: "uday-front",
             aud: "uday-egress-proxy",
@@ -1796,6 +1920,7 @@ fn make_token_with_claims(secret: &str, claims: FullClaims<'_>) -> String {
         sb_id: claims.sb_id.map(|s| s.to_string()),
         w_id: claims.w_id.map(|s| s.to_string()),
         owner_id: claims.owner_id.map(|s| s.to_string()),
+        pod_id: claims.pod_id.map(|s| s.to_string()),
         action: claims.action.map(|s| s.to_string()),
         iss: claims.iss.to_string(),
         aud: claims.aud.to_string(),
@@ -1820,6 +1945,7 @@ struct FullClaims<'a> {
     sb_id: Option<&'a str>,
     w_id: Option<&'a str>,
     owner_id: Option<&'a str>,
+    pod_id: Option<&'a str>,
     action: Option<&'a str>,
     iss: &'a str,
     aud: &'a str,

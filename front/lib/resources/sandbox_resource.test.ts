@@ -1,23 +1,23 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const {
-  mockDeleteLegacySandboxPolicy,
   mockExecuteWithLock,
   mockGetSandboxImage,
   mockGetSandboxProvider,
   mockProviderCreate,
   mockProviderDestroy,
   mockProviderExec,
+  mockProviderSleep,
   mockProviderWake,
   mockRevokeAllExecTokensForSandbox,
 } = vi.hoisted(() => ({
-  mockDeleteLegacySandboxPolicy: vi.fn(),
   mockExecuteWithLock: vi.fn(),
   mockGetSandboxImage: vi.fn(),
   mockGetSandboxProvider: vi.fn(),
   mockProviderCreate: vi.fn(),
   mockProviderDestroy: vi.fn(),
   mockProviderExec: vi.fn(),
+  mockProviderSleep: vi.fn(),
   mockProviderWake: vi.fn(),
   mockRevokeAllExecTokensForSandbox: vi.fn(),
 }));
@@ -30,10 +30,6 @@ vi.mock("@app/lib/api/sandbox/access_tokens", () => ({
   revokeAllExecTokensForSandbox: mockRevokeAllExecTokensForSandbox,
 }));
 
-vi.mock("@app/lib/api/sandbox/egress_policy", () => ({
-  deleteLegacySandboxPolicy: mockDeleteLegacySandboxPolicy,
-}));
-
 vi.mock("@app/lib/api/sandbox/image", () => ({
   getSandboxImage: mockGetSandboxImage,
 }));
@@ -42,21 +38,30 @@ vi.mock("@app/lib/lock", () => ({
   executeWithLock: mockExecuteWithLock,
 }));
 
+import { isSandboxNotRunningError } from "@app/lib/api/sandbox/errors";
+import { SandboxNotFoundError } from "@app/lib/api/sandbox/provider";
 import type { Authenticator } from "@app/lib/auth";
 import { ConversationResource } from "@app/lib/resources/conversation_resource";
 import { ConversationSandboxAdapter } from "@app/lib/resources/conversation_sandbox_adapter";
+import { FrameSandboxAdapter } from "@app/lib/resources/frame_sandbox_adapter";
+import { SandboxEnvVarResource } from "@app/lib/resources/sandbox_env_var_resource";
 import { SandboxResource } from "@app/lib/resources/sandbox_resource";
 import {
   SandboxModel,
   SandboxOwnerModel,
 } from "@app/lib/resources/storage/models/sandbox";
-import { WorkspaceSandboxEnvVarModel } from "@app/lib/resources/storage/models/workspace_sandbox_env_var";
+import { SandboxEnvVarModel } from "@app/lib/resources/storage/models/sandbox_env_var";
 import { AgentConfigurationFactory } from "@app/tests/utils/AgentConfigurationFactory";
 import { ConversationFactory } from "@app/tests/utils/ConversationFactory";
+import { FileFactory } from "@app/tests/utils/FileFactory";
 import { createResourceTest } from "@app/tests/utils/generic_resource_tests";
 import { SandboxFactory } from "@app/tests/utils/SandboxFactory";
+import { SpaceFactory } from "@app/tests/utils/SpaceFactory";
+import { FRAME_MANIFEST_FILE } from "@app/types/api/frame_manifest";
 import type { ConversationType } from "@app/types/assistant/conversation";
-import { Ok } from "@app/types/shared/result";
+import { frameV2ContentType } from "@app/types/files";
+import { getPodFilesBasePath } from "@app/types/mount_path";
+import { Err, Ok } from "@app/types/shared/result";
 import { encrypt } from "@app/types/shared/utils/encryption";
 import type { WhereOptions } from "sequelize";
 
@@ -73,7 +78,6 @@ describe("SandboxResource.updateStatus", () => {
       destroy: mockProviderDestroy,
     });
     mockProviderDestroy.mockResolvedValue(new Ok(undefined));
-    mockDeleteLegacySandboxPolicy.mockResolvedValue(new Ok(undefined));
     mockRevokeAllExecTokensForSandbox.mockResolvedValue(undefined);
 
     const testSetup = await createResourceTest({ role: "admin" });
@@ -87,24 +91,40 @@ describe("SandboxResource.updateStatus", () => {
     });
   });
 
-  it("records state duration when statusChangedAt exists", async () => {
+  it("transitions status and stamps statusChangedAt when set", async () => {
+    // Fork: the state-duration metric this test asserted rides the
+    // instrumentation module this fork's datadog purge removed; the
+    // transition behavior itself is still asserted here.
     const sandbox = await SandboxFactory.create(authenticator, conversation, {
       status: "running",
       statusChangedAt: new Date(Date.now() - 60_000),
     });
 
-    const ctx = { workspaceId: authenticator.getNonNullableWorkspace().sId };
-    await sandbox.updateStatus("sleeping", { ctx });
+    await sandbox.updateStatus("sleeping");
+
+    const reloaded = await ConversationSandboxAdapter.fetchSandbox(
+      authenticator,
+      conversation
+    );
+    expect(reloaded?.status).toBe("sleeping");
+    expect(reloaded?.statusChangedAt?.getTime()).toBeGreaterThan(
+      Date.now() - 60_000
+    );
   });
 
-  it("skips status change when statusChangedAt is null", async () => {
+  it("updates status even when statusChangedAt is null", async () => {
     const sandbox = await SandboxFactory.create(authenticator, conversation, {
       status: "running",
       statusChangedAt: null,
     });
 
-    const ctx = { workspaceId: authenticator.getNonNullableWorkspace().sId };
-    await sandbox.updateStatus("sleeping", { ctx });
+    await sandbox.updateStatus("sleeping");
+
+    const reloaded = await ConversationSandboxAdapter.fetchSandbox(
+      authenticator,
+      conversation
+    );
+    expect(reloaded?.status).toBe("sleeping");
   });
 
   it("does nothing when transitioning to same status", async () => {
@@ -114,8 +134,7 @@ describe("SandboxResource.updateStatus", () => {
     });
 
     const originalStatusChangedAt = sandbox.statusChangedAt;
-    const ctx = { workspaceId: authenticator.getNonNullableWorkspace().sId };
-    await sandbox.updateStatus("running", { ctx });
+    await sandbox.updateStatus("running");
 
     const reloaded = await ConversationSandboxAdapter.fetchSandbox(
       authenticator,
@@ -133,9 +152,8 @@ describe("SandboxResource.updateStatus", () => {
       statusChangedAt: originalTime,
     });
 
-    const ctx = { workspaceId: authenticator.getNonNullableWorkspace().sId };
     const beforeTransition = Date.now();
-    await sandbox.updateStatus("sleeping", { ctx });
+    await sandbox.updateStatus("sleeping");
     const afterTransition = Date.now();
 
     const reloaded = await ConversationSandboxAdapter.fetchSandbox(
@@ -152,6 +170,197 @@ describe("SandboxResource.updateStatus", () => {
   });
 });
 
+describe("ConversationSandboxAdapter.withScopeTransition", () => {
+  let authenticator: Authenticator;
+  let conversationResource: ConversationResource;
+
+  beforeEach(async () => {
+    vi.clearAllMocks();
+    mockExecuteWithLock.mockImplementation(
+      async (_key: string, fn: () => Promise<unknown>) => fn()
+    );
+    mockGetSandboxProvider.mockReturnValue({
+      destroy: mockProviderDestroy,
+    });
+    mockProviderDestroy.mockResolvedValue(new Ok(undefined));
+
+    const testSetup = await createResourceTest({ role: "admin" });
+    authenticator = testSetup.authenticator;
+
+    const agentConfig =
+      await AgentConfigurationFactory.createTestAgent(authenticator);
+    const conversation = await ConversationFactory.create(authenticator, {
+      agentConfigurationId: agentConfig.sId,
+      messagesCreatedAt: [new Date()],
+    });
+    const fetched = await ConversationResource.fetchById(
+      authenticator,
+      conversation.sId
+    );
+    if (!fetched) {
+      throw new Error("Conversation not found.");
+    }
+    conversationResource = fetched;
+  });
+
+  it("validates, destroys, marks deleted, and commits in order under the lock", async () => {
+    const sandbox = await SandboxFactory.create(
+      authenticator,
+      conversationResource.toJSON()
+    );
+    const prepare = vi.fn().mockResolvedValue(new Ok("validated"));
+    const commit = vi.fn().mockResolvedValue(new Ok("moved"));
+
+    const result = await ConversationSandboxAdapter.withScopeTransition(
+      authenticator,
+      conversationResource,
+      { prepare, commit }
+    );
+
+    expect(result).toEqual(new Ok("moved"));
+    // Both callbacks receive the conversation as re-fetched under the lock —
+    // a fresh resource, not the caller's object.
+    const freshArg = prepare.mock.calls[0][0];
+    expect(freshArg).toBeInstanceOf(ConversationResource);
+    expect(freshArg).not.toBe(conversationResource);
+    expect(freshArg.sId).toBe(conversationResource.sId);
+    expect(commit).toHaveBeenCalledWith(
+      expect.any(ConversationResource),
+      "validated"
+    );
+    // Ordering: validate BEFORE the destroy, commit after it.
+    expect(prepare.mock.invocationCallOrder[0]).toBeLessThan(
+      mockProviderDestroy.mock.invocationCallOrder[0]
+    );
+    expect(mockProviderDestroy.mock.invocationCallOrder[0]).toBeLessThan(
+      commit.mock.invocationCallOrder[0]
+    );
+    expect(mockProviderDestroy).toHaveBeenCalledWith(sandbox.providerId, {
+      workspaceId: authenticator.getNonNullableWorkspace().sId,
+    });
+    // The row survives as deleted with its owner link intact, so the next
+    // access recreates it in place from the post-transition scope.
+    const reloaded = await ConversationSandboxAdapter.fetchSandbox(
+      authenticator,
+      conversationResource
+    );
+    expect(reloaded?.status).toBe("deleted");
+    expect(reloaded?.killRequestedAt).toEqual(expect.any(Date));
+  });
+
+  it("leaves the runtime untouched when validation fails", async () => {
+    await SandboxFactory.create(authenticator, conversationResource.toJSON());
+    const validationError = new Error("not allowed");
+    const prepare = vi.fn().mockResolvedValue(new Err(validationError));
+    const commit = vi.fn().mockResolvedValue(new Ok(undefined));
+
+    const result = await ConversationSandboxAdapter.withScopeTransition(
+      authenticator,
+      conversationResource,
+      { prepare, commit }
+    );
+
+    expect(result.isErr()).toBe(true);
+    if (result.isErr()) {
+      expect(result.error).toBe(validationError);
+    }
+    expect(commit).not.toHaveBeenCalled();
+    // A rejected move must not grief the sandbox: no destroy, no kill mark.
+    expect(mockProviderDestroy).not.toHaveBeenCalled();
+    const reloaded = await ConversationSandboxAdapter.fetchSandbox(
+      authenticator,
+      conversationResource
+    );
+    expect(reloaded?.status).toBe("running");
+    expect(reloaded?.killRequestedAt).toBeNull();
+  });
+
+  it("fails the transition when the provider destroy fails, leaving the kill request", async () => {
+    await SandboxFactory.create(authenticator, conversationResource.toJSON());
+    mockProviderDestroy.mockResolvedValue(
+      new Err(new Error("provider unavailable"))
+    );
+    const commit = vi.fn().mockResolvedValue(new Ok(undefined));
+
+    const result = await ConversationSandboxAdapter.withScopeTransition(
+      authenticator,
+      conversationResource,
+      { prepare: async () => new Ok(undefined), commit }
+    );
+
+    expect(result.isErr()).toBe(true);
+    expect(commit).not.toHaveBeenCalled();
+    // killRequestedAt was set before the provider call: the next access (or
+    // the reaper) completes the reset even though this transition failed.
+    const reloaded = await ConversationSandboxAdapter.fetchSandbox(
+      authenticator,
+      conversationResource
+    );
+    expect(reloaded?.status).not.toBe("deleted");
+    expect(reloaded?.killRequestedAt).toEqual(expect.any(Date));
+  });
+
+  it("treats provider NotFound as already destroyed and proceeds", async () => {
+    await SandboxFactory.create(authenticator, conversationResource.toJSON());
+    mockProviderDestroy.mockResolvedValue(
+      new Err(new SandboxNotFoundError("gone"))
+    );
+    const commit = vi.fn().mockResolvedValue(new Ok(undefined));
+
+    const result = await ConversationSandboxAdapter.withScopeTransition(
+      authenticator,
+      conversationResource,
+      { prepare: async () => new Ok(undefined), commit }
+    );
+
+    expect(result.isOk()).toBe(true);
+    expect(commit).toHaveBeenCalledTimes(1);
+    const reloaded = await ConversationSandboxAdapter.fetchSandbox(
+      authenticator,
+      conversationResource
+    );
+    expect(reloaded?.status).toBe("deleted");
+  });
+
+  it("runs the transition without provider calls when no sandbox exists", async () => {
+    const commit = vi.fn().mockResolvedValue(new Ok(undefined));
+
+    const result = await ConversationSandboxAdapter.withScopeTransition(
+      authenticator,
+      conversationResource,
+      { prepare: async () => new Ok(undefined), commit }
+    );
+
+    expect(result.isOk()).toBe(true);
+    expect(commit).toHaveBeenCalledTimes(1);
+    expect(mockProviderDestroy).not.toHaveBeenCalled();
+  });
+
+  it("marks the sandbox deleted without a provider call when no provider is configured", async () => {
+    // Environments without a sandbox provider still move conversations: the
+    // runtime destroy is vacuous (nothing can be running), the transition is
+    // mandatory.
+    mockGetSandboxProvider.mockReturnValue(undefined);
+    await SandboxFactory.create(authenticator, conversationResource.toJSON());
+    const commit = vi.fn().mockResolvedValue(new Ok(undefined));
+
+    const result = await ConversationSandboxAdapter.withScopeTransition(
+      authenticator,
+      conversationResource,
+      { prepare: async () => new Ok(undefined), commit }
+    );
+
+    expect(result.isOk()).toBe(true);
+    expect(commit).toHaveBeenCalledTimes(1);
+    expect(mockProviderDestroy).not.toHaveBeenCalled();
+    const reloaded = await ConversationSandboxAdapter.fetchSandbox(
+      authenticator,
+      conversationResource
+    );
+    expect(reloaded?.status).toBe("deleted");
+  });
+});
+
 describe("ConversationSandboxAdapter.dangerouslyDestroySandboxIfSleeping", () => {
   let authenticator: Authenticator;
   let conversationResource: ConversationResource;
@@ -165,7 +374,6 @@ describe("ConversationSandboxAdapter.dangerouslyDestroySandboxIfSleeping", () =>
       destroy: mockProviderDestroy,
     });
     mockProviderDestroy.mockResolvedValue(new Ok(undefined));
-    mockDeleteLegacySandboxPolicy.mockResolvedValue(new Ok(undefined));
     mockRevokeAllExecTokensForSandbox.mockResolvedValue(undefined);
 
     const testSetup = await createResourceTest({ role: "admin" });
@@ -206,9 +414,6 @@ describe("ConversationSandboxAdapter.dangerouslyDestroySandboxIfSleeping", () =>
     expect(mockProviderDestroy).toHaveBeenCalledWith(sandbox.providerId, {
       workspaceId: authenticator.getNonNullableWorkspace().sId,
     });
-    expect(mockDeleteLegacySandboxPolicy).toHaveBeenCalledWith(
-      sandbox.providerId
-    );
 
     const reloaded = await ConversationSandboxAdapter.fetchSandbox(
       authenticator,
@@ -292,7 +497,6 @@ describe("ConversationSandboxAdapter.dangerouslyDestroySandboxIfKillRequested", 
       destroy: mockProviderDestroy,
     });
     mockProviderDestroy.mockResolvedValue(new Ok(undefined));
-    mockDeleteLegacySandboxPolicy.mockResolvedValue(new Ok(undefined));
     mockRevokeAllExecTokensForSandbox.mockResolvedValue(undefined);
 
     const testSetup = await createResourceTest({ role: "admin" });
@@ -381,6 +585,104 @@ describe("ConversationSandboxAdapter.dangerouslyDestroySandboxIfKillRequested", 
 
     expect(result.isOk()).toBe(true);
     expect(mockProviderDestroy).not.toHaveBeenCalled();
+  });
+});
+
+describe("SandboxResource.dangerouslyDestroyIfKillRequested pre-destroy flush", () => {
+  let authenticator: Authenticator;
+  let conversationResource: ConversationResource;
+
+  // A flush that can never pass — e.g. a pod database the litestream user
+  // cannot write, which fails identically on every sweep.
+  const alwaysFailingCheck = () =>
+    Promise.resolve(new Err(new Error("litestream sync of arena failed")));
+
+  const lifecycleOwner = () => ({
+    lockKey: conversationResource.sId,
+    sandboxType: "conversation" as const,
+    fetchSandbox: () =>
+      ConversationSandboxAdapter.fetchSandbox(
+        authenticator,
+        conversationResource.toJSON()
+      ),
+  });
+
+  beforeEach(async () => {
+    vi.clearAllMocks();
+    mockExecuteWithLock.mockImplementation(
+      async (_key: string, fn: () => Promise<unknown>) => fn()
+    );
+    mockGetSandboxProvider.mockReturnValue({ destroy: mockProviderDestroy });
+    mockProviderDestroy.mockResolvedValue(new Ok(undefined));
+    mockRevokeAllExecTokensForSandbox.mockResolvedValue(undefined);
+
+    const testSetup = await createResourceTest({ role: "admin" });
+    authenticator = testSetup.authenticator;
+
+    const agentConfig =
+      await AgentConfigurationFactory.createTestAgent(authenticator);
+    const conversation = await ConversationFactory.create(authenticator, {
+      agentConfigurationId: agentConfig.sId,
+      messagesCreatedAt: [new Date()],
+    });
+    const fetched = await ConversationResource.fetchById(
+      authenticator,
+      conversation.sId
+    );
+    if (!fetched) {
+      throw new Error("Conversation not found.");
+    }
+    conversationResource = fetched;
+  });
+
+  it("skips the destroy while the kill request is within the grace period", async () => {
+    await SandboxFactory.create(authenticator, conversationResource.toJSON(), {
+      status: "running",
+      killRequestedAt: new Date(),
+    });
+
+    const result = await SandboxResource.dangerouslyDestroyIfKillRequested(
+      authenticator,
+      lifecycleOwner(),
+      { beforeSleep: alwaysFailingCheck }
+    );
+
+    expect(result.isErr()).toBe(true);
+    expect(mockProviderDestroy).not.toHaveBeenCalled();
+
+    const reloaded = await ConversationSandboxAdapter.fetchSandbox(
+      authenticator,
+      conversationResource.toJSON()
+    );
+    expect(reloaded?.status).toBe("running");
+  });
+
+  it("destroys anyway once the kill request is older than the grace period", async () => {
+    const sandbox = await SandboxFactory.create(
+      authenticator,
+      conversationResource.toJSON(),
+      {
+        status: "running",
+        killRequestedAt: new Date(Date.now() - 2 * 60 * 60 * 1000),
+      }
+    );
+
+    const result = await SandboxResource.dangerouslyDestroyIfKillRequested(
+      authenticator,
+      lifecycleOwner(),
+      { beforeSleep: alwaysFailingCheck }
+    );
+
+    expect(result.isOk()).toBe(true);
+    expect(mockProviderDestroy).toHaveBeenCalledWith(sandbox.providerId, {
+      workspaceId: authenticator.getNonNullableWorkspace().sId,
+    });
+
+    const reloaded = await ConversationSandboxAdapter.fetchSandbox(
+      authenticator,
+      conversationResource.toJSON()
+    );
+    expect(reloaded?.status).toBe("deleted");
   });
 });
 
@@ -478,11 +780,91 @@ describe("SandboxResource.dangerouslyGetKillRequestedSandboxes", () => {
     expect(secondPage).toHaveLength(1);
     expect(secondPage[0]?.id).not.toBe(firstSandbox.id);
   });
+
+  it("filters by statuses when provided", async () => {
+    const secondConversation = await ConversationFactory.create(authenticator, {
+      agentConfigurationId,
+      messagesCreatedAt: [new Date()],
+    });
+    const runningSandbox = await SandboxFactory.create(
+      authenticator,
+      conversation,
+      {
+        status: "running",
+        killRequestedAt: new Date(),
+      }
+    );
+    const sleepingSandbox = await SandboxFactory.create(
+      authenticator,
+      secondConversation,
+      {
+        status: "sleeping",
+        killRequestedAt: new Date(),
+      }
+    );
+
+    const awakeRows =
+      await SandboxResource.dangerouslyGetKillRequestedSandboxes({
+        limit: 10,
+        statuses: ["running", "pending_approval"],
+      });
+    expect(awakeRows.map((r) => r.id)).toEqual([runningSandbox.id]);
+
+    const sleepingRows =
+      await SandboxResource.dangerouslyGetKillRequestedSandboxes({
+        limit: 10,
+        statuses: ["sleeping"],
+      });
+    expect(sleepingRows.map((r) => r.id)).toEqual([sleepingSandbox.id]);
+  });
+
+  it("orders by lastActivityAt descending and paginates when requested", async () => {
+    const secondConversation = await ConversationFactory.create(authenticator, {
+      agentConfigurationId,
+      messagesCreatedAt: [new Date()],
+    });
+    const olderActivityAt = new Date(Date.now() - 60 * 60 * 1000);
+    const recentActivityAt = new Date();
+    const older = await SandboxFactory.create(authenticator, conversation, {
+      status: "sleeping",
+      killRequestedAt: new Date(),
+      lastActivityAt: olderActivityAt,
+    });
+    const recent = await SandboxFactory.create(
+      authenticator,
+      secondConversation,
+      {
+        status: "sleeping",
+        killRequestedAt: new Date(),
+        lastActivityAt: recentActivityAt,
+      }
+    );
+
+    const firstPage =
+      await SandboxResource.dangerouslyGetKillRequestedSandboxes({
+        limit: 1,
+        statuses: ["sleeping"],
+        order: "lastActivityAtDesc",
+      });
+    expect(firstPage.map((r) => r.id)).toEqual([recent.id]);
+
+    const secondPage =
+      await SandboxResource.dangerouslyGetKillRequestedSandboxes({
+        limit: 1,
+        statuses: ["sleeping"],
+        order: "lastActivityAtDesc",
+        after: {
+          sandboxModelId: recent.id,
+          timestamp: recentActivityAt,
+        },
+      });
+    expect(secondPage.map((r) => r.id)).toEqual([older.id]);
+  });
 });
 
 describe("SandboxResource.dangerouslyRequestKillForBaseImage", () => {
   let authenticator: Authenticator;
-  let agentConfigSId: string;
+  let agentConfigId: string;
 
   beforeEach(async () => {
     vi.clearAllMocks();
@@ -490,12 +872,12 @@ describe("SandboxResource.dangerouslyRequestKillForBaseImage", () => {
     authenticator = testSetup.authenticator;
     const agentConfig =
       await AgentConfigurationFactory.createTestAgent(authenticator);
-    agentConfigSId = agentConfig.sId;
+    agentConfigId = agentConfig.sId;
   });
 
   async function makeConversation(): Promise<ConversationType> {
     return ConversationFactory.create(authenticator, {
-      agentConfigurationId: agentConfigSId,
+      agentConfigurationId: agentConfigId,
       messagesCreatedAt: [new Date()],
     });
   }
@@ -724,18 +1106,16 @@ describe("SandboxResource.ensureActive", () => {
       create: mockProviderCreate,
       destroy: mockProviderDestroy,
       exec: mockProviderExec,
+      sleep: mockProviderSleep,
       wake: mockProviderWake,
     });
     mockGetSandboxImage.mockReturnValue(
       new Ok({
-        // The capability predicate must exist: podPreSleepCheck gates the
-        // pre-sleep arm on image.hasCapability("s3_pod_state").
-        hasCapability: () => false,
         toCreateConfig: () => ({
           imageId: { imageName: "test-image", tag: "0.0.1" },
           envVars: {
             DST_API_TOKEN: "image-token",
-            SPACE_ID: "image-space-id",
+            FRAME_ID: "image-frame-id",
             WORKSPACE_ID: "image-workspace-id",
           },
           network: { egress: "restricted" },
@@ -745,6 +1125,7 @@ describe("SandboxResource.ensureActive", () => {
     );
     mockProviderCreate.mockResolvedValue(new Ok({ providerId: "provider-id" }));
     mockProviderWake.mockResolvedValue(new Ok(undefined));
+    mockProviderSleep.mockResolvedValue(new Ok(undefined));
     mockProviderExec.mockResolvedValue(
       new Ok({ exitCode: 0, stdout: "", stderr: "" })
     );
@@ -767,7 +1148,7 @@ describe("SandboxResource.ensureActive", () => {
     // Bypass resource validation via direct bulkCreate to verify layer
     // precedence: image and system layers must win over workspace rows after
     // the runtime prefix is composed.
-    await WorkspaceSandboxEnvVarModel.bulkCreate([
+    await SandboxEnvVarModel.bulkCreate([
       {
         workspaceId: workspace.id,
         name: "API_TOKEN",
@@ -853,9 +1234,77 @@ describe("SandboxResource.ensureActive", () => {
       "DD_HOST"
     );
     expect(mockProviderCreate.mock.calls[0]?.[0].envVars).not.toHaveProperty(
-      "SPACE_ID"
+      "FRAME_ID"
     );
     expect(mockProviderExec).not.toHaveBeenCalled();
+  });
+
+  it("conversation sandboxes running in a pod receive the pod env vars", async () => {
+    const workspace = authenticator.getNonNullableWorkspace();
+    const user = authenticator.getNonNullableUser();
+    const pod = await SpaceFactory.project(workspace, user.id);
+
+    const workspaceVarResult = await SandboxEnvVarResource.makeNew(
+      authenticator,
+      { kind: "workspace", workspace },
+      { name: "COLLIDE_TOKEN", value: "workspace-collide-value" }
+    );
+    expect(workspaceVarResult.isOk()).toBe(true);
+
+    const podVarResult = await SandboxEnvVarResource.makeNew(
+      authenticator,
+      { kind: "pod", pod },
+      { name: "COLLIDE_TOKEN", value: "pod-collide-value" }
+    );
+    expect(podVarResult.isOk()).toBe(true);
+
+    const podSecretResult = await SandboxEnvVarResource.makeNew(
+      authenticator,
+      { kind: "pod", pod },
+      {
+        name: "POD_SECRET",
+        kind: "https_secret",
+        value: "pod-secret",
+        allowedDomains: ["api.example.com"],
+      }
+    );
+    expect(podSecretResult.isOk()).toBe(true);
+    if (podSecretResult.isErr()) {
+      throw podSecretResult.error;
+    }
+
+    // The pod association is resolved from the database under the lifecycle
+    // lock, so the conversation must actually live in the pod — a spaceId on
+    // the passed object would be (correctly) ignored.
+    const conversationResource = await ConversationResource.fetchById(
+      authenticator,
+      conversation.sId
+    );
+    if (!conversationResource) {
+      throw new Error("Test conversation not found");
+    }
+    await conversationResource.updateSpaceId(authenticator, pod);
+    await authenticator.refresh();
+
+    const result = await ConversationSandboxAdapter.ensureSandboxActive(
+      authenticator,
+      { id: conversation.id, sId: conversation.sId }
+    );
+    expect(result.isOk()).toBe(true);
+
+    // Pod config applies to every Computer running in the Pod: the
+    // conversation sandbox gets the pod vars (pod wins on collision) and
+    // DSEC placeholders.
+    expect(mockProviderCreate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        envVars: expect.objectContaining({
+          DST_COLLIDE_TOKEN: "pod-collide-value",
+          DSEC_POD_SECRET: `__DSEC_${podSecretResult.value.toJSON().placeholderNonce}__`,
+          CONVERSATION_ID: conversation.sId,
+        }),
+      }),
+      { workspaceId: workspace.sId }
+    );
   });
 
   it("records baseImage and version from the registered image on fresh create", async () => {
@@ -927,6 +1376,390 @@ describe("SandboxResource.ensureActive", () => {
     expect(persisted?.lastRuntimeRefreshAt).toBeNull();
   });
 
+  async function createFrameInPod() {
+    const workspace = authenticator.getNonNullableWorkspace();
+    const pod = await SpaceFactory.project(workspace);
+    return FileFactory.create(authenticator, null, {
+      contentType: frameV2ContentType,
+      fileName: "manifest.json",
+      fileSize: 1,
+      status: "created",
+      useCase: "project_context",
+      useCaseMetadata: { spaceId: pod.sId },
+      mountFilePath: `${getPodFilesBasePath({
+        workspaceId: workspace.sId,
+        podId: pod.sId,
+      })}Frame/${FRAME_MANIFEST_FILE}`,
+    });
+  }
+
+  // requireRunning is what lets a caller running inside a request use a sandbox without ever
+  // waiting on one being made ready. It runs entirely off a lock-free read: it performs no
+  // lifecycle transition, and queueing concurrent invocations of a busy owner behind the
+  // lifecycle lock was measured as their dominant latency under load. A kill-requested sandbox
+  // reports itself as running right up until it is destroyed and recreated, so the kill marker
+  // is part of the check.
+  describe("with requireRunning", () => {
+    it("refuses a running sandbox that has a kill requested", async () => {
+      const frame = await createFrameInPod();
+      await SandboxFactory.createForFrame(authenticator, frame, {
+        status: "running",
+        killRequestedAt: new Date(),
+      });
+
+      const result = await FrameSandboxAdapter.ensureSandboxActive(
+        authenticator,
+        frame,
+        { requireRunning: true }
+      );
+
+      expect(result.isErr()).toBe(true);
+      expect(mockProviderDestroy).not.toHaveBeenCalled();
+      expect(mockProviderCreate).not.toHaveBeenCalled();
+    });
+
+    it("refuses a sleeping sandbox instead of waking it", async () => {
+      const frame = await createFrameInPod();
+      await SandboxFactory.createForFrame(authenticator, frame, {
+        status: "sleeping",
+      });
+
+      const result = await FrameSandboxAdapter.ensureSandboxActive(
+        authenticator,
+        frame,
+        { requireRunning: true }
+      );
+
+      expect(result.isErr()).toBe(true);
+      expect(mockProviderWake).not.toHaveBeenCalled();
+    });
+
+    it("refuses to create a sandbox when the owner has none", async () => {
+      const frame = await createFrameInPod();
+
+      const result = await FrameSandboxAdapter.ensureSandboxActive(
+        authenticator,
+        frame,
+        { requireRunning: true }
+      );
+
+      expect(result.isErr()).toBe(true);
+      expect(mockProviderCreate).not.toHaveBeenCalled();
+    });
+
+    it("uses a running sandbox without taking the lifecycle lock", async () => {
+      const frame = await createFrameInPod();
+      const running = await SandboxFactory.createForFrame(
+        authenticator,
+        frame,
+        {
+          status: "running",
+          // Old enough that the fast path's throttled activity touch writes.
+          lastActivityAt: new Date(Date.now() - 60_000),
+        }
+      );
+
+      mockExecuteWithLock.mockClear();
+      const result = await FrameSandboxAdapter.ensureSandboxActive(
+        authenticator,
+        frame,
+        { requireRunning: true }
+      );
+
+      expect(result.isOk()).toBe(true);
+      if (result.isErr()) {
+        return;
+      }
+      expect(result.value.sandbox.sId).toBe(running.sId);
+      expect(mockExecuteWithLock).not.toHaveBeenCalled();
+
+      // The reaper's inactivity clock must keep running for sandboxes served
+      // entirely through the fast path.
+      const persisted = await FrameSandboxAdapter.fetchSandbox(
+        authenticator,
+        frame
+      );
+      expect(persisted?.lastActivityAt?.getTime()).toBeGreaterThan(
+        Date.now() - 5_000
+      );
+    });
+
+    it("refuses without taking the lifecycle lock", async () => {
+      const frame = await createFrameInPod();
+      await SandboxFactory.createForFrame(authenticator, frame, {
+        status: "sleeping",
+      });
+
+      mockExecuteWithLock.mockClear();
+      const result = await FrameSandboxAdapter.ensureSandboxActive(
+        authenticator,
+        frame,
+        { requireRunning: true }
+      );
+
+      expect(result.isErr()).toBe(true);
+      expect(mockExecuteWithLock).not.toHaveBeenCalled();
+    });
+  });
+
+  // wakeOnly is the pre-warm's mode: it may wake a sleeping sandbox, but creating one would mark it
+  // running before its mounts and state are set up, so creation is left to a full ensure.
+  describe("with wakeOnly", () => {
+    it("wakes a sleeping sandbox", async () => {
+      const frame = await createFrameInPod();
+      await SandboxFactory.createForFrame(authenticator, frame, {
+        status: "sleeping",
+      });
+
+      const result = await FrameSandboxAdapter.ensureSandboxActive(
+        authenticator,
+        frame,
+        { wakeOnly: true }
+      );
+
+      expect(result.isOk()).toBe(true);
+      if (result.isErr()) {
+        return;
+      }
+      expect(result.value.wokeFromSleep).toBe(true);
+      expect(mockProviderWake).toHaveBeenCalled();
+      expect(result.value.sandbox.status).toBe("running");
+    });
+
+    it("uses a running sandbox without taking the lifecycle lock", async () => {
+      const frame = await createFrameInPod();
+      const running = await SandboxFactory.createForFrame(
+        authenticator,
+        frame,
+        { status: "running" }
+      );
+
+      mockExecuteWithLock.mockClear();
+      const result = await FrameSandboxAdapter.ensureSandboxActive(
+        authenticator,
+        frame,
+        { wakeOnly: true }
+      );
+
+      expect(result.isOk()).toBe(true);
+      if (result.isErr()) {
+        return;
+      }
+      expect(result.value.sandbox.sId).toBe(running.sId);
+      expect(mockExecuteWithLock).not.toHaveBeenCalled();
+    });
+
+    it("refuses to create a sandbox when the owner has none", async () => {
+      const frame = await createFrameInPod();
+
+      const result = await FrameSandboxAdapter.ensureSandboxActive(
+        authenticator,
+        frame,
+        { wakeOnly: true }
+      );
+
+      expect(result.isErr()).toBe(true);
+      if (result.isOk()) {
+        return;
+      }
+      expect(isSandboxNotRunningError(result.error)).toBe(true);
+      expect(mockProviderCreate).not.toHaveBeenCalled();
+      expect(
+        await FrameSandboxAdapter.fetchSandbox(authenticator, frame)
+      ).toBeNull();
+    });
+
+    it("refuses to recreate a deleted sandbox", async () => {
+      const frame = await createFrameInPod();
+      await SandboxFactory.createForFrame(authenticator, frame, {
+        status: "deleted",
+      });
+
+      const result = await FrameSandboxAdapter.ensureSandboxActive(
+        authenticator,
+        frame,
+        { wakeOnly: true }
+      );
+
+      expect(result.isErr()).toBe(true);
+      expect(mockProviderCreate).not.toHaveBeenCalled();
+    });
+
+    it("refuses to destroy and recreate a kill-requested sandbox", async () => {
+      const frame = await createFrameInPod();
+      await SandboxFactory.createForFrame(authenticator, frame, {
+        status: "running",
+        killRequestedAt: new Date(),
+      });
+
+      const result = await FrameSandboxAdapter.ensureSandboxActive(
+        authenticator,
+        frame,
+        { wakeOnly: true }
+      );
+
+      expect(result.isErr()).toBe(true);
+      expect(mockProviderDestroy).not.toHaveBeenCalled();
+      expect(mockProviderCreate).not.toHaveBeenCalled();
+    });
+
+    it("keeps the error of a pending_approval sandbox that fails to wake", async () => {
+      const frame = await createFrameInPod();
+      await SandboxFactory.createForFrame(authenticator, frame, {
+        status: "pending_approval",
+      });
+      mockProviderWake.mockResolvedValueOnce(
+        new Err(new Error("provider unavailable"))
+      );
+
+      const result = await FrameSandboxAdapter.ensureSandboxActive(
+        authenticator,
+        frame,
+        { wakeOnly: true }
+      );
+
+      expect(result.isErr()).toBe(true);
+      if (result.isOk()) {
+        return;
+      }
+      expect(isSandboxNotRunningError(result.error)).toBe(false);
+      expect(mockProviderCreate).not.toHaveBeenCalled();
+    });
+
+    it("refuses to recreate a sandbox that fails to wake", async () => {
+      const frame = await createFrameInPod();
+      await SandboxFactory.createForFrame(authenticator, frame, {
+        status: "sleeping",
+      });
+      mockProviderWake.mockResolvedValueOnce(
+        new Err(new SandboxNotFoundError("gone"))
+      );
+
+      const result = await FrameSandboxAdapter.ensureSandboxActive(
+        authenticator,
+        frame,
+        { wakeOnly: true }
+      );
+
+      expect(result.isErr()).toBe(true);
+      expect(mockProviderCreate).not.toHaveBeenCalled();
+      const persisted = await FrameSandboxAdapter.fetchSandbox(
+        authenticator,
+        frame
+      );
+      expect(persisted?.status).toBe("sleeping");
+    });
+  });
+
+  describe("when the registered image has moved on", () => {
+    beforeEach(() => {
+      const createConfig = {
+        imageId: { imageName: "test-image", tag: "0.0.1" },
+        envVars: {},
+        network: { egress: "restricted" },
+        resources: { cpu: 1, memoryMB: 512 },
+      };
+      mockGetSandboxImage.mockReturnValue(
+        new Ok({
+          imageId: createConfig.imageId,
+          toCreateConfig: () => createConfig,
+        })
+      );
+    });
+
+    it("recreates a sleeping sandbox on the current image instead of waking it", async () => {
+      const sleeping = await SandboxFactory.create(
+        authenticator,
+        conversation,
+        {
+          status: "sleeping",
+          baseImage: "test-image",
+          version: "0.0.0-old",
+        }
+      );
+
+      const result = await ConversationSandboxAdapter.ensureSandboxActive(
+        authenticator,
+        conversation
+      );
+
+      expect(result.isOk()).toBe(true);
+      expect(mockProviderWake).not.toHaveBeenCalled();
+      expect(mockProviderDestroy).toHaveBeenCalledWith(sleeping.providerId, {
+        workspaceId: authenticator.getNonNullableWorkspace().sId,
+      });
+      const persisted = await ConversationSandboxAdapter.fetchSandbox(
+        authenticator,
+        conversation
+      );
+      expect(persisted?.version).toBe("0.0.1");
+      expect(persisted?.providerId).toBe("provider-id");
+    });
+
+    it("wakes a sleeping sandbox already on the current image", async () => {
+      await SandboxFactory.create(authenticator, conversation, {
+        status: "sleeping",
+        baseImage: "test-image",
+        version: "0.0.1",
+      });
+
+      const result = await ConversationSandboxAdapter.ensureSandboxActive(
+        authenticator,
+        conversation
+      );
+
+      expect(result.isOk()).toBe(true);
+      expect(mockProviderWake).toHaveBeenCalled();
+      expect(mockProviderDestroy).not.toHaveBeenCalled();
+    });
+
+    it("keeps a running sandbox on an outdated image", async () => {
+      await SandboxFactory.create(authenticator, conversation, {
+        status: "running",
+        baseImage: "test-image",
+        version: "0.0.0-old",
+      });
+
+      const result = await ConversationSandboxAdapter.ensureSandboxActive(
+        authenticator,
+        conversation
+      );
+
+      expect(result.isOk()).toBe(true);
+      expect(mockProviderDestroy).not.toHaveBeenCalled();
+      expect(mockProviderCreate).not.toHaveBeenCalled();
+    });
+
+    it("leaves an outdated sleeping sandbox untouched with wakeOnly", async () => {
+      const frame = await createFrameInPod();
+      // The factory's image (uday-base 0.0.0-test) is outdated against the mocked current one.
+      await SandboxFactory.createForFrame(authenticator, frame, {
+        status: "sleeping",
+      });
+
+      const result = await FrameSandboxAdapter.ensureSandboxActive(
+        authenticator,
+        frame,
+        { wakeOnly: true }
+      );
+
+      expect(result.isErr()).toBe(true);
+      if (result.isOk()) {
+        return;
+      }
+      expect(isSandboxNotRunningError(result.error)).toBe(true);
+      expect(mockProviderWake).not.toHaveBeenCalled();
+      expect(mockProviderDestroy).not.toHaveBeenCalled();
+      expect(mockProviderCreate).not.toHaveBeenCalled();
+      const persisted = await FrameSandboxAdapter.fetchSandbox(
+        authenticator,
+        frame
+      );
+      expect(persisted?.status).toBe("sleeping");
+      expect(persisted?.version).toBe("0.0.0-test");
+    });
+  });
+
   it("destroys and recreates when killRequestedAt is set on the existing row", async () => {
     const stale = await SandboxFactory.create(authenticator, conversation, {
       status: "running",
@@ -955,5 +1788,28 @@ describe("SandboxResource.ensureActive", () => {
     expect(persisted?.version).toBe("0.0.1");
     expect(persisted?.killRequestedAt).toBeNull();
     expect(persisted?.status).toBe("running");
+  });
+});
+
+describe("SandboxResource.updateLastActivityAt", () => {
+  it("skips the write while the recorded activity is fresh", async () => {
+    const { authenticator } = await createResourceTest({ role: "admin" });
+    const sandbox = await SandboxResource.makeNew(authenticator, {
+      providerId: "throttle-test-provider",
+      status: "running",
+      baseImage: "uday-base",
+      version: "0.0.0-test",
+    });
+
+    // makeNew stamps lastActivityAt with now, so an immediate touch is within
+    // the throttle window and must not issue a write.
+    const [affectedFresh] = await sandbox.updateLastActivityAt();
+    expect(affectedFresh).toBe(0);
+
+    // Backdate the in-memory timestamp past the 30s window: the next touch
+    // writes through.
+    Object.assign(sandbox, { lastActivityAt: new Date(Date.now() - 60_000) });
+    const [affectedStale] = await sandbox.updateLastActivityAt();
+    expect(affectedStale).toBe(1);
   });
 });

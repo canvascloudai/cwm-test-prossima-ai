@@ -25,7 +25,6 @@ import {
 } from "@app/lib/api/elasticsearch";
 import type { Authenticator } from "@app/lib/auth";
 import { concurrentExecutor } from "@app/lib/utils/async_utils";
-import tracer from "@app/logger/tracer";
 import type { AgentConfigurationScope } from "@app/types/assistant/agent";
 import type { ModelsTierName } from "@app/types/assistant/models/model_tiers";
 import type { ModelMakerIdType } from "@app/types/assistant/models/types";
@@ -141,21 +140,7 @@ type FetchDimensionFacetBucketsArgs = {
 async function fetchDimensionFacetBuckets(
   args: FetchDimensionFacetBucketsArgs
 ): Promise<Result<FacetBuckets, ElasticsearchError>> {
-  const { dimension } = args;
-  return tracer.trace(
-    "analytics.consumption.facets.fetch_buckets",
-    { resource: dimension },
-    async (span) => {
-      span?.setTag("facet.dimension", dimension);
-      const result = await fetchDimensionFacetBucketsWithoutTracing(args);
-      if (result.isErr()) {
-        span?.setTag("error", result.error);
-      } else {
-        span?.setTag("facet.bucket_count", result.value.contextual.size);
-      }
-      return result;
-    }
-  );
+  return fetchDimensionFacetBucketsWithoutTracing(args);
 }
 
 async function fetchDimensionFacetBucketsWithoutTracing({
@@ -261,17 +246,10 @@ async function resolveFacets(
   const missingCatalogValues = historicalValues.filter(
     (value) => !catalogByValue.has(value)
   );
-  const resolvedLabels = await tracer.trace(
-    "analytics.consumption.facets.resolve_labels",
-    { resource: dimension },
-    async (span) => {
-      span?.setTag("facet.dimension", dimension);
-      span?.setTag(
-        "facet.missing_catalog_value_count",
-        missingCatalogValues.length
-      );
-      return resolveDimensionLabels(auth, dimension, missingCatalogValues);
-    }
+  const resolvedLabels = await resolveDimensionLabels(
+    auth,
+    dimension,
+    missingCatalogValues
   );
   const entries = [
     ...catalogEntries,
@@ -474,15 +452,5 @@ export async function fetchConsumptionFacets(
     agentId?: string;
   }
 ): Promise<Result<ConsumptionFacets, ElasticsearchError>> {
-  return tracer.trace("analytics.consumption.facets", async (span) => {
-    // This endpoint has too little traffic to reliably survive service-level
-    // head sampling, but its traces are needed to diagnose slow facet loads.
-    span?.setTag("manual.keep", true);
-    span?.setTag("workspace.id", auth.getNonNullableWorkspace().sId);
-    const result = await fetchConsumptionFacetsWithoutTracing(auth, input);
-    if (result.isErr()) {
-      span?.setTag("error", result.error);
-    }
-    return result;
-  });
+  return fetchConsumptionFacetsWithoutTracing(auth, input);
 }

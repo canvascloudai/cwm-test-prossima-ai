@@ -1,16 +1,6 @@
 import type { GCSMountTarget } from "@app/lib/api/file_system/sandbox/gcs_sandbox_mount_adapter";
 import { GCSSandboxMountAdapter } from "@app/lib/api/file_system/sandbox/gcs_sandbox_mount_adapter";
 import type { SandboxMountAdapter } from "@app/lib/api/file_system/sandbox/sandbox_mount_adapter";
-import type {
-  FileSystemMount,
-  SandboxOnlyMount,
-} from "@app/lib/api/file_system/types";
-import {
-  SCOPED_PREFIX_CONVERSATION,
-  SCOPED_PREFIX_POD,
-  UdayFileSystemError,
-} from "@app/lib/api/file_system/types";
-import { TOOL_OUTPUTS_FOLDER_NAME } from "@app/lib/api/files/mount_path";
 import { getPrivateUploadBucket } from "@app/lib/file_storage";
 import type { StorageFile } from "@app/lib/file_storage/backend";
 import fileStorageConfig from "@app/lib/file_storage/config";
@@ -20,8 +10,22 @@ import type {
   FileSystemDirectoryEntry,
   FileSystemEntry,
 } from "@app/types/api/file_system/types";
+import {
+  getFrameDatabaseReplicasBasePath,
+  getFramePersistentFilesBasePath,
+} from "@app/types/api/frame_storage";
+import type { FileSystemMount, SandboxOnlyMount } from "@app/types/file_system";
+import {
+  SCOPED_PREFIX_CONVERSATION,
+  SCOPED_PREFIX_CONVERSATION_METADATA,
+  SCOPED_PREFIX_POD,
+  SCOPED_PREFIX_USER,
+  UdayFileSystemError,
+} from "@app/types/file_system";
 import { stripMimeParameters } from "@app/types/files";
-import { Err, Ok, type Result } from "@app/types/shared/result";
+import { TOOL_OUTPUTS_FOLDER_NAME } from "@app/types/mount_path";
+import type { Result } from "@app/types/shared/result";
+import { Err, Ok } from "@app/types/shared/result";
 import { assertNever } from "@app/types/shared/utils/assert_never";
 import { normalizeError } from "@app/types/shared/utils/error_utils";
 import { isString } from "@app/types/shared/utils/general";
@@ -35,7 +39,7 @@ import type { FileSystemBackend } from "./file_system_backend";
 // ---------------------------------------------------------------------------
 
 type ParsedScopedPath = {
-  kind: "conversation" | "pod";
+  kind: "conversation" | "conversation_metadata" | "pod" | "user";
   id: string;
   /** Path component after `<kind>-<id>/`, empty string for a root listing. */
   rel: string;
@@ -59,9 +63,19 @@ function parseScopedPath(scopedPath: string): ParsedScopedPath | null {
     return id ? { kind: "conversation", id, rel } : null;
   }
 
+  if (prefix.startsWith(SCOPED_PREFIX_CONVERSATION_METADATA)) {
+    const id = prefix.slice(SCOPED_PREFIX_CONVERSATION_METADATA.length);
+    return id ? { kind: "conversation_metadata", id, rel } : null;
+  }
+
   if (prefix.startsWith(SCOPED_PREFIX_POD)) {
     const id = prefix.slice(SCOPED_PREFIX_POD.length);
     return id ? { kind: "pod", id, rel } : null;
+  }
+
+  if (prefix.startsWith(SCOPED_PREFIX_USER)) {
+    const id = prefix.slice(SCOPED_PREFIX_USER.length);
+    return id ? { kind: "user", id, rel } : null;
   }
 
   return null;
@@ -79,7 +93,9 @@ const GCS_LIST_PAGE_SIZE = 200;
  *
  * Path translation (internal, never exposed):
  *   `conversation-{cId}/{rel}` -> `w/{wId}/conversations/{cId}/files/{rel}`
+ *   `conversation_metadata-{cId}/{rel}` -> `w/{wId}/conversations/{cId}/{rel}` (`files` reserved)
  *   `pod-{pId}/{rel}`          -> `w/{wId}/pods/{pId}/files/{rel}`
+ *   `user-{uId}/{rel}`         -> `w/{wId}/users/{uId}/files/{rel}`
  */
 export class GCSFileSystemBackend implements FileSystemBackend {
   constructor(
@@ -97,8 +113,20 @@ export class GCSFileSystemBackend implements FileSystemBackend {
       case "conversation":
         return `w/${this.workspaceId}/conversations/${p.id}/files/${p.rel}`;
 
+      // At the conversation root, where `files` is reserved for the conversation's own files. The
+      // root itself is rejected too: listing it would walk them.
+      case "conversation_metadata": {
+        const [firstSegment] = p.rel.split("/");
+        return firstSegment.length > 0 && firstSegment !== "files"
+          ? `w/${this.workspaceId}/conversations/${p.id}/${p.rel}`
+          : null;
+      }
+
       case "pod":
         return `w/${this.workspaceId}/pods/${p.id}/files/${p.rel}`;
+
+      case "user":
+        return `w/${this.workspaceId}/users/${p.id}/files/${p.rel}`;
 
       default:
         assertNever(p.kind);
@@ -122,6 +150,11 @@ export class GCSFileSystemBackend implements FileSystemBackend {
       return `${SCOPED_PREFIX_POD}${pod[1]}/${pod[2]}`;
     }
 
+    const user = rest.match(/^users\/([^/]+)\/files\/(.*)$/);
+    if (user) {
+      return `${SCOPED_PREFIX_USER}${user[1]}/${user[2]}`;
+    }
+
     return null;
   }
 
@@ -131,8 +164,14 @@ export class GCSFileSystemBackend implements FileSystemBackend {
       case "conversation":
         return `w/${this.workspaceId}/conversations/${mount.id}/files`;
 
+      case "conversation_metadata":
+        return `w/${this.workspaceId}/conversations/${mount.id}`;
+
       case "pod":
         return `w/${this.workspaceId}/pods/${mount.id}/files`;
+
+      case "user":
+        return `w/${this.workspaceId}/users/${mount.id}/files`;
 
       default:
         assertNever(mount.kind);
@@ -406,7 +445,7 @@ export class GCSFileSystemBackend implements FileSystemBackend {
 
   async mkdir(
     scopedPath: string
-  ): Promise<Result<FileSystemDirectoryEntry, UdayFileSystemError>> {
+  ): Promise<Result<{ entry: FileSystemDirectoryEntry }, UdayFileSystemError>> {
     const gcsPath = this.toGCSPath(scopedPath);
     if (!gcsPath) {
       return new Err(
@@ -436,11 +475,13 @@ export class GCSFileSystemBackend implements FileSystemBackend {
 
       const fileName = gcsPath.split("/").pop() ?? "";
       return new Ok({
-        isDirectory: true as const,
-        fileName,
-        path: scopedPath,
-        sizeBytes: 0,
-        lastModifiedMs: Date.now(),
+        entry: {
+          isDirectory: true as const,
+          fileName,
+          path: scopedPath,
+          sizeBytes: 0,
+          lastModifiedMs: Date.now(),
+        },
       });
     } catch (err) {
       return new Err(
@@ -578,6 +619,43 @@ export class GCSFileSystemBackend implements FileSystemBackend {
     }
   }
 
+  async move({
+    src,
+    dest,
+  }: {
+    src: string;
+    dest: string;
+  }): Promise<Result<{ sourceDeletionFailed: boolean }, UdayFileSystemError>> {
+    const destExists = await this.exists(dest);
+    if (destExists.isErr()) {
+      return destExists;
+    }
+    if (destExists.value) {
+      return new Err(
+        new UdayFileSystemError(
+          "already_exists",
+          "File name already exists in the destination directory."
+        )
+      );
+    }
+
+    const copyResult = await this.copy({ src, dest });
+    if (copyResult.isErr()) {
+      return copyResult;
+    }
+
+    const deleteResult = await this.delete(src);
+    if (deleteResult.isErr()) {
+      logger.error(
+        { err: deleteResult.error, src, dest },
+        "GCS move left the source after copying the destination"
+      );
+      return new Ok({ sourceDeletionFailed: true });
+    }
+
+    return new Ok({ sourceDeletionFailed: false });
+  }
+
   async getDownloadUrl(
     scopedPath: string,
     opts?: { expiresInMs?: number; fileName?: string }
@@ -593,6 +671,13 @@ export class GCSFileSystemBackend implements FileSystemBackend {
     }
 
     try {
+      const [exists] = await getPrivateUploadBucket().file(gcsPath).exists();
+      if (!exists) {
+        return new Err(
+          new UdayFileSystemError("not_found", `Path not found: ${scopedPath}`)
+        );
+      }
+
       const url = await getCachedPrivateUploadSignedUrl(gcsPath, {
         expirationDelayMs: opts?.expiresInMs,
       });
@@ -611,15 +696,20 @@ export class GCSFileSystemBackend implements FileSystemBackend {
   ): SandboxMountAdapter {
     const bucket = fileStorageConfig.getPrivateUploadsBucket();
     const targets: GCSMountTarget[] = [
-      ...mounts.map(
-        (mount): GCSMountTarget => ({
-          gcsPrefix: this.mountRootGCSPrefix(mount),
-          sandboxMountPoint: mount.sandboxMountPoint,
-          legacySandboxMountPoint: mount.legacySandboxMountPoint,
-          readOnly: false,
-          mountProfile: "workload",
-        })
-      ),
+      ...mounts
+        .filter(
+          (mount): mount is FileSystemMount & { sandboxMountPoint: string } =>
+            mount.sandboxMountPoint !== null
+        )
+        .map(
+          (mount): GCSMountTarget => ({
+            gcsPrefix: this.mountRootGCSPrefix(mount),
+            sandboxMountPoint: mount.sandboxMountPoint,
+            legacySandboxMountPoint: mount.legacySandboxMountPoint,
+            readOnly: false,
+            mountProfile: "workload",
+          })
+        ),
       ...sandboxOnlyMounts.map(
         (mount): GCSMountTarget => ({
           gcsPrefix: this.sandboxOnlyMountGCSPrefix(mount),
@@ -642,8 +732,23 @@ export class GCSFileSystemBackend implements FileSystemBackend {
       case "pod_state":
         return `w/${this.workspaceId}/pods/${mount.id}/state`;
 
+      case "frame_publications":
+        return `w/${this.workspaceId}/frames/${mount.frameId}/publications`;
+
+      case "frame_database_replicas":
+        return getFrameDatabaseReplicasBasePath({
+          workspaceId: this.workspaceId,
+          frameId: mount.frameId,
+        }).replace(/\/$/, "");
+
+      case "frame_persistent_files":
+        return getFramePersistentFilesBasePath({
+          workspaceId: this.workspaceId,
+          frameId: mount.frameId,
+        }).replace(/\/$/, "");
+
       default:
-        assertNever(mount.kind);
+        assertNever(mount);
     }
   }
 
@@ -654,11 +759,26 @@ export class GCSFileSystemBackend implements FileSystemBackend {
       case "pod_sandbox_functions":
         return "workload";
 
+      // Upstream renamed this profile owner-neutrally (`sandbox_state_replica`)
+      // when Frames gained their own replica mounts; the mount mechanics are
+      // identical for the pod replica, so both ride the same profile.
       case "pod_state":
-        return "pod_state_replica";
+        return "sandbox_state_replica";
+
+      case "frame_publications":
+        return "frame_publications";
+
+      case "frame_database_replicas":
+        return "sandbox_state_replica";
+
+      // Read and written directly by the workload, so it takes the same `allow_other` access
+      // model as the agent-facing file mounts rather than the uday-state-only model the
+      // Litestream replica needs.
+      case "frame_persistent_files":
+        return "workload";
 
       default:
-        assertNever(mount.kind);
+        assertNever(mount);
     }
   }
 }

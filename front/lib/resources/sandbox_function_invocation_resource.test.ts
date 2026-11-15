@@ -45,41 +45,6 @@ vi.mock("@app/lib/utils/cache", async (importOriginal) => {
   return importOriginal<typeof import("@app/lib/utils/cache")>();
 });
 
-const tracerMocks = vi.hoisted(() => {
-  const setTag = vi.fn();
-  return {
-    setTag,
-    trace: vi.fn(
-      (
-        _name: string,
-        optionsOrCallback: unknown,
-        maybeCallback?: (span: { setTag: typeof setTag }) => unknown
-      ) => {
-        const callback =
-          typeof optionsOrCallback === "function"
-            ? optionsOrCallback
-            : maybeCallback;
-        return callback?.({ setTag });
-      }
-    ),
-  };
-});
-
-vi.mock("@app/logger/tracer", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@app/logger/tracer")>();
-  return {
-    default: new Proxy(actual.default, {
-      get(target, property) {
-        if (property === "trace") {
-          return tracerMocks.trace;
-        }
-        const value = Reflect.get(target, property);
-        return typeof value === "function" ? value.bind(target) : value;
-      },
-    }),
-  };
-});
-
 vi.mock("@app/lib/api/sandbox/lifecycle", () => ({
   ensureFrameSandboxReady: vi.fn(),
 }));
@@ -840,24 +805,6 @@ describe("SandboxFunctionInvocationResource", () => {
     );
     expect(invocation.gcsPath).toBe(
       `w/${authenticator.getNonNullableWorkspace().sId}/frames/${frame.sId}/invocations/${invocation.sId}`
-    );
-    expect(tracerMocks.trace).toHaveBeenCalledWith(
-      "sandbox.function.execute",
-      { resource: "frame" },
-      expect.any(Function)
-    );
-    expect(tracerMocks.setTag).toHaveBeenCalledWith("frame.id", frame.sId);
-    expect(tracerMocks.setTag).toHaveBeenCalledWith(
-      "frame.publication_id",
-      publicationId
-    );
-    expect(tracerMocks.setTag).toHaveBeenCalledWith(
-      "frame.source_scope",
-      "pod"
-    );
-    expect(tracerMocks.setTag).toHaveBeenCalledWith(
-      "frame.source_scope_id",
-      space.sId
     );
     expect(loggerInfoSpy).toHaveBeenCalledWith(
       expect.objectContaining({

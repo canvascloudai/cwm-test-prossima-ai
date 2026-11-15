@@ -28,13 +28,6 @@ vi.mock("@app/lib/tokenization", () => ({
   tokenCountForTexts: vi.fn(),
 }));
 
-vi.mock("@app/lib/utils/statsd", () => ({
-  statsDMetrics: {
-    distribution: vi.fn(),
-    increment: vi.fn(),
-  },
-}));
-
 function emptyState(): ConversationWindowStateSnapshot {
   return {
     version: 1,

@@ -20,7 +20,7 @@ import {
 import { getSandboxImageFromRegistry } from "@app/lib/api/sandbox/image/registry";
 import {
   type Operation,
-  SANDBOX_UNTRUSTED_UIDS,
+  SANDBOX_EGRESS_CONTROLLED_UIDS,
 } from "@app/lib/api/sandbox/image/types";
 import { SANDBOX_TRUST_ENV_VARS } from "@app/lib/api/sandbox/trust_env";
 import { describe, expect, test } from "vitest";
@@ -598,7 +598,7 @@ describe("sandbox image registry", () => {
     }
   });
 
-  test("keeps the nftables UID filter aligned with untrusted sandbox UIDs", () => {
+  test("keeps the nftables UID filter aligned with egress-controlled sandbox UIDs", () => {
     const copyOperations = getCopyOperations(getUdayBaseImageOperations());
     const nftablesScript = getCopiedContent(
       copyOperations,
@@ -607,7 +607,7 @@ describe("sandbox image registry", () => {
     const proxiedUidMatch = /^PROXIED_UID=(\d+)$/m.exec(nftablesScript);
     const configuredUids = proxiedUidMatch ? [Number(proxiedUidMatch[1])] : [];
 
-    expect(configuredUids).toEqual([...SANDBOX_UNTRUSTED_UIDS]);
+    expect(configuredUids).toEqual([...SANDBOX_EGRESS_CONTROLLED_UIDS]);
   });
 
   test("installs trust env defaults and the runtime trust helper", () => {

@@ -76,13 +76,6 @@ ensure_qdrant() {
   mkdir -p "$QDRANT__STORAGE__STORAGE_PATH" "$QDRANT__STORAGE__SNAPSHOTS_PATH"
 }
 
-ensure_fdb() {
-  mkdir -p "$UDAY_FDB_DATA_DIR" "$(dirname "$FDB_CLUSTER_FILE")" /etc/foundationdb
-  echo "uday:uday@127.0.0.1:${FDB_PORT}" >"$FDB_CLUSTER_FILE"
-  # FDB's default lookup path: clients work without FDB_CLUSTER_FILE (e.g. `docker exec`).
-  ln -sf "$FDB_CLUSTER_FILE" /etc/foundationdb/fdb.cluster
-}
-
 mkdir -p "$UDAY_DATA_ROOT"
 
 ensure_postgres
@@ -90,6 +83,5 @@ ensure_redis
 ensure_elasticsearch
 ensure_temporal
 ensure_qdrant
-ensure_fdb
 
 log "Data directories ready under ${UDAY_DATA_ROOT}"

@@ -1,6 +1,8 @@
 import config from "@app/lib/api/config";
 import fileStorageConfig from "@app/lib/file_storage/config";
-import type { RegionType } from "@app/types/region";
+import type { PooledTransferConfig } from "@app/temporal/relocation/lib/file_storage/transfer_pool";
+import { startPooledTransfer } from "@app/temporal/relocation/lib/file_storage/transfer_pool";
+import type { CellType } from "@app/types/cell";
 import { isDevelopment } from "@app/types/shared/env";
 import type { Result } from "@app/types/shared/result";
 import { Err, Ok } from "@app/types/shared/result";
@@ -13,15 +15,17 @@ import type { google } from "@google-cloud/storage-transfer/build/protos/protos"
 type ProtosGetOperationRequest =
   import("@google-cloud/storage-transfer").protos.google.longrunning.GetOperationRequest;
 
-interface TransferConfig {
+export const TRANSFER_OPERATION_PREFIX = "transferOperations/";
+
+export interface TransferConfig {
   destBucket: string;
+  destCell: CellType;
   destPath?: string;
-  destRegion: RegionType;
   includePrefixes?: string[];
   sourceBucket: string;
+  sourceCell: CellType;
   sourcePath?: string;
-  sourceProjectId: string;
-  sourceRegion: RegionType;
+  transferProjectId: string;
   workspaceId: string;
 }
 
@@ -66,15 +70,21 @@ export class StorageTransferService {
     return this.transferClientPromise;
   }
 
+  async startPooledTransfer(
+    config: PooledTransferConfig
+  ): Promise<Result<string, Error>> {
+    return startPooledTransfer(await this.client(), config);
+  }
+
   async createTransferJob({
     destBucket,
+    destCell,
     destPath,
-    destRegion,
     includePrefixes,
     sourceBucket,
+    sourceCell,
     sourcePath,
-    sourceProjectId,
-    sourceRegion,
+    transferProjectId,
     workspaceId,
   }: TransferConfig): Promise<Result<string, Error>> {
     const spec: google.storagetransfer.v1.ITransferSpec = {
@@ -99,8 +109,8 @@ export class StorageTransferService {
     }
 
     const transferJob: google.storagetransfer.v1.ITransferJob = {
-      description: `Migrate workspace ${workspaceId} from region ${sourceRegion} to ${destRegion}`,
-      projectId: sourceProjectId,
+      description: `Relocate workspace ${workspaceId} from ${sourceCell} to ${destCell}`,
+      projectId: transferProjectId,
       transferSpec: spec,
       // Schedule the transfer to start immediately.
       schedule: {
@@ -136,15 +146,15 @@ export class StorageTransferService {
 
   async isTransferJobDone({
     jobName,
-    sourceProjectId,
+    transferProjectId,
   }: {
     jobName: string;
-    sourceProjectId: string;
+    transferProjectId: string;
   }): Promise<Result<boolean, Error>> {
     try {
       const [transferJob] = await (await this.client()).getTransferJob({
         jobName,
-        projectId: sourceProjectId,
+        projectId: transferProjectId,
       });
 
       const { latestOperationName } = transferJob;
@@ -154,10 +164,20 @@ export class StorageTransferService {
         return new Ok(false);
       }
 
+      return this.isTransferOperationDone(latestOperationName);
+    } catch (error) {
+      return new Err(new Error(`Failed to check transfer status: ${error}`));
+    }
+  }
+
+  async isTransferOperationDone(
+    operationName: string
+  ): Promise<Result<boolean, Error>> {
+    try {
       const { protos } = await import("@google-cloud/storage-transfer");
       const operationRequest: ProtosGetOperationRequest =
         new protos.google.longrunning.GetOperationRequest({
-          name: latestOperationName,
+          name: operationName,
         });
 
       // Fetch the latest operation details using the operation name.

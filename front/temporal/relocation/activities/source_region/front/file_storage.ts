@@ -1,4 +1,6 @@
-import { getBaseMountPathForWorkspace } from "@app/lib/api/files/mount_path";
+import appConfig from "@app/lib/api/config";
+import { getWorkspaceEgressPolicyPrefix } from "@app/lib/api/sandbox/egress_policy";
+import { getBucketInstance } from "@app/lib/file_storage";
 import fileStorageConfig from "@app/lib/file_storage/config";
 import { getContentFragmentBaseCloudStorageForWorkspace } from "@app/lib/resources/content_fragment_resource";
 import { FileResource } from "@app/lib/resources/file_resource";
@@ -8,31 +10,32 @@ import type {
   CreateDataSourceProjectResult,
   DataSourceCoreIds,
 } from "@app/temporal/relocation/activities/types";
-import { StorageTransferService } from "@app/temporal/relocation/lib/file_storage/transfer";
-import type { RegionType } from "@app/types/region";
+import {
+  StorageTransferService,
+  TRANSFER_OPERATION_PREFIX,
+} from "@app/temporal/relocation/lib/file_storage/transfer";
+import type { CellType } from "@app/types/cell";
+import { getBaseMountPathForWorkspace } from "@app/types/mount_path";
+import { isDevelopment } from "@app/types/shared/env";
 
 export async function startTransferFrontPublicFiles({
   destBucket,
-  destRegion,
-  sourceRegion,
+  destCell,
+  sourceCell,
   workspaceId,
 }: {
   destBucket: string;
-  destRegion: RegionType;
-  sourceRegion: RegionType;
+  destCell: CellType;
+  sourceCell: CellType;
   workspaceId: string;
 }): Promise<string> {
-  // D0 gate (issue #53): lives at the StorageTransferService constructor (the
-  // service boundary) so EVERY relocation entry point — this one, private
-  // files, table files, and status polling — fails loudly and uniformly on
-  // STORAGE_BACKEND=s3 before any GCP SDK module loads.
   const storageTransferService = new StorageTransferService();
 
   const localLogger = logger.child({
     destBucket,
-    destRegion,
+    destCell,
     path: FileResource.getBaseCloudStorageForWorkspace({ workspaceId }),
-    sourceRegion,
+    sourceCell,
     workspaceId,
   });
 
@@ -45,13 +48,13 @@ export async function startTransferFrontPublicFiles({
     destPath: FileResource.getBaseCloudStorageForWorkspace({
       workspaceId,
     }),
-    destRegion,
+    destCell,
     sourceBucket: fileStorageConfig.getPublicUploadBucket(),
     sourcePath: FileResource.getBaseCloudStorageForWorkspace({
       workspaceId,
     }),
-    sourceProjectId: config.getGcsSourceProjectId(),
-    sourceRegion,
+    transferProjectId: config.getGcsTransferProjectId(),
+    sourceCell,
     workspaceId,
   });
 
@@ -78,22 +81,22 @@ export async function startTransferFrontPublicFiles({
 
 export async function startTransferFrontPrivateFiles({
   destBucket,
-  destRegion,
-  sourceRegion,
+  destCell,
+  sourceCell,
   workspaceId,
 }: {
   destBucket: string;
-  destRegion: RegionType;
-  sourceRegion: RegionType;
+  destCell: CellType;
+  sourceCell: CellType;
   workspaceId: string;
 }): Promise<string> {
   const storageTransferService = new StorageTransferService();
 
   const localLogger = logger.child({
     destBucket,
-    destRegion,
+    destCell,
     path: FileResource.getBaseCloudStorageForWorkspace({ workspaceId }),
-    sourceRegion,
+    sourceCell,
     workspaceId,
   });
 
@@ -104,15 +107,15 @@ export async function startTransferFrontPrivateFiles({
   // Tranfer both private files and content fragments in the same job.
   const transferResult = await storageTransferService.createTransferJob({
     destBucket,
-    destRegion,
+    destCell,
     includePrefixes: [
       FileResource.getBaseCloudStorageForWorkspace({ workspaceId }),
       getContentFragmentBaseCloudStorageForWorkspace(workspaceId),
       getBaseMountPathForWorkspace({ workspaceId }),
     ],
     sourceBucket: fileStorageConfig.getPrivateUploadsBucket(),
-    sourceProjectId: config.getGcsSourceProjectId(),
-    sourceRegion,
+    transferProjectId: config.getGcsTransferProjectId(),
+    sourceCell,
     workspaceId,
   });
 
@@ -137,17 +140,121 @@ export async function startTransferFrontPrivateFiles({
   return transferResult.value;
 }
 
+/**
+ * @cc [owner:smb2268,label:performance] skip-empty-egress-policy-transfers
+ * An empty source prefix MUST return null without creating an STS job.
+ * Listing failures MUST fail the activity.
+ */
+/**
+ * @cc [owner:smb2268,label:backend] egress-policy-paths-preserved
+ * Policy objects MUST land at the same `w/{wId}/...` path in the destination
+ * bucket as in the source bucket.
+ */
+export async function startTransferFrontEgressPolicyFiles({
+  destBucket,
+  destCell,
+  sourceCell,
+  workspaceId,
+}: {
+  destBucket: string;
+  destCell: CellType;
+  sourceCell: CellType;
+  workspaceId: string;
+}): Promise<string | null> {
+  const sourceBucket = appConfig.getEgressPolicyBucket();
+  const prefix = getWorkspaceEgressPolicyPrefix(workspaceId);
+
+  const localLogger = logger.child({
+    destBucket,
+    destCell,
+    path: prefix,
+    sourceCell,
+    workspaceId,
+  });
+
+  // Most workspaces have no egress policy files; skip the job (and its
+  // one-minute polling floor) rather than transferring an empty prefix.
+  const files = await getBucketInstance(sourceBucket, {
+    useServiceAccount: isDevelopment(),
+  }).getFiles({
+    prefix,
+    maxResults: 1,
+  });
+
+  if (files.length === 0) {
+    localLogger.info(
+      "[Storage Transfer] Skipping empty egress policy files transfer."
+    );
+    return null;
+  }
+
+  localLogger.info(
+    "[Storage Transfer] Initiating front egress policy files transfer."
+  );
+
+  // D0 gate (issue #53): the StorageTransferService constructor throws on
+  // STORAGE_BACKEND=s3 before any GCP SDK module loads — relocation is
+  // unsupported there for AWS v1 (S3-native port is the recorded follow-up).
+  const storageTransferService = new StorageTransferService();
+
+  const transferResult = await storageTransferService.createTransferJob({
+    destBucket,
+    destPath: prefix,
+    destCell,
+    sourceBucket,
+    sourcePath: prefix,
+    transferProjectId: config.getGcsTransferProjectId(),
+    sourceCell,
+    workspaceId,
+  });
+
+  if (transferResult.isErr()) {
+    localLogger.error(
+      {
+        error: transferResult.error,
+      },
+      "[Storage Transfer] Failed to create egress policy files transfer job."
+    );
+
+    throw transferResult.error;
+  }
+
+  localLogger.info(
+    {
+      jobName: transferResult.value,
+    },
+    "[Storage Transfer] Egress policy files transfer job created successfully."
+  );
+
+  return transferResult.value;
+}
+
+/**
+ * @cc [owner:flvndvd,label:backend] skipped-transfers-are-complete
+ * A null job name MUST complete without contacting STS.
+ */
+/**
+ * @cc [owner:flvndvd,label:backend] poll-original-transfer-operation
+ * Operation IDs MUST poll that operation even after its job has been reused.
+ * Legacy job IDs MUST remain supported for existing workflow histories.
+ */
 export async function isFileStorageTransferComplete({
   jobName,
 }: {
-  jobName: string;
+  jobName: string | null;
 }): Promise<boolean> {
+  if (jobName === null) {
+    return true;
+  }
+
   const storageTransfer = new StorageTransferService();
 
-  const result = await storageTransfer.isTransferJobDone({
-    jobName,
-    sourceProjectId: config.getGcsSourceProjectId(),
-  });
+  const result = jobName.startsWith(TRANSFER_OPERATION_PREFIX)
+    ? await storageTransfer.isTransferOperationDone(jobName)
+    : await storageTransfer.isTransferJobDone({
+        jobName,
+        transferProjectId: config.getGcsTransferProjectId(),
+      });
 
   if (result.isErr()) {
     throw result.error;
@@ -164,43 +271,62 @@ function makeCoreTableDestPath(
   return `project-${udayAPIProjectId}/${udayAPIDataSourceId}/`;
 }
 
+/**
+ * @cc [owner:flvndvd,label:performance] skip-empty-core-table-transfers
+ * Empty source prefixes MUST return null without creating an STS job.
+ * Listing failures MUST fail the activity.
+ */
 export async function startTransferCoreTableFiles({
   dataSourceCoreIds,
   destBucket,
   destIds,
-  destRegion,
-  sourceRegion,
+  destCell,
+  sourceCell,
   workspaceId,
 }: {
   dataSourceCoreIds: DataSourceCoreIds;
   destBucket: string;
   destIds: CreateDataSourceProjectResult;
-  destRegion: RegionType;
-  sourceRegion: RegionType;
+  destCell: CellType;
+  sourceCell: CellType;
   workspaceId: string;
-}): Promise<string> {
-  const storageTransferService = new StorageTransferService();
-
+}): Promise<string | null> {
+  const sourceBucket = fileStorageConfig.getUdayTablesBucket();
   const sourcePath = makeCoreTableDestPath(dataSourceCoreIds);
 
   const localLogger = logger.child({
     destBucket,
-    destRegion,
+    destCell,
     path: sourcePath,
-    sourceRegion,
+    sourceCell,
     workspaceId,
   });
 
+  // Match relocation staging storage: use Workload Identity in production.
+  const files = await getBucketInstance(sourceBucket, {
+    useServiceAccount: isDevelopment(),
+  }).getFiles({
+    prefix: sourcePath,
+    maxResults: 1,
+  });
+
+  if (files.length === 0) {
+    localLogger.info("[Storage Transfer] Skipping empty table files transfer.");
+    return null;
+  }
+
   localLogger.info("[Storage Transfer] Initiating table files transfer.");
 
-  const transferResult = await storageTransferService.createTransferJob({
+  const storageTransferService = new StorageTransferService();
+
+  const transferResult = await storageTransferService.startPooledTransfer({
     destBucket,
     destPath: makeCoreTableDestPath(destIds),
-    destRegion,
-    sourceBucket: fileStorageConfig.getUdayTablesBucket(),
+    destCell,
+    sourceBucket,
     sourcePath,
-    sourceProjectId: config.getGcsSourceProjectId(),
-    sourceRegion,
+    transferProjectId: config.getGcsTransferProjectId(),
+    sourceCell,
     workspaceId,
   });
 
@@ -209,7 +335,7 @@ export async function startTransferCoreTableFiles({
       {
         error: transferResult.error,
       },
-      "[Storage Transfer] Failed to create table files transfer job."
+      "[Storage Transfer] Failed to start table files transfer."
     );
 
     throw transferResult.error;
@@ -217,9 +343,9 @@ export async function startTransferCoreTableFiles({
 
   localLogger.info(
     {
-      jobName: transferResult.value,
+      operationName: transferResult.value,
     },
-    "[Storage Transfer] Table files transfer job created successfully."
+    "[Storage Transfer] Table files transfer started successfully."
   );
 
   return transferResult.value;

@@ -1,13 +1,18 @@
 import { getSandboxProvider } from "@app/lib/api/sandbox";
 import { revokeAllExecTokensForSandbox } from "@app/lib/api/sandbox/access_tokens";
-import { deleteLegacySandboxPolicy } from "@app/lib/api/sandbox/egress_policy";
+import { SandboxNotRunningError } from "@app/lib/api/sandbox/errors";
 import { getSandboxImage } from "@app/lib/api/sandbox/image";
+// Fork (datadog purge, refs #391): the instrumentation module is gone; the
+// lifecycle-kind union it exported lives here now. The record* metric calls
+// that used to thread through this file were removed with it.
+type SandboxLifecycleType = "conversation" | "frame";
 import type {
   ExecOptions,
   ExecResult,
   FileEntry,
   RootExecOptions,
   SandboxProvider,
+  SandboxReadFileOptions,
 } from "@app/lib/api/sandbox/provider";
 import { SandboxNotFoundError } from "@app/lib/api/sandbox/provider";
 import type { RootCommand } from "@app/lib/api/sandbox/root_command";
@@ -15,6 +20,7 @@ import { SANDBOX_TRUST_ENV_VARS } from "@app/lib/api/sandbox/trust_env";
 import type { Authenticator } from "@app/lib/auth";
 import { executeWithLock } from "@app/lib/lock";
 import { BaseResource } from "@app/lib/resources/base_resource";
+import { SandboxEnvVarResource } from "@app/lib/resources/sandbox_env_var_resource";
 import type { SandboxStatus } from "@app/lib/resources/storage/models/sandbox";
 import {
   SandboxModel,
@@ -24,9 +30,10 @@ import type { ReadonlyAttributesType } from "@app/lib/resources/storage/types";
 import type { ModelStaticWorkspaceAware } from "@app/lib/resources/storage/wrappers/workspace_models";
 import { makeSId } from "@app/lib/resources/string_ids";
 import type { ResourceFindOptions } from "@app/lib/resources/types";
-import { WorkspaceSandboxEnvVarResource } from "@app/lib/resources/workspace_sandbox_env_var_resource";
+import { concurrentExecutor } from "@app/lib/utils/async_utils";
 import { withTransaction } from "@app/lib/utils/sql_utils";
 import logger from "@app/logger/logger";
+import type { PokeSandboxType } from "@app/types/poke";
 import type { ModelId } from "@app/types/shared/model_id";
 import type { Result } from "@app/types/shared/result";
 import { Err, Ok } from "@app/types/shared/result";
@@ -36,11 +43,32 @@ import assert from "assert";
 import type { Attributes, ModelStatic, Transaction } from "sequelize";
 import { col, fn, Op, where } from "sequelize";
 
-export interface EnsureSandboxResult {
+export interface EnsureSandboxResult<TScope = undefined> {
   freshlyCreated: boolean;
   sandbox: SandboxResource;
   wokeFromSleep: boolean;
+  // Owner scope resolved inside the lifecycle lock (see
+  // SandboxCreateOwner.resolveScope). Callers must derive every
+  // scope-dependent input (egress claims, mounts, runtime owner) from this,
+  // never from state read before the lock.
+  scope: TScope;
 }
+
+/**
+ * How far `ensureActive` may go to make a sandbox available. At most one of the two flags may be
+ * set; with neither, it creates, wakes, or recreates as needed.
+ *
+ * - `requireRunning`: use the sandbox only if it is already running: do not create, wake, or
+ *   recreate one. Creating and waking take seconds to minutes, which a caller running inside a
+ *   request cannot wait for.
+ * - `wakeOnly`: use a running sandbox or wake a sleeping one, but never create or recreate one: a
+ *   sandbox this call creates would be marked running before the caller finishes setting it up,
+ *   and any concurrent caller would then use it half-initialized.
+ */
+export type SandboxActivationMode =
+  | { requireRunning?: false; wakeOnly?: false }
+  | { requireRunning: true; wakeOnly?: false }
+  | { requireRunning?: false; wakeOnly: true };
 
 export type SandboxCreateBlob = {
   providerId: string;
@@ -49,8 +77,15 @@ export type SandboxCreateBlob = {
   version: string;
 };
 
+// The strict provider destroy inside a scope transition failed: the
+// transition was aborted fail-closed with the kill request left in place.
+// Typed so transition callers can map it without widening their own error
+// unions.
+export class ScopeTransitionDestroyError extends Error {}
+
 export type SandboxLifecycleOwner = {
   lockKey: string;
+  sandboxType: SandboxLifecycleType;
   // Must return a sandbox scoped to the same workspace as the Authenticator
   // passed to the lifecycle operation.
   fetchSandbox: () => Promise<SandboxResource | null>;
@@ -64,16 +99,30 @@ export type SandboxPreSleepCheck = (
   sandbox: SandboxResource
 ) => Promise<Result<void, Error>>;
 
-export type SandboxCreateOwner = SandboxLifecycleOwner & {
+type SandboxCreateOwner<TScope> = SandboxLifecycleOwner & {
   createSandbox: (blob: SandboxCreateBlob) => Promise<SandboxResource>;
-  envVars: Record<string, string>;
-  logLabel: string;
+  // Resolves the owner's authorization scope (e.g. a conversation's current
+  // pod association). Runs as the first step INSIDE the lifecycle lock so a
+  // scope transition (a move's destroy + spaceId change, which holds the
+  // same lock) can never interleave between the read and the create/wake it
+  // parameterizes. Owners with immutable scope return a constant.
+  resolveScope: () => Promise<Result<TScope, Error>>;
+  // Owner env vars are only consumed when a sandbox is actually created.
+  // Owners whose env requires DB reads (e.g. pod env vars) should pass the
+  // factory form so ensureActive calls on an already-running sandbox don't
+  // pay for loads that would be discarded. The factory receives the
+  // lock-resolved scope.
+  envVars:
+    | Record<string, string>
+    | ((scope: TScope) => Promise<Result<Record<string, string>, Error>>);
 };
 
 export type SandboxTimestampCursor = {
   sandboxModelId: ModelId;
   timestamp: Date;
 };
+
+type KillRequestedSandboxesOrder = "killRequestedAtAsc" | "lastActivityAtDesc";
 
 export type SandboxDeleteOwner = SandboxLifecycleOwner & {
   deleteSandbox: (
@@ -82,37 +131,70 @@ export type SandboxDeleteOwner = SandboxLifecycleOwner & {
   ) => Promise<void>;
 };
 
+// Activity writes are throttled to this granularity; the reaper's inactivity
+// thresholds are minutes-scale, so a lastActivityAt up to 30s stale is
+// indistinguishable to it.
+// How long an acquired lifecycle lock stays valid. Must comfortably exceed
+// the slowest operation performed under it (provider create/wake and, for
+// scope transitions, provider destroy + the database move) — if the lease
+// expires mid-operation, a concurrent ensure or move can acquire the lock
+// and the scope-serialization guarantee is gone. The cost of a generous TTL
+// is that a crashed holder strands the lock for up to this long; waiters
+// give up at executeWithLock's 30s acquisition timeout well before that,
+// and the kill-requested recovery self-heals once the lease expires. That
+// trade is deliberate: a heartbeat-renewed lease would shrink the stranding
+// window, but the machinery it needs (an extend loop, abort semantics for
+// a lost lease mid-operation) is only worth building if crash-stranded
+// locks show up in practice — a rare event with a bounded,
+// one-conversation blast radius.
+
+const LAST_ACTIVITY_WRITE_INTERVAL_MS = 30_000;
+
+// How long a kill-requested sandbox may keep failing its pre-destroy flush
+// before the destroy proceeds anyway. The flush is best-effort durability, not
+// a precondition: a sandbox whose state cannot be replicated (e.g. a database
+// file the litestream user cannot write) fails the check identically on every
+// sweep, and without a deadline it pins a running VM and blocks the image
+// rollout forever. Generous enough that a transient GCS or daemon hiccup still
+// resolves on a later sweep — the reaper sweeps every 5 minutes.
+const KILL_REQUESTED_FLUSH_GRACE_MS = 60 * 60 * 1000;
+const WORKSPACE_SCRUB_PROVIDER_CONCURRENCY = 16;
+
 // Owner identity env vars are reserved for owner adapters. SandboxResource
 // only enforces the env contract and does not interpret owner types.
 const SANDBOX_OWNER_ENV_VAR_CONTRACT_NAMES = new Set([
   "CONVERSATION_ID",
-  "SPACE_ID",
+  "FRAME_ID",
 ]);
 
-// eslint-disable-next-line @typescript-eslint/no-unsafe-declaration-merging
+/**
+ * @cc [owner:pmilliotte,label:product] outdated-sleeper-recreated-on-wake
+ * A `sleeping` sandbox whose `baseImage`/`version` differs from the current
+ * sandbox image MUST be recreated on the current image instead of being woken.
+ * `running` and `pending_approval` sandboxes MUST NOT be recreated for being
+ * outdated. When the current image cannot be resolved, the sandbox MUST be
+ * woken as before.
+ */
+function isSleepingOnOutdatedImage(
+  auth: Authenticator,
+  sandbox: SandboxResource
+): boolean {
+  if (sandbox.status !== "sleeping") {
+    return false;
+  }
+  const imageResult = getSandboxImage(auth);
+  const imageId = imageResult.isOk() ? imageResult.value.imageId : undefined;
+  if (!imageId) {
+    return false;
+  }
+  return (
+    sandbox.baseImage !== imageId.imageName || sandbox.version !== imageId.tag
+  );
+}
+
 export interface SandboxResource extends ReadonlyAttributesType<SandboxModel> {}
-// eslint-disable-next-line @typescript-eslint/no-unsafe-declaration-merging
 export class SandboxResource extends BaseResource<SandboxModel> {
   static model: ModelStaticWorkspaceAware<SandboxModel> = SandboxModel;
-
-  // Owner policy files (w/{wId}/sandboxes/{ownerId}.json) intentionally
-  // survive sandbox destruction; only the legacy per-providerId file is
-  // scrubbed here. Owner files are deleted with their owner (conversation
-  // destruction, pod space deletion).
-  private static deleteEgressPolicyAfterDestroy(
-    sandbox: SandboxResource
-  ): void {
-    void deleteLegacySandboxPolicy(sandbox.providerId).catch((err) =>
-      logger.warn(
-        {
-          err,
-          sandboxId: sandbox.sId,
-          sandboxProviderId: sandbox.providerId,
-        },
-        "Failed to delete sandbox egress policy"
-      )
-    );
-  }
 
   // No-op when there is no check or the sandbox is not running — a sleeping
   // or pending_approval sandbox already passed the check when it paused.
@@ -127,11 +209,9 @@ export class SandboxResource extends BaseResource<SandboxModel> {
   }
 
   private static async finalizeDestroyed(
-    sandbox: SandboxResource,
-    ctx: { workspaceId: string }
+    sandbox: SandboxResource
   ): Promise<void> {
-    await sandbox.updateStatus("deleted", { ctx });
-    SandboxResource.deleteEgressPolicyAfterDestroy(sandbox);
+    await sandbox.updateStatus("deleted");
   }
 
   constructor(
@@ -166,6 +246,23 @@ export class SandboxResource extends BaseResource<SandboxModel> {
       sandboxModelId,
       workspaceModelId: auth.getNonNullableWorkspace().id,
     });
+  }
+
+  static async fetchByModelIdsForWorkspace(
+    auth: Authenticator,
+    sandboxModelIds: ModelId[]
+  ): Promise<SandboxResource[]> {
+    if (sandboxModelIds.length === 0) {
+      return [];
+    }
+
+    const sandboxes = await this.model.findAll({
+      where: {
+        id: { [Op.in]: sandboxModelIds },
+        workspaceId: auth.getNonNullableWorkspace().id,
+      },
+    });
+    return sandboxes.map((sandbox) => new this(this.model, sandbox.get()));
   }
 
   static async dangerouslyFetchByModelIdForWorkspace({
@@ -243,7 +340,7 @@ export class SandboxResource extends BaseResource<SandboxModel> {
     after?: SandboxTimestampCursor;
   }): Promise<SandboxResource[]> {
     const rows = await this.model.findAll({
-      // biome-ignore lint/plugin/noUnverifiedWorkspaceBypass: WORKSPACE_ISOLATION_BYPASS verified
+      // oxlint-disable-next-line uday/noUnverifiedWorkspaceBypass -- WORKSPACE_ISOLATION_BYPASS verified
       dangerouslyBypassWorkspaceIsolationSecurity: true,
       where: {
         status: opts.status,
@@ -272,7 +369,6 @@ export class SandboxResource extends BaseResource<SandboxModel> {
   async updateStatus(
     newStatus: SandboxStatus,
     opts?: {
-      ctx?: { workspaceId: string };
       transaction?: Transaction;
     }
   ): Promise<void> {
@@ -296,6 +392,13 @@ export class SandboxResource extends BaseResource<SandboxModel> {
   }: {
     transaction?: Transaction;
   } = {}): Promise<[affectedCount: number]> {
+    // Throttled: every operation on a busy sandbox calls this, which makes the sandbox row a
+    // hot write under concurrent invocations. The reaper compares lastActivityAt against
+    // inactivity thresholds measured in minutes, so a value up to 30s stale changes nothing.
+    const lastActivityAtMs = this.lastActivityAt?.getTime() ?? 0;
+    if (Date.now() - lastActivityAtMs < LAST_ACTIVITY_WRITE_INTERVAL_MS) {
+      return [0];
+    }
     return this.update({ lastActivityAt: new Date() }, transaction);
   }
 
@@ -345,48 +448,214 @@ export class SandboxResource extends BaseResource<SandboxModel> {
     return new Ok(deletedCount);
   }
 
+  // Runs an owner scope transition (e.g. a conversation move) under the
+  // lifecycle lock, in three phases without releasing it:
+  //
+  //   1. `prepare` — re-read and validate against CURRENT state (the caller's
+  //      view predates the lock and may have been invalidated by a concurrent
+  //      transition). An Err aborts with the runtime untouched: no kill
+  //      request, no destroy.
+  //   2. Strict destroy — killRequestedAt, provider destroy, mark deleted.
+  //   3. `commit` — the database transition, fed by what `prepare` resolved.
+  //
+  // Holding the lock across all three means no concurrent ensureActive can
+  // create or wake a sandbox from the pre-transition scope, and no concurrent
+  // transition can validate against a state this one is about to change. The
+  // next access recreates the sandbox from the post-transition scope via the
+  // existing deleted-state recreate path.
+  //
+  // Ordering is the crash-recovery story: killRequestedAt is set before the
+  // provider call (a crash after it leaves the kill-requested branch or the
+  // reaper to finish the destroy), the sandbox is marked deleted only after
+  // the provider destroy succeeded, and a crash before `commit` leaves the
+  // sandbox gone but the owner unmoved — its next access recreates the
+  // still-current scope.
+  //
+  // Unlike other lifecycle operations this must run even where no sandbox
+  // provider is configured: the transition itself is mandatory, and with no
+  // provider nothing can be running, so the runtime destroy is vacuous. A
+  // provider destroy failure (other than NotFound) fails the transition —
+  // the kill request stays in place so the next access completes the reset.
+  //
+  // The sandbox row and its owner association are preserved (recreation
+  // updates the row in place), as are the owner's egress policy file and GCS
+  // files; only the provider runtime goes.
+  //
+  // /!\ Both callbacks run while the lifecycle lock is held: they must not
+  // call back into any lifecycle operation on the same owner, and `commit`
+  // must create and commit its own transaction — a transaction that outlives
+  // the lock hold reopens the race this method exists to close.
+  static async runScopeTransition<TPrep, T, E extends Error>(
+    auth: Authenticator,
+    owner: SandboxLifecycleOwner,
+    {
+      prepare,
+      commit,
+    }: {
+      prepare: () => Promise<Result<TPrep, E>>;
+      commit: (prep: TPrep) => Promise<Result<T, E>>;
+    }
+  ): Promise<Result<T, E | ScopeTransitionDestroyError>> {
+    return executeWithLock<Result<T, E | ScopeTransitionDestroyError>>(
+      `sandbox:lifecycle:${owner.lockKey}`,
+      async () => {
+        const prepResult = await prepare();
+        if (prepResult.isErr()) {
+          return prepResult;
+        }
+
+        const existing = await owner.fetchSandbox();
+        if (existing && existing.status !== "deleted") {
+          await existing.requestKill();
+
+          const provider = getSandboxProvider();
+          if (provider) {
+            const destroyResult = await provider.destroy(existing.providerId, {
+              workspaceId: auth.getNonNullableWorkspace().sId,
+            });
+            if (
+              destroyResult.isErr() &&
+              !(destroyResult.error instanceof SandboxNotFoundError)
+            ) {
+              return new Err(
+                new ScopeTransitionDestroyError(
+                  `Failed to destroy sandbox for scope transition: ${destroyResult.error.message}`
+                )
+              );
+            }
+          }
+
+          await existing.updateStatus("deleted");
+          logger.info(
+            { sandbox: existing.toLogJSON() },
+            "Destroyed sandbox for owner scope transition"
+          );
+        }
+
+        return commit(prepResult.value);
+      },
+      undefined
+    );
+  }
+
   /**
    * Full cleanup under the lifecycle lock: best-effort destroy at the provider,
-   * then delete the owner link and DB row.
+   * then delete the owner link and DB row. The optional callback extends that
+   * lock through owner deletion, including when no sandbox exists.
    */
   static async deleteByOwner(
     auth: Authenticator,
-    owner: SandboxDeleteOwner
-  ): Promise<Result<void, Error>> {
-    return this.withLifecycleLock(owner.lockKey, async (provider) => {
-      const sandbox = await owner.fetchSandbox();
-      if (!sandbox) {
-        return new Ok(undefined);
-      }
-
-      if (sandbox.status !== "deleted") {
-        const tracingOpts = {
-          workspaceId: auth.getNonNullableWorkspace().sId,
-        };
-        const result = await provider.destroy(sandbox.providerId, tracingOpts);
-        if (result.isErr() && !(result.error instanceof SandboxNotFoundError)) {
-          logger.error(
-            { sandbox: sandbox.toLogJSON(), error: result.error.message },
-            "Failed to destroy sandbox at provider — proceeding with DB cleanup."
-          );
-        } else {
-          SandboxResource.deleteEgressPolicyAfterDestroy(sandbox);
+    owner: SandboxDeleteOwner,
+    {
+      afterSandboxCleanup,
+    }: {
+      afterSandboxCleanup?: () => Promise<Result<undefined, Error>>;
+    } = {}
+  ): Promise<Result<undefined, Error>> {
+    return this.withLifecycleLockWithOptionalProvider(
+      owner.lockKey,
+      async (provider) => {
+        const sandbox = await owner.fetchSandbox();
+        if (!sandbox) {
+          return afterSandboxCleanup?.() ?? new Ok(undefined);
         }
-      }
+        if (!provider) {
+          return new Err(new Error("Sandbox provider not configured."));
+        }
 
-      await withTransaction(async (transaction) => {
-        await owner.deleteSandbox(sandbox, transaction);
-        await SandboxModel.destroy({
-          where: {
-            id: sandbox.id,
-            workspaceId: auth.getNonNullableWorkspace().id,
-          },
-          transaction,
+        if (sandbox.status !== "deleted") {
+          const tracingOpts = {
+            workspaceId: auth.getNonNullableWorkspace().sId,
+          };
+          const result = await provider.destroy(
+            sandbox.providerId,
+            tracingOpts
+          );
+          if (
+            result.isErr() &&
+            !(result.error instanceof SandboxNotFoundError)
+          ) {
+            logger.error(
+              { sandbox: sandbox.toLogJSON(), error: result.error.message },
+              "Failed to destroy sandbox at provider — proceeding with DB cleanup."
+            );
+          }
+        }
+
+        await withTransaction(async (transaction) => {
+          await owner.deleteSandbox(sandbox, transaction);
+          await SandboxModel.destroy({
+            where: {
+              id: sandbox.id,
+              workspaceId: auth.getNonNullableWorkspace().id,
+            },
+            transaction,
+          });
         });
-      });
 
-      return new Ok(undefined);
+        return afterSandboxCleanup?.() ?? new Ok(undefined);
+      }
+    );
+  }
+
+  /**
+   * Batch cleanup for a workspace scrub, which already owns the workspace
+   * deletion boundary. Provider calls stay concurrent; owner links and
+   * sandbox rows are removed in two set-based statements.
+   */
+  static async deleteBatchForWorkspaceScrub(
+    auth: Authenticator,
+    {
+      deleteOwnerLinks,
+      sandboxes,
+      sandboxType,
+    }: {
+      deleteOwnerLinks: (transaction: Transaction) => Promise<void>;
+      sandboxes: SandboxResource[];
+      sandboxType: SandboxLifecycleType;
+    }
+  ): Promise<Result<void, Error>> {
+    const liveSandboxes = sandboxes.filter(
+      (sandbox) => sandbox.status !== "deleted"
+    );
+    const provider = getSandboxProvider();
+    if (!provider && liveSandboxes.length > 0) {
+      return new Err(new Error("Sandbox provider not configured."));
+    }
+
+    if (provider) {
+      await concurrentExecutor(
+        liveSandboxes,
+        async (sandbox) => {
+          const result = await provider.destroy(sandbox.providerId, {
+            workspaceId: auth.getNonNullableWorkspace().sId,
+          });
+          if (
+            result.isErr() &&
+            !(result.error instanceof SandboxNotFoundError)
+          ) {
+            logger.error(
+              { sandbox: sandbox.toLogJSON(), error: result.error.message },
+              "Failed to destroy sandbox at provider during workspace scrub; proceeding with DB cleanup."
+            );
+          }
+        },
+        { concurrency: WORKSPACE_SCRUB_PROVIDER_CONCURRENCY }
+      );
+    }
+
+    await withTransaction(async (transaction) => {
+      await deleteOwnerLinks(transaction);
+      await SandboxModel.destroy({
+        where: {
+          id: sandboxes.map((sandbox) => sandbox.id),
+          workspaceId: auth.getNonNullableWorkspace().id,
+        },
+        transaction,
+      });
     });
+
+    return new Ok(undefined);
   }
 
   // ---------------------------------------------------------------------------
@@ -397,12 +666,38 @@ export class SandboxResource extends BaseResource<SandboxModel> {
     lockKey: string,
     fn: (provider: SandboxProvider) => Promise<Result<T, Error>>
   ): Promise<Result<T, Error>> {
-    const provider = getSandboxProvider();
-    if (!provider) {
-      return new Err(new Error("Sandbox provider not configured."));
-    }
+    return this.withLifecycleLockWithOptionalProvider(
+      lockKey,
+      async (provider) => {
+        if (!provider) {
+          return new Err(new Error("Sandbox provider not configured."));
+        }
+        return fn(provider);
+      }
+    );
+  }
 
-    return executeWithLock(`sandbox:lifecycle:${lockKey}`, () => fn(provider));
+  private static async withLifecycleLockWithOptionalProvider<T>(
+    lockKey: string,
+    fn: (provider: SandboxProvider | null) => Promise<Result<T, Error>>
+  ): Promise<Result<T, Error>> {
+    return executeWithLock(
+      `sandbox:lifecycle:${lockKey}`,
+      () => fn(getSandboxProvider() ?? null),
+      undefined
+    );
+  }
+
+  // Owner env vars come either as a plain record or as a factory for owners
+  // whose env requires DB reads — the factory only runs on the create paths,
+  // so ensure calls on an already-running sandbox pay nothing.
+  private static async resolveOwnerEnvVars<TScope>(
+    owner: SandboxCreateOwner<TScope>,
+    scope: TScope
+  ): Promise<Result<Record<string, string>, Error>> {
+    return typeof owner.envVars === "function"
+      ? owner.envVars(scope)
+      : new Ok(owner.envVars);
   }
 
   // Compose the env vars passed to provider.create. Precedence (lowest →
@@ -415,13 +710,22 @@ export class SandboxResource extends BaseResource<SandboxModel> {
     ownerEnvVars: Record<string, string>,
     imageEnvVars: Record<string, string> | undefined
   ): Promise<Result<Record<string, string>, Error>> {
-    const workspaceEnvResult =
-      await WorkspaceSandboxEnvVarResource.loadEnv(auth);
+    const workspaceScope = {
+      kind: "workspace" as const,
+      workspace: auth.getNonNullableWorkspace(),
+    };
+    const workspaceEnvResult = await SandboxEnvVarResource.loadEnv(
+      auth,
+      workspaceScope
+    );
     if (workspaceEnvResult.isErr()) {
       return workspaceEnvResult;
     }
     const httpsSecretEnvResult =
-      await WorkspaceSandboxEnvVarResource.loadHttpsSecretPlaceholderEnv(auth);
+      await SandboxEnvVarResource.loadHttpsSecretPlaceholderEnv(
+        auth,
+        workspaceScope
+      );
     if (httpsSecretEnvResult.isErr()) {
       return httpsSecretEnvResult;
     }
@@ -456,6 +760,16 @@ export class SandboxResource extends BaseResource<SandboxModel> {
   }
 
   /**
+   * @cc [owner:davidebbo,label:concurrency] wake-only-never-creates
+   * With `opts.wakeOnly`, a running sandbox MUST be returned and a sleeping one woken, and the call
+   * MUST NOT create or recreate a sandbox: a missing, deleted, or kill-requested sandbox, a
+   * sleeping one on an outdated image, or a sleeping one that fails to wake, MUST fail with
+   * `SandboxNotRunningError` and leave the stored sandbox untouched, so the next full ensure
+   * recreates an outdated one as `outdated-sleeper-recreated-on-wake` requires. A
+   * `pending_approval` sandbox that fails to wake keeps its own error, as it does without
+   * `wakeOnly`, since it is never recreated either way.
+   */
+  /**
    * Ensure a running sandbox exists for the given owner.
    *
    * The provider is resolved internally — callers never touch it.
@@ -464,20 +778,93 @@ export class SandboxResource extends BaseResource<SandboxModel> {
    * destroy-and-recreate of a still-running sandbox: a failure is logged and
    * recreation proceeds.
    */
-  static async ensureActive(
+  static async ensureActive<TScope = undefined>(
     auth: Authenticator,
-    owner: SandboxCreateOwner,
-    opts: { beforeSleep?: SandboxPreSleepCheck } = {}
-  ): Promise<Result<EnsureSandboxResult, Error>> {
+    owner: SandboxCreateOwner<TScope>,
+    opts: { beforeSleep?: SandboxPreSleepCheck } & SandboxActivationMode = {}
+  ): Promise<Result<EnsureSandboxResult<TScope>, Error>> {
     assert(
       auth.getNonNullableWorkspace().id !== undefined,
       "Cannot ensure sandbox without a workspace"
     );
 
+    // Lock-free fast path: `requireRunning` never creates, wakes, or recreates, so a running,
+    // not-kill-requested sandbox can be used off a plain read. The lock exists to serialize
+    // lifecycle transitions, and this path performs none; taking it here made every concurrent
+    // invocation of a busy pod queue behind a blind-polling Redis lock for work that reads two
+    // rows.
+    //
+    // The read is a snapshot, so a concurrent kill or sleep can invalidate the sandbox between
+    // this check and the caller's exec. That race is accepted, not converged: the exec fails
+    // with a provider error and the invocation fails (escalation to the durable path only
+    // happens on SandboxNotRunningError, and escalating on an arbitrary exec failure would risk
+    // re-running a function that partially executed). The lock never protected running execs —
+    // it only serialized admission — so an exec racing a sleep's pre-pause flush was already
+    // possible for any exec admitted before the reaper took the lock; this path widens
+    // admission into that window but does not create it. Both windows need the reaper to pick
+    // an actively-used pod, which the activity touch below makes minutes-rare.
+    //
+    // A sandbox that is NOT running never takes the fast path: the error return below preserves
+    // requireRunning's contract without touching the lock, since waiting behind an in-flight
+    // multi-second wake would defeat the caller's latency bound anyway.
+    //
+    // wakeOnly shares the fast path for a running sandbox, and takes the lock below otherwise.
+    //
+    // Only these two modes read the sandbox before the lock: the locked path must re-read it under
+    // the lock anyway, so reading it here for a full ensure would only add a query.
+    const unlockedSnapshot =
+      opts.requireRunning || opts.wakeOnly ? await owner.fetchSandbox() : null;
+    const isUsableWithoutLock =
+      unlockedSnapshot !== null &&
+      unlockedSnapshot.killRequestedAt === null &&
+      unlockedSnapshot.status === "running";
+
+    if (isUsableWithoutLock) {
+      // Same touch the locked path performs, so the reaper's inactivity clock keeps running for
+      // sandboxes served entirely through the fast path. Throttled internally to one write/30s.
+      await unlockedSnapshot.updateLastActivityAt();
+      // Resolved outside the lock: this path never creates, wakes, or mints,
+      // so the scope parameterizes nothing lifecycle-ordered. requireRunning
+      // and wakeOnly callers must therefore have lock-independent (immutable) scope.
+      const fastPathScopeResult = await owner.resolveScope();
+      if (fastPathScopeResult.isErr()) {
+        return fastPathScopeResult;
+      }
+      return new Ok({
+        sandbox: unlockedSnapshot,
+        freshlyCreated: false,
+        wokeFromSleep: false,
+        scope: fastPathScopeResult.value,
+      });
+    }
+
+    if (opts.requireRunning) {
+      return new Err(new SandboxNotRunningError());
+    }
+
     return this.withLifecycleLock(owner.lockKey, async (provider) => {
-      const ctx = { workspaceId: auth.getNonNullableWorkspace().sId };
       const tracingOpts = { workspaceId: auth.getNonNullableWorkspace().sId };
+      // First thing under the lock: a scope transition holds this same lock,
+      // so everything derived from here cannot be invalidated by a
+      // concurrent move.
+      const scopeResult = await owner.resolveScope();
+      if (scopeResult.isErr()) {
+        return scopeResult;
+      }
+      const scope = scopeResult.value;
+
       const existing = await owner.fetchSandbox();
+
+      // Refused here, before the code below creates a missing sandbox or destroys a kill-requested
+      // or outdated one. A deleted or unwakeable sandbox is refused where it would be recreated.
+      if (
+        opts.wakeOnly &&
+        (!existing ||
+          existing.killRequestedAt !== null ||
+          isSleepingOnOutdatedImage(auth, existing))
+      ) {
+        return new Err(new SandboxNotRunningError());
+      }
 
       if (!existing) {
         const imageResult = getSandboxImage(auth);
@@ -486,9 +873,14 @@ export class SandboxResource extends BaseResource<SandboxModel> {
         }
 
         const createConfig = imageResult.value.toCreateConfig();
+        const ownerEnvVarsResult = await this.resolveOwnerEnvVars(owner, scope);
+        if (ownerEnvVarsResult.isErr()) {
+          return ownerEnvVarsResult;
+        }
+
         const envVarsResult = await this.buildSandboxEnvVars(
           auth,
-          owner.envVars,
+          ownerEnvVarsResult.value,
           createConfig.envVars
         );
         if (envVarsResult.isErr()) {
@@ -514,24 +906,35 @@ export class SandboxResource extends BaseResource<SandboxModel> {
         });
 
         logger.info(
-          { owner: owner.logLabel, sandbox: sandbox.toLogJSON() },
+          { sandboxType: owner.sandboxType, sandbox: sandbox.toLogJSON() },
           "Created new sandbox for owner"
         );
 
-        return new Ok({ sandbox, freshlyCreated: true, wokeFromSleep: false });
+        return new Ok({
+          sandbox,
+          freshlyCreated: true,
+          wokeFromSleep: false,
+          scope,
+        });
       }
 
       let effectiveStatus: SandboxStatus = existing.status;
       let freshlyCreated = false;
       let wokeFromSleep = false;
 
-      // If a kill was requested, destroy the existing sandbox at the provider
-      // (best-effort) and fall through to recreation. This races with the
-      // reaper's killRequested phase; the lifecycle lock keeps it serialised.
-      if (existing.killRequestedAt && existing.status !== "deleted") {
+      // If a kill was requested, or a sleeper is about to wake on an image
+      // that is no longer the current one, destroy the existing sandbox at the
+      // provider (best-effort) and fall through to recreation. This races with
+      // the reaper's killRequested phase; the lifecycle lock keeps it
+      // serialised.
+      const isOutdatedSleeper = isSleepingOnOutdatedImage(auth, existing);
+      if (
+        (existing.killRequestedAt || isOutdatedSleeper) &&
+        existing.status !== "deleted"
+      ) {
         logger.info(
-          { sandbox: existing.toLogJSON() },
-          "Sandbox has killRequestedAt — destroying and recreating."
+          { sandbox: existing.toLogJSON(), isOutdatedSleeper },
+          "Sandbox has killRequestedAt or an outdated image — destroying and recreating."
         );
         // Best-effort pre-destroy flush. Unlike the reaper's kill sweep this
         // PROCEEDS on failure: this branch is the user-facing
@@ -565,8 +968,6 @@ export class SandboxResource extends BaseResource<SandboxModel> {
               "Failed to destroy kill-requested sandbox at provider — proceeding with recreation."
             );
           }
-        } else {
-          SandboxResource.deleteEgressPolicyAfterDestroy(existing);
         }
         effectiveStatus = "deleted";
       }
@@ -602,13 +1003,16 @@ export class SandboxResource extends BaseResource<SandboxModel> {
           if (wakeResult.isErr()) {
             // The sandbox may have been killed by the provider (e.g. lifetime
             // expired). Fall through to recreation instead of propagating the
-            // error.
+            // error; a wake-only caller refuses it there, leaving recreation
+            // to the next full ensure.
             logger.error(
               {
                 sandbox: existing.toLogJSON(),
                 error: wakeResult.error.message,
               },
-              "Failed to wake sandbox — will recreate"
+              opts.wakeOnly
+                ? "Failed to wake sandbox — leaving recreation to the next access"
+                : "Failed to wake sandbox — will recreate"
             );
           } else {
             wokeFromSleep = true;
@@ -619,15 +1023,26 @@ export class SandboxResource extends BaseResource<SandboxModel> {
         // Falls through to recreation when wake fails.
 
         case "deleted": {
+          if (opts.wakeOnly) {
+            return new Err(new SandboxNotRunningError());
+          }
           const imageResult = getSandboxImage(auth);
           if (imageResult.isErr()) {
             return imageResult;
           }
 
           const createConfig = imageResult.value.toCreateConfig();
+          const ownerEnvVarsResult = await this.resolveOwnerEnvVars(
+            owner,
+            scope
+          );
+          if (ownerEnvVarsResult.isErr()) {
+            return ownerEnvVarsResult;
+          }
+
           const envVarsResult = await this.buildSandboxEnvVars(
             auth,
-            owner.envVars,
+            ownerEnvVarsResult.value,
             createConfig.envVars
           );
           if (envVarsResult.isErr()) {
@@ -671,14 +1086,19 @@ export class SandboxResource extends BaseResource<SandboxModel> {
         await existing.updateLastRuntimeRefreshAt(null);
       }
 
-      await existing.updateStatus("running", { ctx });
+      await existing.updateStatus("running");
       await existing.updateLastActivityAt();
 
       if (wokeFromSleep) {
       } else if (freshlyCreated) {
       }
 
-      return new Ok({ sandbox: existing, freshlyCreated, wokeFromSleep });
+      return new Ok({
+        sandbox: existing,
+        freshlyCreated,
+        wokeFromSleep,
+        scope,
+      });
     });
   }
 
@@ -702,7 +1122,6 @@ export class SandboxResource extends BaseResource<SandboxModel> {
         return new Ok(undefined);
       }
 
-      const ctx = { workspaceId: auth.getNonNullableWorkspace().sId };
       const tracingOpts = { workspaceId: auth.getNonNullableWorkspace().sId };
 
       const checkResult = await this.runPreSleepCheck(
@@ -726,13 +1145,13 @@ export class SandboxResource extends BaseResource<SandboxModel> {
             { sandbox: sandbox.toLogJSON() },
             "Sandbox not found at provider during sleep — marking deleted."
           );
-          await sandbox.updateStatus("deleted", { ctx });
+          await sandbox.updateStatus("deleted");
           return new Ok(undefined);
         }
         return result;
       }
 
-      await sandbox.updateStatus("sleeping", { ctx });
+      await sandbox.updateStatus("sleeping");
       logger.info({ sandbox: sandbox.toLogJSON() }, "Sandbox put to sleep.");
       return new Ok(undefined);
     });
@@ -756,7 +1175,7 @@ export class SandboxResource extends BaseResource<SandboxModel> {
         return new Ok(undefined);
       }
 
-      const ctx = { workspaceId: auth.getNonNullableWorkspace().sId };
+      const tracingOpts = { workspaceId: auth.getNonNullableWorkspace().sId };
 
       // The health check runs BEFORE the pending_approval DB flip on purpose:
       // a failure then leaves DB=running + SDK=running (nothing happened),
@@ -786,9 +1205,9 @@ export class SandboxResource extends BaseResource<SandboxModel> {
       // failure leaves DB=pending_approval + SDK=running, which is the
       // recoverable shape: ensureActive's pending_approval branch will wake
       // the (still-running) sandbox on the next call, idempotently.
-      await sandbox.updateStatus("pending_approval", { ctx });
+      await sandbox.updateStatus("pending_approval");
 
-      const sleepResult = await provider.sleep(sandbox.providerId, ctx);
+      const sleepResult = await provider.sleep(sandbox.providerId, tracingOpts);
       if (sleepResult.isErr()) {
         logger.error(
           {
@@ -823,8 +1242,7 @@ export class SandboxResource extends BaseResource<SandboxModel> {
         return new Ok(undefined);
       }
 
-      const ctx = { workspaceId: auth.getNonNullableWorkspace().sId };
-      await sandbox.updateStatus("sleeping", { ctx });
+      await sandbox.updateStatus("sleeping");
       logger.info(
         { sandbox: sandbox.toLogJSON() },
         "Pending-approval sandbox transitioned to sleeping."
@@ -848,7 +1266,6 @@ export class SandboxResource extends BaseResource<SandboxModel> {
         return new Ok(undefined);
       }
 
-      const ctx = { workspaceId: auth.getNonNullableWorkspace().sId };
       const tracingOpts = { workspaceId: auth.getNonNullableWorkspace().sId };
 
       const result = await provider.destroy(sandbox.providerId, tracingOpts);
@@ -858,13 +1275,13 @@ export class SandboxResource extends BaseResource<SandboxModel> {
             { sandbox: sandbox.toLogJSON() },
             "Sandbox not found at provider during destroy — marking deleted."
           );
-          await SandboxResource.finalizeDestroyed(sandbox, ctx);
+          await SandboxResource.finalizeDestroyed(sandbox);
           return new Ok(undefined);
         }
         return result;
       }
 
-      await SandboxResource.finalizeDestroyed(sandbox, ctx);
+      await SandboxResource.finalizeDestroyed(sandbox);
 
       void revokeAllExecTokensForSandbox(sandbox.sId).catch((err) =>
         logger.error(
@@ -902,7 +1319,7 @@ export class SandboxResource extends BaseResource<SandboxModel> {
         : {};
 
     const candidates = await this.model.findAll({
-      // biome-ignore lint/plugin/noUnverifiedWorkspaceBypass: WORKSPACE_ISOLATION_BYPASS verified
+      // oxlint-disable-next-line uday/noUnverifiedWorkspaceBypass -- WORKSPACE_ISOLATION_BYPASS verified
       dangerouslyBypassWorkspaceIsolationSecurity: true,
       attributes: ["id"],
       where: {
@@ -936,30 +1353,54 @@ export class SandboxResource extends BaseResource<SandboxModel> {
    * kill-requester workflow marks rows; the reaper (and the bash path) is
    * responsible for actually destroying them.
    *
+   * `statuses` narrows the sweep: the reaper prioritizes awake sandboxes
+   * (running / pending_approval) and sweeps sleeping ones separately, most
+   * recently active first (`lastActivityAtDesc`). Sleepers are already
+   * flushed from pause time; destroying recently active ones first takes
+   * the provider destroy off the user's lazy recreate path.
+   *
    * WORKSPACE_ISOLATION_BYPASS: The reaper operates across all workspaces.
    */
   static async dangerouslyGetKillRequestedSandboxes(opts: {
     limit: number;
     after?: SandboxTimestampCursor;
+    statuses?: SandboxStatus[];
+    order?: KillRequestedSandboxesOrder;
   }): Promise<SandboxResource[]> {
+    const order = opts.order ?? "killRequestedAtAsc";
     const rows = await this.model.findAll({
-      // biome-ignore lint/plugin/noUnverifiedWorkspaceBypass: WORKSPACE_ISOLATION_BYPASS verified
+      // oxlint-disable-next-line uday/noUnverifiedWorkspaceBypass -- WORKSPACE_ISOLATION_BYPASS verified
       dangerouslyBypassWorkspaceIsolationSecurity: true,
       where: {
         killRequestedAt: { [Op.ne]: null },
-        status: { [Op.ne]: "deleted" },
+        status: opts.statuses
+          ? { [Op.in]: opts.statuses }
+          : { [Op.ne]: "deleted" },
         ...(opts.after && {
-          [Op.and]: where(
-            fn("ROW", col("killRequestedAt"), col("id")),
-            Op.gt,
-            fn("ROW", opts.after.timestamp, opts.after.sandboxModelId)
-          ),
+          [Op.and]:
+            order === "lastActivityAtDesc"
+              ? where(
+                  fn("ROW", col("lastActivityAt"), col("id")),
+                  Op.lt,
+                  fn("ROW", opts.after.timestamp, opts.after.sandboxModelId)
+                )
+              : where(
+                  fn("ROW", col("killRequestedAt"), col("id")),
+                  Op.gt,
+                  fn("ROW", opts.after.timestamp, opts.after.sandboxModelId)
+                ),
         }),
       },
-      order: [
-        ["killRequestedAt", "ASC"],
-        ["id", "ASC"],
-      ],
+      order:
+        order === "lastActivityAtDesc"
+          ? [
+              ["lastActivityAt", "DESC"],
+              ["id", "DESC"],
+            ]
+          : [
+              ["killRequestedAt", "ASC"],
+              ["id", "ASC"],
+            ],
       limit: opts.limit,
     });
 
@@ -973,7 +1414,10 @@ export class SandboxResource extends BaseResource<SandboxModel> {
    * `SandboxNotFoundError` as success.
    *
    * An `opts.beforeSleep` Err skips the destroy for this sweep: the row keeps
-   * its `killRequestedAt`, so the reaper retries next cycle.
+   * its `killRequestedAt`, so the reaper retries next cycle. Once the kill
+   * request is older than `KILL_REQUESTED_FLUSH_GRACE_MS` the destroy proceeds
+   * despite the failing flush, matching what the destroy-and-recreate path
+   * already does — an unflushable sandbox must not pin a VM forever.
    */
   static async dangerouslyDestroyIfKillRequested(
     auth: Authenticator,
@@ -990,7 +1434,6 @@ export class SandboxResource extends BaseResource<SandboxModel> {
         return new Ok(undefined);
       }
 
-      const ctx = { workspaceId: auth.getNonNullableWorkspace().sId };
       const tracingOpts = { workspaceId: auth.getNonNullableWorkspace().sId };
 
       // Pre-destroy flush: kill-requested destroys (image rollouts) would
@@ -1000,16 +1443,31 @@ export class SandboxResource extends BaseResource<SandboxModel> {
         sandbox
       );
       if (checkResult.isErr()) {
-        // TODO(@jd 20260730: remove the panic true)
+        const killRequestedForMs =
+          Date.now() - sandbox.killRequestedAt.getTime();
+        if (killRequestedForMs < KILL_REQUESTED_FLUSH_GRACE_MS) {
+          // TODO(@jd 20260730: remove the panic true)
+          logger.error(
+            {
+              sandbox: sandbox.toLogJSON(),
+              err: checkResult.error,
+              killRequestedForMs,
+              panic: true,
+            },
+            "Kill-requested destroy: pre-destroy health check failed — skipping destroy this sweep."
+          );
+          return checkResult;
+        }
+
         logger.error(
           {
             sandbox: sandbox.toLogJSON(),
             err: checkResult.error,
+            killRequestedForMs,
             panic: true,
           },
-          "Kill-requested destroy: pre-destroy health check failed — skipping destroy this sweep."
+          "Kill-requested destroy: pre-destroy health check still failing past the grace period — destroying anyway, unreplicated pod state is lost."
         );
-        return checkResult;
       }
 
       const result = await provider.destroy(sandbox.providerId, tracingOpts);
@@ -1019,13 +1477,13 @@ export class SandboxResource extends BaseResource<SandboxModel> {
             { sandbox: sandbox.toLogJSON() },
             "Kill-requested sandbox not found at provider — marking deleted."
           );
-          await SandboxResource.finalizeDestroyed(sandbox, ctx);
+          await SandboxResource.finalizeDestroyed(sandbox);
           return new Ok(undefined);
         }
         return result;
       }
 
-      await SandboxResource.finalizeDestroyed(sandbox, ctx);
+      await SandboxResource.finalizeDestroyed(sandbox);
 
       void revokeAllExecTokensForSandbox(sandbox.sId).catch((err) =>
         logger.error(
@@ -1144,11 +1602,13 @@ export class SandboxResource extends BaseResource<SandboxModel> {
   }
 
   /**
-   * Read a file from the sandbox filesystem.
+   * Read a file from the sandbox filesystem, as `readOpts.user` and bounded by `readOpts.maxBytes`
+   * (see the provider's `readFile` contracts).
    */
   async readFile(
     auth: Authenticator,
-    path: string
+    path: string,
+    readOpts: SandboxReadFileOptions
   ): Promise<Result<Buffer, Error>> {
     const provider = getSandboxProvider();
     if (!provider) {
@@ -1158,7 +1618,7 @@ export class SandboxResource extends BaseResource<SandboxModel> {
     const workspaceId = auth.getNonNullableWorkspace().sId;
 
     try {
-      const data = await provider.readFile(this.providerId, path, {
+      const data = await provider.readFile(this.providerId, path, readOpts, {
         workspaceId,
       });
 
@@ -1207,6 +1667,15 @@ export class SandboxResource extends BaseResource<SandboxModel> {
     }
 
     return result;
+  }
+
+  // The provider id is the handle the `e2b sandbox connect` CLI takes, so Poke
+  // surfaces it to let operators attach to a live sandbox.
+  toPokeJSON(): PokeSandboxType {
+    return {
+      providerId: this.providerId,
+      status: this.status,
+    };
   }
 
   toLogJSON() {

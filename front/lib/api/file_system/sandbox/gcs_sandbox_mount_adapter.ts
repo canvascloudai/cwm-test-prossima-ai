@@ -3,20 +3,23 @@ import {
   mintDownscopedGcsToken,
 } from "@app/lib/api/sandbox/gcs/token";
 import type { SandboxImage } from "@app/lib/api/sandbox/image/sandbox_image";
-import {
-  type RootCommand,
-  rootCommand,
-} from "@app/lib/api/sandbox/root_command";
+import type { RootCommand } from "@app/lib/api/sandbox/root_command";
+import { rootCommand } from "@app/lib/api/sandbox/root_command";
 import type { Authenticator } from "@app/lib/auth";
 import type { SandboxResource } from "@app/lib/resources/sandbox_resource";
 import logger from "@app/logger/logger";
 import { concurrentExecutor } from "@app/temporal/workflow_utils";
-import { Err, Ok, type Result } from "@app/types/shared/result";
+import type { Result } from "@app/types/shared/result";
+import { Err, Ok } from "@app/types/shared/result";
 import { assertNever } from "@app/types/shared/utils/assert_never";
 
 import type { SandboxMountAdapter } from "./sandbox_mount_adapter";
 
 const MOUNT_TIMEOUT_MS = 30_000;
+// Positive stat-cache TTL for the sandbox state replica mount. gcsfuse fills the stat cache from
+// directory listings, so the per-file lookups that follow a listing (litestream lstats every LTX
+// file, twice per restore) are served from memory instead of costing GCS round trips each.
+const SANDBOX_STATE_REPLICA_METADATA_CACHE_TTL_SECONDS = 60;
 
 const TOKEN_SERVER_URL = "http://127.0.0.1:987";
 const TOKEN_SERVER_PATH_PREFIX = `${TOKEN_SERVER_URL}/token`;
@@ -28,6 +31,7 @@ const TOKEN_FIREWALL_PATH = "/usr/local/bin/uday-gcs-token-firewall.sh";
 const TOKEN_SERVER_POLL_ATTEMPTS = 100;
 const TOKEN_SERVER_POLL_INTERVAL_SECONDS = 0.05;
 const TOKEN_SERVER_EXEC_TIMEOUT_MS = 10_000;
+const TOKEN_BROKER_DENIED_USERS = ["agent", "agent-proxied"] as const;
 
 class GCSMountImageHelperUnavailableError extends Error {
   constructor(
@@ -68,17 +72,26 @@ function tokenUrl(index: number): string {
  * Per-target mount profile.
  *
  * - "workload": root-mounted with `allow_other` so the unprivileged sandbox
- *   users can access it; permissive file/dir modes; 60s kernel list cache
- *   (read-mostly workloads). All agent-facing mounts.
- * - "pod_state_replica": mounted AS `uday-state` (via runuser) so the FUSE
+ *   users can access it with permissive file/dir modes. Namespace and metadata
+ *   caches expire after one second, so reads can briefly miss writes from Front
+ *   or another sandbox.
+ * - "frame_publications": same access model as "workload", but without caching so newly
+ *   published or replaced functions are visible immediately.
+ * - "sandbox_state_replica": mounted AS `uday-state` (via runuser) so the FUSE
  *   default — only the mounting user can access the fs — makes it invisible to
  *   every other uid, including the untrusted workload uid 1003 and root. No
- *   `allow_other`, restrictive modes, and NO kernel list caching: litestream
- *   restore must never see a stale LTX listing. Needs the uday-state user and
- *   /pod-state layout in the image; targets with this profile are only ever
- *   constructed when a pod sandbox (the sandbox-functions computer) boots.
+ *   `allow_other`, restrictive modes, and NO kernel list or negative caching:
+ *   litestream restore must never see a stale LTX listing. Positive metadata IS
+ *   cached so per-file lookups after a listing stay local: the cache is empty at
+ *   the cold-start restore, and afterwards the litestream daemon is the only
+ *   writer, whose own mutations gcsfuse applies to the cache. Needs the uday-state
+ *   user and sandbox state layout in the image; targets with this profile are only ever
+ *   constructed for stateful Frame sandboxes.
  */
-export type GCSMountProfile = "workload" | "pod_state_replica";
+export type GCSMountProfile =
+  | "frame_publications"
+  | "workload"
+  | "sandbox_state_replica";
 
 export type GCSMountTarget = {
   /**
@@ -102,9 +115,10 @@ export type GCSMountTarget = {
  *
  * Mounts one GCS prefix per target via gcsfuse using a per-target CAB-scoped downscoped token
  * served by a root-owned HTTP token server baked into the sandbox image. The server listens on a
- * privileged loopback port and a dedicated nftables table denies the untrusted workload UID access
- * to that port, including when dev-unrestricted egress removes the general egress table. The UID
- * firewall is the sole caller-authorization control; token ids are routing names, not secrets.
+ * privileged loopback port and a dedicated nftables table denies every Front-controlled non-root
+ * UID access to that port, including when dev-unrestricted egress removes the general egress table.
+ * The UID firewall is the sole caller-authorization control; token ids are routing names, not
+ * secrets.
  *
  * Each token has one unconditional rule plus two rules for its single prefix. The existing
  * four-target limit is retained as an operational guard on concurrent mounts.
@@ -175,6 +189,17 @@ export class GCSSandboxMountAdapter implements SandboxMountAdapter {
     // 3-4. Start the root-owned token server and poll it ready in
     // ONE exec. Polling every 50ms returns the instant the server is listening
     // instead of a flat sleep 1, and folds three round-trips into one.
+    const tokenBrokerDenyChecks = TOKEN_BROKER_DENIED_USERS.map(
+      (user) =>
+        `/usr/sbin/runuser -u ${user} -- /usr/bin/curl -sf --connect-timeout 0.3 --max-time 1 ${tokenUrl(0)} > /dev/null 2>&1; ` +
+        `deny_check_exit=$?; ` +
+        `if [ $deny_check_exit -eq 0 ]; then ` +
+        `/usr/bin/printf 'GCS token firewall deny-check unexpectedly reached the broker as ${user}\\n' >&2; ` +
+        `exit 1; fi; ` +
+        `if [ $deny_check_exit -ne 28 ]; then ` +
+        `/usr/bin/printf 'GCS token firewall deny-check for ${user} could not be verified (exit code %s)\\n' "$deny_check_exit" >&2; ` +
+        `exit 1; fi; `
+    ).join("");
     const tokenServerResult = await sandbox.execRoot(
       auth,
       rootCommand.unsafeShell(
@@ -190,14 +215,7 @@ export class GCSSandboxMountAdapter implements SandboxMountAdapter {
           `if ! /usr/bin/curl -sf ${TOKEN_SERVER_HEALTH_URL} > /dev/null 2>&1; then ` +
           `/usr/bin/sleep ${TOKEN_SERVER_POLL_INTERVAL_SECONDS}; ` +
           `i=$((i+1)); continue; fi; ` +
-          `/usr/sbin/runuser -u agent-proxied -- /usr/bin/curl -sf --connect-timeout 0.3 --max-time 1 ${tokenUrl(0)} > /dev/null 2>&1; ` +
-          `deny_check_exit=$?; ` +
-          `if [ $deny_check_exit -eq 0 ]; then ` +
-          `/usr/bin/printf 'GCS token firewall deny-check unexpectedly reached the broker\\n' >&2; ` +
-          `exit 1; fi; ` +
-          `if [ $deny_check_exit -ne 28 ]; then ` +
-          `/usr/bin/printf 'GCS token firewall deny-check could not be verified (exit code %s)\\n' "$deny_check_exit" >&2; ` +
-          `exit 1; fi; ` +
+          tokenBrokerDenyChecks +
           `exit 0; ` +
           `done; ` +
           `/usr/bin/printf 'GCS token server readiness timed out\\n' >&2; exit 1`,
@@ -308,6 +326,12 @@ export class GCSSandboxMountAdapter implements SandboxMountAdapter {
     return new Ok(undefined);
   }
 
+  /**
+   * @cc [owner:davidebbo,label:security;concurrency] firewall-before-token-writes
+   * The broker UID firewall MUST be re-applied before any token file is written, and MUST NOT
+   * rely on the lifecycle egress check having run first: the sandbox ready path runs that check
+   * concurrently with this refresh.
+   */
   async refreshCredential(
     auth: Authenticator,
     sandbox: SandboxResource,
@@ -377,6 +401,13 @@ export class GCSSandboxMountAdapter implements SandboxMountAdapter {
 }
 
 /** Exported for testing. */
+/**
+ * @cc [owner:flvndvd,label:performance] mount-cache-ttls
+ * Workload mounts MUST use a one second TTL for directory listings, metadata and negative
+ * lookups. Frame publication mounts MUST disable these caches. Sandbox state replica mounts MUST
+ * disable the directory listing and negative lookup caches and MUST use a nonzero metadata TTL
+ * (`SANDBOX_STATE_REPLICA_METADATA_CACHE_TTL_SECONDS`).
+ */
 export function buildMountCommand({
   bucket,
   target,
@@ -402,6 +433,7 @@ export function buildMountCommand({
   ];
 
   switch (target.mountProfile) {
+    case "frame_publications":
     case "workload": {
       // allow_other lets the unprivileged sandbox user read the root-mounted fs. `ro` is only
       // defense-in-depth: the real write protection is the read-only token scope (see
@@ -410,6 +442,10 @@ export function buildMountCommand({
       if (target.readOnly) {
         mountOptions.push("ro");
       }
+      // These mounts have multiple independent writers/readers. gcsfuse only invalidates the
+      // client that performed a mutation, so workload caches can hide writes from Front or
+      // another sandbox for up to one second. Publication and state replica mounts stay uncached.
+      const cacheTtlSeconds = target.mountProfile === "workload" ? 1 : 0;
 
       const flags = [
         ...commonFlags,
@@ -417,7 +453,9 @@ export function buildMountCommand({
         mountOptions.join(","),
         "--file-mode=666",
         "--dir-mode=777",
-        "--kernel-list-cache-ttl-secs=60",
+        `--kernel-list-cache-ttl-secs=${cacheTtlSeconds}`,
+        `--metadata-cache-ttl-secs=${cacheTtlSeconds}`,
+        `--metadata-cache-negative-ttl-secs=${cacheTtlSeconds}`,
       ];
 
       return rootCommand.stderrToStdout(
@@ -428,16 +466,21 @@ export function buildMountCommand({
       );
     }
 
-    case "pod_state_replica": {
+    case "sandbox_state_replica": {
       // Mounted AS uday-state (runuser): with no allow_other, the FUSE layer
       // denies every uid but the mounting one — the kernel-enforced version of
-      // "invisible to uid 1003". List caching is OFF: litestream restore reads
-      // the LTX listing at cold start and must never see a cached view.
+      // "invisible to uid 1003". List and negative caching are OFF: litestream
+      // restore reads the LTX listing at cold start and must never see a cached
+      // view. Metadata caching is ON: with a zero TTL every lookup after a
+      // listing costs a GCS StatObject + ListObjects, and restores of long LTX
+      // chains outlive their exec timeout.
       const flags = [
         ...commonFlags,
         "--file-mode=600",
         "--dir-mode=700",
         "--kernel-list-cache-ttl-secs=0",
+        `--metadata-cache-ttl-secs=${SANDBOX_STATE_REPLICA_METADATA_CACHE_TTL_SECONDS}`,
+        "--metadata-cache-negative-ttl-secs=0",
       ];
 
       return rootCommand.stderrToStdout(

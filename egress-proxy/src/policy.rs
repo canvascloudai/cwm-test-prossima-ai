@@ -159,8 +159,8 @@ mod tests {
             .expect("valid entries should parse");
 
         assert!(allowlist.allows("uday.prossimatech.com"));
-        assert!(allowlist.allows("uday.prossimatech.com"));
-        assert!(allowlist.allows("uday.prossimatech.com"));
+        assert!(allowlist.allows("eu.uday.prossimatech.com"));
+        assert!(allowlist.allows("app.eu.uday.prossimatech.com"));
         assert!(!allowlist.allows("example.com"));
     }
 

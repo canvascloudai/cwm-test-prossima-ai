@@ -22,16 +22,6 @@ vi.mock("@app/lib/api/redis", () => ({
   createRedisStreamClient: redis.createRedisStreamClient,
 }));
 
-vi.mock("@app/lib/utils/statsd", () => ({
-  statsDMetrics: {
-    distribution: vi.fn(),
-    gauge: vi.fn(),
-    histogram: vi.fn(),
-    increment: vi.fn(),
-    timing: vi.fn(),
-  },
-}));
-
 import { getRedisHybridManager } from "./redis-hybrid-manager";
 
 describe("RedisHybridManager", () => {

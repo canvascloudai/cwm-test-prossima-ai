@@ -7,10 +7,10 @@ import {
   writeEgressSecretsFile,
 } from "@app/lib/api/sandbox/egress_secrets";
 import { writeSandboxEnvManifestFile } from "@app/lib/api/sandbox/env_manifest";
-import { SANDBOX_AGENT_PROXIED_UID } from "@app/lib/api/sandbox/image/types";
+import { SANDBOX_EGRESS_CONTROLLED_UIDS } from "@app/lib/api/sandbox/image/types";
 import type { SandboxRuntimeOwner } from "@app/lib/api/sandbox/owner";
+import type { RootCommand } from "@app/lib/api/sandbox/root_command";
 import {
-  type RootCommand,
   renderRootCommand,
   rootCommand,
 } from "@app/lib/api/sandbox/root_command";
@@ -18,6 +18,7 @@ import { shellEscape } from "@app/lib/api/sandbox/shell";
 import { SANDBOX_TRUST_ENV_VARS } from "@app/lib/api/sandbox/trust_env";
 import type { Authenticator } from "@app/lib/auth";
 import type { SandboxResource } from "@app/lib/resources/sandbox_resource";
+import { setTimeoutAsync } from "@app/lib/utils/async_utils";
 import logger from "@app/logger/logger";
 import type { RegionType } from "@app/types/region";
 import { isDevelopment } from "@app/types/shared/env";
@@ -29,7 +30,6 @@ import { fromError } from "zod-validation-error";
 
 const EGRESS_FORWARDER_LISTEN_ADDR = "127.0.0.1:9990";
 const EGRESS_RESOLVER_LISTEN_ADDR = "127.0.0.1:1053";
-const EGRESS_PROXIED_UID = SANDBOX_AGENT_PROXIED_UID;
 const EGRESS_TOKEN_DIR = "/etc/uday";
 const EGRESS_TOKEN_PATH = "/etc/uday/egress-token";
 const EGRESS_DENY_LOG_PATH = "/tmp/uday-egress-denied.log";
@@ -37,6 +37,10 @@ const EGRESS_DENY_LOG_OFFSET_PATH = "/tmp/.uday-egress-deny-offset";
 const EGRESS_FORWARDER_LOG_PATH = "/tmp/uday-forwarder.log";
 const EGRESS_SETUP_WAIT_RETRIES = 6;
 const EGRESS_SETUP_WAIT_MS = 500;
+// E2B applies an exec's timeoutMs to the whole RPC, including waiting for envd
+// to report the process start, so this budget also absorbs network and envd
+// latency: at 1s a single slow round trip failed otherwise healthy invocations.
+const EGRESS_HEALTHCHECK_TIMEOUT_MS = 5_000;
 const EGRESS_JWT_TTL_SECONDS = 24 * 60 * 60;
 const MAX_DENY_LOG_LINES_PER_EXEC = 20;
 
@@ -46,6 +50,11 @@ const MITM_CA_PATH = "/run/uday/egress-ca.pem";
 const MITM_CA_BUNDLE_PATH = "/etc/uday/ca-bundle.pem";
 const MITM_TRUST_BUNDLE_INSTALLER_PATH =
   "/usr/local/bin/uday-install-trust-bundle";
+const MITM_TRUST_BUNDLE_LOCK_DIR = "/run/uday-trust-bundle";
+const MITM_TRUST_BUNDLE_LOCK_PATH = "/run/uday-trust-bundle/install.lock";
+// Below the provider's default root exec timeout, so a waiter fails with a
+// clear error instead of being killed mid-wait.
+const MITM_TRUST_BUNDLE_LOCK_WAIT_SECONDS = 30;
 // Constants used by the pre-0.8.8 fallback path. Remove with the fallback
 // once all uday-base:0.8.7 sandboxes have aged out.
 const MITM_SYSTEM_CA_DIR = "/usr/local/share/ca-certificates";
@@ -86,10 +95,6 @@ function getProxyTlsName(): string {
   return config.getEgressProxyTlsName() ?? getProxyHost();
 }
 
-async function sleep(delayMs: number): Promise<void> {
-  await new Promise((resolve) => setTimeout(resolve, delayMs));
-}
-
 async function resolveProxyAddr(): Promise<string> {
   const proxyHost = getProxyHost();
   const { address } = await lookup(proxyHost, { family: 4 });
@@ -119,18 +124,24 @@ async function runSuccessfulRootCommand(
 
 // ownerId is the sandbox owner's stable sId (conversation sId for
 // conversation sandboxes, space sId for pod sandboxes); it selects the owner
-// policy file `w/{wId}/sandboxes/{ownerId}.json`. sbId stays for identity and
-// log tracing. Older proxy builds ignore the ownerId claim. Object params on
-// purpose: the values are look-alike sIds and transposed positional args
-// would compile fine and fail silently.
+// policy file `w/{wId}/sandboxes/{ownerId}.json`. podId is set for either
+// kind running inside a pod and selects the pod's policy file as an
+// inherited layer — the proxy allows a domain if the workspace, owner, or
+// pod policy allows it (older proxy builds ignore the claim; our deployment
+// keeps the flat owner policy until the proxy is rolled with layering).
+// sbId stays for identity and log tracing. Object params on purpose: the
+// values are look-alike sIds and transposed positional args would compile
+// fine and fail silently.
 export function mintEgressJwt({
   providerId,
   workspaceId,
   ownerId,
+  podId,
 }: {
   providerId: string;
   workspaceId: string;
   ownerId: string;
+  podId?: string;
 }): string {
   return jwt.sign(
     {
@@ -139,6 +150,7 @@ export function mintEgressJwt({
       sbId: providerId,
       wId: workspaceId,
       ownerId,
+      ...(podId ? { podId } : {}),
     },
     config.getEgressProxyJwtSecret(),
     {
@@ -206,6 +218,67 @@ const FAILED_EGRESS_HEALTH_STATE: EgressHealthState = {
   bundleOk: false,
 };
 
+function buildEgressHealthcheckCommand(): RootCommand {
+  const commands = SANDBOX_EGRESS_CONTROLLED_UIDS.map((uid) =>
+    rootCommand.exec("/opt/bin/dsbx", [
+      "healthcheck",
+      "--forwarder-listen",
+      EGRESS_FORWARDER_LISTEN_ADDR,
+      "--resolver-listen",
+      EGRESS_RESOLVER_LISTEN_ADDR,
+      "--proxied-uid",
+      uid,
+      "--ca-bundle",
+      MITM_CA_BUNDLE_PATH,
+      "--ca-bundle-marker",
+      MITM_CA_BUNDLE_MARKER_PATH,
+    ])
+  );
+  const finalCommand = commands[commands.length - 1];
+  if (!finalCommand) {
+    throw new Error("At least one sandbox egress-controlled UID is required.");
+  }
+
+  // The trust bundle is installed only after the first forwarder/nftables
+  // health pass. It is global rather than UID-specific, so prerequisite UIDs
+  // validate only the shared listeners and their own nftables enforcement.
+  // The final UID's full JSON is parsed below, where bundleOk remains a
+  // separate signal for the existing install/self-heal flow.
+  const jqEgressBoundaryOkCommand = renderRootCommand(
+    rootCommand.exec("/usr/bin/jq", [
+      "-e",
+      [
+        ".forwarder_port_ok == true",
+        ".resolver_udp_ok == true",
+        ".resolver_tcp_ok == true",
+        ".nft_dns_udp_redirect_ok == true",
+        ".nft_dns_tcp_redirect_ok == true",
+        ".nft_dns_udp_accept_ok == true",
+        ".nft_tcp_forward_redirect_ok == true",
+        ".nft_loopback_ssh_drop_ok == true",
+        ".nft_udp_drop_ok == true",
+        ".nft_icmp_drop_ok == true",
+        ".nft_ipv6_drop_ok == true",
+      ].join(" and "),
+    ])
+  );
+  const prerequisiteChecks = commands.slice(0, -1).map((command, index) => {
+    const resultVariable = `_uday_egress_health_${index}`;
+    return [
+      `${resultVariable}=$(${renderRootCommand(command)}) || exit $?;`,
+      `if ! /usr/bin/printf %s "$${resultVariable}" | ${jqEgressBoundaryOkCommand} >/dev/null; then`,
+      `/usr/bin/printf '%s\\n' "$${resultVariable}" >&2;`,
+      "exit 1;",
+      "fi;",
+    ].join(" ");
+  });
+
+  return rootCommand.unsafeShell(
+    [...prerequisiteChecks, renderRootCommand(finalCommand)].join(" "),
+    "validate the complete fixed set of sandbox egress-controlled UIDs in one healthcheck exec"
+  );
+}
+
 function parseEgressHealthcheckOutput(
   stdout: string,
   logContext: Record<string, unknown>
@@ -259,7 +332,7 @@ function parseEgressHealthcheckOutput(
   };
 }
 
-export async function checkEgressForwarderHealth(
+async function checkEgressForwarderHealth(
   auth: Authenticator,
   sandbox: SandboxResource
 ): Promise<Result<EgressHealthState, Error>> {
@@ -275,27 +348,14 @@ export async function checkEgressForwarderHealth(
     event: "egress.healthcheck_parse",
     providerId: sandbox.providerId,
     sandboxId: sandbox.sId,
+    controlledUids: SANDBOX_EGRESS_CONTROLLED_UIDS,
   };
 
   // Root is required: `nft list table` needs CAP_NET_ADMIN, and the probe also
   // reads /proc/net/{tcp,udp} which is fine non-root but pointless to split.
-  const result = await sandbox.execRoot(
-    auth,
-    rootCommand.exec("/opt/bin/dsbx", [
-      "healthcheck",
-      "--forwarder-listen",
-      EGRESS_FORWARDER_LISTEN_ADDR,
-      "--resolver-listen",
-      EGRESS_RESOLVER_LISTEN_ADDR,
-      "--proxied-uid",
-      EGRESS_PROXIED_UID,
-      "--ca-bundle",
-      MITM_CA_BUNDLE_PATH,
-      "--ca-bundle-marker",
-      MITM_CA_BUNDLE_MARKER_PATH,
-    ]),
-    { timeoutMs: 1_000 }
-  );
+  const result = await sandbox.execRoot(auth, buildEgressHealthcheckCommand(), {
+    timeoutMs: EGRESS_HEALTHCHECK_TIMEOUT_MS,
+  });
 
   if (result.isErr()) {
     return result;
@@ -345,7 +405,12 @@ export async function prepareSandboxEgressBeforeMount(
   {
     runtimeOwner,
     egressPolicyOwnerId,
-  }: { runtimeOwner: SandboxRuntimeOwner; egressPolicyOwnerId: string }
+    egressPolicyPodId,
+  }: {
+    runtimeOwner: SandboxRuntimeOwner;
+    egressPolicyOwnerId: string;
+    egressPolicyPodId?: string;
+  }
 ): Promise<Result<void, Error>> {
   if (config.getSandboxDevUnrestrictedEgress()) {
     return teardownInSandboxEgressRedirect(auth, sandbox);
@@ -353,6 +418,7 @@ export async function prepareSandboxEgressBeforeMount(
   return setupEgressForwarder(auth, sandbox, {
     runtimeOwner,
     egressPolicyOwnerId,
+    egressPolicyPodId,
   });
 }
 
@@ -366,10 +432,12 @@ export async function ensureSandboxEgressOnExec(
   {
     runtimeOwner,
     egressPolicyOwnerId,
+    egressPolicyPodId,
     wokeFromSleep,
   }: {
     runtimeOwner: SandboxRuntimeOwner;
     egressPolicyOwnerId: string;
+    egressPolicyPodId?: string;
     wokeFromSleep: boolean;
   }
 ): Promise<Result<void, Error>> {
@@ -393,6 +461,7 @@ export async function ensureSandboxEgressOnExec(
       restartExisting: true,
       runtimeOwner,
       egressPolicyOwnerId,
+      egressPolicyPodId,
     });
   }
 
@@ -416,6 +485,7 @@ export async function ensureSandboxEgressOnExec(
       restartExisting: true,
       runtimeOwner,
       egressPolicyOwnerId,
+      egressPolicyPodId,
     });
   }
 
@@ -452,7 +522,7 @@ export async function ensureSandboxEgressOnExec(
 }
 
 // Dev-only: tear down the in-sandbox nftables redirect baked into the image
-// (see egress-nftables.sh in the image registry) so agent-proxied traffic
+// (see egress-nftables.sh in the image registry) so controlled non-root traffic
 // flows direct out of the (now permissive) E2B network, instead of being
 // redirected to the local forwarder port that has no listener in this mode.
 // Keep the dedicated GCS broker drop in place: that credential boundary must
@@ -530,6 +600,7 @@ export async function setupEgressForwarder(
     restartExisting = false,
     runtimeOwner,
     egressPolicyOwnerId,
+    egressPolicyPodId,
   }: {
     restartExisting?: boolean;
     runtimeOwner: SandboxRuntimeOwner;
@@ -539,6 +610,13 @@ export async function setupEgressForwarder(
     // selection) stays the conversation. Derived by the lifecycle ready
     // helpers.
     egressPolicyOwnerId: string;
+    // The inherited pod policy layer, set for conversation sandboxes running
+    // inside a pod: the proxy also honors the pod's policy file, so pod
+    // network settings apply to everything in the Pod while on-the-fly
+    // approvals stay scoped to the conversation. Optional and INERT on this
+    // deployment (the flat owner policy above remains the model until the
+    // proxy rolls layered policies).
+    egressPolicyPodId?: string;
   }
 ): Promise<Result<void, Error>> {
   const logContext = {
@@ -567,6 +645,7 @@ export async function setupEgressForwarder(
       providerId: sandbox.providerId,
       workspaceId: auth.getNonNullableWorkspace().sId,
       ownerId: egressPolicyOwnerId,
+      podId: egressPolicyPodId,
     });
   } catch (error) {
     return new Err(normalizeError(error));
@@ -589,7 +668,11 @@ export async function setupEgressForwarder(
     return tokenWriteResult;
   }
 
-  const secretsWriteResult = await writeEgressSecretsFile(auth, sandbox);
+  const secretsWriteResult = await writeEgressSecretsFile(
+    auth,
+    sandbox,
+    runtimeOwner
+  );
   if (secretsWriteResult.isErr()) {
     return secretsWriteResult;
   }
@@ -673,7 +756,7 @@ export async function setupEgressForwarder(
         return new Ok(undefined);
       }
 
-      await sleep(EGRESS_SETUP_WAIT_MS);
+      await setTimeoutAsync(EGRESS_SETUP_WAIT_MS);
     }
 
     return new Err(new Error("Sandbox egress did not become healthy in time"));
@@ -743,8 +826,17 @@ async function installMitmTrustBundle(
     `/usr/bin/mv "$_bundle_tmp" ${shellEscape(MITM_CA_BUNDLE_PATH)} && ` +
     `/bin/rm -f "$_ca_tmp"`;
 
+  // Readiness for one sandbox can run concurrently from several worker pods
+  // (prewarm vs first tool call, concurrent sandbox invocations on wake). keytool
+  // rewrites the Java cacerts in place, so an overlapping run reads a torn
+  // keystore and fails. Serialize installs inside the sandbox. The lock lives
+  // in a root-only directory so sandbox workloads cannot hold it.
   const command = rootCommand.unsafeShell(
-    `[ -s ${shellEscape(MITM_CA_PATH)} ] || ` +
+    `/usr/bin/install -d -o root -g root -m 700 ${shellEscape(MITM_TRUST_BUNDLE_LOCK_DIR)} || exit 1; ` +
+      `exec 9>${shellEscape(MITM_TRUST_BUNDLE_LOCK_PATH)} || exit 1; ` +
+      `/usr/bin/flock -w ${MITM_TRUST_BUNDLE_LOCK_WAIT_SECONDS} -x 9 || ` +
+      `{ echo "timed out waiting for the trust bundle install lock" >&2; exit 1; }; ` +
+      `[ -s ${shellEscape(MITM_CA_PATH)} ] || ` +
       `{ echo "dsbx CA file ${MITM_CA_PATH} missing or empty" >&2; exit 1; }; ` +
       `if [ -x ${shellEscape(MITM_TRUST_BUNDLE_INSTALLER_PATH)} ]; then ` +
       `${shellEscape(MITM_TRUST_BUNDLE_INSTALLER_PATH)}; ` +
@@ -752,7 +844,7 @@ async function installMitmTrustBundle(
       `${inlineFallback}; ` +
       `fi && ` +
       `: > ${shellEscape(MITM_CA_BUNDLE_MARKER_PATH)}`,
-    "MITM trust bundle repair needs a pre-0.8.8 compound fallback"
+    "MITM trust bundle repair needs an install lock and a pre-0.8.8 compound fallback"
   );
 
   return runSuccessfulRootCommand(auth, sandbox, command);

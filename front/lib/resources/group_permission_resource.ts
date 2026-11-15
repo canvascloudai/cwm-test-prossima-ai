@@ -22,7 +22,6 @@ import { UserResource } from "@app/lib/resources/user_resource";
 import { invalidateCacheAfterCommit } from "@app/lib/utils/cache";
 import { defineCacheOperations } from "@app/lib/utils/cache_operations";
 import { withTransaction } from "@app/lib/utils/sql_utils";
-import { statsDMetrics } from "@app/lib/utils/statsd";
 import logger from "@app/logger/logger";
 import type {
   CapabilitySpec,
@@ -1070,7 +1069,6 @@ export class GroupPermissionResource extends BaseResource<GroupPermissionModel> 
       return [];
     }
 
-    const statsDClient = statsDMetrics;
     const uniqueGroupModelIds = [...new Set(groupModelIds)];
 
     try {
@@ -1092,15 +1090,9 @@ export class GroupPermissionResource extends BaseResource<GroupPermissionModel> 
       }
 
       if (missingGroupModelIds.length === 0) {
-        statsDClient.increment("group_permissions_cache.read", 1, [
-          "result:hit",
-        ]);
         return grants;
       }
 
-      statsDClient.increment("group_permissions_cache.read", 1, [
-        "result:miss",
-      ]);
       const loaded = await this.loadGrantsForGroups(
         workspace,
         missingGroupModelIds
@@ -1120,9 +1112,6 @@ export class GroupPermissionResource extends BaseResource<GroupPermissionModel> 
         { err: normalizeError(err), workspaceId: workspace.id },
         "group_permissions cache read failed"
       );
-      statsDClient.increment("group_permissions_cache.read", 1, [
-        "result:error",
-      ]);
       return this.loadGrantsForGroups(workspace, uniqueGroupModelIds);
     }
   }

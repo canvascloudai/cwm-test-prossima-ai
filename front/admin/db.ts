@@ -51,8 +51,6 @@ import { WebhookRequestTriggerModel } from "@app/lib/models/agent/triggers/webho
 import { WebhookSourceModel } from "@app/lib/models/agent/triggers/webhook_source";
 import { WebhookSourcesViewModel } from "@app/lib/models/agent/triggers/webhook_sources_view";
 import { BatchSuggestionModel } from "@app/lib/models/batch_suggestion";
-import { DfsTenantModel } from "@app/lib/models/dfs_tenant";
-import { DfsUserFolderModel } from "@app/lib/models/dfs_user_folder";
 import { ExtensionConfigurationModel } from "@app/lib/models/extension";
 import { FeatureFlagModel } from "@app/lib/models/feature_flag";
 import { GlobalFeatureFlagModel } from "@app/lib/models/global_feature_flag";
@@ -291,8 +289,6 @@ export function loadAllModels() {
     UserProjectPreferencesModel,
     WorkspaceSensitivityLabelConfigModel,
     SandboxEnvVarModel,
-    DfsTenantModel,
-    DfsUserFolderModel,
     WorkspaceSeatLimitModel,
     WorkspacePlanLimitOverrideModel,
     ActivationPodModel,

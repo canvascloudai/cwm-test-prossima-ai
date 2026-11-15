@@ -11,6 +11,10 @@ import type {
   FileSystemDirectoryEntry,
   FileSystemEntry,
 } from "@app/types/api/file_system/types";
+import {
+  getFrameDatabaseReplicasBasePath,
+  getFramePersistentFilesBasePath,
+} from "@app/types/api/frame_storage";
 import { Err, type Result } from "@app/types/shared/result";
 import { assertNever } from "@app/types/shared/utils/assert_never";
 import type { Readable } from "stream";
@@ -43,8 +47,14 @@ export class S3FileSystemBackend implements FileSystemBackend {
       case "conversation":
         return `w/${this.workspaceId}/conversations/${mount.id}/files`;
 
+      case "conversation_metadata":
+        return `w/${this.workspaceId}/conversations/${mount.id}`;
+
       case "pod":
         return `w/${this.workspaceId}/pods/${mount.id}/files`;
+
+      case "user":
+        return `w/${this.workspaceId}/users/${mount.id}/files`;
 
       default:
         assertNever(mount.kind);
@@ -59,8 +69,35 @@ export class S3FileSystemBackend implements FileSystemBackend {
       case "pod_state":
         return `w/${this.workspaceId}/pods/${mount.id}/state`;
 
+      case "frame_publications":
+        return `w/${this.workspaceId}/frames/${mount.frameId}/publications`;
+
+      case "frame_database_replicas":
+        return getFrameDatabaseReplicasBasePath({
+          workspaceId: this.workspaceId,
+          frameId: mount.frameId,
+        }).replace(/\/$/, "");
+
+      case "frame_persistent_files":
+        return getFramePersistentFilesBasePath({
+          workspaceId: this.workspaceId,
+          frameId: mount.frameId,
+        }).replace(/\/$/, "");
+
       default:
-        assertNever(mount.kind);
+        assertNever(mount);
+    }
+  }
+
+  /** The session-name id of a sandbox-only mount: pod sId or Frame sId. */
+  private sandboxOnlyMountNameId(mount: SandboxOnlyMount): string {
+    switch (mount.kind) {
+      case "pod_sandbox_functions":
+      case "pod_state":
+        return mount.id;
+
+      default:
+        return mount.frameId;
     }
   }
 
@@ -77,8 +114,20 @@ export class S3FileSystemBackend implements FileSystemBackend {
         // s3 driver, no FUSE mount). Kept only so the switch stays total.
         return "workload";
 
+      case "frame_publications":
+      case "frame_persistent_files":
+        // mount-s3 has a single workload access model; the GCS adapter's
+        // profile split (read-only publications, uday-state-only replica)
+        // collapses to it here.
+        return "workload";
+
+      case "frame_database_replicas":
+        // Unreachable at runtime: filtered out below for the same E5 reason
+        // as pod_state — replicas ride litestream's native s3 driver.
+        return "workload";
+
       default:
-        assertNever(mount.kind);
+        assertNever(mount);
     }
   }
 
@@ -91,24 +140,31 @@ export class S3FileSystemBackend implements FileSystemBackend {
     // state replica — the pod-state arm replicates through litestream's
     // native s3 driver (db.ts), so a rw FUSE mount here would be an unused
     // attack surface and one more session. The GCS adapter keeps mounting it
-    // for GCS-path pods and for the S3 arm's pre-E5 restore fallback.
+    // for GCS-path pods and for the S3 arm's pre-E5 restore fallback. Frame
+    // database replicas get the same disposition on the S3 path.
     const mountedSandboxOnlyMounts = sandboxOnlyMounts.filter(
-      (mount) => mount.kind !== "pod_state"
+      (mount) =>
+        mount.kind !== "pod_state" && mount.kind !== "frame_database_replicas"
     );
     const targets: S3MountTarget[] = [
-      ...mounts.map(
-        (mount): S3MountTarget => ({
-          s3Prefix: this.mountRootS3Prefix(mount),
-          sandboxMountPoint: mount.sandboxMountPoint,
-          legacySandboxMountPoint: mount.legacySandboxMountPoint,
-          // Conversation and pod mounts are always read+write by the time
-          // they reach the adapter (the factories only build mounts the
-          // caller can write).
-          readOnly: false,
-          mountProfile: "workload",
-          nameTarget: { kind: mount.kind, id: mount.id },
-        })
-      ),
+      ...mounts
+        .filter(
+          (mount): mount is FileSystemMount & { sandboxMountPoint: string } =>
+            mount.sandboxMountPoint !== null
+        )
+        .map(
+          (mount): S3MountTarget => ({
+            s3Prefix: this.mountRootS3Prefix(mount),
+            sandboxMountPoint: mount.sandboxMountPoint,
+            legacySandboxMountPoint: mount.legacySandboxMountPoint,
+            // Conversation and pod mounts are always read+write by the time
+            // they reach the adapter (the factories only build mounts the
+            // caller can write).
+            readOnly: false,
+            mountProfile: "workload",
+            nameTarget: { kind: mount.kind, id: mount.id },
+          })
+        ),
       ...mountedSandboxOnlyMounts.map(
         (mount): S3MountTarget => ({
           s3Prefix: this.sandboxOnlyMountS3Prefix(mount),
@@ -116,7 +172,10 @@ export class S3FileSystemBackend implements FileSystemBackend {
           legacySandboxMountPoint: null,
           readOnly: mount.readOnly,
           mountProfile: this.sandboxOnlyMountProfile(mount),
-          nameTarget: { kind: mount.kind, id: mount.id },
+          nameTarget: {
+            kind: mount.kind,
+            id: this.sandboxOnlyMountNameId(mount),
+          },
         })
       ),
     ];
@@ -177,7 +236,7 @@ export class S3FileSystemBackend implements FileSystemBackend {
 
   async mkdir(
     scopedPath: string
-  ): Promise<Result<FileSystemDirectoryEntry, UdayFileSystemError>> {
+  ): Promise<Result<{ entry: FileSystemDirectoryEntry }, UdayFileSystemError>> {
     return new Err(this.unwiredError("mkdir"));
   }
 
@@ -196,6 +255,16 @@ export class S3FileSystemBackend implements FileSystemBackend {
     dest: string;
   }): Promise<Result<void, UdayFileSystemError>> {
     return new Err(this.unwiredError("copy"));
+  }
+
+  async move({
+    src,
+    dest,
+  }: {
+    src: string;
+    dest: string;
+  }): Promise<Result<{ sourceDeletionFailed: boolean }, UdayFileSystemError>> {
+    return new Err(this.unwiredError("move"));
   }
 
   async getDownloadUrl(

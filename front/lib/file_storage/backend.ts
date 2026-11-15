@@ -52,8 +52,10 @@ export interface StorageFileHandle {
     opts?: {
       contentType?: string;
       resumable?: boolean;
-      // Mirrors GCS SaveOptions.preconditionOpts for the create-only path.
-      preconditionOpts?: { ifGenerationMatch?: number };
+      // Mirrors GCS SaveOptions.preconditionOpts. GCS accepts the generation
+      // as number or string; on S3 `0` maps to IfNoneMatch:"*" and a
+      // non-zero revision is not enforceable (see the S3 implementation).
+      preconditionOpts?: { ifGenerationMatch?: number | string };
     }
   ): Promise<unknown>;
   // Mirrors GCS File.download()/exists() tuple return; the second element is
@@ -63,6 +65,11 @@ export interface StorageFileHandle {
     // GCS accepts a boolean for verification; S3 ignores it.
     userProject?: string;
     validation?: boolean;
+    /**
+     * Read a pinned historical revision instead of the current one (GCS:
+     * object generation, S3: VersionId).
+     */
+    generation?: string;
   }): Readable;
   createWriteStream(opts?: {
     contentType?: string;
@@ -111,10 +118,11 @@ export interface StorageFile {
  * coerce with `typeof` / `isString(...)` as the GCS path always has.
  */
 export interface StorageFileMetadata {
-  contentType?: unknown;
-  size?: unknown;
-  generation?: unknown;
-  updated?: unknown;
+  contentType?: string;
+  size?: number;
+  /** Provider revision id: GCS object generation, S3 object VersionId. */
+  generation?: string;
+  updated?: string;
   [key: string]: unknown;
 }
 
@@ -122,6 +130,8 @@ export interface FileMetadata {
   contentType?: string;
   size?: number;
   updated?: string;
+  /** Provider revision id: GCS object generation, S3 object VersionId. */
+  generation?: string;
 }
 
 /**
@@ -214,6 +224,26 @@ export interface StorageBackend {
     prefix: string;
     pageSize?: number;
   }): Promise<{ files: StorageFile[]; pageFetchCount: number }>;
+
+  /**
+   * Names of the immediate "subdirectories" under `prefix`, using the
+   * provider's delimited listing so the objects inside them are never
+   * enumerated. Use this instead of {@link getAllFilesByPrefix} whenever the
+   * directory names are all you need and the subtrees can be large.
+   */
+  listSubdirectoryNames(args: {
+    prefix: string;
+    pageSize?: number;
+  }): Promise<string[]>;
+
+  /**
+   * Concatenates `sourcePaths` (in order) into `destinationPath`, entirely
+   * server-side: no bytes are downloaded to or uploaded from this process.
+   * GCS caps a single compose call at `GCS_COMPOSE_MAX_SOURCES` source
+   * objects; callers with more sources than that must batch across multiple
+   * calls themselves (e.g. composing into intermediate objects first).
+   */
+  composeFiles(sourcePaths: string[], destinationPath: string): Promise<void>;
 
   getSortedFileVersions(args: {
     filePath: string;

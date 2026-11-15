@@ -46,8 +46,8 @@ export async function createInteractiveContentTools(
       { sendNotification, _meta }
     ) => {
       // TODO: enable create and publish to be conversation agnostic for both templates (local) and
-      //       createClientExecutablefile direclty on pod DFS so that we can re-enable this server
-      //       when run without conversation context.
+      //       createClientExecutablefile direclty on the pod filesystem so that we can re-enable
+      //       this server when run without conversation context.
       assert(
         isAgentLoopRunContext(toolContext?.runContext),
         "AgentLoopRunContext expected"

@@ -5,10 +5,8 @@ import {
 } from "@app/lib/resources/storage/data_types";
 import { SpaceModel } from "@app/lib/resources/storage/models/spaces";
 import { WorkspaceAwareModel } from "@app/lib/resources/storage/wrappers/workspace_models";
+import type { PodFileTab } from "@app/types/pod_file_tab";
 import type { CreationOptional, ForeignKey } from "sequelize";
-import { Op } from "sequelize";
-
-export type ProvisioningSource = "activation";
 
 export class ProjectMetadataModel extends WorkspaceAwareModel<ProjectMetadataModel> {
   declare id: CreationOptional<number>;
@@ -22,12 +20,21 @@ export class ProjectMetadataModel extends WorkspaceAwareModel<ProjectMetadataMod
   declare spaceId: ForeignKey<SpaceModel["id"]>;
 
   declare description: string | null;
-  /** Scoped path to a project frame file, e.g. `project/banner.html`. */
+  /** Scoped path to the frame pinned as the Pod banner, e.g. `pod-{spaceId}/...`. */
   declare pinnedFramePath: CreationOptional<string | null>;
-  /** sId of the agent pre-selected for new conversations in this pod. Null = default agent. */
+  /**
+   * Previewable Pod files promoted as custom nav tabs (shared). Column name is
+   * historical (`frameTabs`); values are `PodFileTab` entries for any previewable file.
+   */
+  declare frameTabs: CreationOptional<PodFileTab[]>;
+  /**
+   * Interleaved nav order before Settings: system tab ids + file-tab paths.
+   * Empty means default (system tabs then file-tab paths).
+   */
+  declare tabsOrder: CreationOptional<string[]>;
+  /** sId of the agent pre-selected for new conversations in this pod. Null = @uday. */
   declare defaultAgentId: CreationOptional<string | null>;
   declare defaultSkillsIds: CreationOptional<string[] | null>;
-  declare provisioningSource: CreationOptional<ProvisioningSource | null>;
 }
 
 ProjectMetadataModel.init(
@@ -67,6 +74,16 @@ ProjectMetadataModel.init(
       type: DataTypes.STRING,
       allowNull: true,
     },
+    frameTabs: {
+      type: DataTypes.JSONB,
+      allowNull: false,
+      defaultValue: [],
+    },
+    tabsOrder: {
+      type: DataTypes.ARRAY(DataTypes.STRING),
+      allowNull: false,
+      defaultValue: [],
+    },
     defaultAgentId: {
       type: DataTypes.STRING,
       allowNull: true,
@@ -79,11 +96,6 @@ ProjectMetadataModel.init(
       defaultValue: null,
       field: "defaultSkillsIds",
     },
-    provisioningSource: {
-      type: DataTypes.STRING,
-      allowNull: true,
-      defaultValue: null,
-    },
   },
   {
     modelName: "project_metadata",
@@ -91,11 +103,6 @@ ProjectMetadataModel.init(
     indexes: [
       { unique: true, fields: ["spaceId"], concurrently: true },
       { fields: ["workspaceId"], concurrently: true },
-      {
-        fields: ["provisioningSource"],
-        where: { provisioningSource: { [Op.ne]: null } },
-        concurrently: true,
-      },
     ],
   }
 );

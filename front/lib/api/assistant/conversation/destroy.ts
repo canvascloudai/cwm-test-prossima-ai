@@ -33,7 +33,6 @@ import {
   ProjectTaskSourceModel,
 } from "@app/lib/resources/storage/models/project_task";
 import { WakeUpResource } from "@app/lib/resources/wakeup_resource";
-import { tracer } from "@app/logger/tracer";
 import type { ConversationWithoutContentType } from "@app/types/assistant/conversation";
 import type { ModelId } from "@app/types/shared/model_id";
 import type { Result } from "@app/types/shared/result";
@@ -231,104 +230,99 @@ export async function destroyConversation(
     conversation: ConversationResource;
   }
 ): Promise<Result<void, Error>> {
-  return tracer.trace("destroyConversation", async () => {
-    const owner = auth.getNonNullableWorkspace();
+  const owner = auth.getNonNullableWorkspace();
 
-    // Delete the conversation's sandbox egress allowlist file (owner-keyed, so
-    // it is not deleted with individual sandboxes). Every conversation owns
-    // its own file — inside or outside a Pod (the Pod's own file is scrubbed
-    // by hardDeleteSpace) — and the delete ignores missing objects for
-    // conversations that never approved a domain. A GCS failure aborts the
-    // destroy before any row is touched; callers run in Temporal activities,
-    // whose retry policy retries the whole destroy.
-    const deleteOwnerPolicyRes = await deleteOwnerPolicy(
-      auth,
-      conversation.sId
-    );
-    if (deleteOwnerPolicyRes.isErr()) {
-      return deleteOwnerPolicyRes;
-    }
+  // Delete the conversation's sandbox egress allowlist file (owner-keyed, so
+  // it is not deleted with individual sandboxes). Every conversation owns
+  // its own file — inside or outside a Pod (the Pod's own file is scrubbed
+  // by hardDeleteSpace) — and the delete ignores missing objects for
+  // conversations that never approved a domain. A GCS failure aborts the
+  // destroy before any row is touched; callers run in Temporal activities,
+  // whose retry policy retries the whole destroy.
+  const deleteOwnerPolicyRes = await deleteOwnerPolicy(auth, conversation.sId);
+  if (deleteOwnerPolicyRes.isErr()) {
+    return deleteOwnerPolicyRes;
+  }
 
-    await ConversationForkResource.deleteForConversationModelId(auth, {
-      conversationModelId: conversation.id,
-    });
-    await ConversationSelectedSpaceResource.deleteForConversation(auth, {
-      conversation,
-    });
-
-    // One prefix covers every content-fragment attachment for this conversation
-    // (`.../conversations/{conversationId}/content_fragment/{messageId}/{text|raw}`).
-    // Failures abort destroy before DB rows are touched so Temporal can retry.
-    await getPrivateUploadBucket().deleteByPrefix(
-      `${getContentFragmentBaseCloudStorageForWorkspace(owner.sId)}${conversation.sId}/`
-    );
-    await deleteConversationWindowCheckpoints({
-      workspaceId: owner.sId,
-      conversationId: conversation.sId,
-    });
-
-    const messages = await MessageModel.findAll({
-      attributes: [
-        "id",
-        "userMessageId",
-        "agentMessageId",
-        "contentFragmentId",
-        "compactionMessageId",
-      ],
-      where: {
-        conversationId: conversation.id,
-        workspaceId: owner.id,
-      },
-    });
-
-    await destroyConversationMessages(auth, messages);
-
-    await destroyConversationDataSource(auth, {
-      conversation: conversation.toJSON(),
-    });
-
-    await AgentSuggestionModel.destroy({
-      where: {
-        workspaceId: owner.id,
-        conversationId: conversation.id,
-      },
-    });
-
-    await ConversationSkillModel.destroy({
-      where: {
-        workspaceId: owner.id,
-        conversationId: conversation.id,
-      },
-    });
-
-    await WakeUpResource.deleteByConversation(auth, conversation.toJSON());
-
-    await ProjectTaskConversationModel.destroy({
-      where: { workspaceId: owner.id, conversationId: conversation.id },
-    });
-    await ProjectTaskSourceModel.destroy({
-      where: { workspaceId: owner.id, sourceId: conversation.sId },
-    });
-
-    await ConversationSandboxAdapter.deleteSandbox(auth, conversation);
-
-    // TODO(2026-03-09 SANDBOX): Implement proper file deletion.
-    // FileResource records associated with this conversation (via
-    // useCaseMetadata.conversationId) are never deleted here. Both the DB rows and their GCS files
-    // at the canonical path (files/w/{wId}/{fileId}/*) are left orphaned.
-    // Delete all conversation mount path files from GCS. This is temporary and should be self
-    // contained in the FileResource.
-    // await getPrivateUploadBucket().deleteByPrefix(
-    //   getConversationFilesBasePath({
-    //     workspaceId: owner.sId,
-    //     conversationId: conversation.sId,
-    //   })
-    // );
-    const result = await conversation.delete(auth);
-    if (result.isErr()) {
-      return result;
-    }
-
-    return new Ok(undefined);
+  await ConversationForkResource.deleteForConversationModelId(auth, {
+    conversationModelId: conversation.id,
   });
+  await ConversationSelectedSpaceResource.deleteForConversation(auth, {
+    conversation,
+  });
+
+  // One prefix covers every content-fragment attachment for this conversation
+  // (`.../conversations/{conversationId}/content_fragment/{messageId}/{text|raw}`).
+  // Failures abort destroy before DB rows are touched so Temporal can retry.
+  await getPrivateUploadBucket().deleteByPrefix(
+    `${getContentFragmentBaseCloudStorageForWorkspace(owner.sId)}${conversation.sId}/`
+  );
+  await deleteConversationWindowCheckpoints({
+    workspaceId: owner.sId,
+    conversationId: conversation.sId,
+  });
+
+  const messages = await MessageModel.findAll({
+    attributes: [
+      "id",
+      "userMessageId",
+      "agentMessageId",
+      "contentFragmentId",
+      "compactionMessageId",
+    ],
+    where: {
+      conversationId: conversation.id,
+      workspaceId: owner.id,
+    },
+  });
+
+  await destroyConversationMessages(auth, messages);
+
+  await destroyConversationDataSource(auth, {
+    conversation: conversation.toJSON(),
+  });
+
+  await AgentSuggestionModel.destroy({
+    where: {
+      workspaceId: owner.id,
+      conversationId: conversation.id,
+    },
+  });
+
+  await ConversationSkillModel.destroy({
+    where: {
+      workspaceId: owner.id,
+      conversationId: conversation.id,
+    },
+  });
+
+  await WakeUpResource.deleteByConversation(auth, conversation.toJSON());
+
+  await ProjectTaskConversationModel.destroy({
+    where: { workspaceId: owner.id, conversationId: conversation.id },
+  });
+  await ProjectTaskSourceModel.destroy({
+    where: { workspaceId: owner.id, sourceId: conversation.sId },
+  });
+
+  await ConversationSandboxAdapter.deleteSandbox(auth, conversation);
+
+  // TODO(2026-03-09 SANDBOX): Implement proper file deletion.
+  // FileResource records associated with this conversation (via
+  // useCaseMetadata.conversationId) are never deleted here. Both the DB rows and their GCS files
+  // at the canonical path (files/w/{wId}/{fileId}/*) are left orphaned.
+  // Delete all conversation mount path files from GCS. This is temporary and should be self
+  // contained in the FileResource.
+  // await getPrivateUploadBucket().deleteByPrefix(
+  //   getConversationFilesBasePath({
+  //     workspaceId: owner.sId,
+  //     conversationId: conversation.sId,
+  //   })
+  // );
+  const result = await conversation.delete(auth);
+  if (result.isErr()) {
+    return result;
+  }
+
+  return new Ok(undefined);
 }

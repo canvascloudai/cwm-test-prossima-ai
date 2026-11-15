@@ -1,4 +1,5 @@
 import { getPrivateUploadBucket } from "@app/lib/file_storage";
+import type { FileMetadata } from "@app/lib/file_storage/backend";
 import {
   isGCSNotFoundError,
   isGCSPreconditionFailedError,
@@ -8,7 +9,6 @@ import { stripMimeParameters } from "@app/types/files";
 import type { Result } from "@app/types/shared/result";
 import { Err, Ok } from "@app/types/shared/result";
 import { normalizeError } from "@app/types/shared/utils/error_utils";
-import type { FileMetadata } from "@google-cloud/storage";
 import type { Readable } from "stream";
 
 /** The revision that only matches a file that does not exist: a write with it never overwrites. */
@@ -58,9 +58,9 @@ export const readFileWithRevision = async (
   if (revision.isErr()) {
     return revision;
   }
-  const stream = file.bucket
-    .file(file.name, { generation: revision.value })
-    .createReadStream();
+  // Revision-pinned read through the provider-neutral handle (GCS: object
+  // generation; S3: VersionId).
+  const stream = file.createReadStream({ generation: revision.value });
 
   return new Ok({
     stream,
@@ -102,6 +102,9 @@ export const writeFileWithRevision = async (
         );
   }
 
-  // The upload response identifies our write even if another writer has already saved.
-  return parseRevision(file.metadata.generation);
+  // The upload response identifies our write even if another writer has
+  // already saved; the neutral handle has no auto-synced `metadata`, so
+  // re-read it (one HEAD) to get this write's revision id.
+  const [metadata] = await file.getMetadata();
+  return parseRevision(metadata.generation);
 };

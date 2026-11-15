@@ -1,21 +1,17 @@
 import { randomUUID } from "node:crypto";
 import path from "node:path";
-import { SCOPED_PREFIX_POD } from "@app/lib/api/file_system/types";
-import { UdayFileSystem } from "@app/lib/api/file_system/uday_file_system";
-import {
-  podDatabaseExecEnvVars,
-  TOOL_OUTPUTS_FOLDER_NAME,
-} from "@app/lib/api/files/mount_path";
-import { getRedisStreamClient } from "@app/lib/api/redis";
-import { ensurePodSandboxReady } from "@app/lib/api/sandbox/lifecycle";
 import { shellEscape } from "@app/lib/api/sandbox/shell";
 import type { SandboxFunctionErrorCode } from "@app/lib/api/sandbox_functions/errors";
 import { SandboxFunctionError } from "@app/lib/api/sandbox_functions/errors";
+import type { StagingHashes } from "@app/lib/api/sandbox_functions/staging_integrity";
+import {
+  splitStagingStdout,
+  stagingHashCaptureLines,
+  verifyStagingContent,
+} from "@app/lib/api/sandbox_functions/staging_integrity";
 import type { Authenticator } from "@app/lib/auth";
-import { distributedLock, distributedUnlock } from "@app/lib/lock";
 import type { SandboxResource } from "@app/lib/resources/sandbox_resource";
-import type { SpaceResource } from "@app/lib/resources/space_resource";
-import logger from "@app/logger/logger";
+import { sandboxDatabaseExecEnvVars } from "@app/types/mount_path";
 import type { Result } from "@app/types/shared/result";
 import { Err, Ok } from "@app/types/shared/result";
 import { normalizeError } from "@app/types/shared/utils/error_utils";
@@ -78,44 +74,43 @@ function dbErrorToSandboxFunctionError(
   return new SandboxFunctionError(dsbxErrorCode, `${prefix}${envelope.error}`);
 }
 
-// Ensure the pod sandbox is up, run a `dsbx db` command as agent-proxied, and parse its one-line
-// JSON envelope. Returns the sandbox too, since `db schema` reads a file back afterwards.
-async function execDbCommand<S extends z.ZodTypeAny>(
+type DbCommandArgs<S extends z.ZodTypeAny> = {
+  command: string;
+  schema: S;
+  what: string;
+  envVars?: Record<string, string>;
+  stdin?: string;
+  // Set only when `command` appends stagingHashCaptureLines.
+  stagingCapture?: boolean;
+};
+
+type DbCommandResult<S extends z.ZodTypeAny> = Result<
+  {
+    sandbox: SandboxResource;
+    envelope: z.infer<S>;
+    stagingHashes: StagingHashes;
+    execStderr: string;
+  },
+  SandboxFunctionError
+>;
+
+// Run a `dsbx db` command as agent-proxied on an already-ready owner sandbox and parse its
+// one-line JSON envelope. Returns the sandbox too, since `db schema` reads a file back afterwards.
+async function execDbCommandOnReadySandbox<S extends z.ZodTypeAny>(
   auth: Authenticator,
-  space: SpaceResource,
+  sandbox: SandboxResource,
   {
     command,
     schema,
     what,
     envVars,
     stdin,
-  }: {
-    command: string;
-    schema: S;
-    what: string;
-    envVars?: Record<string, string>;
-    stdin?: string;
-  }
-): Promise<
-  Result<
-    { sandbox: SandboxResource; envelope: z.infer<S> },
-    SandboxFunctionError
-  >
-> {
-  const ensureResult = await ensurePodSandboxReady(auth, space);
-  if (ensureResult.isErr()) {
-    return new Err(
-      new SandboxFunctionError(
-        "sandbox_unavailable",
-        ensureResult.error.message
-      )
-    );
-  }
-  const { sandbox } = ensureResult.value;
-
+    stagingCapture = false,
+  }: DbCommandArgs<S>
+): Promise<DbCommandResult<S>> {
   const execResult = await sandbox.exec(auth, command, {
     timeoutMs: DB_EXEC_TIMEOUT_MS,
-    envVars: { ...podDatabaseExecEnvVars(), ...envVars },
+    envVars: { ...sandboxDatabaseExecEnvVars(), ...envVars },
     user: "agent-proxied",
     stdin,
   });
@@ -125,11 +120,22 @@ async function execDbCommand<S extends z.ZodTypeAny>(
     );
   }
 
-  const envelope = parseDbEnvelope(execResult.value.stdout, schema, what);
+  // Split only when this exec appended capture lines. Splitting unconditionally would let code
+  // the command imports (e.g. the model-written schema file during reconcile) print a forged
+  // marker line and shadow the real envelope, which is otherwise always the last stdout line.
+  const { dsbxStdout, hashes } = stagingCapture
+    ? splitStagingStdout(execResult.value.stdout)
+    : { dsbxStdout: execResult.value.stdout, hashes: {} };
+  const envelope = parseDbEnvelope(dsbxStdout, schema, what);
   if (envelope.isErr()) {
     return envelope;
   }
-  return new Ok({ sandbox, envelope: envelope.value });
+  return new Ok({
+    sandbox,
+    envelope: envelope.value,
+    stagingHashes: hashes,
+    execStderr: execResult.value.stderr,
+  });
 }
 
 // Success mirrors the reconcile result in cli/uday-sandbox/functions-runner/db/reconcile.ts.
@@ -143,6 +149,11 @@ const reconcileEnvelopeSchema = z.union([
 ]);
 
 export interface ReconcileDatabaseResult {
+  /**
+   * The on-disk database name that was reconciled. Pod callers qualify the app-relative name with
+   * their app prefix; Frame callers use the unprefixed Frame-owned name.
+   */
+  database: string;
   created: boolean;
   statements: string[];
 }
@@ -152,19 +163,19 @@ export interface ReconcileDatabaseResult {
  * apply it when strictly additive, refuse anything destructive. Runs as `agent-proxied` (the
  * schema file is model-written code that gets imported).
  */
-export async function reconcileDatabaseOnSandbox(
+export async function reconcileDatabaseOnReadySandbox(
   auth: Authenticator,
   {
-    space,
+    sandbox,
     database,
     schemaFileSandboxPath,
   }: {
-    space: SpaceResource;
+    sandbox: SandboxResource;
     database: string;
     schemaFileSandboxPath: string;
   }
 ): Promise<Result<ReconcileDatabaseResult, SandboxFunctionError>> {
-  const result = await execDbCommand(auth, space, {
+  const result = await execDbCommandOnReadySandbox(auth, sandbox, {
     // `--` stops the model-influenced name and path from being read as flags.
     command: `set -euo pipefail\n${DSBX_BIN_PATH} db reconcile -- ${shellEscape(database)} ${shellEscape(schemaFileSandboxPath)}`,
     schema: reconcileEnvelopeSchema,
@@ -176,19 +187,8 @@ export async function reconcileDatabaseOnSandbox(
   const { envelope } = result.value;
 
   if ("ok" in envelope && envelope.ok) {
-    if (envelope.statements.length > 0) {
-      logger.info(
-        {
-          workspaceId: auth.getNonNullableWorkspace().sId,
-          podId: space.sId,
-          database,
-          created: envelope.created,
-          statements: envelope.statements,
-        },
-        "Pod database reconciled: applied DDL"
-      );
-    }
     return new Ok({
+      database,
       created: envelope.created,
       statements: envelope.statements,
     });
@@ -198,69 +198,6 @@ export async function reconcileDatabaseOnSandbox(
   return new Err(
     dbErrorToSandboxFunctionError(database, envelope, "reconcile_blocked")
   );
-}
-
-const RECONCILE_LOCK_ACQUIRE_TIMEOUT_MS = 30_000;
-
-/**
- * Resolve a model-supplied scoped schema-file path (e.g. `pod-{id}/databases/chat.db.ts`) to its
- * in-sandbox path and reconcile against it. The only path that applies schema changes to a live
- * database (publish validates but never applies); concurrent reconciles of one pod are serialized
- * under a per-pod lock.
- */
-export async function reconcileDatabaseFromPodPath(
-  auth: Authenticator,
-  {
-    space,
-    database,
-    path: scopedPath,
-  }: { space: SpaceResource; database: string; path: string }
-): Promise<Result<ReconcileDatabaseResult, SandboxFunctionError>> {
-  const fsResult = await UdayFileSystem.forPod(auth, space);
-  if (fsResult.isErr()) {
-    return new Err(
-      new SandboxFunctionError("invalid_path", fsResult.error.message)
-    );
-  }
-  const resolved = fsResult.value.toSandboxPath(scopedPath);
-  if (resolved.isErr()) {
-    return new Err(
-      new SandboxFunctionError("invalid_path", resolved.error.message)
-    );
-  }
-
-  // Acquire the per-pod lock directly (not via executeWithLock) so a timeout surfaces as a
-  // retryable publish_conflict Result instead of a thrown error.
-  const client = await getRedisStreamClient({ origin: "lock" });
-  const lockName = `sandbox_function:db_reconcile:${space.sId}`;
-  const lockValue = await (async () => {
-    const startMs = Date.now();
-    while (Date.now() - startMs < RECONCILE_LOCK_ACQUIRE_TIMEOUT_MS) {
-      const acquired = await distributedLock(client, lockName);
-      if (acquired) {
-        return acquired;
-      }
-      await new Promise((resolve) => setTimeout(resolve, 100));
-    }
-    return undefined;
-  })();
-  if (!lockValue) {
-    return new Err(
-      new SandboxFunctionError(
-        "publish_conflict",
-        "Another reconcile is in progress for this pod; retry shortly."
-      )
-    );
-  }
-  try {
-    return await reconcileDatabaseOnSandbox(auth, {
-      space,
-      database,
-      schemaFileSandboxPath: resolved.value,
-    });
-  } finally {
-    await distributedUnlock(client, lockName, lockValue);
-  }
 }
 
 // Success mirrors the `dsbx db list` envelope in cli/uday-sandbox/src/commands/db/list.rs.
@@ -277,12 +214,12 @@ export interface LiveDatabaseEntry {
   sizeBytes: number;
 }
 
-/** `dsbx db list`: enumerate the live `{db}.db` files with their sizes (WAL included). */
-export async function listDatabasesOnSandbox(
+/** `dsbx db list` against an already-ready sandbox, whatever owns it (Pod or Frame). */
+export async function listDatabasesOnReadySandbox(
   auth: Authenticator,
-  { space }: { space: SpaceResource }
+  sandbox: SandboxResource
 ): Promise<Result<LiveDatabaseEntry[], SandboxFunctionError>> {
-  const result = await execDbCommand(auth, space, {
+  const result = await execDbCommandOnReadySandbox(auth, sandbox, {
     command: `${DSBX_BIN_PATH} db list`,
     schema: listEnvelopeSchema,
     what: "dsbx db list",
@@ -310,44 +247,68 @@ const schemaEnvelopeSchema = z.union([
 
 // Non-mounted scratch root for regenerated schema files (cf. BUILD_STAGING_ROOT).
 const DB_SCHEMA_STAGING_ROOT = "/tmp/uday-sandbox-db-schemas";
+// Read-back bound for a regenerated schema file: the exec that writes it imports workload code, so
+// the file size is workload-controlled. Far above any real drizzle schema.
+const DB_SCHEMA_MAX_BYTES = 4 * 1024 * 1024;
 
 /**
  * `dsbx db schema`: regenerate a drizzle schema file from the live database and read its text
  * back. SQLite does not store column modes, so the text carries storage types only — the authored
  * databases/{db}.db.ts stays the source of truth.
  */
-export async function getDatabaseSchemaOnSandbox(
+export async function getDatabaseSchemaOnReadySandbox(
   auth: Authenticator,
-  { space, database }: { space: SpaceResource; database: string }
+  { sandbox, database }: { sandbox: SandboxResource; database: string }
 ): Promise<Result<string, SandboxFunctionError>> {
   const outDir = path.posix.join(DB_SCHEMA_STAGING_ROOT, randomUUID());
   const outPath = path.posix.join(outDir, `${database}.db.ts`);
-  const result = await execDbCommand(auth, space, {
+  const result = await execDbCommandOnReadySandbox(auth, sandbox, {
     command: [
       "set -euo pipefail",
       `rm -rf -- ${shellEscape(outDir)}`,
       `mkdir -p -- ${shellEscape(outDir)}`,
       // `--` stops the model-influenced database name from being read as a flag.
       `${DSBX_BIN_PATH} db schema -- ${shellEscape(database)} ${shellEscape(outPath)}`,
+      // Pin the artifact hash in the same exec; verified after the provider
+      // read-back below, so a file swapped after the exec cannot be read back in
+      // its place.
+      ...stagingHashCaptureLines([outPath]),
     ].join("\n"),
     schema: schemaEnvelopeSchema,
     what: `dsbx db schema ${database}`,
+    stagingCapture: true,
   });
   if (result.isErr()) {
     return result;
   }
-  const { sandbox, envelope } = result.value;
+  const {
+    envelope,
+    stagingHashes,
+    execStderr: execStderrForIntegrity,
+  } = result.value;
   if (!("ok" in envelope) || !envelope.ok) {
     return new Err(
       dbErrorToSandboxFunctionError(database, envelope, "internal")
     );
   }
 
-  const fileResult = await sandbox.readFile(auth, outPath);
+  const fileResult = await sandbox.readFile(auth, outPath, {
+    user: "agent-proxied",
+    maxBytes: DB_SCHEMA_MAX_BYTES,
+  });
   if (fileResult.isErr()) {
     return new Err(
       new SandboxFunctionError("internal", fileResult.error.message)
     );
+  }
+  const integrity = verifyStagingContent(
+    outPath,
+    fileResult.value,
+    stagingHashes,
+    { execStderr: execStderrForIntegrity }
+  );
+  if (integrity.isErr()) {
+    return integrity;
   }
   return new Ok(fileResult.value.toString("utf8"));
 }
@@ -358,9 +319,8 @@ const queryEnvelopeSchema = z.union([
     ok: z.literal(true),
     columns: z.array(z.string()),
     rows: z.array(z.record(z.unknown())),
-    row_count: z.number(),
+    truncated: z.boolean(),
     changes: z.number().nullable(),
-    results_file: z.string().nullable(),
     note: z.string().nullable(),
   }),
   dbErrorEnvelopeSchema,
@@ -369,39 +329,38 @@ const queryEnvelopeSchema = z.union([
 export interface QueryDatabaseResult {
   columns: string[];
   rows: Record<string, unknown>[];
-  rowCount: number;
+  // True when the statement produced more rows than the runner's caps allow; `rows` then holds
+  // the first ones and `note` tells the caller how to narrow the query.
+  truncated: boolean;
   // Rows affected for statements that return no columns (plain INSERT/UPDATE/DELETE); null for
   // result-returning statements.
   changes: number | null;
-  // Set when the result crossed the runner's inline bounds: `rows` is then a preview and the full
-  // result set is at this sandbox path, one JSON object per line.
-  resultsFile: string | null;
   note: string | null;
 }
 
 /**
  * `dsbx db query`: execute one SQL statement (stdin) against a live database. The runner allows
  * SELECT and DML but refuses DDL/PRAGMA/ATTACH, so the schema only evolves through reconcile.
+ * Results are capped by the runner (see `collectRows` in cli/uday-sandbox/functions-runner), which
+ * bounds what flows back through Front.
  */
-export async function queryDatabaseOnSandbox(
+export async function queryDatabaseOnReadySandbox(
   auth: Authenticator,
   {
-    space,
+    sandbox,
     database,
     sql,
-  }: { space: SpaceResource; database: string; sql: string }
+  }: {
+    sandbox: SandboxResource;
+    database: string;
+    sql: string;
+  }
 ): Promise<Result<QueryDatabaseResult, SandboxFunctionError>> {
-  const result = await execDbCommand(auth, space, {
+  const result = await execDbCommandOnReadySandbox(auth, sandbox, {
     // `--` stops the model-influenced database name from being read as a flag.
     command: `set -euo pipefail\n${DSBX_BIN_PATH} db query -- ${shellEscape(database)}`,
     schema: queryEnvelopeSchema,
     what: `dsbx db query ${database}`,
-    // Oversized results spill into this pod-files dir (writable by agent-proxied), so the full
-    // set becomes a pod file. Mirrors the pod mount in uday_file_system.ts. The var name must
-    // match POD_QUERY_SPILL_DIR_ENV in cli/uday-sandbox/src/commands/db/query.rs.
-    envVars: {
-      UDAY_POD_QUERY_SPILL_DIR: `/files/${SCOPED_PREFIX_POD}${space.sId}/${TOOL_OUTPUTS_FOLDER_NAME}/db`,
-    },
     stdin: sql,
   });
   if (result.isErr()) {
@@ -412,9 +371,8 @@ export async function queryDatabaseOnSandbox(
     return new Ok({
       columns: envelope.columns,
       rows: envelope.rows,
-      rowCount: envelope.row_count,
+      truncated: envelope.truncated,
       changes: envelope.changes,
-      resultsFile: envelope.results_file,
       note: envelope.note,
     });
   }

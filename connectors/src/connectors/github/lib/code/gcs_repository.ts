@@ -284,6 +284,37 @@ export class GCSRepositoryManager {
   }
 
   /**
+   * Generate the storage path used to spool a repository tarball before extraction.
+   * Lives outside the extraction base path so repository file listings (index creation)
+   * never pick it up. Deleted by the bucket lifecycle policy.
+   */
+  generateTarballGcsPath(connectorId: number, repoId: number): string {
+    return `${connectorId}/github-repos/${repoId}/tarballs/${Date.now()}.tar.gz`;
+  }
+
+  /**
+   * Stream a repository tarball into a single storage object.
+   * Errors are rethrown as-is so callers can classify them for retries.
+   */
+  async uploadTarballStream(gcsPath: string, stream: Readable): Promise<void> {
+    const file = this.storage.file(this.bucketName(), gcsPath);
+
+    await pipeline(
+      stream,
+      file.createWriteStream({
+        contentType: "application/gzip",
+      })
+    );
+  }
+
+  /**
+   * Create a read stream over a previously spooled tarball.
+   */
+  createTarballReadStream(gcsPath: string): Readable {
+    return this.storage.file(this.bucketName(), gcsPath).createReadStream();
+  }
+
+  /**
    * Create an index file containing all file and directory paths for the repository.
    * This is used to optimize memory usage in temporal workflows by storing paths in GCS
    * instead of passing large arrays through temporal activities.

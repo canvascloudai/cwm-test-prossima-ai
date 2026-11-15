@@ -1,8 +1,8 @@
-// biome-ignore lint/suspicious/noImportCycles: ignored using `--suppress`
+// oxlint-disable-next-line import/no-cycle -- ignored using `--suppress`
 import { getMicrosoftClient } from "@connectors/connectors/microsoft";
 import {
   deltaSyncFile,
-  readDeltaFromGCSStream,
+  readDeltaBatchFromStorageStream,
   saveDeltaDataToStorage,
 } from "@connectors/connectors/microsoft/lib/delta_storage";
 import {
@@ -43,7 +43,7 @@ import {
   isMalformedDriveError,
   isSiteNotFoundError,
 } from "@connectors/connectors/microsoft/temporal/cast_known_errors";
-// biome-ignore lint/suspicious/noImportCycles: ignored using `--suppress`
+// oxlint-disable-next-line import/no-cycle -- ignored using `--suppress`
 import { launchMicrosoftFullSyncWorkflow } from "@connectors/connectors/microsoft/temporal/client";
 import {
   computeDisallowedLabels,
@@ -55,9 +55,14 @@ import {
   shouldSyncFileBasedOnSensitivityLabels,
   syncOneFile,
   updateDescendantsParentsInCore,
-  // biome-ignore lint/suspicious/noImportCycles: ignored using `--suppress`
+  // oxlint-disable-next-line import/no-cycle -- ignored using `--suppress`
 } from "@connectors/connectors/microsoft/temporal/file";
-import { getMimeTypesToSync } from "@connectors/connectors/microsoft/temporal/mime_types";
+import { syncOneList } from "@connectors/connectors/microsoft/temporal/lists";
+import {
+  getMimeTypesToSync,
+  resolveMicrosoftMimeType,
+} from "@connectors/connectors/microsoft/temporal/mime_types";
+import { connectorsConfig } from "@connectors/connectors/shared/config";
 import { dataSourceConfigFromConnector } from "@connectors/lib/api/data_source_config";
 import {
   concurrentExecutor,
@@ -86,11 +91,17 @@ import {
 import type { Client } from "@microsoft/microsoft-graph-client";
 import { GraphError } from "@microsoft/microsoft-graph-client";
 import { WorkflowNotFoundError } from "@temporalio/client";
-import type { LoggerInterface } from "@uday-tt/client";
-import { removeNulls } from "@uday-tt/client";
+import type { LoggerInterface, Result } from "@uday-tt/client";
+import { Err, Ok, removeNulls } from "@uday-tt/client";
 import chunk from "lodash/chunk";
 
-const FILES_SYNC_CONCURRENCY = 10;
+
+
+// Kept low because a single file sync can be an Excel spreadsheet whose full
+// content is materialized in memory (see handleSpreadSheet); N concurrent sheet
+// loads within one activity, times the worker's activity slots, must stay within
+// the pod memory limit.
+const FILES_SYNC_CONCURRENCY = 3;
 const DELETE_CONCURRENCY = 5;
 
 // Page size for scanning sensitivity-label-skipped nodes during reconciliation.
@@ -382,6 +393,63 @@ export async function getRootNodesToSyncFromResources(
   return nodeResources.map((r) => r.internalId);
 }
 
+/**
+ * @cc [label:backend;architecture] microsoft-lists-synced-separately
+ * SharePoint lists (nodeType "list") live at the site level, parallel to drives,
+ * and have no `driveId`. They MUST NOT flow through the drive/folder delta
+ * pipeline: `getRootNodesToSync`, `groupRootItemsByDriveId` and `populateDeltas`
+ * only accept drive/folder nodes (`groupRootItemsByDriveId` derives a driveId and
+ * throws otherwise). List roots are therefore enumerated only here and synced as
+ * standalone tables via `syncOneListActivity`.
+ *
+ * Returns the internal ids of the SharePoint lists selected for sync.
+ */
+export async function getListNodesToSync(
+  connectorId: ModelId
+): Promise<string[]> {
+  const rootResources =
+    await MicrosoftRootResource.listRootsByConnectorId(connectorId);
+
+  return rootResources
+    .filter((resource) => resource.nodeType === "list")
+    .map((resource) => resource.internalId);
+}
+
+export async function syncOneListActivity({
+  connectorId,
+  listInternalId,
+  skipIfUnchanged,
+  startSyncTs,
+}: {
+  connectorId: ModelId;
+  listInternalId: string;
+  skipIfUnchanged: boolean;
+  startSyncTs: number;
+}): Promise<void> {
+  const connector = await ConnectorResource.fetchById(connectorId);
+  if (!connector) {
+    throw new Error(`Connector ${connectorId} not found`);
+  }
+  const logger = getActivityLogger(connector);
+  const client = await getMicrosoftClient(connector.connectionId);
+
+  const res = await syncOneList({
+    connectorId,
+    client,
+    startSyncTs,
+    listInternalId,
+    skipIfUnchanged,
+    localLogger: logger.child({ connectorId, listInternalId }),
+    heartbeat,
+  });
+
+  // Report the failure at the activity boundary so Temporal can retry, rather
+  // than returning it as data (see `temporal-activity-failure-boundary`).
+  if (res.isErr()) {
+    throw res.error;
+  }
+}
+
 export async function groupRootItemsByDriveId(nodeIds: string[]) {
   const itemsWithDrive = nodeIds.map((id) => ({
     drive: getDriveInternalIdFromItemId(id),
@@ -631,8 +699,7 @@ export async function syncFiles({
       logger,
       client,
       parent.internalId,
-      nextPageLink,
-      (providerConfig.allowedSensitivityLabels ?? []).length > 0
+      nextPageLink
     );
     childrenListed = true;
 
@@ -642,10 +709,10 @@ export async function syncFiles({
       pdfEnabled: providerConfig.pdfEnabled || false,
       csvEnabled: providerConfig.csvEnabled || false,
     });
-    const filesToSync = children.filter(
-      (item) =>
-        item.file?.mimeType && mimeTypesToSync.includes(item.file.mimeType)
-    );
+    const filesToSync = children.filter((item) => {
+      const mimeType = resolveMicrosoftMimeType(item);
+      return mimeType != null && mimeTypesToSync.includes(mimeType);
+    });
 
     const concurrency = getAdaptiveConcurrency(
       filesToSync,
@@ -1445,6 +1512,14 @@ export async function syncDeltaForRootNodesInDrive({
   logger.info({ connectorId, driveId, rootNodeIds }, "Delta sync complete");
 }
 
+/**
+ * @cc [owner:tdraier,label:backend] delta-file-index-stable
+ * The GCS delta file this writes MUST record `totalItems` equal to
+ * `sortedChangedItems.length` and serialize the array in a stable order.
+ * processDeltaChangesFromGCS reads it in successive index windows across
+ * separate activity invocations (see readDeltaBatchFromStorageStream); a mismatched
+ * count or a reordered array between reads would skip or duplicate items.
+ */
 export async function fetchDeltaForRootNodesInDrive({
   connectorId,
   driveId,
@@ -1564,6 +1639,7 @@ export async function fetchDeltaForRootNodesInDrive({
   const timestamp = Date.now();
   const gcsFilePath = `microsoft-delta-sync/${connectorId}/${driveId}/${timestamp}_delta.json`;
 
+  // Upload the delta data to GCS
   // Process changes in batches of 1000.
   // getFullDeltaResults already dedups by id (last write wins), so no extra
   // pass is needed here; avoid an extra full copy of the delta set.
@@ -2380,6 +2456,16 @@ async function scrubRemovedFolders({
   }
 }
 
+// Time spent on items before handing back to the workflow. Leaves room under the 120 minute
+// startToCloseTimeout for the delta file read and for the item in progress when time runs out.
+const DELTA_PROCESSING_BUDGET_MS = 90 * 60 * 1000;
+
+/**
+ * @cc [owner:philipperolet,label:backend] next-cursor-first-unprocessed
+ * `nextCursor` MUST be the index of the first delta file item this call did not process, or null
+ * when no item is left; skipping an item counts as processing it. When items remain at `cursor`,
+ * the call MUST process at least one of them, so that the workflow's cursor loop always advances.
+ */
 export async function processDeltaChangesFromGCS({
   connectorId,
   driveId,
@@ -2413,12 +2499,27 @@ export async function processDeltaChangesFromGCS({
   // Read the GCS file to get the list of changed items
   const file = deltaSyncFile(gcsFilePath);
 
-  // Use streaming JSON parse to avoid "Invalid string length" error
-  // when the file is too large to convert to a string.
-  const changedItemsData = await readDeltaFromGCSStream(file);
-
-  const { deltaLink, rootNodeIds, sortedChangedItems, totalItems } =
-    changedItemsData;
+  // Stream only the current batch window out of the (potentially huge) delta
+  // file to avoid materializing all changed items in memory. The read
+  // heartbeats itself: it can outlast the activity's heartbeatTimeout.
+  const startIndex = cursor;
+  const deltaBatchRes = await readDeltaBatchFromStorageStream(
+    file,
+    startIndex,
+    batchSize,
+    heartbeat
+  );
+  if (deltaBatchRes.isErr()) {
+    // Convert the helper failure into a thrown activity failure at this
+    // registered activity boundary (temporal-activity-failure-boundary).
+    throw deltaBatchRes.error;
+  }
+  const {
+    deltaLink,
+    rootNodeIds,
+    totalItems,
+    batch: currentBatch,
+  } = deltaBatchRes.value;
 
   logger.info(
     {
@@ -2429,10 +2530,7 @@ export async function processDeltaChangesFromGCS({
     "Processing delta changes"
   );
 
-  // Process changes in batches
-  const startIndex = cursor;
-  const endIndex = Math.min(startIndex + batchSize, sortedChangedItems.length);
-  const currentBatch = sortedChangedItems.slice(startIndex, endIndex);
+  const endIndex = Math.min(startIndex + batchSize, totalItems);
 
   // If no items to process, return early
   if (currentBatch.length === 0) {
@@ -2469,7 +2567,16 @@ export async function processDeltaChangesFromGCS({
   let folders = 0;
   let files = 0;
 
+  // Started after the read so that the first item is always processed.
+  const processingStartMs = Date.now();
   for (const driveItem of currentBatch) {
+    if (Date.now() - processingStartMs > DELTA_PROCESSING_BUDGET_MS) {
+      logger.info(
+        { processedCount: count, batchSize: currentBatch.length, cursor },
+        "Delta processing time budget reached, resuming in a new activity"
+      );
+      break;
+    }
     count++;
     if (count % 100 === 0) {
       logger.info(
@@ -2681,25 +2788,27 @@ export async function processDeltaChangesFromGCS({
     { concurrency: 5 }
   );
 
+  const processedEndIndex = startIndex + count;
+
   logger.info(
     {
       connectorId,
       driveId,
       rootNodeIds,
-      processedCount: currentBatch.length,
-      totalProcessed: startIndex + currentBatch.length,
+      processedCount: count,
+      totalProcessed: processedEndIndex,
       totalItems,
-      hasMore: endIndex < totalItems,
+      hasMore: processedEndIndex < totalItems,
     },
     "Delta changes batch processing complete"
   );
 
   // Return cursor for next batch or null if all items processed
-  const nextCursor = endIndex < totalItems ? endIndex : null;
+  const nextCursor = processedEndIndex < totalItems ? processedEndIndex : null;
 
   return {
     nextCursor,
-    processedCount: currentBatch.length,
+    processedCount: count,
   };
 }
 

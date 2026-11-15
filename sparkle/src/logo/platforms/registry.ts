@@ -33,8 +33,6 @@ import GammaLogo from "./Gamma";
 import GcalLogo from "./Gcal";
 import GeminiLogo from "./Gemini";
 import GithubLogo from "./Github";
-import GithubMonoLogo from "./GithubMono";
-import GithubWhiteLogo from "./GithubWhite";
 import GitlabLogo from "./Gitlab";
 import GmailLogo from "./Gmail";
 import GongLogo from "./Gong";
@@ -53,7 +51,6 @@ import ImageLogo from "./Image";
 import IntercomLogo from "./Intercom";
 import JiraLogo from "./Jira";
 import LinearLogo from "./Linear";
-import LinearWhiteLogo from "./LinearWhite";
 import LinkedinLogo from "./Linkedin";
 import LumaLogo from "./Luma";
 import MetaLogo from "./Meta";
@@ -73,7 +70,6 @@ import NetSuiteLogo from "./NetSuite";
 import NotionLogo from "./Notion";
 import OfficeLogo from "./Office";
 import OpenaiLogo from "./Openai";
-import OutlookLogo from "./Outlook";
 import PdfLogo from "./Pdf";
 import PowerBiLogo from "./PowerBi";
 import PraizLogo from "./Praiz";
@@ -97,7 +93,6 @@ import VideoLogo from "./Video";
 import ZaiLogo from "./Zai";
 import ZapierLogo from "./Zapier";
 import ZendeskLogo from "./Zendesk";
-import ZendeskWhiteLogo from "./ZendeskWhite";
 import ZohoLogo from "./Zoho";
 
 type LogoComponent = ComponentType<SVGProps<SVGSVGElement>>;
@@ -141,8 +136,6 @@ export const PLATFORM_LOGOS = {
   GcalLogo,
   GeminiLogo,
   GithubLogo,
-  GithubMonoLogo,
-  GithubWhiteLogo,
   GitlabLogo,
   GmailLogo,
   GongLogo,
@@ -161,7 +154,6 @@ export const PLATFORM_LOGOS = {
   IntercomLogo,
   JiraLogo,
   LinearLogo,
-  LinearWhiteLogo,
   LinkedinLogo,
   LumaLogo,
   MetaLogo,
@@ -181,7 +173,6 @@ export const PLATFORM_LOGOS = {
   NotionLogo,
   OfficeLogo,
   OpenaiLogo,
-  OutlookLogo,
   PdfLogo,
   PowerBiLogo,
   PraizLogo,
@@ -205,7 +196,6 @@ export const PLATFORM_LOGOS = {
   ZaiLogo,
   ZapierLogo,
   ZendeskLogo,
-  ZendeskWhiteLogo,
   ZohoLogo,
 } as const satisfies Record<string, LogoComponent>;
 

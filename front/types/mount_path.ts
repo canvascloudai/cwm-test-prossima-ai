@@ -6,16 +6,18 @@
 //                     conversation belongs to a Pod. Persistent across conversations within
 //                     the same Pod.
 
+import type { FileResource } from "@app/lib/resources/file_resource";
+import { FRAME_PUBLICATION_FILE } from "@app/types/api/frame_storage";
 import {
   LEGACY_PREFIX_CONVERSATION,
   LEGACY_PREFIX_PROJECT,
   SCOPED_PREFIX_CONVERSATION,
   SCOPED_PREFIX_POD,
-} from "@app/lib/api/file_system/types";
-import type { FileResource } from "@app/lib/resources/file_resource";
+} from "@app/types/file_system";
 import type { AllSupportedFileContentType } from "@app/types/files";
 import { extensionsForContentType } from "@app/types/files";
-import { Err, Ok, type Result } from "@app/types/shared/result";
+import type { Result } from "@app/types/shared/result";
+import { Err, Ok } from "@app/types/shared/result";
 import path from "path";
 import { z } from "zod";
 
@@ -88,6 +90,109 @@ export function getPodSandboxFunctionsBasePath({
 }
 
 /**
+ * Read-only root containing every immutable publication of one Frame. The stable Frame identity
+ * keeps the mount unchanged when a new publication activates; each invocation selects its exact
+ * publication below this root.
+ */
+export function getFramePublicationsMountPoint(frameId: string): string {
+  return `/frames/${frameId}/publications`;
+}
+
+/** Locator for `$UDAY_FUNCTIONS_DIR`: sibling `functions.tar` is the published payload. */
+export function getFramePublicationFunctionsMountPoint({
+  frameId,
+  publicationId,
+}: {
+  frameId: string;
+  publicationId: string;
+}): string {
+  return `${getFramePublicationsMountPoint(frameId)}/${publicationId}/functions`;
+}
+
+/** Exact immutable publication descriptor selected for one Frame invocation. */
+export function getFramePublicationDescriptorMountPoint({
+  frameId,
+  publicationId,
+}: {
+  frameId: string;
+  publicationId: string;
+}): string {
+  return `${getFramePublicationsMountPoint(frameId)}/${publicationId}/${FRAME_PUBLICATION_FILE}`;
+}
+
+/**
+ * Read-write mount of the Frame's persistent files folder
+ * (`getFramePersistentFilesBasePath`), which functions read and write directly. Frame-scoped
+ * like the publications root, so the mount stays unchanged when a new publication activates and
+ * a file one publication's function wrote is still there for the next. See the
+ * `frame-persistent-files-content-is-untrusted` contract on `frameSandboxOnlyMounts` before
+ * serving anything read from it.
+ */
+export function getFramePersistentFilesMountPoint(frameId: string): string {
+  return `/frames/${frameId}/files`;
+}
+
+/**
+ * @cc [owner:pmilliotte,label:architecture] frame-persistent-files-dir-single-source
+ * The Frame persistent files folder's in-sandbox path MUST be hardcoded only by
+ * `getFramePersistentFilesMountPoint` and reach the workload only through this env var, set per
+ * exec. No layer below front (dsbx, `@Uday/pod`, function source) may carry a default or fallback
+ * path: a stale copy would silently resolve to a directory that is not this Frame's mount.
+ */
+export const FRAME_PERSISTENT_FILES_DIR_ENV = "UDAY_FRAME_PERSISTENT_FILES_DIR";
+
+/**
+ * Frame-owned SQLite uses the same isolated local runtime directories as Pod SQLite. A Frame has
+ * its own sandbox, so the live files cannot overlap another Frame or a Pod; only its Litestream
+ * replica is durable, under the stable Frame identity in GCS.
+ */
+export const SANDBOX_STATE_REPLICA_MOUNT_POINT = "/sandbox-state/replica";
+
+/**
+ * Absolute in-sandbox path of the owner's live SQLite databases (`{name}.db` files opened by
+ * `@Uday/pod`'s `db()`). Local disk, not a gcsfuse mount — Litestream replicates it to GCS.
+ * Lives next to `SANDBOX_STATE_REPLICA_MOUNT_POINT` under the owner-neutral `/sandbox-state`
+ * root (`/pod-state/databases` was a remnant of the pre-Frame, Pod-only implementation).
+ * Front is the only layer that hardcodes this location (the paths-env.v1 contract): it is
+ * passed per exec to `dsbx function run` as `UDAY_POD_DATABASES_DIR`, dsbx forwards it to
+ * the bun child, and `@Uday/pod` reads the env var — neither carries a fallback copy.
+ */
+export const SANDBOX_STATE_DATABASES_DIR = "/sandbox-state/databases";
+
+/**
+ * Per-database size quota in bytes (1 GiB). The other half of the paths-env.v1 contract: like
+ * the databases dir, front owns this value and passes it per exec as
+ * `UDAY_POD_DATABASE_MAX_SIZE_BYTES`; both `@Uday/pod`'s `db()` and the `dsbx db query` runner
+ * require it and carry no fallback (see `cli/uday-sandbox/pod/db.ts`). A single source here
+ * keeps the quota the workload writes against identical to the one `db_query` enforces.
+ */
+const SANDBOX_DATABASE_MAX_SIZE_BYTES = 1024 * 1024 * 1024;
+
+/**
+ * The env vars every sandbox-database exec (`dsbx function run` and every `dsbx db` subcommand)
+ * must carry so the bun child resolves the databases dir and the size quota. Returned as a
+ * fresh object so callers can spread it into their own env without sharing a reference.
+ *
+ * The `UDAY_POD_*` names are the existing DSBX/@Uday/pod ABI and also apply to Frame-owned state.
+ * `UDAY_POD_DATABASE_PREFIX` is always empty: it carried the Pod app prefix that namespaced the
+ * databases an exec resolved by their app-relative name, and Frame functions have no app prefix. It
+ * is still sent because the shim reads it, and dropping a name from the ABI needs a runner-first
+ * rollout for no gain.
+ */
+export function sandboxDatabaseExecEnvVars(): {
+  UDAY_POD_DATABASES_DIR: string;
+  UDAY_POD_DATABASE_MAX_SIZE_BYTES: string;
+  UDAY_POD_DATABASE_PREFIX: string;
+} {
+  return {
+    UDAY_POD_DATABASES_DIR: SANDBOX_STATE_DATABASES_DIR,
+    UDAY_POD_DATABASE_MAX_SIZE_BYTES: String(SANDBOX_DATABASE_MAX_SIZE_BYTES),
+    // Empty means unprefixed, which is what the shim reads an absent value as.
+    UDAY_POD_DATABASE_PREFIX: "",
+  };
+}
+
+/**
  * Absolute in-sandbox path the pod's published bundles are mounted at. Pod-scoped like the
  * `/files/pod-<id>` files mount, so one sandbox could carry several pods' functions without
  * collision.
@@ -103,9 +208,12 @@ export function getPodSandboxFunctionsMountPoint(podId: string): string {
  * passed per exec to `dsbx function run` as `UDAY_POD_DATABASES_DIR`, dsbx forwards it to
  * the bun child, and `@uday/pod` reads the env var — neither carries a fallback copy.
  *
- * TODO(pod-state): Track 1's parallel stack defines the same contract value as
- * `POD_STATE_DATABASES_DIR` in `front/lib/api/sandbox/db.ts` (litestream config /
- * restore side). Dedup into a single constant once both stacks are merged.
+ * DUAL CONTRACT (fork divergence): the fork's Pod stack (dsbx_db, db.ts litestream config,
+ * deployed sandbox images) still runs the pre-Frame `/pod-state` paths, while the upstream
+ * Frame stack above generalized the same contract to owner-neutral `/sandbox-state`
+ * (`SANDBOX_STATE_DATABASES_DIR` / `sandboxDatabaseExecEnvVars`). The two subsystems are
+ * disjoint at runtime; reconcile into the single sandbox-state contract only together with
+ * a sandbox-image + dsbx rollout.
  */
 export const POD_SANDBOX_DATABASES_DIR = "/pod-state/databases";
 
@@ -122,6 +230,7 @@ export const POD_SANDBOX_DATABASE_MAX_SIZE_BYTES = 1024 * 1024 * 1024;
  * The env vars every pod-database exec (`dsbx function run` and every `dsbx db` subcommand)
  * must carry so the bun child resolves the databases dir and the size quota. Returned as a
  * fresh object so callers can spread it into their own env without sharing a reference.
+ * Pod-stack sibling of `sandboxDatabaseExecEnvVars` (see the DUAL CONTRACT note above).
  */
 export function podDatabaseExecEnvVars(): {
   UDAY_POD_DATABASES_DIR: string;
@@ -231,10 +340,10 @@ export function parseProcessedFilename(
   return { isProcessed: true, sourceBaseName: fileName.slice(0, idx) };
 }
 
-export const scopedFilePathPrefixSchema = z.enum(["conversation", "pod"]);
-export type ScopedFilePathPrefix = z.infer<typeof scopedFilePathPrefixSchema>;
+const scopedFilePathPrefixSchema = z.enum(["conversation", "pod"]);
+type ScopedFilePathPrefix = z.infer<typeof scopedFilePathPrefixSchema>;
 
-export type ScopedFilePath = {
+type ScopedFilePath = {
   prefix: ScopedFilePathPrefix;
   rel: string;
 };
@@ -247,7 +356,7 @@ export type ScopedFilePath = {
  * - "legacy": bare keyword ("conversation" or "pod"); the resource ID must be
  *   resolved from the frame's metadata (useCaseMetadata).
  */
-export type ParsedVizScope =
+type ParsedVizScope =
   | { kind: "canonical-conversation"; id: string }
   | { kind: "canonical-pod"; id: string }
   | { kind: "legacy"; prefix: ScopedFilePathPrefix };
@@ -271,7 +380,7 @@ export function parseRawVizScope(rawScope: string): ParsedVizScope | null {
   return r.success ? { kind: "legacy", prefix: r.data } : null;
 }
 
-export type ParsedCanonicalScopedPath = {
+type ParsedCanonicalScopedPath = {
   scope:
     | { kind: "canonical-conversation"; id: string }
     | { kind: "canonical-pod"; id: string };
@@ -321,6 +430,41 @@ export type FrameScopedPathContext = {
   conversationId: string | null;
   spaceId: string | null;
 };
+
+/**
+ * Browser-safe subset of `path.posix.normalize`: `path` is a node builtin the
+ * SPA bundle does not ship, so anything reachable from a component must not use
+ * it. Trailing slashes are dropped; scoped file paths never carry one.
+ */
+function normalizePosixPath(rawPath: string): string {
+  const isAbsolute = rawPath.startsWith("/");
+
+  const segments: string[] = [];
+  for (const segment of rawPath.split("/")) {
+    if (segment === "" || segment === ".") {
+      continue;
+    }
+
+    if (segment !== "..") {
+      segments.push(segment);
+      continue;
+    }
+
+    const previous = segments[segments.length - 1];
+    if (segments.length > 0 && previous !== "..") {
+      segments.pop();
+    } else if (!isAbsolute) {
+      segments.push(segment);
+    }
+  }
+
+  const joined = segments.join("/");
+  if (isAbsolute) {
+    return `/${joined}`;
+  }
+
+  return joined === "" ? "." : joined;
+}
 
 function getScopedPathPrefix(scopedPath: string): string | null {
   const slashIdx = scopedPath.indexOf("/");
@@ -388,7 +532,7 @@ export function resolveCanonicalScopedPath(
 
   const slashIdx = scopedPath.indexOf("/");
   const prefix = scopedPath.slice(0, slashIdx);
-  const rel = path.posix.normalize(scopedPath.slice(slashIdx + 1));
+  const rel = normalizePosixPath(scopedPath.slice(slashIdx + 1));
 
   if (rel.startsWith("..") || rel.startsWith("/")) {
     return null;
