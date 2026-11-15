@@ -10,7 +10,20 @@ vi.mock("@app/lib/api/elasticsearch", async (importOriginal) => {
       fn: (client: { search: typeof mockSearch }) => Promise<unknown>
     ) => {
       const { Ok } = await import("@app/types/shared/result");
-      return new Ok(await fn({ search: mockSearch }));
+      // OpenSearch client (the esSearch idiom): client.search is called with
+      // the query nested under `body`. The mock contract below is the flat
+      // ES-8 shape the assertions were written against, so unwrap `body`
+      // before recording the call.
+      return new Ok(
+        await fn({
+          search: (async (params: { body?: unknown }) => ({
+            // The real OpenSearch client resolves to an ApiResponse whose
+            // payload lives under `.body`; the mock's flat return is the
+            // payload itself, so re-envelope it for the caller.
+            body: await mockSearch(params.body ?? params),
+          })) as typeof mockSearch,
+        })
+      );
     },
   };
 });
@@ -38,8 +51,21 @@ import {
 } from "@app/types/assistant/skill_configuration";
 import { SKILL_AVAILABILITIES } from "@app/types/assistant/skill_configuration_constants";
 import type { SkillSearchDocument } from "@app/types/skill_search/skill_search";
-import type { estypes } from "@elastic/elasticsearch";
+import type { opensearchtypes as estypes } from "@opensearch-project/opensearch";
 import assert from "assert";
+
+// Flat ES-8-style search body — what the mocked `search` records after the
+// OpenSearch `body` unwrap in the withEs mock above.
+type FlatSearchRequestBody = {
+  query?: estypes.QueryDslQueryContainer;
+  from?: number;
+  size?: number;
+  track_total_hits?: boolean | number;
+  sort?: unknown;
+  aggs?: Record<string, estypes.AggregationsAggregationContainer>;
+  search_after?: unknown;
+};
+
 
 async function mockHits(
   auth: Authenticator,
@@ -50,7 +76,7 @@ async function mockHits(
     ...(await SkillFactory.createSearchDocuments(auth, skills)),
     ...extraDocuments,
   ];
-  mockSearch.mockImplementation(async (request: estypes.SearchRequest) => {
+  mockSearch.mockImplementation(async (request: FlatSearchRequestBody) => {
     const matching = documents.filter((document) =>
       matchesSkillSearchFilters(document, request.query!)
     );
@@ -439,7 +465,7 @@ describe("custom skill search", () => {
       { _id: "missing-skill" },
       { _source: documents[1] },
     ];
-    mockSearch.mockImplementation(async (request: estypes.SearchRequest) => ({
+    mockSearch.mockImplementation(async (request: FlatSearchRequestBody) => ({
       hits: {
         hits: hits.slice(
           request.from ?? 0,
@@ -750,7 +776,7 @@ describe("custom skill search", () => {
       skills.push(skill);
     }
     const documents = await SkillFactory.createSearchDocuments(auth, skills);
-    mockSearch.mockImplementation(async (request: estypes.SearchRequest) => ({
+    mockSearch.mockImplementation(async (request: FlatSearchRequestBody) => ({
       hits: {
         hits: documents
           .slice(request.from ?? 0, (request.from ?? 0) + (request.size ?? 0))

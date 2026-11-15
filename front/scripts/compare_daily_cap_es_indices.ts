@@ -24,7 +24,7 @@ import { Authenticator } from "@app/lib/auth";
 import { USAGE_TYPE_PROGRAMMATIC } from "@app/lib/metronome/constants";
 import type { Result } from "@app/types/shared/result";
 import { Err, Ok } from "@app/types/shared/result";
-import type { estypes } from "@elastic/elasticsearch";
+import type { opensearchtypes as estypes } from "@opensearch-project/opensearch";
 
 import { makeScript } from "./helpers";
 

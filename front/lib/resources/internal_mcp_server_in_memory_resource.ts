@@ -26,13 +26,14 @@ import {
 } from "@app/lib/actions/mcp_internal_actions/constants";
 import { isDeepDiveDisabledByAdmin } from "@app/lib/api/assistant/global_agents/configurations/uday/utils";
 import type { MCPServerType } from "@app/lib/api/mcp";
-import { type Authenticator, getFeatureFlags } from "@app/lib/auth";
+import type { Authenticator } from "@app/lib/auth";
+import { getFeatureFlags } from "@app/lib/auth";
 import { UdayError } from "@app/lib/error";
 import { InternalMCPServerCredentialModel } from "@app/lib/models/agent/actions/internal_mcp_server_credentials";
 import { MCPServerConnectionModel } from "@app/lib/models/agent/actions/mcp_server_connection";
 import { MCPServerViewModel } from "@app/lib/models/agent/actions/mcp_server_view";
-import { destroyMCPServerViewDependencies } from "@app/lib/models/agent/actions/mcp_server_view_helper";
 import { RemoteMCPServerToolMetadataModel } from "@app/lib/models/agent/actions/remote_mcp_server_tool_metadata";
+import { destroyMCPServerViewDependencies } from "@app/lib/resources/mcp_server_view_helper";
 import { SpaceResource } from "@app/lib/resources/space_resource";
 import logger from "@app/logger/logger";
 import type { MCPOAuthUseCase } from "@app/types/oauth/lib";
@@ -40,19 +41,28 @@ import type { Result } from "@app/types/shared/result";
 import { Err, Ok } from "@app/types/shared/result";
 import { decrypt, encrypt } from "@app/types/shared/utils/encryption";
 import { removeNulls } from "@app/types/shared/utils/general";
-import { redactString } from "@app/types/shared/utils/string_utils";
+import { redactSecret } from "@app/types/shared/utils/string_utils";
 import { isWorkspaceAnalyticsEnabled } from "@app/types/user";
 import { Op } from "sequelize";
+
+type InternalMCPServerCredentialType = {
+  sharedSecret: string | null;
+  customHeaders: Record<string, string> | null;
+};
+
+// Fetched credentials of a server that has none.
+const NO_INTERNAL_MCP_SERVER_CREDENTIAL: InternalMCPServerCredentialType = {
+  sharedSecret: null,
+  customHeaders: null,
+};
 
 export class InternalMCPServerInMemoryResource {
   private metadata: Omit<
     MCPServerType,
     "sId" | "allowMultipleInstances" | "availability"
   >;
-  private internalServerCredential: {
-    sharedSecret: string | null;
-    customHeaders: Record<string, string> | null;
-  } | null;
+  // `null` when the credentials were not fetched (see `includeCredentials`).
+  private internalServerCredential: InternalMCPServerCredentialType | null;
 
   constructor(
     readonly id: string,
@@ -73,10 +83,7 @@ export class InternalMCPServerInMemoryResource {
         MCPServerType,
         "sId" | "allowMultipleInstances" | "availability"
       >;
-      internalServerCredential?: {
-        sharedSecret: string | null;
-        customHeaders: Record<string, string> | null;
-      } | null;
+      internalServerCredential?: InternalMCPServerCredentialType | null;
     } = {}
   ) {
     this.metadata = metadata;
@@ -108,6 +115,17 @@ export class InternalMCPServerInMemoryResource {
     );
   }
 
+  static async isRestrictedForWorkspace(
+    auth: Authenticator,
+    name: InternalMCPServerNameType
+  ): Promise<boolean> {
+    const enabledServerNames = await this.computeEnabledServerNames(auth, [
+      name,
+    ]);
+
+    return !enabledServerNames.has(name);
+  }
+
   static async makeNew(
     auth: Authenticator,
     {
@@ -124,10 +142,7 @@ export class InternalMCPServerInMemoryResource {
   ) {
     const systemSpace = await SpaceResource.fetchWorkspaceSystemSpace(auth);
 
-    // Tool activation is the builder tier of the space tool matrix (route
-    // gates hold the policy); updates/deletes of activated servers stay
-    // admin-only via their own system-space administrate checks.
-    if (!systemSpace.canAdministrate(auth) && !auth.isBuilder()) {
+    if (!auth.can("admin", systemSpace)) {
       throw new UdayError(
         "unauthorized",
         "The user is not authorized to create an internal MCP server"
@@ -166,13 +181,13 @@ export class InternalMCPServerInMemoryResource {
       // 100 tries to avoid an infinite loop.
       for (let i = 1; i < 100; i++) {
         const prefix = Math.floor(Math.random() * 1000000);
-        const tempSid = internalMCPServerNameToSId({
+        const tempId = internalMCPServerNameToSId({
           name,
           workspaceId: auth.getNonNullableWorkspace().id,
           prefix,
         });
-        if (!alreadyUsedIds.some((r) => r.internalMCPServerId === tempSid)) {
-          sid = tempSid;
+        if (!alreadyUsedIds.some((r) => r.internalMCPServerId === tempId)) {
+          sid = tempId;
           break;
         }
       }
@@ -225,7 +240,8 @@ export class InternalMCPServerInMemoryResource {
         ...serverMetadata.serverInfo,
         tools: serverMetadata.tools,
       },
-      internalServerCredential: null,
+      // A new server has no credentials yet.
+      internalServerCredential: NO_INTERNAL_MCP_SERVER_CREDENTIAL,
     });
 
     await MCPServerViewModel.create({
@@ -237,6 +253,7 @@ export class InternalMCPServerInMemoryResource {
       editedByUserId: auth.user()?.id,
       oAuthUseCase: useCase ?? null,
       oauthScope: oauthScope ?? null,
+      isRestrictedToSkills: false,
       ...(viewName ? { name: viewName } : {}),
     });
 
@@ -301,15 +318,30 @@ export class InternalMCPServerInMemoryResource {
     return new Ok(1);
   }
 
-  static async fetchById(auth: Authenticator, id: string) {
-    const results = await this.fetchByIds(auth, [id]);
+  static async fetchById(
+    auth: Authenticator,
+    id: string,
+    options: { includeCredentials?: boolean; includeRestricted?: boolean } = {}
+  ) {
+    const results = await this.fetchByIds(auth, [id], options);
 
     return results[0] ?? null;
   }
 
+  // `includeRestricted` opts into surfacing servers gated behind a feature flag
+  // the workspace does not have. It defaults to `false` so a leftover or
+  // force-created view for a restricted server cannot be resolved into runnable
+  // tools (agent loop, skill/action resolution). Only admin management surfaces
+  // that must display an installed-but-restricted server pass `true`.
+  // `includeCredentials` decrypts the server credentials, only needed to serialize them redacted
+  // with `toJSON`. Connecting to a server reads them with `fetchDecryptedCredentials`.
   static async fetchByIds(
     auth: Authenticator,
-    ids: string[]
+    ids: string[],
+    {
+      includeCredentials = false,
+      includeRestricted = false,
+    }: { includeCredentials?: boolean; includeRestricted?: boolean } = {}
   ): Promise<InternalMCPServerInMemoryResource[]> {
     if (ids.length === 0) {
       return [];
@@ -361,35 +393,32 @@ export class InternalMCPServerInMemoryResource {
       })
     );
 
-    // Filter out the names of the servers that are not enabled (e.g. gated behind a feature flag that is not enabled).
+    // Drop servers gated behind a feature flag the workspace does not have
+    // (e.g. a leftover or force-created view for a restricted server), unless
+    // the caller explicitly opts into surfacing them for admin management.
     const enabledServerNames = await this.computeEnabledServerNames(
       auth,
       resolvedIds.map(({ name }) => name)
     );
+    const permittedIds = includeRestricted
+      ? resolvedIds
+      : resolvedIds.filter(({ name }) => enabledServerNames.has(name));
 
-    // Fetch the credentials (API keys, headers) for MCP servers that have some.
-    const decryptedCredentials = await this.fetchDecryptedCredentialsByIds(
-      auth,
-      resolvedIds.map(({ id }) => id)
-    );
-    const credentialsById = new Map(
-      decryptedCredentials.map((credential) => [
-        credential.internalMCPServerId,
-        {
-          sharedSecret: credential.sharedSecret,
-          customHeaders: credential.customHeaders,
-        },
-      ])
-    );
+    const credentialsById = includeCredentials
+      ? await this.fetchCredentialsByIds(
+          auth,
+          permittedIds.map(({ id }) => id)
+        )
+      : null;
 
-    return resolvedIds.map(({ id, name }) => {
-      if (!enabledServerNames.has(name)) {
+    return permittedIds.map(({ id, name }) => {
+      if (includeRestricted && !enabledServerNames.has(name)) {
         logger.info(
           {
             workspaceId: auth.getNonNullableWorkspace().sId,
             serverName: name,
           },
-          "Initializing restricted internal MCP server from existing view"
+          "Surfacing restricted internal MCP server for admin management"
         );
       }
 
@@ -399,12 +428,17 @@ export class InternalMCPServerInMemoryResource {
           ...serverMetadata.serverInfo,
           tools: serverMetadata.tools,
         },
-        internalServerCredential: credentialsById.get(id) ?? null,
+        internalServerCredential: credentialsById
+          ? (credentialsById.get(id) ?? NO_INTERNAL_MCP_SERVER_CREDENTIAL)
+          : null,
       });
     });
   }
 
-  static async listAvailableInternalMCPServers(auth: Authenticator) {
+  static async listAvailableInternalMCPServers(
+    auth: Authenticator,
+    { includeCredentials = false }: { includeCredentials?: boolean } = {}
+  ) {
     const enabledServerNames = await this.computeEnabledServerNames(
       auth,
       AVAILABLE_INTERNAL_MCP_SERVER_NAMES
@@ -422,19 +456,9 @@ export class InternalMCPServerInMemoryResource {
       })
     );
 
-    const decryptedCredentials = await this.fetchDecryptedCredentialsByIds(
-      auth,
-      ids
-    );
-    const credentialsById = new Map(
-      decryptedCredentials.map((credential) => [
-        credential.internalMCPServerId,
-        {
-          sharedSecret: credential.sharedSecret,
-          customHeaders: credential.customHeaders,
-        },
-      ])
-    );
+    const credentialsById = includeCredentials
+      ? await this.fetchCredentialsByIds(auth, ids)
+      : null;
 
     return names.map((name, index) => {
       const id = ids[index];
@@ -444,12 +468,17 @@ export class InternalMCPServerInMemoryResource {
           ...serverMetadata.serverInfo,
           tools: serverMetadata.tools,
         },
-        internalServerCredential: credentialsById.get(id) ?? null,
+        internalServerCredential: credentialsById
+          ? (credentialsById.get(id) ?? NO_INTERNAL_MCP_SERVER_CREDENTIAL)
+          : null,
       });
     });
   }
 
-  static async listByWorkspace(auth: Authenticator) {
+  static async listByWorkspace(
+    auth: Authenticator,
+    { includeCredentials = false }: { includeCredentials?: boolean } = {}
+  ) {
     // In case of internal MCP servers, we list the ones that have a view in the system space.
     const systemSpace = await SpaceResource.fetchWorkspaceSystemSpace(auth);
 
@@ -483,19 +512,12 @@ export class InternalMCPServerInMemoryResource {
       auth,
       resolvedIds.map(({ name }) => name)
     );
-    const decryptedCredentials = await this.fetchDecryptedCredentialsByIds(
-      auth,
-      resolvedIds.map(({ id }) => id)
-    );
-    const credentialsById = new Map(
-      decryptedCredentials.map((credential) => [
-        credential.internalMCPServerId,
-        {
-          sharedSecret: credential.sharedSecret,
-          customHeaders: credential.customHeaders,
-        },
-      ])
-    );
+    const credentialsById = includeCredentials
+      ? await this.fetchCredentialsByIds(
+          auth,
+          resolvedIds.map(({ id }) => id)
+        )
+      : null;
 
     return resolvedIds.map(({ id, name }) => {
       if (!enabledServerNames.has(name)) {
@@ -514,9 +536,50 @@ export class InternalMCPServerInMemoryResource {
           ...serverMetadata.serverInfo,
           tools: serverMetadata.tools,
         },
-        internalServerCredential: credentialsById.get(id) ?? null,
+        internalServerCredential: credentialsById
+          ? (credentialsById.get(id) ?? NO_INTERNAL_MCP_SERVER_CREDENTIAL)
+          : null,
       });
     });
+  }
+
+  /**
+   * Loads the credentials of servers fetched without `includeCredentials`. Mutates the given
+   * servers.
+   */
+  static async loadCredentials(
+    auth: Authenticator,
+    servers: InternalMCPServerInMemoryResource[]
+  ): Promise<void> {
+    const credentialsById = await this.fetchCredentialsByIds(
+      auth,
+      servers.map((server) => server.id)
+    );
+    for (const server of servers) {
+      server.internalServerCredential =
+        credentialsById.get(server.id) ?? NO_INTERNAL_MCP_SERVER_CREDENTIAL;
+    }
+  }
+
+  // Fetch the credentials (API keys, headers) for MCP servers that have some.
+  private static async fetchCredentialsByIds(
+    auth: Authenticator,
+    internalMCPServerIds: string[]
+  ): Promise<Map<string, InternalMCPServerCredentialType>> {
+    const decryptedCredentials = await this.fetchDecryptedCredentialsByIds(
+      auth,
+      internalMCPServerIds
+    );
+
+    return new Map(
+      decryptedCredentials.map((credential) => [
+        credential.internalMCPServerId,
+        {
+          sharedSecret: credential.sharedSecret,
+          customHeaders: credential.customHeaders,
+        },
+      ])
+    );
   }
 
   async upsertCredentials(
@@ -582,28 +645,36 @@ export class InternalMCPServerInMemoryResource {
       });
     }
 
+    // Like the update above, fields that were not provided keep their current value.
     this.internalServerCredential = {
-      sharedSecret: sharedSecret ?? null,
-      customHeaders: customHeaders ?? null,
+      sharedSecret:
+        sharedSecret !== undefined
+          ? sharedSecret
+          : (this.internalServerCredential?.sharedSecret ?? null),
+      customHeaders:
+        customHeaders !== undefined
+          ? customHeaders
+          : (this.internalServerCredential?.customHeaders ?? null),
     };
 
     return new Ok(undefined);
   }
 
   private getRedactedCredentials(): {
-    sharedSecret: string | null;
-    customHeaders: Record<string, string> | null;
+    sharedSecret?: string | null;
+    customHeaders?: Record<string, string> | null;
   } {
     if (!doesInternalMCPServerRequireBearerToken(this.id)) {
       return { sharedSecret: null, customHeaders: null };
     }
 
+    // Credentials are only serialized when fetched (see `includeCredentials`).
     if (!this.internalServerCredential) {
-      return { sharedSecret: null, customHeaders: null };
+      return {};
     }
 
     const redactedSecret = this.internalServerCredential.sharedSecret
-      ? redactString(this.internalServerCredential.sharedSecret, 4)
+      ? redactSecret(this.internalServerCredential.sharedSecret)
       : null;
 
     const redactedHeaders = this.internalServerCredential.customHeaders
@@ -612,7 +683,7 @@ export class InternalMCPServerInMemoryResource {
             ([key, value]) => [
               key,
               value !== null && value !== undefined
-                ? redactString(value, 4)
+                ? redactSecret(value)
                 : value,
             ]
           )

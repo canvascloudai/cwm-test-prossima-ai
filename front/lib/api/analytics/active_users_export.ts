@@ -11,7 +11,7 @@ import {
   formatDateFromMillis,
   ONE_DAY_MS,
 } from "@app/types/shared/utils/date_utils";
-import type { estypes } from "@elastic/elasticsearch";
+import type { opensearchtypes as estypes } from "@opensearch-project/opensearch";
 
 export interface ActiveUsersExportRow {
   date: string;

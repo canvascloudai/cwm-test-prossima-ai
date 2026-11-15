@@ -4,43 +4,49 @@ import type {
   InternalAllowedIconType,
 } from "@app/components/resources/resources_icons";
 import { DEFAULT_MCP_ACTION_DESCRIPTION } from "@app/lib/actions/constants";
-import {
-  getServerTypeAndIdFromSId,
-  remoteMCPServerNameToSId,
-} from "@app/lib/actions/mcp_helper";
+import { remoteMCPServerNameToSId } from "@app/lib/actions/mcp_helper";
 import type { MCPToolType, RemoteMCPServerType } from "@app/lib/api/mcp";
+import { getMcpClientIdMetadataDocumentUrl } from "@app/lib/api/mcp_server/urls";
+import { shouldUseStaticIpProxy } from "@app/lib/api/workspace_has_domains";
 import type { Authenticator } from "@app/lib/auth";
-import { toGlobalResponse, untrustedFetch } from "@app/lib/egress/server";
+import {
+  getStaticIPProxyAgent,
+  getUntrustedEgressAgent,
+  toGlobalResponse,
+} from "@app/lib/egress/server";
 import { UdayError } from "@app/lib/error";
 import { MCPServerConnectionModel } from "@app/lib/models/agent/actions/mcp_server_connection";
 import { MCPServerViewModel } from "@app/lib/models/agent/actions/mcp_server_view";
-import { destroyMCPServerViewDependencies } from "@app/lib/models/agent/actions/mcp_server_view_helper";
 import { RemoteMCPServerModel } from "@app/lib/models/agent/actions/remote_mcp_server";
 import { RemoteMCPServerToolMetadataModel } from "@app/lib/models/agent/actions/remote_mcp_server_tool_metadata";
 import { BaseResource } from "@app/lib/resources/base_resource";
+import { destroyMCPServerViewDependencies } from "@app/lib/resources/mcp_server_view_helper";
 import { RemoteMCPServerToolMetadataResource } from "@app/lib/resources/remote_mcp_server_tool_metadata_resource";
 import { SpaceResource } from "@app/lib/resources/space_resource";
 import type { ReadonlyAttributesType } from "@app/lib/resources/storage/types";
-import {
-  getResourceIdFromSId,
-  isResourceSId,
-} from "@app/lib/resources/string_ids";
+import type { ModelStaticWorkspaceAware } from "@app/lib/resources/storage/wrappers/workspace_models";
+import { getResourceIdFromSId } from "@app/lib/resources/string_ids";
 import type { ResourceFindOptions } from "@app/lib/resources/types";
 import { mcpToolsRequireConfiguration } from "@app/lib/utils/json_schemas";
 import logger from "@app/logger/logger";
 import type { MCPOAuthConnectionMetadataType } from "@app/types/api/oauth/providers/mcp";
 import type { MCPOAuthUseCase } from "@app/types/oauth/lib";
+import { isDevelopment } from "@app/types/shared/env";
 import type { ModelId } from "@app/types/shared/model_id";
 import type { Result } from "@app/types/shared/result";
 import { Err, Ok } from "@app/types/shared/result";
 import { normalizeError } from "@app/types/shared/utils/error_utils";
 import { removeNulls } from "@app/types/shared/utils/general";
-import { redactString } from "@app/types/shared/utils/string_utils";
+import {
+  redactObjectValues,
+  redactSecret,
+} from "@app/types/shared/utils/string_utils";
 import type { OAuthClientProvider } from "@modelcontextprotocol/sdk/client/auth.js";
 import {
   discoverAuthorizationServerMetadata,
   discoverOAuthProtectedResourceMetadata,
   registerClient,
+  selectClientAuthMethod,
   selectResourceURL,
 } from "@modelcontextprotocol/sdk/client/auth.js";
 import type {
@@ -49,6 +55,7 @@ import type {
 } from "@modelcontextprotocol/sdk/shared/auth.js";
 import type { FetchLike } from "@modelcontextprotocol/sdk/shared/transport.js";
 import assert from "assert";
+import uniq from "lodash/uniq";
 import type {
   Attributes,
   CreationAttributes,
@@ -56,8 +63,52 @@ import type {
   Transaction,
 } from "sequelize";
 import { Op } from "sequelize";
+import type { Dispatcher } from "undici";
+import { fetch as undiciFetch } from "undici";
 
-const SECRET_REDACTION_COOLDOWN_IN_MINUTES = 10;
+export function getMCPAuthorizationScope({
+  extraScopes,
+  resourceScopes,
+  authorizationServerScopes,
+}: {
+  extraScopes?: string;
+  resourceScopes?: string[];
+  authorizationServerScopes?: string[];
+}): string | undefined {
+  const scopes = new Set(
+    extraScopes?.trim()
+      ? extraScopes.trim().split(/\s+/)
+      : (resourceScopes ?? authorizationServerScopes ?? [])
+  );
+
+  // `offline_access` gates refresh tokens on some providers, and either metadata document may be
+  // the one advertising it (e.g. Atlassian's authv2 lists it in the protected resource metadata
+  // while its authorization server metadata publishes no scopes at all), so honor both.
+  if (
+    resourceScopes?.includes("offline_access") ||
+    authorizationServerScopes?.includes("offline_access")
+  ) {
+    scopes.add("offline_access");
+  } else {
+    scopes.delete("offline_access");
+  }
+
+  return scopes.size > 0 ? [...scopes].join(" ") : undefined;
+}
+
+async function getMCPServerEgressAgent(
+  auth: Authenticator,
+  serverUrl: string
+): Promise<Dispatcher | undefined> {
+  if (await shouldUseStaticIpProxy(auth, { url: serverUrl })) {
+    const staticIPAgent = getStaticIPProxyAgent();
+    if (staticIPAgent) {
+      return staticIPAgent;
+    }
+  }
+
+  return getUntrustedEgressAgent();
+}
 
 // Unbounded columns (large JSONB/TEXT values) excluded from the base fetch. Callers opt into
 // the ones they need via `includeHeavyAttributes`, or hydrate later via `hydrateHeavyAttributes`.
@@ -81,15 +132,14 @@ type RemoteMCPServerHeavyAttributesType = Pick<
 // Heavy attributes are not exposed directly: use their getters (`getCachedTools`, ...) after
 // listing them in `includeHeavyAttributes` at fetch time (none are fetched by default) or
 // after an explicit `hydrateHeavyAttributes`.
-// eslint-disable-next-line @typescript-eslint/no-unsafe-declaration-merging
 export interface RemoteMCPServerResource
   extends Omit<
     ReadonlyAttributesType<RemoteMCPServerModel>,
     RemoteMCPServerHeavyAttributeType
   > {}
-// eslint-disable-next-line @typescript-eslint/no-unsafe-declaration-merging
 export class RemoteMCPServerResource extends BaseResource<RemoteMCPServerModel> {
-  static model: ModelStatic<RemoteMCPServerModel> = RemoteMCPServerModel;
+  static model: ModelStaticWorkspaceAware<RemoteMCPServerModel> =
+    RemoteMCPServerModel;
 
   // Only the keys fetched so far are present; a key mapped to `null` is a fetched NULL, an
   // absent key was never fetched.
@@ -228,26 +278,25 @@ export class RemoteMCPServerResource extends BaseResource<RemoteMCPServerModel> 
       | "cachedToolsRequireConfiguration"
     > & {
       oAuthUseCase: MCPOAuthUseCase | null;
+      viewName?: string;
     },
     transaction?: Transaction
   ) {
     const canAdministrate =
       await SpaceResource.canAdministrateSystemSpace(auth);
-    // Tool activation is the builder tier of the space tool matrix (route
-    // gates hold the policy); updates/deletes of activated servers stay
-    // admin-only via their own system-space administrate checks.
     assert(
-      canAdministrate || auth.isBuilder(),
+      canAdministrate,
       "The user is not authorized to create a remote MCP server"
     );
 
+    const { oAuthUseCase, viewName, ...serverBlob } = blob;
     const serverData: CreationAttributes<RemoteMCPServerModel> = {
-      ...blob,
-      sharedSecret: blob.sharedSecret,
+      ...serverBlob,
+      sharedSecret: serverBlob.sharedSecret,
       lastSyncAt: new Date(),
-      authorization: blob.authorization,
+      authorization: serverBlob.authorization,
       cachedToolsRequireConfiguration: mcpToolsRequireConfiguration(
-        blob.cachedTools
+        serverBlob.cachedTools
       ),
     };
 
@@ -266,7 +315,9 @@ export class RemoteMCPServerResource extends BaseResource<RemoteMCPServerModel> 
         vaultId: systemSpace.id,
         editedAt: new Date(),
         editedByUserId: auth.user()?.id,
-        oAuthUseCase: blob.oAuthUseCase,
+        oAuthUseCase,
+        isRestrictedToSkills: false,
+        ...(viewName ? { name: viewName } : {}),
       },
       {
         transaction,
@@ -324,9 +375,20 @@ export class RemoteMCPServerResource extends BaseResource<RemoteMCPServerModel> 
   ): Promise<RemoteMCPServerResource[]> {
     return this.baseFetch(auth, {
       where: {
-        id: removeNulls(ids.map(getResourceIdFromSId)),
+        id: uniq(removeNulls(ids.map(getResourceIdFromSId))),
       },
       includeHeavyAttributes,
+    });
+  }
+
+  static async fetchByNames(
+    auth: Authenticator,
+    names: string[]
+  ): Promise<RemoteMCPServerResource[]> {
+    return this.baseFetch(auth, {
+      where: {
+        cachedName: { [Op.in]: names },
+      },
     });
   }
 
@@ -374,32 +436,11 @@ export class RemoteMCPServerResource extends BaseResource<RemoteMCPServerModel> 
     return this.baseFetch(
       auth,
       {
-        where: { id: { [Op.in]: ids } },
+        where: { id: { [Op.in]: uniq(ids) } },
         includeHeavyAttributes,
       },
       transaction
     );
-  }
-
-  static async resolveNamesBySIds(
-    auth: Authenticator,
-    sIds: string[]
-  ): Promise<Map<string, string>> {
-    const remoteSIds = sIds.filter((sId) =>
-      isResourceSId("remote_mcp_server", sId)
-    );
-    if (remoteSIds.length === 0) {
-      return new Map();
-    }
-    const modelIds = remoteSIds.map((sId) => getServerTypeAndIdFromSId(sId).id);
-    const servers = await this.fetchByModelIds(auth, modelIds);
-    const nameMap = new Map<string, string>();
-    for (const server of servers) {
-      if (server.cachedName) {
-        nameMap.set(server.sId, server.cachedName);
-      }
-    }
-    return nameMap;
   }
 
   static async listByWorkspace(
@@ -421,7 +462,7 @@ export class RemoteMCPServerResource extends BaseResource<RemoteMCPServerModel> 
     firstId?: number;
     limit?: number;
   }) {
-    const servers = await RemoteMCPServerModel.findAll({
+    const servers = await this.model.findAll({
       where: {
         id: {
           [Op.gte]: firstId,
@@ -429,9 +470,30 @@ export class RemoteMCPServerResource extends BaseResource<RemoteMCPServerModel> 
       },
       limit,
       order: [["id", "ASC"]],
+      // WORKSPACE_ISOLATION_BYPASS: daily sync job iterates over all remote MCP servers across
+      // workspaces (see front/temporal/remote_tools/activities.ts).
+      // oxlint-disable-next-line uday/noUnverifiedWorkspaceBypass -- WORKSPACE_ISOLATION_BYPASS verified
+      dangerouslyBypassWorkspaceIsolationSecurity: true,
     });
 
     return servers.map((server) => server.id);
+  }
+
+  // Admin operations - don't use in non-temporal code.
+  static async dangerouslyFetchByModelIdAcrossWorkspaces(
+    id: ModelId
+  ): Promise<RemoteMCPServerResource | null> {
+    const blob = await this.model.findByPk(id, {
+      // WORKSPACE_ISOLATION_BYPASS: daily sync job resolves each server listed by
+      // dangerouslyListAllServersIds before building an Authenticator for its workspace.
+      // oxlint-disable-next-line uday/noUnverifiedWorkspaceBypass -- WORKSPACE_ISOLATION_BYPASS verified
+      dangerouslyBypassWorkspaceIsolationSecurity: true,
+    });
+    if (!blob) {
+      return null;
+    }
+
+    return new this(this.model, blob.get());
   }
 
   // sId
@@ -548,7 +610,7 @@ export class RemoteMCPServerResource extends BaseResource<RemoteMCPServerModel> 
       const cachedToolNames = new Set(cachedTools.map((tool) => tool.name));
 
       await RemoteMCPServerToolMetadataResource.deleteStaleTools(auth, {
-        serverId: this.id,
+        serverModelId: this.id,
         toolsToKeep: Array.from(cachedToolNames),
       });
     }
@@ -631,28 +693,53 @@ export class RemoteMCPServerResource extends BaseResource<RemoteMCPServerModel> 
     this.heavyAttributes = { ...this.heavyAttributes, lastError };
   }
 
-  static async discoverOAuthMetadata({
-    serverUrl,
-    provider,
-    extraScopes,
-    customHeaders,
-  }: {
-    serverUrl: string;
-    provider: OAuthClientProvider;
-    extraScopes?: string;
-    customHeaders?: Record<string, string>;
-  }): Promise<
+  /**
+   * @cc [owner:tdraier,label:mcp] oauth-client-registration-precedence
+   * Resolves the OAuth client identity in this order and returns the first that
+   * applies: (1) outside development, when the authorization-server metadata
+   * advertises `client_id_metadata_document_supported`, returns a public-client
+   * metadata (`token_endpoint_auth_method: "none"`, no `client_secret`) whose
+   * `client_id` is `getMcpClientIdMetadataDocumentUrl()`; else (2) attempts
+   * Dynamic Client Registration; else (3) fails with a `UdayError` directing the
+   * caller to Static OAuth. It never performs DCR when CIMD applies.
+   */
+  /**
+   * @cc [owner:tdraier,label:mcp] dcr-requested-token-auth-method
+   * The `token_endpoint_auth_method` requested at Dynamic Client Registration MUST be `none`
+   * when the authorization-server metadata lists it; otherwise the first of `client_secret_basic`
+   * / `client_secret_post` in the server's `token_endpoint_auth_methods_supported` order; otherwise
+   * the provider's default `clientMetadata.token_endpoint_auth_method`.
+   */
+  static async discoverOAuthMetadata(
+    auth: Authenticator,
+    {
+      serverUrl,
+      provider,
+      extraScopes,
+      clientUri,
+      customHeaders,
+    }: {
+      serverUrl: string;
+      provider: OAuthClientProvider;
+      extraScopes?: string;
+      clientUri?: string;
+      customHeaders?: Record<string, string>;
+    }
+  ): Promise<
     Result<MCPOAuthConnectionMetadataType, UdayError<"internal_error">>
   > {
     // More or less copied from the official "MCP Inspector" code, but adapted to our needs.
     // Basically, we do the 2 first steps of the Guided Tour.
     // See: https://github.com/modelcontextprotocol/inspector/blob/c2dbff738e582941d6b1af04c4b9f41c28305487/client/src/lib/oauth-state-machine.ts#L31
 
+    const dispatcher = await getMCPServerEgressAgent(auth, serverUrl);
+
     const fetchFn: FetchLike = async (input, init?) => {
       // @ts-expect-error - globalThis.RequestInit and undici.RequestInit are structurally
       // compatible at runtime.
-      const response = await untrustedFetch(String(input), {
+      const response = await undiciFetch(String(input), {
         ...init,
+        dispatcher,
         headers: {
           ...init?.headers,
           ...customHeaders,
@@ -724,20 +811,53 @@ export class RemoteMCPServerResource extends BaseResource<RemoteMCPServerModel> 
     //const parsedMetadata = await OAuthMetadataSchema.parseAsync(metadata);
 
     // Dynamic client registration
-    const clientMetadata = provider.clientMetadata;
+    const clientMetadata = { ...provider.clientMetadata };
+    if (clientUri) {
+      clientMetadata.client_uri = clientUri;
+    }
 
-    // Priority: user-provided scope > discovered scopes
-    if (!extraScopes || extraScopes.trim() === "") {
-      // Prefer scopes from resource metadata if available
-      const scopesSupported =
-        resourceMetadata?.scopes_supported ?? metadata.scopes_supported;
-      // Add all supported scopes to client registration
-      if (scopesSupported) {
-        clientMetadata.scope = scopesSupported.join(" ");
-      }
+    clientMetadata.scope = getMCPAuthorizationScope({
+      extraScopes,
+      resourceScopes: resourceMetadata?.scopes_supported,
+      authorizationServerScopes: metadata.scopes_supported,
+    });
+
+    // CIMD (Client ID Metadata Documents): when a server advertises support, we
+    // present our hosted metadata-document URL as `client_id` instead of
+    // registering a client. This sidesteps both DCR (which enterprise servers
+    // such as ServiceNow refuse) and the manual per-instance Static OAuth setup.
+    // Skipped in development, where the finalize redirect URI is localhost and
+    // therefore absent from the published document's `redirect_uris`, so the
+    // authorization server would reject it — DCR remains the dev path.
+    if (metadata.client_id_metadata_document_supported && !isDevelopment()) {
+      const connectionMetadata: MCPOAuthConnectionMetadataType = {
+        authorization_endpoint: metadata.authorization_endpoint,
+        token_endpoint: metadata.token_endpoint,
+        token_endpoint_auth_method: "none",
+        client_id: getMcpClientIdMetadataDocumentUrl(),
+        resource: resource
+          ? url.format(resource, { fragment: false })
+          : undefined,
+        scope: clientMetadata.scope,
+      };
+      return new Ok(connectionMetadata);
     }
 
     try {
+      // Some servers advertise both secret methods but only implement one; their own listing
+      // order is the best signal of which one actually works.
+      const serverAuthMethods =
+        metadata.token_endpoint_auth_methods_supported ?? [];
+      clientMetadata.token_endpoint_auth_method = serverAuthMethods.includes(
+        "none"
+      )
+        ? "none"
+        : (serverAuthMethods.find(
+            (method) =>
+              method === "client_secret_basic" ||
+              method === "client_secret_post"
+          ) ?? clientMetadata.token_endpoint_auth_method);
+
       // Try DCR.
       const fullInformation = await registerClient(serverUrl, {
         metadata,
@@ -745,16 +865,10 @@ export class RemoteMCPServerResource extends BaseResource<RemoteMCPServerModel> 
         fetchFn,
       });
 
-      const supportedTokenAuthMethods =
-        metadata.token_endpoint_auth_methods_supported;
-
-      const tokenEndpointAuthMethod = supportedTokenAuthMethods?.includes(
-        "client_secret_post"
-      )
-        ? "client_secret_post"
-        : supportedTokenAuthMethods?.includes("client_secret_basic")
-          ? "client_secret_basic"
-          : undefined;
+      const tokenEndpointAuthMethod = selectClientAuthMethod(
+        fullInformation,
+        metadata.token_endpoint_auth_methods_supported ?? []
+      );
 
       const connectionMetadata: MCPOAuthConnectionMetadataType = {
         authorization_endpoint: metadata.authorization_endpoint,
@@ -777,12 +891,27 @@ export class RemoteMCPServerResource extends BaseResource<RemoteMCPServerModel> 
         : "This server does not support automatic OAuth setup (no dynamic client registration " +
           "endpoint). Please use Static OAuth with the client ID/secret provided by the " +
           "server's OAuth application.";
-      logger.error({ error: e }, message);
+      logger.error(
+        {
+          error: normalizeError(e),
+          serverUrl,
+          authServerUrl: authServerUrl.toString(),
+          registrationEndpoint: metadata.registration_endpoint,
+          redirectUris: clientMetadata.redirect_uris,
+        },
+        message
+      );
       return new Err(new UdayError("internal_error", message));
     }
   }
 
   // Serialization.
+  /**
+   * @cc [owner:pmilliotte,label:security;mcp] credentials-always-redacted
+   * `sharedSecret` and every `customHeaders` value MUST be passed through `redactSecret`, whatever
+   * the server's age or the caller. Code that authenticates to the server reads
+   * `getSharedSecret()` / `getCustomHeaders()`, never this output.
+   */
   toJSON(): Omit<
     RemoteMCPServerType,
     "url" | "lastSyncAt" | "lastError" | "sharedSecret"
@@ -799,32 +928,11 @@ export class RemoteMCPServerResource extends BaseResource<RemoteMCPServerModel> 
     const sharedSecretValue = this.getSharedSecret();
     const customHeadersValue = this.getCustomHeaders();
 
-    const currentTime = new Date();
-    const createdAt = new Date(this.createdAt);
-    const timeDifference = Math.abs(
-      currentTime.getTime() - createdAt.getTime()
-    );
-    const differenceInMinutes = Math.ceil(timeDifference / (1000 * 60));
-    const shouldRedact =
-      differenceInMinutes > SECRET_REDACTION_COOLDOWN_IN_MINUTES;
+    const secret = sharedSecretValue ? redactSecret(sharedSecretValue) : null;
 
-    const secret = sharedSecretValue
-      ? shouldRedact
-        ? redactString(sharedSecretValue, 4)
-        : sharedSecretValue
+    const headers = customHeadersValue
+      ? redactObjectValues(customHeadersValue)
       : null;
-
-    const headers =
-      customHeadersValue && shouldRedact
-        ? Object.fromEntries(
-            Object.entries(customHeadersValue).map(([key, value]) => [
-              key,
-              value !== null && value !== undefined
-                ? redactString(String(value), 4)
-                : value,
-            ])
-          )
-        : customHeadersValue;
 
     return {
       sId: this.sId,

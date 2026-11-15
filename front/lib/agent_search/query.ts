@@ -11,7 +11,7 @@ import type {
 } from "@app/types/agent_search/agent_search";
 import type { SearchType } from "@app/types/api/search";
 import { assertNever } from "@app/types/shared/utils/assert_never";
-import type { estypes } from "@elastic/elasticsearch";
+import type { opensearchtypes as estypes } from "@opensearch-project/opensearch";
 
 export { MAX_AGENT_SEARCH_RESULTS } from "@app/lib/agent_search/constants";
 // Elasticsearch's default `index.max_result_window`: `offset + limit` cannot go past it.

@@ -11,7 +11,7 @@ import { SpaceFactory } from "@app/tests/utils/SpaceFactory";
 import { matchesSkillSearchFilters } from "@app/tests/utils/skill_search";
 import { SkillListItemSchema } from "@app/types/assistant/skill_configuration";
 import type { SkillSearchDocument } from "@app/types/skill_search/skill_search";
-import type { estypes } from "@elastic/elasticsearch";
+import type { opensearchtypes as estypes } from "@opensearch-project/opensearch";
 import { honoApp } from "@front-api/app";
 import assert from "assert";
 import { beforeEach, describe, expect, it, vi } from "vitest";

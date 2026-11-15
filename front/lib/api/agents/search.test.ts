@@ -11,7 +11,20 @@ vi.mock("@app/lib/api/elasticsearch", async (importOriginal) => {
       fn: (client: { search: typeof mockSearch }) => Promise<unknown>
     ) => {
       const { Ok } = await import("@app/types/shared/result");
-      return new Ok(await fn({ search: mockSearch }));
+      // OpenSearch client (the esSearch idiom): client.search is called with
+      // the query nested under `body`. The mock contract below is the flat
+      // ES-8 shape the assertions were written against, so unwrap `body`
+      // before recording the call.
+      return new Ok(
+        await fn({
+          search: (async (params: { body?: unknown }) => ({
+            // The real OpenSearch client resolves to an ApiResponse whose
+            // payload lives under `.body`; the mock's flat return is the
+            // payload itself, so re-envelope it for the caller.
+            body: await mockSearch(params.body ?? params),
+          })) as typeof mockSearch,
+        })
+      );
     },
   };
 });
@@ -39,8 +52,21 @@ import { createResourceTest } from "@app/tests/utils/generic_resource_tests";
 import { SpaceFactory } from "@app/tests/utils/SpaceFactory";
 import type { AgentSearchDocument } from "@app/types/agent_search/agent_search";
 import { GLOBAL_AGENTS_SID } from "@app/types/assistant/assistant";
-import type { estypes } from "@elastic/elasticsearch";
+import type { opensearchtypes as estypes } from "@opensearch-project/opensearch";
 import assert from "assert";
+
+// Flat ES-8-style search body — what the mocked `search` records after the
+// OpenSearch `body` unwrap in the withEs mock above.
+type FlatSearchRequestBody = {
+  query?: estypes.QueryDslQueryContainer;
+  from?: number;
+  size?: number;
+  track_total_hits?: boolean | number;
+  sort?: unknown;
+  aggs?: Record<string, estypes.AggregationsAggregationContainer>;
+  search_after?: unknown;
+};
+
 
 function makeDocument(
   overrides: Partial<AgentSearchDocument> & {
@@ -72,7 +98,7 @@ function makeDocument(
 }
 
 function mockHits(documents: AgentSearchDocument[]) {
-  mockSearch.mockImplementation(async (request: estypes.SearchRequest) => {
+  mockSearch.mockImplementation(async (request: FlatSearchRequestBody) => {
     const matching = documents.filter((document) =>
       matchesAgentSearchFilters(document, request.query!)
     );

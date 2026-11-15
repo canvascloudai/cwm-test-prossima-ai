@@ -2,10 +2,8 @@ import type {
   CustomResourceIconType,
   InternalAllowedIconType,
 } from "@app/components/resources/resources_icons";
-import {
-  DEFAULT_MCP_ACTION_DESCRIPTION,
-  type MCPToolStakeLevelType,
-} from "@app/lib/actions/constants";
+import type { MCPToolStakeLevelType } from "@app/lib/actions/constants";
+import { DEFAULT_MCP_ACTION_DESCRIPTION } from "@app/lib/actions/constants";
 import {
   autoInternalMCPServerNameToSId,
   getMcpServerViewDisplayName,
@@ -20,39 +18,50 @@ import {
   AVAILABLE_INTERNAL_MCP_SERVER_NAMES,
   getAvailabilityOfInternalMCPServerById,
   getAvailabilityOfInternalMCPServerByName,
+  getInternalMCPServerIconByName,
   getInternalMCPServerNameAndWorkspaceId,
   INTERNAL_MCP_SERVERS,
   isAutoInternalMCPServerName,
+  isInternalMCPServerName,
   isValidInternalMCPServerId,
   matchesInternalMCPServerName,
 } from "@app/lib/actions/mcp_internal_actions/constants";
+import {
+  getModelFacingToolNames,
+  tryGetPrefixedToolName,
+} from "@app/lib/actions/tool_name_utils";
 import { isDeepDiveDisabledByAdmin } from "@app/lib/api/assistant/global_agents/configurations/uday/utils";
 import type {
   MCPServerLightType,
   MCPServerType,
   MCPServerViewLightType,
+  MCPServerViewNameConflictDetails,
   MCPServerViewType,
+  MCPToolType,
 } from "@app/lib/api/mcp";
-import { type Authenticator, getFeatureFlags } from "@app/lib/auth";
+import type { Authenticator } from "@app/lib/auth";
+import { getFeatureFlags } from "@app/lib/auth";
 import { UdayError } from "@app/lib/error";
 import { AgentMCPServerConfigurationModel } from "@app/lib/models/agent/actions/mcp";
 import { MCPServerViewModel } from "@app/lib/models/agent/actions/mcp_server_view";
-import { destroyMCPServerViewDependencies } from "@app/lib/models/agent/actions/mcp_server_view_helper";
 import { RemoteMCPServerToolMetadataModel } from "@app/lib/models/agent/actions/remote_mcp_server_tool_metadata";
 import { AgentConfigurationModel } from "@app/lib/models/agent/agent";
+import { destroyAgentMCPServerConfigurationsForViews } from "@app/lib/resources/agent_mcp_server_views";
 import { InternalMCPServerInMemoryResource } from "@app/lib/resources/internal_mcp_server_in_memory_resource";
-import type { RemoteMCPServerHeavyAttributeType } from "@app/lib/resources/remote_mcp_servers_resource";
+import { destroyMCPServerViewDependencies } from "@app/lib/resources/mcp_server_view_helper";
 import { RemoteMCPServerResource } from "@app/lib/resources/remote_mcp_servers_resource";
 import { ResourceWithSpace } from "@app/lib/resources/resource_with_space";
 import { SpaceResource } from "@app/lib/resources/space_resource";
 import { UserModel } from "@app/lib/resources/storage/models/user";
 import type { ReadonlyAttributesType } from "@app/lib/resources/storage/types";
+import type { ModelStaticSoftDeletable } from "@app/lib/resources/storage/wrappers/workspace_models";
 import { getResourceIdFromSId, makeSId } from "@app/lib/resources/string_ids";
 import type {
   InferIncludeType,
   ResourceFindOptions,
 } from "@app/lib/resources/types";
 import type { UserResource } from "@app/lib/resources/user_resource";
+import type { ToolReference } from "@app/lib/tools/format";
 import { mcpToolsRequireConfiguration } from "@app/lib/utils/json_schemas";
 import logger from "@app/logger/logger";
 import type { MCPOAuthUseCase } from "@app/types/oauth/lib";
@@ -63,34 +72,39 @@ import type { Result } from "@app/types/shared/result";
 import { Err, Ok } from "@app/types/shared/result";
 import { assertNever } from "@app/types/shared/utils/assert_never";
 import { removeNulls } from "@app/types/shared/utils/general";
+import { asDisplayToolName } from "@app/types/shared/utils/string_utils";
 import {
   formatUserFullName,
   isWorkspaceAnalyticsEnabled,
 } from "@app/types/user";
 import assert from "assert";
 import uniq from "lodash/uniq";
-import type {
-  Attributes,
-  CreationAttributes,
-  ModelStatic,
-  Transaction,
-} from "sequelize";
+import type { Attributes, CreationAttributes, Transaction } from "sequelize";
 import { Op } from "sequelize";
-import { z } from "zod";
 
 // Attributes are marked as read-only to reflect the stateless nature of our Resource.
-// eslint-disable-next-line @typescript-eslint/no-unsafe-declaration-merging
-export interface MCPServerViewResource
-  extends ReadonlyAttributesType<MCPServerViewModel> {}
+export interface MCPServerViewResource<
+  // Declaration merging requires the class type parameters.
+  // oxlint-disable-next-line no-unused-vars
+  TMode extends MCPServerViewFetchMode = MCPServerViewFetchMode,
+> extends ReadonlyAttributesType<MCPServerViewModel> {}
 
 type AffectedAgent = Pick<
   Attributes<AgentConfigurationModel>,
   "id" | "sId" | "name"
 >;
 
-export type MCPServerViewCreationResult = {
-  view: MCPServerViewResource;
+type MCPServerViewCreationResult = {
+  view: MCPServerViewResource<"configuration">;
   affectedAgents?: AffectedAgent[];
+};
+
+export type MCPServerViewDisplayMetadata = {
+  serverType: "internal" | "remote";
+  viewName: string | null;
+  mcpServerId: string;
+  serverName: string;
+  icon: CustomResourceIconType | InternalAllowedIconType;
 };
 
 export type GetMCPServerViewsResponseBody = {
@@ -103,13 +117,31 @@ export type PostMCPServerViewResponseBody = {
   serverView: MCPServerViewType;
 };
 
-export const PostMCPServerViewQueryParamsSchema = z.object({
-  mcpServerId: z.string(),
-});
+/**
+ * What a view carries, in its type, chosen with the `mode` option of the fetches:
+ * - `metadata` (default): what the view is. Identity, display (name, description, icon), OAuth
+ *   authorization and the tools of internal servers.
+ * - `configuration`: how the view is set up. Adds the remote server cached tools, custom headers,
+ *   shared secret and last error, the tool permissions, and the internal server credentials.
+ *   Required by `toJSON` and `getToolPermissions` (and by `getServerTools` on remote views,
+ *   checked at runtime). `loadConfiguration` upgrades views already fetched as `metadata`.
+ * Neither is enough to run a tool: `connectToMCPServer` reads the plaintext secrets itself.
+ */
+/**
+ * @cc [owner:aubin-tchoi,label:security;backend] metadata-mode-loads-no-secrets
+ * `metadata` views MUST NOT carry server secrets: no remote `sharedSecret` or `customHeaders`,
+ * and no internal server credentials (never decrypted). Only the `configuration` mode (the fetch
+ * `mode` option or `loadConfiguration`) loads them.
+ */
+export type MCPServerViewFetchMode = "metadata" | "configuration";
 
-export type PostMCPServersQueryParams = z.infer<
-  typeof PostMCPServerViewQueryParamsSchema
->;
+const CONFIGURATION_REMOTE_HEAVY_ATTRIBUTES = [
+  "authorization",
+  "cachedTools",
+  "customHeaders",
+  "lastError",
+  "sharedSecret",
+] as const;
 
 // Per-process cache of workspaces whose auto internal MCP server views are known to be in
 // sync, keyed by workspace ModelId. See `unsafeEnsureAutoViewsForWorkspace` for the
@@ -126,22 +158,27 @@ const HYDRATION_TTL_MS = 30 * 60 * 1000;
 // racing on the same checks and inserts.
 const inflightHydrations = new Map<ModelId, Promise<void>>();
 
-// eslint-disable-next-line @typescript-eslint/no-unsafe-declaration-merging
-export class MCPServerViewResource extends ResourceWithSpace<MCPServerViewModel> {
-  static model: ModelStatic<MCPServerViewModel> = MCPServerViewModel;
+export class MCPServerViewResource<
+  TMode extends MCPServerViewFetchMode = MCPServerViewFetchMode,
+> extends ResourceWithSpace<MCPServerViewModel> {
+  static model: ModelStaticSoftDeletable<MCPServerViewModel> =
+    MCPServerViewModel;
+  declare readonly model: ModelStaticSoftDeletable<MCPServerViewModel>;
   readonly editedByUser?: Attributes<UserModel>;
   private internalToolsMetadata?: Attributes<RemoteMCPServerToolMetadataModel>[];
   private remoteToolsMetadata?: Attributes<RemoteMCPServerToolMetadataModel>[];
   private remoteMCPServer?: RemoteMCPServerResource;
   private internalMCPServer?: InternalMCPServerInMemoryResource;
+  private declare readonly fetchModeType: TMode;
+  private fetchMode?: MCPServerViewFetchMode;
 
   constructor(
-    model: ModelStatic<MCPServerViewModel>,
+    model: ModelStaticSoftDeletable<MCPServerViewModel>,
     blob: Attributes<MCPServerViewModel>,
     space: SpaceResource,
     includes?: Partial<InferIncludeType<MCPServerViewModel>>
   ) {
-    super(MCPServerViewModel, blob, space);
+    super(model, blob, space);
 
     this.editedByUser = includes?.editedByUser;
     this.internalToolsMetadata = includes?.internalToolsMetadata;
@@ -157,10 +194,8 @@ export class MCPServerViewResource extends ResourceWithSpace<MCPServerViewModel>
     space: SpaceResource,
     editedByUser?: UserResource,
     transaction?: Transaction
-  ) {
-    // Builder tier is the floor for creating views (space attach matrix);
-    // route-level gates decide the exact policy per surface.
-    assert(auth.isBuilder(), "Only builders can create an MCP server view");
+  ): Promise<MCPServerViewResource<"configuration">> {
+    assert(auth.isAdmin(), "Only the admin can create an MCP server view");
 
     if (blob.internalMCPServerId) {
       assert(
@@ -172,7 +207,7 @@ export class MCPServerViewResource extends ResourceWithSpace<MCPServerViewModel>
       );
     }
 
-    const server = await MCPServerViewModel.create(
+    const server = await this.model.create(
       {
         ...blob,
         workspaceId: auth.getNonNullableWorkspace().id,
@@ -183,21 +218,17 @@ export class MCPServerViewResource extends ResourceWithSpace<MCPServerViewModel>
       { transaction }
     );
 
-    const resource = new this(MCPServerViewResource.model, server.get(), space);
+    const resource = new MCPServerViewResource<"configuration">(
+      this.model,
+      server.get(),
+      space
+    );
 
     if (blob.remoteMCPServerId) {
       const remoteServer = await RemoteMCPServerResource.findByPk(
         auth,
         blob.remoteMCPServerId,
-        {
-          includeHeavyAttributes: [
-            "authorization",
-            "cachedTools",
-            "customHeaders",
-            "lastError",
-            "sharedSecret",
-          ],
-        }
+        { includeHeavyAttributes: CONFIGURATION_REMOTE_HEAVY_ATTRIBUTES }
       );
       if (!remoteServer) {
         throw new UdayError(
@@ -207,9 +238,12 @@ export class MCPServerViewResource extends ResourceWithSpace<MCPServerViewModel>
       }
       resource.remoteMCPServer = remoteServer;
     } else if (blob.internalMCPServerId) {
+      // Creation is gated upstream (createInternalMCPServer); resolve the server
+      // even when restricted so an admin-installed view can still be built.
       const internalServer = await InternalMCPServerInMemoryResource.fetchById(
         auth,
-        blob.internalMCPServerId
+        blob.internalMCPServerId,
+        { includeCredentials: true, includeRestricted: true }
       );
       if (!internalServer) {
         throw new UdayError(
@@ -219,6 +253,7 @@ export class MCPServerViewResource extends ResourceWithSpace<MCPServerViewModel>
       }
       resource.internalMCPServer = internalServer;
     }
+    resource.fetchMode = "configuration";
 
     return resource;
   }
@@ -233,27 +268,110 @@ export class MCPServerViewResource extends ResourceWithSpace<MCPServerViewModel>
     auth: Authenticator,
     systemView: MCPServerViewResource,
     space: SpaceResource
-  ): Promise<{ hasConflict: boolean; name: string }> {
+  ): Promise<{
+    hasConflict: boolean;
+    name: string;
+    conflictDetails: MCPServerViewNameConflictDetails | null;
+  }> {
     const name = systemView.name ?? systemView.getServerDisplayMetadata().name;
 
     return this.hasNameConflictInSpaceByName(auth, name, space);
   }
 
   /**
-   * Check whether a view with the given name already exists in the target
-   * space. This variant can be called before the server/view is created.
+   * Check whether the given name conflicts with an existing view in the target
+   * space. When the candidate tools are known before creation, also check their
+   * model-facing names: prefixed candidates are compared by re-prefixing them
+   * under each existing view's name (crop check, no tool payloads needed),
+   * while candidates whose prefix is dropped are compared against the
+   * model-facing names of the tools existing views actually expose. On
+   * conflict, `conflictDetails` names the existing view (and the shared
+   * model-facing tool name for tool collisions) so callers can surface what
+   * the new server collides with.
    */
   static async hasNameConflictInSpaceByName(
     auth: Authenticator,
     name: string,
-    space: SpaceResource
-  ): Promise<{ hasConflict: boolean; name: string }> {
-    const existingViews = await this.listBySpace(auth, space);
-    const hasConflict = existingViews.some(
-      (v) => (v.name ?? v.getServerDisplayMetadata().name) === name
-    );
+    space: SpaceResource,
+    tools: readonly MCPToolType[] = [],
+    { excludedMCPServerViewId }: { excludedMCPServerViewId?: string } = {}
+  ): Promise<{
+    hasConflict: boolean;
+    name: string;
+    conflictDetails: MCPServerViewNameConflictDetails | null;
+  }> {
+    const { droppedPrefixNames, prefixedNames: prefixedCandidates } =
+      getModelFacingToolNames(
+        name,
+        tools.map((tool) => tool.name)
+      );
+    // Comparing against the tools existing views expose needs the remote cached tools.
+    const existingViews =
+      droppedPrefixNames.size > 0
+        ? await this.listBySpace(auth, space, { mode: "configuration" })
+        : await this.listBySpace(auth, space);
+    for (const view of existingViews) {
+      if (view.sId === excludedMCPServerViewId) {
+        continue;
+      }
 
-    return { hasConflict, name };
+      const existingName = view.name ?? view.getServerDisplayMetadata().name;
+      if (existingName === name) {
+        return {
+          hasConflict: true,
+          name,
+          conflictDetails: { conflictingServerName: existingName },
+        };
+      }
+
+      // Prefix-carrying candidates: re-prefix them under the existing view's name — flags the
+      // views whose prefix crops to the candidate's, assuming they expose the same tool names.
+      for (const { originalName, prefixedName } of prefixedCandidates) {
+        const existingToolName = tryGetPrefixedToolName(
+          existingName,
+          originalName
+        );
+        if (
+          existingToolName.isOk() &&
+          existingToolName.value === prefixedName
+        ) {
+          return {
+            hasConflict: true,
+            name,
+            conflictDetails: {
+              conflictingServerName: existingName,
+              conflictingToolName: prefixedName,
+            },
+          };
+        }
+      }
+
+      if (droppedPrefixNames.size > 0) {
+        // Dropped-prefix candidates: compare against the model-facing names of the tools the
+        // view actually exposes.
+        for (const existingTool of view.getServerTools()) {
+          const existingToolName = tryGetPrefixedToolName(
+            existingName,
+            existingTool.name
+          );
+          if (
+            existingToolName.isOk() &&
+            droppedPrefixNames.has(existingToolName.value)
+          ) {
+            return {
+              hasConflict: true,
+              name,
+              conflictDetails: {
+                conflictingServerName: existingName,
+                conflictingToolName: existingToolName.value,
+              },
+            };
+          }
+        }
+      }
+    }
+
+    return { hasConflict: false, name, conflictDetails: null };
   }
 
   public static async create(
@@ -285,6 +403,7 @@ export class MCPServerViewResource extends ResourceWithSpace<MCPServerViewModel>
       name: systemView.name,
       description: systemView.description,
       oauthScope: systemView.oauthScope,
+      isRestrictedToSkills: false,
     };
 
     if (space.kind === "global") {
@@ -417,25 +536,35 @@ export class MCPServerViewResource extends ResourceWithSpace<MCPServerViewModel>
 
   // Fetching.
 
-  private static async baseFetch(
+  private static async baseFetch<
+    TMode extends MCPServerViewFetchMode = "metadata",
+  >(
     auth: Authenticator,
     options: ResourceFindOptions<MCPServerViewModel> = {},
     {
-      includeMetadata = true,
-      includeHeavyAttributes,
+      mode,
+      isRestrictedToSkills,
+      includeRestricted = false,
       transaction,
     }: {
-      includeMetadata?: boolean;
-      includeHeavyAttributes?: readonly RemoteMCPServerHeavyAttributeType[];
+      mode?: TMode;
+      isRestrictedToSkills?: boolean;
+      // Surface views whose internal server is gated behind a feature flag the
+      // workspace does not have. Defaults to `false` so restricted servers are
+      // not resolved into runnable tools; only admin management surfaces opt in.
+      includeRestricted?: boolean;
       transaction?: Transaction;
     } = {}
-  ) {
+  ): Promise<MCPServerViewResource<TMode>[]> {
     const views = await this.baseFetchWithAuthorization(
       auth,
       {
         ...options,
         where: {
           ...options.where,
+          ...(isRestrictedToSkills !== undefined
+            ? { isRestrictedToSkills }
+            : {}),
           workspaceId: auth.getNonNullableWorkspace().id,
         },
         includes: [
@@ -459,14 +588,24 @@ export class MCPServerViewResource extends ResourceWithSpace<MCPServerViewModel>
       const remoteServers = await RemoteMCPServerResource.fetchByModelIds(
         auth,
         removeNulls(views.map((v) => v.remoteMCPServerId)),
-        { transaction, includeHeavyAttributes }
+        {
+          transaction,
+          includeHeavyAttributes:
+            mode === "configuration"
+              ? CONFIGURATION_REMOTE_HEAVY_ATTRIBUTES
+              : ["authorization"],
+        }
       );
       const remoteServerMap = new Map(remoteServers.map((s) => [s.id, s]));
 
       const internalServers =
         await InternalMCPServerInMemoryResource.fetchByIds(
           auth,
-          removeNulls(views.map((v) => v.internalMCPServerId))
+          removeNulls(views.map((v) => v.internalMCPServerId)),
+          {
+            includeCredentials: mode === "configuration",
+            includeRestricted,
+          }
         );
       const internalServerMap = new Map(internalServers.map((s) => [s.id, s]));
 
@@ -490,11 +629,14 @@ export class MCPServerViewResource extends ResourceWithSpace<MCPServerViewModel>
       }
     }
 
-    if (includeMetadata && filteredViews.length > 0) {
+    if (mode === "configuration" && filteredViews.length > 0) {
       await this.populateToolsMetadata(auth, filteredViews, transaction);
     }
+    for (const view of filteredViews) {
+      view.fetchMode = mode ?? "metadata";
+    }
 
-    return filteredViews;
+    return filteredViews.filter(MCPServerViewResource.isFetchedAs(mode));
   }
 
   /**
@@ -570,27 +712,32 @@ export class MCPServerViewResource extends ResourceWithSpace<MCPServerViewModel>
     }
   }
 
-  static async fetchById(
+  static async fetchById<TMode extends MCPServerViewFetchMode = "metadata">(
     auth: Authenticator,
     id: string,
     options?: ResourceFindOptions<MCPServerViewModel> & {
-      includeHeavyAttributes?: readonly RemoteMCPServerHeavyAttributeType[];
+      mode?: TMode;
+      isRestrictedToSkills?: boolean;
+      includeRestricted?: boolean;
     }
-  ): Promise<MCPServerViewResource | null> {
+  ): Promise<MCPServerViewResource<TMode> | null> {
     const [mcpServerView] = await this.fetchByIds(auth, [id], options);
 
     return mcpServerView ?? null;
   }
 
-  static async fetchByIds(
+  static async fetchByIds<TMode extends MCPServerViewFetchMode = "metadata">(
     auth: Authenticator,
     ids: string[],
     options?: ResourceFindOptions<MCPServerViewModel> & {
-      includeHeavyAttributes?: readonly RemoteMCPServerHeavyAttributeType[];
+      mode?: TMode;
+      isRestrictedToSkills?: boolean;
+      includeRestricted?: boolean;
     }
-  ): Promise<MCPServerViewResource[]> {
+  ): Promise<MCPServerViewResource<TMode>[]> {
     const viewModelIds = removeNulls(ids.map((id) => getResourceIdFromSId(id)));
-    const { includeHeavyAttributes, ...findOptions } = options ?? {};
+    const { mode, isRestrictedToSkills, includeRestricted, ...findOptions } =
+      options ?? {};
 
     const views = await this.baseFetch(
       auth,
@@ -603,7 +750,7 @@ export class MCPServerViewResource extends ResourceWithSpace<MCPServerViewModel>
           },
         },
       },
-      { includeHeavyAttributes }
+      { mode, isRestrictedToSkills, includeRestricted }
     );
 
     return views ?? [];
@@ -619,19 +766,19 @@ export class MCPServerViewResource extends ResourceWithSpace<MCPServerViewModel>
     return views[0];
   }
 
-  static async fetchByModelIds(
+  static async fetchByModelIds<
+    TMode extends MCPServerViewFetchMode = "metadata",
+  >(
     auth: Authenticator,
     ids: ModelId[],
     {
-      includeMetadata = true,
-      includeHeavyAttributes,
+      mode,
       transaction,
     }: {
-      includeMetadata?: boolean;
-      includeHeavyAttributes?: readonly RemoteMCPServerHeavyAttributeType[];
+      mode?: TMode;
       transaction?: Transaction;
     } = {}
-  ) {
+  ): Promise<MCPServerViewResource<TMode>[]> {
     const views = await this.baseFetch(
       auth,
       {
@@ -641,37 +788,147 @@ export class MCPServerViewResource extends ResourceWithSpace<MCPServerViewModel>
           },
         },
       },
-      { includeMetadata, includeHeavyAttributes, transaction }
+      { mode, transaction }
     );
 
     return views ?? [];
   }
 
-  static async listByWorkspace(
+  static async listByWorkspace<
+    TMode extends MCPServerViewFetchMode = "metadata",
+  >(
     auth: Authenticator,
-    options?: ResourceFindOptions<MCPServerViewModel> & {
-      includeHeavyAttributes?: readonly RemoteMCPServerHeavyAttributeType[];
-    }
-  ): Promise<MCPServerViewResource[]> {
-    const { includeHeavyAttributes, ...findOptions } = options ?? {};
-    return this.baseFetch(auth, findOptions, { includeHeavyAttributes });
+    options?: ResourceFindOptions<MCPServerViewModel> & { mode?: TMode }
+  ): Promise<MCPServerViewResource<TMode>[]> {
+    const { mode, ...findOptions } = options ?? {};
+    return this.baseFetch(auth, findOptions, { mode });
   }
 
-  static async listBySpaces(
+  static async listDisplayMetadataByWorkspace(
+    auth: Authenticator
+  ): Promise<MCPServerViewDisplayMetadata[]> {
+    const views = await this.baseFetchWithAuthorization(auth, {
+      attributes: [
+        "id",
+        "workspaceId",
+        "vaultId",
+        "serverType",
+        "name",
+        "internalMCPServerId",
+        "remoteMCPServerId",
+      ],
+      where: { workspaceId: auth.getNonNullableWorkspace().id },
+    });
+
+    const remoteServerModelIds = [
+      ...new Set(removeNulls(views.map((view) => view.remoteMCPServerId))),
+    ];
+    const remoteServers = await RemoteMCPServerResource.fetchByModelIds(
+      auth,
+      remoteServerModelIds
+    );
+    const remoteServersById = new Map(
+      remoteServers.map((server) => [server.id, server])
+    );
+
+    return removeNulls(
+      views.map((view): MCPServerViewDisplayMetadata | null => {
+        if (view.serverType === "remote" && view.remoteMCPServerId) {
+          const server = remoteServersById.get(view.remoteMCPServerId);
+          return server
+            ? {
+                serverType: view.serverType,
+                viewName: view.name,
+                mcpServerId: server.sId,
+                serverName: server.cachedName,
+                icon: server.icon,
+              }
+            : null;
+        }
+
+        if (view.serverType === "internal" && view.internalMCPServerId) {
+          const server = getInternalMCPServerNameAndWorkspaceId(
+            view.internalMCPServerId
+          );
+          if (server.isErr()) {
+            return null;
+          }
+          const { serverInfo } =
+            INTERNAL_MCP_SERVERS[server.value.name].metadata;
+          return {
+            serverType: view.serverType,
+            viewName: view.name,
+            mcpServerId: view.internalMCPServerId,
+            serverName: serverInfo.name,
+            icon: serverInfo.icon,
+          };
+        }
+
+        return null;
+      })
+    );
+  }
+
+  static async resolveDisplayMetadataByNames(
+    auth: Authenticator,
+    names: string[]
+  ) {
+    const uniqueNames = [...new Set(names)];
+    const metadata = new Map<
+      string,
+      {
+        name: string;
+        icon: CustomResourceIconType | InternalAllowedIconType;
+      }
+    >();
+
+    for (const name of uniqueNames) {
+      if (isInternalMCPServerName(name)) {
+        metadata.set(name, {
+          name: asDisplayToolName(name),
+          icon: getInternalMCPServerIconByName(name),
+        });
+      }
+    }
+
+    const remoteNames = uniqueNames.filter(
+      (name) => !isInternalMCPServerName(name)
+    );
+    if (remoteNames.length === 0) {
+      return metadata;
+    }
+
+    const remoteServers = await RemoteMCPServerResource.fetchByNames(
+      auth,
+      remoteNames
+    );
+
+    for (const server of remoteServers) {
+      metadata.set(server.cachedName, {
+        name: server.cachedName,
+        icon: server.icon,
+      });
+    }
+
+    return metadata;
+  }
+
+  static async listBySpaces<TMode extends MCPServerViewFetchMode = "metadata">(
     auth: Authenticator,
     spaces: SpaceResource[],
     options?: ResourceFindOptions<MCPServerViewModel> & {
-      includeHeavyAttributes?: readonly RemoteMCPServerHeavyAttributeType[];
+      mode?: TMode;
+      isRestrictedToSkills?: boolean;
     }
-  ): Promise<MCPServerViewResource[]> {
+  ): Promise<MCPServerViewResource<TMode>[]> {
     // Filter out spaces that the user does not have read or administrate access to
-    const accessibleSpaces = spaces.filter((s) =>
-      s.canReadOrAdministrate(auth)
+    const accessibleSpaces = spaces.filter(
+      (space) => auth.can("read", space) || auth.can("admin", space)
     );
     if (accessibleSpaces.length === 0) {
       return [];
     }
-    const { includeHeavyAttributes, ...findOptions } = options ?? {};
+    const { mode, isRestrictedToSkills, ...findOptions } = options ?? {};
     return this.baseFetch(
       auth,
       {
@@ -683,21 +940,25 @@ export class MCPServerViewResource extends ResourceWithSpace<MCPServerViewModel>
         },
         order: [["id", "ASC"]],
       },
-      { includeHeavyAttributes }
+      { mode, isRestrictedToSkills }
     );
   }
 
-  static async listBySpaceIds(
+  static async listBySpaceIds<
+    TMode extends MCPServerViewFetchMode = "metadata",
+  >(
     auth: Authenticator,
     spaceIds: string[],
     {
+      mode,
       includeGlobalSpace = false,
-      includeHeavyAttributes,
+      isRestrictedToSkills,
     }: {
+      mode?: TMode;
       includeGlobalSpace?: boolean;
-      includeHeavyAttributes?: readonly RemoteMCPServerHeavyAttributeType[];
+      isRestrictedToSkills?: boolean;
     } = {}
-  ): Promise<MCPServerViewResource[]> {
+  ): Promise<MCPServerViewResource<TMode>[]> {
     const spaceModelIds = removeNulls(spaceIds.map(getResourceIdFromSId));
 
     if (spaceModelIds.length === 0 && !includeGlobalSpace) {
@@ -725,21 +986,24 @@ export class MCPServerViewResource extends ResourceWithSpace<MCPServerViewModel>
         ],
         order: [["id", "ASC"]],
       },
-      { includeHeavyAttributes }
+      { mode, isRestrictedToSkills }
     );
 
-    // Permission parity with listBySpaces: the canReadOrAdministrate pre-filter on fetched
+    // Permission parity with listBySpaces: the read-or-admin pre-filter on fetched
     // spaces becomes a post-filter on the space hydrated by baseFetchWithAuthorization.
-    return views.filter((view) => view.canReadOrAdministrate(auth));
+    return views.filter(
+      (view) => auth.can("read", view) || auth.can("admin", view)
+    );
   }
 
-  static async listBySpace(
+  static async listBySpace<TMode extends MCPServerViewFetchMode = "metadata">(
     auth: Authenticator,
     space: SpaceResource,
     options?: ResourceFindOptions<MCPServerViewModel> & {
-      includeHeavyAttributes?: readonly RemoteMCPServerHeavyAttributeType[];
+      mode?: TMode;
+      isRestrictedToSkills?: boolean;
     }
-  ): Promise<MCPServerViewResource[]> {
+  ): Promise<MCPServerViewResource<TMode>[]> {
     return this.listBySpaces(auth, [space], options);
   }
 
@@ -749,75 +1013,90 @@ export class MCPServerViewResource extends ResourceWithSpace<MCPServerViewModel>
   // created just in time. Use the plain variants for reads that must not write (e.g.
   // deletion paths).
 
-  static async listByWorkspaceEnsuringAutoViews(
+  static async listByWorkspaceEnsuringAutoViews<
+    TMode extends MCPServerViewFetchMode = "metadata",
+  >(
     auth: Authenticator,
-    options?: ResourceFindOptions<MCPServerViewModel>
-  ): Promise<MCPServerViewResource[]> {
+    options?: ResourceFindOptions<MCPServerViewModel> & { mode?: TMode }
+  ): Promise<MCPServerViewResource<TMode>[]> {
     await this.unsafeEnsureAutoViewsForWorkspace(auth);
     return this.listByWorkspace(auth, options);
   }
 
-  static async listBySpacesEnsuringAutoViews(
+  static async listBySpacesEnsuringAutoViews<
+    TMode extends MCPServerViewFetchMode = "metadata",
+  >(
     auth: Authenticator,
     spaces: SpaceResource[],
     options?: ResourceFindOptions<MCPServerViewModel> & {
-      includeHeavyAttributes?: readonly RemoteMCPServerHeavyAttributeType[];
+      mode?: TMode;
+      isRestrictedToSkills?: boolean;
     }
-  ): Promise<MCPServerViewResource[]> {
+  ): Promise<MCPServerViewResource<TMode>[]> {
     await this.unsafeEnsureAutoViewsForWorkspace(auth);
     return this.listBySpaces(auth, spaces, options);
   }
 
-  static async listBySpaceEnsuringAutoViews(
+  static async listBySpaceEnsuringAutoViews<
+    TMode extends MCPServerViewFetchMode = "metadata",
+  >(
     auth: Authenticator,
     space: SpaceResource,
-    options?: ResourceFindOptions<MCPServerViewModel> & {
-      includeHeavyAttributes?: readonly RemoteMCPServerHeavyAttributeType[];
-    }
-  ): Promise<MCPServerViewResource[]> {
+    options?: ResourceFindOptions<MCPServerViewModel> & { mode?: TMode }
+  ): Promise<MCPServerViewResource<TMode>[]> {
     return this.listBySpacesEnsuringAutoViews(auth, [space], options);
   }
 
-  static async listBySpaceIdsEnsuringAutoViews(
+  static async listBySpaceIdsEnsuringAutoViews<
+    TMode extends MCPServerViewFetchMode = "metadata",
+  >(
     auth: Authenticator,
     spaceIds: string[],
     {
+      mode,
       includeGlobalSpace = false,
-      includeHeavyAttributes,
+      isRestrictedToSkills,
     }: {
+      mode?: TMode;
       includeGlobalSpace?: boolean;
-      includeHeavyAttributes?: readonly RemoteMCPServerHeavyAttributeType[];
+      isRestrictedToSkills?: boolean;
     } = {}
-  ): Promise<MCPServerViewResource[]> {
+  ): Promise<MCPServerViewResource<TMode>[]> {
     await this.unsafeEnsureAutoViewsForWorkspace(auth);
     return this.listBySpaceIds(auth, spaceIds, {
+      mode,
       includeGlobalSpace,
-      includeHeavyAttributes,
+      isRestrictedToSkills,
     });
   }
 
-  static async listForSystemSpace(
+  static async listForSystemSpace<
+    TMode extends MCPServerViewFetchMode = "metadata",
+  >(
     auth: Authenticator,
     options?: ResourceFindOptions<MCPServerViewModel> & {
-      includeHeavyAttributes?: readonly RemoteMCPServerHeavyAttributeType[];
+      mode?: TMode;
+      isRestrictedToSkills?: boolean;
     }
-  ): Promise<MCPServerViewResource[]> {
+  ): Promise<MCPServerViewResource<TMode>[]> {
     const systemSpace = await SpaceResource.fetchWorkspaceSystemSpace(auth);
 
     return this.listBySpace(auth, systemSpace, options);
   }
 
-  static async listByMCPServers(
+  static async listByMCPServers<
+    TMode extends MCPServerViewFetchMode = "metadata",
+  >(
     auth: Authenticator,
     mcpServerIds: string[],
     {
+      mode,
       transaction,
-      includeHeavyAttributes,
     }: {
+      mode?: TMode;
       transaction?: Transaction;
-      includeHeavyAttributes?: readonly RemoteMCPServerHeavyAttributeType[];
     } = {}
-  ): Promise<MCPServerViewResource[]> {
+  ): Promise<MCPServerViewResource<TMode>[]> {
     const serverTypesAndIds = mcpServerIds.map((mcpServerId) => ({
       ...getServerTypeAndIdFromSId(mcpServerId),
       mcpServerId,
@@ -847,18 +1126,20 @@ export class MCPServerViewResource extends ResourceWithSpace<MCPServerViewModel>
           ],
         },
       },
-      { transaction, includeHeavyAttributes }
+      { mode, transaction }
     );
   }
 
-  static async listByMCPServer(
+  static async listByMCPServer<
+    TMode extends MCPServerViewFetchMode = "metadata",
+  >(
     auth: Authenticator,
     mcpServerId: string,
     options: {
+      mode?: TMode;
       transaction?: Transaction;
-      includeHeavyAttributes?: readonly RemoteMCPServerHeavyAttributeType[];
     } = {}
-  ): Promise<MCPServerViewResource[]> {
+  ): Promise<MCPServerViewResource<TMode>[]> {
     return this.listByMCPServers(auth, [mcpServerId], options);
   }
 
@@ -866,7 +1147,7 @@ export class MCPServerViewResource extends ResourceWithSpace<MCPServerViewModel>
     auth: Authenticator,
     mcpServerId: string,
     space: SpaceResource
-  ): Promise<MCPServerViewResource | null> {
+  ): Promise<MCPServerViewResource<"metadata"> | null> {
     const { serverType, id } = getServerTypeAndIdFromSId(mcpServerId);
     const where =
       serverType === "internal"
@@ -883,26 +1164,33 @@ export class MCPServerViewResource extends ResourceWithSpace<MCPServerViewModel>
   // Auto internal MCP servers are supposed to be created in the global space; missing views
   // are created just in time (see unsafeEnsureAutoViewsForWorkspace). The result can still
   // be null when the server is restricted for the workspace (feature flag, plan).
-  static async getMCPServerViewForAutoInternalTool(
+  static async getMCPServerViewForAutoInternalTool<
+    TMode extends MCPServerViewFetchMode = "metadata",
+  >(
     auth: Authenticator,
-    name: AutoInternalMCPServerNameType
-  ): Promise<MCPServerViewResource | null> {
+    name: AutoInternalMCPServerNameType,
+    { mode }: { mode?: TMode } = {}
+  ): Promise<MCPServerViewResource<TMode> | null> {
     await this.unsafeEnsureAutoViewsForWorkspace(auth);
     const views = await this.listByMCPServer(
       auth,
       autoInternalMCPServerNameToSId({
         name,
         workspaceId: auth.getNonNullableWorkspace().id,
-      })
+      }),
+      { mode }
     );
 
     return views.find((view) => view.space.kind === "global") ?? null;
   }
 
-  static async getMCPServerViewsForAutoInternalTools(
+  static async getMCPServerViewsForAutoInternalTools<
+    TMode extends MCPServerViewFetchMode = "metadata",
+  >(
     auth: Authenticator,
-    names: AutoInternalMCPServerNameType[]
-  ): Promise<MCPServerViewResource[]> {
+    names: AutoInternalMCPServerNameType[],
+    { mode }: { mode?: TMode } = {}
+  ): Promise<MCPServerViewResource<TMode>[]> {
     await this.unsafeEnsureAutoViewsForWorkspace(auth);
     const views = await this.listByMCPServers(
       auth,
@@ -911,7 +1199,8 @@ export class MCPServerViewResource extends ResourceWithSpace<MCPServerViewModel>
           name,
           workspaceId: auth.getNonNullableWorkspace().id,
         })
-      )
+      ),
+      { mode }
     );
 
     return views.filter((view) => view.space.kind === "global");
@@ -919,11 +1208,18 @@ export class MCPServerViewResource extends ResourceWithSpace<MCPServerViewModel>
 
   static async getMCPServerViewsForAutoInternalToolsAsMap<
     T extends AutoInternalMCPServerNameType,
+    TMode extends MCPServerViewFetchMode = "metadata",
   >(
     auth: Authenticator,
-    names: readonly T[]
-  ): Promise<Map<T, MCPServerViewResource>> {
-    await this.unsafeEnsureAutoViewsForWorkspace(auth);
+    names: readonly T[],
+    {
+      ensureAutoViews = true,
+      mode,
+    }: { ensureAutoViews?: boolean; mode?: TMode } = {}
+  ): Promise<Map<T, MCPServerViewResource<TMode>>> {
+    if (ensureAutoViews) {
+      await this.unsafeEnsureAutoViewsForWorkspace(auth);
+    }
     const workspaceId = auth.getNonNullableWorkspace().id;
     const nameByInternalMCPServerId = new Map<string, T>(
       names.map((name) => [
@@ -932,11 +1228,13 @@ export class MCPServerViewResource extends ResourceWithSpace<MCPServerViewModel>
       ])
     );
 
-    const views = await this.listByMCPServers(auth, [
-      ...nameByInternalMCPServerId.keys(),
-    ]);
+    const views = await this.listByMCPServers(
+      auth,
+      [...nameByInternalMCPServerId.keys()],
+      { mode }
+    );
 
-    const map = new Map<T, MCPServerViewResource>();
+    const map = new Map<T, MCPServerViewResource<TMode>>();
     for (const view of views) {
       if (view.space.kind !== "global" || !view.internalMCPServerId) {
         continue;
@@ -960,7 +1258,7 @@ export class MCPServerViewResource extends ResourceWithSpace<MCPServerViewModel>
     const matches = views.filter((view) => {
       if (
         view.space.kind === "system" ||
-        !view.space.canReadOrAdministrate(auth)
+        (!auth.can("read", view.space) && !auth.can("admin", view.space))
       ) {
         return false;
       }
@@ -1039,25 +1337,27 @@ export class MCPServerViewResource extends ResourceWithSpace<MCPServerViewModel>
     return uniq(spaceRequirements);
   }
 
-  static async getMCPServerViewForSystemSpace(
+  static async getMCPServerViewForSystemSpace<
+    TMode extends MCPServerViewFetchMode = "metadata",
+  >(
     auth: Authenticator,
     mcpServerId: string,
-    {
-      includeHeavyAttributes,
-    }: {
-      includeHeavyAttributes?: readonly RemoteMCPServerHeavyAttributeType[];
-    } = {}
-  ): Promise<MCPServerViewResource | null> {
+    { mode }: { mode?: TMode } = {}
+  ): Promise<MCPServerViewResource<TMode> | null> {
     const systemSpace = await SpaceResource.fetchWorkspaceSystemSpace(auth);
     const { serverType, id } = getServerTypeAndIdFromSId(mcpServerId);
     if (serverType === "internal") {
-      const views = await this.baseFetch(auth, {
-        where: {
-          serverType: "internal",
-          internalMCPServerId: mcpServerId,
-          vaultId: systemSpace.id,
+      const views = await this.baseFetch(
+        auth,
+        {
+          where: {
+            serverType: "internal",
+            internalMCPServerId: mcpServerId,
+            vaultId: systemSpace.id,
+          },
         },
-      });
+        { mode }
+      );
       return views[0] ?? null;
     } else {
       const views = await this.baseFetch(
@@ -1069,44 +1369,58 @@ export class MCPServerViewResource extends ResourceWithSpace<MCPServerViewModel>
             vaultId: systemSpace.id,
           },
         },
-        { includeHeavyAttributes }
+        { mode }
       );
       return views[0] ?? null;
     }
   }
 
-  static async getMCPServerViewForGlobalSpace(
+  static async getMCPServerViewForGlobalSpace<
+    TMode extends MCPServerViewFetchMode = "metadata",
+  >(
     auth: Authenticator,
-    mcpServerId: string
-  ): Promise<MCPServerViewResource | null> {
+    mcpServerId: string,
+    { mode }: { mode?: TMode } = {}
+  ): Promise<MCPServerViewResource<TMode> | null> {
     const globalSpace = await SpaceResource.fetchWorkspaceGlobalSpace(auth);
     const { serverType, id } = getServerTypeAndIdFromSId(mcpServerId);
     if (serverType === "internal") {
-      const views = await this.baseFetch(auth, {
-        where: {
-          serverType: "internal",
-          internalMCPServerId: mcpServerId,
-          vaultId: globalSpace.id,
+      const views = await this.baseFetch(
+        auth,
+        {
+          where: {
+            serverType: "internal",
+            internalMCPServerId: mcpServerId,
+            vaultId: globalSpace.id,
+          },
         },
-      });
+        { mode }
+      );
       return views[0] ?? null;
     } else {
-      const views = await this.baseFetch(auth, {
-        where: {
-          serverType: "remote",
-          remoteMCPServerId: id,
-          vaultId: globalSpace.id,
+      const views = await this.baseFetch(
+        auth,
+        {
+          where: {
+            serverType: "remote",
+            remoteMCPServerId: id,
+            vaultId: globalSpace.id,
+          },
         },
-      });
+        { mode }
+      );
       return views[0] ?? null;
     }
   }
 
   public async updateOAuthUseCase(
     auth: Authenticator,
-    oAuthUseCase: MCPOAuthUseCase
+    oAuthUseCase: MCPOAuthUseCase,
+    // Set on activation with the scope the admin just authorized. Personal connections read their
+    // scope from the view, so this is what bounds members to the admin's consent.
+    oauthScope?: string
   ): Promise<Result<number, UdayError<"unauthorized">>> {
-    if (!this.canAdministrate(auth)) {
+    if (!auth.can("admin", this)) {
       return new Err(
         new UdayError("unauthorized", "Not allowed to update OAuth use case.")
       );
@@ -1114,9 +1428,23 @@ export class MCPServerViewResource extends ResourceWithSpace<MCPServerViewModel>
 
     const [affectedCount] = await this.update({
       oAuthUseCase,
+      ...(oauthScope !== undefined ? { oauthScope } : {}),
       editedAt: new Date(),
       editedByUserId: auth.getNonNullableUser().id,
     });
+    return new Ok(affectedCount);
+  }
+
+  public async clearOAuthScope(
+    auth: Authenticator
+  ): Promise<Result<number, UdayError<"unauthorized">>> {
+    if (!auth.can("admin", this)) {
+      return new Err(
+        new UdayError("unauthorized", "Not allowed to clear OAuth scope.")
+      );
+    }
+
+    const [affectedCount] = await this.update({ oauthScope: null });
     return new Ok(affectedCount);
   }
 
@@ -1125,7 +1453,7 @@ export class MCPServerViewResource extends ResourceWithSpace<MCPServerViewModel>
     name?: string,
     description?: string
   ): Promise<Result<number, UdayError<"unauthorized">>> {
-    if (!this.canAdministrate(auth)) {
+    if (!auth.can("admin", this)) {
       return new Err(
         new UdayError(
           "unauthorized",
@@ -1143,6 +1471,47 @@ export class MCPServerViewResource extends ResourceWithSpace<MCPServerViewModel>
     return new Ok(affectedCount);
   }
 
+  public async updateIsRestrictedToSkills(
+    auth: Authenticator,
+    isRestrictedToSkills: boolean
+  ): Promise<Result<number, UdayError<"unauthorized">>> {
+    const views = await MCPServerViewResource.listByMCPServer(
+      auth,
+      this.mcpServerId
+    );
+
+    if (views.some((view) => !auth.can("admin", view))) {
+      return new Err(
+        new UdayError(
+          "unauthorized",
+          "Not allowed to update skill-only availability."
+        )
+      );
+    }
+
+    const [affectedCount] = await this.model.update(
+      {
+        isRestrictedToSkills,
+        editedAt: new Date(),
+        editedByUserId: auth.getNonNullableUser().id,
+      },
+      {
+        where: {
+          workspaceId: auth.getNonNullableWorkspace().id,
+          id: { [Op.in]: views.map((view) => view.id) },
+        },
+      }
+    );
+
+    if (isRestrictedToSkills) {
+      await destroyAgentMCPServerConfigurationsForViews(auth, {
+        mcpServerViewIds: views.map((view) => view.id),
+      });
+    }
+
+    return new Ok(affectedCount);
+  }
+
   // Deletion.
 
   protected async softDelete(
@@ -1155,7 +1524,7 @@ export class MCPServerViewResource extends ResourceWithSpace<MCPServerViewModel>
       "Can only delete MCP server views for the current workspace"
     );
 
-    const deletedCount = await MCPServerViewModel.destroy({
+    const deletedCount = await this.model.destroy({
       where: {
         workspaceId: auth.getNonNullableWorkspace().id,
         id: this.id,
@@ -1176,7 +1545,7 @@ export class MCPServerViewResource extends ResourceWithSpace<MCPServerViewModel>
       transaction,
     });
 
-    const deletedCount = await MCPServerViewModel.destroy({
+    const deletedCount = await this.model.destroy({
       where: {
         workspaceId: auth.getNonNullableWorkspace().id,
         id: this.id,
@@ -1267,6 +1636,16 @@ export class MCPServerViewResource extends ResourceWithSpace<MCPServerViewModel>
   }
 
   /**
+   * Returns the persisted tool definitions exposed by this server view. Remote views must have
+   * been fetched with the cached tools heavy attribute.
+   */
+  getServerTools(): readonly MCPToolType[] {
+    return this.serverType === "remote"
+      ? this.getRemoteMCPServerResource().getCachedTools()
+      : this.getInternalMCPServerResource().toJSON().tools;
+  }
+
+  /**
    * Server-side counterpart of `isJITMCPServerView`: true when the view's tools can be enabled
    * directly in a conversation. Cheap — remote servers carry the precomputed
    * `cachedToolsRequireConfiguration` flag, internal tools live in memory — so no heavy
@@ -1312,22 +1691,64 @@ export class MCPServerViewResource extends ResourceWithSpace<MCPServerViewModel>
     });
   }
 
+  toRefJSON(): ToolReference {
+    return {
+      icon: this.getServerDisplayMetadata().icon,
+      id: this.sId,
+      name: this.getDisplayName(),
+    };
+  }
+
+  toSearchFacetJSON(count: number) {
+    return {
+      sId: this.sId,
+      mcpServerId: this.mcpServerId,
+      name: this.getDisplayName(),
+      icon: this.getServerDisplayMetadata().icon,
+      count,
+    };
+  }
+
+  private static isFetchedAs<TMode extends MCPServerViewFetchMode = "metadata">(
+    mode?: TMode
+  ) {
+    const expectedMode = mode ?? "metadata";
+    return (
+      view: MCPServerViewResource
+    ): view is MCPServerViewResource<TMode> => view.fetchMode === expectedMode;
+  }
+
   /**
-   * JIT-hydrate the requested heavy attributes on the views' remote servers, e.g. before
-   * serializing a filtered subset with `toJSON`.
+   * Upgrades views already fetched as `metadata` to `configuration` (see `MCPServerViewFetchMode`),
+   * e.g. to serialize a filtered subset. Prefer fetching with `mode: "configuration"`, which loads
+   * everything in the same query. Mutates and returns the given views.
    */
-  static async hydrateRemoteServerHeavyAttributes(
+  static async loadConfiguration(
     auth: Authenticator,
     views: MCPServerViewResource[],
-    attributes: readonly RemoteMCPServerHeavyAttributeType[],
     transaction?: Transaction
-  ): Promise<void> {
-    await RemoteMCPServerResource.hydrateHeavyAttributes(
-      auth,
-      removeNulls(views.map((v) => v.remoteMCPServer ?? null)),
-      attributes,
-      transaction
+  ): Promise<MCPServerViewResource<"configuration">[]> {
+    const metadataViews = views.filter(
+      MCPServerViewResource.isFetchedAs("metadata")
     );
+    if (metadataViews.length > 0) {
+      await RemoteMCPServerResource.hydrateHeavyAttributes(
+        auth,
+        removeNulls(metadataViews.map((v) => v.remoteMCPServer ?? null)),
+        CONFIGURATION_REMOTE_HEAVY_ATTRIBUTES,
+        transaction
+      );
+      await InternalMCPServerInMemoryResource.loadCredentials(
+        auth,
+        removeNulls(metadataViews.map((v) => v.internalMCPServer ?? null))
+      );
+      await this.populateToolsMetadata(auth, metadataViews, transaction);
+      for (const view of metadataViews) {
+        view.fetchMode = "configuration";
+      }
+    }
+
+    return views.filter(MCPServerViewResource.isFetchedAs("configuration"));
   }
 
   get sId(): string {
@@ -1358,6 +1779,12 @@ export class MCPServerViewResource extends ResourceWithSpace<MCPServerViewModel>
     } else {
       assertNever(this.serverType);
     }
+  }
+
+  get remoteMCPServerUrl(): string | null {
+    return this.serverType === "remote"
+      ? this.getRemoteMCPServerResource().url
+      : null;
   }
 
   /**
@@ -1527,7 +1954,7 @@ export class MCPServerViewResource extends ResourceWithSpace<MCPServerViewModel>
       }
 
       // There should be a MCPServerView for these ids both in system and global spaces.
-      const views = await MCPServerViewModel.findAll({
+      const views = await this.model.findAll({
         where: {
           workspaceId: workspace.id,
           serverType: "internal",
@@ -1553,10 +1980,14 @@ export class MCPServerViewResource extends ResourceWithSpace<MCPServerViewModel>
           .map((v) => [v.internalMCPServerId, v])
       );
 
-      // editedByUserId is only meaningful when an admin triggers the creation (workspace
-      // creation, feature-flag toggle); just-in-time hydration from a member read leaves it
-      // null, the views are platform-created.
-      const editedByUserId = auth.isAdmin() ? (auth.user()?.id ?? null) : null;
+      // editedByUserId is only meaningful when a workspace admin triggers the creation
+      // (workspace creation, feature-flag toggle). A superuser acting from poke is not a
+      // member, and just-in-time hydration from a member read is not an admin action: both
+      // leave it null, the views are platform-created.
+      const editedByUserId =
+        auth.isAdmin() && !auth.isUdaySuperUser()
+          ? (auth.user()?.id ?? null)
+          : null;
 
       // Unlike MCPServerViewResource.create, this does not clean up regular-space views of
       // the same server when creating the global view. That case is only reachable on a
@@ -1583,6 +2014,7 @@ export class MCPServerViewResource extends ResourceWithSpace<MCPServerViewModel>
             description: systemView?.description ?? null,
             oAuthUseCase: systemView?.oAuthUseCase ?? null,
             oauthScope: systemView?.oauthScope ?? null,
+            isRestrictedToSkills: false,
           });
         }
       }
@@ -1595,7 +2027,7 @@ export class MCPServerViewResource extends ResourceWithSpace<MCPServerViewModel>
       // same workspace) can race on the inserts; ignoreDuplicates (ON CONFLICT DO NOTHING on
       // the unique constraint on workspaceId/internalMCPServerId/vaultId) makes the loser a
       // no-op.
-      const createdViews = await MCPServerViewModel.bulkCreate(missingRows, {
+      const createdViews = await this.model.bulkCreate(missingRows, {
         ignoreDuplicates: true,
       });
 
@@ -1610,7 +2042,7 @@ export class MCPServerViewResource extends ResourceWithSpace<MCPServerViewModel>
         // race (a concurrent call inserted the same rows; they exist now) or a conflict on
         // another unique constraint (e.g. name uniqueness per space) that leaves a view
         // genuinely missing. Re-read to tell them apart; only the latter is an anomaly.
-        const viewsAfterInsert = await MCPServerViewModel.findAll({
+        const viewsAfterInsert = await this.model.findAll({
           where: {
             workspaceId: workspace.id,
             serverType: "internal",
@@ -1696,7 +2128,7 @@ export class MCPServerViewResource extends ResourceWithSpace<MCPServerViewModel>
     ];
   }
 
-  get getToolPermissions(): {
+  getToolPermissions(this: MCPServerViewResource<"configuration">): {
     toolName: string;
     permission: MCPToolStakeLevelType;
     enabled: boolean;
@@ -1729,7 +2161,7 @@ export class MCPServerViewResource extends ResourceWithSpace<MCPServerViewModel>
   }
 
   // Serialization.
-  toJSON(): MCPServerViewType {
+  toJSON(this: MCPServerViewResource<"configuration">): MCPServerViewType {
     const server =
       this.serverType === "remote"
         ? this.getRemoteMCPServerResource().toJSON()
@@ -1754,6 +2186,7 @@ export class MCPServerViewResource extends ResourceWithSpace<MCPServerViewModel>
       serverType: this.serverType,
       server: serverWithScope,
       oAuthUseCase: this.oAuthUseCase,
+      isRestrictedToSkills: this.isRestrictedToSkills,
       editedByUser: this.makeEditedBy(
         this.editedByUser,
         this.remoteMCPServer ? this.remoteMCPServer.updatedAt : this.updatedAt
@@ -1767,10 +2200,8 @@ export class MCPServerViewResource extends ResourceWithSpace<MCPServerViewModel>
   }
 
   /**
-   * Light serialization for list surfaces (conversation capabilities picker, slash menu) that
-   * only render names, descriptions and icons. Remote tools are not included at all (surfaces
-   * needing them fetch the full server on demand), so no heavy attribute is required at fetch
-   * time.
+   * Light serialization for list surfaces, including space, account and editor metadata.
+   * Surfaces needing full remote tools fetch the server on demand.
    */
   toJSONLight(): MCPServerViewLightType {
     let server: MCPServerLightType;
@@ -1802,6 +2233,12 @@ export class MCPServerViewResource extends ResourceWithSpace<MCPServerViewModel>
       sId: this.sId,
       name: this.name,
       description: this.description,
+      spaceId: this.space.sId,
+      oAuthUseCase: this.oAuthUseCase,
+      editedByUser: this.makeEditedBy(
+        this.editedByUser,
+        this.remoteMCPServer ? this.remoteMCPServer.updatedAt : this.updatedAt
+      ),
       server,
     };
   }

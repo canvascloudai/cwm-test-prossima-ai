@@ -1,7 +1,7 @@
 import { SPACE_ID_FIELD } from "@app/lib/api/analytics/consumption/scope";
 import type { Authenticator } from "@app/lib/auth";
 import { SpaceResource } from "@app/lib/resources/space_resource";
-import type { estypes } from "@elastic/elasticsearch";
+import type { opensearchtypes as estypes } from "@opensearch-project/opensearch";
 
 /**
  * @cc [owner:rfrenoy,label:product] pod-dimension-project-spaces-only

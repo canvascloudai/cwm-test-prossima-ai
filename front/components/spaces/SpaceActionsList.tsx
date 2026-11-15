@@ -3,26 +3,32 @@ import { SpaceSearchContext } from "@app/components/spaces/search/SpaceSearchCon
 import { useActionButtonsPortal } from "@app/hooks/useActionButtonsPortal";
 import { usePaginationFromUrl } from "@app/hooks/usePaginationFromUrl";
 import { useQueryParams } from "@app/hooks/useQueryParams";
-import {
-  getMcpServerViewDescription,
-  getMcpServerViewDisplayName,
-} from "@app/lib/actions/mcp_helper";
+import { getMcpServerViewDisplayName } from "@app/lib/actions/mcp_helper";
 import { getAvatar } from "@app/lib/actions/mcp_icons";
-import type { MCPServerType } from "@app/lib/api/mcp";
+import type { MCPServerViewType } from "@app/lib/api/mcp";
+import { compareStrings } from "@app/lib/i18n/format";
 import { useAppRouter } from "@app/lib/platform";
 import {
   useAddMCPServerToSpace,
-  useAvailableMCPServers,
   useMCPServerViews,
+  useMCPServerViewsNotActivated,
   useRemoveMCPServerViewFromSpace,
 } from "@app/lib/swr/mcp_servers";
+import { getMcpServerViewDisplayDescription } from "@app/lib/uday_provided_descriptions";
 import { removeParamFromRouter } from "@app/lib/utils/router_util";
 import { isDevelopment } from "@app/types/shared/env";
 import { isString } from "@app/types/shared/utils/general";
 import type { SpaceType } from "@app/types/space";
 import type { LightWorkspaceType } from "@app/types/user";
+import { useLingui } from "@lingui/react/macro";
 import type { CellContext, ColumnDef } from "@tanstack/react-table";
-import { DataTable, Spinner } from "@uday-tt/sparkle";
+import type { DataTableSkeletonCellProps } from "@uday-tt/sparkle";
+import {
+  AvatarCellSkeleton,
+  DataTable,
+  DataTableSkeleton,
+  TextCellSkeleton,
+} from "@uday-tt/sparkle";
 import type { ParsedUrlQuery } from "querystring";
 import * as React from "react";
 
@@ -44,19 +50,43 @@ const hasToolsModalQuery = (
 
 interface SpaceActionsListProps {
   isAdmin: boolean;
-  // Builder tier (admin, manager, or builder) — gates the Add affordance;
-  // Remove stays admin-only and members keep the request flow.
-  isBuilder: boolean;
   owner: LightWorkspaceType;
   space: SpaceType;
+}
+
+function SpaceActionSkeletonCell({
+  columnId,
+  rowIndex,
+}: DataTableSkeletonCellProps) {
+  switch (columnId) {
+    case "name":
+      return (
+        <AvatarCellSkeleton
+          className="py-3"
+          avatarClassName="h-9 w-9 rounded-lg"
+        >
+          <TextCellSkeleton
+            className={rowIndex % 2 === 0 ? "h-4 w-28" : "h-4 w-36"}
+          />
+        </AvatarCellSkeleton>
+      );
+    case "description":
+      return (
+        <TextCellSkeleton
+          className={rowIndex % 2 === 0 ? "h-4 w-3/4" : "h-4 w-1/2"}
+        />
+      );
+    default:
+      return null;
+  }
 }
 
 export const SpaceActionsList = ({
   owner,
   isAdmin,
-  isBuilder,
   space,
 }: SpaceActionsListProps) => {
+  const { t } = useLingui();
   const router = useAppRouter();
   const { frontendListFilterQuery } = React.useContext(SpaceSearchContext);
   const { q: searchParam } = useQueryParams(["q"]);
@@ -69,14 +99,12 @@ export const SpaceActionsList = ({
     });
   const { addToSpace } = useAddMCPServerToSpace(owner);
   const { removeFromSpace } = useRemoveMCPServerViewFromSpace(owner);
-  const { mutateAvailableMCPServers } = useAvailableMCPServers({
-    owner,
-    space,
-  });
+  const { mutateMCPServerViews: mutateActivableMCPServerViews } =
+    useMCPServerViewsNotActivated({ owner, space, disabled: true });
 
   const [shouldOpenToolsMenu, setShouldOpenToolsMenu] = React.useState(false);
   React.useEffect(() => {
-    if (!router.isReady || !isBuilder) {
+    if (!router.isReady || !isAdmin) {
       return;
     }
     const { query } = router;
@@ -85,28 +113,29 @@ export const SpaceActionsList = ({
     }
     setShouldOpenToolsMenu(true);
     void removeParamFromRouter(router, "modal");
-  }, [router.isReady, router.query.modal, isBuilder, router]);
+  }, [router.isReady, router.query.modal, isAdmin, router]);
 
   const { pagination, setPagination } = usePaginationFromUrl({
     urlPrefix: "table",
   });
 
-  const onAddServer = async (server: MCPServerType) => {
-    await addToSpace(server, space);
+  const onAddServerView = async (serverView: MCPServerViewType) => {
+    await addToSpace(serverView.server, space);
     await mutateMCPServerViews();
-    await mutateAvailableMCPServers();
+    await mutateActivableMCPServerViews();
   };
 
   const onRemoveServer = async (sId: string) => {
     await removeFromSpace(serverViews.find((view) => view.sId === sId)!, space);
     await mutateMCPServerViews();
-    await mutateAvailableMCPServers();
+    await mutateActivableMCPServerViews();
   };
 
   const getTableColumns = (): ColumnDef<RowData, string>[] => {
     return [
       {
         id: "name",
+        header: t`Name`,
         cell: (info: CellContext<RowData, string>) => (
           <DataTable.CellContent>
             <div className="flex flex-row items-center gap-2 py-3">
@@ -127,6 +156,7 @@ export const SpaceActionsList = ({
       },
       {
         id: "description",
+        header: t`Description`,
         cell: (info: CellContext<RowData, string>) => (
           <DataTable.CellContent>{info.getValue()}</DataTable.CellContent>
         ),
@@ -143,7 +173,7 @@ export const SpaceActionsList = ({
               isAdmin
                 ? [
                     {
-                      label: "Remove tools from space",
+                      label: t`Remove tools from space`,
                       onClick: async () => onRemoveServer(info.row.original.id),
                       kind: "item",
                     },
@@ -165,37 +195,41 @@ export const SpaceActionsList = ({
         .map((serverView) => ({
           id: serverView.sId,
           name: getMcpServerViewDisplayName(serverView),
-          description: getMcpServerViewDescription(serverView),
+          description: getMcpServerViewDisplayDescription(t, serverView),
           avatar: getAvatar(serverView.server),
         }))
-        .sort((a, b) => a.name.localeCompare(b.name)) || [],
-    [serverViews]
+        .sort((a, b) => compareStrings(a.name, b.name)) || [],
+    [serverViews, t]
   );
 
   const { portalToHeader } = useActionButtonsPortal({
     containerId: ACTION_BUTTONS_CONTAINER_ID,
   });
 
+  const columns = getTableColumns();
+
   if (isMCPServerViewsLoading) {
     return (
-      <div className="mt-8 flex justify-center">
-        <Spinner size="lg" />
+      <div className="pb-4">
+        <DataTableSkeleton
+          columns={columns}
+          SkeletonCell={SpaceActionSkeletonCell}
+          rowHeight={60}
+        />
       </div>
     );
   }
-
-  const columns = getTableColumns();
 
   const isEmpty = rows.length === 0;
 
   const actionButton = (
     <>
-      {isBuilder ? (
+      {isAdmin ? (
         <>
           <SpaceManagedActionsViewsModel
             space={space}
             owner={owner}
-            onAddServer={onAddServer}
+            onAddServerView={onAddServerView}
             shouldOpenMenu={shouldOpenToolsMenu}
             onOpenMenuHandled={() => setShouldOpenToolsMenu(false)}
           />

@@ -32,7 +32,7 @@ import { ORDERED_REASONING_EFFORTS } from "@app/types/assistant/models/reasoning
 import type { Result } from "@app/types/shared/result";
 import { Ok } from "@app/types/shared/result";
 import { assertNever } from "@app/types/shared/utils/assert_never";
-import type { estypes } from "@elastic/elasticsearch";
+import type { opensearchtypes as estypes } from "@opensearch-project/opensearch";
 import chunk from "lodash/chunk";
 
 export type ConsumptionTopGroup = {

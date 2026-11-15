@@ -3,7 +3,7 @@ import type {
   AgentSearchSortOrder,
 } from "@app/types/agent_search/agent_search";
 import { assertNever } from "@app/types/shared/utils/assert_never";
-import type { estypes } from "@elastic/elasticsearch";
+import type { opensearchtypes as estypes } from "@opensearch-project/opensearch";
 
 export function buildAgentDefaultSort({
   sortBy = "relevance",

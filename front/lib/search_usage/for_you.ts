@@ -22,7 +22,7 @@ import { CAP_ELIGIBLE_GROUP_KINDS } from "@app/types/groups";
 import type { Result } from "@app/types/shared/result";
 import { Err, Ok } from "@app/types/shared/result";
 import { isNumber, isString } from "@app/types/shared/utils/general";
-import type { estypes } from "@elastic/elasticsearch";
+import type { opensearchtypes as estypes } from "@opensearch-project/opensearch";
 
 /**
  * Discovery "For You" reads consumption analytics through group pools shared

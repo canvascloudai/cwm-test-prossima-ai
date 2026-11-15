@@ -10,6 +10,7 @@ import { toAgentListItem } from "@app/lib/agent_search/serialization";
 import {
   AGENT_SEARCH_ALIAS_NAME,
   bucketsToArray,
+  type EsSearchResponse,
   withEs,
 } from "@app/lib/api/elasticsearch";
 import type { Authenticator } from "@app/lib/auth";
@@ -29,7 +30,7 @@ import type { SearchType } from "@app/types/api/search";
 import { GLOBAL_AGENTS_SID } from "@app/types/assistant/assistant";
 import { Err, Ok } from "@app/types/shared/result";
 import { isNumber, removeNulls } from "@app/types/shared/utils/general";
-import type { estypes } from "@elastic/elasticsearch";
+import type { opensearchtypes as estypes } from "@opensearch-project/opensearch";
 
 const AGENT_SEARCH_TERMS_FACET_FIELDS: Record<AgentSearchTermsFacet, string> = {
   editors: "editor_ids",
@@ -168,38 +169,47 @@ export async function searchAgents(
       : [];
 
   const fetchResults = (restrictToFavorites: boolean) =>
-    withEs((client) =>
-      client.search<AgentSearchDocument, AgentSearchAggregations>({
+    // OpenSearch client (the esSearch idiom): the query body nests under
+    // `body:` and the client returns an ApiResponse envelope — type the
+    // response with EsSearchResponse and unwrap `.body` so consumers keep
+    // the ES-8 response shape.
+    withEs(async (client) => {
+      const response = await client.search<
+        EsSearchResponse<AgentSearchDocument, AgentSearchAggregations>
+      >({
         index: AGENT_SEARCH_ALIAS_NAME,
-        _source: true,
-        query: restrictToFavorites
-          ? {
-              bool: {
-                must: [query],
-                filter: [{ terms: { agent_id: favoriteAgentIds } }],
-              },
-            }
-          : query,
-        from: offset,
-        size: limit,
-        track_total_hits: true,
-        sort: buildAgentDefaultSort({
-          sortBy:
-            sortBy ??
-            (selectionMode === "favorites_or_all" && restrictToFavorites
-              ? "name"
-              : "relevance"),
-          sortOrder,
-        }),
-        ...(facets.length > 0
-          ? {
-              aggs: Object.fromEntries(
-                facets.map((facet) => [facet, buildFacetAggregation(facet)])
-              ),
-            }
-          : {}),
-      })
-    );
+        body: {
+          _source: true,
+          query: restrictToFavorites
+            ? {
+                bool: {
+                  must: [query],
+                  filter: [{ terms: { agent_id: favoriteAgentIds } }],
+                },
+              }
+            : query,
+          from: offset,
+          size: limit,
+          track_total_hits: true,
+          sort: buildAgentDefaultSort({
+            sortBy:
+              sortBy ??
+              (selectionMode === "favorites_or_all" && restrictToFavorites
+                ? "name"
+                : "relevance"),
+            sortOrder,
+          }),
+          ...(facets.length > 0
+            ? {
+                aggs: Object.fromEntries(
+                  facets.map((facet) => [facet, buildFacetAggregation(facet)])
+                ),
+              }
+            : {}),
+        },
+      });
+      return response.body;
+    });
 
   let restrictToFavorites =
     selectionMode === "favorites_only" ||

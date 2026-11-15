@@ -1,13 +1,15 @@
 import type { InternalAllowedIconType } from "@app/components/resources/resources_icons";
-import {
-  type MCPToolStakeLevelType,
-  RUN_AGENT_CALL_TOOL_TIMEOUT_MS,
-} from "@app/lib/actions/constants";
+import type { MCPToolStakeLevelType } from "@app/lib/actions/constants";
+import { RUN_AGENT_CALL_TOOL_TIMEOUT_MS } from "@app/lib/actions/constants";
 import type {
   ServerMetadata,
   ToolMeta,
 } from "@app/lib/actions/mcp_internal_actions/tool_definition";
 import { ACTIVATION_RECOMMENDATIONS_SERVER } from "@app/lib/api/actions/servers/activation_recommendations/metadata";
+import {
+  AGENT_DELEGATION_SERVER,
+  AGENT_DELEGATION_SERVER_NAME,
+} from "@app/lib/api/actions/servers/agent_delegation/metadata";
 import { AGENT_MEMORY_SERVER } from "@app/lib/api/actions/servers/agent_memory/metadata";
 import {
   AGENT_ROUTER_SERVER,
@@ -18,17 +20,18 @@ import { AGENT_SIDEKICK_CONTEXT_SERVER } from "@app/lib/api/actions/servers/agen
 import { AGENT_TEMPLATES_SERVER } from "@app/lib/api/actions/servers/agent_templates/metadata";
 import { ASHBY_SERVER } from "@app/lib/api/actions/servers/ashby/metadata";
 import { ASK_USER_QUESTION_SERVER } from "@app/lib/api/actions/servers/ask_user_question/metadata";
+import { BUILDING_AGENTS_AND_SKILLS_SERVER } from "@app/lib/api/actions/servers/building_agents_and_skills/metadata";
 import { CLARI_COPILOT_SERVER } from "@app/lib/api/actions/servers/clari_copilot/metadata";
 import { COMMON_UTILITIES_SERVER } from "@app/lib/api/actions/servers/common_utilities/metadata";
 import { CONFLUENCE_SERVER } from "@app/lib/api/actions/servers/confluence/metadata";
 import { CONVERSATION_FILES_SERVER } from "@app/lib/api/actions/servers/conversation_files/metadata";
+import { CURSOR_CLOUD_AGENTS_SERVER } from "@app/lib/api/actions/servers/cursor_cloud_agents/metadata";
 import { DATA_SOURCES_FILE_SYSTEM_SERVER } from "@app/lib/api/actions/servers/data_sources_file_system/metadata";
 import { DATA_WAREHOUSES_SERVER } from "@app/lib/api/actions/servers/data_warehouses/metadata";
-import { DATABRICKS_SERVER } from "@app/lib/api/actions/servers/databricks/metadata";
+import { DOCUMENTS_SERVER } from "@app/lib/api/actions/servers/documents/metadata";
 import { EXA_SERVER } from "@app/lib/api/actions/servers/exa/metadata";
 import { EXTRACT_DATA_SERVER } from "@app/lib/api/actions/servers/extract_data/metadata";
 import { FATHOM_SERVER } from "@app/lib/api/actions/servers/fathom/metadata";
-import { FILE_GENERATION_SERVER } from "@app/lib/api/actions/servers/file_generation/metadata";
 import { FILES_SERVER } from "@app/lib/api/actions/servers/files/metadata";
 import { FRESHSERVICE_SERVER } from "@app/lib/api/actions/servers/freshservice/metadata";
 import { FRONT_SERVER } from "@app/lib/api/actions/servers/front/metadata";
@@ -44,7 +47,6 @@ import { IMAGE_GENERATION_SERVER } from "@app/lib/api/actions/servers/image_gene
 import { INCLUDE_DATA_SERVER } from "@app/lib/api/actions/servers/include_data/metadata";
 import { INTERACTIVE_CONTENT_SERVER } from "@app/lib/api/actions/servers/interactive_content/metadata";
 import { JIRA_SERVER } from "@app/lib/api/actions/servers/jira/metadata";
-import { JIT_TESTING_SERVER } from "@app/lib/api/actions/servers/jit_testing/metadata";
 import { LUMA_SERVER } from "@app/lib/api/actions/servers/luma/metadata";
 import { MICROSOFT_DRIVE_SERVER } from "@app/lib/api/actions/servers/microsoft_drive/metadata";
 import { MICROSOFT_EXCEL_SERVER } from "@app/lib/api/actions/servers/microsoft_excel/metadata";
@@ -52,14 +54,12 @@ import { MICROSOFT_TEAMS_SERVER } from "@app/lib/api/actions/servers/microsoft_t
 import { MISSING_ACTION_CATCHER_SERVER } from "@app/lib/api/actions/servers/missing_action_catcher/metadata";
 import { MONDAY_SERVER } from "@app/lib/api/actions/servers/monday/metadata";
 import { NOTION_SERVER } from "@app/lib/api/actions/servers/notion/metadata";
-import { OPENAI_USAGE_SERVER } from "@app/lib/api/actions/servers/openai_usage/metadata";
 import { OUTLOOK_CALENDAR_SERVER } from "@app/lib/api/actions/servers/outlook/calendar_metadata";
 import { OUTLOOK_MAIL_SERVER } from "@app/lib/api/actions/servers/outlook/mail_metadata";
 import { PLAN_MODE_SERVER } from "@app/lib/api/actions/servers/plan_mode/metadata";
 import { POD_MANAGER_SERVER } from "@app/lib/api/actions/servers/pod_manager/metadata";
 import { POD_TASKS_SERVER } from "@app/lib/api/actions/servers/pod_tasks/metadata";
 import { POKE_SERVER } from "@app/lib/api/actions/servers/poke/metadata";
-import { PRIMITIVE_TYPES_DEBUGGER_SERVER } from "@app/lib/api/actions/servers/primitive_types_debugger/metadata";
 import { PRODUCTBOARD_SERVER } from "@app/lib/api/actions/servers/productboard/metadata";
 import {
   QUERY_TABLES_V2_SERVER,
@@ -73,10 +73,10 @@ import {
   SANDBOX_MCP_REQUEST_TIMEOUT_MS,
   SANDBOX_SERVER,
 } from "@app/lib/api/actions/servers/sandbox/metadata";
-import { SANDBOX_FUNCTIONS_SERVER } from "@app/lib/api/actions/servers/sandbox_functions/metadata";
-import { SCHEDULES_MANAGEMENT_SERVER } from "@app/lib/api/actions/servers/schedules_management/metadata";
 import { SEARCH_SERVER } from "@app/lib/api/actions/servers/search/metadata";
+import { SELF_CONFIGURATION_SERVER } from "@app/lib/api/actions/servers/self_configuration/metadata";
 import { SERVICENOW_SERVER } from "@app/lib/api/actions/servers/servicenow/metadata";
+import { SHOPIFY_SERVER } from "@app/lib/api/actions/servers/shopify/metadata";
 import { SKILL_AUTHORING_SERVER } from "@app/lib/api/actions/servers/skill_authoring/metadata";
 import { SKILL_MANAGEMENT_SERVER } from "@app/lib/api/actions/servers/skill_management/metadata";
 import { SLAB_SERVER } from "@app/lib/api/actions/servers/slab/metadata";
@@ -87,8 +87,10 @@ import { SOUND_STUDIO_SERVER } from "@app/lib/api/actions/servers/sound_studio/m
 import { SPEECH_GENERATOR_SERVER } from "@app/lib/api/actions/servers/speech_generator/metadata";
 import { STATUSPAGE_SERVER } from "@app/lib/api/actions/servers/statuspage/metadata";
 import { TOOLSETS_SERVER } from "@app/lib/api/actions/servers/toolsets/metadata";
+import { TRIGGERS_MANAGEMENT_SERVER } from "@app/lib/api/actions/servers/triggers_management/metadata";
 import { UKG_READY_SERVER } from "@app/lib/api/actions/servers/ukg_ready/metadata";
 import { USER_ANALYTICS_SERVER } from "@app/lib/api/actions/servers/user_analytics/metadata";
+import { USER_MEMORY_SERVER } from "@app/lib/api/actions/servers/user_memory/metadata";
 import { USER_MENTIONS_SERVER } from "@app/lib/api/actions/servers/user_mentions/metadata";
 import { VAL_TOWN_SERVER } from "@app/lib/api/actions/servers/val_town/metadata";
 import { VANTA_SERVER } from "@app/lib/api/actions/servers/vanta/metadata";
@@ -98,10 +100,12 @@ import {
   WEB_SEARCH_BROWSE_SERVER_NAME,
 } from "@app/lib/api/actions/servers/web_search_browse/metadata";
 import { WEB_SESSION_SERVER } from "@app/lib/api/actions/servers/web_session/metadata";
-import { WORKDAY_SERVER } from "@app/lib/api/actions/servers/workday/metadata";
-import { WORKSPACE_ANALYTICS_SERVER } from "@app/lib/api/actions/servers/workspace_analytics/metadata";
+import {
+  WORKSPACE_ANALYTICS_SERVER,
+  WORKSPACE_ANALYTICS_SERVER_NAME,
+} from "@app/lib/api/actions/servers/workspace_analytics/metadata";
+import { WORKSPACE_MANAGEMENT_SERVER } from "@app/lib/api/actions/servers/workspace_management/metadata";
 import { ZENDESK_SERVER } from "@app/lib/api/actions/servers/zendesk/metadata";
-import config from "@app/lib/api/config";
 import type {
   InternalMCPServerDefinitionType,
   MCPToolRetryPolicyType,
@@ -110,10 +114,7 @@ import type {
 import { isCreditPricedPlanPrefix } from "@app/lib/plans/plan_codes";
 import { getResourceNameAndIdFromSId } from "@app/lib/resources/string_ids";
 import type { PlanType } from "@app/types/plan";
-import {
-  isComputerFeatureEnabled,
-  type WhitelistableFeature,
-} from "@app/types/shared/feature_flags";
+import type { WhitelistableFeature } from "@app/types/shared/feature_flags";
 import type { ModelId } from "@app/types/shared/model_id";
 import type { Result } from "@app/types/shared/result";
 import { Err, Ok } from "@app/types/shared/result";
@@ -141,6 +142,8 @@ export const TOOLSETS_LIST_TOOL_NAME = "list";
 
 export const SKILL_MANAGEMENT_SERVER_NAME = "skill_management";
 export const SKILL_AUTHORING_SERVER_NAME = "skill_authoring";
+export const BUILDING_AGENTS_AND_SKILLS_SERVER_NAME =
+  "building_agents_and_skills";
 
 export const GENERATE_IMAGE_TOOL_NAME = "generate_image";
 
@@ -152,7 +155,19 @@ export const ASHBY_SERVER_NAME = "ashby";
 
 // IDs of internal MCP servers that are no longer present.
 // We need to keep them to avoid breaking previous output that might reference sId that mapped to these servers.
-export const LEGACY_INTERNAL_MCP_SERVER_IDS: number[] = [4, 28];
+// 1047 was workspace_people, folded into workspace_management as list_workspace_members.
+export const LEGACY_INTERNAL_MCP_SERVER_IDS: number[] = [
+  // 3 (file_generation) was superseded by the Computer (sandbox), which generates and converts files.
+  // 32 (openai_usage) was a preview MCP gated by openai_usage_mcp; unused, removed.
+  // 45 (databricks) was removed in favor of the official Databricks managed MCP servers, added as
+  // remote MCP server presets (see DEFAULT_REMOTE_MCP_SERVERS).
+  3,
+  4, 28, 32, 45, 1004, 1016, 1047,
+  // Fork additions: upstream dropped these two registrations without legacy-listing them
+  // (they postdate their id cursor); our prod may still reference their sIds, so reserve the ids.
+  1037, // sandbox_functions (Pod functions on the sandbox subsystem)
+  1038, // workday
+];
 
 export const AVAILABLE_INTERNAL_MCP_SERVER_NAMES = [
   // Note:
@@ -160,22 +175,24 @@ export const AVAILABLE_INTERNAL_MCP_SERVER_NAMES = [
   // We'll prefix all tools with the server name to avoid conflicts.
   // It's okay to change the name of the server as we don't refer to it directly.
   "user_analytics",
+  "user_memory",
   "agent_sidekick_agent_state",
   "agent_sidekick_context",
   "agent_templates",
   "agent_memory",
+  AGENT_DELEGATION_SERVER_NAME,
   "agent_router",
   ASHBY_SERVER_NAME,
   "clari_copilot",
   "confluence",
   "conversation_files",
+  "cursor_cloud_agents",
+  "documents",
   "files",
-  "databricks",
   "data_sources_file_system",
   DATA_WAREHOUSE_SERVER_NAME,
   "extract_data",
   "exa_people_and_company",
-  "file_generation",
   "fathom",
   "freshservice",
   "github",
@@ -189,7 +206,6 @@ export const AVAILABLE_INTERNAL_MCP_SERVER_NAMES = [
   "image_generation",
   "include_data",
   "interactive_content",
-  "web_session",
   "jira",
   "luma",
   "microsoft_drive",
@@ -198,18 +214,16 @@ export const AVAILABLE_INTERNAL_MCP_SERVER_NAMES = [
   "missing_action_catcher",
   "monday",
   "notion",
-  "openai_usage",
   "outlook_calendar",
   "outlook",
-  "primitive_types_debugger",
   "productboard",
   "common_utilities",
-  "jit_testing",
   "run_agent",
   "run_uday_app",
   "salesforce",
   "salesloft",
   "servicenow",
+  "shopify",
   "slab",
   "slack",
   "slack_bot",
@@ -222,24 +236,26 @@ export const AVAILABLE_INTERNAL_MCP_SERVER_NAMES = [
   "user_mentions",
   "val_town",
   "vanta",
-  "workday",
   "front",
   "web_search_&_browse",
+  "web_session",
   "zendesk",
   SEARCH_SERVER_NAME,
   TABLE_QUERY_V2_SERVER_NAME,
   SKILL_AUTHORING_SERVER_NAME,
+  BUILDING_AGENTS_AND_SKILLS_SERVER_NAME,
   "skill_management",
-  "schedules_management",
+  "triggers_management",
   "pod_manager",
   "pod_tasks",
   "poke",
   "sandbox",
-  "sandbox_functions",
   "ask_user_question",
   "wakeups",
   "plan_mode",
-  "workspace_analytics",
+  "self_configuration",
+  WORKSPACE_ANALYTICS_SERVER_NAME,
+  "workspace_management",
   "activation_recommendations",
 ] as const;
 
@@ -316,17 +332,6 @@ export const INTERNAL_MCP_SERVERS = ensureUniqueToolNames({
     tools_retry_policies: undefined,
     timeoutMs: undefined,
     metadata: IMAGE_GENERATION_SERVER,
-  },
-  file_generation: {
-    id: 3,
-    availability: "auto",
-    allowMultipleInstances: false,
-    isRestricted: undefined,
-    isPreview: false,
-    tools_arguments_requiring_approval: undefined,
-    tools_retry_policies: undefined,
-    timeoutMs: undefined,
-    metadata: FILE_GENERATION_SERVER,
   },
   [WEB_SEARCH_BROWSE_SERVER_NAME]: {
     id: 5,
@@ -485,8 +490,8 @@ export const INTERNAL_MCP_SERVERS = ensureUniqueToolNames({
     isRestricted: undefined,
     isPreview: false,
     tools_arguments_requiring_approval: {
-      post_message: ["channel"],
-      schedule_message: ["channel"],
+      post_message: ["to"],
+      schedule_message: ["to"],
     },
     tools_retry_policies: undefined,
     timeoutMs: undefined,
@@ -607,20 +612,6 @@ export const INTERNAL_MCP_SERVERS = ensureUniqueToolNames({
     timeoutMs: undefined,
     metadata: SLACK_BOT_SERVER,
   },
-  openai_usage: {
-    id: 32,
-    availability: "manual",
-    allowMultipleInstances: false,
-    isPreview: true,
-    isRestricted: ({ featureFlags }) => {
-      return !featureFlags.includes("openai_usage_mcp");
-    },
-    requiresBearerToken: true,
-    tools_arguments_requiring_approval: undefined,
-    tools_retry_policies: undefined,
-    timeoutMs: undefined,
-    metadata: OPENAI_USAGE_SERVER,
-  },
   confluence: {
     id: 33,
     availability: "manual",
@@ -702,27 +693,6 @@ export const INTERNAL_MCP_SERVERS = ensureUniqueToolNames({
     timeoutMs: undefined,
     metadata: HTTP_CLIENT_SERVER,
   },
-  // Web sessions (#203/#206 as amended): generic authenticated-browser
-  // fetching for any URL + per-site login relays (captcha/OTP shown in
-  // chat; IREPS is the first configured site). AUTO availability (the
-  // websearch precedent): the platform ensures the workspace view at
-  // runtime — no per-workspace manual add. The feature flag remains the
-  // single rollout gate (isRestricted below); retry-on-interrupt is unsafe
-  // (login steps are side-effectful — a retried captcha submit could burn a
-  // site's OTP budget).
-  web_session: {
-    id: 1043,
-    availability: "auto",
-    allowMultipleInstances: false,
-    isRestricted: ({ featureFlags }) => {
-      return !featureFlags.includes("web_session_tools");
-    },
-    isPreview: true,
-    tools_arguments_requiring_approval: undefined,
-    tools_retry_policies: undefined,
-    timeoutMs: undefined,
-    metadata: WEB_SESSION_SERVER,
-  },
   ashby: {
     id: 40,
     availability: "manual",
@@ -780,19 +750,6 @@ export const INTERNAL_MCP_SERVERS = ensureUniqueToolNames({
     tools_retry_policies: undefined,
     timeoutMs: undefined,
     metadata: VANTA_SERVER,
-  },
-  databricks: {
-    id: 45,
-    availability: "manual",
-    allowMultipleInstances: true,
-    isRestricted: ({ featureFlags }) => {
-      return !featureFlags.includes("databricks_tool");
-    },
-    isPreview: true,
-    tools_arguments_requiring_approval: undefined,
-    tools_retry_policies: undefined,
-    timeoutMs: undefined,
-    metadata: DATABRICKS_SERVER,
   },
   productboard: {
     id: 46,
@@ -872,19 +829,6 @@ export const INTERNAL_MCP_SERVERS = ensureUniqueToolNames({
     tools_retry_policies: undefined,
     timeoutMs: undefined,
     metadata: GONG_SERVER,
-  },
-  primitive_types_debugger: {
-    id: 1004,
-    availability: "manual",
-    allowMultipleInstances: false,
-    isPreview: false,
-    isRestricted: ({ featureFlags }) => {
-      return !featureFlags.includes("dev_mcp_actions");
-    },
-    tools_arguments_requiring_approval: undefined,
-    tools_retry_policies: undefined,
-    timeoutMs: undefined,
-    metadata: PRIMITIVE_TYPES_DEBUGGER_SERVER,
   },
   [SEARCH_SERVER_NAME]: {
     id: 1006,
@@ -966,19 +910,6 @@ export const INTERNAL_MCP_SERVERS = ensureUniqueToolNames({
     timeoutMs: undefined,
     metadata: VAL_TOWN_SERVER,
   },
-  jit_testing: {
-    id: 1016,
-    availability: "manual",
-    allowMultipleInstances: false,
-    isPreview: false,
-    isRestricted: ({ featureFlags }) => {
-      return !featureFlags.includes("dev_mcp_actions");
-    },
-    tools_arguments_requiring_approval: undefined,
-    tools_retry_policies: undefined,
-    timeoutMs: undefined,
-    metadata: JIT_TESTING_SERVER,
-  },
   common_utilities: {
     id: 1017,
     availability: "auto_hidden_builder",
@@ -1024,7 +955,7 @@ export const INTERNAL_MCP_SERVERS = ensureUniqueToolNames({
     timeoutMs: undefined,
     metadata: SKILL_AUTHORING_SERVER,
   },
-  schedules_management: {
+  triggers_management: {
     id: 1020,
     availability: "auto_hidden_builder",
     allowMultipleInstances: false,
@@ -1033,7 +964,7 @@ export const INTERNAL_MCP_SERVERS = ensureUniqueToolNames({
     tools_arguments_requiring_approval: undefined,
     tools_retry_policies: undefined,
     timeoutMs: undefined,
-    metadata: SCHEDULES_MANAGEMENT_SERVER,
+    metadata: TRIGGERS_MANAGEMENT_SERVER,
   },
   pod_manager: {
     id: 1021,
@@ -1086,36 +1017,14 @@ export const INTERNAL_MCP_SERVERS = ensureUniqueToolNames({
     id: 1024,
     availability: "auto_hidden_builder",
     allowMultipleInstances: false,
-    isPreview: true,
-    isRestricted: ({ featureFlags }) => {
-      // isComputerFeatureEnabled folds the global kill-switch
-      // (DISABLE_SANDBOX_TOOLS) — see feature_flags.ts.
-      return !isComputerFeatureEnabled(featureFlags);
-    },
+    isPreview: false,
+    isRestricted: undefined,
     metadata: SANDBOX_SERVER,
     tools_arguments_requiring_approval: undefined,
     tools_retry_policies: undefined,
     // Derived from the max command timeout plus a buffer so the in-container
     // timeout returns captured output before this MCP deadline aborts the call.
     timeoutMs: SANDBOX_MCP_REQUEST_TIMEOUT_MS,
-  },
-  sandbox_functions: {
-    id: 1037,
-    availability: "auto_hidden_builder",
-    allowMultipleInstances: false,
-    isPreview: true,
-    isRestricted: ({ featureFlags }) => {
-      // Same global kill-switch as the sandbox server above (Pod functions
-      // run on the same subsystem).
-      return (
-        !featureFlags.includes("sandbox_functions") ||
-        config.getDisableSandboxTools()
-      );
-    },
-    tools_arguments_requiring_approval: undefined,
-    tools_retry_policies: undefined,
-    timeoutMs: undefined,
-    metadata: SANDBOX_FUNCTIONS_SERVER,
   },
   user_mentions: {
     id: 1026,
@@ -1206,11 +1115,22 @@ export const INTERNAL_MCP_SERVERS = ensureUniqueToolNames({
     timeoutMs: undefined,
     metadata: FILES_SERVER,
   },
+  documents: {
+    id: 1051,
+    availability: "auto_hidden_builder",
+    allowMultipleInstances: false,
+    isRestricted: ({ featureFlags }) => !featureFlags.includes("co_edition"),
+    isPreview: false,
+    tools_arguments_requiring_approval: undefined,
+    tools_retry_policies: undefined,
+    timeoutMs: undefined,
+    metadata: DOCUMENTS_SERVER,
+  },
   workspace_analytics: {
     id: 1035,
     // Available to all workspaces unless the admin opts out, and hidden from the
     // builder tool-picker; the skill wires it by name. Data access is enforced
-    // per-tool via auth.isAdmin().
+    // per-tool via auth.isManager().
     availability: "auto_hidden_builder",
     allowMultipleInstances: false,
     isRestricted: ({ isWorkspaceAnalyticsEnabled }) =>
@@ -1220,6 +1140,17 @@ export const INTERNAL_MCP_SERVERS = ensureUniqueToolNames({
     tools_retry_policies: undefined,
     timeoutMs: undefined,
     metadata: WORKSPACE_ANALYTICS_SERVER,
+  },
+  workspace_management: {
+    id: 1048,
+    availability: "auto_hidden_builder",
+    allowMultipleInstances: false,
+    isRestricted: undefined,
+    isPreview: false,
+    tools_arguments_requiring_approval: undefined,
+    tools_retry_policies: undefined,
+    timeoutMs: undefined,
+    metadata: WORKSPACE_MANAGEMENT_SERVER,
   },
   exa_people_and_company: {
     id: 1036,
@@ -1233,23 +1164,11 @@ export const INTERNAL_MCP_SERVERS = ensureUniqueToolNames({
     timeoutMs: undefined,
     metadata: EXA_SERVER,
   },
-  workday: {
-    id: 1038,
-    availability: "manual",
-    allowMultipleInstances: true,
-    isRestricted: ({ featureFlags }) => !featureFlags.includes("workday_mcp"),
-    isPreview: true,
-    tools_arguments_requiring_approval: undefined,
-    tools_retry_policies: undefined,
-    timeoutMs: undefined,
-    metadata: WORKDAY_SERVER,
-  },
   user_analytics: {
     id: 1039,
     availability: "auto_hidden_builder",
     allowMultipleInstances: false,
-    isRestricted: ({ featureFlags }) =>
-      !featureFlags.includes("activation_skill"),
+    isRestricted: undefined,
     isPreview: false,
     tools_arguments_requiring_approval: undefined,
     tools_retry_policies: undefined,
@@ -1260,8 +1179,7 @@ export const INTERNAL_MCP_SERVERS = ensureUniqueToolNames({
     id: 1040,
     availability: "auto_hidden_builder",
     allowMultipleInstances: false,
-    isRestricted: ({ featureFlags }) =>
-      !featureFlags.includes("activation_skill"),
+    isRestricted: undefined,
     isPreview: false,
     tools_arguments_requiring_approval: undefined,
     tools_retry_policies: undefined,
@@ -1283,14 +1201,111 @@ export const INTERNAL_MCP_SERVERS = ensureUniqueToolNames({
     id: 1042,
     availability: "manual",
     allowMultipleInstances: true,
+    isRestricted: undefined,
+    isPreview: false,
+    tools_arguments_requiring_approval: undefined,
+    tools_retry_policies: undefined,
+    timeoutMs: undefined,
+    metadata: SERVICENOW_SERVER,
+  },
+  shopify: {
+    id: 1046,
+    availability: "manual",
+    allowMultipleInstances: true,
     isRestricted: ({ featureFlags }) => {
-      return !featureFlags.includes("servicenow_tool");
+      return !featureFlags.includes("shopify_tool");
     },
     isPreview: true,
     tools_arguments_requiring_approval: undefined,
     tools_retry_policies: undefined,
     timeoutMs: undefined,
-    metadata: SERVICENOW_SERVER,
+    metadata: SHOPIFY_SERVER,
+  },
+  user_memory: {
+    // Fork collision (upstream-absorb T8P1): upstream assigned 1043 to user_memory,
+    // but this fork's prod already assigned 1043 to web_session (internal MCP server
+    // sIds are sqids over this id — renumbering web_session would orphan every
+    // existing web_session view/connection sId in the prod DB). user_memory takes a
+    // fresh id beyond both registries instead.
+    id: 1053,
+    availability: "auto_hidden_builder",
+    allowMultipleInstances: false,
+    isRestricted: ({ featureFlags }) => {
+      return !featureFlags.includes("user_memory");
+    },
+    isPreview: true,
+    tools_arguments_requiring_approval: undefined,
+    tools_retry_policies: undefined,
+    timeoutMs: undefined,
+    metadata: USER_MEMORY_SERVER,
+  },
+  // Web sessions (#203/#206 as amended): generic authenticated-browser
+  // fetching for any URL + per-site login relays (captcha/OTP shown in
+  // chat; IREPS is the first configured site). AUTO availability (the
+  // websearch precedent): the platform ensures the workspace view at
+  // runtime — no per-workspace manual add. The feature flag remains the
+  // single rollout gate (isRestricted below); retry-on-interrupt is unsafe
+  // (login steps are side-effectful — a retried captcha submit could burn a
+  // site's OTP budget).
+  web_session: {
+    id: 1043,
+    availability: "auto",
+    allowMultipleInstances: false,
+    isRestricted: ({ featureFlags }) => {
+      return !featureFlags.includes("web_session_tools");
+    },
+    isPreview: true,
+    tools_arguments_requiring_approval: undefined,
+    tools_retry_policies: undefined,
+    timeoutMs: undefined,
+    metadata: WEB_SESSION_SERVER,
+  },
+  [AGENT_DELEGATION_SERVER_NAME]: {
+    id: 1045,
+    availability: "auto_hidden_builder",
+    allowMultipleInstances: false,
+    isRestricted: undefined,
+    isPreview: false,
+    tools_arguments_requiring_approval: undefined,
+    tools_retry_policies: undefined,
+    timeoutMs: undefined,
+    metadata: AGENT_DELEGATION_SERVER,
+  },
+  [BUILDING_AGENTS_AND_SKILLS_SERVER_NAME]: {
+    id: 1050,
+    availability: "auto_hidden_builder",
+    allowMultipleInstances: false,
+    isPreview: false,
+    isRestricted: undefined,
+    tools_arguments_requiring_approval: undefined,
+    tools_retry_policies: undefined,
+    timeoutMs: undefined,
+    metadata: BUILDING_AGENTS_AND_SKILLS_SERVER,
+  },
+  cursor_cloud_agents: {
+    id: 1049,
+    availability: "manual",
+    allowMultipleInstances: true,
+    isRestricted: undefined,
+    isPreview: false,
+    requiresBearerToken: true,
+    tools_arguments_requiring_approval: undefined,
+    tools_retry_policies: undefined,
+    timeoutMs: undefined,
+    metadata: CURSOR_CLOUD_AGENTS_SERVER,
+  },
+  self_configuration: {
+    id: 1052,
+    availability: "auto_hidden_builder",
+    allowMultipleInstances: false,
+    isRestricted: ({ featureFlags }) => {
+      return !featureFlags.includes("self_configuration_tool");
+    },
+    isPreview: true,
+    tools_arguments_requiring_approval: undefined,
+    tools_retry_policies: undefined,
+    timeoutMs: undefined,
+    metadata: SELF_CONFIGURATION_SERVER,
   },
   // Using satisfies here instead of: type to avoid TypeScript widening the type and breaking the type inference for AutoInternalMCPServerNameType.
 } satisfies {
@@ -1380,8 +1395,8 @@ export function isAutoInternalMCPServerName(
   name: InternalMCPServerNameType
 ): name is AutoInternalMCPServerNameType {
   return (
-    INTERNAL_MCP_SERVERS[name]?.availability === "auto" ||
-    INTERNAL_MCP_SERVERS[name]?.availability === "auto_hidden_builder"
+    INTERNAL_MCP_SERVERS[name].availability === "auto" ||
+    INTERNAL_MCP_SERVERS[name].availability === "auto_hidden_builder"
   );
 }
 
@@ -1513,27 +1528,23 @@ export function getInternalMCPServerDisplayedAs(
   return server.metadata.serverInfo.displayedAs;
 }
 
-// Version-skew guards (live incident 2026-09-15): conversation payloads can
-// reference internal servers registered by a NEWER API than this bundle —
-// every registry lookup on the render path must fall back, never throw
-// (an unguarded entry once crashed the whole conversation timeline).
 export function getInternalMCPServerToolArgumentsRequiringApproval(
   name: InternalMCPServerNameType,
   toolName: string
 ): string[] | undefined {
-  const server: InternalMCPServerEntry | undefined = INTERNAL_MCP_SERVERS[name];
+  const server: InternalMCPServerEntry = INTERNAL_MCP_SERVERS[name];
 
-  return server?.tools_arguments_requiring_approval?.[toolName];
+  return server.tools_arguments_requiring_approval?.[toolName];
 }
 
 export function resolveInternalMCPServerToolStakeLevel(
   name: InternalMCPServerNameType,
   params: RuntimeToolStakeLevelCallbackParams
 ): MCPToolStakeLevelType {
-  const server: InternalMCPServerEntry | undefined = INTERNAL_MCP_SERVERS[name];
+  const server: InternalMCPServerEntry = INTERNAL_MCP_SERVERS[name];
 
   return (
-    server?.runtimeToolStakeLevelCallback?.(params) ??
+    server.runtimeToolStakeLevelCallback?.(params) ??
     params.configuredStakeLevel
   );
 }
@@ -1541,10 +1552,11 @@ export function resolveInternalMCPServerToolStakeLevel(
 export function getInternalMCPServerToolDisplayLabels(
   name: InternalMCPServerNameType
 ): Record<string, ToolDisplayLabels> | null {
-  const server = INTERNAL_MCP_SERVERS[name];
+  const server: InternalMCPServerEntry | undefined = INTERNAL_MCP_SERVERS[name];
   if (!server) {
     return null;
   }
+
   const displayLabelsByTool: Record<string, ToolDisplayLabels> = {};
   let hasDisplayLabels = false;
 
@@ -1565,19 +1577,8 @@ export function getInternalMCPServerToolDisplayLabels(
 export function getInternalMCPServerInfo(
   name: InternalMCPServerNameType
 ): InternalMCPServerDefinitionType {
-  const server: InternalMCPServerEntry | undefined = INTERNAL_MCP_SERVERS[name];
+  const server: InternalMCPServerEntry = INTERNAL_MCP_SERVERS[name];
 
-  if (!server) {
-    return {
-      name,
-      version: "0.0.0",
-      description:
-        "Unknown internal server (this page is older than the server event).",
-      authorization: null,
-      icon: "ActionGlobeAltIcon" as const,
-      documentationUrl: null,
-    };
-  }
   return server.metadata.serverInfo;
 }
 
@@ -1586,6 +1587,17 @@ export function isInternalMCPServerName(
 ): name is InternalMCPServerNameType {
   return AVAILABLE_INTERNAL_MCP_SERVER_NAMES.includes(
     name as InternalMCPServerNameType
+  );
+}
+
+export function isInternalMCPToolName<N extends InternalMCPServerNameType>(
+  serverName: N,
+  toolName: string
+): toolName is InternalMCPToolNameType<N> {
+  return (
+    INTERNAL_MCP_SERVERS[serverName]?.metadata?.tools?.some(
+      (tool) => tool.name === toolName
+    ) ?? false
   );
 }
 

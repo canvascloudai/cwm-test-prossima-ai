@@ -5,7 +5,7 @@ import { MICRO_CREDITS_PER_CREDIT } from "@app/lib/credits/units";
 import { createResourceTest } from "@app/tests/utils/generic_resource_tests";
 import { TagFactory } from "@app/tests/utils/TagFactory";
 import { Ok } from "@app/types/shared/result";
-import type { estypes } from "@elastic/elasticsearch";
+import type { opensearchtypes as estypes } from "@opensearch-project/opensearch";
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("@app/lib/api/elasticsearch", async (importActual) => {

@@ -15,7 +15,7 @@ import { GLOBAL_AGENTS_SID } from "@app/types/assistant/assistant";
 import type { Result } from "@app/types/shared/result";
 import { Err, Ok } from "@app/types/shared/result";
 import { isNumber, isString } from "@app/types/shared/utils/general";
-import type { estypes } from "@elastic/elasticsearch";
+import type { opensearchtypes as estypes } from "@opensearch-project/opensearch";
 
 export const DISCOVERY_TRENDING_WINDOW_DAYS = 7;
 

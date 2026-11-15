@@ -1,4 +1,4 @@
-import type { estypes } from "@elastic/elasticsearch";
+import type { opensearchtypes as estypes } from "@opensearch-project/opensearch";
 
 const NAME_SEARCH_FIELDS = ["name.autocomplete", "name.autocomplete_preserved"];
 

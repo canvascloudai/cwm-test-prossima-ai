@@ -1,29 +1,29 @@
 import {
+  oauthProviderRequiresWorkspaceConnectionForPersonalAuth,
+  withWorkspaceConnectionRequirement,
+} from "@app/lib/api/mcp_oauth_prerequisites";
+import {
   buildAuditLogTarget,
   emitAuditLogEvent,
   getAuditLogContext,
 } from "@app/lib/api/audit/workos_audit";
-import { sendMCPGlobalSharingReconfigurationEmail } from "@app/lib/api/email";
-import {
-  oauthProviderRequiresWorkspaceConnectionForPersonalAuth,
-  withWorkspaceConnectionRequirement,
-} from "@app/lib/api/mcp_oauth_prerequisites";
-import { getActiveAdminEmails } from "@app/lib/api/workspace";
+import { getMembers } from "@app/lib/api/workspace";
 import type { Authenticator } from "@app/lib/auth";
+import { emailRecipientFromUser } from "@app/lib/notifications/transactional_emails";
+import { notifyAdminsMCPGlobalSharingReconfiguration } from "@app/lib/notifications/triggers/mcp-global-sharing-reconfiguration";
 import { MCPServerConnectionResource } from "@app/lib/resources/mcp_server_connection_resource";
 import type {
   GetMCPServerViewsResponseBody,
   PostMCPServerViewResponseBody,
 } from "@app/lib/resources/mcp_server_view_resource";
 import { MCPServerViewResource } from "@app/lib/resources/mcp_server_view_resource";
-import { concurrentExecutor } from "@app/lib/utils/async_utils";
 import logger from "@app/logger/logger";
 import type { Result } from "@app/types/shared/result";
 import { Err, Ok } from "@app/types/shared/result";
 import { normalizeError } from "@app/types/shared/utils/error_utils";
 import type { SpaceKind } from "@app/types/space";
 import { workspaceApp } from "@front-api/middlewares/ctx";
-import { ensureIsBuilder } from "@front-api/middlewares/ensure_role";
+import { ensureIsAdmin } from "@front-api/middlewares/ensure_role";
 import type { HandlerResult } from "@front-api/middlewares/utils";
 import { apiError } from "@front-api/middlewares/utils";
 import { validate } from "@front-api/middlewares/validator";
@@ -58,41 +58,30 @@ async function notifyWorkspaceAdminsAboutAffectedAgents(
 
   const workspace = auth.getNonNullableWorkspace();
   try {
-    const adminEmails = await getActiveAdminEmails(auth);
+    const { members: admins } = await getMembers(auth, {
+      roles: ["admin"],
+      activeOnly: true,
+    });
 
-    const results = await concurrentExecutor(
-      adminEmails,
-      async (email) =>
-        sendMCPGlobalSharingReconfigurationEmail({
-          email,
-          workspaceName: workspace.name,
+    const result = await notifyAdminsMCPGlobalSharingReconfiguration({
+      admins: admins.map(emailRecipientFromUser),
+      workspaceId: workspace.sId,
+      workspaceName: workspace.name,
+      toolName,
+      agentNames,
+    });
+    if (result.isErr()) {
+      logger.error(
+        {
+          error: result.error,
+          workspaceId: workspace.sId,
           toolName,
           agentNames,
-        }),
-      { concurrency: 8 }
-    );
-
-    const failedEmails = results.flatMap((result, index) =>
-      result.isErr() ? [adminEmails[index]] : []
-    );
-
-    if (failedEmails.length === 0) {
-      return new Ok(undefined);
+        },
+        "Failed to send MCP global sharing reconfiguration emails"
+      );
     }
-
-    logger.error(
-      {
-        workspaceId: workspace.sId,
-        toolName,
-        agentNames,
-        failedEmails,
-      },
-      "Failed to send MCP global sharing reconfiguration emails"
-    );
-
-    return new Err(
-      new Error("Failed to send MCP global sharing reconfiguration emails")
-    );
+    return result;
   } catch (error) {
     const normalizedError = normalizeError(error);
 
@@ -139,13 +128,7 @@ app.get(
 
     const serverViews = (
       await MCPServerViewResource.listBySpaceEnsuringAutoViews(auth, space, {
-        includeHeavyAttributes: [
-          "authorization",
-          "cachedTools",
-          "customHeaders",
-          "lastError",
-          "sharedSecret",
-        ],
+        mode: "configuration",
       })
     ).map((view) => view.toJSON());
 
@@ -211,27 +194,12 @@ app.get(
 
 app.post(
   "/",
-  // Attach tier of the space tool matrix: at-least-builder role (builder,
-  // manager, admin) plus the ability to see the space — in restricted spaces
-  // that means the builder must be a member, preserving isolation.
-  ensureIsBuilder(),
+  ensureIsAdmin(),
   withSpace({ requireCanReadOrAdministrate: true }),
   validate("json", PostBodySchema),
   async (ctx): HandlerResult<PostMCPServerViewResponseBody> => {
     const auth = ctx.get("auth");
     const space = ctx.get("space");
-
-    // The company-wide (global) space affects every space in the workspace;
-    // attaching there stays admin-only even under the builder attach tier.
-    if (space.kind === "global" && !auth.isAdmin()) {
-      return apiError(ctx, {
-        status_code: 403,
-        api_error: {
-          type: "workspace_auth_error",
-          message: "Only workspace admins can add tools to the company space.",
-        },
-      });
-    }
 
     const { mcpServerId } = ctx.req.valid("json");
 
@@ -240,7 +208,7 @@ app.post(
       return apiError(ctx, {
         status_code: 400,
         api_error: {
-          type: "invalid_request_error",
+          type: "regular_or_global_space_required",
           message:
             "Can only create MCP Server Views from regular or global spaces.",
         },
@@ -257,7 +225,7 @@ app.post(
       return apiError(ctx, {
         status_code: 400,
         api_error: {
-          type: "invalid_request_error",
+          type: "mcp_server_view_not_found",
           message:
             "Missing system view for MCP server, it should have been created when adding the tool.",
         },
@@ -275,7 +243,7 @@ app.post(
       return apiError(ctx, {
         status_code: 400,
         api_error: {
-          type: "invalid_request_error",
+          type: "mcp_server_view_already_exists",
           message: `An existing Tool is already using the name "${name}"`,
         },
       });
@@ -288,6 +256,8 @@ app.post(
       });
     const affectedAgentNames = affectedAgents?.map((agent) => agent.name) ?? [];
 
+    // Fork (g3 audit trail, preserved through the upstream absorb): emit a
+    // workspace audit log event when a tool is attached to a space.
     void emitAuditLogEvent({
       auth,
       action: "space.tool_added",

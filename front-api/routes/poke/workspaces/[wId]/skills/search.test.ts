@@ -2,7 +2,7 @@ import { SKILL_SEARCH_ALIAS_NAME } from "@app/lib/api/elasticsearch";
 import { createPokeApiMockRequest } from "@app/tests/utils/generic_poke_api_tests";
 import { SkillFactory } from "@app/tests/utils/SkillFactory";
 import { matchesSkillSearchFilters } from "@app/tests/utils/skill_search";
-import type { estypes } from "@elastic/elasticsearch";
+import type { opensearchtypes as estypes } from "@opensearch-project/opensearch";
 import { honoApp } from "@front-api/app";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 

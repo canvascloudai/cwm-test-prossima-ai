@@ -1,17 +1,15 @@
-import type { MCPError } from "@app/lib/actions/mcp_errors";
 import type {
-  ToolDefinition,
-  ToolHandlerResult,
+  RegistrableToolDefinition,
+  ToolHandlerResultWithStructuredContent,
 } from "@app/lib/actions/mcp_internal_actions/tool_definition";
+import { normalizeToolHandlerOutput } from "@app/lib/actions/mcp_internal_actions/tool_definition";
+import type { ToolContext, ToolRunContext } from "@app/lib/actions/types";
 import {
   isAgentLoopRunContext,
   isSandboxFunctionRunContext,
-  type ToolContext,
-  type ToolRunContext,
 } from "@app/lib/actions/types";
 import type { Authenticator } from "@app/lib/auth";
 import logger from "@app/logger/logger";
-import type { Result } from "@app/types/shared/result";
 import { Ok } from "@app/types/shared/result";
 import { errorToString } from "@app/types/shared/utils/error_utils";
 import { truncate } from "@app/types/shared/utils/string_utils";
@@ -30,7 +28,7 @@ export function registerTool(
   auth: Authenticator,
   toolContext: ToolContext | undefined,
   server: McpServer,
-  tool: ToolDefinition,
+  tool: RegistrableToolDefinition,
   { monitoringName }: { monitoringName: string }
 ): void {
   server.registerTool(
@@ -43,6 +41,7 @@ export function registerTool(
           stake: tool.stake,
           displayLabels: tool.displayLabels,
           eager: tool.eager,
+          editableArguments: tool.editableArguments,
         },
       },
     },
@@ -70,35 +69,42 @@ export function registerTool(
 // To keep the same behavior as before, we move the extra properties to the _meta field of each resource item.
 // They will be moved back to the resource items root level in the tool result processing.
 export async function withToolResultProcessing(
-  resultPromise: Promise<ToolHandlerResult>
-): Promise<ToolHandlerResult> {
+  resultPromise: Promise<ToolHandlerResultWithStructuredContent>
+): Promise<ToolHandlerResultWithStructuredContent> {
   const result = await resultPromise;
   if (result.isOk()) {
-    return new Ok(
-      result.value.map((item) => {
-        if (item.type === "resource") {
-          // Pickup extra properties compared to the offical SDK speccs at the root level.
-          const officalSDKFields = ["text", "uri", "mimeType", "blob", "_meta"];
-          const extraProperties = Object.fromEntries(
-            Object.entries(item.resource).filter(
-              ([k, v]) => !officalSDKFields.includes(k) && v !== undefined
-            )
-          );
+    const { content, structuredContent } = normalizeToolHandlerOutput(
+      result.value
+    );
+    const processedContent = content.map((item) => {
+      if (item.type === "resource") {
+        // Pickup extra properties compared to the offical SDK speccs at the root level.
+        const officalSDKFields = ["text", "uri", "mimeType", "blob", "_meta"];
+        const extraProperties = Object.fromEntries(
+          Object.entries(item.resource).filter(
+            ([k, v]) => !officalSDKFields.includes(k) && v !== undefined
+          )
+        );
 
-          return {
-            ...item,
-            resource: {
-              ...item.resource,
-              _meta: {
-                ...item.resource._meta,
-                ...extraProperties,
-              },
+        return {
+          ...item,
+          resource: {
+            ...item.resource,
+            _meta: {
+              ...item.resource._meta,
+              ...extraProperties,
             },
-          };
-        } else {
-          return item;
-        }
-      })
+          },
+        };
+      } else {
+        return item;
+      }
+    });
+
+    return new Ok(
+      structuredContent !== undefined
+        ? { content: processedContent, structuredContent }
+        : processedContent
     );
   }
   return result;
@@ -106,7 +112,8 @@ export async function withToolResultProcessing(
 
 /**
  * Wraps a tool callback with logging and monitoring.
- * The tool callback is expected to return a `Result<CallToolResult["content"], MCPError>`,
+ * The tool callback is expected to return content blocks, optionally paired with
+ * `structuredContent`,
  * Errors are caught and logged unless not tracked, and the error is returned as a text content.
  *
  * The tool name is used as a tag in the DD metric, it's 1 tool name <=> 1 monitor.
@@ -126,7 +133,7 @@ function withToolLogging<T>(
   toolCallback: (
     params: T,
     extra: RequestHandlerExtra<ServerRequest, ServerNotification>
-  ) => Promise<Result<CallToolResult["content"], MCPError>>
+  ) => Promise<ToolHandlerResultWithStructuredContent>
 ): (
   params: T,
   extra: RequestHandlerExtra<ServerRequest, ServerNotification>
@@ -180,6 +187,8 @@ function withToolLogging<T>(
 
     const _tags = [`tool:${toolNameForMonitoring}`];
 
+    // Fork (#391 observability removal): statsd metrics calls removed; the
+    // enableAlerting gates are kept empty to preserve the signature.
     if (enableAlerting) {
     }
     const startTime = performance.now();
@@ -235,6 +244,14 @@ function withToolLogging<T>(
       "Tool execution success"
     );
 
-    return { isError: false, content: result.value };
+    const { content, structuredContent } = normalizeToolHandlerOutput(
+      result.value
+    );
+
+    return {
+      isError: false,
+      content,
+      ...(structuredContent !== undefined ? { structuredContent } : {}),
+    };
   };
 }

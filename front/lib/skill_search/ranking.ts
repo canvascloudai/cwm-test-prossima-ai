@@ -3,7 +3,7 @@ import type {
   SkillSearchSortOrder,
 } from "@app/types/api/skills";
 import { assertNever } from "@app/types/shared/utils/assert_never";
-import type { estypes } from "@elastic/elasticsearch";
+import type { opensearchtypes as estypes } from "@opensearch-project/opensearch";
 
 /**
  * @cc [owner:aubin-tchoi,label:product] relevance-tie-breaking

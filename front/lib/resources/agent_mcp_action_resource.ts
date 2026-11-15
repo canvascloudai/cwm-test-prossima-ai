@@ -1,29 +1,34 @@
 import type { AgentLoopBlockedToolExecution } from "@app/lib/actions/mcp";
-import {
-  getInternalMCPServerNameFromSId,
-  type InternalMCPServerNameType,
-} from "@app/lib/actions/mcp_internal_actions/constants";
+import type { InternalMCPServerNameType } from "@app/lib/actions/mcp_internal_actions/constants";
+import { getInternalMCPServerNameFromSId } from "@app/lib/actions/mcp_internal_actions/constants";
 import { isToolGeneratedFilePath } from "@app/lib/actions/mcp_internal_actions/output_schemas";
 import { hideFileFromActionOutput } from "@app/lib/actions/mcp_utils";
 import type { ToolExecutionStatus } from "@app/lib/actions/statuses";
 import {
   isToolExecutionStatusBlocked,
   TOOL_EXECUTION_BLOCKED_STATUSES,
+  TOOL_EXECUTION_FINAL_STATUSES,
 } from "@app/lib/actions/statuses";
 import { getApprovalArgsLabel } from "@app/lib/actions/tool_approval_labels";
 import {
   getToolDisplayLabels,
   getToolNameFromFunctionCallName,
 } from "@app/lib/actions/tool_display_labels";
-import type { StepContext, ToolOutputItemType } from "@app/lib/actions/types";
+import type {
+  ActionGeneratedDBFileType,
+  StepContext,
+  ToolOutputItemType,
+} from "@app/lib/actions/types";
 import {
   isFileAuthorizationInfo,
   isSandboxChildActionInfo,
   isUserQuestionResumeState,
 } from "@app/lib/actions/types";
 import { isLightServerSideMCPToolConfiguration } from "@app/lib/actions/types/guards";
+import { AGENT_DELEGATION_SERVER_NAME } from "@app/lib/api/actions/servers/agent_delegation/metadata";
+import { RUN_AGENT_SERVER_NAME } from "@app/lib/api/actions/servers/run_agent/metadata";
+import { isRunAgentResumeState } from "@app/lib/api/actions/servers/run_agent/types";
 import { getCitationsFromToolOutput } from "@app/lib/api/assistant/citations";
-import { getAgentConfigurationsWithVersion } from "@app/lib/api/assistant/configuration/agent";
 import type { ToolDisplayLabels } from "@app/lib/api/mcp";
 import type { Authenticator } from "@app/lib/auth";
 import { AgentStepContentToolExecutionModel } from "@app/lib/models/agent/actions/agent_step_content_tool_execution";
@@ -39,9 +44,10 @@ import {
 import {
   batchFetchContentsFromGcs,
   batchWriteContentsToGcs,
-  deleteContentsFromGcs,
-  warmGcsContentCache,
+  deleteActionOutputsFromGcs,
+  stageMcpOutputContentCache,
 } from "@app/lib/resources/agent_mcp_action/output_storage";
+import { AgentResource } from "@app/lib/resources/agent_resource";
 import { AgentStepContentResource } from "@app/lib/resources/agent_step_content_resource";
 import { BaseResource } from "@app/lib/resources/base_resource";
 import { ConversationResource } from "@app/lib/resources/conversation_resource";
@@ -53,6 +59,7 @@ import type { ReadonlyAttributesType } from "@app/lib/resources/storage/types";
 import type { ModelStaticWorkspaceAware } from "@app/lib/resources/storage/wrappers/workspace_models";
 import { getResourceIdFromSId, makeSId } from "@app/lib/resources/string_ids";
 import type { ResourceFindOptions } from "@app/lib/resources/types";
+import { heartbeatWithoutCancelCheck } from "@app/lib/temporal";
 import { concurrentExecutor } from "@app/lib/utils/async_utils";
 import { withTransaction } from "@app/lib/utils/sql_utils";
 import logger from "@app/logger/logger";
@@ -60,10 +67,11 @@ import type {
   AgentMCPActionType,
   AgentMCPActionWithOutputType,
 } from "@app/types/actions";
-import type { LightAgentConfigurationType } from "@app/types/assistant/agent";
+import type { AttachmentCreator } from "@app/types/api/assistant/conversation/attachments";
 import type { AgentFunctionCallContentType } from "@app/types/assistant/agent_message_content";
 import type { ConversationWithoutContentType } from "@app/types/assistant/conversation";
 import { UNRESUMABLE_AGENT_MESSAGE_STATUSES } from "@app/types/assistant/conversation";
+import { getFileDisplayName } from "@app/types/files";
 import type { ModelId } from "@app/types/shared/model_id";
 import type { Result } from "@app/types/shared/result";
 import { Err, Ok } from "@app/types/shared/result";
@@ -83,20 +91,21 @@ import type {
 import { Op } from "sequelize";
 import { AgentStepContentModel } from "../models/agent/agent_step_content";
 
+type ConversationGeneratedFileType = ActionGeneratedDBFileType & {
+  creator: AttachmentCreator | null;
+};
+
 // Batch size for fetching output items to avoid loading too many large rows at once.
 const OUTPUT_ITEMS_BATCH_SIZE = 32;
 
 const FETCH_OUTPUT_ITEMS_CONCURRENCY = 2;
-
-const CONCURRENCY_UPDATE_OUTPUT_ITEMS = 16;
+const SLOW_OUTPUT_PERSIST_MS = 10_000;
 
 // Attributes are marked as read-only to reflect the stateless nature of our Resource.
 // This design will be moved up to BaseResource once we transition away from Sequelize.
-// eslint-disable-next-line @typescript-eslint/no-unsafe-declaration-merging
 export interface AgentMCPActionResource
   extends ReadonlyAttributesType<AgentMCPActionModel> {}
 
-// eslint-disable-next-line @typescript-eslint/no-unsafe-declaration-merging
 export class AgentMCPActionResource extends BaseResource<AgentMCPActionModel> {
   static model: ModelStaticWorkspaceAware<AgentMCPActionModel> =
     AgentMCPActionModel;
@@ -401,12 +410,12 @@ export class AgentMCPActionResource extends BaseResource<AgentMCPActionModel> {
     ];
 
     const [agentConfigurations, mcpServerViews] = await Promise.all([
-      getAgentConfigurationsWithVersion(auth, agentConfigVersionPairs, {
-        variant: "extra_light",
+      // Only the agent's name is shown: whoever can read the conversation sees its blocked actions,
+      // as they see its tool calls (see `agent-dangerous-fetch`).
+      AgentResource.fetchByIdsAndVersions(auth, agentConfigVersionPairs, {
+        dangerouslySkipFetchCheck: true,
       }),
-      MCPServerViewResource.fetchByIds(auth, mcpServerViewIds, {
-        includeHeavyAttributes: ["authorization"],
-      }),
+      MCPServerViewResource.fetchByIds(auth, mcpServerViewIds),
     ]);
 
     const agentConfigurationMap = new Map(
@@ -424,7 +433,9 @@ export class AgentMCPActionResource extends BaseResource<AgentMCPActionModel> {
       const agentConfiguration = agentConfigurationMap.get(
         `${agentMessage.agentConfigurationId}:${agentMessage.agentConfigurationVersion}`
       );
-      assert(agentConfiguration, "Agent not found.");
+      if (!agentConfiguration) {
+        continue;
+      }
 
       // We just fetched on the status being blocked, we just don't get it typed properly.
       assert(
@@ -436,16 +447,38 @@ export class AgentMCPActionResource extends BaseResource<AgentMCPActionModel> {
       )
         ? mcpServerViewMap.get(action.toolConfiguration.mcpServerViewId)
         : null;
+      const editableArguments = isLightServerSideMCPToolConfiguration(
+        action.toolConfiguration
+      )
+        ? action.toolConfiguration.editableArguments
+        : undefined;
 
       const authorizationInfo = mcpServerView?.getAuthorization() ?? null;
 
       const mcpServerId = mcpServerView?.mcpServerId;
       const mcpServerDisplayName = mcpServerView?.getDisplayName();
+      const icon =
+        mcpServerView?.getServerDisplayMetadata().icon ??
+        action.toolConfiguration.icon;
+      const internalMCPServerName = action.toolConfiguration.toolServerId
+        ? getInternalMCPServerNameFromSId(action.toolConfiguration.toolServerId)
+        : null;
 
       const parentUserMessage =
         parentUserMessageById[agentMessage.message.parentId!];
 
       assert(parentUserMessage.userMessage, "Parent user message not found.");
+
+      const displayLabels =
+        getToolDisplayLabels({
+          internalMCPServerName,
+          mcpServerName: action.toolConfiguration.mcpServerName,
+          toolName: action.toolConfiguration.originalName,
+          inputs: {
+            ...action.augmentedInputs,
+            ...(action.userEditedInputs ?? {}),
+          },
+        }) ?? action.toolConfiguration.displayLabels;
 
       const baseActionParams: Omit<
         AgentLoopBlockedToolExecution,
@@ -467,20 +500,16 @@ export class AgentMCPActionResource extends BaseResource<AgentMCPActionModel> {
         metadata: {
           toolName: action.toolConfiguration.originalName,
           mcpServerName: action.toolConfiguration.mcpServerName,
-          agentName: "agent",
-          icon: action.toolConfiguration.icon,
+          displayLabel: displayLabels?.done,
+          agentName: agentConfiguration.name,
+          icon,
         },
         argumentsRequiringApproval:
           action.toolConfiguration.argumentsRequiringApproval,
         approvalArgsLabel: await getApprovalArgsLabel({
           auth,
-          internalMCPServerName: action.toolConfiguration.toolServerId
-            ? getInternalMCPServerNameFromSId(
-                action.toolConfiguration.toolServerId
-              )
-            : null,
+          internalMCPServerName,
           toolName: action.toolConfiguration.originalName,
-          agentName: agentConfiguration.name,
           inputs: action.augmentedInputs,
           argumentsRequiringApproval:
             action.toolConfiguration.argumentsRequiringApproval ?? [],
@@ -613,6 +642,7 @@ export class AgentMCPActionResource extends BaseResource<AgentMCPActionModel> {
         blockedActionsList.push({
           ...baseActionParams,
           status: action.status,
+          editableArguments,
           metadata: {
             ...baseActionParams.metadata,
           },
@@ -632,58 +662,74 @@ export class AgentMCPActionResource extends BaseResource<AgentMCPActionModel> {
       stepContents: AgentStepContentResource[];
     }
   ): Promise<AgentMCPActionResource[]> {
-    if (stepContents.length === 0) {
+    const functionCallStepContents = stepContents.filter(
+      (
+        content
+      ): content is AgentStepContentResource & {
+        value: AgentFunctionCallContentType;
+      } => content.isFunctionCallContent()
+    );
+    if (functionCallStepContents.length === 0) {
       return [];
     }
 
     const workspaceId = auth.getNonNullableWorkspace().id;
 
-    const agentStepContentToolExecutions =
-      await AgentStepContentToolExecutionModel.findAll({
-        where: {
-          workspaceId,
-          stepContentId: { [Op.in]: stepContents.map((content) => content.id) },
+    const toolExecutions = await AgentStepContentToolExecutionModel.findAll({
+      attributes: ["stepContentId", "agentMCPActionId"],
+      where: {
+        workspaceId,
+        stepContentId: {
+          [Op.in]: functionCallStepContents.map((content) => content.id),
         },
-        include: [
-          {
-            model: AgentMCPActionModel,
-            as: "agentMCPAction",
-            required: true,
-          },
-        ],
-      });
+      },
+    });
+    if (toolExecutions.length === 0) {
+      return [];
+    }
 
-    const stepContentsMap = new Map(stepContents.map((s) => [s.id, s]));
-
-    // Sandbox-child actions share their parent's stepContent and must not
-    // surface as separate executions in the conversation timeline.
-    const visibleExecutions = agentStepContentToolExecutions.filter(
-      (row) =>
-        !isSandboxChildActionInfo(
-          row.agentMCPAction.stepContext.sandboxChildActionInfo
-        )
+    const actions = await AgentMCPActionModel.findAll({
+      where: {
+        workspaceId,
+        id: {
+          [Op.in]: toolExecutions.map(
+            (toolExecution) => toolExecution.agentMCPActionId
+          ),
+        },
+      },
+    });
+    const actionsById = new Map(actions.map((action) => [action.id, action]));
+    const stepContentsMap = new Map(
+      functionCallStepContents.map((content) => [content.id, content])
     );
 
-    return visibleExecutions.map((row) => {
-      const a = row.agentMCPAction;
-      const stepContent = stepContentsMap.get(row.stepContentId);
+    const resources: AgentMCPActionResource[] = [];
+    for (const toolExecution of toolExecutions) {
+      const action = actionsById.get(toolExecution.agentMCPActionId);
+      assert(action, "Action not found.");
 
-      // Each action must have a function call step content.
+      // Sandbox-child actions share their parent's stepContent and must not
+      // surface as separate executions in the conversation timeline.
+      if (isSandboxChildActionInfo(action.stepContext.sandboxChildActionInfo)) {
+        continue;
+      }
+
+      const stepContent = stepContentsMap.get(toolExecution.stepContentId);
       assert(stepContent, "Step content not found.");
-      assert(
-        stepContent.isFunctionCallContent(),
-        "Step content is not a function call."
-      );
 
-      const internalMCPServerName = a.toolConfiguration.toolServerId
-        ? getInternalMCPServerNameFromSId(a.toolConfiguration.toolServerId)
+      const internalMCPServerName = action.toolConfiguration.toolServerId
+        ? getInternalMCPServerNameFromSId(action.toolConfiguration.toolServerId)
         : null;
 
-      return new this(this.model, a.get(), stepContent, {
-        internalMCPServerName,
-        mcpServerId: a.toolConfiguration.toolServerId,
-      });
-    });
+      resources.push(
+        new this(this.model, action.get(), stepContent, {
+          internalMCPServerName,
+          mcpServerId: action.toolConfiguration.toolServerId,
+        })
+      );
+    }
+
+    return resources;
   }
 
   static async listModelIdsByAgentMessageIds(
@@ -711,7 +757,195 @@ export class AgentMCPActionResource extends BaseResource<AgentMCPActionModel> {
   ): Promise<AgentMCPActionResource[]> {
     return this.baseFetch(auth, {
       where: { agentMessageId: { [Op.in]: agentMessageIds } },
+      // Billing policies are applied chronologically. Model ids preserve action
+      // creation order and provide a deterministic tie-break for parallel calls.
+      order: [["id", "ASC"]],
     });
+  }
+
+  static async fetchVisibleByLatestStepContents(
+    auth: Authenticator,
+    agentMessageModelIds: ModelId[]
+  ): Promise<AgentMCPActionResource[]> {
+    const stepContents =
+      await AgentStepContentResource.fetchLatestFunctionCallsByAgentMessageModelIds(
+        auth,
+        agentMessageModelIds
+      );
+
+    return this.fetchByStepContents(auth, { stepContents });
+  }
+
+  /**
+   * List FileResource-backed files generated by agent actions in a conversation, without loading
+   * the full conversation content. Only the latest version of each agent message rank is
+   * considered. Path-only generated files (no `fileId`) are omitted — same filter as
+   * `listAttachments`.
+   *
+   * When `upToRank` is set, only files from agent messages with `rank <= upToRank` are returned.
+   */
+  static async listGeneratedFilesForConversation(
+    auth: Authenticator,
+    {
+      conversationId,
+      upToRank,
+    }: {
+      conversationId: ModelId;
+      upToRank?: number;
+    }
+  ): Promise<ConversationGeneratedFileType[]> {
+    const owner = auth.getNonNullableWorkspace();
+
+    let latestAgentMessages =
+      await ConversationResource.getLatestAgentMessageIdByRank(auth, {
+        conversationId,
+      });
+
+    if (upToRank !== undefined) {
+      latestAgentMessages = latestAgentMessages.filter(
+        (m) => m.rank <= upToRank
+      );
+    }
+
+    const latestAgentMessageIds = latestAgentMessages.map(
+      (m) => m.agentMessageId
+    );
+
+    if (latestAgentMessageIds.length === 0) {
+      return [];
+    }
+
+    // Scope by agentMessageId to use the (workspaceId, agentMessageId) index.
+    const actions = await AgentMCPActionModel.findAll({
+      attributes: ["id", "agentMessageId"],
+      where: {
+        workspaceId: owner.id,
+        agentMessageId: { [Op.in]: latestAgentMessageIds },
+      },
+      include: [
+        {
+          model: AgentMessageModel,
+          as: "agentMessage",
+          required: true,
+          attributes: [
+            "id",
+            "agentConfigurationId",
+            "agentConfigurationVersion",
+          ],
+        },
+      ],
+    });
+
+    if (actions.length === 0) {
+      return [];
+    }
+
+    const actionIds = actions.map((a) => a.id);
+    const outputItems = await AgentMCPActionOutputItemModel.findAll({
+      attributes: ["id", "agentMCPActionId", "fileId"],
+      where: {
+        workspaceId: owner.id,
+        agentMCPActionId: { [Op.in]: actionIds },
+        fileId: { [Op.ne]: null },
+      },
+    });
+
+    if (outputItems.length === 0) {
+      return [];
+    }
+
+    const fileIds = removeNulls(outputItems.map((o) => o.fileId));
+    const files = await FileModel.findAll({
+      where: {
+        workspaceId: owner.id,
+        id: { [Op.in]: fileIds },
+      },
+    });
+    const fileById = keyBy(files, "id");
+
+    const agentConfigVersionPairs = removeNulls(
+      actions.map((a) => {
+        const agentMessage = a.agentMessage;
+        if (!agentMessage) {
+          return null;
+        }
+        return {
+          agentId: agentMessage.agentConfigurationId,
+          agentVersion: agentMessage.agentConfigurationVersion,
+        };
+      })
+    );
+
+    const agentConfigurations = await AgentResource.fetchByIdsAndVersions(
+      auth,
+      agentConfigVersionPairs,
+      {
+        // Historical agents in a conversation the user can already read.
+        dangerouslySkipFetchCheck: true,
+      }
+    );
+    const agentConfigurationMap = new Map(
+      agentConfigurations.map((a) => [`${a.sId}:${a.version}`, a])
+    );
+
+    const actionById = keyBy(actions, "id");
+    const agentMessageIdToRank = new Map(
+      latestAgentMessages.map((m) => [m.agentMessageId, m.rank])
+    );
+
+    const generatedFiles: Array<
+      ConversationGeneratedFileType & { rank: number }
+    > = [];
+
+    for (const item of outputItems) {
+      if (!item.fileId) {
+        continue;
+      }
+      const file = fileById[item.fileId.toString()];
+      if (!file) {
+        continue;
+      }
+
+      const action = actionById[item.agentMCPActionId.toString()];
+      const agentMessage = action?.agentMessage;
+      if (!agentMessage) {
+        continue;
+      }
+
+      const agentConfiguration = agentConfigurationMap.get(
+        `${agentMessage.agentConfigurationId}:${agentMessage.agentConfigurationVersion}`
+      );
+
+      const creator: AttachmentCreator | null = agentConfiguration
+        ? {
+            type: "agent",
+            name: agentConfiguration.name,
+            pictureUrl: agentConfiguration.pictureUrl,
+          }
+        : null;
+
+      generatedFiles.push({
+        fileId: FileResource.modelIdToSId({
+          id: file.id,
+          workspaceId: file.workspaceId,
+        }),
+        contentType: file.contentType,
+        title: getFileDisplayName(file),
+        snippet: file.snippet,
+        createdAt: file.createdAt.getTime(),
+        updatedAt: file.updatedAt.getTime(),
+        isInProjectContext: file.useCase === "project_context",
+        hidden: file.useCaseMetadata?.hideFromUser ?? false,
+        creator,
+        rank: agentMessageIdToRank.get(agentMessage.id) ?? 0,
+      });
+    }
+
+    // Match conversation content order so later ranks overwrite earlier ones when
+    // consumers dedupe by fileId (same behavior as walking conversation.content).
+    generatedFiles.sort((a, b) => a.rank - b.rank);
+
+    return generatedFiles.map(({ rank: _rank, ...file }) => file);
   }
 
   /**
@@ -760,6 +994,23 @@ export class AgentMCPActionResource extends BaseResource<AgentMCPActionModel> {
     }
 
     return actions;
+  }
+
+  // Actions the agent message left in a non-final status: still running when a workflow errors
+  // (the worker that ran them may have died before finalizing the row), or parked on a user
+  // interaction (blocked_*). Callers discriminate on `status`.
+  static async listNonFinalActionsForAgentMessage(
+    auth: Authenticator,
+    { agentMessageModelId }: { agentMessageModelId: ModelId }
+  ): Promise<AgentMCPActionResource[]> {
+    return this.baseFetch(auth, {
+      where: {
+        agentMessageId: agentMessageModelId,
+        status: {
+          [Op.notIn]: TOOL_EXECUTION_FINAL_STATUSES,
+        },
+      },
+    });
   }
 
   /**
@@ -837,7 +1088,11 @@ export class AgentMCPActionResource extends BaseResource<AgentMCPActionModel> {
   }
 
   /**
-   * Creates output items in DB and writes their content to GCS.
+   * Creates output item rows and stages content in Redis so callers can read
+   * without waiting on GCS. When `deferDurablePersist` is true, the GCS write
+   * runs in the background — await {@link awaitDeferredOutputPersist} before
+   * the activity/request ends (e.g. after `markAsSucceeded`).
+   *
    * Content is also written to DB to ease rollback during the migration period.
    */
   async createOutputItems(
@@ -845,74 +1100,67 @@ export class AgentMCPActionResource extends BaseResource<AgentMCPActionModel> {
     contents: Array<{
       content: CallToolResult["content"][number];
       fileId?: ModelId;
-    }>
+    }>,
+    options?: { deferDurablePersist?: boolean }
   ): Promise<Result<ToolOutputItemType[], Error>> {
-    const outputItems = await AgentMCPActionOutputItemModel.bulkCreate(
-      contents.map((c) => {
-        const { generatedFilePath, generatedFileContentType } =
-          isToolGeneratedFilePath(c.content)
-            ? {
-                generatedFilePath: c.content.resource.path,
-                generatedFileContentType: c.content.resource.contentType,
-              }
-            : { generatedFilePath: null, generatedFileContentType: null };
+    // Leave `contentGcsPath` null until the GCS write succeeds — readers with a null
+    // path use the DB content column (legacy path); staged Redis covers the hot window.
+    let outputItems: AgentMCPActionOutputItemModel[];
+    try {
+      outputItems = await AgentMCPActionOutputItemModel.bulkCreate(
+        contents.map((c) => {
+          const { generatedFilePath, generatedFileContentType } =
+            isToolGeneratedFilePath(c.content)
+              ? {
+                  generatedFilePath: c.content.resource.path,
+                  generatedFileContentType: c.content.resource.contentType,
+                }
+              : { generatedFilePath: null, generatedFileContentType: null };
 
-        return {
-          agentMCPActionId: this.id,
-          // Write content to DB (kept during migration period to ease rollback).
-          content: c.content,
-          citations: getCitationsFromToolOutput([c.content]),
-          fileId: c.fileId,
-          workspaceId: this.workspaceId,
-          generatedFilePath,
-          generatedFileContentType,
-        };
-      })
-    );
-
-    const gcsResult = await batchWriteContentsToGcs(
-      auth,
-      this,
-      outputItems.map((item) => ({
-        itemId: item.id,
-        content: item.content,
-      }))
-    );
-
-    // GCS write is retried internally. If it still fails we surface the error rather than leaving
-    // rows with no `contentGcsPath`. There is no acceptable degraded state.
-    if (gcsResult.isErr()) {
-      return new Err(gcsResult.error);
+          return {
+            agentMCPActionId: this.id,
+            // Write content to DB (kept during migration period to ease rollback).
+            content: c.content,
+            contentGcsPath: null,
+            citations: getCitationsFromToolOutput([c.content]),
+            fileId: c.fileId,
+            workspaceId: this.workspaceId,
+            generatedFilePath,
+            generatedFileContentType,
+          };
+        })
+      );
+    } catch (err) {
+      return new Err(normalizeError(err));
     }
 
-    await warmGcsContentCache(
-      auth,
-      removeNulls(
-        outputItems.map((item) => {
-          const gcsPath = gcsResult.value.get(item.id);
-          return gcsPath
-            ? { itemId: item.id, gcsPath, content: item.content }
-            : null;
-        })
-      )
-    );
+    try {
+      await stageMcpOutputContentCache(
+        auth,
+        outputItems.map((item) => ({
+          itemId: item.id,
+          content: item.content,
+          gcsPath: "",
+        }))
+      );
+    } catch (err) {
+      // Staging is best-effort when we still have DB content; durable GCS follows.
+      logger.warn(
+        { err: normalizeError(err), actionId: this.sId },
+        "Failed to stage MCP output content cache"
+      );
+    }
 
-    // Update DB rows with their GCS paths.
-    // TODO(2026-02-25 PERF): Optimize by writing items only once.
-    await concurrentExecutor(
-      outputItems,
-      async (item) => {
-        const gcsPath = gcsResult.value.get(item.id);
-        if (gcsPath) {
-          await AgentMCPActionOutputItemModel.update(
-            { contentGcsPath: gcsPath },
-            { where: { id: item.id, workspaceId: this.workspaceId } }
-          );
-          item.contentGcsPath = gcsPath;
-        }
-      },
-      { concurrency: CONCURRENCY_UPDATE_OUTPUT_ITEMS }
-    );
+    const durablePersist = this.persistOutputItemsToGcs(auth, outputItems);
+
+    if (options?.deferDurablePersist) {
+      this.deferredOutputPersist = durablePersist;
+    } else {
+      const persistResult = await durablePersist;
+      if (persistResult.isErr()) {
+        return new Err(persistResult.error);
+      }
+    }
 
     // Return the stored contents in the generic tool output item shape.
     return new Ok(
@@ -929,6 +1177,94 @@ export class AgentMCPActionResource extends BaseResource<AgentMCPActionModel> {
         )
       )
     );
+  }
+
+  private deferredOutputPersist: Promise<Result<void, Error>> | undefined;
+
+  /**
+   * Awaits a durable GCS persist started by {@link createOutputItems} with
+   * `deferDurablePersist: true`. Safe to call when nothing was deferred.
+   */
+  async awaitDeferredOutputPersist(): Promise<Result<void, Error>> {
+    const pending = this.deferredOutputPersist;
+    this.deferredOutputPersist = undefined;
+    if (!pending) {
+      return new Ok(undefined);
+    }
+    return pending;
+  }
+
+  /**
+   * @cc [owner:tdraier,label:performance] heartbeat-per-gcs-path-update
+   * MUST heartbeat the current Temporal activity, if any, after each output item
+   * `contentGcsPath` update.
+   */
+  /**
+   * @cc [owner:tdraier,label:logging] slow-persist-timing
+   * When a persist takes at least `SLOW_OUTPUT_PERSIST_MS`, whatever its outcome, MUST log one
+   * "Slow MCP output persist" warning with the workspaceId, the item count, and the GCS write and
+   * DB update durations.
+   */
+  private async persistOutputItemsToGcs(
+    auth: Authenticator,
+    outputItems: AgentMCPActionOutputItemModel[]
+  ): Promise<Result<void, Error>> {
+    const startMs = performance.now();
+    let gcsWriteMs: number | null = null;
+    const logIfSlow = () => {
+      const totalMs = performance.now() - startMs;
+      if (totalMs < SLOW_OUTPUT_PERSIST_MS) {
+        return;
+      }
+      logger.warn(
+        {
+          actionId: this.sId,
+          workspaceId: auth.getNonNullableWorkspace().sId,
+          itemCount: outputItems.length,
+          gcsWriteMs: Math.round(gcsWriteMs ?? totalMs),
+          dbUpdateMs:
+            gcsWriteMs === null ? 0 : Math.round(totalMs - gcsWriteMs),
+        },
+        "Slow MCP output persist"
+      );
+    };
+
+    const gcsResult = await batchWriteContentsToGcs(
+      auth,
+      this,
+      outputItems.map((item) => item.content)
+    );
+    gcsWriteMs = performance.now() - startMs;
+
+    if (gcsResult.isErr()) {
+      // Rows already exist with DB content; log and surface the error so deferred
+      // callers can decide. Sync callers treat this as createOutputItems failure.
+      logger.error(
+        { err: gcsResult.error, actionId: this.sId },
+        "Failed to write MCP output items to GCS"
+      );
+      logIfSlow();
+      return new Err(gcsResult.error);
+    }
+
+    try {
+      await Promise.all(
+        outputItems.map(async (item, index) => {
+          const contentGcsPath = gcsResult.value[index];
+          assert(contentGcsPath, "GCS path not found for output item.");
+          await item.update({ contentGcsPath });
+          heartbeatWithoutCancelCheck();
+        })
+      );
+    } catch (err) {
+      logIfSlow();
+      // Keep the GCS objects rather than risk deleting content that may already be
+      // referenced; action-prefix cleanup removes orphans.
+      return new Err(normalizeError(err));
+    }
+
+    logIfSlow();
+    return new Ok(undefined);
   }
 
   static async fetchOutputItemsByActionIds(
@@ -977,9 +1313,10 @@ export class AgentMCPActionResource extends BaseResource<AgentMCPActionModel> {
             }),
           ]);
 
+
           // Hydrate GCS-backed items from cache/GCS.
           if (gcsItems.length > 0) {
-            const _gcsStartMs = Date.now();
+            const gcsStartMs = Date.now();
             const contentResult = await batchFetchContentsFromGcs(
               auth,
               gcsItems.map((item) => ({
@@ -1030,7 +1367,7 @@ export class AgentMCPActionResource extends BaseResource<AgentMCPActionModel> {
         { concurrency: FETCH_OUTPUT_ITEMS_CONCURRENCY }
       );
 
-      outputItems.push(...batchResults.flat());
+      outputItems = batchResults.flat();
     }
 
     const outputItemsByActionId = new Map<
@@ -1051,38 +1388,41 @@ export class AgentMCPActionResource extends BaseResource<AgentMCPActionModel> {
 
   /**
    * Destroys output items by action IDs, cleaning up GCS files first.
-   * GCS deletion failures are logged but do not block DB cleanup — orphaned
-   * GCS files can be cleaned up later and don't cause data issues.
+   * Paths under the canonical action prefix are removed with one prefix delete
+   * per action that has GCS content. Any leftover paths (e.g. legacy layouts)
+   * are deleted individually. Failures are logged but do not block DB cleanup —
+   * orphaned GCS files can be cleaned up later and don't cause data issues.
    */
   static async destroyOutputItemsByActionIds(
     auth: Authenticator,
     actionIds: ModelId[]
   ): Promise<void> {
-    const workspaceId = auth.getNonNullableWorkspace().id;
+    if (actionIds.length === 0) {
+      return;
+    }
 
-    // Fetch items with GCS paths (only need id + contentGcsPath — no TOAST hit).
+    const workspace = auth.getNonNullableWorkspace();
+
+    // Fetch items with GCS paths (only need contentGcsPath — no TOAST hit).
     const gcsItems = await AgentMCPActionOutputItemModel.findAll({
       attributes: ["id", "contentGcsPath"],
       where: {
-        workspaceId,
+        workspaceId: workspace.id,
         agentMCPActionId: { [Op.in]: actionIds },
         contentGcsPath: { [Op.ne]: null },
       },
     });
 
-    // TODO(2026-02-25 PERF): Remove this post-migration.
-    // Delete GCS files. Failures are logged inside deleteContentsFromGcs but do not block DB
-    // cleanup.
-    if (gcsItems.length > 0) {
-      await deleteContentsFromGcs(
-        removeNulls(gcsItems.map((item) => item.contentGcsPath))
-      );
-    }
+    const gcsPaths = removeNulls(gcsItems.map((item) => item.contentGcsPath));
+
+    // Results intentionally unused. Failures must not block DB cleanup. Prefixes are deleted even
+    // without persisted paths to clean objects orphaned between the GCS and DB writes.
+    await deleteActionOutputsFromGcs(auth, actionIds, gcsPaths);
 
     // Delete all output items from DB.
     await AgentMCPActionOutputItemModel.destroy({
       where: {
-        workspaceId,
+        workspaceId: workspace.id,
         agentMCPActionId: { [Op.in]: actionIds },
       },
     });
@@ -1112,116 +1452,116 @@ export class AgentMCPActionResource extends BaseResource<AgentMCPActionModel> {
       ignoreContent: boolean;
     }
   ): Promise<AgentMCPActionWithOutputType[]> {
+    // Fork (#391 observability removal): the tracer span wrapper was removed;
+    // the body is unchanged.
     return (async () => {
-      const workspaceId = auth.getNonNullableWorkspace().id;
+        const workspaceId = auth.getNonNullableWorkspace().id;
 
-      const outputItemsByActionId = groupBy(
-        Array.from(
-          (
-            await this.fetchOutputItemsByActionIds(auth, {
-              actionIds: actions.map((a) => a.id),
-              ignoreContent,
-            })
-          ).values()
-        ).flat(),
-        "agentMCPActionId"
-      );
+        const outputItemsByActionId = groupBy(
+          Array.from(
+            (
+              await this.fetchOutputItemsByActionIds(auth, {
+                actionIds: actions.map((a) => a.id),
+                ignoreContent,
+              })
+            ).values()
+          ).flat(),
+          "agentMCPActionId"
+        );
 
-      const fileIds = removeNulls(
-        Object.values(outputItemsByActionId).flatMap((o) =>
-          o.map((o) => o.fileId)
-        )
-      );
+        const fileIds = removeNulls(
+          Object.values(outputItemsByActionId).flatMap((o) =>
+            o.map((o) => o.fileId)
+          )
+        );
 
-      const fileById = keyBy(
-        // Using the model instead of the resource since we're mutating outputItems.
-        // Not super clean but everything happens in this one function and faster to write.
-        await FileModel.findAll({
-          where: {
-            workspaceId,
-            id: {
-              [Op.in]: fileIds,
+        const fileById = keyBy(
+          // Using the model instead of the resource since we're mutating outputItems.
+          // Not super clean but everything happens in this one function and faster to write.
+          await FileModel.findAll({
+            where: {
+              workspaceId,
+              id: {
+                [Op.in]: fileIds,
+              },
             },
-          },
-        }),
-        "id"
-      );
+          }),
+          "id"
+        );
 
-      for (const outputItems of Object.values(outputItemsByActionId)) {
-        for (const item of outputItems) {
-          if (item.fileId) {
-            item.file = fileById[item.fileId.toString()];
+        for (const outputItems of Object.values(outputItemsByActionId)) {
+          for (const item of outputItems) {
+            if (item.fileId) {
+              item.file = fileById[item.fileId.toString()];
+            }
           }
         }
-      }
 
-      return actions.map((action) => {
-        const outputItems = outputItemsByActionId[action.id.toString()] ?? [];
-        return {
-          ...action.toJSON(),
-          output: removeNulls(outputItems.map(hideFileFromActionOutput)),
-          citations: outputItems.some(
-            (o) => o.citations !== null && o.citations !== undefined
-          )
-            ? outputItems.reduce(
-                (acc, o) => ({
-                  ...acc,
-                  ...(o.citations ?? {}),
-                }),
-                {}
-              )
-            : null,
-          generatedFiles: removeNulls(
-            outputItems.map((o) => {
-              const file = o.file;
-
-              if (file) {
-                return {
-                  fileId: FileResource.modelIdToSId({
-                    id: file.id,
-                    workspaceId: file.workspaceId,
+        return actions.map((action) => {
+          const outputItems = outputItemsByActionId[action.id.toString()] ?? [];
+          return {
+            ...action.toJSON(),
+            output: removeNulls(outputItems.map(hideFileFromActionOutput)),
+            citations: outputItems.some(
+              (o) => o.citations !== null && o.citations !== undefined
+            )
+              ? outputItems.reduce(
+                  (acc, o) => ({
+                    ...acc,
+                    ...(o.citations ?? {}),
                   }),
-                  contentType: file.contentType,
-                  title: file.fileName,
-                  snippet: file.snippet,
-                  createdAt: file.createdAt.getTime(),
-                  updatedAt: file.updatedAt.getTime(),
-                  isInProjectContext: file.useCase === "project_context",
-                  hidden: file.useCaseMetadata?.hideFromUser ?? false,
-                  skipDataSourceIndexing:
-                    file.useCaseMetadata?.skipDataSourceIndexing ?? false,
-                };
-              }
+                  {}
+                )
+              : null,
+            generatedFiles: removeNulls(
+              outputItems.map((o) => {
+                const file = o.file;
 
-              if (isToolGeneratedFilePath(o.content)) {
-                return {
-                  fileId: null,
-                  filePath: o.content.resource.path,
-                  title: o.content.resource.title,
-                  contentType: o.content.resource.contentType,
-                  snippet: null,
-                  hidden: false,
-                };
-              }
+                if (file) {
+                  return {
+                    fileId: FileResource.modelIdToSId({
+                      id: file.id,
+                      workspaceId: file.workspaceId,
+                    }),
+                    contentType: file.contentType,
+                    title: getFileDisplayName(file),
+                    snippet: file.snippet,
+                    createdAt: file.createdAt.getTime(),
+                    updatedAt: file.updatedAt.getTime(),
+                    isInProjectContext: file.useCase === "project_context",
+                    hidden: file.useCaseMetadata?.hideFromUser ?? false,
+                  };
+                }
 
-              // Fallback for light rendering (ignoreContent: true excludes the content column).
-              if (o.generatedFilePath && o.generatedFileContentType) {
-                const filePath = o.generatedFilePath;
-                return {
-                  fileId: null,
-                  filePath,
-                  title: filePath.split("/").pop() ?? filePath,
-                  contentType: o.generatedFileContentType,
-                  snippet: null,
-                  hidden: false,
-                };
-              }
+                if (isToolGeneratedFilePath(o.content)) {
+                  return {
+                    fileId: null,
+                    filePath: o.content.resource.path,
+                    title: o.content.resource.title,
+                    contentType: o.content.resource.contentType,
+                    snippet: null,
+                    hidden: false,
+                  };
+                }
 
-              return null;
-            })
-          ),
-        };
-      });
+                // Fallback for light rendering (ignoreContent: true excludes the content column).
+                if (o.generatedFilePath && o.generatedFileContentType) {
+                  const filePath = o.generatedFilePath;
+                  return {
+                    fileId: null,
+                    filePath,
+                    title: filePath.split("/").pop() ?? filePath,
+                    contentType: o.generatedFileContentType,
+                    snippet: null,
+                    hidden: false,
+                  };
+                }
+
+                return null;
+              })
+            ),
+          };
+        });
     })();
   }
 
@@ -1232,11 +1572,7 @@ export class AgentMCPActionResource extends BaseResource<AgentMCPActionModel> {
     );
 
     const internalMCPServerName = this.metadata.internalMCPServerName;
-    // Fallback for old actions created before these fields were added to the toolConfiguration JSONB.
-    // Extract the unprefixed tool name from the function call name (e.g. "server__tool" -> "tool").
-    const toolName =
-      this.toolConfiguration.originalName ??
-      getToolNameFromFunctionCallName(this.functionCallName);
+    const toolName = this.toolName;
     const mcpServerId = this.metadata.mcpServerId ?? null;
 
     const displayLabels = this.resolveDisplayLabels(
@@ -1257,11 +1593,26 @@ export class AgentMCPActionResource extends BaseResource<AgentMCPActionModel> {
       toolName,
       mcpServerId,
       params: this.augmentedInputs,
+      userEditedInputs: this.userEditedInputs,
       status: this.status,
       step: this.stepContent.step,
       executionDurationMs: this.executionDurationMs,
       displayLabels,
     };
+  }
+
+  getRunAgentChildConversationId(): string | null {
+    if (
+      this.metadata.internalMCPServerName !== RUN_AGENT_SERVER_NAME &&
+      this.metadata.internalMCPServerName !== AGENT_DELEGATION_SERVER_NAME
+    ) {
+      return null;
+    }
+
+    const { resumeState } = this.stepContext;
+    return isRunAgentResumeState(resumeState)
+      ? resumeState.conversationId
+      : null;
   }
 
   /**
@@ -1273,12 +1624,16 @@ export class AgentMCPActionResource extends BaseResource<AgentMCPActionModel> {
     internalMCPServerName: InternalMCPServerNameType | null,
     toolName: string
   ): ToolDisplayLabels | null {
+    const inputs = {
+      ...this.augmentedInputs,
+      ...(this.userEditedInputs ?? {}),
+    };
     return (
       getToolDisplayLabels({
         internalMCPServerName,
         mcpServerName: this.toolConfiguration.mcpServerName,
         toolName,
-        inputs: this.augmentedInputs,
+        inputs,
       }) ??
       this.toolConfiguration.displayLabels ??
       null
@@ -1291,6 +1646,64 @@ export class AgentMCPActionResource extends BaseResource<AgentMCPActionModel> {
     return this.update({
       status,
     });
+  }
+
+  /**
+   * Atomically blocks a sandbox parent that has not run to completion. Multiple children may block
+   * concurrently, so the target status is idempotent. The parent is accepted while still `ready_*`
+   * too: on a resume the loop dispatches the parent and its approved children in parallel, so a
+   * child can block before the parent's own activity flips it to `running`. Only a final parent is
+   * an invariant violation: a late sandbox child must never rewind it into a resumable state.
+   */
+  /**
+   * @cc [owner:tdraier,label:error-handling] final-parent-err
+   * When the parent status is not `running`, `ready_allowed_explicitly`, `ready_allowed_implicitly`
+   * or `blocked_child_action_input_required`, this MUST return an `Err`, leave the parent status
+   * unchanged, and set this resource's `status` to that current status.
+   */
+  async blockForSandboxChild(
+    auth: Authenticator
+  ): Promise<Result<void, Error>> {
+    const res = await withTransaction(async (transaction) => {
+      const action = await AgentMCPActionModel.findOne({
+        attributes: ["id", "status"],
+        where: {
+          id: this.id,
+          workspaceId: auth.getNonNullableWorkspace().id,
+        },
+        transaction,
+        lock: transaction.LOCK.UPDATE,
+      });
+      assert(action, `Sandbox parent action ${this.sId} no longer exists.`);
+
+      if (action.status === "blocked_child_action_input_required") {
+        return new Ok(undefined);
+      }
+      if (
+        action.status !== "running" &&
+        action.status !== "ready_allowed_explicitly" &&
+        action.status !== "ready_allowed_implicitly"
+      ) {
+        Object.assign(this, { status: action.status });
+        return new Err(
+          new Error(
+            `Sandbox parent action ${this.sId} cannot transition from ${action.status} to blocked_child_action_input_required.`
+          )
+        );
+      }
+
+      await action.update(
+        { status: "blocked_child_action_input_required" },
+        { transaction }
+      );
+      return new Ok(undefined);
+    });
+    if (res.isErr()) {
+      return res;
+    }
+
+    Object.assign(this, { status: "blocked_child_action_input_required" });
+    return new Ok(undefined);
   }
 
   /**
@@ -1321,13 +1734,60 @@ export class AgentMCPActionResource extends BaseResource<AgentMCPActionModel> {
   }
 
   /**
-   * Resolves the (light) agent configuration that owns this action, via the
+   * Marks every direct authentication-blocked action from the same agent message and MCP server
+   * as ready. A personal connection is scoped to the MCP server, so one completed
+   * authentication can unblock parallel calls to any of its tools. Sandbox-child actions are
+   * excluded because each one must thaw and relaunch its own parent bash.
+   */
+  async markSameMCPServerAuthenticationActionsReady(
+    auth: Authenticator
+  ): Promise<{
+    remainingBlockedActions: AgentMCPActionResource[];
+    resolvedActions: AgentMCPActionResource[];
+  }> {
+    const { mcpServerId } = this.metadata;
+    const blockedActions =
+      await AgentMCPActionResource.listBlockedActionsForAgentMessage(auth, {
+        agentMessageId: this.agentMessageId,
+      });
+    const resolvedActions = mcpServerId
+      ? blockedActions.filter(
+          (action) =>
+            action.status === "blocked_authentication_required" &&
+            // Sharing an MCP server is our proxy for the completed personal authentication being
+            // reusable by this action.
+            action.metadata.mcpServerId === mcpServerId &&
+            !isSandboxChildActionInfo(action.stepContext.sandboxChildActionInfo)
+        )
+      : [this];
+
+    await this.model.update(
+      { status: "ready_allowed_explicitly" },
+      {
+        where: {
+          id: { [Op.in]: resolvedActions.map((action) => action.id) },
+          workspaceId: auth.getNonNullableWorkspace().id,
+          status: "blocked_authentication_required",
+        },
+      }
+    );
+
+    const resolvedActionIds = new Set(
+      resolvedActions.map((action) => action.id)
+    );
+    const remainingBlockedActions = blockedActions.filter(
+      (action) => !resolvedActionIds.has(action.id)
+    );
+
+    return { remainingBlockedActions, resolvedActions };
+  }
+
+  /**
+   * Resolves the agent version that owns this action, via the
    * action's agent message. Returns null if the agent message can't be found.
    * Keeps the agent-message model lookup inside the resource layer.
    */
-  async getLightAgentConfiguration(
-    auth: Authenticator
-  ): Promise<LightAgentConfigurationType | null> {
+  async getAgent(auth: Authenticator): Promise<AgentResource | null> {
     const agentMessage = await AgentMessageModel.findOne({
       attributes: ["agentConfigurationId", "agentConfigurationVersion"],
       where: {
@@ -1338,17 +1798,13 @@ export class AgentMCPActionResource extends BaseResource<AgentMCPActionModel> {
     if (!agentMessage) {
       return null;
     }
-    const [agentConfiguration] = await getAgentConfigurationsWithVersion(
+    const agent = await AgentResource.fetchById(
       auth,
-      [
-        {
-          agentId: agentMessage.agentConfigurationId,
-          agentVersion: agentMessage.agentConfigurationVersion,
-        },
-      ],
-      { variant: "light" }
+      agentMessage.agentConfigurationId
     );
-    return agentConfiguration ?? null;
+    return (
+      agent?.fetchVersion(auth, agentMessage.agentConfigurationVersion) ?? null
+    );
   }
 
   async markAsErrored({
@@ -1378,6 +1834,14 @@ export class AgentMCPActionResource extends BaseResource<AgentMCPActionModel> {
   ): Promise<[affectedCount: number]> {
     return this.update({
       stepContext,
+    });
+  }
+
+  async updateUserEditedInputs(
+    userEditedInputs: Record<string, unknown> | null
+  ): Promise<[affectedCount: number]> {
+    return this.update({
+      userEditedInputs,
     });
   }
 
@@ -1474,5 +1938,12 @@ export class AgentMCPActionResource extends BaseResource<AgentMCPActionModel> {
       this.toolConfiguration.originalName ??
       getToolNameFromFunctionCallName(this.functionCallName)
     );
+  }
+
+  // The raw arguments string the model emitted, before Uday augments it with preconfigured values
+  // and secrets (those land in the serialized `params`). Kept off the serialized type so it stays
+  // server-side, where consumption attribution reads it.
+  get functionCallArguments(): string {
+    return this.stepContent.value.value.arguments;
   }
 }

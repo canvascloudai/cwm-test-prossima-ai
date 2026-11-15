@@ -13,8 +13,8 @@ const mocks = vi.hoisted(() => ({
   deleteByQuery: vi.fn(),
 }));
 
-vi.mock("@elastic/elasticsearch", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@elastic/elasticsearch")>()),
+vi.mock("@opensearch-project/opensearch", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@opensearch-project/opensearch")>()),
   Client: vi.fn(function () {
     return mocks;
   }),

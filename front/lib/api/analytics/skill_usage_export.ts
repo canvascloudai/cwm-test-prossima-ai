@@ -13,7 +13,7 @@ import { SkillResource } from "@app/lib/resources/skill/skill_resource";
 import type { Result } from "@app/types/shared/result";
 import { Ok } from "@app/types/shared/result";
 import { formatDateFromMillis } from "@app/types/shared/utils/date_utils";
-import type { estypes } from "@elastic/elasticsearch";
+import type { opensearchtypes as estypes } from "@opensearch-project/opensearch";
 
 type SkillDateBucket = {
   key: number;

@@ -171,7 +171,7 @@ makeScript(
 );
 
 async function runUpdateBatch(
-  client: InstanceType<typeof import("@elastic/elasticsearch").Client>,
+  client: InstanceType<typeof import("@opensearch-project/opensearch").Client>,
   mappings: Record<string, string>,
   requestsPerSecond: number
 ): Promise<{ total: number; updated: number; noops: number }> {
@@ -198,8 +198,10 @@ async function runUpdateBatch(
   });
 
   return {
-    total: Number(response.total ?? 0),
-    updated: Number(response.updated ?? 0),
-    noops: Number(response.noops ?? 0),
+    // OpenSearch client: the update-by-query counters live on the ApiResponse
+    // body (`response.body.total`), not at the envelope's top level.
+    total: Number(response.body.total ?? 0),
+    updated: Number(response.body.updated ?? 0),
+    noops: Number(response.body.noops ?? 0),
   };
 }

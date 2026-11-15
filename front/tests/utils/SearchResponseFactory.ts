@@ -1,4 +1,4 @@
-import type { estypes } from "@elastic/elasticsearch";
+import type { opensearchtypes as estypes } from "@opensearch-project/opensearch";
 
 export function makeSearchResponse<TDocument, TAggregations = unknown>(
   overrides: Partial<estypes.SearchResponse<TDocument, TAggregations>> = {}

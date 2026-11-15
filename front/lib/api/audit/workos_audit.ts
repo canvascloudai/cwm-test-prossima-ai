@@ -42,13 +42,23 @@ export const AUDIT_ACTIONS = [
   "api_key.updated",
   // Membership & Invitations.
   "membership.role_updated",
+  "membership.seat_updated",
   "membership.origin_updated",
   "invitation.revoked",
   "invitation.role_updated",
   "member.bulk_invited",
   "member.bulk_revoked",
+  "membership.bulk_role_updated",
+  "membership.bulk_seat_updated",
   "member.spend_limit_updated",
+  "membership.pool_cap_override_expired",
   "group.advanced_model_access_updated",
+  "group.granted_seat_type_updated",
+  "group.shared_usage_limit_updated",
+  "group.shared_usage_limit_priority_updated",
+  "group.managers_updated",
+  "group.member_added",
+  "group.member_removed",
   "group.spend_limit_updated",
   "membership.upgrade_request_created",
   "membership.upgrade_request_resolved",
@@ -68,6 +78,7 @@ export const AUDIT_ACTIONS = [
   "uday_mcp_server.settings_updated",
   "mcp_connection.created",
   "mcp_connection.deleted",
+  "mcp_server.tool_settings_updated",
   // Skill import GitHub connection.
   "skill_import_github_connection.created",
   "skill_import_github_connection.deleted",
@@ -77,6 +88,8 @@ export const AUDIT_ACTIONS = [
   // Self-improvement.
   "self_improvement.enabled",
   "self_improvement.batch_mode_updated",
+  "skill.availability_updated",
+  "skill.editors_updated",
   "skill.self_improvement_updated",
   // Sandbox.
   "sandbox_egress_policy.agent_requests_setting_updated",
@@ -91,12 +104,15 @@ export const AUDIT_ACTIONS = [
   "workspace.audit_logs_updated",
   "workspace.analytics_updated",
   "workspace.advanced_model_access_updated",
+  "workspace.conversation_external_notifications_updated",
   "workspace.default_agent_updated",
   "workspace.default_user_spend_limit_updated",
   "workspace.domain_auto_join_updated",
   "workspace.email_agents_updated",
   "workspace.extension_mcp_tools_updated",
   "workspace.governance_permission_updated",
+  "workspace.inactive_agent_archival_updated",
+  "workspace.inactive_agents_archived",
   "workspace.interactive_content_sharing_updated",
   "workspace.manual_project_knowledge_management_updated",
   "workspace.model_provider_settings_updated",
@@ -107,11 +123,11 @@ export const AUDIT_ACTIONS = [
   "workspace.published_agents_restricted_models_updated",
   "workspace.regional_models_only_updated",
   "workspace.reinforcement_cap_updated",
+  "workspace.secrets_relocated",
   "workspace.self_improvement_cap_per_skill_updated",
   "workspace.sharing_policy_updated",
   "workspace.slack_personal_footer_removal_updated",
   "workspace.sso_enforcement_updated",
-  "workspace.tool_activated",
   "workspace.voice_transcription_updated",
   "workspace.workos_organization_updated",
   "workspace_branding.asset_promoted",
@@ -135,6 +151,7 @@ export const AUDIT_ACTIONS = [
   "trigger.enabled",
   "trigger.disabled",
   "trigger.fired",
+  "trigger.pool_updated",
   "trigger.email_received",
   // Wake-ups.
   "wake_up.cancelled",
@@ -147,13 +164,17 @@ export const AUDIT_ACTIONS = [
   "agent.archived",
   "agent.restored",
   "agent.scope_changed",
+  "agent.editors_updated",
+  // Skill lifecycle.
+  "skill.archived",
+  "skill.created",
+  "skill.restored",
+  "skill.updated",
   // Spaces.
   "space.accessed",
   "space.created",
   "space.deleted",
   "space.permissions_updated",
-  "space.tool_added",
-  "space.tool_removed",
   // Conversations.
   "conversation.accessed",
   "conversation.space_selected",
@@ -163,9 +184,21 @@ export const AUDIT_ACTIONS = [
   "datasource.deleted",
   "datasource.deleted_admin",
   "datasource.reauthorized",
+  // Slack workflows.
+  "slack_workflow.allowed",
+  "slack_workflow.revoked",
+
+  "webhook_source.deleted",
   // Files.
   "file.moved",
   "frame.authorized_files_updated",
+  "frame.deleted_admin",
+  "frame.domain_grant_added",
+  "frame.domain_grant_revoked",
+  "frame.email_grant_added",
+  "frame.email_grant_revoked",
+  "frame.publication_activated",
+  "frame.share_scope_updated",
   // Audit Logs.
   "audit_log.viewed",
   "audit_log.export_configured",
@@ -174,11 +207,14 @@ export const AUDIT_ACTIONS = [
   // Coupons.
   "coupon.redeemed",
   "coupon.revoked",
+  // Fork (g3 audit trail, preserved through the upstream absorb): space tool
+  // attach events, emitted by the space mcp_views POST route.
+  "space.tool_added",
 ] as const;
 
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 
-export type EmitAuditLogEventParams = {
+type EmitAuditLogEventParams = {
   auth: Authenticator;
   action: AuditAction;
   targets: AuditLogTarget[];
@@ -226,7 +262,7 @@ function serializeMetadata(
  * Enabled when the `audit_logs` feature flag is set or the plan allows it,
  * unless the workspace kill switch (`metadata.disableAuditLogs`) is on.
  * The kill switch suppresses both the audit logs UI and event emission, and
- * can be flipped by workspace admins or by system admins via poke.
+ * can be flipped by workspace admins or by Uday admins via poke.
  */
 export async function isAuditLogsEnabled(
   auth: Authenticator
@@ -367,6 +403,14 @@ export async function emitAuditLogEventDirect({
  * Uses the authenticated user when available, falls back to the API key.
  */
 export function buildAuditActor(auth: Authenticator): AuditLogActor {
+  if (auth.isUdaySuperUser()) {
+    return {
+      type: "uday_super_user",
+      id: auth.getPokePrincipal().email,
+      name: auth.getPokePrincipal().name ?? undefined,
+    };
+  }
+
   const user = auth.user();
   if (user) {
     return {
@@ -409,7 +453,10 @@ type AuditTargetType =
   | "group"
   | "credential"
   | "mcp_connection"
-  | "sandbox_env_var";
+  | "sandbox_env_var"
+  | "skill"
+  | "frame"
+  | "webhook_source";
 
 /**
  * Resource shape required for each audit target type.
@@ -450,7 +497,7 @@ export function getAuditLogContext(
   return { location: auth.clientIp() ?? "internal" };
 }
 
-export type AgentTriggerType = "user" | "agent" | "trigger" | "handover";
+type AgentTriggerType = "user" | "agent" | "trigger" | "handover";
 
 /**
  * Classifies how an agent run was triggered, for the `trigger_type` metadata on

@@ -1,6 +1,6 @@
 import type { AgentSearchDocument } from "@app/types/agent_search/agent_search";
 import { isNumber, isRecord } from "@app/types/shared/utils/general";
-import type { estypes } from "@elastic/elasticsearch";
+import type { opensearchtypes as estypes } from "@opensearch-project/opensearch";
 import assert from "assert";
 
 function isFieldContainer(value: unknown): value is Record<string, unknown> {

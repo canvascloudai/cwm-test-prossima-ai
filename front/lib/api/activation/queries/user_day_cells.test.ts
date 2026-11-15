@@ -6,7 +6,7 @@ import {
 import { USER_USAGE_ORIGINS } from "@app/lib/api/programmatic_usage/common";
 import { AGENT_MESSAGE_STATUSES_TO_TRACK } from "@app/types/assistant/conversation";
 import { Err, Ok } from "@app/types/shared/result";
-import type { estypes } from "@elastic/elasticsearch";
+import type { opensearchtypes as estypes } from "@opensearch-project/opensearch";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@app/lib/api/elasticsearch", async (importActual) => {

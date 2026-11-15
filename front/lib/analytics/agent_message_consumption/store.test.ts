@@ -8,7 +8,7 @@ import { USAGE_TYPE_USER } from "@app/lib/metronome/constants";
 import type { AgentMessageConsumptionAnalyticsData } from "@app/types/assistant/analytics";
 import { Err, Ok } from "@app/types/shared/result";
 import { normalizeError } from "@app/types/shared/utils/error_utils";
-import { Client } from "@elastic/elasticsearch";
+import { Client } from "@opensearch-project/opensearch";
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@app/lib/api/elasticsearch", async (importActual) => {

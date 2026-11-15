@@ -16,7 +16,7 @@ import { InvalidRecurringPriceError } from "@app/lib/plans/usage/types";
 import type { Result } from "@app/types/shared/result";
 import { Err, Ok } from "@app/types/shared/result";
 import type { LightWorkspaceType } from "@app/types/user";
-import type { estypes } from "@elastic/elasticsearch";
+import type { opensearchtypes as estypes } from "@opensearch-project/opensearch";
 import type Stripe from "stripe";
 
 const ACTIVE_USERS_PAGE_SIZE = 1_000;

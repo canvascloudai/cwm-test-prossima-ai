@@ -11,7 +11,20 @@ vi.mock("@app/lib/api/elasticsearch", async (importOriginal) => {
       fn: (client: { search: typeof mockSearch }) => Promise<unknown>
     ) => {
       const { Ok } = await import("@app/types/shared/result");
-      return new Ok(await fn({ search: mockSearch }));
+      // OpenSearch client (the esSearch idiom): client.search is called with
+      // the query nested under `body`. The mock contract below is the flat
+      // ES-8 shape the assertions were written against, so unwrap `body`
+      // before recording the call.
+      return new Ok(
+        await fn({
+          search: (async (params: { body?: unknown }) => ({
+            // The real OpenSearch client resolves to an ApiResponse whose
+            // payload lives under `.body`; the mock's flat return is the
+            // payload itself, so re-envelope it for the caller.
+            body: await mockSearch(params.body ?? params),
+          })) as typeof mockSearch,
+        })
+      );
     },
   };
 });
@@ -34,8 +47,21 @@ import { createResourceTest } from "@app/tests/utils/generic_resource_tests";
 import { SkillFactory } from "@app/tests/utils/SkillFactory";
 import { matchesSkillSearchFilters } from "@app/tests/utils/skill_search";
 import type { SkillSearchFilters } from "@app/types/api/skills";
-import type { estypes } from "@elastic/elasticsearch";
+import type { opensearchtypes as estypes } from "@opensearch-project/opensearch";
 import assert from "assert";
+
+// Flat ES-8-style search body — what the mocked `search` records after the
+// OpenSearch `body` unwrap in the withEs mock above.
+type FlatSearchRequestBody = {
+  query?: estypes.QueryDslQueryContainer;
+  from?: number;
+  size?: number;
+  track_total_hits?: boolean | number;
+  sort?: unknown;
+  aggs?: Record<string, estypes.AggregationsAggregationContainer>;
+  search_after?: unknown;
+};
+
 
 describe("searchSkills pagination", () => {
   beforeEach(() => {
@@ -81,7 +107,7 @@ describe("searchSkills pagination", () => {
       beta,
       alpha,
     ]);
-    mockSearch.mockImplementation(async (request: estypes.SearchRequest) => {
+    mockSearch.mockImplementation(async (request: FlatSearchRequestBody) => {
       const matching = documents
         .filter((document) =>
           matchesSkillSearchFilters(document, request.query!)
@@ -213,7 +239,7 @@ describe("searchSkills pagination", () => {
       skill,
       otherSkill,
     ]);
-    mockSearch.mockImplementation(async (request: estypes.SearchRequest) => {
+    mockSearch.mockImplementation(async (request: FlatSearchRequestBody) => {
       const matching = documents.filter((document) =>
         matchesSkillSearchFilters(document, request.query!)
       );
@@ -301,7 +327,7 @@ describe("searchSkills pagination", () => {
       { _source: { ...document, skill_id: "second", name: "ReportBot" } },
       { _source: { ...document, skill_id: "third", name: "AlphaBot" } },
     ];
-    mockSearch.mockImplementation(async (request: estypes.SearchRequest) => ({
+    mockSearch.mockImplementation(async (request: FlatSearchRequestBody) => ({
       hits: {
         hits: hits.slice(
           request.from ?? 0,
@@ -426,7 +452,7 @@ describe("searchSkills filters and facets", () => {
       ...workspaceDocuments,
       ...SkillFactory.createCodeDefinedSearchDocuments(),
     ];
-    mockSearch.mockImplementation(async (request: estypes.SearchRequest) => {
+    mockSearch.mockImplementation(async (request: FlatSearchRequestBody) => {
       const matching = documents.filter((document) =>
         matchesSkillSearchFilters(document, request.query!)
       );
@@ -521,7 +547,7 @@ describe("code-defined skill search", () => {
   beforeEach(() => {
     const documents = SkillFactory.createCodeDefinedSearchDocuments();
     mockSearch.mockReset();
-    mockSearch.mockImplementation(async (request: estypes.SearchRequest) => {
+    mockSearch.mockImplementation(async (request: FlatSearchRequestBody) => {
       const matching = documents.filter((document) =>
         matchesSkillSearchFilters(document, request.query!)
       );
@@ -623,7 +649,7 @@ describe("code-defined skill search", () => {
       ...customDocuments,
       ...SkillFactory.createCodeDefinedSearchDocuments(),
     ];
-    mockSearch.mockImplementation(async (request: estypes.SearchRequest) => {
+    mockSearch.mockImplementation(async (request: FlatSearchRequestBody) => {
       const matching = documents.filter((document) =>
         matchesSkillSearchFilters(document, request.query!)
       );
@@ -677,7 +703,7 @@ describe("code-defined skill search", () => {
       { _source: global },
       { _source: { ...custom, skill_id: "last", name: "Deep" } },
     ];
-    mockSearch.mockImplementation(async (request: estypes.SearchRequest) => ({
+    mockSearch.mockImplementation(async (request: FlatSearchRequestBody) => ({
       hits: {
         hits: hits.slice(
           request.from ?? 0,

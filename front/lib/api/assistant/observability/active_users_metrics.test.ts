@@ -2,7 +2,7 @@ import { fetchActiveUsersMetrics } from "@app/lib/api/assistant/observability/ac
 import { searchAnalytics } from "@app/lib/api/elasticsearch";
 import { createResourceTest } from "@app/tests/utils/generic_resource_tests";
 import { Ok } from "@app/types/shared/result";
-import type { estypes } from "@elastic/elasticsearch";
+import type { opensearchtypes as estypes } from "@opensearch-project/opensearch";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@app/lib/api/elasticsearch", async (importActual) => {

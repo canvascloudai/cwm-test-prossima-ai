@@ -26,7 +26,7 @@ import type { Authenticator } from "@app/lib/auth";
 import { MembershipResource } from "@app/lib/resources/membership_resource";
 import type { Result } from "@app/types/shared/result";
 import { Ok } from "@app/types/shared/result";
-import type { estypes } from "@elastic/elasticsearch";
+import type { opensearchtypes as estypes } from "@opensearch-project/opensearch";
 import { resolveDimensionDisplayNames } from "./labels";
 
 export type ConsumptionGranularity = "day" | "week" | "month";

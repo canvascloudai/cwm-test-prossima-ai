@@ -26,7 +26,7 @@ import { MembershipResource } from "@app/lib/resources/membership_resource";
 import type { CreditUsageStatus } from "@app/types/api/credits/usage_status";
 import type { Result } from "@app/types/shared/result";
 import { Ok } from "@app/types/shared/result";
-import type { estypes } from "@elastic/elasticsearch";
+import type { opensearchtypes as estypes } from "@opensearch-project/opensearch";
 
 export type ConsumptionOverviewTopAgent = {
   agentId: string;

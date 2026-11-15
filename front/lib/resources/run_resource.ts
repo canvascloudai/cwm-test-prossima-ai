@@ -520,11 +520,26 @@ export class RunResource extends BaseResource<RunModel> {
         })
       )
     );
+
+    this.emitRunUsageMetrics(usages);
   }
 
-  // NOTE(upstream-absorb T7): upstream emits per-run usage metrics to statsD
-  // from recordTokenUsage / recordRunUsages (emitRunUsageMetrics); this
-  // deployment purged statsD server-side, so the emission is dropped.
+  private emitRunUsageMetrics(usages: RunUsageType[]): void {
+    for (const usage of usages) {
+      const _tags = [
+        `provider_id:${usage.providerId}`,
+        `model_id:${usage.modelId}`,
+      ];
+
+
+      if (usage.cachedTokens) {
+      }
+      if (usage.cacheCreationTokens) {
+      }
+      if (usage.reasoningTokens) {
+      }
+    }
+  }
 
   async recordTokenUsage(
     auth: Authenticator,
@@ -638,6 +653,7 @@ export class RunResource extends BaseResource<RunModel> {
         useWorkspaceCredentials: finalizedUsage.useWorkspaceCredentials,
       });
     }
+    this.emitRunUsageMetrics([firstUsage]);
     return true;
   }
 

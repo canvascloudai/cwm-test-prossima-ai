@@ -4,7 +4,6 @@ import { SystemSpaceActionsList } from "@app/components/spaces/SystemSpaceAction
 import { useAuth, useWorkspace } from "@app/lib/auth/AuthContext";
 import { useRequiredPathParam } from "@app/lib/platform";
 import { useSpaceInfo } from "@app/lib/swr/spaces";
-import { isBuilder } from "@app/types/user";
 import { Spinner } from "@uday-tt/sparkle";
 
 export function SpaceActionsPage() {
@@ -39,12 +38,7 @@ export function SpaceActionsPage() {
         space={space}
       />
     ) : (
-      <SpaceActionsList
-        isAdmin={isAdmin}
-        isBuilder={isBuilder(owner)}
-        owner={owner}
-        space={space}
-      />
+      <SpaceActionsList isAdmin={isAdmin} owner={owner} space={space} />
     );
 
   return (

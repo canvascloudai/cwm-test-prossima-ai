@@ -2,7 +2,7 @@ import { AGENT_SEARCH_ALIAS_NAME } from "@app/lib/api/elasticsearch";
 import { matchesAgentSearchFilters } from "@app/tests/utils/agent_search";
 import { createPokeApiMockRequest } from "@app/tests/utils/generic_poke_api_tests";
 import type { AgentSearchDocument } from "@app/types/agent_search/agent_search";
-import type { estypes } from "@elastic/elasticsearch";
+import type { opensearchtypes as estypes } from "@opensearch-project/opensearch";
 import { honoApp } from "@front-api/app";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 

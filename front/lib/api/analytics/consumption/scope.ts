@@ -8,7 +8,7 @@ import {
   CONSUMPTION_DIMENSION_FILTER_KEYS,
   CONSUMPTION_SCOPE_DIMENSIONS,
 } from "@app/types/api/analytics/consumption";
-import type { estypes } from "@elastic/elasticsearch";
+import type { opensearchtypes as estypes } from "@opensearch-project/opensearch";
 
 export type {
   ConsumptionFacetScope,

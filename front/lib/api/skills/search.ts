@@ -1,5 +1,6 @@
 import {
   bucketsToArray,
+  type EsSearchResponse,
   SKILL_SEARCH_ALIAS_NAME,
   withEs,
 } from "@app/lib/api/elasticsearch";
@@ -27,7 +28,7 @@ import type {
 import { Err, Ok } from "@app/types/shared/result";
 import { isNumber, removeNulls } from "@app/types/shared/utils/general";
 import type { SkillSearchDocument } from "@app/types/skill_search/skill_search";
-import type { estypes } from "@elastic/elasticsearch";
+import type { opensearchtypes as estypes } from "@opensearch-project/opensearch";
 
 const SKILL_SEARCH_TERMS_FACET_FIELDS: Record<SkillSearchTermsFacet, string> = {
   availability: "availability",
@@ -152,38 +153,47 @@ export async function searchSkills(
   });
 
   const fetchResults = (restrictToFavorites: boolean) =>
-    withEs((client) =>
-      client.search<SkillSearchDocument, SkillSearchAggregations>({
+    // OpenSearch client (the esSearch idiom): the query body nests under
+    // `body:` and the client returns an ApiResponse envelope — type the
+    // response with EsSearchResponse and unwrap `.body` so consumers keep
+    // the ES-8 response shape.
+    withEs(async (client) => {
+      const response = await client.search<
+        EsSearchResponse<SkillSearchDocument, SkillSearchAggregations>
+      >({
         index: SKILL_SEARCH_ALIAS_NAME,
-        _source: true,
-        query: restrictToFavorites
-          ? {
-              bool: {
-                must: [query],
-                filter: [{ terms: { skill_id: favoriteIds } }],
-              },
-            }
-          : query,
-        from: offset,
-        size: limit,
-        track_total_hits: true,
-        sort: buildSkillDefaultSort({
-          sortBy:
-            sortBy ??
-            (selectionMode === "favorites_or_all" && restrictToFavorites
-              ? "name"
-              : "relevance"),
-          sortOrder,
-        }),
-        ...(facets.length > 0
-          ? {
-              aggs: Object.fromEntries(
-                facets.map((facet) => [facet, buildFacetAggregation(facet)])
-              ),
-            }
-          : {}),
-      })
-    );
+        body: {
+          _source: true,
+          query: restrictToFavorites
+            ? {
+                bool: {
+                  must: [query],
+                  filter: [{ terms: { skill_id: favoriteIds } }],
+                },
+              }
+            : query,
+          from: offset,
+          size: limit,
+          track_total_hits: true,
+          sort: buildSkillDefaultSort({
+            sortBy:
+              sortBy ??
+              (selectionMode === "favorites_or_all" && restrictToFavorites
+                ? "name"
+                : "relevance"),
+            sortOrder,
+          }),
+          ...(facets.length > 0
+            ? {
+                aggs: Object.fromEntries(
+                  facets.map((facet) => [facet, buildFacetAggregation(facet)])
+                ),
+              }
+            : {}),
+        },
+      });
+      return response.body;
+    });
   let restrictToFavorites =
     selectionMode === "favorites_only" || favoriteIds.length > 0;
   let result = await fetchResults(restrictToFavorites);

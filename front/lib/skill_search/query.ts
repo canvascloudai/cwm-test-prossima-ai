@@ -11,7 +11,7 @@ import type {
   SkillSearchPermissionFiltering,
 } from "@app/types/api/skills";
 import { assertNever } from "@app/types/shared/utils/assert_never";
-import type { estypes } from "@elastic/elasticsearch";
+import type { opensearchtypes as estypes } from "@opensearch-project/opensearch";
 
 export { MAX_SKILL_SEARCH_RESULTS } from "@app/lib/skill_search/constants";
 // Elasticsearch's default `index.max_result_window`: `offset + limit` cannot go past it.

@@ -11,7 +11,7 @@ import { microCreditsToCredits } from "@app/lib/credits/units";
 import { TriggerResource } from "@app/lib/resources/trigger_resource";
 import type { Result } from "@app/types/shared/result";
 import { Ok } from "@app/types/shared/result";
-import type { estypes } from "@elastic/elasticsearch";
+import type { opensearchtypes as estypes } from "@opensearch-project/opensearch";
 
 export type AutomationsOverview = {
   period: ConsumptionPeriod;

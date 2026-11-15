@@ -1,5 +1,5 @@
 import type { SkillSearchDocument } from "@app/types/skill_search/skill_search";
-import type { estypes } from "@elastic/elasticsearch";
+import type { opensearchtypes as estypes } from "@opensearch-project/opensearch";
 import assert from "assert";
 
 // Apply the query's filters in ES mocks. Text matching and ranking are tested separately.

@@ -7,6 +7,10 @@ exports[`MCP Servers Metadata Snapshot > should have stable tool billing info ac
       "freeUsage": true,
       "toolCostCategory": "basic",
     },
+    "create_work_areas": {
+      "freeUsage": true,
+      "toolCostCategory": "basic",
+    },
     "get_tool_execution_modes": {
       "freeUsage": true,
       "toolCostCategory": "basic",
@@ -15,8 +19,22 @@ exports[`MCP Servers Metadata Snapshot > should have stable tool billing info ac
       "freeUsage": true,
       "toolCostCategory": "basic",
     },
+    "list_work_areas": {
+      "freeUsage": true,
+      "toolCostCategory": "basic",
+    },
     "update_recommendation": {
       "freeUsage": true,
+      "toolCostCategory": "basic",
+    },
+    "update_work_area": {
+      "freeUsage": true,
+      "toolCostCategory": "basic",
+    },
+  },
+  "agent_delegation": {
+    "run_agent": {
+      "freeUsage": false,
       "toolCostCategory": "basic",
     },
   },
@@ -202,6 +220,28 @@ exports[`MCP Servers Metadata Snapshot > should have stable tool billing info ac
       "toolCostCategory": "basic",
     },
   },
+  "building_agents_and_skills": {
+    "describe_agent": {
+      "freeUsage": true,
+      "toolCostCategory": "basic",
+    },
+    "describe_skill": {
+      "freeUsage": true,
+      "toolCostCategory": "basic",
+    },
+    "get_agent_feedback": {
+      "freeUsage": true,
+      "toolCostCategory": "basic",
+    },
+    "get_agent_insights": {
+      "freeUsage": true,
+      "toolCostCategory": "basic",
+    },
+    "suggest": {
+      "freeUsage": true,
+      "toolCostCategory": "basic",
+    },
+  },
   "clari_copilot": {
     "get_call_details": {
       "freeUsage": false,
@@ -222,6 +262,10 @@ exports[`MCP Servers Metadata Snapshot > should have stable tool billing info ac
       "toolCostCategory": "basic",
     },
     "get_current_time": {
+      "freeUsage": true,
+      "toolCostCategory": "basic",
+    },
+    "mark_conversation_read": {
       "freeUsage": true,
       "toolCostCategory": "basic",
     },
@@ -282,6 +326,72 @@ exports[`MCP Servers Metadata Snapshot > should have stable tool billing info ac
       "toolCostCategory": "advanced",
     },
   },
+  "cursor_cloud_agents": {
+    "archive_agent": {
+      "freeUsage": false,
+      "toolCostCategory": "advanced",
+    },
+    "cancel_run": {
+      "freeUsage": false,
+      "toolCostCategory": "advanced",
+    },
+    "create_run": {
+      "freeUsage": false,
+      "toolCostCategory": "advanced",
+    },
+    "delete_agent": {
+      "freeUsage": false,
+      "toolCostCategory": "advanced",
+    },
+    "get_agent": {
+      "freeUsage": false,
+      "toolCostCategory": "advanced",
+    },
+    "get_agent_usage": {
+      "freeUsage": false,
+      "toolCostCategory": "advanced",
+    },
+    "get_api_key_info": {
+      "freeUsage": false,
+      "toolCostCategory": "advanced",
+    },
+    "get_artifact_download_url": {
+      "freeUsage": false,
+      "toolCostCategory": "advanced",
+    },
+    "get_run": {
+      "freeUsage": false,
+      "toolCostCategory": "advanced",
+    },
+    "launch_agent": {
+      "freeUsage": false,
+      "toolCostCategory": "advanced",
+    },
+    "list_agents": {
+      "freeUsage": false,
+      "toolCostCategory": "advanced",
+    },
+    "list_artifacts": {
+      "freeUsage": false,
+      "toolCostCategory": "advanced",
+    },
+    "list_models": {
+      "freeUsage": false,
+      "toolCostCategory": "advanced",
+    },
+    "list_repositories": {
+      "freeUsage": false,
+      "toolCostCategory": "advanced",
+    },
+    "list_runs": {
+      "freeUsage": false,
+      "toolCostCategory": "advanced",
+    },
+    "unarchive_agent": {
+      "freeUsage": false,
+      "toolCostCategory": "advanced",
+    },
+  },
   "data_sources_file_system": {
     "cat": {
       "freeUsage": false,
@@ -322,10 +432,22 @@ exports[`MCP Servers Metadata Snapshot > should have stable tool billing info ac
       "toolCostCategory": "advanced",
     },
   },
-  "databricks": {
-    "list_warehouses": {
-      "freeUsage": false,
-      "toolCostCategory": "advanced",
+  "documents": {
+    "add_comment": {
+      "freeUsage": true,
+      "toolCostCategory": "basic",
+    },
+    "edit_document": {
+      "freeUsage": true,
+      "toolCostCategory": "basic",
+    },
+    "read_document": {
+      "freeUsage": true,
+      "toolCostCategory": "basic",
+    },
+    "reply_to_comment": {
+      "freeUsage": true,
+      "toolCostCategory": "basic",
     },
   },
   "exa_people_and_company": {
@@ -354,20 +476,6 @@ exports[`MCP Servers Metadata Snapshot > should have stable tool billing info ac
       "toolCostCategory": "advanced",
     },
   },
-  "file_generation": {
-    "convert_file_format": {
-      "freeUsage": false,
-      "toolCostCategory": "advanced",
-    },
-    "generate_file": {
-      "freeUsage": false,
-      "toolCostCategory": "advanced",
-    },
-    "get_supported_source_formats_for_output_format": {
-      "freeUsage": false,
-      "toolCostCategory": "advanced",
-    },
-  },
   "files": {
     "cat": {
       "freeUsage": true,
@@ -386,10 +494,6 @@ exports[`MCP Servers Metadata Snapshot > should have stable tool billing info ac
       "toolCostCategory": "basic",
     },
     "edit": {
-      "freeUsage": true,
-      "toolCostCategory": "basic",
-    },
-    "extract_text": {
       "freeUsage": true,
       "toolCostCategory": "basic",
     },
@@ -1266,12 +1370,6 @@ exports[`MCP Servers Metadata Snapshot > should have stable tool billing info ac
       "toolCostCategory": "advanced",
     },
   },
-  "jit_testing": {
-    "jit_all_optionals_and_defaults": {
-      "freeUsage": true,
-      "toolCostCategory": "basic",
-    },
-  },
   "luma": {
     "add_guests": {
       "freeUsage": false,
@@ -1518,6 +1616,10 @@ exports[`MCP Servers Metadata Snapshot > should have stable tool billing info ac
       "freeUsage": false,
       "toolCostCategory": "advanced",
     },
+    "get_updates": {
+      "freeUsage": false,
+      "toolCostCategory": "advanced",
+    },
     "get_user_details": {
       "freeUsage": false,
       "toolCostCategory": "advanced",
@@ -1588,7 +1690,7 @@ exports[`MCP Servers Metadata Snapshot > should have stable tool billing info ac
       "freeUsage": false,
       "toolCostCategory": "advanced",
     },
-    "query_database": {
+    "query_datasource": {
       "freeUsage": false,
       "toolCostCategory": "advanced",
     },
@@ -1600,11 +1702,15 @@ exports[`MCP Servers Metadata Snapshot > should have stable tool billing info ac
       "freeUsage": false,
       "toolCostCategory": "advanced",
     },
-    "retrieve_database_content": {
+    "retrieve_database": {
       "freeUsage": false,
       "toolCostCategory": "advanced",
     },
-    "retrieve_database_schema": {
+    "retrieve_datasource_content": {
+      "freeUsage": false,
+      "toolCostCategory": "advanced",
+    },
+    "retrieve_datasource_schema": {
       "freeUsage": false,
       "toolCostCategory": "advanced",
     },
@@ -1624,17 +1730,7 @@ exports[`MCP Servers Metadata Snapshot > should have stable tool billing info ac
       "freeUsage": false,
       "toolCostCategory": "advanced",
     },
-    "update_schema_database": {
-      "freeUsage": false,
-      "toolCostCategory": "advanced",
-    },
-  },
-  "openai_usage": {
-    "get_completions_usage": {
-      "freeUsage": false,
-      "toolCostCategory": "advanced",
-    },
-    "get_organization_costs": {
+    "update_schema_datasource": {
       "freeUsage": false,
       "toolCostCategory": "advanced",
     },
@@ -1802,6 +1898,14 @@ exports[`MCP Servers Metadata Snapshot > should have stable tool billing info ac
       "freeUsage": true,
       "toolCostCategory": "basic",
     },
+    "set_default_agent": {
+      "freeUsage": true,
+      "toolCostCategory": "basic",
+    },
+    "set_file_tabs": {
+      "freeUsage": true,
+      "toolCostCategory": "basic",
+    },
     "set_pinned_frame": {
       "freeUsage": true,
       "toolCostCategory": "basic",
@@ -1890,6 +1994,10 @@ exports[`MCP Servers Metadata Snapshot > should have stable tool billing info ac
       "freeUsage": true,
       "toolCostCategory": "basic",
     },
+    "list_global_agent_feedbacks": {
+      "freeUsage": true,
+      "toolCostCategory": "basic",
+    },
     "list_workspace_agents": {
       "freeUsage": true,
       "toolCostCategory": "basic",
@@ -1903,16 +2011,6 @@ exports[`MCP Servers Metadata Snapshot > should have stable tool billing info ac
       "toolCostCategory": "basic",
     },
     "search_workspaces": {
-      "freeUsage": true,
-      "toolCostCategory": "basic",
-    },
-  },
-  "primitive_types_debugger": {
-    "pass_through": {
-      "freeUsage": true,
-      "toolCostCategory": "basic",
-    },
-    "tool_without_user_config": {
       "freeUsage": true,
       "toolCostCategory": "basic",
     },
@@ -2030,55 +2128,7 @@ exports[`MCP Servers Metadata Snapshot > should have stable tool billing info ac
       "freeUsage": true,
       "toolCostCategory": "basic",
     },
-  },
-  "sandbox_functions": {
-    "call": {
-      "freeUsage": true,
-      "toolCostCategory": "basic",
-    },
-    "db_list": {
-      "freeUsage": true,
-      "toolCostCategory": "basic",
-    },
-    "db_query": {
-      "freeUsage": true,
-      "toolCostCategory": "basic",
-    },
-    "db_reconcile": {
-      "freeUsage": true,
-      "toolCostCategory": "basic",
-    },
-    "db_schema": {
-      "freeUsage": true,
-      "toolCostCategory": "basic",
-    },
-    "get": {
-      "freeUsage": true,
-      "toolCostCategory": "basic",
-    },
-    "inspect_invocations": {
-      "freeUsage": true,
-      "toolCostCategory": "basic",
-    },
-    "list": {
-      "freeUsage": false,
-      "toolCostCategory": "advanced",
-    },
-    "publish": {
-      "freeUsage": true,
-      "toolCostCategory": "basic",
-    },
-  },
-  "schedules_management": {
-    "create_schedule": {
-      "freeUsage": false,
-      "toolCostCategory": "basic",
-    },
-    "disable_schedule": {
-      "freeUsage": true,
-      "toolCostCategory": "basic",
-    },
-    "list_schedules": {
+    "request_egress_domain": {
       "freeUsage": true,
       "toolCostCategory": "basic",
     },
@@ -2089,20 +2139,40 @@ exports[`MCP Servers Metadata Snapshot > should have stable tool billing info ac
       "toolCostCategory": "advanced",
     },
   },
+  "self_configuration": {
+    "adjust_reasoning_effort": {
+      "freeUsage": true,
+      "toolCostCategory": "basic",
+    },
+  },
   "servicenow": {
-    "create_incident": {
+    "create_record": {
       "freeUsage": false,
       "toolCostCategory": "advanced",
     },
-    "get_incident": {
+    "get_record": {
       "freeUsage": false,
       "toolCostCategory": "advanced",
     },
-    "list_incidents": {
+    "list_records": {
       "freeUsage": false,
       "toolCostCategory": "advanced",
     },
-    "update_incident": {
+    "update_record": {
+      "freeUsage": false,
+      "toolCostCategory": "advanced",
+    },
+  },
+  "shopify": {
+    "list_customers": {
+      "freeUsage": false,
+      "toolCostCategory": "advanced",
+    },
+    "list_orders": {
+      "freeUsage": false,
+      "toolCostCategory": "advanced",
+    },
+    "list_products": {
       "freeUsage": false,
       "toolCostCategory": "advanced",
     },
@@ -2343,6 +2413,28 @@ exports[`MCP Servers Metadata Snapshot > should have stable tool billing info ac
       "toolCostCategory": "basic",
     },
   },
+  "triggers_management": {
+    "create_event_trigger": {
+      "freeUsage": false,
+      "toolCostCategory": "basic",
+    },
+    "create_schedule": {
+      "freeUsage": false,
+      "toolCostCategory": "basic",
+    },
+    "disable_trigger": {
+      "freeUsage": true,
+      "toolCostCategory": "basic",
+    },
+    "list_event_sources": {
+      "freeUsage": true,
+      "toolCostCategory": "basic",
+    },
+    "list_triggers": {
+      "freeUsage": true,
+      "toolCostCategory": "basic",
+    },
+  },
   "ukg_ready": {
     "create_pto_request": {
       "freeUsage": false,
@@ -2383,6 +2475,12 @@ exports[`MCP Servers Metadata Snapshot > should have stable tool billing info ac
       "toolCostCategory": "basic",
     },
     "get_workspace_activity": {
+      "freeUsage": true,
+      "toolCostCategory": "basic",
+    },
+  },
+  "user_memory": {
+    "edit": {
       "freeUsage": true,
       "toolCostCategory": "basic",
     },
@@ -2543,51 +2641,87 @@ exports[`MCP Servers Metadata Snapshot > should have stable tool billing info ac
       "toolCostCategory": "basic",
     },
   },
-  "workday": {
-    "get_workers": {
-      "freeUsage": false,
-      "toolCostCategory": "advanced",
-    },
-  },
   "workspace_analytics": {
-    "get_agent_details": {
-      "freeUsage": false,
+    "get_consumption_overview": {
+      "freeUsage": true,
       "toolCostCategory": "basic",
     },
     "get_credit_timeseries": {
-      "freeUsage": false,
+      "freeUsage": true,
       "toolCostCategory": "basic",
     },
-    "get_credit_usage": {
-      "freeUsage": false,
+    "get_top_entities_by_credits": {
+      "freeUsage": true,
       "toolCostCategory": "basic",
     },
-    "get_source_breakdown": {
-      "freeUsage": false,
+    "get_top_entities_by_execution_count": {
+      "freeUsage": true,
       "toolCostCategory": "basic",
     },
-    "get_top_agent_tags": {
-      "freeUsage": false,
+    "get_top_entities_by_message_count": {
+      "freeUsage": true,
       "toolCostCategory": "basic",
     },
-    "get_top_agents": {
-      "freeUsage": false,
+  },
+  "workspace_management": {
+    "create_group": {
+      "freeUsage": true,
       "toolCostCategory": "basic",
     },
-    "get_top_skills": {
-      "freeUsage": false,
+    "get_agent_details": {
+      "freeUsage": true,
       "toolCostCategory": "basic",
     },
-    "get_top_tools": {
-      "freeUsage": false,
+    "get_group_members": {
+      "freeUsage": true,
       "toolCostCategory": "basic",
     },
-    "get_top_users": {
-      "freeUsage": false,
+    "get_skill_details": {
+      "freeUsage": true,
       "toolCostCategory": "basic",
     },
-    "get_usage_timeseries": {
-      "freeUsage": false,
+    "get_tool_details": {
+      "freeUsage": true,
+      "toolCostCategory": "basic",
+    },
+    "list_groups": {
+      "freeUsage": true,
+      "toolCostCategory": "basic",
+    },
+    "list_models": {
+      "freeUsage": true,
+      "toolCostCategory": "basic",
+    },
+    "list_similar_skills": {
+      "freeUsage": true,
+      "toolCostCategory": "basic",
+    },
+    "list_tags": {
+      "freeUsage": true,
+      "toolCostCategory": "basic",
+    },
+    "list_tools": {
+      "freeUsage": true,
+      "toolCostCategory": "basic",
+    },
+    "list_workspace_members": {
+      "freeUsage": true,
+      "toolCostCategory": "basic",
+    },
+    "search_agents": {
+      "freeUsage": true,
+      "toolCostCategory": "basic",
+    },
+    "search_knowledge": {
+      "freeUsage": true,
+      "toolCostCategory": "basic",
+    },
+    "search_skills": {
+      "freeUsage": true,
+      "toolCostCategory": "basic",
+    },
+    "update_group_members": {
+      "freeUsage": true,
       "toolCostCategory": "basic",
     },
   },
@@ -2624,9 +2758,15 @@ exports[`MCP Servers Metadata Snapshot > should have stable tool stakes across a
 {
   "activation_recommendations": {
     "create_recommendation": "never_ask",
+    "create_work_areas": "never_ask",
     "get_tool_execution_modes": "never_ask",
     "list_recommendations": "never_ask",
+    "list_work_areas": "never_ask",
     "update_recommendation": "never_ask",
+    "update_work_area": "never_ask",
+  },
+  "agent_delegation": {
+    "run_agent": "never_ask",
   },
   "agent_memory": {
     "compact_memory": "never_ask",
@@ -2684,6 +2824,13 @@ exports[`MCP Servers Metadata Snapshot > should have stable tool stakes across a
   "ask_user_question": {
     "ask_user_question": "never_ask",
   },
+  "building_agents_and_skills": {
+    "describe_agent": "never_ask",
+    "describe_skill": "never_ask",
+    "get_agent_feedback": "never_ask",
+    "get_agent_insights": "never_ask",
+    "suggest": "never_ask",
+  },
   "clari_copilot": {
     "get_call_details": "never_ask",
     "search_calls": "never_ask",
@@ -2692,6 +2839,7 @@ exports[`MCP Servers Metadata Snapshot > should have stable tool stakes across a
     "generate_random_float": "never_ask",
     "generate_random_number": "never_ask",
     "get_current_time": "never_ask",
+    "mark_conversation_read": "never_ask",
     "math_operation": "never_ask",
     "set_conversation_title": "never_ask",
     "wait": "never_ask",
@@ -2710,6 +2858,24 @@ exports[`MCP Servers Metadata Snapshot > should have stable tool stakes across a
     "list_content_nodes_and_tables": "never_ask",
     "semantic_search": "never_ask",
   },
+  "cursor_cloud_agents": {
+    "archive_agent": "low",
+    "cancel_run": "low",
+    "create_run": "high",
+    "delete_agent": "high",
+    "get_agent": "never_ask",
+    "get_agent_usage": "never_ask",
+    "get_api_key_info": "never_ask",
+    "get_artifact_download_url": "never_ask",
+    "get_run": "never_ask",
+    "launch_agent": "high",
+    "list_agents": "never_ask",
+    "list_artifacts": "never_ask",
+    "list_models": "never_ask",
+    "list_repositories": "never_ask",
+    "list_runs": "never_ask",
+    "unarchive_agent": "low",
+  },
   "data_sources_file_system": {
     "cat": "never_ask",
     "find": "never_ask",
@@ -2723,8 +2889,11 @@ exports[`MCP Servers Metadata Snapshot > should have stable tool stakes across a
     "list": "never_ask",
     "query": "never_ask",
   },
-  "databricks": {
-    "list_warehouses": "never_ask",
+  "documents": {
+    "add_comment": "never_ask",
+    "edit_document": "never_ask",
+    "read_document": "never_ask",
+    "reply_to_comment": "never_ask",
   },
   "exa_people_and_company": {
     "search_companies": "never_ask",
@@ -2737,18 +2906,12 @@ exports[`MCP Servers Metadata Snapshot > should have stable tool stakes across a
     "get_transcript": "never_ask",
     "list_meetings": "never_ask",
   },
-  "file_generation": {
-    "convert_file_format": "never_ask",
-    "generate_file": "never_ask",
-    "get_supported_source_formats_for_output_format": "never_ask",
-  },
   "files": {
     "cat": "never_ask",
     "copy": "never_ask",
     "create": "never_ask",
     "delete": "low",
     "edit": "never_ask",
-    "extract_text": "never_ask",
     "grep": "never_ask",
     "list": "never_ask",
     "move": "never_ask",
@@ -2989,9 +3152,6 @@ exports[`MCP Servers Metadata Snapshot > should have stable tool stakes across a
     "update_issue": "low",
     "upload_attachment": "low",
   },
-  "jit_testing": {
-    "jit_all_optionals_and_defaults": "high",
-  },
   "luma": {
     "add_guests": "low",
     "create_event": "high",
@@ -3061,6 +3221,7 @@ exports[`MCP Servers Metadata Snapshot > should have stable tool stakes across a
     "get_item_details": "never_ask",
     "get_items_by_column_value": "never_ask",
     "get_subitem_values": "never_ask",
+    "get_updates": "never_ask",
     "get_user_details": "never_ask",
     "move_item_to_board": "high",
     "search_items": "never_ask",
@@ -3080,20 +3241,17 @@ exports[`MCP Servers Metadata Snapshot > should have stable tool stakes across a
     "get_about_user": "never_ask",
     "insert_row_into_database": "low",
     "list_users": "never_ask",
-    "query_database": "never_ask",
+    "query_datasource": "never_ask",
     "retrieve_block": "never_ask",
     "retrieve_block_children": "never_ask",
-    "retrieve_database_content": "never_ask",
-    "retrieve_database_schema": "never_ask",
+    "retrieve_database": "never_ask",
+    "retrieve_datasource_content": "never_ask",
+    "retrieve_datasource_schema": "never_ask",
     "retrieve_page": "never_ask",
     "search": "never_ask",
     "update_page": "low",
     "update_row_database": "low",
-    "update_schema_database": "low",
-  },
-  "openai_usage": {
-    "get_completions_usage": "low",
-    "get_organization_costs": "low",
+    "update_schema_datasource": "low",
   },
   "outlook": {
     "create_contact": "high",
@@ -3130,7 +3288,7 @@ exports[`MCP Servers Metadata Snapshot > should have stable tool stakes across a
   "pod_manager": {
     "add_content_node": "never_ask",
     "add_message_to_conversation": "medium",
-    "create_conversation": "medium",
+    "create_conversation": "never_ask",
     "create_pod": "low",
     "edit_information": "low",
     "get_information": "never_ask",
@@ -3141,6 +3299,8 @@ exports[`MCP Servers Metadata Snapshot > should have stable tool stakes across a
     "remove_content_node": "low",
     "retrieve_recent_documents": "never_ask",
     "semantic_search": "never_ask",
+    "set_default_agent": "low",
+    "set_file_tabs": "never_ask",
     "set_pinned_frame": "never_ask",
     "update_members": "low",
   },
@@ -3166,14 +3326,11 @@ exports[`MCP Servers Metadata Snapshot > should have stable tool stakes across a
     "get_workspace_skill": "low",
     "get_workspace_spaces": "low",
     "list_data_sources": "low",
+    "list_global_agent_feedbacks": "low",
     "list_workspace_agents": "low",
     "list_workspace_groups": "low",
     "list_workspace_skills": "low",
     "search_workspaces": "low",
-  },
-  "primitive_types_debugger": {
-    "pass_through": "high",
-    "tool_without_user_config": "high",
   },
   "productboard": {
     "create_entity": "low",
@@ -3213,31 +3370,24 @@ exports[`MCP Servers Metadata Snapshot > should have stable tool stakes across a
     "add_egress_domain": "high",
     "bash": "never_ask",
     "describe_toolset": "never_ask",
-  },
-  "sandbox_functions": {
-    "call": "low",
-    "db_list": "never_ask",
-    "db_query": "never_ask",
-    "db_reconcile": "never_ask",
-    "db_schema": "never_ask",
-    "get": "never_ask",
-    "inspect_invocations": "never_ask",
-    "list": "never_ask",
-    "publish": "low",
-  },
-  "schedules_management": {
-    "create_schedule": "high",
-    "disable_schedule": "high",
-    "list_schedules": "never_ask",
+    "request_egress_domain": "low",
   },
   "search": {
     "semantic_search": "never_ask",
   },
+  "self_configuration": {
+    "adjust_reasoning_effort": "never_ask",
+  },
   "servicenow": {
-    "create_incident": "low",
-    "get_incident": "never_ask",
-    "list_incidents": "never_ask",
-    "update_incident": "low",
+    "create_record": "low",
+    "get_record": "never_ask",
+    "list_records": "never_ask",
+    "update_record": "low",
+  },
+  "shopify": {
+    "list_customers": "never_ask",
+    "list_orders": "never_ask",
+    "list_products": "never_ask",
   },
   "skill_authoring": {
     "create_skill": "high",
@@ -3313,6 +3463,13 @@ exports[`MCP Servers Metadata Snapshot > should have stable tool stakes across a
     "enable": "never_ask",
     "list": "never_ask",
   },
+  "triggers_management": {
+    "create_event_trigger": "high",
+    "create_schedule": "high",
+    "disable_trigger": "high",
+    "list_event_sources": "never_ask",
+    "list_triggers": "never_ask",
+  },
   "ukg_ready": {
     "create_pto_request": "low",
     "delete_pto_request": "low",
@@ -3326,6 +3483,9 @@ exports[`MCP Servers Metadata Snapshot > should have stable tool stakes across a
   "user_analytics": {
     "get_personal_usage": "never_ask",
     "get_workspace_activity": "never_ask",
+  },
+  "user_memory": {
+    "edit": "never_ask",
   },
   "user_mentions": {
     "get_mention_markdown": "never_ask",
@@ -3375,20 +3535,29 @@ exports[`MCP Servers Metadata Snapshot > should have stable tool stakes across a
     "web_session_login_submit_otp": "low",
     "web_session_status": "never_ask",
   },
-  "workday": {
-    "get_workers": "never_ask",
-  },
   "workspace_analytics": {
-    "get_agent_details": "never_ask",
+    "get_consumption_overview": "never_ask",
     "get_credit_timeseries": "never_ask",
-    "get_credit_usage": "never_ask",
-    "get_source_breakdown": "never_ask",
-    "get_top_agent_tags": "never_ask",
-    "get_top_agents": "never_ask",
-    "get_top_skills": "never_ask",
-    "get_top_tools": "never_ask",
-    "get_top_users": "never_ask",
-    "get_usage_timeseries": "never_ask",
+    "get_top_entities_by_credits": "never_ask",
+    "get_top_entities_by_execution_count": "never_ask",
+    "get_top_entities_by_message_count": "never_ask",
+  },
+  "workspace_management": {
+    "create_group": "high",
+    "get_agent_details": "never_ask",
+    "get_group_members": "never_ask",
+    "get_skill_details": "never_ask",
+    "get_tool_details": "never_ask",
+    "list_groups": "never_ask",
+    "list_models": "never_ask",
+    "list_similar_skills": "never_ask",
+    "list_tags": "never_ask",
+    "list_tools": "never_ask",
+    "list_workspace_members": "never_ask",
+    "search_agents": "never_ask",
+    "search_knowledge": "never_ask",
+    "search_skills": "never_ask",
+    "update_group_members": "high",
   },
   "zendesk": {
     "draft_reply": "low",
