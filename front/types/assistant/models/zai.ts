@@ -27,9 +27,12 @@ export const ZAI_GLM_5P3_MODEL_CONFIG: StaticModelConfigurationType = {
   supportsVision: false,
   supportedReasoningEfforts: {
     none: false,
-    light: false,
+    minimal: false,
+    low: false,
     medium: false,
     high: true,
+    xhigh: false,
+    maximal: false,
   },
   defaultReasoningEffort: "high",
   supportsResponseFormat: true,

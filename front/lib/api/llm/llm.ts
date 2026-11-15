@@ -1,4 +1,22 @@
 import config from "@app/lib/api/config";
+import {
+  contributeFreeUsageCostForUser,
+  isFreeUsageContext,
+} from "@app/lib/api/llm/free_usage";
+import { recordLLMAttempt } from "@app/lib/api/llm/health/counters";
+import { LLMRunLifecycle } from "@app/lib/api/llm/run_lifecycle";
+import type {
+  LLMAttemptOutcome,
+  LLMAttemptOutcomeTelemetry,
+} from "@app/lib/api/llm/telemetry";
+import {
+  emitLLMDurationMs,
+  emitLLMTimeToFirstEventMs,
+  emitLLMTimeToFirstTokenMs,
+  llmAttemptLogFields,
+  requestedReasoningEffortTag,
+  serviceTierTags,
+} from "@app/lib/api/llm/telemetry";
 import type { LLMTraceId } from "@app/lib/api/llm/traces/buffer";
 import {
   createLLMTraceId,
@@ -22,9 +40,17 @@ import type {
   LLMStreamMetadata,
   LLMStreamParameters,
 } from "@app/lib/api/llm/types/options";
+import { isProgrammaticUsageFromContext } from "@app/lib/api/programmatic_usage/common";
+import { usesWorkspaceProvidedCredentials } from "@app/lib/api/provider_credentials";
 import type { Authenticator } from "@app/lib/auth";
 import type { UdayBatchEndpointConstructor } from "@app/lib/llms/batch/uday_batch_endpoint";
 import type { UdayStreamEndpointConstructor } from "@app/lib/llms/stream/uday_stream_endpoint";
+import { USAGE_TYPE_FREE } from "@app/lib/metronome/constants";
+import { getUsageType } from "@app/lib/metronome/events";
+import type { UsageType } from "@app/lib/metronome/types";
+import { isFlexUnavailableError } from "@app/lib/model_constructors/sdk/openai_shared/stream_error";
+import type { Host } from "@app/lib/model_constructors/types/hosts";
+import type { ServiceTier } from "@app/lib/model_constructors/types/input/configuration";
 import type { RunUsageType } from "@app/lib/resources/run_resource";
 import { RunResource } from "@app/lib/resources/run_resource";
 import logger from "@app/logger/logger";
@@ -36,9 +62,11 @@ import type {
   ModelProviderIdType,
   ReasoningEffort,
 } from "@app/types/assistant/models/types";
+import { getMinimumReasoningEffort } from "@app/types/assistant/models/types";
 import type { Result } from "@app/types/shared/result";
 import { Ok } from "@app/types/shared/result";
-import { type LangfuseGeneration, startObservation } from "@langfuse/tracing";
+import type { LangfuseGeneration } from "@langfuse/tracing";
+import { startObservation } from "@langfuse/tracing";
 import { randomUUID } from "crypto";
 import pickBy from "lodash/pickBy";
 import startCase from "lodash/startCase";
@@ -54,10 +82,13 @@ export abstract class LLM<
   protected modelId: ModelIdType;
   protected modelConfig: ModelConfigurationType;
   protected temperature: number | null;
-  protected reasoningEffort: ReasoningEffort | null;
+  protected reasoningEffort: ReasoningEffort;
   protected responseFormat: string | null;
   protected bypassFeatureFlag: boolean;
   protected metadata: LLMClientMetadata;
+  protected host: Host;
+  private serviceTier: ServiceTier | undefined;
+  protected readonly isRetry: boolean;
   // Temporary during the router migration; "new" is set by BaseTransition.
   protected readonly router: "legacy" | "new" = "legacy";
 
@@ -75,23 +106,26 @@ export abstract class LLM<
       bypassFeatureFlag = false,
       context,
       getTraceOutput,
+      isRetry = false,
       modelInfo,
     }: LLMParameters<TEndpoint>
   ) {
     const modelConfig = modelInfo.endpoint.modelConfig;
     this.modelId = modelConfig.modelId;
+    this.host = modelInfo.endpoint.host;
     this.modelConfig = modelConfig;
     this.temperature =
       modelInfo.temperature ?? AGENT_CREATIVITY_LEVEL_TEMPERATURES["balanced"];
-    // TODO(new-llm-router): We should not set reasoning effort to none
-    // Not in scope of the current refactor
-    this.reasoningEffort = modelInfo.reasoningEffort ?? "none";
+    // Callers that set no effort (internal helpers) want the cheapest run.
+    this.reasoningEffort =
+      modelInfo.reasoningEffort ??
+      getMinimumReasoningEffort(modelConfig.supportedReasoningEfforts);
     this.responseFormat = modelInfo.responseFormat ?? null;
     this.bypassFeatureFlag = bypassFeatureFlag;
+    this.isRetry = isRetry;
     this.metadata = {
       clientId: providerId,
       inferenceProvider: providerId,
-      inferenceRegion: "global",
       modelId: this.modelId,
     };
 
@@ -119,6 +153,9 @@ export abstract class LLM<
           message: `LLM did not complete successfully for ${this.metadata.clientId}/${this.metadata.modelId}.`,
           isRetryable: true,
           originalError: { lastEventType: currentEvent?.type },
+          // Closing without a terminal event does not prove the provider caused
+          // the gap. Keep this unknown so the outage fallback cannot relabel it.
+          errorSource: "unknown",
         },
         this.metadata
       );
@@ -126,8 +163,82 @@ export abstract class LLM<
     }
   }
 
+  // Identity tags for attempt counters. Adding a tag here splits existing
+  // Datadog series for llm_interaction.count, llm_success.count, and
+  // llm_error.count.
+  private getTelemetryTags({
+    surface,
+  }: {
+    surface: "stream" | "batch";
+  }): string[] {
+    return [
+      `model_id:${this.modelId}`,
+      `provider_id:${this.modelConfig.providerId}`,
+      `client_id:${this.metadata.clientId}`,
+      `inference_provider:${this.metadata.inferenceProvider}`,
+      ...(this.metadata.region ? [`region:${this.metadata.region}`] : []),
+      `operation_type:${this.context?.operationType ?? "unknown"}`,
+      `surface:${surface}`,
+    ];
+  }
+
+  private getLatencyTelemetryTags({
+    surface,
+    reasoningEffort,
+  }: {
+    surface: "stream" | "batch";
+    reasoningEffort: ReasoningEffort;
+  }): string[] {
+    return [
+      ...this.getTelemetryTags({ surface }),
+      requestedReasoningEffortTag(reasoningEffort),
+      ...serviceTierTags(this.serviceTier),
+    ];
+  }
+
+  private emitStreamAttemptTelemetry({
+    durationMs,
+    timeToFirstEventMs,
+    timeToFirstTokenMs,
+    reasoningEffort,
+    ...outcomeTelemetry
+  }: {
+    durationMs: number;
+    timeToFirstEventMs: number | undefined;
+    timeToFirstTokenMs: number | undefined;
+    reasoningEffort: ReasoningEffort;
+  } & LLMAttemptOutcomeTelemetry): void {
+    const latencyTags = this.getLatencyTelemetryTags({
+      surface: "stream",
+      reasoningEffort,
+    });
+
+    void recordLLMAttempt({
+      endpoint: {
+        modelId: this.modelId,
+        providerId: this.modelConfig.providerId,
+        host: this.host,
+      },
+      outcome: outcomeTelemetry,
+      auth: this.authenticator,
+    });
+
+    emitLLMDurationMs({
+      durationMs,
+      tags: latencyTags,
+      ...outcomeTelemetry,
+    });
+    emitLLMTimeToFirstEventMs(timeToFirstEventMs, latencyTags);
+    emitLLMTimeToFirstTokenMs(timeToFirstTokenMs, latencyTags);
+  }
+
   /**
    * Private method that wraps the abstract internalStream() with tracing functionality
+   */
+  /**
+   * @cc [owner:philipperolet,label:logging] flex-unavailable-logs-warning
+   * `flex_unavailable` errors MUST be logged at warning level while retaining their error events
+   * and attempt telemetry for retries and diagnostics.
    */
   private async *streamWithTracing(
     streamParameters: LLMStreamParameters,
@@ -137,8 +248,10 @@ export abstract class LLM<
       yield* this.completeStream(streamParameters, metadata);
       return;
     }
+
     const { conversation, prompt, specifications, previousMessageId } =
       streamParameters;
+    const reasoningEffort = this.getReasoningEffortInEffect(streamParameters);
 
     const workspaceId = this.authenticator.getNonNullableWorkspace().sId;
     const buffer = new LLMTraceBuffer(
@@ -154,7 +267,7 @@ export abstract class LLM<
         input: undefined,
         model: this.modelId,
         modelParameters: {
-          reasoningEffort: this.reasoningEffort ?? "",
+          reasoningEffort,
           responseFormat: this.responseFormat ?? "",
           temperature: this.temperature ?? "",
         },
@@ -164,6 +277,8 @@ export abstract class LLM<
       },
       { asType: "generation" }
     );
+
+    const attributedKey = this.authenticator.keyForUsageAttribution();
 
     this.generation.updateTrace({
       name: startCase(this.context.operationType),
@@ -176,9 +291,10 @@ export abstract class LLM<
         ...(this.authenticator.user()?.sId && {
           actualUserId: this.authenticator.user()!.sId,
         }),
-        ...(this.authenticator.key() && {
-          apiKeyId: this.authenticator.key()!.id,
-        }),
+        // The attributed key, so a trace joins to the message analytics and
+        // spend counters for the same run rather than naming the system key an
+        // internal flow re-authenticated with (`authMethod` still shows that).
+        ...(attributedKey && { apiKeyId: attributedKey.id }),
         authMethod: this.authenticator.authMethod() ?? "unknown",
         // Include all context fields (except userId and workspaceId).
         ...pickBy(
@@ -201,7 +317,7 @@ export abstract class LLM<
         conversation,
         modelId: this.modelId,
         prompt,
-        reasoningEffort: this.reasoningEffort,
+        reasoningEffort,
         responseFormat: this.responseFormat,
         specifications,
         temperature: this.temperature,
@@ -209,18 +325,34 @@ export abstract class LLM<
     }
 
     let currentEvent: LLMEvent | null = null;
-    let timeToFirstEventMs: number | undefined = undefined;
+    let timeToFirstEventMs: number | undefined;
+    let timeToFirstTokenMs: number | undefined;
+    this.serviceTier = undefined;
 
     try {
       for await (const event of this.completeStream(
         streamParameters,
         metadata
       )) {
-        if (currentEvent === null) {
-          timeToFirstEventMs = Date.now() - startTime;
+        const elapsedMs = Date.now() - startTime;
+
+        if (timeToFirstEventMs === undefined) {
+          timeToFirstEventMs = elapsedMs;
         }
+
+        if (
+          timeToFirstTokenMs === undefined &&
+          (event.type === "text_delta" || event.type === "reasoning_delta")
+        ) {
+          timeToFirstTokenMs = elapsedMs;
+        }
+
         currentEvent = event;
         buffer.addEvent(currentEvent);
+
+        if (currentEvent.type === "token_usage") {
+          this.serviceTier = currentEvent.content.serviceTier;
+        }
 
         if (currentEvent.type === "interaction_id") {
           const { modelInteractionId, cacheMissReason } = currentEvent.content;
@@ -241,14 +373,44 @@ export abstract class LLM<
           continue;
         }
 
-        // Logging before it gets stopped and retried downstream
+        const durationMs = Date.now() - startTime;
+        const { tokenUsage, ...rest } = buffer.currentOutput;
+        const timingLogFields = llmAttemptLogFields({
+          durationMs,
+          timeToFirstEventMs,
+          timeToFirstTokenMs,
+          requestedReasoningEffort: reasoningEffort,
+          serviceTier: this.serviceTier,
+          surface: "stream",
+        });
+
         if (currentEvent.type === "error") {
-          // Temporary: track LLM error metric
+          const isFlexUnavailable = isFlexUnavailableError(
+            currentEvent.content.originalError
+          );
+          const errorType = isFlexUnavailable
+            ? "flex_unavailable"
+            : currentEvent.content.type;
+          const errorSource = currentEvent.content.errorSource;
+
+          this.emitStreamAttemptTelemetry({
+            outcome: "error",
+            durationMs,
+            timeToFirstEventMs,
+            timeToFirstTokenMs,
+            reasoningEffort,
+            errorType,
+            errorSource,
+          });
           this.generation.updateTrace({
-            tags: ["isError:true", `errorType:${currentEvent.content.type}`],
+            tags: [
+              "isError:true",
+              `errorType:${errorType}`,
+              `errorSource:${errorSource}`,
+            ],
           });
 
-          logger.error(
+          logger[isFlexUnavailable ? "warn" : "error"](
             {
               llmEventType: "error",
               router: this.router,
@@ -258,35 +420,72 @@ export abstract class LLM<
               region: this.metadata.region,
               context: this.context,
               traceId: this.traceId,
+              errorType,
+              errorSource,
+              ...timingLogFields,
             },
             "LLM Error"
           );
         }
 
         if (currentEvent.type === "success") {
-          // Temporary: track LLM success metric
+          const outcome: LLMAttemptOutcome = tokenUsage
+            ? "success"
+            : "success_without_usage";
 
-          logger.info(
-            {
-              llmEventType: "success",
-              router: this.router,
-              modelId: this.modelId,
-              inferenceProvider: this.metadata.inferenceProvider,
-              region: this.metadata.region,
-              context: this.context,
-              traceId: this.traceId,
-            },
-            "LLM Success"
-          );
+          this.emitStreamAttemptTelemetry({
+            outcome,
+            durationMs,
+            timeToFirstEventMs,
+            timeToFirstTokenMs,
+            reasoningEffort,
+          });
+
+          const logContext = {
+            router: this.router,
+            modelId: this.modelId,
+            inferenceProvider: this.metadata.inferenceProvider,
+            region: this.metadata.region,
+            context: this.context,
+            traceId: this.traceId,
+            ...timingLogFields,
+          };
+
+          if (tokenUsage) {
+            logger.info(
+              { llmEventType: "success", ...logContext },
+              "LLM Success"
+            );
+          } else {
+            this.generation.updateTrace({
+              tags: ["success_without_usage:true"],
+            });
+            this.generation.update({
+              level: "WARNING",
+              statusMessage:
+                "LLM completed successfully without reporting token usage.",
+            });
+            logger.warn(
+              {
+                llmEventType: "success_without_usage",
+                ...logContext,
+                outputContentLength: rest.content?.length ?? 0,
+                reasoningLength: rest.reasoning?.length ?? 0,
+                toolCallCount: rest.toolCalls?.length ?? 0,
+              },
+              "LLM Success without usage"
+            );
+          }
         }
 
-        const durationMs = Date.now() - startTime;
-
         buffer
-          .writeToGCS({ durationMs, startTime, timeToFirstEventMs })
+          .writeToGCS({
+            durationMs,
+            startTime,
+            timeToFirstEventMs,
+            timeToFirstTokenMs,
+          })
           .catch(() => {});
-
-        const { tokenUsage, ...rest } = buffer.currentOutput;
 
         this.generation.update({
           output: { ...rest },
@@ -321,34 +520,11 @@ export abstract class LLM<
             level: "ERROR",
             statusMessage: buffer.error.message,
             metadata: {
-              errorType: buffer.error.type,
+              errorType: buffer.error.content.type,
               errorMessage: buffer.error.message,
+              errorSource: buffer.error.content.errorSource,
             },
           });
-        }
-
-        const run = await RunResource.makeNew({
-          appId: null,
-          udayRunId: this.traceId,
-          runType: "deploy",
-          // Assumption made that this class exclusively uses Uday credentials.
-          useWorkspaceCredentials: false,
-          workspaceId: this.authenticator.getNonNullableWorkspace().id,
-        });
-
-        // Run usage is only populated if the run is successful.
-        if (buffer.runTokenUsage) {
-          await run.recordTokenUsage(
-            this.authenticator,
-            buffer.runTokenUsage,
-            this.modelId,
-            { inferenceRegion: this.metadata.inferenceRegion }
-          );
-        }
-
-        const simulatedRunUsages = this.getSimulatedRunUsages();
-        if (simulatedRunUsages) {
-          await run.recordRunUsage(this.authenticator, simulatedRunUsages);
         }
 
         yield currentEvent;
@@ -433,7 +609,7 @@ export abstract class LLM<
           input: payload,
           model: this.modelId,
           modelParameters: {
-            reasoningEffort: this.reasoningEffort ?? "",
+            reasoningEffort: this.getReasoningEffortInEffect(params),
             responseFormat: this.responseFormat ?? "",
             temperature: this.temperature ?? "",
           },
@@ -515,6 +691,10 @@ export abstract class LLM<
     results: BatchResult
   ): Promise<BatchResultWithRunIds> {
     const enrichedResults: BatchResultWithRunIds = new Map();
+    const usageType = this.getUsageType();
+    const useWorkspaceCredentials = usesWorkspaceProvidedCredentials(
+      this.authenticator
+    );
 
     for (const [customId, events] of results) {
       const traceId = createLLMTraceId(randomUUID());
@@ -534,7 +714,13 @@ export abstract class LLM<
             this.authenticator,
             event.content,
             this.modelId,
-            { isBatch: true, inferenceRegion: this.metadata.inferenceRegion }
+            {
+              isBatch: true,
+              inferenceProvider: this.metadata.inferenceProvider,
+              region: this.metadata.region ?? null,
+              usageType,
+              useWorkspaceCredentials,
+            }
           );
         }
       }
@@ -550,6 +736,7 @@ export abstract class LLM<
    */
   private async traceBatchResults(results: BatchResult): Promise<void> {
     const workspaceId = this.authenticator.getNonNullableWorkspace().sId;
+    const attributedKey = this.authenticator.keyForUsageAttribution();
 
     for (const [customId, events] of results) {
       const traceId = createLLMTraceId(randomUUID());
@@ -561,7 +748,7 @@ export abstract class LLM<
           input: { batchCustomId: customId },
           model: this.modelId,
           modelParameters: {
-            reasoningEffort: this.reasoningEffort ?? "",
+            reasoningEffort: this.reasoningEffort,
             responseFormat: this.responseFormat ?? "",
             temperature: this.temperature ?? "",
           },
@@ -576,9 +763,7 @@ export abstract class LLM<
           ...(this.authenticator.user()?.sId && {
             actualUserId: this.authenticator.user()!.sId,
           }),
-          ...(this.authenticator.key() && {
-            apiKeyId: this.authenticator.key()!.id,
-          }),
+          ...(attributedKey && { apiKeyId: attributedKey.id }),
           authMethod: this.authenticator.authMethod() ?? "unknown",
           ...pickBy(
             this.context!,
@@ -595,14 +780,44 @@ export abstract class LLM<
 
         if (event.type === "error") {
           hasError = true;
+          const errorType = event.content.type;
+          const errorSource = event.content.errorSource;
           generation.updateTrace({
-            tags: ["isError:true", `errorType:${event.content.type}`],
+            tags: [
+              "isError:true",
+              `errorType:${errorType}`,
+              `errorSource:${errorSource}`,
+            ],
           });
+          logger.error(
+            {
+              llmEventType: "error",
+              router: this.router,
+              errorContent: event.content,
+              modelId: this.modelId,
+              inferenceProvider: this.metadata.inferenceProvider,
+              region: this.metadata.region,
+              context: this.context,
+              traceId,
+              errorType,
+              errorSource,
+              ...llmAttemptLogFields({
+                requestedReasoningEffort: this.reasoningEffort,
+                surface: "batch",
+              }),
+            },
+            "LLM Error"
+          );
         }
       }
 
       if (!hasError) {
       }
+
+      // batch attempts deliberately do not feed the model health counters.
+      // A batch job is submitted then polled over hours, so its error surfaces
+      // at a timestamp unrelated to when the provider was unhealthy, and folding
+      // that into a five-minute window would smear it.
 
       const { tokenUsage, ...rest } = buffer.currentOutput;
 
@@ -635,14 +850,23 @@ export abstract class LLM<
           level: "ERROR",
           statusMessage: buffer.error.message,
           metadata: {
-            errorType: buffer.error.type,
+            errorType: buffer.error.content.type,
             errorMessage: buffer.error.message,
+            errorSource: buffer.error.content.errorSource,
           },
         });
       }
 
       generation.end();
     }
+  }
+
+  // Effort the request runs at, as reported by telemetry and traces. The top-level effort here;
+  // surfaces that send per-message effort changes report the one in effect for the request.
+  protected getReasoningEffortInEffect(
+    _streamParameters: LLMStreamParameters
+  ): ReasoningEffort {
+    return this.reasoningEffort;
   }
 
   /**
@@ -679,14 +903,73 @@ export abstract class LLM<
     streamParameters: LLMStreamParameters,
     metadata?: LLMStreamMetadata
   ): AsyncGenerator<LLMEvent> {
-    const payload = await this.buildStreamRequestPayload(
-      streamParameters,
-      metadata
+    // Persist first: if this fails, no provider request is made. Every provider
+    // attempt therefore starts with a durable run and pending usage row.
+    const usageType = this.getUsageType();
+    const lifecycle = await LLMRunLifecycle.start(this.authenticator, {
+      udayRunId: this.traceId,
+      inferenceProvider: this.metadata.inferenceProvider,
+      modelId: this.modelId,
+      providerId: this.modelConfig.providerId,
+      reasoningEffort: this.getReasoningEffortInEffect(streamParameters),
+      region: this.metadata.region ?? null,
+      usageType,
+    });
+
+    try {
+      const payload = await this.buildStreamRequestPayload(
+        streamParameters,
+        metadata
+      );
+
+      // Update the generation span with the actual payload.
+      this.generation?.update({ input: payload });
+
+      const simulatedRunUsages = this.getSimulatedRunUsages();
+      if (simulatedRunUsages) {
+        await lifecycle.recordRunUsages(simulatedRunUsages);
+      }
+
+      for await (const event of this.sendRequest(payload)) {
+        if (event.type === "token_usage") {
+          const costMicroUsd = await lifecycle.recordTokenUsage(event.content);
+          const user = this.authenticator.user();
+          if (usageType === USAGE_TYPE_FREE && user && costMicroUsd) {
+            await contributeFreeUsageCostForUser(
+              this.authenticator.getNonNullableWorkspace(),
+              user.id,
+              costMicroUsd
+            );
+          }
+        }
+        yield event;
+      }
+    } finally {
+      await lifecycle.close();
+    }
+  }
+
+  private getUsageType(): UsageType {
+    // Calls without tracing context and non-agent utility calls are free.
+    if (!this.context || isFreeUsageContext(this.context)) {
+      return USAGE_TYPE_FREE;
+    }
+
+    const userMessageOrigin = this.context.userMessageOrigin;
+    if (!userMessageOrigin) {
+      throw new Error(
+        "Agent conversation LLM context is missing userMessageOrigin"
+      );
+    }
+
+    return getUsageType(
+      isProgrammaticUsageFromContext({
+        authMethod: this.authenticator.authMethod(),
+        userMessageOrigin,
+        userId: this.context.userId,
+        messageAuthMethod: this.context.userMessageAuthMethod,
+      }),
+      userMessageOrigin
     );
-
-    // Update the generation span with the actual payload.
-    this.generation?.update({ input: payload });
-
-    yield* this.sendRequest(payload);
   }
 }

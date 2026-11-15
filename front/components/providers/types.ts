@@ -1,4 +1,4 @@
-export { USED_MODEL_CONFIGS } from "@app/components/providers/model_configs";
+export { USED_MODEL_CONFIGS } from "@app/types/assistant/models/used_model_configs";
 
 import {
   AmazonLogo,
@@ -20,7 +20,9 @@ import {
   MistralLogo,
   MoonshotLogo,
   OpenaiLogo,
+  ThinkingMachinesLogo,
   UdayLogo,
+  UdayLogoSquare,
 } from "@uday-tt/sparkle";
 import type { ComponentType } from "react";
 
@@ -65,16 +67,16 @@ const MODEL_PROVIDER_LOGOS: ModelProviderLogos = {
     light: UdayLogo,
   },
   noop: {
-    light: UdayLogo,
+    light: UdayLogoSquare,
   },
   auto: {
-    light: UdayLogo,
+    light: UdayLogoSquare,
   },
   auto_fast: {
-    light: UdayLogo,
+    light: UdayLogoSquare,
   },
   auto_complex: {
-    light: UdayLogo,
+    light: UdayLogoSquare,
   },
 };
 
@@ -100,6 +102,8 @@ export const getModelMakerLogo = (
       return MoonshotLogo;
     case "minimax":
       return MinimaxLogo;
+    case "thinking_machines":
+      return ThinkingMachinesLogo;
     case "amazon":
       return AmazonLogo;
     case "qwen":

@@ -1,3 +1,4 @@
+import { refreshDegradedModelIds } from "@app/lib/api/assistant/degraded_models";
 import { pickPreferredLargeModel } from "@app/lib/api/assistant/model_preferences";
 import {
   getFastestWhitelistedModel,
@@ -5,21 +6,33 @@ import {
   getWhitelistedProviders,
 } from "@app/lib/api/assistant/models";
 import { resolveModel } from "@app/lib/api/assistant/resolve_model";
+import { SIMULATED_FAILURE_MODEL_ENDPOINT } from "@app/lib/api/llm/simulated_failure_model";
 import { Authenticator } from "@app/lib/auth";
+import { setWorkspaceMaxAllowedTierName } from "@app/lib/model_tiers/allowed_tiers";
 import * as enabledModels from "@app/lib/model_tiers/enabled_models";
+import { AgentResource } from "@app/lib/resources/agent_resource";
+import { ModelDegradationResource } from "@app/lib/resources/model_degradation_resource";
 import { ProviderCredentialResource } from "@app/lib/resources/provider_credential_resource";
 import { FeatureFlagFactory } from "@app/tests/utils/FeatureFlagFactory";
+import { GroupFactory } from "@app/tests/utils/GroupFactory";
+import { ModelDegradationFactory } from "@app/tests/utils/ModelDegradationFactory";
 import { WorkspaceFactory } from "@app/tests/utils/WorkspaceFactory";
 import type { LightAgentConfigurationType } from "@app/types/assistant/agent";
-import { CLAUDE_SONNET_4_6_DEFAULT_MODEL_CONFIG } from "@app/types/assistant/models/anthropic";
+import { GLOBAL_AGENTS_SID } from "@app/types/assistant/assistant";
+import {
+  CLAUDE_SONNET_4_6_DEFAULT_MODEL_CONFIG,
+  CLAUDE_SONNET_5_5_DEFAULT_MODEL_CONFIG,
+} from "@app/types/assistant/models/anthropic";
 import { AUTO_MODEL_ID } from "@app/types/assistant/models/auto";
-import { DEEPSEEK_CHAT_MODEL_CONFIG } from "@app/types/assistant/models/deepseek";
+import { getTierForModel } from "@app/types/assistant/models/model_tiers";
 import {
   GPT_5_4_MINI_MODEL_CONFIG,
   GPT_5_5_MODEL_CONFIG,
   GPT_5_6_LUNA_MODEL_CONFIG,
+  GPT_5_MODEL_CONFIG,
 } from "@app/types/assistant/models/openai";
-import { MODEL_PROVIDER_IDS } from "@app/types/assistant/models/providers";
+import { WHITELISTABLE_MODEL_MAKER_IDS } from "@app/types/assistant/models/providers";
+import { SIMULATED_FAILURE_MODEL_CONFIG } from "@app/types/assistant/models/simulated_failure_model";
 import type {
   ModelConfigurationType,
   ModelIdType,
@@ -28,6 +41,7 @@ import type {
 } from "@app/types/assistant/models/types";
 import {
   GROK_4_5_MODEL_CONFIG,
+  GROK_4_7_MODEL_CONFIG,
   GROK_4_MODEL_CONFIG,
 } from "@app/types/assistant/models/xai";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -50,15 +64,15 @@ function mockCredentials(
 }
 
 describe("getWhitelistedProviders", () => {
-  it("returns all providers including noop when whiteListedProviders is null", async () => {
+  it("returns all makers including noop when whiteListedProviders is null", async () => {
     const workspace = await WorkspaceFactory.basic();
     const auth = await Authenticator.internalAdminForWorkspace(workspace.sId);
 
     const providers = getWhitelistedProviders(auth);
-    expect(providers).toEqual(new Set(MODEL_PROVIDER_IDS));
+    expect(providers).toEqual(new Set(WHITELISTABLE_MODEL_MAKER_IDS));
   });
 
-  it("returns only whitelisted providers plus noop", async () => {
+  it("returns only whitelisted makers plus noop", async () => {
     const workspace = await WorkspaceFactory.basic({
       whiteListedProviders: ["anthropic"],
     });
@@ -68,7 +82,10 @@ describe("getWhitelistedProviders", () => {
     expect(providers).toEqual(new Set(["anthropic", "noop"]));
   });
 
-  it("BYOK: only includes providers with healthy stored keys plus noop", async () => {
+  // Overlay semantics (ours): only healthy stored keys count as configured —
+  // an invalid key cannot serve, so it must not surface the maker (the
+  // platform floor may still surface makers whose serving key is staged).
+  it("BYOK: only includes makers with healthy stored keys plus noop", async () => {
     const workspace = await WorkspaceFactory.byok();
     mockCredentials([
       { providerId: "openai", isHealthy: true },
@@ -80,13 +97,13 @@ describe("getWhitelistedProviders", () => {
     expect(providers).toEqual(new Set(["openai", "noop"]));
   });
 
-  it("BYOK: z_ai counts as configured only with a healthy stored key", async () => {
+  it("BYOK: a healthy z_ai key surfaces the zai maker", async () => {
     const workspace = await WorkspaceFactory.byok();
     mockCredentials([{ providerId: "z_ai", isHealthy: true }]);
     const auth = await Authenticator.internalAdminForWorkspace(workspace.sId);
 
     const providers = getWhitelistedProviders(auth);
-    expect(providers).toEqual(new Set(["z_ai", "noop"]));
+    expect(providers).toEqual(new Set(["zai", "noop"]));
   });
 
   it("BYOK: an invalid (unhealthy) z_ai key does not count as configured", async () => {
@@ -98,7 +115,7 @@ describe("getWhitelistedProviders", () => {
     expect(providers).toEqual(new Set(["noop"]));
   });
 
-  it("BYOK + restricted whitelist: healthy key for non-whitelisted provider is ignored", async () => {
+  it("BYOK + restricted whitelist: healthy key for non-whitelisted maker is ignored", async () => {
     const workspace = await WorkspaceFactory.byok({
       whiteListedProviders: ["anthropic"],
     });
@@ -112,7 +129,7 @@ describe("getWhitelistedProviders", () => {
     expect(providers).toEqual(new Set(["anthropic", "noop"]));
   });
 
-  it("BYOK + no keys: only noop is whitelisted", async () => {
+  it("BYOK + no keys and no staged platform keys: only noop is whitelisted", async () => {
     const workspace = await WorkspaceFactory.byok();
     mockCredentials([]);
     const auth = await Authenticator.internalAdminForWorkspace(workspace.sId);
@@ -125,7 +142,7 @@ describe("getWhitelistedProviders", () => {
   // EnvironmentConfig.getOptionalEnvVariable caches truthy values for the
   // worker's lifetime, so every later getWhitelistedProviders call would
   // also see the staged key.
-  it("BYOK + no keys: platform-managed providers stay visible when their serving key is staged", async () => {
+  it("BYOK + no keys: platform-managed makers stay visible when their serving key is staged", async () => {
     vi.stubEnv("UDAY_MANAGED_LITELLM_API_KEY", "test-litellm-master-key");
     const workspace = await WorkspaceFactory.byok();
     mockCredentials([]);
@@ -134,24 +151,57 @@ describe("getWhitelistedProviders", () => {
     const providers = getWhitelistedProviders(auth);
     // bedrock AND deepseek ride the LiteLLM proxy master key in this
     // deployment (deepseek-chat is served by the litellm-hosted endpoint,
-    // not a direct UDAY_MANAGED_DEEPSEEK_API_KEY).
-    expect(providers).toEqual(new Set(["bedrock", "deepseek", "noop"]));
+    // not a direct UDAY_MANAGED_DEEPSEEK_API_KEY). The whitelist is
+    // maker-based: the two managed hosts surface the makers of the models
+    // they serve (GLM -> zai, Nova -> amazon, gpt-oss -> openai, ...) plus
+    // deepseek itself — asserted by membership rather than full equality so
+    // adding a hosted model cannot break this test.
+    expect(providers).toContain("zai");
+    expect(providers).toContain("amazon");
+    expect(providers).toContain("deepseek");
+    expect(providers).toContain("noop");
+    // Makers with no staged serving path stay out.
+    expect(providers).not.toContain("anthropic");
+    expect(providers).not.toContain("xai");
+    expect(providers).not.toContain("google_ai_studio");
+    expect(providers).not.toContain("mistral");
   });
 });
+
+// `resolveModel` only reads the agent's `sId` and model: a code-defined resource carries exactly
+// the configured model, without database rows.
+function makeAgent(
+  auth: Authenticator,
+  options: {
+    providerId: ModelProviderIdType;
+    modelId: ModelIdType;
+    reasoningEffort?: ReasoningEffort;
+    sId?: string;
+  }
+): AgentResource {
+  return AgentResource.fromGlobalAgent(auth, {
+    ...makeAgentConfiguration(options),
+    instructionsHtml: null,
+    actions: [],
+  });
+}
 
 function makeAgentConfiguration({
   providerId,
   modelId,
   reasoningEffort,
+  sId = GLOBAL_AGENTS_SID.UDAY,
 }: {
   providerId: ModelProviderIdType;
   modelId: ModelIdType;
   reasoningEffort?: ReasoningEffort;
+  sId?: string;
 }): LightAgentConfigurationType {
   return {
     id: 1,
+    agentModelId: 1,
     versionCreatedAt: null,
-    sId: "agent_test",
+    sId,
     version: 0,
     versionAuthorId: null,
     instructions: null,
@@ -191,7 +241,7 @@ describe("resolveModel", () => {
         providerId: GPT_5_5_MODEL_CONFIG.providerId,
         modelId: GPT_5_5_MODEL_CONFIG.modelId,
       },
-      configuration: makeAgentConfiguration({
+      agent: makeAgent(auth, {
         providerId: CLAUDE_SONNET_4_6_DEFAULT_MODEL_CONFIG.providerId,
         modelId: CLAUDE_SONNET_4_6_DEFAULT_MODEL_CONFIG.modelId,
       }),
@@ -211,7 +261,7 @@ describe("resolveModel", () => {
     const auth = await Authenticator.internalAdminForWorkspace(workspace.sId);
 
     const { resolvedModel, modelResolutionMethod } = await resolveModel(auth, {
-      configuration: makeAgentConfiguration({
+      agent: makeAgent(auth, {
         providerId: CLAUDE_SONNET_4_6_DEFAULT_MODEL_CONFIG.providerId,
         modelId: CLAUDE_SONNET_4_6_DEFAULT_MODEL_CONFIG.modelId,
       }),
@@ -232,7 +282,7 @@ describe("resolveModel", () => {
     const auth = await Authenticator.internalAdminForWorkspace(workspace.sId);
 
     const { resolvedModel, modelResolutionMethod } = await resolveModel(auth, {
-      configuration: makeAgentConfiguration({
+      agent: makeAgent(auth, {
         providerId: GPT_5_6_LUNA_MODEL_CONFIG.providerId,
         modelId: GPT_5_6_LUNA_MODEL_CONFIG.modelId,
         reasoningEffort: "high",
@@ -253,17 +303,35 @@ describe("resolveModel", () => {
     const auth = await Authenticator.internalAdminForWorkspace(workspace.sId);
 
     const { resolvedModel } = await resolveModel(auth, {
-      configuration: makeAgentConfiguration({
-        providerId: CLAUDE_SONNET_4_6_DEFAULT_MODEL_CONFIG.providerId,
-        modelId: CLAUDE_SONNET_4_6_DEFAULT_MODEL_CONFIG.modelId,
+      agent: makeAgent(auth, {
+        providerId: GPT_5_MODEL_CONFIG.providerId,
+        modelId: GPT_5_MODEL_CONFIG.modelId,
         reasoningEffort: "none",
       }),
       featureFlags: [],
     });
 
     expect(resolvedModel.reasoningEffort).toBe(
-      CLAUDE_SONNET_4_6_DEFAULT_MODEL_CONFIG.defaultReasoningEffort
+      GPT_5_MODEL_CONFIG.defaultReasoningEffort
     );
+  });
+
+  it("falls back to the highest allowed effort when the model default is above the member's tiers", async () => {
+    const workspace = await WorkspaceFactory.basic();
+    await GroupFactory.defaults(workspace);
+    const auth = await Authenticator.internalAdminForWorkspace(workspace.sId);
+    await setWorkspaceMaxAllowedTierName(auth, "balanced");
+
+    // GPT-5.5 defaults to `medium` (premium); only `none` is balanced.
+    const { resolvedModel } = await resolveModel(auth, {
+      agent: makeAgent(auth, {
+        providerId: GPT_5_5_MODEL_CONFIG.providerId,
+        modelId: GPT_5_5_MODEL_CONFIG.modelId,
+      }),
+      featureFlags: [],
+    });
+
+    expect(resolvedModel.reasoningEffort).toBe("none");
   });
 
   it("honors a supported reasoning effort from the selection", async () => {
@@ -276,7 +344,7 @@ describe("resolveModel", () => {
         modelId: CLAUDE_SONNET_4_6_DEFAULT_MODEL_CONFIG.modelId,
         reasoningEffort: "high",
       },
-      configuration: makeAgentConfiguration({
+      agent: makeAgent(auth, {
         providerId: GPT_5_5_MODEL_CONFIG.providerId,
         modelId: GPT_5_5_MODEL_CONFIG.modelId,
       }),
@@ -292,11 +360,11 @@ describe("resolveModel", () => {
 
     const { resolvedModel } = await resolveModel(auth, {
       selection: {
-        providerId: CLAUDE_SONNET_4_6_DEFAULT_MODEL_CONFIG.providerId,
-        modelId: CLAUDE_SONNET_4_6_DEFAULT_MODEL_CONFIG.modelId,
+        providerId: GPT_5_MODEL_CONFIG.providerId,
+        modelId: GPT_5_MODEL_CONFIG.modelId,
         reasoningEffort: "none",
       },
-      configuration: makeAgentConfiguration({
+      agent: makeAgent(auth, {
         providerId: GPT_5_5_MODEL_CONFIG.providerId,
         modelId: GPT_5_5_MODEL_CONFIG.modelId,
       }),
@@ -304,88 +372,159 @@ describe("resolveModel", () => {
     });
 
     expect(resolvedModel.reasoningEffort).toBe(
-      CLAUDE_SONNET_4_6_DEFAULT_MODEL_CONFIG.defaultReasoningEffort
+      GPT_5_MODEL_CONFIG.defaultReasoningEffort
     );
   });
 
-  it("resolves an auto agent configuration to a concrete model when models_picker is enabled", async () => {
-    const workspace = await WorkspaceFactory.basic();
-    const auth = await Authenticator.internalAdminForWorkspace(workspace.sId);
-    await FeatureFlagFactory.basic(auth, "models_picker");
-
-    const getModelForStreamSpy = vi.spyOn(enabledModels, "getModelForStream");
-
-    const { resolvedModel, modelResolutionMethod } = await resolveModel(auth, {
-      configuration: makeAgentConfiguration({
-        providerId: AUTO_MODEL_ID,
-        modelId: AUTO_MODEL_ID,
-      }),
-      featureFlags: ["models_picker"],
-    });
-
-    // `auto` is a stream like `auto_fast` / `auto_complex`: it routes through
-    // getModelForStream and resolves to its first available candidate.
-    expect(getModelForStreamSpy).toHaveBeenCalledWith(auth, AUTO_MODEL_ID);
-    expect(modelResolutionMethod).toBe("auto");
-    expect(resolvedModel.modelId).not.toBe(AUTO_MODEL_ID);
-    expect(resolvedModel).toEqual({
-      providerId: CLAUDE_SONNET_4_6_DEFAULT_MODEL_CONFIG.providerId,
-      modelId: CLAUDE_SONNET_4_6_DEFAULT_MODEL_CONFIG.modelId,
-      reasoningEffort:
-        CLAUDE_SONNET_4_6_DEFAULT_MODEL_CONFIG.defaultReasoningEffort,
-    });
-  });
-
-  it("resolves an auto user selection to a concrete model when models_picker is enabled", async () => {
-    const workspace = await WorkspaceFactory.basic();
-    const auth = await Authenticator.internalAdminForWorkspace(workspace.sId);
-    await FeatureFlagFactory.basic(auth, "models_picker");
-
-    const getModelForStreamSpy = vi.spyOn(enabledModels, "getModelForStream");
-
-    const { resolvedModel, modelResolutionMethod } = await resolveModel(auth, {
-      selection: {
-        providerId: AUTO_MODEL_ID,
-        modelId: AUTO_MODEL_ID,
-      },
-      configuration: makeAgentConfiguration({
-        providerId: CLAUDE_SONNET_4_6_DEFAULT_MODEL_CONFIG.providerId,
-        modelId: CLAUDE_SONNET_4_6_DEFAULT_MODEL_CONFIG.modelId,
-      }),
-      featureFlags: ["models_picker"],
-    });
-
-    expect(getModelForStreamSpy).toHaveBeenCalledWith(auth, AUTO_MODEL_ID);
-    expect(modelResolutionMethod).toBe("auto");
-    expect(resolvedModel.modelId).not.toBe(AUTO_MODEL_ID);
-    expect(resolvedModel).toEqual({
-      providerId: CLAUDE_SONNET_4_6_DEFAULT_MODEL_CONFIG.providerId,
-      modelId: CLAUDE_SONNET_4_6_DEFAULT_MODEL_CONFIG.modelId,
-      reasoningEffort:
-        CLAUDE_SONNET_4_6_DEFAULT_MODEL_CONFIG.defaultReasoningEffort,
-    });
-  });
-
-  it("falls back to a preferred large model when the agent is on auto without models_picker", async () => {
+  it("resolves an auto agent configuration to a concrete model", async () => {
     const workspace = await WorkspaceFactory.basic();
     const auth = await Authenticator.internalAdminForWorkspace(workspace.sId);
 
-    const getAutoModelSpy = vi.spyOn(enabledModels, "getAutoModelForAuth");
+    const resolveStreamModelSpy = vi.spyOn(enabledModels, "resolveStreamModel");
 
     const { resolvedModel, modelResolutionMethod } = await resolveModel(auth, {
-      configuration: makeAgentConfiguration({
+      agent: makeAgent(auth, {
         providerId: AUTO_MODEL_ID,
         modelId: AUTO_MODEL_ID,
       }),
       featureFlags: [],
     });
 
-    expect(getAutoModelSpy).not.toHaveBeenCalled();
-    expect(modelResolutionMethod).toBe("agent");
+    // `auto` is a stream like `auto_fast` / `auto_complex`: it routes through
+    // resolveStreamModel and resolves to its first available candidate, which
+    // is Luna at `high` reasoning.
+    expect(resolveStreamModelSpy).toHaveBeenCalledWith(
+      expect.any(Array),
+      AUTO_MODEL_ID,
+      expect.any(Set),
+      []
+    );
+    expect(modelResolutionMethod).toBe("auto");
+    expect(resolvedModel.modelId).not.toBe(AUTO_MODEL_ID);
     expect(resolvedModel).toEqual({
-      providerId: DEEPSEEK_CHAT_MODEL_CONFIG.providerId,
-      modelId: DEEPSEEK_CHAT_MODEL_CONFIG.modelId,
-      reasoningEffort: DEEPSEEK_CHAT_MODEL_CONFIG.defaultReasoningEffort,
+      providerId: GPT_5_6_LUNA_MODEL_CONFIG.providerId,
+      modelId: GPT_5_6_LUNA_MODEL_CONFIG.modelId,
+      reasoningEffort: "high",
+    });
+  });
+
+  it("prefers the synthetic fallback model only for allowlisted workspaces", async () => {
+    const workspace = await WorkspaceFactory.basic();
+    const auth = await Authenticator.internalAdminForWorkspace(workspace.sId);
+    await FeatureFlagFactory.basic(auth, "simulated_failure_model_feature");
+
+    const { resolvedModel, modelResolutionMethod } = await resolveModel(auth, {
+      agent: makeAgent(auth, {
+        providerId: AUTO_MODEL_ID,
+        modelId: AUTO_MODEL_ID,
+      }),
+      featureFlags: ["simulated_failure_model_feature"],
+    });
+
+    expect(modelResolutionMethod).toBe(AUTO_MODEL_ID);
+    expect(resolvedModel).toEqual({
+      providerId: SIMULATED_FAILURE_MODEL_CONFIG.providerId,
+      modelId: SIMULATED_FAILURE_MODEL_CONFIG.modelId,
+      reasoningEffort: "high",
+    });
+  });
+
+  it("routes the auto stream around a degradation lease", async () => {
+    const workspace = await WorkspaceFactory.basic();
+    const auth = await Authenticator.internalAdminForWorkspace(workspace.sId);
+    await FeatureFlagFactory.basic(auth, "simulated_failure_model_feature");
+    await ModelDegradationFactory.degraded(SIMULATED_FAILURE_MODEL_ENDPOINT, {
+      expiresAt: new Date(Date.now() + 20 * 60 * 1000),
+    });
+    await refreshDegradedModelIds();
+
+    try {
+      const resolved = await resolveModel(auth, {
+        agent: makeAgent(auth, {
+          providerId: AUTO_MODEL_ID,
+          modelId: AUTO_MODEL_ID,
+        }),
+        featureFlags: ["simulated_failure_model_feature"],
+      });
+      expect(resolved.resolvedModel.modelId).toBe(
+        GPT_5_6_LUNA_MODEL_CONFIG.modelId
+      );
+    } finally {
+      await ModelDegradationResource.updateDegradedEndpoints([
+        { ...SIMULATED_FAILURE_MODEL_ENDPOINT, degraded: false },
+      ]);
+      await refreshDegradedModelIds();
+    }
+  });
+
+  it("resolves the sidekick's auto stream above the member's tier cap", async () => {
+    const workspace = await WorkspaceFactory.basic();
+    await GroupFactory.defaults(workspace);
+    const auth = await Authenticator.internalAdminForWorkspace(workspace.sId);
+    await setWorkspaceMaxAllowedTierName(auth, "cost_efficient");
+
+    // A regular agent on `auto` stays within the workspace's Basic cap.
+    const regular = await resolveModel(auth, {
+      agent: makeAgent(auth, {
+        providerId: AUTO_MODEL_ID,
+        modelId: AUTO_MODEL_ID,
+      }),
+      featureFlags: [],
+    });
+    expect(
+      getTierForModel(
+        regular.resolvedModel.modelId,
+        regular.resolvedModel.reasoningEffort
+      )
+    ).toBe("cost_efficient");
+
+    // The sidekick ignores the cap and resolves to the stream's first candidate.
+    const sidekick = await resolveModel(auth, {
+      agent: makeAgent(auth, {
+        providerId: AUTO_MODEL_ID,
+        modelId: AUTO_MODEL_ID,
+        sId: GLOBAL_AGENTS_SID.SIDEKICK,
+      }),
+      featureFlags: [],
+    });
+    expect(sidekick.modelResolutionMethod).toBe(AUTO_MODEL_ID);
+    expect(sidekick.resolvedModel).toEqual({
+      providerId: GPT_5_6_LUNA_MODEL_CONFIG.providerId,
+      modelId: GPT_5_6_LUNA_MODEL_CONFIG.modelId,
+      reasoningEffort: "high",
+    });
+  });
+
+  it("resolves an auto user selection to a concrete model", async () => {
+    const workspace = await WorkspaceFactory.basic();
+    const auth = await Authenticator.internalAdminForWorkspace(workspace.sId);
+
+    const resolveStreamModelSpy = vi.spyOn(enabledModels, "resolveStreamModel");
+
+    const { resolvedModel, modelResolutionMethod } = await resolveModel(auth, {
+      selection: {
+        providerId: AUTO_MODEL_ID,
+        modelId: AUTO_MODEL_ID,
+      },
+      agent: makeAgent(auth, {
+        providerId: CLAUDE_SONNET_4_6_DEFAULT_MODEL_CONFIG.providerId,
+        modelId: CLAUDE_SONNET_4_6_DEFAULT_MODEL_CONFIG.modelId,
+      }),
+      featureFlags: [],
+    });
+
+    expect(resolveStreamModelSpy).toHaveBeenCalledWith(
+      expect.any(Array),
+      AUTO_MODEL_ID,
+      expect.any(Set),
+      []
+    );
+    expect(modelResolutionMethod).toBe("auto");
+    expect(resolvedModel.modelId).not.toBe(AUTO_MODEL_ID);
+    expect(resolvedModel).toEqual({
+      providerId: GPT_5_6_LUNA_MODEL_CONFIG.providerId,
+      modelId: GPT_5_6_LUNA_MODEL_CONFIG.modelId,
+      reasoningEffort: "high",
     });
   });
 });
@@ -425,23 +564,24 @@ describe("getFastestWhitelistedModel / getSmallWhitelistedModel", () => {
 });
 
 describe("pickPreferredLargeModel", () => {
-  it("prefers Grok 4.5 over legacy Grok models", () => {
+  it("prefers Grok 4.7 over previous Grok models", () => {
     const selected = pickPreferredLargeModel([
       GROK_4_MODEL_CONFIG,
       GROK_4_5_MODEL_CONFIG,
+      GROK_4_7_MODEL_CONFIG,
     ]);
 
-    expect(selected.modelId).toBe(GROK_4_5_MODEL_CONFIG.modelId);
+    expect(selected.modelId).toBe(GROK_4_7_MODEL_CONFIG.modelId);
   });
 
   it("picks the first model in the preferred order", () => {
     const selected = pickPreferredLargeModel([
       GPT_5_5_MODEL_CONFIG,
-      CLAUDE_SONNET_4_6_DEFAULT_MODEL_CONFIG,
+      CLAUDE_SONNET_5_5_DEFAULT_MODEL_CONFIG,
     ]);
 
     expect(selected.modelId).toBe(
-      CLAUDE_SONNET_4_6_DEFAULT_MODEL_CONFIG.modelId
+      CLAUDE_SONNET_5_5_DEFAULT_MODEL_CONFIG.modelId
     );
   });
 
@@ -451,16 +591,16 @@ describe("pickPreferredLargeModel", () => {
     expect(selected.modelId).toBe(GPT_5_5_MODEL_CONFIG.modelId);
   });
 
-  it("prefers Sonnet 4.6 as the cost-effective pick under a cost_efficient cap", () => {
-    // Under a cost_efficient tier cap, Sonnet 4.6 (at light reasoning) remains
+  it("prefers Sonnet 5.5 as the cost-effective pick under a cost_efficient cap", () => {
+    // Under a cost_efficient tier cap, Sonnet 5.5 (at low reasoning) remains
     // the preferred selectable model over other cost-effective options.
     const selected = pickPreferredLargeModel([
       GPT_5_4_MINI_MODEL_CONFIG,
-      CLAUDE_SONNET_4_6_DEFAULT_MODEL_CONFIG,
+      CLAUDE_SONNET_5_5_DEFAULT_MODEL_CONFIG,
     ]);
 
     expect(selected.modelId).toBe(
-      CLAUDE_SONNET_4_6_DEFAULT_MODEL_CONFIG.modelId
+      CLAUDE_SONNET_5_5_DEFAULT_MODEL_CONFIG.modelId
     );
   });
 
@@ -469,7 +609,7 @@ describe("pickPreferredLargeModel", () => {
     const selected = pickPreferredLargeModel(models);
 
     expect(selected.modelId).toBe(
-      CLAUDE_SONNET_4_6_DEFAULT_MODEL_CONFIG.modelId
+      CLAUDE_SONNET_5_5_DEFAULT_MODEL_CONFIG.modelId
     );
   });
 });

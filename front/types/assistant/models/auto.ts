@@ -1,29 +1,18 @@
+import type { WhitelistableFeature } from "../../shared/feature_flags";
 import {
-  CLAUDE_OPUS_4_8_MODEL_ID,
+  CLAUDE_FABLE_5_MODEL_ID,
   CLAUDE_OPUS_5_MODEL_ID,
   CLAUDE_SONNET_4_6_MODEL_ID,
+  CLAUDE_SONNET_5_MODEL_ID,
 } from "./anthropic";
-import {
-  GEMINI_3_1_FLASH_LITE_MODEL_ID,
-  GEMINI_3_1_PRO_MODEL_ID,
-  GEMINI_3_6_FLASH_MODEL_ID,
-} from "./google_ai_studio";
-import {
-  MISTRAL_LARGE_MODEL_ID,
-  MISTRAL_MEDIUM_3_5_MODEL_ID,
-  MISTRAL_SMALL_MODEL_ID,
-} from "./mistral";
-import {
-  GPT_5_5_MODEL_ID,
-  GPT_5_6_LUNA_MODEL_ID,
-  GPT_5_6_SOL_MODEL_ID,
-} from "./openai";
+import { GLM47FLASH_MODEL_ID, GLM5_MODEL_ID, NOVALITE_MODEL_ID } from "./bedrock";
+import { DEEPSEEK_CHAT_MODEL_ID } from "./deepseek";
 import type {
   ModelProviderIdType,
   ReasoningEffort,
   StaticModelConfigurationType,
 } from "./types";
-import { GROK_3_MINI_MODEL_ID, GROK_4_5_MODEL_ID } from "./xai";
+import { ZAI_GLM_5P3_MODEL_ID } from "./zai";
 
 // Auto-routing meta-models: sentinels that never name a concrete model but are
 // resolved to one at message-send time by walking an ordered candidate pool (a
@@ -46,95 +35,68 @@ export function isModelStreamId(modelId: string): modelId is ModelStreamIdType {
 // One candidate of a stream: a concrete model + the reasoning effort to run it
 // at. Ordered by preference — the router picks the first candidate available to
 // the workspace. Efforts default to each model's own default; they are only
-// overridden when a stream deliberately wants a different effort (e.g. `light`
-// for the Fast stream, `high` for the Complex stream).
+// overridden when a stream deliberately wants a different effort (e.g. `low`
+// for the Basic stream, `high` for the Premium stream).
 export interface ModelStreamCandidate {
   providerId: ModelProviderIdType;
   modelId: string;
   reasoningEffort: ReasoningEffort;
+  // When set, the candidate is only considered for workspaces with this flag.
+  featureFlag?: WhitelistableFeature;
 }
 
+// SERVABLE-ONLY CANDIDATES: this deployment serves models through the LiteLLM
+// proxy (deepseek-chat, the Bedrock lab catalog), the managed Z.ai key
+// (glm-5p3) and the Z.ai-via-Fireworks rail (glm-5p2), plus the nine Claude
+// models fronted by LiteLLM. Upstream's ladders name direct OpenAI / Google /
+// xAI / Mistral endpoints that have no credentials here, so every candidate
+// below must be reachable through one of our rails.
 export const MODEL_STREAMS: Record<ModelStreamIdType, ModelStreamCandidate[]> =
   {
     // Plain `auto` spans the whole preferred catalog at each model's default
-    // reasoning effort. The last candidate (Sonnet at `light`) is the
-    // cost-effective floor so tier-capped users still resolve within the stream.
+    // reasoning effort. The last candidate (Sonnet 4.6 at `low`) is the
+    // Basic-tier floor so tier-capped users still resolve within the stream.
     [AUTO_MODEL_ID]: [
       {
         providerId: "anthropic",
-        modelId: CLAUDE_SONNET_4_6_MODEL_ID,
+        modelId: CLAUDE_SONNET_5_MODEL_ID,
         reasoningEffort: "medium",
       },
       {
-        providerId: "openai",
-        modelId: GPT_5_5_MODEL_ID,
-        reasoningEffort: "medium",
-      },
-      {
-        providerId: "openai",
-        modelId: GPT_5_6_LUNA_MODEL_ID,
-        reasoningEffort: "medium",
-      },
-      {
-        providerId: "google_ai_studio",
-        modelId: GEMINI_3_1_PRO_MODEL_ID,
-        reasoningEffort: "light",
-      },
-      {
-        providerId: "google_ai_studio",
-        modelId: GEMINI_3_1_FLASH_LITE_MODEL_ID,
-        reasoningEffort: "light",
-      },
-      {
-        providerId: "mistral",
-        modelId: MISTRAL_MEDIUM_3_5_MODEL_ID,
+        providerId: "deepseek",
+        modelId: DEEPSEEK_CHAT_MODEL_ID,
         reasoningEffort: "none",
       },
       {
-        providerId: "mistral",
-        modelId: MISTRAL_SMALL_MODEL_ID,
+        providerId: "bedrock",
+        modelId: GLM5_MODEL_ID,
         reasoningEffort: "none",
       },
       {
-        providerId: "xai",
-        modelId: GROK_4_5_MODEL_ID,
+        providerId: "z_ai",
+        modelId: ZAI_GLM_5P3_MODEL_ID,
         reasoningEffort: "high",
-      },
-      {
-        providerId: "xai",
-        modelId: GROK_3_MINI_MODEL_ID,
-        reasoningEffort: "none",
       },
       {
         providerId: "anthropic",
         modelId: CLAUDE_SONNET_4_6_MODEL_ID,
-        reasoningEffort: "light",
+        reasoningEffort: "low",
       },
     ],
     [AUTO_FAST_MODEL_ID]: [
       {
-        providerId: "openai",
-        modelId: GPT_5_6_LUNA_MODEL_ID,
-        reasoningEffort: "light",
+        providerId: "bedrock",
+        modelId: GLM47FLASH_MODEL_ID,
+        reasoningEffort: "none",
       },
       {
-        providerId: "anthropic",
-        modelId: CLAUDE_SONNET_4_6_MODEL_ID,
-        reasoningEffort: "light",
+        providerId: "bedrock",
+        modelId: NOVALITE_MODEL_ID,
+        reasoningEffort: "none",
       },
       {
-        providerId: "google_ai_studio",
-        modelId: GEMINI_3_6_FLASH_MODEL_ID,
-        reasoningEffort: "light",
-      },
-      {
-        providerId: "google_ai_studio",
-        modelId: GEMINI_3_1_FLASH_LITE_MODEL_ID,
-        reasoningEffort: "medium",
-      },
-      {
-        providerId: "mistral",
-        modelId: MISTRAL_SMALL_MODEL_ID,
+        providerId: "deepseek",
+        modelId: DEEPSEEK_CHAT_MODEL_ID,
         reasoningEffort: "none",
       },
     ],
@@ -142,36 +104,23 @@ export const MODEL_STREAMS: Record<ModelStreamIdType, ModelStreamCandidate[]> =
       {
         providerId: "anthropic",
         modelId: CLAUDE_OPUS_5_MODEL_ID,
-        reasoningEffort: "high",
+        reasoningEffort: "medium",
       },
-      // Opus 5 is global-only until Vertex EU quota is provisioned, so keep 4.8
-      // right behind it: without this, regional-only workspaces would fall all
-      // the way through to OpenAI.
       {
         providerId: "anthropic",
-        modelId: CLAUDE_OPUS_4_8_MODEL_ID,
+        modelId: CLAUDE_FABLE_5_MODEL_ID,
         reasoningEffort: "high",
       },
       {
-        providerId: "openai",
-        modelId: GPT_5_6_SOL_MODEL_ID,
-        reasoningEffort: "medium",
+        providerId: "z_ai",
+        modelId: ZAI_GLM_5P3_MODEL_ID,
+        reasoningEffort: "high",
       },
+      // Basic-tier floor
       {
-        providerId: "google_ai_studio",
-        modelId: GEMINI_3_1_PRO_MODEL_ID,
-        reasoningEffort: "medium",
-      },
-      {
-        providerId: "mistral",
-        modelId: MISTRAL_LARGE_MODEL_ID,
+        providerId: "deepseek",
+        modelId: DEEPSEEK_CHAT_MODEL_ID,
         reasoningEffort: "none",
-      },
-      // Cost-effective floor
-      {
-        providerId: "anthropic",
-        modelId: CLAUDE_SONNET_4_6_MODEL_ID,
-        reasoningEffort: "light",
       },
     ],
   };
@@ -199,15 +148,15 @@ function makeMetaModelConfig(
     supportsVision: false,
     supportedReasoningEfforts: {
       none: true,
-      light: false,
+      minimal: false,
+      low: false,
       medium: false,
       high: false,
+      xhigh: false,
+      maximal: false,
     },
     defaultReasoningEffort: "none",
     supportsResponseFormat: false,
-    availableIfOneOf: {
-      featureFlag: "models_picker",
-    },
     tokenizer: { type: "tiktoken", base: "o200k_base" },
     regionalAvailability: {
       "us-central1": true,
@@ -219,18 +168,18 @@ function makeMetaModelConfig(
 
 export const AUTO_MODEL_CONFIG: StaticModelConfigurationType =
   makeMetaModelConfig(AUTO_MODEL_ID, {
-    displayName: "Auto",
-    description: "Let Uday select the best model for the task.",
+    displayName: "Standard",
+    description: "Best for most",
   });
 
 export const AUTO_FAST_MODEL_CONFIG: StaticModelConfigurationType =
   makeMetaModelConfig(AUTO_FAST_MODEL_ID, {
-    displayName: "Fast",
-    description: "Fast models for simple tasks.",
+    displayName: "Basic",
+    description: "Quick, low cost",
   });
 
 export const AUTO_COMPLEX_MODEL_CONFIG: StaticModelConfigurationType =
   makeMetaModelConfig(AUTO_COMPLEX_MODEL_ID, {
-    displayName: "Complex",
-    description: "Powerful models for heavy tasks.",
+    displayName: "Premium",
+    description: "Slower, most capable",
   });

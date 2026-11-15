@@ -1,25 +1,42 @@
 import { PREFERRED_LARGE_MODEL_CONFIGS } from "@app/lib/api/assistant/model_preferences";
-import { isProviderWhitelisted } from "@app/lib/api/assistant/provider_whitelist";
+import type { ModelIdentifier } from "@app/lib/api/assistant/provider_whitelist";
+import {
+  isModelWhitelisted,
+  isProviderWhitelisted,
+} from "@app/lib/api/assistant/provider_whitelist";
 import { getUdayManagedProviderIds } from "@app/lib/api/provider_credentials";
 import { config as regionConfig } from "@app/lib/api/regions/config";
 import { isModelEnabled } from "@app/lib/assistant";
 import type { Authenticator } from "@app/lib/auth";
-import type { UserMessageModel } from "@app/lib/models/agent/conversation";
 import { isByokTransitioningPlan } from "@app/lib/plans/plan_codes";
-import { CLAUDE_4_5_HAIKU_DEFAULT_MODEL_CONFIG } from "@app/types/assistant/models/anthropic";
+import {
+  CLAUDE_4_5_HAIKU_DEFAULT_MODEL_CONFIG,
+  CLAUDE_HAIKU_5_5_DEFAULT_MODEL_CONFIG,
+} from "@app/types/assistant/models/anthropic";
 import {
   GLM47FLASH_MODEL_CONFIG,
   NOVALITE_MODEL_CONFIG,
 } from "@app/types/assistant/models/bedrock";
-import { GEMINI_3_5_FLASH_MODEL_CONFIG } from "@app/types/assistant/models/google_ai_studio";
+import {
+  GEMINI_3_5_FLASH_MODEL_CONFIG,
+  GEMINI_3_8_FLASH_MODEL_CONFIG,
+} from "@app/types/assistant/models/google_ai_studio";
 import { MISTRAL_SMALL_MODEL_CONFIG } from "@app/types/assistant/models/mistral";
-import { isModelId } from "@app/types/assistant/models/models";
-import { GPT_5_MINI_MODEL_CONFIG } from "@app/types/assistant/models/openai";
+import {
+  SUPPORTED_MODEL_CONFIGS,
+  isModelId,
+} from "@app/types/assistant/models/models";
+import {
+  GPT_5_4_MINI_MODEL_CONFIG,
+  GPT_5_MINI_MODEL_CONFIG,
+} from "@app/types/assistant/models/openai";
 import {
   BYOK_MODEL_PROVIDER_IDS,
+  getModelMaker,
   isByokProviderId,
   isModelProviderId,
-  MODEL_PROVIDER_IDS,
+  isWhitelistableModelMakerId,
+  WHITELISTABLE_MODEL_MAKER_IDS,
 } from "@app/types/assistant/models/providers";
 import { isReasoningEffort } from "@app/types/assistant/models/reasoning";
 import type {
@@ -27,17 +44,54 @@ import type {
   ModelProviderIdType,
   ReasoningEffort,
   ResolvedRequestedModel,
+  WhitelistableModelMakerIdType,
 } from "@app/types/assistant/models/types";
-import { GROK_4_5_MODEL_CONFIG } from "@app/types/assistant/models/xai";
+import {
+  GROK_4_5_MODEL_CONFIG,
+  GROK_4_7_MODEL_CONFIG,
+} from "@app/types/assistant/models/xai";
 import type { WhitelistableFeature } from "@app/types/shared/feature_flags";
+
+// Maps serving providers to the model makers the whitelist speaks in. Native
+// providers are their own maker; hosts (bedrock, fireworks) serve other labs'
+// models, so they contribute every maker they actually serve in
+// SUPPORTED_MODEL_CONFIGS; and z.ai's provider id ("z_ai") maps to its maker
+// id ("zai"). Derived rather than hand-listed so newly added hosted models
+// are covered automatically.
+function getMakersForProviders(
+  providerIds: Iterable<ModelProviderIdType>
+): Set<WhitelistableModelMakerIdType> {
+  const makers = new Set<WhitelistableModelMakerIdType>();
+  for (const providerId of providerIds) {
+    if (providerId === "z_ai") {
+      makers.add("zai");
+    } else if (isWhitelistableModelMakerId(providerId)) {
+      makers.add(providerId);
+    }
+    for (const config of SUPPORTED_MODEL_CONFIGS) {
+      if (config.providerId === providerId) {
+        const maker = getModelMaker(config);
+        if (isWhitelistableModelMakerId(maker)) {
+          makers.add(maker);
+        }
+      }
+    }
+  }
+  return makers;
+}
 
 export function getWhitelistedProviders(
   auth: Authenticator
-): Set<ModelProviderIdType> {
+): Set<WhitelistableModelMakerIdType> {
   const owner = auth.getNonNullableWorkspace();
   const plan = auth.getNonNullablePlan();
-  const whiteListedProviders = new Set<ModelProviderIdType>(
-    owner.whiteListedProviders ?? MODEL_PROVIDER_IDS
+  // Workspace field is still provider-typed on our side (upstream renamed the
+  // semantics to makers with their 2026-09 migrations; our workspace_resource
+  // placeholder catches up in T8). Convert providers -> makers here.
+  const whiteListedProviders = new Set<WhitelistableModelMakerIdType>(
+    owner.whiteListedProviders
+      ? getMakersForProviders(owner.whiteListedProviders)
+      : WHITELISTABLE_MODEL_MAKER_IDS
   );
 
   // noop never sees user data, always whitelisted.
@@ -51,23 +105,17 @@ export function getWhitelistedProviders(
   // the customer hasn't configured their own. Whitelist all BYOK providers so they remain available
   // even if not yet configured.
   if (isByokTransitioningPlan(plan)) {
-    const allByokProviderIds = new Set<ModelProviderIdType>(
-      BYOK_MODEL_PROVIDER_IDS
-    );
-    allByokProviderIds.add("noop");
-
-    return allByokProviderIds;
+    return getMakersForProviders([...BYOK_MODEL_PROVIDER_IDS, "noop"]);
   }
 
   const providersHealth = auth.providersHealth();
 
   // Overlay semantics: only healthy stored keys count as configured — an
   // invalid key cannot serve, so it must not surface the provider (the
-  // platform floor may still do so when the deployment stages a key).
-  const configuredProviders = new Set(
-    MODEL_PROVIDER_IDS.filter(
-      (providerId) =>
-        isByokProviderId(providerId) && providersHealth?.[providerId] === true
+  // platform floor below may still do so when the deployment stages a key).
+  const configuredProviders = new Set<ModelProviderIdType>(
+    BYOK_MODEL_PROVIDER_IDS.filter(
+      (providerId) => providersHealth?.[providerId] === true
     )
   );
 
@@ -79,28 +127,34 @@ export function getWhitelistedProviders(
   // A platform provider counts as managed only when its serving key is
   // actually staged in this deployment's env (e.g. bedrock rides the LiteLLM
   // proxy master key).
-  const udayConfiguredProviders = getUdayManagedProviderIds();
-  udayConfiguredProviders.add("noop");
+  const udayConfiguredMakers = getMakersForProviders(
+    getUdayManagedProviderIds()
+  );
 
   return whiteListedProviders.intersection(
-    configuredProviders.union(udayConfiguredProviders)
+    getMakersForProviders(configuredProviders).union(udayConfiguredMakers)
   );
 }
 
-export { isProviderWhitelisted } from "@app/lib/api/assistant/provider_whitelist";
-
 export function isProviderWhitelistedForAuth(
   auth: Authenticator,
-  providerId: ModelProviderIdType
+  providerId: WhitelistableModelMakerIdType
 ): boolean {
   return isProviderWhitelisted(getWhitelistedProviders(auth), providerId);
+}
+
+export function isModelWhitelistedForAuth(
+  auth: Authenticator,
+  model: ModelIdentifier
+): boolean {
+  return isModelWhitelisted(getWhitelistedProviders(auth), model);
 }
 
 type ModelEnablementContext = Parameters<typeof isModelEnabled>[1];
 
 function getModelEnablementContext(
   auth: Authenticator,
-  excludeProviders: ReadonlySet<ModelProviderIdType> = new Set(),
+  excludeProviders: ReadonlySet<WhitelistableModelMakerIdType> = new Set(),
   featureFlags: WhitelistableFeature[] = []
 ): ModelEnablementContext {
   const owner = auth.getNonNullableWorkspace();
@@ -134,7 +188,7 @@ export function selectEnabledModel(
     excludeProviders = new Set(),
   }: {
     featureFlags: WhitelistableFeature[];
-    excludeProviders?: ReadonlySet<ModelProviderIdType>;
+    excludeProviders?: ReadonlySet<WhitelistableModelMakerIdType>;
   }
 ): ModelConfigurationType | null {
   const context = getModelEnablementContext(
@@ -169,6 +223,7 @@ const ORDERED_FAST_MODEL_CONFIGS: ModelConfigurationType[] = [
   NOVALITE_MODEL_CONFIG,
   MISTRAL_SMALL_MODEL_CONFIG,
   GEMINI_3_5_FLASH_MODEL_CONFIG,
+  GEMINI_3_8_FLASH_MODEL_CONFIG,
 ];
 
 export function getFastestWhitelistedModel(
@@ -184,7 +239,7 @@ export function getFastestWhitelistedModel(
 
 export function getSmallWhitelistedModel(
   auth: Authenticator,
-  excludeProviders: ReadonlySet<ModelProviderIdType> = new Set(),
+  excludeProviders: ReadonlySet<WhitelistableModelMakerIdType> = new Set(),
   { featureFlags = [] }: { featureFlags?: WhitelistableFeature[] } = {}
 ): ModelConfigurationType | null {
   return _getSmallWhitelistedModel(
@@ -194,7 +249,7 @@ export function getSmallWhitelistedModel(
 
 export function getLargeWhitelistedModel(
   auth: Authenticator,
-  excludeProviders: ReadonlySet<ModelProviderIdType> = new Set(),
+  excludeProviders: ReadonlySet<WhitelistableModelMakerIdType> = new Set(),
   {
     forBatch = false,
     featureFlags = [],
@@ -209,10 +264,14 @@ export function getLargeWhitelistedModel(
 const ORDERED_SMALL_MODEL_CONFIGS: ModelConfigurationType[] = [
   GLM47FLASH_MODEL_CONFIG,
   NOVALITE_MODEL_CONFIG,
+  GPT_5_4_MINI_MODEL_CONFIG,
+  CLAUDE_HAIKU_5_5_DEFAULT_MODEL_CONFIG,
+  GEMINI_3_8_FLASH_MODEL_CONFIG,
   GPT_5_MINI_MODEL_CONFIG,
   CLAUDE_4_5_HAIKU_DEFAULT_MODEL_CONFIG,
   GEMINI_3_5_FLASH_MODEL_CONFIG,
   MISTRAL_SMALL_MODEL_CONFIG,
+  GROK_4_7_MODEL_CONFIG,
   GROK_4_5_MODEL_CONFIG,
 ];
 
@@ -252,7 +311,11 @@ function isResolvedModel(m: {
 }
 
 export function resolvedModelFromUserMessageRow(
-  row: UserMessageModel
+  row: {
+    requestedProviderId: string | null;
+    requestedModelId: string | null;
+    requestedReasoningEffort: string | null;
+  }
 ): ResolvedRequestedModel | null {
   const { requestedProviderId, requestedModelId, requestedReasoningEffort } =
     row;

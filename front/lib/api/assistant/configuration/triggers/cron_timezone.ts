@@ -79,6 +79,10 @@ export async function getCronTimezoneGeneration(
     {
       modelId: model.modelId,
       providerId: model.providerId,
+      // Servable-list models need no explicit effort; the router applies the
+      // model's supported set (upstream passes "none" only for its hardcoded
+      // GPT-5.4-mini path).
+      reasoningEffort: undefined,
       temperature: 0.7,
       useCache: false,
     },

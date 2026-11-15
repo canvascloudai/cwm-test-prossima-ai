@@ -1,13 +1,14 @@
+import { withFlexProcessing } from "@app/lib/api/llm/flex_processing";
 import { LLM } from "@app/lib/api/llm/llm";
+import { filterApplicableReasoningEfforts } from "@app/lib/api/llm/per_message_reasoning_effort";
+import { withConciseOpenAIReasoningSummary } from "@app/lib/api/llm/reasoning_summary";
 import type {
   BatchDeletionOutcome,
   BatchResult,
 } from "@app/lib/api/llm/types/batch";
 import { isBatchNotFoundError } from "@app/lib/api/llm/types/batch";
-import {
-  handleGenericError,
-  type LLMErrorType,
-} from "@app/lib/api/llm/types/errors";
+import type { LLMErrorType } from "@app/lib/api/llm/types/errors";
+import { handleGenericError } from "@app/lib/api/llm/types/errors";
 import type {
   LLMEvent,
   LLMOutputItem,
@@ -28,8 +29,9 @@ import {
   parseReasoningMetadata,
   parseResponseFormatSchema,
 } from "@app/lib/api/llm/utils";
-import { getOpenAIPromptCacheKey } from "@app/lib/api/llm/utils/prompt_cache_key";
+import { getPromptCacheKey } from "@app/lib/api/llm/utils/prompt_cache_key";
 import type { Authenticator } from "@app/lib/auth";
+import { getFeatureFlags } from "@app/lib/auth";
 import type { UdayBatchEndpointConstructor } from "@app/lib/llms/batch/uday_batch_endpoint";
 import type { UdayStreamEndpointConstructor } from "@app/lib/llms/stream/uday_stream_endpoint";
 import type { BatchEndpointConstructor } from "@app/lib/model_constructors/batch/configuration";
@@ -42,9 +44,12 @@ import type { BaseEndpointConfiguration } from "@app/lib/model_constructors/conf
 import type { StreamEndpoint } from "@app/lib/model_constructors/stream/endpoint";
 import type { NoopRequest } from "@app/lib/model_constructors/stream/endpoints/noop_noop_global_noop";
 import { NoopNoopGlobalNoopStream } from "@app/lib/model_constructors/stream/endpoints/noop_noop_global_noop";
+import type { Host } from "@app/lib/model_constructors/types/hosts";
 import {
   AGENT_PLATFORM_HOST,
+  MISTRAL_HOST,
   OPENAI_RESPONSES_HOST,
+  XAI_HOST,
 } from "@app/lib/model_constructors/types/hosts";
 import type {
   InputConfig,
@@ -56,11 +61,8 @@ import type {
   SystemTextMessage,
   ToolCallResultPart,
 } from "@app/lib/model_constructors/types/input/messages";
-import {
-  GOOGLE_LAB,
-  type Lab,
-  NOOP_LAB,
-} from "@app/lib/model_constructors/types/labs";
+import type { Lab } from "@app/lib/model_constructors/types/labs";
+import { GOOGLE_LAB, NOOP_LAB } from "@app/lib/model_constructors/types/labs";
 import { NOOP_MODEL } from "@app/lib/model_constructors/types/models";
 import type {
   ErrorType,
@@ -72,6 +74,7 @@ import type {
   PassthroughLab,
 } from "@app/lib/model_constructors/types/output/events";
 import { isCacheMissReason } from "@app/lib/model_constructors/utils/cache_miss_reason";
+import { isInputTransformations } from "@app/lib/model_constructors/utils/input_transformation";
 import type { RunUsageType } from "@app/lib/resources/run_resource";
 import type {
   AgentFunctionCallContentType,
@@ -81,11 +84,12 @@ import type {
 } from "@app/types/assistant/agent_message_content";
 import { isAgentMessagePhase } from "@app/types/assistant/agent_message_content";
 import type { ModelMessageTypeMultiActionsWithoutContentFragment } from "@app/types/assistant/generation";
-import {
-  getMinimumReasoningEffort,
-  type ModelProviderIdType,
-  type ReasoningEffort,
+import type {
+  ModelConfigurationType,
+  ModelProviderIdType,
+  ReasoningEffort,
 } from "@app/types/assistant/models/types";
+import type { WhitelistableFeature } from "@app/types/shared/feature_flags";
 import type { Result } from "@app/types/shared/result";
 import { Err, Ok } from "@app/types/shared/result";
 import { assertNever } from "@app/types/shared/utils/assert_never";
@@ -93,29 +97,21 @@ import { normalizeError } from "@app/types/shared/utils/error_utils";
 import { isString } from "@app/types/shared/utils/general";
 
 /**
- * Maps a reasoning effort to the model constructor's effort values.
+ * The effort sent to the provider, a missing one reading as `none`. An effort the model does not
+ * support is an error, never remapped: write paths reject it and the reasoning effort migration
+ * fixed the stored ones.
  */
-function mapReasoningEffort(
-  effort: ReasoningEffort | null,
-  useNativeLightReasoning: boolean
-): "none" | "low" | "medium" | "high" | "maximal" {
-  switch (effort) {
-    case null:
-    case "none":
-      return "none";
-    case "light":
-      // Models without native light reasoning rely on the chain-of-thought meta
-      // prompt instead of native thinking. Enabling native thinking while that
-      // meta prompt is injected makes the <thinking>/<response> tags leak, so
-      // keep thinking disabled for them.
-      return useNativeLightReasoning ? "low" : "none";
-    case "medium":
-      return "medium";
-    case "high":
-      return "high";
-    default:
-      assertNever(effort);
+export function assertSupportedReasoningEffort(
+  modelConfig: ModelConfigurationType,
+  requestedEffort: ReasoningEffort | null
+): ReasoningEffort {
+  const effort = requestedEffort ?? "none";
+  if (!modelConfig.supportedReasoningEfforts[effort]) {
+    throw new Error(
+      `Reasoning effort "${effort}" is not supported by ${modelConfig.modelId}.`
+    );
   }
+  return effort;
 }
 
 // The persisted passthrough `provider` uses the legacy provider-id vocabulary
@@ -223,35 +219,40 @@ export function toBaseMessages(
                 },
               ];
             case "reasoning": {
-              if (!c.value.reasoning) {
+              const reasoning = c.value.reasoning ?? "";
+              const { id, encryptedContent } = parseReasoningMetadata(
+                c.value.metadata
+              );
+              // Empty reasoning summaries can still carry replay state. Some
+              // reasoners emit such items on tool-use turns, so only discard
+              // an empty block when it has neither an item id nor encrypted
+              // content.
+              if (!reasoning && !id && !encryptedContent) {
                 return [];
               }
-              // OpenAI Responses stores a short reasoning item `id` (kept in
-              // `signature`) separately from the long `encrypted_content`. Every
-              // other provider stores its thinking signature under
-              // `encrypted_content`, which we carry directly in `signature`.
-              if (c.value.provider !== "openai") {
+              // Responses APIs store a short reasoning item `id` (kept in
+              // `signature`) separately from the long `encrypted_content`.
+              // Detect that wire format from the persisted id rather than the
+              // model provider: Fireworks also exposes the Responses API.
+              if (id || c.value.provider === "openai") {
                 return [
                   {
                     role: "assistant",
                     type: "reasoning",
-                    content: { value: c.value.reasoning },
-                    signature: extractEncryptedContentFromMetadata(
-                      c.value.metadata
-                    ),
+                    content: { value: reasoning },
+                    signature: id,
+                    ...(encryptedContent ? { encryptedContent } : {}),
                   },
                 ];
               }
-              const { id, encryptedContent } = parseReasoningMetadata(
-                c.value.metadata
-              );
               return [
                 {
                   role: "assistant",
                   type: "reasoning",
-                  content: { value: c.value.reasoning },
-                  signature: id,
-                  encryptedContent,
+                  content: { value: reasoning },
+                  signature: extractEncryptedContentFromMetadata(
+                    c.value.metadata
+                  ),
                 },
               ];
             }
@@ -293,6 +294,14 @@ export function toBaseMessages(
           content: { value: message.content },
         },
       ];
+    case "effort_change":
+      return [
+        {
+          role: "system",
+          type: "effort_change",
+          content: { effort: message.effort },
+        },
+      ];
     default:
       assertNever(message);
   }
@@ -300,12 +309,13 @@ export function toBaseMessages(
 
 // Places provider user-message cache breakpoints at the same boundaries as the
 // legacy Anthropic router. Returns a new array; does not mutate its input.
-//   - Equipped-skills prefix: always. When the first message is the
+//   - Shared equipped-skills prefix: always. When the first message is the
 //     `name: "system"` user block (the stable per agent+workspace skills list),
 //     its last content block is cached for cross-conversation reuse. Mirrors the
 //     legacy `isFirst && message.name === "system"` breakpoint. `toBaseMessages`
 //     emits one BaseMessage per user content item, so messages[0]'s last block
-//     sits at index (content.length - 1).
+//     sits at index (content.length - 1). A following user-specific favorites
+//     message uses `name: "user"` and is intentionally left unmarked.
 //   - Conversation tail: only when `explicitTailBreakpoint` is set — i.e. on
 //     surfaces without the request-level automatic cache_control (Vertex/
 //     agent-platform). The last user message is cached, mirroring legacy's
@@ -339,10 +349,11 @@ export function withMessageCacheBreakpoints(
   return result;
 }
 
-// The new router nests reasoning replay state under `metadata.content`: OpenAI
-// uses `id` + `encryptedContent`, Anthropic/Gemini use `signature`. Persist it in
-// the legacy top-level shape (`id` / `encrypted_content`) the replay path reads,
-// matching what the old router writes.
+// The new router nests reasoning replay state under `metadata.content`:
+// Responses APIs use `id` + `encryptedContent`, while other APIs use
+// `signature`. Persist it in the legacy top-level shape (`id` /
+// `encrypted_content`) the replay path reads, matching what the old router
+// writes.
 export function reasoningContentToLegacyMetadata(
   content: Record<string, unknown> | undefined
 ): { id?: string; encrypted_content?: string } {
@@ -448,12 +459,16 @@ export function convertToOldEvent(
   switch (event.type) {
     case "response_id": {
       const cacheMissReason = event.metadata.content?.cacheMissReason;
+      const inputTransformations = event.metadata.content?.inputTransformations;
       return {
         type: "interaction_id",
         content: {
           modelInteractionId: event.content.responseId,
           cacheMissReason: isCacheMissReason(cacheMissReason)
             ? cacheMissReason
+            : undefined,
+          inputTransformations: isInputTransformations(inputTransformations)
+            ? inputTransformations
             : undefined,
         },
         metadata,
@@ -532,6 +547,7 @@ export function convertToOldEvent(
         longCacheCreated,
         shortCacheCreated,
         reasoning,
+        serviceTier,
       } = event.content;
       // `cacheCreated` is only set when the provider reports a flat total with
       // no per-duration breakdown. Otherwise the split lives in long/short.
@@ -564,6 +580,7 @@ export function convertToOldEvent(
               }
             : {}),
           uncachedInputTokens: standardInput,
+          ...(serviceTier !== undefined ? { serviceTier } : {}),
         },
         metadata,
       };
@@ -589,6 +606,7 @@ export function convertToOldEvent(
         textGenerated,
         reasoningGenerated,
         toolCalls: toolCalls.length > 0 ? toolCalls : undefined,
+        stopReason: event.content.stopReason,
         metadata,
       };
     }
@@ -611,6 +629,7 @@ export function convertToOldEvent(
           message: event.content.message,
           isRetryable,
           originalError: event.content.originalError,
+          errorSource: event.content.errorSource,
         },
         metadata
       );
@@ -655,6 +674,67 @@ function convertBatchEventsToOld(
  */
 abstract class BaseTransition extends LLM {
   protected override readonly router = "new" as const;
+  private featureFlagsPromise: Promise<WhitelistableFeature[]> | undefined;
+  protected flexRequested = false;
+
+  protected async withFeatureFlaggedInputConfig(
+    config: InputConfig,
+    host: Host
+  ): Promise<InputConfig> {
+    if (host !== OPENAI_RESPONSES_HOST) {
+      return config;
+    }
+
+    this.featureFlagsPromise ??= getFeatureFlags(this.authenticator);
+    const featureFlags = await this.featureFlagsPromise;
+
+    const flaggedConfig = withFlexProcessing(
+      withConciseOpenAIReasoningSummary(config, featureFlags),
+      {
+        featureFlags,
+        isRetry: this.isRetry,
+        userMessageOrigin: this.context?.userMessageOrigin,
+      }
+    );
+
+    this.flexRequested = flaggedConfig.serviceTier === "flex";
+
+    return flaggedConfig;
+  }
+
+  // Only the effort changes this model can apply reach the provider (effort-messages-change-effort).
+  private toBaseMessagesWithEffortChanges(
+    conversation: LLMStreamParameters["conversation"]
+  ): BaseMessage[] {
+    return filterApplicableReasoningEfforts(
+      this.modelConfig,
+      conversation.messages.flatMap(toBaseMessages),
+      {
+        effort: this.reasoningEffort,
+        getEffort: (m) => (m.role === "system" ? m.content.effort : null),
+      }
+    );
+  }
+
+  // The effort the request's reply runs at: the last effort change sent before its last user turn
+  // with new input, else the top-level effort. An effort change only applies from the next user
+  // turn with new input, and tool results do not count as such, so a change placed after the last
+  // one does not apply to this reply yet.
+  protected override getReasoningEffortInEffect({
+    conversation,
+  }: LLMStreamParameters): ReasoningEffort {
+    const messages = this.toBaseMessagesWithEffortChanges(conversation);
+    const lastNewInputIndex = messages.findLastIndex(
+      (m) => m.role === "user" && m.type !== "tool_call_result"
+    );
+    const lastEffortChange = messages
+      .slice(0, Math.max(lastNewInputIndex, 0))
+      .findLast((m) => m.role === "system");
+
+    return lastEffortChange?.role === "system"
+      ? lastEffortChange.content.effort
+      : this.reasoningEffort;
+  }
 
   // Builds the provider-agnostic conversation payload (system + messages) shared
   // by both the streaming and batch surfaces.
@@ -674,7 +754,7 @@ abstract class BaseTransition extends LLM {
     const { conversation, prompt } = streamParameters;
 
     const baseMessages = withMessageCacheBreakpoints(
-      conversation.messages.flatMap(toBaseMessages),
+      this.toBaseMessagesWithEffortChanges(conversation),
       conversation.messages[0],
       { explicitTailBreakpoint }
     );
@@ -684,7 +764,10 @@ abstract class BaseTransition extends LLM {
 
     const system: SystemTextMessage[] = [];
 
-    const instructionsText = instructions.map((s) => s.content).join("\n");
+    const instructionsText = instructions
+      .map((s) => s.content.trim())
+      .filter(Boolean)
+      .join("\n\n");
     if (instructionsText) {
       // The instructions tier only carries content that is stable per agent
       // version and workspace settings (the tool directives and server listing,
@@ -698,7 +781,10 @@ abstract class BaseTransition extends LLM {
       });
     }
 
-    const sharedText = sharedContext.map((s) => s.content).join("\n");
+    const sharedText = sharedContext
+      .map((s) => s.content.trim())
+      .filter(Boolean)
+      .join("\n\n");
     if (sharedText) {
       system.push({
         role: "system",
@@ -708,7 +794,10 @@ abstract class BaseTransition extends LLM {
       });
     }
 
-    const ephemeralText = ephemeralContext.map((s) => s.content).join("\n");
+    const ephemeralText = ephemeralContext
+      .map((s) => s.content.trim())
+      .filter(Boolean)
+      .join("\n\n");
     if (ephemeralText) {
       system.push({
         role: "system",
@@ -732,9 +821,9 @@ abstract class BaseTransition extends LLM {
     configParsers: Array<(config: InputConfig) => InputConfig> = [
       (config) => config,
     ],
-    // Prompt cache key, forwarded only by surfaces whose config schema accepts
-    // it (OpenAI Responses). Left undefined elsewhere so the provider schemas
-    // that guard `cacheKey` to `undefined` still parse.
+    // Prompt cache key, forwarded only by OpenAI-compatible Responses surfaces
+    // whose config schema accepts it. Left undefined elsewhere so provider
+    // schemas that guard `cacheKey` to `undefined` still parse.
     cacheKey?: string
   ): InputConfig {
     const {
@@ -745,26 +834,13 @@ abstract class BaseTransition extends LLM {
       previousMessageId,
     } = streamParameters;
 
-    // Clamp the reasoning effort to the model's supported range. Some callers
-    // default to "none" when no effort is set, but models like GPT-5 reject the
-    // "none" effort their schema drops, so an unsupported effort falls back to
-    // the model's minimum supported one (mirrors the legacy Anthropic client).
-    // TODO(new_llm_router): this reliance on the legacy `supportedReasoningEfforts` is temporary.
-    // Once the new router is fully rolled out, drop this clamp and rely on each
-    // model constructor's own default reasoning effort instead.
-    const supportedEfforts = this.modelConfig.supportedReasoningEfforts;
-    const clampedReasoningEffort: ReasoningEffort | null =
-      this.reasoningEffort !== null && !supportedEfforts[this.reasoningEffort]
-        ? getMinimumReasoningEffort(supportedEfforts)
-        : this.reasoningEffort;
-
     const config: InputConfig = {
       tools: specifications as ToolSpecification[],
       temperature: this.temperature ?? undefined,
       reasoning: {
-        effort: mapReasoningEffort(
-          clampedReasoningEffort,
-          this.modelConfig.useNativeLightReasoning ?? false
+        effort: assertSupportedReasoningEffort(
+          this.modelConfig,
+          this.reasoningEffort
         ),
       },
       forceTool: forceToolCall,
@@ -820,7 +896,7 @@ export class StreamEndpointTransition extends BaseTransition {
     };
   }
 
-  protected buildStreamRequestPayload(
+  protected async buildStreamRequestPayload(
     streamParameters: LLMStreamParameters,
     metadata?: LLMStreamMetadata
   ) {
@@ -828,26 +904,39 @@ export class StreamEndpointTransition extends BaseTransition {
     // Agent-platform (Vertex) has no request-level automatic cache_control, so it
     // needs an explicit breakpoint on the conversation tail (legacy's isLast).
     const explicitTailBreakpoint = api === AGENT_PLATFORM_HOST;
-    // Only OpenAI Responses consumes a prompt cache key (as `prompt_cache_key`);
-    // use the workspace and agent configuration so requests can reuse cached
-    // prefixes across conversations. Other surfaces guard `cacheKey` to
-    // undefined, so leave it unset for them.
-    const cacheKey =
-      api === OPENAI_RESPONSES_HOST && metadata
-        ? getOpenAIPromptCacheKey(metadata)
-        : undefined;
-    return this.model.buildRequestPayload(
-      this.buildPayload(streamParameters, { explicitTailBreakpoint }),
+    // Hosts that consume `prompt_cache_key`. Use the workspace and agent
+    // configuration so requests can reuse cached prefixes across conversations.
+    // xAI recommends always setting it to route stable prefixes to the same
+    // server:
+    // https://docs.x.ai/developers/advanced-api-usage/prompt-caching/maximizing-cache-hits
+    // (verified 2026-08-12). Mistral's key is advisory the same way — its
+    // caching is implicit prefix matching, but hits only land reliably with one:
+    // https://docs.mistral.ai/studio/conversations/advanced/prompt-caching
+    // (verified 2026-09-22). Other surfaces guard `cacheKey` to undefined.
+    const cacheKey = getPromptCacheKeyForHost(api, metadata);
+    const config = await this.withFeatureFlaggedInputConfig(
       this.buildConfig(
         streamParameters,
         this.model.constructor.configSchema,
         this.endpointConstructor.configParsers,
         cacheKey
-      )
+      ),
+      api
+    );
+
+    return this.model.buildRequestPayload(
+      this.buildPayload(streamParameters, { explicitTailBreakpoint }),
+      config
     );
   }
 
   protected async *sendRequest(payload: unknown): AsyncGenerator<LLMEvent> {
+    const events = this.streamEvents(payload);
+
+    yield* this.flexRequested ? withRetryableErrors(events) : events;
+  }
+
+  private async *streamEvents(payload: unknown): AsyncGenerator<LLMEvent> {
     try {
       const rawStream = this.model.streamRaw(payload);
       const newEvents = this.model.rawStreamOutputToEvents(rawStream);
@@ -856,6 +945,38 @@ export class StreamEndpointTransition extends BaseTransition {
       yield handleGenericError(err, this.metadata);
     }
   }
+}
+
+/**
+ * @cc [owner:Nils-Fedrigo,label:error-handling] flex-failures-are-retryable
+ * Every error event of a stream whose request asked for the `flex` service tier MUST be forwarded
+ * with `isRetryable` set, whatever `mapErrorType` decided. Flex is best-effort capacity that the
+ * provider can refuse outright, so such a run has not been tried on the standard tier yet and the
+ * retry — which `withFlexProcessing` runs without flex — is what buys it that attempt.
+ */
+export async function* withRetryableErrors(
+  events: AsyncGenerator<LLMEvent>
+): AsyncGenerator<LLMEvent> {
+  for await (const event of events) {
+    yield event instanceof EventError && !event.content.isRetryable
+      ? new EventError({ ...event.content, isRetryable: true }, event.metadata)
+      : event;
+  }
+}
+
+const PROMPT_CACHE_KEY_HOSTS = new Set<Host>([
+  MISTRAL_HOST,
+  OPENAI_RESPONSES_HOST,
+  XAI_HOST,
+]);
+
+export function getPromptCacheKeyForHost(
+  host: Host,
+  metadata?: LLMStreamMetadata
+): string | undefined {
+  return metadata && PROMPT_CACHE_KEY_HOSTS.has(host)
+    ? getPromptCacheKey(metadata)
+    : undefined;
 }
 
 /**
@@ -882,9 +1003,9 @@ export class NoopStreamTransition extends StreamEndpointTransition {
     this.noopMetaData = llmParameters.modelInfo.metaData;
   }
 
-  protected override buildStreamRequestPayload(
+  protected override async buildStreamRequestPayload(
     streamParameters: LLMStreamParameters
-  ): NoopRequest {
+  ): Promise<NoopRequest> {
     const request = this.noopModel.buildRequestPayload(
       this.buildPayload(streamParameters)
     );
@@ -898,7 +1019,7 @@ export class NoopStreamTransition extends StreamEndpointTransition {
       .replace(/<uday_system>[\s\S]*?<\/uday_system>/g, "")
       .trim();
     const consumeMatch = command.match(/consume \$(\d+(?:\.\d+)?)/i);
-    if (consumeMatch) {
+    if (!staticResponse && consumeMatch) {
       const costMicroUsd = Math.round(parseFloat(consumeMatch[1]) * 1_000_000);
       this.simulatedRunUsages = [
         {
@@ -906,6 +1027,7 @@ export class NoopStreamTransition extends StreamEndpointTransition {
           modelId: NOOP_MODEL,
           promptTokens: 0,
           completionTokens: 0,
+          reasoningTokens: null,
           cachedTokens: null,
           costMicroUsd,
           isBatch: false,
@@ -934,6 +1056,7 @@ const LAB_TO_PROVIDER_ID: Record<Lab, ModelProviderIdType> = {
   noop: "noop",
   // Should never happen
   moonshot_ai: "fireworks",
+  thinking_machines: "fireworks",
   z_ai: "z_ai",
 
   bedrock: "bedrock",
@@ -957,14 +1080,29 @@ export class BatchEndpointTransition extends BaseTransition {
       llmParameters
     );
     this.model = new modelConstructor(llmParameters.credentials);
+
+    const { host: api, region } = this.model.metadata();
+    this.metadata = {
+      ...this.metadata,
+      inferenceProvider: api,
+      region,
+    };
   }
 
   // Builds the per-request payload for tracing (the base class captures batch
   // inputs via this hook). Streaming itself is never invoked on a batch LLM.
-  protected buildStreamRequestPayload(streamParameters: LLMStreamParameters) {
+  protected async buildStreamRequestPayload(
+    streamParameters: LLMStreamParameters
+  ) {
+    const { host } = this.model.metadata();
+    const config = await this.withFeatureFlaggedInputConfig(
+      this.buildConfig(streamParameters, this.model.constructor.configSchema),
+      host
+    );
+
     return this.model.buildRequestPayload(
       this.buildPayload(streamParameters),
-      this.buildConfig(streamParameters, this.model.constructor.configSchema)
+      config
     );
   }
 
@@ -977,13 +1115,17 @@ export class BatchEndpointTransition extends BaseTransition {
   protected override async internalSendBatchProcessing(
     conversations: Map<string, LLMStreamParameters>
   ): Promise<string> {
+    const { host } = this.model.metadata();
     const requests = new Map<string, BatchRequest>();
     for (const [customId, streamParameters] of conversations) {
       requests.set(customId, {
         payload: this.buildPayload(streamParameters),
-        config: this.buildConfig(
-          streamParameters,
-          this.model.constructor.configSchema
+        config: await this.withFeatureFlaggedInputConfig(
+          this.buildConfig(
+            streamParameters,
+            this.model.constructor.configSchema
+          ),
+          host
         ),
       });
     }

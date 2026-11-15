@@ -1,3 +1,4 @@
+import { CUSTOM_MODELS } from "@app/types/assistant/models/custom_models.generated";
 import type { StaticModelIdType } from "@app/types/assistant/models/models";
 
 // All pricing are in USD per million tokens (equivalent to micro-USD per token).
@@ -18,42 +19,162 @@ export type PricingEntry = TokenPricingRates & {
 };
 
 // Pricing for current models (USD per million tokens - equivalent to micro-USD per token)
-// This record contains all static model IDs. Custom models use default pricing.
+// This record contains all static model IDs. Custom models are priced from their config.
 const CURRENT_MODEL_PRICING: Record<StaticModelIdType, PricingEntry> = {
-  // https://openai.com/api/pricing
+  // Verified 2026-09-05: https://developers.openai.com/api/docs/pricing
+  "gpt-6-astra": {
+    input: 10.0,
+    output: 50.0,
+    cache_creation_input_tokens: 12.5,
+    cache_read_input_tokens: 1.0,
+    long_context: {
+      prompt_token_threshold: 272_001,
+      input: 20.0,
+      output: 75.0,
+      cache_creation_input_tokens: 25.0,
+      cache_read_input_tokens: 2.0,
+    },
+  },
+  // Verified 2026-08-26: https://developers.openai.com/api/docs/pricing
+  // Promotional pricing is available at least through 2026-11-21; re-verify after that date.
   "gpt-5.6-sol": {
-    input: 5.0,
-    output: 30.0,
-    cache_creation_input_tokens: 6.25,
-    cache_read_input_tokens: 0.5,
+    input: 4.0,
+    output: 20.0,
+    cache_creation_input_tokens: 5.0,
+    cache_read_input_tokens: 0.4,
+    long_context: {
+      prompt_token_threshold: 272_001,
+      input: 8.0,
+      output: 30.0,
+      cache_creation_input_tokens: 10.0,
+      cache_read_input_tokens: 0.8,
+    },
   },
   // https://openai.com/api/pricing
   "gpt-5.6-terra": {
-    input: 2.5,
-    output: 15.0,
-    cache_creation_input_tokens: 3.125,
-    cache_read_input_tokens: 0.25,
+    input: 2.0,
+    output: 12.0,
+    cache_creation_input_tokens: 2.5,
+    cache_read_input_tokens: 0.2,
+    long_context: {
+      prompt_token_threshold: 272_001,
+      input: 4.0,
+      output: 18.0,
+      cache_creation_input_tokens: 5.0,
+      cache_read_input_tokens: 0.4,
+    },
+  },
+  // Verified 2026-08-19: https://developers.openai.com/api/docs/models/gpt-5.6-terra
+  // Prompts above 272K input tokens cost 2x input and 1.5x output for the full request.
+  "gpt-5.6-terra-long-context": {
+    input: 2.0,
+    output: 12.0,
+    cache_creation_input_tokens: 2.5,
+    cache_read_input_tokens: 0.2,
+    long_context: {
+      // `computeTokensCostForUsageInMicroUsd` switches tiers inclusively.
+      prompt_token_threshold: 272_001,
+      input: 4.0,
+      output: 18.0,
+      cache_creation_input_tokens: 5.0,
+      cache_read_input_tokens: 0.4,
+    },
+  },
+  // Verified 2026-09-30: https://developers.openai.com/api/docs/models/gpt-6.1-sol
+  // Cached input is 5% of the uncached rate (gpt-6-sol: 10%). Prompts above 272K
+  // input tokens cost 2x input and cache rates and 1.5x output for the full request.
+  "gpt-6.1-sol": {
+    input: 2.0,
+    output: 10.0,
+    cache_creation_input_tokens: 2.5,
+    cache_read_input_tokens: 0.1,
+    long_context: {
+      // `computeTokensCostForUsageInMicroUsd` switches tiers inclusively.
+      prompt_token_threshold: 272_001,
+      input: 4.0,
+      output: 15.0,
+      cache_creation_input_tokens: 5.0,
+      cache_read_input_tokens: 0.2,
+    },
+  },
+  // Verified 2026-09-22: https://developers.openai.com/api/docs/pricing
+  // Prompts above 272K input tokens cost 2x input and 1.5x output for the full request.
+  "gpt-6-sol": {
+    input: 2.0,
+    output: 10.0,
+    cache_creation_input_tokens: 2.5,
+    cache_read_input_tokens: 0.2,
+    long_context: {
+      // `computeTokensCostForUsageInMicroUsd` switches tiers inclusively.
+      prompt_token_threshold: 272_001,
+      input: 4.0,
+      output: 15.0,
+      cache_creation_input_tokens: 5.0,
+      cache_read_input_tokens: 0.4,
+    },
+  },
+  // Verified 2026-09-22: https://developers.openai.com/api/docs/pricing
+  // Prompts above 272K input tokens cost 2x input and 1.5x output for the full request.
+  "gpt-6-luna": {
+    input: 0.1,
+    output: 0.5,
+    cache_creation_input_tokens: 0.125,
+    cache_read_input_tokens: 0.01,
+    long_context: {
+      // `computeTokensCostForUsageInMicroUsd` switches tiers inclusively.
+      prompt_token_threshold: 272_001,
+      input: 0.2,
+      output: 0.75,
+      cache_creation_input_tokens: 0.25,
+      cache_read_input_tokens: 0.02,
+    },
   },
   // https://openai.com/api/pricing
   "gpt-5.6-luna": {
-    input: 1.0,
-    output: 6.0,
-    cache_creation_input_tokens: 1.25,
-    cache_read_input_tokens: 0.1,
+    input: 0.2,
+    output: 1.2,
+    cache_creation_input_tokens: 0.25,
+    cache_read_input_tokens: 0.02,
+    long_context: {
+      prompt_token_threshold: 272_001,
+      input: 0.4,
+      output: 1.8,
+      cache_creation_input_tokens: 0.5,
+      cache_read_input_tokens: 0.04,
+    },
   },
-  // https://openai.com/api/pricing
+  // Verified 2026-08-21: https://developers.openai.com/api/docs/models/gpt-5.5
   "gpt-5.5": {
     input: 5.0,
     output: 30.0,
     cache_read_input_tokens: 0.5,
+    long_context: {
+      prompt_token_threshold: 272_001,
+      input: 10.0,
+      output: 45.0,
+      cache_read_input_tokens: 1.0,
+    },
   },
+  // Verified 2026-08-21: https://developers.openai.com/api/docs/models/gpt-5.4
   "gpt-5.4": {
     input: 2.5,
     output: 15.0,
     cache_read_input_tokens: 0.25,
+    long_context: {
+      prompt_token_threshold: 272_001,
+      input: 5.0,
+      output: 22.5,
+      cache_read_input_tokens: 0.5,
+    },
   },
   // https://openai.com/api/pricing/
   "gpt-5.4-mini": {
+    input: 0.75,
+    output: 4.5,
+    cache_read_input_tokens: 0.075,
+  },
+  // Synthetic model delegates to GPT-5.4 Mini while healthy.
+  "simulated-failure-model": {
     input: 0.75,
     output: 4.5,
     cache_read_input_tokens: 0.075,
@@ -195,6 +316,15 @@ const CURRENT_MODEL_PRICING: Record<StaticModelIdType, PricingEntry> = {
     long_cache_creation_input_tokens: 10.0,
     cache_read_input_tokens: 0.5,
   },
+  // https://platform.claude.com/docs/en/about-claude/pricing (2026-09-22).
+  // Cache reads are 0.05x base input on Opus 5.5, not the usual 0.1x.
+  "claude-opus-5-5": {
+    input: 4.0,
+    output: 20.0,
+    cache_creation_input_tokens: 5.0,
+    long_cache_creation_input_tokens: 8.0,
+    cache_read_input_tokens: 0.2,
+  },
   // https://platform.claude.com/docs/en/about-claude/models/overview
   "claude-fable-5": {
     input: 10.0,
@@ -203,6 +333,16 @@ const CURRENT_MODEL_PRICING: Record<StaticModelIdType, PricingEntry> = {
     long_cache_creation_input_tokens: 20.0,
     cache_read_input_tokens: 1.0,
   },
+  // https://platform.claude.com/docs/en/about-claude/pricing (2026-09-22).
+  // Same rates as Fable 5 except cache reads, which are 0.025x base input on
+  // Fable 5.1 instead of the usual 0.1x.
+  "claude-fable-5-1": {
+    input: 10.0,
+    output: 50.0,
+    cache_creation_input_tokens: 12.5,
+    long_cache_creation_input_tokens: 20.0,
+    cache_read_input_tokens: 0.25,
+  },
   "claude-sonnet-4-6": {
     input: 3.0,
     output: 15.0,
@@ -210,9 +350,17 @@ const CURRENT_MODEL_PRICING: Record<StaticModelIdType, PricingEntry> = {
     long_cache_creation_input_tokens: 6.0,
     cache_read_input_tokens: 0.3,
   },
+  // https://platform.claude.com/docs/en/about-claude/pricing (2026-10-08).
+  // Same rates as Sonnet 5 except cache reads, which are 0.05x base input on
+  // Sonnet 5.5 instead of the usual 0.1x.
+  "claude-sonnet-5-5": {
+    input: 2.0,
+    output: 10.0,
+    cache_creation_input_tokens: 2.5,
+    long_cache_creation_input_tokens: 4.0,
+    cache_read_input_tokens: 0.1,
+  },
   // https://platform.claude.com/docs/en/about-claude/pricing
-  // TODO(2026-08-31): intro pricing ends; revert to standard rates
-  // (input 3.0, output 15.0, cache_creation 3.75, cache_read 0.3).
   "claude-sonnet-5": {
     input: 2.0,
     output: 10.0,
@@ -262,6 +410,24 @@ const CURRENT_MODEL_PRICING: Record<StaticModelIdType, PricingEntry> = {
     long_cache_creation_input_tokens: 2.0,
     cache_read_input_tokens: 0.1,
   },
+  // https://platform.claude.com/docs/en/about-claude/pricing (2026-10-08).
+  // Priced by prompt length: prompts over 100,000 tokens pay 5x on every rate.
+  "claude-haiku-5-5": {
+    input: 0.1,
+    output: 0.5,
+    cache_creation_input_tokens: 0.125,
+    long_cache_creation_input_tokens: 0.2,
+    cache_read_input_tokens: 0.01,
+    long_context: {
+      // `computeTokensCostForUsageInMicroUsd` switches tiers inclusively.
+      prompt_token_threshold: 100_001,
+      input: 0.5,
+      output: 2.5,
+      cache_creation_input_tokens: 0.625,
+      long_cache_creation_input_tokens: 1.0,
+      cache_read_input_tokens: 0.05,
+    },
+  },
   "claude-haiku-4-5-20251001": {
     input: 1.0,
     output: 5.0,
@@ -269,38 +435,74 @@ const CURRENT_MODEL_PRICING: Record<StaticModelIdType, PricingEntry> = {
     long_cache_creation_input_tokens: 2.0,
     cache_read_input_tokens: 0.1,
   },
+  // https://docs.mistral.ai/inference/pricing (verified 2026-09-22). Cached reads
+  // are 10% of standard input on every row; no cache-write rate is published.
+  //
+  // Each `-latest` alias below is priced for the version it actually resolves to,
+  // read off `GET /v1/models` on 2026-09-22 — the alias tracks the newest GA
+  // model, so a new generation silently repoints it:
+  // https://docs.mistral.ai/inference/model-lifecycle
+  //
+  //   mistral-large-latest -> mistral-large-2512  (Mistral Large 3)
+  //   mistral-small-latest -> mistral-small-2603  (Mistral Small 4)
+  //   codestral-latest     -> codestral-2508      (Codestral 25.08)
   "mistral-large-latest": {
-    input: 2.0,
-    output: 6.0,
+    input: 0.5,
+    output: 1.5,
+    cache_read_input_tokens: 0.05,
   },
+  // https://docs.mistral.ai/models/mistral-large-4 (2026-10-06): public-preview
+  // promotional rate, half the listed 1.36/4.18/0.14. No end date is published;
+  // re-verify when the preview ends.
+  "mistral-large-4": {
+    input: 0.68,
+    output: 2.09,
+    cache_read_input_tokens: 0.07,
+  },
+  // Retired by Mistral and absent from the pricing page; left at its last known
+  // rate. It has no endpoint, so nothing can bill under it going forward.
   "mistral-medium": {
     input: 2.5,
     output: 7.5,
   },
-  // No cache pricing published by Mistral for medium 3.5 as of 2026-05-19.
   "mistral-medium-3-5": {
     input: 1.5,
     output: 7.5,
+    cache_read_input_tokens: 0.15,
   },
   "mistral-small-latest": {
-    input: 0.9,
-    output: 2.8,
+    input: 0.15,
+    output: 0.6,
+    cache_read_input_tokens: 0.015,
   },
   "codestral-latest": {
-    input: 0.9,
-    output: 2.8,
+    input: 0.3,
+    output: 0.9,
+    cache_read_input_tokens: 0.03,
   },
-  // Conservative: pricing is 2/12 for first 200k tokens
-  // then 4/18 beyond that.
+  // https://ai.google.dev/gemini-api/docs/pricing: 2/12 up to 200k input tokens,
+  // 4/18 beyond that.
   "gemini-3-pro-preview": {
-    input: 4,
-    output: 18,
+    input: 2,
+    output: 12,
+    long_context: {
+      prompt_token_threshold: 200_001,
+      input: 4,
+      output: 18,
+    },
   },
-  // Gemini 3.1 Pro: same pricing structure as 3 Pro (2/12 for <=200k, 4/18 for >200k)
-  // Using conservative pricing for the higher tier
+  // Gemini 3.1 Pro: same pricing structure as 3 Pro (2/12 for <=200k, 4/18 for >200k).
+  // Verified 2026-09-11: https://ai.google.dev/gemini-api/docs/pricing
   "gemini-3.1-pro-preview": {
-    input: 4,
-    output: 18,
+    input: 2,
+    output: 12,
+    cache_read_input_tokens: 0.2,
+    long_context: {
+      prompt_token_threshold: 200_001,
+      input: 4,
+      output: 18,
+      cache_read_input_tokens: 0.4,
+    },
   },
   "gemini-3-flash-preview": {
     input: 0.5,
@@ -313,12 +515,36 @@ const CURRENT_MODEL_PRICING: Record<StaticModelIdType, PricingEntry> = {
     output: 9.0,
     cache_read_input_tokens: 0.15,
   },
-  // https://ai.google.dev/gemini-api/docs/pricing (2026-07-25): output-only
-  // cut vs 3.5 Flash (input unchanged at $1.50, output $9.0 -> $7.5).
+  // https://ai.google.dev/gemini-api/docs/pricing (2026-07-25): promotional
+  // pricing through 2026-12-31; reverts to $1.50/$7.50/$0.15 on 2027-01-01 —
+  // update this then.
   "gemini-3.6-flash": {
-    input: 1.5,
-    output: 7.5,
-    cache_read_input_tokens: 0.15,
+    input: 0.75,
+    output: 3.75,
+    cache_read_input_tokens: 0.075,
+  },
+  // https://ai.google.dev/gemini-api/docs/pricing (2026-08-14): same rates as
+  // 3.6 Flash. Promotional pricing through 2026-12-31; reverts to
+  // $1.50/$7.50/$0.15 on 2027-01-01 — update this then.
+  "gemini-3.7-flash": {
+    input: 0.75,
+    output: 3.75,
+    cache_read_input_tokens: 0.075,
+  },
+  // https://ai.google.dev/gemini-api/docs/pricing (2026-09-04): promotional
+  // pricing through 2026-12-31; changes to $1.50/$7.50/$0.15 on 2027-01-01.
+  "gemini-3.8-flash": {
+    input: 0.75,
+    output: 3.75,
+    cache_read_input_tokens: 0.075,
+  },
+  // https://ai.google.dev/gemini-api/docs/pricing (2026-10-13): promotional
+  // pricing through 2026-11-30; changes to $4/$20/$0.20 on 2026-12-01. No
+  // long-context tier.
+  "gemini-4-argon": {
+    input: 2,
+    output: 10,
+    cache_read_input_tokens: 0.1,
   },
   "gemini-2.5-flash": {
     input: 0.15,
@@ -360,11 +586,29 @@ const CURRENT_MODEL_PRICING: Record<StaticModelIdType, PricingEntry> = {
     output: 1.68,
     cache_read_input_tokens: 0.28,
   },
+  // https://fireworks.ai/models/deepseek-ai/deepseek-v4-flash-0731
+  "accounts/fireworks/models/deepseek-v4-flash-0731": {
+    input: 0.14,
+    output: 0.28,
+    cache_read_input_tokens: 0.028,
+  },
+  // Verified 2026-09-11: https://fireworks.ai/models/deepseek-ai/deepseek-v4p1-flash
+  "accounts/fireworks/models/deepseek-v4p1-flash": {
+    input: 0.22,
+    output: 0.66,
+    cache_read_input_tokens: 0.007,
+  },
   // https://fireworks.ai/models/fireworks/deepseek-v4-pro
   "accounts/fireworks/models/deepseek-v4-pro": {
     input: 1.74,
     output: 3.48,
     cache_read_input_tokens: 0.14,
+  },
+  // Verified 2026-09-07: https://fireworks.ai/models/deepseek-ai/deepseek-v4-pro-0813
+  "accounts/fireworks/models/deepseek-v4-pro-0813": {
+    input: 1.32,
+    output: 3.96,
+    cache_read_input_tokens: 0.044,
   },
   // https://fireworks.ai/models/fireworks/kimi-k2-instruct-0905
   "accounts/fireworks/models/kimi-k2-instruct-0905": {
@@ -408,11 +652,23 @@ const CURRENT_MODEL_PRICING: Record<StaticModelIdType, PricingEntry> = {
     output: 4.4,
     cache_read_input_tokens: 0.26,
   },
-  // Z.ai PaaS list rates (coding plan bills credits, not tokens) —
-  // display/cost-tracking only. https://models.dev/providers/zai
-  "glm-5p3": {
+  // Verified 2026-09-11: https://fireworks.ai/models/fireworks/glm-5p3
+  "accounts/fireworks/models/glm-5p3": {
     input: 1.4,
     output: 4.4,
+    cache_read_input_tokens: 0.26,
+  },
+  // Verified 2026-08-31: https://fireworks.ai/models/fireworks/glm-5p3-flash
+  "accounts/fireworks/models/glm-5p3-flash": {
+    input: 0.15,
+    output: 0.5,
+    cache_read_input_tokens: 0.029,
+  },
+  // Verified 2026-08-14: https://fireworks.ai/models/fireworks/inkling
+  "accounts/fireworks/models/inkling": {
+    input: 1.0,
+    output: 4.05,
+    cache_read_input_tokens: 0.17,
   },
   "grok-3-latest": {
     input: 2.0,
@@ -432,6 +688,31 @@ const CURRENT_MODEL_PRICING: Record<StaticModelIdType, PricingEntry> = {
       input: 4.0,
       output: 12.0,
       cache_read_input_tokens: 0.6,
+    },
+  },
+  // Verified 2026-08-12: https://docs.x.ai/developers/pricing
+  "grok-4.6": {
+    input: 2.0,
+    output: 6.0,
+    cache_read_input_tokens: 0.5,
+    long_context: {
+      prompt_token_threshold: 200_000,
+      input: 4.0,
+      output: 12.0,
+      cache_read_input_tokens: 1.0,
+    },
+  },
+  // https://docs.x.ai/developers/pricing (2026-09-22). Same rates as Grok 4.6,
+  // with the same 200k prompt-token long-context breakpoint.
+  "grok-4.7": {
+    input: 2.0,
+    output: 6.0,
+    cache_read_input_tokens: 0.5,
+    long_context: {
+      prompt_token_threshold: 200_000,
+      input: 4.0,
+      output: 12.0,
+      cache_read_input_tokens: 1.0,
     },
   },
   "grok-4-latest": {
@@ -478,9 +759,13 @@ const CURRENT_MODEL_PRICING: Record<StaticModelIdType, PricingEntry> = {
     cache_read_input_tokens: 0,
   },
 
-  // Bedrock expansion 2026-09-07: entries below are priced from the AWS Price
-  // List bulk API (AmazonBedrock offer, ap-southeast-2 on-demand standard
-  // tier): https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonBedrock/current/ap-southeast-2/index.csv
+  // Models served by this deployment (Bedrock GLM/Nova via LiteLLM, Bedrock
+  // open-weight family, DeepSeek via LiteLLM, ZAI GLM via Fireworks). Prices
+  // carried over from the pre-absorb table (USD per million tokens).
+  "glm-5p3": {
+    input: 1.4,
+    output: 4.4,
+  },
   "nova-pro": {
     input: 0.84,
     output: 3.36,
@@ -545,6 +830,9 @@ const CURRENT_MODEL_PRICING: Record<StaticModelIdType, PricingEntry> = {
     input: 0.2,
     output: 0.26,
   },
+  // Bedrock-served (litellm); LEGACY_MODEL_PRICING below also carries the
+  // pre-Bedrock Mistral-direct price for historical runs and wins the spread
+  // in MODEL_PRICING, matching pre-absorb behavior.
   "mistral-large-2402": {
     input: 5.2,
     output: 15.6,
@@ -644,6 +932,11 @@ const IMAGE_MODEL_PRICING: Record<string, PricingEntry> = {
   },
   // https://developers.openai.com/api/docs/pricing
   "gpt-image-2": {
+    input: 8.0,
+    output: 30.0,
+  },
+  // Verified 2026-09-09: https://developers.openai.com/api/docs/pricing
+  "gpt-image-2.5-flare": {
     input: 8.0,
     output: 30.0,
   },
@@ -794,9 +1087,24 @@ const LEGACY_MODEL_PRICING: Record<string, PricingEntry> = {
   },
 };
 
-// Combined pricing record for all models (current + legacy + image).
+const CUSTOM_MODEL_PRICING: Record<string, PricingEntry> = Object.fromEntries(
+  CUSTOM_MODELS.map(({ modelConfig, endpoint: { tokenPricing } }) => [
+    modelConfig.modelId,
+    {
+      input: tokenPricing.standardInput,
+      output: tokenPricing.standardOutput,
+      cache_creation_input_tokens:
+        tokenPricing.shortCacheCreated ?? tokenPricing.cacheCreated,
+      long_cache_creation_input_tokens: tokenPricing.longCacheCreated,
+      cache_read_input_tokens: tokenPricing.cacheHit,
+    },
+  ])
+);
+
+// Combined pricing record for all models (current + legacy + image + custom).
 export const MODEL_PRICING: Record<string, PricingEntry> = {
   ...CURRENT_MODEL_PRICING,
   ...IMAGE_MODEL_PRICING,
   ...LEGACY_MODEL_PRICING,
+  ...CUSTOM_MODEL_PRICING,
 };

@@ -1,374 +1,526 @@
 import { EnvironmentConfig } from "./utils/config";
 
 export const WHITELISTABLE_FEATURES_CONFIG = {
-  allow_sso: {
+  uday_lean_agent: {
     description:
-      "Allow this workspace to configure SSO, independently of the plan's isSSOAllowed flag. Enable on demand for Business plan workspaces.",
-    stage: "on_demand",
+      "Enable @uday-lean, a Uday agent that starts without tools, skills, or company knowledge",
+    stage: "ask_owner",
+    owner: "aubin-tchoi",
   },
-  allow_scim: {
+  stateful_conversation_window: {
     description:
-      "Allow this workspace to configure SCIM user provisioning, independently of the plan's isSCIMAllowed flag. Enable on demand.",
-    stage: "on_demand",
-  },
-  live_speech_to_text: {
-    description:
-      "Enable real-time speech-to-text in the input bar via ElevenLabs WebSocket streaming",
+      "Restore agent-loop context windows from the previous model step checkpoint",
     stage: "uday_only",
+    owner: "flvndvd",
+  },
+  group_seat_provisioning: {
+    description:
+      "Map workspace groups to seat types so group membership drives members' seats",
+    stage: "ask_owner",
+    owner: "tdraier",
+  },
+  group_limits: {
+    description: "Enable group shared usage limits on the Usage page",
+    stage: "ask_owner",
+    owner: "rfrenoy",
+  },
+  frames_v2: {
+    description: "Enable Frames v2",
+    stage: "self_serve",
+    owner: "fontanierh",
+  },
+  disable_frames_v2: {
+    description:
+      "Make the workspace behave as if frames_v2 were off, overriding its global rollout. " +
+      "Existing Frames v2 Frames stop rendering while it is on.",
+    stage: "ask_owner",
+    owner: "davidebbo",
+  },
+  frames_v2_functions: {
+    description:
+      "Let Frames v2 declare server functions, databases and persistent files (requires frames_v2)",
+    stage: "ask_owner",
+    owner: "davidebbo",
+  },
+  frames_v2_public_functions: {
+    description:
+      "Let Frames v2 declare public functions that anonymous visitors of a public share can call (requires frames_v2_functions)",
+    stage: "uday_only",
+    owner: "achilleburah",
   },
   advanced_notion_management: {
     description:
       "Advanced features for Notion workspace management shown to admins",
-    stage: "on_demand",
+    stage: "self_serve",
+    owner: "fontanierh",
   },
   anthropic_vertex_fallback: {
     description: "Fallback to Vertex Anthropic for some Anthropic models",
     stage: "uday_only",
+    owner: "flvndvd",
   },
-  anthropic_cache_diagnostics: {
+  openai_flex_processing: {
     description:
-      "Opt into Anthropic prompt-cache diagnostics to report cache-miss reasons on agent-loop steps",
+      "Run trigger and wake-up agent runs on OpenAI flex processing (cheaper, slower), falling back to standard processing when flex does not deliver",
     stage: "uday_only",
+    owner: "Nils-Fedrigo",
   },
   use_vertex_for_supported_models: {
     description:
       "Route LLM calls through Vertex AI when supported instead of the direct provider's API",
     stage: "uday_only",
+    owner: "pmilliotte",
   },
   audit_logs: {
     description: "Enable audit log emission via WorkOS",
-    stage: "uday_only",
+    stage: "self_serve",
+    owner: "smb2268",
   },
   custom_model_feature: {
     description: "Access to custom models loaded from external config",
     stage: "uday_only",
+    owner: "flvndvd",
   },
   uday_internal_global_agents: {
     description:
       "Access to internal global agents (uday-edge, uday-quick, uday-oai, uday-goog, custom model agents and their variants)",
     stage: "uday_only",
+    owner: "fontanierh",
   },
-  uday_agent_gpt_5_6_luna_default: {
+  gpt_5_6_terra_long_context: {
+    description: "Access to GPT 5.6 Terra with its full context window",
+    stage: "self_serve",
+    owner: "fontanierh",
+  },
+  disable_gpt_6_astra: {
     description:
-      "Use GPT 5.6 Luna (high reasoning) as the default model for the default agent",
-    stage: "on_demand",
+      "Remove access to the GPT 6 Astra model: it is hidden from the model picker and rejected at message time, whatever the workspace plan and other flags",
+    stage: "self_serve",
+    owner: "Nils-Fedrigo",
   },
   uday_agent_sonnet_5_default: {
-    description:
-      "Use Claude Sonnet 5 as the default model for the default agent",
+    description: "Use Claude Sonnet 5 as the default model for the @Uday agent",
     stage: "uday_only",
+    owner: "pmilliotte",
   },
   notion_private_integration: {
     description: "Setup Notion private integration tokens",
-    stage: "on_demand",
+    stage: "ask_owner",
+    owner: "fontanierh",
   },
   claude_4_opus_feature: {
     description: "Access to Claude 4 Opus model in the agent builder",
-    stage: "on_demand",
+    stage: "self_serve",
+    owner: "fontanierh",
   },
-  claude_4_5_opus_feature: {
-    description: "Access to Claude 4.5 Opus model in the agent builder",
-    stage: "on_demand",
+  premium_model_access: {
+    description:
+      "Access to premium models (Claude Opus, GPT Sol, GPT Astra) on workspaces without a credit-priced plan or advanced model access. Hands out paid-tier models for free, so it is an entitlement override, not a preview toggle.",
+    stage: "ask_owner",
+    owner: "pmilliotte",
   },
   claude_fable_5_feature: {
     description:
-      "Access to Claude Fable 5 model (served through the EAP Anthropic key)",
+      "Access to Claude Fable family of models (served through the EAP Anthropic key)",
     stage: "uday_only",
+    owner: "fontanierh",
   },
   deepseek_feature: {
     description:
       "Access to DeepSeek models (they cannot use tool so can't be selected in the agent builder)",
-    stage: "on_demand",
-  },
-  fireworks_new_model_feature: {
-    description: "Access to Fireworks new model",
-    stage: "on_demand",
-  },
-  z_ai_byok_feature: {
-    description:
-      "Access to Z.ai coding-plan models (GLM-5.3 / GLM-5.3 Flash, BYOK). Enable on workspaces that have connected a Z.ai coding-plan API key and are on a BYOK plan.",
-    stage: "on_demand",
-  },
-  dev_mcp_actions: {
-    description: "MCP tools currently in development",
-    stage: "uday_only",
+    stage: "self_serve",
+    owner: "fontanierh",
   },
   exa_people_and_company: {
     description: "Access to Exa MCP server (search_people, search_companies)",
     stage: "uday_only",
+    owner: "spolu",
   },
   disable_run_logs: {
     description: "Disable logging of agent runs",
     stage: "uday_only",
-  },
-  disable_computer_feature: {
-    description: "Disable all Computer sandbox features for this workspace",
-    stage: "on_demand",
-  },
-  disallow_agent_creation_to_users: {
-    description:
-      "Prevent users from creating agents, allowing only admins and builders",
-    stage: "on_demand",
-  },
-  restrict_agents_publishing: {
-    description: "Restrict publishing agents to builders and admins",
-    stage: "on_demand",
-  },
-  restrict_agents_publishing_to_admins: {
-    description: "Restrict publishing agents to admins only",
-    stage: "on_demand",
+    owner: "spolu",
   },
   google_sheets_tool: {
     description: "Google Sheets MCP tool",
-    stage: "rolling_out",
+    stage: "ask_owner",
+    owner: "frankaloia",
   },
   http_client_tool: {
     description: "HTTP Client MCP tool for making external API requests",
-    stage: "on_demand",
-  },
-  web_session_tools: {
-    description:
-      "Web session MCP tools (authenticated browser fetch + login relay)",
-    stage: "on_demand",
+    stage: "self_serve",
+    owner: "frankaloia",
   },
   index_private_slack_channel: {
     description: "Allow indexing of private Slack channels",
-    stage: "on_demand",
-  },
-  labs_transcripts: {
-    description: "Transcript feature (Labs)",
-    stage: "on_demand",
+    stage: "self_serve",
+    owner: "spolu",
   },
   openai_o1_feature: {
     description: "Access to OpenAI o1 model",
-    stage: "on_demand",
+    stage: "self_serve",
+    owner: "fontanierh",
   },
-  openai_usage_mcp: {
-    description: "OpenAI tool for tracking API consumption and costs",
-    stage: "on_demand",
+  openai_concise_reasoning_summaries: {
+    description:
+      "Use concise reasoning summaries for supported OpenAI models in the new LLM router",
+    stage: "uday_only",
+    owner: "fontanierh",
   },
   salesforce_synced_queries: {
     description: "Salesforce Connection: retrieval on Synchronized queries",
-    stage: "on_demand",
+    stage: "ask_owner",
+    owner: "PopDaph",
   },
   self_created_slack_app_connector_rollout: {
     description:
       "Slack Connection: rollout for self-created Slack app connector",
-    stage: "rolling_out",
+    stage: "ask_owner",
+    owner: "fabiencelier",
   },
   salesforce_tool: {
     description:
       "Salesforce MCP tool (activated by default on most plans, FF to override the plan config)",
-    stage: "on_demand",
+    stage: "self_serve",
+    owner: "PopDaph",
   },
   show_debug_tools: {
     description: "Display debug tools in the interface",
     stage: "uday_only",
+    owner: "spolu",
   },
   usage_data_api: {
     description:
       "API for accessing usage data (Means that any builder with an API key can access usage data of the workspace from API)",
-    stage: "on_demand",
-  },
-  usage_page_read_only: {
-    description:
-      "Allow legacy-contract workspaces to view the Usage page in read-only mode (analytics and member spend visible; all actions disabled).",
-    stage: "on_demand",
-  },
-  xai_feature: {
-    description: "Access to xAI models in the agent builder",
-    stage: "on_demand",
+    stage: "self_serve",
+    owner: "flvndvd",
   },
   noop_model_feature: {
     description: "Access to noop model in the agent builder",
     stage: "uday_only",
+    owner: "davidebbo",
   },
-  slack_enhanced_default_agent: {
+  simulated_failure_model_feature: {
+    description: "Access to the simulated failure model",
+    stage: "uday_only",
+    owner: "frankaloia",
+  },
+  standard_stream_gpt_6_luna_high: {
     description:
-      "Enhanced default agent feature for Slack channels - auto-respond to all messages in channel",
-    stage: "on_demand",
+      "Route the Standard model tier to GPT 6 Luna at high reasoning first, to test it as the Standard baseline",
+    stage: "uday_only",
+    owner: "Nils-Fedrigo",
+  },
+  automatic_model_health_routing: {
+    description:
+      "Let a model-health breach seen on this workspace's traffic degrade the endpoint",
+    stage: "uday_only",
+    owner: "frankaloia",
   },
   slack_message_splitting: {
     description:
       "Enable splitting agent responses into multiple Slack messages for Slack (instead of truncation)",
-    stage: "uday_only",
+    stage: "self_serve",
+    owner: "frankaloia",
   },
   legacy_uday_apps: {
     description: "Access to legacy Uday Apps (editor and associated tools)",
-    stage: "on_demand",
+    stage: "self_serve",
+    owner: "spolu",
   },
   power_bi_mcp: {
     description: "Power BI MCP tool for querying semantic models and DAX",
-    stage: "on_demand",
+    stage: "self_serve",
+    owner: "LeandreLeBizec",
   },
   netsuite_mcp: {
     description:
       "NetSuite MCP tool for querying records and interacting with your NetSuite account",
-    stage: "on_demand",
+    stage: "self_serve",
+    owner: "LeandreLeBizec",
   },
-  discord_bot: {
+  uday_internal_dangerous_in_cluster_mcp_servers: {
     description:
-      "Discord bot integration for workspace-level Discord integration",
+      "EXPERIMENTAL FEATURE. UDAY INTERNAL ONLY. Allow remote MCP servers pointing at hosts on the MCP_IN_CLUSTER_HOSTS allowlist, reached in-cluster instead of through the untrusted egress proxy.",
     stage: "uday_only",
+    owner: "id13",
   },
-  databricks_tool: {
-    description: "Databricks MCP tool",
-    stage: "on_demand",
+  agent_stream_long_polling: {
+    description:
+      "Start agent event streams with long polling for this workspace",
+    stage: "self_serve",
+    owner: "id13",
   },
-  servicenow_tool: {
-    description: "ServiceNow MCP tool",
-    stage: "on_demand",
-  },
-  workday_mcp: {
-    description: "Workday MCP tool",
-    stage: "on_demand",
-  },
-  sandbox_functions: {
-    description: "Enable Pod Function invocation endpoints",
-    stage: "uday_only",
+  shopify_tool: {
+    description: "Shopify MCP tool",
+    stage: "self_serve",
+    owner: "spolu",
   },
   run_tools_from_prompt: {
     description: "Enable /run command to directly call tools without LLM",
     stage: "uday_only",
+    owner: "davidebbo",
   },
   conversations_slack_notifications: {
     description: "Enable slack notifications",
-    stage: "uday_only",
+    stage: "ask_owner",
+    owner: "matteotrab",
   },
   reinforced_agents: {
     description:
       "Enable self-improvement (background analysis of conversations to suggest improvements to skills).",
-    stage: "uday_only",
+    stage: "self_serve",
+    owner: "davidebbo",
   },
   self_improvement_beta_tester: {
     description:
       "Self-improvement runs for free: consumption is not reported to billing (Metronome or programmatic usage).",
-    stage: "uday_only",
+    stage: "self_serve",
+    owner: "fabiencelier",
   },
   collapsible_messages: {
     description: "Enable collapsible messages in conversations",
     stage: "uday_only",
+    owner: "ykmsd",
+  },
+  conversation_consumption_details: {
+    description:
+      "Show the detailed credit attribution for agent messages in conversations",
+    stage: "uday_only",
+    owner: "flvndvd",
   },
   poke_mcp: {
     description: "Enable the Poke MCP server for cross-workspace data access.",
     stage: "uday_only",
+    owner: "aubin-tchoi",
   },
   legacy_billing: {
     description:
       "Force this workspace to use legacy Stripe billing, bypassing Metronome credit-priced plans regardless of the global kill switch.",
-    stage: "uday_only",
-  },
-  chat_credit_enforcement: {
-    description:
-      "Block chat messages when the workspace prepaid credit wallet is exhausted (spec #251/#257). Default OFF: chat usage is debited and surfaces low-balance alerts, but a paying workspace is never more restricted than the free plan.",
-    stage: "uday_only",
-  },
-  prepaid_packs_razorpay: {
-    description:
-      "Enable Razorpay prepaid-pack purchases for this workspace (spec #333): the pack section shows, purchases create an INR payment link. Default OFF until Razorpay keys are live; doubles as the kill-switch.",
-    stage: "uday_only",
+    stage: "self_serve",
+    owner: "tdraier",
   },
   plan_mode: {
     description:
       "Enable the Plan Mode skill: agents maintain a live plan.md for genuinely multi-step tasks, with an optional human-approval checkpoint.",
-    stage: "uday_only",
+    stage: "self_serve",
+    owner: "PopDaph",
+  },
+  admin_can_see_private_entities: {
+    description:
+      "Let workspace admins see the content (instructions, tools, knowledge, files) of the agents and skills they cannot read, instead of a redacted view",
+    stage: "ask_owner",
+    owner: "fabiencelier",
   },
   allow_old_notion_mcp: {
     description:
       "Allow individual workspaces to keep using the old internal Notion MCP server alongside the official one",
-    stage: "uday_only",
-  },
-  use_uday_keys: {
-    description:
-      "Force BYOK workspaces to use system-managed keys instead of customer-provided keys",
-    // Not really on_demand but we want to be able to enable it for customers
-    stage: "on_demand",
+    stage: "self_serve",
+    owner: "davidebbo",
   },
   dummy_feature_for_flag_testing: {
     description: "Dummy feature flag used for testing feature flag behavior",
     stage: "uday_only",
-  },
-  browser_extension_mcp_tools: {
-    description:
-      "Show the browser extension MCP tools toggle in workspace access settings",
-    stage: "uday_only",
+    owner: "davidebbo",
   },
   sensitivity_labels: {
     description:
       "Enable Microsoft sensitivity labels for data classification on connectors and MCP servers",
-    stage: "on_demand",
+    stage: "self_serve",
+    owner: "tdraier",
+  },
+  remote_db_query_identity_labels: {
+    description:
+      "Attach Uday workspace/agent/user sIds as BigQuery job labels and Snowflake QUERY_TAG for remote database cost attribution",
+    stage: "self_serve",
+    owner: "fraggle",
   },
   restricted_spaces_in_input_bar: {
     description:
       "Allow users to explicitly select Spaces from the conversation input bar.",
     stage: "uday_only",
+    owner: "fontanierh",
   },
   disable_formatting_prompt: {
     description:
       "Skip injecting the OpenAI formatting meta prompt entirely (no markdown/paragraph style guidance)",
     stage: "uday_only",
-  },
-  admin_governance: {
-    description:
-      "Access to admin governance features, including assigning the manager role from the UI",
-    stage: "uday_only",
-  },
-  admin_governance_skill_publication: {
-    description:
-      "Admin Governance: govern skill publication. Shows the skill state (availability) dropdown in the UI, defaults new skills to unpublished (editors-only), and allows unpublishing a skill.",
-    stage: "uday_only",
-  },
-  pod_default_agent: {
-    description:
-      "Per-pod default agent: pre-select an agent for new conversations started in a project (pod).",
-    stage: "uday_only",
-  },
-  pod_default_skills: {
-    description:
-      "Per-pod default skills: pre-insert skills into new conversations started in a pod.",
-    stage: "uday_only",
+    owner: "fontanierh",
   },
   workspace_default_agent: {
     description:
       "Workspace default agent: admins can pre-select a workspace-wide default agent for new conversations.",
-    stage: "on_demand",
+    stage: "self_serve",
+    owner: "davidebbo",
   },
   whitelabel_frames: {
     description:
       "Whitelabel frames: customize the workspace logo, favicon and OG image shown on shared Frames.",
-    stage: "on_demand",
+    stage: "self_serve",
+    owner: "flvndvd",
   },
-  models_picker: {
+  activation_force_nudge: {
     description:
-      "Model picker in the conversation input bar: keep Auto (the agent's configured model) or pick a specific model and reasoning effort.",
+      "Bypass the activated-user check in the activation orchestrator so already-activated users are still nudged",
     stage: "uday_only",
+    owner: "frankaloia",
   },
-  activation_skill: {
-    description: "Enable the Activation skill for agentic user activation pods",
-    stage: "uday_only",
-  },
-  activation_scheduler: {
-    description: "Enable the per-workspace Activation scheduler workflow",
-    stage: "uday_only",
-  },
-  group_permissions_shadow: {
+  uday_pod_goal: {
     description:
-      "Admin Governance: evaluate the new group_permissions checks alongside the legacy ones and log mismatches (shadow mode). Serves the legacy result; safe to toggle.",
+      "Enable the Uday Pod Goal skill for persistent job loops in Pods",
     stage: "uday_only",
+    owner: "frankaloia",
+  },
+  user_memory: {
+    description:
+      "Enable the user_memory internal MCP server: agents can store and retrieve per-user memory in a user-scoped filesystem.",
+    stage: "uday_only",
+    owner: "PopDaph",
+  },
+  similar_agents_check: {
+    description:
+      "Warn users about similar existing agents before they create a duplicate in the agent builder.",
+    stage: "self_serve",
+    owner: "avervaet",
+  },
+  enforce_premium_model_message_limit: {
+    description:
+      "Enforce the premium-model cap: once the user has spent 25 premium-tier messages in the rolling week, run the message on the Standard stream instead, on workspaces with a non-credit-priced (legacy) plan. Usage is counted regardless, so the flag only controls enforcement.",
+    stage: "uday_only",
+    owner: "id13",
+  },
+  editable_tool_inputs: {
+    description:
+      "Allow editing tool inputs before approving a tool call in the tool validation UI.",
+    stage: "uday_only",
+    owner: "matteotrab",
+  },
+  skip_free_usage_rate_limit: {
+    description:
+      "Skip the per-user daily free-usage cost cap enforced at the LLM call site. Escape hatch to unstick legitimate workspaces that legitimately exceed the free-usage limit.",
+    stage: "self_serve",
+    owner: "fabiencelier",
+  },
+  disable_fair_use_awu_limit: {
+    description:
+      "Disable the per-user fair-use AWU credit limit on this workspace: skip both the pre-message enforcement (read) and the usage recording (write). Escape hatch for workspaces that should not be subject to the fair-use cap.",
+    stage: "self_serve",
+    owner: "tdraier",
+  },
+  fixed_window_fair_use: {
+    description:
+      "Enforce the per-user fair-use AWU credit limit over a fixed UTC calendar window matching the plan timeframe (day, ISO week Monday→Monday, or calendar month) instead of the default rolling window. The counter resets at each window boundary rather than sliding continuously.",
+    stage: "self_serve",
+    owner: "tdraier",
+  },
+  archive_inactive_agents: {
+    description:
+      "Allow this workspace to preview and archive agents that have not been mentioned for a configurable number of days.",
+    stage: "self_serve",
+    owner: "achilleburah",
+  },
+  legacy_trigger_limits: {
+    description:
+      "Keep the legacy trigger limits: automations may still be charged to personal credits on a non credit-priced plan.",
+    stage: "self_serve",
+    owner: "adrsimon",
+  },
+  message_export_from_consumption_index: {
+    description:
+      "Use the consumption analytics ES index instead of the message analytics index for message exports.",
+    stage: "ask_owner",
+    owner: "sfriquet",
+  },
+  agent_message_consumption_writes: {
+    description:
+      "Write agent-message consumption items and outbox events as usage is incurred. Shadow mode keeps existing billing.",
+    stage: "uday_only",
+    owner: "id13",
+  },
+  agent_message_consumption_bills: {
+    description:
+      "Use agent-message consumption items for Metronome, costCredits, and usage counters. Requires agent_message_consumption_writes.",
+    stage: "uday_only",
+    owner: "id13",
+  },
+  discovery_homepage: {
+    description: "New homepage optimized for skill and agents discovery",
+    stage: "self_serve",
+    owner: "adrsimon",
+  },
+  co_edition: {
+    description: "Collaborative editing features",
+    stage: "uday_only",
+    owner: "PopDaph",
+  },
+  self_configuration_tool: {
+    description:
+      "Let @Uday raise its own reasoning effort mid-conversation on Claude models that support per-message effort",
+    stage: "uday_only",
+    owner: "aubin-tchoi",
+  },
+  // Fork-specific flags (this deployment). Keep stage in the upstream
+  // vocabulary: self_serve for opt-in workspace features, uday_only for
+  // platform-level switches the operator rolls.
+  disable_computer_feature: {
+    description: "Disable all Computer sandbox features for this workspace",
+    stage: "self_serve",
+    owner: "prossima-ops",
+  },
+  z_ai_byok_feature: {
+    description:
+      "Access to Z.ai coding-plan models (GLM-5.3 / GLM-5.3 Flash, BYOK). Enable on workspaces that have connected a Z.ai coding-plan API key and are on a BYOK plan.",
+    stage: "self_serve",
+    owner: "prossima-ops",
+  },
+  web_session_tools: {
+    description:
+      "Web session MCP tools (authenticated browser fetch + login relay)",
+    stage: "self_serve",
+    owner: "prossima-ops",
+  },
+  chat_credit_enforcement: {
+    description:
+      "Block chat messages when the workspace prepaid credit wallet is exhausted (spec #251/#257). Default OFF: chat usage is debited and surfaces low-balance alerts, but a paying workspace is never more restricted than the free plan.",
+    stage: "uday_only",
+    owner: "prossima-ops",
+  },
+  prepaid_packs_razorpay: {
+    description:
+      "Enable Razorpay prepaid-pack purchases for this workspace (spec #333): the pack section shows, purchases create an INR payment link. Default OFF until Razorpay keys are live; doubles as the kill-switch.",
+    stage: "uday_only",
+    owner: "prossima-ops",
   },
 } as const satisfies Record<string, FeatureFlag>;
 
-export type FeatureFlagStage = "uday_only" | "rolling_out" | "on_demand";
+export type FeatureFlagStage = "uday_only" | "ask_owner" | "self_serve";
 
 export const FEATURE_FLAG_STAGE_LABELS: Record<FeatureFlagStage, string> = {
   uday_only: "Uday-only",
-  rolling_out: "Rolling out",
-  on_demand: "On demand",
+  ask_owner: "Ask owner",
+  self_serve: "Self-serve",
 };
+
+export const FEATURE_FLAG_STAGE_DESCRIPTIONS: Record<FeatureFlagStage, string> =
+  {
+    uday_only:
+      "Cannot be activated outside Uday workspaces, the feature is not ready.",
+    ask_owner: "Ask the eng owner before activating.",
+    self_serve:
+      "Safe to activate if you understand the feature and its impact on the workspace.",
+  };
+
+export const FEATURE_FLAG_STAGES = [
+  "uday_only",
+  "ask_owner",
+  "self_serve",
+] as const satisfies readonly FeatureFlagStage[];
 
 export type FeatureFlag = {
   description: string;
   stage: FeatureFlagStage;
+  // GitHub handle of the eng owner of the feature.
+  owner: string;
 };
 
 export type WhitelistableFeature = keyof typeof WHITELISTABLE_FEATURES_CONFIG;
@@ -377,29 +529,83 @@ export const WHITELISTABLE_FEATURES = Object.keys(
   WHITELISTABLE_FEATURES_CONFIG
 ) as WhitelistableFeature[];
 
+const FRAMES_V2_FEATURE = "frames_v2" as const satisfies WhitelistableFeature;
+const FRAMES_V2_FUNCTIONS_FEATURE =
+  "frames_v2_functions" as const satisfies WhitelistableFeature;
+const FRAMES_V2_PUBLIC_FUNCTIONS_FEATURE =
+  "frames_v2_public_functions" as const satisfies WhitelistableFeature;
+const DISABLE_FRAMES_V2_FEATURE =
+  "disable_frames_v2" as const satisfies WhitelistableFeature;
 export const DISABLE_COMPUTER_FEATURE =
   "disable_computer_feature" as const satisfies WhitelistableFeature;
 
+/**
+ * @cc [owner:davidebbo,label:product] disable-frames-v2-overrides-frames-v2
+ * When `featureFlags` include `disable_frames_v2`, the returned flags MUST NOT include
+ * `frames_v2`, whether it came from a workspace flag or a global rollout. Other flags MUST be
+ * returned unchanged.
+ */
+export function applyFeatureFlagOverrides(
+  featureFlags: WhitelistableFeature[]
+): WhitelistableFeature[] {
+  if (!featureFlags.includes(DISABLE_FRAMES_V2_FEATURE)) {
+    return featureFlags;
+  }
+
+  return featureFlags.filter((flag) => flag !== FRAMES_V2_FEATURE);
+}
+
+/**
+ * Computer sandbox availability: the `disable_computer_feature` flag gates it
+ * per workspace, and the DISABLE_SANDBOX_TOOLS env is the single global
+ * kill-switch — every Computer/sandbox gate (MCP servers, skills, prompt
+ * context) asks this predicate, so the switch covers them all at once.
+ * Default unset = enabled.
+ *
+ * Reads the env DIRECTLY (identical semantics to
+ * config.getDisableSandboxTools, which is a pure passthrough): types/shared
+ * must not depend on lib/api/config, and doing so made every partial
+ * vi.mock of the config module in importing tests crash this predicate
+ * (front CI, 2026-08-24..09-01). Tests control the switch via the env
+ * (vi.stubEnv), as operators do.
+ */
 export function isComputerFeatureEnabled(
   featureFlags: WhitelistableFeature[]
 ): boolean {
-  // Single choke point for the global kill-switch (DISABLE_SANDBOX_TOOLS):
-  // every Computer/sandbox gate (MCP servers, skills, prompt context) asks
-  // this predicate, so the switch covers them all at once. Default unset =
-  // enabled (local dev + post-E-phase unaffected).
-  //
-  // Reads the env DIRECTLY (identical semantics to
-  // config.getDisableSandboxTools, which is a pure passthrough): types/shared
-  // must not depend on lib/api/config, and doing so made every partial
-  // vi.mock of the config module in importing tests crash this predicate
-  // (front CI, 2026-08-24..09-01). Tests control the switch via the env
-  // (vi.stubEnv), as operators do.
   if (
     EnvironmentConfig.getOptionalEnvVariable("DISABLE_SANDBOX_TOOLS") === "true"
   ) {
     return false;
   }
   return !featureFlags.includes(DISABLE_COMPUTER_FEATURE);
+}
+
+/**
+ * @cc [owner:davidebbo,label:product] frames-v2-functions-requires-frames-v2
+ * Frame functions MUST be reported enabled only when both frames_v2 and frames_v2_functions are
+ * on; frames_v2_functions alone MUST NOT enable anything.
+ */
+export function isFramesV2FunctionsEnabled(
+  featureFlags: WhitelistableFeature[]
+): boolean {
+  return (
+    featureFlags.includes(FRAMES_V2_FEATURE) &&
+    featureFlags.includes(FRAMES_V2_FUNCTIONS_FEATURE)
+  );
+}
+
+/**
+ * @cc [owner:achilleburah,label:product;security] frames-v2-public-functions-requires-frames-v2-functions
+ * Public Frame functions MUST be reported enabled only when Frame functions are enabled (see
+ * isFramesV2FunctionsEnabled) and frames_v2_public_functions is on.
+ */
+export function isFramesV2PublicFunctionsEnabled(
+  featureFlags: WhitelistableFeature[]
+): boolean {
+  return (
+    isFramesV2FunctionsEnabled(featureFlags) &&
+    featureFlags.includes(FRAMES_V2_PUBLIC_FUNCTIONS_FEATURE)
+  );
 }
 
 export function isWhitelistableFeature(

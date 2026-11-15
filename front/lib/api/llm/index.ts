@@ -16,21 +16,21 @@ import type {
   ValueFilter,
   Where,
 } from "@app/lib/llms/types/filter";
-import { FIREWORKS_MODEL_PREFIX } from "@app/lib/model_constructors/stream/clients/fireworks";
+import { FIREWORKS_MODEL_PREFIX } from "@app/lib/model_constructors/providers/fireworks/constants";
 import {
+  AGENT_PLATFORM_HOST,
   GOOGLE_AI_STUDIO_HOST,
-  type Host,
 } from "@app/lib/model_constructors/types/hosts";
 import type { Lab } from "@app/lib/model_constructors/types/labs";
-import {
-  isModel,
-  type Model,
-  NOOP_MODEL,
-} from "@app/lib/model_constructors/types/models";
-import { EUROPE, type Region } from "@app/lib/model_constructors/types/regions";
+import type { Model } from "@app/lib/model_constructors/types/models";
+import { isModel, NOOP_MODEL } from "@app/lib/model_constructors/types/models";
+import type { Region } from "@app/lib/model_constructors/types/regions";
+import { EUROPE } from "@app/lib/model_constructors/types/regions";
+import { CUSTOM_MODEL_IDS } from "@app/types/assistant/models/custom_models.generated";
+import { SUPPORTED_MODEL_CONFIGS } from "@app/types/assistant/models/models";
 import type {
   ModelIdType,
-  ModelProviderIdType,
+  WhitelistableModelMakerIdType,
 } from "@app/types/assistant/models/types";
 import type { LLMCredentialsType } from "@app/types/provider_credential";
 import compact from "lodash/compact";
@@ -46,6 +46,15 @@ function withEapAnthropicKey(
   modelId: ModelIdType,
   credentials: LLMCredentialsType
 ): LLMCredentialsType {
+  // Reaching this with BYOK credentials means an EAP endpoint escaped
+  // `getWorkspaceFilter`; the EAP key is Uday's, so fail loudly instead of
+  // billing Uday's Anthropic org for a BYOK workspace.
+  if (credentials.UDAY_BYOK === "true") {
+    throw new Error(
+      `Model ${modelId} requires the Uday-owned EAP Anthropic key and must not be reachable by a BYOK workspace.`
+    );
+  }
+
   const eapApiKey = config.getAnthropicEapApiKey();
   if (!eapApiKey) {
     throw new Error(
@@ -54,6 +63,15 @@ function withEapAnthropicKey(
   }
   return { ...credentials, ANTHROPIC_API_KEY: eapApiKey };
 }
+
+const EAP_MODELS = compact(
+  SUPPORTED_MODEL_CONFIGS.filter(({ useEapKey }) => useEapKey).map(
+    ({ modelId }) => legacyModelIdToModel(modelId)
+  )
+);
+
+// Custom models are test models that run on Uday's keys, whichever one they use.
+const BYOK_EXCLUDED_MODELS: Model[] = [...EAP_MODELS, ...CUSTOM_MODEL_IDS];
 
 function getRegionFilter(auth: Authenticator): ValueFilter<Region> | undefined {
   const udayRegion = multiRegionsConfig.getCurrentRegion();
@@ -70,88 +88,107 @@ function getRegionFilter(auth: Authenticator): ValueFilter<Region> | undefined {
   return { eq: EUROPE };
 }
 
-function getWhitelistedProviderIds(auth: Authenticator): ModelProviderIdType[] {
+function getWhitelistedMakerIds(
+  auth: Authenticator
+): WhitelistableModelMakerIdType[] {
   // Overlay semantics (Uday BYOK): no BYOK-providers-only intersection —
-  // `getWhitelistedProviders` already excludes providers with neither a
-  // stored customer key nor a staged platform-managed key, so platform
-  // models (bedrock/fireworks/...) stay routable on BYOK workspaces.
+  // `getWhitelistedProviders` already applies the overlay (stored customer
+  // keys OR a staged platform-managed key), so platform models
+  // (bedrock/z_ai/...) stay routable on BYOK workspaces.
   return [...getWhitelistedProviders(auth)];
 }
 
-const PROVIDER_ID_TO_LAB: Record<ModelProviderIdType, Lab | null> = {
+const MAKER_ID_TO_LAB: Record<WhitelistableModelMakerIdType, Lab | null> = {
   openai: "openai",
   anthropic: "anthropic",
   mistral: "mistral",
   google_ai_studio: "google",
   deepseek: "deepseek",
-  fireworks: null,
   xai: "xai",
   noop: "noop",
   auto: null,
   auto_fast: null,
   auto_complex: null,
-
-  bedrock: "bedrock",
-
+  zai: "z_ai",
   // The z_ai lab is shared by the direct Z.ai endpoints (this provider) and
-  // the legacy Fireworks-hosted GLM-5.2 endpoint (attributed to "fireworks"
-  // at the model-config level, where whitelisting actually gates it).
+  // the Fireworks-hosted GLM-5.2 endpoint, so whitelisting either maker id
+  // surfaces both.
   z_ai: "z_ai",
+  moonshot: "moonshot_ai",
+  // No MiniMax endpoint exists.
+  minimax: null,
+  thinking_machines: "thinking_machines",
+  // This fork attributes every Bedrock-hosted endpoint (the whole LiteLLM
+  // Bedrock fleet) to the single `bedrock` lab rather than per-maker labs,
+  // so the `amazon` maker id is the whitelist key for that fleet.
+  amazon: "bedrock",
+  // No endpoint carries a qwen or nvidia lab today (Qwen-on-Bedrock models
+  // are `bedrock`-lab, surfaced via `amazon`).
+  qwen: null,
+  nvidia: null,
+  google: "google",
 };
 
-const PROVIDER_ID_TO_HOST: Record<ModelProviderIdType, Host | null> = {
-  openai: null,
-  anthropic: null,
-  mistral: null,
-  google_ai_studio: null,
-  deepseek: null,
-  fireworks: "fireworks",
-  xai: null,
-  noop: null,
-  auto: null,
-  auto_fast: null,
-  auto_complex: null,
-
-  bedrock: "litellm",
-
-  z_ai: "z_ai",
-};
-
-// Whitelisting is keyed on the legacy provider id, which conflates a model's
-// lab (its developer) and its serving host — e.g. "fireworks" is really a host,
-// not a lab. When "fireworks" is whitelisted we match on host so its
-// lab-attributed models (deepseek/moonshot_ai/z_ai) surface; every other
-// provider id maps to a lab. This is a known domain naming error to be fixed
-// later.
-function getLabAndHostFilter(
-  providerIds: ModelProviderIdType[]
+/**
+ * @cc [owner:pmilliotte,label:security;product] endpoints-gated-on-lab-only
+ * The whitelist MUST select endpoints by `lab` alone: an endpoint's `host` MUST
+ * NOT grant or deny it. GLM-5.3 is gated on Z.ai both on Fireworks and on
+ * Mistral in the EU.
+ */
+function getLabFilter(
+  makerIds: WhitelistableModelMakerIdType[]
 ): Where<EndpointConfig> {
-  const whitelistedLabs = compact(
-    providerIds.map((id) => PROVIDER_ID_TO_LAB[id])
-  );
-  const labFilter: Where<EndpointConfig> = {
-    lab: { in: whitelistedLabs },
+  return {
+    lab: { in: compact(makerIds.map((id) => MAKER_ID_TO_LAB[id])) },
   };
-  const whitelistedHosts = compact(
-    providerIds.map((id) => PROVIDER_ID_TO_HOST[id])
-  );
-  const hostFilter: Where<EndpointConfig> = {
-    host: { in: whitelistedHosts },
-  };
-
-  return { or: [labFilter, hostFilter] };
 }
 
 // Temporary helper while we have both systems
+/**
+ * @cc [owner:pmilliotte,label:security;product] byok-never-routes-to-uday-hosted-inference
+ * A workspace on a BYOK plan (`plan.isByok`) must only reach endpoints served by the model lab's
+ * own API, using the credentials the workspace provided. Endpoints hosted on Uday's infrastructure
+ * — `agent-platform` (Vertex, keyed by `AGENT_PLATFORM_PROJECT_ID`) today — must be filtered out
+ * here, not merely made unreachable by an endpoint's `endpointFilter`: plan and feature-flag
+ * conditions can change, the BYOK guarantee cannot.
+ *
+ * Any new Uday-hosted `Host` value must be added to that exclusion, and every model reachable by a
+ * BYOK workspace must keep at least one lab-hosted endpoint.
+ */
+/**
+ * @cc [owner:pmilliotte,label:security;product] eap-models-are-never-byok-reachable
+ * A model whose config carries `useEapKey` is served from Uday's own Anthropic EAP organization, on
+ * Uday's key. This filter must leave a BYOK workspace no endpoint for such a model, and must derive
+ * the exclusion from `useEapKey` itself so a newly flagged model is covered without a second edit.
+ * `isModelAvailable` must reject it too, so it never reaches the model picker.
+ *
+ * The `UDAY_BYOK` check in `withEapAnthropicKey` is a backstop, not the guarantee: it turns a leak
+ * into an error instead of a request billed to Uday's Anthropic organization.
+ */
+/**
+ * @cc [owner:pmilliotte,label:security;product] custom-models-are-never-byok-reachable
+ * A custom model (generated from the infra custom-models config) must leave a BYOK workspace no
+ * endpoint, whether or not it carries `useEapKey`: it is a test model served on Uday's keys.
+ * `isModelAvailable` must reject it too.
+ */
 export function getWorkspaceFilter(auth: Authenticator): Where<EndpointConfig> {
   const byok = auth.getNonNullablePlan().isByok;
-  const providerIds = getWhitelistedProviderIds(auth);
+  const makerIds = getWhitelistedMakerIds(auth);
 
   return {
-    ...getLabAndHostFilter(providerIds),
+    ...getLabFilter(makerIds),
     region: getRegionFilter(auth),
-    // We route all non-byok gemini requests to agent platform.
-    ...(byok ? {} : { not: { host: { eq: GOOGLE_AI_STUDIO_HOST } } }),
+    // Conversely we route all non-byok gemini requests to agent platform.
+    ...(byok
+      ? {
+          not: {
+            or: [
+              { host: { eq: AGENT_PLATFORM_HOST } },
+              { model: { in: BYOK_EXCLUDED_MODELS } },
+            ],
+          },
+        }
+      : { not: { host: { eq: GOOGLE_AI_STUDIO_HOST } } }),
   };
 }
 

@@ -11,14 +11,19 @@ import {
 } from "@app/types/assistant/models/auto";
 import {
   FIREWORKS_DEEPSEEK_V4P1_FLASH_MODEL_CONFIG,
+  FIREWORKS_DEEPSEEK_V4_PRO_MODEL_CONFIG,
   FIREWORKS_GLM_5P3_FLASH_MODEL_CONFIG,
   FIREWORKS_GLM_5P3_MODEL_CONFIG,
   FIREWORKS_INKLING_MODEL_CONFIG,
+  FIREWORKS_KIMI_K2P6_MODEL_CONFIG,
   FIREWORKS_KIMI_K3_MODEL_CONFIG,
 } from "@app/types/assistant/models/fireworks";
 import {
+  GEMINI_3_1_FLASH_LITE_MODEL_CONFIG,
   GEMINI_3_1_PRO_MODEL_CONFIG,
   GEMINI_3_5_FLASH_LITE_MODEL_CONFIG,
+  GEMINI_3_5_FLASH_MODEL_CONFIG,
+  GEMINI_3_6_FLASH_MODEL_CONFIG,
   GEMINI_3_8_FLASH_MODEL_CONFIG,
   GEMINI_4_ARGON_MODEL_CONFIG,
 } from "@app/types/assistant/models/google_ai_studio";
@@ -42,7 +47,10 @@ import {
 } from "@app/types/assistant/models/openai";
 import { SIMULATED_FAILURE_MODEL_CONFIG } from "@app/types/assistant/models/simulated_failure_model";
 import type { ModelConfig } from "@app/types/assistant/models/types";
-import { GROK_4_7_MODEL_CONFIG } from "@app/types/assistant/models/xai";
+import {
+  GROK_4_5_MODEL_CONFIG,
+  GROK_4_7_MODEL_CONFIG,
+} from "@app/types/assistant/models/xai";
 
 // Newest generation first; within a generation: larger model first.
 export const USED_MODEL_CONFIGS: readonly ModelConfig[] = [
@@ -67,14 +75,20 @@ export const USED_MODEL_CONFIGS: readonly ModelConfig[] = [
   MISTRAL_CODESTRAL_MODEL_CONFIG,
   GEMINI_4_ARGON_MODEL_CONFIG,
   GEMINI_3_8_FLASH_MODEL_CONFIG,
+  GEMINI_3_6_FLASH_MODEL_CONFIG,
   GEMINI_3_5_FLASH_LITE_MODEL_CONFIG,
+  GEMINI_3_5_FLASH_MODEL_CONFIG,
   GEMINI_3_1_PRO_MODEL_CONFIG,
+  GEMINI_3_1_FLASH_LITE_MODEL_CONFIG,
   FIREWORKS_DEEPSEEK_V4P1_FLASH_MODEL_CONFIG,
+  FIREWORKS_DEEPSEEK_V4_PRO_MODEL_CONFIG,
   FIREWORKS_KIMI_K3_MODEL_CONFIG,
+  FIREWORKS_KIMI_K2P6_MODEL_CONFIG,
   FIREWORKS_GLM_5P3_MODEL_CONFIG,
   FIREWORKS_GLM_5P3_FLASH_MODEL_CONFIG,
   FIREWORKS_INKLING_MODEL_CONFIG,
   GROK_4_7_MODEL_CONFIG,
+  GROK_4_5_MODEL_CONFIG,
   AUTO_FAST_MODEL_CONFIG,
   AUTO_MODEL_CONFIG,
   AUTO_COMPLEX_MODEL_CONFIG,

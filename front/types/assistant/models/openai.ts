@@ -7,6 +7,7 @@ export const GPT_3_5_TURBO_MODEL_ID = "gpt-3.5-turbo" as const;
 // Image generation model IDs (internal-only, not user-selectable)
 export const GPT_IMAGE_1_5_MODEL_ID = "gpt-image-1.5" as const;
 export const GPT_IMAGE_2_MODEL_ID = "gpt-image-2" as const;
+export const GPT_IMAGE_2_5_FLARE_MODEL_ID = "gpt-image-2.5-flare" as const;
 export const GPT_4_TURBO_MODEL_ID = "gpt-4-turbo" as const;
 export const GPT_4O_MODEL_ID = "gpt-4o" as const;
 export const GPT_4_1_MODEL_ID = "gpt-4.1-2025-04-14" as const;
@@ -18,9 +19,15 @@ export const GPT_5_1_MODEL_ID = "gpt-5.1" as const;
 export const GPT_5_2_MODEL_ID = "gpt-5.2" as const;
 export const GPT_5_4_MODEL_ID = "gpt-5.4" as const;
 export const GPT_5_5_MODEL_ID = "gpt-5.5" as const;
+export const GPT_6_ASTRA_MODEL_ID = "gpt-6-astra" as const;
 export const GPT_5_6_SOL_MODEL_ID = "gpt-5.6-sol" as const;
+export const GPT_6_SOL_MODEL_ID = "gpt-6-sol" as const;
+export const GPT_6_1_SOL_MODEL_ID = "gpt-6.1-sol" as const;
 export const GPT_5_6_TERRA_MODEL_ID = "gpt-5.6-terra" as const;
+export const GPT_5_6_TERRA_LONG_CONTEXT_MODEL_ID =
+  "gpt-5.6-terra-long-context" as const;
 export const GPT_5_6_LUNA_MODEL_ID = "gpt-5.6-luna" as const;
+export const GPT_6_LUNA_MODEL_ID = "gpt-6-luna" as const;
 export const GPT_5_4_MINI_MODEL_ID = "gpt-5.4-mini" as const;
 export const GPT_5_4_NANO_MODEL_ID = "gpt-5.4-nano" as const;
 export const GPT_5_MINI_MODEL_ID = "gpt-5-mini" as const;
@@ -47,16 +54,19 @@ export const GPT_3_5_TURBO_MODEL_CONFIG: StaticModelConfigurationType = {
   supportsVision: false,
   supportedReasoningEfforts: {
     none: true,
-    light: false,
+    minimal: false,
+    low: false,
     medium: false,
     high: false,
+    xhigh: false,
+    maximal: false,
   },
   defaultReasoningEffort: "none",
   supportsResponseFormat: false,
   tokenizer: { type: "tiktoken", base: "cl100k_base" },
   regionalAvailability: {
     "us-central1": true,
-    "ap-southeast-2": true,
+    "ap-southeast-2": false,
     "europe-west1": true,
   },
 };
@@ -77,16 +87,19 @@ export const GPT_4_TURBO_MODEL_CONFIG: StaticModelConfigurationType = {
   supportsVision: true,
   supportedReasoningEfforts: {
     none: true,
-    light: false,
+    minimal: false,
+    low: false,
     medium: false,
     high: false,
+    xhigh: false,
+    maximal: false,
   },
   defaultReasoningEffort: "none",
   supportsResponseFormat: false,
   tokenizer: { type: "tiktoken", base: "cl100k_base" },
   regionalAvailability: {
     "us-central1": true,
-    "ap-southeast-2": true,
+    "ap-southeast-2": false,
     "europe-west1": true,
   },
 };
@@ -106,9 +119,12 @@ export const GPT_4O_MODEL_CONFIG: StaticModelConfigurationType = {
   supportsVision: true,
   supportedReasoningEfforts: {
     none: true,
-    light: false,
+    minimal: false,
+    low: false,
     medium: false,
     high: false,
+    xhigh: false,
+    maximal: false,
   },
   defaultReasoningEffort: "none",
   supportsResponseFormat: true,
@@ -116,7 +132,7 @@ export const GPT_4O_MODEL_CONFIG: StaticModelConfigurationType = {
   tokenizer: { type: "tiktoken", base: "o200k_base" },
   regionalAvailability: {
     "us-central1": true,
-    "ap-southeast-2": true,
+    "ap-southeast-2": false,
     "europe-west1": true,
   },
 };
@@ -136,9 +152,12 @@ export const GPT_4_1_MINI_MODEL_CONFIG: StaticModelConfigurationType = {
   supportsVision: true,
   supportedReasoningEfforts: {
     none: true,
-    light: false,
+    minimal: false,
+    low: false,
     medium: false,
     high: false,
+    xhigh: false,
+    maximal: false,
   },
   defaultReasoningEffort: "none",
   supportsResponseFormat: true,
@@ -146,7 +165,7 @@ export const GPT_4_1_MINI_MODEL_CONFIG: StaticModelConfigurationType = {
   tokenizer: { type: "tiktoken", base: "o200k_base" },
   regionalAvailability: {
     "us-central1": true,
-    "ap-southeast-2": true,
+    "ap-southeast-2": false,
     "europe-west1": true,
   },
 };
@@ -166,9 +185,12 @@ export const GPT_4_1_MODEL_CONFIG: StaticModelConfigurationType = {
   supportsVision: true,
   supportedReasoningEfforts: {
     none: true,
-    light: false,
+    minimal: false,
+    low: false,
     medium: false,
     high: false,
+    xhigh: false,
+    maximal: false,
   },
   defaultReasoningEffort: "none",
   supportsResponseFormat: true,
@@ -176,7 +198,7 @@ export const GPT_4_1_MODEL_CONFIG: StaticModelConfigurationType = {
   tokenizer: { type: "tiktoken", base: "o200k_base" },
   regionalAvailability: {
     "us-central1": true,
-    "ap-southeast-2": true,
+    "ap-southeast-2": false,
     "europe-west1": true,
   },
 };
@@ -196,9 +218,12 @@ export const GPT_4O_20240806_MODEL_CONFIG: StaticModelConfigurationType = {
   supportsVision: true,
   supportedReasoningEfforts: {
     none: true,
-    light: false,
+    minimal: false,
+    low: false,
     medium: false,
     high: false,
+    xhigh: false,
+    maximal: false,
   },
   defaultReasoningEffort: "none",
   supportsResponseFormat: true,
@@ -206,7 +231,7 @@ export const GPT_4O_20240806_MODEL_CONFIG: StaticModelConfigurationType = {
   tokenizer: { type: "tiktoken", base: "o200k_base" },
   regionalAvailability: {
     "us-central1": true,
-    "ap-southeast-2": true,
+    "ap-southeast-2": false,
     "europe-west1": true,
   },
 };
@@ -227,9 +252,12 @@ export const GPT_4O_MINI_MODEL_CONFIG: StaticModelConfigurationType = {
   supportsVision: true,
   supportedReasoningEfforts: {
     none: true,
-    light: false,
+    minimal: false,
+    low: false,
     medium: false,
     high: false,
+    xhigh: false,
+    maximal: false,
   },
   defaultReasoningEffort: "none",
   supportsResponseFormat: false,
@@ -237,11 +265,11 @@ export const GPT_4O_MINI_MODEL_CONFIG: StaticModelConfigurationType = {
   tokenizer: { type: "tiktoken", base: "o200k_base" },
   regionalAvailability: {
     "us-central1": true,
-    "ap-southeast-2": true,
+    "ap-southeast-2": false,
     "europe-west1": true,
   },
 };
-export const OPENAI_FORMATTING_META_PROMPT = `# Response Formats
+export const OPENAI_FORMATTING_META_PROMPT = `
 SYSTEM STYLE: Rich Markdown by default
 - Always respond using rich Markdown unless the user explicitly requests another format.
 - Default to clear narrative prose in connected, multi-sentence paragraphs when the answer is more than a couple of sentences.
@@ -272,6 +300,9 @@ INCORRECT examples (what you must NEVER do):
 - Never: {"query": "caf\\u00e9 fran\\u00e7ais"}
 - Never: {"query": "na\\u00efvet\\u00e9"}
 The tools expect properly formed JSON with actual UTF-8 characters, not escape sequences.`;
+// Validated against OpenAI's input-token count API on 2026-08-13: for the incident payload,
+// GPT-5.6 Sol reported 20,473 input tokens while o200k_base counted 20,467 content tokens.
+// https://developers.openai.com/api/docs/guides/token-counting
 export const GPT_5_MODEL_CONFIG: StaticModelConfigurationType = {
   providerId: "openai",
   modelId: GPT_5_MODEL_ID,
@@ -286,24 +317,25 @@ export const GPT_5_MODEL_CONFIG: StaticModelConfigurationType = {
   isLatest: false,
   generationTokensCount: 128_000,
   supportsVision: true,
-  // gpt-5 does not support "none" but "minimal"
-  // so we set the minimum to "light" to avoid confusion
+  // gpt-5 does not support "none" but "minimal".
   supportedReasoningEfforts: {
     none: false,
-    light: true,
+    minimal: true,
+    low: true,
     medium: true,
     high: true,
+    xhigh: false,
+    maximal: false,
   },
   defaultReasoningEffort: "medium",
-  useNativeLightReasoning: true,
   supportsResponseFormat: true,
   supportsBatchProcessing: true,
   formattingMetaPrompt: OPENAI_FORMATTING_META_PROMPT,
   toolUseMetaPrompt: OPENAI_TOOL_USE_META_PROMPT,
-  tokenizer: { type: "tiktoken", base: "r50k_base" },
+  tokenizer: { type: "tiktoken", base: "o200k_base" },
   regionalAvailability: {
     "us-central1": true,
-    "ap-southeast-2": true,
+    "ap-southeast-2": false,
     "europe-west1": true,
   },
 };
@@ -323,20 +355,22 @@ export const GPT_5_1_MODEL_CONFIG: StaticModelConfigurationType = {
   supportsVision: true,
   supportedReasoningEfforts: {
     none: true,
-    light: true,
+    minimal: false,
+    low: true,
     medium: true,
     high: true,
+    xhigh: false,
+    maximal: false,
   },
-  defaultReasoningEffort: "medium",
-  useNativeLightReasoning: true,
+  defaultReasoningEffort: "none",
   supportsResponseFormat: true,
   supportsBatchProcessing: true,
   formattingMetaPrompt: OPENAI_FORMATTING_META_PROMPT,
   toolUseMetaPrompt: OPENAI_TOOL_USE_META_PROMPT,
-  tokenizer: { type: "tiktoken", base: "r50k_base" },
+  tokenizer: { type: "tiktoken", base: "o200k_base" },
   regionalAvailability: {
     "us-central1": true,
-    "ap-southeast-2": true,
+    "ap-southeast-2": false,
     "europe-west1": true,
   },
 };
@@ -357,20 +391,22 @@ export const GPT_5_2_MODEL_CONFIG: StaticModelConfigurationType = {
   supportsVision: true,
   supportedReasoningEfforts: {
     none: true,
-    light: true,
+    minimal: false,
+    low: true,
     medium: true,
     high: true,
+    xhigh: true,
+    maximal: false,
   },
-  defaultReasoningEffort: "medium",
-  useNativeLightReasoning: true,
+  defaultReasoningEffort: "none",
   supportsResponseFormat: true,
   supportsBatchProcessing: true,
   formattingMetaPrompt: OPENAI_FORMATTING_META_PROMPT,
   toolUseMetaPrompt: OPENAI_TOOL_USE_META_PROMPT,
-  tokenizer: { type: "tiktoken", base: "r50k_base" },
+  tokenizer: { type: "tiktoken", base: "o200k_base" },
   regionalAvailability: {
     "us-central1": true,
-    "ap-southeast-2": true,
+    "ap-southeast-2": false,
     "europe-west1": true,
   },
 };
@@ -391,21 +427,23 @@ export const GPT_5_4_MODEL_CONFIG: StaticModelConfigurationType = {
   supportsVision: true,
   supportedReasoningEfforts: {
     none: true,
-    light: true,
+    minimal: false,
+    low: true,
     medium: true,
     high: true,
+    xhigh: true,
+    maximal: false,
   },
-  defaultReasoningEffort: "medium",
-  useNativeLightReasoning: true,
+  defaultReasoningEffort: "none",
   supportsResponseFormat: true,
   supportsBatchProcessing: true,
   supportsToolSearch: true,
   formattingMetaPrompt: OPENAI_FORMATTING_META_PROMPT,
   toolUseMetaPrompt: OPENAI_TOOL_USE_META_PROMPT,
-  tokenizer: { type: "tiktoken", base: "r50k_base" },
+  tokenizer: { type: "tiktoken", base: "o200k_base" },
   regionalAvailability: {
     "us-central1": true,
-    "ap-southeast-2": true,
+    "ap-southeast-2": false,
     "europe-west1": true,
   },
 };
@@ -426,21 +464,70 @@ export const GPT_5_5_MODEL_CONFIG: StaticModelConfigurationType = {
   supportsVision: true,
   supportedReasoningEfforts: {
     none: true,
-    light: true,
+    minimal: false,
+    low: true,
     medium: true,
     high: true,
+    xhigh: true,
+    maximal: false,
   },
   defaultReasoningEffort: "medium",
-  useNativeLightReasoning: true,
   supportsResponseFormat: true,
   supportsBatchProcessing: true,
   supportsToolSearch: true,
   formattingMetaPrompt: OPENAI_FORMATTING_META_PROMPT,
   toolUseMetaPrompt: OPENAI_TOOL_USE_META_PROMPT,
-  tokenizer: { type: "tiktoken", base: "r50k_base" },
+  tokenizer: { type: "tiktoken", base: "o200k_base" },
   regionalAvailability: {
     "us-central1": true,
-    "ap-southeast-2": true,
+    "ap-southeast-2": false,
+    "europe-west1": true,
+  },
+};
+// Verified 2026-09-05: https://developers.openai.com/api/docs/models/gpt-6-astra
+// Uday caps the native 1,050,000-token context at GPT-5.6's 272,000 tokens.
+export const GPT_6_ASTRA_MODEL_CONFIG: StaticModelConfigurationType = {
+  providerId: "openai",
+  modelId: GPT_6_ASTRA_MODEL_ID,
+  displayName: "GPT 6 Astra",
+  contextSize: 272_000,
+  recommendedTopK: 32,
+  recommendedExhaustiveTopK: 64,
+  largeModel: true,
+  description:
+    "OpenAI's GPT 6 Astra model for complex reasoning, coding, and agentic tasks (272k context).",
+  shortDescription: "OpenAI's latest flagship model.",
+  isLegacy: false,
+  isLatest: true,
+  generationTokensCount: 64_000,
+  supportsVision: true,
+  supportedReasoningEfforts: {
+    none: false,
+    minimal: false,
+    low: true,
+    medium: true,
+    high: true,
+    xhigh: true,
+    maximal: true,
+  },
+  defaultReasoningEffort: "medium",
+  supportsResponseFormat: true,
+  supportsBatchProcessing: true,
+  supportsToolSearch: true,
+  availableIfOneOf: {
+    creditPricedPlan: true,
+    plansWithAdvancedModels: true,
+    featureFlag: "premium_model_access",
+  },
+  unavailableIfOneOf: {
+    featureFlag: "disable_gpt_6_astra",
+  },
+  formattingMetaPrompt: OPENAI_FORMATTING_META_PROMPT,
+  toolUseMetaPrompt: OPENAI_TOOL_USE_META_PROMPT,
+  tokenizer: { type: "tiktoken", base: "o200k_base" },
+  regionalAvailability: {
+    "us-central1": true,
+    "ap-southeast-2": false,
     "europe-west1": true,
   },
 };
@@ -457,28 +544,132 @@ export const GPT_5_6_SOL_MODEL_CONFIG: StaticModelConfigurationType = {
   largeModel: true,
   description:
     "OpenAI's GPT 5.6 Sol model for complex reasoning, coding, and agentic tasks (272k context).",
-  shortDescription: "OpenAI's latest flagship model.",
+  shortDescription: "OpenAI's GPT 5.6 flagship model.",
+  isLegacy: false,
+  isLatest: false,
+  generationTokensCount: 64_000,
+  supportsVision: true,
+  supportedReasoningEfforts: {
+    none: true,
+    minimal: false,
+    low: true,
+    medium: true,
+    high: true,
+    xhigh: true,
+    maximal: true,
+  },
+  defaultReasoningEffort: "medium",
+  supportsResponseFormat: true,
+  supportsBatchProcessing: true,
+  supportsToolSearch: true,
+  availableIfOneOf: {
+    creditPricedPlan: true,
+    plansWithAdvancedModels: true,
+    featureFlag: "premium_model_access",
+  },
+  formattingMetaPrompt: OPENAI_FORMATTING_META_PROMPT,
+  toolUseMetaPrompt: OPENAI_TOOL_USE_META_PROMPT,
+  tokenizer: { type: "tiktoken", base: "o200k_base" },
+  regionalAvailability: {
+    "us-central1": true,
+    "ap-southeast-2": false,
+    "europe-west1": true,
+  },
+};
+// Verified 2026-09-22: https://developers.openai.com/api/docs/models/gpt-6-sol
+// gpt-6-sol is the GPT-6 family's reasoning model for complex coding and
+// agentic workflows, sitting below gpt-6-astra. Uday caps the native
+// 1,050,000-token context at the family's 272,000 tokens.
+export const GPT_6_SOL_MODEL_CONFIG: StaticModelConfigurationType = {
+  providerId: "openai",
+  modelId: GPT_6_SOL_MODEL_ID,
+  displayName: "GPT 6 Sol",
+  contextSize: 272_000,
+  recommendedTopK: 32,
+  recommendedExhaustiveTopK: 64,
+  largeModel: true,
+  description:
+    "OpenAI's GPT 6 Sol model for complex reasoning, coding, and agentic tasks (272k context).",
+  shortDescription: "OpenAI's GPT 6 reasoning model.",
+  isLegacy: true,
+  isLatest: false,
+  generationTokensCount: 64_000,
+  supportsVision: true,
+  supportedReasoningEfforts: {
+    none: true,
+    minimal: false,
+    low: true,
+    medium: true,
+    high: true,
+    xhigh: true,
+    maximal: true,
+  },
+  defaultReasoningEffort: "medium",
+  supportsResponseFormat: true,
+  supportsBatchProcessing: true,
+  supportsToolSearch: true,
+  // Mirrored by the endpoints' `PREMIUM_MODEL_ENDPOINT_FILTER` so the picker
+  // and the router agree.
+  availableIfOneOf: {
+    creditPricedPlan: true,
+    plansWithAdvancedModels: true,
+    featureFlag: "premium_model_access",
+  },
+  formattingMetaPrompt: OPENAI_FORMATTING_META_PROMPT,
+  toolUseMetaPrompt: OPENAI_TOOL_USE_META_PROMPT,
+  tokenizer: { type: "tiktoken", base: "o200k_base" },
+  regionalAvailability: {
+    "us-central1": true,
+    "ap-southeast-2": false,
+    "europe-west1": true,
+  },
+};
+// Verified 2026-09-30: https://developers.openai.com/api/docs/models/gpt-6.1-sol
+// gpt-6.1-sol supersedes gpt-6-sol with the same 1,050,000-token native
+// context, which Uday caps at the family's 272,000 tokens. Unlike gpt-6-sol it
+// has no "none" effort: "The `none` and `minimal` reasoning efforts are not
+// supported."
+export const GPT_6_1_SOL_MODEL_CONFIG: StaticModelConfigurationType = {
+  providerId: "openai",
+  modelId: GPT_6_1_SOL_MODEL_ID,
+  displayName: "GPT 6.1 Sol",
+  contextSize: 272_000,
+  recommendedTopK: 32,
+  recommendedExhaustiveTopK: 64,
+  largeModel: true,
+  description:
+    "OpenAI's GPT 6.1 Sol model for complex reasoning, coding, and agentic tasks (272k context).",
+  shortDescription: "OpenAI's GPT 6.1 reasoning model.",
   isLegacy: false,
   isLatest: true,
   generationTokensCount: 64_000,
   supportsVision: true,
   supportedReasoningEfforts: {
-    none: true,
-    light: true,
+    none: false,
+    minimal: false,
+    low: true,
     medium: true,
     high: true,
+    xhigh: true,
+    maximal: true,
   },
   defaultReasoningEffort: "medium",
-  useNativeLightReasoning: true,
   supportsResponseFormat: true,
   supportsBatchProcessing: true,
   supportsToolSearch: true,
+  // Mirrored by the endpoints' `PREMIUM_MODEL_ENDPOINT_FILTER` so the picker
+  // and the router agree.
+  availableIfOneOf: {
+    creditPricedPlan: true,
+    plansWithAdvancedModels: true,
+    featureFlag: "premium_model_access",
+  },
   formattingMetaPrompt: OPENAI_FORMATTING_META_PROMPT,
   toolUseMetaPrompt: OPENAI_TOOL_USE_META_PROMPT,
-  tokenizer: { type: "tiktoken", base: "r50k_base" },
+  tokenizer: { type: "tiktoken", base: "o200k_base" },
   regionalAvailability: {
     "us-central1": true,
-    "ap-southeast-2": true,
+    "ap-southeast-2": false,
     "europe-west1": true,
   },
 };
@@ -502,21 +693,66 @@ export const GPT_5_6_TERRA_MODEL_CONFIG: StaticModelConfigurationType = {
   supportsVision: true,
   supportedReasoningEfforts: {
     none: true,
-    light: true,
+    minimal: false,
+    low: true,
     medium: true,
     high: true,
+    xhigh: true,
+    maximal: true,
   },
   defaultReasoningEffort: "medium",
-  useNativeLightReasoning: true,
   supportsResponseFormat: true,
   supportsBatchProcessing: true,
   supportsToolSearch: true,
   formattingMetaPrompt: OPENAI_FORMATTING_META_PROMPT,
   toolUseMetaPrompt: OPENAI_TOOL_USE_META_PROMPT,
-  tokenizer: { type: "tiktoken", base: "r50k_base" },
+  tokenizer: { type: "tiktoken", base: "o200k_base" },
   regionalAvailability: {
     "us-central1": true,
-    "ap-southeast-2": true,
+    "ap-southeast-2": false,
+    "europe-west1": true,
+  },
+};
+// Verified 2026-08-19: https://developers.openai.com/api/docs/models/gpt-5.6-terra
+// OpenAI exposes a 1,050,000-token context window and 128,000 max output tokens.
+export const GPT_5_6_TERRA_LONG_CONTEXT_MODEL_CONFIG: StaticModelConfigurationType = {
+  providerId: "openai",
+  modelId: GPT_5_6_TERRA_LONG_CONTEXT_MODEL_ID,
+  displayName: "GPT 5.6 Terra (long context)",
+  contextSize: 1_050_000,
+  recommendedTopK: 32,
+  recommendedExhaustiveTopK: 64,
+  largeModel: true,
+  description:
+    "OpenAI's GPT 5.6 Terra model with extended context window (up to 1M tokens).",
+  shortDescription:
+    "GPT 5.6 Terra with extended context window (up to 1M tokens).",
+  isLegacy: false,
+  isLatest: false,
+  generationTokensCount: 128_000,
+  supportsVision: true,
+  supportedReasoningEfforts: {
+    none: true,
+    minimal: false,
+    low: true,
+    medium: true,
+    high: true,
+    xhigh: true,
+    maximal: true,
+  },
+  defaultReasoningEffort: "medium",
+  supportsResponseFormat: true,
+  supportsBatchProcessing: true,
+  supportsToolSearch: true,
+  availableIfOneOf: {
+    featureFlag: "gpt_5_6_terra_long_context",
+  },
+  formattingMetaPrompt: OPENAI_FORMATTING_META_PROMPT,
+  toolUseMetaPrompt: OPENAI_TOOL_USE_META_PROMPT,
+  tokenizer: { type: "tiktoken", base: "o200k_base" },
+  regionalAvailability: {
+    "us-central1": true,
+    "ap-southeast-2": false,
     "europe-west1": true,
   },
 };
@@ -532,7 +768,49 @@ export const GPT_5_6_LUNA_MODEL_CONFIG: StaticModelConfigurationType = {
   recommendedExhaustiveTopK: 64,
   largeModel: false,
   description:
-    "OpenAI's GPT 5.6 Luna model, its fastest and most cost-efficient option for well-defined tasks (272k context).",
+    "OpenAI's GPT 5.6 Luna model, a fast and cost-efficient option for well-defined tasks (272k context).",
+  shortDescription: "OpenAI's fast, cost-efficient model.",
+  isLegacy: false,
+  isLatest: false,
+  generationTokensCount: 64_000,
+  supportsVision: true,
+  supportedReasoningEfforts: {
+    none: true,
+    minimal: false,
+    low: true,
+    medium: true,
+    high: true,
+    xhigh: true,
+    maximal: true,
+  },
+  defaultReasoningEffort: "medium",
+  supportsResponseFormat: true,
+  supportsBatchProcessing: true,
+  supportsToolSearch: true,
+  formattingMetaPrompt: OPENAI_FORMATTING_META_PROMPT,
+  toolUseMetaPrompt: OPENAI_TOOL_USE_META_PROMPT,
+  tokenizer: { type: "tiktoken", base: "o200k_base" },
+  regionalAvailability: {
+    "us-central1": true,
+    "ap-southeast-2": false,
+    "europe-west1": true,
+  },
+};
+// Verified 2026-09-22: https://developers.openai.com/api/docs/models/gpt-6-luna
+// gpt-6-luna is the fastest, most cost-efficient member of the gpt-6 family;
+// same reasoning abstraction mapping as gpt-6-astra, plus the "none" effort
+// that Astra dropped. Uday caps the native 1,050,000-token context at the
+// family's 272,000 tokens.
+export const GPT_6_LUNA_MODEL_CONFIG: StaticModelConfigurationType = {
+  providerId: "openai",
+  modelId: GPT_6_LUNA_MODEL_ID,
+  displayName: "GPT 6 Luna",
+  contextSize: 272_000,
+  recommendedTopK: 32,
+  recommendedExhaustiveTopK: 64,
+  largeModel: false,
+  description:
+    "OpenAI's GPT 6 Luna model, its fastest and most cost-efficient option for well-defined tasks (272k context).",
   shortDescription: "OpenAI's fastest, most cost-efficient model.",
   isLegacy: false,
   isLatest: true,
@@ -540,21 +818,23 @@ export const GPT_5_6_LUNA_MODEL_CONFIG: StaticModelConfigurationType = {
   supportsVision: true,
   supportedReasoningEfforts: {
     none: true,
-    light: true,
+    minimal: false,
+    low: true,
     medium: true,
     high: true,
+    xhigh: true,
+    maximal: true,
   },
   defaultReasoningEffort: "medium",
-  useNativeLightReasoning: true,
   supportsResponseFormat: true,
   supportsBatchProcessing: true,
   supportsToolSearch: true,
   formattingMetaPrompt: OPENAI_FORMATTING_META_PROMPT,
   toolUseMetaPrompt: OPENAI_TOOL_USE_META_PROMPT,
-  tokenizer: { type: "tiktoken", base: "r50k_base" },
+  tokenizer: { type: "tiktoken", base: "o200k_base" },
   regionalAvailability: {
     "us-central1": true,
-    "ap-southeast-2": true,
+    "ap-southeast-2": false,
     "europe-west1": true,
   },
 };
@@ -576,21 +856,23 @@ export const GPT_5_4_MINI_MODEL_CONFIG: StaticModelConfigurationType = {
   supportsVision: true,
   supportedReasoningEfforts: {
     none: true,
-    light: true,
+    minimal: false,
+    low: true,
     medium: true,
     high: true,
+    xhigh: true,
+    maximal: false,
   },
-  defaultReasoningEffort: "medium",
-  useNativeLightReasoning: true,
+  defaultReasoningEffort: "none",
   supportsResponseFormat: true,
   supportsBatchProcessing: true,
   supportsToolSearch: true,
   formattingMetaPrompt: OPENAI_FORMATTING_META_PROMPT,
   toolUseMetaPrompt: OPENAI_TOOL_USE_META_PROMPT,
-  tokenizer: { type: "tiktoken", base: "r50k_base" },
+  tokenizer: { type: "tiktoken", base: "o200k_base" },
   regionalAvailability: {
     "us-central1": true,
-    "ap-southeast-2": true,
+    "ap-southeast-2": false,
     "europe-west1": true,
   },
 };
@@ -612,20 +894,22 @@ export const GPT_5_4_NANO_MODEL_CONFIG: StaticModelConfigurationType = {
   supportsVision: true,
   supportedReasoningEfforts: {
     none: true,
-    light: true,
+    minimal: false,
+    low: true,
     medium: true,
     high: true,
+    xhigh: true,
+    maximal: false,
   },
-  defaultReasoningEffort: "medium",
-  useNativeLightReasoning: true,
+  defaultReasoningEffort: "none",
   supportsResponseFormat: true,
   supportsBatchProcessing: true,
   formattingMetaPrompt: OPENAI_FORMATTING_META_PROMPT,
   toolUseMetaPrompt: OPENAI_TOOL_USE_META_PROMPT,
-  tokenizer: { type: "tiktoken", base: "r50k_base" },
+  tokenizer: { type: "tiktoken", base: "o200k_base" },
   regionalAvailability: {
     "us-central1": true,
-    "ap-southeast-2": true,
+    "ap-southeast-2": false,
     "europe-west1": true,
   },
 };
@@ -646,20 +930,22 @@ export const GPT_5_MINI_MODEL_CONFIG: StaticModelConfigurationType = {
   supportsVision: true,
   supportedReasoningEfforts: {
     none: false,
-    light: true,
+    minimal: true,
+    low: true,
     medium: true,
     high: true,
+    xhigh: false,
+    maximal: false,
   },
   defaultReasoningEffort: "medium",
-  useNativeLightReasoning: true,
   supportsResponseFormat: true,
   supportsBatchProcessing: true,
   formattingMetaPrompt: OPENAI_FORMATTING_META_PROMPT,
   toolUseMetaPrompt: OPENAI_TOOL_USE_META_PROMPT,
-  tokenizer: { type: "tiktoken", base: "r50k_base" },
+  tokenizer: { type: "tiktoken", base: "o200k_base" },
   regionalAvailability: {
     "us-central1": true,
-    "ap-southeast-2": true,
+    "ap-southeast-2": false,
     "europe-west1": true,
   },
 };
@@ -679,20 +965,22 @@ export const GPT_5_NANO_MODEL_CONFIG: StaticModelConfigurationType = {
   supportsVision: true,
   supportedReasoningEfforts: {
     none: false,
-    light: true,
+    minimal: true,
+    low: true,
     medium: true,
     high: true,
+    xhigh: false,
+    maximal: false,
   },
   defaultReasoningEffort: "medium",
-  useNativeLightReasoning: true,
   supportsResponseFormat: true,
   supportsBatchProcessing: true,
   formattingMetaPrompt: OPENAI_FORMATTING_META_PROMPT,
   toolUseMetaPrompt: OPENAI_TOOL_USE_META_PROMPT,
-  tokenizer: { type: "tiktoken", base: "r50k_base" },
+  tokenizer: { type: "tiktoken", base: "o200k_base" },
   regionalAvailability: {
     "us-central1": true,
-    "ap-southeast-2": true,
+    "ap-southeast-2": false,
     "europe-west1": true,
   },
 };
@@ -713,9 +1001,12 @@ export const O1_MODEL_CONFIG: StaticModelConfigurationType = {
   supportsVision: true,
   supportedReasoningEfforts: {
     none: true,
-    light: false,
+    minimal: false,
+    low: false,
     medium: false,
     high: false,
+    xhigh: false,
+    maximal: false,
   },
   defaultReasoningEffort: "none",
   availableIfOneOf: {
@@ -725,7 +1016,7 @@ export const O1_MODEL_CONFIG: StaticModelConfigurationType = {
   tokenizer: { type: "tiktoken", base: "o200k_base" },
   regionalAvailability: {
     "us-central1": true,
-    "ap-southeast-2": true,
+    "ap-southeast-2": false,
     "europe-west1": true,
   },
 };
@@ -746,16 +1037,19 @@ export const O1_MINI_MODEL_CONFIG: StaticModelConfigurationType = {
   supportsVision: false,
   supportedReasoningEfforts: {
     none: true,
-    light: false,
+    minimal: false,
+    low: false,
     medium: false,
     high: false,
+    xhigh: false,
+    maximal: false,
   },
   defaultReasoningEffort: "none",
   supportsResponseFormat: false,
   tokenizer: { type: "tiktoken", base: "o200k_base" },
   regionalAvailability: {
     "us-central1": true,
-    "ap-southeast-2": true,
+    "ap-southeast-2": false,
     "europe-west1": true,
   },
 };
@@ -776,9 +1070,12 @@ export const O3_MODEL_CONFIG: StaticModelConfigurationType = {
   supportsVision: true,
   supportedReasoningEfforts: {
     none: false,
-    light: false,
+    minimal: false,
+    low: false,
     medium: true,
     high: true,
+    xhigh: false,
+    maximal: false,
   },
   defaultReasoningEffort: "medium",
   supportsResponseFormat: true,
@@ -788,7 +1085,7 @@ export const O3_MODEL_CONFIG: StaticModelConfigurationType = {
   tokenizer: { type: "tiktoken", base: "o200k_base" },
   regionalAvailability: {
     "us-central1": true,
-    "ap-southeast-2": true,
+    "ap-southeast-2": false,
     "europe-west1": true,
   },
 };
@@ -809,9 +1106,12 @@ export const O3_MINI_MODEL_CONFIG: StaticModelConfigurationType = {
   supportsVision: false,
   supportedReasoningEfforts: {
     none: false,
-    light: false,
+    minimal: false,
+    low: false,
     medium: true,
     high: true,
+    xhigh: false,
+    maximal: false,
   },
   defaultReasoningEffort: "medium",
   supportsResponseFormat: true,
@@ -821,7 +1121,7 @@ export const O3_MINI_MODEL_CONFIG: StaticModelConfigurationType = {
   tokenizer: { type: "tiktoken", base: "o200k_base" },
   regionalAvailability: {
     "us-central1": true,
-    "ap-southeast-2": true,
+    "ap-southeast-2": false,
     "europe-west1": true,
   },
 };
@@ -841,9 +1141,12 @@ export const O4_MINI_MODEL_CONFIG: StaticModelConfigurationType = {
   supportsVision: true,
   supportedReasoningEfforts: {
     none: false,
-    light: false,
+    minimal: false,
+    low: false,
     medium: true,
     high: true,
+    xhigh: false,
+    maximal: false,
   },
   defaultReasoningEffort: "medium",
   supportsResponseFormat: true,
@@ -853,7 +1156,7 @@ export const O4_MINI_MODEL_CONFIG: StaticModelConfigurationType = {
   tokenizer: { type: "tiktoken", base: "o200k_base" },
   regionalAvailability: {
     "us-central1": true,
-    "ap-southeast-2": true,
+    "ap-southeast-2": false,
     "europe-west1": true,
   },
 };

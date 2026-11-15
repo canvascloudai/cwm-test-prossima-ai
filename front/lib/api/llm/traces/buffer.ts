@@ -238,11 +238,13 @@ export class LLMTraceBuffer {
     endTimestamp,
     startTimestamp,
     timeToFirstEventMs,
+    timeToFirstTokenMs,
   }: {
     durationMs: number;
     endTimestamp: string;
     startTimestamp: string;
     timeToFirstEventMs?: number;
+    timeToFirstTokenMs?: number;
   }): LLMTrace {
     const trace: LLMTrace = {
       context: this.context,
@@ -253,6 +255,7 @@ export class LLMTraceBuffer {
         modelId: this.input?.modelId ?? this.modelId,
         startTimestamp,
         timeToFirstEventMs,
+        timeToFirstTokenMs,
       },
       traceId: this.traceId,
       workspaceId: this.workspaceId,
@@ -293,10 +296,6 @@ export class LLMTraceBuffer {
     return this.outputByteSize;
   }
 
-  get runTokenUsage(): TokenUsage | undefined {
-    return this.tokenUsage;
-  }
-
   get currentOutput(): LLMTraceOutput {
     const processedEvents = this.getProcessedEvents();
 
@@ -324,10 +323,12 @@ export class LLMTraceBuffer {
     startTime,
     durationMs,
     timeToFirstEventMs,
+    timeToFirstTokenMs,
   }: {
     startTime: number;
     durationMs: number;
     timeToFirstEventMs?: number;
+    timeToFirstTokenMs?: number;
   }): Promise<void> {
     const startTimestamp = new Date(startTime).toISOString();
     const endTimestamp = new Date(startTime + durationMs).toISOString();
@@ -338,6 +339,7 @@ export class LLMTraceBuffer {
         endTimestamp,
         startTimestamp,
         timeToFirstEventMs,
+        timeToFirstTokenMs,
       });
       const bucket = getLLMTracesBucket();
 
@@ -396,9 +398,7 @@ export class LLMTraceBuffer {
   private getByteSize(obj: unknown): number {
     try {
       return Buffer.byteLength(JSON.stringify(obj), "utf8");
-      // eslint-disable-next-line @typescript-eslint/no-unused-vars
-      // biome-ignore lint/correctness/noUnusedVariables: ignored using `--suppress`
-    } catch (err) {
+    } catch {
       return Buffer.byteLength(String(obj), "utf8");
     }
   }

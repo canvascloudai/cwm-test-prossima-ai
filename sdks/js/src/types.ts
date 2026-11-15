@@ -30,6 +30,24 @@ const ModelProviderIdSchema = FlexibleEnumSchema<
   | "auto_complex"
 >();
 
+// Model labs a workspace whitelists. "fireworks" is a host, not a lab.
+const WhitelistableModelMakerIdSchema = FlexibleEnumSchema<
+  | "openai"
+  | "anthropic"
+  | "mistral"
+  | "google_ai_studio"
+  | "deepseek"
+  | "xai"
+  | "noop"
+  | "auto"
+  | "auto_fast"
+  | "auto_complex"
+  | "zai"
+  | "moonshot"
+  | "minimax"
+  | "thinking_machines"
+>();
+
 export type KnownModelLLMId =
   | "gpt-3.5-turbo"
   | "gpt-4-turbo"
@@ -42,9 +60,14 @@ export type KnownModelLLMId =
   | "gpt-5.2"
   | "gpt-5.4"
   | "gpt-5.5"
+  | "gpt-6-astra"
   | "gpt-5.6-sol"
   | "gpt-5.6-terra"
+  | "gpt-5.6-terra-long-context"
   | "gpt-5.6-luna"
+  | "gpt-6-luna"
+  | "gpt-6-sol"
+  | "gpt-6.1-sol"
   | "gpt-5.4-mini"
   | "gpt-5.4-nano"
   | "gpt-5-nano"
@@ -65,6 +88,66 @@ export type KnownModelLLMId =
   | "claude-4-sonnet-20250514"
   | "claude-haiku-4-5-20251001"
   | "claude-sonnet-4-5-20250929"
+  | "claude-opus-4-5-20251101"
+  | "claude-opus-4-6"
+  | "claude-opus-4-7"
+  | "claude-opus-4-8"
+  | "claude-opus-5"
+  | "claude-opus-5-5"
+  | "claude-fable-5"
+  | "claude-fable-5-1"
+  | "claude-sonnet-4-6"
+  | "claude-sonnet-5"
+  | "claude-sonnet-5-5"
+  | "claude-haiku-5-5"
+  | "mistral-large-latest"
+  | "mistral-large-4"
+  | "mistral-medium"
+  | "mistral-medium-3-5"
+  | "mistral-small-latest"
+  | "codestral-latest"
+  | "gemini-2.5-pro"
+  | "gemini-2.5-flash"
+  | "gemini-2.5-flash-lite"
+  | "gemini-3.1-flash-lite"
+  | "gemini-3.1-flash-lite-preview"
+  | "gemini-3-pro-preview"
+  | "gemini-3.1-pro-preview"
+  | "gemini-3-flash-preview"
+  | "gemini-3.5-flash"
+  | "gemini-3.5-flash-lite"
+  | "gemini-3.6-flash"
+  | "gemini-3.7-flash"
+  | "gemini-3.8-flash"
+  | "gemini-4-argon"
+  | "deepseek-chat" // deepseek api
+  | "accounts/fireworks/models/deepseek-v3p2" // fireworks
+  | "accounts/fireworks/models/deepseek-v4-pro" // fireworks
+  | "accounts/fireworks/models/deepseek-v4-pro-0813" // fireworks
+  | "accounts/fireworks/models/deepseek-v4-flash-0731" // fireworks
+  | "accounts/fireworks/models/deepseek-v4p1-flash" // fireworks
+  | "accounts/fireworks/models/kimi-k2-instruct" // fireworks - not supported anymore
+  | "accounts/fireworks/models/kimi-k2-instruct-0905" // fireworks
+  | "accounts/fireworks/models/kimi-k2p5" // fireworks
+  | "accounts/fireworks/models/kimi-k2p6" // fireworks
+  | "accounts/fireworks/models/kimi-k3" // fireworks
+  | "accounts/fireworks/models/minimax-m2p5" // fireworks
+  | "accounts/fireworks/models/glm-5" // fireworks
+  | "accounts/fireworks/models/glm-5p2" // fireworks
+  | "accounts/fireworks/models/glm-5p3" // fireworks
+  | "accounts/fireworks/models/glm-5p3-flash" // fireworks
+  | "accounts/fireworks/models/inkling" // fireworks
+  | "grok-3-latest" // xAI
+  | "grok-3-mini-latest" // xAI
+  | "grok-4.5" // xAI
+  | "grok-4.6" // xAI
+  | "grok-4.7" // xAI
+  | "grok-4-latest" // xAI
+  | "grok-4-fast-non-reasoning-latest"
+  | "grok-4-fast-reasoning-latest"
+  | "grok-4-1-fast-non-reasoning-latest"
+  | "grok-4-1-fast-reasoning-latest"
+  | "simulated-failure-model" // Internal synthetic failure model
   | "nova-pro"
   | "nova-lite"
   | "nova-micro"
@@ -103,49 +186,6 @@ export type KnownModelLLMId =
   | "glm-5"
   | "glm-5p3"
   | "glm-5p3-flash"
-  | "claude-opus-4-5-20251101"
-  | "claude-opus-4-6"
-  | "claude-opus-4-7"
-  | "claude-opus-4-8"
-  | "claude-opus-5"
-  | "claude-fable-5"
-  | "claude-sonnet-4-6"
-  | "claude-sonnet-5"
-  | "mistral-large-latest"
-  | "mistral-medium"
-  | "mistral-medium-3-5"
-  | "mistral-small-latest"
-  | "codestral-latest"
-  | "gemini-2.5-pro"
-  | "gemini-2.5-flash"
-  | "gemini-2.5-flash-lite"
-  | "gemini-3.1-flash-lite"
-  | "gemini-3.1-flash-lite-preview"
-  | "gemini-3-pro-preview"
-  | "gemini-3.1-pro-preview"
-  | "gemini-3-flash-preview"
-  | "gemini-3.5-flash"
-  | "gemini-3.5-flash-lite"
-  | "gemini-3.6-flash"
-  | "deepseek-chat" // deepseek api
-  | "accounts/fireworks/models/deepseek-v3p2" // fireworks
-  | "accounts/fireworks/models/deepseek-v4-pro" // fireworks
-  | "accounts/fireworks/models/kimi-k2-instruct" // fireworks - not supported anymore
-  | "accounts/fireworks/models/kimi-k2-instruct-0905" // fireworks
-  | "accounts/fireworks/models/kimi-k2p5" // fireworks
-  | "accounts/fireworks/models/kimi-k2p6" // fireworks
-  | "accounts/fireworks/models/kimi-k3" // fireworks
-  | "accounts/fireworks/models/minimax-m2p5" // fireworks
-  | "accounts/fireworks/models/glm-5" // fireworks
-  | "accounts/fireworks/models/glm-5p2" // fireworks
-  | "grok-3-latest" // xAI
-  | "grok-3-mini-latest" // xAI
-  | "grok-4.5" // xAI
-  | "grok-4-latest" // xAI
-  | "grok-4-fast-non-reasoning-latest"
-  | "grok-4-fast-reasoning-latest"
-  | "grok-4-1-fast-non-reasoning-latest"
-  | "grok-4-1-fast-reasoning-latest"
   | "noop" // Noop
   | "auto" // Auto
   | "auto_fast" // Fast stream tier
@@ -158,9 +198,10 @@ const ModelLLMIdSchema = FlexibleEnumSchema<KnownModelLLMId>() as z.ZodType<
 
 // Flexible so the SDK does not need updating when new efforts are added; the
 // server re-validates against the concrete set and rejects unknown values.
-// copied from reasoning.ts to avoid circular dependency
+// copied from reasoning.ts to avoid circular dependency. "light" is accepted
+// as a legacy alias of "low"; the server never returns it.
 const ReasoningEffortSchema = FlexibleEnumSchema<
-  "none" | "light" | "medium" | "high"
+  "none" | "minimal" | "low" | "medium" | "high" | "xhigh" | "maximal" | "light"
 >();
 
 // Explicit per-message model + reasoning-effort selection. Providing it makes
@@ -193,6 +234,8 @@ const ConnectorsAPIErrorTypeSchema = FlexibleEnumSchema<
   | "connector_update_error"
   | "connector_update_unauthorized"
   | "connector_oauth_target_mismatch"
+  | "connector_oauth_user_missing_rights"
+  | "connector_oauth_user_must_be_admin"
   | "connector_oauth_error"
   | "slack_channel_not_found"
   | "connector_rate_limit_error"
@@ -208,7 +251,7 @@ const ConnectorsAPIErrorSchema = z.object({
 
 export type ConnectorsAPIError = z.infer<typeof ConnectorsAPIErrorSchema>;
 
-const ModelIdSchema = z.number();
+export const ModelIdSchema = z.number();
 
 export type ConnectorsAPIErrorType = z.infer<
   typeof ConnectorsAPIErrorTypeSchema
@@ -326,6 +369,89 @@ export type PostWebhookTriggerResponseType = z.infer<
   typeof PostWebhookTriggerResponseSchema
 >;
 
+export const TriggerKindSchema = z.enum(["schedule", "webhook"]);
+export type TriggerKindType = z.infer<typeof TriggerKindSchema>;
+
+export const TriggerStatusSchema = z.enum([
+  "enabled",
+  "disabled",
+  "disabled_by_manager",
+  "relocating",
+  "downgraded",
+]);
+export type TriggerStatusType = z.infer<typeof TriggerStatusSchema>;
+
+export const TriggerExecutionModeSchema = z.enum([
+  "user_pool",
+  "workspace_pool",
+]);
+export type TriggerExecutionModeType = z.infer<
+  typeof TriggerExecutionModeSchema
+>;
+
+export const CronScheduleConfigSchema = z.object({
+  type: z.literal("cron").optional(),
+  cron: z.string(),
+  timezone: z.string(),
+});
+
+export const IntervalScheduleConfigSchema = z.object({
+  type: z.literal("interval"),
+  intervalDays: z.number(),
+  dayOfWeek: z.number().nullable(),
+  hour: z.number(),
+  minute: z.number(),
+  timezone: z.string(),
+});
+
+export const ScheduleConfigSchema = z.union([
+  CronScheduleConfigSchema,
+  IntervalScheduleConfigSchema,
+]);
+
+export const WebhookConfigSchema = z.object({
+  includePayload: z.boolean(),
+  event: z.string().optional(),
+  filter: z.string().optional(),
+});
+
+const TriggerBaseSchema = z.object({
+  id: ModelIdSchema,
+  sId: z.string(),
+  name: z.string(),
+  agentConfigurationId: z.string(),
+  customPrompt: z.string().nullable(),
+  status: TriggerStatusSchema,
+  createdAt: z.number(),
+  naturalLanguageDescription: z.string().nullable(),
+  executionMode: TriggerExecutionModeSchema,
+});
+
+export const TriggerSchema = z.discriminatedUnion("kind", [
+  TriggerBaseSchema.extend({
+    kind: z.literal("schedule"),
+    configuration: ScheduleConfigSchema,
+  }),
+  TriggerBaseSchema.extend({
+    kind: z.literal("webhook"),
+    configuration: WebhookConfigSchema,
+    webhookSource: z
+      .object({ name: z.string(), provider: z.string() })
+      .nullable(),
+  }),
+]);
+export type TriggerType = z.infer<typeof TriggerSchema>;
+
+export const GetTriggersResponseSchema = z.object({
+  triggers: z.array(TriggerSchema),
+});
+export type GetTriggersResponseType = z.infer<typeof GetTriggersResponseSchema>;
+
+export const GetTriggerResponseSchema = z.object({
+  trigger: TriggerSchema,
+});
+export type GetTriggerResponseType = z.infer<typeof GetTriggerResponseSchema>;
+
 type OtherContentType = keyof typeof supportedOtherFileFormats;
 type ImageContentType = keyof typeof supportedImageFileFormats;
 type AudioContentType = keyof typeof supportedAudioFileFormats;
@@ -376,6 +502,9 @@ const FrameContentTypeSchema = z.literal("application/vnd.uday.frame");
 const FrameSlideshowContentTypeSchema = z.literal(
   "application/vnd.uday.frame.slideshow"
 );
+const FrameV2ContentTypeSchema = z.literal(
+  "application/vnd.uday.frame.v2+json"
+);
 const SandboxFunctionContentTypeSchema = z.literal(
   "application/vnd.uday.sandbox.function"
 );
@@ -384,6 +513,7 @@ const ActionGeneratedFileContentTypeSchema = z.union([
   SupportedFileContentFragmentTypeSchema,
   FrameContentTypeSchema,
   FrameSlideshowContentTypeSchema,
+  FrameV2ContentTypeSchema,
   SandboxFunctionContentTypeSchema,
 ]);
 
@@ -417,6 +547,7 @@ const USER_MESSAGE_ORIGINS = [
   "api",
   "cli",
   "cli_programmatic",
+  "document_comment",
   "email",
   "excel",
   "extension",
@@ -437,10 +568,11 @@ const USER_MESSAGE_ORIGINS = [
   "zendesk",
   "onboarding_conversation",
   "agent_sidekick",
+  "analytics_panel",
   "project_kickoff",
   "reinforced_skill_notification",
   "reinforcement",
-  "branch_anchor",
+  "system_activation",
 ] as const;
 
 const UserMessageOriginEnumSchema = z.enum(USER_MESSAGE_ORIGINS);
@@ -495,7 +627,6 @@ const Timezone = z.string().refine((s) => TIMEZONE_NAMES.includes(s), {
 
 const ConnectorProvidersSchema = FlexibleEnumSchema<
   | "confluence"
-  | "discord_bot"
   | "uday_project"
   | "github"
   | "google_drive"
@@ -769,88 +900,97 @@ export type RetrievalDocumentPublicType = z.infer<
 >;
 
 const WhitelistableFeaturesSchema = FlexibleEnumSchema<
-  | "activation_scheduler"
-  | "activation_skill"
+  | "activation_force_nudge"
   | "advanced_notion_management"
-  | "allow_scim"
-  | "allow_sso"
+  | "agent_message_consumption_bills"
+  | "agent_message_consumption_writes"
+  | "agent_stream_long_polling"
   | "custom_model_feature"
   | "anthropic_vertex_fallback"
-  | "anthropic_cache_diagnostics"
+  | "archive_inactive_agents"
   | "audit_logs"
-  | "claude_4_5_opus_feature"
+  | "automatic_model_health_routing"
   | "claude_4_opus_feature"
+  | "group_seat_provisioning"
+  | "group_limits"
   | "claude_fable_5_feature"
-  | "databricks_tool"
   | "deepseek_feature"
-  | "dev_mcp_actions"
   | "exa_people_and_company"
-  | "disable_computer_feature"
   | "disable_formatting_prompt"
+  | "disable_frames_v2"
+  | "disable_gpt_6_astra"
   | "disable_run_logs"
-  | "disallow_agent_creation_to_users"
-  | "discord_bot"
   | "dummy_feature_for_flag_testing"
-  | "uday_agent_gpt_5_6_luna_default"
   | "uday_agent_sonnet_5_default"
+  | "uday_internal_dangerous_in_cluster_mcp_servers"
   | "uday_internal_global_agents"
+  | "uday_lean_agent"
+  | "uday_pod_goal"
   | "fireworks_new_model_feature"
   | "z_ai_byok_feature"
+  | "frames_v2"
+  | "frames_v2_functions"
+  | "frames_v2_public_functions"
   | "google_sheets_tool"
-  | "group_permissions_shadow"
+  | "gpt_5_6_terra_long_context"
   | "http_client_tool"
   | "index_private_slack_channel"
   | "labs_mcp_actions_dashboard"
-  | "labs_transcripts"
   | "legacy_uday_apps"
-  | "models_picker"
+  | "legacy_trigger_limits"
+  | "message_export_from_consumption_index"
   | "netsuite_mcp"
   | "noop_model_feature"
   | "notion_private_integration"
   | "allow_old_notion_mcp"
+  | "openai_concise_reasoning_summaries"
+  | "openai_flex_processing"
   | "openai_o1_feature"
   | "openai_o1_high_reasoning_feature"
-  | "openai_usage_mcp"
   | "power_bi_mcp"
   | "prepaid_packs_razorpay"
+  | "premium_model_access"
   | "reinforced_agents"
   | "self_improvement_beta_tester"
   | "legacy_billing"
   | "chat_credit_enforcement"
   | "plan_mode"
-  | "pod_default_agent"
-  | "pod_default_skills"
+  | "admin_can_see_private_entities"
   | "poke_mcp"
-  | "restrict_agents_publishing"
-  | "restrict_agents_publishing_to_admins"
   | "restricted_spaces_in_input_bar"
   | "salesforce_synced_queries"
   | "salesforce_tool"
-  | "sandbox_functions"
   | "self_created_slack_app_connector_rollout"
-  | "servicenow_tool"
+  | "shopify_tool"
   | "show_debug_tools"
-  | "slack_enhanced_default_agent"
+  | "simulated_failure_model_feature"
+  | "standard_stream_gpt_6_luna_high"
   | "slack_message_splitting"
+  | "stateful_conversation_window"
   | "run_tools_from_prompt"
   | "usage_data_api"
-  | "usage_page_read_only"
   | "pricing_groups"
   | "workspace_analytics"
-  | "xai_feature"
   | "conversations_slack_notifications"
   | "collapsible_messages"
-  | "use_uday_keys"
-  | "browser_extension_mcp_tools"
+  | "conversation_consumption_details"
   | "sensitivity_labels"
   | "use_vertex_for_supported_models"
-  | "admin_governance"
-  | "admin_governance_skill_publication"
-  | "live_speech_to_text"
+  | "disable_computer_feature"
+  | "web_session_tools"
   | "workspace_default_agent"
   | "whitelabel_frames"
-  | "workday_mcp"
-  | "web_session_tools"
+  | "user_memory"
+  | "similar_agents_check"
+  | "enforce_premium_model_message_limit"
+  | "editable_tool_inputs"
+  | "skip_free_usage_rate_limit"
+  | "disable_fair_use_awu_limit"
+  | "fixed_window_fair_use"
+  | "remote_db_query_identity_labels"
+  | "discovery_homepage"
+  | "co_edition"
+  | "self_configuration_tool"
 >();
 
 export type WhitelistableFeature = z.infer<typeof WhitelistableFeaturesSchema>;
@@ -858,7 +998,7 @@ export type WhitelistableFeature = z.infer<typeof WhitelistableFeaturesSchema>;
 const WorkspaceSegmentationSchema =
   FlexibleEnumSchema<"interesting">().nullable();
 
-const RoleSchema = z.enum(["admin", "manager", "builder", "user", "none"]);
+const RoleSchema = z.enum(["admin", "manager", "user", "none"]);
 
 const LightWorkspaceSchema = z.object({
   id: ModelIdSchema,
@@ -866,7 +1006,8 @@ const LightWorkspaceSchema = z.object({
   name: z.string(),
   role: RoleSchema,
   segmentation: WorkspaceSegmentationSchema,
-  whiteListedProviders: ModelProviderIdSchema.array().nullable(),
+  // Despite the name, holds whitelisted model labs (makers), not hosts.
+  whiteListedProviders: WhitelistableModelMakerIdSchema.array().nullable(),
   defaultEmbeddingProvider: EmbeddingProviderIdSchema.nullable(),
   regionalModelsOnly: z.boolean().default(false),
 });
@@ -985,7 +1126,13 @@ const AgentConfigurationScopeSchema = FlexibleEnumSchema<
 >();
 
 export const AgentConfigurationViewSchema = FlexibleEnumSchema<
-  "all" | "list" | "workspace" | "published" | "global" | "favorites"
+  | "all"
+  | "all_unrestricted"
+  | "list"
+  | "workspace"
+  | "published"
+  | "global"
+  | "favorites"
 >();
 
 export type AgentConfigurationViewType = z.infer<
@@ -1005,6 +1152,12 @@ const AgentModelConfigurationSchema = z.object({
   providerId: ModelProviderIdSchema,
   modelId: ModelLLMIdSchema,
   temperature: z.number(),
+});
+
+// A skill attached to an agent, as returned by the agent GET endpoints.
+const AgentSkillSchema = z.object({
+  sId: z.string(),
+  name: z.string(),
 });
 
 const LightAgentConfigurationSchema = z.object({
@@ -1030,6 +1183,9 @@ const LightAgentConfigurationSchema = z.object({
   groupIds: z.array(z.string()).optional(),
   requestedGroupIds: z.array(z.array(z.string())).optional(),
   requestedSpaceIds: z.array(z.string()).optional(),
+  // Only populated by the agent GET endpoints; empty for agents whose details were redacted
+  // (`canRead` false).
+  skills: z.array(AgentSkillSchema).optional(),
 });
 
 export type LightAgentConfigurationType = z.infer<
@@ -1251,8 +1407,8 @@ export function isAgentMessage(
 
 const AgentMessageFeedbackSchema = z.object({
   messageId: z.string(),
-  agentMessageId: z.number(),
-  userId: z.number(),
+  agentMessageId: ModelIdSchema,
+  userId: ModelIdSchema,
   thumbDirection: z.union([z.literal("up"), z.literal("down")]),
   content: z.string().nullable(),
   createdAt: z.number(),
@@ -1422,6 +1578,12 @@ const NotificationTextContentSchema = z.object({
   text: z.string(),
 });
 
+const NotificationSidePanelControlSchema = z.object({
+  type: z.literal("side_panel_control"),
+  panel: z.enum(["files"]),
+  action: z.enum(["open", "close"]),
+});
+
 const NotificationToolApproveBubbleUpContentSchema = z.object({
   type: z.literal("tool_approval_bubble_up"),
   configurationId: z.string(),
@@ -1469,6 +1631,7 @@ const NotificationContentSchema = z.union([
   NotificationRunAgentContentSchema,
   NotificationStoreResourceContentSchema,
   NotificationTextContentSchema,
+  NotificationSidePanelControlSchema,
   NotificationToolApproveBubbleUpContentSchema,
 ]);
 
@@ -1899,6 +2062,7 @@ const APIErrorTypeSchema = FlexibleEnumSchema<
   | "plan_message_limit_exceeded"
   | "credits_exhausted"
   | "user_cap_reached"
+  | "group_shared_usage_limit_reached"
   | "plugin_execution_failed"
   | "plugin_not_found"
   | "provider_auth_error"
@@ -2336,7 +2500,9 @@ export const PatchConversationRequestSchema = z.union([
     read: z.boolean(),
   }),
   z.object({
-    title: z.string(),
+    title: z
+      .string()
+      .max(512, "Conversation title must be at most 512 characters."),
   }),
 ]);
 
@@ -2374,12 +2540,28 @@ export type GetWorkspaceVerifiedDomainsResponseType = z.infer<
   typeof GetWorkspaceVerifiedDomainsResponseSchema
 >;
 
+export const GetWorkspaceExistsResponseSchema = z.object({
+  exists: z.literal(true),
+});
+
+export type GetWorkspaceExistsResponseType = z.infer<
+  typeof GetWorkspaceExistsResponseSchema
+>;
+
 export const GetWorkspaceFeatureFlagsResponseSchema = z.object({
   feature_flags: WhitelistableFeaturesSchema.array(),
 });
 
 export type GetWorkspaceFeatureFlagsResponseType = z.infer<
   typeof GetWorkspaceFeatureFlagsResponseSchema
+>;
+
+export const GetAutoGroupIdsForSpacesResponseSchema = z.object({
+  groupIds: z.string().array(),
+});
+
+export type GetAutoGroupIdsForSpacesResponseType = z.infer<
+  typeof GetAutoGroupIdsForSpacesResponseSchema
 >;
 
 export const PublicPostMessagesRequestBodySchema = z.intersection(
@@ -2484,7 +2666,7 @@ export const PublicPostConversationsRequestBodySchema = z.intersection(
       .enum(["workspace", "unlisted", "deleted", "test"])
       .optional()
       .default("unlisted"),
-    depth: z.number().optional(),
+    depth: z.number().int().nonnegative().optional(),
     spaceId: z.string().optional(),
     message: z.union([
       z.intersection(
@@ -2585,6 +2767,20 @@ const ValidateMemberResponseSchema = z.object({
 
 export type ValidateMemberResponseType = z.infer<
   typeof ValidateMemberResponseSchema
+>;
+
+export const GetMemberLocaleRequestSchema = z.object({
+  email: z.string().optional(),
+});
+
+export const GetMemberLocaleResponseSchema = z.object({
+  localisationEnabled: z.boolean().optional(),
+  userLocale: z.string().nullable(),
+  workspaceLocale: z.string(),
+});
+
+export type GetMemberLocaleResponseType = z.infer<
+  typeof GetMemberLocaleResponseSchema
 >;
 
 export const GetAppsResponseSchema = z.object({
@@ -3131,12 +3327,26 @@ const AnalyticsExportTableSchema = z.enum([
   "feedback",
 ]);
 
-const AnalyticsDateSchema = z
-  .string()
-  .refine(
-    (s): s is string => /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.test(s),
-    { message: "Date must be in YYYY-MM-DD format" }
+function isRealCalendarDate(s: string): boolean {
+  if (!/^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.test(s)) {
+    return false;
+  }
+  const [year, month, day] = s.split("-").map(Number);
+  const probe = new Date(Date.UTC(year, month - 1, day));
+  return (
+    probe.getUTCFullYear() === year &&
+    probe.getUTCMonth() === month - 1 &&
+    probe.getUTCDate() === day
   );
+}
+
+const AnalyticsDateSchema = z.string().refine(isRealCalendarDate, {
+  message: "Date must be a real calendar day in YYYY-MM-DD format",
+});
+
+// The server holds every exported message in memory. Mirrors MAX_MESSAGES_EXPORT_DAYS in
+// front/lib/api/analytics/export_tables.ts.
+const MAX_MESSAGES_EXPORT_DAYS = 90;
 
 export const GetAnalyticsExportRequestSchema = z
   .object({
@@ -3148,10 +3358,80 @@ export const GetAnalyticsExportRequestSchema = z
   })
   .refine((d) => d.startDate <= d.endDate, {
     message: "startDate must be before or equal to endDate",
-  });
+  })
+  .refine(
+    (d) => {
+      if (d.table !== "messages") {
+        return true;
+      }
+      const diffMs = Date.parse(d.endDate) - Date.parse(d.startDate);
+      return diffMs <= MAX_MESSAGES_EXPORT_DAYS * 24 * 60 * 60 * 1000;
+    },
+    {
+      message: `Time range must not exceed ${MAX_MESSAGES_EXPORT_DAYS} days for the messages table`,
+    }
+  );
 
 export type GetAnalyticsExportRequestType = z.infer<
   typeof GetAnalyticsExportRequestSchema
+>;
+
+const ConsumptionExportFilterKeySchema = z.enum([
+  "agents",
+  "users",
+  "api_keys",
+  "groups",
+  "models",
+  "tools",
+  "skills",
+  "sources",
+  "tags",
+]);
+
+const IsoDateTimeSchema = z
+  .string()
+  .refine((s): s is string => !isNaN(new Date(s).getTime()), {
+    message: "Must be a valid ISO 8601 datetime (e.g. 2026-01-15T00:00:00Z)",
+  });
+
+export const PostConsumptionExportRequestSchema = z
+  .object({
+    startDate: IsoDateTimeSchema,
+    endDate: IsoDateTimeSchema,
+    format: z.enum(["csv", "ndjson"]).optional(),
+    filter: z
+      .record(ConsumptionExportFilterKeySchema, z.string().max(256).array())
+      .optional(),
+  })
+  .refine(
+    (d) => new Date(d.startDate).getTime() < new Date(d.endDate).getTime(),
+    { message: "startDate must be strictly before endDate" }
+  )
+  .refine(
+    (d) => {
+      const diffMs =
+        new Date(d.endDate).getTime() - new Date(d.startDate).getTime();
+      return diffMs <= 30 * 24 * 60 * 60 * 1000;
+    },
+    { message: "Time range must not exceed 30 days" }
+  )
+  .refine(
+    (d) => {
+      if (!d.filter) {
+        return true;
+      }
+      const total = Object.values(d.filter).reduce(
+        (sum, arr) => sum + arr.length,
+        0
+      );
+      // Aligned with CONSUMPTION_FILTER_MAX_VALUES_PER_DIMENSION in front.
+      return total <= 500;
+    },
+    { message: "Filter must not exceed 500 values total across all dimensions" }
+  );
+
+export type PostConsumptionExportRequestType = z.infer<
+  typeof PostConsumptionExportRequestSchema
 >;
 
 export const FileUploadUrlRequestSchema = z.object({
@@ -3226,6 +3506,18 @@ export const PublicFrameResponseBodySchema = z.object({
   projectUrl: z.string().nullable(),
   file: FileTypeSchema,
   isAuthenticatedMember: z.boolean().optional(),
+  // Scoped path of the Frame, so a shared Frame that lives in a Pod app folder can call that app's
+  // functions by bare name. Only sent to a viewer who can read the Pod: nobody else can invoke a pod
+  // function anyway, so there is no reason to hand out the Pod's layout.
+  framePath: z.string().nullable().optional(),
+  // Standing of the authenticated viewer in the Pod hosting the Frame, so the share page can
+  // thread the same identity bits pod hosts do. Display-only: invocations re-authorize
+  // server-side. Absent means false.
+  isPodMember: z.boolean().optional(),
+  isPodEditor: z.boolean().optional(),
+  // Whether the Frame's active publication declares functions, so the share page can mark it as
+  // beta. Absent means false.
+  hasFunctions: z.boolean().optional(),
 });
 
 export type PublicFrameResponseBodyType = z.infer<
@@ -3313,7 +3605,6 @@ export function assertNever(x: never): never {
  * (event streams, API responses) where new enum values or event types may be added
  * server-side before the client is updated.
  */
-// eslint-disable-next-line @typescript-eslint/no-unused-vars
 export function assertNeverAndIgnore(_x: never): void {
   // Intentionally empty.
 }
@@ -3407,26 +3698,39 @@ const InternalAllowedIconSchema = FlexibleEnumSchema<
   | "ActionRobotIcon"
   | "ActionScanIcon"
   | "ActionSpeakIcon"
+  | "ActionStoreIcon"
   | "ActionTableIcon"
   | "ActionTimeIcon"
   | "AdomikLogo"
+  | "AhrefsLogo"
+  | "AirbyteLogo"
+  | "AirtableLogo"
   | "AmplitudeLogo"
   | "ApifyLogo"
   | "AsanaLogo"
   | "AshbyLogo"
   | "AttioLogo"
   | "BigQueryLogo"
+  | "BrightDataLogo"
   | "ToolsIcon"
   | "CanvaLogo"
   | "ClariLogo"
+  | "ClayLogo"
+  | "ClickUpLogo"
   | "CommandLineIcon"
   | "ConfluenceLogo"
+  | "ContentfulLogo"
   | "ContentsquareLogo"
   | "CostoryLogo"
+  | "CursorLogo"
+  | "DatabricksLogo"
   | "DriveLogo"
   | "FathomLogo"
+  | "FigmaLogo"
+  | "FirefliesLogo"
   | "FreshserviceLogo"
   | "FrontLogo"
+  | "FullEnrichLogo"
   | "GammaLogo"
   | "GcalLogo"
   | "GithubLogo"
@@ -3442,33 +3746,48 @@ const InternalAllowedIconSchema = FlexibleEnumSchema<
   | "JiraLogo"
   | "LemlistLogo"
   | "LinearLogo"
+  | "LokaliseLogo"
   | "LumaLogo"
   | "MicrosoftExcelLogo"
   | "MicrosoftLogo"
   | "MicrosoftOutlookLogo"
   | "MicrosoftTeamsLogo"
   | "MiroLogo"
+  | "ModjoLogo"
   | "MondayLogo"
+  | "N8NLogo"
   | "NaptaLogo"
   | "NetSuiteLogo"
   | "NotionLogo"
   | "OpenaiLogo"
+  | "PaddleLogo"
+  | "PandaDocLogo"
   | "PowerBiLogo"
   | "PraizLogo"
   | "ProductboardLogo"
   | "PuzzleIcon"
+  | "QobraLogo"
+  | "QontoLogo"
   | "SalesforceLogo"
   | "SemrushLogo"
+  | "SiitLogo"
   | "SalesloftLogo"
+  | "ShopifyLogo"
   | "SlabLogo"
   | "SlackLogo"
   | "SnowflakeLogo"
+  | "SpendeskLogo"
+  | "StackOneLogo"
   | "StatuspageLogo"
   | "StripeLogo"
   | "SupabaseLogo"
+  | "SuperhumanLogo"
+  | "SwarmiaLogo"
+  | "TerminalSquareIcon"
   | "UkgLogo"
   | "ValTownLogo"
   | "VantaLogo"
+  | "WebflowLogo"
   | "YoutrustLogo"
   | "ZendeskLogo"
 >();
@@ -3642,7 +3961,7 @@ const MCPServerTypeSchema = z.object({
 });
 
 const MCPServerViewTypeSchema = z.object({
-  id: z.number(),
+  id: ModelIdSchema,
   sId: z.string(),
   name: z.string().nullable(),
   description: z.string().nullable(),
@@ -3653,6 +3972,7 @@ const MCPServerViewTypeSchema = z.object({
   server: MCPServerTypeSchema,
   oAuthUseCase: z.enum(["personal_actions", "platform_actions"]).nullable(),
   editedByUser: EditedByUserSchema.nullable(),
+  isRestrictedToSkills: z.boolean(),
 });
 
 export type MCPServerViewType = z.infer<typeof MCPServerViewTypeSchema>;
@@ -3951,8 +4271,17 @@ export interface GetSpaceMembersResponseBody {
   users: Pick<UserType, "sId" | "email">[];
 }
 
+// Seat type with `_yearly` variants collapsed onto their base tier.
+export const BaseSeatTypeSchema = FlexibleEnumSchema<
+  "none" | "free" | "workspace" | "pro" | "max"
+>();
+
+export type BaseSeatType = z.infer<typeof BaseSeatTypeSchema>;
+
 export interface GetWorkspaceMembersResponseBody {
-  users: Pick<UserType, "sId" | "id" | "email">[];
+  users: (Pick<UserType, "sId" | "id" | "email"> & {
+    seatType?: BaseSeatType;
+  })[];
 }
 
 const RichMentionSchema = z.object({

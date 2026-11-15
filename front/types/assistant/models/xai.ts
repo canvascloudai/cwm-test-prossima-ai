@@ -1,6 +1,8 @@
 import type { StaticModelConfigurationType } from "./types";
 
 export const GROK_4_5_MODEL_ID = "grok-4.5" as const;
+export const GROK_4_6_MODEL_ID = "grok-4.6" as const;
+export const GROK_4_7_MODEL_ID = "grok-4.7" as const;
 
 // Deprecated. As of 19/05/26, legacy Grok model IDs point to grok-4.3,
 // including older IDs such as grok-3-mini-high.
@@ -33,19 +35,19 @@ export const GROK_3_MODEL_CONFIG: StaticModelConfigurationType = {
   supportsVision: false,
   supportedReasoningEfforts: {
     none: true,
-    light: false,
+    minimal: false,
+    low: false,
     medium: false,
     high: false,
+    xhigh: false,
+    maximal: false,
   },
   defaultReasoningEffort: "none",
   supportsResponseFormat: false,
-  availableIfOneOf: {
-    featureFlag: "xai_feature",
-  },
   tokenizer: { type: "tiktoken", base: "o200k_base" },
   regionalAvailability: {
     "us-central1": true,
-    "ap-southeast-2": true,
+    "ap-southeast-2": false,
     "europe-west1": false,
   },
 };
@@ -65,24 +67,24 @@ export const GROK_3_MINI_MODEL_CONFIG: StaticModelConfigurationType = {
   supportsVision: false,
   supportedReasoningEfforts: {
     none: true,
-    light: false,
+    minimal: false,
+    low: false,
     medium: false,
     high: false,
+    xhigh: false,
+    maximal: false,
   },
   defaultReasoningEffort: "none",
   supportsResponseFormat: false,
-  availableIfOneOf: {
-    featureFlag: "xai_feature",
-  },
   tokenizer: { type: "tiktoken", base: "o200k_base" },
   regionalAvailability: {
     "us-central1": true,
-    "ap-southeast-2": true,
+    "ap-southeast-2": false,
     "europe-west1": false,
   },
 };
 
-// https://docs.x.ai/developers/models/grok-4.5
+// Verified 2026-08-12: https://docs.x.ai/developers/models/grok-4.5
 export const GROK_4_5_MODEL_CONFIG: StaticModelConfigurationType = {
   providerId: "xai",
   modelId: GROK_4_5_MODEL_ID,
@@ -91,28 +93,110 @@ export const GROK_4_5_MODEL_CONFIG: StaticModelConfigurationType = {
   recommendedTopK: 32,
   recommendedExhaustiveTopK: 64,
   largeModel: true,
-  description:
-    "xAI's Grok 4.5 flagship model (500k context, reasoning, vision).",
-  shortDescription: "xAI's latest flagship model.",
-  isLegacy: false,
-  isLatest: true,
+  description: "xAI's Grok 4.5 model (500k context, reasoning, vision).",
+  shortDescription: "xAI's legacy model.",
+  isLegacy: true,
+  isLatest: false,
   generationTokensCount: 8_192,
   supportsVision: true,
   supportedReasoningEfforts: {
     none: false,
-    light: true,
+    minimal: false,
+    low: true,
     medium: true,
     high: true,
+    xhigh: false,
+    maximal: false,
   },
   defaultReasoningEffort: "high",
   supportsResponseFormat: true,
-  availableIfOneOf: {
-    featureFlag: "xai_feature",
-  },
   tokenizer: { type: "tiktoken", base: "o200k_base" },
   regionalAvailability: {
     "us-central1": true,
-    "ap-southeast-2": true,
+    "ap-southeast-2": false,
+    "europe-west1": false,
+  },
+};
+
+// Specs verified 2026-08-12 against
+// https://docs.x.ai/developers/models/grok-4.6 (500k native context, text and
+// image input, function calling, structured output, reasoning). Uday caps the
+// usable context at 256k and output at 64k, leaving a 192k prompt budget below
+// xAI's 200k long-context pricing threshold.
+export const GROK_4_6_MODEL_CONFIG: StaticModelConfigurationType = {
+  providerId: "xai",
+  modelId: GROK_4_6_MODEL_ID,
+  displayName: "Grok 4.6",
+  contextSize: 256_000,
+  recommendedTopK: 32,
+  recommendedExhaustiveTopK: 64,
+  largeModel: true,
+  description:
+    "xAI's Grok 4.6 model for coding and long-running agentic work (256k context, reasoning, vision).",
+  shortDescription: "xAI's previous flagship model.",
+  isLegacy: true,
+  isLatest: false,
+  generationTokensCount: 64_000,
+  supportsVision: true,
+  supportedReasoningEfforts: {
+    none: false,
+    minimal: false,
+    low: true,
+    medium: true,
+    high: true,
+    xhigh: true,
+    maximal: false,
+  },
+  defaultReasoningEffort: "high",
+  supportsResponseFormat: true,
+  tokenizer: { type: "tiktoken", base: "o200k_base" },
+  // xAI lists only US clusters (us-east-1 and us-west-2) at launch:
+  // https://docs.x.ai/developers/models/grok-4.6 (2026-08-12).
+  regionalAvailability: {
+    "us-central1": true,
+    "ap-southeast-2": false,
+    "europe-west1": false,
+  },
+};
+
+// Specs verified 2026-09-22 against
+// https://docs.x.ai/developers/models/grok-4.7 and
+// https://docs.x.ai/developers/release-notes (500k native context, text and
+// image input, function calling, structured output, reasoning). Uday caps the
+// usable context at 256k and output at 64k, leaving a 192k prompt budget below
+// xAI's 200k long-context pricing threshold.
+export const GROK_4_7_MODEL_CONFIG: StaticModelConfigurationType = {
+  providerId: "xai",
+  modelId: GROK_4_7_MODEL_ID,
+  displayName: "Grok 4.7",
+  contextSize: 256_000,
+  recommendedTopK: 32,
+  recommendedExhaustiveTopK: 64,
+  largeModel: true,
+  description:
+    "xAI's Grok 4.7 flagship model for coding and long-running agentic work (256k context, reasoning, vision).",
+  shortDescription: "xAI's latest flagship model.",
+  isLegacy: false,
+  isLatest: true,
+  generationTokensCount: 64_000,
+  supportsVision: true,
+  supportedReasoningEfforts: {
+    none: false,
+    minimal: false,
+    low: true,
+    medium: true,
+    high: true,
+    xhigh: true,
+    maximal: false,
+  },
+  defaultReasoningEffort: "high",
+  supportsResponseFormat: true,
+  tokenizer: { type: "tiktoken", base: "o200k_base" },
+  // xAI lists only US clusters (us-east-1, us-west-2 and us-central-1):
+  // https://docs.x.ai/developers/models/grok-4.7 (2026-09-22).
+  regionalAvailability: {
+    "us-central1": true,
+    "ap-southeast-2": false,
     "europe-west1": false,
   },
 };
@@ -133,122 +217,119 @@ export const GROK_4_MODEL_CONFIG: StaticModelConfigurationType = {
   supportsVision: true,
   supportedReasoningEfforts: {
     none: true,
-    light: true,
+    minimal: false,
+    low: false,
     medium: true,
     high: true,
+    xhigh: false,
+    maximal: false,
   },
-  defaultReasoningEffort: "light",
+  defaultReasoningEffort: "none",
   supportsResponseFormat: true,
-  availableIfOneOf: {
-    featureFlag: "xai_feature",
-  },
   tokenizer: { type: "tiktoken", base: "o200k_base" },
   regionalAvailability: {
     "us-central1": true,
-    "ap-southeast-2": true,
+    "ap-southeast-2": false,
     "europe-west1": false,
   },
 };
 
-export const GROK_4_FAST_REASONING_MODEL_CONFIG: StaticModelConfigurationType =
-  {
-    providerId: "xai",
-    modelId: GROK_4_FAST_REASONING_MODEL_ID,
-    displayName: "Grok 4 Fast",
-    contextSize: 2_000_000,
-    recommendedTopK: 32,
-    recommendedExhaustiveTopK: 64,
-    largeModel: true,
-    description: "xAI's Grok 4 fast flagship model (2M context).",
-    shortDescription: "xAI's fast flagship model.",
-    isLegacy: true,
-    isLatest: false,
-    generationTokensCount: 8_192,
-    supportsVision: false,
-    supportedReasoningEfforts: {
-      none: true,
-      light: false,
-      medium: false,
-      high: false,
-    },
-    defaultReasoningEffort: "none",
-    supportsResponseFormat: false,
-    availableIfOneOf: {
-      featureFlag: "xai_feature",
-    },
-    tokenizer: { type: "tiktoken", base: "o200k_base" },
-    regionalAvailability: {
-      "us-central1": true,
-      "ap-southeast-2": true,
-      "europe-west1": false,
-    },
-  };
-export const GROK_4_FAST_NON_REASONING_MODEL_CONFIG: StaticModelConfigurationType =
-  {
-    providerId: "xai",
-    modelId: GROK_4_FAST_NON_REASONING_MODEL_ID,
-    displayName: "Grok 4 Fast (Non-Reasoning)",
-    contextSize: 2_000_000,
-    recommendedTopK: 32,
-    recommendedExhaustiveTopK: 64,
-    largeModel: true,
-    description: "xAI's Grok 4 fast non-reasoning flagship model (2M context).",
-    shortDescription: "xAI's flagship non-reasoning model.",
-    isLegacy: true,
-    isLatest: false,
-    generationTokensCount: 8_192,
-    supportsVision: false,
-    supportedReasoningEfforts: {
-      none: true,
-      light: false,
-      medium: false,
-      high: false,
-    },
-    defaultReasoningEffort: "none",
-    supportsResponseFormat: false,
-    availableIfOneOf: {
-      featureFlag: "xai_feature",
-    },
-    tokenizer: { type: "tiktoken", base: "o200k_base" },
-    regionalAvailability: {
-      "us-central1": true,
-      "ap-southeast-2": true,
-      "europe-west1": false,
-    },
-  };
-export const GROK_4_1_FAST_REASONING_MODEL_CONFIG: StaticModelConfigurationType =
-  {
-    providerId: "xai",
-    modelId: GROK_4_1_FAST_REASONING_MODEL_ID,
-    displayName: "Grok 4.1 Fast",
-    contextSize: 2_000_000,
-    recommendedTopK: 32,
-    recommendedExhaustiveTopK: 64,
-    largeModel: true,
-    description: "xAI's Grok 4.1 fast flagship model (2M context).",
-    shortDescription: "xAI's fast flagship model.",
-    isLegacy: true,
-    isLatest: false,
-    generationTokensCount: 8_192,
-    supportsVision: true,
-    supportedReasoningEfforts: {
-      none: true,
-      light: false,
-      medium: false,
-      high: false,
-    },
-    defaultReasoningEffort: "none",
-    supportsResponseFormat: false,
-    availableIfOneOf: {
-      featureFlag: "xai_feature",
-    },
-    tokenizer: { type: "tiktoken", base: "o200k_base" },
-    regionalAvailability: {
-      "us-central1": true,
-      "ap-southeast-2": true,
-      "europe-west1": false,
-    },
-  };
+export const GROK_4_FAST_REASONING_MODEL_CONFIG: StaticModelConfigurationType = {
+  providerId: "xai",
+  modelId: GROK_4_FAST_REASONING_MODEL_ID,
+  displayName: "Grok 4 Fast",
+  contextSize: 2_000_000,
+  recommendedTopK: 32,
+  recommendedExhaustiveTopK: 64,
+  largeModel: true,
+  description: "xAI's Grok 4 fast flagship model (2M context).",
+  shortDescription: "xAI's fast flagship model.",
+  isLegacy: true,
+  isLatest: false,
+  generationTokensCount: 8_192,
+  supportsVision: false,
+  supportedReasoningEfforts: {
+    none: true,
+    minimal: false,
+    low: false,
+    medium: false,
+    high: false,
+    xhigh: false,
+    maximal: false,
+  },
+  defaultReasoningEffort: "none",
+  supportsResponseFormat: false,
+  tokenizer: { type: "tiktoken", base: "o200k_base" },
+  regionalAvailability: {
+    "us-central1": true,
+    "ap-southeast-2": false,
+    "europe-west1": false,
+  },
+};
+export const GROK_4_FAST_NON_REASONING_MODEL_CONFIG: StaticModelConfigurationType = {
+  providerId: "xai",
+  modelId: GROK_4_FAST_NON_REASONING_MODEL_ID,
+  displayName: "Grok 4 Fast (Non-Reasoning)",
+  contextSize: 2_000_000,
+  recommendedTopK: 32,
+  recommendedExhaustiveTopK: 64,
+  largeModel: true,
+  description: "xAI's Grok 4 fast non-reasoning flagship model (2M context).",
+  shortDescription: "xAI's flagship non-reasoning model.",
+  isLegacy: true,
+  isLatest: false,
+  generationTokensCount: 8_192,
+  supportsVision: false,
+  supportedReasoningEfforts: {
+    none: true,
+    minimal: false,
+    low: false,
+    medium: false,
+    high: false,
+    xhigh: false,
+    maximal: false,
+  },
+  defaultReasoningEffort: "none",
+  supportsResponseFormat: false,
+  tokenizer: { type: "tiktoken", base: "o200k_base" },
+  regionalAvailability: {
+    "us-central1": true,
+    "ap-southeast-2": false,
+    "europe-west1": false,
+  },
+};
+export const GROK_4_1_FAST_REASONING_MODEL_CONFIG: StaticModelConfigurationType = {
+  providerId: "xai",
+  modelId: GROK_4_1_FAST_REASONING_MODEL_ID,
+  displayName: "Grok 4.1 Fast",
+  contextSize: 2_000_000,
+  recommendedTopK: 32,
+  recommendedExhaustiveTopK: 64,
+  largeModel: true,
+  description: "xAI's Grok 4.1 fast flagship model (2M context).",
+  shortDescription: "xAI's fast flagship model.",
+  isLegacy: true,
+  isLatest: false,
+  generationTokensCount: 8_192,
+  supportsVision: true,
+  supportedReasoningEfforts: {
+    none: true,
+    minimal: false,
+    low: false,
+    medium: false,
+    high: false,
+    xhigh: false,
+    maximal: false,
+  },
+  defaultReasoningEffort: "none",
+  supportsResponseFormat: false,
+  tokenizer: { type: "tiktoken", base: "o200k_base" },
+  regionalAvailability: {
+    "us-central1": true,
+    "ap-southeast-2": false,
+    "europe-west1": false,
+  },
+};
 export const GROK_4_1_FAST_NON_REASONING_MODEL_CONFIG: StaticModelConfigurationType =
   {
     providerId: "xai",
@@ -267,19 +348,19 @@ export const GROK_4_1_FAST_NON_REASONING_MODEL_CONFIG: StaticModelConfigurationT
     supportsVision: true,
     supportedReasoningEfforts: {
       none: true,
-      light: false,
+      minimal: false,
+      low: false,
       medium: false,
       high: false,
+      xhigh: false,
+      maximal: false,
     },
     defaultReasoningEffort: "none",
     supportsResponseFormat: false,
-    availableIfOneOf: {
-      featureFlag: "xai_feature",
-    },
     tokenizer: { type: "tiktoken", base: "o200k_base" },
     regionalAvailability: {
       "us-central1": true,
-      "ap-southeast-2": true,
+      "ap-southeast-2": false,
       "europe-west1": false,
     },
   };
