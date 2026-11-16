@@ -1,14 +1,24 @@
 import {
   CLAUDE_FABLE_5_1_DEFAULT_MODEL_CONFIG,
+  CLAUDE_FABLE_5_DEFAULT_MODEL_CONFIG,
   CLAUDE_HAIKU_5_5_DEFAULT_MODEL_CONFIG,
   CLAUDE_OPUS_5_5_DEFAULT_MODEL_CONFIG,
+  CLAUDE_OPUS_5_DEFAULT_MODEL_CONFIG,
+  CLAUDE_SONNET_4_6_DEFAULT_MODEL_CONFIG,
   CLAUDE_SONNET_5_5_DEFAULT_MODEL_CONFIG,
+  CLAUDE_SONNET_5_DEFAULT_MODEL_CONFIG,
 } from "@app/types/assistant/models/anthropic";
 import {
   AUTO_COMPLEX_MODEL_CONFIG,
   AUTO_FAST_MODEL_CONFIG,
   AUTO_MODEL_CONFIG,
 } from "@app/types/assistant/models/auto";
+import {
+  GLM47FLASH_MODEL_CONFIG,
+  GLM5_MODEL_CONFIG,
+  NOVALITE_MODEL_CONFIG,
+} from "@app/types/assistant/models/bedrock";
+import { DEEPSEEK_CHAT_MODEL_CONFIG } from "@app/types/assistant/models/deepseek";
 import {
   FIREWORKS_DEEPSEEK_V4P1_FLASH_MODEL_CONFIG,
   FIREWORKS_DEEPSEEK_V4_PRO_MODEL_CONFIG,
@@ -47,6 +57,7 @@ import {
 } from "@app/types/assistant/models/openai";
 import { SIMULATED_FAILURE_MODEL_CONFIG } from "@app/types/assistant/models/simulated_failure_model";
 import type { ModelConfig } from "@app/types/assistant/models/types";
+import { ZAI_GLM_5P3_MODEL_CONFIG } from "@app/types/assistant/models/zai";
 import {
   GROK_4_5_MODEL_CONFIG,
   GROK_4_7_MODEL_CONFIG,
@@ -68,6 +79,23 @@ export const USED_MODEL_CONFIGS: readonly ModelConfig[] = [
   CLAUDE_SONNET_5_5_DEFAULT_MODEL_CONFIG,
   CLAUDE_HAIKU_5_5_DEFAULT_MODEL_CONFIG,
   CLAUDE_FABLE_5_1_DEFAULT_MODEL_CONFIG,
+  // Servable-only deployment's own rails (T5A union completion): the stream
+  // ladders in auto.ts resolve against this list through
+  // getAvailableModelsForWorkspace, so every ladder candidate must be here —
+  // without them the auto/auto_fast/auto_complex streams never resolve from
+  // their pools (the 2026-10-13 unservable-resolution outage class, inverted:
+  // servable models invisible to the router). These models ride the LiteLLM
+  // proxy (nine Claude models incl. Sonnet 5/4.6, deepseek-chat, the Bedrock
+  // lab catalog) and the managed Z.ai key (glm-5p3).
+  CLAUDE_OPUS_5_DEFAULT_MODEL_CONFIG,
+  CLAUDE_FABLE_5_DEFAULT_MODEL_CONFIG,
+  CLAUDE_SONNET_5_DEFAULT_MODEL_CONFIG,
+  CLAUDE_SONNET_4_6_DEFAULT_MODEL_CONFIG,
+  DEEPSEEK_CHAT_MODEL_CONFIG,
+  ZAI_GLM_5P3_MODEL_CONFIG,
+  GLM5_MODEL_CONFIG,
+  GLM47FLASH_MODEL_CONFIG,
+  NOVALITE_MODEL_CONFIG,
   MISTRAL_LARGE_4_MODEL_CONFIG,
   MISTRAL_LARGE_MODEL_CONFIG,
   MISTRAL_MEDIUM_3_5_MODEL_CONFIG,

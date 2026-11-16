@@ -7,6 +7,7 @@ import {
 } from "./anthropic";
 import { GLM47FLASH_MODEL_ID, GLM5_MODEL_ID, NOVALITE_MODEL_ID } from "./bedrock";
 import { DEEPSEEK_CHAT_MODEL_ID } from "./deepseek";
+import { SIMULATED_FAILURE_MODEL_ID } from "./simulated_failure_model";
 import type {
   ModelProviderIdType,
   ReasoningEffort,
@@ -57,6 +58,16 @@ export const MODEL_STREAMS: Record<ModelStreamIdType, ModelStreamCandidate[]> =
     // reasoning effort. The last candidate (Sonnet 4.6 at `low`) is the
     // Basic-tier floor so tier-capped users still resolve within the stream.
     [AUTO_MODEL_ID]: [
+      // Controlled-failure rail, mirroring upstream's ladder seam: the
+      // candidate carries no flag of its own because the model config is
+      // already gated by `simulated_failure_model_feature`
+      // (availableIfOneOf), so only flagged workspaces can ever resolve it —
+      // everyone else falls through to the first servable candidate below.
+      {
+        providerId: "openai",
+        modelId: SIMULATED_FAILURE_MODEL_ID,
+        reasoningEffort: "high",
+      },
       {
         providerId: "anthropic",
         modelId: CLAUDE_SONNET_5_MODEL_ID,

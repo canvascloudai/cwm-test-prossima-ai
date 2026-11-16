@@ -1179,6 +1179,9 @@ export const GLM47_MODEL_ID = "glm-4-7" as const;
 export const GLM47_MODEL_CONFIG: StaticModelConfigurationType = {
   providerId: "bedrock",
   modelId: GLM47_MODEL_ID,
+  // GLM is a Z.ai model served through the Bedrock lab catalog: the maker the
+  // whitelist speaks in is the lab (zai), not the host.
+  modelMaker: "zai",
   displayName: "GLM 4.7",
   contextSize: 203_000,
   recommendedTopK: 32,
@@ -1213,6 +1216,8 @@ export const GLM47FLASH_MODEL_ID = "glm-4-7-flash" as const;
 export const GLM47FLASH_MODEL_CONFIG: StaticModelConfigurationType = {
   providerId: "bedrock",
   modelId: GLM47FLASH_MODEL_ID,
+  // Z.ai lab model on the Bedrock host (see GLM47_MODEL_CONFIG).
+  modelMaker: "zai",
   displayName: "GLM 4.7 Flash",
   contextSize: 203_000,
   recommendedTopK: 32,
@@ -1247,6 +1252,8 @@ export const GLM5_MODEL_ID = "glm-5" as const;
 export const GLM5_MODEL_CONFIG: StaticModelConfigurationType = {
   providerId: "bedrock",
   modelId: GLM5_MODEL_ID,
+  // Z.ai lab model on the Bedrock host (see GLM47_MODEL_CONFIG).
+  modelMaker: "zai",
   displayName: "GLM 5",
   contextSize: 200_000,
   recommendedTopK: 32,

@@ -22,14 +22,13 @@ import { GLOBAL_AGENTS_SID } from "@app/types/assistant/assistant";
 import {
   CLAUDE_SONNET_4_6_DEFAULT_MODEL_CONFIG,
   CLAUDE_SONNET_5_5_DEFAULT_MODEL_CONFIG,
+  CLAUDE_SONNET_5_DEFAULT_MODEL_CONFIG,
 } from "@app/types/assistant/models/anthropic";
 import { AUTO_MODEL_ID } from "@app/types/assistant/models/auto";
 import { getTierForModel } from "@app/types/assistant/models/model_tiers";
 import {
   GPT_5_4_MINI_MODEL_CONFIG,
   GPT_5_5_MODEL_CONFIG,
-  GPT_5_6_LUNA_MODEL_CONFIG,
-  GPT_5_MODEL_CONFIG,
 } from "@app/types/assistant/models/openai";
 import { WHITELISTABLE_MODEL_MAKER_IDS } from "@app/types/assistant/models/providers";
 import { SIMULATED_FAILURE_MODEL_CONFIG } from "@app/types/assistant/models/simulated_failure_model";
@@ -160,11 +159,15 @@ describe("getWhitelistedProviders", () => {
     expect(providers).toContain("amazon");
     expect(providers).toContain("deepseek");
     expect(providers).toContain("noop");
-    // Makers with no staged serving path stay out.
+    // Makers with no staged serving path stay out. NOTE: mistral IS surfaced
+    // here — the Bedrock lab catalog hosts Mistral models (Mistral 7B
+    // Instruct, Magistral, Ministral, ...) on the same LiteLLM rail, so the
+    // mistral MAKER rides the staged bedrock key; only direct-provider
+    // makers without any hosted config stay out.
     expect(providers).not.toContain("anthropic");
     expect(providers).not.toContain("xai");
     expect(providers).not.toContain("google_ai_studio");
-    expect(providers).not.toContain("mistral");
+    expect(providers).not.toContain("thinking_machines");
   });
 });
 
@@ -236,10 +239,15 @@ describe("resolveModel", () => {
     const workspace = await WorkspaceFactory.basic();
     const auth = await Authenticator.internalAdminForWorkspace(workspace.sId);
 
+    // Servable adaptation: upstream's fixture pinned GPT-5.5 (openai), which
+    // this deployment cannot serve (no OpenAI credential; the config is out
+    // of the servable-only SUPPORTED_MODEL_CONFIGS), so the resolution would
+    // fall through to the agent's model. Sonnet 5 rides the LiteLLM proxy and
+    // resolves as a first-class user selection.
     const { resolvedModel, modelResolutionMethod } = await resolveModel(auth, {
       selection: {
-        providerId: GPT_5_5_MODEL_CONFIG.providerId,
-        modelId: GPT_5_5_MODEL_CONFIG.modelId,
+        providerId: CLAUDE_SONNET_5_DEFAULT_MODEL_CONFIG.providerId,
+        modelId: CLAUDE_SONNET_5_DEFAULT_MODEL_CONFIG.modelId,
       },
       agent: makeAgent(auth, {
         providerId: CLAUDE_SONNET_4_6_DEFAULT_MODEL_CONFIG.providerId,
@@ -250,9 +258,9 @@ describe("resolveModel", () => {
 
     expect(modelResolutionMethod).toBe("user");
     expect(resolvedModel).toEqual({
-      providerId: GPT_5_5_MODEL_CONFIG.providerId,
-      modelId: GPT_5_5_MODEL_CONFIG.modelId,
-      reasoningEffort: GPT_5_5_MODEL_CONFIG.defaultReasoningEffort,
+      providerId: CLAUDE_SONNET_5_DEFAULT_MODEL_CONFIG.providerId,
+      modelId: CLAUDE_SONNET_5_DEFAULT_MODEL_CONFIG.modelId,
+      reasoningEffort: CLAUDE_SONNET_5_DEFAULT_MODEL_CONFIG.defaultReasoningEffort,
     });
   });
 
@@ -281,10 +289,12 @@ describe("resolveModel", () => {
     const workspace = await WorkspaceFactory.basic();
     const auth = await Authenticator.internalAdminForWorkspace(workspace.sId);
 
+    // Servable adaptation of upstream's GPT-5.6 Luna `high` fixture: Sonnet 5
+    // (LiteLLM-served) supports `high` and is in the servable catalog.
     const { resolvedModel, modelResolutionMethod } = await resolveModel(auth, {
       agent: makeAgent(auth, {
-        providerId: GPT_5_6_LUNA_MODEL_CONFIG.providerId,
-        modelId: GPT_5_6_LUNA_MODEL_CONFIG.modelId,
+        providerId: CLAUDE_SONNET_5_DEFAULT_MODEL_CONFIG.providerId,
+        modelId: CLAUDE_SONNET_5_DEFAULT_MODEL_CONFIG.modelId,
         reasoningEffort: "high",
       }),
       featureFlags: [],
@@ -292,8 +302,8 @@ describe("resolveModel", () => {
 
     expect(modelResolutionMethod).toBe("agent");
     expect(resolvedModel).toEqual({
-      providerId: GPT_5_6_LUNA_MODEL_CONFIG.providerId,
-      modelId: GPT_5_6_LUNA_MODEL_CONFIG.modelId,
+      providerId: CLAUDE_SONNET_5_DEFAULT_MODEL_CONFIG.providerId,
+      modelId: CLAUDE_SONNET_5_DEFAULT_MODEL_CONFIG.modelId,
       reasoningEffort: "high",
     });
   });
@@ -302,17 +312,20 @@ describe("resolveModel", () => {
     const workspace = await WorkspaceFactory.basic();
     const auth = await Authenticator.internalAdminForWorkspace(workspace.sId);
 
+    // Servable adaptation of upstream's GPT-5 `none` fixture: Sonnet 5 does
+    // not support `minimal`, so the unsupported effort falls back to the
+    // model's default.
     const { resolvedModel } = await resolveModel(auth, {
       agent: makeAgent(auth, {
-        providerId: GPT_5_MODEL_CONFIG.providerId,
-        modelId: GPT_5_MODEL_CONFIG.modelId,
-        reasoningEffort: "none",
+        providerId: CLAUDE_SONNET_5_DEFAULT_MODEL_CONFIG.providerId,
+        modelId: CLAUDE_SONNET_5_DEFAULT_MODEL_CONFIG.modelId,
+        reasoningEffort: "minimal",
       }),
       featureFlags: [],
     });
 
     expect(resolvedModel.reasoningEffort).toBe(
-      GPT_5_MODEL_CONFIG.defaultReasoningEffort
+      CLAUDE_SONNET_5_DEFAULT_MODEL_CONFIG.defaultReasoningEffort
     );
   });
 
@@ -322,16 +335,17 @@ describe("resolveModel", () => {
     const auth = await Authenticator.internalAdminForWorkspace(workspace.sId);
     await setWorkspaceMaxAllowedTierName(auth, "balanced");
 
-    // GPT-5.5 defaults to `medium` (premium); only `none` is balanced.
+    // Servable adaptation: Sonnet 5 defaults to `high` (premium tier); under a
+    // balanced cap the highest allowed effort is `medium` (balanced).
     const { resolvedModel } = await resolveModel(auth, {
       agent: makeAgent(auth, {
-        providerId: GPT_5_5_MODEL_CONFIG.providerId,
-        modelId: GPT_5_5_MODEL_CONFIG.modelId,
+        providerId: CLAUDE_SONNET_5_DEFAULT_MODEL_CONFIG.providerId,
+        modelId: CLAUDE_SONNET_5_DEFAULT_MODEL_CONFIG.modelId,
       }),
       featureFlags: [],
     });
 
-    expect(resolvedModel.reasoningEffort).toBe("none");
+    expect(resolvedModel.reasoningEffort).toBe("medium");
   });
 
   it("honors a supported reasoning effort from the selection", async () => {
@@ -358,21 +372,24 @@ describe("resolveModel", () => {
     const workspace = await WorkspaceFactory.basic();
     const auth = await Authenticator.internalAdminForWorkspace(workspace.sId);
 
+    // Servable adaptation of upstream's GPT-5 `none` selection fixture: a
+    // Sonnet 5 selection pinning `minimal` (unsupported) falls back to the
+    // model's default.
     const { resolvedModel } = await resolveModel(auth, {
       selection: {
-        providerId: GPT_5_MODEL_CONFIG.providerId,
-        modelId: GPT_5_MODEL_CONFIG.modelId,
-        reasoningEffort: "none",
+        providerId: CLAUDE_SONNET_5_DEFAULT_MODEL_CONFIG.providerId,
+        modelId: CLAUDE_SONNET_5_DEFAULT_MODEL_CONFIG.modelId,
+        reasoningEffort: "minimal",
       },
       agent: makeAgent(auth, {
-        providerId: GPT_5_5_MODEL_CONFIG.providerId,
-        modelId: GPT_5_5_MODEL_CONFIG.modelId,
+        providerId: CLAUDE_SONNET_4_6_DEFAULT_MODEL_CONFIG.providerId,
+        modelId: CLAUDE_SONNET_4_6_DEFAULT_MODEL_CONFIG.modelId,
       }),
       featureFlags: [],
     });
 
     expect(resolvedModel.reasoningEffort).toBe(
-      GPT_5_MODEL_CONFIG.defaultReasoningEffort
+      CLAUDE_SONNET_5_DEFAULT_MODEL_CONFIG.defaultReasoningEffort
     );
   });
 
@@ -391,8 +408,11 @@ describe("resolveModel", () => {
     });
 
     // `auto` is a stream like `auto_fast` / `auto_complex`: it routes through
-    // resolveStreamModel and resolves to its first available candidate, which
-    // is Luna at `high` reasoning.
+    // resolveStreamModel and resolves to its first available candidate. In
+    // this deployment's servable-only ladder (MODEL_STREAMS in
+    // types/assistant/models/auto.ts) that is Sonnet 5 at `medium` — upstream
+    // expects GPT-5.6 Luna at `high`, but no OpenAI endpoint exists here (the
+    // 2026-10-13 unservable-resolution outage class).
     expect(resolveStreamModelSpy).toHaveBeenCalledWith(
       expect.any(Array),
       AUTO_MODEL_ID,
@@ -402,9 +422,9 @@ describe("resolveModel", () => {
     expect(modelResolutionMethod).toBe("auto");
     expect(resolvedModel.modelId).not.toBe(AUTO_MODEL_ID);
     expect(resolvedModel).toEqual({
-      providerId: GPT_5_6_LUNA_MODEL_CONFIG.providerId,
-      modelId: GPT_5_6_LUNA_MODEL_CONFIG.modelId,
-      reasoningEffort: "high",
+      providerId: CLAUDE_SONNET_5_DEFAULT_MODEL_CONFIG.providerId,
+      modelId: CLAUDE_SONNET_5_DEFAULT_MODEL_CONFIG.modelId,
+      reasoningEffort: "medium",
     });
   });
 
@@ -447,7 +467,7 @@ describe("resolveModel", () => {
         featureFlags: ["simulated_failure_model_feature"],
       });
       expect(resolved.resolvedModel.modelId).toBe(
-        GPT_5_6_LUNA_MODEL_CONFIG.modelId
+        CLAUDE_SONNET_5_DEFAULT_MODEL_CONFIG.modelId
       );
     } finally {
       await ModelDegradationResource.updateDegradedEndpoints([
@@ -478,7 +498,10 @@ describe("resolveModel", () => {
       )
     ).toBe("cost_efficient");
 
-    // The sidekick ignores the cap and resolves to the stream's first candidate.
+    // The sidekick ignores the cap and resolves to the stream's first
+    // servable candidate (Sonnet 5 at `medium`, balanced — within the
+    // sidekick's tier override; upstream expects GPT-5.6 Luna at `high`,
+    // unservable here).
     const sidekick = await resolveModel(auth, {
       agent: makeAgent(auth, {
         providerId: AUTO_MODEL_ID,
@@ -489,9 +512,9 @@ describe("resolveModel", () => {
     });
     expect(sidekick.modelResolutionMethod).toBe(AUTO_MODEL_ID);
     expect(sidekick.resolvedModel).toEqual({
-      providerId: GPT_5_6_LUNA_MODEL_CONFIG.providerId,
-      modelId: GPT_5_6_LUNA_MODEL_CONFIG.modelId,
-      reasoningEffort: "high",
+      providerId: CLAUDE_SONNET_5_DEFAULT_MODEL_CONFIG.providerId,
+      modelId: CLAUDE_SONNET_5_DEFAULT_MODEL_CONFIG.modelId,
+      reasoningEffort: "medium",
     });
   });
 
@@ -522,9 +545,9 @@ describe("resolveModel", () => {
     expect(modelResolutionMethod).toBe("auto");
     expect(resolvedModel.modelId).not.toBe(AUTO_MODEL_ID);
     expect(resolvedModel).toEqual({
-      providerId: GPT_5_6_LUNA_MODEL_CONFIG.providerId,
-      modelId: GPT_5_6_LUNA_MODEL_CONFIG.modelId,
-      reasoningEffort: "high",
+      providerId: CLAUDE_SONNET_5_DEFAULT_MODEL_CONFIG.providerId,
+      modelId: CLAUDE_SONNET_5_DEFAULT_MODEL_CONFIG.modelId,
+      reasoningEffort: "medium",
     });
   });
 });
