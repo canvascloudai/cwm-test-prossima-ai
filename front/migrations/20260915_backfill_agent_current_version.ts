@@ -1,7 +1,6 @@
 // @ts-nocheck - Legacy migration kept for reference; it uses removed agent editor group APIs.
 import { Authenticator } from "@app/lib/auth";
 import { AgentModel } from "@app/lib/models/agent/agent";
-import { GroupAgentModel } from "@app/lib/models/agent/group_agent";
 import { GroupPermissionResource } from "@app/lib/resources/group_permission_resource";
 import { GroupResource } from "@app/lib/resources/group_resource";
 import { frontSequelize } from "@app/lib/resources/storage";
@@ -143,10 +142,17 @@ async function deleteGroups(
     transaction,
   });
 
-  await GroupAgentModel.destroy({
-    where: { groupId: groupModelIds, workspaceId: workspace.id },
-    transaction,
-  });
+  // UA-T9 fix: GroupAgentModel was excised with the dfs/group_agents sunset; the
+  // table still exists until post-deploy 20260921134234_drop_group_agents.sql,
+  // so the destroy is reproduced as the equivalent raw DELETE.
+  await frontSequelize.query(
+    `DELETE FROM group_agents WHERE "workspaceId" = :workspaceId AND "groupId" IN (:groupModelIds)`,
+    {
+      replacements: { workspaceId: workspace.id, groupModelIds },
+      type: QueryTypes.DELETE,
+      transaction,
+    }
+  );
   await GroupMembershipModel.destroy({
     where: { groupId: groupModelIds, workspaceId: workspace.id },
     transaction,

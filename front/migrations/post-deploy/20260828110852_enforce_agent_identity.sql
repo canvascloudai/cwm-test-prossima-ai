@@ -6,9 +6,15 @@ SET NOT NULL. PostgreSQL can then reuse the validated constraint instead of scan
 configuration history while holding that stronger lock.
 */
 
-/* Statement 0: add the temporary constraint without scanning existing rows. */
+/* Statement 0: add the temporary constraint without scanning existing rows.
+   UA-T9 fix: psql runs each statement in its own transaction, so a failure at the
+   VALIDATE below leaves this NOT VALID constraint behind and a retry would abort
+   with "already exists". Drop any leftover first: reachable only after a partial
+   failure (a fully-applied run is recorded in schema_migrations and never re-runs),
+   and re-adding + re-validating is exactly the retry semantics in every state. */
 SET SESSION statement_timeout = 3000;
 SET SESSION lock_timeout = 3000;
+ALTER TABLE "public"."agent_configurations" DROP CONSTRAINT IF EXISTS "agent_configurations_agent_id_not_null_check";
 ALTER TABLE "public"."agent_configurations" ADD CONSTRAINT "agent_configurations_agent_id_not_null_check" CHECK("agentId" IS NOT NULL) NOT VALID;
 
 /* Statement 1: validate existing rows without blocking normal reads and writes. */

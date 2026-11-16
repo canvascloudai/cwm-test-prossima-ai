@@ -24,6 +24,36 @@ const SELECT_MISSING_AGENT_IDS_SQL = `
   HAVING BOOL_OR("agentId" IS NULL)
 `;
 
+// UA-T9 fix: the original script inserted identities with only (sId, workspaceId) —
+// valid when head fields were absent/nullable, but `agents` now requires name, status,
+// scope and reinforcement NOT NULL (20260915212000) and the identity backfill runs
+// after the full pre-deploy phase in a single absorb deploy. The insert therefore
+// sources the head fields from the agent's own highest-version configuration row —
+// the same row that `20260915_backfill_agent_current_version.ts` points
+// `currentVersion` at (MAX(version)) and `20260915_backfill_agent_head_fields.ts`
+// copies head fields from, making the three-script pipeline idempotent: the later
+// scripts confirm rather than repair the values written here.
+const INSERT_IDENTITIES_SQL = `
+  INSERT INTO agents (
+    "createdAt", "updatedAt", "sId", "workspaceId",
+    "name", "status", "scope", "reinforcement",
+    "lastReinforcementAnalysisAt", "templateId"
+  )
+  SELECT now(), now(), source."sId", source."workspaceId",
+         source."name", source."status", source."scope", source."reinforcement",
+         source."lastReinforcementAnalysisAt", source."templateId"
+  FROM (
+    SELECT DISTINCT ON ("sId")
+      "sId", "workspaceId", "name", "status", "scope", "reinforcement",
+      "lastReinforcementAnalysisAt", "templateId"
+    FROM agent_configurations
+    WHERE "workspaceId" = :workspaceId
+      AND "sId" IN (:agentIds)
+    ORDER BY "sId", version DESC
+  ) AS source
+  ON CONFLICT DO NOTHING
+`;
+
 const UPDATE_BATCH_SQL = `
   UPDATE agent_configurations AS configuration
   SET "agentId" = agent.id
@@ -165,10 +195,12 @@ export async function backfillAgentIdentities({
 
     const updated = await withTransaction(async (transaction) => {
       if (missingAgentIds.length > 0) {
-        await AgentModel.bulkCreate(
-          missingAgentIds.map((sId) => ({ sId, workspaceId: workspace.id })),
-          { ignoreDuplicates: true, transaction }
-        );
+        // UA-T9 fix: raw INSERT..SELECT carrying head fields (see INSERT_IDENTITIES_SQL).
+        await frontSequelize.query(INSERT_IDENTITIES_SQL, {
+          replacements: { workspaceId: workspace.id, agentIds: missingAgentIds },
+          type: QueryTypes.INSERT,
+          transaction,
+        });
       }
 
       // A joined update attaches all versions in the batch without changing their updatedAt.
