@@ -14,6 +14,10 @@ import { safeSubstring } from "@app/types/shared/utils/string_utils";
 import { ApplicationFailure } from "@temporalio/common";
 import { fromError } from "zod-validation-error";
 
+export function isNonRetryableUpsertError(message: string): boolean {
+  return message.includes("[max_tokens_per_request]");
+}
+
 export function cleanUtf8Content(content: string): string {
   // Strip null bytes (invalid in PostgreSQL text columns and JSON strings per RFC4627)
   const withoutNullBytes = content.replace(/\0/g, "");
@@ -135,6 +139,15 @@ export async function upsertDocumentActivity(
       },
       "[UpsertQueue] Failed document upsert"
     );
+
+    if (isNonRetryableUpsertError(upsertRes.error.message)) {
+      // Oversized embed requests will never succeed on retry — fail the
+      // activity permanently instead of burning the retry budget.
+      throw ApplicationFailure.nonRetryable(
+        upsertRes.error.message,
+        "upsert_queue_upsert_document_error"
+      );
+    }
 
     const error: WorkflowError = {
       __is_uday_error: true,

@@ -1,12 +1,9 @@
-import { archiveAgentConfiguration } from "@app/lib/api/assistant/configuration/agent";
-import { getAgentConfigurationsForView } from "@app/lib/api/assistant/configuration/views";
 import { destroyConversation } from "@app/lib/api/assistant/conversation/destroy";
 import config from "@app/lib/api/config";
 import {
   getDataSources,
   softDeleteDataSourceAndLaunchScrubWorkflow,
 } from "@app/lib/api/data_sources";
-import { sendAdminDataDeletionEmail } from "@app/lib/api/email";
 import { softDeleteSpaceAndLaunchScrubWorkflow } from "@app/lib/api/spaces";
 import { disableWorkOSSSOAndSCIM } from "@app/lib/api/workos/organization";
 import {
@@ -16,13 +13,18 @@ import {
 } from "@app/lib/api/workspace";
 import { Authenticator } from "@app/lib/auth";
 import { getWorkspaceDataRetention } from "@app/lib/data_retention";
+import { emailRecipientFromUser } from "@app/lib/notifications/transactional_emails";
+import { notifyAdminsWorkspaceDataDeletion } from "@app/lib/notifications/triggers/subscription-lifecycle";
 import {
   FREE_NO_PLAN_CODE,
   FREE_TEST_PLAN_CODE,
+  FREE_TRIAL_PHONE_PLAN_CODE,
   FREE_UPGRADED_PLAN_CODE,
   isBackendPaidGrantPlanCode,
 } from "@app/lib/plans/plan_codes";
 import { AgentMemoryResource } from "@app/lib/resources/agent_memory_resource";
+import { AgentMessageConsumptionEventResource } from "@app/lib/resources/agent_message_consumption_event_resource";
+import { AgentResource } from "@app/lib/resources/agent_resource";
 import { ConversationResource } from "@app/lib/resources/conversation_resource";
 import { DataSourceResource } from "@app/lib/resources/data_source_resource";
 import { GroupPermissionResource } from "@app/lib/resources/group_permission_resource";
@@ -30,6 +32,7 @@ import { KeyResource } from "@app/lib/resources/key_resource";
 import { MembershipResource } from "@app/lib/resources/membership_resource";
 import { MembershipUpgradeRequestResource } from "@app/lib/resources/membership_upgrade_request_resource";
 import { OnboardingTaskResource } from "@app/lib/resources/onboarding_task_resource";
+import { SandboxEnvVarResource } from "@app/lib/resources/sandbox_env_var_resource";
 import { SkillResource } from "@app/lib/resources/skill/skill_resource";
 import { SpaceResource } from "@app/lib/resources/space_resource";
 import { SubscriptionResource } from "@app/lib/resources/subscription_resource";
@@ -38,13 +41,16 @@ import { TakeawaysResource } from "@app/lib/resources/takeaways_resource";
 import { TriggerResource } from "@app/lib/resources/trigger_resource";
 import { UserResource } from "@app/lib/resources/user_resource";
 import { WorkspaceResource } from "@app/lib/resources/workspace_resource";
-import { WorkspaceSandboxEnvVarResource } from "@app/lib/resources/workspace_sandbox_env_var_resource";
 import { CustomerioServerSideTracking } from "@app/lib/tracking/customerio/server";
 import { concurrentExecutor } from "@app/lib/utils/async_utils";
 import { renderLightWorkspaceType } from "@app/lib/workspace";
 import logger from "@app/logger/logger";
-import { isGlobalAgentId } from "@app/types/assistant/assistant";
+import { MAX_WORKSPACES_TO_DOWNGRADE_PER_RUN } from "@app/temporal/scrub_workspace/config";
 import { ConnectorsAPI } from "@app/types/connectors/connectors_api";
+import type { Result } from "@app/types/shared/result";
+import { Err } from "@app/types/shared/result";
+import { assertNever } from "@app/types/shared/utils/assert_never";
+import { normalizeError } from "@app/types/shared/utils/error_utils";
 import { removeNulls } from "@app/types/shared/utils/general";
 import chunk from "lodash/chunk";
 import groupBy from "lodash/groupBy";
@@ -73,14 +79,16 @@ export async function sendDataDeletionEmail({
       roles: ["admin"],
       activeOnly: true,
     });
-    for (const a of admins) {
-      await sendAdminDataDeletionEmail({
-        email: a.email,
-        workspaceName: ws.name,
-        remainingDays,
-        planCode: subscription?.getPlan().code,
-        isLast,
-      });
+    const result = await notifyAdminsWorkspaceDataDeletion({
+      admins: admins.map(emailRecipientFromUser),
+      workspaceId: ws.sId,
+      workspaceName: ws.name,
+      remainingDays,
+      isTrialEnd: subscription?.getPlan().code === FREE_TRIAL_PHONE_PLAN_CODE,
+      isLast,
+    });
+    if (result.isErr()) {
+      throw result.error;
     }
   } catch (e) {
     logger.error(
@@ -134,11 +142,15 @@ export async function scrubWorkspaceData({
   });
   await deleteGroupPermissions(auth);
   await deleteAllConversations(auth);
+  await AgentMessageConsumptionEventResource.deleteAllForWorkspace(auth);
   await deleteTakeaways(auth);
   await deleteKeys(auth);
   await archiveAssistants(auth);
   await deleteAgentMemories(auth);
-  await deleteSkills(auth);
+  const deleteSkillsResult = await deleteSkills(auth);
+  if (deleteSkillsResult.isErr()) {
+    throw deleteSkillsResult.error;
+  }
   await deleteOnboardingTasks(auth);
   await deleteMembershipUpgradeRequests(auth);
   await deleteTags(auth);
@@ -190,8 +202,49 @@ export async function pauseAllTriggers({
   }
 }
 
+// The scrub leaves the workspace itself alive, so it keeps the spaces the workspace cannot work
+// without and removes everything its users created.
+function isKeptByScrub(space: SpaceResource): boolean {
+  switch (space.kind) {
+    case "system":
+    case "global":
+    case "conversations":
+      return true;
+    case "regular":
+    case "project":
+      return false;
+    default:
+      assertNever(space.kind);
+  }
+}
+
+async function listAllSpaces(auth: Authenticator) {
+  return SpaceResource.listWorkspaceSpaces(auth, {
+    includeConversationsSpace: true,
+    includeProjectSpaces: true,
+  });
+}
+
 async function deleteGroupPermissions(auth: Authenticator) {
-  await GroupPermissionResource.deleteAllForWorkspace(auth);
+  // The spaces the scrub keeps keep their grants: wiping them would leave the workspace with
+  // spaces nobody can reach.
+  const keptSpaceModelIds = new Set(
+    (await listAllSpaces(auth)).filter(isKeptByScrub).map((space) => space.id)
+  );
+
+  const permissions = await GroupPermissionResource.listForWorkspace(auth);
+  const permissionsToDelete = permissions.filter(
+    (permission) =>
+      !(
+        permission.resourceType === "space" &&
+        keptSpaceModelIds.has(permission.resourceId)
+      )
+  );
+
+  await GroupPermissionResource.deleteByModelIds(
+    auth,
+    permissionsToDelete.map((permission) => permission.id)
+  );
 }
 
 async function deleteTakeaways(auth: Authenticator) {
@@ -232,17 +285,19 @@ export async function deleteAllConversations(auth: Authenticator) {
 }
 
 async function archiveAssistants(auth: Authenticator) {
-  const agentConfigurations = await getAgentConfigurationsForView({
-    auth,
-    agentsGetView: "admin_internal",
-    variant: "light",
-  });
-
-  const agentConfigurationsToArchive = agentConfigurations.filter(
-    (ac) => !isGlobalAgentId(ac.sId)
-  );
-  for (const agentConfiguration of agentConfigurationsToArchive) {
-    await archiveAgentConfiguration(auth, agentConfiguration.sId);
+  const agentsToArchive = await AgentResource.listByWorkspace(auth);
+  for (const agentToArchive of agentsToArchive) {
+    const archiveResult = await agentToArchive.archive(auth);
+    if (archiveResult.isErr()) {
+      logger.error(
+        {
+          workspaceId: auth.getNonNullableWorkspace().sId,
+          agentConfigurationId: agentToArchive.sId,
+          error: archiveResult.error,
+        },
+        "Failed to archive agent during workspace scrub"
+      );
+    }
   }
 }
 
@@ -250,8 +305,10 @@ async function deleteAgentMemories(auth: Authenticator) {
   await AgentMemoryResource.deleteAllForWorkspace(auth);
 }
 
-async function deleteSkills(auth: Authenticator) {
-  await SkillResource.deleteAllForWorkspace(auth);
+async function deleteSkills(
+  auth: Authenticator
+): Promise<Result<undefined, Error>> {
+  return SkillResource.deleteAllForWorkspace(auth);
 }
 
 async function deleteOnboardingTasks(auth: Authenticator) {
@@ -263,28 +320,19 @@ async function deleteMembershipUpgradeRequests(auth: Authenticator) {
 }
 
 async function deleteTags(auth: Authenticator) {
-  const tags = await TagResource.findAll(auth);
-  for (const tag of tags) {
-    await tag.delete(auth);
-  }
+  await TagResource.deleteAllForWorkspace(auth);
 }
 
 async function deleteSandboxEnvVars(auth: Authenticator) {
-  await WorkspaceSandboxEnvVarResource.deleteAllForWorkspace(auth);
+  await SandboxEnvVarResource.deleteAllForWorkspace(auth);
 }
 
 async function deleteDatasources(auth: Authenticator) {
-  const globalAndSystemSpaces = await SpaceResource.listWorkspaceDefaultSpaces(
-    auth,
-    { includeConversationsSpace: true }
-  );
+  // Retrieve and delete all data sources associated with the spaces the scrub keeps. The others
+  // will be deleted when deleting their space.
+  const keptSpaces = (await listAllSpaces(auth)).filter(isKeptByScrub);
 
-  // Retrieve and delete all data sources associated with the system and global spaces.
-  // Others will be deleted when deleting the spaces.
-  const dataSources = await DataSourceResource.listBySpaces(
-    auth,
-    globalAndSystemSpaces
-  );
+  const dataSources = await DataSourceResource.listBySpaces(auth, keptSpaces);
 
   for (const ds of dataSources) {
     // Perform a soft delete and initiate a workflow for permanent deletion of the data source.
@@ -297,19 +345,13 @@ async function deleteDatasources(auth: Authenticator) {
   }
 }
 
-// Remove all user-created spaces and their associated groups,
-// preserving only the system and global spaces.
+// Remove all user-created spaces and their associated groups, preserving the ones the scrub keeps.
 async function deleteSpaces(auth: Authenticator) {
-  const spaces = await SpaceResource.listWorkspaceSpaces(auth, {
-    includeProjectSpaces: true,
-  });
-
-  // Filter out system and global spaces.
-  const filteredSpaces = spaces.filter(
-    (space) => !space.isGlobal() && !space.isSystem()
+  const spacesToDelete = (await listAllSpaces(auth)).filter(
+    (space) => !isKeptByScrub(space)
   );
 
-  for (const space of filteredSpaces) {
+  for (const space of spacesToDelete) {
     await softDeleteSpaceAndLaunchScrubWorkflow(auth, space);
   }
 }
@@ -396,13 +438,17 @@ async function cleanupCustomerio(auth: Authenticator) {
         );
 
         return CustomerioServerSideTracking.deleteUser({
-          user: u.toJSON(),
-        }).catch((err) => {
-          logger.error(
-            { userId: u.sId, err },
-            "Failed to delete user on Customer.io"
-          );
-        });
+          email: u.email,
+        })
+          .catch((err) => new Err(normalizeError(err)))
+          .then((result) => {
+            if (result.isErr()) {
+              logger.error(
+                { userId: u.sId, err: result.error },
+                "Failed to delete user on Customer.io"
+              );
+            }
+          });
       })
     );
   }
@@ -421,7 +467,9 @@ export async function endSubscriptionFreeEndedWorkspacesActivity(): Promise<{
   workspaceIds: string[];
 }> {
   const { workspaces } =
-    await SubscriptionResource.internalFetchWorkspacesWithFreeEndedSubscriptions();
+    await SubscriptionResource.internalFetchWorkspacesWithFreeEndedSubscriptions(
+      { limit: MAX_WORKSPACES_TO_DOWNGRADE_PER_RUN }
+    );
 
   await concurrentExecutor(
     workspaces,

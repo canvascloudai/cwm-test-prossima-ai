@@ -3,7 +3,6 @@ import {
   POD_TASKS_SERVER_NAME,
   UPDATE_TASKS_TOOL_NAME,
 } from "@app/lib/api/actions/servers/pod_tasks/metadata";
-import { getAgentConfiguration } from "@app/lib/api/assistant/configuration/agent";
 import {
   createConversation,
   postNewContentFragment,
@@ -12,17 +11,15 @@ import {
 import type { Authenticator } from "@app/lib/auth";
 import { getFeatureFlags } from "@app/lib/auth";
 import { serializeProjectTaskDirective } from "@app/lib/project_task/format";
+import { AgentResource } from "@app/lib/resources/agent_resource";
 import { ProjectMetadataResource } from "@app/lib/resources/project_metadata_resource";
 import { ProjectTaskResource } from "@app/lib/resources/project_task_resource";
 import type { SpaceResource } from "@app/lib/resources/space_resource";
+import type { PodTaskPriority } from "@app/types/project_task";
+import { isPodTaskOverdue } from "@app/types/project_task";
 import { GLOBAL_AGENTS_SID } from "@app/types/assistant/assistant";
 import type { APIErrorType } from "@app/types/error";
-import type {
-  PodTaskPriority,
-  PodTaskSourceInfo,
-  PodTaskType,
-} from "@app/types/project_task";
-import { isPodTaskOverdue } from "@app/types/project_task";
+import type { PodTaskSourceInfo, PodTaskType } from "@app/types/project_task";
 import type { Result } from "@app/types/shared/result";
 import { Err, Ok } from "@app/types/shared/result";
 import { resolveDefaultAgentId } from "@app/types/user";
@@ -85,23 +82,16 @@ function buildTaskKickoffPrompt({
   taskText,
   sources,
   agentInstructions,
-  dueAt,
-  priority,
 }: {
   taskId: string;
   taskText: string;
-  sources: PodTaskSourceInfo[];
-  agentInstructions: string | null;
   dueAt: Date | null;
   priority: PodTaskPriority | null;
+  sources: PodTaskSourceInfo[];
+  agentInstructions: string | null;
 }): string {
   const trimmedAgentInstructions = agentInstructions?.trim();
   const sourcesBlock = formatTaskSourcesMarkdown(sources);
-
-  const taskDirective = serializeProjectTaskDirective({
-    label: taskText,
-    sId: taskId,
-  });
 
   const dueLine = dueAt
     ? `Deadline: ${dueAt.toISOString()}${
@@ -112,6 +102,11 @@ function buildTaskKickoffPrompt({
     ? `Priority: ${priority} (P0 is the highest)`
     : null;
 
+  const taskDirective = serializeProjectTaskDirective({
+    label: taskText,
+    sId: taskId,
+  });
+
   return [
     "Assist with the following Pod task. Repeating the full title is not necessary unless helpful for clarity.",
     "",
@@ -121,7 +116,8 @@ function buildTaskKickoffPrompt({
     ...(dueLine || priorityLine
       ? ["", ...[priorityLine, dueLine].filter((l): l is string => l !== null)]
       : []),
-    ...(sources.length > 0 ? ["", "## Sources", "", sourcesBlock] : []),
+    "",
+    ...(sources.length > 0 ? ["## Sources", "", sourcesBlock] : []),
     "",
     "## Instructions",
     "",
@@ -151,33 +147,29 @@ async function resolveDefaultAgentIdForTask(
   const hasWorkspaceDefaultAgent = featureFlags.includes(
     "workspace_default_agent"
   );
-  const hasPodDefaultAgent = featureFlags.includes("pod_default_agent");
-  let podDefaultAgentId: string | null = null;
-  if (hasPodDefaultAgent || hasWorkspaceDefaultAgent) {
-    const metadata = await ProjectMetadataResource.fetchBySpace(auth, space);
-    podDefaultAgentId = metadata?.defaultAgentId ?? null;
-  }
+  const metadata = await ProjectMetadataResource.fetchBySpace(auth, space);
 
   const candidateId = resolveDefaultAgentId({
     owner: auth.getNonNullableWorkspace(),
-    podDefaultAgentId,
+    podDefaultAgentId: metadata?.defaultAgentId ?? null,
     hasWorkspaceDefaultAgentFeature: hasWorkspaceDefaultAgent,
-    hasPodDefaultAgentFeature: hasPodDefaultAgent,
   });
   if (!candidateId || candidateId === GLOBAL_AGENTS_SID.UDAY) {
     return GLOBAL_AGENTS_SID.UDAY;
   }
 
-  const agent = await getAgentConfiguration(auth, {
-    agentId: candidateId,
-    variant: "extra_light",
-  });
-  if (!agent || agent.status !== "active") {
+  const agent = await AgentResource.fetchById(auth, candidateId);
+  if (!agent || !auth.can("read", agent) || agent.status !== "active") {
     return GLOBAL_AGENTS_SID.UDAY;
   }
   return candidateId;
 }
 
+/**
+ * @cc [owner:davidebbo,label:security;product] members-only-before-side-effects
+ * When the caller is not a member of `space`, the call MUST fail with a 403 before any
+ * conversation, content fragment or task link is written.
+ */
 export async function startAgentForProjectTask(
   auth: Authenticator,
   {
@@ -205,8 +197,16 @@ export async function startAgentForProjectTask(
   if (!space.isProject()) {
     return new Err({
       statusCode: 400,
-      type: "invalid_request_error",
+      type: "project_space_required",
       message: "Tasks are only available for Pod spaces.",
+    });
+  }
+
+  if (!space.isMember(auth)) {
+    return new Err({
+      statusCode: 403,
+      type: "workspace_auth_error",
+      message: "You are not a member of the Pod.",
     });
   }
 
@@ -224,7 +224,7 @@ export async function startAgentForProjectTask(
   if (task.category !== "to_do") {
     return new Err({
       statusCode: 400,
-      type: "invalid_request_error",
+      type: "project_task_not_startable",
       message: "Only 'Need to do' items can be started.",
     });
   }
@@ -239,10 +239,10 @@ export async function startAgentForProjectTask(
   const prompt = buildTaskKickoffPrompt({
     taskId: task.sId,
     taskText: task.text,
+    dueAt: task.dueAt ?? null,
+    priority: task.priority ?? null,
     sources,
     agentInstructions: task.agentInstructions,
-    dueAt: task.dueAt,
-    priority: task.priority,
   });
 
   let conversationId = await task.getLatestConversationId(auth);
@@ -291,7 +291,8 @@ export async function startAgentForProjectTask(
   if (contentFragmentRes.isErr()) {
     return new Err({
       statusCode: 400,
-      type: "invalid_request_error",
+      // The content fragment is built server-side from the task.
+      type: "internal_server_error",
       message: contentFragmentRes.error.message,
     });
   }
@@ -304,10 +305,17 @@ export async function startAgentForProjectTask(
   );
 
   if (contentFragmentMsgRes.isErr()) {
+    const { code, message } = contentFragmentMsgRes.error;
     return new Err({
       statusCode: 400,
-      type: "invalid_request_error",
-      message: contentFragmentMsgRes.error.message,
+      // The content fragment is built server-side from the task: only the conversation state can
+      // make posting it fail on the caller's side.
+      type:
+        code === "conversation_locked" ||
+        code === "conversation_access_restricted"
+          ? code
+          : "internal_server_error",
+      message,
     });
   }
 
@@ -325,7 +333,7 @@ export async function startAgentForProjectTask(
     "Read the attached file in full for more instructions.";
 
   // Use the explicitly requested agent if provided, otherwise fall back to the
-  // pod/workspace default agent for tasks (resolves to the default agent when none applies).
+  // pod/workspace default agent for tasks (resolves to @Uday when none applies).
   const resolvedAgentConfigurationId =
     agentConfigurationId ?? (await resolveDefaultAgentIdForTask(auth, space));
 

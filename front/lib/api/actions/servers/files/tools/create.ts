@@ -24,13 +24,6 @@ import {
 import { Err, Ok } from "@app/types/shared/result";
 import { INTERNAL_MIME_TYPES } from "@uday-tt/client";
 
-/**
- * The handler utf8-encodes `content` unconditionally, so a binary content
- * type here would store text bytes (page HTML, a base64 string, ...) under a
- * binary MIME — a file the viewer and every downstream consumer decode
- * wrongly (the broken-image bug class). Reject up front with the sanctioned
- * alternatives instead.
- */
 export function binaryContentTypeRejectedError(contentType: string): MCPError {
   return new MCPError(
     `\`files__create\` accepts UTF-8 text content only — \`${contentType}\` is a ` +
@@ -56,6 +49,13 @@ export async function createHandler(
     return conversationRes;
   }
 
+  /**
+   * The handler utf8-encodes `content` unconditionally, so a binary content
+   * type here would store text bytes (page HTML, a base64 string, ...) under a
+   * binary MIME — a file the viewer and every downstream consumer decode
+   * wrongly (the broken-image bug class). Reject up front with the sanctioned
+   * alternatives instead.
+   */
   if (!isReadableAsText(content_type)) {
     return new Err(binaryContentTypeRejectedError(content_type));
   }

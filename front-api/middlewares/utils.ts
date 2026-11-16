@@ -1,3 +1,4 @@
+import type { Authenticator } from "@app/lib/auth";
 import logger from "@app/logger/logger";
 import { getSequelizeErrorDetails } from "@app/logger/withlogging";
 import type {
@@ -48,6 +49,8 @@ export function apiError(
     ? "info"
     : "error";
 
+  const auth: Authenticator | undefined = ctx.get("auth");
+
   logger[logLevel](
     {
       method: ctx.req.method,
@@ -55,6 +58,10 @@ export function apiError(
       statusCode: err.status_code,
       apiError: { ...err, callstack },
       error: errorAttrs,
+      workspaceId:
+        auth && typeof auth.workspace === "function"
+          ? auth.workspace()?.sId
+          : undefined,
     },
     "API Error"
   );
@@ -66,9 +73,14 @@ export function apiError(
  * Hono `onError` handler for unhandled exceptions thrown by middlewares or
  * route handlers. Mirrors the `catch` branch of `withLogging` in
  * `front/logger/withlogging.ts` so the Hono service produces the same
- * "Unhandled API Error" log as the Next.js service when a handler throws.
+ * "Unhandled API Error" log and `api_errors.count` metric as the Next.js
+ * service when a handler throws.
  *
- * Returns a 500 JSON envelope.
+ * Returns a 500 JSON envelope. The companion `requestInstrumentation` middleware
+ * deliberately does NOT emit `requests.count` / `requests.duration.distribution`
+ * on the throw path (the throw propagates past its emit code), matching the
+ * Next.js behavior where unhandled errors do not contribute to request
+ * throughput / latency metrics.
  */
 export const unhandledErrorHandler: ErrorHandler = (err, ctx) => {
   // Hono throws `HTTPException` for client-facing errors raised inside the app

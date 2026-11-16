@@ -1,19 +1,30 @@
-import { getRedisStreamClient, type RedisClientType } from "@app/lib/api/redis";
+import type { RedisClientType } from "@app/lib/api/redis";
+import { getRedisStreamClient } from "@app/lib/api/redis";
+import { setTimeoutAsync } from "@app/lib/utils/async_utils";
+import type { Result } from "@app/types/shared/result";
+import { Err } from "@app/types/shared/result";
+
+const LOCK_KEY_PREFIX = "lock:";
+
+export type LockOwnership = {
+  lockKey: string;
+  lockValue: string;
+};
 
 // Distributed lock implementation using Redis
 // Returns the lock value if the lock is acquired, that can be used to unlock, otherwise undefined.
 export async function distributedLock(
   redisCli: RedisClientType,
-  key: string
+  key: string,
+  lockTtlMs: number = 5_000
 ): Promise<string | undefined> {
-  const lockKey = `lock:${key}`;
+  const lockKey = `${LOCK_KEY_PREFIX}${key}`;
   const lockValue = `${Date.now()}-${Math.random()}`;
-  const lockTimeout = 5000; // 5 seconds timeout
 
   // Try to acquire the lock using SET with NX and PX options
   const result = await redisCli.set(lockKey, lockValue, {
     NX: true,
-    PX: lockTimeout,
+    PX: lockTtlMs,
   });
 
   if (result !== "OK") {
@@ -30,7 +41,7 @@ export async function distributedUnlock(
   key: string,
   lockValue: string
 ): Promise<void> {
-  const lockKey = `lock:${key}`;
+  const lockKey = `${LOCK_KEY_PREFIX}${key}`;
 
   // Use Lua script to ensure atomic unlock (only delete if we own the lock: lock value matches)
   const luaScript = `
@@ -47,13 +58,42 @@ export async function distributedUnlock(
   });
 }
 
-const WAIT_BETWEEN_RETRIES = 100;
+const DEFAULT_RETRY_INTERVAL_MS = 100;
 
-export const executeWithLock = async <T>(
+export class LockAcquisitionTimeoutError extends Error {
+  constructor(readonly lockName: string) {
+    super(`Lock acquisition timed out for ${lockName}`);
+    this.name = "LockAcquisitionTimeoutError";
+  }
+}
+
+export function isLockAcquisitionTimeoutError(
+  error: unknown
+): error is LockAcquisitionTimeoutError {
+  return error instanceof LockAcquisitionTimeoutError;
+}
+
+type ExecuteWithLockOptions = {
+  lockTtlMs?: number;
+  // How long a waiter sleeps between acquisition attempts. The wait is blind
+  // (no notification on release), so on a contended lock every waiter loses
+  // in quanta of this interval — locks with short hold times on
+  // latency-sensitive paths should pass something well under the default.
+  retryIntervalMs?: number;
+};
+
+async function acquireLock(
   lockName: string,
-  callback: () => Promise<T>,
-  timeoutMs: number = 30_000
-): Promise<T> => {
+  timeoutMs: number,
+  // Opt-in: when set, the acquisition wait (only) is wrapped in a
+  // `lock.acquire` APM span with this resource, so contention/wait time is
+  // visible separately from the time spent holding the lock. Off by default so
+  // existing callers are unchanged and we don't span every lock app-wide.
+  {
+    lockTtlMs = 5_000,
+    retryIntervalMs = DEFAULT_RETRY_INTERVAL_MS,
+  }: ExecuteWithLockOptions
+): Promise<{ client: RedisClientType; lockValue: string | undefined }> {
   const client = await getRedisStreamClient({ origin: "lock" });
 
   const acquire = async (): Promise<string | undefined> => {
@@ -61,29 +101,69 @@ export const executeWithLock = async <T>(
     let acquired: string | undefined;
     while (Date.now() - startMs < timeoutMs) {
       // Try to acquire the lock
-      acquired = await distributedLock(client, lockName);
+      acquired = await distributedLock(client, lockName, lockTtlMs);
       if (acquired) {
         break;
       }
-      // Wait a bit before retrying
-      await new Promise((resolve) => setTimeout(resolve, WAIT_BETWEEN_RETRIES));
+      // Wait before retrying, jittered to half..full interval so concurrent
+      // waiters spread out instead of stampeding the same retry tick.
+      const jitteredWaitMs =
+        retryIntervalMs / 2 + Math.random() * (retryIntervalMs / 2);
+      await setTimeoutAsync(jitteredWaitMs);
     }
     return acquired;
   };
 
   const lockValue = await acquire();
 
+  return { client, lockValue };
+}
+
+async function runWithAcquiredLock<T>(
+  client: RedisClientType,
+  lockName: string,
+  lockValue: string,
+  callback: () => Promise<T>
+): Promise<T> {
+  try {
+    return await callback();
+  } finally {
+    await distributedUnlock(client, lockName, lockValue);
+  }
+}
+
+export const executeWithLock = async <T>(
+  lockName: string,
+  callback: () => Promise<T>,
+  timeoutMs: number = 30_000,
+  options: ExecuteWithLockOptions = {}
+): Promise<T> => {
+  const { client, lockValue } = await acquireLock(lockName, timeoutMs, options);
+
   if (!lockValue) {
-    throw new Error(`Lock acquisition timed out for ${lockName}`);
+    throw new LockAcquisitionTimeoutError(lockName);
   }
 
-  try {
-    const result = await callback();
-    return result;
-  } finally {
-    // Release the lock if we have it
-    if (lockValue) {
-      await distributedUnlock(client, lockName, lockValue);
-    }
+  return runWithAcquiredLock(client, lockName, lockValue, callback);
+};
+
+/**
+ * @cc [owner:flvndvd,label:concurrency] callback-lock-ownership
+ * The callback MUST receive the key and value of the lease released after it returns.
+ */
+export const executeWithLockResult = async <T, E>(
+  lockName: string,
+  callback: (lock: LockOwnership) => Promise<Result<T, E>>,
+  timeoutMs: number = 30_000,
+  options: ExecuteWithLockOptions = {}
+): Promise<Result<T, E | LockAcquisitionTimeoutError>> => {
+  const { client, lockValue } = await acquireLock(lockName, timeoutMs, options);
+
+  if (!lockValue) {
+    return new Err(new LockAcquisitionTimeoutError(lockName));
   }
+
+  return runWithAcquiredLock(client, lockName, lockValue, () =>
+    callback({ lockKey: `${LOCK_KEY_PREFIX}${lockName}`, lockValue })
+  );
 };

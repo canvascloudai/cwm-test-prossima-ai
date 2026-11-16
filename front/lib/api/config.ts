@@ -1,3 +1,4 @@
+import { DEFAULT_PRESTOP_DRAIN_DURATION_MS } from "@app/lib/constants/timeouts";
 import {
   type Host,
   LITELLM_HOST,
@@ -32,6 +33,15 @@ export function setDefaultInitResolver(
 
 export function getDefaultInit(): Promise<RequestInit> | null {
   return defaultInitResolver?.() ?? null;
+}
+
+
+function publicApiBaseUrl(): string {
+  // Using process.env here to make sure the function is usable on the client side.
+  if (!process.env.NEXT_PUBLIC_UDAY_API_URL) {
+    throw new Error("NEXT_PUBLIC_UDAY_API_URL is not set");
+  }
+  return process.env.NEXT_PUBLIC_UDAY_API_URL;
 }
 
 const config = {
@@ -908,6 +918,166 @@ const config = {
   getConvertAPIKey: (): string => {
     return EnvironmentConfig.getEnvVariable("CONVERTAPI_API_KEY");
   },
+
+  // Cloudflare Access application Audience (AUD) tag for poke.
+  getCloudflareAccessAud: (): string | undefined => {
+    return EnvironmentConfig.getOptionalEnvVariable("CLOUDFLARE_ACCESS_AUD");
+  },
+
+  // Cloudflare Access team domain used to validate poke JWTs
+  // (e.g. "https://uday.cloudflareaccess.com"). Optional: when unset, poke
+  // falls back to the WorkOS super-user session path.
+  getCloudflareAccessTeamDomain: (): string | undefined => {
+    return EnvironmentConfig.getOptionalEnvVariable(
+      "CLOUDFLARE_ACCESS_TEAM_DOMAIN"
+    );
+  },
+
+  // The co-edition live session server's WebSocket URL, set only where it is deployed.
+  getCollabPublicUrl: (): string | undefined => {
+    return EnvironmentConfig.getOptionalEnvVariable("COLLAB_PUBLIC_URL");
+  },
+
+  getCollabServerHostname: (): string => {
+    return EnvironmentConfig.getEnvVariable("COLLAB_HOSTNAME");
+  },
+
+  getCollabServerInternalSecret: (): string | undefined => {
+    return EnvironmentConfig.getOptionalEnvVariable("COLLAB_INTERNAL_SECRET");
+  },
+
+  getCollabServerInternalUrl: (): string | undefined => {
+    return EnvironmentConfig.getOptionalEnvVariable("COLLAB_INTERNAL_URL");
+  },
+
+  getCollabServerPort: (): number => {
+    return Number.parseInt(EnvironmentConfig.getEnvVariable("COLLAB_PORT"), 10);
+  },
+
+  /** Ed25519 private key signing DFM comment messages, as base64 PKCS#8 DER. */
+  getDfmCommentSigningKey: (): string | undefined => {
+    return EnvironmentConfig.getOptionalEnvVariable("DFM_COMMENT_SIGNING_KEY");
+  },
+
+  // `DFS_API_URL` is the dfs gRPC server URL (`http://host:port`, or `https://` for TLS).
+  getDfsAPIConfig: (): { url: string } => {
+    return { url: EnvironmentConfig.getEnvVariable("DFS_API_URL") };
+  },
+
+  // Only needed to create tenants.
+  getDfsMasterKey: (): string => {
+    return EnvironmentConfig.getEnvVariable("DFS_API_MASTER_KEY");
+  },
+
+  getImgproxyKey: (): string => {
+    return EnvironmentConfig.getEnvVariable("IMGPROXY_KEY");
+  },
+
+  getImgproxySalt: (): string => {
+    return EnvironmentConfig.getEnvVariable("IMGPROXY_SALT");
+  },
+
+  getImgproxyUrl: (): string => {
+    return EnvironmentConfig.getEnvVariable("IMGPROXY_URL");
+  },
+
+  getInClusterMCPHosts: (): string[] => {
+    const hosts = EnvironmentConfig.getOptionalEnvVariable(
+      "MCP_IN_CLUSTER_HOSTS"
+    );
+    if (!hosts) {
+      return [];
+    }
+    return hosts
+      .split(",")
+      .map((host) => host.trim().toLowerCase())
+      .filter((host) => host.length > 0);
+  },
+
+  // Data connectors and remote MCP clients can use the legacy cell callback.
+  // Built-in MCP tools and bots use getAppUrl() instead.
+  getLegacyOAuthRedirectBaseUrl: (): string => {
+    return (
+      EnvironmentConfig.getOptionalEnvVariable(
+        "UDAY_OAUTH_REDIRECT_BASE_URL"
+      ) ?? config.getAppUrl()
+    );
+  },
+
+  getOAuthGithubAppClientId: (): string => {
+    return EnvironmentConfig.getEnvVariable("OAUTH_GITHUB_APP_CLIENT_ID");
+  },
+
+  getOAuthGithubAppPlatformActionsClientId: (): string => {
+    return EnvironmentConfig.getEnvVariable(
+      "OAUTH_GITHUB_APP_PLATFORM_ACTIONS_CLIENT_ID"
+    );
+  },
+
+  getOptionalGoogleCloudProjectId: (): string | undefined => {
+    return EnvironmentConfig.getOptionalEnvVariable("GOOGLE_CLOUD_PROJECT_ID");
+  },
+
+  getPreStopDrainDurationMs: (): number => {
+    const value = EnvironmentConfig.getOptionalEnvVariable(
+      "PRESTOP_DRAIN_DURATION_SECONDS"
+    );
+    if (!value) {
+      return DEFAULT_PRESTOP_DRAIN_DURATION_MS;
+    }
+
+    const durationSeconds = Number(value);
+    if (!Number.isSafeInteger(durationSeconds) || durationSeconds <= 0) {
+      throw new Error(
+        "PRESTOP_DRAIN_DURATION_SECONDS must be a positive integer"
+      );
+    }
+
+    return durationSeconds * 1_000;
+  },
+
+  // Shared by every cell, unlike the secrets above, so one cell can decrypt what another staged.
+  getRelocationTransportSecret: (): string => {
+    return EnvironmentConfig.getEnvVariable("RELOCATION_TRANSPORT_SECRET");
+  },
+
+  // The URL a sandbox uses to reach us. Sandboxes run outside our cluster, so
+  // this stays the public URL: getApiBaseUrl prefers the internal service
+  // address wherever UDAY_INTERNAL_API_URL is set, and nothing in a sandbox can
+  // reach that. Every sandbox-facing caller must use this one.
+  getSandboxApiBaseUrl: (): string => {
+    const developmentHostName = config.getSandboxDevFrontHostName();
+    if (isDevelopment() && developmentHostName) {
+      return `https://${developmentHostName}`;
+    }
+
+    return publicApiBaseUrl();
+  },
+
+  getSandboxDatadogApiKey: (): string | undefined => {
+    return EnvironmentConfig.getOptionalEnvVariable("SANDBOX_DD_API_KEY");
+  },
+
+  // Namespaces sandbox image aliases built outside CI (e.g. "david"), so a
+  // developer iterating on the image never publishes over the release alias
+  // that `sandbox_image_check.ts` uses to decide whether a region needs a
+  // build. Only honored at runtime when isDevelopment().
+  getSandboxDevImageSuffix: (): string | undefined => {
+    return EnvironmentConfig.getOptionalEnvVariable("SBX_DEV_IMAGE_SUFFIX");
+  },
+
+  // The viz origin a sandbox uses (UDAY_VIZ_URL). In development, SBX_DEV_VIZ_URL points it at a
+  // tunnel to local viz without routing the browser's viz traffic through that tunnel too.
+  getSandboxVizUrl: (): string => {
+    const developmentVizUrl =
+      EnvironmentConfig.getOptionalEnvVariable("SBX_DEV_VIZ_URL");
+    if (isDevelopment() && developmentVizUrl) {
+      return developmentVizUrl;
+    }
+
+    return config.getVizPublicUrl();
+  },
+
 };
 
 export default config;

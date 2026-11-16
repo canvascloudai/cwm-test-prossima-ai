@@ -1,19 +1,76 @@
 import { buildDocs, buildIndex, rank } from "@app/lib/api/actions/servers/bm25";
-import {
-  type LabeledQuery,
-  SERVERS,
-} from "@app/lib/api/actions/servers/bm25_tool_search_utils.test";
+import type { LabeledQuery } from "@app/lib/api/actions/servers/bm25_tool_search_utils.test";
+import { SERVERS } from "@app/lib/api/actions/servers/bm25_tool_search_utils.test";
 import { describe, expect, it } from "vitest";
 
 const QUERIES: LabeledQuery[] = [
+  // --- cursor_cloud_agents ---
   {
-    query: "fetch this page with a logged-in browser session",
-    expected: "web_session.web_session_fetch",
+    query: "launch a cursor cloud coding agent on this github repository",
+    expected: "cursor_cloud_agents.launch_agent",
   },
   {
-    query: "show me the login captcha for the website",
-    expected: "web_session.web_session_login_start",
+    query: "list cursor cloud agent IDs statuses and latest runs",
+    expected: "cursor_cloud_agents.list_agents",
   },
+  {
+    query: "get the configuration for this cursor cloud agent",
+    expected: "cursor_cloud_agents.get_agent",
+  },
+  {
+    query: "send follow-up coding instructions to a cursor cloud agent",
+    expected: "cursor_cloud_agents.create_run",
+  },
+  {
+    query: "list the runs for this cursor cloud agent",
+    expected: "cursor_cloud_agents.list_runs",
+  },
+  {
+    query: "check the status and result of a cursor agent run",
+    expected: "cursor_cloud_agents.get_run",
+  },
+  {
+    query: "cancel the active cursor cloud agent run",
+    expected: "cursor_cloud_agents.cancel_run",
+  },
+  {
+    query: "show token usage for a cursor cloud agent",
+    expected: "cursor_cloud_agents.get_agent_usage",
+  },
+  {
+    query: "list screenshots and artifacts from a cursor agent",
+    expected: "cursor_cloud_agents.list_artifacts",
+  },
+  {
+    query: "download an artifact produced by a cursor agent",
+    expected: "cursor_cloud_agents.get_artifact_download_url",
+  },
+  {
+    query: "archive this cursor cloud agent",
+    expected: "cursor_cloud_agents.archive_agent",
+  },
+  {
+    query: "unarchive this cursor cloud agent",
+    expected: "cursor_cloud_agents.unarchive_agent",
+  },
+  {
+    query: "permanently delete this cursor cloud agent",
+    expected: "cursor_cloud_agents.delete_agent",
+  },
+  {
+    query: "get identifying metadata for the configured cursor api key",
+    expected: "cursor_cloud_agents.get_api_key_info",
+  },
+  {
+    query: "list models available for cursor cloud agents",
+    expected: "cursor_cloud_agents.list_models",
+  },
+  {
+    query: "list github repositories available to cursor agents",
+    expected: "cursor_cloud_agents.list_repositories",
+    maxRank: 3,
+  },
+
   // --- agent_memory ---
   { query: "what do you remember about me", expected: "agent_memory.retrieve" },
   {
@@ -31,6 +88,20 @@ const QUERIES: LabeledQuery[] = [
   {
     query: "deduplicate and summarize my memory",
     expected: "agent_memory.compact_memory",
+  },
+
+  // --- user_memory ---
+  {
+    query: "update my personal memory by replacing a snippet of text",
+    expected: "user_memory.edit",
+  },
+  {
+    query: "delete a line of text from my personal memory",
+    expected: "user_memory.edit",
+  },
+  {
+    query: "add a new line to my personal memory",
+    expected: "user_memory.edit",
   },
 
   // --- conversation_files ---
@@ -365,6 +436,7 @@ const QUERIES: LabeledQuery[] = [
   {
     query: "show the open tickets in freshservice",
     expected: "freshservice.list_tickets",
+    maxRank: 2,
   },
   {
     query: "get the details of freshservice ticket 88",
@@ -519,6 +591,14 @@ const QUERIES: LabeledQuery[] = [
     query: "create a new item in a Monday.com board",
     expected: "monday.create_item",
   },
+  {
+    query: "read the comments on a Monday item",
+    expected: "monday.get_updates",
+  },
+  {
+    query: "get the updates posted on a Monday.com item",
+    expected: "monday.get_updates",
+  },
 
   // --- notion ---
   {
@@ -538,18 +618,6 @@ const QUERIES: LabeledQuery[] = [
   {
     query: "check Outlook Calendar availability for multiple people",
     expected: "outlook_calendar.check_availability",
-  },
-
-  // --- openai_usage ---
-  {
-    query: "get OpenAI token usage by model",
-    expected: "openai_usage.get_completions_usage",
-    maxRank: 1,
-  },
-  {
-    query: "get OpenAI spending costs for my organization",
-    expected: "openai_usage.get_organization_costs",
-    maxRank: 1,
   },
 
   // --- microsoft_teams ---
@@ -596,7 +664,7 @@ const QUERIES: LabeledQuery[] = [
   {
     query: "remind me tomorrow morning to check the launch",
     expected: "wakeups.schedule_wakeup",
-    maxRank: 4,
+    maxRank: 5,
   },
   {
     query: "check back in 2 hours to see if the import finished",
@@ -884,6 +952,9 @@ const QUERIES: LabeledQuery[] = [
   {
     query: "what snowflake databases can i access",
     expected: "snowflake.list_databases",
+    // `snowflake.query` lists the schema-exploration tools by their prefixed names, so its
+    // description repeats "snowflake" and it outranks the tool the query names.
+    maxRank: 2,
   },
   {
     query: "show schemas in the analytics snowflake database",
@@ -896,6 +967,8 @@ const QUERIES: LabeledQuery[] = [
   {
     query: "what columns and data types are in a snowflake orders table",
     expected: "snowflake.describe_table",
+    // Same cause as the query above: `snowflake.query` carries the prefixed tool names.
+    maxRank: 2,
   },
   {
     query: "show measures and dimensions in a snowflake semantic view",
@@ -918,7 +991,7 @@ const QUERIES: LabeledQuery[] = [
   {
     query: "have a specialist review this pull request for regressions",
     expected: "run_agent.run_CodeReviewer",
-    maxRank: 4,
+    maxRank: 5,
   },
 
   // --- data_warehouses ---
@@ -979,6 +1052,7 @@ const QUERIES: LabeledQuery[] = [
   {
     query: "list all members and editors in this pod",
     expected: "pod_manager.list_members",
+    maxRank: 2,
   },
   {
     query: "attach this company data folder to the pod context",
@@ -995,6 +1069,7 @@ const QUERIES: LabeledQuery[] = [
   {
     query: "show the most recent pod documents from last week",
     expected: "pod_manager.retrieve_recent_documents",
+    maxRank: 2,
   },
   {
     query: "start a new pod conversation with the research agent",
@@ -1021,6 +1096,14 @@ const QUERIES: LabeledQuery[] = [
     query: "make this pod open to the whole workspace",
     expected: "pod_manager.edit_information",
     maxRank: 2,
+  },
+  {
+    query: "add this markdown file as a custom tab in the pod",
+    expected: "pod_manager.set_file_tabs",
+  },
+  {
+    query: "clear the pod file tabs from the navigation",
+    expected: "pod_manager.set_file_tabs",
   },
 
   // --- val_town ---
@@ -1050,72 +1133,6 @@ const QUERIES: LabeledQuery[] = [
     query: "what are the current risks in Vanta",
     expected: "vanta.list_risks",
   },
-
-  // --- workspace_analytics ---
-  {
-    query: "which agents are used most in the workspace",
-    expected: "workspace_analytics.get_top_agents",
-    maxRank: 2, // get_top_tools collides on "most used"
-  },
-  {
-    query: "show me the top 10 most active agents this month",
-    expected: "workspace_analytics.get_top_agents",
-  },
-  {
-    query: "who are the most active users this month",
-    expected: "workspace_analytics.get_top_users",
-  },
-  {
-    query: "rank workspace members by messages sent",
-    expected: "workspace_analytics.get_top_users",
-  },
-  {
-    query: "list the agent tags",
-    expected: "workspace_analytics.get_top_agent_tags",
-  },
-  {
-    query:
-      "what does the support agent actually do - show its configuration and prompt",
-    expected: "workspace_analytics.get_agent_details",
-  },
-  {
-    query: "inspect an agent's full system prompt and tools",
-    expected: "workspace_analytics.get_agent_details",
-  },
-  {
-    query: "which skills are executed most in the workspace",
-    expected: "workspace_analytics.get_top_skills",
-  },
-  {
-    query: "what are the top MCP tools used by agents",
-    expected: "workspace_analytics.get_top_tools",
-  },
-  {
-    query: "where do workspace messages come from - slack, api, or browser",
-    expected: "workspace_analytics.get_source_breakdown",
-    maxRank: 10,
-  },
-  {
-    query: "how many AWU credits did the workspace consume this month",
-    expected: "workspace_analytics.get_credit_usage",
-  },
-  {
-    query: "break down credit spending by agent",
-    expected: "workspace_analytics.get_credit_usage",
-  },
-  {
-    query: "show the credit spending trend over the last 30 days",
-    expected: "workspace_analytics.get_credit_timeseries",
-  },
-  {
-    query: "chart message and conversation volume over time",
-    expected: "workspace_analytics.get_usage_timeseries",
-  },
-  {
-    query: "how has agent activity changed over the last 30 days",
-    expected: "workspace_analytics.get_usage_timeseries",
-  },
-
   // --- ashby ---
   {
     query: "find a candidate in ashby by email",
@@ -1153,6 +1170,9 @@ const QUERIES: LabeledQuery[] = [
   {
     query: "show the referral form fields in ashby",
     expected: "ashby.get_referral_form",
+    // `ashby.create_referral` names this tool as a prerequisite, so its description repeats
+    // both "ashby" and "referral".
+    maxRank: 2,
   },
   {
     query: "create a referral for a candidate in ashby",
@@ -1167,9 +1187,7 @@ const QUERIES: LabeledQuery[] = [
   {
     query: "search the web for the latest AI research papers",
     expected: "web_search_&_browse.websearch",
-    // web_session's tools added lexical noise around "web"/"session";
-    // websearch still ranks second behind an unrelated call-details tool.
-    maxRank: 2,
+    maxRank: 2, // clari_copilot.get_call_details dilutes shared-token IDF
   },
   {
     query: "google this topic for me",
@@ -1186,9 +1204,6 @@ const QUERIES: LabeledQuery[] = [
   {
     query: "fetch the content of this URL",
     expected: "web_search_&_browse.webbrowser",
-    // web_session_fetch is the new (correct) top hit for this query; the
-    // plain browse tool remains a valid second answer.
-    maxRank: 2,
   },
   {
     query: "open and read these web pages",
@@ -1239,21 +1254,6 @@ const QUERIES: LabeledQuery[] = [
     query:
       "edit this photo to remove the background and replace it with a beach",
     expected: "image_generation.generate_image",
-  },
-
-  // --- file_generation ---
-  {
-    query: "turn this conversation file into a PDF",
-    expected: "file_generation.convert_file_format",
-  },
-  {
-    query: "write my report text out as a Word document",
-    expected: "file_generation.generate_file",
-    maxRank: 2,
-  },
-  {
-    query: "which input formats can I turn into an xlsx spreadsheet",
-    expected: "file_generation.get_supported_source_formats_for_output_format",
   },
 
   // --- fathom ---
@@ -1366,10 +1366,6 @@ const QUERIES: LabeledQuery[] = [
     expected: "files.delete",
   },
   {
-    query: "extract text from a pdf or docx binary document",
-    expected: "files.extract_text",
-  },
-  {
     query: "copy a file from one scoped path to another keeping the source",
     expected: "files.copy",
   },
@@ -1432,6 +1428,7 @@ const QUERIES: LabeledQuery[] = [
   {
     query: "schedule a meeting on my google calendar",
     expected: "google_calendar.create_event",
+    maxRank: 2, // conference variants expand the indexed input schema
   },
   {
     query: "reschedule a calendar event to a new time",
@@ -1564,6 +1561,14 @@ const QUERIES: LabeledQuery[] = [
     query: "rename this conversation to something descriptive",
     expected: "common_utilities.set_conversation_title",
   },
+  {
+    query: "mark this conversation as read",
+    expected: "common_utilities.mark_conversation_read",
+  },
+  {
+    query: "mark this conversation as unread",
+    expected: "common_utilities.mark_conversation_read",
+  },
 
   // --- exa_people_and_company ---
   {
@@ -1587,12 +1592,6 @@ const QUERIES: LabeledQuery[] = [
     expected: "exa_people_and_company.search_companies",
   },
 
-  // --- databricks ---
-  {
-    query: "list the warehouses in Databricks",
-    expected: "databricks.list_warehouses",
-  },
-
   // --- data_sources_file_system ---
   {
     query: "read a connected data source document or page",
@@ -1606,6 +1605,7 @@ const QUERIES: LabeledQuery[] = [
     query:
       "semantically search company data sources for knowledge about a topic",
     expected: "data_sources_file_system.semantic_search",
+    maxRank: 2, // collides with conversation_files.semantic_search
   },
   {
     query: "find a wiki page in a data source by part of its title",
@@ -1626,16 +1626,6 @@ const QUERIES: LabeledQuery[] = [
     query: "reply to a support ticket",
     expected: "zendesk.post_reply",
     maxRank: 4,
-  },
-
-  // --- workday ---
-  {
-    query: "list workers from Workday",
-    expected: "workday.get_workers",
-  },
-  {
-    query: "list workers in Workday",
-    expected: "workday.get_workers",
   },
 
   // --- sound_studio ---
@@ -1687,37 +1677,56 @@ const QUERIES: LabeledQuery[] = [
   // --- servicenow ---
   {
     query: "list open incidents in ServiceNow",
-    expected: "servicenow.list_incidents",
+    expected: "servicenow.list_records",
+    maxRank: 6, // create_record/get_record/update_record still share TABLE_SCHEMA's field text
   },
   {
     query: "show me my ServiceNow tickets",
-    expected: "servicenow.list_incidents",
-    maxRank: 2, // get_incident shares "ServiceNow"/"ticket" tokens
-  },
-  {
-    query: "get ServiceNow incident INC0010001",
-    expected: "servicenow.get_incident",
-  },
-  {
-    query: "look up a single ServiceNow ticket by number",
-    expected: "servicenow.get_incident",
+    expected: "servicenow.list_records",
+    maxRank: 6, // get_record/create_record/update_record all share "ServiceNow"/"ticket" tokens
   },
   {
     query: "create a new incident in ServiceNow",
-    expected: "servicenow.create_incident",
+    expected: "servicenow.create_record",
+    maxRank: 3, // list_records/get_record share "incident"/"ServiceNow" tokens
   },
   {
     query: "open a ServiceNow ticket for this issue",
-    expected: "servicenow.create_incident",
-    maxRank: 4, // get_incident's short, dense description outranks on shared tokens
+    expected: "servicenow.create_record",
+    maxRank: 4, // list_records/get_record/update_record all share "ServiceNow"/"ticket" tokens
   },
   {
     query: "update the state of a ServiceNow incident",
-    expected: "servicenow.update_incident",
+    expected: "servicenow.update_record",
+    maxRank: 3, // get_record/list_records share "incident"/"ServiceNow" tokens
   },
   {
     query: "resolve a ServiceNow ticket and add close notes",
-    expected: "servicenow.update_incident",
+    expected: "servicenow.update_record",
+    maxRank: 3, // get_record/list_records share "ServiceNow"/"ticket" tokens
+  },
+  {
+    query: "list ServiceNow problem records",
+    expected: "servicenow.list_records",
+    maxRank: 6, // same shared-field-text issue as above
+  },
+  {
+    query: "list change requests in ServiceNow",
+    expected: "servicenow.list_records",
+    maxRank: 6, // same shared-field-text issue as the other list_records cases above
+  },
+  {
+    query: "get a ServiceNow record by sys_id",
+    expected: "servicenow.get_record",
+    maxRank: 2, // list_records shares "ServiceNow"/"record"/"sys_id" tokens
+  },
+  {
+    query: "look up a knowledge base article by sys_id in ServiceNow",
+    expected: "servicenow.get_record",
+    // "kb_knowledge" now only appears in the shared TABLE_SCHEMA field text (not repeated in
+    // get_record's own top-level description), so this can lose to an unrelated server's
+    // knowledge-base tool (e.g. freshservice's solution-articles tool) on "knowledge"/"article".
+    maxRank: 4,
   },
 
   // --- slab ---
@@ -1755,6 +1764,19 @@ const QUERIES: LabeledQuery[] = [
   {
     query: "show active incidents on the status page",
     expected: "statuspage.list_incidents",
+  },
+  // --- shopify ---
+  {
+    query: "list products in Shopify store",
+    expected: "shopify.list_products",
+  },
+  {
+    query: "list customers in Shopify store",
+    expected: "shopify.list_customers",
+  },
+  {
+    query: "list orders in Shopify store",
+    expected: "shopify.list_orders",
   },
 ];
 

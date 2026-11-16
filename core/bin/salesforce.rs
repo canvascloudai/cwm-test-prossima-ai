@@ -1,9 +1,9 @@
 use anyhow::Result;
 use clap::Parser;
-use tokio;
 use uday::databases::{remote_databases::remote_database::get_remote_database, table::Table};
 use uday::project::Project;
 use uday::utils;
+use tokio;
 
 #[derive(Parser)]
 #[command(author, version, about, long_about = None)]
@@ -17,7 +17,6 @@ struct Args {
 async fn main() -> Result<(), anyhow::Error> {
     // TLSes to the remote DB - see the provider note in oauth.rs.
     uday::install_default_tls_provider();
-
     let args = Args::parse();
 
     let db = get_remote_database(&args.connection_string).await?;
@@ -46,6 +45,7 @@ async fn main() -> Result<(), anyhow::Error> {
                 None,
             )],
             "SELECT Id, Name, AnnualRevenue, JigsawCompanyId, NumberOfEmployees FROM Account",
+            None,
         )
         .await?;
 

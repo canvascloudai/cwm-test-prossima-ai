@@ -1,62 +1,85 @@
-import { buildAgentAnalyticsBaseQuery } from "@app/lib/api/assistant/observability/utils";
-import type { ElasticsearchError } from "@app/lib/api/elasticsearch";
-import { bucketsToArray, searchAnalytics } from "@app/lib/api/elasticsearch";
-import type { Authenticator } from "@app/lib/auth";
-import type { AgentCostStats } from "@app/types/api/assistant/observability/overview";
+import type { opensearchtypes as estypes } from "@opensearch-project/opensearch";
+import { ElasticsearchError } from "@app/lib/api/elasticsearch";
+import { bucketsToArray } from "@app/lib/api/elasticsearch";
+import { searchAnalytics } from "@app/lib/api/elasticsearch";
 import { AGENT_MESSAGE_STATUSES_TO_TRACK } from "@app/types/assistant/conversation";
+import { buildAgentAnalyticsBaseQuery } from "@app/lib/api/assistant/observability/utils";
+import { resolveConsumptionPeriod } from "@app/lib/api/analytics/consumption/period";
+import {
+  AGENT_MESSAGE_ID_FIELD,
+  buildConsumptionScopeQuery,
+  CARDINALITY_PRECISION_THRESHOLD,
+  CONSUMPTION_DIMENSION_FIELDS,
+  CONVERSATION_ID_FIELD,
+} from "@app/lib/api/analytics/consumption/scope";
+import { searchConsumptionAnalytics } from "@app/lib/api/elasticsearch";
+import type { Authenticator } from "@app/lib/auth";
 import type { Result } from "@app/types/shared/result";
 import { Err, Ok } from "@app/types/shared/result";
-import type { opensearchtypes as estypes } from "@opensearch-project/opensearch";
+import type { estypes } from "@elastic/elasticsearch";
 
 export type AgentOverview = {
   activeUsers: number;
   conversationCount: number;
   messageCount: number;
-  positiveFeedbacks: number;
-  negativeFeedbacks: number;
 };
 
 type OverviewAggs = {
   active_users?: { value?: number };
   conversations?: { value?: number };
   total_messages?: { value?: number };
-  feedbacks?: {
-    recent?: {
-      doc_count: number;
-      up?: { doc_count: number };
-      down?: { doc_count: number };
-    };
-  };
 };
 
 export async function fetchAgentOverview(
-  baseQuery: estypes.QueryDslQueryContainer,
-  days: number
+  auth: Authenticator,
+  {
+    agentId,
+    days,
+    version,
+  }: {
+    agentId: string;
+    days: number;
+    version?: string;
+  }
 ): Promise<Result<AgentOverview, Error>> {
+  const period = await resolveConsumptionPeriod(auth, { kind: "days", days });
+
+  const extraFilters: estypes.QueryDslQueryContainer[] = [];
+  if (version) {
+    extraFilters.push({ term: { "agent.version": version } });
+  }
+
+  const query = buildConsumptionScopeQuery({
+    auth,
+    startDate: period.startDate,
+    endDate: period.endDate,
+    filter: { agents: [agentId] },
+    extraFilters,
+  });
+
   const aggregations: Record<string, estypes.AggregationsAggregationContainer> =
     {
-      active_users: { cardinality: { field: "user_id" } },
-      conversations: { cardinality: { field: "conversation_id" } },
-      total_messages: { value_count: { field: "message_id" } },
-      feedbacks: {
-        nested: { path: "feedbacks" },
-        aggs: {
-          recent: {
-            filter: {
-              range: { "feedbacks.created_at": { gte: `now-${days}d/d` } },
-            },
-            aggs: {
-              up: { filter: { term: { "feedbacks.thumb_direction": "up" } } },
-              down: {
-                filter: { term: { "feedbacks.thumb_direction": "down" } },
-              },
-            },
-          },
+      active_users: {
+        cardinality: {
+          field: CONSUMPTION_DIMENSION_FIELDS.user,
+          precision_threshold: CARDINALITY_PRECISION_THRESHOLD,
+        },
+      },
+      conversations: {
+        cardinality: {
+          field: CONVERSATION_ID_FIELD,
+          precision_threshold: CARDINALITY_PRECISION_THRESHOLD,
+        },
+      },
+      total_messages: {
+        cardinality: {
+          field: AGENT_MESSAGE_ID_FIELD,
+          precision_threshold: CARDINALITY_PRECISION_THRESHOLD,
         },
       },
     };
 
-  const result = await searchAnalytics<never, OverviewAggs>(baseQuery, {
+  const result = await searchConsumptionAnalytics<never, OverviewAggs>(query, {
     aggregations,
     size: 0,
   });
@@ -71,12 +94,14 @@ export async function fetchAgentOverview(
     activeUsers: Math.round(aggs?.active_users?.value ?? 0),
     conversationCount: Math.round(aggs?.conversations?.value ?? 0),
     messageCount: Math.round(aggs?.total_messages?.value ?? 0),
-    positiveFeedbacks: Math.round(aggs?.feedbacks?.recent?.up?.doc_count ?? 0),
-    negativeFeedbacks: Math.round(
-      aggs?.feedbacks?.recent?.down?.doc_count ?? 0
-    ),
   });
 }
+
+export type AgentCostStats = {
+  totalCostCredits: number | null;
+  avgCostCredits: number | null;
+  medianCostCredits: number | null;
+};
 
 const EMPTY_COST_STATS: AgentCostStats = {
   totalCostCredits: null,

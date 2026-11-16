@@ -19,7 +19,7 @@ import {
   UPDATE_TASKS_TOOL_NAME,
 } from "@app/lib/api/actions/servers/pod_tasks/metadata";
 import { inferProjectTaskSourceFromUrl } from "@app/lib/api/actions/servers/pod_tasks/source_utils";
-import { resolveAgentConfigurationIdByName } from "@app/lib/api/assistant/configuration/agent";
+import { resolveAgentIdByName } from "@app/lib/api/agents/search";
 import config from "@app/lib/api/config";
 import { Authenticator } from "@app/lib/auth";
 import { UdayError } from "@app/lib/error";
@@ -556,7 +556,7 @@ export function createProjectTasksTools(
         const { pod } = contextRes.value;
         let agentConfigurationId: string | undefined;
         if (agentName) {
-          const matchedAgentId = await resolveAgentConfigurationIdByName(
+          const matchedAgentId = await resolveAgentIdByName(
             auth,
             agentName
           );

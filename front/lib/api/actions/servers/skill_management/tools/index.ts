@@ -5,14 +5,19 @@ import { buildTools } from "@app/lib/actions/mcp_internal_actions/tool_definitio
 import { isAgentLoopRunContext } from "@app/lib/actions/types";
 import { SKILL_MANAGEMENT_TOOLS_METADATA } from "@app/lib/api/actions/servers/skill_management/metadata";
 import { makeEnableSkillResultOutput } from "@app/lib/api/actions/servers/skill_management/rendering";
-import { loadSkillFilesToConversation } from "@app/lib/api/skills/conversation_files";
+import { prewarmConversationSandbox } from "@app/lib/api/sandbox/lifecycle";
+import { upsertSkillFilesToConversation } from "@app/lib/api/skills/conversation_files";
 import type { Authenticator } from "@app/lib/auth";
+import { GlobalSkillsRegistry } from "@app/lib/resources/skill/code_defined/global_registry";
 import { SkillResource } from "@app/lib/resources/skill/skill_resource";
 import { extractUniqueSkillIds } from "@app/lib/skills/format";
 import type { AgentLoopExecutionData } from "@app/types/assistant/agent_run";
+import type { ConversationWithoutContentType } from "@app/types/assistant/conversation";
 import { isUserMessageType } from "@app/types/assistant/conversation";
+import type { Result } from "@app/types/shared/result";
 import { Err, Ok } from "@app/types/shared/result";
 import assert from "assert";
+import unescape from "lodash/unescape";
 
 function extractSkillIdsFromConversationMessages(
   agentLoopData: AgentLoopExecutionData
@@ -39,6 +44,21 @@ function extractSkillIdsFromConversationMessages(
   return [...userMessageSkillIds];
 }
 
+async function mountSkillFilesToConversation(
+  auth: Authenticator,
+  skill: SkillResource,
+  conversation: ConversationWithoutContentType
+): Promise<Result<{ loadedPaths: string[] }, Error>> {
+  if (!skill.hasFiles()) {
+    return new Ok({ loadedPaths: [] });
+  }
+
+  return upsertSkillFilesToConversation(auth, {
+    skill,
+    conversation,
+  });
+}
+
 async function findAvailableSkillForAgentLoop({
   auth,
   agentLoopData,
@@ -47,25 +67,23 @@ async function findAvailableSkillForAgentLoop({
   auth: Authenticator;
   agentLoopData: AgentLoopExecutionData;
   skillName: string;
-}): Promise<{ skill: SkillResource; isSystemSkill: boolean } | null> {
-  const { effectiveSpaceIds, enabledSkills, equippedSkills, systemSkills } =
-    await SkillResource.listForAgentLoop(auth, agentLoopData);
+}): Promise<SkillResource | null> {
+  const {
+    effectiveSpaceIds,
+    enabledSkills,
+    equippedSkills,
+    favoriteSkills,
+    systemSkills,
+  } = await SkillResource.listForAgentLoop(auth, agentLoopData);
   const userMessageSkills = await SkillResource.fetchByIds(
     auth,
     extractSkillIdsFromConversationMessages(agentLoopData),
     { agentLoopData, effectiveSpaceIds, onlyActive: true }
   );
-
-  // System skills (e.g. the Computer for uday-like agents) are always active:
-  // they must match by name too, otherwise enabling one reports "not found".
-  const systemSkill = systemSkills.find((skill) => skill.name === skillName);
-  if (systemSkill) {
-    return { skill: systemSkill, isSystemSkill: true };
-  }
-
   const directlyAllowedSkills = [
     ...enabledSkills,
     ...equippedSkills,
+    ...favoriteSkills,
     ...userMessageSkills,
   ];
 
@@ -73,14 +91,16 @@ async function findAvailableSkillForAgentLoop({
     (skill) => skill.name === skillName
   );
   if (directSkill) {
-    return { skill: directSkill, isSystemSkill: false };
+    return directSkill;
   }
 
   const parentSkillById = new Map(
-    [...systemSkills, ...enabledSkills, ...equippedSkills].map((skill) => [
-      skill.sId,
-      skill,
-    ])
+    [
+      ...systemSkills,
+      ...enabledSkills,
+      ...equippedSkills,
+      ...favoriteSkills,
+    ].map((skill) => [skill.sId, skill])
   );
   const candidate = await SkillResource.fetchByName(auth, skillName, {
     agentLoopData,
@@ -94,15 +114,17 @@ async function findAvailableSkillForAgentLoop({
     candidate,
   ]);
 
-  return (usedBySkillsByChild.get(candidate.sId) ?? []).some(({ sId }) => {
-    const parentSkill = parentSkillById.get(sId);
+  const allowed = (usedBySkillsByChild.get(candidate.sId) ?? []).some(
+    ({ sId }) => {
+      const parentSkill = parentSkillById.get(sId);
 
-    return parentSkill
-      ? extractUniqueSkillIds(parentSkill.instructions).includes(candidate.sId)
-      : false;
-  })
-    ? { skill: candidate, isSystemSkill: false }
-    : null;
+      return parentSkill
+        ? extractUniqueSkillIds(parentSkill.instructions).includes(candidate.sId)
+        : false;
+    }
+  );
+
+  return allowed ? { skill: candidate, isSystemSkill: false } : null;
 }
 
 const handlers: ToolHandlers<typeof SKILL_MANAGEMENT_TOOLS_METADATA> = {
@@ -125,10 +147,12 @@ const handlers: ToolHandlers<typeof SKILL_MANAGEMENT_TOOLS_METADATA> = {
       userMessage,
     };
 
+    // Skill tags escape the name attribute (`&` -> `&amp;`), and the model copies the tag's name
+    // verbatim.
     const availableSkill = await findAvailableSkillForAgentLoop({
       auth,
       agentLoopData,
-      skillName,
+      skillName: unescape(skillName),
     });
 
     if (!availableSkill) {
@@ -141,15 +165,33 @@ const handlers: ToolHandlers<typeof SKILL_MANAGEMENT_TOOLS_METADATA> = {
 
     const { skill, isSystemSkill } = availableSkill;
 
-    // System skills are always active for the loop; enabling is a no-op.
-    // Report it honestly instead of writing enablement state for them.
+    // System skills are always active: enabling one is a no-op report, not an
+    // enablement (and there is nothing to persist or mount).
     if (isSystemSkill) {
       return new Ok([
-        {
-          type: "text" as const,
-          text: `Skill "${skill.name}" was already enabled. No action taken.`,
-        },
+        makeEnableSkillResultOutput({
+          skillId: skill.sId,
+          text: `Skill "${skill.name}" is a system skill and is always enabled.`,
+        }),
       ]);
+    }
+
+    // Mount the skill's files before persisting the enablement: persisting it first would let a
+    // failed mount still leave the skill looking "enabled".
+    const mountResult = await mountSkillFilesToConversation(
+      auth,
+      skill,
+      conversation
+    );
+
+    if (mountResult.isErr()) {
+      // Returns a failure, not a successful enablement with a warning. A retried enable_skill call
+      // will attempt the mount again since it is idempotent.
+      return new Err(
+        new MCPError(
+          `Failed to mount files for skill "${skill.name}": ${mountResult.error.message}`
+        )
+      );
     }
 
     const { wasAlreadyEnabled } = await skill.enableForAgent(auth, {
@@ -157,37 +199,28 @@ const handlers: ToolHandlers<typeof SKILL_MANAGEMENT_TOOLS_METADATA> = {
       conversation,
     });
 
-    if (wasAlreadyEnabled) {
-      return new Ok([
-        {
-          type: "text" as const,
-          text: `Skill "${skill.name}" was already enabled. No action taken.`,
-        },
-      ]);
+    // A cold Computer takes several seconds to create. Skills whose workflow starts with a
+    // Computer command bring it up now, behind the model turn that follows this tool call.
+    if (await GlobalSkillsRegistry.warmsConversationSandbox(auth, skill.sId)) {
+      prewarmConversationSandbox(auth, conversation);
     }
 
-    // Copy the skill's files into the conversation file system so they are visible to both the
-    // files tools and the sandbox (when one exists). Covers both custom-skill attachments and
-    // code-defined skill files.
-    let fileMessage: string | null = null;
-    if (skill.hasFiles()) {
-      const fileLoadResult = await loadSkillFilesToConversation(auth, {
-        skill,
-        conversation,
-      });
+    const { loadedPaths } = mountResult.value;
+    const loadedFilesList = loadedPaths.map((p) => `  - ${p}`).join("\n");
 
-      if (fileLoadResult.isOk()) {
-        fileMessage =
-          "Skill files successfully loaded:\n" +
-          fileLoadResult.value.loadedPaths.map((p) => `  - ${p}`).join("\n");
-      } else {
-        fileMessage = `Failed to load skill files: ${fileLoadResult.error.message}`;
+    let text: string;
+    if (!wasAlreadyEnabled) {
+      text = `Skill "${skill.name}" has been enabled.`;
+      if (loadedPaths.length > 0) {
+        text += `\n\nSkill files successfully loaded:\n${loadedFilesList}`;
       }
+    } else if (loadedPaths.length > 0) {
+      text =
+        `Skill "${skill.name}" was already enabled, but some files were missing and ` +
+        `have been additionally loaded:\n\n${loadedFilesList}`;
+    } else {
+      text = `Skill "${skill.name}" was already enabled.`;
     }
-
-    const text =
-      `Skill "${skill.name}" has been enabled.` +
-      (fileMessage ? `\n\n${fileMessage}` : "");
 
     return new Ok([makeEnableSkillResultOutput({ skillId: skill.sId, text })]);
   },

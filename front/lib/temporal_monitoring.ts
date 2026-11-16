@@ -1,4 +1,5 @@
 import { queryTracker } from "@app/lib/api/query_tracker";
+import { runWithTemporalActivityContext } from "@app/lib/temporal_activity_context";
 import type logger from "@app/logger/logger";
 import type { Logger } from "@app/logger/logger";
 
@@ -52,19 +53,13 @@ export class ActivityInboundLogInterceptor
   ): Promise<unknown> {
     let error: any = undefined;
     const startTime = new Date();
-    const tags = [
-      `activity_type:${this.context.info.activityType}`,
-      `workflow_type:${this.context.info.workflowType}`,
-      `attempt:${this.context.info.attempt}`,
-    ];
     const queryTrackerStore = { concurrent: 0, peak: 0 };
 
     try {
-      this.logger.info("Activity started.");
-      return await queryTracker.run(queryTrackerStore, () =>
-        (async () => {
-          return next(input);
-        })()
+      return await runWithTemporalActivityContext(
+        this.context.info.activityType,
+        () =>
+          queryTracker.run(queryTrackerStore, () => next(input))
       );
     } catch (err: unknown) {
       error = err;
@@ -94,7 +89,6 @@ export class ActivityInboundLogInterceptor
           "Activity failed"
         );
 
-        tags.push(`error_type:${errorType}`);
       } else {
         this.logger.info(
           {

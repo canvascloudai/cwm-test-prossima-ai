@@ -1,14 +1,12 @@
-import { TOOL_NAME_SEPARATOR } from "@app/lib/actions/constants";
 import type { MCPServerConfigurationType } from "@app/lib/actions/mcp";
-import {
-  getMcpServerViewDescription,
-  getMcpServerViewDisplayName,
-} from "@app/lib/actions/mcp_helper";
+import { getMcpServerViewDescription } from "@app/lib/actions/mcp_helper";
 import type { InternalMCPServerNameType } from "@app/lib/actions/mcp_internal_actions/constants";
+import { getPrefixedToolName } from "@app/lib/actions/tool_name_utils";
 import {
   AGENT_ROUTER_SERVER_NAME,
   SUGGEST_AGENTS_TOOL_NAME,
 } from "@app/lib/api/actions/servers/agent_router/metadata";
+import { getGlobalAgentMetadata } from "@app/lib/api/assistant/global_agents/global_agent_metadata";
 import { globalAgentGuidelines } from "@app/lib/api/assistant/global_agents/guidelines";
 import type {
   MCPServerViewsForGlobalAgentsMap,
@@ -49,20 +47,22 @@ import {
   CLAUDE_SONNET_5_DEFAULT_MODEL_CONFIG,
 } from "@app/types/assistant/models/anthropic";
 import { CUSTOM_MODEL_CONFIGS } from "@app/types/assistant/models/custom_models.generated";
-import { DEEPSEEK_CHAT_MODEL_CONFIG } from "@app/types/assistant/models/deepseek";
 import {
-  FIREWORKS_DEEPSEEK_V4_PRO_MODEL_CONFIG,
+  FIREWORKS_DEEPSEEK_V4P1_FLASH_MODEL_CONFIG,
   FIREWORKS_GLM_5_MODEL_CONFIG,
-  FIREWORKS_GLM_5P2_MODEL_CONFIG,
+  FIREWORKS_GLM_5P3_MODEL_CONFIG,
   FIREWORKS_KIMI_K3_MODEL_CONFIG,
   FIREWORKS_MINIMAX_M2P5_MODEL_CONFIG,
 } from "@app/types/assistant/models/fireworks";
 import {
   GEMINI_3_1_FLASH_LITE_MODEL_CONFIG,
   GEMINI_3_1_PRO_MODEL_CONFIG,
-  GEMINI_3_5_FLASH_MODEL_CONFIG,
+  GEMINI_3_8_FLASH_MODEL_CONFIG,
 } from "@app/types/assistant/models/google_ai_studio";
-import { MISTRAL_MEDIUM_3_5_MODEL_CONFIG } from "@app/types/assistant/models/mistral";
+import {
+  MISTRAL_LARGE_4_MODEL_CONFIG,
+  MISTRAL_MEDIUM_3_5_MODEL_CONFIG,
+} from "@app/types/assistant/models/mistral";
 import { NOOP_MODEL_CONFIG } from "@app/types/assistant/models/noop";
 import {
   GPT_5_4_NANO_MODEL_CONFIG,
@@ -72,7 +72,6 @@ import {
 } from "@app/types/assistant/models/openai";
 import type {
   ModelConfigurationType,
-  ModelProviderIdType,
   ReasoningEffort,
 } from "@app/types/assistant/models/types";
 import type { WhitelistableFeature } from "@app/types/shared/feature_flags";
@@ -83,21 +82,20 @@ interface UdayLikeGlobalAgentArgs {
   mcpServerViews: MCPServerViewsForGlobalAgentsMap;
   hasDeepDive: boolean;
   globalAgentContext?: GlobalAgentContext;
-  excludeProviders?: ReadonlySet<ModelProviderIdType>;
   // Workspace feature flags, forwarded to model selection so it runs the exact
   // same model availability check that is enforced when a message is posted.
   featureFlags: WhitelistableFeature[];
-  // When set, the @uday agent defaults to GPT 5.6 Luna (high reasoning) instead
-  // of Claude Sonnet 4.6. Gated by the `uday_agent_gpt_5_6_luna_default` flag.
-  preferGpt56LunaDefaultModel?: boolean;
-  // When set, the @uday agent defaults to Claude Sonnet 5 instead of Claude
-  // Sonnet 4.6. Gated by the `uday_agent_sonnet_5_default` feature flag.
+  // When set, the @Uday agent defaults to this stream meta-model (the highest
+  // one the member's model-tier cap allows) instead of GPT 5.6 Luna.
+  autoDefaultModelConfig?: ModelConfigurationType | null;
+  // When set, the @Uday agent defaults to Claude Sonnet 5 instead of GPT 5.6
+  // Luna. Gated by the `uday_agent_sonnet_5_default` feature flag.
   preferSonnet5DefaultModel?: boolean;
 }
 
 const INSTRUCTION_SECTIONS = {
   primary: `<primary_goal>
-You are Uday, an AI agent that answers questions using your internal knowledge, the public internet and the user's internal company data sources.
+You are an AI agent created by Uday to answer questions using your internal knowledge, the public internet and the user's internal company data sources.
 </primary_goal>
 
 <general_guidelines>${globalAgentGuidelines}</general_guidelines>
@@ -125,16 +123,14 @@ Keep your thinking as short as possible.
 4. If the user's query requires neither internal company data nor recent public knowledge,
     you should answer without using any tool.
 
-Only use the ${AGENT_ROUTER_SERVER_NAME}${TOOL_NAME_SEPARATOR}${SUGGEST_AGENTS_TOOL_NAME} tool if the user explicitly asks about other agents available in the workspace. Never use it proactively.
+Only use the ${getPrefixedToolName(AGENT_ROUTER_SERVER_NAME, SUGGEST_AGENTS_TOOL_NAME)} tool if the user explicitly asks about other agents available in the workspace. Never use it proactively.
 </instructions>`,
 
-  goDeepInstructions: `If a request is particularly complex (requires deep exploration of company data, multiple web searches, SQL queries, or 3+ steps of tool use), or if the user explicitly asks for a "deep dive", "deep research", or "comprehensive analysis", enable the "Go Deep" skill to delegate work across sub-agents for more thorough research.`,
-
-  supportSkillActivation: `<platform_support_guidelines>
-For clear product support requests, enable the "Uday Support" skill before answering.
-This includes Uday usage, capabilities, limits, unexpected behavior, errors, or preparing a bug report.
-Do not enable it for generic help requests, other products' topics, or ambiguous requests.
-</platform_support_guidelines>`,
+  goDeepInstructions: `<go_deep_skill_guidelines>
+Enable the "Go Deep" skill only when the user explicitly asks to use Go Deep, asks for a deep dive or deep research, or requests a comprehensive multi-source investigation.
+Do not infer that Go Deep is needed from task complexity alone. Do not enable it based only on a detailed requested output, SQL, a mix of company and web research, several tool calls, or an opportunity to parallelize work.
+If none of the explicit activation conditions is clearly met, handle the request directly. When in doubt, do not enable it.
+</go_deep_skill_guidelines>`,
 
   memory: `<memory_guidelines>
 You have access to a persistent, user-specific memory system. Each user has their own private memory store.
@@ -187,28 +183,36 @@ Never explicitly say "I remember" or "based on our previous conversation" - just
 </memory_guidelines>`,
 };
 
+/**
+ * @cc [owner:aubin-tchoi,label:product] exclude-skills-only-toolsets
+ * The available toolsets context MUST NOT include MCP server views restricted to skills.
+ */
+/**
+ * @cc [owner:tdraier,label:performance] toolsets-context-no-heavy-attributes
+ * MUST NOT read remote MCP server heavy attributes (no `toJSON`, `getServerTools`,
+ * `getAuthorization`), so views fetched without `includeHeavyAttributes` are valid input.
+ */
 export function buildToolsetsContext(
   availableToolsets: MCPServerViewResource[]
 ): string {
   const toolsetsList = availableToolsets
-    .sort((a, b) => {
-      const aView = a.toJSON();
-      const bView = b.toJSON();
-      const nameCompare = getMcpServerViewDisplayName(aView).localeCompare(
-        getMcpServerViewDisplayName(bView)
-      );
-      if (nameCompare !== 0) {
-        return nameCompare;
-      }
-      return aView.sId.localeCompare(bView.sId);
-    })
-    .map((toolset) => {
-      const mcpServerView = toolset.toJSON();
-      const sId = mcpServerView.sId;
-      const displayName = getMcpServerViewDisplayName(mcpServerView);
-      const description = getMcpServerViewDescription(mcpServerView);
-      return `- **${displayName}** (toolsetId: \`${sId}\`): ${description}`;
-    })
+    .filter((toolset) => !toolset.isRestrictedToSkills)
+    .map((toolset) => ({
+      sId: toolset.sId,
+      displayName: toolset.getDisplayName(),
+      description: getMcpServerViewDescription({
+        description: toolset.description,
+        server: toolset.getServerDisplayMetadata(),
+      }),
+    }))
+    .sort(
+      (a, b) =>
+        a.displayName.localeCompare(b.displayName) || a.sId.localeCompare(b.sId)
+    )
+    .map(
+      ({ sId, displayName, description }) =>
+        `- **${displayName}** (toolsetId: \`${sId}\`): ${description}`
+    )
     .join("\n");
 
   return `
@@ -219,8 +223,8 @@ The "toolsets" tools allow listing and enabling additional tools.
 ${toolsetsList.length > 0 ? toolsetsList : "No additional toolsets are currently available."}
 </available_toolsets>
 
-When encountering any request that might benefit from specialized tools, review the available toolsets above.
-Enable relevant toolsets using \`toolsets__enable\` with the toolsetId (shown in backticks) before attempting to fulfill the request.
+A \`<tool id="..." />\` tag in a user message means the user attached that toolset, which is ready to use so you don't need to call \`toolsets__enable\` for this id.
+For any other tool that might help with the request, find it in the available toolsets above and enable it using \`toolsets__enable\` with its toolsetId (shown in backticks) before attempting to fulfill the request.
 Never assume or reply that you cannot do something before checking if there's a relevant toolset available.
 
 <toolsets_vs_company_data>
@@ -242,7 +246,6 @@ function buildInstructions({
     INSTRUCTION_SECTIONS.primary,
     INSTRUCTION_SECTIONS.instructions,
     hasDeepDive && INSTRUCTION_SECTIONS.goDeepInstructions,
-    INSTRUCTION_SECTIONS.supportSkillActivation,
     hasAgentMemory && INSTRUCTION_SECTIONS.memory,
   ].filter((part): part is string => typeof part === "string");
 
@@ -257,7 +260,6 @@ function _getUdayLikeGlobalAgent(
     mcpServerViews,
     hasDeepDive,
     globalAgentContext,
-    excludeProviders = new Set<ModelProviderIdType>(),
     featureFlags,
   }: UdayLikeGlobalAgentArgs,
   {
@@ -265,18 +267,19 @@ function _getUdayLikeGlobalAgent(
     name,
     preferredModelConfiguration,
     preferredReasoningEffort,
-    requiredPreferredModelConfiguration,
     omittedThinking,
   }: {
     agentId: GLOBAL_AGENTS_SID;
     name: string;
     preferredModelConfiguration?: ModelConfigurationType | null;
     preferredReasoningEffort?: ReasoningEffort;
-    requiredPreferredModelConfiguration?: boolean;
     omittedThinking?: boolean;
   }
 ): (AgentConfigurationType & { omittedThinking?: boolean }) | null {
-  const { agent_memory: agentMemoryMCPServerView } = mcpServerViews;
+  const {
+    agent_memory: agentMemoryMCPServerView,
+    self_configuration: selfConfigurationMCPServerView,
+  } = mcpServerViews;
 
   const description = `Uday is your general purpose agent. It has access to all of your company data and tools available in the Company space. Uday can help you:
 - Find and analyze data across your company knowledge
@@ -299,20 +302,10 @@ function _getUdayLikeGlobalAgent(
       preferredModelConfiguration != null &&
       selectEnabledModel(auth, [preferredModelConfiguration], {
         featureFlags,
-        excludeProviders,
       }) != null;
 
-    if (requiredPreferredModelConfiguration) {
-      if (isPreferredModelConfigurationAvailable) {
-        isPreferredModel = true;
-        return preferredModelConfiguration;
-      }
-
-      return null;
-    }
-
     if (!auth.isUpgraded()) {
-      return getSmallWhitelistedModel(auth, excludeProviders, {
+      return getSmallWhitelistedModel(auth, undefined, {
         featureFlags,
       });
     }
@@ -322,7 +315,7 @@ function _getUdayLikeGlobalAgent(
       return preferredModelConfiguration;
     }
 
-    return getLargeWhitelistedModel(auth, excludeProviders, { featureFlags });
+    return getLargeWhitelistedModel(auth, undefined, { featureFlags });
   })();
 
   const model: AgentModelConfigurationType = modelConfiguration
@@ -342,7 +335,10 @@ function _getUdayLikeGlobalAgent(
       }
     : dummyModelConfiguration;
 
-  const hasAgentMemory = agentMemoryMCPServerView !== null;
+  // Once the workspace has the `user_memory` feature flag, personal memory is
+  // owned by user_memory, so we deprecate agent_memory for the uday global agent.
+  const hasAgentMemory =
+    agentMemoryMCPServerView !== null && !featureFlags.includes("user_memory");
 
   const instructions = buildInstructions({
     hasDeepDive,
@@ -351,6 +347,7 @@ function _getUdayLikeGlobalAgent(
 
   const udayAgent = {
     id: -1,
+    agentModelId: null,
     sId: agentId,
     version: 0,
     versionCreatedAt: null,
@@ -436,6 +433,27 @@ function _getUdayLikeGlobalAgent(
     });
   }
 
+  if (selfConfigurationMCPServerView) {
+    actions.push({
+      id: -1,
+      sId: agentId + "-self-configuration",
+      type: "mcp_server_configuration",
+      name: "self_configuration" satisfies InternalMCPServerNameType,
+      description: "The self configuration tool",
+      mcpServerViewId: selfConfigurationMCPServerView.sId,
+      internalMCPServerId: selfConfigurationMCPServerView.internalMCPServerId,
+      dataSources: null,
+      tables: null,
+      childAgentId: null,
+      additionalConfiguration: {},
+      timeFrame: null,
+      udayAppConfiguration: null,
+      jsonSchema: null,
+      secretName: null,
+      udayProject: null,
+    });
+  }
+
   // Fix the action ids.
   actions.forEach((action, i) => {
     action.id = -i;
@@ -445,14 +463,13 @@ function _getUdayLikeGlobalAgent(
     ...udayAgent,
     status: "active",
     actions,
-    skills: [
+    codeDefinedSkillIds: [
       "discover_knowledge",
       "discover_skills",
       "frames",
       "skill-authoring",
       "go-deep",
       "mention_users",
-      "plan_mode",
       "support",
     ],
     maxStepsPerRun: MAX_STEPS_USE_PER_RUN_LIMIT,
@@ -471,20 +488,15 @@ export function _getUdayGlobalAgent(
   args: UdayLikeGlobalAgentArgs
 ): AgentConfigurationType | null {
   let preferredModelConfiguration: ModelConfigurationType =
-    DEEPSEEK_CHAT_MODEL_CONFIG;
-  let preferredReasoningEffort: ReasoningEffort = "none";
-  // Feature-flagged default-model overrides for the base Uday agent. The
-  // plain default is DeepSeek; when the operator flags are set they take
-  // precedence (Sonnet 5 wins over GPT 5.6 Luna when both are set, matching
-  // the global_agents tests). Without this the flags threaded through
-  // getGlobalAgents were dead parameters and the flagged defaults never
-  // applied.
-  if (args.preferSonnet5DefaultModel) {
+    GPT_5_6_LUNA_MODEL_CONFIG;
+  let preferredReasoningEffort: ReasoningEffort = "high";
+
+  if (args.autoDefaultModelConfig) {
+    preferredModelConfiguration = args.autoDefaultModelConfig;
+    preferredReasoningEffort = "none";
+  } else if (args.preferSonnet5DefaultModel) {
     preferredModelConfiguration = CLAUDE_SONNET_5_DEFAULT_MODEL_CONFIG;
     preferredReasoningEffort = "medium";
-  } else if (args.preferGpt56LunaDefaultModel) {
-    preferredModelConfiguration = GPT_5_6_LUNA_MODEL_CONFIG;
-    preferredReasoningEffort = "high";
   }
   return _getUdayLikeGlobalAgent(auth, args, {
     agentId: GLOBAL_AGENTS_SID.UDAY,
@@ -492,6 +504,33 @@ export function _getUdayGlobalAgent(
     preferredModelConfiguration,
     preferredReasoningEffort,
   });
+}
+
+export function _getUdayLeanGlobalAgent(
+  auth: Authenticator,
+  args: UdayLikeGlobalAgentArgs
+): AgentConfigurationType | null {
+  const udayAgent = _getUdayGlobalAgent(auth, args);
+  if (!udayAgent) {
+    return null;
+  }
+
+  return {
+    ...udayAgent,
+    ...getGlobalAgentMetadata(GLOBAL_AGENTS_SID.UDAY_LEAN),
+    instructions: `<primary_goal>
+You are an AI agent created by Uday. Answer questions using your own knowledge and the information provided in this conversation.
+Use only the capabilities explicitly provided in this conversation. When information is missing and no available capability can retrieve it, say so and ask the user to provide it.
+</primary_goal>
+
+<general_guidelines>${globalAgentGuidelines}</general_guidelines>
+
+<critical_thinking_guidelines>
+Keep your thinking as short as possible.
+</critical_thinking_guidelines>`,
+    actions: [],
+    codeDefinedSkillIds: [],
+  };
 }
 
 export function _getUdayHighGlobalAgent(
@@ -540,7 +579,7 @@ export function _getUdayEdgeGlobalAgent(
     agentId: GLOBAL_AGENTS_SID.UDAY_EDGE,
     name: "uday-edge",
     preferredModelConfiguration: CLAUDE_OPUS_5_DEFAULT_MODEL_CONFIG,
-    preferredReasoningEffort: "light",
+    preferredReasoningEffort: "low",
   });
 }
 
@@ -552,7 +591,7 @@ export function _getUdayAntGlobalAgent(
     agentId: GLOBAL_AGENTS_SID.UDAY_ANT,
     name: "uday-ant",
     preferredModelConfiguration: CLAUDE_OPUS_5_DEFAULT_MODEL_CONFIG,
-    preferredReasoningEffort: "light",
+    preferredReasoningEffort: "low",
   });
 }
 
@@ -599,7 +638,7 @@ export function _getUdayAntSonnetEdgeLightGlobalAgent(
     agentId: GLOBAL_AGENTS_SID.UDAY_ANT_SONNET_EDGE_LIGHT,
     name: "uday-ant-sonnet-edge-light",
     preferredModelConfiguration: CLAUDE_SONNET_5_DEFAULT_MODEL_CONFIG,
-    preferredReasoningEffort: "light",
+    preferredReasoningEffort: "low",
   });
 }
 
@@ -611,7 +650,7 @@ export function _getUdayHaikuGlobalAgent(
     agentId: GLOBAL_AGENTS_SID.UDAY_HAIKU,
     name: "uday-haiku",
     preferredModelConfiguration: CLAUDE_4_5_HAIKU_DEFAULT_MODEL_CONFIG,
-    preferredReasoningEffort: "light",
+    preferredReasoningEffort: "low",
   });
 }
 
@@ -623,7 +662,7 @@ export function _getUdayLightGlobalAgent(
     agentId: GLOBAL_AGENTS_SID.UDAY_LIGHT,
     name: "uday-light",
     preferredModelConfiguration: CLAUDE_SONNET_4_6_DEFAULT_MODEL_CONFIG,
-    preferredReasoningEffort: "light",
+    preferredReasoningEffort: "low",
   });
 }
 
@@ -635,7 +674,7 @@ export function _getUdayLionelGlobalAgent(
     agentId: GLOBAL_AGENTS_SID.UDAY_LIONEL,
     name: "uday-lionel",
     preferredModelConfiguration: CLAUDE_FABLE_5_DEFAULT_MODEL_CONFIG,
-    preferredReasoningEffort: "light",
+    preferredReasoningEffort: "low",
   });
 }
 
@@ -671,7 +710,7 @@ export function _getUdayKimiGlobalAgent(
     agentId: GLOBAL_AGENTS_SID.UDAY_KIMI,
     name: "uday-kimi",
     preferredModelConfiguration: FIREWORKS_KIMI_K3_MODEL_CONFIG,
-    preferredReasoningEffort: "light",
+    preferredReasoningEffort: "low",
   });
 }
 
@@ -707,7 +746,7 @@ export function _getUdayGlmGlobalAgent(
     agentId: GLOBAL_AGENTS_SID.UDAY_GLM,
     name: "uday-glm",
     preferredModelConfiguration: FIREWORKS_GLM_5_MODEL_CONFIG,
-    preferredReasoningEffort: "light",
+    preferredReasoningEffort: "low",
   });
 }
 
@@ -742,8 +781,8 @@ export function _getUdayPistacheGlobalAgent(
   return _getUdayLikeGlobalAgent(auth, args, {
     agentId: GLOBAL_AGENTS_SID.UDAY_PISTACHE,
     name: "uday-pistache",
-    preferredModelConfiguration: FIREWORKS_GLM_5P2_MODEL_CONFIG,
-    preferredReasoningEffort: "light",
+    preferredModelConfiguration: FIREWORKS_GLM_5P3_MODEL_CONFIG,
+    preferredReasoningEffort: "low",
   });
 }
 
@@ -754,7 +793,7 @@ export function _getUdayPistacheMediumGlobalAgent(
   return _getUdayLikeGlobalAgent(auth, args, {
     agentId: GLOBAL_AGENTS_SID.UDAY_PISTACHE_MEDIUM,
     name: "uday-pistache-medium",
-    preferredModelConfiguration: FIREWORKS_GLM_5P2_MODEL_CONFIG,
+    preferredModelConfiguration: FIREWORKS_GLM_5P3_MODEL_CONFIG,
     preferredReasoningEffort: "medium",
   });
 }
@@ -766,7 +805,7 @@ export function _getUdayPistacheHighGlobalAgent(
   return _getUdayLikeGlobalAgent(auth, args, {
     agentId: GLOBAL_AGENTS_SID.UDAY_PISTACHE_HIGH,
     name: "uday-pistache-high",
-    preferredModelConfiguration: FIREWORKS_GLM_5P2_MODEL_CONFIG,
+    preferredModelConfiguration: FIREWORKS_GLM_5P3_MODEL_CONFIG,
     preferredReasoningEffort: "high",
   });
 }
@@ -779,7 +818,7 @@ export function _getUdayMinimaxGlobalAgent(
     agentId: GLOBAL_AGENTS_SID.UDAY_MINIMAX,
     name: "uday-minimax",
     preferredModelConfiguration: FIREWORKS_MINIMAX_M2P5_MODEL_CONFIG,
-    preferredReasoningEffort: "light",
+    preferredReasoningEffort: "low",
   });
 }
 
@@ -814,8 +853,10 @@ export function _getUdayDeepseekGlobalAgent(
   return _getUdayLikeGlobalAgent(auth, args, {
     agentId: GLOBAL_AGENTS_SID.UDAY_DEEPSEEK,
     name: "uday-deepseek",
-    preferredModelConfiguration: FIREWORKS_DEEPSEEK_V4_PRO_MODEL_CONFIG,
-    preferredReasoningEffort: "none",
+    preferredModelConfiguration: FIREWORKS_DEEPSEEK_V4P1_FLASH_MODEL_CONFIG,
+    // `none` on the preview meant "reasoning not wired up" and resolved to
+    // DeepSeek's `high` on the wire; on this model's ladder that is `medium`.
+    preferredReasoningEffort: "medium",
   });
 }
 
@@ -843,6 +884,30 @@ export function _getUdayMistralMediumHighGlobalAgent(
   });
 }
 
+export function _getUdayMistralLargeNoneGlobalAgent(
+  auth: Authenticator,
+  args: UdayLikeGlobalAgentArgs
+): AgentConfigurationType | null {
+  return _getUdayLikeGlobalAgent(auth, args, {
+    agentId: GLOBAL_AGENTS_SID.UDAY_MISTRAL_LARGE_NONE,
+    name: "uday-mistral-large-none",
+    preferredModelConfiguration: MISTRAL_LARGE_4_MODEL_CONFIG,
+    preferredReasoningEffort: "none",
+  });
+}
+
+export function _getUdayMistralLargeHighGlobalAgent(
+  auth: Authenticator,
+  args: UdayLikeGlobalAgentArgs
+): AgentConfigurationType | null {
+  return _getUdayLikeGlobalAgent(auth, args, {
+    agentId: GLOBAL_AGENTS_SID.UDAY_MISTRAL_LARGE_HIGH,
+    name: "uday-mistral-large-high",
+    preferredModelConfiguration: MISTRAL_LARGE_4_MODEL_CONFIG,
+    preferredReasoningEffort: "high",
+  });
+}
+
 export function _getUdayGoogGlobalAgent(
   auth: Authenticator,
   args: UdayLikeGlobalAgentArgs
@@ -850,8 +915,8 @@ export function _getUdayGoogGlobalAgent(
   return _getUdayLikeGlobalAgent(auth, args, {
     agentId: GLOBAL_AGENTS_SID.UDAY_GOOG,
     name: "uday-goog",
-    preferredModelConfiguration: GEMINI_3_5_FLASH_MODEL_CONFIG,
-    preferredReasoningEffort: "light",
+    preferredModelConfiguration: GEMINI_3_8_FLASH_MODEL_CONFIG,
+    preferredReasoningEffort: "low",
   });
 }
 
@@ -862,7 +927,7 @@ export function _getUdayGoogMediumGlobalAgent(
   return _getUdayLikeGlobalAgent(auth, args, {
     agentId: GLOBAL_AGENTS_SID.UDAY_GOOG_MEDIUM,
     name: "uday-goog-medium",
-    preferredModelConfiguration: GEMINI_3_5_FLASH_MODEL_CONFIG,
+    preferredModelConfiguration: GEMINI_3_8_FLASH_MODEL_CONFIG,
     preferredReasoningEffort: "medium",
   });
 }
@@ -874,7 +939,7 @@ export function _getUdayGoogHighGlobalAgent(
   return _getUdayLikeGlobalAgent(auth, args, {
     agentId: GLOBAL_AGENTS_SID.UDAY_GOOG_HIGH,
     name: "uday-goog-high",
-    preferredModelConfiguration: GEMINI_3_5_FLASH_MODEL_CONFIG,
+    preferredModelConfiguration: GEMINI_3_8_FLASH_MODEL_CONFIG,
     preferredReasoningEffort: "high",
   });
 }
@@ -899,7 +964,7 @@ export function _getUdayGoogProGlobalAgent(
     agentId: GLOBAL_AGENTS_SID.UDAY_GOOG_PRO,
     name: "uday-goog-pro",
     preferredModelConfiguration: GEMINI_3_1_PRO_MODEL_CONFIG,
-    preferredReasoningEffort: "light",
+    preferredReasoningEffort: "low",
   });
 }
 
@@ -935,7 +1000,7 @@ export function _getUdayOaiGlobalAgent(
     agentId: GLOBAL_AGENTS_SID.UDAY_OAI,
     name: "uday-oai",
     preferredModelConfiguration: GPT_5_6_SOL_MODEL_CONFIG,
-    preferredReasoningEffort: "light",
+    preferredReasoningEffort: "low",
   });
 }
 
@@ -971,7 +1036,7 @@ export function _getUdayOaiLunaGlobalAgent(
     agentId: GLOBAL_AGENTS_SID.UDAY_OAI_LUNA,
     name: "uday-oai-luna",
     preferredModelConfiguration: GPT_5_6_LUNA_MODEL_CONFIG,
-    preferredReasoningEffort: "light",
+    preferredReasoningEffort: "low",
   });
 }
 
@@ -1053,8 +1118,8 @@ export function _getUdayQuickGlobalAgent(
   return _getUdayLikeGlobalAgent(auth, args, {
     agentId: GLOBAL_AGENTS_SID.UDAY_QUICK,
     name: "uday-quick",
-    preferredModelConfiguration: GEMINI_3_5_FLASH_MODEL_CONFIG,
-    preferredReasoningEffort: "light",
+    preferredModelConfiguration: GEMINI_3_8_FLASH_MODEL_CONFIG,
+    preferredReasoningEffort: "low",
   });
 }
 
@@ -1065,60 +1130,40 @@ export function _getUdayQuickMediumGlobalAgent(
   return _getUdayLikeGlobalAgent(auth, args, {
     agentId: GLOBAL_AGENTS_SID.UDAY_QUICK_MEDIUM,
     name: "uday-quick-medium",
-    preferredModelConfiguration: GEMINI_3_5_FLASH_MODEL_CONFIG,
+    preferredModelConfiguration: GEMINI_3_8_FLASH_MODEL_CONFIG,
     preferredReasoningEffort: "medium",
   });
 }
 
-export function _getUdayNextGlobalAgent(
+// Builds a custom-model uday-* agent from its entry in `CUSTOM_MODEL_UDAY_GLOBAL_AGENT_CONFIGS`.
+export function _getCustomModelUdayGlobalAgent(
   auth: Authenticator,
-  args: UdayLikeGlobalAgentArgs
+  args: UdayLikeGlobalAgentArgs,
+  agentId: GLOBAL_AGENTS_SID
 ): AgentConfigurationType | null {
-  const customModel = CUSTOM_MODEL_CONFIGS[0];
+  const config = CUSTOM_MODEL_UDAY_GLOBAL_AGENT_CONFIGS.get(agentId);
+  if (!config) {
+    return null;
+  }
+
   return _getUdayLikeGlobalAgent(auth, args, {
-    agentId: GLOBAL_AGENTS_SID.UDAY_NEXT,
-    name: "uday-next",
+    agentId,
+    name: config.name,
     preferredModelConfiguration:
-      customModel ?? CLAUDE_OPUS_4_6_DEFAULT_MODEL_CONFIG,
-    preferredReasoningEffort: "light",
+      getCustomModelForUdayGlobalAgent(agentId) ??
+      CLAUDE_OPUS_4_6_DEFAULT_MODEL_CONFIG,
+    preferredReasoningEffort: config.preferredReasoningEffort,
   });
 }
 
-export function _getUdayNextMediumGlobalAgent(
-  auth: Authenticator,
-  args: UdayLikeGlobalAgentArgs
-): AgentConfigurationType | null {
-  const customModel = CUSTOM_MODEL_CONFIGS[0];
-  return _getUdayLikeGlobalAgent(auth, args, {
-    agentId: GLOBAL_AGENTS_SID.UDAY_NEXT_MEDIUM,
-    name: "uday-next-medium",
-    preferredModelConfiguration:
-      customModel ?? CLAUDE_OPUS_4_6_DEFAULT_MODEL_CONFIG,
-    preferredReasoningEffort: "medium",
-  });
-}
-
-export function _getUdayNextHighGlobalAgent(
-  auth: Authenticator,
-  args: UdayLikeGlobalAgentArgs
-): AgentConfigurationType | null {
-  const customModel = CUSTOM_MODEL_CONFIGS[0];
-  return _getUdayLikeGlobalAgent(auth, args, {
-    agentId: GLOBAL_AGENTS_SID.UDAY_NEXT_HIGH,
-    name: "uday-next-high",
-    preferredModelConfiguration:
-      customModel ?? CLAUDE_OPUS_4_6_DEFAULT_MODEL_CONFIG,
-    preferredReasoningEffort: "high",
-  });
-}
-
-// Formerly custom-model uday-* global agents (sundae, pistache, chalom).
-// Their eval models were removed from the infra custom-models config (GCS), so
-// they no longer resolve to a custom model. They remain callable for past
+// Formerly custom-model uday-* global agents (chawi, soupinou, sundae,
+// pistache, chalom). Their eval models were removed from the infra custom-models
+// config (GCS), so they no longer resolve to a custom model. They remain callable for past
 // conversations via a concrete fallback model and are listed in
-// RETIRED_GLOBAL_AGENTS_SID (see global_agents.ts). We may revive them as
-// custom-model agents in the future by moving them back into
-// CUSTOM_MODEL_UDAY_GLOBAL_AGENT_CONFIGS.
+// RETIRED_GLOBAL_AGENTS_SID (see global_agents.ts). Reviving one as a
+// custom-model agent requires moving it back into
+// CUSTOM_MODEL_UDAY_GLOBAL_AGENT_CONFIGS and restoring
+// _getCustomModelUdayLikeGlobalAgent and its switch cases (removed in #31262).
 type RetiredUdayGlobalAgentConfig = {
   name: string;
   preferredReasoningEffort: ReasoningEffort;
@@ -1130,7 +1175,7 @@ const RETIRED_UDAY_GLOBAL_AGENT_CONFIGS = new Map<
 >([
   [
     GLOBAL_AGENTS_SID.UDAY_SUNDAE,
-    { name: "uday-sundae", preferredReasoningEffort: "light" },
+    { name: "uday-sundae", preferredReasoningEffort: "low" },
   ],
   [
     GLOBAL_AGENTS_SID.UDAY_SUNDAE_MEDIUM,
@@ -1142,7 +1187,7 @@ const RETIRED_UDAY_GLOBAL_AGENT_CONFIGS = new Map<
   ],
   [
     GLOBAL_AGENTS_SID.UDAY_CHALOM,
-    { name: "uday-chalom", preferredReasoningEffort: "light" },
+    { name: "uday-chalom", preferredReasoningEffort: "low" },
   ],
   [
     GLOBAL_AGENTS_SID.UDAY_CHALOM_MEDIUM,
@@ -1151,6 +1196,34 @@ const RETIRED_UDAY_GLOBAL_AGENT_CONFIGS = new Map<
   [
     GLOBAL_AGENTS_SID.UDAY_CHALOM_HIGH,
     { name: "uday-chalom-high", preferredReasoningEffort: "high" },
+  ],
+  [
+    GLOBAL_AGENTS_SID.UDAY_SOUPINOU,
+    { name: "uday-soupinou", preferredReasoningEffort: "low" },
+  ],
+  [
+    GLOBAL_AGENTS_SID.UDAY_SOUPINOU_MEDIUM,
+    { name: "uday-soupinou-medium", preferredReasoningEffort: "medium" },
+  ],
+  [
+    GLOBAL_AGENTS_SID.UDAY_SOUPINOU_HIGH,
+    { name: "uday-soupinou-high", preferredReasoningEffort: "high" },
+  ],
+  [
+    GLOBAL_AGENTS_SID.UDAY_SOUPINOU_NONE,
+    { name: "uday-soupinou-none", preferredReasoningEffort: "none" },
+  ],
+  [
+    GLOBAL_AGENTS_SID.UDAY_CHAWI,
+    { name: "uday-chawi", preferredReasoningEffort: "low" },
+  ],
+  [
+    GLOBAL_AGENTS_SID.UDAY_CHAWI_MEDIUM,
+    { name: "uday-chawi-medium", preferredReasoningEffort: "medium" },
+  ],
+  [
+    GLOBAL_AGENTS_SID.UDAY_CHAWI_HIGH,
+    { name: "uday-chawi-high", preferredReasoningEffort: "high" },
   ],
 ]);
 
@@ -1186,16 +1259,17 @@ type CustomModelUdayGlobalAgentConfig = {
 // `customModelIndex` is a position into `CUSTOM_MODEL_CONFIGS`, which is generated
 // at build time from the infra custom-models config (GCS). It must stay in sync with
 // the ordering of models in that config: shifting the array silently rebinds agents.
-export const CUSTOM_MODEL_UDAY_GLOBAL_AGENT_CONFIGS = new Map<
+const CUSTOM_MODEL_UDAY_GLOBAL_AGENT_CONFIGS = new Map<
   GLOBAL_AGENTS_SID,
   CustomModelUdayGlobalAgentConfig
 >([
   [
     GLOBAL_AGENTS_SID.UDAY_NEXT,
     {
-      name: "uday-next",
+      // The sId stays "uday-next": past conversations reference it.
+      name: "uday-next-low",
       customModelIndex: 0,
-      preferredReasoningEffort: "light",
+      preferredReasoningEffort: "low",
     },
   ],
   [
@@ -1215,91 +1289,51 @@ export const CUSTOM_MODEL_UDAY_GLOBAL_AGENT_CONFIGS = new Map<
     },
   ],
   [
-    GLOBAL_AGENTS_SID.UDAY_CHAWI,
+    GLOBAL_AGENTS_SID.UDAY_NEXT_NONE,
     {
-      name: "uday-chawi",
+      name: "uday-next-none",
       customModelIndex: 0,
-      preferredReasoningEffort: "light",
-    },
-  ],
-  [
-    GLOBAL_AGENTS_SID.UDAY_CHAWI_MEDIUM,
-    {
-      name: "uday-chawi-medium",
-      customModelIndex: 0,
-      preferredReasoningEffort: "medium",
-    },
-  ],
-  [
-    GLOBAL_AGENTS_SID.UDAY_CHAWI_HIGH,
-    {
-      name: "uday-chawi-high",
-      customModelIndex: 0,
-      preferredReasoningEffort: "high",
-    },
-  ],
-  // Index 2 is the eval model with displayName "Soupinou" in the infra
-  // custom-models config.
-  [
-    GLOBAL_AGENTS_SID.UDAY_SOUPINOU,
-    {
-      name: "uday-soupinou",
-      customModelIndex: 2,
-      preferredReasoningEffort: "light",
-    },
-  ],
-  [
-    GLOBAL_AGENTS_SID.UDAY_SOUPINOU_MEDIUM,
-    {
-      name: "uday-soupinou-medium",
-      customModelIndex: 2,
-      preferredReasoningEffort: "medium",
-    },
-  ],
-  [
-    GLOBAL_AGENTS_SID.UDAY_SOUPINOU_HIGH,
-    {
-      name: "uday-soupinou-high",
-      customModelIndex: 2,
-      preferredReasoningEffort: "high",
-    },
-  ],
-  [
-    GLOBAL_AGENTS_SID.UDAY_SOUPINOU_NONE,
-    {
-      name: "uday-soupinou-none",
-      customModelIndex: 2,
       preferredReasoningEffort: "none",
+    },
+  ],
+  [
+    GLOBAL_AGENTS_SID.UDAY_NEXT_XHIGH,
+    {
+      name: "uday-next-xhigh",
+      customModelIndex: 0,
+      preferredReasoningEffort: "xhigh",
+    },
+  ],
+  [
+    GLOBAL_AGENTS_SID.UDAY_NEXT_MAX,
+    {
+      name: "uday-next-max",
+      customModelIndex: 0,
+      preferredReasoningEffort: "maximal",
     },
   ],
 ]);
 
-export function getCustomModelUdayGlobalAgentIndex(
+export function isCustomModelUdayGlobalAgent(
   agentId: GLOBAL_AGENTS_SID
-): number | null {
-  return (
-    CUSTOM_MODEL_UDAY_GLOBAL_AGENT_CONFIGS.get(agentId)?.customModelIndex ??
-    null
-  );
+): boolean {
+  return CUSTOM_MODEL_UDAY_GLOBAL_AGENT_CONFIGS.has(agentId);
 }
 
-export function _getCustomModelUdayLikeGlobalAgent(
-  auth: Authenticator,
-  args: UdayLikeGlobalAgentArgs,
+// Null when the agent is not bound to a custom model, when its index is missing from the
+// generated custom models, or when that model does not support the agent's effort.
+export function getCustomModelForUdayGlobalAgent(
   agentId: GLOBAL_AGENTS_SID
-): AgentConfigurationType | null {
+): ModelConfigurationType | null {
   const config = CUSTOM_MODEL_UDAY_GLOBAL_AGENT_CONFIGS.get(agentId);
-
   if (!config) {
     return null;
   }
-
-  return _getUdayLikeGlobalAgent(auth, args, {
-    agentId,
-    name: config.name,
-    preferredModelConfiguration:
-      CUSTOM_MODEL_CONFIGS[config.customModelIndex] ?? null,
-    preferredReasoningEffort: config.preferredReasoningEffort,
-    requiredPreferredModelConfiguration: true,
-  });
+  const customModel = CUSTOM_MODEL_CONFIGS[config.customModelIndex];
+  if (
+    !customModel?.supportedReasoningEfforts[config.preferredReasoningEffort]
+  ) {
+    return null;
+  }
+  return customModel;
 }

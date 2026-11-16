@@ -15,13 +15,19 @@ import type { UdayError } from "@app/lib/error";
 import { withRetryOnTransientGCSError } from "@app/lib/file_storage";
 import type { FileResource } from "@app/lib/resources/file_resource";
 import { transcribeFile } from "@app/lib/utils/transcribe_service";
+import {
+  AUDIO_TRANSCRIPTION_UNAVAILABLE_MESSAGE,
+  isAudioTranscriptionAvailable,
+} from "@app/lib/workspace_policies";
 import logger from "@app/logger/logger";
-import { udayManagedServiceCredentials } from "@app/types/api/credentials";
 import type {
   AllSupportedFileContentType,
   FileUseCase,
 } from "@app/types/files";
-import { extensionsForContentType } from "@app/types/files";
+import {
+  extensionsForContentType,
+  isSupportedAudioContentType,
+} from "@app/types/files";
 import type { Result } from "@app/types/shared/result";
 import { Err, Ok } from "@app/types/shared/result";
 import {
@@ -45,6 +51,13 @@ type ProcessingFunction = (
   auth: Authenticator,
   file: FileResource
 ) => Promise<Result<undefined, Error>>;
+
+function isAudioTranscriptionAvailableForAuth(auth: Authenticator): boolean {
+  return isAudioTranscriptionAvailable({
+    owner: auth.getNonNullableWorkspace(),
+    plan: auth.getNonNullablePlan(),
+  });
+}
 
 const extractTextFromFileAndUpload: ProcessingFunction = async (
   auth: Authenticator,
@@ -114,30 +127,8 @@ export const extractTextFromAudioAndUpload: ProcessingFunction = async (
   auth: Authenticator,
   file: FileResource
 ) => {
-  // Skip transcription for BYOK workspaces (voice uses third-party services).
-  if (auth.getNonNullablePlan().isByok) {
-    return new Ok(undefined);
-  }
-
-  // Skip transcription if the workspace has disabled voice transcription.
-  if (
-    auth.getNonNullableWorkspace().metadata?.allowVoiceTranscription === false
-  ) {
-    return new Ok(undefined);
-  }
-
-  // Skip transcription when no managed transcription provider is configured
-  // (self-hosted deployments without an ElevenLabs key): store the original
-  // rather than failing the whole upload (#181).
-  if (!udayManagedServiceCredentials().ELEVENLABS_API_KEY) {
-    logger.warn(
-      {
-        fileModelId: file.id,
-        workspaceId: auth.workspace()?.sId,
-      },
-      "UDAY_MANAGED_ELEVENLABS_API_KEY is not set: skipping audio transcription."
-    );
-    return new Ok(undefined);
+  if (!isAudioTranscriptionAvailableForAuth(auth)) {
+    return new Err(new Error(AUDIO_TRANSCRIPTION_UNAVAILABLE_MESSAGE));
   }
 
   // Strategy:
@@ -479,14 +470,14 @@ const maybeApplyProcessing = async (
     return new Ok(undefined);
   }
 
-  const start = performance.now();
+  const startedAtMs = performance.now();
   const res = await entry.process(auth, file);
 
-  const elapsed = performance.now() - start;
+  const elapsedMs = performance.now() - startedAtMs;
   logger.info(
     {
       file: file.toPublicJSON(auth),
-      elapsed,
+      elapsedMs,
       error: res.isErr() ? res.error : undefined,
     },
     "Processed file"
@@ -519,9 +510,20 @@ export type ProcessAndStoreFileError = Omit<UdayError, "code"> & {
     | "invalid_request_error"
     | "file_too_large"
     | "file_type_not_supported"
-    | "file_is_empty";
+    | "file_is_empty"
+    | "file_already_uploaded"
+    | "file_upload_expired"
+    | "file_url_fetch_failed"
+    | "file_url_not_allowed";
 };
 
+/**
+ * @cc [owner:Nils-Fedrigo,label:product;backend] audio-upload-requires-transcription
+ * When `isAudioTranscriptionAvailable` is false for the workspace, storing a file whose content
+ * type is audio MUST fail with `file_type_not_supported` before the original bytes are written,
+ * and the file MUST be marked as failed. Storing the audio anyway would produce a ready file whose
+ * `processed` transcript never exists, which breaks every later read of that file.
+ */
 export async function processAndStoreFile(
   auth: Authenticator,
   {
@@ -532,10 +534,22 @@ export async function processAndStoreFile(
     content: ProcessAndStoreFileContent;
   }
 ): Promise<Result<FileResource, ProcessAndStoreFileError>> {
+  if (
+    isSupportedAudioContentType(file.contentType) &&
+    !isAudioTranscriptionAvailableForAuth(auth)
+  ) {
+    await file.markAsFailed();
+    return new Err({
+      name: "uday_error",
+      code: "file_type_not_supported",
+      message: AUDIO_TRANSCRIPTION_UNAVAILABLE_MESSAGE,
+    });
+  }
+
   if (file.isReady || file.isFailed) {
     return new Err({
       name: "uday_error",
-      code: "invalid_request_error",
+      code: "file_already_uploaded",
       message: "The file has already been uploaded or the upload has failed.",
     });
   }
@@ -544,7 +558,7 @@ export async function processAndStoreFile(
     await file.markAsFailed();
     return new Err({
       name: "uday_error",
-      code: "invalid_request_error",
+      code: "file_upload_expired",
       message: "File upload has expired. Create a new file.",
     });
   }
@@ -625,6 +639,7 @@ export async function processAndStoreFile(
     if (message.includes("Input buffer contains unsupported image format")) {
       code = "file_type_not_supported";
     } else if (message.includes("could not be processed")) {
+      // Matches Tika 422 errors and `transformStreamToCSV`'s `bounded-csv-output` contract.
       code = "file_too_large";
     }
 

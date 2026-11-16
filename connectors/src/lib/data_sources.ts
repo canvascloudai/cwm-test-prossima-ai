@@ -20,7 +20,7 @@ import type {
   UpsertDatabaseTableRequestType,
   UpsertTableFromCsvRequestType,
 } from "@uday-tt/client";
-import type { AxiosError, AxiosRequestConfig, AxiosResponse } from "axios";
+import type { AxiosRequestConfig, AxiosResponse } from "axios";
 import axios from "axios";
 import http from "http";
 import https from "https";
@@ -106,8 +106,6 @@ async function _upsertDataSourceDocument({
   parentId,
 }: UpsertDataSourceDocumentParams) {
   return (async () => {
-    Object.keys(loggerArgs).forEach((key) => {});
-
     const endpoint =
       `${apiConfig.getUdayFrontAPIUrl()}/api/v1/w/${dataSourceConfig.workspaceId}` +
       `/data_sources/${dataSourceConfig.dataSourceId}/documents/${documentId}`;
@@ -125,7 +123,6 @@ async function _upsertDataSourceDocument({
     const _statsDTags = [`workspace_id:${dataSourceConfig.workspaceId}`];
 
     localLogger.info("Attempting to upload document to Uday.");
-
     const now = new Date();
 
     const timestamp = timestampMs
@@ -173,17 +170,24 @@ async function _upsertDataSourceDocument({
     const elapsed = new Date().getTime() - now.getTime();
 
     if (udayRequestResult.status >= 200 && udayRequestResult.status < 300) {
-      localLogger.info({ elapsed }, "Successfully uploaded document to Uday.");
+      localLogger.info(
+        { elapsed },
+        "Successfully uploaded document to Uday."
+      );
     } else {
       localLogger.error(
         {
-          status: udayRequestResult.status,
+          statusCode: udayRequestResult.status,
           elapsed,
         },
         "Error uploading document to Uday."
       );
       throw new Error(
-        `Error uploading to uday: ${JSON.stringify(udayRequestResult, null, 2)}`
+        `Error uploading to uday: ${JSON.stringify(
+          udayRequestResult,
+          null,
+          2
+        )}`
       );
     }
   })();
@@ -273,7 +277,7 @@ export async function deleteDataSourceDocument(
 
   const endpoint =
     `${apiConfig.getUdayFrontAPIUrl()}/api/v1/w/${dataSourceConfig.workspaceId}` +
-    `/data_sources/${dataSourceConfig.dataSourceId}/documents/${documentId}`;
+    `/data_sources/${dataSourceConfig.dataSourceId}/documents/${encodeURIComponent(documentId)}`;
   const udayRequestConfig: AxiosRequestConfig = {
     headers: {
       Authorization: `Bearer ${dataSourceConfig.workspaceAPIKey}`,
@@ -283,10 +287,14 @@ export async function deleteDataSourceDocument(
 
   let udayRequestResult: AxiosResponse;
   try {
-    udayRequestResult = await axiosWithTimeout.delete(
-      endpoint,
-      udayRequestConfig
-    );
+    udayRequestResult = await withRetries(
+      localLogger,
+      () => axiosWithTimeout.delete(endpoint, udayRequestConfig),
+      {
+        retries: 3,
+        shouldRetry: (e) => isTimeoutError(e),
+      }
+    )();
   } catch (e) {
     localLogger.error({ error: e }, "Error deleting document from Uday.");
     throw e;
@@ -297,7 +305,7 @@ export async function deleteDataSourceDocument(
   } else {
     localLogger.error(
       {
-        status: udayRequestResult.status,
+        statusCode: udayRequestResult.status,
       },
       "Error deleting document from Uday."
     );
@@ -402,7 +410,7 @@ async function _updateDocumentOrTableParentsField({
   } else {
     localLogger.error(
       {
-        status: udayRequestResult.status,
+        statusCode: udayRequestResult.status,
         data: udayRequestResult.data,
       },
       `Error updating ${tableOrDocument} parents field.`
@@ -809,7 +817,6 @@ export async function upsertDataSourceRemoteTable({
   ];
 
   localLogger.info("Attempting to upsert table to Uday.");
-
   const now = new Date();
 
   const endpoint =
@@ -885,7 +892,7 @@ export async function upsertDataSourceRemoteTable({
   } else {
     localLogger.error(
       {
-        status: udayRequestResult.status,
+        statusCode: udayRequestResult.status,
         elapsed,
       },
       "Error upserting table to Uday."
@@ -971,7 +978,6 @@ export async function upsertDataSourceTableFromCsv({
   ];
 
   localLogger.info("Attempting to upload table to Uday.");
-
   const now = new Date();
   const blob = new Blob([tableCsv]);
 
@@ -1083,7 +1089,7 @@ export async function upsertDataSourceTableFromCsv({
   } else {
     localLogger.error(
       {
-        status: udayRequestResult.status,
+        statusCode: udayRequestResult.status,
         elapsed,
       },
       "Error uploading table to Uday."
@@ -1134,12 +1140,11 @@ export async function deleteDataSourceTableRow({
   ];
 
   localLogger.info("Attempting to delete table from Uday.");
-
   const now = new Date();
 
   const endpoint =
     `${apiConfig.getUdayFrontAPIUrl()}/api/v1/w/${dataSourceConfig.workspaceId}` +
-    `/data_sources/${dataSourceConfig.dataSourceId}/tables/${tableId}/rows/${rowId}`;
+    `/data_sources/${dataSourceConfig.dataSourceId}/tables/${encodeURIComponent(tableId)}/rows/${encodeURIComponent(rowId)}`;
   const udayRequestConfig: AxiosRequestConfig = {
     headers: {
       Authorization: `Bearer ${dataSourceConfig.workspaceAPIKey}`,
@@ -1171,7 +1176,7 @@ export async function deleteDataSourceTableRow({
   } else {
     localLogger.error(
       {
-        status: udayRequestResult.status,
+        statusCode: udayRequestResult.status,
         elapsed,
       },
       "Error deleting table from Uday."
@@ -1197,7 +1202,7 @@ async function _getDataSourceTable({
 
   const endpoint =
     `${apiConfig.getUdayFrontAPIUrl()}/api/v1/w/${dataSourceConfig.workspaceId}` +
-    `/data_sources/${dataSourceConfig.dataSourceId}/tables/${tableId}`;
+    `/data_sources/${dataSourceConfig.dataSourceId}/tables/${encodeURIComponent(tableId)}`;
   const udayRequestConfig: AxiosRequestConfig = {
     headers: {
       Authorization: `Bearer ${dataSourceConfig.workspaceAPIKey}`,
@@ -1211,8 +1216,7 @@ async function _getDataSourceTable({
       udayRequestConfig
     );
   } catch (e) {
-    const axiosError = e as AxiosError;
-    if (axiosError?.response?.status === 404) {
+    if (axios.isAxiosError(e) && e.response?.status === 404) {
       localLogger.info("Table doesn't exist on Uday. Ignoring.");
       return;
     }
@@ -1242,12 +1246,11 @@ export async function deleteDataSourceTable({
   ];
 
   localLogger.info("Attempting to delete table from Uday.");
-
   const now = new Date();
 
   const endpoint =
     `${apiConfig.getUdayFrontAPIUrl()}/api/v1/w/${dataSourceConfig.workspaceId}` +
-    `/data_sources/${dataSourceConfig.dataSourceId}/tables/${tableId}`;
+    `/data_sources/${dataSourceConfig.dataSourceId}/tables/${encodeURIComponent(tableId)}`;
   const udayRequestConfig: AxiosRequestConfig = {
     headers: {
       Authorization: `Bearer ${dataSourceConfig.workspaceAPIKey}`,
@@ -1279,7 +1282,7 @@ export async function deleteDataSourceTable({
   } else {
     localLogger.error(
       {
-        status: udayRequestResult.status,
+        statusCode: udayRequestResult.status,
         elapsed,
       },
       "Error deleting table from Uday."
@@ -1316,8 +1319,7 @@ export async function _getDataSourceFolder({
   try {
     udayRequestResult = await axiosWithTimeout.get(endpoint, udayRequestConfig);
   } catch (e) {
-    const axiosError = e as AxiosError;
-    if (axiosError?.response?.status === 404) {
+    if (axios.isAxiosError(e) && e.response?.status === 404) {
       localLogger.info("Folder doesn't exist on Uday. Ignoring.");
       return;
     }
@@ -1437,7 +1439,7 @@ export async function checkDataSourceUpsertQueueStatus({
     } else {
       localLogger.error(
         {
-          status: udayRequestResult.status,
+          statusCode: udayRequestResult.status,
         },
         "Error checking upsert queue for data source."
       );

@@ -1,7 +1,4 @@
-import {
-  resolveAnalyticsAgentLabels,
-  UNKNOWN_AGENT_LABEL,
-} from "@app/lib/api/assistant/observability/agent_labels";
+import { resolveAnalyticsAgentLabels } from "@app/lib/api/assistant/observability/agent_labels";
 import {
   fetchAgentCostStats,
   getAgentCostStats,
@@ -9,7 +6,16 @@ import {
 import { buildAgentAnalyticsBaseQuery } from "@app/lib/api/assistant/observability/utils";
 import type { ElasticsearchError } from "@app/lib/api/elasticsearch";
 import { bucketsToArray, searchAnalytics } from "@app/lib/api/elasticsearch";
-import type { WorkspaceTopAgentRow } from "@app/lib/api/workspace/analytics";
+// Row shape previously imported from the deleted workspace analytics module.
+export type WorkspaceTopAgentRow = {
+  agentId: string;
+  name: string;
+  pictureUrl: string | null;
+  messageCount: number;
+  userCount: number;
+  totalCostCredits: number | null;
+};
+
 import type { Authenticator } from "@app/lib/auth";
 import type { Result } from "@app/types/shared/result";
 import { Ok } from "@app/types/shared/result";
@@ -111,10 +117,15 @@ export async function fetchTopAgents(
   }
   const costStatsMap = costStatsResult.value;
 
-  const rows = buckets.map((bucket) => {
+  const rows = buckets.flatMap((bucket) => {
     const agentId = String(bucket.key);
-    const label = agents.get(agentId) ?? UNKNOWN_AGENT_LABEL;
-    return {
+    // Unresolved agent ids (deleted agents) yield no placeholder row — the
+    // merged resolveAnalyticsAgentLabels drops them by design.
+    const label = agents.get(agentId);
+    if (!label) {
+      return [];
+    }
+    return [{
       agentId,
       name: label.name,
       pictureUrl: label.pictureUrl,
@@ -122,7 +133,7 @@ export async function fetchTopAgents(
       userCount: Math.round(bucket.unique_users?.value ?? 0),
       totalCostCredits: getAgentCostStats(costStatsMap, agentId)
         .totalCostCredits,
-    };
+    }];
   });
 
   return new Ok(rows);

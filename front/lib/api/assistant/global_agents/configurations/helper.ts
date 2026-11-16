@@ -73,6 +73,7 @@ The user you're interacting with is granted with the role ${role}. Their name is
 
   return {
     id: -1,
+    agentModelId: null,
     sId,
     version: 0,
     versionCreatedAt: null,
@@ -87,7 +88,7 @@ The user you're interacting with is granted with the role ${role}. Their name is
     scope: "global",
     model: model,
     actions,
-    skills: ["frames"],
+    codeDefinedSkillIds: ["frames"],
     maxStepsPerRun: MAX_STEPS_USE_PER_RUN_LIMIT,
     templateId: null,
     requestedGroupIds: [],

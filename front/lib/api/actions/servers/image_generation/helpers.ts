@@ -16,6 +16,7 @@ import { writeToToolOutputsFolder } from "@app/lib/api/files/action_output_fs";
 import { makeFileName } from "@app/lib/api/files/action_output_fs/naming";
 import { uploadBase64ImageToFileStorage } from "@app/lib/api/files/upload";
 import type { Authenticator } from "@app/lib/auth";
+import { formatFileSize } from "@app/lib/i18n/format";
 import { concurrentExecutor } from "@app/lib/utils/async_utils";
 import { rateLimiter } from "@app/lib/utils/rate_limiter";
 import logger from "@app/logger/logger";
@@ -23,7 +24,6 @@ import type { ImageModelIdType } from "@app/types/assistant/models/models";
 import type { ModelProviderIdType } from "@app/types/assistant/models/types";
 import {
   extensionsForContentType,
-  fileSizeToHumanReadable,
   isSupportedImageContentType,
   MAX_FILE_SIZES,
   stripFileExtension,
@@ -34,7 +34,7 @@ import { assertNever } from "@app/types/shared/utils/assert_never";
 import type { WorkspaceType } from "@app/types/user";
 import { INTERNAL_MIME_TYPES } from "@uday-tt/client";
 
-export type ImageGenerationErrorCode =
+type ImageGenerationErrorCode =
   | "api_error"
   | "safety_blocked"
   | "empty_response";
@@ -50,11 +50,10 @@ export class ImageGenerationError extends Error {
   }
 }
 
-export const IMAGE_GENERATION_RATE_LIMITER_KEY = "image_generation";
-export const IMAGE_GENERATION_RATE_LIMITER_TIMEFRAME_SECONDS = 60 * 60 * 24 * 7; // 1 week.
+const IMAGE_GENERATION_RATE_LIMITER_KEY = "image_generation";
+const IMAGE_GENERATION_RATE_LIMITER_TIMEFRAME_SECONDS = 60 * 60 * 24 * 7; // 1 week.
 
-export const DEFAULT_IMAGE_OUTPUT_FORMAT = "png";
-export const DEFAULT_IMAGE_MIME_TYPE = "image/png";
+const DEFAULT_IMAGE_MIME_TYPE = "image/png";
 
 // Token pricing is expressed as cost per million tokens (micro-USD per token)
 const MICRO_USD_PER_USD = 1_000_000;
@@ -171,6 +170,7 @@ export async function checkImageGenerationRateLimit(
   });
 
   if (remaining <= 0) {
+
     return new Err(
       new MCPError(
         `Rate limit of ${maxImagesPerWeek} requests per week exceeded. Contact your ` +
@@ -193,7 +193,8 @@ export function trackTokenUsage({
   inputTokens: number;
   outputTokens: number;
   providerId: ModelProviderIdType;
-}): void {}
+}): void {
+}
 
 async function uploadAndFormatAgentLoopImageResponse(
   auth: Authenticator,
@@ -415,7 +416,7 @@ async function processSingleImageFile(
 
     return new Err(
       new MCPError(
-        `Image file ${imageFileId} too large. Maximum allowed size is ${fileSizeToHumanReadable(maxImageSize, 0)}, but file is ${fileSizeToHumanReadable(sizeBytes, 0)}.`,
+        `Image file ${imageFileId} too large. Maximum allowed size is ${formatFileSize(maxImageSize, { decimals: 0 }, "en-US")}, but file is ${formatFileSize(sizeBytes, { decimals: 0 }, "en-US")}.`,
         { tracked: false }
       )
     );

@@ -1,16 +1,16 @@
 import assert from "node:assert";
 
 import { UDAY_MARKUP_PERCENT } from "@app/lib/api/assistant/token_pricing";
-import { USAGE_ORIGINS_CLASSIFICATION } from "@app/lib/api/programmatic_usage/common";
+import { isProgrammaticUsageFromContext } from "@app/lib/api/programmatic_usage/common";
 import {
   hasReachedDailyUsageCap,
   incrementDailyUsageMicroUsd,
 } from "@app/lib/api/programmatic_usage/daily_cap";
-import {
-  hasKeyReachedUsageCap,
-  incrementRedisKeyUsageMicroUsd,
-} from "@app/lib/api/programmatic_usage/key_cap";
+import { hasKeyReachedUsageCap } from "@app/lib/api/programmatic_usage/key_cap";
+import { incrementRedisKeyUsageMicroUsd } from "@app/lib/api/programmatic_usage/key_usage";
+import { runOnRedis } from "@app/lib/api/redis";
 import type { Authenticator } from "@app/lib/auth";
+import { computeRunFingerprint } from "@app/lib/credits/agent_message_billing";
 import { CreditResource } from "@app/lib/resources/credit_resource";
 import { RunResource } from "@app/lib/resources/run_resource";
 import type { Logger } from "@app/logger/logger";
@@ -23,12 +23,50 @@ import type { Result } from "@app/types/shared/result";
 import { Err, Ok } from "@app/types/shared/result";
 
 const CREDIT_ALERT_THRESHOLD_PERCENT = 80;
-
 export { CREDIT_ALERT_THRESHOLD_PERCENT };
+
+// TTL on the per-execution idempotency marker guarding credit consumption.
+// Activity retries span minutes; 24 hours comfortably covers late zombie
+// attempts without accumulating keys forever.
+const CONSUMED_RUNS_GUARD_TTL_SECONDS = 24 * 60 * 60;
+
+const TRACKING_REDIS_ORIGIN = "programmatic_usage_tracking" as const;
+
+/**
+ * Marks the given agent-loop execution (identified by its run fingerprint) as
+ * consumed. Returns false when another attempt already consumed it — the caller
+ * must then skip the mutation phase so activity retries and timed-out zombie
+ * attempts never consume the same runs twice. The marker is set before the
+ * mutations and deliberately never released: a crash inside the mutation window
+ * leaves it held, so the retry drops that execution instead of risking double
+ * consumption. Do not delete the marker on failure. Redis errors propagate
+ * (fail closed): without the marker we cannot guarantee at-most-once
+ * consumption, so the attempt fails and Temporal retries.
+ *
+ * Known limit: the marker is only as durable as Redis. If Redis loses it
+ * (eviction, failover) between a post-consumption crash and its retry, that
+ * one execution can be counted twice. Accepted trade-off: closing it needs a
+ * ledger-transactional marker (new table), which is not worth it for a
+ * cents-level tail risk.
+ */
+async function tryMarkRunsConsumed(
+  auth: Authenticator,
+  udayRunIds: string[]
+): Promise<boolean> {
+  const workspaceId = auth.getNonNullableWorkspace().sId;
+  const guardKey = `programmatic_usage_consumed:${workspaceId}:${computeRunFingerprint(udayRunIds)}`;
+  const res = await runOnRedis({ origin: TRACKING_REDIS_ORIGIN }, (redis) =>
+    redis.set(guardKey, "1", {
+      NX: true,
+      EX: CONSUMED_RUNS_GUARD_TTL_SECONDS,
+    })
+  );
+  return res === "OK";
+}
 
 type ProgrammaticUsageLimitErrorType = "credits_exhausted" | "rate_limit_error";
 
-export class ProgrammaticUsageLimitError extends Error {
+class ProgrammaticUsageLimitError extends Error {
   type: ProgrammaticUsageLimitErrorType;
 
   constructor(type: ProgrammaticUsageLimitErrorType, message: string) {
@@ -39,19 +77,25 @@ export class ProgrammaticUsageLimitError extends Error {
 
 export function isProgrammaticUsage(
   auth: Authenticator,
-  { userMessageOrigin }: { userMessageOrigin: UserMessageOrigin }
-): boolean {
-  if (
-    auth.authMethod() === "api_key" ||
-    USAGE_ORIGINS_CLASSIFICATION[userMessageOrigin] === "programmatic"
-  ) {
-    return true;
+  {
+    userMessageOrigin,
+    userId,
+    messageAuthMethod,
+  }: {
+    userMessageOrigin: UserMessageOrigin;
+    userId?: string | null;
+    messageAuthMethod?: string | null;
   }
-
-  return false;
+): boolean {
+  return isProgrammaticUsageFromContext({
+    authMethod: auth.authMethod(),
+    userMessageOrigin,
+    userId,
+    messageAuthMethod,
+  });
 }
 
-export async function hasReachedProgrammaticUsageLimits(
+async function hasReachedProgrammaticUsageLimits(
   auth: Authenticator
 ): Promise<boolean> {
   return (await CreditResource.listActive(auth)).length === 0;
@@ -115,48 +159,6 @@ export async function checkProgrammaticUsageLimits(
   return new Ok(undefined);
 }
 
-/**
- * Shared low-balance notification (the 80% threshold convention): fired by
- * programmatic usage tracking AND the prepaid-wallet chat debit. The alert
- * workflow's idempotency key is the credit-pool fingerprint, so at most one
- * email per pool crossing.
- */
-export async function maybeLaunchCreditLowBalanceAlert(
-  auth: Authenticator,
-  {
-    activeCredits,
-    totalInitialMicroUsd,
-    totalConsumedMicroUsd,
-    userMessageOrigin,
-  }: {
-    activeCredits: Pick<CreditResource, "type" | "startDate" | "sId">[];
-    totalInitialMicroUsd: number;
-    totalConsumedMicroUsd: number;
-    userMessageOrigin: UserMessageOrigin;
-  }
-): Promise<void> {
-  if (totalInitialMicroUsd <= 0) {
-    return;
-  }
-  const thresholdMicroUsd = Math.floor(
-    (totalInitialMicroUsd * CREDIT_ALERT_THRESHOLD_PERCENT) / 100
-  );
-  if (totalConsumedMicroUsd < thresholdMicroUsd) {
-    return;
-  }
-  const workspace = auth.getNonNullableWorkspace();
-  const creditAlertThresholdKey = computeCreditAlertThresholdKey(
-    activeCredits,
-    CREDIT_ALERT_THRESHOLD_PERCENT
-  );
-  await launchCreditAlertWorkflow({
-    workspaceId: workspace.sId,
-    creditAlertThresholdKey,
-    totalInitialMicroUsd,
-    totalConsumedMicroUsd,
-  });
-}
-
 // There's a race condition here if many messages are running at the same time.
 // This method might be called with credits depleted. In that case we log amounts
 // for tracking but do not take any other action.
@@ -165,9 +167,13 @@ export async function decreaseProgrammaticCredits(
   {
     amountMicroUsd,
     userMessageOrigin,
+    // Callers holding the idempotency marker prefetch credits BEFORE setting
+    // it, so a read failure retries instead of dropping the execution.
+    prefetchedActiveCredits,
   }: {
     amountMicroUsd: number;
     userMessageOrigin: UserMessageOrigin;
+    prefetchedActiveCredits?: CreditResource[];
   },
   parentLogger?: Logger
 ): Promise<{
@@ -176,8 +182,9 @@ export async function decreaseProgrammaticCredits(
   activeCredits: CreditResource[];
 }> {
   const localLogger = parentLogger ?? logger;
-  const _workspace = auth.getNonNullableWorkspace();
-  const activeCredits = await CreditResource.listActive(auth);
+  const workspace = auth.getNonNullableWorkspace();
+  const activeCredits =
+    prefetchedActiveCredits ?? (await CreditResource.listActive(auth));
 
   const sortedCredits = [...activeCredits].sort(compareCreditsForConsumption);
 
@@ -226,7 +233,6 @@ export async function decreaseProgrammaticCredits(
       }
 
       // Emit both metrics for backwards compatibility with existing dashboards.
-
       consumedAmountMicroUsd += remainingAmountMicroUsd;
       break;
     }
@@ -309,6 +315,48 @@ export function computeCreditAlertThresholdKey(
   return `${freeId}-${committedId}-${thresholdPercent}`;
 }
 
+/**
+ * Shared low-balance notification (the 80% threshold convention): fired by
+ * programmatic usage tracking AND the prepaid-wallet chat debit. The alert
+ * workflow's idempotency key is the credit-pool fingerprint, so at most one
+ * email per pool crossing.
+ */
+export async function maybeLaunchCreditLowBalanceAlert(
+  auth: Authenticator,
+  {
+    activeCredits,
+    totalInitialMicroUsd,
+    totalConsumedMicroUsd,
+    userMessageOrigin,
+  }: {
+    activeCredits: Pick<CreditResource, "type" | "startDate" | "sId">[];
+    totalInitialMicroUsd: number;
+    totalConsumedMicroUsd: number;
+    userMessageOrigin: UserMessageOrigin;
+  }
+): Promise<void> {
+  if (totalInitialMicroUsd <= 0) {
+    return;
+  }
+  const thresholdMicroUsd = Math.floor(
+    (totalInitialMicroUsd * CREDIT_ALERT_THRESHOLD_PERCENT) / 100
+  );
+  if (totalConsumedMicroUsd < thresholdMicroUsd) {
+    return;
+  }
+  const workspace = auth.getNonNullableWorkspace();
+  const creditAlertThresholdKey = computeCreditAlertThresholdKey(
+    activeCredits,
+    CREDIT_ALERT_THRESHOLD_PERCENT
+  );
+  await launchCreditAlertWorkflow({
+    workspaceId: workspace.sId,
+    creditAlertThresholdKey,
+    totalInitialMicroUsd,
+    totalConsumedMicroUsd,
+  });
+}
+
 export async function trackProgrammaticCost(
   auth: Authenticator,
   {
@@ -354,17 +402,35 @@ export async function trackProgrammaticCost(
   const costWithMarkupMicroUsd = Math.ceil(
     runsCostMicroUsd * (1 + UDAY_MARKUP_PERCENT / 100)
   );
+
+  // Prefetch the credits before setting the marker: reads are safe to retry,
+  // and once the marker is held a failure drops the execution.
+  const prefetchedActiveCredits = await CreditResource.listActive(auth);
+
+  // Everything above is read-only and safe to retry; everything below mutates
+  // (credit ledger, redis counters). Guard the mutation phase so an activity
+  // retry after a partial failure never consumes the same runs twice.
+  const isFirstConsumption = await tryMarkRunsConsumed(auth, udayRunIds);
+  if (!isFirstConsumption) {
+    localLogger.warn(
+      { udayRunIds },
+      "[Programmatic Usage Tracking] Runs already consumed by a previous attempt. Skipping."
+    );
+    return;
+  }
+
   const { totalConsumedMicroUsd, totalInitialMicroUsd, activeCredits } =
     await decreaseProgrammaticCredits(
       auth,
       {
         amountMicroUsd: costWithMarkupMicroUsd,
         userMessageOrigin,
+        prefetchedActiveCredits,
       },
       localLogger
     );
 
-  const keyAuth = auth.key();
+  const keyAuth = auth.keyForUsageAttribution();
   if (keyAuth) {
     await incrementRedisKeyUsageMicroUsd(keyAuth.id, costWithMarkupMicroUsd);
   }
@@ -373,12 +439,24 @@ export async function trackProgrammaticCost(
   const workspace = auth.getNonNullableWorkspace();
   await incrementDailyUsageMicroUsd(workspace.sId, costWithMarkupMicroUsd);
 
-  await maybeLaunchCreditLowBalanceAlert(auth, {
-    activeCredits,
-    totalInitialMicroUsd,
-    totalConsumedMicroUsd,
-    userMessageOrigin,
-  });
+  if (totalInitialMicroUsd > 0) {
+    const thresholdMicroUsd = Math.floor(
+      (totalInitialMicroUsd * CREDIT_ALERT_THRESHOLD_PERCENT) / 100
+    );
+    if (totalConsumedMicroUsd >= thresholdMicroUsd) {
+      const workspace = auth.getNonNullableWorkspace();
+      const creditAlertThresholdKey = computeCreditAlertThresholdKey(
+        activeCredits,
+        CREDIT_ALERT_THRESHOLD_PERCENT
+      );
+      await launchCreditAlertWorkflow({
+        workspaceId: workspace.sId,
+        creditAlertThresholdKey,
+        totalInitialMicroUsd,
+        totalConsumedMicroUsd,
+      });
+    }
+  }
 
   return {
     runsCostMicroUsd,

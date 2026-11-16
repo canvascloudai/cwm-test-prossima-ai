@@ -10,16 +10,17 @@ const POOL_OPTIONS = {
   dialectOptions: { ssl: FRONT_DB_SSL },
 };
 
+// Connectors in the h1-pentest workspace, which is a test we don't want to alert on.
+export const IGNORED_CONNECTOR_IDS = [55901, 55902];
+
 // Variables to hold the singleton instances.
 let connectorsReplicaDbInstance: Sequelize | null = null;
 let connectorsPrimaryDbInstance: Sequelize | null = null;
 let coreReplicaDbInstance: Sequelize | null = null;
 let corePrimaryDbInstance: Sequelize | null = null;
 let frontReplicaDbInstance: Sequelize | null = null;
-let frontPrimaryDbInstance: Sequelize | null = null;
 
 export function getConnectorsReplicaDbConnection() {
-  // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
   if (!connectorsReplicaDbInstance) {
     connectorsReplicaDbInstance = new Sequelize(
       config.getConnectorsDatabaseReadReplicaUri(),
@@ -31,7 +32,6 @@ export function getConnectorsReplicaDbConnection() {
 }
 
 export function getCoreReplicaDbConnection() {
-  // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
   if (!coreReplicaDbInstance) {
     coreReplicaDbInstance = new Sequelize(
       config.getCoreDatabaseReadReplicaUri(),
@@ -43,7 +43,6 @@ export function getCoreReplicaDbConnection() {
 }
 
 export function getFrontReplicaDbConnection() {
-  // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
   if (!frontReplicaDbInstance) {
     frontReplicaDbInstance = new Sequelize(
       config.getFrontDatabaseReadReplicaUri(),
@@ -55,7 +54,6 @@ export function getFrontReplicaDbConnection() {
 }
 
 export function getConnectorsPrimaryDbConnection() {
-  // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
   if (!connectorsPrimaryDbInstance) {
     connectorsPrimaryDbInstance = new Sequelize(
       config.getConnectorsDatabasePrimaryUri(),
@@ -67,7 +65,6 @@ export function getConnectorsPrimaryDbConnection() {
 }
 
 export function getCorePrimaryDbConnection() {
-  // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
   if (!corePrimaryDbInstance) {
     corePrimaryDbInstance = new Sequelize(
       config.getCoreDatabasePrimaryUri(),
@@ -76,16 +73,4 @@ export function getCorePrimaryDbConnection() {
   }
 
   return corePrimaryDbInstance;
-}
-
-export function getFrontPrimaryDbConnection() {
-  // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
-  if (!frontPrimaryDbInstance) {
-    frontPrimaryDbInstance = new Sequelize(
-      config.getFrontDatabasePrimaryUri(),
-      POOL_OPTIONS
-    );
-  }
-
-  return frontPrimaryDbInstance;
 }

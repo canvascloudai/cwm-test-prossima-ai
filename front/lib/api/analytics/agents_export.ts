@@ -1,9 +1,20 @@
-import { getAgentConfigurations } from "@app/lib/api/assistant/configuration/agent";
-import { bucketsToArray, searchAnalytics } from "@app/lib/api/elasticsearch";
+import {
+  CARDINALITY_PRECISION_THRESHOLD,
+  CONSUMPTION_DIMENSION_FIELDS,
+  CONVERSATION_ID_FIELD,
+  CREDIT_MICRO_FIELD,
+  MAX_EXPORT_TERMS_SIZE,
+  uniqueMessagesCardinalityAgg,
+} from "@app/lib/api/analytics/consumption/scope";
+import {
+  bucketsToArray,
+  searchConsumptionAnalytics,
+} from "@app/lib/api/elasticsearch";
 import type { Authenticator } from "@app/lib/auth";
+import { microCreditsToCredits } from "@app/lib/credits/units";
+import { AgentResource } from "@app/lib/resources/agent_resource";
 import { getFrontReplicaDbConnection } from "@app/lib/resources/storage";
 import { isGlobalAgentId } from "@app/types/assistant/assistant";
-import { AGENT_MESSAGE_STATUSES_TO_TRACK } from "@app/types/assistant/conversation";
 import type { Result } from "@app/types/shared/result";
 import { Err, Ok } from "@app/types/shared/result";
 import type { opensearchtypes as estypes } from "@opensearch-project/opensearch";
@@ -12,15 +23,14 @@ import { QueryTypes } from "sequelize";
 type TopAgentExportBucket = {
   key: string;
   doc_count: number;
-  unique_users?: estypes.AggregationsValueAggregate;
-  unique_conversations?: estypes.AggregationsValueAggregate;
-  credits?: estypes.AggregationsSingleBucketAggregate & {
-    total?: estypes.AggregationsValueAggregate;
-  };
+  unique_messages?: estypes.AggregationsCardinalityAggregate;
+  unique_users?: estypes.AggregationsCardinalityAggregate;
+  unique_conversations?: estypes.AggregationsCardinalityAggregate;
+  credit_micro?: estypes.AggregationsSumAggregate;
 };
 
 type TopAgentsExportAggs = {
-  by_agent?: estypes.AggregationsMultiBucketAggregate<TopAgentExportBucket>;
+  by_agent?: estypes.AggregationsMultiBucketAggregateBase<TopAgentExportBucket>;
 };
 
 interface AgentMetadataRow {
@@ -57,7 +67,7 @@ export interface AgentExportRow {
 // cells, so the array-valued editorEmails is joined into a single
 // comma-separated string. The serializer then wraps it in double quotes
 // automatically since the cell contains commas.
-export type AgentExportCsvRow = Omit<AgentExportRow, "editorEmails"> & {
+type AgentExportCsvRow = Omit<AgentExportRow, "editorEmails"> & {
   editorEmails: string;
 };
 
@@ -87,7 +97,7 @@ export async function fetchAgentExportRows(
   includeHiddenAgents: boolean
 ): Promise<Result<AgentExportRow[], Error>> {
   const owner = auth.getNonNullableWorkspace();
-  const esResult = await searchAnalytics<never, TopAgentsExportAggs>(
+  const esResult = await searchConsumptionAnalytics<never, TopAgentsExportAggs>(
     {
       bool: {
         filter: [baseQuery],
@@ -96,19 +106,25 @@ export async function fetchAgentExportRows(
     {
       aggregations: {
         by_agent: {
-          terms: { field: "agent_id", size: 10000 },
+          terms: {
+            field: CONSUMPTION_DIMENSION_FIELDS.agent,
+            size: MAX_EXPORT_TERMS_SIZE,
+          },
           aggs: {
-            unique_users: { cardinality: { field: "user_id" } },
+            unique_messages: uniqueMessagesCardinalityAgg(),
+            unique_users: {
+              cardinality: {
+                field: CONSUMPTION_DIMENSION_FIELDS.user,
+                precision_threshold: CARDINALITY_PRECISION_THRESHOLD,
+              },
+            },
             unique_conversations: {
-              cardinality: { field: "conversation_id" },
+              cardinality: {
+                field: CONVERSATION_ID_FIELD,
+                precision_threshold: CARDINALITY_PRECISION_THRESHOLD,
+              },
             },
-            // Credits mirror the billed scope (failed messages carry a cost in
-            // the index but are never billed), while the count metrics above
-            // stay inclusive of all activity.
-            credits: {
-              filter: { terms: { status: AGENT_MESSAGE_STATUSES_TO_TRACK } },
-              aggs: { total: { sum: { field: "cost.full_awu" } } },
-            },
+            credit_micro: { sum: { field: CREDIT_MICRO_FIELD } },
           },
         },
       },
@@ -128,10 +144,10 @@ export async function fetchAgentExportRows(
     buckets.map((b) => [
       String(b.key),
       {
-        messages: b.doc_count,
+        messages: Math.round(b.unique_messages?.value ?? 0),
         distinctUsersReached: Math.round(b.unique_users?.value ?? 0),
         distinctConversations: Math.round(b.unique_conversations?.value ?? 0),
-        credits: Math.round(b.credits?.total?.value ?? 0),
+        credits: Math.round(microCreditsToCredits(b.credit_micro?.value ?? 0)),
       },
     ])
   );
@@ -139,9 +155,10 @@ export async function fetchAgentExportRows(
   const scopeFilter = (alias: string) =>
     includeHiddenAgents ? "" : `AND ${alias}."scope" != 'hidden'`;
 
-  // TODO(BACK5): Migrate to AgentConfigurationResource when a suitable method exists.
+  // TODO(business-functions-use-resources): Migrate to AgentConfigurationResource when a suitable
+  // method exists.
   const readReplica = getFrontReplicaDbConnection();
-  // biome-ignore lint/plugin/noRawSql: Matches existing Activity Report query pattern.
+  // oxlint-disable-next-line uday/noRawSql -- Matches existing Activity Report query pattern.
   const agents = await readReplica.query<AgentMetadataRow>(
     `
     SELECT ac."sId",
@@ -215,10 +232,7 @@ export async function fetchAgentExportRows(
     .map((b) => String(b.key))
     .filter(isGlobalAgentId);
   if (globalAgentIds.length > 0) {
-    const globalAgents = await getAgentConfigurations(auth, {
-      agentIds: globalAgentIds,
-      variant: "extra_light",
-    });
+    const globalAgents = await AgentResource.fetchByIds(auth, globalAgentIds);
     for (const agent of globalAgents) {
       const metrics = esMetrics.get(agent.sId);
       rows.push({
@@ -226,8 +240,8 @@ export async function fetchAgentExportRows(
         name: agent.name,
         description: agent.description,
         settings: "global",
-        modelId: agent.model.modelId,
-        providerId: agent.model.providerId,
+        modelId: agent.modelConfiguration.modelId,
+        providerId: agent.modelConfiguration.providerId,
         authorEmails: "",
         editorEmails: [],
         messages: metrics?.messages ?? 0,

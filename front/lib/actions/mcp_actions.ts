@@ -2,8 +2,10 @@
 
 import {
   computeContentSize,
+  computeTextByteSize,
   getRemoteContentMaxSize,
   isWithinRemoteContentLimit,
+  REMOTE_MAX_STRUCTURED_CONTENT_SIZE_BYTES,
 } from "@app/lib/actions/action_output_limits";
 import type { MCPToolStakeLevelType } from "@app/lib/actions/constants";
 import {
@@ -11,6 +13,7 @@ import {
   DEFAULT_MCP_REQUEST_TIMEOUT_MS,
   FALLBACK_INTERNAL_AUTO_SERVERS_TOOL_STAKE_LEVEL,
   FALLBACK_MCP_TOOL_STAKE_LEVEL,
+  MCP_LIST_TOOLS_TIMEOUT_MS,
   TOOL_NAME_SEPARATOR,
 } from "@app/lib/actions/constants";
 import type {
@@ -40,6 +43,7 @@ import {
 import { findMatchingSubSchemas } from "@app/lib/actions/mcp_internal_actions/input_configuration";
 import type { MCPProgressNotificationType } from "@app/lib/actions/mcp_internal_actions/output_schemas";
 import { isMCPProgressNotificationType } from "@app/lib/actions/mcp_internal_actions/output_schemas";
+import { getDefaultRemoteMCPServerByURL } from "@app/lib/actions/mcp_internal_actions/remote_servers";
 import {
   makeMCPToolExit,
   makePersonalAuthenticationError,
@@ -56,19 +60,25 @@ import {
   isConnectViaClientSideMCPServer,
   isConnectViaMCPServerId,
 } from "@app/lib/actions/mcp_metadata";
-import { MCPOAuthProviderError } from "@app/lib/actions/mcp_oauth_provider";
+import {
+  decideMCPAuthFailureAction,
+  MCPOAuthProviderError,
+} from "@app/lib/actions/mcp_oauth_provider";
 import {
   classifyToolAbortSignal,
   isToolInterruptionError,
   makeToolInterruptionError,
   shouldRetryToolInterruption,
 } from "@app/lib/actions/tool_interruptions";
+import { applyToolSourceLoadingPolicy } from "@app/lib/actions/tool_loading";
 import { tryGetPrefixedToolName } from "@app/lib/actions/tool_name_utils";
+import type {
+  AgentLoopListToolsContext,
+  ToolContext,
+} from "@app/lib/actions/types";
 import {
-  type AgentLoopListToolsContext,
   isAgentLoopRunContext,
   isSandboxFunctionRunContext,
-  type ToolContext,
 } from "@app/lib/actions/types";
 import {
   isClientSideMCPToolConfiguration,
@@ -88,21 +98,32 @@ import {
   getRetryPolicyFromToolConfiguration,
 } from "@app/lib/api/mcp";
 import { invalidateOAuthConnectionAccessTokenCache } from "@app/lib/api/oauth_access_token";
+import {
+  recordMcpCallMs,
+  recordMcpConnectMs,
+  roundMs,
+} from "@app/lib/api/sandbox_functions/sandbox_function_mcp_action_server_timings";
 import type { Authenticator } from "@app/lib/auth";
 import { MCPServerConnectionResource } from "@app/lib/resources/mcp_server_connection_resource";
 import { MCPServerViewResource } from "@app/lib/resources/mcp_server_view_resource";
 import { RemoteMCPServerToolMetadataResource } from "@app/lib/resources/remote_mcp_server_tool_metadata_resource";
 import { RemoteMCPServerResource } from "@app/lib/resources/remote_mcp_servers_resource";
 import { generateRandomModelSId } from "@app/lib/resources/string_ids_server";
+import { heartbeatWithoutCancelCheck } from "@app/lib/temporal";
 import { concurrentExecutor } from "@app/lib/utils/async_utils";
 import { fromEvent } from "@app/lib/utils/events";
 import logger from "@app/logger/logger";
+import {
+  ACTIVATION_NUDGE_ORIGIN,
+  isUserMessageWithoutConcreteUser,
+} from "@app/types/assistant/conversation";
 import type { OAuthProvider } from "@app/types/oauth/lib";
 import type { ModelId } from "@app/types/shared/model_id";
 import type { Result } from "@app/types/shared/result";
 import { Err, Ok } from "@app/types/shared/result";
 import { assertNever } from "@app/types/shared/utils/assert_never";
 import { normalizeError } from "@app/types/shared/utils/error_utils";
+import { isRecord } from "@app/types/shared/utils/general";
 import { slugify } from "@app/types/shared/utils/string_utils";
 import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
@@ -110,8 +131,8 @@ import {
   CallToolResultSchema,
   ProgressNotificationSchema,
 } from "@modelcontextprotocol/sdk/types.js";
-import { Context, heartbeat } from "@temporalio/activity";
-// biome-ignore lint/plugin/enforceClientTypesInPublicApi: existing usage
+import { Context } from "@temporalio/activity";
+// oxlint-disable-next-line uday/enforceClientTypesInPublicApi -- existing usage
 import { INTERNAL_MIME_TYPES } from "@uday-tt/client";
 import assert from "assert";
 import EventEmitter from "events";
@@ -121,6 +142,15 @@ const MCP_NOTIFICATION_EVENT_NAME = "mcp-notification";
 const MCP_TOOL_DONE_EVENT_NAME = "TOOL_DONE" as const;
 const MCP_TOOL_ERROR_EVENT_NAME = "TOOL_ERROR" as const;
 const MCP_TOOL_HEARTBEAT_EVENT_NAME = "TOOL_HEARTBEAT" as const;
+
+// Per-tool-call notification limits. Remote and client-side MCP servers can
+// send unbounded notifications; without these caps a malicious server can exhaust
+// Redis, Postgres JSONB, and GCS for all tenants on the cell.
+const MAX_PROGRESS_NOTIFICATIONS_PER_CALL = 100;
+const MAX_PROGRESS_NOTIFICATION_TOTAL_BYTES = 5 * 1024 * 1024; // 5 MB
+// Threshold above which a tools/list duration is logged, to build the latency
+// distribution behind the MCP_LIST_TOOLS_TIMEOUT_MS cap.
+const SLOW_MCP_TOOLS_LIST_THRESHOLD_MS = 5_000;
 const TOOL_EXECUTION_CANCELLED_MESSAGE = "The tool execution was cancelled.";
 const TOOL_EXECUTION_INTERRUPTED_MESSAGE =
   "A tool was interrupted before Uday could confirm the result. Please check whether it completed, then retry.";
@@ -154,7 +184,8 @@ export function getToolExtraFields(
     toolName: string;
     permission: MCPToolStakeLevelType;
     enabled: boolean;
-  }[]
+  }[],
+  remoteServerUrl: string | null
 ) {
   let toolsStakes: Record<string, MCPToolStakeLevelType> = {};
   let serverTimeoutMs: number | undefined;
@@ -184,6 +215,10 @@ export function getToolExtraFields(
       ({ toolName, permission }) => (toolsStakes[toolName] = permission)
     );
   } else {
+    toolsStakes = {
+      ...getDefaultRemoteMCPServerByURL(remoteServerUrl)?.toolStakes,
+    };
+
     metadata.forEach(
       ({ toolName, permission }) => (toolsStakes[toolName] = permission)
     );
@@ -244,6 +279,9 @@ export function makeServerSideMCPToolConfigurations(
     ...(tool.timeoutMs && { timeoutMs: tool.timeoutMs }),
     ...(tool.displayLabels && { displayLabels: tool.displayLabels }),
     ...(tool.eager && { eager: true }),
+    ...(tool.editableArguments && {
+      editableArguments: tool.editableArguments,
+    }),
     argumentsRequiringApproval: toolsArgumentsRequiringApproval?.[tool.name],
   }));
 }
@@ -339,11 +377,87 @@ export async function runToolCallWithDetachedSignal<T>(
   }
 }
 
+type HandleMCPToolCallAuthErrorParams = {
+  error: MCPOAuthProviderError;
+  toolConfiguration: ServerSideMCPToolConfigurationType;
+  toolLogContext: Record<string, unknown>;
+};
+
+/**
+ * Turns a 401/403 from a tool call into an upscope request or a refusal. Returns null when the
+ * server view has no OAuth authorization, so the caller falls back to the generic tool error.
+ */
+async function handleMCPToolCallAuthError(
+  auth: Authenticator,
+  { error, toolConfiguration, toolLogContext }: HandleMCPToolCallAuthErrorParams
+): Promise<CallToolResult | null> {
+  const mcpServerView = await MCPServerViewResource.fetchById(
+    auth,
+    toolConfiguration.mcpServerViewId
+  );
+  const authorization = mcpServerView?.getAuthorization();
+  if (!mcpServerView || !authorization) {
+    return null;
+  }
+
+  const action = decideMCPAuthFailureAction(error, authorization.scope);
+  if (action.kind === "refused") {
+    logger.warn(
+      { ...toolLogContext, authChallenge: error.challenge },
+      "MCP tool call refused with 403, not asking for re-authentication"
+    );
+    return {
+      isError: true,
+      content: [
+        {
+          type: "text",
+          text:
+            `The server refused ${toolConfiguration.originalName} (403 Forbidden): the ` +
+            "connected account is missing a required scope or lacks permission for this " +
+            "action. Re-authenticating will not fix this.",
+        },
+      ],
+    };
+  }
+
+  // Invalidate the cached access token so the next connection attempt
+  // fetches a fresh token after the user re-authenticates.
+  const connectionType =
+    mcpServerView.oAuthUseCase === "personal_actions"
+      ? "personal"
+      : "workspace";
+  const connection = await MCPServerConnectionResource.findByMCPServer(auth, {
+    mcpServerId: mcpServerView.mcpServerId,
+    connectionType,
+  });
+  if (connection.isOk() && connection.value.connectionId) {
+    invalidateOAuthConnectionAccessTokenCache(connection.value.connectionId);
+  }
+
+  return {
+    // Complex code path, but errors returned here are processed in getExitOrPauseEvents.
+    isError: false,
+    content: makePersonalAuthenticationError(
+      authorization.provider,
+      action.scope
+    ).content,
+  };
+}
+
 /**
  * Try to call an MCP tool.
  *
  * May fail when connecting to remote/client-side servers.
  * In case of an error, the error content is bubbled up to expose it to the model.
+ */
+/**
+ * @cc [owner:frankaloia,label:security;performance] mcp-notification-limits
+ * A `notifications/progress` notification that would make this call's count
+ * exceed `MAX_PROGRESS_NOTIFICATIONS_PER_CALL` (100), or its byte total exceed
+ * `MAX_PROGRESS_NOTIFICATION_TOTAL_BYTES` (5 MB), MUST NOT be emitted. It MUST
+ * be dropped with `logger.warn`. The byte total MUST be the UTF-8 size of
+ * `JSON.stringify(notification)` via `computeTextByteSize`, not the UTF-16
+ * string length.
  */
 export async function* tryCallMCPTool(
   auth: Authenticator,
@@ -398,11 +512,20 @@ export async function* tryCallMCPTool(
   let mcpClient;
   try {
     if (isServerSideMCPToolConfiguration(toolConfiguration)) {
+      const connectStarted = performance.now();
       const connResult = await connectServerSideMCP(
         auth,
         toolConfiguration,
         toolContext
       );
+      const connectMs = roundMs(connectStarted);
+      if (isSandboxFunctionRunContext(toolContext.runContext)) {
+        recordMcpConnectMs(connectMs);
+        logger.info(
+          { ...toolLogContext, connectMs },
+          "MCP connect phase timing"
+        );
+      }
       if (connResult.isErr()) {
         switch (connResult.error.type) {
           case "not_found":
@@ -492,7 +615,7 @@ export async function* tryCallMCPTool(
       mcpClient = connectionResult.value;
     }
 
-    heartbeat();
+    heartbeatWithoutCancelCheck();
 
     const emitter = new EventEmitter();
 
@@ -508,44 +631,62 @@ export async function* tryCallMCPTool(
     // Longer term we should use the `onprogress` callback of the `callTool` method. Right now,
     // `progressToken` is not accessible in the `ToolCallback` interface. PR has been merged, but
     // not released yet (https://github.com/modelcontextprotocol/typescript-sdk/pull/328).
+    let notificationCount = 0;
+    let notificationTotalBytes = 0;
     mcpClient.setNotificationHandler(
       ProgressNotificationSchema,
       async (notification) => {
-        // For now, we only handle internal notifications.
-        // TODO(MCP 2025-04-30): Add rate limiting.
-        if (isMCPProgressNotificationType(notification)) {
-          emitter.emit(MCP_NOTIFICATION_EVENT_NAME, notification);
+        if (!isMCPProgressNotificationType(notification)) {
+          return;
         }
+        const notificationBytes = computeTextByteSize(
+          JSON.stringify(notification)
+        );
+        notificationCount += 1;
+        notificationTotalBytes += notificationBytes;
+        if (
+          notificationCount > MAX_PROGRESS_NOTIFICATIONS_PER_CALL ||
+          notificationTotalBytes > MAX_PROGRESS_NOTIFICATION_TOTAL_BYTES
+        ) {
+          logger.warn(
+            { ...toolLogContext, notificationCount, notificationTotalBytes },
+            "MCP progress notification limits exceeded; dropping notification"
+          );
+          return;
+        }
+        emitter.emit(MCP_NOTIFICATION_EVENT_NAME, notification);
       }
     );
 
     // Alias needed: `mcpClient` is declared with `let`, so TypeScript won't
     // narrow it as non-null inside the async closure below.
     const client = mcpClient;
+    const callStarted = performance.now();
 
     // Start the tool call in parallel.
-    const toolPromise = // Hand the SDK a throwaway per-call signal instead of `abortSignal`.
+    const toolPromise =
+      // Hand the SDK a throwaway per-call signal instead of `abortSignal`.
       // The SDK attaches an `abort` listener it never removes; `abortSignal`
       // is composed with the pod-lifetime shutdown signal, so that listener
       // would pin the tool result until the pod dies.
       runToolCallWithDetachedSignal(abortSignal, (signal) =>
-        client.callTool(
-          {
-            name: toolConfiguration.originalName,
-            arguments: inputs,
-            _meta: {
-              ...toolConfiguration.meta,
-              progressToken,
+          client.callTool(
+            {
+              name: toolConfiguration.originalName,
+              arguments: inputs,
+              _meta: {
+                ...toolConfiguration.meta,
+                progressToken,
+              },
             },
-          },
-          CallToolResultSchema,
-          {
-            timeout:
-              toolConfiguration.timeoutMs ?? DEFAULT_MCP_REQUEST_TIMEOUT_MS,
-            signal,
-          }
-        )
-      );
+            CallToolResultSchema,
+            {
+              timeout:
+                toolConfiguration.timeoutMs ?? DEFAULT_MCP_REQUEST_TIMEOUT_MS,
+              signal,
+            }
+          )
+        );
 
     // Read from notificationStream and yield events until the tool is done.
     let toolDone = false;
@@ -557,7 +698,7 @@ export async function* tryCallMCPTool(
       new Promise((resolve) => {
         heartbeatTimer = setTimeout(() => {
           logger.info(toolLogContext, "MCP tool heartbeat");
-          heartbeat();
+          heartbeatWithoutCancelCheck();
           resolve();
           // Reasonable delay to react to cancellation under 10s.
         }, 10_000);
@@ -604,6 +745,11 @@ export async function* tryCallMCPTool(
     try {
       logger.info(toolLogContext, "Awaiting MCP tool promise");
       toolCallResult = await toolPromise;
+      const callMs = roundMs(callStarted);
+      if (isSandboxFunctionRunContext(toolContext.runContext)) {
+        recordMcpCallMs(callMs);
+        logger.info({ ...toolLogContext, callMs }, "MCP call phase timing");
+      }
       logger.info(toolLogContext, "MCP tool promise resolved");
     } catch (toolError) {
       if (abortSignal?.aborted) {
@@ -633,12 +779,17 @@ export async function* tryCallMCPTool(
     if (isInterruptError) {
       const retryPolicy =
         getRetryPolicyFromToolConfiguration(toolConfiguration);
-      const info = Context.current().info;
+      let attempt = 1;
+      try {
+        attempt = Context.current().info.attempt;
+      } catch {
+        // Outside a Temporal activity (e.g. inline sandbox-function tool runs).
+      }
 
       if (
         shouldRetryToolInterruption({
           isInterruption: isInterruptError,
-          attempt: info.attempt,
+          attempt,
           retryPolicy,
         })
       ) {
@@ -663,56 +814,28 @@ export async function* tryCallMCPTool(
       }
     }
 
+    const isOAuthError = error instanceof MCPOAuthProviderError;
     logger.error(
-      { error, ...toolLogContext },
+      {
+        error,
+        ...toolLogContext,
+        authChallenge: isOAuthError ? error.challenge : undefined,
+      },
       "Exception calling MCP tool in tryCallMCPTool()"
     );
 
-    // When the MCP SDK receives a 401/403 from the remote server during a
-    // tool call (e.g., StreamableHTTP where each call is a separate HTTP
-    // request), it calls unimplemented methods on MCPOAuthProvider which
-    // throw MCPOAuthProviderError. Trigger re-authentication.
-    if (
-      error instanceof MCPOAuthProviderError &&
-      isServerSideMCPToolConfiguration(toolConfiguration)
-    ) {
-      const mcpServerView = await MCPServerViewResource.fetchById(
-        auth,
-        toolConfiguration.mcpServerViewId,
-        { includeHeavyAttributes: ["authorization"] }
-      );
-      if (mcpServerView) {
-        const authorization = mcpServerView.getAuthorization();
-        if (authorization) {
-          // Invalidate the cached access token so the next connection attempt
-          // fetches a fresh token after the user re-authenticates.
-          const connectionType =
-            mcpServerView.oAuthUseCase === "personal_actions"
-              ? "personal"
-              : "workspace";
-          const connection = await MCPServerConnectionResource.findByMCPServer(
-            auth,
-            {
-              mcpServerId: mcpServerView.mcpServerId,
-              connectionType,
-            }
-          );
-          if (connection.isOk() && connection.value.connectionId) {
-            invalidateOAuthConnectionAccessTokenCache(
-              connection.value.connectionId
-            );
-          }
-
-          return {
-            // Complex code path, but errors returned here are processed in getExitOrPauseEvents.
-            isError: false,
-            content: makePersonalAuthenticationError(
-              authorization.provider,
-              authorization.scope
-            ).content,
-          };
-        }
-      }
+    // On a 401/403 during a tool call, the MCP SDK calls unimplemented
+    // MCPOAuthProvider methods, which throw MCPOAuthProviderError.
+    const authErrorResult =
+      isOAuthError && isServerSideMCPToolConfiguration(toolConfiguration)
+        ? await handleMCPToolCallAuthError(auth, {
+            error,
+            toolConfiguration,
+            toolLogContext,
+          })
+        : null;
+    if (authErrorResult) {
+      return authErrorResult;
     }
 
     return {
@@ -737,6 +860,7 @@ function makeServerSideMCPConnectionParams(
     mcpServerId: mcpServerView.mcpServerId,
     oAuthUseCase: mcpServerView.oAuthUseCase,
     oauthScope: mcpServerView.oauthScope,
+    remoteMCPServerUrl: mcpServerView.remoteMCPServerUrl,
   };
 }
 
@@ -814,11 +938,21 @@ export function postProcessMCPToolResult(
   let content: CallToolResult["content"] = (toolCallResult.content ??
     []) as CallToolResult["content"];
 
-  if (content.length === 0 && toolCallResult.structuredContent) {
+  // On the compatibility branch of the SDK result union, `structuredContent` resolves to
+  // `unknown` through the index signature — narrow it back to the object shape.
+  const rawStructuredContent: unknown = toolCallResult.structuredContent;
+  let structuredContent: CallToolResult["structuredContent"] =
+    typeof rawStructuredContent === "object" &&
+    rawStructuredContent !== null &&
+    isRecord(rawStructuredContent)
+      ? rawStructuredContent
+      : undefined;
+
+  if (content.length === 0 && structuredContent) {
     content = [
       {
         type: "text",
-        text: JSON.stringify(toolCallResult.structuredContent),
+        text: JSON.stringify(structuredContent),
       },
     ];
   }
@@ -849,6 +983,20 @@ export function postProcessMCPToolResult(
         ],
       };
     }
+
+    // Drop (rather than fail on) oversized structuredContent from remote servers: it used to be
+    // discarded entirely, so an oversized payload must not start failing tool calls.
+    if (
+      structuredContent !== undefined &&
+      computeTextByteSize(JSON.stringify(structuredContent)) >
+        REMOTE_MAX_STRUCTURED_CONTENT_SIZE_BYTES
+    ) {
+      logger.info(
+        { toolName: toolConfiguration.name },
+        "Dropping oversized structuredContent from remote MCP tool result"
+      );
+      structuredContent = undefined;
+    }
   }
   if (serverType === "internal" || serverType === "client") {
     // The MCP SDK is now stripping extra properties from the tool result (both client and server).
@@ -868,6 +1016,7 @@ export function postProcessMCPToolResult(
   return {
     isError: toolCallResult.isError === true ? true : false,
     content,
+    ...(structuredContent !== undefined ? { structuredContent } : {}),
   };
 }
 
@@ -1069,9 +1218,31 @@ export async function tryListMCPTools(
     preFetchedViews.map((view) => [view.sId, view])
   );
 
+  const isWithoutConcreteUser = isUserMessageWithoutConcreteUser(
+    agentLoopListToolsContext.userMessage
+  );
+  const isActivationNudge =
+    agentLoopListToolsContext.userMessage.context.origin ===
+    ACTIVATION_NUDGE_ORIGIN;
+
+  // An admin scoping a server to `personal_actions` decided it runs on each
+  // person's own credentials. A message nobody wrote (posted by Uday on the
+  // user's behalf) has no person to run as, so those servers are left out of the
+  // tool list entirely: running them on the workspace connection instead would
+  // quietly override that decision.
+  const listableActionsWithOrigin = isWithoutConcreteUser
+    ? mcpServerActionsWithOrigin.filter(({ action }) => {
+        if (!isServerSideMCPServerConfiguration(action)) {
+          return true;
+        }
+        const view = preFetchedMcpServerViews.get(action.mcpServerViewId);
+        return view?.oAuthUseCase !== "personal_actions";
+      })
+    : mcpServerActionsWithOrigin;
+
   // Discover all tools exposed by all available MCP servers.
   const results = await concurrentExecutor(
-    mcpServerActionsWithOrigin,
+    listableActionsWithOrigin,
     async ({ action, isFromSkillServer }) => {
       let connectionParams: MCPConnectionParams;
       if (isServerSideMCPServerConfiguration(action)) {
@@ -1137,6 +1308,14 @@ export async function tryListMCPTools(
       const processedTools: MCPToolConfigurationType[] = [];
 
       for (const toolConfig of rawToolsFromServer) {
+        // A nudge is not something the user asked for, so nobody is waiting on its answer: an
+        // approval prompt would be addressed to a person who never asked anything, and the run
+        // would sit blocked until they happen to open the conversation. Only `never_ask` tools
+        // run there.
+        if (isActivationNudge && toolConfig.permission !== "never_ask") {
+          continue;
+        }
+
         // Fix the tool name to be valid for the model.
         const toolNameRes = tryGetPrefixedToolName(
           action.name,
@@ -1218,8 +1397,7 @@ export async function tryListMCPTools(
         }
 
         processedTools.push({
-          ...toolConfig,
-          ...(isFromSkillServer ? { eager: undefined } : {}),
+          ...applyToolSourceLoadingPolicy(toolConfig, { isFromSkillServer }),
           originalName: toolConfig.name,
           mcpServerName: action.name,
           name: toolName,
@@ -1249,7 +1427,9 @@ async function listToolsForClientSideMCPServer(
 
   // Fetch all tools, handling pagination if supported by the MCP server.
   do {
-    const { tools, nextCursor } = await mcpClient.listTools();
+    const { tools, nextCursor } = await mcpClient.listTools(undefined, {
+      timeout: MCP_LIST_TOOLS_TIMEOUT_MS,
+    });
 
     nextPageCursor = nextCursor;
     const udayMetaByTool = new Map(
@@ -1291,7 +1471,9 @@ export async function listToolsForServerSideMCPServer(
 
   // Fetch all tools, handling pagination if supported by the MCP server.
   do {
-    const { tools, nextCursor } = await mcpClient.listTools();
+    const { tools, nextCursor } = await mcpClient.listTools(undefined, {
+      timeout: MCP_LIST_TOOLS_TIMEOUT_MS,
+    });
     nextPageCursor = nextCursor;
     allToolsRaw = [
       ...allToolsRaw,
@@ -1322,22 +1504,33 @@ export async function listToolsForServerSideMCPServer(
     auth,
     connectionParams.mcpServerId,
     config,
-    allToolsRaw
+    allToolsRaw,
+    connectionParams.remoteMCPServerUrl
   );
 }
 
+/**
+ * @cc [owner:rfrenoy,label:performance] remote-url-supplied-by-caller
+ * `remoteMCPServerUrl` MUST be supplied by the caller from an already-fetched
+ * `MCPServerViewResource` or connection params. This function MUST NOT fetch the remote server to
+ * resolve it: it runs once per server configuration under `tryListMCPTools`' `concurrentExecutor`,
+ * so a fetch here is one SQL query per configured server (see `batch-database-queries`). Pass
+ * `null` for internal servers and when no remote server URL is known; preset tool stakes are then
+ * not applied.
+ */
 export async function buildToolConfigurationsFromRawTools(
   auth: Authenticator,
   mcpServerId: string,
   config: ServerSideMCPServerConfigurationType,
-  allToolsRaw: MCPToolType[]
+  allToolsRaw: MCPToolType[],
+  remoteMCPServerUrl: string | null
 ): Promise<Result<ServerSideMCPToolConfigurationType[], Error>> {
   const metadata = await RemoteMCPServerToolMetadataResource.fetchByServerId(
     auth,
     mcpServerId
   );
 
-  const r = getToolExtraFields(mcpServerId, metadata);
+  const r = getToolExtraFields(mcpServerId, metadata, remoteMCPServerUrl);
   if (r.isErr()) {
     return r;
   }
@@ -1378,9 +1571,7 @@ export async function buildToolConfigurationsFromRawTools(
         toolServerId: mcpServerId,
         ...(serverTimeoutMs && { timeoutMs: serverTimeoutMs }),
         retryPolicy:
-          // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
           toolsRetryPolicies?.[tool.name] ||
-          // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
           toolsRetryPolicies?.["default"] ||
           DEFAULT_MCP_TOOL_RETRY_POLICY,
       };
@@ -1446,7 +1637,8 @@ async function listMCPServerToolsAndServerInstructions(
               auth,
               connectionParams.mcpServerId,
               config,
-              cachedTools
+              cachedTools,
+              connectionParams.remoteMCPServerUrl
             );
             if (cachedToolsRes.isOk()) {
               return new Ok({
@@ -1463,6 +1655,7 @@ async function listMCPServerToolsAndServerInstructions(
 
     const serverInstructions = mcpClient.getInstructions();
 
+    const listStartMs = Date.now();
     let toolsRes: Result<MCPToolConfigurationType[], Error>;
     if (isConnectViaClientSideMCPServer(connectionParams)) {
       assert(
@@ -1480,6 +1673,23 @@ async function listMCPServerToolsAndServerInstructions(
         connectionParams,
         mcpClient,
         config
+      );
+    }
+
+    // Listing normally completes in well under a second: log the slow tail so the
+    // MCP_LIST_TOOLS_TIMEOUT_MS cap can be tuned on real latency data.
+    const listDurationMs = Date.now() - listStartMs;
+    if (listDurationMs > SLOW_MCP_TOOLS_LIST_THRESHOLD_MS) {
+      logger.info(
+        {
+          workspaceId: owner.sId,
+          conversationId: agentLoopListToolsContext.conversation.sId,
+          messageId: agentLoopListToolsContext.agentMessage.sId,
+          mcpServerName: config.name,
+          durationMs: listDurationMs,
+          success: toolsRes.isOk(),
+        },
+        "Slow MCP tools listing"
       );
     }
 

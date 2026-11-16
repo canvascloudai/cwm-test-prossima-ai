@@ -27,6 +27,7 @@ use tokio::{
     signal::unix::{signal, SignalKind},
 };
 use tracing::{error, info};
+
 use uday::{
     databases::table::{LocalTable, Table},
     databases_store::{self, object_storage::ObjectStorageDatabasesStore},
@@ -42,8 +43,12 @@ use uday::{
 static GLOBAL: Jemalloc = Jemalloc;
 
 lazy_static! {
+    // Defaults to the conventional local-dev port; overridable so multiple
+    // instances (e.g. one per uday-hive environment) can run side by side.
+    static ref SQLITE_WORKER_PORT: String =
+        std::env::var("SQLITE_WORKER_PORT").unwrap_or_else(|_| "3005".to_string());
     static ref WORKER_URL: String = match std::env::var("IS_LOCAL_DEV") {
-        Ok(_) => "http://localhost:3005".to_string(),
+        Ok(_) => format!("http://localhost:{}", *SQLITE_WORKER_PORT),
         _ => {
             let port = std::env::var("POD_PORT").unwrap();
             let ip = std::env::var("POD_IP").unwrap();
@@ -129,11 +134,6 @@ impl WorkerState {
 
     async fn await_pending_queries(&self) {
         // TODO: wait for all pending database queries to finish.
-        loop {
-            // if no pending query...
-            break;
-            // tokio::time::sleep(std::time::Duration::from_millis(1024)).await;
-        }
     }
 
     async fn heartbeat(&self) -> Result<()> {
@@ -333,6 +333,12 @@ async fn run_database_query(
                 &format!("Result contains too many rows (max: {})", max),
                 Some(e.into()),
             ),
+            SqliteDatabaseError::ExceededMaxResultSize(max) => error_response(
+                StatusCode::BAD_REQUEST,
+                "result_too_large",
+                &format!("Result is too large (max: {} bytes)", max),
+                Some(e.into()),
+            ),
             _ => error_response(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "internal_server_error",
@@ -434,8 +440,9 @@ fn main() {
         let (tx1, rx1) = tokio::sync::oneshot::channel::<()>();
         let (tx2, rx2) = tokio::sync::oneshot::channel::<()>();
 
+        let addr: std::net::SocketAddr = format!("[::]:{}", *SQLITE_WORKER_PORT).parse()?;
         let srv = axum::serve(
-            TcpListener::bind::<std::net::SocketAddr>("[::]:3005".parse().unwrap()).await?,
+            TcpListener::bind::<std::net::SocketAddr>(addr).await?,
             app.into_make_service(),
         )
         .with_graceful_shutdown(async {

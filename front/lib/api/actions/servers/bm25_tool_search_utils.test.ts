@@ -6,13 +6,12 @@ import { CLARI_COPILOT_SERVER } from "@app/lib/api/actions/servers/clari_copilot
 import { COMMON_UTILITIES_SERVER } from "@app/lib/api/actions/servers/common_utilities/metadata";
 import { CONFLUENCE_SERVER } from "@app/lib/api/actions/servers/confluence/metadata";
 import { CONVERSATION_FILES_SERVER } from "@app/lib/api/actions/servers/conversation_files/metadata";
+import { CURSOR_CLOUD_AGENTS_SERVER } from "@app/lib/api/actions/servers/cursor_cloud_agents/metadata";
 import { DATA_SOURCES_FILE_SYSTEM_SERVER } from "@app/lib/api/actions/servers/data_sources_file_system/metadata";
 import { DATA_WAREHOUSES_SERVER } from "@app/lib/api/actions/servers/data_warehouses/metadata";
-import { DATABRICKS_SERVER } from "@app/lib/api/actions/servers/databricks/metadata";
 import { EXA_SERVER } from "@app/lib/api/actions/servers/exa/metadata";
 import { EXTRACT_DATA_SERVER } from "@app/lib/api/actions/servers/extract_data/metadata";
 import { FATHOM_SERVER } from "@app/lib/api/actions/servers/fathom/metadata";
-import { FILE_GENERATION_SERVER } from "@app/lib/api/actions/servers/file_generation/metadata";
 import { FILES_SERVER } from "@app/lib/api/actions/servers/files/metadata";
 import { FRESHSERVICE_SERVER } from "@app/lib/api/actions/servers/freshservice/metadata";
 import { FRONT_SERVER } from "@app/lib/api/actions/servers/front/metadata";
@@ -37,7 +36,6 @@ import { MICROSOFT_EXCEL_SERVER } from "@app/lib/api/actions/servers/microsoft_e
 import { MICROSOFT_TEAMS_SERVER } from "@app/lib/api/actions/servers/microsoft_teams/metadata";
 import { MONDAY_SERVER } from "@app/lib/api/actions/servers/monday/metadata";
 import { NOTION_SERVER } from "@app/lib/api/actions/servers/notion/metadata";
-import { OPENAI_USAGE_SERVER } from "@app/lib/api/actions/servers/openai_usage/metadata";
 import { OUTLOOK_CALENDAR_SERVER } from "@app/lib/api/actions/servers/outlook/calendar_metadata";
 import { OUTLOOK_MAIL_SERVER } from "@app/lib/api/actions/servers/outlook/mail_metadata";
 import { POD_MANAGER_SERVER } from "@app/lib/api/actions/servers/pod_manager/metadata";
@@ -51,6 +49,7 @@ import {
 import { SALESFORCE_SERVER } from "@app/lib/api/actions/servers/salesforce/metadata";
 import { SALESLOFT_SERVER } from "@app/lib/api/actions/servers/salesloft/metadata";
 import { SERVICENOW_SERVER } from "@app/lib/api/actions/servers/servicenow/metadata";
+import { SHOPIFY_SERVER } from "@app/lib/api/actions/servers/shopify/metadata";
 import { SLAB_SERVER } from "@app/lib/api/actions/servers/slab/metadata";
 import { SLACK_BOT_SERVER } from "@app/lib/api/actions/servers/slack_bot/metadata";
 import { SLACK_PERSONAL_SERVER } from "@app/lib/api/actions/servers/slack_personal/metadata";
@@ -59,12 +58,12 @@ import { SOUND_STUDIO_SERVER } from "@app/lib/api/actions/servers/sound_studio/m
 import { SPEECH_GENERATOR_SERVER } from "@app/lib/api/actions/servers/speech_generator/metadata";
 import { STATUSPAGE_SERVER } from "@app/lib/api/actions/servers/statuspage/metadata";
 import { UKG_READY_SERVER } from "@app/lib/api/actions/servers/ukg_ready/metadata";
+import { USER_MEMORY_SERVER } from "@app/lib/api/actions/servers/user_memory/metadata";
 import { VAL_TOWN_SERVER } from "@app/lib/api/actions/servers/val_town/metadata";
 import { VANTA_SERVER } from "@app/lib/api/actions/servers/vanta/metadata";
 import { WAKEUPS_SERVER } from "@app/lib/api/actions/servers/wakeups/metadata";
 import { WEB_SEARCH_BROWSE_SERVER } from "@app/lib/api/actions/servers/web_search_browse/metadata";
 import { WEB_SESSION_SERVER } from "@app/lib/api/actions/servers/web_session/metadata";
-import { WORKDAY_SERVER } from "@app/lib/api/actions/servers/workday/metadata";
 import { WORKSPACE_ANALYTICS_SERVER } from "@app/lib/api/actions/servers/workspace_analytics/metadata";
 import { ZENDESK_SERVER } from "@app/lib/api/actions/servers/zendesk/metadata";
 import type { JSONSchema7 } from "json-schema";
@@ -123,6 +122,10 @@ const SERVER_SOURCES: Array<{
 }> = [
   { name: "agent_memory", tools: AGENT_MEMORY_SERVER.tools },
   { name: "conversation_files", tools: CONVERSATION_FILES_SERVER.tools },
+  {
+    name: "cursor_cloud_agents",
+    tools: CURSOR_CLOUD_AGENTS_SERVER.tools,
+  },
   { name: "google_drive", tools: GOOGLE_DRIVE_SERVER.tools },
   { name: "google_sheets", tools: GOOGLE_SHEETS_SERVER.tools },
   { name: "microsoft_drive", tools: MICROSOFT_DRIVE_SERVER.tools },
@@ -144,6 +147,7 @@ const SERVER_SOURCES: Array<{
   { name: "salesforce", tools: SALESFORCE_SERVER.tools },
   { name: "salesloft", tools: SALESLOFT_SERVER.tools },
   { name: "servicenow", tools: SERVICENOW_SERVER.tools },
+  { name: "shopify", tools: SHOPIFY_SERVER.tools },
   { name: "slab", tools: SLAB_SERVER.tools },
   { name: "sound_studio", tools: SOUND_STUDIO_SERVER.tools },
   { name: "speech_generator", tools: SPEECH_GENERATOR_SERVER.tools },
@@ -160,7 +164,6 @@ const SERVER_SOURCES: Array<{
   { name: "pod_manager", tools: POD_MANAGER_SERVER.tools },
   { name: "productboard", tools: PRODUCTBOARD_SERVER.tools },
   { name: "sound_studio", tools: SOUND_STUDIO_SERVER.tools },
-  { name: "workday", tools: WORKDAY_SERVER.tools },
   { name: "speech_generator", tools: SPEECH_GENERATOR_SERVER.tools },
   { name: "statuspage", tools: STATUSPAGE_SERVER.tools },
   { name: "val_town", tools: VAL_TOWN_SERVER.tools },
@@ -176,7 +179,6 @@ const SERVER_SOURCES: Array<{
   },
   { name: "clari_copilot", tools: CLARI_COPILOT_SERVER.tools },
   { name: "image_generation", tools: IMAGE_GENERATION_SERVER.tools },
-  { name: "file_generation", tools: FILE_GENERATION_SERVER.tools },
   { name: "fathom", tools: FATHOM_SERVER.tools },
   { name: "luma", tools: LUMA_SERVER.tools },
   { name: "extract_data", tools: EXTRACT_DATA_SERVER.tools },
@@ -192,16 +194,15 @@ const SERVER_SOURCES: Array<{
     name: HTTP_CLIENT_TOOL_NAME,
     tools: HTTP_CLIENT_SERVER.tools.filter((t) => t.name === "send_request"),
   },
-  { name: "web_session", tools: WEB_SESSION_SERVER.tools },
   { name: "common_utilities", tools: COMMON_UTILITIES_SERVER.tools },
   { name: "exa_people_and_company", tools: EXA_SERVER.tools },
   { name: "microsoft_excel", tools: MICROSOFT_EXCEL_SERVER.tools },
-  { name: "openai_usage", tools: OPENAI_USAGE_SERVER.tools },
-  { name: "databricks", tools: DATABRICKS_SERVER.tools },
   {
     name: "data_sources_file_system",
     tools: DATA_SOURCES_FILE_SYSTEM_SERVER.tools,
   },
+  { name: "user_memory", tools: USER_MEMORY_SERVER.tools },
+  { name: "web_session", tools: WEB_SESSION_SERVER.tools },
 ];
 
 export const SERVERS: ServerEntry[] = SERVER_SOURCES.map(({ name, tools }) => ({

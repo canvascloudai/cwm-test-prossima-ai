@@ -1,18 +1,21 @@
-import { sourceLabelForOrigin } from "@app/lib/api/analytics/source_labels";
+import {
+  COMPLETED_AT_FIELD,
+  uniqueMessagesCardinalityAgg,
+} from "@app/lib/api/analytics/consumption/scope";
 import {
   bucketsToArray,
-  formatDateFromMillis,
-  searchAnalytics,
+  searchConsumptionAnalytics,
 } from "@app/lib/api/elasticsearch";
 import type { Result } from "@app/types/shared/result";
 import { Err, Ok } from "@app/types/shared/result";
+import { formatDateFromMillis } from "@app/types/shared/utils/date_utils";
 import type { opensearchtypes as estypes } from "@opensearch-project/opensearch";
 
 // Missing context_origin values are bucketed under this sentinel by the
 // aggregations, and the backfill (20251116_backfill_context_origin_analytics)
 // writes it as a literal value too. Filtering by it must therefore match both
 // the literal string and the absent-field case.
-export const UNKNOWN_CONTEXT_ORIGIN = "unknown";
+const UNKNOWN_CONTEXT_ORIGIN = "unknown";
 
 export function contextOriginFilter(
   value: string | string[] | undefined
@@ -51,79 +54,7 @@ export function contextOriginFilter(
   ];
 }
 
-export type ContextOriginBucket = {
-  origin: string;
-  count: number;
-};
-
-export type LabeledSource = {
-  label: string;
-  count: number;
-};
-
-// Maps raw context_origin buckets to the dashboard's display labels, merging
-// origins that share a label (e.g. triggered + triggered_programmatic ->
-// "Trigger"). Origins outside the visible set — including the "unknown"
-// sentinel — are dropped, mirroring the usage page's source chart.
-export function toLabeledSources(
-  buckets: ContextOriginBucket[]
-): LabeledSource[] {
-  const countByLabel = new Map<string, number>();
-  for (const bucket of buckets) {
-    const label = sourceLabelForOrigin(bucket.origin);
-    if (!label) {
-      continue;
-    }
-    countByLabel.set(label, (countByLabel.get(label) ?? 0) + bucket.count);
-  }
-  return Array.from(countByLabel.entries())
-    .map(([label, count]) => ({ label, count }))
-    .sort((a, b) => b.count - a.count);
-}
-
-type ContextOriginAggs = {
-  by_origin?: estypes.AggregationsMultiBucketAggregate<{
-    key: string;
-    doc_count: number;
-  }>;
-};
-
-export async function fetchContextOriginBreakdown(
-  baseQuery: estypes.QueryDslQueryContainer
-): Promise<Result<ContextOriginBucket[], Error>> {
-  const aggs: Record<string, estypes.AggregationsAggregationContainer> = {
-    by_origin: {
-      terms: {
-        field: "context_origin",
-        size: 20,
-        missing: UNKNOWN_CONTEXT_ORIGIN,
-      },
-    },
-  };
-
-  const result = await searchAnalytics<never, ContextOriginAggs>(baseQuery, {
-    aggregations: aggs,
-    size: 0,
-  });
-
-  if (result.isErr()) {
-    return new Err(new Error(result.error.message));
-  }
-
-  const buckets = bucketsToArray<{
-    key: string;
-    doc_count: number;
-  }>(result.value.aggregations?.by_origin?.buckets);
-
-  const mapped: ContextOriginBucket[] = buckets.map((b) => ({
-    origin: String(b.key),
-    count: b.doc_count ?? 0,
-  }));
-
-  return new Ok(mapped);
-}
-
-export type ContextOriginDailyPoint = {
+type ContextOriginDailyPoint = {
   date: string;
   origin: string;
   messageCount: number;
@@ -132,17 +63,18 @@ export type ContextOriginDailyPoint = {
 type OriginSubBucket = {
   key: string;
   doc_count: number;
+  unique_messages?: estypes.AggregationsCardinalityAggregate;
 };
 
 type DailyOriginDateBucket = {
   key: number;
   key_as_string: string;
   doc_count: number;
-  by_origin: estypes.AggregationsMultiBucketAggregate<OriginSubBucket>;
+  by_origin: estypes.AggregationsMultiBucketAggregateBase<OriginSubBucket>;
 };
 
 type DailyOriginAggs = {
-  by_date: estypes.AggregationsMultiBucketAggregate<DailyOriginDateBucket>;
+  by_date: estypes.AggregationsMultiBucketAggregateBase<DailyOriginDateBucket>;
 };
 
 export async function fetchContextOriginDailyBreakdown(
@@ -152,7 +84,7 @@ export async function fetchContextOriginDailyBreakdown(
   const aggs: Record<string, estypes.AggregationsAggregationContainer> = {
     by_date: {
       date_histogram: {
-        field: "timestamp",
+        field: COMPLETED_AT_FIELD,
         calendar_interval: "day",
         time_zone: timezone,
       },
@@ -163,15 +95,21 @@ export async function fetchContextOriginDailyBreakdown(
             size: 20,
             missing: UNKNOWN_CONTEXT_ORIGIN,
           },
+          aggs: {
+            unique_messages: uniqueMessagesCardinalityAgg(),
+          },
         },
       },
     },
   };
 
-  const result = await searchAnalytics<never, DailyOriginAggs>(baseQuery, {
-    aggregations: aggs,
-    size: 0,
-  });
+  const result = await searchConsumptionAnalytics<never, DailyOriginAggs>(
+    baseQuery,
+    {
+      aggregations: aggs,
+      size: 0,
+    }
+  );
 
   if (result.isErr()) {
     return new Err(new Error(result.error.message));
@@ -193,26 +131,10 @@ export async function fetchContextOriginDailyBreakdown(
       points.push({
         date,
         origin: String(originBucket.key),
-        messageCount: originBucket.doc_count ?? 0,
+        messageCount: Math.round(originBucket.unique_messages?.value ?? 0),
       });
     }
   }
 
   return new Ok(points);
 }
-
-export type GetContextOriginResponse = {
-  total: number;
-  buckets: {
-    origin: string;
-    count: number;
-  }[];
-};
-
-export type GetWorkspaceContextOriginResponse = {
-  total: number;
-  buckets: {
-    origin: string;
-    count: number;
-  }[];
-};

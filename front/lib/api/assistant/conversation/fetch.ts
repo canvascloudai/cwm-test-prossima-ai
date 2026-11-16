@@ -9,7 +9,6 @@ import {
   MessageModel,
   UserMessageModel,
 } from "@app/lib/models/agent/conversation";
-import { ConversationBranchResource } from "@app/lib/resources/conversation_branch_resource";
 import { ConversationResource } from "@app/lib/resources/conversation_resource";
 import { ContentFragmentModel } from "@app/lib/resources/storage/models/content_fragment";
 import { concurrentExecutor } from "@app/lib/utils/async_utils";
@@ -40,12 +39,15 @@ import { Err, Ok } from "@app/types/shared/result";
 import { isArrayOf } from "@app/types/shared/typescipt_utils";
 import { assertNever } from "@app/types/shared/utils/assert_never";
 import { removeNulls } from "@app/types/shared/utils/general";
+import type {
+  ConversationForDataSourceSyncType,
+  // oxlint-disable-next-line uday/enforceClientTypesInPublicApi -- useful to convert for sync
+} from "@uday-tt/client";
 import {
   ConversationForDataSourceSyncSchema,
-  type ConversationForDataSourceSyncType,
-  // biome-ignore lint/plugin/enforceClientTypesInPublicApi: useful to convert for sync
+  // oxlint-disable-next-line uday/enforceClientTypesInPublicApi -- useful to convert for sync
 } from "@uday-tt/client";
-import { Op, type WhereOptions } from "sequelize";
+import type { WhereOptions } from "sequelize";
 
 // Helper type to map viewType to the correct message type
 type MessageTypeForView<V extends "light" | "full"> = V extends "light"
@@ -58,7 +60,6 @@ export const getConversation = async (
   auth: Authenticator,
   conversationId: string,
   includeDeleted: boolean = false,
-  branchId: string | null = null,
   lastInteractionsToFetchToolOutputContentFor: number | null = null,
   messagePagination?: { limit: number; lastRank: number | null }
 ) =>
@@ -66,7 +67,6 @@ export const getConversation = async (
     auth,
     conversationId,
     includeDeleted,
-    branchId,
     "full",
     lastInteractionsToFetchToolOutputContentFor,
     messagePagination
@@ -76,7 +76,6 @@ export const getLightConversation = async (
   auth: Authenticator,
   conversationId: string,
   includeDeleted: boolean = false,
-  branchId: string | null = null,
   lastInteractionsToFetchToolOutputContentFor: number | null = null,
   messagePagination?: { limit: number; lastRank: number | null }
 ) =>
@@ -84,7 +83,6 @@ export const getLightConversation = async (
     auth,
     conversationId,
     includeDeleted,
-    branchId,
     "light",
     lastInteractionsToFetchToolOutputContentFor,
     messagePagination,
@@ -139,7 +137,6 @@ async function _getConversation<V extends "light" | "full">(
   auth: Authenticator,
   conversationId: string,
   includeDeleted: boolean = false,
-  branchId: string | null = null,
   viewType: V = "full" as V,
   lastInteractionsToFetchToolOutputContentFor: number | null = null,
   messagePagination?: { limit: number; lastRank: number | null },
@@ -166,49 +163,10 @@ async function _getConversation<V extends "light" | "full">(
     return new Err(new ConversationError("conversation_not_found"));
   }
 
-  let where: WhereOptions<MessageModel> = {
+  const where: WhereOptions<MessageModel> = {
     conversationId: conversation.id,
     workspaceId: owner.id,
   };
-
-  if (branchId) {
-    const branch = await ConversationBranchResource.fetchById(auth, branchId);
-    if (!branch || !branch.canRead(auth)) {
-      return new Err(new ConversationError("branch_not_found"));
-    }
-
-    const previousMessage = await MessageModel.findOne({
-      where: {
-        id: branch.previousMessageId,
-        workspaceId: owner.id,
-      },
-    });
-    if (!previousMessage) {
-      return new Err(new ConversationError("message_not_found"));
-    }
-
-    const branchModelId = branch.id;
-
-    // All messages before the branch and the branch itself.
-    where = {
-      ...where,
-      [Op.or]: [
-        {
-          branchId: branchModelId,
-        },
-        {
-          branchId: null,
-          rank: { [Op.lte]: previousMessage.rank },
-        },
-      ],
-    };
-  } else {
-    // All messages not part of a branch.
-    where = {
-      ...where,
-      branchId: { [Op.is]: null },
-    };
-  }
 
   let messages: MessageModel[];
   let paginationHasMore: boolean | undefined;
@@ -379,6 +337,7 @@ async function _getConversation<V extends "light" | "full">(
       })
     );
 
+    // TODO(seb) Instead of building it from scratch and duplicate logic, we should use enrichWithParticipationAndReadState and then ConversationResource.toJSON().
     const conversationType: LightConversationType & {
       hasMore?: boolean;
       lastValue?: number | null;
@@ -400,8 +359,8 @@ async function _getConversation<V extends "light" | "full">(
       requestedSpaceIds: conversation.getRequestedSpaceIdsFromModel(),
       spaceId: conversation.space?.sId ?? null,
       metadata: conversation.metadata,
-      branchId,
       isRunningAgentLoop: conversation.isRunningAgentLoop,
+      isParticipant: !!lastReadAt, // Not really true but mostly harmless here, the user could be a participant but not have read the conversation yet (eg: added by someone else) see TODO above.
       ...(forkingData && { forkingData }),
     };
 
@@ -479,8 +438,8 @@ async function _getConversation<V extends "light" | "full">(
       requestedSpaceIds: conversation.getRequestedSpaceIdsFromModel(),
       spaceId: conversation.space?.sId ?? null,
       metadata: conversation.metadata,
-      branchId,
       isRunningAgentLoop: conversation.isRunningAgentLoop,
+      isParticipant: !!lastReadAt, // Not really true but mostly harmless here, the user could be a participant but not have read the conversation yet (eg: added by someone else) see TODO above.
       ...(forkingData && { forkingData }),
     };
 
@@ -594,6 +553,10 @@ export async function listSpaceConversationsForSync(
       options: {
         dangerouslySkipPermissionFiltering: true, // System key has access
         includeDeleted: true,
+        // Sub-conversations (run_agent children) must not be indexed in the
+        // pod's data source: they would surface in search and leak in
+        // citations while being hidden from every conversation list.
+        onlyRootConversations: true,
         updatedSince: updatedSinceMs ?? undefined,
       },
     });

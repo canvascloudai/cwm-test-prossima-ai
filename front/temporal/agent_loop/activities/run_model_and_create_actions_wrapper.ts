@@ -1,45 +1,86 @@
 import { isToolExecutionStatusFinal } from "@app/lib/actions/statuses";
+import {
+  getCreditSpendCheckpointEnabled,
+  hasCrossedCreditSpendCheckpoint,
+  hasReachedCreditSpendCheckpoint,
+  isExemptFromCreditSpendCheckpoint,
+} from "@app/lib/api/assistant/credit_spend_checkpoint";
+import { sendEmailReplyOnError } from "@app/lib/api/assistant/email/email_reply";
 import { getRetryPolicyFromToolConfiguration } from "@app/lib/api/mcp";
-import type { Authenticator, AuthenticatorType } from "@app/lib/auth";
-import { getFeatureFlags } from "@app/lib/auth";
+import type { AuthenticatorType } from "@app/lib/auth";
+import { Authenticator, getFeatureFlags } from "@app/lib/auth";
 import { AgentStepContentToolExecutionModel } from "@app/lib/models/agent/actions/agent_step_content_tool_execution";
 import { AgentMCPActionModel } from "@app/lib/models/agent/actions/mcp";
-import { notifyManualActionRequired } from "@app/lib/notifications/workflows/manual-action-required";
+import { notifyManualActionRequired } from "@app/lib/notifications/triggers/manual-action-required";
 import { ConversationResource } from "@app/lib/resources/conversation_resource";
+import { withPeriodicHeartbeat } from "@app/lib/utils/async_utils";
 import logger from "@app/logger/logger";
-import { updateResourceAndPublishEvent } from "@app/temporal/agent_loop/activities/common";
+import {
+  finalizeUnavailableAgentLoop,
+  notifyAgentMessageError,
+  updateResourceAndPublishEvent,
+} from "@app/temporal/agent_loop/activities/common";
+import { recordExecutionStarted } from "@app/temporal/agent_loop/activities/consumption";
 import {
   AGENT_LOOP_COST_HARD_CAP_USD,
   AGENT_LOOP_SUBAGENT_HARD_CAP,
   checkCostAndSubagentsThresholds,
 } from "@app/temporal/agent_loop/activities/cost_threshold_warnings";
-import { RUN_MODEL_ACTIVITY_TIMEOUT_SAFETY_MARGIN_MS } from "@app/temporal/agent_loop/config";
+import {
+  MODEL_ACTIVITY_HEARTBEAT_INTERVAL_MS,
+  RUN_MODEL_ACTIVITY_TIMEOUT_SAFETY_MARGIN_MS,
+} from "@app/temporal/agent_loop/config";
+import { prepareAgentLoopContextProvider } from "@app/temporal/agent_loop/lib/agent_loop_context_provider/checkpointed";
 import type { ActionBlob } from "@app/temporal/agent_loop/lib/create_tool_actions";
 import { createToolActionsActivity } from "@app/temporal/agent_loop/lib/create_tool_actions";
 import { handlePromptCommand } from "@app/temporal/agent_loop/lib/prompt_commands";
 import { runModel } from "@app/temporal/agent_loop/lib/run_model";
+import type { GenericErrorContent } from "@app/types/assistant/agent";
 import { getMaxActionsPerStep } from "@app/types/assistant/agent";
 import type {
+  AgentLoopArgs,
   AgentLoopArgsWithTiming,
-  AgentLoopExecutionData,
+  AgentLoopRuntimeData,
 } from "@app/types/assistant/agent_run";
 import {
-  getAgentLoopData,
+  isAgentLoopConfigNotFoundError,
   isAgentLoopDataSoftDeleteError,
 } from "@app/types/assistant/agent_run";
 import type { ModelId } from "@app/types/shared/model_id";
+import type { Result } from "@app/types/shared/result";
+import { Err, Ok } from "@app/types/shared/result";
 import { startActiveObservation } from "@langfuse/tracing";
-import { Context } from "@temporalio/activity";
+import { Context, heartbeat } from "@temporalio/activity";
 
 export type RunModelAndCreateActionsResult = {
   actionBlobs: ActionBlob[];
   runId: string | null;
+  // The model returned nothing at all: the loop should run one more step with
+  // tool use disabled to force a final answer.
+  retryWithoutTools?: boolean;
+  creditSpendCheckpointCrossed?: boolean;
 };
 
 const AGENT_LOOP_COST_CAP_ERROR_CODE = "agent_loop_cost_cap_exceeded";
 const AGENT_LOOP_SUBAGENT_CAP_ERROR_CODE = "agent_loop_subagent_cap_exceeded";
 const AGENT_LOOP_RESOURCE_CAP_ERROR_MESSAGE =
   "This message used too many resources to continue. Start a new message with a narrower request.";
+const CONFIG_NOT_FOUND_ERRORS = {
+  agent_not_found: {
+    code: "agent_not_available",
+    message:
+      "This agent is no longer available to you. Contact your workspace administrator or " +
+      "use another agent.",
+    metadata: { errorTitle: "Agent not available" },
+  },
+  model_not_found: {
+    code: "model_not_available",
+    message:
+      "The model this agent uses isn't available. Edit the agent to use another model " +
+      "(advanced settings in the Instructions panel).",
+    metadata: null,
+  },
+} satisfies Record<string, GenericErrorContent>;
 
 function getActivityTimeoutDeadlineMs(): number {
   const { startToCloseTimeoutMs } = Context.current().info;
@@ -62,46 +103,81 @@ function getActivityTimeoutDeadlineMs(): number {
 export async function runModelAndCreateActionsActivity({
   authType,
   checkForResume = true,
+  canInitializeConsumption,
   runAgentArgs,
   runIds,
   step,
+  forceDisableToolUse = false,
 }: {
   authType: AuthenticatorType;
   checkForResume?: boolean;
+  // TODO(@id13): Remove this rollout guard once consumption is the only pipeline.
+  canInitializeConsumption: boolean;
   runAgentArgs: AgentLoopArgsWithTiming;
   runIds: string[];
   step: number;
+  forceDisableToolUse?: boolean;
 }): Promise<RunModelAndCreateActionsResult | null> {
-  return _runModelAndCreateActionsActivity({
-    authType,
-    checkForResume,
-    runAgentArgs,
-    runIds,
-    step,
-  });
+  // The pre-stream setup (agent data loading, MCP tools listing, conversation rendering) can
+  // stall past the heartbeat timeout, e.g. on a hung MCP server's tools/list call: heartbeat
+  // immediately and periodically for the whole activity. The LLM stream adds its own heartbeats.
+  heartbeat();
+
+  const result = await withPeriodicHeartbeat(
+    () =>
+      _runModelAndCreateActionsActivity({
+        authType,
+        checkForResume,
+        canInitializeConsumption,
+        runAgentArgs,
+        runIds,
+        step,
+        forceDisableToolUse,
+      }),
+    {
+      intervalMs: MODEL_ACTIVITY_HEARTBEAT_INTERVAL_MS,
+      heartbeatFn: () => heartbeat(),
+    }
+  );
+  if (result.isErr()) {
+    throw result.error;
+  }
+  return result.value;
 }
 
 async function _runModelAndCreateActionsActivity({
   authType,
   checkForResume,
+  canInitializeConsumption,
   runAgentArgs,
   runIds,
   step,
+  forceDisableToolUse,
 }: {
   authType: AuthenticatorType;
   checkForResume: boolean;
+  // TODO(@id13): Remove this rollout guard once consumption is the only pipeline.
+  canInitializeConsumption: boolean;
   runAgentArgs: AgentLoopArgsWithTiming;
   runIds: string[];
   step: number;
-}): Promise<RunModelAndCreateActionsResult | null> {
+  forceDisableToolUse: boolean;
+}): Promise<Result<RunModelAndCreateActionsResult | null, Error>> {
   const activityTimeoutDeadlineMs = getActivityTimeoutDeadlineMs();
-
-  const runAgentDataRes = await startActiveObservation(
+  const auth = await Authenticator.fromJsonWithRefrehedGroups(authType);
+  const featureFlags = await getFeatureFlags(auth);
+  const contextProviderRes = await startActiveObservation(
     "get-agent-loop-data",
-    () => getAgentLoopData(authType, runAgentArgs)
+    () =>
+      prepareAgentLoopContextProvider(auth, runAgentArgs, {
+        featureFlags,
+        isActivityRetry: Context.current().info.attempt > 1,
+        step,
+      })
   );
-  if (runAgentDataRes.isErr()) {
-    if (isAgentLoopDataSoftDeleteError(runAgentDataRes.error)) {
+  if (contextProviderRes.isErr()) {
+    if (isAgentLoopDataSoftDeleteError(contextProviderRes.error)) {
+      await finalizeUnavailableAgentLoop(authType, runAgentArgs);
       logger.info(
         {
           conversationId: runAgentArgs.conversationId,
@@ -109,13 +185,31 @@ async function _runModelAndCreateActionsActivity({
         },
         "Message or conversation was deleted, exiting"
       );
-      return null;
+      return new Ok(null);
     }
-    throw runAgentDataRes.error;
+    if (isAgentLoopConfigNotFoundError(contextProviderRes.error)) {
+      // Retrying cannot make the agent or its model loadable again: fail the message now.
+      const error = CONFIG_NOT_FOUND_ERRORS[contextProviderRes.error.type];
+      await notifyAgentMessageError(authType, runAgentArgs, { error, step });
+      // The completion email reloads this data and would fail the same way: reply now.
+      await sendEmailReplyOnError(auth, runAgentArgs, error.message);
+      return new Ok(null);
+    }
+    throw contextProviderRes.error;
   }
 
-  const { auth, ...runAgentData } = runAgentDataRes.value;
+  const contextProvider = contextProviderRes.value;
+  const runAgentData = contextProvider.runtimeData;
   const isRootAgentMessage = !runAgentData.userMessage.agenticMessageData;
+
+  if (step === (runAgentArgs.startStep ?? 0)) {
+    const result = await recordExecutionStarted(auth, runAgentArgs, {
+      canInitializeConsumption,
+    });
+    if (result.isErr()) {
+      return new Err(result.error);
+    }
+  }
 
   // Intentionally check at step start (not step end) to early exit if dollar amount too high.
   // This can miss thresholds crossed on the final step.
@@ -175,7 +269,7 @@ async function _runModelAndCreateActionsActivity({
       },
     });
 
-    return null;
+    return new Ok(null);
   }
 
   if (hardCapCheckResult?.subagentHardCapExceeded) {
@@ -202,15 +296,24 @@ async function _runModelAndCreateActionsActivity({
       },
     });
 
-    return null;
+    return new Ok(null);
   }
 
-  // Tool test run: bypass LLM and directly execute tool commands.
-  const featureFlags = await getFeatureFlags(auth);
+  const creditSpendCheckpointCrossed = await getCreditSpendCheckpointCrossed(
+    auth,
+    {
+      runAgentArgs,
+      runAgentData,
+      totalCostMicroUsd: hardCapCheckResult.totalCostMicroUsd,
+    }
+  );
+
+  // Tool test run: bypass LLM and directly execute tool commands. The command result does not
+  // carry the checkpoint flag: a test run never pauses.
   if (featureFlags.includes("run_tools_from_prompt")) {
     const result = await handlePromptCommand(auth, runAgentData, step, runIds);
     if (result !== "not_a_command") {
-      return result;
+      return new Ok(result);
     }
   }
 
@@ -223,10 +326,11 @@ async function _runModelAndCreateActionsActivity({
     );
 
     if (existingData) {
-      return {
+      return new Ok({
         actionBlobs: existingData.actionBlobs,
         runId: null,
-      };
+        creditSpendCheckpointCrossed,
+      });
     }
   }
 
@@ -237,15 +341,16 @@ async function _runModelAndCreateActionsActivity({
 
   // 1. Run model.
   const modelResult = await runModel(auth, {
-    runAgentData,
+    contextProvider,
     runIds,
     step,
     functionCallStepContentIds,
     activityTimeoutDeadlineMs,
+    forceDisableToolUse,
   });
 
   if (!modelResult) {
-    return null;
+    return new Ok(null);
   }
 
   const {
@@ -253,12 +358,18 @@ async function _runModelAndCreateActionsActivity({
     functionCallStepContentIds: updatedFunctionCallStepContentIds,
     runId,
     stepContexts,
+    retryWithoutTools,
   } = modelResult;
 
   // Generation completed (text response, no tool calls) — runModel returns
   // { actions: [], runId } so we still capture the runId for tracking.
   if (actions.length === 0) {
-    return { runId, actionBlobs: [] };
+    return new Ok({
+      runId,
+      actionBlobs: [],
+      retryWithoutTools,
+      creditSpendCheckpointCrossed,
+    });
   }
 
   // Enforce a limit on actions per step, reducing by depth (8/8/4/2)
@@ -295,10 +406,88 @@ async function _runModelAndCreateActionsActivity({
     }
   }
 
-  return {
+  return new Ok({
     runId,
     actionBlobs: createResult.actionBlobs,
-  };
+    creditSpendCheckpointCrossed,
+  });
+}
+
+/**
+ * Whether the agent loop must pause here for the user to confirm continuing. Reads the agent
+ * message's checkpoint status only when the cheap, in-memory checks (exemption, root message,
+ * pre-step spend) don't already rule it out; the workspace's checkpoint gate setting is
+ * consulted only the first time that status is found unset.
+ */
+/**
+ * @cc [owner:avervaet,label:product] checkpoint-agent-override
+ * An agent that ignores the credit spend threshold alert MUST never pause: an unset or paused
+ * status is acknowledged once, like a disabled workspace gate.
+ */
+export async function getCreditSpendCheckpointCrossed(
+  auth: Authenticator,
+  {
+    runAgentArgs,
+    runAgentData,
+    totalCostMicroUsd,
+  }: {
+    runAgentArgs: AgentLoopArgs;
+    runAgentData: AgentLoopRuntimeData;
+    totalCostMicroUsd: number;
+  }
+): Promise<boolean> {
+  const isRootAgentMessage = !runAgentData.userMessage.agenticMessageData;
+  const agentMessageModelId = runAgentData.agentMessage.agentMessageId;
+  const ignoreCreditSpendThresholdAlert =
+    runAgentData.agentConfiguration.ignoreCreditSpendThresholdAlert ?? false;
+
+  const isExempt = isExemptFromCreditSpendCheckpoint(auth, {
+    userMessageOrigin: runAgentArgs.userMessageOrigin ?? null,
+  });
+
+  if (
+    isExempt ||
+    !isRootAgentMessage ||
+    !hasReachedCreditSpendCheckpoint({ totalCostMicroUsd })
+  ) {
+    return false;
+  }
+
+  const status =
+    await ConversationResource.fetchAgentMessageCreditSpendCheckpointStatus(
+      auth,
+      { agentMessageId: runAgentArgs.agentMessageId }
+    );
+
+  // An agent opted out of the pause resolves any pending status, including one paused before
+  // the opt-out, so the loop never pauses again.
+  if (
+    ignoreCreditSpendThresholdAlert &&
+    (status === null || status === "paused")
+  ) {
+    await ConversationResource.transitionAgentMessageCreditSpendCheckpointStatus(
+      auth,
+      { agentMessageModelId, from: status, to: "acknowledged" }
+    );
+    return false;
+  }
+
+  // First step crossing the threshold for this message: the workspace's gate hasn't been
+  // consulted yet. A disabled gate is persisted as acknowledged right away so every later step
+  // sees a resolved status and never re-reads the workspace setting.
+  if (status === null && !(await getCreditSpendCheckpointEnabled(auth))) {
+    await ConversationResource.transitionAgentMessageCreditSpendCheckpointStatus(
+      auth,
+      { agentMessageModelId, from: null, to: "acknowledged" }
+    );
+    return false;
+  }
+
+  return hasCrossedCreditSpendCheckpoint({
+    isExempt,
+    isRootAgentMessage,
+    status,
+  });
 }
 
 async function publishAgentLoopGuardrailExceededError(
@@ -310,7 +499,7 @@ async function publishAgentLoopGuardrailExceededError(
     errorCode,
     errorMetadata,
   }: {
-    runAgentData: AgentLoopExecutionData;
+    runAgentData: AgentLoopRuntimeData;
     runIds: string[];
     step: number;
     errorCode: string;
@@ -342,7 +531,7 @@ async function publishAgentLoopGuardrailExceededError(
  */
 async function getExistingActionsAndBlobs(
   auth: Authenticator,
-  runAgentArgs: AgentLoopExecutionData,
+  runAgentArgs: AgentLoopRuntimeData,
   step: number
 ): Promise<{
   actionBlobs: ActionBlob[];

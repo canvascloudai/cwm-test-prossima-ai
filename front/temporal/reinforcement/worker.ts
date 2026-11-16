@@ -3,13 +3,14 @@ import {
   resource,
 } from "@app/lib/api/instrumentation/init";
 import { NoopSpanExporter } from "@app/lib/api/instrumentation/noop_span_exporter";
-import {
-  getTemporalWorkerConnection,
-  TEMPORAL_MAXED_CACHED_WORKFLOWS,
-} from "@app/lib/temporal";
+import { TEMPORAL_MAXED_CACHED_WORKFLOWS } from "@app/lib/temporal";
 import { ActivityInboundLogInterceptor } from "@app/lib/temporal_monitoring";
+import { getTemporalWorkerConnection } from "@app/lib/temporal_worker";
 import logger from "@app/logger/logger";
-import { getWorkflowConfig } from "@app/temporal/bundle_helper";
+import {
+  createTemporalWorker,
+  getWorkflowConfig,
+} from "@app/temporal/bundle_helper";
 import * as activities from "@app/temporal/reinforcement/activities";
 import { isDevelopment } from "@app/types/shared/env";
 import { removeNulls } from "@app/types/shared/utils/general";
@@ -19,7 +20,6 @@ import {
   OpenTelemetryActivityInboundInterceptor,
   OpenTelemetryActivityOutboundInterceptor,
 } from "@temporalio/interceptors-opentelemetry/lib/worker";
-import { Worker } from "@temporalio/worker";
 
 import { QUEUE_NAME } from "./config";
 
@@ -35,7 +35,7 @@ export async function runReinforcementWorker() {
 
   const spanExporter = new NoopSpanExporter();
 
-  const worker = await Worker.create({
+  const worker = await createTemporalWorker({
     ...getWorkflowConfig({
       workerName: "reinforcement",
       getWorkflowsPath: () => require.resolve("./workflows"),

@@ -47,7 +47,7 @@ import { _getNoopAgent } from "@app/lib/api/assistant/global_agents/configuratio
 import { _getReinforcementGlobalAgent } from "@app/lib/api/assistant/global_agents/configurations/uday/reinforcement";
 import { _getSidekickGlobalAgent } from "@app/lib/api/assistant/global_agents/configurations/uday/sidekick";
 import {
-  _getCustomModelUdayLikeGlobalAgent,
+  _getCustomModelUdayGlobalAgent,
   _getRetiredUdayLikeGlobalAgent,
   _getUdayAntGlobalAgent,
   _getUdayAntHighGlobalAgent,
@@ -75,6 +75,7 @@ import {
   _getUdayKimiGlobalAgent,
   _getUdayKimiHighGlobalAgent,
   _getUdayKimiMediumGlobalAgent,
+  _getUdayLeanGlobalAgent,
   _getUdayLightGlobalAgent,
   _getUdayLionelGlobalAgent,
   _getUdayLionelHighGlobalAgent,
@@ -82,11 +83,10 @@ import {
   _getUdayMinimaxGlobalAgent,
   _getUdayMinimaxHighGlobalAgent,
   _getUdayMinimaxMediumGlobalAgent,
+  _getUdayMistralLargeHighGlobalAgent,
+  _getUdayMistralLargeNoneGlobalAgent,
   _getUdayMistralMediumHighGlobalAgent,
   _getUdayMistralMediumNoneGlobalAgent,
-  _getUdayNextGlobalAgent,
-  _getUdayNextHighGlobalAgent,
-  _getUdayNextMediumGlobalAgent,
   _getUdayOaiGlobalAgent,
   _getUdayOaiHighGlobalAgent,
   _getUdayOaiLunaGlobalAgent,
@@ -100,14 +100,13 @@ import {
   _getUdayPistacheMediumGlobalAgent,
   _getUdayQuickGlobalAgent,
   _getUdayQuickMediumGlobalAgent,
-  getCustomModelUdayGlobalAgentIndex,
+  getCustomModelForUdayGlobalAgent,
+  isCustomModelUdayGlobalAgent,
 } from "@app/lib/api/assistant/global_agents/configurations/uday/uday";
 import { isDeepDiveDisabledByAdmin } from "@app/lib/api/assistant/global_agents/configurations/uday/utils";
 import { canRoleSeeGlobalAgent } from "@app/lib/api/assistant/global_agents/global_agent_metadata";
-import {
-  buildSidekickContext,
-  type SidekickContext,
-} from "@app/lib/api/assistant/global_agents/sidekick_context";
+import type { SidekickContext } from "@app/lib/api/assistant/global_agents/sidekick_context";
+import { buildSidekickContext } from "@app/lib/api/assistant/global_agents/sidekick_context";
 import type {
   MCPServerViewsForGlobalAgentsMap,
   PrefetchedDataSourcesType,
@@ -116,11 +115,11 @@ import {
   getDataSourcesAndWorkspaceIdForGlobalAgents,
   getMCPServerViewsForGlobalAgents,
 } from "@app/lib/api/assistant/global_agents/tools";
-import { isProviderWhitelistedForAuth } from "@app/lib/api/assistant/models";
+import { isModelWhitelistedForAuth } from "@app/lib/api/assistant/models";
 import type { Authenticator } from "@app/lib/auth";
 import { getFeatureFlags } from "@app/lib/auth";
+import { getDefaultStreamConfigForAuth } from "@app/lib/model_tiers/enabled_models";
 import { GlobalAgentSettingsModel } from "@app/lib/models/agent/agent";
-import { KillSwitchResource } from "@app/lib/resources/kill_switch_resource";
 import type {
   AgentConfigurationType,
   AgentFetchVariant,
@@ -131,12 +130,8 @@ import {
   GLOBAL_AGENTS_SID,
   isGlobalAgentId,
 } from "@app/types/assistant/assistant";
-import { CUSTOM_MODEL_CONFIGS } from "@app/types/assistant/models/custom_models.generated";
-import type { ModelProviderIdType } from "@app/types/assistant/models/types";
-import {
-  isComputerFeatureEnabled,
-  type WhitelistableFeature,
-} from "@app/types/shared/feature_flags";
+import type { ModelConfigurationType } from "@app/types/assistant/models/types";
+import type { WhitelistableFeature } from "@app/types/shared/feature_flags";
 import { isWorkspaceAnalyticsEnabled } from "@app/types/user";
 
 function getGlobalAgent({
@@ -147,10 +142,8 @@ function getGlobalAgent({
   mcpServerViews,
   sidekickContext,
   hasDeepDive,
-  hasSandbox,
   globalAgentContext,
-  excludeProviders,
-  preferGpt56LunaDefaultModel,
+  autoDefaultModelConfig,
   preferSonnet5DefaultModel,
   featureFlags,
 }: {
@@ -161,10 +154,8 @@ function getGlobalAgent({
   mcpServerViews: MCPServerViewsForGlobalAgentsMap;
   sidekickContext: SidekickContext | null;
   hasDeepDive: boolean;
-  hasSandbox: boolean;
   globalAgentContext?: GlobalAgentContext;
-  excludeProviders: ReadonlySet<ModelProviderIdType>;
-  preferGpt56LunaDefaultModel: boolean;
+  autoDefaultModelConfig: ModelConfigurationType | null;
   preferSonnet5DefaultModel: boolean;
   featureFlags: WhitelistableFeature[];
 }): AgentConfigurationType | null {
@@ -384,8 +375,18 @@ function getGlobalAgent({
         hasDeepDive,
         featureFlags,
         globalAgentContext,
-        excludeProviders,
-        preferGpt56LunaDefaultModel,
+        autoDefaultModelConfig,
+        preferSonnet5DefaultModel,
+      });
+      break;
+    case GLOBAL_AGENTS_SID.UDAY_LEAN:
+      agentConfiguration = _getUdayLeanGlobalAgent(auth, {
+        settings,
+        preFetchedDataSources,
+        mcpServerViews,
+        hasDeepDive,
+        featureFlags,
+        autoDefaultModelConfig,
         preferSonnet5DefaultModel,
       });
       break;
@@ -644,6 +645,24 @@ function getGlobalAgent({
         featureFlags,
       });
       break;
+    case GLOBAL_AGENTS_SID.UDAY_MISTRAL_LARGE_NONE:
+      agentConfiguration = _getUdayMistralLargeNoneGlobalAgent(auth, {
+        settings,
+        preFetchedDataSources,
+        mcpServerViews,
+        hasDeepDive,
+        featureFlags,
+      });
+      break;
+    case GLOBAL_AGENTS_SID.UDAY_MISTRAL_LARGE_HIGH:
+      agentConfiguration = _getUdayMistralLargeHighGlobalAgent(auth, {
+        settings,
+        preFetchedDataSources,
+        mcpServerViews,
+        hasDeepDive,
+        featureFlags,
+      });
+      break;
     case GLOBAL_AGENTS_SID.UDAY_QUICK:
       agentConfiguration = _getUdayQuickGlobalAgent(auth, {
         settings,
@@ -789,31 +808,22 @@ function getGlobalAgent({
       });
       break;
     case GLOBAL_AGENTS_SID.UDAY_NEXT:
-      agentConfiguration = _getUdayNextGlobalAgent(auth, {
-        settings,
-        preFetchedDataSources,
-        mcpServerViews,
-        hasDeepDive,
-        featureFlags,
-      });
-      break;
     case GLOBAL_AGENTS_SID.UDAY_NEXT_MEDIUM:
-      agentConfiguration = _getUdayNextMediumGlobalAgent(auth, {
-        settings,
-        preFetchedDataSources,
-        mcpServerViews,
-        hasDeepDive,
-        featureFlags,
-      });
-      break;
     case GLOBAL_AGENTS_SID.UDAY_NEXT_HIGH:
-      agentConfiguration = _getUdayNextHighGlobalAgent(auth, {
-        settings,
-        preFetchedDataSources,
-        mcpServerViews,
-        hasDeepDive,
-        featureFlags,
-      });
+    case GLOBAL_AGENTS_SID.UDAY_NEXT_NONE:
+    case GLOBAL_AGENTS_SID.UDAY_NEXT_XHIGH:
+    case GLOBAL_AGENTS_SID.UDAY_NEXT_MAX:
+      agentConfiguration = _getCustomModelUdayGlobalAgent(
+        auth,
+        {
+          settings,
+          preFetchedDataSources,
+          mcpServerViews,
+          hasDeepDive,
+          featureFlags,
+        },
+        sId
+      );
       break;
     case GLOBAL_AGENTS_SID.UDAY_LIONEL:
       agentConfiguration = _getUdayLionelGlobalAgent(auth, {
@@ -842,26 +852,6 @@ function getGlobalAgent({
         featureFlags,
       });
       break;
-    // Active custom-model uday-* agents.
-    case GLOBAL_AGENTS_SID.UDAY_CHAWI:
-    case GLOBAL_AGENTS_SID.UDAY_CHAWI_MEDIUM:
-    case GLOBAL_AGENTS_SID.UDAY_CHAWI_HIGH:
-    case GLOBAL_AGENTS_SID.UDAY_SOUPINOU:
-    case GLOBAL_AGENTS_SID.UDAY_SOUPINOU_MEDIUM:
-    case GLOBAL_AGENTS_SID.UDAY_SOUPINOU_HIGH:
-    case GLOBAL_AGENTS_SID.UDAY_SOUPINOU_NONE:
-      agentConfiguration = _getCustomModelUdayLikeGlobalAgent(
-        auth,
-        {
-          settings,
-          preFetchedDataSources,
-          mcpServerViews,
-          hasDeepDive,
-          featureFlags,
-        },
-        sId
-      );
-      break;
     // Retired custom-model uday-* agents: their eval models were removed from
     // the infra config, so they resolve to a fallback model for past
     // conversations only (see RETIRED_GLOBAL_AGENTS_SID).
@@ -871,6 +861,13 @@ function getGlobalAgent({
     case GLOBAL_AGENTS_SID.UDAY_CHALOM:
     case GLOBAL_AGENTS_SID.UDAY_CHALOM_MEDIUM:
     case GLOBAL_AGENTS_SID.UDAY_CHALOM_HIGH:
+    case GLOBAL_AGENTS_SID.UDAY_SOUPINOU:
+    case GLOBAL_AGENTS_SID.UDAY_SOUPINOU_MEDIUM:
+    case GLOBAL_AGENTS_SID.UDAY_SOUPINOU_HIGH:
+    case GLOBAL_AGENTS_SID.UDAY_SOUPINOU_NONE:
+    case GLOBAL_AGENTS_SID.UDAY_CHAWI:
+    case GLOBAL_AGENTS_SID.UDAY_CHAWI_MEDIUM:
+    case GLOBAL_AGENTS_SID.UDAY_CHAWI_HIGH:
       agentConfiguration = _getRetiredUdayLikeGlobalAgent(
         auth,
         {
@@ -888,8 +885,6 @@ function getGlobalAgent({
         settings,
         preFetchedDataSources,
         mcpServerViews,
-        hasSandbox,
-        excludeProviders,
         featureFlags,
       });
       break;
@@ -898,7 +893,6 @@ function getGlobalAgent({
         settings,
         preFetchedDataSources,
         mcpServerViews,
-        excludeProviders,
         featureFlags,
       });
       break;
@@ -908,7 +902,6 @@ function getGlobalAgent({
     case GLOBAL_AGENTS_SID.UDAY_PLANNING:
       agentConfiguration = _getPlanningAgent(auth, {
         settings,
-        excludeProviders,
         featureFlags,
       });
       break;
@@ -925,7 +918,7 @@ function getGlobalAgent({
       agentConfiguration = _getReinforcementGlobalAgent();
       break;
     case GLOBAL_AGENTS_SID.ANALYST:
-      agentConfiguration = _getAnalystGlobalAgent({ auth, featureFlags });
+      agentConfiguration = _getAnalystGlobalAgent({ auth });
       break;
     case GLOBAL_AGENTS_SID.NOOP:
       agentConfiguration = _getNoopAgent();
@@ -969,14 +962,11 @@ const RETIRED_GLOBAL_AGENTS_SID = [
   GLOBAL_AGENTS_SID.UDAY_TASK,
   GLOBAL_AGENTS_SID.UDAY_BROWSER_SUMMARY,
   GLOBAL_AGENTS_SID.UDAY_PLANNING,
-  GLOBAL_AGENTS_SID.UDAY_NEXT,
-  GLOBAL_AGENTS_SID.UDAY_NEXT_MEDIUM,
-  GLOBAL_AGENTS_SID.UDAY_NEXT_HIGH,
   GLOBAL_AGENTS_SID.UDAY_QUICK,
   GLOBAL_AGENTS_SID.UDAY_QUICK_MEDIUM,
   GLOBAL_AGENTS_SID.UDAY_ANT_MEDIUM_OMITTED,
   GLOBAL_AGENTS_SID.UDAY_ANT_HIGH_OMITTED,
-  // Custom-model default-agent variants whose eval models were removed from the infra
+  // Custom-model uday-* agents whose eval models were removed from the infra
   // config. Kept callable for past conversations; may be revived in the future.
   GLOBAL_AGENTS_SID.UDAY_SUNDAE,
   GLOBAL_AGENTS_SID.UDAY_SUNDAE_MEDIUM,
@@ -984,6 +974,13 @@ const RETIRED_GLOBAL_AGENTS_SID = [
   GLOBAL_AGENTS_SID.UDAY_CHALOM,
   GLOBAL_AGENTS_SID.UDAY_CHALOM_MEDIUM,
   GLOBAL_AGENTS_SID.UDAY_CHALOM_HIGH,
+  GLOBAL_AGENTS_SID.UDAY_SOUPINOU,
+  GLOBAL_AGENTS_SID.UDAY_SOUPINOU_MEDIUM,
+  GLOBAL_AGENTS_SID.UDAY_SOUPINOU_HIGH,
+  GLOBAL_AGENTS_SID.UDAY_SOUPINOU_NONE,
+  GLOBAL_AGENTS_SID.UDAY_CHAWI,
+  GLOBAL_AGENTS_SID.UDAY_CHAWI_MEDIUM,
+  GLOBAL_AGENTS_SID.UDAY_CHAWI_HIGH,
 ];
 
 // Retired global agents remain resolvable internally (to keep past conversations running) but
@@ -1019,12 +1016,23 @@ const MODEL_ONLY_GLOBAL_AGENTS_SID: readonly GLOBAL_AGENTS_SID[] = [
   GLOBAL_AGENTS_SID.GEMINI_PRO,
 ];
 
-function getCustomModelIndexForGlobalAgent(sId: string): number | null {
-  if (!isGlobalAgentId(sId)) {
-    return null;
-  }
-
-  return getCustomModelUdayGlobalAgentIndex(sId);
+/**
+ * @cc [owner:sfriquet,label:product] default-global-agent-ids
+ * Lists the global agents fetched when no sIds are requested, before any workspace or caller
+ * filtering: every `GLOBAL_AGENTS_SID` except retired, sidekick, reinforcement and model-only
+ * agents. The result MUST NOT depend on any workspace, plan, flag or caller state.
+ */
+export function listDefaultGlobalAgentIds(): GLOBAL_AGENTS_SID[] {
+  return (
+    Object.values(GLOBAL_AGENTS_SID)
+      .filter((sId) => !RETIRED_GLOBAL_AGENTS_SID.includes(sId))
+      // We only want to fetch sidekick global agents if explicitly requested.
+      .filter((sId) => sId !== GLOBAL_AGENTS_SID.SIDEKICK)
+      // The reinforcement agent is never called directly, it is only used as a
+      // placeholder when building reinforcement conversations.
+      .filter((sId) => sId !== GLOBAL_AGENTS_SID.REINFORCEMENT)
+      .filter((sId) => !MODEL_ONLY_GLOBAL_AGENTS_SID.includes(sId))
+  );
 }
 
 export async function getGlobalAgents(
@@ -1050,13 +1058,11 @@ export async function getGlobalAgents(
 
   const [
     isDeepDiveDisabled,
-    isUdayAgentsFallback,
     preFetchedDataSources,
     globalAgentSettings,
     mcpServerViews,
   ] = await Promise.all([
     isDeepDiveDisabledByAdmin(auth),
-    KillSwitchResource.isKillSwitchEnabled("global_uday_agents_fallback"),
     variant === "full"
       ? getDataSourcesAndWorkspaceIdForGlobalAgents(auth)
       : null,
@@ -1066,25 +1072,18 @@ export async function getGlobalAgents(
     getMCPServerViewsForGlobalAgents(auth, variant),
   ]);
 
-  const excludeProviders: ReadonlySet<ModelProviderIdType> =
-    isUdayAgentsFallback
-      ? new Set<ModelProviderIdType>(["anthropic"])
-      : new Set<ModelProviderIdType>();
-
   // If agentIds have been passed we fetch those. Otherwise we fetch them all, removing the retired
   // one (which will remove these models from the list of default agents in the product + list of
   // user agents).
-  let agentsIdsToFetch =
-    agentIds ??
-    Object.values(GLOBAL_AGENTS_SID)
-      .filter((sId) => !RETIRED_GLOBAL_AGENTS_SID.includes(sId))
-      // We only want to fetch sidekick global agents if explicitly requested.
-      .filter((sId) => sId !== GLOBAL_AGENTS_SID.SIDEKICK)
-      // The reinforcement agent is never called directly, it is only used as a
-      // placeholder when building reinforcement conversations.
-      .filter((sId) => sId !== GLOBAL_AGENTS_SID.REINFORCEMENT);
+  let agentsIdsToFetch: string[] = agentIds ?? listDefaultGlobalAgentIds();
 
   const flags = await getFeatureFlags(auth);
+
+  if (!flags.includes("uday_lean_agent")) {
+    agentsIdsToFetch = agentsIdsToFetch.filter(
+      (sId) => sId !== GLOBAL_AGENTS_SID.UDAY_LEAN
+    );
+  }
 
   if (!isWorkspaceAnalyticsEnabled(owner)) {
     agentsIdsToFetch = agentsIdsToFetch.filter(
@@ -1092,12 +1091,6 @@ export async function getGlobalAgents(
     );
   }
 
-  if (agentIds === undefined && flags.includes("models_picker")) {
-    agentsIdsToFetch = agentsIdsToFetch.filter(
-      (sId) =>
-        !isGlobalAgentId(sId) || !MODEL_ONLY_GLOBAL_AGENTS_SID.includes(sId)
-    );
-  }
   const UDAY_INTERNAL_AGENTS: readonly GLOBAL_AGENTS_SID[] = [
     GLOBAL_AGENTS_SID.UDAY_HIGH,
     GLOBAL_AGENTS_SID.UDAY_OMITTED,
@@ -1124,6 +1117,8 @@ export async function getGlobalAgents(
     GLOBAL_AGENTS_SID.UDAY_DEEPSEEK,
     GLOBAL_AGENTS_SID.UDAY_MISTRAL_MEDIUM_NONE,
     GLOBAL_AGENTS_SID.UDAY_MISTRAL_MEDIUM_HIGH,
+    GLOBAL_AGENTS_SID.UDAY_MISTRAL_LARGE_NONE,
+    GLOBAL_AGENTS_SID.UDAY_MISTRAL_LARGE_HIGH,
     GLOBAL_AGENTS_SID.UDAY_QUICK,
     GLOBAL_AGENTS_SID.UDAY_QUICK_MEDIUM,
     GLOBAL_AGENTS_SID.UDAY_OAI,
@@ -1143,6 +1138,9 @@ export async function getGlobalAgents(
     GLOBAL_AGENTS_SID.UDAY_NEXT,
     GLOBAL_AGENTS_SID.UDAY_NEXT_MEDIUM,
     GLOBAL_AGENTS_SID.UDAY_NEXT_HIGH,
+    GLOBAL_AGENTS_SID.UDAY_NEXT_NONE,
+    GLOBAL_AGENTS_SID.UDAY_NEXT_XHIGH,
+    GLOBAL_AGENTS_SID.UDAY_NEXT_MAX,
     GLOBAL_AGENTS_SID.UDAY_CHAWI,
     GLOBAL_AGENTS_SID.UDAY_CHAWI_MEDIUM,
     GLOBAL_AGENTS_SID.UDAY_CHAWI_HIGH,
@@ -1172,17 +1170,16 @@ export async function getGlobalAgents(
 
   if (!flags.includes("custom_model_feature")) {
     agentsIdsToFetch = agentsIdsToFetch.filter(
-      (sId) => getCustomModelIndexForGlobalAgent(sId) === null
+      (sId) => !isGlobalAgentId(sId) || !isCustomModelUdayGlobalAgent(sId)
     );
   }
 
   agentsIdsToFetch = agentsIdsToFetch.filter((sId) => {
-    const customModelIndex = getCustomModelIndexForGlobalAgent(sId);
-    if (customModelIndex === null) {
+    if (!isGlobalAgentId(sId) || !isCustomModelUdayGlobalAgent(sId)) {
       return true;
     }
 
-    const customModel = CUSTOM_MODEL_CONFIGS[customModelIndex];
+    const customModel = getCustomModelForUdayGlobalAgent(sId);
     if (!customModel) {
       return false;
     }
@@ -1201,6 +1198,8 @@ export async function getGlobalAgents(
       ? await buildSidekickContext(auth, agentsIdsToFetch)
       : null;
 
+  const autoDefaultModelConfig = await getDefaultStreamConfigForAuth(auth);
+
   // For now we retrieve them all
   // We will store them in the database later to allow admin enable them or not
   const agentCandidates = agentsIdsToFetch.map((sId) =>
@@ -1212,12 +1211,8 @@ export async function getGlobalAgents(
       mcpServerViews,
       sidekickContext,
       hasDeepDive: !isDeepDiveDisabled,
-      hasSandbox: isComputerFeatureEnabled(flags),
       globalAgentContext: options?.globalAgentContext,
-      excludeProviders,
-      preferGpt56LunaDefaultModel: flags.includes(
-        "uday_agent_gpt_5_6_luna_default"
-      ),
+      autoDefaultModelConfig,
       preferSonnet5DefaultModel: flags.includes("uday_agent_sonnet_5_default"),
       featureFlags: flags,
     })
@@ -1229,7 +1224,7 @@ export async function getGlobalAgents(
     if (
       agentFetcherResult &&
       agentFetcherResult.scope === "global" &&
-      isProviderWhitelistedForAuth(auth, agentFetcherResult.model.providerId)
+      isModelWhitelistedForAuth(auth, agentFetcherResult.model)
     ) {
       globalAgents.push(agentFetcherResult);
     }

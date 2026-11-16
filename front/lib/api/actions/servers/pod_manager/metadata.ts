@@ -12,8 +12,12 @@ import {
   PodMembersToAddSchema,
   PodMembersToRemoveSchema,
 } from "@app/lib/api/actions/servers/pod_manager/types";
-import { SCOPED_PREFIX_POD } from "@app/lib/api/file_system/types";
 import { DATA_SOURCE_NODE_ID } from "@app/types/core/content_node";
+import { SCOPED_PREFIX_POD } from "@app/types/file_system";
+import {
+  MAX_POD_FILE_TAB_TITLE_LENGTH,
+  MAX_POD_FILE_TABS,
+} from "@app/types/pod_file_tab";
 import { INTERNAL_MIME_TYPES } from "@uday-tt/client";
 import { z } from "zod";
 
@@ -23,7 +27,9 @@ export const LIST_MEMBERS_TOOL_NAME = "list_members" as const;
 export const SEMANTIC_SEARCH_TOOL_NAME = "semantic_search" as const;
 export const EDIT_INFORMATION_TOOL_NAME = "edit_information" as const;
 export const SET_PINNED_FRAME_TOOL_NAME = "set_pinned_frame" as const;
+export const SET_FILE_TABS_TOOL_NAME = "set_file_tabs" as const;
 export const MOVE_CONVERSATION_TOOL_NAME = "move_conversation" as const;
+export const SET_DEFAULT_AGENT_TOOL_NAME = "set_default_agent" as const;
 
 export const POD_MANAGER_TOOLS_METADATA = [
   {
@@ -42,7 +48,9 @@ export const POD_MANAGER_TOOLS_METADATA = [
         INTERNAL_MIME_TYPES.TOOL_INPUT.UDAY_POD
       ]
         .optional()
-        .describe("Optional Pod to add the content node to. " + POD_URI_HINT),
+        .describe(
+          "Optional Pod to add the content node to, will fallback to the conversation's Pod. " + " " + POD_URI_HINT
+        ),
     },
     stake: "never_ask",
     displayLabels: {
@@ -69,7 +77,7 @@ export const POD_MANAGER_TOOLS_METADATA = [
       ]
         .optional()
         .describe(
-          "Optional Pod to remove the content node from. " + POD_URI_HINT
+          "Optional Pod to remove the content node from, will fallback to the conversation's Pod. " + " " + POD_URI_HINT
         ),
     },
     stake: "low",
@@ -104,7 +112,9 @@ export const POD_MANAGER_TOOLS_METADATA = [
         INTERNAL_MIME_TYPES.TOOL_INPUT.UDAY_POD
       ]
         .optional()
-        .describe("Optional Pod to edit. " + POD_URI_HINT),
+        .describe(
+          "Optional Pod to edit, will fallback to the conversation's Pod. " + " " + POD_URI_HINT
+        ),
     },
     stake: "low",
     displayLabels: {
@@ -130,12 +140,103 @@ export const POD_MANAGER_TOOLS_METADATA = [
         INTERNAL_MIME_TYPES.TOOL_INPUT.UDAY_POD
       ]
         .optional()
-        .describe("Optional Pod to update. " + POD_URI_HINT),
+        .describe(
+          "Optional Pod to update, will fallback to the conversation's Pod. " + " " + POD_URI_HINT
+        ),
     },
     stake: "never_ask",
     displayLabels: {
       running: "Updating pinned frame",
       done: "Update pinned frame",
+    },
+    toolCostCategory: "basic",
+    freeUsage: true,
+  },
+  {
+    name: SET_FILE_TABS_TOOL_NAME,
+    description:
+      "Set the Pod's custom file tabs (nav tabs for all members). Replaces the full list — " +
+      "pass the desired tabs after reading current ones via get_information. " +
+      `At most ${MAX_POD_FILE_TABS} tabs. Any previewable Pod file can be a tab (frames, markdown, PDFs, images, etc.). ` +
+      "Pass an empty array to clear all custom tabs. Optional tabsOrder interleaves system tab ids " +
+      "(`conversations`, `files`, `tasks`) with file-tab paths; Settings stays last and is never included.",
+    schema: {
+      fileTabs: z
+        .array(
+          z.object({
+            path: z
+              .string()
+              .min(1)
+              .describe(
+                `Scoped path to a Pod file (e.g. ${SCOPED_PREFIX_POD}<id>/notes.md).`
+              ),
+            title: z
+              .string()
+              .min(1)
+              .max(MAX_POD_FILE_TAB_TITLE_LENGTH)
+              .optional()
+              .describe(
+                "Display title for the tab. Defaults to the file basename when omitted."
+              ),
+            icon: z
+              .string()
+              .optional()
+              .describe(
+                "Action icon name (e.g. ActionDocumentIcon, ActionDashboardIcon). Defaults to ActionDocumentIcon."
+              ),
+          })
+        )
+        .max(MAX_POD_FILE_TABS)
+        .describe(
+          "Desired custom file tabs. Replaces the existing list; pass [] to clear."
+        ),
+      tabsOrder: z
+        .array(z.string().min(1))
+        .optional()
+        .describe(
+          "Optional nav order before Settings: system tab ids (`conversations`, `files`, `tasks`) " +
+            "and/or file-tab paths. Missing entries are appended; unknown entries are dropped."
+        ),
+      udayPod: ConfigurableToolInputSchemas[
+        INTERNAL_MIME_TYPES.TOOL_INPUT.UDAY_POD
+      ]
+        .optional()
+        .describe(
+          "Optional Pod to update, will fallback to the conversation's Pod. " + " " + POD_URI_HINT
+        ),
+    },
+    stake: "never_ask",
+    displayLabels: {
+      running: "Updating file tabs",
+      done: "Update file tabs",
+    },
+    toolCostCategory: "basic",
+    freeUsage: true,
+  },
+  {
+    name: SET_DEFAULT_AGENT_TOOL_NAME,
+    description:
+      "Set or clear the Pod default agent: the agent that handles new conversations started in this Pod when no agent is picked explicitly. " +
+      "Provide agentName to set it, or pass null to reset to the default (Uday).",
+    schema: {
+      agentName: z
+        .string()
+        .nullable()
+        .describe(
+          "Name of the agent to set as the Pod default, matched exactly (case-insensitive). Pass null to reset to the default (Uday)."
+        ),
+      udayPod: ConfigurableToolInputSchemas[
+        INTERNAL_MIME_TYPES.TOOL_INPUT.UDAY_POD
+      ]
+        .optional()
+        .describe(
+          "Optional Pod to update, will fallback to the conversation's Pod. " + " " + POD_URI_HINT
+        ),
+    },
+    stake: "low",
+    displayLabels: {
+      running: "Setting Pod default agent",
+      done: "Set Pod default agent",
     },
     toolCostCategory: "basic",
     freeUsage: true,
@@ -159,7 +260,9 @@ export const POD_MANAGER_TOOLS_METADATA = [
         INTERNAL_MIME_TYPES.TOOL_INPUT.UDAY_POD
       ]
         .optional()
-        .describe("Optional Pod to update members for. " + POD_URI_HINT),
+        .describe(
+          "Optional Pod to update members for, will fallback to the conversation's Pod. " + " " + POD_URI_HINT
+        ),
     },
     stake: "low",
     displayLabels: {
@@ -173,9 +276,9 @@ export const POD_MANAGER_TOOLS_METADATA = [
     name: "get_information",
     description:
       "Get metadata about the Pod: URL, title, description, access, pinned frame, " +
-      "and linked Company Data content-node references attached to the " +
-      "Pod context. This returns metadata only, not document bodies or " +
-      "transcript bodies. Scoped path operations live under " +
+      "custom file tabs (and their nav order), and linked Company Data content-node " +
+      "references attached to the Pod context. This returns metadata only, not " +
+      "document bodies or transcript bodies. Scoped path operations live under " +
       `\`${SCOPED_PREFIX_POD}<id>/<rel>\` paths in the ` +
       `\`${FILES_SERVER_NAME}\` MCP server.`,
     schema: {
@@ -183,7 +286,9 @@ export const POD_MANAGER_TOOLS_METADATA = [
         INTERNAL_MIME_TYPES.TOOL_INPUT.UDAY_POD
       ]
         .optional()
-        .describe("Optional Pod to get information from. " + POD_URI_HINT),
+        .describe(
+          "Optional Pod to get information from, will fallback to the conversation's Pod. " + " " + POD_URI_HINT
+        ),
     },
     stake: "never_ask",
     displayLabels: {
@@ -196,11 +301,9 @@ export const POD_MANAGER_TOOLS_METADATA = [
   {
     name: LIST_MEMBERS_TOOL_NAME,
     description:
-      "List all people in the Pod with their role — every member and " +
-      "every editor of the Pod, including pending invitations. Each entry " +
-      "includes user ID, name, email, and role (member or editor) or " +
-      "status within the Pod. Read-only roster: to invite, add, remove, " +
-      "promote or demote a member or editor, use update_members instead.",
+      "List all people in the Pod, including members and editors. " +
+      "Each entry includes user ID, name, email, and role or status " +
+      "within the Pod.",
     schema: {
       limit: z
         .number()
@@ -221,7 +324,9 @@ export const POD_MANAGER_TOOLS_METADATA = [
         INTERNAL_MIME_TYPES.TOOL_INPUT.UDAY_POD
       ]
         .optional()
-        .describe("Optional Pod to list members of. " + POD_URI_HINT),
+        .describe(
+          "Optional Pod to list members of, will fallback to the conversation's Pod. " + " " + POD_URI_HINT
+        ),
     },
     stake: "never_ask",
     displayLabels: {
@@ -283,7 +388,7 @@ export const POD_MANAGER_TOOLS_METADATA = [
       description: z
         .string()
         .optional()
-        .describe("Optional Pod description (plain text recommended)"),
+        .describe("Optional Pod description (plain text recommended)" + POD_URI_HINT),
       access: z
         .enum(["restricted", "open"])
         .optional()
@@ -318,11 +423,10 @@ export const POD_MANAGER_TOOLS_METADATA = [
     schema: {
       timeFrame: IncludeInputSchema.shape.timeFrame,
       nodeIds: SearchWithNodesInputSchema.shape.nodeIds,
-      udayPod: ConfigurableToolInputSchemas[
-        INTERNAL_MIME_TYPES.TOOL_INPUT.UDAY_POD
-      ]
-        .optional()
-        .describe(POD_URI_HINT),
+      udayPod:
+        ConfigurableToolInputSchemas[
+          INTERNAL_MIME_TYPES.TOOL_INPUT.UDAY_POD
+        ].optional(),
     },
     stake: "never_ask",
     displayLabels: {
@@ -363,7 +467,9 @@ export const POD_MANAGER_TOOLS_METADATA = [
         INTERNAL_MIME_TYPES.TOOL_INPUT.UDAY_POD
       ]
         .optional()
-        .describe("Optional Pod to search. " + POD_URI_HINT),
+        .describe(
+          "Optional Pod to search, will fallback to the conversation's Pod. " + " " + POD_URI_HINT
+        ),
     },
     stake: "never_ask",
     displayLabels: {
@@ -394,19 +500,18 @@ export const POD_MANAGER_TOOLS_METADATA = [
         .optional()
         .describe(
           "The name of the Pod agent to trigger in the new conversation. " +
-            "The tool searches matching agent configurations and uses the " +
-            "best match. Use this whenever the user asks for work to be " +
-            "done in a Pod. When omitted, no agent is triggered and the " +
+            "It is matched exactly (case-insensitive). Use this whenever the " +
+            "user asks for work to be done in a Pod. When omitted, no agent " +
+            "is triggered and the " +
             "message is posted as a static result. Use this only to " +
             "deposit a finished artifact you have already fully produced."
         ),
-      udayPod: ConfigurableToolInputSchemas[
-        INTERNAL_MIME_TYPES.TOOL_INPUT.UDAY_POD
-      ]
-        .optional()
-        .describe(POD_URI_HINT),
+      udayPod:
+        ConfigurableToolInputSchemas[
+          INTERNAL_MIME_TYPES.TOOL_INPUT.UDAY_POD
+        ].optional(),
     },
-    stake: "medium",
+    stake: "never_ask",
     displayLabels: {
       running: "Creating conversation",
       done: "Create conversation",
@@ -422,7 +527,8 @@ export const POD_MANAGER_TOOLS_METADATA = [
       "or false to include all that match the time filter. " +
       "When unreadOnly is false, results are paginated: pass pageCursor from nextPageCursor of the previous response to fetch the next page (efficient, one DB page per call). " +
       "When unreadOnly is true, pagination cursors are not used; the tool scans conversations in the window up to the requested limit. " +
-      "By default, only conversation metadata is returned (no message bodies). Set includeMessages=true to load and format all messages (much heavier).",
+      "By default, only conversation metadata is returned (no message bodies). Set includeMessages=true to load and format all messages (much heavier). " +
+      "To mark conversations as read or unread, use common_utilities__mark_conversation_read.",
     schema: {
       unreadOnly: z
         .boolean()
@@ -459,11 +565,10 @@ export const POD_MANAGER_TOOLS_METADATA = [
         .describe(
           "If true, fetch each conversation with messages and return formatted transcript text. If false (default), return metadata only (no getLightConversation calls)."
         ),
-      udayPod: ConfigurableToolInputSchemas[
-        INTERNAL_MIME_TYPES.TOOL_INPUT.UDAY_POD
-      ]
-        .optional()
-        .describe(POD_URI_HINT),
+      udayPod:
+        ConfigurableToolInputSchemas[
+          INTERNAL_MIME_TYPES.TOOL_INPUT.UDAY_POD
+        ].optional(),
     },
     stake: "never_ask",
     displayLabels: {
@@ -496,8 +601,7 @@ export const POD_MANAGER_TOOLS_METADATA = [
       ]
         .optional()
         .describe(
-          "Target Pod when destination is 'pod'. Required when moving into a Pod. " +
-            POD_URI_HINT
+          "Target Pod when destination is 'pod'. Required when moving into a Pod."
         ),
     },
     stake: "never_ask",
@@ -523,9 +627,8 @@ export const POD_MANAGER_TOOLS_METADATA = [
     schema: {
       conversationId: z
         .string()
-        .optional()
         .describe(
-          "Conversation id to post to; defaults to the conversation this agent run is in when omitted"
+          "Conversation id to post to, cannot be the same as the current conversation"
         ),
       message: z
         .string()
@@ -537,17 +640,16 @@ export const POD_MANAGER_TOOLS_METADATA = [
         .optional()
         .describe(
           "The name of the Pod agent to trigger in the conversation. " +
-            "The tool searches matching agent configurations and uses the " +
-            "best match. Use this whenever the user asks for work to be " +
-            "done in a Pod. When omitted, no agent is triggered and the " +
+            "It is matched exactly (case-insensitive). Use this whenever the " +
+            "user asks for work to be done in a Pod. When omitted, no agent " +
+            "is triggered and the " +
             "message is posted as a static result. Use this only to " +
             "deposit a finished artifact you have already fully produced."
         ),
-      udayPod: ConfigurableToolInputSchemas[
-        INTERNAL_MIME_TYPES.TOOL_INPUT.UDAY_POD
-      ]
-        .optional()
-        .describe(POD_URI_HINT),
+      udayPod:
+        ConfigurableToolInputSchemas[
+          INTERNAL_MIME_TYPES.TOOL_INPUT.UDAY_POD
+        ].optional(),
     },
     stake: "medium",
     displayLabels: {

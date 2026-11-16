@@ -1,48 +1,38 @@
-import { searchAnalytics } from "@app/lib/api/elasticsearch";
-import { USAGE_ORIGINS_CLASSIFICATION } from "@app/lib/api/programmatic_usage/common";
+import { INTERACTIVE_CONTENT_SERVER_NAME } from "@app/lib/api/actions/servers/interactive_content/metadata";
+import { RUN_AGENT_SERVER_NAME } from "@app/lib/api/actions/servers/run_agent/metadata";
+import { searchConsumptionAnalytics } from "@app/lib/api/elasticsearch";
+import { USER_USAGE_ORIGINS } from "@app/lib/api/programmatic_usage/common";
+import { roundCreditsToMicroCredits } from "@app/lib/credits/units";
 import { TOOL_COST_CATEGORY_AWU_WEIGHTS } from "@app/lib/metronome/events";
-import type { UserMessageOrigin } from "@app/types/assistant/conversation";
 import { AGENT_MESSAGE_STATUSES_TO_TRACK } from "@app/types/assistant/conversation";
 import type { Result } from "@app/types/shared/result";
 import { Err, Ok } from "@app/types/shared/result";
 import type { opensearchtypes as estypes } from "@opensearch-project/opensearch";
+import chunk from "lodash/chunk";
 
 // ---------------------------------------------------------------------------
 // Elasticsearch query: per-(user, day) activity facts.
 // ---------------------------------------------------------------------------
 //
-// One composite aggregation over agent_message_analytics_2 returning, per
-// (user, day): whether the user was a daily active user, and whether they had a
-// high-value use case signal (≥1 succeeded tool call that is either
+// One composite aggregation over agent_message_consumption_analytics returning,
+// per (user, day): whether the user was a daily active user, and whether they
+// had a high-value use case signal (≥1 succeeded tool call that is either
 // advanced-cost, a frame touch (interactive_content), or run_agent).
-
-const FRAME_SERVER_NAME = "interactive_content";
-const RUN_AGENT_SERVER_NAME = "run_agent";
-const TRIGGERED_ORIGIN: UserMessageOrigin = "triggered";
-
-// Programmatic origins are dropped from the query entirely
-const PROGRAMMATIC_ORIGINS: UserMessageOrigin[] = (
-  Object.keys(
-    USAGE_ORIGINS_CLASSIFICATION
-  ) as (keyof typeof USAGE_ORIGINS_CLASSIFICATION)[]
-).filter((origin) => USAGE_ORIGINS_CLASSIFICATION[origin] === "programmatic");
 
 // Origins that make a day count as a daily active user day: human-initiated
 // organic ("user") origins, with `triggered` deliberately EXCLUDED.
-const DAU_ORIGINS: UserMessageOrigin[] = (
-  Object.keys(
-    USAGE_ORIGINS_CLASSIFICATION
-  ) as (keyof typeof USAGE_ORIGINS_CLASSIFICATION)[]
-).filter(
-  (origin) =>
-    USAGE_ORIGINS_CLASSIFICATION[origin] === "user" &&
-    origin !== TRIGGERED_ORIGIN
+const DAILY_ACTIVE_USER_ORIGINS = USER_USAGE_ORIGINS.filter(
+  (origin) => origin !== "triggered"
+);
+const ADVANCED_TOOL_CREDIT_AMOUNT_MICRO = roundCreditsToMicroCredits(
+  TOOL_COST_CATEGORY_AWU_WEIGHTS.advanced
 );
 
-// Hard cap on users per call. The composite page size is sized so that the
-// entire (user × day) grid fits in a single page for a capped user set, making
-// the pagination loop complete by construction (see below).
-export const ELASTICSEARCH_MAX_USERS_PER_CALL = 100;
+// Hard cap on users per Elasticsearch call. Larger sets are fetched in
+// sequential batches. The composite page size is sized so that the entire
+// (user × day) grid fits in a single page for a capped user set, making the
+// pagination loop complete by construction (see below).
+const ELASTICSEARCH_MAX_USERS_PER_CALL = 100;
 // Upper bound on distinct day-buckets a single user can produce over any
 // trailing window of up to ~one month.
 const MAX_DISTINCT_DAYS_PER_USER = 31;
@@ -74,7 +64,7 @@ interface UserDayCellsAggs {
  * Raw per-(user, day) activity facts. The day/week thresholds are applied by the
  * evaluator — this shape carries facts only.
  */
-export interface UserDayFact {
+interface UserDayFact {
   userId: string;
   // Epoch millis at the start of the UTC day.
   dayMs: number;
@@ -94,12 +84,10 @@ function bucketToFact(bucket: CompositeDayBucket): UserDayFact {
 
 /**
  * Fetches per-(user, day) activity facts for the given users over
- * [windowStart, windowEnd), keyed by user sId. One composite Elasticsearch
- * aggregation per call (not per user).
- *
- * Fails (rather than returning partial data) if the user set exceeds the cap or
- * if pagination does not exhaust — a partial result would silently under-count
- * activity and cause false "not activated" verdicts.
+ * [windowStart, windowEnd), keyed by user sId. Elasticsearch composite
+ * aggregations are capped at ELASTICSEARCH_MAX_USERS_PER_CALL so the
+ * (user × day) grid fits in a single page; larger sets are fetched in
+ * batches and merged.
  */
 export async function fetchUserDayCells({
   workspaceId,
@@ -118,15 +106,39 @@ export async function fetchUserDayCells({
   if (uniqueUserIds.length === 0) {
     return new Ok(factsByUser);
   }
-  if (uniqueUserIds.length > ELASTICSEARCH_MAX_USERS_PER_CALL) {
-    return new Err(
-      new Error(
-        `activation evaluation supports at most ${ELASTICSEARCH_MAX_USERS_PER_CALL} ` +
-          `users per call, got ${uniqueUserIds.length}`
-      )
-    );
+
+  const batches = chunk(uniqueUserIds, ELASTICSEARCH_MAX_USERS_PER_CALL);
+  for (const batch of batches) {
+    const batchResult = await fetchUserDayCellsBatch({
+      workspaceId,
+      userIds: batch,
+      windowStart,
+      windowEnd,
+    });
+    if (batchResult.isErr()) {
+      return batchResult;
+    }
+    for (const [userId, facts] of batchResult.value) {
+      factsByUser.set(userId, facts);
+    }
   }
-  for (const userId of uniqueUserIds) {
+
+  return new Ok(factsByUser);
+}
+
+async function fetchUserDayCellsBatch({
+  workspaceId,
+  userIds,
+  windowStart,
+  windowEnd,
+}: {
+  workspaceId: string;
+  userIds: string[];
+  windowStart: Date;
+  windowEnd: Date;
+}): Promise<Result<Map<string, UserDayFact[]>, Error>> {
+  const factsByUser = new Map<string, UserDayFact[]>();
+  for (const userId of userIds) {
     factsByUser.set(userId, []);
   }
 
@@ -134,46 +146,50 @@ export async function fetchUserDayCells({
     bool: {
       filter: [
         { term: { workspace_id: workspaceId } },
-        { terms: { user_id: uniqueUserIds } },
+        { terms: { "user.id": userIds } },
+        // Include only known human/user origins rather than excluding
+        // programmatic ones with a costly must_not clause.
+        { terms: { context_origin: USER_USAGE_ORIGINS } },
         {
           range: {
-            timestamp: {
+            completed_at: {
               gte: windowStart.toISOString(),
               lt: windowEnd.toISOString(),
             },
           },
         },
-        { terms: { status: AGENT_MESSAGE_STATUSES_TO_TRACK } },
-      ],
-      must_not: [
-        // Organic constraint: drop programmatic-origin activity entirely.
-        { terms: { context_origin: PROGRAMMATIC_ORIGINS } },
       ],
     },
   };
 
   // HVUC signal: ≥1 succeeded tool call that is advanced-cost, a frame touch, or
   // run_agent.
-  const hvucNestedQuery: estypes.QueryDslQueryContainer = {
-    nested: {
-      path: "tools_used",
-      query: {
-        bool: {
-          filter: [{ term: { "tools_used.status": "succeeded" } }],
-          should: [
-            {
-              range: {
-                "tools_used.cost_awu": {
-                  gte: TOOL_COST_CATEGORY_AWU_WEIGHTS.advanced,
-                },
-              },
+  const hvucQuery: estypes.QueryDslQueryContainer = {
+    bool: {
+      filter: [
+        { term: { consumption_type: "tool" } },
+        { term: { status: "succeeded" } },
+      ],
+      should: [
+        {
+          range: {
+            "gross_credit_micro.direct": {
+              gte: ADVANCED_TOOL_CREDIT_AMOUNT_MICRO,
             },
-            { term: { "tools_used.server_name": FRAME_SERVER_NAME } },
-            { term: { "tools_used.server_name": RUN_AGENT_SERVER_NAME } },
-          ],
-          minimum_should_match: 1,
+          },
         },
-      },
+        {
+          term: {
+            "tool.server_name": INTERACTIVE_CONTENT_SERVER_NAME,
+          },
+        },
+        {
+          term: {
+            "tool.server_name": RUN_AGENT_SERVER_NAME,
+          },
+        },
+      ],
+      minimum_should_match: 1,
     },
   };
 
@@ -182,11 +198,11 @@ export async function fetchUserDayCells({
     const composite: estypes.AggregationsCompositeAggregation = {
       size: COMPOSITE_PAGE_SIZE,
       sources: [
-        { user_id: { terms: { field: "user_id" } } },
+        { user_id: { terms: { field: "user.id" } } },
         {
           day: {
             date_histogram: {
-              field: "timestamp",
+              field: "completed_at",
               calendar_interval: "1d",
               time_zone: "UTC",
             },
@@ -196,18 +212,35 @@ export async function fetchUserDayCells({
       ...(afterKey ? { after: afterKey } : {}),
     };
 
-    const result = await searchAnalytics<never, UserDayCellsAggs>(query, {
-      size: 0,
-      aggregations: {
-        by_user_day: {
-          composite,
-          aggregations: {
-            dau: { filter: { terms: { context_origin: DAU_ORIGINS } } },
-            hvuc_signal: { filter: hvucNestedQuery },
+    const result = await searchConsumptionAnalytics<never, UserDayCellsAggs>(
+      query,
+      {
+        size: 0,
+        aggregations: {
+          by_user_day: {
+            composite,
+            aggregations: {
+              dau: {
+                filter: {
+                  bool: {
+                    filter: [
+                      { term: { consumption_type: "llm" } },
+                      {
+                        terms: {
+                          context_origin: DAILY_ACTIVE_USER_ORIGINS,
+                        },
+                      },
+                      { terms: { status: AGENT_MESSAGE_STATUSES_TO_TRACK } },
+                    ],
+                  },
+                },
+              },
+              hvuc_signal: { filter: hvucQuery },
+            },
           },
         },
-      },
-    });
+      }
+    );
 
     if (result.isErr()) {
       return new Err(new Error(result.error.message));

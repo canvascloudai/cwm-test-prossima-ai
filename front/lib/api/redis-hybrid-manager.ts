@@ -1,5 +1,6 @@
 import type { RedisUsageTagsType } from "@app/lib/api/redis";
 import { createRedisStreamClient } from "@app/lib/api/redis";
+import { setTimeoutAsync } from "@app/lib/utils/async_utils";
 import { fromEvent } from "@app/lib/utils/events";
 import logger from "@app/logger/logger";
 
@@ -8,6 +9,12 @@ import type { RedisClientType } from "redis";
 import { commandOptions } from "redis";
 
 type EventCallback = (event: EventPayload | "close") => void;
+
+interface ChannelState {
+  callbacks: Set<EventCallback>;
+  client: RedisClientType;
+  ready: Promise<void>;
+}
 
 // Conservative value to prevent memory spikes during deployment reconnection bursts.
 // Clients automatically paginate if more history is needed.
@@ -32,7 +39,7 @@ class RedisHybridManager {
   private static instance: RedisHybridManager;
   private subscriptionClient: RedisClientType | null = null;
   private streamAndPublishClient: RedisClientType | null = null;
-  private subscribers: Map<string, Set<EventCallback>> = new Map();
+  private channels = new Map<string, ChannelState>();
   private pubSubReconnectTimer: NodeJS.Timeout | null = null;
   private streamReconnectTimer: NodeJS.Timeout | null = null;
 
@@ -165,8 +172,7 @@ class RedisHybridManager {
       return;
     }
 
-    // Use the keys of the subscribers Map instead of activeSubscriptions
-    for (const channel of this.subscribers.keys()) {
+    for (const channel of this.channels.keys()) {
       try {
         await this.subscriptionClient.subscribe(channel, this.onMessage);
       } catch (error) {
@@ -230,9 +236,7 @@ class RedisHybridManager {
         // Sleep for at least 5ms to avoid flooding the Redis stream with events.
         // Add jitter to avoid re-conflicting when restarting
         // increase jitter for each failure to avoid even more conflicts
-        await new Promise((resolve) =>
-          setTimeout(resolve, 5 + Math.floor(Math.random() * 5 * (i + 1)))
-        );
+        await setTimeoutAsync(5 + Math.floor(Math.random() * 5 * (i + 1)));
       }
     }
 
@@ -249,8 +253,24 @@ class RedisHybridManager {
   }
 
   /**
-   * Subscribe to a channel for real-time updates
-   * and fetch history from the corresponding stream
+   * @cc [owner:id13,label:concurrency;performance] cancellable-subscription-setup
+   * Concurrent callers for one channel MUST share Redis setup. Aborting a caller MUST remove only
+   * its callback and MUST release the channel after setup when no other subscriber uses it.
+   */
+  /**
+   * @cc [owner:id13,label:concurrency;reliability] contiguous-redis-history-pages
+   * A full history page MUST close its subscription without appending newer pub/sub events.
+   * Its last event ID MUST remain the resume cursor until all intervening history is read.
+   */
+  /**
+   * @cc [owner:id13,label:concurrency;reliability] redis-history-live-deduplication
+   * For subscriptions reading history, pub/sub MUST NOT redeliver events already returned in history
+   * or at/before the resume cursor.
+   */
+  /**
+   * @cc [owner:id13,label:reliability;concurrency] failed-redis-history-does-not-advance
+   * A Redis history-read failure MUST propagate without delivering live events or advancing the
+   * caller's cursor. The failed subscription MUST release its callback and channel ownership.
    */
   public async subscribe(
     channelName: string,
@@ -259,7 +279,12 @@ class RedisHybridManager {
     {
       lastEventId = null,
       skipHistory = false,
-    }: { lastEventId?: string | null; skipHistory?: boolean } = {}
+      signal,
+    }: {
+      lastEventId?: string | null;
+      skipHistory?: boolean;
+      signal?: AbortSignal;
+    } = {}
   ): Promise<{
     history: EventPayload[];
     unsubscribe: () => void;
@@ -270,123 +295,198 @@ class RedisHybridManager {
       const clientsStartMs = Date.now();
       const subscriptionClient = await this.getSubscriptionClient();
       const streamClient = await this.getStreamAndPublishClient();
-      const _clientsDurationMs = Date.now() - clientsStartMs;
+      const clientsDurationMs = Date.now() - clientsStartMs;
 
-      const streamName = this.getStreamName(channelName);
       const pubSubChannelName = this.getPubSubChannelName(channelName);
-
-      // Make sure the subscribers map is initialized
       const channelSetupStartMs = Date.now();
-      if (!this.subscribers.has(pubSubChannelName)) {
-        this.subscribers.set(pubSubChannelName, new Set());
-        // Subscribe to the channel if this is the first subscriber
-        await subscriptionClient.subscribe(pubSubChannelName, this.onMessage);
+      const channel = this.getOrCreateChannel(
+        pubSubChannelName,
+        subscriptionClient
+      );
+      const eventsDuringHistoryFetch: EventPayload[] = [];
+      const historyIds = new Set<string>();
+      const isUnseenEvent = (event: EventPayload) =>
+        !historyIds.has(event.id) &&
+        (!lastEventId ||
+          event.id.localeCompare(lastEventId, undefined, { numeric: true }) >
+            0);
+      const forwardLiveEvent: EventCallback = (event) => {
+        if (event === "close" || isUnseenEvent(event)) {
+          callback(event);
+        }
+      };
+      let registeredCallback: EventCallback = skipHistory
+        ? callback
+        : (event) => {
+            if (event !== "close") {
+              eventsDuringHistoryFetch.push(event);
+            }
+          };
+      let active = false;
+      let unsubscribed = false;
+
+      channel.callbacks.add(registeredCallback);
+
+      const unsubscribe = () => {
+        if (unsubscribed) {
+          return;
+        }
+        unsubscribed = true;
+        signal?.removeEventListener("abort", unsubscribe);
+        channel.callbacks.delete(registeredCallback);
+        if (active) {
+          this.activeSubscriptionCount--;
+        }
+        void this.releaseChannelWhenUnused(
+          pubSubChannelName,
+          channel,
+          origin
+        );
+        if (active) {
+          callback("close");
+        }
+      };
+
+      signal?.addEventListener("abort", unsubscribe, { once: true });
+      if (signal?.aborted) {
+        unsubscribe();
+        return { history: [], unsubscribe };
       }
-      const _channelSetupDurationMs = Date.now() - channelSetupStartMs;
+      try {
+        await channel.ready;
+      } catch (error) {
+        unsubscribe();
+        throw error;
+      }
+      if (signal?.aborted) {
+        unsubscribe();
+        return { history: [], unsubscribe };
+      }
+      const channelSetupDurationMs = Date.now() - channelSetupStartMs;
 
       const history: EventPayload[] = [];
 
-      if (skipHistory) {
-        // No history needed — just register the callback for real-time pub/sub events.
-        this.subscribers.get(pubSubChannelName)!.add(callback);
-      } else {
-        const eventsDuringHistoryFetch: EventPayload[] = [];
-        const eventsDuringHistoryFetchCallback: EventCallback = (
-          event: EventPayload | "close"
-        ) => {
-          if (event !== "close") {
-            eventsDuringHistoryFetch.push(event);
-          }
-        };
-
-        // Add to subscribers map during history fetch to avoid race condition
-        this.subscribers
-          .get(pubSubChannelName)!
-          .add(eventsDuringHistoryFetchCallback);
-
+      if (!skipHistory) {
         const historyFetchStartMs = Date.now();
-        const { events: historyEvents, hasMore: historyHasMore } =
-          await this.getHistory(
+        let historyResult:
+          | { events: EventPayload[]; hasMore: boolean }
+          | undefined;
+        try {
+          historyResult = await this.getHistory(
             streamClient,
-            streamName,
-            // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
+            this.getStreamName(channelName),
             lastEventId || "0-0"
           );
-        const _historyFetchDurationMs = Date.now() - historyFetchStartMs;
+        } finally {
+          if (!historyResult) {
+            unsubscribe();
+          }
+        }
+        if (signal?.aborted) {
+          return { history: [], unsubscribe };
+        }
+        const { events: historyEvents, hasMore: historyHasMore } =
+          historyResult;
+        const historyFetchDurationMs = Date.now() - historyFetchStartMs;
 
-        // Remove the temporary callback from the subscribers map
-        this.subscribers
-          .get(pubSubChannelName)!
-          .delete(eventsDuringHistoryFetchCallback);
+        if (historyHasMore) {
+          unsubscribe();
+          callback("close");
+          return { history: historyEvents, unsubscribe };
+        }
 
-        // Immediately add the real callback to the subscribers map
-        this.subscribers.get(pubSubChannelName)!.add(callback);
+        channel.callbacks.delete(registeredCallback);
+        channel.callbacks.add(forwardLiveEvent);
+        registeredCallback = forwardLiveEvent;
 
         // Append the events during history fetch to the history, if any
         const dedupeStartMs = Date.now();
         history.push(...historyEvents);
+        for (const event of historyEvents) {
+          historyIds.add(event.id);
+        }
         if (eventsDuringHistoryFetch.length > 0) {
-          // Use Set for O(1) deduplication instead of O(n) find
-          const historyIds = new Set(history.map((h) => h.id));
-
           for (const event of eventsDuringHistoryFetch) {
-            // deduplicate events
-            if (!historyIds.has(event.id)) {
+            if (isUnseenEvent(event)) {
               history.push(event);
+              historyIds.add(event.id);
             }
           }
           // Sort the history just in case
-          history.sort((a, b) => a.id.localeCompare(b.id));
+          history.sort((a, b) =>
+            a.id.localeCompare(b.id, undefined, { numeric: true })
+          );
         }
-        const _dedupeDurationMs = Date.now() - dedupeStartMs;
-
-        if (historyHasMore) {
-          // Force the client to re-subscribe with the latest event id it had in order to get more events from history.
-          // SSE routes use writeDoneSentinel so the stream ends with "done" and clients reconnect immediately.
-          callback("close");
-        }
+        const dedupeDurationMs = Date.now() - dedupeStartMs;
       }
 
-      // Track active subscription count for monitoring.
+      active = true;
       this.activeSubscriptionCount++;
 
       // Track total subscription establishment time.
-      const _subscribeDurationMs = Date.now() - subscribeStartMs;
+      const subscribeDurationMs = Date.now() - subscribeStartMs;
 
       return {
         history,
-        unsubscribe: async () => {
-          const subscribers = this.subscribers.get(pubSubChannelName);
-          if (subscribers) {
-            callback("close");
-            subscribers.delete(callback);
-
-            // Track active subscription count for monitoring.
-            this.activeSubscriptionCount--;
-
-            if (subscribers.size === 0) {
-              // No more subscribers for this channel
-              this.subscribers.delete(pubSubChannelName);
-              // Unsubscribe from the channel
-              if (this.subscriptionClient) {
-                try {
-                  await this.subscriptionClient.unsubscribe(pubSubChannelName);
-                } catch (error) {
-                  logger.error(
-                    { error, channel: pubSubChannelName },
-                    "Error unsubscribing from channel"
-                  );
-                }
-              }
-              logger.debug(
-                { pubSubChannelName: pubSubChannelName, origin },
-                "Unsubscribed from Redis channel"
-              );
-            }
-          }
-        },
+        unsubscribe,
       };
     })();
+  }
+
+  private getOrCreateChannel(
+    channelName: string,
+    client: RedisClientType
+  ): ChannelState {
+    const existing = this.channels.get(channelName);
+    if (existing) {
+      return existing;
+    }
+
+    const channel: ChannelState = {
+      callbacks: new Set<EventCallback>(),
+      client,
+      ready: client.subscribe(channelName, this.onMessage),
+    };
+    this.channels.set(channelName, channel);
+    return channel;
+  }
+
+  private async releaseChannelWhenUnused(
+    channelName: string,
+    channel: ChannelState,
+    origin: string
+  ): Promise<void> {
+    if (channel.callbacks.size > 0) {
+      return;
+    }
+
+    const subscribed = await channel.ready.then(
+      () => true,
+      () => false
+    );
+
+    if (
+      this.channels.get(channelName) !== channel ||
+      channel.callbacks.size > 0
+    ) {
+      return;
+    }
+    this.channels.delete(channelName);
+    if (!subscribed) {
+      return;
+    }
+    try {
+      await channel.client.unsubscribe(channelName);
+    } catch (error) {
+      logger.error(
+        { error, channel: channelName },
+        "Error unsubscribing from channel"
+      );
+    }
+    logger.debug(
+      { pubSubChannelName: channelName, origin },
+      "Unsubscribed from Redis channel"
+    );
   }
 
   public async removeEvent(
@@ -415,6 +515,24 @@ class RedisHybridManager {
     }
   }
 
+  /**
+   * @cc [owner:id13,label:concurrency;reliability] ordered-stream-page
+   * Returns only persisted events strictly after the cursor, in Redis stream order, limited to
+   * one history page. Read failures MUST propagate without producing a partial page.
+   */
+  public async readEventsAfter(
+    channel: string,
+    lastEventId: string | null
+  ): Promise<EventPayload[]> {
+    const client = await this.getStreamAndPublishClient();
+    const { events } = await this.getHistory(
+      client,
+      this.getStreamName(channel),
+      lastEventId ?? "0-0"
+    );
+    return events;
+  }
+
   private async getHistory(
     streamClient: RedisClientType,
     streamName: string,
@@ -427,14 +545,15 @@ class RedisHybridManager {
 
       try {
         const xReadStartMs = Date.now();
-        const result = await streamClient
-          .xRead(
-            commandOptions({ isolated: true }),
-            { key: streamName, id: lastEventId },
-            { COUNT: HISTORY_FETCH_COUNT }
-          )
+        const result = await (async () => {
+            return streamClient.xRead(
+              commandOptions({ isolated: true }),
+              { key: streamName, id: lastEventId },
+              { COUNT: HISTORY_FETCH_COUNT }
+            );
+})()
           .then((events) => {
-            const _xReadDurationMs = Date.now() - xReadStartMs;
+            const xReadDurationMs = Date.now() - xReadStartMs;
 
             const parseStartMs = Date.now();
             if (events) {
@@ -448,7 +567,7 @@ class RedisHybridManager {
               const eventCount = finalEvents.length;
               const hasMore = eventCount >= HISTORY_FETCH_COUNT;
 
-              const _parseDurationMs = Date.now() - parseStartMs;
+              const parseDurationMs = Date.now() - parseStartMs;
 
               // Track all event replays, including from-beginning fetches during deployment.
 
@@ -460,7 +579,7 @@ class RedisHybridManager {
             return { events: [], hasMore: false };
           });
 
-        const _totalHistoryDurationMs = Date.now() - historyStartMs;
+        const totalHistoryDurationMs = Date.now() - historyStartMs;
 
         return result;
       } catch (error) {
@@ -472,7 +591,7 @@ class RedisHybridManager {
           },
           "Error fetching history from stream"
         );
-        return await Promise.resolve({ events: [], hasMore: false });
+        throw error;
       } finally {
         this.concurrentHistoryFetches--;
       }
@@ -480,12 +599,12 @@ class RedisHybridManager {
   }
 
   private onMessage = (message: string, channel: string) => {
-    const subscribers = this.subscribers.get(channel);
-    if (subscribers && subscribers.size > 0) {
+    const callbacks = this.channels.get(channel)?.callbacks;
+    if (callbacks && callbacks.size > 0) {
       try {
         const event: EventPayload = JSON.parse(message);
 
-        subscribers.forEach((callback) => {
+        callbacks.forEach((callback) => {
           try {
             callback(event);
           } catch (error) {

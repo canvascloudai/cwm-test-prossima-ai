@@ -28,9 +28,12 @@ import {
   revokeExecToken,
 } from "@app/lib/api/sandbox/access_tokens";
 import { readNewDenyLogEntries } from "@app/lib/api/sandbox/egress";
+import type { RequestOwnerPolicyDomainOutcome } from "@app/lib/api/sandbox/egress_policy";
 import {
   addOwnerPolicyDomain,
   parseExactEgressDomain,
+  requestOwnerPolicyDomain,
+  requestWorkspacePolicyDomain,
 } from "@app/lib/api/sandbox/egress_policy";
 import {
   createToolManifest,
@@ -42,17 +45,24 @@ import {
   buildWaitAndCollectCommand,
   wrapCommandWithCapture,
 } from "@app/lib/api/sandbox/image/profile";
+import { recordToolDuration } from "@app/lib/api/sandbox/instrumentation";
 import { ensureConversationSandboxReady } from "@app/lib/api/sandbox/lifecycle";
+import { resolvePodForRuntimeOwner } from "@app/lib/api/sandbox/owner";
 import type { ExecResult } from "@app/lib/api/sandbox/provider";
+import { isSandboxExecTimeoutError } from "@app/lib/api/sandbox/provider";
 import type { Authenticator } from "@app/lib/auth";
-import { getFeatureFlags } from "@app/lib/auth";
 import { AgentMCPActionResource } from "@app/lib/resources/agent_mcp_action_resource";
-import { WorkspaceSandboxEnvVarResource } from "@app/lib/resources/workspace_sandbox_env_var_resource";
+import { SandboxEnvVarResource } from "@app/lib/resources/sandbox_env_var_resource";
 import logger from "@app/logger/logger";
+import type { ConversationType } from "@app/types/assistant/conversation";
+import { isPodConversation } from "@app/types/assistant/conversation";
 import type { ModelProviderIdType } from "@app/types/assistant/models/types";
+import type { EgressPolicy } from "@app/types/sandbox/egress_policy";
+import { normalizeEgressPolicyDomain } from "@app/types/sandbox/egress_policy";
 import { isDevelopment } from "@app/types/shared/env";
-import { isComputerFeatureEnabled } from "@app/types/shared/feature_flags";
-import { Err, Ok, type Result } from "@app/types/shared/result";
+import type { Result } from "@app/types/shared/result";
+import { Err, Ok } from "@app/types/shared/result";
+import { assertNever } from "@app/types/shared/utils/assert_never";
 import { INTERNAL_MIME_TYPES } from "@uday-tt/client";
 import assert from "assert";
 import { z } from "zod";
@@ -60,6 +70,7 @@ import { z } from "zod";
 const DEFAULT_WORKING_DIRECTORY = "/home/agent";
 const DEFAULT_EXEC_TIMEOUT_MS = 24 * 60 * 60 * 1000; // 24h
 const ADD_EGRESS_DOMAIN_TOOL_NAME = "add_egress_domain" as const;
+const REQUEST_EGRESS_DOMAIN_TOOL_NAME = "request_egress_domain" as const;
 const REDACTION_MARKER_PREFIX = "«redacted:";
 const REDACTION_MARKER_SUFFIX = "»";
 const REDACTION_MIN_LENGTH = 16;
@@ -124,23 +135,40 @@ function safeJsonParse(value: string): unknown {
 // so we keep only allowlist denials for the agent and present them as a clean,
 // unambiguous line. Unrecognized lines are kept verbatim (fail open) so we
 // never silently swallow a real denial we don't understand.
-function filterAgentFacingDenyLogEntries(rawLines: string[]): string[] {
-  return rawLines.flatMap((line) => {
+//
+// Harness denials are hidden from the agent but still returned here so the
+// caller can log them: they are how we notice a request-policy check firing in
+// production, whether that is a real attack or legitimate traffic we broke.
+function partitionDenyLogEntries(rawLines: string[]): {
+  agentFacing: string[];
+  harnessDenials: { reason: string; domain: string | null }[];
+} {
+  const agentFacing: string[] = [];
+  const harnessDenials: { reason: string; domain: string | null }[] = [];
+
+  for (const line of rawLines) {
     const parsed = DenyLogLineSchema.safeParse(safeJsonParse(line));
     if (!parsed.success) {
-      return [line];
+      agentFacing.push(line);
+      continue;
     }
-    if (parsed.data.reason !== PROXY_ALLOWLIST_DENY_REASON) {
-      return [];
+
+    const { reason, domain, port } = parsed.data;
+    if (reason !== PROXY_ALLOWLIST_DENY_REASON) {
+      harnessDenials.push({ reason, domain: domain ?? null });
+      continue;
     }
-    const { domain, port } = parsed.data;
     if (!domain) {
-      return [line];
+      agentFacing.push(line);
+      continue;
     }
-    return [
-      `denied ${domain}${port ? `:${port}` : ""} (blocked by egress allowlist)`,
-    ];
-  });
+
+    agentFacing.push(
+      `denied ${domain}${port ? `:${port}` : ""} (blocked by egress allowlist)`
+    );
+  }
+
+  return { agentFacing, harnessDenials };
 }
 
 // Shannon entropy in bits/char. Uniform random characters approach
@@ -177,13 +205,42 @@ function isRedactionEligible(value: string): boolean {
 // remains the primary disclosure control.
 async function redactSandboxEnvVarsFromOutput(
   auth: Authenticator,
+  conversation: ConversationType,
   output: string
 ): Promise<Result<string, Error>> {
   // loadEnv is intentionally config-only. HTTPS secrets are injected as DSEC
   // placeholders and their real values should never be materialized here.
-  const envResult = await WorkspaceSandboxEnvVarResource.loadEnv(auth);
+  const envResult = await SandboxEnvVarResource.loadEnv(auth, {
+    kind: "workspace",
+    workspace: auth.getNonNullableWorkspace(),
+  });
   if (envResult.isErr()) {
     return envResult;
+  }
+
+  // A conversation inside a pod runs with the pod's env vars injected —
+  // redact those values too, resolving the pod through the same shared rule
+  // as the injection side.
+  const runtimeOwner = {
+    kind: "conversation" as const,
+    conversationId: conversation.sId,
+    spaceId: conversation.spaceId ?? null,
+  };
+  const redactionEnv = { ...envResult.value };
+  const podResult = await resolvePodForRuntimeOwner(auth, runtimeOwner);
+  if (podResult.isErr()) {
+    return podResult;
+  }
+  if (podResult.value) {
+    const podEnvResult = await SandboxEnvVarResource.loadEnv(
+      auth,
+      { kind: "pod", pod: podResult.value },
+      runtimeOwner
+    );
+    if (podEnvResult.isErr()) {
+      return podEnvResult;
+    }
+    Object.assign(redactionEnv, podEnvResult.value);
   }
 
   const workspaceId = auth.getNonNullableWorkspace().sId;
@@ -193,7 +250,7 @@ async function redactSandboxEnvVarsFromOutput(
   // O(env_count × output_size): split/join scans the full output once per
   // eligible env var. Acceptable at current bounds (env_count ≤ 50 per
   // MAX_VARS_PER_WORKSPACE, output capped upstream).
-  for (const [name, value] of Object.entries(envResult.value)) {
+  for (const [name, value] of Object.entries(redactionEnv)) {
     if (!isRedactionEligible(value)) {
       continue;
     }
@@ -240,32 +297,22 @@ export async function createSandboxTools(
       return buildDescribeToolsetOutput(auth, providerId, format ?? "yaml");
     },
     [ADD_EGRESS_DOMAIN_TOOL_NAME]: addEgressDomainTool,
+    [REQUEST_EGRESS_DOMAIN_TOOL_NAME]: requestEgressDomainTool,
   };
 
   const tools = buildTools(SANDBOX_TOOLS_METADATA, handlers);
 
-  // The add_egress_domain tool requires Computer access and the
-  // per-workspace setting that admins toggle on top of it.
-  const flags = await getFeatureFlags(auth);
-  if (
-    isComputerFeatureEnabled(flags) &&
-    isSandboxAgentEgressRequestsAllowed(auth)
-  ) {
-    return tools;
-  }
-
-  return tools.filter((tool) => tool.name !== ADD_EGRESS_DOMAIN_TOOL_NAME);
+  return isSandboxAgentEgressRequestsAllowed(auth)
+    ? tools
+    : tools.filter((tool) => tool.name !== ADD_EGRESS_DOMAIN_TOOL_NAME);
 }
 
-export async function buildDescribeToolsetOutput(
+export function buildDescribeToolsetOutput(
   auth: Authenticator,
   providerId: ModelProviderIdType,
   format: "json" | "yaml"
-): Promise<Result<Array<{ type: "text"; text: string }>, MCPError>> {
-  const flags = await getFeatureFlags(auth);
-  const toolsResult = getToolsForProvider(auth, providerId, {
-    includeDsbxTools: isComputerFeatureEnabled(flags),
-  });
+): Result<Array<{ type: "text"; text: string }>, MCPError> {
+  const toolsResult = getToolsForProvider(auth, providerId);
   if (toolsResult.isErr()) {
     return new Err(new MCPError(toolsResult.error.message));
   }
@@ -388,6 +435,7 @@ export async function runSandboxBashTool(
     workingDirectory: workingDirectory ?? DEFAULT_WORKING_DIRECTORY,
     envVars: {
       UDAY_SANDBOX_TOKEN: sandboxToken,
+      UDAY_VIZ_URL: config.getSandboxVizUrl(),
       UDAY_API_URL: `${sandboxAPIBase}/api/v1/w/${auth.getNonNullableWorkspace().sId}`,
     },
     timeoutMs: execTimeoutMs,
@@ -409,7 +457,12 @@ export async function runSandboxBashTool(
     freshParent !== null && isToolExecutionStatusBlocked(freshParent.status);
 
   if (!wasPaused) {
-    const _durationMs = performance.now() - startMs;
+    const durationMs = performance.now() - startMs;
+    recordToolDuration(
+      "bash",
+      durationMs,
+      execResult.isOk() ? "success" : "error"
+    );
   }
 
   if (wasPaused) {
@@ -438,12 +491,17 @@ export async function runSandboxBashTool(
     ]);
   }
 
-  void revokeExecToken({ sbId: sandbox.sId, execId }).catch((err) =>
+  // Awaited: leftover background processes still hold this token and can call `/call`.
+  await revokeExecToken({ sbId: sandbox.sId, execId }).catch((err) =>
     logger.error({ error: err }, "Failed to revoke exec token")
   );
 
   if (execResult.isErr()) {
-    return new Err(new MCPError(execResult.error.message));
+    return new Err(
+      new MCPError(execResult.error.message, {
+        tracked: !isSandboxExecTimeoutError(execResult.error),
+      })
+    );
   }
 
   let denyLogEntries: string[] | undefined;
@@ -454,15 +512,28 @@ export async function runSandboxBashTool(
       "Failed to read egress deny log"
     );
   } else if (denyResult.value.length > 0) {
-    const filtered = filterAgentFacingDenyLogEntries(denyResult.value);
-    if (filtered.length > 0) {
-      denyLogEntries = filtered;
+    const { agentFacing, harnessDenials } = partitionDenyLogEntries(
+      denyResult.value
+    );
+    if (harnessDenials.length > 0) {
+      logger.info(
+        {
+          workspaceId: auth.getNonNullableWorkspace().sId,
+          sandboxId: sandbox.sId,
+          harnessDenials,
+        },
+        "Sandbox egress request policy denied requests"
+      );
+    }
+    if (agentFacing.length > 0) {
+      denyLogEntries = agentFacing;
     }
   }
 
   const output = formatExecOutput(execResult.value, { denyLogEntries });
   const redactedOutputResult = await redactSandboxEnvVarsFromOutput(
     auth,
+    conversation,
     output
   );
   if (redactedOutputResult.isErr()) {
@@ -505,14 +576,13 @@ export async function addEgressDomainTool(
     return new Err(new MCPError(parsed.error.message));
   }
 
-  // Approvals write to the sandbox's egress policy owner file. For a normal
-  // conversation that is the conversation itself (approvals persist for the
-  // conversation's lifetime, across sandbox destroy/recreate cycles). For a
-  // conversation inside a Pod it is the POD: pod network settings are shared,
-  // so the approval applies to every conversation in the Pod and the Pod's
-  // shared sandbox. Interim v0 behavior (internal-only, FF-gated) pending the
-  // approval-governance decision.
-  const egressPolicyOwnerId = conversation.spaceId ?? conversation.sId;
+  // Approvals write to the conversation's own egress policy file — inside or
+  // outside a Pod — persisting for the conversation's lifetime across sandbox
+  // destroy/recreate cycles. Pod network settings reach the sandbox as an
+  // inherited read-only layer instead (egressPolicyPodId), so an on-the-fly
+  // approval never widens the Pod's shared allowlist; Pod-level additions go
+  // through the Pod settings admin surface.
+  const egressPolicyOwnerId = conversation.sId;
   const result = await addOwnerPolicyDomain(auth, {
     ownerId: egressPolicyOwnerId,
     domain: parsed.value,
@@ -543,17 +613,103 @@ export async function addEgressDomainTool(
     },
   });
 
-  // Scope wording matches the tool description: pod approvals apply Pod-wide.
-  const scope =
-    conversation.spaceId !== null
-      ? "this Pod (every conversation in it and the Pod's shared sandbox)"
-      : "this conversation";
   const text =
     result.value.addedDomain !== null
       ? `Allowed: ${result.value.addedDomain}\n` +
-        `The change applies to ${scope} and persists across sandbox restarts.`
+        `The change applies to this conversation and persists across sandbox restarts.`
       : `Already allowed: ${parsed.value}\n` +
-        `No change made; this domain is already allowed for ${scope}.`;
+        `No change made; this domain is already allowed for this conversation.`;
 
   return new Ok([{ type: "text" as const, text }]);
+}
+
+export async function requestEgressDomainTool(
+  { domain, scope }: { domain: string; scope: "pod" | "workspace" },
+  { auth, runContext }: ToolHandlerExtra
+): Promise<Result<Array<{ type: "text"; text: string }>, MCPError>> {
+  assert(isAgentLoopRunContext(runContext), "AgentLoopRunContext expected");
+
+  const parsed = normalizeEgressPolicyDomain(domain);
+  if (parsed.isErr()) {
+    return new Err(new MCPError(parsed.error.message));
+  }
+
+  const requestResult = await fileEgressDomainRequest(
+    auth,
+    runContext.conversation,
+    {
+      scope,
+      domain: parsed.value,
+    }
+  );
+  if (requestResult.isErr()) {
+    return new Err(new MCPError(requestResult.error.message));
+  }
+
+  const target = scope === "workspace" ? "workspace" : "Pod";
+  return new Ok([
+    {
+      type: "text" as const,
+      text: requestOutcomeText(
+        requestResult.value.outcome,
+        target,
+        parsed.value
+      ),
+    },
+  ]);
+}
+
+// Pod scope keys the Pod's policy file by the conversation's spaceId.
+function fileEgressDomainRequest(
+  auth: Authenticator,
+  conversation: ConversationType,
+  { scope, domain }: { scope: "pod" | "workspace"; domain: string }
+): Promise<
+  Result<
+    { policy: EgressPolicy; outcome: RequestOwnerPolicyDomainOutcome },
+    Error
+  >
+> {
+  if (scope === "workspace") {
+    return requestWorkspacePolicyDomain(auth, { domain });
+  }
+  if (!isPodConversation(conversation)) {
+    return Promise.resolve(
+      new Err(
+        new Error(
+          "This conversation is not in a Pod. Request `workspace` scope, or " +
+            "use add_egress_domain to allow a domain for this conversation."
+        )
+      )
+    );
+  }
+  return requestOwnerPolicyDomain(auth, {
+    ownerId: conversation.spaceId,
+    domain,
+  });
+}
+
+function requestOutcomeText(
+  outcome: RequestOwnerPolicyDomainOutcome,
+  target: string,
+  domain: string
+): string {
+  switch (outcome) {
+    case "requested":
+      return (
+        `Requested for the ${target}: ${domain}\n` +
+        `A workspace admin will review this before sandboxes can reach it.`
+      );
+    case "already_allowed":
+      return (
+        `Already allowed for the ${target}: ${domain}\n` + `No request needed.`
+      );
+    case "already_requested":
+      return (
+        `Already requested for the ${target}: ${domain}\n` +
+        `It is waiting for a workspace admin to review.`
+      );
+    default:
+      return assertNever(outcome);
+  }
 }

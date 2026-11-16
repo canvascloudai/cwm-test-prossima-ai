@@ -7,6 +7,7 @@ import logger from "@app/logger/logger";
 import { CoreAPI } from "@app/types/core/core_api";
 import type { Result } from "@app/types/shared/result";
 import { Err, Ok } from "@app/types/shared/result";
+import { pluralize } from "@app/types/shared/utils/string_utils";
 import type { LightWorkspaceType } from "@app/types/user";
 
 type AppDeploymentCheck = {
@@ -27,7 +28,7 @@ export async function softDeleteApp(
     return new Err(
       new Error(
         "Cannot delete app in use by " +
-          `agent${agentNames.length > 1 ? "s" : ""}: ${agentNames.join(", ")}.`
+          `agent${pluralize(agentNames.length)}: ${agentNames.join(", ")}.`
       )
     );
   }
@@ -46,12 +47,10 @@ export async function hardDeleteApp(
 ): Promise<Result<void, Error>> {
   const coreAPI = new CoreAPI(config.getCoreAPIConfig(), logger);
 
-  const deleteProjectRes = await (async () => {
-    return coreAPI.deleteProject({
-      projectId: app.udayAPIProjectId,
-      caller: "apps-api-hard-delete",
-    });
-  })();
+  const deleteProjectRes = await coreAPI.deleteProject({
+    projectId: app.udayAPIProjectId,
+    caller: "apps-api-hard-delete",
+  });
   if (deleteProjectRes.isErr()) {
     return new Err(new Error(deleteProjectRes.error.message));
   }
@@ -102,10 +101,10 @@ export async function cloneAppToWorkspace(
   targetWorkspace: LightWorkspaceType,
   targetSpace: SpaceResource
 ): Promise<Result<AppResource, Error>> {
-  // Only super users can clone apps. Authenticator has no write permissions
+  // Only uday super users can clone apps. Authenticator has no write permissions
   // on the target workspace.
   if (!auth.isUdaySuperUser()) {
-    throw new Error("Only Uday super users can clone apps");
+    throw new Error("Only uday super users can clone apps");
   }
   if (targetWorkspace.id !== targetSpace.workspaceId) {
     return new Err(new Error("Target space must belong to target workspace"));

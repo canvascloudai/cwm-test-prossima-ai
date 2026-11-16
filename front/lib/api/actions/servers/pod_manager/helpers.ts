@@ -1,58 +1,39 @@
+import { POD_URI_HINT } from "@app/lib/actions/mcp_internal_actions/input_schemas";
+import logger from "@app/logger/logger";
+import { truncate } from "@app/types/shared/utils/string_utils";
 import { MCPError } from "@app/lib/actions/mcp_errors";
 import { getDataSourceURI } from "@app/lib/actions/mcp_internal_actions/input_configuration";
-import {
-  type DataSourcesToolConfigurationType,
-  POD_URI_HINT,
-  type UdayPodConfigurationType,
+import type {
+  DataSourcesToolConfigurationType,
+  UdayPodConfigurationType,
 } from "@app/lib/actions/mcp_internal_actions/input_schemas";
 import { parsePodConfigurationURI } from "@app/lib/actions/mcp_internal_actions/tools/utils";
+import type { ToolContext } from "@app/lib/actions/types";
 import {
   isAgentLoopRunContext,
   isSandboxFunctionRunContext,
-  type ToolContext,
 } from "@app/lib/actions/types";
 import type { DataSourceFilter } from "@app/lib/api/assistant/configuration/types";
-import { isContentNodeAttachmentType } from "@app/lib/api/assistant/conversation/attachments";
+import {
+  contentNodeAttachmentsDataSourceConfigurations,
+  isContentNodeAttachmentType,
+} from "@app/lib/api/assistant/conversation/attachments";
 import {
   getProjectConversationFolderInternalId,
   listProjectContextAttachments,
 } from "@app/lib/api/projects/context";
 import { fetchProjectDataSourceView } from "@app/lib/api/projects/data_sources";
 import type { Authenticator } from "@app/lib/auth";
-import { ConversationResource } from "@app/lib/resources/conversation_resource";
 import { SpaceResource } from "@app/lib/resources/space_resource";
 import { UserResource } from "@app/lib/resources/user_resource";
-import logger from "@app/logger/logger";
 import { isPodConversation } from "@app/types/assistant/conversation";
 import type { Result } from "@app/types/shared/result";
 import { Err, Ok } from "@app/types/shared/result";
 import { normalizeError } from "@app/types/shared/utils/error_utils";
-import { truncate } from "@app/types/shared/utils/string_utils";
 import { INTERNAL_MIME_TYPES } from "@uday-tt/client";
 
 interface PodContext {
   pod: SpaceResource;
-}
-
-/**
- * Fetches the pod by sId in the authenticated workspace, reporting unreadable
- * pods as not-found: `SpaceResource.fetchById` filters by workspace only, not
- * by the caller's space membership, so a caller passing an arbitrary pod id
- * could otherwise read its members, conversations, documents and tasks.
- */
-async function fetchReadablePod(
-  auth: Authenticator,
-  podId: string
-): Promise<Result<SpaceResource, MCPError>> {
-  const pod = await SpaceResource.fetchById(auth, podId);
-  if (!pod || !pod.canRead(auth)) {
-    return new Err(
-      new MCPError(`Pod not found: ${podId}. ${POD_URI_HINT}`, {
-        tracked: false,
-      })
-    );
-  }
-  return new Ok(pod);
 }
 
 export async function buildProjectRetrieveDataSources(
@@ -95,25 +76,13 @@ export async function buildProjectRetrieveDataSources(
   }
 
   const attachments = await listProjectContextAttachments(auth, space);
-  const seenContentNodeKeys = new Set<string>();
-  for (const attachment of attachments) {
-    if (!isContentNodeAttachmentType(attachment)) {
-      continue;
-    }
-    const key = `${attachment.nodeDataSourceViewId}:${attachment.nodeId}`;
-    if (seenContentNodeKeys.has(key)) {
-      continue;
-    }
-    seenContentNodeKeys.add(key);
+  const contentNodeConfigs = contentNodeAttachmentsDataSourceConfigurations(
+    owner.sId,
+    attachments.filter(isContentNodeAttachmentType)
+  );
+  for (const cfg of contentNodeConfigs) {
     dataSources.push({
-      uri: getDataSourceURI({
-        workspaceId: owner.sId,
-        dataSourceViewId: attachment.nodeDataSourceViewId,
-        filter: {
-          parents: { in: [attachment.nodeId], not: [] },
-          tags: null,
-        },
-      }),
+      uri: getDataSourceURI(cfg),
       mimeType: INTERNAL_MIME_TYPES.TOOL_INPUT.DATA_SOURCE,
     });
   }
@@ -125,6 +94,12 @@ export async function buildProjectRetrieveDataSources(
  * Gets the spaces from the agent loop context or from the provided udayPod parameter.
  * If udayPod is provided, uses that to fetch all spaces. Otherwise, gets from conversation.
  * The conversation must be in a project (space) if udayPod is not provided.
+ */
+/**
+ * @cc [owner:davidebbo,label:security;mcp] read-only-pod-resolution
+ * The returned Pod is only guaranteed to be readable by the caller, which on an open Pod is every
+ * workspace member. Tools that mutate Pod state (tasks, context, files, settings) MUST resolve the
+ * Pod through `getWritablePodContext` instead.
  */
 export async function getPod(
   auth: Authenticator,
@@ -138,7 +113,9 @@ export async function getPod(
     const parseResult = parsePodConfigurationURI(udayPod.uri);
     if (parseResult.isErr()) {
       return new Err(
-        new MCPError(`Invalid Pod URI. ${POD_URI_HINT}`, { tracked: false })
+        new MCPError(`Invalid Pod URI. ${POD_URI_HINT}`, {
+          tracked: false,
+        })
       );
     }
 
@@ -160,36 +137,32 @@ export async function getPod(
       );
     }
 
-    const pod = await fetchReadablePod(auth, podId);
-    if (pod.isErr()) {
-      return pod;
+    // Fetch the space by podId.
+    const pod = await SpaceResource.fetchById(auth, podId);
+    if (!pod) {
+      return new Err(
+        new MCPError(`Pod not found: ${podId}`, { tracked: false })
+      );
     }
 
-    return new Ok({ pod: pod.value });
+    // `SpaceResource.fetchById` filters by workspace only, not by the caller's space
+    // membership, so a caller passing an arbitrary pod id could otherwise read its members,
+    // conversations, documents and tasks. Report unreadable pods as not-found so this cannot
+    // probe which pod sIds exist.
+    if (!auth.can("read", pod)) {
+      return new Err(
+        new MCPError(`Pod not found: ${podId}`, { tracked: false })
+      );
+    }
+
+    return new Ok({ pod });
   }
 
   // Otherwise, use the existing logic to get space from conversation context.
   if ("toolContext" in from && from.toolContext) {
     const { toolContext } = from;
     if (isAgentLoopRunContext(toolContext.runContext)) {
-      const conversationRes =
-        await ConversationResource.fetchConversationWithoutContent(
-          auth,
-          toolContext.runContext.conversation.sId
-        );
-
-      if (conversationRes.isErr()) {
-        return new Err(
-          new MCPError(
-            `Conversation not found: ${conversationRes.error.message}`,
-            {
-              tracked: false,
-            }
-          )
-        );
-      }
-
-      const conversation = conversationRes.value;
+      const conversation = toolContext.runContext.conversation;
 
       if (!isPodConversation(conversation)) {
         return new Err(
@@ -209,8 +182,11 @@ export async function getPod(
     }
 
     if (isSandboxFunctionRunContext(toolContext.runContext)) {
-      const space = toolContext.runContext.invocation.sandboxFunction.space;
-      return new Ok({ pod: space });
+      const { pod } = toolContext.runContext;
+      if (!pod) {
+        return new Err(new MCPError("Pod not found", { tracked: false }));
+      }
+      return new Ok({ pod });
     }
   }
 
@@ -221,11 +197,11 @@ export async function getPod(
  * Checks if the user has write permissions for the space.
  * Returns an error if they don't.
  */
-export function checkWritePermission(
+function checkWritePermission(
   auth: Authenticator,
   space: SpaceResource
 ): Result<void, MCPError> {
-  if (!space.canWrite(auth)) {
+  if (!auth.can("write", space)) {
     return new Err(
       new MCPError("You do not have write permissions for this Pod", {
         tracked: false,
@@ -278,11 +254,11 @@ export function makeSuccessResponse(data: Record<string, unknown>): {
  * Wraps an async operation with standardized error handling.
  * Catches exceptions and converts them to MCPError results.
  */
-export async function resolvePodUserRolesBySId(
+export async function resolvePodUserRolesById(
   auth: Authenticator,
   pod: SpaceResource
 ): Promise<Map<string, "editor" | "member">> {
-  const { groupsToProcess, allGroupMemberships } =
+  const { groupsToProcess, allGroupMemberships, editorGroupModelId } =
     await pod.fetchManualGroupsMemberships(auth, {
       shouldIncludeAllMembers: false,
     });
@@ -300,39 +276,39 @@ export async function resolvePodUserRolesBySId(
 
     const previous = membershipByUserId.get(membership.userId);
     membershipByUserId.set(membership.userId, {
-      isEditor: Boolean(previous?.isEditor) || group.kind === "space_editors",
+      isEditor: Boolean(previous?.isEditor) || group.id === editorGroupModelId,
     });
   }
 
   const users = await UserResource.fetchByModelIds([
     ...membershipByUserId.keys(),
   ]);
-  const roleByUserSId = new Map<string, "editor" | "member">();
+  const roleByUserId = new Map<string, "editor" | "member">();
 
   for (const user of users) {
     const membership = membershipByUserId.get(user.id);
     if (!membership) {
       continue;
     }
-    roleByUserSId.set(user.sId, membership.isEditor ? "editor" : "member");
+    roleByUserId.set(user.sId, membership.isEditor ? "editor" : "member");
   }
 
-  return roleByUserSId;
+  return roleByUserId;
 }
 
-export async function getPodMemberAndEditorSIds(
+export async function getPodMemberAndEditorIds(
   auth: Authenticator,
   pod: SpaceResource
 ): Promise<{ editorIds: string[]; memberIds: string[] }> {
-  const roleByUserSId = await resolvePodUserRolesBySId(auth, pod);
+  const roleByUserId = await resolvePodUserRolesById(auth, pod);
   const editorIds: string[] = [];
   const memberIds: string[] = [];
 
-  for (const [userSId, role] of roleByUserSId.entries()) {
+  for (const [userId, role] of roleByUserId.entries()) {
     if (role === "editor") {
-      editorIds.push(userSId);
+      editorIds.push(userId);
     } else {
-      memberIds.push(userSId);
+      memberIds.push(userId);
     }
   }
 
@@ -341,13 +317,13 @@ export async function getPodMemberAndEditorSIds(
 
 export function partitionMembersToRemove(
   membersToRemove: string[],
-  roleByUserSId: Map<string, "editor" | "member">
+  roleByUserId: Map<string, "editor" | "member">
 ): { editorIds: string[]; memberIds: string[] } {
   const editorIds: string[] = [];
   const memberIds: string[] = [];
 
   for (const userId of membersToRemove) {
-    const role = roleByUserSId.get(userId);
+    const role = roleByUserId.get(userId);
     if (role === "editor") {
       editorIds.push(userId);
     } else if (role === "member") {

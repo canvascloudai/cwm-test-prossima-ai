@@ -1,35 +1,49 @@
-import { bucketsToArray, searchAnalytics } from "@app/lib/api/elasticsearch";
+import {
+  COMPLETED_AT_FIELD,
+  CONSUMPTION_DIMENSION_FIELDS,
+  CREDIT_MICRO_FIELD,
+  MAX_EXPORT_TERMS_SIZE,
+  uniqueMessagesCardinalityAgg,
+} from "@app/lib/api/analytics/consumption/scope";
+import {
+  bucketsToArray,
+  searchConsumptionAnalytics,
+} from "@app/lib/api/elasticsearch";
+import { microCreditsToCredits } from "@app/lib/credits/units";
 import { MembershipModel } from "@app/lib/resources/storage/models/membership";
 import { UserModel } from "@app/lib/resources/storage/models/user";
 import { getUserGroupMemberships } from "@app/lib/workspace_usage";
-import { AGENT_MESSAGE_STATUSES_TO_TRACK } from "@app/types/assistant/conversation";
 import type { Result } from "@app/types/shared/result";
 import { Err, Ok } from "@app/types/shared/result";
 import type { WorkspaceType } from "@app/types/user";
+import { tz } from "@date-fns/tz";
 import type { opensearchtypes as estypes } from "@opensearch-project/opensearch";
-import moment from "moment-timezone";
+import { format } from "date-fns";
 import { Op } from "sequelize";
 
 type TopUserExportBucket = {
   key: string;
   doc_count: number;
-  last_message?: estypes.AggregationsValueAggregate;
-  // Only doc_count is read from these buckets; the OpenSearch client's
-  // DateHistogramBucket is a loose union, so type the consumed shape directly.
-  active_days?: estypes.AggregationsMultiBucketAggregate<{ doc_count: number }>;
-  credits?: estypes.AggregationsSingleBucketAggregate & {
-    total?: estypes.AggregationsValueAggregate;
-  };
+  unique_messages?: estypes.AggregationsCardinalityAggregate;
+  last_message?: estypes.AggregationsMaxAggregate;
+  active_days?: estypes.AggregationsDateHistogramAggregate;
+  credit_micro?: estypes.AggregationsSumAggregate;
 };
 
 type TopUsersExportAggs = {
-  by_user?: estypes.AggregationsMultiBucketAggregate<TopUserExportBucket>;
+  by_user?: estypes.AggregationsMultiBucketAggregateBase<TopUserExportBucket>;
 };
+
+// `revoked` when the membership has ended, `unregistered` when the user never
+// logged in, `active` otherwise.
+type UserExportStatus = "active" | "revoked" | "unregistered";
 
 export interface UserExportRow {
   userId: string;
   userName: string;
   userEmail: string;
+  userStatus: UserExportStatus;
+  lastLoginAt: string;
   messageCount: number;
   lastMessageSent: string;
   activeDaysCount: number;
@@ -41,6 +55,8 @@ export const USER_EXPORT_HEADERS: (keyof UserExportRow)[] = [
   "userId",
   "userName",
   "userEmail",
+  "userStatus",
+  "lastLoginAt",
   "messageCount",
   "lastMessageSent",
   "activeDaysCount",
@@ -61,7 +77,7 @@ export async function fetchUserExportRows({
   endDate: Date;
   timezone: string;
 }): Promise<Result<UserExportRow[], Error>> {
-  const esResult = await searchAnalytics<never, TopUsersExportAggs>(
+  const esResult = await searchConsumptionAnalytics<never, TopUsersExportAggs>(
     {
       bool: {
         filter: [baseQuery],
@@ -70,24 +86,22 @@ export async function fetchUserExportRows({
     {
       aggregations: {
         by_user: {
-          terms: { field: "user_id", size: 10000 },
+          terms: {
+            field: CONSUMPTION_DIMENSION_FIELDS.user,
+            size: MAX_EXPORT_TERMS_SIZE,
+          },
           aggs: {
-            last_message: { max: { field: "timestamp" } },
+            unique_messages: uniqueMessagesCardinalityAgg(),
+            last_message: { max: { field: COMPLETED_AT_FIELD } },
             active_days: {
               date_histogram: {
-                field: "timestamp",
+                field: COMPLETED_AT_FIELD,
                 calendar_interval: "day",
                 min_doc_count: 1,
                 time_zone: timezone,
               },
             },
-            // Credits mirror the billed scope (failed messages carry a cost in
-            // the index but are never billed), while the count metrics above
-            // stay inclusive of all activity.
-            credits: {
-              filter: { terms: { status: AGENT_MESSAGE_STATUSES_TO_TRACK } },
-              aggs: { total: { sum: { field: "cost.full_awu" } } },
-            },
+            credit_micro: { sum: { field: CREDIT_MICRO_FIELD } },
           },
         },
       },
@@ -110,21 +124,24 @@ export async function fetchUserExportRows({
       return [
         String(b.key),
         {
-          messageCount: b.doc_count,
+          messageCount: Math.round(b.unique_messages?.value ?? 0),
           lastMessageSent:
             typeof lastMessageMs === "number"
-              ? moment(lastMessageMs).tz(timezone).format("YYYY-MM-DD")
+              ? format(lastMessageMs, "yyyy-MM-dd", { in: tz(timezone) })
               : "",
           activeDaysCount: Array.isArray(activeDaysBuckets)
             ? activeDaysBuckets.filter((d) => d.doc_count > 0).length
             : 0,
-          credits: Math.round(b.credits?.total?.value ?? 0),
+          credits: Math.round(
+            microCreditsToCredits(b.credit_micro?.value ?? 0)
+          ),
         },
       ] as const;
     })
   );
 
-  // TODO(BACK5): Migrate to MembershipResource when it supports custom date range filters.
+  // TODO(business-functions-use-resources): Migrate to MembershipResource when it supports custom
+  // date range filters.
   const memberships = await MembershipModel.findAll({
     where: {
       workspaceId: owner.id,
@@ -135,12 +152,21 @@ export async function fetchUserExportRows({
       {
         model: UserModel,
         required: true,
-        attributes: ["id", "sId", "firstName", "lastName", "email"],
+        attributes: [
+          "id",
+          "sId",
+          "firstName",
+          "lastName",
+          "email",
+          "lastLoginAt",
+        ],
       },
     ],
   });
 
   const groupsMap = await getUserGroupMemberships(owner.id, startDate, endDate);
+
+  const now = new Date();
 
   const rows: UserExportRow[] = memberships.map((membership) => {
     const user = membership.user;
@@ -155,6 +181,10 @@ export async function fetchUserExportRows({
         user.email ||
         "Unknown",
       userEmail: user.email ?? "",
+      userStatus: getUserExportStatus({ membership, user, now }),
+      lastLoginAt: user.lastLoginAt
+        ? format(user.lastLoginAt, "yyyy-MM-dd", { in: tz(timezone) })
+        : "",
       messageCount: metrics?.messageCount ?? 0,
       lastMessageSent: metrics?.lastMessageSent ?? "",
       activeDaysCount: metrics?.activeDaysCount ?? 0,
@@ -166,4 +196,22 @@ export async function fetchUserExportRows({
   rows.sort((a, b) => b.messageCount - a.messageCount);
 
   return new Ok(rows);
+}
+
+function getUserExportStatus({
+  membership,
+  user,
+  now,
+}: {
+  membership: MembershipModel;
+  user: UserModel;
+  now: Date;
+}): UserExportStatus {
+  if (membership.endAt && membership.endAt < now) {
+    return "revoked";
+  }
+  if (!user.lastLoginAt) {
+    return "unregistered";
+  }
+  return "active";
 }

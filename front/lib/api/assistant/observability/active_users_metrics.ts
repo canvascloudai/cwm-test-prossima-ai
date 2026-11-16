@@ -1,14 +1,14 @@
-import {
-  bucketsToArray,
-  formatDateFromMillis,
-  searchAnalytics,
-} from "@app/lib/api/elasticsearch";
+import { searchAnalytics } from "@app/lib/api/elasticsearch";
+import { dayBoundaryInTimezone } from "@app/lib/api/timezone";
 import { MembershipResource } from "@app/lib/resources/membership_resource";
 import type { Result } from "@app/types/shared/result";
 import { Err, Ok } from "@app/types/shared/result";
+import {
+  formatDateFromMillis,
+  ONE_DAY_MS,
+} from "@app/types/shared/utils/date_utils";
 import type { LightWorkspaceType } from "@app/types/user";
 import type { opensearchtypes as estypes } from "@opensearch-project/opensearch";
-import moment from "moment-timezone";
 
 export interface ActiveUsersMetricsPoint {
   timestamp: number;
@@ -23,26 +23,29 @@ export type GetWorkspaceActiveUsersResponse = {
   points: ActiveUsersMetricsPoint[];
 };
 
-interface UserBucket {
-  key: string;
+interface UserDayBucket {
+  key: {
+    day: number;
+    user: string;
+  };
   doc_count: number;
 }
 
-interface DayBucket {
-  key: number;
-  key_as_string: string;
-  doc_count: number;
-  users?: estypes.AggregationsMultiBucketAggregate<UserBucket>;
+interface CompositeKey {
+  day: number;
+  user: string;
 }
 
 interface ActiveUsersAggs {
-  by_day?: estypes.AggregationsMultiBucketAggregate<DayBucket>;
+  by_user_day?: {
+    after_key?: CompositeKey;
+    buckets: UserDayBucket[];
+  };
 }
 
 const WAU_WINDOW_DAYS = 7;
 const MAU_WINDOW_DAYS = 28;
-const MAX_USERS_PER_DAY = 10000;
-const MS_PER_DAY = 24 * 60 * 60 * 1000;
+const COMPOSITE_AGG_SIZE = 10000;
 
 /**
  * Computes the count of unique users over a rolling window ending at the given timestamp.
@@ -52,7 +55,7 @@ function computeRollingActiveUsers(
   endTimestamp: number,
   windowDays: number
 ): number {
-  const startMs = endTimestamp - (windowDays - 1) * MS_PER_DAY;
+  const startMs = endTimestamp - (windowDays - 1) * ONE_DAY_MS;
   const uniqueUsers = new Set<string>();
 
   for (const [ts, users] of usersByDay) {
@@ -70,10 +73,8 @@ function computeRollingActiveUsers(
  * Fetches DAU/WAU/MAU metrics for the given time range.
  *
  * Strategy:
- * 1. Fetch user IDs per day using a single ES query with terms aggregation
+ * 1. Fetch all (day, user ID) pairs with a paginated composite aggregation
  * 2. Compute rolling WAU (7-day) and MAU (30-day) windows on the server
- *
- * This approach is efficient (single ES query) and accurate for typical workspace sizes.
  */
 export async function fetchActiveUsersMetrics(
   workspace: LightWorkspaceType,
@@ -83,17 +84,16 @@ export async function fetchActiveUsersMetrics(
 ): Promise<Result<ActiveUsersMetricsPoint[], Error>> {
   const workspaceId = workspace.sId;
 
-  const extendedStart = moment
-    .tz(startDate, timezone)
-    .subtract(MAU_WINDOW_DAYS - 1, "days")
-    .format("YYYY-MM-DD");
+  const extendedStart = formatDateFromMillis(
+    dayBoundaryInTimezone(startDate, timezone, {
+      offsetDays: -(MAU_WINDOW_DAYS - 1),
+    }).getTime(),
+    timezone
+  );
   const rangeFilter: estypes.QueryDslQueryContainer = {
     range: { timestamp: { gte: extendedStart, lte: endDate } },
   };
-  const cutoffTimestamp = moment
-    .tz(startDate, timezone)
-    .startOf("day")
-    .valueOf();
+  const cutoffTimestamp = dayBoundaryInTimezone(startDate, timezone).getTime();
 
   const query: estypes.QueryDslQueryContainer = {
     bool: {
@@ -105,47 +105,64 @@ export async function fetchActiveUsersMetrics(
     },
   };
 
-  const result = await searchAnalytics<never, ActiveUsersAggs>(query, {
-    aggregations: {
-      by_day: {
-        date_histogram: {
-          field: "timestamp",
-          calendar_interval: "day",
-          time_zone: timezone,
-        },
-        aggs: {
-          users: {
-            terms: {
-              field: "user_id",
-              size: MAX_USERS_PER_DAY,
-            },
+  const usersByDay = new Map<number, Set<string>>();
+  let afterKey: CompositeKey | undefined;
+  let buckets: UserDayBucket[];
+
+  do {
+    const result = await searchAnalytics<never, ActiveUsersAggs>(query, {
+      aggregations: {
+        by_user_day: {
+          composite: {
+            size: COMPOSITE_AGG_SIZE,
+            sources: [
+              {
+                day: {
+                  date_histogram: {
+                    field: "timestamp",
+                    calendar_interval: "day",
+                    time_zone: timezone,
+                  },
+                },
+              },
+              { user: { terms: { field: "user_id" } } },
+            ],
+            ...(afterKey ? { after: afterKey } : {}),
           },
         },
       },
-    },
-    size: 0,
-  });
+      size: 0,
+    });
 
-  if (result.isErr()) {
-    return new Err(new Error(result.error.message));
-  }
+    if (result.isErr()) {
+      const status =
+        result.error.statusCode !== undefined
+          ? `, HTTP ${result.error.statusCode}`
+          : "";
 
-  const dayBuckets = bucketsToArray<DayBucket>(
-    result.value.aggregations?.by_day?.buckets
-  );
+      return new Err(
+        new Error(
+          `Elasticsearch query failed (${result.error.type}${status}): ${result.error.message}`,
+          { cause: result.error }
+        )
+      );
+    }
 
-  // Build a map of timestamp -> Set of user IDs
-  const usersByDay = new Map<number, Set<string>>();
-  const sortedTimestamps: number[] = [];
+    const aggregation = result.value.aggregations?.by_user_day;
+    buckets = aggregation?.buckets ?? [];
+    for (const bucket of buckets) {
+      const users = usersByDay.get(bucket.key.day);
+      if (users) {
+        users.add(bucket.key.user);
+      } else {
+        usersByDay.set(bucket.key.day, new Set([bucket.key.user]));
+      }
+    }
 
-  for (const bucket of dayBuckets) {
-    const users = bucketsToArray<UserBucket>(bucket.users?.buckets);
-    const userSet = new Set(users.map((u) => u.key));
-    usersByDay.set(bucket.key, userSet);
-    sortedTimestamps.push(bucket.key);
-  }
+    afterKey = aggregation?.after_key;
+  } while (afterKey !== undefined && buckets.length > 0);
 
-  sortedTimestamps.sort((a, b) => a - b);
+  const sortedTimestamps = [...usersByDay.keys()].sort((a, b) => a - b);
 
   // Collect timestamps in the requested range for membership counting.
   const requestedTimestamps = sortedTimestamps.filter(

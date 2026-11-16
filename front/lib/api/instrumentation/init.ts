@@ -1,4 +1,5 @@
 import config from "@app/lib/api/config";
+import { FilteredLangfuseSpanProcessor } from "@app/lib/api/instrumentation/processor";
 import { normalizeError } from "@app/types/shared/utils/error_utils";
 
 // NOTE: the @langfuse/core and @opentelemetry/* imports below are deliberately
@@ -11,9 +12,9 @@ import { normalizeError } from "@app/types/shared/utils/error_utils";
 // common (Langfuse-disabled) boot path fast. The type-only imports are erased
 // at compile time and are safe to keep static.
 import type { Resource } from "@opentelemetry/resources";
-import type { NodeSDK } from "@opentelemetry/sdk-node";
+import type { NodeTracerProvider } from "@opentelemetry/sdk-trace-node";
 
-let sdk: NodeSDK | undefined;
+let provider: NodeTracerProvider | undefined;
 export let resource: Resource | undefined;
 
 /**
@@ -33,17 +34,16 @@ export async function initializeOpenTelemetryInstrumentation({
     | "uday-reinforcement"
     | "uday-project-todo";
 }): Promise<void> {
-  if (!config.isLangfuseEnabled() || sdk) {
+  if (!config.isLangfuseEnabled() || provider) {
     return;
   }
 
   try {
     const { configureGlobalLogger, LogLevel } = await import("@langfuse/core");
-    const { FilteredLangfuseSpanProcessor } = await import(
-      "@app/lib/api/instrumentation/processor"
-    );
     const { resourceFromAttributes } = await import("@opentelemetry/resources");
-    const { NodeSDK } = await import("@opentelemetry/sdk-node");
+    const { NodeTracerProvider } = await import(
+      "@opentelemetry/sdk-trace-node"
+    );
     const { ATTR_SERVICE_NAME } = await import(
       "@opentelemetry/semantic-conventions"
     );
@@ -55,15 +55,12 @@ export async function initializeOpenTelemetryInstrumentation({
       [ATTR_SERVICE_NAME]: serviceName,
     });
 
-    sdk = new NodeSDK({
-      autoDetectResources: false,
-      // Disable auto-instrumentation to avoid capturing all API calls.
-      instrumentations: [],
+    provider = new NodeTracerProvider({
       resource,
       spanProcessors: [new FilteredLangfuseSpanProcessor()],
     });
 
-    sdk.start();
+    provider.register();
   } catch (error) {
     // Use console.warn as this code is called in a specific context in Next.js.
     console.warn(

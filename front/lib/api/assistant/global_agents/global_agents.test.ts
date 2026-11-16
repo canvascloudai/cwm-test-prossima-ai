@@ -1,9 +1,29 @@
-import { getGlobalAgents } from "@app/lib/api/assistant/global_agents/global_agents";
+import {
+  getGlobalAgents,
+  isRetiredGlobalAgent,
+  listDefaultGlobalAgentIds,
+} from "@app/lib/api/assistant/global_agents/global_agents";
+import { Authenticator } from "@app/lib/auth";
+import { setUserMaxAllowedTier } from "@app/lib/model_tiers/allowed_tiers";
 import { FeatureFlagFactory } from "@app/tests/utils/FeatureFlagFactory";
 import { createResourceTest } from "@app/tests/utils/generic_resource_tests";
+import { MembershipFactory } from "@app/tests/utils/MembershipFactory";
+import { SpaceFactory } from "@app/tests/utils/SpaceFactory";
+import { UserFactory } from "@app/tests/utils/UserFactory";
+import type { TestWorkspacePlan } from "@app/tests/utils/WorkspaceFactory";
+import { WorkspaceFactory } from "@app/tests/utils/WorkspaceFactory";
 import { GLOBAL_AGENTS_SID } from "@app/types/assistant/assistant";
-import { CLAUDE_SONNET_5_MODEL_ID } from "@app/types/assistant/models/anthropic";
 import {
+  CLAUDE_OPUS_5_MODEL_ID,
+  CLAUDE_SONNET_5_MODEL_ID,
+} from "@app/types/assistant/models/anthropic";
+import {
+  AUTO_FAST_MODEL_ID,
+  AUTO_MODEL_ID,
+} from "@app/types/assistant/models/auto";
+import { GEMINI_3_1_PRO_MODEL_ID } from "@app/types/assistant/models/google_ai_studio";
+import {
+  GPT_5_5_MODEL_ID,
   GPT_5_6_LUNA_MODEL_ID,
   GPT_5_6_SOL_MODEL_ID,
 } from "@app/types/assistant/models/openai";
@@ -13,9 +33,6 @@ import { describe, expect, it, vi } from "vitest";
 const CUSTOM_MODEL_ID = vi.hoisted(() => "custom-model-for-global-agent-test");
 const UNBOUND_CUSTOM_MODEL_ID = vi.hoisted(
   () => "custom-model-unbound-for-global-agent-test"
-);
-const SOUPINOU_CUSTOM_MODEL_ID = vi.hoisted(
-  () => "custom-model-for-soupinou-global-agent-test"
 );
 // Shared reference to the mocked CUSTOM_MODEL_CONFIGS array so tests can
 // simulate a model index missing from the generated config.
@@ -38,8 +55,8 @@ vi.mock("@app/types/assistant/models/custom_models.generated", async () => {
     },
   };
 
-  // Mirrors the infra config layout: index 0 is bound to the chawi agents,
-  // index 1 is unbound, index 2 is bound to the soupinou agents.
+  // Mirrors the infra config layout: index 0 is bound to the uday-next agents,
+  // index 1 is unbound.
   mockCustomModels.configs = [
     {
       ...baseCustomModelConfig,
@@ -51,31 +68,20 @@ vi.mock("@app/types/assistant/models/custom_models.generated", async () => {
       modelId: UNBOUND_CUSTOM_MODEL_ID,
       displayName: "Unbound Custom Model Test",
     },
-    {
-      ...baseCustomModelConfig,
-      modelId: SOUPINOU_CUSTOM_MODEL_ID,
-      displayName: "Soupinou Custom Model Test",
-    },
   ];
 
   return {
     CUSTOM_MODEL_CONFIGS: mockCustomModels.configs,
-    CUSTOM_MODEL_IDS: [
-      CUSTOM_MODEL_ID,
-      UNBOUND_CUSTOM_MODEL_ID,
-      SOUPINOU_CUSTOM_MODEL_ID,
-    ],
-    CUSTOM_OPENAI_MODEL_IDS: [
-      CUSTOM_MODEL_ID,
-      UNBOUND_CUSTOM_MODEL_ID,
-      SOUPINOU_CUSTOM_MODEL_ID,
-    ],
-    CUSTOM_ANTHROPIC_MODEL_IDS: [],
+    CUSTOM_MODEL_IDS: [CUSTOM_MODEL_ID, UNBOUND_CUSTOM_MODEL_ID],
+    CUSTOM_MODELS: [],
   };
 });
 
-async function createAuthenticatorWithFlags(flags: WhitelistableFeature[]) {
-  const { authenticator } = await createResourceTest({ role: "admin" });
+async function createAuthenticatorWithFlags(
+  flags: WhitelistableFeature[],
+  { plan }: { plan?: TestWorkspacePlan } = {}
+) {
+  const { authenticator } = await createResourceTest({ role: "admin", plan });
 
   for (const flag of flags) {
     await FeatureFlagFactory.basic(authenticator, flag);
@@ -84,8 +90,36 @@ async function createAuthenticatorWithFlags(flags: WhitelistableFeature[]) {
   return authenticator;
 }
 
+describe("listDefaultGlobalAgentIds", () => {
+  it("excludes retired, sidekick, reinforcement and model-only agents", () => {
+    const agentIds = listDefaultGlobalAgentIds();
+
+    expect(agentIds).toContain(GLOBAL_AGENTS_SID.UDAY);
+    expect(agentIds).toContain(GLOBAL_AGENTS_SID.DEEP_DIVE);
+    expect(agentIds.filter(isRetiredGlobalAgent)).toEqual([]);
+    expect(agentIds).not.toContain(GLOBAL_AGENTS_SID.SIDEKICK);
+    expect(agentIds).not.toContain(GLOBAL_AGENTS_SID.REINFORCEMENT);
+    expect(agentIds).not.toContain(GLOBAL_AGENTS_SID.GPT5);
+    expect(agentIds).not.toContain(GLOBAL_AGENTS_SID.CLAUDE_5_SONNET);
+  });
+});
+
 describe("getGlobalAgents custom model agents", () => {
-  it("routes product support intent through the Uday Support skill", async () => {
+  it("makes the Uday Support skill available", async () => {
+    const auth = await createAuthenticatorWithFlags([]);
+
+    const agents = await getGlobalAgents(
+      auth,
+      [GLOBAL_AGENTS_SID.UDAY],
+      "full"
+    );
+
+    expect(agents).toHaveLength(1);
+    expect(agents[0].codeDefinedSkillIds).toContain("discover_skills");
+    expect(agents[0].codeDefinedSkillIds).toContain("support");
+  });
+
+  it("reserves Go Deep for explicit deep research requests", async () => {
     const auth = await createAuthenticatorWithFlags([]);
 
     const agents = await getGlobalAgents(
@@ -96,19 +130,13 @@ describe("getGlobalAgents custom model agents", () => {
 
     expect(agents).toHaveLength(1);
     expect(agents[0].instructions).toContain(
-      'For clear product support requests, enable the "Uday Support" skill before answering.'
+      "only when the user explicitly asks to use Go Deep"
     );
     expect(agents[0].instructions).toContain(
-      "This includes Uday usage, capabilities, limits"
+      "Do not infer that Go Deep is needed from task complexity alone"
     );
-    expect(agents[0].instructions).toContain(
-      "Do not enable it for generic help requests, other products' topics, or ambiguous requests."
-    );
-    expect(agents[0].instructions).not.toContain(
-      "https://uday-community.tightknit.community/join"
-    );
-    expect(agents[0].skills).toContain("discover_skills");
-    expect(agents[0].skills).toContain("support");
+    expect(agents[0].instructions).toContain("When in doubt, do not enable it");
+    expect(agents[0].instructions).not.toContain("3+ steps of tool use");
   });
 
   it("hides custom Uday agents without the custom model feature flag", async () => {
@@ -118,7 +146,7 @@ describe("getGlobalAgents custom model agents", () => {
 
     const agents = await getGlobalAgents(
       auth,
-      [GLOBAL_AGENTS_SID.UDAY_CHAWI],
+      [GLOBAL_AGENTS_SID.UDAY_NEXT],
       "light"
     );
 
@@ -134,9 +162,11 @@ describe("getGlobalAgents custom model agents", () => {
     const agents = await getGlobalAgents(
       auth,
       [
-        GLOBAL_AGENTS_SID.UDAY_CHAWI,
-        GLOBAL_AGENTS_SID.UDAY_CHAWI_MEDIUM,
-        GLOBAL_AGENTS_SID.UDAY_CHAWI_HIGH,
+        GLOBAL_AGENTS_SID.UDAY_NEXT,
+        GLOBAL_AGENTS_SID.UDAY_NEXT_MEDIUM,
+        GLOBAL_AGENTS_SID.UDAY_NEXT_HIGH,
+        GLOBAL_AGENTS_SID.UDAY_NEXT_NONE,
+        GLOBAL_AGENTS_SID.UDAY_NEXT_XHIGH,
       ],
       "light"
     );
@@ -150,30 +180,97 @@ describe("getGlobalAgents custom model agents", () => {
       }))
     ).toEqual([
       {
-        sId: GLOBAL_AGENTS_SID.UDAY_CHAWI,
+        sId: GLOBAL_AGENTS_SID.UDAY_NEXT,
         providerId: "openai",
         modelId: CUSTOM_MODEL_ID,
-        reasoningEffort: "light",
+        reasoningEffort: "low",
       },
       {
-        sId: GLOBAL_AGENTS_SID.UDAY_CHAWI_MEDIUM,
+        sId: GLOBAL_AGENTS_SID.UDAY_NEXT_MEDIUM,
         providerId: "openai",
         modelId: CUSTOM_MODEL_ID,
         reasoningEffort: "medium",
       },
       {
-        sId: GLOBAL_AGENTS_SID.UDAY_CHAWI_HIGH,
+        sId: GLOBAL_AGENTS_SID.UDAY_NEXT_HIGH,
         providerId: "openai",
         modelId: CUSTOM_MODEL_ID,
+        reasoningEffort: "high",
+      },
+      {
+        sId: GLOBAL_AGENTS_SID.UDAY_NEXT_NONE,
+        providerId: "openai",
+        modelId: CUSTOM_MODEL_ID,
+        reasoningEffort: "none",
+      },
+      {
+        sId: GLOBAL_AGENTS_SID.UDAY_NEXT_XHIGH,
+        providerId: "openai",
+        modelId: CUSTOM_MODEL_ID,
+        reasoningEffort: "xhigh",
+      },
+    ]);
+  });
+
+  it("hides a custom Uday agent variant whose effort the custom model does not support", async () => {
+    const auth = await createAuthenticatorWithFlags([
+      "uday_internal_global_agents",
+      "custom_model_feature",
+    ]);
+
+    // The mocked custom model (GPT-5.5) has no "maximal" effort.
+    const agents = await getGlobalAgents(
+      auth,
+      [GLOBAL_AGENTS_SID.UDAY_NEXT_MAX],
+      "light"
+    );
+
+    expect(agents).toEqual([]);
+  });
+
+  it("resolves retired chawi agent variants to the GPT-5.5 fallback", async () => {
+    const auth = await createAuthenticatorWithFlags([
+      "uday_internal_global_agents",
+    ]);
+
+    const agents = await getGlobalAgents(
+      auth,
+      [
+        GLOBAL_AGENTS_SID.UDAY_CHAWI,
+        GLOBAL_AGENTS_SID.UDAY_CHAWI_MEDIUM,
+        GLOBAL_AGENTS_SID.UDAY_CHAWI_HIGH,
+      ],
+      "light"
+    );
+
+    expect(
+      agents.map((agent) => ({
+        sId: agent.sId,
+        modelId: agent.model.modelId,
+        reasoningEffort: agent.model.reasoningEffort,
+      }))
+    ).toEqual([
+      {
+        sId: GLOBAL_AGENTS_SID.UDAY_CHAWI,
+        modelId: GPT_5_5_MODEL_ID,
+        reasoningEffort: "low",
+      },
+      {
+        sId: GLOBAL_AGENTS_SID.UDAY_CHAWI_MEDIUM,
+        modelId: GPT_5_5_MODEL_ID,
+        reasoningEffort: "medium",
+      },
+      {
+        sId: GLOBAL_AGENTS_SID.UDAY_CHAWI_HIGH,
+        modelId: GPT_5_5_MODEL_ID,
         reasoningEffort: "high",
       },
     ]);
   });
 
-  it("resolves soupinou agent variants to the custom model at index 2", async () => {
+  it("resolves retired soupinou agent variants to the GPT-5.5 fallback", async () => {
     const auth = await createAuthenticatorWithFlags([
       "uday_internal_global_agents",
-      "custom_model_feature",
     ]);
 
     const agents = await getGlobalAgents(
@@ -196,25 +293,35 @@ describe("getGlobalAgents custom model agents", () => {
     ).toEqual([
       {
         sId: GLOBAL_AGENTS_SID.UDAY_SOUPINOU,
-        modelId: SOUPINOU_CUSTOM_MODEL_ID,
-        reasoningEffort: "light",
+        modelId: GPT_5_5_MODEL_ID,
+        reasoningEffort: "low",
       },
       {
         sId: GLOBAL_AGENTS_SID.UDAY_SOUPINOU_MEDIUM,
-        modelId: SOUPINOU_CUSTOM_MODEL_ID,
+        modelId: GPT_5_5_MODEL_ID,
         reasoningEffort: "medium",
       },
       {
         sId: GLOBAL_AGENTS_SID.UDAY_SOUPINOU_HIGH,
-        modelId: SOUPINOU_CUSTOM_MODEL_ID,
+        modelId: GPT_5_5_MODEL_ID,
         reasoningEffort: "high",
       },
       {
         sId: GLOBAL_AGENTS_SID.UDAY_SOUPINOU_NONE,
-        modelId: SOUPINOU_CUSTOM_MODEL_ID,
+        modelId: GPT_5_5_MODEL_ID,
         reasoningEffort: "none",
       },
     ]);
+  });
+
+  it("keeps custom Uday agents invocable rather than retired", () => {
+    expect(
+      [
+        GLOBAL_AGENTS_SID.UDAY_NEXT,
+        GLOBAL_AGENTS_SID.UDAY_NEXT_MEDIUM,
+        GLOBAL_AGENTS_SID.UDAY_NEXT_HIGH,
+      ].filter(isRetiredGlobalAgent)
+    ).toEqual([]);
   });
 
   it("hides agents whose model index is missing from the generated config", async () => {
@@ -223,15 +330,16 @@ describe("getGlobalAgents custom model agents", () => {
       "custom_model_feature",
     ]);
 
-    const removed = mockCustomModels.configs.splice(2, 1);
+    // The hiding comes from the sId filter in getGlobalAgents, not from the
+    // uday-next getter, which falls back to a concrete model on its own.
+    const removed = mockCustomModels.configs.splice(0);
     try {
       const agents = await getGlobalAgents(
         auth,
         [
-          GLOBAL_AGENTS_SID.UDAY_SOUPINOU,
-          GLOBAL_AGENTS_SID.UDAY_SOUPINOU_MEDIUM,
-          GLOBAL_AGENTS_SID.UDAY_SOUPINOU_HIGH,
-          GLOBAL_AGENTS_SID.UDAY_SOUPINOU_NONE,
+          GLOBAL_AGENTS_SID.UDAY_NEXT,
+          GLOBAL_AGENTS_SID.UDAY_NEXT_MEDIUM,
+          GLOBAL_AGENTS_SID.UDAY_NEXT_HIGH,
         ],
         "light"
       );
@@ -244,10 +352,8 @@ describe("getGlobalAgents custom model agents", () => {
 });
 
 describe("getGlobalAgents OpenAI Uday agents", () => {
-  it("uses GPT 5.6 Luna with high reasoning as the flagged Uday default", async () => {
-    const auth = await createAuthenticatorWithFlags([
-      "uday_agent_gpt_5_6_luna_default",
-    ]);
+  it("uses the member's Auto stream as the Uday default", async () => {
+    const auth = await createAuthenticatorWithFlags([]);
 
     const agents = await getGlobalAgents(
       auth,
@@ -257,15 +363,14 @@ describe("getGlobalAgents OpenAI Uday agents", () => {
 
     expect(agents).toHaveLength(1);
     expect(agents[0].model).toMatchObject({
-      providerId: "openai",
-      modelId: GPT_5_6_LUNA_MODEL_ID,
-      reasoningEffort: "high",
+      providerId: AUTO_MODEL_ID,
+      modelId: AUTO_MODEL_ID,
+      reasoningEffort: "none",
     });
   });
 
-  it("keeps Sonnet 5 at medium reasoning when both default flags are set", async () => {
+  it("keeps the Auto stream default over the Sonnet 5 default flag", async () => {
     const auth = await createAuthenticatorWithFlags([
-      "uday_agent_gpt_5_6_luna_default",
       "uday_agent_sonnet_5_default",
     ]);
 
@@ -277,9 +382,9 @@ describe("getGlobalAgents OpenAI Uday agents", () => {
 
     expect(agents).toHaveLength(1);
     expect(agents[0].model).toMatchObject({
-      providerId: "anthropic",
-      modelId: CLAUDE_SONNET_5_MODEL_ID,
-      reasoningEffort: "medium",
+      providerId: AUTO_MODEL_ID,
+      modelId: AUTO_MODEL_ID,
+      reasoningEffort: "none",
     });
   });
 
@@ -299,10 +404,12 @@ describe("getGlobalAgents OpenAI Uday agents", () => {
     expect(agents).toEqual([]);
   });
 
-  it("resolves Sol and Luna variants with light, medium, and high reasoning", async () => {
-    const auth = await createAuthenticatorWithFlags([
-      "uday_internal_global_agents",
-    ]);
+  it("resolves Sol and Luna variants with low, medium, and high reasoning", async () => {
+    const auth = await createAuthenticatorWithFlags(
+      ["uday_internal_global_agents"],
+      // Sol is premium: entitlement now comes from the plan.
+      { plan: "creditPriced" }
+    );
 
     const agents = await getGlobalAgents(
       auth,
@@ -327,7 +434,7 @@ describe("getGlobalAgents OpenAI Uday agents", () => {
       {
         sId: GLOBAL_AGENTS_SID.UDAY_OAI,
         modelId: GPT_5_6_SOL_MODEL_ID,
-        reasoningEffort: "light",
+        reasoningEffort: "low",
       },
       {
         sId: GLOBAL_AGENTS_SID.UDAY_OAI_MEDIUM,
@@ -342,7 +449,7 @@ describe("getGlobalAgents OpenAI Uday agents", () => {
       {
         sId: GLOBAL_AGENTS_SID.UDAY_OAI_LUNA,
         modelId: GPT_5_6_LUNA_MODEL_ID,
-        reasoningEffort: "light",
+        reasoningEffort: "low",
       },
       {
         sId: GLOBAL_AGENTS_SID.UDAY_OAI_LUNA_MEDIUM,
@@ -355,5 +462,206 @@ describe("getGlobalAgents OpenAI Uday agents", () => {
         reasoningEffort: "high",
       },
     ]);
+  });
+});
+
+describe("getGlobalAgents Deep Dive model routing", () => {
+  it("uses Sol with medium reasoning as the Deep Dive primary model", async () => {
+    const workspace = await WorkspaceFactory.creditPriced({
+      whiteListedProviders: ["anthropic", "openai"],
+    });
+    const auth = await Authenticator.internalAdminForWorkspace(workspace.sId);
+
+    const agents = await getGlobalAgents(
+      auth,
+      [GLOBAL_AGENTS_SID.DEEP_DIVE],
+      "light"
+    );
+
+    expect(agents).toHaveLength(1);
+    expect(agents[0].model).toMatchObject({
+      modelId: GPT_5_6_SOL_MODEL_ID,
+      reasoningEffort: "medium",
+    });
+  });
+
+  it("uses Sol medium for Deep Dive while using Sol high for planning and Luna high for tasks", async () => {
+    const workspace = await WorkspaceFactory.enterprise({
+      whiteListedProviders: ["openai"],
+    });
+    const auth = await Authenticator.internalAdminForWorkspace(workspace.sId);
+
+    const agents = await getGlobalAgents(
+      auth,
+      [
+        GLOBAL_AGENTS_SID.DEEP_DIVE,
+        GLOBAL_AGENTS_SID.UDAY_TASK,
+        GLOBAL_AGENTS_SID.UDAY_PLANNING,
+      ],
+      "light"
+    );
+
+    expect(
+      agents.map((agent) => ({
+        sId: agent.sId,
+        modelId: agent.model.modelId,
+        reasoningEffort: agent.model.reasoningEffort,
+      }))
+    ).toEqual([
+      {
+        sId: GLOBAL_AGENTS_SID.DEEP_DIVE,
+        modelId: GPT_5_6_SOL_MODEL_ID,
+        reasoningEffort: "medium",
+      },
+      {
+        sId: GLOBAL_AGENTS_SID.UDAY_TASK,
+        modelId: GPT_5_6_LUNA_MODEL_ID,
+        reasoningEffort: "high",
+      },
+      {
+        sId: GLOBAL_AGENTS_SID.UDAY_PLANNING,
+        modelId: GPT_5_6_SOL_MODEL_ID,
+        reasoningEffort: "high",
+      },
+    ]);
+  });
+
+  it("falls back to Opus 5 light for enterprise Deep Dive", async () => {
+    const workspace = await WorkspaceFactory.enterprise({
+      whiteListedProviders: ["anthropic"],
+    });
+    const auth = await Authenticator.internalAdminForWorkspace(workspace.sId);
+
+    const agents = await getGlobalAgents(
+      auth,
+      [
+        GLOBAL_AGENTS_SID.DEEP_DIVE,
+        GLOBAL_AGENTS_SID.UDAY_TASK,
+        GLOBAL_AGENTS_SID.UDAY_PLANNING,
+      ],
+      "light"
+    );
+
+    expect(
+      agents.map((agent) => ({
+        sId: agent.sId,
+        modelId: agent.model.modelId,
+        reasoningEffort: agent.model.reasoningEffort,
+      }))
+    ).toEqual([
+      {
+        sId: GLOBAL_AGENTS_SID.DEEP_DIVE,
+        modelId: CLAUDE_OPUS_5_MODEL_ID,
+        reasoningEffort: "low",
+      },
+      {
+        sId: GLOBAL_AGENTS_SID.UDAY_TASK,
+        modelId: CLAUDE_SONNET_5_MODEL_ID,
+        reasoningEffort: "low",
+      },
+      {
+        sId: GLOBAL_AGENTS_SID.UDAY_PLANNING,
+        modelId: CLAUDE_OPUS_5_MODEL_ID,
+        reasoningEffort: "high",
+      },
+    ]);
+  });
+
+  it("falls back to Sonnet 5 light for non-enterprise Deep Dive", async () => {
+    const workspace = await WorkspaceFactory.basic({
+      whiteListedProviders: ["anthropic"],
+    });
+    const auth = await Authenticator.internalAdminForWorkspace(workspace.sId);
+
+    const agents = await getGlobalAgents(
+      auth,
+      [GLOBAL_AGENTS_SID.DEEP_DIVE],
+      "light"
+    );
+
+    expect(agents).toHaveLength(1);
+    expect(agents[0].model).toMatchObject({
+      modelId: CLAUDE_SONNET_5_MODEL_ID,
+      reasoningEffort: "low",
+    });
+  });
+
+  it("uses the generic large fallback when preferred Deep Dive models are unavailable", async () => {
+    const workspace = await WorkspaceFactory.basic({
+      whiteListedProviders: ["google_ai_studio"],
+    });
+    const auth = await Authenticator.internalAdminForWorkspace(workspace.sId);
+
+    const agents = await getGlobalAgents(
+      auth,
+      [GLOBAL_AGENTS_SID.DEEP_DIVE],
+      "light"
+    );
+
+    expect(agents).toHaveLength(1);
+    expect(agents[0].model).toMatchObject({
+      modelId: GEMINI_3_1_PRO_MODEL_ID,
+      reasoningEffort: "high",
+    });
+  });
+});
+
+// @Uday is not editable by members, so a Basic-capped member defaulted to the
+// Standard stream would get an agent that only ever fails the tier check.
+describe("getGlobalAgents Uday Auto default", () => {
+  it.each([
+    ["premium", AUTO_MODEL_ID],
+    ["cost_efficient", AUTO_FAST_MODEL_ID],
+  ] as const)("defaults @Uday to %s member's highest allowed stream", async (tierName, expectedModelId) => {
+    const workspace = await WorkspaceFactory.basic();
+    const adminAuth = await Authenticator.internalAdminForWorkspace(
+      workspace.sId
+    );
+
+    const user = await UserFactory.basic();
+    await MembershipFactory.associate(workspace, user, { role: "user" });
+    await setUserMaxAllowedTier(adminAuth, {
+      userId: user.sId,
+      tierName,
+    });
+
+    const auth = await Authenticator.fromUserIdAndWorkspaceId(
+      user.sId,
+      workspace.sId
+    );
+    const agents = await getGlobalAgents(
+      auth,
+      [GLOBAL_AGENTS_SID.UDAY],
+      "light"
+    );
+
+    expect(agents).toHaveLength(1);
+    expect(agents[0].model).toMatchObject({ modelId: expectedModelId });
+  });
+});
+
+describe("getGlobalAgents light instructions", () => {
+  it("gives uday the same instructions in the light and full variants", async () => {
+    const { authenticator } = await createResourceTest({ role: "user" });
+    await SpaceFactory.defaults(
+      await Authenticator.internalAdminForWorkspace(
+        authenticator.getNonNullableWorkspace().sId
+      )
+    );
+
+    // The full build ensures the workspace's auto tool views (including `agent_memory`) exist.
+    const [full] = await getGlobalAgents(
+      authenticator,
+      [GLOBAL_AGENTS_SID.UDAY],
+      "full"
+    );
+    const [light] = await getGlobalAgents(
+      authenticator,
+      [GLOBAL_AGENTS_SID.UDAY],
+      "light"
+    );
+
+    expect(full.instructions).toContain("memory");
+    expect(light.instructions).toBe(full.instructions);
   });
 });

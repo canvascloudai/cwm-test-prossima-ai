@@ -1,4 +1,4 @@
-import { CONVERSATION_FILES_AGGREGATE_KEY } from "@app/components/agent_builder/observability/constants";
+import { CONVERSATION_FILES_AGGREGATE_KEY } from "@app/lib/api/analytics/observability_constants";
 import { buildAgentAnalyticsBaseQuery } from "@app/lib/api/assistant/observability/utils";
 import type { EsSearchResponse } from "@app/lib/api/elasticsearch";
 import {

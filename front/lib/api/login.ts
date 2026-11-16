@@ -105,7 +105,7 @@ export async function performLogin(
         error: {
           status_code: 400,
           api_error: {
-            type: "invalid_request_error",
+            type: "invitation_token_invalid",
             message: error.message,
           },
         },
@@ -150,6 +150,7 @@ export async function performLogin(
       firstName: user.firstName,
       lastName: user.lastName,
       image: user.imageUrl,
+      pronouns: user.pronouns,
       fullName: user.name,
       lastLoginAt: user.lastLoginAt?.getTime() ?? null,
     },

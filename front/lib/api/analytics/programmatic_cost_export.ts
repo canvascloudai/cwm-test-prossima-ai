@@ -1,18 +1,15 @@
 import { sanitizeCsvCell } from "@app/lib/api/analytics/csv_utils";
 import { UDAY_MARKUP_PERCENT } from "@app/lib/api/assistant/token_pricing";
 import { toCsv } from "@app/lib/api/csv";
-import {
-  bucketsToArray,
-  formatUTCDateFromMillis,
-  searchAnalytics,
-} from "@app/lib/api/elasticsearch";
+import { bucketsToArray, searchAnalytics } from "@app/lib/api/elasticsearch";
 import { getShouldTrackTokenUsageCostsESFilter } from "@app/lib/api/programmatic_usage/common";
 import type { Authenticator } from "@app/lib/auth";
-import { getBillingCycleFromDay } from "@app/lib/client/subscription";
-import { AgentConfigurationModel } from "@app/lib/models/agent/agent";
+import { getBillingCycleFromDay } from "@app/lib/plans/billing_cycle";
+import { AgentResource } from "@app/lib/resources/agent_resource";
 import type { APIError } from "@app/types/error";
 import type { Result } from "@app/types/shared/result";
 import { Err, Ok } from "@app/types/shared/result";
+import { formatUTCDateFromMillis } from "@app/types/shared/utils/date_utils";
 import type { opensearchtypes as estypes } from "@opensearch-project/opensearch";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { z } from "zod";
@@ -24,7 +21,7 @@ export const ExportQuerySchema = z.object({
   billingCycleStartDay: z.coerce.number().min(1).max(31),
 });
 
-export type ExportQuery = z.infer<typeof ExportQuerySchema>;
+type ExportQuery = z.infer<typeof ExportQuerySchema>;
 
 type CompositeKey = {
   date: number;
@@ -36,16 +33,16 @@ type CompositeKey = {
 type CompositeBucket = {
   key: CompositeKey;
   doc_count: number;
-  total_cost: estypes.AggregationsValueAggregate;
+  total_cost: estypes.AggregationsSumAggregate;
 };
 
 type CompositeAggs = {
-  export_data: estypes.AggregationsCompositeBucketAggregate & {
+  export_data: estypes.AggregationsCompositeAggregate & {
     buckets: CompositeBucket[];
   };
 };
 
-export interface ExportRow {
+interface ExportRow {
   date: string;
   agent_name: string;
   api_key: string;
@@ -54,7 +51,7 @@ export interface ExportRow {
   [key: string]: string;
 }
 
-export type ProgrammaticCostExport = {
+type ProgrammaticCostExport = {
   csv: string;
   filename: string;
 };
@@ -181,14 +178,9 @@ export async function getProgrammaticCostExport(
   }
 
   const agentNames: Record<string, string> = {};
-  if (agentIds.size > 0) {
-    const agents = await AgentConfigurationModel.findAll({
-      where: { sId: Array.from(agentIds) },
-      attributes: ["sId", "name"],
-    });
-    for (const agent of agents) {
-      agentNames[agent.sId] = agent.name;
-    }
+  const agents = await AgentResource.fetchByIds(auth, Array.from(agentIds));
+  for (const agent of agents) {
+    agentNames[agent.sId] = agent.name;
   }
 
   const markupMultiplier = 1 + UDAY_MARKUP_PERCENT / 100;

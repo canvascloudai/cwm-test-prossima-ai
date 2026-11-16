@@ -1,4 +1,12 @@
-import type { WorkspaceTopUserRow } from "@app/lib/api/analytics/workspace_analytics";
+// Row shape previously imported from the deleted workspace analytics module.
+export type WorkspaceTopUserRow = {
+  userId: string;
+  name: string;
+  imageUrl: string | null;
+  messageCount: number;
+  agentCount: number;
+};
+
 import { buildAgentAnalyticsBaseQuery } from "@app/lib/api/assistant/observability/utils";
 import type { ElasticsearchError } from "@app/lib/api/elasticsearch";
 import { bucketsToArray, searchAnalytics } from "@app/lib/api/elasticsearch";

@@ -4,8 +4,8 @@ import {
 } from "@app/lib/api/instrumentation/init";
 import { NoopSpanExporter } from "@app/lib/api/instrumentation/noop_span_exporter";
 import { markShuttingDownWithDelayedAbort } from "@app/lib/shutdown_signal";
-import { getTemporalAgentWorkerConnection } from "@app/lib/temporal";
 import { ActivityInboundLogInterceptor } from "@app/lib/temporal_monitoring";
+import { getTemporalAgentWorkerConnection } from "@app/lib/temporal_worker";
 import logger from "@app/logger/logger";
 import {
   compactionActivity,
@@ -15,19 +15,40 @@ import { checkCreditsActivity } from "@app/temporal/agent_loop/activities/credit
 import { ensureConversationTitleActivity } from "@app/temporal/agent_loop/activities/ensure_conversation_title";
 import {
   finalizeCancelledAgentLoopActivity,
+  finalizeCreditSpendCheckpointPausedAgentLoopActivity,
   finalizeCreditStoppedAgentLoopActivity,
   finalizeErroredAgentLoopActivity,
   finalizeGracefullyStoppedAgentLoopActivity,
   finalizeInterruptedAgentLoopActivity,
   finalizeSuccessfulAgentLoopActivity,
 } from "@app/temporal/agent_loop/activities/finalize";
+import { finalizeErroredSandboxChildToolActivity } from "@app/temporal/agent_loop/activities/finalize_sandbox_child_tool";
+import {
+  deleteOngoingAgentLoopActivity,
+  upsertOngoingAgentLoopActivity,
+} from "@app/temporal/agent_loop/activities/ongoing_agent_loops";
 import { publishDeferredEventsActivity } from "@app/temporal/agent_loop/activities/publish_deferred_events";
 import { runModelAndCreateActionsActivity } from "@app/temporal/agent_loop/activities/run_model_and_create_actions_wrapper";
 import { runToolActivity } from "@app/temporal/agent_loop/activities/run_tool";
-import { QUEUE_NAME } from "@app/temporal/agent_loop/config";
+import { claimToolActivityNeverStartedActivity } from "@app/temporal/agent_loop/activities/tool_activity_start_marker";
+import {
+  BATCH_QUEUE_NAME,
+  INTERACTIVE_QUEUE_NAME,
+  PROGRAMMATIC_QUEUE_NAME,
+  SCHEDULES_QUEUE_NAME,
+} from "@app/temporal/agent_loop/config";
+import {
+  StallTrackingActivityInterceptor,
+  startEventLoopStallWatchdog,
+} from "@app/temporal/agent_loop/lib/event_loop_stall_watchdog";
 import { instrumentationSinks } from "@app/temporal/agent_loop/sinks";
-import { getWorkflowConfig } from "@app/temporal/bundle_helper";
+import {
+  createTemporalWorker,
+  getWorkflowConfig,
+} from "@app/temporal/bundle_helper";
+import type { WorkerName } from "@app/temporal/worker_registry";
 import { isDevelopment } from "@app/types/shared/env";
+import { normalizeError } from "@app/types/shared/utils/error_utils";
 import { removeNulls } from "@app/types/shared/utils/general";
 import type { Context } from "@temporalio/activity";
 import {
@@ -35,28 +56,68 @@ import {
   OpenTelemetryActivityInboundInterceptor,
   OpenTelemetryActivityOutboundInterceptor,
 } from "@temporalio/interceptors-opentelemetry/lib/worker";
-import { Worker } from "@temporalio/worker";
 import TsconfigPathsPlugin from "tsconfig-paths-webpack-plugin";
 
-// Must match front-agent-loop-worker's terminationGracePeriodSeconds.
+/**
+ * @cc [owner:philipperolet,label:performance] below-pod-grace-period
+ * `SHUTDOWN_GRACE_TIME_MS` MUST stay below the `terminationGracePeriodSeconds` of the agent loop
+ * deployments (uday-infra `helm/applications/charts/front/values.yaml`), so that the worker
+ * finishes draining before Kubernetes sends SIGKILL.
+ */
 const SHUTDOWN_GRACE_TIME_MS = 120 * 1_000;
 const SHUTDOWN_ABORT_BUFFER_MS = 10 * 1_000;
 const SHUTDOWN_TOOL_ABORT_DELAY_MS =
   SHUTDOWN_GRACE_TIME_MS - SHUTDOWN_ABORT_BUFFER_MS;
 
-export async function runAgentLoopWorker() {
+const MAX_CONCURRENT_ACTIVITY_TASK_EXECUTIONS = 40;
+
+export async function runAgentLoopBatchWorker() {
+  return runAgentLoopWorkerForQueue({
+    workerName: "agent_loop_batch",
+    taskQueue: BATCH_QUEUE_NAME,
+  });
+}
+
+export async function runAgentLoopInteractiveWorker() {
+  return runAgentLoopWorkerForQueue({
+    workerName: "agent_loop_interactive",
+    taskQueue: INTERACTIVE_QUEUE_NAME,
+  });
+}
+
+export async function runAgentLoopProgrammaticWorker() {
+  return runAgentLoopWorkerForQueue({
+    workerName: "agent_loop_programmatic",
+    taskQueue: PROGRAMMATIC_QUEUE_NAME,
+  });
+}
+
+export async function runAgentLoopSchedulesWorker() {
+  return runAgentLoopWorkerForQueue({
+    workerName: "agent_loop_schedules",
+    taskQueue: SCHEDULES_QUEUE_NAME,
+  });
+}
+
+async function runAgentLoopWorkerForQueue({
+  workerName,
+  taskQueue,
+}: {
+  workerName: WorkerName;
+  taskQueue: string;
+}) {
   const { connection, namespace } = await getTemporalAgentWorkerConnection();
 
   // Initialize LLMs instrumentation for the worker.
-  await initializeOpenTelemetryInstrumentation({
-    serviceName: "uday-agent-loop",
-  });
+  // Awaited (not fire-and-forget): the worker must not start serving
+  // activities before LLM instrumentation is fully initialized.
+  await initializeOpenTelemetryInstrumentation({ serviceName: "uday-agent-loop" });
 
   const spanExporter = new NoopSpanExporter();
 
-  const worker = await Worker.create({
+  const worker = await createTemporalWorker({
     ...getWorkflowConfig({
-      workerName: "agent_loop",
+      workerName,
       getWorkflowsPath: () => require.resolve("./workflows"),
     }),
     activities: {
@@ -66,22 +127,28 @@ export async function runAgentLoopWorker() {
       finalizeSuccessfulAgentLoopActivity,
       finalizeGracefullyStoppedAgentLoopActivity,
       finalizeCreditStoppedAgentLoopActivity,
+      finalizeCreditSpendCheckpointPausedAgentLoopActivity,
       finalizeCancelledAgentLoopActivity,
       finalizeInterruptedAgentLoopActivity,
       finalizeErroredAgentLoopActivity,
+      finalizeErroredSandboxChildToolActivity,
+      upsertOngoingAgentLoopActivity,
+      deleteOngoingAgentLoopActivity,
       checkCreditsActivity,
       publishDeferredEventsActivity,
       runModelAndCreateActionsActivity,
       runToolActivity,
+      claimToolActivityNeverStartedActivity,
     },
-    taskQueue: QUEUE_NAME,
+    taskQueue,
     connection,
     namespace,
     shutdownGraceTime: SHUTDOWN_GRACE_TIME_MS,
     // This also bounds the time until an activity may receive a cancellation signal.
     // See https://docs.temporal.io/encyclopedia/detecting-activity-failures#throttling
     maxHeartbeatThrottleInterval: "20 seconds",
-    maxConcurrentActivityTaskExecutions: 75,
+    maxConcurrentActivityTaskExecutions:
+      MAX_CONCURRENT_ACTIVITY_TASK_EXECUTIONS,
     interceptors: {
       workflowModules: removeNulls([
         !isDevelopment() || process.env.USE_TEMPORAL_BUNDLES === "true"
@@ -97,6 +164,9 @@ export async function runAgentLoopWorker() {
         (ctx) => ({
           inbound: new OpenTelemetryActivityInboundInterceptor(ctx),
           outbound: new OpenTelemetryActivityOutboundInterceptor(ctx),
+        }),
+        (ctx: Context) => ({
+          inbound: new StallTrackingActivityInterceptor(ctx.info),
         }),
       ],
     },
@@ -125,15 +195,20 @@ export async function runAgentLoopWorker() {
     void worker.shutdown();
   });
 
+  startEventLoopStallWatchdog();
+
   try {
     await worker.run(); // this resolves after shutdown completes
   } catch (error) {
-    logger.error({ error }, "Agent loop worker error");
-    // This process hosts ~29 co-resident workers; exiting kills them all.
-    // Exit NON-ZERO on a run error so ECS sees the failure and replaces the
-    // task — exit(0) here reported success while silently losing all
-    // workers (audit O6). process.exit is synchronous, so close the
-    // connection FIRST (the finally below never runs on this path).
+    logger.error(
+      { err: normalizeError(error), taskQueue },
+      "Agent loop worker error"
+    );
+    // This process hosts co-resident workers (one per queue); exiting kills
+    // them all. Exit NON-ZERO on a run error so ECS sees the failure and
+    // replaces the task — exit(0) here reported success while silently
+    // losing all workers (audit O6). process.exit is synchronous, so close
+    // the connection FIRST (the finally below never runs on this path).
     await connection.close();
     process.exit(1);
   } finally {

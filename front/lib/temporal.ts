@@ -8,8 +8,7 @@ import type {
 } from "@temporalio/client";
 import { Client, Connection, WorkflowNotFoundError } from "@temporalio/client";
 import { OpenTelemetryWorkflowClientInterceptor } from "@temporalio/interceptors-opentelemetry";
-import { NativeConnection } from "@temporalio/worker";
-import fs from "fs-extra";
+import fs from "fs/promises";
 
 type TemporalNamespaces = "agent" | "connectors" | "front" | "relocation";
 export const temporalWorkspaceToEnvVar: Record<TemporalNamespaces, string> = {
@@ -124,32 +123,6 @@ export async function getConnectionOptions(
   };
 }
 
-export async function getTemporalAgentWorkerConnection(): Promise<{
-  connection: NativeConnection;
-  namespace: string | undefined;
-}> {
-  const connectionOptions = await getConnectionOptions(
-    temporalWorkspaceToEnvVar["agent"]
-  );
-  const connection = await NativeConnection.connect(connectionOptions);
-  return {
-    connection,
-    namespace: config.getTemporalAgentNamespace(),
-  };
-}
-
-export async function getTemporalWorkerConnection(): Promise<{
-  connection: NativeConnection;
-  namespace: string | undefined;
-}> {
-  const connectionOptions = await getConnectionOptions();
-  const connection = await NativeConnection.connect(connectionOptions);
-  return {
-    connection,
-    namespace: config.getTemporalFrontNamespace(),
-  };
-}
-
 export async function getTemporalClientForAgentNamespace() {
   return getTemporalClientForNamespace("agent", [
     new OpenTelemetryWorkflowClientInterceptor(),
@@ -210,17 +183,29 @@ export async function checkRunningUpsertWorkflows({
   return count;
 }
 
+function getActivityContext(): Context | null {
+  try {
+    return Context.current();
+  } catch (_error) {
+    // Context.current() throws outside of a Temporal activity. Heartbeat helpers then do nothing,
+    // which allows them to be called safely outside of Temporal activities.
+    return null;
+  }
+}
+
 // This function allows to heartbeat back to the temporal workflow, but also
 // awaits a temporal sleep(0), which allows to throw an exception if the activity should be cancelled.
 export async function heartbeat() {
-  try {
-    Context.current();
-  } catch (_error) {
-    // If we're not in a temporal context, Context.current() will throw
-    // In this case, we just return without doing anything
-    // This allows the function to be called safely outside of temporal activities
+  const context = getActivityContext();
+  if (!context) {
     return;
   }
-  Context.current().heartbeat();
-  await Context.current().sleep(0);
+  context.heartbeat();
+  await context.sleep(0);
+}
+
+// Unlike `heartbeat`, never rejects on cancellation, so it can be called without awaiting (e.g.
+// from timers).
+export function heartbeatWithoutCancelCheck(): void {
+  getActivityContext()?.heartbeat();
 }

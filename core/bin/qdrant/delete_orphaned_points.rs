@@ -1,13 +1,13 @@
 use anyhow::{anyhow, Result};
 use csv::Reader;
-use qdrant_client::qdrant;
-use std::collections::HashMap;
-use std::env;
-use std::fs::File;
 use uday::data_sources::data_source::{make_document_id_hash, DataSource};
 use uday::data_sources::qdrant::{QdrantClients, UdayQdrantClient};
 use uday::stores::postgres;
 use uday::stores::store::Store;
+use qdrant_client::qdrant;
+use std::collections::HashMap;
+use std::env;
+use std::fs::File;
 
 async fn delete_orphaned_points_for_document_id(
     store: &Box<dyn Store + Sync + Send>,
@@ -38,7 +38,7 @@ async fn delete_orphaned_points_for_document_id(
     };
 
     qdrant_client
-        .delete_points(&ds.embedder_config(), &ds.internal_id().to_string(), filter)
+        .delete_points(&ds.embedder_config(), &ds.qdrant_tenant(), filter)
         .await?;
 
     println!(

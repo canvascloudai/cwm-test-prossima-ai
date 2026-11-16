@@ -18,6 +18,7 @@ import {
   getCachedLabels,
   getDriveClient,
   getInternalId,
+  isGoogleDriveRateLimitError,
   isSharedDriveNotFoundError,
 } from "@connectors/connectors/google_drive/temporal/utils";
 import { dataSourceConfigFromConnector } from "@connectors/lib/api/data_source_config";
@@ -43,6 +44,7 @@ import type { RedisClientType } from "redis";
 const PAGE_SIZE = 500;
 const UPDATE_PARENTS_BATCH_SIZE = 1_000;
 const UPDATE_PARENTS_CONCURRENCY = 8;
+const UPDATE_PARENTS_PROGRESS_TTL_SECONDS = 60 * 60 * 24; // 1 day
 
 type ParentsUpdate = {
   file: GoogleDriveFilesModel;
@@ -51,6 +53,12 @@ type ParentsUpdate = {
 
 type EnqueueParentsUpdate = (update: ParentsUpdate) => Promise<void>;
 
+/**
+ * @cc [owner:philipperolet,label:performance] folder-move-detection
+ * A folder change MUST trigger the recursive parents update of the folder's subtree only when the
+ * folder's stored `parentId` differs from its current synced parent. A top-level synced folder
+ * (stored `parentId` null, no synced parent in Drive) MUST NOT be treated as moved.
+ */
 export async function incrementalSync(
   connectorId: ModelId,
   driveId: string,
@@ -266,8 +274,9 @@ export async function incrementalSync(
         });
 
         const parents = parentGoogleIds.map((parent) => getInternalId(parent));
+        // A top-level synced folder has no parent in `parentGoogleIds` and a null `parentId`.
         const moved =
-          localFolder && localFolder.parentId !== parentGoogleIds[1];
+          localFolder && localFolder.parentId !== (parentGoogleIds[1] ?? null);
 
         // Drive change events do not tell us which folder field changed, so we
         // refresh folder metadata on every seen folder change.
@@ -294,7 +303,8 @@ export async function incrementalSync(
               connector,
               localFolder,
               parents,
-              localLogger
+              localLogger,
+              redisCli
             );
             hadRelevantChange = true;
           }
@@ -360,7 +370,17 @@ export async function incrementalSync(
 
     return { nextPageToken, newFolders };
   } catch (e) {
+    // A 403 can also mean a transient rate-limit/quota exhaustion ("User rate limit
+    // exceeded."). Those must be re-thrown so Temporal retries with backoff, not
+    // treated as a permanent loss of access to the drive (which would silently skip
+    // the drive and leave it stale).
     if (
+      isGoogleDriveRateLimitError(e) ||
+      (e instanceof WithRetriesError &&
+        e.errors.every((error) => isGoogleDriveRateLimitError(error.error)))
+    ) {
+      throw e;
+    } else if (
       (e instanceof GaxiosError && e.response?.status === 403) ||
       (e instanceof WithRetriesError &&
         e.errors.every(
@@ -435,16 +455,34 @@ async function getQuietDriveBaselineAt(
   );
 }
 
+/**
+ * @cc [owner:philipperolet,label:performance;product] resumable-move
+ * When a folder is moved, a descendant's data source parents update MUST be skipped only if a
+ * previous attempt completed it for the same folder and the same new parents chain.
+ */
 async function recurseUpdateParents(
   connector: ConnectorResource,
   file: GoogleDriveFilesModel,
   parentIds: string[],
-  logger: Logger
+  logger: Logger,
+  redisCli: RedisClientType
 ) {
   return (async () => {
+
+    // Records the descendants already updated, so that retries of a move too large for one
+    // activity attempt make progress.
+    const progressKey = await getMoveProgressKey(
+      redisCli,
+      connector.id,
+      file,
+      parentIds
+    );
     let updateBatch: ParentsUpdate[] = [];
     const flushUpdateBatch = async () => {
-      await updateParentsFieldForBatch(connector, updateBatch, logger);
+      await updateParentsFieldForBatch(connector, updateBatch, logger, {
+        redisCli,
+        progressKey,
+      });
       updateBatch = [];
     };
     const enqueueUpdate = async (update: ParentsUpdate) => {
@@ -474,7 +512,32 @@ async function recurseUpdateParents(
       initialFolderUpdate.parentIds,
       logger
     );
+    await redisCli.del(progressKey);
   })();
+}
+
+/**
+ * Returns the key of the Redis set of descendants already updated for the move of `folder` to
+ * `parentIds`. Progress recorded for a previous move of the folder to another chain is cleared.
+ */
+async function getMoveProgressKey(
+  redisCli: RedisClientType,
+  connectorId: ModelId,
+  folder: GoogleDriveFilesModel,
+  parentIds: string[]
+) {
+  const progressKey = `google_drive_moved_folder_progress_${connectorId}_${folder.id}`;
+  const chainKey = `${progressKey}_chain`;
+  const chain = parentIds.join("/");
+
+  if ((await redisCli.get(chainKey)) !== chain) {
+    await redisCli.del(progressKey);
+  }
+  await redisCli.set(chainKey, chain, {
+    EX: UPDATE_PARENTS_PROGRESS_TTL_SECONDS,
+  });
+
+  return progressKey;
 }
 
 async function recurseUpdateParentsInner(
@@ -534,12 +597,19 @@ async function recurseUpdateParentsInner(
 async function updateParentsFieldForBatch(
   connector: ConnectorResource,
   updateBatch: ParentsUpdate[],
-  logger: Logger
+  logger: Logger,
+  { redisCli, progressKey }: { redisCli: RedisClientType; progressKey: string }
 ) {
   await concurrentExecutor(
     updateBatch,
     async ({ file, parentIds }) => {
+      const fileId = file.id.toString();
+      if (await redisCli.sIsMember(progressKey, fileId)) {
+        return;
+      }
       await updateParentsField(connector, file, parentIds, logger);
+      await redisCli.sAdd(progressKey, fileId);
+      await redisCli.expire(progressKey, UPDATE_PARENTS_PROGRESS_TTL_SECONDS);
     },
     { concurrency: UPDATE_PARENTS_CONCURRENCY, onBatchComplete: heartbeat }
   );

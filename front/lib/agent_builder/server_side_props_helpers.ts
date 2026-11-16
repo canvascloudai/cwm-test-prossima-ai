@@ -2,8 +2,8 @@ import type {
   AgentBuilderMCPConfiguration,
   AgentBuilderMCPConfigurationWithId,
 } from "@app/components/agent_builder/types";
-import { getDefaultMCPServerActionConfiguration } from "@app/components/agent_builder/types";
 import type { MCPServerConfigurationType } from "@app/lib/actions/mcp";
+import { getMCPServerRequirements } from "@app/lib/actions/mcp_internal_actions/input_configuration";
 import { isServerSideMCPServerConfiguration } from "@app/lib/actions/types/guards";
 import type {
   DataSourceConfiguration,
@@ -17,10 +17,6 @@ import { MCPServerViewResource } from "@app/lib/resources/mcp_server_view_resour
 import { SpaceResource } from "@app/lib/resources/space_resource";
 import { concurrentExecutor } from "@app/lib/utils/async_utils";
 import logger from "@app/logger/logger";
-import type {
-  AgentConfigurationType,
-  TemplateAgentConfigurationType,
-} from "@app/types/assistant/agent";
 import type {
   DataSourceViewContentNode,
   DataSourceViewSelectionConfiguration,
@@ -38,51 +34,43 @@ export const getAccessibleSourcesAndAppsForActions = async (
   auth: Authenticator
 ) => {
   return (async () => {
-    const accessibleSpaces = (
-      await SpaceResource.listWorkspaceSpaces(auth, {
-        includeProjectSpaces: true,
-      })
-    ).filter((space) => !space.isSystem() && space.canRead(auth));
+  const accessibleSpaces = (
+    await SpaceResource.listWorkspaceSpaces(auth, {
+      includeProjectSpaces: true,
+    })
+  ).filter((space) => !space.isSystem() && auth.can("read", space));
 
-    const [dsViews, allMCPServerViews] = await Promise.all([
-      DataSourceViewResource.listBySpaces(auth, accessibleSpaces, {
-        includeEditedBy: true,
-      }),
-      MCPServerViewResource.listBySpacesEnsuringAutoViews(
-        auth,
-        accessibleSpaces,
-        {
-          includeHeavyAttributes: [
-            "authorization",
-            "cachedTools",
-            "customHeaders",
-            "lastError",
-            "sharedSecret",
-          ],
-        }
-      ),
-    ]);
+  const [dsViews, allMCPServerViews] = await Promise.all([
+    DataSourceViewResource.listBySpaces(auth, accessibleSpaces, {
+      includeEditedBy: true,
+    }),
+    MCPServerViewResource.listBySpacesEnsuringAutoViews(
+      auth,
+      accessibleSpaces,
+      { mode: "configuration" }
+    ),
+  ]);
 
-    return {
-      spaces: accessibleSpaces,
-      dataSourceViews: dsViews,
-      mcpServerViews: allMCPServerViews,
-    };
-  })();
+  return {
+    spaces: accessibleSpaces,
+    dataSourceViews: dsViews,
+    mcpServerViews: allMCPServerViews,
+  };
+})();
 };
 
 export async function buildInitialActions({
   dataSourceViews,
-  configuration,
+  actions,
   mcpServerViews = [],
 }: {
   dataSourceViews: DataSourceViewResource[];
-  configuration: AgentConfigurationType | TemplateAgentConfigurationType;
+  actions: MCPServerConfigurationType[];
   mcpServerViews?: MCPServerViewType[];
 }): Promise<AgentBuilderMCPConfiguration[]> {
   const builderActions: AgentBuilderMCPConfiguration[] = [];
 
-  for (const action of configuration.actions) {
+  for (const action of actions) {
     assert(
       action.type === "mcp_server_configuration",
       "Legacy action type, non-MCP, are no longer supported."
@@ -119,42 +107,38 @@ async function getMCPServerActionConfiguration(
 ): Promise<AgentBuilderMCPConfigurationWithId> {
   assert(isServerSideMCPServerConfiguration(action));
 
-  const builderAction = getDefaultMCPServerActionConfiguration(mcpServerView);
-  builderAction.configuration.mcpServerViewId = action.mcpServerViewId;
-
-  builderAction.name = "";
-  builderAction.description = "";
-
-  builderAction.configuration.dataSourceConfigurations = action.dataSources
-    ? await renderDataSourcesConfigurations(
-        { ...action, dataSources: action.dataSources }, // repeating action.dataSources to satisfy the typing
-        dataSourceViews
-      )
-    : null;
-
-  builderAction.configuration.tablesConfigurations = action.tables
-    ? await renderTableDataSourcesConfigurations(
-        { ...action, tables: action.tables },
-        dataSourceViews
-      )
-    : null;
-
-  builderAction.configuration.udayAppConfiguration =
-    action.udayAppConfiguration;
-
-  builderAction.configuration.childAgentId = action.childAgentId;
-
-  builderAction.configuration.timeFrame = action.timeFrame;
-  builderAction.configuration.jsonSchema = action.jsonSchema;
-  builderAction.configuration._jsonSchemaString = action.jsonSchema
-    ? JSON.stringify(action.jsonSchema, null, 2)
-    : null;
-  builderAction.configuration.additionalConfiguration =
-    action.additionalConfiguration;
-  builderAction.configuration.secretName = action.secretName;
-  builderAction.configuration.udayProject = action.udayProject;
-
-  return { ...builderAction, id: action.sId };
+  return {
+    id: action.sId,
+    name: "",
+    description: "",
+    configurationRequired:
+      !getMCPServerRequirements(mcpServerView).noRequirement,
+    configuration: {
+      mcpServerViewId: action.mcpServerViewId,
+      dataSourceConfigurations: action.dataSources
+        ? await renderDataSourcesConfigurations(
+            { ...action, dataSources: action.dataSources }, // repeating action.dataSources to satisfy the typing
+            dataSourceViews
+          )
+        : null,
+      tablesConfigurations: action.tables
+        ? await renderTableDataSourcesConfigurations(
+            { ...action, tables: action.tables },
+            dataSourceViews
+          )
+        : null,
+      udayAppConfiguration: action.udayAppConfiguration,
+      childAgentId: action.childAgentId,
+      timeFrame: action.timeFrame,
+      jsonSchema: action.jsonSchema,
+      _jsonSchemaString: action.jsonSchema
+        ? JSON.stringify(action.jsonSchema, null, 2)
+        : null,
+      additionalConfiguration: action.additionalConfiguration,
+      secretName: action.secretName,
+      udayProject: action.udayProject,
+    },
+  };
 }
 
 async function renderDataSourcesConfigurations(

@@ -2,7 +2,8 @@ import { getConnectorManager } from "@connectors/connectors";
 import type logger from "@connectors/logger/logger";
 import type { Logger } from "@connectors/logger/logger";
 import { ConnectorResource } from "@connectors/resources/connector_resource";
-import { WithRetriesError } from "@connectors/types";
+import type { ConnectorErrorType } from "@connectors/types";
+import { normalizeError, WithRetriesError } from "@connectors/types";
 import type { Context } from "@temporalio/activity";
 import { ApplicationFailure } from "@temporalio/activity";
 import type {
@@ -11,11 +12,13 @@ import type {
   Next,
 } from "@temporalio/worker";
 import type { ConnectorProvider } from "@uday-tt/client";
+import { AxiosError } from "axios";
 
 import {
   ExternalOAuthTokenError,
   ProviderTransientError,
   RemoteDatabaseConnectionNotReadonlyError,
+  ThirdPartyConfigurationError,
   UdayConnectorWorkflowError,
   WorkspaceQuotaExceededError,
 } from "./error";
@@ -23,6 +26,142 @@ import { syncFailed } from "./sync_status";
 import { getConnectorId } from "./temporal";
 
 const TRANSIENT_ERROR_PRE_BACKOFF_RETRY_ATTEMPTS = 19;
+
+// Uday API errors reach the interceptor as opaque errors whose message embeds
+// the serialized API response, so we match on the error type in the message.
+function isWorkspacePlanNoApiAccessError(err: unknown): err is Error {
+  return (
+    err instanceof Error &&
+    err.message.includes("workspace_can_use_product_required_error")
+  );
+}
+
+type ApiErrorLike = { type: string; message: string };
+
+function isApiErrorLike(value: unknown): value is ApiErrorLike {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    "type" in value &&
+    typeof value.type === "string" &&
+    "message" in value &&
+    typeof value.message === "string"
+  );
+}
+
+// Finds the Uday API error carried by an activity failure through the
+// wrappers it may have gone through: retries, axios, or an Error cause.
+function findApiError(err: unknown): ApiErrorLike | null {
+  if (err instanceof WithRetriesError) {
+    for (const { error } of err.errors) {
+      const apiError = findApiError(error);
+      if (apiError) {
+        return apiError;
+      }
+    }
+    return null;
+  }
+  if (err instanceof AxiosError) {
+    return findApiError(err.response?.data?.error);
+  }
+  if (err instanceof Error) {
+    return findApiError(err.cause);
+  }
+  return isApiErrorLike(err) ? err : null;
+}
+
+// After a relocation the workspace row stays in the source region with the
+// `relocation-done` maintenance flag, and front answers every API call with
+// this 404 until the source is purged. The marker only exists in the message:
+// front reuses the generic `workspace_not_found` type. A dedicated
+// `workspace_relocated` API error type would allow a check on the type alone,
+// but needs a front + SDK change.
+function isWorkspaceRelocatedError(err: unknown): boolean {
+  const apiError = findApiError(err);
+  if (apiError) {
+    return (
+      apiError.type === "workspace_not_found" &&
+      apiError.message.includes("[relocation-done]")
+    );
+  }
+  // Some call sites only keep the serialized response in the message.
+  const { message } = normalizeError(err);
+  return (
+    message.includes("workspace_not_found") &&
+    message.includes("[relocation-done]")
+  );
+}
+
+// Errors the connector cannot make progress on without a human action: it gets
+// marked as failed and paused instead of being retried.
+/**
+ * @cc [owner:PopDaph,label:product] relocated-workspace-is-final
+ * A `workspace_not_found` error carrying the `[relocation-done]` marker MUST be categorized as a
+ * final error (`workspace_relocated`) so the connector is paused instead of retrying forever
+ * against a workspace that now lives in another region, whether it is thrown as the raw API
+ * error, wrapped by `WithRetriesError`, carried by an axios 404 response, or set as an Error
+ * `cause`.
+ */
+function categorizeFinalConnectorError(err: unknown): {
+  connectorErrorType: ConnectorErrorType;
+  logMessage: string;
+  pauseReason: string;
+} | null {
+  if (err instanceof ExternalOAuthTokenError) {
+    return {
+      connectorErrorType: "oauth_token_revoked",
+      logMessage: "Stopping connector manager because of expired token.",
+      pauseReason: `Stopped on ${err.name}`,
+    };
+  }
+
+  if (err instanceof RemoteDatabaseConnectionNotReadonlyError) {
+    return {
+      connectorErrorType: "remote_database_connection_not_readonly",
+      logMessage:
+        "Stopping connector manager because the remote database connection is not read-only.",
+      pauseReason: `Stopped on ${err.name}`,
+    };
+  }
+
+  if (err instanceof WorkspaceQuotaExceededError) {
+    return {
+      connectorErrorType: "workspace_quota_exceeded",
+      logMessage:
+        "Stopping connector manager because of quota exceeded for the workspace.",
+      pauseReason: `Stopped on ${err.name}`,
+    };
+  }
+
+  if (err instanceof ThirdPartyConfigurationError) {
+    return {
+      connectorErrorType: "third_party_internal_error",
+      logMessage:
+        "Stopping connector manager because the third-party configuration requires user action.",
+      pauseReason: `Stopped on ${err.name}`,
+    };
+  }
+
+  if (isWorkspacePlanNoApiAccessError(err)) {
+    return {
+      connectorErrorType: "workspace_plan_no_api_access",
+      logMessage:
+        "Stopping connector manager because the workspace plan does not allow API access.",
+      pauseReason: "Stopped on workspace_can_use_product_required_error",
+    };
+  }
+
+  if (isWorkspaceRelocatedError(err)) {
+    return {
+      connectorErrorType: "workspace_relocated",
+      logMessage:
+        "Stopping connector manager because the workspace was relocated to another region.",
+      pauseReason: "Stopped on workspace_not_found [relocation-done]",
+    };
+  }
+
+  return null;
+}
 
 function redactErrorForLogs(err: unknown) {
   if (err instanceof WithRetriesError) {
@@ -72,10 +211,8 @@ export class ActivityInboundLogInterceptor
     input: ActivityExecuteInput,
     next: Next<ActivityInboundCallsInterceptor, "execute">
   ): Promise<unknown> {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
     let error: Error | any = undefined;
     const startTime = new Date();
-
     // Extract contextual information for logging.
     const connectorId = await getConnectorId(
       this.context.info.workflowExecution.workflowId
@@ -115,6 +252,7 @@ export class ActivityInboundLogInterceptor
         },
         "Activity failed"
       );
+
     }, this.context.info.startToCloseTimeoutMs);
 
     // We already trigger a monitor after 20 failures, but when the pod crashes (e.g.: OOM or segfault), the attempt never gets logged.
@@ -133,9 +271,7 @@ export class ActivityInboundLogInterceptor
       );
     }
     try {
-      return await (async () => {
-        return next(input);
-      })();
+      return await next(input);
     } catch (err: unknown) {
       error = err;
 
@@ -178,11 +314,8 @@ export class ActivityInboundLogInterceptor
         );
       }
 
-      if (
-        err instanceof ExternalOAuthTokenError ||
-        err instanceof RemoteDatabaseConnectionNotReadonlyError ||
-        err instanceof WorkspaceQuotaExceededError
-      ) {
+      const finalConnectorError = categorizeFinalConnectorError(err);
+      if (finalConnectorError) {
         // The connector cannot make progress without a human action, so pause it
         // and stop its workflow.
         if (connectorId) {
@@ -192,43 +325,16 @@ export class ActivityInboundLogInterceptor
             );
           }
 
-          if (err instanceof ExternalOAuthTokenError) {
-            await syncFailed(connectorId, "oauth_token_revoked");
-            this.logger.info(
-              {
-                connectorId,
-                dataSourceId,
-                error: err,
-                workspaceId,
-              },
-              `Stopping connector manager because of expired token.`
-            );
-          } else if (err instanceof RemoteDatabaseConnectionNotReadonlyError) {
-            await syncFailed(
+          await syncFailed(connectorId, finalConnectorError.connectorErrorType);
+          this.logger.info(
+            {
               connectorId,
-              "remote_database_connection_not_readonly"
-            );
-            this.logger.info(
-              {
-                connectorId,
-                dataSourceId,
-                error: err,
-                workspaceId,
-              },
-              `Stopping connector manager because the remote database connection is not read-only.`
-            );
-          } else {
-            await syncFailed(connectorId, "workspace_quota_exceeded");
-            this.logger.info(
-              {
-                connectorId,
-                dataSourceId,
-                error: err,
-                workspaceId,
-              },
-              `Stopping connector manager because of quota exceeded for the workspace.`
-            );
-          }
+              dataSourceId,
+              error: err,
+              workspaceId,
+            },
+            finalConnectorError.logMessage
+          );
 
           const connectorManager = getConnectorManager({
             connectorId: connector.id,
@@ -237,7 +343,7 @@ export class ActivityInboundLogInterceptor
 
           if (connectorManager) {
             await connectorManager.pauseAndStop({
-              reason: `Stopped on ${err.name}`,
+              reason: finalConnectorError.pauseReason,
             });
           } else {
             this.logger.error(
@@ -277,6 +383,7 @@ export class ActivityInboundLogInterceptor
           },
           "Activity failed"
         );
+
       }
     }
   }

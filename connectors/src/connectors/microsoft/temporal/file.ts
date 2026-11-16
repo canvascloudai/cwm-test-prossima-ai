@@ -1,4 +1,4 @@
-// biome-ignore lint/suspicious/noImportCycles: ignored using `--suppress`
+// oxlint-disable-next-line import/no-cycle -- ignored using `--suppress`
 import { getMicrosoftClient } from "@connectors/connectors/microsoft";
 import {
   getDriveItemInternalId,
@@ -15,11 +15,15 @@ import {
   typeAndPathFromInternalId,
 } from "@connectors/connectors/microsoft/lib/utils";
 import { isSiteNotFoundError } from "@connectors/connectors/microsoft/temporal/cast_known_errors";
-import { getMimeTypesToSync } from "@connectors/connectors/microsoft/temporal/mime_types";
+import { deleteList } from "@connectors/connectors/microsoft/temporal/lists";
+import {
+  getMimeTypesToSync,
+  resolveMicrosoftMimeType,
+} from "@connectors/connectors/microsoft/temporal/mime_types";
 import {
   deleteAllSheets,
   handleSpreadSheet,
-  // biome-ignore lint/suspicious/noImportCycles: ignored using `--suppress`
+  // oxlint-disable-next-line import/no-cycle -- ignored using `--suppress`
 } from "@connectors/connectors/microsoft/temporal/spreadsheets";
 import {
   handleCsvFile,
@@ -62,6 +66,7 @@ import {
 } from "@connectors/types";
 import { GraphError } from "@microsoft/microsoft-graph-client";
 import type { Result } from "@uday-tt/client";
+import { assertNever } from "@uday-tt/client";
 import axios from "axios";
 
 const PARENT_SYNC_CACHE_TTL_MS = 30 * 60 * 1000;
@@ -163,6 +168,21 @@ export async function removeFileBasedOnSensitivityLabel({
   await MicrosoftNodeResource.upsert(resourceBlob);
 }
 
+/**
+ * @cc [owner:tdraier,label:performance] bounded-file-download
+ * File content MUST NOT be downloaded unbounded into memory. The early
+ * `file.size` guard is best-effort: the incremental delta payload can omit
+ * `size`, so it may not fire. The download MUST therefore stay independently
+ * capped at MAX_FILE_SIZE_TO_DOWNLOAD (re-check on hydrated metadata AND a hard
+ * maxContentLength/maxBodyLength on the request), or a huge file OOMs the worker.
+ */
+/**
+ * @cc [owner:philipperolet,label:backend] hydrate-lean-items
+ * `file` may come from a lean listing (see DRIVE_ITEM_LEAN_SELECTS) that lacks the download URL
+ * and list-item fields. When either is missing, both MUST be re-fetched before use, and the
+ * sensitivity-label check, document tags, CSV and spreadsheet table tags MUST use the resulting
+ * fields rather than `file.listItem`.
+ */
 export async function syncOneFile({
   connectorId,
   dataSourceConfig,
@@ -211,7 +231,7 @@ export async function syncOneFile({
     csvEnabled: providerConfig.csvEnabled || false,
   });
 
-  const mimeType = file.file.mimeType;
+  const mimeType = resolveMicrosoftMimeType(file);
   if (!mimeType || !mimeTypesToSync.includes(mimeType)) {
     localLogger.info("Type not supported, skipping file.");
     return false;
@@ -255,10 +275,10 @@ export async function syncOneFile({
   const allowedLabels = providerConfig.allowedSensitivityLabels ?? [];
 
   if (!url || !fields) {
-    if (!url) {
-    }
-    if (!fields) {
-    }
+    // The delta and children-listing projection is lean and never carries the download
+    // URL or list-item fields (see DRIVE_ITEM_LEAN_SELECTS), so hydrating them here is
+    // the expected path rather than an anomaly. This counter tracks the resulting extra
+    // Graph calls so we can monitor the API-volume tradeoff.
 
     let item: DriveItem;
     try {
@@ -284,6 +304,18 @@ export async function syncOneFile({
 
     url = item["@microsoft.graph.downloadUrl"];
     fields = item.listItem?.fields;
+
+    // The lean delta payload can omit `size`, so the early guard above may not
+    // have fired. Re-check against the authoritative size from the hydrated item
+    // before downloading, so an oversized file is skipped and never buffered.
+    if (item.size && item.size > MAX_FILE_SIZE_TO_DOWNLOAD) {
+      localLogger.info(
+        { size: item.size },
+        "File size exceeded (hydrated metadata), skipping file."
+      );
+
+      return false;
+    }
   }
 
   if (!url) {
@@ -322,12 +354,34 @@ export async function syncOneFile({
   try {
     downloadRes = await axios.get(`${url}`, {
       responseType: "arraybuffer",
+      // Hard backstop: abort the download once it exceeds the size limit instead
+      // of buffering an unbounded response into memory. This catches files whose
+      // `size` was absent from both the delta payload and the hydrated metadata.
+      maxContentLength: MAX_FILE_SIZE_TO_DOWNLOAD,
+      maxBodyLength: MAX_FILE_SIZE_TO_DOWNLOAD,
     });
   } catch (error) {
+    // The download exceeded maxContentLength. Skip the file rather than throw:
+    // throwing would retry the same oversized download indefinitely and OOM the
+    // worker again. Axios reports this as a generic ERR_BAD_RESPONSE, so match the
+    // specific message too to avoid swallowing unrelated bad responses.
+    if (
+      axios.isAxiosError(error) &&
+      error.code === "ERR_BAD_RESPONSE" &&
+      error.message.includes("maxContentLength")
+    ) {
+      localLogger.info(
+        { fileName: file.name, internalId: documentId },
+        "File download exceeded max size, skipping file."
+      );
+
+      return false;
+    }
+
     if (axios.isAxiosError(error) && error.response?.status === 403) {
       localLogger.info(
         {
-          status: 403,
+          statusCode: 403,
           fileName: file.name,
           internalId: documentId,
           webUrl: file.webUrl,
@@ -362,7 +416,7 @@ export async function syncOneFile({
     if (axios.isAxiosError(error) && error.response?.status === 423) {
       localLogger.info(
         {
-          status: 423,
+          statusCode: 423,
           fileName: file.name,
           internalId: documentId,
           webUrl: file.webUrl,
@@ -403,7 +457,7 @@ export async function syncOneFile({
     nodeType: "file",
     name: file.name ?? "",
     parentInternalId,
-    mimeType: file.file.mimeType ?? "",
+    mimeType,
     webUrl: file.webUrl ?? null,
   };
 
@@ -463,6 +517,7 @@ export async function syncOneFile({
     result = await handleSpreadSheet({
       connectorId,
       file,
+      fields,
       parentInternalId,
       localLogger,
       startSyncTs,
@@ -571,7 +626,7 @@ export async function syncOneFile({
               sync_type: isBatchSync ? "batch" : "incremental",
             },
             title: file.name ?? "",
-            mimeType: file.file.mimeType ?? "application/octet-stream",
+            mimeType,
             async: true,
           });
 
@@ -603,7 +658,7 @@ export async function syncOneFile({
           ) {
             localLogger.info(
               {
-                status: 413,
+                statusCode: 413,
                 fileName: file.name,
                 internalId: documentId,
                 webUrl: file.webUrl,
@@ -684,7 +739,6 @@ export async function getParents({
  * fetches can be made a lot of times during a sync, cache for a while in a
  * per-sync basis (given by startSyncTs) */
 const getParentId = cacheWithRedis(
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars
   async (connectorId: ModelId, internalId: string, startSyncTs: number) => {
     const node = await MicrosoftNodeResource.fetchByInternalId(
       connectorId,
@@ -898,41 +952,61 @@ export async function recursiveNodeDeletion({
 
   const { nodeType } = typeAndPathFromInternalId(nodeId);
 
-  if (nodeType === "file") {
-    try {
-      await deleteFile({
+  switch (nodeType) {
+    case "file":
+      try {
+        await deleteFile({
+          connectorId,
+          dataSourceConfig,
+          internalId: node.internalId,
+          logger,
+        });
+        deletedFiles.push(node.internalId);
+      } catch (error) {
+        logger.error(
+          { connectorId, nodeId, error },
+          `Failed to delete document ${node.internalId} from core data source`
+        );
+      }
+      break;
+    case "list":
+      await deleteList(dataSourceConfig, connectorId, node.internalId);
+      await node.delete();
+      deletedFiles.push(node.internalId);
+      break;
+    case "folder":
+    case "drive": {
+      const children = await node.fetchChildren();
+      for (const child of children) {
+        const result = await recursiveNodeDeletion({
+          nodeId: child.internalId,
+          connectorId,
+          dataSourceConfig,
+          logger,
+          reason: "recursive_cleanup",
+        });
+        deletedFiles.push(...result);
+      }
+      await deleteFolder({
         connectorId,
         dataSourceConfig,
         internalId: node.internalId,
         logger,
+        reason,
       });
       deletedFiles.push(node.internalId);
-    } catch (error) {
-      logger.error(
-        { connectorId, nodeId, error },
-        `Failed to delete document ${node.internalId} from core data source`
-      );
+      break;
     }
-  } else if (nodeType === "folder" || nodeType === "drive") {
-    const children = await node.fetchChildren();
-    for (const child of children) {
-      const result = await recursiveNodeDeletion({
-        nodeId: child.internalId,
-        connectorId,
-        dataSourceConfig,
-        logger,
-        reason: "recursive_cleanup",
-      });
-      deletedFiles.push(...result);
-    }
-    await deleteFolder({
-      connectorId,
-      dataSourceConfig,
-      internalId: node.internalId,
-      logger,
-      reason,
-    });
-    deletedFiles.push(node.internalId);
+    // Worksheets are deleted with their parent spreadsheet; the remaining node
+    // types are never selected for sync and so never reach deletion.
+    case "worksheet":
+    case "sites-root":
+    case "site":
+    case "page":
+    case "message":
+      break;
+    default:
+      assertNever(nodeType);
   }
 
   return deletedFiles;

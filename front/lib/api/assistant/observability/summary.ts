@@ -1,6 +1,7 @@
 import { runMultiActionsAgent } from "@app/lib/api/assistant/call_llm";
 import type { MessageMetricsPoint } from "@app/lib/api/assistant/observability/messages_metrics";
 import { fetchMessageMetrics } from "@app/lib/api/assistant/observability/messages_metrics";
+import { buildAgentAnalyticsBaseQuery } from "@app/lib/api/assistant/observability/utils";
 import type { AgentOverview } from "@app/lib/api/assistant/observability/overview";
 import { fetchAgentOverview } from "@app/lib/api/assistant/observability/overview";
 import type { AgentVersionMarker } from "@app/lib/api/assistant/observability/version_markers";
@@ -9,11 +10,10 @@ import type { Authenticator } from "@app/lib/auth";
 import { GPT_5_4_MINI_MODEL_ID } from "@app/types/assistant/models/openai";
 import type { Result } from "@app/types/shared/result";
 import { Err, Ok } from "@app/types/shared/result";
-import type { opensearchtypes as estypes } from "@opensearch-project/opensearch";
 
 export type AgentObservabilitySummaryInput = {
   auth: Authenticator;
-  baseQuery: estypes.QueryDslQueryContainer;
+  agentId: string;
   days: number;
   agentName: string;
 };
@@ -56,7 +56,7 @@ function hasAnyActivity(
 
 export async function generateAgentObservabilitySummary({
   auth,
-  baseQuery,
+  agentId,
   days,
   agentName,
 }: AgentObservabilitySummaryInput): Promise<
@@ -64,7 +64,7 @@ export async function generateAgentObservabilitySummary({
 > {
   const owner = auth.getNonNullableWorkspace();
 
-  const overviewResult = await fetchAgentOverview(baseQuery, days);
+  const overviewResult = await fetchAgentOverview(auth, { agentId, days });
   if (overviewResult.isErr()) {
     return new Err(
       new Error(
@@ -72,6 +72,12 @@ export async function generateAgentObservabilitySummary({
       )
     );
   }
+
+  const baseQuery = buildAgentAnalyticsBaseQuery({
+    workspaceId: auth.getNonNullableWorkspace().sId,
+    agentIds: [agentId],
+    days,
+  });
 
   const usageMetricsResult = await fetchMessageMetrics(
     baseQuery,
@@ -87,7 +93,11 @@ export async function generateAgentObservabilitySummary({
     );
   }
 
-  const versionMarkersResult = await fetchVersionMarkers(baseQuery);
+  const versionMarkersResult = await fetchVersionMarkers({
+    auth,
+    agentId,
+    days,
+  });
   if (versionMarkersResult.isErr()) {
     return new Err(
       new Error(

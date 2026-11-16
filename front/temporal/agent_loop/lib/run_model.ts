@@ -2,9 +2,7 @@ import { TOOL_NAME_SEPARATOR } from "@app/lib/actions/constants";
 import type { MCPToolConfigurationType } from "@app/lib/actions/mcp";
 import { buildToolSpecification } from "@app/lib/actions/mcp";
 import { tryListMCPTools } from "@app/lib/actions/mcp_actions";
-import { autoInternalMCPServerNameToSId } from "@app/lib/actions/mcp_helper";
 import type { InternalMCPServerNameType } from "@app/lib/actions/mcp_internal_actions/constants";
-import { isJITMCPServerView } from "@app/lib/actions/mcp_internal_actions/utils";
 import type { StepContext } from "@app/lib/actions/types";
 import type { AgentActionSpecification } from "@app/lib/actions/types/agent";
 import {
@@ -14,9 +12,12 @@ import {
 } from "@app/lib/actions/types/guards";
 import { computeStepContexts } from "@app/lib/actions/utils";
 import { createClientSideMCPServerConfigurations } from "@app/lib/api/actions/mcp_client_side";
-import { renderConversationForModel } from "@app/lib/api/assistant/conversation_rendering";
+import { filterEffortChangesForRun } from "@app/lib/api/actions/servers/self_configuration/helpers";
 import { categorizeConversationRenderErrorMessage } from "@app/lib/api/assistant/errors";
-import { constructPromptMultiActions } from "@app/lib/api/assistant/generation";
+import {
+  constructPromptMultiActions,
+  renderToolUseDisabledUserMessage,
+} from "@app/lib/api/assistant/generation";
 import { buildToolsetsContext } from "@app/lib/api/assistant/global_agents/configurations/uday/uday";
 import {
   globalAgentInjectsToolsets,
@@ -31,22 +32,30 @@ import { getJITServers } from "@app/lib/api/assistant/jit_actions";
 import { listAttachments } from "@app/lib/api/assistant/jit_utils";
 import { getCompletionDuration } from "@app/lib/api/assistant/messages";
 import { getSkillServers } from "@app/lib/api/assistant/skill_actions";
-import { renderEquippedSkillsUserMessage } from "@app/lib/api/assistant/skills_rendering";
+import {
+  renderEquippedSkillsUserMessage,
+  renderFavoriteSkillsUserMessage,
+} from "@app/lib/api/assistant/skills_rendering";
+import { renderUserMemoryUserMessage } from "@app/lib/api/assistant/user_memory_rendering";
 import {
   buildAuditLogTarget,
   emitAuditLogEventDirect,
 } from "@app/lib/api/audit/workos_audit";
 import { getStreamLLM } from "@app/lib/api/llm";
+import { isFreeUsageBlocked } from "@app/lib/api/llm/free_usage";
+import { supportsPerMessageReasoningEffort } from "@app/lib/api/llm/per_message_reasoning_effort";
 import type { LLMTraceContext } from "@app/lib/api/llm/traces/types";
 import {
   getByokUserFacingLLMErrorMessage,
   getUserFacingLLMErrorMessage,
   LLM_ERROR_TYPE_TO_CATEGORY,
+  USERFACING_CLIENT_ID,
 } from "@app/lib/api/llm/types/errors";
 import { systemPromptToText } from "@app/lib/api/llm/types/options";
 import { DEFAULT_MCP_TOOL_RETRY_POLICY } from "@app/lib/api/mcp";
 import { getLlmCredentials } from "@app/lib/api/provider_credentials";
-import { type Authenticator, getFeatureFlags } from "@app/lib/auth";
+import type { Authenticator } from "@app/lib/auth";
+import { getFeatureFlags } from "@app/lib/auth";
 import {
   AgentMessageContentParser,
   getDelimitersConfiguration,
@@ -56,45 +65,44 @@ import {
   parseAnthropicToolSearchBlock,
   TOOL_SEARCH_SERVER_TOOL_NAMES,
 } from "@app/lib/model_constructors/sdk/anthropic_ai/converters/input/tool_search_passthrough";
+import {
+  isToolDeferred,
+  isToolSearchEnabledForModel,
+} from "@app/lib/model_constructors/types/tool_search";
 import { getModelTierAccessErrorForAgentConfiguration } from "@app/lib/model_tiers/access";
 import { AgentStepContentResource } from "@app/lib/resources/agent_step_content_resource";
 import { ConversationResource } from "@app/lib/resources/conversation_resource";
 import { MCPServerViewResource } from "@app/lib/resources/mcp_server_view_resource";
 import { ProviderCredentialResource } from "@app/lib/resources/provider_credential_resource";
 import { constructProjectContext } from "@app/lib/resources/skill/code_defined/global/projects";
+import { userMemorySkill } from "@app/lib/resources/skill/code_defined/system/user_memory";
 import { SkillResource } from "@app/lib/resources/skill/skill_resource";
 import { generateRandomModelSId } from "@app/lib/resources/string_ids_server";
 import logger from "@app/logger/logger";
+import tracer from "@app/logger/tracer";
 import {
   updateAgentMessageDBAndMemory,
   updateResourceAndPublishEvent,
 } from "@app/temporal/agent_loop/activities/common";
 import { RUN_MODEL_MAX_RETRIES } from "@app/temporal/agent_loop/config";
+import type { AgentLoopContextProvider } from "@app/temporal/agent_loop/lib/agent_loop_context_provider/types";
 import { getOutputFromLLMStream } from "@app/temporal/agent_loop/lib/get_output_from_llm";
-import { sliceConversationForAgentMessage } from "@app/temporal/agent_loop/lib/loop_utils";
 import { makeRunModelLLMError } from "@app/temporal/agent_loop/lib/run_model_errors";
 import type {
   AgentActionsEvent,
   AgentConfigurationType,
 } from "@app/types/assistant/agent";
-import type { AgentLoopExecutionData } from "@app/types/assistant/agent_run";
 import { isGlobalAgentId } from "@app/types/assistant/assistant";
 import type {
   AgentMessageType,
-  ConversationType,
   UserMessageOrigin,
 } from "@app/types/assistant/conversation";
-import { isAgentMessageType } from "@app/types/assistant/conversation";
-import {
-  isTextContent,
-  type ModelConversationTypeMultiActions,
+import type {
+  ModelConversationTypeMultiActions,
+  UserMessageTypeModel,
 } from "@app/types/assistant/generation";
-import {
-  ANTHROPIC_PROVIDER_ID,
-  isByokProviderId,
-  OPENAI_PROVIDER_ID,
-} from "@app/types/assistant/models/providers";
-import { isComputerFeatureEnabled } from "@app/types/shared/feature_flags";
+import { isTextContent } from "@app/types/assistant/generation";
+import { isByokProviderId } from "@app/types/assistant/models/providers";
 import type { ModelId } from "@app/types/shared/model_id";
 import { assertNever } from "@app/types/shared/utils/assert_never";
 import { removeNulls } from "@app/types/shared/utils/general";
@@ -121,8 +129,20 @@ const ASK_USER_QUESTION_BLOCKED_ORIGINS: readonly UserMessageOrigin[] = [
   "onboarding_conversation",
   "reinforced_skill_notification",
   "reinforcement",
-  "branch_anchor",
 ];
+
+// Retryable model errors stop retrying at RUN_MODEL_MAX_RETRIES even though the activity retry
+// policy allows more attempts: the extra attempts only serve non-model failures (worker-shutdown
+// interruptions, timeouts, internal errors). Exported for tests.
+export function shouldSurfaceModelError({
+  isRetryable,
+  attempt,
+}: {
+  isRetryable: boolean;
+  attempt: number;
+}): boolean {
+  return !isRetryable || attempt >= RUN_MODEL_MAX_RETRIES;
+}
 
 // Builds the JSON blob whose token count estimates how many tokens the tool
 // definitions actually cost in context, for the model's token budget. When
@@ -135,7 +155,9 @@ export function buildToolDefinitionsForTokenCount(
   toolSearchEnabled: boolean
 ): string {
   const specsInContext = toolSearchEnabled
-    ? specifications.filter((s) => s.eager)
+    ? specifications.filter(
+        (specification) => !isToolDeferred(specification, toolSearchEnabled)
+      )
     : specifications;
   return JSON.stringify([
     ...(toolSearchEnabled ? [TOOL_SEARCH_TOOL] : []),
@@ -219,6 +241,7 @@ function getReplayedToolNames(
       case "function":
       case "compaction":
       case "user":
+      case "effort_change":
         break;
       default:
         assertNever(message);
@@ -226,34 +249,6 @@ function getReplayedToolNames(
   }
 
   return [...toolNames];
-}
-
-function getMissingActionCatcherFunctionCallIds(
-  conversation: ConversationType
-): Set<string> {
-  const functionCallIds = new Set<string>();
-  const missingActionCatcherMCPServerId = autoInternalMCPServerNameToSId({
-    name: "missing_action_catcher",
-    workspaceId: conversation.owner.id,
-  });
-
-  for (const messageVersions of conversation.content) {
-    for (const message of messageVersions) {
-      if (!isAgentMessageType(message)) {
-        continue;
-      }
-
-      for (const action of message.actions) {
-        // mcpServerId is serialized from the action's
-        // toolConfiguration.toolServerId.
-        if (action.mcpServerId === missingActionCatcherMCPServerId) {
-          functionCallIds.add(action.functionCallId);
-        }
-      }
-    }
-  }
-
-  return functionCallIds;
 }
 
 function buildReplayOnlyToolSpecification(
@@ -356,40 +351,36 @@ export function buildSpecificationsWithReplayPlaceholders(
 export async function runModel(
   auth: Authenticator,
   {
-    runAgentData,
+    contextProvider,
     runIds,
     step,
     functionCallStepContentIds,
     activityTimeoutDeadlineMs,
+    forceDisableToolUse = false,
   }: {
-    runAgentData: AgentLoopExecutionData;
+    contextProvider: AgentLoopContextProvider;
     runIds: string[];
     step: number;
     functionCallStepContentIds: Record<string, ModelId>;
     activityTimeoutDeadlineMs: number;
+    // Set when the previous step came back empty: force the final generation.
+    forceDisableToolUse?: boolean;
   }
 ): Promise<{
   actions: AgentActionsEvent["actions"];
   runId: string;
   functionCallStepContentIds: Record<string, ModelId>;
   stepContexts: StepContext[];
+  // The step produced nothing at all: the loop should run one more step with
+  // tool use disabled to force a final answer.
+  retryWithoutTools?: boolean;
 } | null> {
-  const {
-    agentConfiguration,
-    conversation: originalConversation,
-    userMessage,
-    agentMessage: originalAgentMessage,
-  } = runAgentData;
-
-  const { slicedConversation: conversation, slicedAgentMessage: agentMessage } =
-    sliceConversationForAgentMessage(originalConversation, {
-      agentMessageId: originalAgentMessage.sId,
-      agentMessageVersion: originalAgentMessage.version,
-      step,
-    });
+  const runAgentData = contextProvider.runtimeData;
+  const { agentConfiguration, conversation, userMessage, agentMessage } =
+    runAgentData;
 
   // Compute the citations offset by summing citations allocated to all past actions for this message.
-  const citationsRefsOffset = originalAgentMessage.actions.reduce(
+  const citationsRefsOffset = agentMessage.actions.reduce(
     (total, action) => total + (action.citationsAllocated || 0),
     0
   );
@@ -458,11 +449,12 @@ export async function runModel(
     const accessError = await getModelTierAccessErrorForAgentConfiguration(
       auth,
       {
+        agentId: agentConfiguration.sId,
         agentName: agentConfiguration.name,
         model: modelInfo.endpoint.modelConfig,
         reasoningEffort: modelInfo.reasoningEffort,
-        featureFlags,
         agentScope: agentConfiguration.scope,
+        modelResolutionMethod: agentMessage.modelResolutionMethod,
       }
     );
     if (accessError) {
@@ -475,6 +467,7 @@ export async function runModel(
     enabledSkills,
     systemSkills,
     equippedSkills,
+    favoriteSkills,
     serverToolsAndInstructions: mcpActions,
     hasSelectedSpacesOutsideAgentScope,
   } = await startActiveObservation("resolve-tools", async () => {
@@ -500,6 +493,7 @@ export async function runModel(
       enabledSkills,
       systemSkills,
       equippedSkills,
+      favoriteSkills,
       hasSelectedSpacesOutsideAgentScope,
     } = await SkillResource.listForAgentLoop(auth, runAgentData);
 
@@ -518,6 +512,7 @@ export async function runModel(
             agentConfiguration,
             conversation,
             agentMessage,
+            userMessage,
             clientSideActionConfigurations: clientSideMCPActionConfigurations,
           },
           { jitServers, skillServers, systemSkillServers }
@@ -528,6 +523,7 @@ export async function runModel(
       hasSelectedSpacesOutsideAgentScope,
       enabledSkills,
       equippedSkills,
+      favoriteSkills,
       systemSkills,
       serverToolsAndInstructions,
     };
@@ -540,9 +536,17 @@ export async function runModel(
     !ASK_USER_QUESTION_BLOCKED_ORIGINS.includes(userMessage.context.origin) &&
     conversation.depth === 0;
 
-  const filteredMcpActions = supportsInteractiveQuestions
-    ? mcpActions
-    : mcpActions.filter((s) => s.serverName !== "ask_user_question");
+  // Filter out self_configuration when the run's model cannot change its reasoning effort per
+  // message: its tool would always refuse. A model change already resets the prompt cache.
+  const supportsEffortChanges = supportsPerMessageReasoningEffort(
+    modelInfo.endpoint.modelConfig
+  );
+
+  const filteredMcpActions = mcpActions.filter(
+    (s) =>
+      (supportsInteractiveQuestions || s.serverName !== "ask_user_question") &&
+      (supportsEffortChanges || s.serverName !== "self_configuration")
+  );
 
   const isLastStep = step === agentConfiguration.maxStepsPerRun;
 
@@ -550,8 +554,8 @@ export async function runModel(
   // still sent, so the request keeps the same shape as previous steps (stable
   // tool definitions preserve prompt caching and keep tool references in the
   // replayed history resolvable), but the model is forbidden from calling them
-  // (tool choice "none").
-  const disableToolUse = isLastStep;
+  // (tool choice "none"). Same treatment after an empty step.
+  const disableToolUse = isLastStep || forceDisableToolUse;
   const availableActions = filteredMcpActions.flatMap((s) => s.tools);
 
   let fallbackPrompt = "You are a conversational agent";
@@ -569,22 +573,13 @@ export async function runModel(
     const allToolsets =
       await MCPServerViewResource.listBySpaceIdsEnsuringAutoViews(auth, [], {
         includeGlobalSpace: true,
-        // isJITMCPServerView inspects tool input schemas.
-        includeHeavyAttributes: [
-          "authorization",
-          "cachedTools",
-          "customHeaders",
-          "lastError",
-          "sharedSecret",
-        ],
       });
-    const filteredToolsets = allToolsets.filter((toolset) => {
-      const mcpServerView = toolset.toJSON();
-      return (
-        isJITMCPServerView(mcpServerView) &&
-        mcpServerView.server.availability !== "auto_hidden_builder"
-      );
-    });
+    const filteredToolsets = allToolsets.filter(
+      (toolset) =>
+        toolset.isJITAttachable() &&
+        toolset.getServerDisplayMetadata().availability !==
+          "auto_hidden_builder"
+    );
     toolsetsContext = buildToolsetsContext(filteredToolsets);
   }
 
@@ -603,7 +598,6 @@ export async function runModel(
   });
 
   const isNewFileExplorer = conversation.metadata?.useFileSystem === true;
-  const hasSandboxTools = isComputerFeatureEnabled(featureFlags);
   const disableFormattingPrompt = featureFlags.includes(
     "disable_formatting_prompt"
   );
@@ -622,22 +616,30 @@ export async function runModel(
     workspaceContext,
     projectContext,
     isNewFileExplorer,
-    hasSandboxTools,
+    hasSandboxTools: true,
     disableFormattingPrompt,
     hasSelectedSpacesOutsideAgentScope,
   });
+
+  let userMemoryMessage: UserMessageTypeModel | null = null;
+  if (systemSkills.some((skill) => skill.sId === userMemorySkill.sId)) {
+    userMemoryMessage = await renderUserMemoryUserMessage(auth, {
+      conversation,
+    });
+  }
+
+  // Only the shared skills message receives the leading skills cache breakpoint.
   const leadingMessages = removeNulls([
     renderEquippedSkillsUserMessage(equippedSkills),
+    renderFavoriteSkillsUserMessage(favoriteSkills),
+    userMemoryMessage,
   ]);
 
   const modelConfig = modelInfo.endpoint.modelConfig;
 
   // Specs carry the intrinsic `eager` property only. Whether a non-eager tool is
   // deferred behind tool search is a provider-specific policy applied downstream.
-  const toolSearchEnabled =
-    (modelConfig.providerId === ANTHROPIC_PROVIDER_ID ||
-      modelConfig.providerId === OPENAI_PROVIDER_ID) &&
-    !!modelConfig.supportsToolSearch;
+  const toolSearchEnabled = isToolSearchEnabledForModel(modelConfig);
   const baseSpecifications: AgentActionSpecification[] =
     buildBaseSpecifications(availableActions, agentConfiguration);
 
@@ -653,17 +655,19 @@ export async function runModel(
   const modelConversationRes = await startActiveObservation(
     "render-conversation",
     () =>
-      renderConversationForModel(auth, {
-        conversation,
-        model: modelConfig,
-        prompt: promptText,
-        tools,
-        allowedTokenCount:
-          modelConfig.contextSize - modelConfig.generationTokensCount,
-        agentConfiguration,
-        leadingMessages,
-        enabledSkills,
-      })
+      tracer.trace("renderConversationForModel", async () =>
+        contextProvider.render({
+          model: modelConfig,
+          prompt: promptText,
+          tools,
+          allowedTokenCount:
+            modelConfig.contextSize - modelConfig.generationTokensCount,
+          agentConfiguration,
+          leadingMessages,
+          enabledSkills,
+          metricsCaller: "agent_loop",
+        })
+      )
   );
 
   if (modelConversationRes.isErr()) {
@@ -691,11 +695,29 @@ export async function runModel(
     return null;
   }
 
+  // Drop the effort changes that would move this run's model to another tier
+  // (effort-change-keeps-model-tier).
+  const effortChanges = filterEffortChangesForRun(
+    modelInfo,
+    modelConversationRes.value.modelConversation.messages
+  );
+  modelConversationRes.value.modelConversation.messages =
+    effortChanges.messages;
+
+  if (disableToolUse) {
+    // Tool choice "none" alone leaves the model with nothing to do; spell it out
+    // so it writes an answer. Its tokens sit outside the render budget.
+    modelConversationRes.value.modelConversation.messages.push(
+      renderToolUseDisabledUserMessage()
+    );
+  }
+
   const { specifications, missingReplayedToolNames } =
     buildSpecificationsWithReplayPlaceholders(baseSpecifications, {
       modelConversation: modelConversationRes.value.modelConversation,
-      missingActionCatcherFunctionCallIds:
-        getMissingActionCatcherFunctionCallIds(conversation),
+      missingActionCatcherFunctionCallIds: new Set(
+        modelConversationRes.value.missingActionCatcherFunctionCallIds
+      ),
     });
 
   if (missingReplayedToolNames.length > 0) {
@@ -750,18 +772,45 @@ export async function runModel(
     operationType: "agent_conversation",
     agentConfigurationId: agentConfiguration.sId,
     conversationId: conversation.sId,
-    userId: auth.user()?.sId,
+    // Prefer the triggering user message's own resolved user; fall back to
+    // the authenticator's user (covers doNotAssociateUser messages like
+    // pod_manager sub-conversations where the DB row has no user but the auth
+    // still carries the original session user). Explicitly null (not
+    // undefined) when neither resolves, so the usage-type fallback below can
+    // tell "confirmed no user" apart from "not looked up".
+    userId: userMessage.user?.sId ?? auth.user()?.sId ?? null,
     workspaceId: conversation.owner.sId,
+    // Lets the LLM call site classify free usage (e.g. sidekick) and enforce the
+    // per-user free-usage cost cap.
+    userMessageOrigin: userMessage.context.origin,
+    // Auth method of the triggering user message itself — used alongside
+    // userId to apply the Slack unattributed-usage fallback.
+    userMessageAuthMethod: userMessage.context.authMethod ?? null,
   };
+
+  // Enforce the per-user daily free-usage cost cap before running a free call
+  // (e.g. sidekick). Runs per step, so a runaway free loop is stopped mid-run.
+  if (await isFreeUsageBlocked(auth, traceContext)) {
+    await publishAgentError({
+      code: "free_usage_limit_reached",
+      message:
+        "You have reached the free usage credits cap for this 24h period. Please try again later.",
+      metadata: null,
+    });
+    return null;
+  }
 
   const credentials = await getLlmCredentials(auth, {
     skipEmbeddingApiKeyRequirement: true,
   });
 
+  const currentAttempt = Context.current().info.attempt;
+
   const llm = await getStreamLLM(auth, {
     credentials,
     modelInfo,
     context: traceContext,
+    isRetry: currentAttempt > 1,
     omittedThinking: agentConfiguration.omittedThinking,
     // Custom trace input: show only the last user message instead of full conversation.
     getTraceInput: (conv) => {
@@ -840,9 +889,6 @@ export async function runModel(
     conversation,
     toolSearchEnabled,
     disableToolUse,
-    cacheDiagnosticsEnabled: featureFlags.includes(
-      "anthropic_cache_diagnostics"
-    ),
     userMessage,
     specifications,
     flushParserTokens,
@@ -867,8 +913,6 @@ export async function runModel(
       case "shouldRetryMessage": {
         const { type, isRetryable } = error.content;
         const errorUdayRunId = llm?.getTraceId();
-        const currentAttempt = Context.current().info.attempt;
-        const isLastAttempt = currentAttempt >= RUN_MODEL_MAX_RETRIES;
         const plan = auth.getNonNullablePlan();
 
         if (
@@ -909,19 +953,21 @@ export async function runModel(
           }
         }
 
-        const errorMessage =
-          plan.isByok && isByokProviderId(modelConfig.providerId)
-            ? getByokUserFacingLLMErrorMessage(type, metadata)
-            : getUserFacingLLMErrorMessage(type, metadata);
+        const isByok = plan.isByok && isByokProviderId(modelConfig.providerId);
+        const errorMessage = isByok
+          ? getByokUserFacingLLMErrorMessage(type, metadata)
+          : getUserFacingLLMErrorMessage(type, metadata);
 
-        if (!isRetryable || isLastAttempt) {
-          // Non-retryable errors or last retry attempt: surface error to user.
+        if (shouldSurfaceModelError({ isRetryable, attempt: currentAttempt })) {
           await publishAgentError(
             {
               code: "multi_actions_error",
               message: errorMessage,
               metadata: {
                 category: LLM_ERROR_TYPE_TO_CATEGORY[type],
+                llmErrorType: type,
+                provider: USERFACING_CLIENT_ID[metadata.clientId],
+                isByok,
               },
             },
             errorUdayRunId
@@ -942,7 +988,7 @@ export async function runModel(
     }
   }
 
-  const { udayRunId, nativeChainOfThought, output } =
+  const { udayRunId, nativeChainOfThought, output, stopReason } =
     getOutputFromActionResponse.value;
 
   // Create a new object to avoid mutation
@@ -977,19 +1023,24 @@ export async function runModel(
 
   // Create AgentStepContent for each content item (reasoning, text, function calls)
   // This replaces the original agent_step_content event emission
-  for (const [index, content] of output.contents.entries()) {
-    const stepContent = await AgentStepContentResource.createNewVersion({
+  const stepContents = await AgentStepContentResource.createNewVersions(
+    output.contents.map((content, index) => ({
       workspaceId: conversation.owner.id,
       agentMessageId: agentMessage.agentMessageId,
       step,
       index,
       type: content.type,
       value: content,
-    });
+      // Same run id appended to AgentMessage.runIds below. Lets consumption attribution join a
+      // RunUsage (RunModel.udayRunId) to the contents this run emitted.
+      udayRunId,
+    }))
+  );
 
+  for (const [i, content] of output.contents.entries()) {
     // If this is a function call content, track the step content ID
     if (content.type === "function_call") {
-      updatedFunctionCallStepContentIds[content.value.id] = stepContent.id;
+      updatedFunctionCallStepContentIds[content.value.id] = stepContents[i].id;
     }
   }
 
@@ -999,30 +1050,89 @@ export async function runModel(
   if (!output.actions.length) {
     // Successful generation.
     const processedContent = contentParser.getContent() ?? "";
-    if (!processedContent.length) {
+
+    // The answer may have been streamed in an earlier step (text emitted before
+    // a tool call), so an empty step is not an empty message.
+    const answerSoFar = concatWithNewlineBoundary(
+      agentMessage.content,
+      processedContent
+    );
+
+    // No tool call and no text at all: the model produced no answer, either
+    // because it ran out of iterations or because the turn came back empty.
+    // Surface a retryable error, since publishing a success would silently end
+    // the run.
+    if (!answerSoFar.length) {
+      // The provider ended the turn with nothing usable: no tool call, no text
+      // here, no text in an earlier step. The stop reason and the block shape
+      // are the only way to tell the causes apart (a turn cut mid-thinking, an
+      // empty text block, or no content block at all), so log both.
+      const emptyTurnLogFields = {
+        stopReason: stopReason ?? "unknown",
+        contentCount: output.contents.length,
+        contentTypes: output.contents.map((c) => c.type),
+        reasoningEffort: modelInfo.reasoningEffort,
+        chainOfThoughtLength: (
+          nativeChainOfThought ||
+          contentParser.getChainOfThought() ||
+          ""
+        ).length,
+        prunedContext: modelConversationRes.value.prunedContext,
+        inputTokens: modelConversationRes.value.tokensUsed,
+        toolSearchEnabled,
+        toolCount: specifications.length,
+      };
+
+      // Nothing at all came back: no tool call, no text here, no text in an
+      // earlier step. Rather than failing the message, run one more step with
+      // tool use disabled to force a final answer. The retry is a new step so
+      // it gets its own trace and run id.
+      if (!disableToolUse) {
+        localLogger.warn(
+          { modelId: modelConfig.modelId, ...emptyTurnLogFields },
+          "Empty model turn, retrying in a new step without tool use."
+        );
+
+        return {
+          actions: [],
+          runId: udayRunId,
+          functionCallStepContentIds: updatedFunctionCallStepContentIds,
+          stepContexts: [],
+          retryWithoutTools: true,
+        };
+      }
+
       localLogger.warn(
         {
           modelId: modelConfig.modelId,
+          isLastStep,
+          ...emptyTurnLogFields,
         },
         "No content generated by the agent."
       );
-    }
 
-    // On the last step, if the model produced no textual content, it effectively
-    // ran out of iterations without finalizing an answer. Surface a retryable
-    // empty_content error.
-    if (isLastStep && !processedContent.length) {
       await publishAgentError(
-        {
-          code: "max_step_reached",
-          message:
-            "This agent took too many steps to answer your query. " +
-            "Try narrowing down your question or breaking it into smaller parts.",
-          metadata: {
-            category: "empty_content",
-            errorTitle: "Too many steps",
-          },
-        },
+        isLastStep
+          ? {
+              code: "max_step_reached",
+              message:
+                "This agent took too many steps to answer your query. " +
+                "Try narrowing down your question or breaking it into smaller parts.",
+              metadata: {
+                category: "empty_content",
+                errorTitle: "Too many steps",
+              },
+            }
+          : {
+              code: "empty_content",
+              message:
+                "The agent stopped without producing an answer. " +
+                "This error can be safely retried.",
+              metadata: {
+                category: "empty_content",
+                errorTitle: "No answer generated",
+              },
+            },
         udayRunId
       );
       return null;
@@ -1036,10 +1146,7 @@ export async function runModel(
     const updatedAgentMessage = {
       ...agentMessage,
       chainOfThought: (agentMessage.chainOfThought ?? "") + chainOfThought,
-      content: concatWithNewlineBoundary(
-        agentMessage.content,
-        processedContent
-      ),
+      content: answerSoFar,
       completedTs,
       status: "succeeded",
       completionDurationMs: getCompletionDuration(
@@ -1079,7 +1186,7 @@ export async function runModel(
   // We have actions.
   localLogger.info(
     {
-      elapsed: Date.now() - now,
+      elapsedMs: Date.now() - now,
     },
     "[ASSISTANT_TRACE] Action inputs generation"
   );
@@ -1200,6 +1307,7 @@ export async function runModel(
         internalMCPServerId: mcpServerView.internalMCPServerId,
         inputSchema: {},
         availability: "auto_hidden_builder",
+
         permission: "never_ask",
         toolServerId: mcpServerView.internalMCPServerId,
         mcpServerName: "missing_action_catcher" as InternalMCPServerNameType,
@@ -1224,7 +1332,6 @@ export async function runModel(
   );
 
   if (chainOfThought.length) {
-    // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
     if (!agentMessage.chainOfThought) {
       agentMessage.chainOfThought = "";
     }
@@ -1241,7 +1348,10 @@ export async function runModel(
     model: modelConfig,
     stepActions: actions.map((a) => a.action),
     citationsRefsOffset,
-  });
+  }).map((stepContext) => ({
+    ...stepContext,
+    reasoningEffortInEffect: effortChanges.effortInEffect,
+  }));
 
   return {
     actions,

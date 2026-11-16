@@ -1,7 +1,6 @@
 import { performance } from "node:perf_hooks";
 
 import config from "@app/lib/api/config";
-import { resolveRedisTlsSocketOptions } from "@app/lib/api/redis_tls";
 import logger from "@app/logger/logger";
 
 import type { RedisClientType } from "redis";
@@ -51,23 +50,31 @@ export const REDIS_CACHE_CONCURRENCY = 32;
 
 export type RedisUsageTagsType =
   | "agent_recent_authors"
+  | "agent_loop_registry"
+  | "agent_step_content_cache"
   | "agent_usage"
   | "assistant_generation"
   | "cache_diagnostics"
   | "cache_with_redis"
   | "cancel_message_generation"
+  | "collab_tickets"
   | "conversation_events"
   | "daily_usage_tracking"
   | "email_context"
   | "otp_challenge"
   | "force_reload_commits"
+  | "programmatic_cap_trigger_alert"
+  | "programmatic_usage_tracking"
+  | "group_permissions_cache"
   | "key_usage_tracking"
   | "lock"
   | "sandbox_exec_tokens"
   | "sandbox_function_invocation_events"
+  | "tool_activity_start_marker"
   | "mcp_client_side_request"
   | "mcp_client_side_results"
   | "mentions_count"
+  | "model_health"
   | "stripe_checkout_status"
   | "metronome_credit_cache"
   | "metronome_limit"

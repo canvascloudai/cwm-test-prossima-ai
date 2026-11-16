@@ -1,17 +1,23 @@
+import type { ToolHandlerExtra } from "@app/lib/actions/mcp_internal_actions/tool_definition";
+import { SandboxExecTimeoutError } from "@app/lib/api/sandbox/provider";
 import { Authenticator } from "@app/lib/auth";
+import { SpaceResource } from "@app/lib/resources/space_resource";
 import { WorkspaceResource } from "@app/lib/resources/workspace_resource";
-import { FeatureFlagFactory } from "@app/tests/utils/FeatureFlagFactory";
 import { createResourceTest } from "@app/tests/utils/generic_resource_tests";
+import type { ConversationWithoutContentType } from "@app/types/assistant/conversation";
 import { Err, Ok } from "@app/types/shared/result";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const {
   mockAddOwnerPolicyDomain,
+  mockRequestOwnerPolicyDomain,
+  mockRequestWorkspacePolicyDomain,
   mockReadNewDenyLogEntries,
   mockEmitAuditLogEvent,
   mockGenerateExecId,
   mockGenerateSandboxExecToken,
   mockGetSandboxImage,
+  mockRecordToolDuration,
   mockRevokeExecToken,
   mockEnsureSandboxReady,
   mockLoadEnv,
@@ -21,11 +27,14 @@ const {
   mockFetchActionById,
 } = vi.hoisted(() => ({
   mockAddOwnerPolicyDomain: vi.fn(),
+  mockRequestOwnerPolicyDomain: vi.fn(),
+  mockRequestWorkspacePolicyDomain: vi.fn(),
   mockReadNewDenyLogEntries: vi.fn(),
   mockEmitAuditLogEvent: vi.fn(),
   mockGenerateExecId: vi.fn(),
   mockGenerateSandboxExecToken: vi.fn(),
   mockGetSandboxImage: vi.fn(),
+  mockRecordToolDuration: vi.fn(),
   mockRevokeExecToken: vi.fn(),
   mockEnsureSandboxReady: vi.fn(),
   mockLoadEnv: vi.fn(),
@@ -38,9 +47,8 @@ const {
 vi.mock("@app/lib/api/config", () => ({
   default: {
     getApiBaseUrl: () => "https://uday.prossimatech.com",
+    getSandboxVizUrl: () => "https://viz.uday.prossimatech.com",
     getSandboxDevFrontHostName: () => undefined,
-    // No getDisableSandboxTools entry: isComputerFeatureEnabled reads the
-    // DISABLE_SANDBOX_TOOLS env directly (mock-immune); unset = enabled.
   },
 }));
 
@@ -55,6 +63,8 @@ vi.mock("@app/lib/api/sandbox/egress_policy", async (importOriginal) => {
   return {
     ...actual,
     addOwnerPolicyDomain: mockAddOwnerPolicyDomain,
+    requestOwnerPolicyDomain: mockRequestOwnerPolicyDomain,
+    requestWorkspacePolicyDomain: mockRequestWorkspacePolicyDomain,
   };
 });
 
@@ -96,8 +106,8 @@ vi.mock("@app/lib/api/sandbox/lifecycle", () => ({
   ensureConversationSandboxReady: mockEnsureSandboxReady,
 }));
 
-vi.mock("@app/lib/resources/workspace_sandbox_env_var_resource", () => ({
-  WorkspaceSandboxEnvVarResource: {
+vi.mock("@app/lib/resources/sandbox_env_var_resource", () => ({
+  SandboxEnvVarResource: {
     loadEnv: mockLoadEnv,
   },
 }));
@@ -118,19 +128,38 @@ import {
   addEgressDomainTool,
   buildDescribeToolsetOutput,
   createSandboxTools,
+  requestEgressDomainTool,
   runSandboxBashTool,
 } from "./index";
 
 describe("createSandboxTools", () => {
-  it("omits add_egress_domain by default", async () => {
+  it("keeps request_egress_domain but omits self-serve add_egress_domain by default", async () => {
     const { authenticator: auth } = await createResourceTest({});
 
     const tools = await createSandboxTools(auth);
+    const names = tools.map((tool) => tool.name);
 
-    expect(tools.map((tool) => tool.name)).not.toContain("add_egress_domain");
+    expect(names).not.toContain("add_egress_domain");
+    expect(names).toContain("request_egress_domain");
   });
 
-  it("includes add_egress_domain when Computer and metadata are enabled", async () => {
+  it("includes add_egress_domain when metadata is enabled", async () => {
+    const { workspace, user } = await createResourceTest({});
+    await WorkspaceResource.updateMetadata(workspace.id, {
+      sandboxAllowAgentEgressRequests: true,
+    });
+    const auth = await Authenticator.fromUserIdAndWorkspaceId(
+      user.sId,
+      workspace.sId
+    );
+    const tools = await createSandboxTools(auth);
+    const names = tools.map((tool) => tool.name);
+
+    expect(names).toContain("add_egress_domain");
+    expect(names).toContain("request_egress_domain");
+  });
+
+  it("keeps request_egress_domain without any Frame functions flags", async () => {
     const { workspace, user } = await createResourceTest({});
     await WorkspaceResource.updateMetadata(workspace.id, {
       sandboxAllowAgentEgressRequests: true,
@@ -141,70 +170,36 @@ describe("createSandboxTools", () => {
     );
 
     const tools = await createSandboxTools(auth);
+    const names = tools.map((tool) => tool.name);
 
-    expect(tools.map((tool) => tool.name)).toContain("add_egress_domain");
+    expect(names).toContain("add_egress_domain");
+    expect(names).toContain("request_egress_domain");
   });
 
-  it("omits add_egress_domain when Computer is disabled", async () => {
-    const { workspace, user } = await createResourceTest({});
-    await WorkspaceResource.updateMetadata(workspace.id, {
-      sandboxAllowAgentEgressRequests: true,
-    });
-    const auth = await Authenticator.fromUserIdAndWorkspaceId(
-      user.sId,
-      workspace.sId
-    );
-    await FeatureFlagFactory.basic(auth, "disable_computer_feature");
-
-    const tools = await createSandboxTools(auth);
-
-    expect(tools.map((tool) => tool.name)).not.toContain("add_egress_domain");
-  });
-
-  it("omits add_egress_domain when metadata is off", async () => {
+  it("keeps request_egress_domain when the on-the-fly toggle is off", async () => {
     const { workspace, user } = await createResourceTest({});
     const auth = await Authenticator.fromUserIdAndWorkspaceId(
       user.sId,
       workspace.sId
     );
-
     const tools = await createSandboxTools(auth);
+    const names = tools.map((tool) => tool.name);
 
-    expect(tools.map((tool) => tool.name)).not.toContain("add_egress_domain");
+    expect(names).not.toContain("add_egress_domain");
+    expect(names).toContain("request_egress_domain");
   });
 });
 
 describe("buildDescribeToolsetOutput", () => {
-  it("mirrors dsbx manifest filtering", async () => {
+  it("includes dsbx in the manifest", async () => {
     const { authenticator: auth } = await createResourceTest({});
 
-    const visibleResult = await buildDescribeToolsetOutput(
-      auth,
-      "openai",
-      "yaml"
-    );
-    expect(visibleResult.isOk()).toBe(true);
-
-    if (visibleResult.isErr()) {
-      throw visibleResult.error;
-    }
-
-    expect(visibleResult.value[0].text).toContain("name: dsbx");
-  });
-
-  it("hides dsbx manifest entry when Computer is disabled", async () => {
-    const { authenticator: auth } = await createResourceTest({});
-
-    await FeatureFlagFactory.basic(auth, "disable_computer_feature");
-
-    const result = await buildDescribeToolsetOutput(auth, "openai", "yaml");
-    expect(result.isOk()).toBe(true);
-
+    const result = buildDescribeToolsetOutput(auth, "openai", "yaml");
     if (result.isErr()) {
       throw result.error;
     }
 
-    expect(result.value[0].text).not.toContain("name: dsbx");
+    expect(result.value[0].text).toContain("name: dsbx");
   });
 });
 
@@ -214,8 +209,7 @@ describe("runSandboxBashTool", () => {
 
     mockGenerateExecId.mockReturnValue("exec-1");
     mockGenerateSandboxExecToken.mockResolvedValue("sandbox-token");
-    // hasCapability must exist: the pod-state arms gate on image.hasCapability.
-    mockGetSandboxImage.mockReturnValue(new Ok({ hasCapability: () => false }));
+    mockGetSandboxImage.mockReturnValue(new Ok({}));
     mockLoadEnv.mockResolvedValue(new Ok({}));
     mockReadNewDenyLogEntries.mockResolvedValue(new Ok([]));
     mockRevokeExecToken.mockResolvedValue(undefined);
@@ -223,7 +217,15 @@ describe("runSandboxBashTool", () => {
     mockFetchActionById.mockResolvedValue(null);
   });
 
-  function makeExtra() {
+  function makeExtra(
+    overrides: {
+      // The fixture is an untyped fake (cast to ToolHandlerExtra via unknown), so
+      // this Picks only the fields the tools read — typed against the real
+      // conversation shape so renames surface at compile time.
+      conversation?: Pick<ConversationWithoutContentType, "sId"> &
+        Partial<Pick<ConversationWithoutContentType, "spaceId">>;
+    } = {}
+  ) {
     return {
       auth: {
         getNonNullableWorkspace: () => ({
@@ -238,7 +240,7 @@ describe("runSandboxBashTool", () => {
         },
         modelInfo: { endpoint: { modelConfig: { providerId: "openai" } } },
         agentMessage: { sId: "message-id", agentMessageId: 1 },
-        conversation: { sId: "conversation-id" },
+        conversation: overrides.conversation ?? { sId: "conversation-id" },
         action: {
           sId: "sandbox-action-id",
           toJSON: () => ({ sId: "sandbox-action-id" }),
@@ -252,7 +254,7 @@ describe("runSandboxBashTool", () => {
         },
       },
       signal: new AbortController().signal,
-    } as never;
+    } as unknown as ToolHandlerExtra;
   }
 
   it("executes as agent-proxied when the forwarder is healthy", async () => {
@@ -281,8 +283,38 @@ describe("runSandboxBashTool", () => {
       expect.stringContaining("echo hello"),
       expect.objectContaining({
         user: "agent-proxied",
+        envVars: expect.objectContaining({
+          UDAY_VIZ_URL: "https://viz.uday.prossimatech.com",
+        }),
       })
     );
+  });
+
+  it.each([
+    { error: new SandboxExecTimeoutError(1000), tracked: false },
+    { error: new SandboxExecTimeoutError(), tracked: false },
+    { error: new Error("Sandbox provider failed"), tracked: true },
+  ])("returns tracked: $tracked for $error", async ({ error, tracked }) => {
+    const sandbox = {
+      providerId: "provider-id",
+      sId: "sandbox-id",
+      exec: vi.fn().mockResolvedValue(new Err(error)),
+    };
+    mockEnsureSandboxReady.mockResolvedValue(
+      new Ok({ sandbox, freshlyCreated: false })
+    );
+
+    const result = await runSandboxBashTool(
+      { command: "sleep 10", description: "Run command", timeoutMs: 1000 },
+      makeExtra()
+    );
+
+    expect(result.isErr()).toBe(true);
+    if (result.isOk()) {
+      throw new Error("Expected sandbox execution error");
+    }
+    expect(result.error.message).toBe(error.message);
+    expect(result.error.tracked).toBe(tracked);
   });
 
   it("redacts eligible workspace env var values from final bash output", async () => {
@@ -326,6 +358,62 @@ describe("runSandboxBashTool", () => {
       },
       "sandbox bash output contained env var values; redacted"
     );
+  });
+
+  it("redacts pod env var values for conversations running in a pod", async () => {
+    const workspaceValue = "workspace-entropy-token-123";
+    const podValue = "pod-entropy-token-456";
+    mockLoadEnv.mockImplementation((_auth: unknown, scope: { kind: string }) =>
+      Promise.resolve(
+        new Ok(
+          scope.kind === "pod"
+            ? { DST_POD_TOKEN: podValue }
+            : { DST_API_TOKEN: workspaceValue }
+        )
+      )
+    );
+    const fetchSpaceSpy = vi
+      .spyOn(SpaceResource, "fetchById")
+      .mockResolvedValue({
+        sId: "space-id",
+        isProject: () => true,
+      } as unknown as SpaceResource);
+
+    const sandbox = {
+      providerId: "provider-id",
+      sId: "sandbox-id",
+      exec: vi.fn().mockResolvedValue(
+        new Ok({
+          exitCode: 0,
+          stdout: `ws=${workspaceValue} pod=${podValue}`,
+          stderr: "",
+        })
+      ),
+    };
+    mockEnsureSandboxReady.mockResolvedValue(
+      new Ok({ sandbox, freshlyCreated: false })
+    );
+
+    const result = await runSandboxBashTool(
+      { command: "echo token", description: "Run command" },
+      makeExtra({
+        conversation: { sId: "conversation-id", spaceId: "space-id" },
+      })
+    );
+    fetchSpaceSpy.mockRestore();
+
+    expect(result.isOk()).toBe(true);
+    if (result.isErr()) {
+      throw result.error;
+    }
+    const first = result.value[0];
+    if (first.type !== "text") {
+      throw new Error(`expected text item, got ${first.type}`);
+    }
+    expect(first.text).toContain("«redacted: $DST_API_TOKEN»");
+    expect(first.text).toContain("«redacted: $DST_POD_TOKEN»");
+    expect(first.text).not.toContain(workspaceValue);
+    expect(first.text).not.toContain(podValue);
   });
 
   it("redacts eligible values from appended network proxy logs", async () => {
@@ -696,7 +784,7 @@ describe("runSandboxBashTool", () => {
           }),
         },
         signal: new AbortController().signal,
-      } as never;
+      } as unknown as ToolHandlerExtra;
     }
 
     it("runs wait-and-collect when resumeState carries a valid execId", async () => {
@@ -792,7 +880,7 @@ describe("addEgressDomainTool", () => {
         },
       },
       signal: new AbortController().signal,
-    } as never;
+    } as unknown as ToolHandlerExtra;
   }
 
   it("refuses to run when agent egress requests are disabled", async () => {
@@ -864,7 +952,7 @@ describe("addEgressDomainTool", () => {
     }
   });
 
-  it("writes Pod-scoped approvals to the Pod's policy file for pod conversations", async () => {
+  it("keeps approvals conversation-scoped for conversations inside a Pod", async () => {
     const sandbox = {
       providerId: "provider-id",
       sId: "sandbox-id",
@@ -882,17 +970,15 @@ describe("addEgressDomainTool", () => {
     );
 
     expect(result.isOk()).toBe(true);
-    // The approval lands in the POD's owner policy file — the same ownerId
-    // every sandbox in the Pod (conversations and the shared sandbox) carries
-    // in its egress JWT, so the domain is allowed Pod-wide.
+    // The approval lands in the CONVERSATION's own policy file, never the
+    // Pod's shared one — the Pod policy reaches the sandbox as a read-only
+    // inherited layer, and Pod-level additions go through the admin surface.
     expect(mockAddOwnerPolicyDomain).toHaveBeenCalledWith(expect.anything(), {
       domain: "example.org",
-      ownerId: "space-id",
+      ownerId: "conversation-id",
     });
     if (result.isOk()) {
-      expect(result.value[0].text).toContain(
-        "applies to this Pod (every conversation in it and the Pod's shared sandbox)"
-      );
+      expect(result.value[0].text).toContain("applies to this conversation");
     }
   });
 
@@ -1000,5 +1086,169 @@ describe("addEgressDomainTool", () => {
 
     expect(result.isErr()).toBe(true);
     expect(mockEmitAuditLogEvent).not.toHaveBeenCalled();
+  });
+});
+
+describe("requestEgressDomainTool", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockRequestOwnerPolicyDomain.mockResolvedValue(
+      new Ok({
+        outcome: "requested",
+        policy: {
+          allowedDomains: [],
+          requestedDomains: [{ domain: "api.stripe.com", requestedAtMs: 1 }],
+        },
+      })
+    );
+    mockRequestWorkspacePolicyDomain.mockResolvedValue(
+      new Ok({
+        outcome: "requested",
+        policy: {
+          allowedDomains: [],
+          requestedDomains: [{ domain: "api.stripe.com", requestedAtMs: 1 }],
+        },
+      })
+    );
+  });
+
+  function makeExtra({
+    conversationSpaceId = "pod-space-id",
+    allowAgentEgressRequests = true,
+  }: {
+    conversationSpaceId?: string | null;
+    allowAgentEgressRequests?: boolean;
+  } = {}) {
+    return {
+      auth: {
+        getNonNullableWorkspace: () => ({
+          name: "Workspace",
+          sId: "workspace-id",
+          metadata: {
+            sandboxAllowAgentEgressRequests: allowAgentEgressRequests,
+          },
+        }),
+      },
+      runContext: {
+        contextType: "agent_loop",
+        conversation: {
+          sId: "conversation-id",
+          spaceId: conversationSpaceId,
+        },
+      },
+      signal: new AbortController().signal,
+    } as unknown as ToolHandlerExtra;
+  }
+
+  it("errors on pod scope outside a Pod", async () => {
+    const result = await requestEgressDomainTool(
+      { domain: "api.stripe.com", scope: "pod" },
+      makeExtra({ conversationSpaceId: null })
+    );
+
+    expect(result.isErr()).toBe(true);
+    if (result.isErr()) {
+      expect(result.error.message).toContain("not in a Pod");
+    }
+    expect(mockRequestOwnerPolicyDomain).not.toHaveBeenCalled();
+  });
+
+  it("records a pod request against the Pod's own policy file", async () => {
+    const result = await requestEgressDomainTool(
+      { domain: "api.stripe.com", scope: "pod" },
+      makeExtra()
+    );
+
+    expect(result.isOk()).toBe(true);
+    if (result.isOk()) {
+      expect(result.value[0].text).toContain("Requested for the Pod");
+    }
+    expect(mockRequestOwnerPolicyDomain).toHaveBeenCalledWith(
+      expect.anything(),
+      {
+        ownerId: "pod-space-id",
+        domain: "api.stripe.com",
+      }
+    );
+  });
+
+  it("records a workspace request against the workspace policy file", async () => {
+    const result = await requestEgressDomainTool(
+      { domain: "api.stripe.com", scope: "workspace" },
+      // Workspace scope needs no Pod.
+      makeExtra({ conversationSpaceId: null })
+    );
+
+    expect(result.isOk()).toBe(true);
+    if (result.isOk()) {
+      expect(result.value[0].text).toContain("Requested for the workspace");
+    }
+    expect(mockRequestWorkspacePolicyDomain).toHaveBeenCalledWith(
+      expect.anything(),
+      { domain: "api.stripe.com" }
+    );
+    expect(mockRequestOwnerPolicyDomain).not.toHaveBeenCalled();
+  });
+
+  it("accepts a wildcard domain", async () => {
+    const result = await requestEgressDomainTool(
+      { domain: "*.Stripe.COM", scope: "pod" },
+      makeExtra()
+    );
+
+    expect(result.isOk()).toBe(true);
+    expect(mockRequestOwnerPolicyDomain).toHaveBeenCalledWith(
+      expect.anything(),
+      {
+        ownerId: "pod-space-id",
+        domain: "*.stripe.com",
+      }
+    );
+  });
+
+  it("reports when the domain is already allowed", async () => {
+    mockRequestOwnerPolicyDomain.mockResolvedValue(
+      new Ok({ outcome: "already_allowed", policy: { allowedDomains: [] } })
+    );
+
+    const result = await requestEgressDomainTool(
+      { domain: "api.stripe.com", scope: "pod" },
+      makeExtra()
+    );
+
+    expect(result.isOk()).toBe(true);
+    if (result.isOk()) {
+      expect(result.value[0].text).toContain("Already allowed for the Pod");
+    }
+  });
+
+  it("surfaces an already-pending request to the caller", async () => {
+    mockRequestOwnerPolicyDomain.mockResolvedValue(
+      new Ok({ outcome: "already_requested", policy: { allowedDomains: [] } })
+    );
+
+    const result = await requestEgressDomainTool(
+      { domain: "api.stripe.com", scope: "pod" },
+      makeExtra()
+    );
+
+    expect(result.isOk()).toBe(true);
+    if (result.isOk()) {
+      expect(result.value[0].text).toContain("Already requested for the Pod");
+    }
+  });
+
+  it("still records a request when the on-the-fly egress toggle is off", async () => {
+    const result = await requestEgressDomainTool(
+      { domain: "api.stripe.com", scope: "pod" },
+      makeExtra({ allowAgentEgressRequests: false })
+    );
+
+    expect(result.isOk()).toBe(true);
+    expect(mockRequestOwnerPolicyDomain).toHaveBeenCalled();
   });
 });

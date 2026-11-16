@@ -1,7 +1,7 @@
 import {
   getSourceUrlForGoogleDriveFiles,
   getSourceUrlForGoogleDriveSheet,
-  // biome-ignore lint/suspicious/noImportCycles: ignored using `--suppress`
+  // oxlint-disable-next-line import/no-cycle -- ignored using `--suppress`
 } from "@connectors/connectors/google_drive";
 import { getFileParentsMemoized } from "@connectors/connectors/google_drive/lib/hierarchy";
 import { getInternalId } from "@connectors/connectors/google_drive/temporal/utils";
@@ -124,6 +124,19 @@ function findDataRangeAndSelectRows(allRows: string[][]): string[][] {
 }
 
 function getValidRows(allRows: string[][], localLogger: Logger): string[][] {
+  // The batchGet range is capped at MAXIMUM_NUMBER_OF_GSHEET_ROWS + 1 rows, so
+  // receiving more raw rows than the limit means the sheet exceeds it. Check the
+  // raw count before blank-row filtering below, which would otherwise mask the
+  // overflow and silently import a truncated sheet.
+  if (allRows.length > MAXIMUM_NUMBER_OF_GSHEET_ROWS) {
+    localLogger.info(
+      { rowCount: allRows.length },
+      `[Spreadsheet] Found sheet with more than ${MAXIMUM_NUMBER_OF_GSHEET_ROWS}, skipping further processing.`
+    );
+
+    return [];
+  }
+
   const filteredRows = findDataRangeAndSelectRows(allRows);
 
   const maxCols = filteredRows.reduce(
@@ -149,16 +162,6 @@ function getValidRows(allRows: string[][], localLogger: Logger): string[][] {
 
       return row;
     });
-
-    if (validRows.length > MAXIMUM_NUMBER_OF_GSHEET_ROWS) {
-      localLogger.info(
-        { rowCount: validRows.length },
-        `[Spreadsheet] Found sheet with more than ${MAXIMUM_NUMBER_OF_GSHEET_ROWS}, skipping further processing.`
-      );
-
-      // If the sheet has too many rows, return an empty array to ignore it.
-      return [];
-    }
 
     return validRows;
   } catch (err) {
@@ -234,6 +237,14 @@ async function processSheet(
   return false;
 }
 
+/**
+ * @cc [owner:tdraier,label:performance] row-capped-ranges
+ * Every value range requested here MUST be capped at
+ * MAXIMUM_NUMBER_OF_GSHEET_ROWS + 1 rows so an oversized sheet is never fully
+ * materialized in memory (which can OOM the worker). The +1 lets getValidRows
+ * detect the overflow from the raw fetched row count and skip the sheet before
+ * blank-row filtering, which would otherwise mask it.
+ */
 async function batchGetSheets(
   sheetsAPI: sheets_v4.Sheets,
   spreadsheetId: string,
@@ -241,7 +252,13 @@ async function batchGetSheets(
   localLogger: Logger
 ) {
   const maxCharacters = 1500;
-  const sheetRangeKeys = [...sheetRanges.keys()].map((k) => `'${k}'`);
+  // Cap each range at MAXIMUM_NUMBER_OF_GSHEET_ROWS + 1 rows: without an explicit
+  // range the API returns the whole used range, which materializes an oversized
+  // sheet in memory before getValidRows can reject it (and can OOM the worker).
+  // The +1 lets getValidRows detect the overflow from the raw fetched row count.
+  const sheetRangeKeys = [...sheetRanges.keys()].map(
+    (k) => `'${k}'!1:${MAXIMUM_NUMBER_OF_GSHEET_ROWS + 1}`
+  );
   const allRanges: sheets_v4.Schema$ValueRange[] = [];
 
   // Chunk sheet ranges into groups such that the concatenated length of each group doesn't exceed the maxCharacters limit (1500).
@@ -323,9 +340,8 @@ async function getAllSheetsFromSpreadSheet(
 
   localLogger.info("[Spreadsheet] List sheets in spreadsheet.");
 
-  // Construct the sheet ranges using the sheet name. If we do not provide any
-  // specific A1 notation, the API will capture the maximum range available on
-  // the sheet.
+  // Key the sheet ranges by sheet name; batchGetSheets turns each name into a
+  // row-capped A1 range so oversized sheets are never fully loaded.
   const sheetRanges = new Map<string, Sheet>();
   for (const sheet of spreadsheet.sheets ?? []) {
     const { properties } = sheet;
@@ -497,6 +513,14 @@ export async function syncSpreadSheet(
             isSupported: false,
             skipReason: "google_bad_request_error",
           };
+        } else if (isCallerDoesNotHavePermissionError(err)) {
+          localLogger.info(
+            "[Spreadsheet] Access forbidden to spreadsheet, marking as skipped."
+          );
+          return {
+            isSupported: true,
+            skipReason: "access_forbidden",
+          };
         }
         throw err;
       }
@@ -539,6 +563,14 @@ export async function syncSpreadSheet(
             // Allow locally retrying the API call.
             continue;
           }
+        } else if (isCallerDoesNotHavePermissionError(err)) {
+          localLogger.info(
+            "[Spreadsheet] Access forbidden to spreadsheet on batchGet, marking as skipped."
+          );
+          return {
+            isSupported: true,
+            skipReason: "access_forbidden",
+          };
         }
         throw err;
       }
@@ -714,6 +746,24 @@ function isGAxiosNotFoundError(err: unknown): err is Error {
 
 function isGAxiosBadRequestError(err: unknown): err is Error {
   return err instanceof Error && "code" in err && err.code === 400;
+}
+
+// A 403 is not enough on its own: Google also answers 403 for quota and rate-limit exhaustion,
+// and for tokens missing scopes (which the activity interceptor turns into an
+// ExternalOAuthTokenError). Only a per-file ACL denial is permanent, so we match its message.
+function isCallerDoesNotHavePermissionError(err: unknown): err is GaxiosError {
+  return !!(
+    err instanceof GaxiosError &&
+    err.response?.status === 403 &&
+    err.response?.data &&
+    typeof err.response.data === "object" &&
+    "error" in err.response.data &&
+    "message" in err.response.data.error &&
+    typeof err.response.data.error.message === "string" &&
+    err.response.data.error.message.includes(
+      "The caller does not have permission"
+    )
+  );
 }
 
 function isStringTooLongError(

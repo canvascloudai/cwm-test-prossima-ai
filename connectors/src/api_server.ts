@@ -15,9 +15,14 @@ import {
   patchSlackChannelsLinkedWithAgentHandler,
 } from "@connectors/api/slack_channels_linked_with_agent";
 import { syncConnectorAPIHandler } from "@connectors/api/sync_connector";
+import {
+  deleteSlackBotSummoningWhitelistHandler,
+  getSlackBotSummoningWhitelistHandler,
+  postSlackBotSummoningWhitelistHandler,
+} from "@connectors/api/slack_bot_summoning_whitelist";
+import { syncConnectorIncrementalAPIHandler } from "@connectors/api/sync_connector_incremental";
 import { unpauseConnectorAPIHandler } from "@connectors/api/unpause_connector";
 import { postConnectorUpdateAPIHandler } from "@connectors/api/update_connector";
-import { webhookDiscordAppHandler } from "@connectors/api/webhooks/webhook_discord_app";
 import { webhookGithubAPIHandler } from "@connectors/api/webhooks/webhook_github";
 import { webhookNotionAPIHandler } from "@connectors/api/webhooks/webhook_notion";
 import { webhookSlackAPIHandler } from "@connectors/api/webhooks/webhook_slack";
@@ -43,6 +48,7 @@ import {
   getConnectorConfigAPIHandler,
   setConnectorConfigAPIHandler,
 } from "./api/connector_config";
+import { profilerAPIHandler } from "./api/profiler";
 import { getNotionWorkspaceIdHandler } from "./api/get_notion_workspace_id";
 import { getWebhookRouterEntryHandler } from "./api/get_webhook_router_config";
 import { syncWebhookRouterEntryHandler } from "./api/sync_webhook_router_config";
@@ -59,6 +65,8 @@ export function startServer(port: number) {
   app.set("trust proxy", true);
 
   // for health check -- doesn't go through auth middleware
+  // for profiling -- doesn't go through auth middleware
+  app.get("/profiler", profilerAPIHandler);
   app.get("/", (_req, res) => {
     res.status(200).send("OK");
   });
@@ -146,6 +154,10 @@ export function startServer(port: number) {
   app.get("/connectors/:connector_id", getConnectorAPIHandler);
   app.get("/connectors", getConnectorsAPIHandler);
   app.post("/connectors/sync/:connector_id", syncConnectorAPIHandler);
+  app.post(
+    "/connectors/sync/:connector_id/incremental",
+    syncConnectorIncrementalAPIHandler
+  );
   app.get(
     "/connectors/:connector_id/permissions",
     getConnectorPermissionsAPIHandler
@@ -162,6 +174,19 @@ export function startServer(port: number) {
   app.get(
     "/slack/channels/linked_with_agent",
     getSlackChannelsLinkedWithAgentHandler
+  );
+
+  app.get(
+    "/slack/bots/summoning_whitelist",
+    getSlackBotSummoningWhitelistHandler
+  );
+  app.post(
+    "/slack/bots/summoning_whitelist",
+    postSlackBotSummoningWhitelistHandler
+  );
+  app.delete(
+    "/slack/bots/summoning_whitelist",
+    deleteSlackBotSummoningWhitelistHandler
   );
 
   app.get("/notion/url/status", getNotionUrlStatusHandler);
@@ -202,12 +227,6 @@ export function startServer(port: number) {
     bodyParser.raw({ type: "application/json" }),
     webhookFirecrawlAPIHandler
   );
-  app.post(
-    "/webhooks/:webhooks_secret/discord/app",
-    bodyParser.raw({ type: "application/json" }),
-    webhookDiscordAppHandler
-  );
-
   app.post(
     "/webhooks/:webhook_secret/microsoft_teams_bot",
     webhookTeamsAPIHandler
