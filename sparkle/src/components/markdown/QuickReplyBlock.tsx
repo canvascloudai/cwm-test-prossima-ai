@@ -143,7 +143,9 @@ type QuickReplyDirectiveNode = Node & {
  */
 export function quickReplyDirective() {
   return (tree: Node) => {
-    visit(tree, ["textDirective"], (node) => {
+    // Cast for the dual-@types/unist installs in this workspace (root vs
+    // @types/hast-nested): the runtime shape is identical.
+    visit(tree as Parameters<typeof visit>[0], ["textDirective"], (node) => {
       const directive = node as QuickReplyDirectiveNode;
       if (directive.name === "quickReply" && directive.children?.[0]) {
         const label = directive.children[0].value;

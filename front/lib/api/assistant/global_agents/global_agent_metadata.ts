@@ -3,6 +3,7 @@ import {
   DEEP_DIVE_NAME,
 } from "@app/lib/api/assistant/global_agents/configurations/uday/consts";
 import type { Authenticator } from "@app/lib/auth";
+import type { RoleType } from "@app/types/user";
 import { GLOBAL_AGENTS_SID } from "@app/types/assistant/assistant";
 import { UDAY_AVATAR_URL } from "@app/types/assistant/avatar";
 import {
@@ -33,7 +34,7 @@ import {
 } from "@app/types/assistant/models/openai";
 import { assertNever } from "@app/types/shared/utils/assert_never";
 
-export const GLOBAL_AGENT_AUDIENCES = ["everyone", "admins"] as const;
+export const GLOBAL_AGENT_AUDIENCES = ["everyone", "managers", "admins"] as const;
 export type GlobalAgentAudience = (typeof GLOBAL_AGENT_AUDIENCES)[number];
 
 type AgentMetadata = {
@@ -44,18 +45,29 @@ type AgentMetadata = {
   audience?: GlobalAgentAudience;
 };
 
+function readerRolesForAudience(audience: GlobalAgentAudience): RoleType[] {
+  switch (audience) {
+    case "everyone":
+      return ["admin", "manager", "user", "none"];
+    case "managers":
+      return ["admin", "manager"];
+    case "admins":
+      return ["admin"];
+    default:
+      return assertNever(audience);
+  }
+}
+
 export function canRoleSeeAudience(
   audience: GlobalAgentAudience,
   auth: Authenticator
 ): boolean {
-  switch (audience) {
-    case "everyone":
-      return true;
-    case "admins":
-      return auth.isAdmin();
-    default:
-      return assertNever(audience);
-  }
+  return readerRolesForAudience(audience).includes(auth.role());
+}
+
+export function globalAgentReaderRoles(sId: GLOBAL_AGENTS_SID): RoleType[] {
+  const { audience = "everyone" } = getGlobalAgentMetadata(sId);
+  return readerRolesForAudience(audience);
 }
 
 export function canRoleSeeGlobalAgent(
