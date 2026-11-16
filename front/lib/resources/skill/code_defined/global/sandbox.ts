@@ -39,7 +39,7 @@ function buildSandboxInstructionProse({
 
   if (hasFramesV2Functions) {
     instructions.push(
-      "The `dsbx tools` CLI is for the Computer (this bash session) only. Inside Frame function source, call Uday tools with `tools.call` from `@Uday/pod` — see the Create Frames skill. Do not shell out to `dsbx tools` from a Frame function's `fetch()`."
+      "The `dsbx tools` CLI is for the Computer (this bash session) only. Inside Frame function source, call Uday tools with `tools.call` from `@uday/pod` — see the Create Frames skill. Do not shell out to `dsbx tools` from a Frame function's `fetch()`."
     );
   } else if (!hasFramesV2) {
     instructions.push(

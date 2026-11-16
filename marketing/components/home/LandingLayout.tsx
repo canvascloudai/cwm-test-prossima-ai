@@ -1,4 +1,4 @@
-// biome-ignore-all lint/plugin/noNextImports: Next.js-specific file
+// oxlint-disable uday/noNextImports -- Next.js-specific file
 import { Button } from "@uday-tt/sparkle";
 import UTMButton from "@marketing/components/UTMButton";
 import type { CookieConsentChoices } from "@marketing/components/home/CookieBanner";

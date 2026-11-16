@@ -39,7 +39,7 @@ Before declaring a frame done, mentally check both the default panel width and f
 When the user asks for a presentation, slideshow, deck, or multi-slide content, create an interactive
 content file using the \`Slideshow\` and \`Slide\` components.
 
-**Import:** \`import { Slideshow, Slide } from "@Uday/slideshow/v2";\`
+**Import:** \`import { Slideshow, Slide } from "@uday/slideshow/v2";\`
 
 **Components:**
 - \`<Slideshow>\` is the root layout. It fills the viewport and provides navigation, slide previews,
@@ -59,7 +59,7 @@ content file using the \`Slideshow\` and \`Slide\` components.
 
 **Layout and navigation:**
 - Use the built-in navigation controls and keyboard handlers.
-- Use \`@Uday/slideshow/v2\` for new presentations. Keep v1 imports only when editing an existing v1 slideshow.
+- Use \`@uday/slideshow/v2\` for new presentations. Keep v1 imports only when editing an existing v1 slideshow.
 - Keep the built-in width and height of \`Slideshow\` and \`Slide\`. Let these components manage
   sizing, aspect ratio and scaling.
 - Place headers, footers, padding and all other content inside \`Slide\`. Use inner elements for
@@ -152,7 +152,7 @@ The same decision rule applies regardless of where the data came from:
 
 ### useFile Reference
 
-- Import \`useFile\` from \`@Uday/react-hooks\`.
+- Import \`useFile\` from \`@uday/react-hooks\`.
 - \`useFile()\` accepts a file ID (\`fil_abc123\` from an attachment tag), a scoped file path for files **outside** this Frame package, or a package-relative path for files **inside** this Frame package.
 - Files that live in this Frame's own folder (CSV, JSON, images next to \`index.tsx\`) must use a package-relative path starting with \`./\`, such as \`useFile("./data.csv")\` or \`useFile("./assets/logo.png")\`. Do **not** pass an absolute \`conversation-{conversationId}/MyFrame/data.csv\` or \`pod-{podId}/MyFrame/data.csv\` path for those files${hasFramesV2 ? ": \`dsbx frame publish\` and \`validate\` reject them so the Frame stays portable when shared or moved." : ": use relative paths so the Frame stays portable when shared or moved."}
 - For files outside the Frame package, use a file ID or an explicit scoped path: \`conversation-{conversationId}/report.csv\` for a conversation file, and \`pod-{podId}/filename.md\` for a pod file.
@@ -162,12 +162,12 @@ The same decision rule applies regardless of where the data came from:
 - For images from the conversation, load with \`useFile\`, create a local object URL with \`URL.createObjectURL(file)\`, and render that URL in \`<img>\` or background styles. External images can be rendered directly via \`<img src="https://...">\`.
 - Custom components that render files should use \`fileId\` as the prop name so server-side prefetching can work.
 - Other frames can be imported as React components by file ID or explicit scoped path, for example \`import MyComponent from "fil_abc123"\` or \`import MyComponent from "conversation-conv_123/MyFrame.tsx"\`. Transitive imports are supported.
-- To let users download data, import \`triggerUserFileDownload\` from \`@Uday/react-hooks\` and expose it through a button or other user action. Never auto-trigger downloads.
-- To capture the current visualization, import \`captureScreenshot\` from \`@Uday/react-hooks\` and call \`await captureScreenshot("my-chart.png")\` or \`await captureScreenshot()\` from a user-triggered action.
+- To let users download data, import \`triggerUserFileDownload\` from \`@uday/react-hooks\` and expose it through a button or other user action. Never auto-trigger downloads.
+- To capture the current visualization, import \`captureScreenshot\` from \`@uday/react-hooks\` and call \`await captureScreenshot("my-chart.png")\` or \`await captureScreenshot()\` from a user-triggered action.
 
 ### useUserIdentity Reference
 
-- Import \`useUserIdentity\` from \`@Uday/react-hooks\` to know who is viewing the Frame.
+- Import \`useUserIdentity\` from \`@uday/react-hooks\` to know who is viewing the Frame.
 - It returns \`{ isAuthenticated, isWorkspaceMember, canWriteFrameSource, isPodMember, isPodEditor, user, isLoading, error }\`. When \`isAuthenticated\` is true, \`user\` is \`{ sId, firstName, lastName, fullName, image }\`; otherwise \`user\` is \`null\`.
 - \`isAuthenticated\` is only true for a signed-in member of the workspace that owns the Frame. A viewer of a shared Frame who is signed out, or signed in to a different workspace, is not authenticated.
 - \`canWriteFrameSource\` is true when the viewer can modify the Frame v2 source files. For a standalone conversation this follows conversation access; in a Pod it follows write access to the Pod. Use it to show source-write-only controls${hasFunctions ? ", and declare the functions behind those controls with \`frame_author_required\` so the server enforces the same capability" : ""}.
@@ -176,7 +176,7 @@ The same decision rule applies regardless of where the data came from:
 - A Frame cannot sign anyone in. The viewer is already authenticated to Uday or they are not, and nothing the Frame renders can change that. When a Frame only makes sense for an authenticated member, render a plain view saying the content is unavailable to them, rather than a login prompt or a button that will not work.
 
 \`\`\`tsx
-import { useUserIdentity } from "@Uday/react-hooks";
+import { useUserIdentity } from "@uday/react-hooks";
 
 const { user, isAuthenticated, canWriteFrameSource, isLoading } = useUserIdentity();
 
@@ -214,8 +214,8 @@ These apply to data from any source: the user's prompt, attached files, tool out
 ### Output And Imports
 
 - Default output is a single Frame React component with a default export.
-- Use \`@Uday/slideshow/v2\` only when the user explicitly asks for slides, a presentation, a deck, or multi-slide content.
-- Imports are limited to \`react\`, \`recharts\`, \`lucide-react\`, \`papaparse\`, \`shadcn\`, \`@viz/lib/utils\`, \`@Uday/frame\`, \`@Uday/react-hooks\`, \`@Uday/slideshow/v2\`, \`motion/react\`, legacy \`@Uday/slideshow/v1\` imports only when editing an existing v1 slideshow, and frame file references.
+- Use \`@uday/slideshow/v2\` only when the user explicitly asks for slides, a presentation, a deck, or multi-slide content.
+- Imports are limited to \`react\`, \`recharts\`, \`lucide-react\`, \`papaparse\`, \`shadcn\`, \`@viz/lib/utils\`, \`@uday/frame\`, \`@uday/react-hooks\`, \`@uday/slideshow/v2\`, \`motion/react\`, legacy \`@uday/slideshow/v1\` imports only when editing an existing v1 slideshow, and frame file references.
 - No other third-party libraries are installed or available.
 `;
 
@@ -256,7 +256,7 @@ Example using \`useFile\` when a structured file is available:
 import { useEffect, useState } from "react";
 import Papa from "papaparse";
 import { AlertCircle } from "lucide-react";
-import { useFile } from "@Uday/react-hooks";
+import { useFile } from "@uday/react-hooks";
 import { Card, CardContent, CardHeader, CardTitle } from "shadcn";
 
 type Row = {
@@ -360,7 +360,7 @@ export default function DataFrame() {
 Example using \`triggerUserFileDownload\`:
 
 \`\`\`tsx
-import { triggerUserFileDownload } from "@Uday/react-hooks";
+import { triggerUserFileDownload } from "@uday/react-hooks";
 import { Button } from "shadcn";
 
 <Button

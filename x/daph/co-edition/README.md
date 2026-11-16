@@ -38,7 +38,7 @@ The one invariant everything below protects: nobody ever loses text or a comment
 - Codec: `front/lib/markdown/dfm/` (#33773, merged 2026-10-02). Its `README.md` is the
   format reference; the `@cc` contracts on the public functions are the rules.
 - Frame documents (`frame_documents`, #33087, #33132) are the predecessor. Draft #33676 marks
-  the flag superseded. The Sparkle `Document` component and the `@Uday/document/v1` viz
+  the flag superseded. The Sparkle `Document` component and the `@uday/document/v1` viz
   wrapper are removed once no Frame imports them.
 - Revision guard on file writes: #32977, `front/lib/api/files/revisions.ts`.
 - Precedent for an agent-edited Markdown file with lock and notification: plan mode,

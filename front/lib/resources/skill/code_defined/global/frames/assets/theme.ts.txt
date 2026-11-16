@@ -1,4 +1,4 @@
-import type { FrameTheme } from "@Uday/frame";
+import type { FrameTheme } from "@uday/frame";
 
 // Edit these CSS values for the Frame's audience, subject and brand.
 export const theme = {

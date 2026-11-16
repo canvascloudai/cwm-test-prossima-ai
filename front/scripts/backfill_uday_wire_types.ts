@@ -61,7 +61,7 @@ makeScript({}, async ({ execute }, logger: Logger) => {
             { contentType: { [Op.like]: "dust-application/%" } },
           ],
         },
-        // biome-ignore lint/plugin/noUnverifiedWorkspaceBypass: WORKSPACE_ISOLATION_BYPASS verified above
+        // oxlint-disable-next-line uday/noUnverifiedWorkspaceBypass -- WORKSPACE_ISOLATION_BYPASS verified above
         dangerouslyBypassWorkspaceIsolationSecurity: true,
         transaction: t,
       });

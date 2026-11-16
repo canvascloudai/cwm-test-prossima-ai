@@ -107,11 +107,11 @@ the release workflow, and `upsert_dsbx_to_sandbox.sh` build it on the host
 first. Rebuild it after changing any runner source (`protocol.ts`, `invoke.ts`,
 `schema.ts`, `runner.ts`).
 
-## The `@Uday/pod` runtime package
+## The `@uday/pod` runtime package
 
 `pod/` is the runtime library sandbox function code imports (`db()`,
 `currentUser()`). It is not part of `dsbx`: the image vendors it into
-`/opt/npm-global/lib/node_modules/@Uday/pod` at image build time (see
+`/opt/npm-global/lib/node_modules/@uday/pod` at image build time (see
 `front/lib/api/sandbox/image/pod_package.ts`), and published bundles keep it as
 an external import. So neither rebuilding `dsbx` nor republishing a function
 picks up a change to it — only a new image does, gated by

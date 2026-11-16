@@ -29,7 +29,7 @@ does not make another GCS Fuse request. External scoped paths and file IDs remai
 
 The `uday/declared-frame-functions` rule checks literal function names passed to `useFrameFunction`,
 `useFrameFunctionMutation` and their legacy Pod aliases against `manifest.json`. It follows named,
-aliased and namespace imports from `@Uday/react-hooks` and lists the declared functions on errors.
+aliased and namespace imports from `@uday/react-hooks` and lists the declared functions on errors.
 Computed names and legacy Frames without a manifest are skipped. This replaces the function-name
 check at publish time. Declared function entry points are still built when publishing.
 

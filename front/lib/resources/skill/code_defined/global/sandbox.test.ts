@@ -74,7 +74,7 @@ describe("sandboxSkill", () => {
     expect(instructions).not.toContain("Never use `dsbx frame`");
     expect(instructions).not.toContain("`publish_interactive_content_file`");
     expect(instructions).toContain(
-      "Inside Frame function source, call Uday tools with `tools.call` from `@Uday/pod`"
+      "Inside Frame function source, call Uday tools with `tools.call` from `@uday/pod`"
     );
     expect(instructions).toContain(
       "Do not shell out to `dsbx tools` from a Frame function's `fetch()`"

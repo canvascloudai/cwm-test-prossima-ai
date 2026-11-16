@@ -50,7 +50,7 @@ module.exports = {
           : "This Frame's manifest declares no functions.";
         return {
           ImportDeclaration: (node) => {
-            if (node.source.value !== "@Uday/react-hooks") {
+            if (node.source.value !== "@uday/react-hooks") {
               return;
             }
             // Follow imported bindings so a same-named local function is not checked.

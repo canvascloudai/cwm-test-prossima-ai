@@ -11,7 +11,7 @@ import type { WhitelistableFeature } from "@uday-tt/client";
  * only a downstream package's CI caught it). This assertion fails front's
  * tsgo at the source the moment a front flag is missing from the SDK union.
  *
- * Lives here (not next to the flags in types/shared) because of the biome
+ * Lives here (not next to the flags in types/shared) because of the lint
  * boundary rule: only mcp_internal_actions/, api/actions/servers/, and the
  * public API surfaces may import from @uday-tt/client — this directory is
  * also where internal-server gating consumes WhitelistableFeature.

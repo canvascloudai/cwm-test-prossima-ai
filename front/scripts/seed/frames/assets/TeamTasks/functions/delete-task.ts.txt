@@ -1,4 +1,4 @@
-import { db } from "@Uday/pod";
+import { db } from "@uday/pod";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
 

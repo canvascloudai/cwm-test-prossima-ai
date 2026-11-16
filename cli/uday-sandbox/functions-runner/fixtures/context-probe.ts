@@ -1,8 +1,8 @@
-// Reads the invocation environment through @Uday/pod's accessor, imported
+// Reads the invocation environment through @uday/pod's accessor, imported
 // from the pod package source directly. In tests this exercises the real
 // cross-module-graph contract: this fixture's copy of the context module and
 // the runner's own (functions-runner/context.ts) only share state through the
-// Symbol.for registry, exactly like the vendored @Uday/pod does in the
+// Symbol.for registry, exactly like the vendored @uday/pod does in the
 // sandbox. An optional delayMs query param spans the reads across an await so
 // tests can prove concurrent invocations do not leak into each other.
 import { invocationEnv } from "../../pod/context.ts";

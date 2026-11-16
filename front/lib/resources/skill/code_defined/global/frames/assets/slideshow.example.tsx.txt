@@ -1,4 +1,4 @@
-import { Slideshow, Slide } from "@Uday/slideshow/v2";
+import { Slideshow, Slide } from "@uday/slideshow/v2";
 
 export default function App() {
   return (

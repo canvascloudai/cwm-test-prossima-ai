@@ -46,10 +46,10 @@ export function createFrameRuntimeImports({
     "@viz/lib/utils": utils,
     "lucide-react": lucide,
     "motion/react": motion,
-    "@Uday/frame": udayFrame,
-    "@Uday/slideshow/v1": udaySlideshowV1,
-    "@Uday/slideshow/v2": udaySlideshowV2,
-    "@Uday/react-hooks": {
+    "@uday/frame": udayFrame,
+    "@uday/slideshow/v1": udaySlideshowV1,
+    "@uday/slideshow/v2": udaySlideshowV2,
+    "@uday/react-hooks": {
       SandboxFunctionCallError,
       callFunction: (functionId: string, input?: unknown) =>
         dataAPI.callFunction(functionId, input),

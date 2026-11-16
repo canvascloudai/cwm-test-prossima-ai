@@ -136,7 +136,7 @@ export function getFramePersistentFilesMountPoint(frameId: string): string {
  * @cc [owner:pmilliotte,label:architecture] frame-persistent-files-dir-single-source
  * The Frame persistent files folder's in-sandbox path MUST be hardcoded only by
  * `getFramePersistentFilesMountPoint` and reach the workload only through this env var, set per
- * exec. No layer below front (dsbx, `@Uday/pod`, function source) may carry a default or fallback
+ * exec. No layer below front (dsbx, `@uday/pod`, function source) may carry a default or fallback
  * path: a stale copy would silently resolve to a directory that is not this Frame's mount.
  */
 export const FRAME_PERSISTENT_FILES_DIR_ENV = "UDAY_FRAME_PERSISTENT_FILES_DIR";
@@ -150,19 +150,19 @@ export const SANDBOX_STATE_REPLICA_MOUNT_POINT = "/sandbox-state/replica";
 
 /**
  * Absolute in-sandbox path of the owner's live SQLite databases (`{name}.db` files opened by
- * `@Uday/pod`'s `db()`). Local disk, not a gcsfuse mount — Litestream replicates it to GCS.
+ * `@uday/pod`'s `db()`). Local disk, not a gcsfuse mount — Litestream replicates it to GCS.
  * Lives next to `SANDBOX_STATE_REPLICA_MOUNT_POINT` under the owner-neutral `/sandbox-state`
  * root (`/pod-state/databases` was a remnant of the pre-Frame, Pod-only implementation).
  * Front is the only layer that hardcodes this location (the paths-env.v1 contract): it is
  * passed per exec to `dsbx function run` as `UDAY_POD_DATABASES_DIR`, dsbx forwards it to
- * the bun child, and `@Uday/pod` reads the env var — neither carries a fallback copy.
+ * the bun child, and `@uday/pod` reads the env var — neither carries a fallback copy.
  */
 export const SANDBOX_STATE_DATABASES_DIR = "/sandbox-state/databases";
 
 /**
  * Per-database size quota in bytes (1 GiB). The other half of the paths-env.v1 contract: like
  * the databases dir, front owns this value and passes it per exec as
- * `UDAY_POD_DATABASE_MAX_SIZE_BYTES`; both `@Uday/pod`'s `db()` and the `dsbx db query` runner
+ * `UDAY_POD_DATABASE_MAX_SIZE_BYTES`; both `@uday/pod`'s `db()` and the `dsbx db query` runner
  * require it and carry no fallback (see `cli/uday-sandbox/pod/db.ts`). A single source here
  * keeps the quota the workload writes against identical to the one `db_query` enforces.
  */
@@ -173,7 +173,7 @@ const SANDBOX_DATABASE_MAX_SIZE_BYTES = 1024 * 1024 * 1024;
  * must carry so the bun child resolves the databases dir and the size quota. Returned as a
  * fresh object so callers can spread it into their own env without sharing a reference.
  *
- * The `UDAY_POD_*` names are the existing DSBX/@Uday/pod ABI and also apply to Frame-owned state.
+ * The `UDAY_POD_*` names are the existing DSBX/@uday/pod ABI and also apply to Frame-owned state.
  * `UDAY_POD_DATABASE_PREFIX` is always empty: it carried the Pod app prefix that namespaced the
  * databases an exec resolved by their app-relative name, and Frame functions have no app prefix. It
  * is still sent because the shim reads it, and dropping a name from the ABI needs a runner-first

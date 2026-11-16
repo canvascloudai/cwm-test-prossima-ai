@@ -3,7 +3,7 @@ import {
   invocationEnv,
   podEnv,
   runWithInvocationEnv,
-} from "@Uday/pod";
+} from "@uday/pod";
 import { afterEach, describe, expect, test } from "bun:test";
 import { AsyncLocalStorage } from "node:async_hooks";
 

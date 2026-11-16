@@ -34,7 +34,7 @@ describe("extractFrameFunctionToolCalls", () => {
       entryPoint: "functions/run.ts",
       sourceByPath: sourceMap({
         "functions/run.ts": `
-          import { tools } from "@Uday/pod";
+          import { tools } from "@uday/pod";
           export default {
             async fetch() {
               await tools.call("gmail", "get_messages", { maxResults: 5 });
@@ -54,8 +54,8 @@ describe("extractFrameFunctionToolCalls", () => {
       entryPoint: "functions/run.ts",
       sourceByPath: sourceMap({
         "functions/run.ts": `
-          import { tools as udayTools } from "@Uday/pod";
-          import * as pod from "@Uday/pod";
+          import { tools as udayTools } from "@uday/pod";
+          import * as pod from "@uday/pod";
           export default {
             async fetch() {
               await udayTools.call("gmail", "get_messages", {});
@@ -78,7 +78,7 @@ describe("extractFrameFunctionToolCalls", () => {
       entryPoint: "functions/run.ts",
       sourceByPath: sourceMap({
         "functions/run.ts": `
-          import { tools } from "@Uday/pod";
+          import { tools } from "@uday/pod";
           export default {
             async fetch() {
               await tools.call(\`gmail\`, \`get_messages\`);
@@ -105,7 +105,7 @@ describe("extractFrameFunctionToolCalls", () => {
           };
         `,
         "functions/lib/mail.ts": `
-          import { tools } from "@Uday/pod";
+          import { tools } from "@uday/pod";
           export async function fetchMail() {
             return tools.call("gmail", "get_messages", {});
           }
@@ -128,7 +128,7 @@ describe("extractFrameFunctionToolCalls", () => {
           };
         `,
         "functions/other.ts": `
-          import { tools } from "@Uday/pod";
+          import { tools } from "@uday/pod";
           export default {
             async fetch() {
               await tools.call("gmail", "get_messages", {});
@@ -142,7 +142,7 @@ describe("extractFrameFunctionToolCalls", () => {
     expect(result.isOk() && result.value).toEqual([]);
   });
 
-  it("ignores unrelated .call expressions and non-@Uday/pod tools bindings", () => {
+  it("ignores unrelated .call expressions and non-@uday/pod tools bindings", () => {
     const result = extractFrameFunctionToolCalls({
       entryPoint: "functions/run.ts",
       sourceByPath: sourceMap({
@@ -166,7 +166,7 @@ describe("extractFrameFunctionToolCalls", () => {
       entryPoint: "functions/run.ts",
       sourceByPath: sourceMap({
         "functions/run.ts": `
-          import { tools } from "@Uday/pod";
+          import { tools } from "@uday/pod";
           const server = "gmail";
           export default {
             async fetch() {
@@ -187,7 +187,7 @@ describe("extractFrameFunctionToolCalls", () => {
       entryPoint: "functions/run.ts",
       sourceByPath: sourceMap({
         "functions/run.ts": `
-          import { tools } from "@Uday/pod";
+          import { tools } from "@uday/pod";
           export default {
             async fetch() {
               await tools["call"]("gmail", "get_messages", {});
@@ -207,7 +207,7 @@ describe("extractFrameFunctionToolCalls", () => {
       entryPoint: "functions/run.ts",
       sourceByPath: sourceMap({
         "functions/run.ts": `
-          import { tools } from "@Uday/pod";
+          import { tools } from "@uday/pod";
           export default {
             async fetch() {
               await tools.call("${long}", "get_messages", {});

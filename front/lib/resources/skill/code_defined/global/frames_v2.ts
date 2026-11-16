@@ -170,7 +170,7 @@ schemas once in that folder and import them into each function that uses them. P
 each entry point and its relative imports from one source snapshot. Editing any source or helper
 changes nothing for viewers until the whole Frame is published again.
 
-\`zod\`, \`drizzle-orm\`, and \`@Uday/pod\` are available to function source. Other npm packages are
+\`zod\`, \`drizzle-orm\`, and \`@uday/pod\` are available to function source. Other npm packages are
 not guaranteed at build time.
 
 ## Persisting state in a Frame database
@@ -200,7 +200,7 @@ export const comments = sqliteTable(
 );
 
 // functions/post-comment.ts
-import { db } from "@Uday/pod";
+import { db } from "@uday/pod";
 import { desc, eq } from "drizzle-orm";
 import { comments } from "../databases/comments.db.ts";
 
@@ -259,7 +259,7 @@ whole path durable only when every call must be live or the interaction itself i
 
 - From the **Computer** (your bash session): explore and invoke tools with the \`dsbx tools\` CLI
   (\`dsbx tools --help\`, \`dsbx tools --json …\`). That is the Computer skill's path.
-- Inside **Frame function source** (\`fetch()\`): use \`tools.call\` from \`@Uday/pod\`. Do **not**
+- Inside **Frame function source** (\`fetch()\`): use \`tools.call\` from \`@uday/pod\`. Do **not**
   shell out to \`dsbx\`, \`execFile\`, or \`child_process\` to run \`dsbx tools\` from a function.
 
 Discover the exact server name, tool name, and argument shapes from the Computer with
@@ -269,7 +269,7 @@ names (e.g. \`gmail1\` and \`gmail2\`), and a line that shows an \`id:\` must be
 Then implement the durable function with the typed client:
 
 \`\`\`ts
-import { tools } from "@Uday/pod";
+import { tools } from "@uday/pod";
 
 export default {
   async fetch(request: Request): Promise<Response> {
@@ -309,7 +309,7 @@ The \`schema.userIdentity\` policy decides whether the function may run:
 Frame UI calls are available only to authenticated members of the owning workspace; guest or link
 viewers must get a typed authorization error. A function policy can impose a stricter requirement.
 
-Use \`currentUser()\` from \`@Uday/pod\` for the trusted caller. It returns
+Use \`currentUser()\` from \`@uday/pod\` for the trusted caller. It returns
 \`{ sId, firstName, lastName, fullName, image, isPodMember, isPodEditor }\`, or \`null\` under the
 optional policy when there is no user. Never accept a caller \`userId\` as function input: the caller
 can forge it. The frontend's \`useUserIdentity\` hook also returns \`canWriteFrameSource\`; use that flag to
@@ -320,7 +320,7 @@ control.
 ## Storing files in a Frame
 
 A Frame owns one persistent folder in its sandbox, kept for the lifetime of the Frame.
-\`persistentFilesDir()\` from \`@Uday/pod\` returns its absolute path; use it with \`node:fs\` like
+\`persistentFilesDir()\` from \`@uday/pod\` returns its absolute path; use it with \`node:fs\` like
 any other directory, for whatever the Frame needs to keep: uploads, generated artifacts, cached
 tool results. It is not part of the Frame source, so its contents exist only at run time and you
 cannot read them while authoring.
@@ -347,7 +347,7 @@ from the name, and never \`image/svg+xml\` or \`text/html\`, which execute scrip
 ## Calling a function from the Frame UI
 
 Use the \`useFrameFunction\` and \`useFrameFunctionMutation\` hooks from
-\`@Uday/react-hooks\`. Refer to the Frame's own functions by their bare manifest name.
+\`@uday/react-hooks\`. Refer to the Frame's own functions by their bare manifest name.
 
 Design contracts around UI interactions rather than database tables:
 
@@ -363,7 +363,7 @@ it to the shape you declared in \`schema.output\` before reading fields — neve
 \`result.data.someField\` directly or TypeScript will fail lint and publish.
 
 \`\`\`tsx
-import { useFrameFunction } from "@Uday/react-hooks";
+import { useFrameFunction } from "@uday/react-hooks";
 
 type CommentList = { comments: { id: number; body: string }[] };
 
@@ -378,7 +378,7 @@ in flight, \`isMutating\` is true (\`isLoading\` is an alias of the same flag). 
 value is also \`unknown\`: cast it the same way when you pass it into \`mutate\`.
 
 \`\`\`tsx
-import { useFrameFunction, useFrameFunctionMutation } from "@Uday/react-hooks";
+import { useFrameFunction, useFrameFunctionMutation } from "@uday/react-hooks";
 
 type CommentList = { comments: { id: number; body: string }[] };
 
@@ -561,8 +561,8 @@ and approved references. Choose the typography, color, density and bespoke visua
 the material. There is no preset catalog or fixed font list.
 
 Copy the attached \`skills/Create Frames/theme.ts\` into the Frame folder as \`theme.ts\`, then edit
-its values for this Frame. Pass \`theme\` to the content's root: \`FrameRoot\` from \`@Uday/frame\` for
-pages and dashboards, or \`Slideshow\` from \`@Uday/slideshow/v2\` for presentations. Both use the same
+its values for this Frame. Pass \`theme\` to the content's root: \`FrameRoot\` from \`@uday/frame\` for
+pages and dashboards, or \`Slideshow\` from \`@uday/slideshow/v2\` for presentations. Both use the same
 theme file and scope the existing Tailwind variables to their contents. Author ordinary React and SVG
 using the existing classes. Omit \`theme\` to keep the host's light or dark appearance.
 Name the entry component \`App\` and import the root component rather than declaring it locally.
@@ -570,7 +570,7 @@ Name the entry component \`App\` and import the root component rather than decla
 For a page or dashboard:
 
 \`\`\`tsx
-import { FrameRoot } from "@Uday/frame";
+import { FrameRoot } from "@uday/frame";
 import { theme } from "./theme";
 
 export default function App() {

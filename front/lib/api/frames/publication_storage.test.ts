@@ -532,7 +532,7 @@ describe("storeFramePublication", () => {
         {
           relativePath: "functions/add_task.ts",
           content: Buffer.from(`
-            import { tools } from "@Uday/pod";
+            import { tools } from "@uday/pod";
             export default {
               async fetch() {
                 await tools.call("gmail", "get_messages", {});
@@ -575,7 +575,7 @@ describe("storeFramePublication", () => {
         {
           relativePath: "functions/add_task.ts",
           content: Buffer.from(`
-            import { tools } from "@Uday/pod";
+            import { tools } from "@uday/pod";
             export default {
               async fetch() {
                 await tools.call("gmail", "get_messages", {});
@@ -1312,7 +1312,7 @@ describe("frame_publications rows", () => {
         {
           relativePath: "functions/add_task.ts",
           content: Buffer.from(`
-            import { tools } from "@Uday/pod";
+            import { tools } from "@uday/pod";
             export default {
               async fetch() {
                 await tools.call("slack", "search", {});

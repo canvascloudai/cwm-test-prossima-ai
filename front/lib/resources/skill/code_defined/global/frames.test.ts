@@ -97,7 +97,7 @@ describe("framesSkill.fetchInstructions", () => {
     expect(instructions).toContain('userIdentity: "workspace_user_required"');
     expect(instructions).toContain("### Fast and durable functions");
     expect(instructions).toContain("tools.call");
-    expect(instructions).toContain('import { tools } from "@Uday/pod"');
+    expect(instructions).toContain('import { tools } from "@uday/pod"');
     expect(instructions).toContain(
       "Computer vs Frame function — do not mix the two call styles"
     );

@@ -3,7 +3,7 @@
 //
 // Shared with the functions-runner through `Symbol.for` for the same reason
 // as pod/context.ts: distinct module graphs (bundled runner vs NODE_PATH
-// @Uday/pod) must see one store. The enter/take helpers are duplicated in
+// @uday/pod) must see one store. The enter/take helpers are duplicated in
 // functions-runner/tool_timings.ts on purpose — importing this file from the
 // runner would bind a second module graph and silently drop recordings.
 // Duck-type the AsyncLocalStorage slot (not `instanceof`) so a second copy of

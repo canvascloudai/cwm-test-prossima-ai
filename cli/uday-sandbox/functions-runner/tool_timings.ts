@@ -1,6 +1,6 @@
 // Enter side of the tool-timings collector (see pod/tool_timings.ts).
 //
-// Duplicated on purpose: the runner is a pre-bundled artifact and @Uday/pod
+// Duplicated on purpose: the runner is a pre-bundled artifact and @uday/pod
 // resolves through NODE_PATH, so the two are distinct module graphs. Sharing
 // only works through `Symbol.for` (same pattern as functions-runner/context.ts
 // vs pod/context.ts). Do not import pod/tool_timings.ts from here.

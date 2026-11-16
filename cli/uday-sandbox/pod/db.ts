@@ -95,13 +95,13 @@ export const POD_DATABASE_PREFIX_ENV = "UDAY_POD_DATABASE_PREFIX";
 /** How long a connection waits on a locked database before failing. */
 export const SANDBOX_DATABASE_BUSY_TIMEOUT_MS = 5000;
 
-/** Compatibility alias for existing `@Uday/pod` consumers. */
+/** Compatibility alias for existing `@uday/pod` consumers. */
 export const POD_DATABASE_BUSY_TIMEOUT_MS = SANDBOX_DATABASE_BUSY_TIMEOUT_MS;
 
 /** Valid database names (also the manifest/publish contract). */
 export const SANDBOX_DATABASE_NAME_REGEX = /^[a-z][a-z0-9_]{0,63}$/;
 
-/** Compatibility alias for existing `@Uday/pod` consumers. */
+/** Compatibility alias for existing `@uday/pod` consumers. */
 export const POD_DATABASE_NAME_REGEX = SANDBOX_DATABASE_NAME_REGEX;
 
 /**

@@ -64,7 +64,7 @@ async function fixture(frameRoot = "conversation-conv_123/My Frame") {
   const manifest = {
     version: 1,
     id: "a".repeat(64),
-    modules: ["react", "@Uday/react-hooks"],
+    modules: ["react", "@uday/react-hooks"],
     tarballSha256: checksum,
     sizeBytes: archive.length,
     path: `/frame-runtime/${checksum}.tgz`,
@@ -134,7 +134,7 @@ async function lint(context: Awaited<ReturnType<typeof fixture>>) {
 async function addFunctionHooks(context: Awaited<ReturnType<typeof fixture>>) {
   await writeFile(
     path.join(context.project, "hooks.d.ts"),
-    `declare module "@Uday/react-hooks" {
+    `declare module "@uday/react-hooks" {
   export function useFrameFunction(name: string, args: object): unknown
   export function useFrameFunctionMutation(name: string): unknown
   export { useFrameFunction as usePodFunction, useFrameFunctionMutation as usePodFunctionMutation }
@@ -169,7 +169,7 @@ test("checks function names across UI files and reads manifest edits on each run
   await writeFile(
     path.join(context.project, "index.tsx"),
     [
-      'import { useFrameFunction, useFrameFunctionMutation as useMutation } from "@Uday/react-hooks"',
+      'import { useFrameFunction, useFrameFunctionMutation as useMutation } from "@uday/react-hooks"',
       'import TaskList from "./components/TaskList"',
       'import Other from "./other"',
       "export default function App() {",
@@ -183,7 +183,7 @@ test("checks function names across UI files and reads manifest edits on each run
   await writeFile(
     path.join(context.project, "components/TaskList.tsx"),
     [
-      'import * as hooks from "@Uday/react-hooks"',
+      'import * as hooks from "@uday/react-hooks"',
       "export default function TaskList() {",
       '  hooks.usePodFunction("missing-legacy", {})',
       "  hooks.usePodFunctionMutation(`missing-legacy-mutation`)",
@@ -193,7 +193,7 @@ test("checks function names across UI files and reads manifest edits on each run
   );
   await writeFile(
     path.join(context.project, "other.jsx"),
-    'import { useFrameFunction as useFunction } from "@Uday/react-hooks"\n' +
+    'import { useFrameFunction as useFunction } from "@uday/react-hooks"\n' +
       'export default function Other() { useFunction("missing-alias", {}); return null }\n'
   );
 
@@ -233,8 +233,8 @@ test("ignores computed names, unrelated hooks, shadowed imports and backend code
   await writeManifest(context, ["list-tasks"]);
   await writeFile(
     path.join(context.project, "index.tsx"),
-    `import { useFrameFunction, callFunction } from "@Uday/react-hooks"
-import * as hooks from "@Uday/react-hooks"
+    `import { useFrameFunction, callFunction } from "@uday/react-hooks"
+import * as hooks from "@uday/react-hooks"
 import { useFrameFunction as useLocalFunction } from "./local-hooks"
 export default function App({ name }: { name: string }) {
   useFrameFunction("list-tasks", {})
@@ -261,7 +261,7 @@ export function NamespaceShadow({ hooks }: { hooks: { useFrameFunction: (name: s
   await mkdir(path.join(context.project, "functions"));
   await writeFile(
     path.join(context.project, "functions/backend.ts"),
-    'import { useFrameFunction } from "@Uday/react-hooks"\n' +
+    'import { useFrameFunction } from "@uday/react-hooks"\n' +
       'export const run = () => useFrameFunction("backend-only", {})\n'
   );
   const result = await lint(context);
@@ -273,7 +273,7 @@ test("skips legacy Frames without a manifest but rejects missing declarations in
   await addFunctionHooks(context);
   await writeFile(
     path.join(context.project, "index.tsx"),
-    'import { useFrameFunction } from "@Uday/react-hooks"\n' +
+    'import { useFrameFunction } from "@uday/react-hooks"\n' +
       'export default function App() { useFrameFunction("list-tasks", {}); return null }\n'
   );
   const legacy = await lint(context);

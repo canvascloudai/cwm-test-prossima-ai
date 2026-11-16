@@ -10,7 +10,7 @@
 //
 // The storage instance is shared with the runner through the process-wide
 // `Symbol.for` registry rather than a module-level singleton: the runner is a
-// pre-bundled artifact and @Uday/pod resolves through NODE_PATH, so the two
+// pre-bundled artifact and @uday/pod resolves through NODE_PATH, so the two
 // are distinct module graphs that would each get their own module state. The
 // runner's enter side of this contract lives in
 // functions-runner/context.ts and must use the same key.
@@ -67,5 +67,5 @@ export function invocationEnv(name: string): string | undefined {
   return process.env[name];
 }
 
-/** Compatibility alias for existing `@Uday/pod` consumers. */
+/** Compatibility alias for existing `@uday/pod` consumers. */
 export const podEnv = invocationEnv;

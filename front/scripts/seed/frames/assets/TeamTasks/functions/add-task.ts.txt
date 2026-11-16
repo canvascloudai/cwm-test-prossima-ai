@@ -1,4 +1,4 @@
-import { currentUser, db } from "@Uday/pod";
+import { currentUser, db } from "@uday/pod";
 import { z } from "zod";
 
 import { tasks } from "../databases/tasks.db.ts";

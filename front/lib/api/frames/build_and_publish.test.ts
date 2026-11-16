@@ -298,7 +298,7 @@ describe("buildAndPublishFramePublication", () => {
         {
           ...sourceFiles[0],
           content: Buffer.from(
-            'import { useFrameFunction } from "@Uday/react-hooks";\n' +
+            'import { useFrameFunction } from "@uday/react-hooks";\n' +
               "export default function App() {\n" +
               '  useFrameFunction("list-tasks", {});\n' +
               "  return <main>Tasks</main>;\n" +

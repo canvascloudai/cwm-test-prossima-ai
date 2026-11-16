@@ -3,7 +3,7 @@ import {
   FrameFilesUnavailableError,
   persistentFilesDir,
   runWithInvocationEnv,
-} from "@Uday/pod";
+} from "@uday/pod";
 import { describe, expect, test } from "bun:test";
 
 const FILES_DIR = "/frames/fil_frame/files";

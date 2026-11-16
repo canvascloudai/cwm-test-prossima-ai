@@ -10,7 +10,7 @@
 // API calls), so the event loop interleaves many of them at once exactly
 // like a web server would; per-invocation state (user identity, sandbox
 // token) travels in the request and is scoped through the invocation context
-// (see functions-runner/context.ts and @Uday/pod), never applied to
+// (see functions-runner/context.ts and @uday/pod), never applied to
 // process.env. Beyond MAX_CONCURRENT_INVOCATIONS requests wait in a FIFO
 // queue; a full or too-slow queue gets a structured `overloaded` outcome
 // instead of sending the client to a cold run — unbounded cold fallback

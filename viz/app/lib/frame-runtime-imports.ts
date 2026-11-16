@@ -7,10 +7,10 @@ export const FRAME_RUNTIME_IMPORT_NAMES = [
   "@viz/lib/utils",
   "lucide-react",
   "motion/react",
-  "@Uday/frame",
-  "@Uday/slideshow/v1",
-  "@Uday/slideshow/v2",
-  "@Uday/react-hooks",
+  "@uday/frame",
+  "@uday/slideshow/v1",
+  "@uday/slideshow/v2",
+  "@uday/react-hooks",
 ] as const;
 
 export type FrameRuntimeImportName =

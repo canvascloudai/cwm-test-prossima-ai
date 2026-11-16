@@ -1,4 +1,4 @@
-// biome-ignore-all lint/plugin/noNextImports: Next.js-specific file
+// oxlint-disable uday/noNextImports -- Next.js-specific file
 import {
   Grid,
   H1,

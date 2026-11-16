@@ -4,7 +4,7 @@ RUN apt-get update && \
   apt-get install -y postgresql-client && \
   rm -rf /var/lib/apt/lists/*
 
-RUN npm install -g npm@11.11.0
+RUN npm install -g npm@11.19.0
 
 WORKDIR /app
 

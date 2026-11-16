@@ -1,8 +1,8 @@
-// Enter side of the per-invocation context contract shared with @Uday/pod
+// Enter side of the per-invocation context contract shared with @uday/pod
 // (pod/context.ts — see the module doc there for the full story).
 //
-// The runner and @Uday/pod are distinct module graphs (the runner is a
-// pre-bundled artifact, @Uday/pod resolves through NODE_PATH), so the
+// The runner and @uday/pod are distinct module graphs (the runner is a
+// pre-bundled artifact, @uday/pod resolves through NODE_PATH), so the
 // AsyncLocalStorage instance is shared through the process-wide `Symbol.for`
 // registry rather than an import both sides would duplicate. This file
 // mirrors pod/context.ts's get-or-create; the registry key is the contract

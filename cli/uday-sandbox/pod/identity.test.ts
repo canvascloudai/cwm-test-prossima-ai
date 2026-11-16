@@ -4,7 +4,7 @@ import {
   POD_WORKSPACE_ID_ENV,
   PodUserIdentityError,
   runWithInvocationEnv,
-} from "@Uday/pod";
+} from "@uday/pod";
 import { afterEach, describe, expect, test } from "bun:test";
 
 const identity = {

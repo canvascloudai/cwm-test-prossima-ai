@@ -267,7 +267,7 @@ describe("runner serve", () => {
   });
 
   test("per-invocation env is scoped to its invocation, concurrently", async () => {
-    // context-probe.ts reads the invocation context (as @Uday/pod does)
+    // context-probe.ts reads the invocation context (as @uday/pod does)
     // before and after an await: concurrent invocations with different
     // environments must each observe exactly their own, at both ends.
     const { proc, socketPath } = await startWorker(fixturesDir);

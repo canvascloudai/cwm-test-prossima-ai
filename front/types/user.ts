@@ -1,4 +1,4 @@
-// biome-ignore lint/plugin/enforceClientTypesInPublicApi: existing usage
+// oxlint-disable-next-line uday/enforceClientTypesInPublicApi -- existing usage
 import type { WorkOSOrganizationType } from "@uday-tt/client";
 import * as t from "io-ts";
 import { z } from "zod";

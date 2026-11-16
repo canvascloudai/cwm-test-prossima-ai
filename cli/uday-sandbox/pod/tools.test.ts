@@ -6,7 +6,7 @@ import {
   ToolCallError,
   ToolCallResult,
   tools,
-} from "@Uday/pod";
+} from "@uday/pod";
 import { describe, expect, test } from "bun:test";
 import { chmodSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";

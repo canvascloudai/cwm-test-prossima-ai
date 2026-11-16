@@ -20,8 +20,7 @@ import {
   Terminal,
 } from "@uday-tt/sparkle";
 import sortBy from "lodash/sortBy";
-// biome-ignore lint/correctness/noUnusedImports: ignored using `--suppress`
-import React, { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useController } from "react-hook-form";
 
 interface AppTableData extends AppType {

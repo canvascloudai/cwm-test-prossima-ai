@@ -72,7 +72,7 @@ describe("Frame runtime declaration artifact", () => {
     expect(
       check({
         "theme.ts": `
-import type { FrameTheme } from "@Uday/frame";
+import type { FrameTheme } from "@uday/frame";
 export const theme = {
   "--font-serif": "Georgia, serif",
   "--primary": "oklch(50% 0.15 240)",
@@ -80,7 +80,7 @@ export const theme = {
 } satisfies FrameTheme;
 `,
         "index.tsx": `
-import { FrameRoot } from "@Uday/frame";
+import { FrameRoot } from "@uday/frame";
 import { theme } from "./theme";
 export default function Frame() {
   return <FrameRoot theme={theme} aria-label="Report">
@@ -98,11 +98,11 @@ export default function Frame() {
     expect(
       check({
         "theme.ts": `
-import type { FrameTheme } from "@Uday/frame";
+import type { FrameTheme } from "@uday/frame";
 export const theme = { "--primary": "rebeccapurple" } satisfies FrameTheme;
 `,
         "index.tsx": `
-import { Slideshow, Slide } from "@Uday/slideshow/v2";
+import { Slideshow, Slide } from "@uday/slideshow/v2";
 import { theme } from "./theme";
 export default function App() {
   return <Slideshow theme={theme}><Slide>Quarterly report</Slide></Slideshow>;
@@ -124,9 +124,9 @@ import { Check } from "lucide-react";
 import { motion } from "motion/react";
 import { cn } from "utils";
 import { cn as currentCn } from "@viz/lib/utils";
-import * as slideshowV1 from "@Uday/slideshow/v1";
-import * as slideshowV2 from "@Uday/slideshow/v2";
-import { captureScreenshot, triggerUserFileDownload, useFrameFunction, usePodFunction, SandboxFunctionCallError, useFile, readFile, writeFile } from "@Uday/react-hooks";
+import * as slideshowV1 from "@uday/slideshow/v1";
+import * as slideshowV2 from "@uday/slideshow/v2";
+import { captureScreenshot, triggerUserFileDownload, useFrameFunction, usePodFunction, SandboxFunctionCallError, useFile, readFile, writeFile } from "@uday/react-hooks";
 async function editFile() {
   const file = await readFile("./notes.json");
   if (file?.canWrite && file.revision) {
@@ -156,11 +156,11 @@ export default function App() {
 
   it.each([
     [
-      'import { useFile } from "@Uday/react-hooks"; export default () => useFile("./notes.json")?.revision',
+      'import { useFile } from "@uday/react-hooks"; export default () => useFile("./notes.json")?.revision',
       2339,
     ],
     [
-      'import { writeFile } from "@Uday/react-hooks"; writeFile("./notes.json", "{}"); export default () => null',
+      'import { writeFile } from "@uday/react-hooks"; writeFile("./notes.json", "{}"); export default () => null',
       2554,
     ],
     [
@@ -172,11 +172,11 @@ export default function App() {
       2304,
     ],
     [
-      'import { FrameRoot } from "@Uday/frame"; export default () => <FrameRoot theme={{ "--primary": { color: "red" } }}>Report</FrameRoot>',
+      'import { FrameRoot } from "@uday/frame"; export default () => <FrameRoot theme={{ "--primary": { color: "red" } }}>Report</FrameRoot>',
       2322,
     ],
     [
-      'import { Slideshow } from "@Uday/slideshow/v2"; export default () => <Slideshow theme={{ "--primary": true }}>Report</Slideshow>',
+      'import { Slideshow } from "@uday/slideshow/v2"; export default () => <Slideshow theme={{ "--primary": true }}>Report</Slideshow>',
       2322,
     ],
     [
@@ -192,11 +192,11 @@ export default function App() {
       2322,
     ],
     [
-      'import { fakeHook } from "@Uday/react-hooks"; export default () => <div>{fakeHook()}</div>',
+      'import { fakeHook } from "@uday/react-hooks"; export default () => <div>{fakeHook()}</div>',
       2305,
     ],
     [
-      'import { captureScreenshot } from "@Uday/react-hooks"; captureScreenshot(42); export default () => null',
+      'import { captureScreenshot } from "@uday/react-hooks"; captureScreenshot(42); export default () => null',
       2345,
     ],
   ])("rejects broken library usage: %s", (code, diagnosticCode) => {

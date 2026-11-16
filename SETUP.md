@@ -141,8 +141,9 @@ cd core && cargo test
 # type-check the front workspace
 cd front && npx tsgo --noEmit
 
-# format / lint changed files (Biome) — run from repo root
-npm run format:changed
+# format / lint the repo (oxfmt + oxlint) — run from repo root
+npm run format
+npm run lint
 ```
 
 ## 7. Common gotchas

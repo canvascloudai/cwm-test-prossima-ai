@@ -9,8 +9,7 @@ import {
   DialogTitle,
   Input,
 } from "@uday-tt/sparkle";
-// biome-ignore lint/correctness/noUnusedImports: ignored using `--suppress`
-import React, {
+import {
   useCallback,
   useEffect,
   useMemo,

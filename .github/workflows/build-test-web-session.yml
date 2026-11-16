@@ -34,7 +34,9 @@ jobs:
         run: npm -w web-session run typecheck
       - name: Tests (fake driver — no browser, no DB, no network)
         run: npm -w web-session run test
-      - name: Lint (biome)
-        run: npx biome check web-session/
+      - name: Lint (oxlint) + format check (oxfmt)
+        run: |
+          npx oxlint web-session/
+          npx oxfmt --check web-session/
       - name: Build (tsc → dist, the Docker CMD's artifact)
         run: npm -w web-session run build
