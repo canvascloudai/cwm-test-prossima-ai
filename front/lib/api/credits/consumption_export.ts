@@ -169,7 +169,7 @@ async function fetchEsConsumptionDocuments({
   };
 
   const documents: AgentMessageAnalyticsData[] = [];
-  let searchAfter: estypes.SortResults | undefined;
+  let searchAfter: estypes.SearchSortResults | undefined;
   let hitCount: number;
 
   do {

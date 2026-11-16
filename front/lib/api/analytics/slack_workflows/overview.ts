@@ -29,9 +29,9 @@ const SLACK_WORKFLOWS_AGG = "slack_workflows";
 const SLACK_WORKFLOW_CREDIT_AGG = "slack_workflow_credit_micro";
 
 type OverviewAggs = {
-  [WORKSPACE_TOTAL_AGG]?: estypes.AggregationsSumAggregate;
+  [WORKSPACE_TOTAL_AGG]?: estypes.AggregationsValueAggregate;
   [SLACK_WORKFLOWS_AGG]?: {
-    [SLACK_WORKFLOW_CREDIT_AGG]?: estypes.AggregationsSumAggregate;
+    [SLACK_WORKFLOW_CREDIT_AGG]?: estypes.AggregationsValueAggregate;
   };
 };
 

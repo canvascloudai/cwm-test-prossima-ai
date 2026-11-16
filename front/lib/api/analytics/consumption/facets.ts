@@ -109,11 +109,11 @@ type FacetBuckets = {
 
 type CompositeFacetBucket = {
   key: { value: string };
-  contextual?: estypes.AggregationsSingleBucketAggregateBase;
+  contextual?: estypes.AggregationsSingleBucketAggregate;
 };
 
 type CompositeFacetAggregations = {
-  values?: estypes.AggregationsCompositeAggregate & {
+  values?: estypes.AggregationsCompositeBucketAggregate & {
     buckets: CompositeFacetBucket[];
     after_key?: { value: string };
   };

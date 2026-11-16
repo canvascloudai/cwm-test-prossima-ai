@@ -146,9 +146,9 @@ type MentionsCountAggs = {
   by_agent: estypes.AggregationsMultiBucketAggregate<{
     key: string;
     doc_count: number;
-    message_count?: estypes.AggregationsCardinalityAggregate;
-    conversation_count: estypes.AggregationsCardinalityAggregate;
-    user_count: estypes.AggregationsCardinalityAggregate;
+    message_count?: estypes.AggregationsValueAggregate;
+    conversation_count: estypes.AggregationsValueAggregate;
+    user_count: estypes.AggregationsValueAggregate;
   }>;
 };
 

@@ -1,6 +1,7 @@
 import { performance } from "node:perf_hooks";
 
 import config from "@app/lib/api/config";
+import { resolveRedisTlsSocketOptions } from "@app/lib/api/redis_tls";
 import logger from "@app/logger/logger";
 
 import type { RedisClientType } from "redis";

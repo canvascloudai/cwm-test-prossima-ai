@@ -3,6 +3,9 @@ import { Authenticator } from "@app/lib/auth";
 import { AgentConfigurationModel } from "@app/lib/models/agent/agent";
 import { AgentResource } from "@app/lib/resources/agent_resource";
 import { GroupPermissionResource } from "@app/lib/resources/group_permission_resource";
+import { frontSequelize } from "@app/lib/resources/storage";
+import { GroupMembershipModel } from "@app/lib/resources/storage/models/group_memberships";
+import { UserModel } from "@app/lib/resources/storage/models/user";
 import { GroupResource } from "@app/lib/resources/group_resource";
 import type { ModelStaticWorkspaceAware } from "@app/lib/resources/storage/wrappers/workspace_models";
 import { UserResource } from "@app/lib/resources/user_resource";
@@ -14,7 +17,7 @@ import { runOnAllWorkspaces } from "@app/scripts/workspace_helpers";
 import type { ModelId } from "@app/types/shared/model_id";
 import type { LightWorkspaceType } from "@app/types/user";
 import assert from "assert";
-import { col, fn, Op } from "sequelize";
+import { col, fn, Op, QueryTypes } from "sequelize";
 
 const AGENT_CONCURRENCY = 8;
 const WORKSPACE_CONCURRENCY = 2;
@@ -57,14 +60,49 @@ async function fetchLegacyEditors(
   auth: Authenticator,
   configuration: AgentConfigurationModel
 ): Promise<UserResource[]> {
-  const group = await GroupResource.fetchByAgentConfiguration({
-    auth,
-    agentConfiguration: configuration,
-    // Some legacy agents have no editor group; tolerate its absence as in deletion flows.
-    isDeletionFlow: true,
+  // UA-T10 fix: GroupResource.fetchByAgentConfiguration / getActiveMembers (and GroupAgentModel)
+  // were removed with the agent-editor-groups sunset; the group_agents table still exists until
+  // post-deploy 20260921134234_drop_group_agents.sql — raw-SQL lookup of the legacy editor group
+  // + active membership window, then UserResource by sId. Same repair class as UA-T9 Fix 2.
+  const workspace = auth.getNonNullableWorkspace();
+  const editorGroups: { id: number }[] = await frontSequelize.query(
+    `SELECT g.id FROM groups g
+     JOIN group_agents ga ON ga."groupId" = g.id
+     WHERE ga."agentConfigurationId" = :agentConfigurationId
+       AND ga."workspaceId" = :workspaceId
+       AND g.kind = 'agent_editors'`,
+    {
+      replacements: {
+        agentConfigurationId: configuration.id,
+        workspaceId: workspace.id,
+      },
+      type: QueryTypes.SELECT,
+    }
+  );
+  // Some legacy agents have no editor group; tolerate its absence as in deletion flows.
+  if (editorGroups.length === 0) {
+    return [];
+  }
+  if (editorGroups.length !== 1) {
+    throw new Error("Unexpected: agent should have exactly one editor group.");
+  }
+  const memberships = await GroupMembershipModel.findAll({
+    where: {
+      workspaceId: workspace.id,
+      groupId: editorGroups[0].id,
+      status: "active",
+      startAt: { [Op.lte]: new Date() },
+      [Op.or]: [{ endAt: null }, { endAt: { [Op.gt]: new Date() } }],
+    },
   });
-
-  return group ? group.getActiveMembers(auth) : [];
+  if (memberships.length === 0) {
+    return [];
+  }
+  const userModels = await UserModel.findAll({
+    attributes: ["sId"],
+    where: { id: memberships.map(({ userId }) => userId) },
+  });
+  return UserResource.fetchByIds(userModels.map(({ sId }) => sId));
 }
 
 async function fetchGrantEditors(
@@ -161,7 +199,11 @@ async function backfillAgentGrants(
   configuration: AgentConfigurationModel,
   spec: BackfillSpec
 ): Promise<AgentEditorGrantStats> {
-  const agent = AgentResource.fromAgentConfigurationModel(auth, configuration);
+  // UA-T10 fix: fromAgentConfigurationModel was removed with the agents-table split; the
+  // merged-tree equivalent (array in, array out) replaces it — same repair class as UA-T9 Fix 2.
+  const [agent] = await AgentResource.dangerouslyFromConfigurationModels(auth, [
+    configuration,
+  ]);
   const initialState = await fetchEditorState(auth, agent, configuration);
   const changes = {
     toAdd: userDifference(

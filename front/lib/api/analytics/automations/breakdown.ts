@@ -48,14 +48,14 @@ const SKILL_AGG = "by_skill";
 
 type DestinationBucket = {
   key: string;
-  [CREDIT_AGG]?: estypes.AggregationsSumAggregate;
+  [CREDIT_AGG]?: estypes.AggregationsValueAggregate;
 };
 
 type DestinationAggs = {
-  [TOOL_AGG]?: estypes.AggregationsMultiBucketAggregateBase<DestinationBucket>;
-  [MODEL_AGG]?: estypes.AggregationsMultiBucketAggregateBase<DestinationBucket>;
-  [SKILL_AGG]?: estypes.AggregationsMultiBucketAggregateBase<DestinationBucket>;
-  [TOTAL_CREDIT_AGG]?: estypes.AggregationsSumAggregate;
+  [TOOL_AGG]?: estypes.AggregationsMultiBucketAggregate<DestinationBucket>;
+  [MODEL_AGG]?: estypes.AggregationsMultiBucketAggregate<DestinationBucket>;
+  [SKILL_AGG]?: estypes.AggregationsMultiBucketAggregate<DestinationBucket>;
+  [TOTAL_CREDIT_AGG]?: estypes.AggregationsValueAggregate;
 };
 
 function topBucketAggregation(

@@ -16,17 +16,17 @@ import type { opensearchtypes as estypes } from "@opensearch-project/opensearch"
 type ToolDateBucket = {
   key: number;
   doc_count: number;
-  unique_users?: estypes.AggregationsCardinalityAggregate;
+  unique_users?: estypes.AggregationsValueAggregate;
 };
 
 type ToolBucket = {
   key: string;
   doc_count: number;
-  by_date?: estypes.AggregationsMultiBucketAggregateBase<ToolDateBucket>;
+  by_date?: estypes.AggregationsMultiBucketAggregate<ToolDateBucket>;
 };
 
 type ToolUsageExportAggs = {
-  by_tool?: estypes.AggregationsMultiBucketAggregateBase<ToolBucket>;
+  by_tool?: estypes.AggregationsMultiBucketAggregate<ToolBucket>;
 };
 
 export interface ToolUsageExportRow {

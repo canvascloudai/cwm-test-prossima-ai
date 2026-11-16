@@ -33,11 +33,11 @@ type CompositeKey = {
 type CompositeBucket = {
   key: CompositeKey;
   doc_count: number;
-  total_cost: estypes.AggregationsSumAggregate;
+  total_cost: estypes.AggregationsValueAggregate;
 };
 
 type CompositeAggs = {
-  export_data: estypes.AggregationsCompositeAggregate & {
+  export_data: estypes.AggregationsCompositeBucketAggregate & {
     buckets: CompositeBucket[];
   };
 };

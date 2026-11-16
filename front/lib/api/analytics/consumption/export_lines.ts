@@ -114,7 +114,7 @@ const CONSUMPTION_LINE_EXPORT_HEADERS: (keyof ConsumptionLineExportRow)[] = [
   "executionTimeMs",
 ];
 
-const ES_SORT: estypes.Sort = [
+const ES_SORT: estypes.SearchSort = [
   { completed_at: "asc" },
   { agent_message_id: "asc" },
   { consumption_key: "asc" },
@@ -157,7 +157,7 @@ async function fetchAllConsumptionDocuments(
   query: estypes.QueryDslQueryContainer
 ): Promise<Result<AgentMessageConsumptionAnalyticsData[], ElasticsearchError>> {
   const allDocs: AgentMessageConsumptionAnalyticsData[] = [];
-  let searchAfter: estypes.SortResults | undefined;
+  let searchAfter: estypes.SearchSortResults | undefined;
   let hitCount: number;
 
   do {

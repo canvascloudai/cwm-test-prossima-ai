@@ -13,7 +13,7 @@ import { Ok } from "@app/types/shared/result";
 import type { opensearchtypes as estypes } from "@opensearch-project/opensearch";
 
 type RankingAggs = {
-  by_group?: estypes.AggregationsMultiBucketAggregateBase<ConsumptionGroupBucket>;
+  by_group?: estypes.AggregationsMultiBucketAggregate<ConsumptionGroupBucket>;
 };
 
 /**

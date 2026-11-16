@@ -16,13 +16,13 @@ import type { opensearchtypes as estypes } from "@opensearch-project/opensearch"
 
 type UsageMetricsExportBucket = {
   key: number;
-  unique_messages?: estypes.AggregationsCardinalityAggregate;
-  unique_conversations?: estypes.AggregationsCardinalityAggregate;
-  unique_users?: estypes.AggregationsCardinalityAggregate;
+  unique_messages?: estypes.AggregationsValueAggregate;
+  unique_conversations?: estypes.AggregationsValueAggregate;
+  unique_users?: estypes.AggregationsValueAggregate;
 };
 
 type UsageMetricsExportAggs = {
-  by_date?: estypes.AggregationsMultiBucketAggregateBase<UsageMetricsExportBucket>;
+  by_date?: estypes.AggregationsMultiBucketAggregate<UsageMetricsExportBucket>;
 };
 
 export interface UsageMetricsExportRow {

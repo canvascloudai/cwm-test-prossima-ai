@@ -116,7 +116,7 @@ export function getSecondsUntilMidnightUTC(): number {
  * ES aggregation type for cost queries.
  */
 export type UsageAggregations = {
-  total_cost?: estypes.AggregationsSumAggregate;
+  total_cost?: estypes.AggregationsValueAggregate;
 };
 
 /**

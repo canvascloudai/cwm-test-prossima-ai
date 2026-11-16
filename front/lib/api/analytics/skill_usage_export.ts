@@ -18,17 +18,17 @@ import type { opensearchtypes as estypes } from "@opensearch-project/opensearch"
 type SkillDateBucket = {
   key: number;
   doc_count: number;
-  unique_users?: estypes.AggregationsCardinalityAggregate;
+  unique_users?: estypes.AggregationsValueAggregate;
 };
 
 type SkillBucket = {
   key: string;
   doc_count: number;
-  by_date?: estypes.AggregationsMultiBucketAggregateBase<SkillDateBucket>;
+  by_date?: estypes.AggregationsMultiBucketAggregate<SkillDateBucket>;
 };
 
 type SkillUsageExportAggs = {
-  by_skill?: estypes.AggregationsMultiBucketAggregateBase<SkillBucket>;
+  by_skill?: estypes.AggregationsMultiBucketAggregate<SkillBucket>;
 };
 
 export interface SkillUsageExportRow {

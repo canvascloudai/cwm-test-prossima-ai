@@ -40,11 +40,6 @@ export async function deleteTable({
   tableId: string;
 }): Promise<Result<null, TableOperationError>> {
   return (async () => {
-    span?.setTag("workspace.id", owner.sId);
-    span?.setTag("data_source.s_id", dataSource.sId);
-    span?.setTag("table.id", tableId);
-    span?.setTag("core.project_id", dataSource.udayAPIProjectId);
-    span?.setTag("core.data_source_id", dataSource.udayAPIDataSourceId);
     return _deleteTable({ owner, dataSource, tableId });
   })();
 }

@@ -58,19 +58,19 @@ const AGENT_CREDIT_AGG = "credit_micro";
 
 type TopAgentBucket = {
   key: string;
-  [AGENT_CREDIT_AGG]?: estypes.AggregationsSumAggregate;
+  [AGENT_CREDIT_AGG]?: estypes.AggregationsValueAggregate;
 };
 
 type OverviewAggs = {
-  active_members?: estypes.AggregationsCardinalityAggregate;
-  message_count?: estypes.AggregationsCardinalityAggregate;
-  last_completed_at?: estypes.AggregationsMaxAggregate;
-  total_credit_micro?: estypes.AggregationsSumAggregate;
-  top_agent?: estypes.AggregationsMultiBucketAggregateBase<TopAgentBucket>;
+  active_members?: estypes.AggregationsValueAggregate;
+  message_count?: estypes.AggregationsValueAggregate;
+  last_completed_at?: estypes.AggregationsValueAggregate;
+  total_credit_micro?: estypes.AggregationsValueAggregate;
+  top_agent?: estypes.AggregationsMultiBucketAggregate<TopAgentBucket>;
 };
 
 function lastRecordAtFromAgg(
-  agg: estypes.AggregationsMaxAggregate | undefined
+  agg: estypes.AggregationsValueAggregate | undefined
 ): string | null {
   if (!agg || agg.value === null || agg.value === undefined) {
     return null;
@@ -124,7 +124,7 @@ function buildCreditUsage({
 
 async function topAgentFromAgg(
   auth: Authenticator,
-  agg: estypes.AggregationsMultiBucketAggregateBase<TopAgentBucket> | undefined
+  agg: estypes.AggregationsMultiBucketAggregate<TopAgentBucket> | undefined
 ): Promise<ConsumptionOverviewTopAgent | null> {
   const [bucket] = bucketsToArray<TopAgentBucket>(agg?.buckets);
   if (!bucket) {

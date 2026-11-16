@@ -1,21 +1,32 @@
 import type { ComponentType, SVGProps } from "react";
 
+import AdomikLogo from "./Adomik";
+import AhrefsLogo from "./Ahrefs";
 import Ai21Logo from "./Ai21";
+import AirbyteLogo from "./Airbyte";
+import AirtableLogo from "./Airtable";
 import AmplitudeLogo from "./Amplitude";
 import AnthropicLogo from "./Anthropic";
 import ApifyLogo from "./Apify";
 import AsanaLogo from "./Asana";
 import AshbyLogo from "./Ashby";
+import AtlassianLogo from "./Atlassian";
 import AttioLogo from "./Attio";
 import BigQueryLogo from "./BigQuery";
+import BrightDataLogo from "./BrightData";
 import CanvaLogo from "./Canva";
 import ChromeLogo from "./Chrome";
 import ClariLogo from "./Clari";
 import ClaudeLogo from "./Claude";
+import ClayLogo from "./Clay";
+import ClickUpLogo from "./ClickUp";
 import CohereLogo from "./Cohere";
 import ConfluenceLogo from "./Confluence";
+import ContentfulLogo from "./Contentful";
 import ContentsquareLogo from "./Contentsquare";
 import CostoryLogo from "./Costory";
+import CursorLogo from "./Cursor";
+import DatabricksLogo from "./Databricks";
 import DatadogLogo from "./Datadog";
 import DeepseekLogo from "./Deepseek";
 import DiscordLogo from "./Discord";
@@ -23,12 +34,14 @@ import DocLogo from "./Doc";
 import DriveLogo from "./Drive";
 import FathomLogo from "./Fathom";
 import FigmaLogo from "./Figma";
+import FirefliesLogo from "./Fireflies";
 import FirefoxLogo from "./Firefox";
 import FireworksLogo from "./Fireworks";
 import FrameLogo from "./Frame";
 import FreshdeskLogo from "./Freshdesk";
 import FreshserviceLogo from "./Freshservice";
 import FrontLogo from "./Front";
+import FullEnrichLogo from "./FullEnrich";
 import GammaLogo from "./Gamma";
 import GcalLogo from "./Gcal";
 import GeminiLogo from "./Gemini";
@@ -37,6 +50,7 @@ import GitlabLogo from "./Gitlab";
 import GmailLogo from "./Gmail";
 import GongLogo from "./Gong";
 import GoogleLogo from "./Google";
+import GoogleCloudLogo from "./GoogleCloud";
 import GoogleDocLogo from "./GoogleDoc";
 import GooglePdfLogo from "./GooglePdf";
 import GoogleSlideLogo from "./GoogleSlide";
@@ -50,8 +64,11 @@ import HuggingFaceLogo from "./HuggingFace";
 import ImageLogo from "./Image";
 import IntercomLogo from "./Intercom";
 import JiraLogo from "./Jira";
+import LangfuseLogo from "./Langfuse";
+import LemlistLogo from "./Lemlist";
 import LinearLogo from "./Linear";
 import LinkedinLogo from "./Linkedin";
+import LokaliseLogo from "./Lokalise";
 import LumaLogo from "./Luma";
 import MetaLogo from "./Meta";
 import MicrosoftLogo from "./Microsoft";
@@ -63,33 +80,49 @@ import MicrosoftWordLogo from "./MicrosoftWord";
 import MinimaxLogo from "./Minimax";
 import MiroLogo from "./Miro";
 import MistralLogo from "./Mistral";
+import ModjoLogo from "./Modjo";
 import MondayLogo from "./Monday";
 import MoonshotLogo from "./Moonshot";
+import N8NLogo from "./N8N";
 import NaptaLogo from "./Napta";
 import NetSuiteLogo from "./NetSuite";
 import NotionLogo from "./Notion";
 import OfficeLogo from "./Office";
 import OpenaiLogo from "./Openai";
+import PaddleLogo from "./Paddle";
+import PandaDocLogo from "./PandaDoc";
 import PdfLogo from "./Pdf";
 import PowerBiLogo from "./PowerBi";
 import PraizLogo from "./Praiz";
 import ProductboardLogo from "./Productboard";
+import QobraLogo from "./Qobra";
 import ReplicateLogo from "./Replicate";
 import SalesforceLogo from "./Salesforce";
 import SalesloftLogo from "./Salesloft";
 import SemrushLogo from "./Semrush";
+import ShopifyLogo from "./Shopify";
+import SiitLogo from "./Siit";
 import SlabLogo from "./Slab";
 import SlackLogo from "./Slack";
 import SlideLogo from "./Slide";
 import SnowflakeLogo from "./Snowflake";
+import SpendeskLogo from "./Spendesk";
+import StackOneLogo from "./StackOne";
 import StatuspageLogo from "./Statuspage";
 import StripeLogo from "./Stripe";
 import SupabaseLogo from "./Supabase";
+import SuperhumanLogo from "./Superhuman";
+import SwarmiaLogo from "./Swarmia";
 import TableLogo from "./Table";
+import TemporalLogo from "./Temporal";
+import ThinkingMachinesLogo from "./ThinkingMachines";
+import TogetheraiLogo from "./Togetherai";
 import UkgLogo from "./Ukg";
 import ValTownLogo from "./ValTown";
 import VantaLogo from "./Vanta";
 import VideoLogo from "./Video";
+import WebflowLogo from "./Webflow";
+import YoutrustLogo from "./Youtrust";
 import ZaiLogo from "./Zai";
 import ZapierLogo from "./Zapier";
 import ZendeskLogo from "./Zendesk";
@@ -103,22 +136,33 @@ type LogoComponent = ComponentType<SVGProps<SVGSVGElement>>;
 // rendering) should use `getPlatformLogo` rather than maintaining their own
 // allowlists, which inevitably drift between apps.
 export const PLATFORM_LOGOS = {
+  AdomikLogo,
+  AhrefsLogo,
   Ai21Logo,
+  AirbyteLogo,
+  AirtableLogo,
   AmplitudeLogo,
   AnthropicLogo,
   ApifyLogo,
   AsanaLogo,
   AshbyLogo,
+  AtlassianLogo,
   AttioLogo,
   BigQueryLogo,
+  BrightDataLogo,
   CanvaLogo,
   ChromeLogo,
   ClariLogo,
   ClaudeLogo,
+  ClayLogo,
+  ClickUpLogo,
   CohereLogo,
   ConfluenceLogo,
+  ContentfulLogo,
   ContentsquareLogo,
   CostoryLogo,
+  CursorLogo,
+  DatabricksLogo,
   DatadogLogo,
   DeepseekLogo,
   DiscordLogo,
@@ -126,12 +170,14 @@ export const PLATFORM_LOGOS = {
   DriveLogo,
   FathomLogo,
   FigmaLogo,
+  FirefliesLogo,
   FirefoxLogo,
   FireworksLogo,
   FrameLogo,
   FreshdeskLogo,
   FreshserviceLogo,
   FrontLogo,
+  FullEnrichLogo,
   GammaLogo,
   GcalLogo,
   GeminiLogo,
@@ -140,6 +186,7 @@ export const PLATFORM_LOGOS = {
   GmailLogo,
   GongLogo,
   GoogleLogo,
+  GoogleCloudLogo,
   GoogleDocLogo,
   GooglePdfLogo,
   GoogleSlideLogo,
@@ -153,8 +200,11 @@ export const PLATFORM_LOGOS = {
   ImageLogo,
   IntercomLogo,
   JiraLogo,
+  LangfuseLogo,
+  LemlistLogo,
   LinearLogo,
   LinkedinLogo,
+  LokaliseLogo,
   LumaLogo,
   MetaLogo,
   MicrosoftLogo,
@@ -166,38 +216,80 @@ export const PLATFORM_LOGOS = {
   MinimaxLogo,
   MiroLogo,
   MistralLogo,
+  ModjoLogo,
   MondayLogo,
   MoonshotLogo,
+  N8NLogo,
   NaptaLogo,
   NetSuiteLogo,
   NotionLogo,
   OfficeLogo,
   OpenaiLogo,
+  PaddleLogo,
+  PandaDocLogo,
   PdfLogo,
   PowerBiLogo,
   PraizLogo,
   ProductboardLogo,
+  QobraLogo,
   ReplicateLogo,
   SalesforceLogo,
   SalesloftLogo,
   SemrushLogo,
+  ShopifyLogo,
+  SiitLogo,
   SlabLogo,
   SlackLogo,
   SlideLogo,
   SnowflakeLogo,
+  SpendeskLogo,
+  StackOneLogo,
   StatuspageLogo,
   StripeLogo,
   SupabaseLogo,
+  SuperhumanLogo,
+  SwarmiaLogo,
   TableLogo,
+  TemporalLogo,
+  ThinkingMachinesLogo,
+  TogetheraiLogo,
   UkgLogo,
   ValTownLogo,
   VantaLogo,
   VideoLogo,
+  WebflowLogo,
+  YoutrustLogo,
   ZaiLogo,
   ZapierLogo,
   ZendeskLogo,
+
   ZohoLogo,
+  // Retired logos, aliased so wire-format payloads still resolve. See below.
+  GithubMonoLogo: GithubLogo,
+  GithubWhiteLogo: GithubLogo,
+  LinearWhiteLogo: LinearLogo,
+  OutlookLogo: MicrosoftOutlookLogo,
+  ZendeskWhiteLogo: ZendeskLogo,
 } as const satisfies Record<string, LogoComponent>;
+
+// GitHub, Linear and Zendesk used to ship a dark-mode (`White`) and a
+// monochrome (`Mono`) cut alongside the canonical mark. They now render a
+// single version everywhere, like every other platform. These aliases keep
+// published consumers compiling for one release and should be deleted, along
+// with the four `PLATFORM_LOGOS` entries above, on the next Sparkle publish.
+/** @deprecated Use `GithubLogo`. */
+export const GithubMonoLogo = GithubLogo;
+/** @deprecated Use `GithubLogo`. */
+export const GithubWhiteLogo = GithubLogo;
+/** @deprecated Use `LinearLogo`. */
+export const LinearWhiteLogo = LinearLogo;
+/** @deprecated Use `ZendeskLogo`. */
+export const ZendeskWhiteLogo = ZendeskLogo;
+
+// `Outlook` was an older cut of the same mark that `MicrosoftOutlook` now
+// carries, and the design source no longer ships it.
+/** @deprecated Use `MicrosoftOutlookLogo`. */
+export const OutlookLogo = MicrosoftOutlookLogo;
 
 export type PlatformLogoName = keyof typeof PLATFORM_LOGOS;
 

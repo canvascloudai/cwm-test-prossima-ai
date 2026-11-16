@@ -1,10 +1,5 @@
 import config from "@app/lib/api/config";
 import {
-  formatSandboxImageId,
-  getSandboxImageFromRegistry,
-  type SandboxImageId,
-} from "@app/lib/api/sandbox/image";
-import {
   devSandboxImageId,
   formatSandboxImageId,
   getSandboxImageFromRegistry,

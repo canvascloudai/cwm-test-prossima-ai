@@ -24,14 +24,14 @@ import { Op } from "sequelize";
 type TopUserExportBucket = {
   key: string;
   doc_count: number;
-  unique_messages?: estypes.AggregationsCardinalityAggregate;
-  last_message?: estypes.AggregationsMaxAggregate;
+  unique_messages?: estypes.AggregationsValueAggregate;
+  last_message?: estypes.AggregationsValueAggregate;
   active_days?: estypes.AggregationsDateHistogramAggregate;
-  credit_micro?: estypes.AggregationsSumAggregate;
+  credit_micro?: estypes.AggregationsValueAggregate;
 };
 
 type TopUsersExportAggs = {
-  by_user?: estypes.AggregationsMultiBucketAggregateBase<TopUserExportBucket>;
+  by_user?: estypes.AggregationsMultiBucketAggregate<TopUserExportBucket>;
 };
 
 // `revoked` when the membership has ended, `unregistered` when the user never

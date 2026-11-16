@@ -63,18 +63,18 @@ type ContextOriginDailyPoint = {
 type OriginSubBucket = {
   key: string;
   doc_count: number;
-  unique_messages?: estypes.AggregationsCardinalityAggregate;
+  unique_messages?: estypes.AggregationsValueAggregate;
 };
 
 type DailyOriginDateBucket = {
   key: number;
   key_as_string: string;
   doc_count: number;
-  by_origin: estypes.AggregationsMultiBucketAggregateBase<OriginSubBucket>;
+  by_origin: estypes.AggregationsMultiBucketAggregate<OriginSubBucket>;
 };
 
 type DailyOriginAggs = {
-  by_date: estypes.AggregationsMultiBucketAggregateBase<DailyOriginDateBucket>;
+  by_date: estypes.AggregationsMultiBucketAggregate<DailyOriginDateBucket>;
 };
 
 export async function fetchContextOriginDailyBreakdown(

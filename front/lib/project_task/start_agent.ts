@@ -80,6 +80,8 @@ function formatTaskSourcesMarkdown(sources: PodTaskSourceInfo[]): string {
 function buildTaskKickoffPrompt({
   taskId,
   taskText,
+  dueAt,
+  priority,
   sources,
   agentInstructions,
 }: {

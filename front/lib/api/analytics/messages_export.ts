@@ -140,7 +140,7 @@ async function fetchAllMessageDocuments(
 const CONSUMPTION_AGG_PAGE_SIZE = 5000;
 
 type TermsAgg =
-  estypes.AggregationsMultiBucketAggregate<estypes.AggregationsStringTermsBucketKeys>;
+  estypes.AggregationsMultiBucketAggregate<estypes.AggregationsKeyedBucketKeys<string>>;
 
 interface ConsumptionMessageBucket {
   key: Record<string, string>;
@@ -152,7 +152,7 @@ interface ConsumptionMessageBucket {
   parent_message_id: TermsAgg;
   user_id: TermsAgg;
   context_origin: TermsAgg;
-  total_credit_micro: estypes.AggregationsSumAggregate;
+  total_credit_micro: estypes.AggregationsValueAggregate;
   tools: estypes.AggregationsFilterAggregate & {
     unique_tools: estypes.AggregationsMultiTermsAggregate;
   };
@@ -268,7 +268,7 @@ function firstBucketKey(agg: TermsAgg | undefined): string {
 }
 
 function parseAnalyticsModel(
-  bucket: estypes.AggregationsStringTermsBucketKeys | undefined
+  bucket: estypes.AggregationsKeyedBucketKeys<string> | undefined
 ): AgentMessageAnalyticsModel | null {
   if (!bucket) {
     return null;

@@ -19,7 +19,7 @@ type UsedSkillBucket = {
 };
 
 type UsedSkillsAggs = {
-  by_skill_id?: estypes.AggregationsMultiBucketAggregateBase<UsedSkillBucket>;
+  by_skill_id?: estypes.AggregationsMultiBucketAggregate<UsedSkillBucket>;
 };
 
 // Upper bound on the number of distinct skills a workspace can have used in

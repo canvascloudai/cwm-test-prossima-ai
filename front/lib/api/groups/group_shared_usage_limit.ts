@@ -559,11 +559,11 @@ export async function recordGroupSharedUsage(
 
 type SharedUsageLimitGroupConsumedBucket = {
   key: string;
-  credits?: estypes.AggregationsSumAggregate;
+  credits?: estypes.AggregationsValueAggregate;
 };
 
 type SharedUsageLimitGroupConsumedAggs = {
-  by_shared_usage_limit_group?: estypes.AggregationsMultiBucketAggregateBase<SharedUsageLimitGroupConsumedBucket>;
+  by_shared_usage_limit_group?: estypes.AggregationsMultiBucketAggregate<SharedUsageLimitGroupConsumedBucket>;
 };
 
 /**

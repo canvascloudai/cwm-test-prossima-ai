@@ -42,7 +42,7 @@ const AGENT_SEARCH_TERMS_FACET_FIELDS: Record<AgentSearchTermsFacet, string> = {
 };
 
 type AgentSearchAggregations = Partial<
-  Record<AgentSearchTermsFacet, estypes.AggregationsStringTermsAggregate>
+  Record<AgentSearchTermsFacet, estypes.AggregationsTermsAggregate<string>>
 > & { usage?: estypes.AggregationsStatsAggregate };
 
 function isTermsFacet(facet: AgentSearchFacet): facet is AgentSearchTermsFacet {

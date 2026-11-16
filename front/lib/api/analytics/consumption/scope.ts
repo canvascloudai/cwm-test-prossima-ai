@@ -171,7 +171,7 @@ export const CONSUMPTION_METRIC_DEFINITIONS: Record<
 
 export type ConsumptionGroupBucket = {
   key: string;
-  metric?: estypes.AggregationsSumAggregate;
+  metric?: estypes.AggregationsValueAggregate;
 };
 
 export function metricSubAgg(
@@ -184,7 +184,7 @@ export function metricSubAgg(
 
 export function metricValue(
   metric: ConsumptionMetric,
-  agg: estypes.AggregationsSumAggregate | undefined
+  agg: estypes.AggregationsValueAggregate | undefined
 ): number {
   return (agg?.value ?? 0) / CONSUMPTION_METRIC_DEFINITIONS[metric].divisor;
 }

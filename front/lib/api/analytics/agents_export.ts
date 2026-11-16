@@ -23,14 +23,14 @@ import { QueryTypes } from "sequelize";
 type TopAgentExportBucket = {
   key: string;
   doc_count: number;
-  unique_messages?: estypes.AggregationsCardinalityAggregate;
-  unique_users?: estypes.AggregationsCardinalityAggregate;
-  unique_conversations?: estypes.AggregationsCardinalityAggregate;
-  credit_micro?: estypes.AggregationsSumAggregate;
+  unique_messages?: estypes.AggregationsValueAggregate;
+  unique_users?: estypes.AggregationsValueAggregate;
+  unique_conversations?: estypes.AggregationsValueAggregate;
+  credit_micro?: estypes.AggregationsValueAggregate;
 };
 
 type TopAgentsExportAggs = {
-  by_agent?: estypes.AggregationsMultiBucketAggregateBase<TopAgentExportBucket>;
+  by_agent?: estypes.AggregationsMultiBucketAggregate<TopAgentExportBucket>;
 };
 
 interface AgentMetadataRow {

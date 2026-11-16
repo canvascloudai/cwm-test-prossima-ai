@@ -32,9 +32,9 @@ const AUTOMATIONS_AGG = "automations";
 const AUTOMATION_CREDIT_AGG = "automation_credit_micro";
 
 type OverviewAggs = {
-  [WORKSPACE_TOTAL_AGG]?: estypes.AggregationsSumAggregate;
+  [WORKSPACE_TOTAL_AGG]?: estypes.AggregationsValueAggregate;
   [AUTOMATIONS_AGG]?: {
-    [AUTOMATION_CREDIT_AGG]?: estypes.AggregationsSumAggregate;
+    [AUTOMATION_CREDIT_AGG]?: estypes.AggregationsValueAggregate;
   };
 };
 

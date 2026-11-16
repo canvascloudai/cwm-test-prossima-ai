@@ -142,10 +142,6 @@ export const removeOldDocumentsPlugin = createPlugin({
 
     // Actually delete the documents
     const deleteResults = await (async () => {
-      span?.setTag("workspace.id", auth.workspace()?.sId ?? "unknown");
-      span?.setTag("data_source.s_id", dataSource.sId);
-      span?.setTag("documents.count", documentsToDelete.length);
-      span?.setTag("cutoff_date", cutoffDate);
       return concurrentExecutor(
         documentsToDelete,
         async ({ documentId }) => {

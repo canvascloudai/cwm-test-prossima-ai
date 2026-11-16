@@ -81,13 +81,13 @@ type ConsumptionTimeseriesScope = {
 
 type DateBucket = {
   key: number;
-  active_users?: estypes.AggregationsCardinalityAggregate;
-  metric?: estypes.AggregationsSumAggregate;
-  by_group?: estypes.AggregationsMultiBucketAggregateBase<ConsumptionGroupBucket>;
+  active_users?: estypes.AggregationsValueAggregate;
+  metric?: estypes.AggregationsValueAggregate;
+  by_group?: estypes.AggregationsMultiBucketAggregate<ConsumptionGroupBucket>;
 };
 
 type TimeseriesAggs = {
-  by_date?: estypes.AggregationsMultiBucketAggregateBase<DateBucket>;
+  by_date?: estypes.AggregationsMultiBucketAggregate<DateBucket>;
 };
 
 type ConsumptionMetricBucket = {

@@ -1,5 +1,7 @@
 // @ts-nocheck - Legacy migration kept for reference; it uses removed agent editor group APIs.
-import { GroupAgentModel } from "@app/lib/models/agent/group_agent";
+// UA-T10 fix: GroupAgentModel was excised with the group_agents sunset (T6B); the table still
+// exists until post-deploy 20260921134234_drop_group_agents.sql, so the count/destroy are
+// reproduced as raw SQL — same idiom as the UA-T9 fix in 20260915_backfill_agent_current_version.ts.
 import { GroupResource } from "@app/lib/resources/group_resource";
 import { frontSequelize } from "@app/lib/resources/storage";
 import { GroupMembershipModel } from "@app/lib/resources/storage/models/group_memberships";
@@ -68,9 +70,14 @@ async function countReferences(
   const memberships = await GroupMembershipModel.count({
     where: { workspaceId: workspace.id, groupId: groupModelIds },
   });
-  const agentLinks = await GroupAgentModel.count({
-    where: { workspaceId: workspace.id, groupId: groupModelIds },
-  });
+  const agentLinksResult = await frontSequelize.query(
+    `SELECT COUNT(*)::int AS count FROM group_agents WHERE "workspaceId" = :workspaceId AND "groupId" IN (:groupModelIds)`,
+    {
+      replacements: { workspaceId: workspace.id, groupModelIds },
+      type: QueryTypes.SELECT,
+    }
+  );
+  const agentLinks: number = agentLinksResult[0]?.count ?? 0;
   const permissions = await GroupPermissionModel.count({
     where: { workspaceId: workspace.id, groupId: groupModelIds },
   });
@@ -100,10 +107,14 @@ async function deleteGroupBatch(
       type: QueryTypes.UPDATE,
       transaction,
     });
-    await GroupAgentModel.destroy({
-      where: { workspaceId: workspace.id, groupId: groupModelIds },
-      transaction,
-    });
+    await frontSequelize.query(
+      `DELETE FROM group_agents WHERE "workspaceId" = :workspaceId AND "groupId" IN (:groupModelIds)`,
+      {
+        replacements: { workspaceId: workspace.id, groupModelIds },
+        type: QueryTypes.DELETE,
+        transaction,
+      }
+    );
     await GroupMembershipModel.destroy({
       where: { workspaceId: workspace.id, groupId: groupModelIds },
       transaction,

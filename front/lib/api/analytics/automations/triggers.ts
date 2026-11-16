@@ -86,13 +86,13 @@ const TOTAL_COUNT_AGG = "total_count";
 
 type TriggerBucket = {
   key: string;
-  [CREDIT_AGG]?: estypes.AggregationsSumAggregate;
-  [RUNS_AGG]?: estypes.AggregationsCardinalityAggregate;
+  [CREDIT_AGG]?: estypes.AggregationsValueAggregate;
+  [RUNS_AGG]?: estypes.AggregationsValueAggregate;
 };
 
 type TriggerAggs = {
-  by_trigger?: estypes.AggregationsMultiBucketAggregateBase<TriggerBucket>;
-  [TOTAL_COUNT_AGG]?: estypes.AggregationsCardinalityAggregate;
+  by_trigger?: estypes.AggregationsMultiBucketAggregate<TriggerBucket>;
+  [TOTAL_COUNT_AGG]?: estypes.AggregationsValueAggregate;
 };
 
 type RankedTrigger = {

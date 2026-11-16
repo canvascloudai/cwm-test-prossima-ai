@@ -74,9 +74,9 @@ const MAX_ES_TERMS_QUERY_VALUES = 65_536;
 type GroupBucket = {
   key: string;
   doc_count: number;
-  [CREDIT_AGG]?: estypes.AggregationsSumAggregate;
-  [MESSAGES_AGG]?: estypes.AggregationsCardinalityAggregate;
-  [ACTIVE_MEMBERS_AGG]?: estypes.AggregationsCardinalityAggregate;
+  [CREDIT_AGG]?: estypes.AggregationsValueAggregate;
+  [MESSAGES_AGG]?: estypes.AggregationsValueAggregate;
+  [ACTIVE_MEMBERS_AGG]?: estypes.AggregationsValueAggregate;
 };
 
 function subAggs(unit: ConsumptionTopUnit, dimension: ConsumptionTopDimension) {
@@ -99,14 +99,14 @@ function subAggs(unit: ConsumptionTopUnit, dimension: ConsumptionTopDimension) {
 }
 
 type RankingAggs = {
-  by_group?: estypes.AggregationsMultiBucketAggregateBase<GroupBucket>;
-  [TOTAL_COUNT_AGG]?: estypes.AggregationsCardinalityAggregate;
+  by_group?: estypes.AggregationsMultiBucketAggregate<GroupBucket>;
+  [TOTAL_COUNT_AGG]?: estypes.AggregationsValueAggregate;
 };
 
 type TopAggs = RankingAggs & {
-  ranking?: estypes.AggregationsSingleBucketAggregateBase & RankingAggs;
-  total_credit_micro?: estypes.AggregationsSumAggregate;
-  [ACTIVE_MEMBERS_AGG]?: estypes.AggregationsCardinalityAggregate;
+  ranking?: estypes.AggregationsSingleBucketAggregate & RankingAggs;
+  total_credit_micro?: estypes.AggregationsValueAggregate;
+  [ACTIVE_MEMBERS_AGG]?: estypes.AggregationsValueAggregate;
 };
 
 function countFromBucket(
@@ -291,7 +291,7 @@ function buildConsumptionTopAggregations({
 }
 
 type PreviousCreditsAggs = {
-  by_group?: estypes.AggregationsMultiBucketAggregateBase<GroupBucket>;
+  by_group?: estypes.AggregationsMultiBucketAggregate<GroupBucket>;
 };
 
 // Sums credits per key over `previousPeriod`, scoped to exactly the keys

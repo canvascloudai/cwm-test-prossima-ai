@@ -39,7 +39,7 @@ const SKILL_SEARCH_TERMS_FACET_FIELDS: Record<SkillSearchTermsFacet, string> = {
 };
 
 type SkillSearchAggregations = Partial<
-  Record<SkillSearchTermsFacet, estypes.AggregationsStringTermsAggregate>
+  Record<SkillSearchTermsFacet, estypes.AggregationsTermsAggregate<string>>
 > & { usage?: estypes.AggregationsStatsAggregate };
 
 function isTermsFacet(facet: SkillSearchFacet): facet is SkillSearchTermsFacet {
