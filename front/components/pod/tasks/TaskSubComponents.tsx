@@ -1,22 +1,17 @@
+import { timeAgoFrom } from "@app/lib/client/relative_time";
 import { useAppRouter } from "@app/lib/platform";
 import { useAgentConfigurations } from "@app/lib/swr/assistants";
 import { useUser } from "@app/lib/swr/user";
-import { timeAgoFrom } from "@app/lib/utils";
-import {
-  isPodTaskOverdue,
-  POD_MANAGER_AGENT_SID,
-  POD_TASK_NO_ASSIGNEE_LABEL,
-  type PodTaskActorType,
-  type PodTaskAssigneeType,
-  type PodTaskType,
-} from "@app/types/project_task";
+import type { PodTaskActorType, PodTaskType } from "@app/types/project_task";
+import { POD_MANAGER_AGENT_SID } from "@app/types/project_task";
 import { assertNeverAndIgnore } from "@app/types/shared/utils/assert_never";
 import type {
   LightWorkspaceType,
   UserTypeWithWorkspaces,
 } from "@app/types/user";
+import { msg, select } from "@lingui/core/macro";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
-  Avatar,
   BookOpen01,
   ConfluenceLogo,
   cn,
@@ -34,37 +29,41 @@ import { useMemo } from "react";
 
 // ── Metadata tooltip ──────────────────────────────────────────────────────────
 
-function formatActorLabel(
+type TaskActor =
+  | { kind: "someone" | "agent" | "you" | "user" }
+  | { kind: "named"; name: string };
+
+function getTaskActor(
   type: PodTaskActorType | null,
   agentId: string | null,
   userId: string | null,
 
   agentNameById: Map<string, string>,
   currentUser: UserTypeWithWorkspaces | null
-): string {
+): TaskActor {
   if (!type) {
-    return "someone";
+    return { kind: "someone" };
   }
   switch (type) {
     case "agent":
       if (agentId === POD_MANAGER_AGENT_SID || agentId === "project_manager") {
-        return "Uday";
+        return { kind: "named", name: "Uday" };
       }
       const name = agentId ? agentNameById.get(agentId) : null;
-      return name ? `@${name}` : "an agent";
+      return name ? { kind: "named", name } : { kind: "agent" };
     case "user":
       if (userId === currentUser?.sId) {
-        return "you";
+        return { kind: "you" };
       }
-      return "a user";
+      return { kind: "user" };
     default:
       assertNeverAndIgnore(type);
-      return "someone";
+      return { kind: "someone" };
   }
 }
 
 function formatFriendlyDate(value: Date | string): string {
-  return `${timeAgoFrom(new Date(value).getTime(), { useLongFormat: true })} ago`;
+  return timeAgoFrom(new Date(value).getTime(), { useLongFormat: true });
 }
 
 interface TaskMetadataTooltipProps {
@@ -78,17 +77,18 @@ export function TaskMetadataTooltip({
   agentNameById,
   children,
 }: TaskMetadataTooltipProps) {
+  const { t } = useLingui();
   const { user } = useUser();
 
-  const creatorLabel = formatActorLabel(
+  const creator = getTaskActor(
     task.createdByType,
     task.createdByAgentConfigurationId,
     task.createdByUserId,
     agentNameById,
     user
   );
-  const doneLabel = task.markedAsDoneByType
-    ? formatActorLabel(
+  const doneBy = task.markedAsDoneByType
+    ? getTaskActor(
         task.markedAsDoneByType,
         task.markedAsDoneByAgentConfigurationId,
         task.markedAsDoneByUserId,
@@ -96,6 +96,30 @@ export function TaskMetadataTooltip({
         user
       )
     : null;
+  const createdAt = formatFriendlyDate(task.createdAt);
+  const doneAt = task.doneAt ? formatFriendlyDate(task.doneAt) : null;
+  const taskId = task.sId;
+  const creatorKind = creator.kind;
+  const creatorName = creator.kind === "named" ? creator.name : "";
+  const createdLabel = t`${select(creatorKind, {
+    someone: `Created by someone · ${createdAt}`,
+    agent: `Created by an agent · ${createdAt}`,
+    you: `Created by you · ${createdAt}`,
+    user: `Created by a user · ${createdAt}`,
+    other: `Created by ${creatorName} · ${createdAt}`,
+  })}`;
+  const doneByKind = doneBy?.kind ?? "someone";
+  const doneByName = doneBy?.kind === "named" ? doneBy.name : "";
+  const doneLabel =
+    doneAt && doneBy
+      ? t`${select(doneByKind, {
+          someone: `Done by someone · ${doneAt}`,
+          agent: `Done by an agent · ${doneAt}`,
+          you: `Done by you · ${doneAt}`,
+          user: `Done by a user · ${doneAt}`,
+          other: `Done by ${doneByName} · ${doneAt}`,
+        })}`
+      : null;
 
   const isAssistantWorkInProgress =
     !!task.conversationId && task.status === "in_progress";
@@ -104,17 +128,11 @@ export function TaskMetadataTooltip({
     <div className="flex flex-col gap-1">
       {isAssistantWorkInProgress && (
         <div className="text-xs font-medium text-foreground">
-          An agent is working on this task.
+          <Trans>An agent is working on this task.</Trans>
         </div>
       )}
-      <div className="text-xs">
-        Created by {creatorLabel} · {formatFriendlyDate(task.createdAt)}
-      </div>
-      {task.doneAt && doneLabel && (
-        <div className="text-xs">
-          Done by {doneLabel} · {formatFriendlyDate(task.doneAt)}
-        </div>
-      )}
+      <div className="text-xs">{createdLabel}</div>
+      {doneLabel && <div className="text-xs">{doneLabel}</div>}
       {task.actorRationale && (
         <div className="max-w-xs text-xs italic opacity-80">
           {task.actorRationale}
@@ -122,7 +140,7 @@ export function TaskMetadataTooltip({
       )}
       {task.agentSuggestionStatus === "pending" ? (
         <div className="break-all font-mono text-[11px] tabular-nums text-muted-foreground">
-          ID: {task.sId}
+          <Trans>ID: {taskId}</Trans>
         </div>
       ) : null}
     </div>
@@ -151,6 +169,8 @@ export function useAgentNameById(
 
 // ── Shared sub-components ─────────────────────────────────────────────────────
 
+const SLACK_THREAD_LABEL = msg`Slack thread`;
+
 function getSourceDisplay(source: PodTaskType["sources"][number]) {
   const sourceIconByType: Record<
     PodTaskType["sources"][number]["sourceType"],
@@ -167,13 +187,12 @@ function getSourceDisplay(source: PodTaskType["sources"][number]) {
   };
 
   const originalLabel = source.sourceTitle ?? source.sourceId;
-  const customLabel = source.sourceType === "slack" ? "Slack thread" : null;
+  const customLabel = source.sourceType === "slack" ? SLACK_THREAD_LABEL : null;
 
   return {
     icon: sourceIconByType[source.sourceType],
-    label: customLabel ?? originalLabel,
+    customLabel,
     originalLabel,
-    hasCustomLabel: customLabel !== null,
   };
 }
 
@@ -186,11 +205,77 @@ export function TaskSources({
   owner: LightWorkspaceType;
   isDone: boolean;
 }) {
+  const { t } = useLingui();
   const router = useAppRouter();
 
   if (sources.length === 0) {
     return null;
   }
+
+  const sourceLinks = sources.map((source, index) => (
+    <span key={`${source.sourceType}-${source.sourceId}`}>
+      {index > 0 && ", "}
+      <span
+        className={cn(
+          "relative inline-block",
+          isDone &&
+            "after:pointer-events-none after:absolute after:left-0 after:right-0 after:top-1/2 after:border-t after:border-current after:opacity-70"
+        )}
+      >
+        {(() => {
+          const { icon, customLabel, originalLabel } = getSourceDisplay(source);
+          const label = customLabel ? t(customLabel) : originalLabel;
+
+          const trigger = (
+            <button
+              type="button"
+              className="underline hover:no-underline"
+              onClick={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+
+                if (!source.sourceUrl) {
+                  return;
+                }
+
+                try {
+                  const currentOrigin = window.location.origin;
+                  const targetUrl = new URL(source.sourceUrl, currentOrigin);
+
+                  if (targetUrl.origin === currentOrigin) {
+                    const internalPath = `${targetUrl.pathname}${targetUrl.search}${targetUrl.hash}`;
+                    void router.push(internalPath);
+                    return;
+                  }
+
+                  window.open(
+                    targetUrl.toString(),
+                    "_blank",
+                    "noopener,noreferrer"
+                  );
+                } catch {
+                  void router.push(source.sourceUrl);
+                }
+              }}
+            >
+              <Icon
+                visual={icon}
+                size="xs"
+                className="mr-1 inline-block align-text-bottom opacity-70"
+              />
+              <span>{label}</span>
+            </button>
+          );
+
+          if (!customLabel) {
+            return trigger;
+          }
+
+          return <Tooltip label={originalLabel} trigger={trigger} />;
+        })()}
+      </span>
+    </span>
+  ));
 
   return (
     <span
@@ -199,171 +284,7 @@ export function TaskSources({
         isDone ? "text-faint line-through" : "text-muted-foreground"
       )}
     >
-      From{" "}
-      {sources.map((source, index) => (
-        <span key={`${source.sourceType}-${source.sourceId}`}>
-          {index > 0 && ", "}
-          <span
-            className={cn(
-              "relative inline-block",
-              isDone &&
-                "after:pointer-events-none after:absolute after:left-0 after:right-0 after:top-1/2 after:border-t after:border-current after:opacity-70"
-            )}
-          >
-            {(() => {
-              const { icon, label, originalLabel, hasCustomLabel } =
-                getSourceDisplay(source);
-
-              const trigger = (
-                <button
-                  type="button"
-                  className="underline hover:no-underline"
-                  onClick={(e) => {
-                    e.preventDefault();
-                    e.stopPropagation();
-
-                    if (!source.sourceUrl) {
-                      return;
-                    }
-
-                    try {
-                      const currentOrigin = window.location.origin;
-                      const targetUrl = new URL(
-                        source.sourceUrl,
-                        currentOrigin
-                      );
-
-                      if (targetUrl.origin === currentOrigin) {
-                        const internalPath = `${targetUrl.pathname}${targetUrl.search}${targetUrl.hash}`;
-                        void router.push(internalPath);
-                        return;
-                      }
-
-                      window.open(
-                        targetUrl.toString(),
-                        "_blank",
-                        "noopener,noreferrer"
-                      );
-                    } catch {
-                      void router.push(source.sourceUrl);
-                    }
-                  }}
-                >
-                  <Icon
-                    visual={icon}
-                    size="xs"
-                    className="mr-1 inline-block align-text-bottom opacity-70"
-                  />
-                  <span>{label}</span>
-                </button>
-              );
-
-              if (!hasCustomLabel) {
-                return trigger;
-              }
-
-              return <Tooltip label={originalLabel} trigger={trigger} />;
-            })()}
-          </span>
-        </span>
-      ))}
+      <Trans>From {sourceLinks}</Trans>
     </span>
-  );
-}
-
-// ── Due date / priority chips ────────────────────────────────────────────────
-
-const DUE_SOON_THRESHOLD_MS = 48 * 60 * 60 * 1000;
-
-const dueChipDateFormatter = new Intl.DateTimeFormat("en", {
-  month: "short",
-  day: "numeric",
-});
-
-/**
- * Compact inline chips showing a task's priority and deadline. Renders null
- * when neither is set. Overdue deadlines render red, deadlines within 48h
- * amber.
- */
-export function TaskDuePriorityChips({ task }: { task: PodTaskType }) {
-  if (task.dueAt === null && task.priority === null) {
-    return null;
-  }
-
-  const dueMs = task.dueAt !== null ? new Date(task.dueAt).getTime() : null;
-  const isOverdue = isPodTaskOverdue(task.dueAt, task.status);
-  const isDueSoon =
-    task.status !== "done" &&
-    !isOverdue &&
-    dueMs !== null &&
-    dueMs - Date.now() <= DUE_SOON_THRESHOLD_MS;
-
-  return (
-    <span className="inline-flex shrink-0 items-center gap-1.5 text-xs">
-      {task.priority !== null && (
-        <span className="rounded border border-border px-1 font-medium text-muted-foreground">
-          {task.priority}
-        </span>
-      )}
-      {task.dueAt !== null && (
-        <span
-          className={cn(
-            "font-medium",
-            isOverdue
-              ? "text-red-500"
-              : isDueSoon
-                ? "text-warning-500"
-                : "text-muted-foreground"
-          )}
-        >
-          Due {dueChipDateFormatter.format(new Date(task.dueAt))}
-          {isOverdue ? " · overdue" : ""}
-        </span>
-      )}
-    </span>
-  );
-}
-
-export function TaskAssigneeHeader({
-  user,
-  viewerUserId,
-  className,
-}: {
-  user: PodTaskAssigneeType | null;
-  viewerUserId: string | null;
-  className?: string;
-}) {
-  const isYou = viewerUserId !== null && user?.sId === viewerUserId;
-  const displayName =
-    user === null ? POD_TASK_NO_ASSIGNEE_LABEL : user.fullName;
-
-  return (
-    <div className={cn("mb-1 mt-2 flex items-center gap-2", className)}>
-      <Tooltip
-        label={displayName}
-        trigger={
-          <span className="inline-flex shrink-0 items-center justify-center">
-            {user !== null ? (
-              <Avatar
-                size="xxs"
-                isRounded
-                visual={user.image ?? "/static/humanavatar/anonymous.png"}
-              />
-            ) : (
-              <Avatar
-                size="xxs"
-                isRounded
-                visual={null}
-                className="bg-background"
-              />
-            )}
-          </span>
-        }
-      />
-      <span className="text-sm font-medium text-muted-foreground">
-        {displayName}
-        {user !== null && isYou ? " (you)" : ""}
-      </span>
-    </div>
   );
 }

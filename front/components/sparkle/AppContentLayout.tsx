@@ -2,7 +2,7 @@ import { CommandPalette } from "@app/components/command_palette/CommandPalette";
 import { DEV_MODE_ACTIVE } from "@app/components/dev/devModeConstants";
 import { useDesktopNavigation } from "@app/components/navigation/DesktopNavigationContext";
 import { Navigation } from "@app/components/navigation/Navigation";
-import { SubscriptionEndBanner } from "@app/components/navigation/TrialBanner";
+import { TopBanners } from "@app/components/navigation/TopBanners";
 import { useAppLayout } from "@app/components/sparkle/AppLayoutContext";
 import { AppLayoutTitle } from "@app/components/sparkle/AppLayoutTitle";
 import { useAppKeyboardShortcuts } from "@app/hooks/useAppKeyboardShortcuts";
@@ -11,10 +11,8 @@ import { useDocumentTitle } from "@app/hooks/useDocumentTitle";
 import { useHashParam } from "@app/hooks/useHashParams";
 import { useAuth, useWorkspace } from "@app/lib/auth/AuthContext";
 import { MOBILE_DOCUMENT_SCROLL_CLASSES } from "@app/lib/documentScrollLayoutClasses";
-import { PRODUCT_NAME } from "@app/lib/product";
 import { useIsMobile } from "@app/lib/swr/useIsMobile";
 import { FULL_SCREEN_HASH_PARAM } from "@app/types/conversation_side_panel";
-import { isAdmin } from "@app/types/user";
 import { cn } from "@uday-tt/sparkle";
 import type React from "react";
 import { lazy, Suspense } from "react";
@@ -88,13 +86,15 @@ export function AppContentLayout({ children }: AppContentLayoutProps) {
   const isFullScreen = fullScreenHash === "true";
 
   const hasTitleBar = !!title || hasTitle;
-  // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
-  useDocumentTitle(pageTitle || `${PRODUCT_NAME} - ${owner.name}`);
+  useDocumentTitle(pageTitle || `Uday - ${owner.name}`);
   useAppKeyboardShortcuts(owner);
   const { isNavigationBarOpen, setIsNavigationBarOpen } =
     useDesktopNavigation();
 
   useDocumentScrollMode(isMobile);
+
+  const isCenteredContent = contentWidth === "centered";
+  const hasTitleBarOffsetHeight = hasTitleBar && !!title && isCenteredContent;
 
   return (
     <div
@@ -103,11 +103,7 @@ export function AppContentLayout({ children }: AppContentLayoutProps) {
         isMobile ? MOBILE_DOCUMENT_SCROLL_CLASSES.contentRoot : "h-dvh"
       )}
     >
-      <SubscriptionEndBanner
-        isAdmin={isAdmin(owner)}
-        owner={owner}
-        subscription={subscription}
-      />
+      <TopBanners owner={owner} subscription={subscription} />
       <div
         className={cn(
           "flex flex-row",
@@ -140,88 +136,56 @@ export function AppContentLayout({ children }: AppContentLayoutProps) {
             isMobile={isMobile}
             isFullScreen={isFullScreen}
           >
-            {/* Temporary measure to preserve title existence on smaller screens.
-             * Page has no title, prepend empty AppLayoutTitle. */}
-            {!hasTitleBar && (
+            <div
+              className={cn(
+                "flex flex-1 flex-col",
+                isMobile
+                  ? MOBILE_DOCUMENT_SCROLL_CLASSES.contentArea
+                  : cn(
+                      "min-h-0 overflow-y-auto [scrollbar-gutter:stable]",
+                      !hasTitleBar && "h-panel"
+                    )
+              )}
+            >
+              {/* Temporary measure to preserve title existence on smaller screens.
+               * Page has no title, prepend empty AppLayoutTitle. */}
+              {!hasTitleBar ? <AppLayoutTitle /> : null}
+              {hasTitleBar && contentWidth ? title : null}
               <div
-                className={cn(
-                  "flex flex-1 flex-col",
-                  isMobile
-                    ? MOBILE_DOCUMENT_SCROLL_CLASSES.contentArea
-                    : "min-h-0 h-panel overflow-y-auto [scrollbar-gutter:stable]"
-                )}
-              >
-                <AppLayoutTitle />
-                {contentWidth ? (
-                  <div
-                    className={cn(
-                      "flex w-full flex-col items-center",
-                      isMobile
-                        ? MOBILE_DOCUMENT_SCROLL_CLASSES.contentArea
-                        : "h-full overflow-y-auto [scrollbar-gutter:stable]",
-                      contentWidth === "centered" ? "pt-4" : "pt-8",
-                      contentClassName
-                    )}
-                  >
-                    <div
-                      className={cn(
-                        "flex w-full grow flex-col px-4 md:px-8",
-                        contentWidth === "centered" && "max-w-4xl"
-                      )}
-                    >
-                      {children}
-                    </div>
-                  </div>
-                ) : (
-                  children
-                )}
-              </div>
-            )}
-            {hasTitleBar && (
-              <div
-                className={cn(
-                  "flex flex-1 flex-col",
-                  isMobile
-                    ? MOBILE_DOCUMENT_SCROLL_CLASSES.contentArea
-                    : "min-h-0 overflow-y-auto [scrollbar-gutter:stable]"
-                )}
-              >
-                {contentWidth ? (
-                  <>
-                    {title}
-                    <div
-                      className={cn(
+                className={
+                  contentWidth
+                    ? cn(
                         "flex w-full flex-col items-center",
                         isMobile
                           ? MOBILE_DOCUMENT_SCROLL_CLASSES.contentArea
                           : "overflow-y-auto [scrollbar-gutter:stable]",
-                        contentWidth === "centered"
-                          ? cn(
-                              title ? "h-[calc(100vh-3.5rem)]" : "h-full",
-                              "pt-4"
-                            )
-                          : "h-full pt-8",
+                        hasTitleBarOffsetHeight && "h-[calc(100vh-3.5rem)]",
+                        !hasTitleBarOffsetHeight &&
+                          (hasTitleBar || !isMobile) &&
+                          "h-full",
+                        isCenteredContent ? "pt-4" : "pt-8",
                         contentClassName
-                      )}
-                    >
-                      <div
-                        className={cn(
+                      )
+                    : "contents"
+                }
+              >
+                <div
+                  className={
+                    contentWidth
+                      ? cn(
                           "flex w-full grow flex-col px-4 md:px-8",
-                          contentWidth === "centered" && "max-w-4xl"
-                        )}
-                      >
-                        {children}
-                      </div>
-                    </div>
-                  </>
-                ) : (
-                  children
-                )}
+                          isCenteredContent && "max-w-4xl"
+                        )
+                      : "contents"
+                  }
+                >
+                  {children}
+                </div>
               </div>
-            )}
+            </div>
           </AppContentInnerWrapper>
         </div>
-        <CommandPalette owner={owner} user={user} />
+        <CommandPalette key={owner.sId} owner={owner} user={user} />
       </div>
       {DevFeatureFlagPanel && (
         <Suspense fallback={null}>

@@ -1,40 +1,28 @@
-import {
-  localDueDateInDays,
-  MANUAL_ADD_TASK_PLACEHOLDER,
-  NEW_MANUAL_TASK_MAX_CHARS,
-  QUICK_DUE_OPTIONS,
-} from "@app/components/assistant/conversation/space/conversations/project_tasks/utils";
+import { NEW_MANUAL_TASK_MAX_CHARS } from "@app/components/assistant/conversation/space/conversations/project_tasks/utils";
 import { removeDiacritics } from "@app/lib/utils";
-import {
-  POD_TASK_NO_ASSIGNEE_LABEL,
-  POD_TASK_PRIORITIES,
-  type PodTaskPriority,
-} from "@app/types/project_task";
 import { assertNeverAndIgnore } from "@app/types/shared/utils/assert_never";
 import type { SpaceUserType } from "@app/types/user";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Avatar,
   Button,
-  Calendar,
   DropdownMenu,
   DropdownMenuCheckboxItem,
   DropdownMenuContent,
-  DropdownMenuItem,
   DropdownMenuSearchbar,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
-  Flag01,
   Input,
   User01,
 } from "@uday-tt/sparkle";
 import { useEffect, useMemo, useRef, useState } from "react";
 
-export type AddTaskAssigneeChoice =
+type AddTaskAssigneeChoice =
   | { kind: "default" }
   | { kind: "unassigned" }
   | { kind: "member"; sId: string };
 
-export function resolveSubmitAssigneeSId(
+function resolveSubmitAssigneeId(
   choice: AddTaskAssigneeChoice,
   defaultAssigneeId: string
 ): string | null {
@@ -53,16 +41,16 @@ export function resolveSubmitAssigneeSId(
 
 function memberRowAssigneeChecked(
   choice: AddTaskAssigneeChoice,
-  memberSId: string,
+  memberId: string,
   defaultAssigneeId: string
 ): boolean {
   switch (choice.kind) {
     case "unassigned":
       return false;
     case "default":
-      return defaultAssigneeId === memberSId;
+      return defaultAssigneeId === memberId;
     case "member":
-      return choice.sId === memberSId;
+      return choice.sId === memberId;
     default:
       assertNeverAndIgnore(choice);
       return false;
@@ -86,6 +74,7 @@ function TaskRowAssigneeMenu({
   onChoiceChange,
   disabled,
 }: TaskRowAssigneeMenuProps) {
+  const { t } = useLingui();
   const [search, setSearch] = useState("");
   const q = removeDiacritics(search.trim()).toLowerCase();
 
@@ -98,24 +87,29 @@ function TaskRowAssigneeMenu({
     );
   }, [q, members]);
 
-  const noAssigneeLabelNorm = removeDiacritics(
-    POD_TASK_NO_ASSIGNEE_LABEL
-  ).toLowerCase();
+  const noAssigneeLabel = t`No assignee`;
+  const noAssigneeLabelNorm = removeDiacritics(noAssigneeLabel).toLowerCase();
   const showNoAssigneeRow =
     members.length !== 1 && (q === "" || noAssigneeLabelNorm.includes(q));
 
-  const effectiveMemberSId = resolveSubmitAssigneeSId(
-    choice,
-    defaultAssigneeId
-  );
-  const selectedUser = effectiveMemberSId
-    ? members.find((m) => m.sId === effectiveMemberSId)
+  const effectiveMemberId = resolveSubmitAssigneeId(choice, defaultAssigneeId);
+  const selectedUser = effectiveMemberId
+    ? members.find((m) => m.sId === effectiveMemberId)
     : null;
-  const tooltip = selectedUser
-    ? `Assign to ${selectedUser.fullName}${viewerUserId === selectedUser.sId ? " (you)" : ""}`
-    : choice.kind === "unassigned"
-      ? POD_TASK_NO_ASSIGNEE_LABEL
-      : "Choose assignee";
+  const formatMemberLabel = (member: SpaceUserType) => {
+    const memberName = member.fullName;
+    return viewerUserId === member.sId ? t`${memberName} (you)` : memberName;
+  };
+
+  let tooltip: string;
+  if (selectedUser) {
+    const assigneeLabel = formatMemberLabel(selectedUser);
+    tooltip = t`Assign to ${assigneeLabel}`;
+  } else if (choice.kind === "unassigned") {
+    tooltip = noAssigneeLabel;
+  } else {
+    tooltip = t`Choose assignee`;
+  }
 
   return (
     <DropdownMenu
@@ -137,9 +131,8 @@ function TaskRowAssigneeMenu({
               <Avatar
                 size="xs"
                 isRounded
-                visual={
-                  selectedUser.image ?? "/static/humanavatar/anonymous.png"
-                }
+                name={selectedUser.fullName}
+                visual={selectedUser.image}
               />
             ) : (
               User01
@@ -151,7 +144,7 @@ function TaskRowAssigneeMenu({
         <DropdownMenuSearchbar
           autoFocus
           name="add-task-assignee-search"
-          placeholder="Search members"
+          placeholder={t`Search members`}
           value={search}
           onChange={setSearch}
         />
@@ -162,7 +155,7 @@ function TaskRowAssigneeMenu({
               {showNoAssigneeRow && (
                 <DropdownMenuCheckboxItem
                   key="add-task-no-assignee"
-                  label={POD_TASK_NO_ASSIGNEE_LABEL}
+                  label={noAssigneeLabel}
                   checked={choice.kind === "unassigned"}
                   onClick={() => onChoiceChange({ kind: "unassigned" })}
                 />
@@ -177,12 +170,11 @@ function TaskRowAssigneeMenu({
                     <Avatar
                       size="xxs"
                       isRounded
-                      visual={
-                        member.image ?? "/static/humanavatar/anonymous.png"
-                      }
+                      name={member.fullName}
+                      visual={member.image}
                     />
                   )}
-                  label={`${member.fullName}${viewerUserId === member.sId ? " (you)" : ""}`}
+                  label={formatMemberLabel(member)}
                   checked={memberRowAssigneeChecked(
                     choice,
                     member.sId,
@@ -200,93 +192,12 @@ function TaskRowAssigneeMenu({
             </>
           ) : (
             <div className="px-3 py-2 text-sm text-muted-foreground">
-              No members found
+              <Trans>No members found</Trans>
             </div>
           )}
         </div>
       </DropdownMenuContent>
     </DropdownMenu>
-  );
-}
-
-interface TaskRowDuePriorityMenuProps {
-  isAdding: boolean;
-  dueChoice: string | null;
-  priorityChoice: PodTaskPriority | null;
-  onDueChoiceChange: (next: string | null) => void;
-  onPriorityChoiceChange: (next: PodTaskPriority | null) => void;
-}
-
-/**
- * Compact due-date and priority pickers for the add-task row. Selections apply
- * to the task being composed and reset after each successful add.
- */
-function TaskRowDuePriorityMenu({
-  isAdding,
-  dueChoice,
-  priorityChoice,
-  onDueChoiceChange,
-  onPriorityChoiceChange,
-}: TaskRowDuePriorityMenuProps) {
-  return (
-    <>
-      <DropdownMenu>
-        <DropdownMenuTrigger asChild>
-          <Button
-            variant={dueChoice ? "outline" : "ghost"}
-            size="icon"
-            isRounded
-            disabled={isAdding}
-            tooltip={dueChoice ? `Due ${dueChoice}` : "Set due date (optional)"}
-            icon={Calendar}
-          />
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="start">
-          {QUICK_DUE_OPTIONS.map((option) => (
-            <DropdownMenuItem
-              key={`composer-due-${option.days}`}
-              label={option.label}
-              onClick={() => onDueChoiceChange(localDueDateInDays(option.days))}
-            />
-          ))}
-          <DropdownMenuSeparator />
-          <DropdownMenuItem
-            label="No due date"
-            disabled={dueChoice === null}
-            onClick={() => onDueChoiceChange(null)}
-          />
-        </DropdownMenuContent>
-      </DropdownMenu>
-      <DropdownMenu>
-        <DropdownMenuTrigger asChild>
-          <Button
-            variant={priorityChoice ? "outline" : "ghost"}
-            size="icon"
-            isRounded
-            disabled={isAdding}
-            tooltip={
-              priorityChoice
-                ? `Priority ${priorityChoice}`
-                : "Set priority (optional)"
-            }
-            icon={Flag01}
-          />
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="start">
-          {POD_TASK_PRIORITIES.map((priority) => (
-            <DropdownMenuItem
-              key={`composer-priority-${priority}`}
-              label={`${priority}${priority === priorityChoice ? " ✓" : ""}`}
-              onClick={() =>
-                onPriorityChoiceChange(
-                  priority === priorityChoice ? null : priority
-                )
-              }
-            />
-          ))}
-        </DropdownMenuContent>
-      </DropdownMenu>
-    </>
   );
 }
 
@@ -296,11 +207,7 @@ interface AddTaskComposerProps {
   defaultAssigneeId: string;
   /** When true, always assigns to `defaultAssigneeId` with no picker. */
   hideAssigneePicker?: boolean;
-  onAdd: (
-    text: string,
-    assigneeSId: string | null,
-    options?: { dueAt?: string; priority?: PodTaskPriority }
-  ) => Promise<boolean>;
+  onAdd: (text: string, assigneeId: string | null) => Promise<boolean>;
 }
 
 export function AddTaskComposer({
@@ -310,13 +217,10 @@ export function AddTaskComposer({
   hideAssigneePicker = false,
   onAdd,
 }: AddTaskComposerProps) {
+  const { t } = useLingui();
   const [text, setText] = useState("");
   const [assigneeChoice, setAssigneeChoice] = useState<AddTaskAssigneeChoice>(
     () => ({ kind: "default" })
-  );
-  const [dueChoice, setDueChoice] = useState<string | null>(null);
-  const [priorityChoice, setPriorityChoice] = useState<PodTaskPriority | null>(
-    null
   );
   const [isAdding, setIsAdding] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -330,9 +234,9 @@ export function AddTaskComposer({
     );
   }, [hideAssigneePicker, podMembers.length]);
 
-  const submitAssigneeSId = hideAssigneePicker
+  const submitAssigneeId = hideAssigneePicker
     ? defaultAssigneeId
-    : resolveSubmitAssigneeSId(assigneeChoice, defaultAssigneeId);
+    : resolveSubmitAssigneeId(assigneeChoice, defaultAssigneeId);
 
   const handleSubmit = async () => {
     const trimmed = text.trim();
@@ -340,15 +244,10 @@ export function AddTaskComposer({
       return;
     }
     setIsAdding(true);
-    const ok = await onAdd(trimmed, submitAssigneeSId, {
-      dueAt: dueChoice ?? undefined,
-      priority: priorityChoice ?? undefined,
-    });
+    const ok = await onAdd(trimmed, submitAssigneeId);
     setIsAdding(false);
     if (ok) {
       setText("");
-      setDueChoice(null);
-      setPriorityChoice(null);
       queueMicrotask(() => inputRef.current?.focus());
     }
   };
@@ -365,20 +264,13 @@ export function AddTaskComposer({
           disabled={isAdding}
         />
       )}
-      <TaskRowDuePriorityMenu
-        isAdding={isAdding}
-        dueChoice={dueChoice}
-        priorityChoice={priorityChoice}
-        onDueChoiceChange={setDueChoice}
-        onPriorityChoiceChange={setPriorityChoice}
-      />
       <Input
         ref={inputRef}
         name="new-manual-project-task"
-        aria-label="New task"
+        aria-label={t`New task`}
         autoComplete="off"
         maxLength={NEW_MANUAL_TASK_MAX_CHARS}
-        placeholder={MANUAL_ADD_TASK_PLACEHOLDER}
+        placeholder={t`Add a task...`}
         value={text}
         readOnly={isAdding}
         aria-busy={isAdding}
@@ -399,7 +291,7 @@ export function AddTaskComposer({
       <Button
         size="sm"
         variant="highlight"
-        label="Add"
+        label={t`Add`}
         isLoading={isAdding}
         disabled={isAdding || !text.trim()}
         onClick={() => void handleSubmit()}

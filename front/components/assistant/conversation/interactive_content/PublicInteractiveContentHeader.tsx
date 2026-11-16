@@ -1,15 +1,17 @@
+import { FrameBetaChip } from "@app/components/assistant/conversation/interactive_content/frame/FrameBetaChip";
 import { AppLayoutTitle } from "@app/components/sparkle/AppLayoutTitle";
-import { UdayLogo } from "@app/components/UdayBrand";
 import config from "@app/lib/api/config";
 import { LinkWrapper } from "@app/lib/platform";
 import { TRACKING_AREAS, withTracking } from "@app/lib/tracking";
 import type { UserTypeWithWorkspaces } from "@app/types/user";
+import { useLingui } from "@lingui/react/macro";
 import {
   Button,
   cn,
   MessageCircle01,
   Rocket02,
   SpaceClosed,
+  UdayLogo,
 } from "@uday-tt/sparkle";
 
 interface PublicInteractiveContentHeaderProps {
@@ -19,6 +21,7 @@ interface PublicInteractiveContentHeaderProps {
   projectUrl: string | null;
   logoUrl?: string | null;
   showSignUpCta?: boolean;
+  hasFrameFunctions?: boolean;
 }
 
 const UTM_PARAM = `utm_source=public-frames`;
@@ -34,7 +37,9 @@ export function PublicInteractiveContentHeader({
   projectUrl,
   logoUrl,
   showSignUpCta = false,
+  hasFrameFunctions = false,
 }: PublicInteractiveContentHeaderProps) {
+  const { t } = useLingui();
   const staticWebsiteUrl = config.getStaticWebsiteUrl();
   return (
     <AppLayoutTitle className="h-12 bg-primary-50 px-4 @container">
@@ -43,19 +48,23 @@ export function PublicInteractiveContentHeader({
           {logoUrl ? (
             <img
               src={logoUrl}
-              alt="Workspace logo"
+              alt={t`Workspace logo`}
               className="h-[32px] max-w-[120px] object-contain"
             />
           ) : (
             <LinkWrapper
-              href={`${staticWebsiteUrl}/home${user ? "" : `?${UTM_PARAM}`}`}
+              href={
+                user
+                  ? config.getAppUrl()
+                  : `${staticWebsiteUrl}/home?${UTM_PARAM}`
+              }
             >
               <UdayLogo className="h-[20px] w-[80px]" />
             </LinkWrapper>
           )}
         </div>
 
-        <div className="flex flex-1 justify-center">
+        <div className="flex flex-1 items-center justify-center gap-2">
           <span
             className={cn(
               "min-w-0 truncate text-sm font-normal",
@@ -64,12 +73,13 @@ export function PublicInteractiveContentHeader({
           >
             {title}
           </span>
+          {hasFrameFunctions && <FrameBetaChip />}
         </div>
 
         <div className="grow-1 flex basis-12 justify-end md:basis-60">
           {!user && showSignUpCta && (
             <Button
-              label="Try it yourself"
+              label={t`Try it yourself`}
               href={`${staticWebsiteUrl}/?${UTM_PARAM}`}
               variant="outline"
               icon={Rocket02}
@@ -79,7 +89,7 @@ export function PublicInteractiveContentHeader({
           )}
           {user && conversationUrl && (
             <Button
-              label="Go to conversation"
+              label={t`Go to conversation`}
               href={conversationUrl}
               variant="outline"
               icon={MessageCircle01}
@@ -88,7 +98,7 @@ export function PublicInteractiveContentHeader({
           )}
           {user && projectUrl && (
             <Button
-              label="Go to Pod"
+              label={t`Go to Pod`}
               href={projectUrl}
               variant="outline"
               // TODO(projects) this does not show the correct icon for open projects.

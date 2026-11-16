@@ -1,14 +1,32 @@
 import Custom404 from "@app/components/pages/Custom404";
-import { UdayLogoSquare } from "@app/components/UdayBrand";
-import { UserMenu } from "@app/components/UserMenu";
 import WorkspacePicker from "@app/components/WorkspacePicker";
+import config from "@app/lib/api/config";
 import { useSearchParam } from "@app/lib/platform";
 import { useUser } from "@app/lib/swr/user";
 import { useWorkspaceLookup } from "@app/lib/swr/workspaces";
 import { isDevelopment } from "@app/types/shared/env";
-import { BarHeader, Icon, Page, Spinner } from "@uday-tt/sparkle";
+import { datadogLogs } from "@datadog/browser-logs";
+import { Trans, useLingui } from "@lingui/react/macro";
+import {
+  BarHeader,
+  Button,
+  Icon,
+  LogOut01,
+  Page,
+  Spinner,
+  UdayLogoSquare,
+} from "@uday-tt/sparkle";
+
+function signOut() {
+  datadogLogs.clearUser();
+  window.DD_RUM?.onReady(() => {
+    window.DD_RUM?.clearUser();
+  });
+  window.location.href = `${config.getApiBaseUrl()}/api/workos/logout`;
+}
 
 export function NoWorkspacePage() {
+  const { t } = useLingui();
   const flow = useSearchParam("flow");
   const { user } = useUser();
   const { workspaceLookup, isWorkspaceLookupLoading } = useWorkspaceLookup({
@@ -29,6 +47,9 @@ export function NoWorkspacePage() {
   }
 
   const { workspace, status, workspaceVerifiedDomain } = workspaceLookup;
+  const firstName = user?.firstName;
+  const workspaceName = workspace.name;
+  const companyName = workspaceVerifiedDomain ?? workspaceName;
 
   // Show workspace picker if user has multiple WorkOS orgs, or in dev
   // mode fall back to local DB workspaces (no orgs in seeded envs).
@@ -42,18 +63,20 @@ export function NoWorkspacePage() {
   return (
     <Page variant="normal">
       <BarHeader
-        title="Joining Uday"
+        title={t`Joining Uday`}
         className="ml-10 lg:ml-0"
         rightActions={
           <div className="flex flex-row items-center">
             {user && shouldShowPicker && (
               <WorkspacePicker user={user} workspace={workspace} />
             )}
-            <div>
-              {user && (
-                <UserMenu user={user} owner={workspace} subscription={null} />
-              )}
-            </div>
+            <Button
+              label={t`Sign out`}
+              icon={LogOut01}
+              variant="ghost"
+              size="sm"
+              onClick={signOut}
+            />
           </div>
         }
       />
@@ -63,42 +86,49 @@ export function NoWorkspacePage() {
             <Icon visual={UdayLogoSquare} size="md" />
           </div>
           <span className="heading-2xl text-foreground">
-            Hello {user?.firstName}!
+            <Trans>Hello {firstName}!</Trans>
           </span>
         </div>
         <div>
           {status === "auto-join-disabled" && (
             <div className="flex flex-col gap-4">
               <span className="heading-lg text-muted-foreground">
-                {workspaceVerifiedDomain ?? workspace.name} already has a Uday
-                workspace.
+                <Trans>{companyName} already has a Uday workspace.</Trans>
               </span>
               <span className="copy-md text-muted-foreground">
-                To join the existing workspace of your company,
-                <span className="font-semibold">
-                  {" "}
-                  please request an invitation from your <br />
-                  colleagues,
-                </span>{" "}
-                then use the link provided in the invitation email to access the
-                workspace.
+                <Trans>
+                  To join the existing workspace of your company,
+                  <span className="font-semibold">
+                    {" "}
+                    please request an invitation from your <br />
+                    colleagues,
+                  </span>{" "}
+                  then use the link provided in the invitation email to access
+                  the workspace.
+                </Trans>
               </span>
             </div>
           )}
           {status === "revoked" && (
             <div className="flex flex-col gap-4">
               <span className="heading-lg text-muted-foreground">
-                You no longer have access to {workspace.name}'s Uday workspace.
+                <Trans>
+                  You no longer have access to {workspaceName}'s Uday workspace.
+                </Trans>
               </span>
               <span className="copy-md text-muted-foreground">
-                You may have been removed from the workspace or the workspace
-                may have reached its maximum number of users.
+                <Trans>
+                  You may have been removed from the workspace or the workspace
+                  may have reached its maximum number of users.
+                </Trans>
                 <br />
-                Please{" "}
-                <span className="font-semibold">
-                  contact the administrator in {workspace.name}
-                </span>{" "}
-                for more informations or to add you again.
+                <Trans>
+                  Please{" "}
+                  <span className="font-semibold">
+                    contact the administrator in {workspaceName}
+                  </span>{" "}
+                  for more information or to add you again.
+                </Trans>
               </span>
             </div>
           )}

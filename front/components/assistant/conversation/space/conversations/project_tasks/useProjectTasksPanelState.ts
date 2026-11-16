@@ -17,6 +17,7 @@ import {
 import { useTaskDiffAnimations } from "@app/hooks/useTaskDiffAnimations";
 import { useFeatureFlags } from "@app/lib/auth/AuthContext";
 import { clientFetch } from "@app/lib/egress/client";
+import { compareStrings } from "@app/lib/i18n/format";
 import { useAppRouter } from "@app/lib/platform";
 import { comparePodTaskAssignees } from "@app/lib/project_task/display_order";
 import { useUnifiedAgentConfigurations } from "@app/lib/swr/assistants";
@@ -36,14 +37,14 @@ import type {
   GetPodTasksResponseBody,
 } from "@app/types/api/projects/tasks";
 import { compareAgentsForSort } from "@app/types/assistant/assistant";
-import {
-  POD_TASK_UNASSIGNED_GROUP_KEY,
-  type PodTaskAssigneeType,
-  type PodTaskPriority,
-  type PodTaskStatus,
-  type PodTaskType,
+import type {
+  PodTaskAssigneeType,
+  PodTaskStatus,
+  PodTaskType,
 } from "@app/types/project_task";
+import { POD_TASK_UNASSIGNED_GROUP_KEY } from "@app/types/project_task";
 import { resolveDefaultAgentId } from "@app/types/user";
+import { useLingui } from "@lingui/react/macro";
 import { useCallback, useContext, useEffect, useMemo, useState } from "react";
 
 export function usePodTasksPanelState({
@@ -53,6 +54,7 @@ export function usePodTasksPanelState({
   taskOwnerFilter,
   onTaskOwnerFilterChange,
 }: UsePodTasksPanelArgs): PodTasksPanelData {
+  const { t } = useLingui();
   const [debouncedTaskSearchQuery, setDebouncedTaskSearchQuery] = useState("");
   const {
     tasks,
@@ -117,13 +119,12 @@ export function usePodTasksPanelState({
     owner,
     podDefaultAgentId: podMetadata?.defaultAgentId,
     hasWorkspaceDefaultAgentFeature: hasFeature("workspace_default_agent"),
-    hasPodDefaultAgentFeature: hasFeature("pod_default_agent"),
   });
 
   const podMembers = useMemo(() => {
     const members = spaceInfo?.members ?? [];
     return [...members].sort((a, b) =>
-      a.fullName.localeCompare(b.fullName, undefined, { sensitivity: "base" })
+      compareStrings(a.fullName, b.fullName, { sensitivity: "base" })
     );
   }, [spaceInfo?.members]);
 
@@ -355,12 +356,7 @@ export function usePodTasksPanelState({
   const patchTaskItem = useCallback(
     async (
       taskId: string,
-      updates: {
-        text?: string;
-        assigneeUserId?: string | null;
-        dueAt?: string | null;
-        priority?: PodTaskPriority | null;
-      }
+      updates: { text?: string; assigneeUserId?: string | null }
     ) => {
       const result = await doUpdate(taskId, updates);
       if (result.isErr()) {
@@ -406,9 +402,9 @@ export function usePodTasksPanelState({
           ? `${task.text.slice(0, DELETE_TASK_CONFIRM_PREVIEW_MAX_CHARS)}…`
           : task.text;
       const confirmed = await confirm({
-        title: "Delete task?",
+        title: t`Delete task?`,
         message: `"${preview}"`,
-        validateLabel: "Delete",
+        validateLabel: t`Delete`,
         validateVariant: "warning",
       });
       if (!confirmed) {
@@ -416,20 +412,14 @@ export function usePodTasksPanelState({
       }
       void handleDelete(task);
     },
-    [confirm, handleDelete]
+    [confirm, handleDelete, t]
   );
 
   const handleAddTask = useCallback(
-    async (
-      text: string,
-      assigneeSId: string | null,
-      options?: { dueAt?: string; priority?: PodTaskPriority }
-    ): Promise<boolean> => {
+    async (text: string, assigneeId: string | null): Promise<boolean> => {
       const result = await doCreateTask({
         text,
-        assigneeUserId: assigneeSId,
-        dueAt: options?.dueAt,
-        priority: options?.priority,
+        assigneeUserId: assigneeId,
       });
       if (!result.isOk()) {
         return false;

@@ -1,4 +1,4 @@
-import { AssistantLayout } from "@app/components/assistant/AssistantLayout";
+import { BlockedActionsProvider } from "@app/components/assistant/conversation/BlockedActionsProvider";
 import { ErrorDisplay } from "@app/components/assistant/conversation/ConversationError";
 import { FileDropProvider } from "@app/components/assistant/conversation/FileUploaderContext";
 import { GenerationContextProvider } from "@app/components/assistant/conversation/GenerationContextProvider";
@@ -8,19 +8,17 @@ import {
   useSetPageTitle,
 } from "@app/components/sparkle/AppLayoutContext";
 import { useActivePodId } from "@app/hooks/useActivePodId";
-import type { AuthContextValue } from "@app/lib/auth/AuthContext";
-import { PRODUCT_NAME } from "@app/lib/product";
 import { useSpaceInfo } from "@app/lib/swr/spaces";
 import type { LightWorkspaceType } from "@app/types/user";
+import { useLingui } from "@lingui/react/macro";
 import type { ReactNode } from "react";
 
 interface PodLayoutProps {
   children: ReactNode;
   owner: LightWorkspaceType;
-  user: AuthContextValue["user"];
 }
 
-export function PodLayout({ children, owner, user }: PodLayoutProps) {
+export function PodLayout({ children, owner }: PodLayoutProps) {
   const activePodId = useActivePodId();
 
   const { spaceInfo } = useSpaceInfo({
@@ -28,15 +26,13 @@ export function PodLayout({ children, owner, user }: PodLayoutProps) {
     spaceId: activePodId,
   });
 
-  const pageTitle = spaceInfo
-    ? `${PRODUCT_NAME} - ${spaceInfo.name}`
-    : PRODUCT_NAME;
+  const pageTitle = spaceInfo ? `Uday - ${spaceInfo.name}` : "Uday";
 
   useSetHasTitle(!!activePodId);
   useSetPageTitle(pageTitle);
 
   return (
-    <AssistantLayout owner={owner} user={user}>
+    <BlockedActionsProvider owner={owner}>
       <ErrorBoundary fallback={<UncaughtPodErrorFallback />}>
         <div className="flex h-panel w-full flex-col">
           <FileDropProvider>
@@ -44,17 +40,19 @@ export function PodLayout({ children, owner, user }: PodLayoutProps) {
           </FileDropProvider>
         </div>
       </ErrorBoundary>
-    </AssistantLayout>
+    </BlockedActionsProvider>
   );
 }
 
 function UncaughtPodErrorFallback() {
+  const { t } = useLingui();
+
   return (
     <ErrorDisplay
-      title="Something unexpected happened"
+      title={t`Something unexpected happened`}
       message={[
-        "Try refreshing the page to continue.",
-        "Still having trouble? Reach out at ashish@prossimatech.com",
+        t`Try refreshing the page to continue.`,
+        t`Still having trouble? Reach out at ashish@prossimatech.com`,
       ]}
     />
   );

@@ -1,8 +1,12 @@
+import { LocaleSync } from "@app/components/app/LocaleSync";
 import Custom404 from "@app/components/pages/Custom404";
 import OnboardingLayout from "@app/components/sparkle/OnboardingLayout";
-import { UdayLogoSquare } from "@app/components/UdayBrand";
+import { useFormatErrorDescription } from "@app/hooks/useFormatErrorDescription";
 import { useRequiredPathParam, useSearchParam } from "@app/lib/platform";
+import type { GetJoinResponseBody } from "@app/lib/signup";
 import { useJoinData } from "@app/lib/swr/workspaces";
+import { DEFAULT_LOCALE } from "@app/types/locale";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   AlertCircle,
   Button,
@@ -11,6 +15,7 @@ import {
   LogIn01,
   Page,
   Spinner,
+  UdayLogoSquare,
 } from "@uday-tt/sparkle";
 import { useEffect } from "react";
 
@@ -38,85 +43,136 @@ export function JoinPage() {
     }
   }, [redirectUrl]);
 
-  // Show 404 for unknown workspaces or missing auto-join domains.
-  if (!isJoinDataLoading && !joinData) {
-    if (joinDataError) {
-      const errorMessage =
-        joinDataError instanceof Error
-          ? joinDataError.message
-          : typeof joinDataError === "object" &&
-              joinDataError !== null &&
-              "error" in joinDataError
-            ? (joinDataError as { error: { message: string } }).error.message
-            : String(joinDataError);
+  return (
+    <LocaleSync
+      locale={joinData?.workspace.locale ?? DEFAULT_LOCALE}
+      fallback={<Loader />}
+    >
+      <JoinPageContent
+        joinData={joinData}
+        isLoading={isJoinDataLoading}
+        error={joinDataError}
+        onRetry={() => void mutateJoinData()}
+      />
+    </LocaleSync>
+  );
+}
 
-      return (
-        <div className="flex h-dvh items-center justify-center">
-          <div className="flex max-w-md flex-col gap-3 text-center">
-            <div className="flex flex-col items-center gap-2">
-              <Icon
-                visual={AlertCircle}
-                size="lg"
-                className="text-warning-400"
-              />
-              <p className="heading-xl leading-7 text-foreground">
-                Something went wrong
-              </p>
-              <p className="copy-sm leading-tight text-muted-foreground">
-                We couldn't load the invitation. Please try again.
-              </p>
-              <p className="copy-xs font-mono text-muted-foreground">
-                {errorMessage}
-              </p>
-            </div>
-            <Button
-              variant="outline"
-              label="Retry"
-              onClick={() => void mutateJoinData()}
-            />
-          </div>
+function Loader() {
+  return (
+    <div className="flex h-screen items-center justify-center">
+      <Spinner />
+    </div>
+  );
+}
+
+interface JoinPageContentProps {
+  joinData: GetJoinResponseBody | null;
+  isLoading: boolean;
+  error: Error | null;
+  onRetry: () => void;
+}
+
+function JoinPageContent({
+  joinData,
+  isLoading,
+  error,
+  onRetry,
+}: JoinPageContentProps) {
+  if (joinData) {
+    return <JoinContent joinData={joinData} />;
+  }
+  if (isLoading) {
+    return <Loader />;
+  }
+  if (error) {
+    return <JoinError error={error} onRetry={onRetry} />;
+  }
+  // Unknown workspace or missing auto-join domain.
+  return <Custom404 />;
+}
+
+interface JoinError {
+  error: Error;
+  onRetry: () => void;
+}
+
+function JoinError({ error, onRetry }: JoinError) {
+  const formatErrorDescription = useFormatErrorDescription();
+  const { t } = useLingui();
+  const errorMessage = formatErrorDescription(error);
+
+  return (
+    <div className="flex h-dvh items-center justify-center">
+      <div className="flex max-w-md flex-col gap-3 text-center">
+        <div className="flex flex-col items-center gap-2">
+          <Icon visual={AlertCircle} size="lg" className="text-warning-400" />
+          <p className="heading-xl leading-7 text-foreground">
+            <Trans>Something went wrong</Trans>
+          </p>
+          <p className="copy-sm leading-tight text-muted-foreground">
+            <Trans>We couldn't load the invitation. Please try again.</Trans>
+          </p>
+          <p className="copy-xs font-mono text-muted-foreground">
+            {errorMessage}
+          </p>
         </div>
-      );
-    }
-    return <Custom404 />;
-  }
-
-  if (!joinData) {
-    return (
-      <div className="flex h-screen items-center justify-center">
-        <Spinner />
+        <Button variant="outline" label={t`Retry`} onClick={onRetry} />
       </div>
-    );
-  }
+    </div>
+  );
+}
 
+interface JoinContentProps {
+  joinData: GetJoinResponseBody;
+}
+
+function JoinContent({ joinData }: JoinContentProps) {
+  const { t } = useLingui();
   const { onboardingType, signInUrl, userExists, workspace } = joinData;
+  const workspaceName = workspace.name;
 
   return (
     <OnboardingLayout owner={workspace}>
       <div className="flex h-full flex-col gap-8 pt-4 md:justify-center md:pt-0">
-        <Page.Header
-          title={`Hello there!`}
-          icon={() => <UdayLogoSquare className="-ml-11 h-10 w-32" />}
-        />
+        <UdayLogoSquare className="-ml-11 h-10 w-32" />
+        <Page.Header title={t`Hello there!`} />
         <div className="flex flex-col gap-4">
           <div className="flex flex-col gap-1">
-            <p>Welcome aboard!</p>
+            <p>
+              <Trans>Welcome aboard!</Trans>
+            </p>
             {onboardingType === "domain_conversation_link" ? (
               <p>
-                Please log in or sign up with your company email to access this
-                conversation.
+                <Trans>
+                  Please log in or sign up with your company email to access
+                  this conversation.
+                </Trans>
               </p>
             ) : (
               <p>
-                You've been invited to join{" "}
-                <strong>{workspace.name}'s workspace on Uday</strong>.
+                <Trans>
+                  You've been invited to join{" "}
+                  <strong>{workspaceName}'s workspace on Uday</strong>.
+                </Trans>
               </p>
             )}
           </div>
 
           <p>
-            Uday is a platform giving you access to the best AI agents. It's
-            easy to use and it's a great place for teams to collaborate.
+            <Trans>
+              Uday is a platform giving you access to the best AI agents. It's
+              easy to use and it's a great place for teams to collaborate. Learn
+              more about Uday on{" "}
+              <Hoverable
+                href="https://uday.prossimatech.com"
+                variant="highlight"
+                target="_blank"
+              >
+                our website
+              </Hoverable>
+              .
+            </Trans>
           </p>
         </div>
 
@@ -124,22 +180,24 @@ export function JoinPage() {
           <Button
             variant="primary"
             size="sm"
-            label={userExists ? "Sign in" : "Sign up"}
+            label={userExists ? t`Sign in` : t`Sign up`}
             icon={LogIn01}
             onClick={() => (window.location.href = signInUrl)}
           />
         </div>
         <div className="flex flex-col gap-3 pb-20">
           <p>
-            By signing up, you accept Uday's{" "}
-            <Hoverable
-              href="https://uday.prossimatech.com/terms"
-              variant="highlight"
-              target="_blank"
-            >
-              terms and conditions
-            </Hoverable>
-            .
+            <Trans>
+              By signing up, you accept Uday's{" "}
+              <Hoverable
+                href="https://uday.prossimatech.com/terms"
+                variant="highlight"
+                target="_blank"
+              >
+                terms and conditions
+              </Hoverable>
+              .
+            </Trans>
           </p>
         </div>
       </div>

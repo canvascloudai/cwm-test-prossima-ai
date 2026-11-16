@@ -1,4 +1,4 @@
-import { AssistantLayout } from "@app/components/assistant/AssistantLayout";
+import { BlockedActionsProvider } from "@app/components/assistant/conversation/BlockedActionsProvider";
 import {
   ConversationErrorDisplay,
   ErrorDisplay,
@@ -21,15 +21,13 @@ import { useActiveConversationId } from "@app/hooks/useActiveConversationId";
 import type { AuthContextValue } from "@app/lib/auth/AuthContext";
 import { ONBOARDING_CONVERSATION_ENABLED } from "@app/lib/onboarding";
 import { useAppRouter } from "@app/lib/platform";
-import { PRODUCT_NAME } from "@app/lib/product";
-import { useIsMobile } from "@app/lib/swr/useIsMobile";
 import type {
   ConversationError,
   ConversationWithoutContentType,
 } from "@app/types/assistant/conversation";
 import { getConversationDisplayTitle } from "@app/types/assistant/conversation";
 import type { LightWorkspaceType } from "@app/types/user";
-import { ResizablePanel, ResizablePanelGroup } from "@uday-tt/sparkle";
+import { useLingui } from "@lingui/react/macro";
 import type React from "react";
 import { useMemo } from "react";
 
@@ -62,6 +60,7 @@ const ConversationLayoutContent = ({
   user,
   isAdmin,
 }: ConversationLayoutContentProps) => {
+  const { t } = useLingui();
   const router = useAppRouter();
   const activeConversationId = useActiveConversationId();
   const { conversation, conversationError } = useConversation({
@@ -89,17 +88,20 @@ const ConversationLayoutContent = ({
     // Focus back on input bar
   };
 
+  const conversationTitle = conversation
+    ? getConversationDisplayTitle(conversation)
+    : "";
   const pageTitle = conversation
-    ? `${PRODUCT_NAME} - ${getConversationDisplayTitle(conversation)}`
-    : `${PRODUCT_NAME} - New Conversation`;
+    ? t`Uday - ${conversationTitle}`
+    : t`Uday - New conversation`;
 
   useSetHasTitle(!!activeConversationId);
   useSetPageTitle(pageTitle);
 
   return (
-    <AssistantLayout owner={owner} user={user} conversation={conversation}>
-      <FilePreviewProvider owner={owner}>
-        <ConversationSidePanelProvider>
+    <BlockedActionsProvider owner={owner} conversation={conversation}>
+      <ConversationSidePanelProvider>
+        <FilePreviewProvider owner={owner}>
           <ConversationInnerLayout
             activeConversationId={activeConversationId}
             conversation={conversation}
@@ -108,8 +110,8 @@ const ConversationLayoutContent = ({
           >
             {children}
           </ConversationInnerLayout>
-        </ConversationSidePanelProvider>
-      </FilePreviewProvider>
+        </FilePreviewProvider>
+      </ConversationSidePanelProvider>
       {shouldDisplayWelcomeTourGuide && (
         <WelcomeTourGuide
           owner={owner}
@@ -121,7 +123,7 @@ const ConversationLayoutContent = ({
           onTourGuideEnd={onTourGuideEnd}
         />
       )}
-    </AssistantLayout>
+    </BlockedActionsProvider>
   );
 };
 
@@ -134,12 +136,14 @@ interface ConversationInnerLayoutProps {
 }
 
 function UncaughtConversationErrorFallback() {
+  const { t } = useLingui();
+
   return (
     <ErrorDisplay
-      title="Something unexpected happened"
+      title={t`Something unexpected happened`}
       message={[
-        "Try refreshing the page to continue your conversation.",
-        "Still having trouble? Reach out at ashish@prossimatech.com",
+        t`Try refreshing the page to continue your conversation.`,
+        t`Still having trouble? Reach out at ashish@prossimatech.com`,
       ]}
     />
   );
@@ -152,8 +156,6 @@ function ConversationInnerLayout({
   conversationError,
   activeConversationId,
 }: ConversationInnerLayoutProps) {
-  const isMobile = useIsMobile();
-
   const conversationMain = (
     <>
       {activeConversationId && !conversationError && (
@@ -171,31 +173,9 @@ function ConversationInnerLayout({
 
   return (
     <ErrorBoundary fallback={<UncaughtConversationErrorFallback />}>
-      {isMobile ? (
-        <div className="relative flex w-full flex-col">
-          {conversationMain}
-          <ConversationSidePanelContainer
-            owner={owner}
-            conversation={conversation}
-          />
-        </div>
-      ) : (
-        <div className="flex h-full w-full flex-col">
-          <ResizablePanelGroup
-            direction="horizontal"
-            className="flex h-full w-full flex-1"
-          >
-            <ResizablePanel defaultSize={100}>
-              <div className="flex h-panel flex-col">{conversationMain}</div>
-            </ResizablePanel>
-
-            <ConversationSidePanelContainer
-              owner={owner}
-              conversation={conversation}
-            />
-          </ResizablePanelGroup>
-        </div>
-      )}
+      <ConversationSidePanelContainer owner={owner} conversation={conversation}>
+        {conversationMain}
+      </ConversationSidePanelContainer>
     </ErrorBoundary>
   );
 }

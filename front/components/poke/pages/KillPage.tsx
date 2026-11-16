@@ -1,25 +1,30 @@
+import { DegradedModelsDialog } from "@app/components/poke/DegradedModelsDialog";
 import { cn } from "@app/components/poke/shadcn/lib/utils";
 import { useSendNotification } from "@app/hooks/useNotification";
+import { useCellContext } from "@app/lib/auth/CellContext";
 import { clientFetch } from "@app/lib/egress/client";
-import { KILL_SWITCH_TYPES, type KillSwitchType } from "@app/lib/poke/types";
+import { getCellChipColor, getCellDisplay } from "@app/lib/poke/cells";
+import type { KillSwitchType } from "@app/lib/poke/types";
+import { isLegacyKillSwitchType, KILL_SWITCH_TYPES } from "@app/lib/poke/types";
 import { usePokePageMetadata } from "@app/poke/swr/currentPage";
-import { usePokeKillSwitches } from "@app/poke/swr/kill";
+import { usePokeDegradedModels } from "@app/poke/swr/degraded_models";
+import { usePokeKillSwitchesAllCells } from "@app/poke/swr/kill";
 import {
   usePokeSandboxKillImages,
   useRequestSandboxKill,
 } from "@app/poke/swr/sandbox_kill";
+import type { CellType } from "@app/types/cell";
 import { normalizeError } from "@app/types/shared/utils/error_utils";
 import {
   AlertCircle,
   AnthropicLogo,
   Button,
+  Chip,
   CloudArrowLeftRight,
-  CreditCard01,
+  Cube01,
   Fire,
-  Globe02,
   OpenaiLogo,
   PauseCircle,
-  RefreshCw02,
   Settings01,
   SliderToggle,
   Spinner,
@@ -63,25 +68,15 @@ const KILL_SWITCH_DEFINITIONS: Record<KillSwitchType, KillSwitchDefinition> = {
       "Disable Firecrawl for web browsing and use Spider.cloud instead.",
     icon: Fire,
   },
-  global_disable_browserless: {
-    title: "Browserless",
+  pause_model_health_detection: {
+    title: "Model Health Detection",
     description:
-      "Disable the Browserless browser-based web browsing provider and fall back to the static scrapers.",
-    icon: Globe02,
-  },
-  global_uday_agents_fallback: {
-    title: "Uday Agents Fallback Provider",
-    description:
-      "Force Uday and Deep Dive agents to use non-Anthropic providers.",
-    note: "Use only when the latest Sonnet or Opus models are down.",
-    icon: RefreshCw02,
-  },
-  global_disable_metronome_billing: {
-    title: "Metronome Billing",
-    description:
-      "Disable Metronome billing globally and fall back to legacy Stripe subscriptions.",
-    note: "Workspaces with the `legacy_billing` feature flag are always on legacy billing regardless of this switch.",
-    icon: CreditCard01,
+      "Stop recording model attempts into the health counters, and stop the breach detection they feed.",
+    note:
+      "Sheds the per-attempt Redis write and the recovery workflow starts. Recovery workflows already " +
+      "running are left alone. Takes up to 60s to apply on each pod, as the write path reads the switch " +
+      "from an in-process cache.",
+    icon: AlertCircle,
   },
   pause_upsert_queue: {
     title: "Upsert Queue",
@@ -91,6 +86,12 @@ const KILL_SWITCH_DEFINITIONS: Record<KillSwitchType, KillSwitchDefinition> = {
     icon: PauseCircle,
   },
 };
+
+// Kills a whole provider at once, with a message that is not explicit.
+const LEGACY_KILL_SWITCH_NOTE =
+  "Replaced by the degraded models section. It was not explicit to the users that " +
+  " providers were down. This also blocked all calls to affected provider, not just the " +
+  "Auto models.";
 
 const PANEL_HEADING_CLASSES =
   "flex items-center gap-2.5 text-2xl font-semibold tracking-tight text-foreground";
@@ -103,6 +104,11 @@ const PANEL_SECTION_CLASSES = cn(
 
 type SandboxKillRequestKey = string;
 
+interface UpdatingKillSwitch {
+  type: KillSwitchType;
+  cell: CellType;
+}
+
 function sandboxKillKey(
   baseImage: string,
   version?: string
@@ -113,12 +119,14 @@ function sandboxKillKey(
 export function KillPage() {
   usePokePageMetadata({ name: "Kill Switches" });
 
-  const { killSwitches, isKillSwitchesLoading, mutateKillSwitches } =
-    usePokeKillSwitches();
+  const { cellInfo } = useCellContext();
+  const { killSwitchesByCell, isKillSwitchesLoading, mutateKillSwitches } =
+    usePokeKillSwitchesAllCells();
   const [updatingKillSwitch, setUpdatingKillSwitch] =
-    useState<KillSwitchType | null>(null);
+    useState<UpdatingKillSwitch | null>(null);
   const sendNotification = useSendNotification();
-  const enabledKillSwitches = new Set(killSwitches);
+  const { endpoints, mutateDegradedModels } = usePokeDegradedModels();
+  const degradedEndpoints = endpoints.filter((endpoint) => endpoint.degraded);
 
   const { images, isImagesLoading } = usePokeSandboxKillImages();
   const requestSandboxKill = useRequestSandboxKill();
@@ -127,6 +135,8 @@ export function KillPage() {
 
   async function updateKillSwitch(
     killSwitch: KillSwitchType,
+    cell: CellType,
+    cellUrl: string,
     enabled: boolean
   ): Promise<void> {
     if (updatingKillSwitch) {
@@ -136,16 +146,16 @@ export function KillPage() {
     if (
       enabled &&
       !window.confirm(
-        `Enable "${KILL_SWITCH_DEFINITIONS[killSwitch].title}" kill switch?`
+        `Enable "${KILL_SWITCH_DEFINITIONS[killSwitch].title}" kill switch on ${cell}?`
       )
     ) {
       return;
     }
 
-    setUpdatingKillSwitch(killSwitch);
+    setUpdatingKillSwitch({ type: killSwitch, cell });
 
     try {
-      const res = await clientFetch("/api/poke/kill", {
+      const res = await clientFetch(`${cellUrl}/api/poke/kill`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -171,7 +181,7 @@ export function KillPage() {
         title: "Kill switch updated",
         description: `${KILL_SWITCH_DEFINITIONS[killSwitch].title} ${
           enabled ? "enabled" : "disabled"
-        }.`,
+        } on ${cell}.`,
         type: "success",
       });
     } catch (error) {
@@ -214,7 +224,7 @@ export function KillPage() {
           <span>Kill switches</span>
         </h2>
         <p className={PANEL_DESCRIPTION_CLASSES}>
-          Control critical system functionality.
+          Control critical system functionality across all cells.
         </p>
 
         {isKillSwitchesLoading ? (
@@ -231,8 +241,7 @@ export function KillPage() {
                 icon: Icon,
               } = KILL_SWITCH_DEFINITIONS[type];
 
-              const isEnabled = enabledKillSwitches.has(type);
-              const isUpdating = updatingKillSwitch === type;
+              const isLegacy = isLegacyKillSwitchType(type);
 
               return (
                 <div
@@ -246,11 +255,20 @@ export function KillPage() {
                     <h3 className="flex items-center gap-3 text-sm font-medium text-foreground">
                       <Icon className="h-4 w-4 text-foreground" />
                       <span>{title}</span>
+                      {isLegacy && (
+                        <Chip size="mini" color="primary" label="Legacy" />
+                      )}
                     </h3>
 
                     <p className="text-sm leading-6 text-muted-foreground">
                       {description}
                     </p>
+
+                    {isLegacy && (
+                      <p className="text-xs leading-5 text-muted-foreground">
+                        {LEGACY_KILL_SWITCH_NOTE}
+                      </p>
+                    )}
 
                     {note && (
                       <p className="text-xs leading-5 text-muted-foreground">
@@ -259,20 +277,100 @@ export function KillPage() {
                     )}
                   </div>
 
-                  <div className="flex h-7 w-10 items-center justify-center">
-                    {isUpdating ? (
-                      <Spinner size="xs" />
-                    ) : (
-                      <SliderToggle
-                        disabled={updatingKillSwitch !== null}
-                        onClick={() => void updateKillSwitch(type, !isEnabled)}
-                        selected={isEnabled}
-                      />
-                    )}
+                  <div className="flex flex-col items-end gap-2">
+                    {killSwitchesByCell.map((cellEntry) => {
+                      const enabledKillSwitches = new Set(
+                        cellEntry.killSwitches
+                      );
+                      const isEnabled = enabledKillSwitches.has(type);
+                      const isUpdating =
+                        updatingKillSwitch?.type === type &&
+                        updatingKillSwitch.cell === cellEntry.cell;
+
+                      return (
+                        <div
+                          key={cellEntry.cell}
+                          className="flex items-center gap-2"
+                        >
+                          <Chip
+                            size="mini"
+                            color={getCellChipColor(cellEntry.region)}
+                            label={getCellDisplay({
+                              name: cellEntry.cell,
+                              region: cellEntry.region,
+                            })}
+                          />
+                          <div className="flex h-7 w-10 items-center justify-center">
+                            {isUpdating ? (
+                              <Spinner size="xs" />
+                            ) : (
+                              <SliderToggle
+                                disabled={updatingKillSwitch !== null}
+                                onClick={() =>
+                                  void updateKillSwitch(
+                                    type,
+                                    cellEntry.cell,
+                                    cellEntry.url,
+                                    !isEnabled
+                                  )
+                                }
+                                selected={isEnabled}
+                              />
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
                   </div>
                 </div>
               );
             })}
+
+            <div
+              className={cn(
+                "grid gap-4 p-5 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center",
+                "border-t border-border"
+              )}
+            >
+              <div className="space-y-1">
+                <h3 className="flex flex-wrap items-center gap-3 text-sm font-medium text-foreground">
+                  <Cube01 className="h-4 w-4 text-foreground" />
+                  <span>Degraded Models</span>
+                  <Chip
+                    size="mini"
+                    color={getCellChipColor(cellInfo.region)}
+                    label={getCellDisplay(cellInfo)}
+                  />
+                </h3>
+
+                <p className="text-sm leading-6 text-muted-foreground">
+                  Flag the model endpoints hit by a provider incident, one
+                  switch per model and host. Scoped to the currently selected
+                  cell.
+                  {degradedEndpoints.length > 0 &&
+                    ` Currently degraded: ${degradedEndpoints
+                      .map(
+                        (endpoint) => `${endpoint.modelId} (${endpoint.host})`
+                      )
+                      .join(", ")}.`}
+                </p>
+
+                <p className="text-xs leading-5 text-muted-foreground">
+                  The Basic, Standard and Premium streams skip a model as soon
+                  as one of its endpoints is degraded and pick the next
+                  candidate in their pool; agents and users pinned to it keep
+                  running on it. Takes up to 60s to apply on each pod, as stream
+                  resolution reads the degraded models from an in-process cache.
+                </p>
+              </div>
+
+              <DegradedModelsDialog
+                endpoints={endpoints}
+                onSaved={async () => {
+                  await mutateDegradedModels();
+                }}
+              />
+            </div>
           </div>
         )}
       </section>
@@ -281,11 +379,16 @@ export function KillPage() {
         <h2 className={PANEL_HEADING_CLASSES}>
           <Trash01 className={PANEL_ICON_CLASSES} />
           <span>Sandbox Kill Requester</span>
+          <Chip
+            size="xs"
+            color={getCellChipColor(cellInfo.region)}
+            label={getCellDisplay(cellInfo)}
+          />
         </h2>
         <p className={PANEL_DESCRIPTION_CLASSES}>
-          Mark running sandboxes for immediate reaping. The reaper or the next
-          bash invocation will destroy them and recreate fresh ones from the
-          current image.
+          Mark running sandboxes for immediate reaping on the currently selected
+          cell. The reaper or the next bash invocation will destroy them and
+          recreate fresh ones from the current image.
         </p>
 
         {isImagesLoading ? (

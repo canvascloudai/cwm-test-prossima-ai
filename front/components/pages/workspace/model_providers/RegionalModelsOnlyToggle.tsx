@@ -1,31 +1,30 @@
 import { RegionalFlag } from "@app/components/shared/RegionalFlag";
-import { useFeatureFlags } from "@app/lib/auth/AuthContext";
-import { useRegionContext } from "@app/lib/auth/RegionContext";
+import { useRunsOnRegionalHosting } from "@app/hooks/useRunsOnRegionalHosting";
+import { useCellContext } from "@app/lib/auth/CellContext";
 import { useUpdateWorkspaceRegionalModelsOnly } from "@app/lib/swr/workspaces";
 import type { RegionType } from "@app/types/region";
 import type { LightWorkspaceType } from "@app/types/user";
-import { ContextItem, SliderToggle } from "@uday-tt/sparkle";
+import type { MessageDescriptor } from "@lingui/core";
+import { msg } from "@lingui/core/macro";
+import { useLingui } from "@lingui/react/macro";
+import { SettingsList, SliderToggle } from "@uday-tt/sparkle";
 
 interface RegionalModelsOnlyToggleConfig {
-  label: string;
-  description: string;
+  label: MessageDescriptor;
+  description: MessageDescriptor;
   icon: React.ReactNode;
 }
 
-export const REGIONAL_MODELS_ONLY_TOGGLE_CONFIG: Record<
+const REGIONAL_MODELS_ONLY_TOGGLE_CONFIG: Record<
   RegionType,
   RegionalModelsOnlyToggleConfig | null
 > = {
   "europe-west1": {
-    label: "EU-hosted models only",
-    description:
-      "Limit available models to EU-based ones. Useful for data residency requirements.",
-    icon: <RegionalFlag region="europe-west1" size={32} />,
+    label: msg`EU-hosted models only`,
+    description: msg`Limit available models to EU-based ones. Useful for data residency requirements.`,
+    icon: <RegionalFlag region="europe-west1" size="lg" />,
   },
   "us-central1": null,
-  // The regional-models restriction is an EU deployment concept; the AWS
-  // single-region deployment has no regional model tier to restrict to.
-  "ap-southeast-2": null,
 };
 
 interface RegionalModelsOnlyToggleProps {
@@ -35,28 +34,29 @@ interface RegionalModelsOnlyToggleProps {
 export function RegionalModelsOnlyToggle({
   workspace,
 }: RegionalModelsOnlyToggleProps) {
-  const { regionInfo } = useRegionContext();
+  const { t } = useLingui();
+  const { cellInfo } = useCellContext();
   const {
     updateWorkspaceRegionalModelsOnly,
     isUpdatingWorkspaceRegionalModelsOnly,
   } = useUpdateWorkspaceRegionalModelsOnly({ owner: workspace });
-  const { hasFeature } = useFeatureFlags();
+  const runsOnRegionalHosting = useRunsOnRegionalHosting();
 
-  if (!hasFeature("use_vertex_for_supported_models")) {
-    return <></>;
+  if (!runsOnRegionalHosting) {
+    return null;
   }
 
-  const config = REGIONAL_MODELS_ONLY_TOGGLE_CONFIG[regionInfo.name];
+  const config = REGIONAL_MODELS_ONLY_TOGGLE_CONFIG[cellInfo.region];
 
   if (!config) {
     return null;
   }
 
   return (
-    <ContextItem
-      title={config.label}
-      visual={config.icon}
-      hasSeparator={false}
+    <SettingsList.Row
+      icon={config.icon}
+      title={t(config.label)}
+      description={t(config.description)}
       action={
         <SliderToggle
           selected={workspace.regionalModelsOnly}
@@ -68,12 +68,6 @@ export function RegionalModelsOnlyToggle({
           }}
         />
       }
-    >
-      <ContextItem.Description>
-        <span className="text-sm text-muted-foreground">
-          {config.description}
-        </span>
-      </ContextItem.Description>
-    </ContextItem>
+    />
   );
 }

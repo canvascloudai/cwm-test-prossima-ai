@@ -1,359 +1,221 @@
-import { AgentSidebarMenu } from "@app/components/assistant/conversation/SidebarMenu";
-import { AgentDetailsSheet } from "@app/components/assistant/details/AgentDetailsSheet";
+import {
+  ManageTrackingContext,
+  trackManageDetails,
+  useManageTracking,
+  useTrackManageResults,
+} from "@app/components/pages/builder/manageTracking";
+import { FilterSummaryChips } from "@app/components/shared/filter_panel/FilterSummaryChips";
+import {
+  clearFilterCategory,
+  getFilterSummaries,
+  selectAllFilterOptions,
+} from "@app/components/shared/filter_panel/filterState";
+import {
+  getSearchFilterCategorySingularLabels,
+  getSearchFilterPresets,
+} from "@app/components/shared/filter_panel/searchFilter";
+import { useSearchPageHashState } from "@app/components/shared/filter_panel/searchFilterHash";
+import { CreateSkillButton } from "@app/components/skills/CreateSkillButton";
 import { ImportSkillsDialog } from "@app/components/skills/import/ImportSkillsDialog";
 import { SkillDetailsSheet } from "@app/components/skills/SkillDetailsSheet";
+import { SkillFilterPanel } from "@app/components/skills/SkillFilterPanel";
+import { SkillSearchTable } from "@app/components/skills/SkillSearchTable";
 import type { BatchAvailabilityAction } from "@app/components/skills/SkillsBatchEdit";
 import {
   BatchAvailabilityDialog,
   SkillsBatchEditBar,
 } from "@app/components/skills/SkillsBatchEdit";
-import { SkillsTable } from "@app/components/skills/SkillsTable";
-import { SuggestedSkillsSection } from "@app/components/skills/SuggestedSkillsSection";
+import {
+  SKILL_FILTER_CATEGORIES,
+  SKILL_FILTER_CATEGORY_FACET,
+  SKILL_SEARCH_TAB_IDS,
+  SKILL_SEARCH_TABS,
+  toSkillSearchFilterFacets,
+  toSkillSearchFilters,
+} from "@app/components/skills/skillFilter";
 import {
   useSetContentWidth,
-  useSetNavChildren,
   useSetPageTitle,
 } from "@app/components/sparkle/AppLayoutContext";
 import { useHashParam } from "@app/hooks/useHashParams";
-import {
-  useAuth,
-  useFeatureFlags,
-  useWorkspace,
-} from "@app/lib/auth/AuthContext";
-import { PRODUCT_NAME } from "@app/lib/product";
-import { isUdayProvidedSkill, SKILL_ICON } from "@app/lib/skill";
+import { useAuth, useWorkspace } from "@app/lib/auth/AuthContext";
 import { useWorkspacePermissions } from "@app/lib/swr/permissions";
 import {
-  useSkillsWithRelations,
+  useSearchSkills,
   useUpdateSkillsAvailability,
 } from "@app/lib/swr/skill_configurations";
-import { compareForFuzzySort, subFilter } from "@app/lib/utils";
-import { getSkillBuilderRoute } from "@app/lib/utils/router";
+import type {
+  SkillSearchFilters,
+  SkillSearchPermissionFiltering,
+  SkillSearchSort,
+  SkillSearchSortOrder,
+} from "@app/types/api/skills";
 import type {
   SkillAvailability,
-  SkillWithoutInstructionsAndToolsWithRelationsType,
+  SkillListItemType,
 } from "@app/types/assistant/skill_configuration";
-import { isEmptyString } from "@app/types/shared/utils/general";
-import type { RowSelectionState } from "@tanstack/react-table";
+import { Trans, useLingui } from "@lingui/react/macro";
+import type { PaginationState } from "@tanstack/react-table";
 import {
   Button,
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-  FolderOpen,
-  ListSelect,
+  ButtonsSwitch,
+  ButtonsSwitchList,
+  EmptyCTA,
   Page,
-  Plus,
   SearchInput,
-  Spinner,
-  Tabs,
-  TabsList,
-  TabsTrigger,
 } from "@uday-tt/sparkle";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { ReactNode } from "react";
+import { useCallback, useMemo, useState } from "react";
 
-const SKILL_MANAGER_TABS = [
-  {
-    id: "active",
-    label: "All",
-    description: "All active skills.",
-  },
-  {
-    id: "editable_by_me",
-    label: "Editable by me",
-    description: "Skills you can edit.",
-  },
-  {
-    id: "default",
-    label: "Default",
-    description: "Default skills provided by Uday.",
-  },
-  {
-    id: "archived",
-    label: "Archived",
-    description: "Archived skills.",
-  },
-] as const;
+const SKILL_SEARCH_PAGE_SIZE = 50;
 
-export type SkillManagerTabType = (typeof SKILL_MANAGER_TABS)[number]["id"];
-
-function isValidTab(tab: string): tab is SkillManagerTabType {
-  return SKILL_MANAGER_TABS.some((t) => t.id === tab);
+// Batch edits are reserved to the skill's editors and to workspace admins, as for agents;
+// Uday-provided skills are never administrable.
+function canBatchEditSkill(skill: SkillListItemType) {
+  return skill.canAdministrate && skill.status !== "archived";
 }
 
-function getSkillSearchString(
-  skill: SkillWithoutInstructionsAndToolsWithRelationsType
-): string {
-  const skillEditorNames =
-    skill.relations.editors?.map((e) => e.fullName) ?? [];
-  return [skill.name].concat(skillEditorNames).join(" ").toLowerCase();
+interface SkillsListProps {
+  isFilterLoading: boolean;
+  readOnly?: boolean;
+  searchEndpoint?: string;
+  searchTerm: string;
+  filters: SkillSearchFilters;
+  permissionFiltering?: SkillSearchPermissionFiltering;
+  onSelect: (skillId: string) => void;
 }
 
-function sortSkillsByName(
-  skills: SkillWithoutInstructionsAndToolsWithRelationsType[]
-) {
-  return [...skills].sort((a, b) => a.name.localeCompare(b.name));
-}
-
-export function ManageSkillsPage() {
+function SkillsList({
+  isFilterLoading,
+  readOnly = false,
+  searchEndpoint,
+  searchTerm,
+  filters,
+  permissionFiltering,
+  onSelect,
+}: SkillsListProps) {
+  const { t } = useLingui();
+  const tracking = useManageTracking();
+  const handleSelect = useCallback(
+    (skillId: string) => {
+      trackManageDetails(tracking, skillId);
+      onSelect(skillId);
+    },
+    [tracking, onSelect]
+  );
   const owner = useWorkspace();
-  const { user } = useAuth();
   const { hasPermission } = useWorkspacePermissions();
-  const { hasFeature } = useFeatureFlags();
-  const [selectedSkill, setSelectedSkill] =
-    useState<SkillWithoutInstructionsAndToolsWithRelationsType | null>(null);
-  const [agentId, setAgentId] = useState<string | null>(null);
-  const [isImportDialogOpen, setIsImportDialogOpen] = useState(false);
-  const [selectedTab, setSelectedTab] = useHashParam("selectedTab", "active");
-  const [skillSearch, setSkillSearch] = useState("");
-  const [skillIdParam, setSkillIdParam] = useHashParam("skillId");
-  const [isBatchEditing, setIsBatchEditing] = useState(false);
-  const [rowSelection, setRowSelection] = useState<RowSelectionState>({});
+  const canSetAvailability = hasPermission("publish", "skill");
+  const canMakeSkillAutoDiscoverable = hasPermission(
+    "make_discoverable",
+    "skill"
+  );
+  // Selected rows are kept by id across pages, with the item needed by batch actions.
+  const [selectedSkills, setSelectedSkills] = useState<SkillListItemType[]>([]);
   const [pendingBatchAction, setPendingBatchAction] =
     useState<BatchAvailabilityAction | null>(null);
-
-  const hasSkillPublicationGovernance = hasFeature(
-    "admin_governance_skill_publication"
-  );
-  const doUpdateAvailability = useUpdateSkillsAvailability({ owner });
-
-  const isSearchActive = !isEmptyString(skillSearch);
-
-  const activeTab = useMemo(() => {
-    if (selectedTab && isValidTab(selectedTab)) {
-      return selectedTab;
-    }
-    return "active";
-  }, [selectedTab]);
-
-  const {
-    skillsWithRelations: activeSkills,
-    isSkillsWithRelationsLoading: isActiveLoading,
-  } = useSkillsWithRelations({
-    owner,
-    status: "active",
-  });
-
-  const {
-    skillsWithRelations: archivedSkills,
-    isSkillsWithRelationsLoading: isArchivedLoading,
-  } = useSkillsWithRelations({
-    owner,
-    status: "archived",
-    disabled: selectedTab !== "archived",
-  });
-
-  const {
-    skillsWithRelations: suggestedSkills,
-    isSkillsWithRelationsLoading: isSuggestedLoading,
-  } = useSkillsWithRelations({
-    owner,
-    status: "suggested",
-    disabled: activeTab !== "active",
-  });
-
-  const skillsByTab = useMemo(() => {
-    const sortedActiveSkills = sortSkillsByName(activeSkills);
-    const sortedArchivedSkills = sortSkillsByName(archivedSkills);
-
-    const searchLower = skillSearch.toLowerCase();
-    const filteredList = (
-      skills: SkillWithoutInstructionsAndToolsWithRelationsType[]
-    ) => {
-      if (!isSearchActive) {
-        return skills;
-      }
-      return skills
-        .filter((s) => subFilter(searchLower, getSkillSearchString(s)))
-        .sort((a, b) =>
-          compareForFuzzySort(
-            searchLower,
-            getSkillSearchString(a),
-            getSkillSearchString(b)
-          )
-        );
-    };
-
-    return {
-      active: filteredList(sortedActiveSkills),
-      editable_by_me: filteredList(
-        sortedActiveSkills.filter((s) =>
-          s.relations.editors?.some((e) => e.sId === user?.sId)
-        )
-      ),
-      default: filteredList(
-        sortedActiveSkills
-          .filter((s) =>
-            // With skill publication governance the tab lists auto-discoverable
-            // skills: exactly the ones agents can activate on their own.
-            hasSkillPublicationGovernance
-              ? s.availability === "users_and_agents"
-              : s.availability === "users_and_agents" || isUdayProvidedSkill(s)
-          )
-          .sort((a, b) => {
-            // Display Uday-managed skills first.
-            const aIsUdayProvided = isUdayProvidedSkill(a);
-            const bIsUdayProvided = isUdayProvidedSkill(b);
-            if (aIsUdayProvided !== bIsUdayProvided) {
-              return aIsUdayProvided ? -1 : 1;
-            }
-            // Fallback to a name sort.
-            return a.name.localeCompare(b.name);
-          })
-      ),
-      archived: filteredList(sortedArchivedSkills),
-    };
-  }, [
-    activeSkills,
-    archivedSkills,
-    skillSearch,
-    user,
-    isSearchActive,
-    hasSkillPublicationGovernance,
-  ]);
-
-  const isLoading = isActiveLoading || isArchivedLoading || isSuggestedLoading;
-
-  // Open skill from hash param when skills are loaded.
-  useEffect(() => {
-    if (skillIdParam && !isActiveLoading && activeSkills.length > 0) {
-      const skillFromParam = activeSkills.find((s) => s.sId === skillIdParam);
-      if (skillFromParam && selectedSkill?.sId !== skillIdParam) {
-        setSelectedSkill(skillFromParam);
-      }
-    }
-  }, [skillIdParam, activeSkills, isActiveLoading, selectedSkill?.sId]);
-
-  const handleSkillSelect = useCallback(
-    (skill: SkillWithoutInstructionsAndToolsWithRelationsType | null) => {
-      setSelectedSkill(skill);
-      setSkillIdParam(skill?.sId);
-    },
-    [setSkillIdParam]
-  );
-
   const [isBatchUpdating, setIsBatchUpdating] = useState(false);
+  const doUpdateAvailability = useUpdateSkillsAvailability({ owner });
+  const [tablePagination, setTablePagination] = useState<PaginationState>({
+    pageIndex: 0,
+    pageSize: SKILL_SEARCH_PAGE_SIZE,
+  });
+  const [selectedSort, setSelectedSort] = useState<{
+    sortBy: Exclude<SkillSearchSort, "relevance">;
+    sortOrder: SkillSearchSortOrder;
+  } | null>(null);
+  const sortBy =
+    selectedSort?.sortBy ?? (searchTerm.trim() ? "relevance" : "usage");
+  const sortOrder = selectedSort?.sortOrder;
+  const queryKey = JSON.stringify({
+    searchTerm,
+    filters,
+    permissionFiltering,
+    sortBy,
+    sortOrder,
+  });
+  const [previousQueryKey, setPreviousQueryKey] = useState(queryKey);
 
-  const selectedSkillIds = useMemo(
-    () =>
-      Object.entries(rowSelection)
-        .filter(([, selected]) => selected)
-        .map(([sId]) => sId),
-    [rowSelection]
+  if (queryKey !== previousQueryKey) {
+    setPreviousQueryKey(queryKey);
+    setTablePagination({ pageIndex: 0, pageSize: SKILL_SEARCH_PAGE_SIZE });
+    setSelectedSkills([]);
+  }
+
+  const { skills, total, isSkillsLoading, isSkillsError, mutate } =
+    useSearchSkills({
+      owner,
+      searchEndpoint,
+      searchTerm,
+      searchType: "name",
+      filters,
+      permissionFiltering,
+      offset: tablePagination.pageIndex * SKILL_SEARCH_PAGE_SIZE,
+      limit: SKILL_SEARCH_PAGE_SIZE,
+      sortBy,
+      sortOrder,
+    });
+
+  useTrackManageResults({
+    queryKey,
+    searchTerm,
+    total,
+    disabled:
+      isFilterLoading ||
+      isSkillsLoading ||
+      isSkillsError ||
+      tablePagination.pageIndex !== 0,
+  });
+
+  // Prefer the freshly loaded row so batch actions see the skill's current state.
+  const pageSkillsById = new Map(skills.map((skill) => [skill.sId, skill]));
+  const currentSelectedSkills = selectedSkills.map(
+    (selected) => pageSkillsById.get(selected.sId) ?? selected
   );
 
-  const closeBatchEdition = () => {
-    setIsBatchEditing(false);
-    setRowSelection({});
+  const setSelectedSkillIds = (skillIds: string[]) => {
+    const knownSkills = new Map(
+      [...currentSelectedSkills, ...skills].map((skill) => [skill.sId, skill])
+    );
+    setSelectedSkills(
+      skillIds.flatMap((skillId) => knownSkills.get(skillId) ?? [])
+    );
+  };
+
+  const canSelect = useCallback(
+    (skill: SkillListItemType) => !readOnly && canBatchEditSkill(skill),
+    [readOnly]
+  );
+
+  const clearSelectionAndRefresh = () => {
+    setSelectedSkills([]);
+    void mutate();
   };
 
   const handleBatchAvailability = async (availability: SkillAvailability) => {
-    if (selectedSkillIds.length === 0 || isBatchUpdating) {
+    if (currentSelectedSkills.length === 0 || isBatchUpdating) {
       return;
     }
     setIsBatchUpdating(true);
     try {
       const success = await doUpdateAvailability(
-        selectedSkillIds,
+        currentSelectedSkills.map((skill) => skill.sId),
         availability
       );
       if (success) {
-        setRowSelection({});
+        clearSelectionAndRefresh();
       }
     } finally {
       setIsBatchUpdating(false);
     }
   };
 
-  const isBatchEditionAvailable =
-    hasSkillPublicationGovernance &&
-    hasPermission("publish", "skill") &&
-    activeTab !== "archived";
-
-  const knownSkillsById = useMemo(
-    () =>
-      new Map(
-        [...activeSkills, ...archivedSkills, ...suggestedSkills].map(
-          (skill) => [skill.sId, skill]
-        )
-      ),
-    [activeSkills, archivedSkills, suggestedSkills]
-  );
-
-  const handleUsedBySkillSelect = useCallback(
-    (skillId: string) => {
-      const skill = knownSkillsById.get(skillId);
-      if (skill) {
-        handleSkillSelect(skill);
-      } else {
-        setSkillIdParam(skillId);
-      }
-    },
-    [handleSkillSelect, knownSkillsById, setSkillIdParam]
-  );
-
-  const searchBarRef = useRef<HTMLInputElement>(null);
-
-  // biome-ignore lint/correctness/useExhaustiveDependencies: ignored using `--suppress`
-  useEffect(() => {
-    if (searchBarRef.current) {
-      searchBarRef.current.focus();
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [searchBarRef.current]);
-
-  useEffect(() => {
-    if (isImportDialogOpen) {
-      return;
-    }
-
-    const handleKeyPress = (event: KeyboardEvent) => {
-      if (event.key === "/") {
-        event.preventDefault();
-        searchBarRef.current?.focus();
-      }
-    };
-
-    window.addEventListener("keydown", handleKeyPress);
-    return () => {
-      window.removeEventListener("keydown", handleKeyPress);
-    };
-  }, [isImportDialogOpen]);
-
-  const navChildren = useMemo(
-    () => <AgentSidebarMenu owner={owner} />,
-    [owner]
-  );
-
-  useSetContentWidth("wide");
-  useSetPageTitle(`${PRODUCT_NAME} - Manage Skills`);
-  useSetNavChildren(navChildren);
-
   return (
-    <>
-      <SkillDetailsSheet
-        skill={selectedSkill}
-        onClose={() => handleSkillSelect(null)}
-        user={user}
-        owner={owner}
-      />
-      <AgentDetailsSheet
-        owner={owner}
-        user={user}
-        agentId={agentId}
-        onClose={() => setAgentId(null)}
-      />
-      {isImportDialogOpen && (
-        <ImportSkillsDialog
-          onClose={() => setIsImportDialogOpen(false)}
-          owner={owner}
-        />
-      )}
+    <div className="flex flex-col gap-4">
       {pendingBatchAction && (
         <BatchAvailabilityDialog
           action={pendingBatchAction}
-          selectedCount={selectedSkillIds.length}
+          selectedCount={currentSelectedSkills.length}
           isUpdating={isBatchUpdating}
           onConfirm={async () => {
             await handleBatchAvailability(pendingBatchAction.availability);
@@ -362,108 +224,326 @@ export function ManageSkillsPage() {
           onCancel={() => setPendingBatchAction(null)}
         />
       )}
-      <div className="flex w-full flex-col gap-8 pb-4">
-        <Page.Header
-          title="Manage Skills"
-          icon={SKILL_ICON}
-          description="Reusable packages of instructions and tools that agents can share."
+      {isSkillsError && (
+        <div
+          role="alert"
+          className="flex items-center justify-between gap-4 py-4"
+        >
+          <span>
+            <Trans>Could not load skills. Please try again.</Trans>
+          </span>
+          <Button
+            label={t`Retry`}
+            variant="outline"
+            onClick={() => void mutate()}
+          />
+        </div>
+      )}
+      {!isSkillsError &&
+      (isSkillsLoading ||
+        skills.length > 0 ||
+        tablePagination.pageIndex > 0) ? (
+        <SkillSearchTable
+          owner={owner}
+          readOnly={readOnly}
+          skills={skills}
+          onSelect={handleSelect}
+          onRefresh={mutate}
+          pagination={tablePagination}
+          setPagination={(next) => {
+            if (
+              next.pageIndex !== tablePagination.pageIndex ||
+              next.pageSize !== tablePagination.pageSize
+            ) {
+              setTablePagination(next);
+            }
+          }}
+          total={total}
+          sorting={
+            sortBy === "relevance"
+              ? []
+              : [{ id: sortBy, desc: sortOrder !== "asc" }]
+          }
+          setSorting={([sort]) => {
+            switch (sort?.id) {
+              case "name":
+              case "usage":
+              case "updatedAt":
+                setSelectedSort({
+                  sortBy: sort.id,
+                  sortOrder: sort.desc ? "desc" : "asc",
+                });
+                break;
+              default:
+                setSelectedSort(null);
+            }
+          }}
+          isLoading={isSkillsLoading}
+          selectedSkillIds={selectedSkills.map((skill) => skill.sId)}
+          setSelectedSkillIds={setSelectedSkillIds}
+          canSelect={canSelect}
         />
-        <Page.Vertical gap="md" align="stretch">
-          <div className="flex flex-row gap-2">
-            <SearchInput
-              ref={searchBarRef}
-              className="flex-grow"
-              name="search"
-              placeholder="Search (Name, Editors)"
-              value={skillSearch}
-              onChange={(s) => {
-                setSkillSearch(s);
-              }}
-            />
-            {isBatchEditionAvailable && !isBatchEditing && (
-              <Button
-                variant="outline"
-                label="Batch edit"
-                icon={ListSelect}
-                onClick={() => setIsBatchEditing(true)}
-              />
-            )}
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button label="Create skill" icon={Plus} isSelect />
-              </DropdownMenuTrigger>
-              <DropdownMenuContent>
-                <DropdownMenuItem
-                  label="From scratch"
-                  icon={SKILL_ICON}
-                  href={getSkillBuilderRoute(owner.sId, "new")}
-                />
-                <DropdownMenuItem
-                  label="From existing"
-                  icon={FolderOpen}
-                  onClick={() => setIsImportDialogOpen(true)}
-                />
-              </DropdownMenuContent>
-            </DropdownMenu>
-          </div>
-          {isBatchEditionAvailable && isBatchEditing && (
-            <SkillsBatchEditBar
-              selectedCount={selectedSkillIds.length}
-              isUpdating={isBatchUpdating}
-              onClose={closeBatchEdition}
-              onSelectAction={setPendingBatchAction}
-            />
-          )}
-          <div className="flex flex-col pt-3">
-            <Tabs value={activeTab}>
-              <TabsList>
-                {SKILL_MANAGER_TABS.map((tab) => (
-                  <TabsTrigger
-                    key={tab.id}
-                    value={tab.id}
-                    label={
-                      tab.id === "default" && hasSkillPublicationGovernance
-                        ? "Auto-discoverable"
-                        : tab.label
-                    }
-                    onClick={() => setSelectedTab(tab.id)}
-                    tooltip={tab.description}
-                    isCounter={tab.id !== "archived"}
-                    counterValue={`${skillsByTab[tab.id].length}`}
-                  />
-                ))}
-              </TabsList>
-            </Tabs>
-            {isLoading ? (
-              <div className="mt-8 flex justify-center">
-                <Spinner size="lg" />
-              </div>
-            ) : (
-              <>
-                {activeTab === "active" && suggestedSkills.length > 0 && (
-                  <SuggestedSkillsSection
-                    skills={sortSkillsByName(suggestedSkills)}
-                    onSkillClick={handleSkillSelect}
+      ) : !isSkillsError ? (
+        <EmptyCTA
+          message={
+            searchTerm.trim()
+              ? t`No skills match your search.`
+              : t`No skills to show.`
+          }
+          action={null}
+        />
+      ) : null}
+      {!readOnly && (
+        <SkillsBatchEditBar
+          selectedSkills={currentSelectedSkills}
+          // Search results carry no selectable total, so selection is extended one page at a time.
+          totalCount={currentSelectedSkills.length}
+          isUpdating={isBatchUpdating}
+          canSetAvailability={canSetAvailability}
+          canMakeSkillAutoDiscoverable={canMakeSkillAutoDiscoverable}
+          owner={owner}
+          onClear={clearSelectionAndRefresh}
+          onSelectAll={() => undefined}
+          onSelectAction={setPendingBatchAction}
+        />
+      )}
+    </div>
+  );
+}
+
+interface ManageSkillsPageProps {
+  readOnly?: boolean;
+  showHeader?: boolean;
+  searchEndpoint?: string;
+  filterHashParam?: string;
+  permissionFiltering?: SkillSearchPermissionFiltering;
+  searchActions?: ReactNode;
+  onSelect?: (skillId: string) => void;
+}
+
+/**
+ * @cc [owner:aubin-tchoi,label:product;react] read-only-search-view
+ * In readOnly mode, built-in creation, batch-edit and detail controls MUST NOT render.
+ * Table and facet requests MUST use the same searchEndpoint when supplied.
+ */
+export function ManageSkillsPage({
+  readOnly = false,
+  showHeader = true,
+  searchEndpoint,
+  filterHashParam,
+  permissionFiltering: permissionFilteringOverride,
+  searchActions,
+  onSelect,
+}: ManageSkillsPageProps) {
+  const { t } = useLingui();
+  const owner = useWorkspace();
+  const { user, isAdmin } = useAuth();
+  const { hasPermission } = useWorkspacePermissions();
+  const [skillId, setSkillId] = useHashParam("skillId");
+  const [searchTerm, setSearchTerm] = useState("");
+  const [hiddenSkillsParam, setHiddenSkillsParam] =
+    useHashParam("hiddenSkills");
+  const showHiddenSkills = hiddenSkillsParam === "true";
+  const setShowHiddenSkills = (isShown: boolean) =>
+    setHiddenSkillsParam(isShown ? "true" : undefined);
+  const {
+    selectedTab,
+    setSelectedTab,
+    filter: pendingFilter,
+    setFilter,
+    unresolvedCategories,
+    resolveFilter,
+  } = useSearchPageHashState({
+    categories: SKILL_FILTER_CATEGORIES,
+    tabIds: SKILL_SEARCH_TAB_IDS,
+    defaultTabId: "all",
+    hashParam: filterHashParam,
+  });
+  const [isImportDialogOpen, setIsImportDialogOpen] = useState(false);
+  const activeTab =
+    SKILL_SEARCH_TABS.find((tab) => tab.id === selectedTab) ??
+    SKILL_SEARCH_TABS[0];
+  const permissionFiltering =
+    permissionFilteringOverride ??
+    (isAdmin && showHiddenSkills ? "redact_unreadable" : undefined);
+  // Names of the selections restored from a link come from the skills they match.
+  const { facets: selectionFacets, isSkillsLoading: isSelectionLoading } =
+    useSearchSkills({
+      owner,
+      searchEndpoint,
+      searchTerm: "",
+      searchType: "name",
+      limit: 0,
+      filters: { ...activeTab.filters, ...toSkillSearchFilters(pendingFilter) },
+      permissionFiltering,
+      facets: unresolvedCategories.map(
+        (category) => SKILL_FILTER_CATEGORY_FACET[category]
+      ),
+      disabled: unresolvedCategories.length === 0,
+    });
+  const filter = resolveFilter(toSkillSearchFilterFacets(selectionFacets));
+  const searchFilters = toSkillSearchFilters(filter);
+  useSetContentWidth("wide");
+  useSetPageTitle(t`Uday - Manage skills`);
+
+  const searchInput = (
+    <div className="w-full md:w-1/2">
+      <label htmlFor="skill-search" className="sr-only">
+        <Trans>Search skills</Trans>
+      </label>
+      <SearchInput
+        id="skill-search"
+        name="skill-search"
+        placeholder={t`Search for skills`}
+        value={searchTerm}
+        onChange={setSearchTerm}
+        className="w-full"
+      />
+    </div>
+  );
+
+  const tracking = useMemo(
+    () =>
+      readOnly ? null : { entity_type: "skill" as const, tab: selectedTab },
+    [readOnly, selectedTab]
+  );
+
+  return (
+    <ManageTrackingContext.Provider value={tracking}>
+      <div className="flex w-full flex-col gap-6 pb-4">
+        {showHeader && (
+          <Page.Header
+            title={
+              <div className="flex w-full flex-wrap items-center justify-between gap-4">
+                <Page.H>
+                  <Trans>Manage skills</Trans>
+                </Page.H>
+                {!readOnly && hasPermission("create", "skill") && (
+                  <CreateSkillButton
                     owner={owner}
-                    user={user}
+                    onImport={() => setIsImportDialogOpen(true)}
                   />
                 )}
-                <SkillsTable
-                  owner={owner}
-                  skills={skillsByTab[activeTab]}
-                  onSkillClick={handleSkillSelect}
-                  onAgentClick={setAgentId}
-                  onUsedBySkillClick={handleUsedBySkillSelect}
-                  showAvailability={hasSkillPublicationGovernance}
-                  {...(isBatchEditionAvailable && isBatchEditing
-                    ? { rowSelection, setRowSelection }
-                    : {})}
-                />
-              </>
-            )}
+              </div>
+            }
+            description={t`Reusable packages of instructions and tools that agents can share.`}
+            noTopPadding
+          />
+        )}
+        {searchActions ? (
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            {searchInput}
+            {searchActions}
           </div>
-        </Page.Vertical>
+        ) : (
+          searchInput
+        )}
+        <div className="flex flex-col gap-4">
+          <div className="flex flex-wrap items-center gap-2">
+            <ButtonsSwitchList
+              value={selectedTab}
+              onValueChange={(value) => {
+                const tab = SKILL_SEARCH_TABS.find(({ id }) => id === value);
+                if (tab) {
+                  setSelectedTab(tab.id);
+                }
+              }}
+            >
+              {SKILL_SEARCH_TABS.map((tab) => (
+                <ButtonsSwitch
+                  key={tab.id}
+                  value={tab.id}
+                  label={t(tab.label)}
+                />
+              ))}
+            </ButtonsSwitchList>
+            <SkillFilterPanel
+              owner={owner}
+              searchEndpoint={searchEndpoint}
+              searchTerm={searchTerm}
+              tabFilters={activeTab.filters}
+              permissionFiltering={permissionFiltering}
+              filter={filter}
+              onFilterChange={setFilter}
+              hiddenSkills={
+                permissionFilteringOverride === undefined && isAdmin
+                  ? {
+                      isShown: showHiddenSkills,
+                      onChange: setShowHiddenSkills,
+                    }
+                  : undefined
+              }
+            />
+          </div>
+          <FilterSummaryChips
+            isLoading={isSelectionLoading}
+            summaries={getFilterSummaries(
+              filter,
+              SKILL_FILTER_CATEGORIES,
+              getSearchFilterCategorySingularLabels(t)
+            )}
+            onClearCategory={(category) =>
+              setFilter(clearFilterCategory(filter, category))
+            }
+            presets={getSearchFilterPresets({
+              categories: SKILL_FILTER_CATEGORIES,
+              currentUser: user,
+              t,
+            })}
+            onApplyPreset={(preset) =>
+              setFilter(
+                selectAllFilterOptions(filter, preset.category, preset.options)
+              )
+            }
+            extraChips={
+              permissionFilteringOverride === undefined &&
+              isAdmin &&
+              showHiddenSkills
+                ? [
+                    {
+                      key: "hidden-skills",
+                      label: (
+                        <span className="min-w-0 truncate text-xs font-bold">
+                          <Trans>Hidden skills</Trans>
+                        </span>
+                      ),
+                      onRemove: () => setShowHiddenSkills(false),
+                    },
+                  ]
+                : []
+            }
+            onClearAll={() => {
+              setFilter({});
+              setShowHiddenSkills(false);
+            }}
+          />
+          <SkillsList
+            isFilterLoading={isSelectionLoading}
+            readOnly={readOnly}
+            searchEndpoint={searchEndpoint}
+            key={`${owner.sId}-${activeTab.id}`}
+            searchTerm={searchTerm}
+            filters={{ ...activeTab.filters, ...searchFilters }}
+            permissionFiltering={permissionFiltering}
+            onSelect={onSelect ?? setSkillId}
+          />
+        </div>
       </div>
-    </>
+      {isImportDialogOpen && (
+        <ImportSkillsDialog
+          owner={owner}
+          onClose={() => setIsImportDialogOpen(false)}
+        />
+      )}
+      {!readOnly && (
+        <SkillDetailsSheet
+          owner={owner}
+          user={user}
+          skillId={skillId ?? null}
+          onClose={() => setSkillId(undefined)}
+          showFavoriteButton
+        />
+      )}
+    </ManageTrackingContext.Provider>
   );
 }

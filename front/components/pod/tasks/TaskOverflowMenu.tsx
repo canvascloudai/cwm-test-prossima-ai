@@ -1,19 +1,14 @@
 import {
-  localDueDateInDays,
   normalizePodTaskSearchNeedle,
-  QUICK_DUE_OPTIONS,
   TASK_DESKTOP_HOVER_REVEAL_CLASS,
 } from "@app/components/assistant/conversation/space/conversations/project_tasks/utils";
 import { usePodTasksPanel } from "@app/components/pod/tasks/PodTasksPanelContext";
-import {
-  POD_TASK_NO_ASSIGNEE_LABEL,
-  POD_TASK_PRIORITIES,
-  type PodTaskType,
-} from "@app/types/project_task";
+import type { PodTaskType } from "@app/types/project_task";
+import type { SpaceUserType } from "@app/types/user";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Avatar,
   Button,
-  Calendar,
   cn,
   DotsHorizontal,
   DropdownMenu,
@@ -26,21 +21,17 @@ import {
   DropdownMenuSubContent,
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
-  Flag01,
   Trash01,
   User01,
 } from "@uday-tt/sparkle";
 import { useMemo, useState } from "react";
-
-const NO_ASSIGNEE_LABEL_NEEDLE = normalizePodTaskSearchNeedle(
-  POD_TASK_NO_ASSIGNEE_LABEL
-);
 
 interface TaskOverflowMenuProps {
   task: PodTaskType;
 }
 
 export function TaskOverflowMenu({ task }: TaskOverflowMenuProps) {
+  const { t } = useLingui();
   const {
     viewerUserId,
     podMembers,
@@ -71,10 +62,18 @@ export function TaskOverflowMenu({ task }: TaskOverflowMenuProps) {
     });
   }, [reassignSearchNeedle, podMembers, membersWithActiveTaskIds]);
 
+  const formatMemberLabel = (member: SpaceUserType) => {
+    const memberName = member.fullName;
+    return viewerUserId === member.sId ? t`${memberName} (you)` : memberName;
+  };
+
+  const noAssigneeLabel = t`No assignee`;
   const showNoAssigneeReassignOption =
     task.user !== null &&
     (reassignSearchNeedle === "" ||
-      NO_ASSIGNEE_LABEL_NEEDLE.includes(reassignSearchNeedle));
+      normalizePodTaskSearchNeedle(noAssigneeLabel).includes(
+        reassignSearchNeedle
+      ));
 
   return (
     <DropdownMenu
@@ -86,7 +85,7 @@ export function TaskOverflowMenu({ task }: TaskOverflowMenuProps) {
     >
       <DropdownMenuTrigger asChild>
         <Button
-          aria-label="Task actions"
+          aria-label={t`Task actions`}
           icon={DotsHorizontal}
           size="xs"
           variant="ghost"
@@ -106,7 +105,7 @@ export function TaskOverflowMenu({ task }: TaskOverflowMenuProps) {
             }}
           >
             <DropdownMenuSubTrigger
-              label="Reassign"
+              label={t`Reassign`}
               icon={User01}
               disabled={podMembers.length === 0 && task.user === null}
             />
@@ -119,7 +118,7 @@ export function TaskOverflowMenu({ task }: TaskOverflowMenuProps) {
                 <DropdownMenuSearchbar
                   autoFocus
                   name={`reassign-task-${task.sId}`}
-                  placeholder="Search members"
+                  placeholder={t`Search members`}
                   value={reassignSearch}
                   onChange={setReassignSearch}
                 />
@@ -132,7 +131,7 @@ export function TaskOverflowMenu({ task }: TaskOverflowMenuProps) {
                         <>
                           <DropdownMenuItem
                             key={`reassign-task-${task.sId}-none`}
-                            label={POD_TASK_NO_ASSIGNEE_LABEL}
+                            label={noAssigneeLabel}
                             onClick={() => {
                               void patchTaskItem(task.sId, {
                                 assigneeUserId: null,
@@ -147,16 +146,14 @@ export function TaskOverflowMenu({ task }: TaskOverflowMenuProps) {
                       {filteredReassignMembers.map((member) => (
                         <DropdownMenuItem
                           key={`reassign-task-${task.sId}-${member.sId}`}
-                          label={`${member.fullName}${viewerUserId === member.sId ? " (you)" : ""}`}
+                          label={formatMemberLabel(member)}
                           disabled={member.sId === task.user?.sId}
                           icon={() => (
                             <Avatar
                               size="xxs"
                               isRounded
-                              visual={
-                                member.image ??
-                                "/static/humanavatar/anonymous.png"
-                              }
+                              name={member.fullName}
+                              visual={member.image}
                             />
                           )}
                           onClick={() => {
@@ -169,7 +166,7 @@ export function TaskOverflowMenu({ task }: TaskOverflowMenuProps) {
                     </>
                   ) : (
                     <div className="px-3 py-2 text-sm text-muted-foreground">
-                      No members found
+                      <Trans>No members found</Trans>
                     </div>
                   )}
                 </div>
@@ -177,60 +174,8 @@ export function TaskOverflowMenu({ task }: TaskOverflowMenuProps) {
             </DropdownMenuPortal>
           </DropdownMenuSub>
         )}
-        <DropdownMenuSub>
-          <DropdownMenuSubTrigger label="Due date" icon={Calendar} />
-          <DropdownMenuPortal>
-            <DropdownMenuSubContent collisionPadding={8}>
-              {QUICK_DUE_OPTIONS.map((option) => (
-                <DropdownMenuItem
-                  key={`due-${task.sId}-${option.days}`}
-                  label={option.label}
-                  onClick={() => {
-                    void patchTaskItem(task.sId, {
-                      dueAt: localDueDateInDays(option.days),
-                    });
-                  }}
-                />
-              ))}
-              {task.dueAt !== null && (
-                <DropdownMenuItem
-                  key={`due-clear-${task.sId}`}
-                  label="Clear due date"
-                  onClick={() => {
-                    void patchTaskItem(task.sId, { dueAt: null });
-                  }}
-                />
-              )}
-            </DropdownMenuSubContent>
-          </DropdownMenuPortal>
-        </DropdownMenuSub>
-        <DropdownMenuSub>
-          <DropdownMenuSubTrigger label="Priority" icon={Flag01} />
-          <DropdownMenuPortal>
-            <DropdownMenuSubContent collisionPadding={8}>
-              {POD_TASK_PRIORITIES.map((priority) => (
-                <DropdownMenuItem
-                  key={`priority-${task.sId}-${priority}`}
-                  label={`${priority}${priority === task.priority ? " ✓" : ""}`}
-                  onClick={() => {
-                    void patchTaskItem(task.sId, { priority });
-                  }}
-                />
-              ))}
-              {task.priority !== null && (
-                <DropdownMenuItem
-                  key={`priority-clear-${task.sId}`}
-                  label="Clear priority"
-                  onClick={() => {
-                    void patchTaskItem(task.sId, { priority: null });
-                  }}
-                />
-              )}
-            </DropdownMenuSubContent>
-          </DropdownMenuPortal>
-        </DropdownMenuSub>
         <DropdownMenuItem
-          label="Delete task"
+          label={t`Delete task`}
           icon={Trash01}
           variant="warning"
           onClick={() => {
