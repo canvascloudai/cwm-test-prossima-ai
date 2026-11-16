@@ -164,6 +164,32 @@ describe("constructPromptMultiActions - system prompt stability", () => {
     expect(prompt1).toEqual(prompt2);
   });
 
+  it("should always include stable extension tool guidance", () => {
+    const baseParams = {
+      userMessage: userMessage1,
+      agentConfiguration: withoutModel(agentConfig1),
+      modelInfo: agentLoopModel(agentConfig1, modelConfig),
+      hasAvailableActions: true,
+      systemSkills: [],
+      enabledSkills: [],
+      equippedSkills: [],
+    };
+
+    const webPrompt = constructPromptMultiActions(authenticator1, baseParams);
+    const extensionPrompt = constructPromptMultiActions(authenticator1, {
+      ...baseParams,
+      userMessage: {
+        ...userMessage1,
+        context: { ...userMessage1.context, origin: "extension" },
+      },
+    });
+
+    expect(extensionPrompt).toEqual(webPrompt);
+    expect(systemPromptToText(webPrompt)).toContain(
+      "When the current user message's `<uday_system>` metadata identifies its source as `extension`"
+    );
+  });
+
   it("should generate identical system prompts when only the model changes", () => {
     // Two models whose configs inject no model-specific prompt text: the model
     // identity must not leak into the system prompt.
@@ -468,7 +494,7 @@ describe("constructPromptMultiActions - system prompt stability", () => {
     expect(text).not.toContain("source message");
   });
 
-  it("should mention the conversation title tool in conversation prompts", () => {
+  it("should mention the conversation title and mark-read tools in conversation prompts", () => {
     const params = {
       userMessage: userMessage1,
       agentConfiguration: withoutModel(agentConfig1),
@@ -493,6 +519,12 @@ describe("constructPromptMultiActions - system prompt stability", () => {
     );
     expect(conversationText).toContain(
       "common_utilities__set_conversation_title"
+    );
+    expect(conversationText).toContain(
+      "common_utilities__mark_conversation_read"
+    );
+    expect(conversationText).toContain(
+      "When clearing unread conversations, finishing inbox triage"
     );
   });
 
@@ -597,6 +629,9 @@ describe("constructPromptMultiActions - system prompt stability", () => {
     expect(text).toContain(
       "Skills are modular capabilities that extend your abilities for specific tasks."
     );
+    expect(text).toContain(
+      "Enable skills proactively when a user's request matches a skill's purpose."
+    );
     expect(text).toContain("skill_management__enable_skill");
     expect(text).toContain(
       '`<knowledge id="..." title="..." ... />` tags, which point to specific workspace knowledge attached to the skill'
@@ -609,6 +644,9 @@ describe("constructPromptMultiActions - system prompt stability", () => {
     );
     expect(text).not.toContain(
       "Create a git commit with a descriptive message."
+    );
+    expect(text).not.toContain(
+      "When in doubt about enabling a skill, prefer enabling it"
     );
     expect(text).not.toContain("## AVAILABLE SKILLS");
   });
@@ -629,15 +667,17 @@ describe("constructPromptMultiActions - system prompt stability", () => {
     const sections = constructPromptMultiActions(authenticator1, params);
     const text = systemPromptToText(sections);
 
-    expect(text).toContain(
-      "Files attached as `<file>` tags are mounted under `/files/conversation` when using the Computer."
-    );
+    expect(text).toContain("# FILES");
     expect(text).toContain(
       "You must enable the Computer skill proactively as soon as the user uploads files"
     );
     expect(text).toContain("especially PDFs");
+    // Ours (E4, #22) — honest wake semantics: re-open files after a pause.
     expect(text).toContain(
       "re-open files rather than reusing handles opened before the pause"
+    );
+    expect(text).toContain(
+      "Connected data references (content nodes with a `nodeId` and `sourceUrl`) appear as `<attachment>` tags"
     );
   });
 
@@ -657,18 +697,17 @@ describe("constructPromptMultiActions - system prompt stability", () => {
     const sections = constructPromptMultiActions(authenticator1, params);
     const text = systemPromptToText(sections);
 
-    expect(text).toContain(
-      "When using the Computer, conversation files are mounted under `/files/conversation`."
-    );
+    expect(text).toContain("# ATTACHMENTS");
     expect(text).toContain(
       "You must enable the Computer skill proactively as soon as the user uploads files"
     );
+    // Ours (E4, #22) — honest wake semantics: re-open files after a pause.
     expect(text).toContain(
       "re-open files rather than reusing handles opened before the pause"
     );
   });
 
-  it("should not mention the Computer file mount when Computer is unavailable", () => {
+  it("should not mention the Computer when Computer is unavailable", () => {
     const params = {
       userMessage: userMessage1,
       agentConfiguration: withoutModel(agentConfig1),
@@ -684,10 +723,39 @@ describe("constructPromptMultiActions - system prompt stability", () => {
     const sections = constructPromptMultiActions(authenticator1, params);
     const text = systemPromptToText(sections);
 
+    expect(text).toContain("# FILES");
     expect(text).not.toContain("Computer skill");
-    expect(text).not.toContain("/files/conversation");
     expect(text).toContain(
-      "Tabular files (CSV, spreadsheets) are queryable via the query tables tool"
+      "Connected data references (content nodes with a `nodeId` and `sourceUrl`) appear as `<attachment>` tags"
+    );
+  });
+
+  it("should tell agents the Computer is already active when it is a system skill", async () => {
+    const sandbox = await SkillResource.fetchById(authenticator1, "sandbox");
+    expect(sandbox).not.toBeNull();
+    if (!sandbox) {
+      return;
+    }
+
+    const params = {
+      userMessage: userMessage1,
+      agentConfiguration: withoutModel(agentConfig1),
+      modelInfo: agentLoopModel(agentConfig1, modelConfig),
+      hasAvailableActions: true,
+      systemSkills: [sandbox],
+      enabledSkills: [],
+      equippedSkills: [],
+      isNewFileExplorer: true,
+      hasSandboxTools: true,
+    };
+
+    const sections = constructPromptMultiActions(authenticator1, params);
+    const text = systemPromptToText(sections);
+
+    expect(text).toContain("The Computer skill is always active for you");
+    expect(text).toContain("Do not try to enable it first.");
+    expect(text).not.toContain(
+      "You must enable the Computer skill proactively"
     );
   });
 

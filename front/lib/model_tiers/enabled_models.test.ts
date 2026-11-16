@@ -8,16 +8,21 @@ import {
   resolveStreamModelWithFallback,
   withModelSelectability,
 } from "@app/lib/model_tiers/enabled_models";
+import { FeatureFlagFactory } from "@app/tests/utils/FeatureFlagFactory";
 import { MembershipFactory } from "@app/tests/utils/MembershipFactory";
 import { UserFactory } from "@app/tests/utils/UserFactory";
 import { WorkspaceFactory } from "@app/tests/utils/WorkspaceFactory";
 import {
   CLAUDE_FABLE_5_DEFAULT_MODEL_CONFIG,
   CLAUDE_OPUS_4_8_DEFAULT_MODEL_CONFIG,
-  CLAUDE_OPUS_5_5_DEFAULT_MODEL_CONFIG,
+  CLAUDE_OPUS_5_MODEL_ID,
   CLAUDE_SONNET_4_6_DEFAULT_MODEL_CONFIG,
-  CLAUDE_SONNET_5_5_DEFAULT_MODEL_CONFIG,
+  CLAUDE_SONNET_4_6_MODEL_ID,
+  CLAUDE_SONNET_5_MODEL_ID,
 } from "@app/types/assistant/models/anthropic";
+import { DEEPSEEK_CHAT_MODEL_ID } from "@app/types/assistant/models/deepseek";
+import { GLM47FLASH_MODEL_ID } from "@app/types/assistant/models/bedrock";
+import { SIMULATED_FAILURE_MODEL_ID } from "@app/types/assistant/models/simulated_failure_model";
 import type { ModelStreamIdType } from "@app/types/assistant/models/auto";
 import {
   AUTO_COMPLEX_MODEL_CONFIG,
@@ -27,10 +32,6 @@ import {
   MODEL_STREAMS,
 } from "@app/types/assistant/models/auto";
 import type { ModelsTierName } from "@app/types/assistant/models/model_tiers";
-import {
-  GPT_5_6_LUNA_MODEL_ID,
-  GPT_6_LUNA_MODEL_ID,
-} from "@app/types/assistant/models/openai";
 import type { ModelIdType } from "@app/types/assistant/models/types";
 import type { WhitelistableFeature } from "@app/types/shared/feature_flags";
 import { beforeEach, describe, expect, it } from "vitest";
@@ -241,27 +242,26 @@ describe("resolveStreamModel", () => {
     const resolved = await resolveStreamForAuth(adminAuth, "auto");
 
     expect(resolved.fromPool).toBe(true);
-    // In a full workspace every candidate is available, so the first one wins.
-    expect(resolved.model.modelId).toBe(GPT_5_6_LUNA_MODEL_ID);
-    expect(resolved.reasoningEffort).toBe("high");
+    // In a full workspace every servable candidate is available, so the first
+    // one wins (the flag-gated simulated-failure rail is skipped unflagged).
+    expect(resolved.model.modelId).toBe(CLAUDE_SONNET_5_MODEL_ID);
+    expect(resolved.reasoningEffort).toBe("medium");
   });
 
   it("routes the Basic stream to its first available candidate + effort", async () => {
     const resolved = await resolveStreamForAuth(adminAuth, "auto_fast");
 
     expect(resolved.fromPool).toBe(true);
-    // In a full workspace every candidate is available, so the first one wins.
-    expect(resolved.model.modelId).toBe(GPT_5_6_LUNA_MODEL_ID);
-    expect(resolved.reasoningEffort).toBe("low");
+    // In a full workspace every servable candidate is available, so the first one wins.
+    expect(resolved.model.modelId).toBe(GLM47FLASH_MODEL_ID);
+    expect(resolved.reasoningEffort).toBe("none");
   });
 
   it("routes the Premium stream to its first available candidate + effort", async () => {
     const resolved = await resolveStreamForAuth(adminAuth, "auto_complex");
 
     expect(resolved.fromPool).toBe(true);
-    expect(resolved.model.modelId).toBe(
-      CLAUDE_OPUS_5_5_DEFAULT_MODEL_CONFIG.modelId
-    );
+    expect(resolved.model.modelId).toBe(CLAUDE_OPUS_5_MODEL_ID);
     expect(resolved.reasoningEffort).toBe("medium");
   });
 
@@ -274,19 +274,20 @@ describe("resolveStreamModel", () => {
     const resolved = await resolveStreamForAuth(auth, "auto_complex");
 
     expect(resolved.fromPool).toBe(true);
-    expect(resolved.model.modelId).toBe(
-      CLAUDE_SONNET_5_5_DEFAULT_MODEL_CONFIG.modelId
-    );
-    expect(resolved.reasoningEffort).toBe("low");
+    expect(resolved.model.modelId).toBe(DEEPSEEK_CHAT_MODEL_ID);
+    expect(resolved.reasoningEffort).toBe("none");
   });
 
-  it("routes the Auto stream to GPT 6 Luna high first when the workspace has its flag", async () => {
+  it("routes the Auto stream to the flag-gated synthetic model first when the workspace has its flag", async () => {
+    // Servable adaptation: our ladder's only flag seam is the model-level
+    // simulated-failure gate (upstream gates a GPT 6 Luna candidate instead).
+    await FeatureFlagFactory.basic(adminAuth, "simulated_failure_model_feature");
     const resolved = await resolveStreamForAuth(adminAuth, "auto", new Set(), [
-      "standard_stream_gpt_6_luna_high",
+      "simulated_failure_model_feature",
     ]);
 
     expect(resolved.fromPool).toBe(true);
-    expect(resolved.model.modelId).toBe(GPT_6_LUNA_MODEL_ID);
+    expect(resolved.model.modelId).toBe(SIMULATED_FAILURE_MODEL_ID);
     expect(resolved.reasoningEffort).toBe("high");
   });
 
@@ -320,14 +321,12 @@ describe("resolveStreamModel", () => {
     const resolved = await resolveStreamForAuth(
       adminAuth,
       "auto",
-      new Set([GPT_5_6_LUNA_MODEL_ID])
+      new Set([CLAUDE_SONNET_5_MODEL_ID])
     );
 
     expect(resolved.fromPool).toBe(true);
-    expect(resolved.model.modelId).toBe(
-      CLAUDE_SONNET_5_5_DEFAULT_MODEL_CONFIG.modelId
-    );
-    expect(resolved.reasoningEffort).toBe("medium");
+    expect(resolved.model.modelId).toBe(DEEPSEEK_CHAT_MODEL_ID);
+    expect(resolved.reasoningEffort).toBe("none");
   });
 
   it("reports an operational fallback when degradation changes the resolution", async () => {
@@ -335,21 +334,23 @@ describe("resolveStreamModel", () => {
     const resolved = resolveStreamModelWithFallback(
       models,
       "auto",
-      new Set([GPT_5_6_LUNA_MODEL_ID]),
+      new Set([CLAUDE_SONNET_5_MODEL_ID]),
       []
     );
 
     expect(resolved.didFallback).toBe(true);
-    expect(resolved.model.modelId).toBe(
-      CLAUDE_SONNET_5_5_DEFAULT_MODEL_CONFIG.modelId
-    );
+    expect(resolved.model.modelId).toBe(DEEPSEEK_CHAT_MODEL_ID);
   });
 
   it("reports every stream whose preferred resolution is degraded", async () => {
     const models = await getEnabledModelsForAuth(adminAuth);
 
     expect(
-      getFallbackStreamIds(models, new Set([GPT_5_6_LUNA_MODEL_ID]), [])
+      getFallbackStreamIds(
+        models,
+        new Set([CLAUDE_SONNET_5_MODEL_ID, GLM47FLASH_MODEL_ID]),
+        []
+      )
     ).toEqual(["auto", "auto_fast"]);
   });
 
@@ -358,19 +359,19 @@ describe("resolveStreamModel", () => {
       ...model,
       isSelectable:
         isModelStreamId(model.modelId) ||
-        model.modelId === GPT_5_6_LUNA_MODEL_ID,
+        model.modelId === CLAUDE_SONNET_5_MODEL_ID,
     }));
     const resolved = resolveStreamModelWithFallback(
       models,
       "auto",
-      new Set([GPT_5_6_LUNA_MODEL_ID]),
+      new Set([CLAUDE_SONNET_5_MODEL_ID]),
       []
     );
 
     expect(isModelStreamId(resolved.model.modelId)).toBe(true);
     expect(resolved.didFallback).toBe(false);
     expect(
-      getFallbackStreamIds(models, new Set([GPT_5_6_LUNA_MODEL_ID]), [])
+      getFallbackStreamIds(models, new Set([CLAUDE_SONNET_5_MODEL_ID]), [])
     ).toEqual([]);
   });
 
@@ -379,30 +380,31 @@ describe("resolveStreamModel", () => {
     const resolved = resolveStreamModelWithFallback(
       models,
       "auto",
-      new Set([CLAUDE_OPUS_4_8_DEFAULT_MODEL_CONFIG.modelId]),
+      // In the pool but not the preferred resolution.
+      new Set([CLAUDE_SONNET_4_6_MODEL_ID]),
       []
     );
 
     expect(resolved.didFallback).toBe(false);
-    expect(resolved.model.modelId).toBe(GPT_5_6_LUNA_MODEL_ID);
+    expect(resolved.model.modelId).toBe(CLAUDE_SONNET_5_MODEL_ID);
   });
 
   it("keeps a degraded model out of the last-resort fallback", async () => {
     const models = await getEnabledModelsForAuth(adminAuth);
-    // Luna is the only selectable model, so it is both the stream's first
+    // Sonnet 5 is the only selectable model, so it is both the stream's first
     // candidate and what the preferred-large-model fallback would land on --
     // and it is degraded, so neither may pick it.
     const resolved = resolveStreamModel(
       models.map((m) => ({
         ...m,
-        isSelectable: m.modelId === GPT_5_6_LUNA_MODEL_ID,
+        isSelectable: m.modelId === CLAUDE_SONNET_5_MODEL_ID,
       })),
       "auto",
-      new Set([GPT_5_6_LUNA_MODEL_ID]),
+      new Set([CLAUDE_SONNET_5_MODEL_ID]),
       []
     );
 
     expect(resolved.fromPool).toBe(false);
-    expect(resolved.model.modelId).not.toBe(GPT_5_6_LUNA_MODEL_ID);
+    expect(resolved.model.modelId).not.toBe(CLAUDE_SONNET_5_MODEL_ID);
   });
 });

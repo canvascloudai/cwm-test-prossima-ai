@@ -5,19 +5,17 @@ import type {
 import { MCPServerConfigurationSchema } from "@app/lib/actions/mcp_schemas";
 import type { AgentMCPActionWithOutputType } from "@app/types/actions";
 import type {
-  AgentFunctionCallContentType,
-  AgentReasoningContentType,
-  AgentTextContentType,
-} from "@app/types/assistant/agent_message_content";
-import type {
   AgentMessageType,
+  CreditSpendCheckpointStatus,
   InlineActivityStep,
 } from "@app/types/assistant/conversation";
 import type { MODEL_PROVIDER_IDS } from "@app/types/assistant/models/providers";
-import { ORDERED_REASONING_EFFORTS } from "@app/types/assistant/models/reasoning";
+import { ReasoningEffortSchema } from "@app/types/assistant/models/reasoning";
 import type { ModelIdType } from "@app/types/assistant/models/types";
+import type { AgentSkillType } from "@app/types/assistant/skill_configuration";
 import { DbModelIdSchema } from "@app/types/shared/model_id";
-import { TagSchema, type TagType } from "@app/types/tag";
+import type { TagType } from "@app/types/tag";
+import { TagSchema } from "@app/types/tag";
 import { UserSchema } from "@app/types/user";
 import { z } from "zod";
 
@@ -52,7 +50,11 @@ export const AGENT_STATUSES = [
 ] as const;
 export type AgentStatus = (typeof AGENT_STATUSES)[number];
 
-export const AGENT_CONFIGURATION_STATUSES = [
+export function isAgentStatus(status: string): status is AgentStatus {
+  return AGENT_STATUSES.some((agentStatus) => agentStatus === status);
+}
+
+const AGENT_CONFIGURATION_STATUSES = [
   "active",
   "archived",
   "draft",
@@ -70,7 +72,7 @@ export type AgentConfigurationStatus = z.infer<
 
 /**
  * Agent configuration scope
- * - 'global' scope are system agents, not editable, inside-list for all, cannot be overriden
+ * - 'global' scope are Uday agents, not editable, inside-list for all, cannot be overriden
  * - 'visible' scope are published agents
  * - 'hidden' scope are unpuiblished agents, visible by editors only
  */
@@ -82,6 +84,10 @@ export const AGENT_CONFIGURATION_SCOPES = [
 export type AgentConfigurationScope =
   (typeof AGENT_CONFIGURATION_SCOPES)[number];
 
+// Agent names are copied onto audit-log targets. Cap them so a create/update
+// cannot skip audit emission by overflowing the WorkOS payload limit.
+export const AGENT_NAME_MAX_LENGTH = 512;
+
 /**
  * Defines strategies for fetching agent configurations based on various
  * 'views':
@@ -91,8 +97,18 @@ export type AgentConfigurationScope =
  *   agents); used e.g. for non-user calls such as API
  * - 'published': Retrieves all published agents.
  * - 'global': Retrieves all agents exclusively with a 'global' scope.
+ * - 'analytics': Agents the caller may report on, for the workspace analytics
+ *   surfaces. Managers and admins get every active agent in the workspace —
+ *   whatever its scope, whoever edits it, and whether or not they can read the
+ *   spaces it is built on — since analytics reports on all of them. Everyone
+ *   else gets the same set as 'all'. Never fails on permissions: the scope
+ *   opens up with the caller's role.
  * - 'admin_internal': Grants access to all agents, including private ones.
  * - 'manage': Retrieves all agents for the manage agents view (same as list, but including disabled agents).
+ * - 'manage_unrestricted': Same as 'manage', but without the visibility
+ *   restrictions: every active agent of the workspace, whatever its scope,
+ *   whoever edits it, and whether or not the caller can read the spaces it is
+ *   built on. Admins only.
  * - 'archived': Retrieves all agents that are archived. Only available to super
  *   users. Intended strictly for internal use with necessary superuser or admin
  *   authorization.
@@ -103,6 +119,8 @@ export type AgentsGetViewType =
   | "current_user"
   | "list"
   | "all"
+  | "analytics"
+  | "manage_unrestricted"
   | "published"
   | "global"
   | "admin_internal"
@@ -133,7 +151,7 @@ export const AgentModelConfigurationSchema = z.object({
   ),
   modelId: z.custom<ModelIdType>((val) => typeof val === "string"),
   temperature: z.number(),
-  reasoningEffort: z.enum(ORDERED_REASONING_EFFORTS).optional(),
+  reasoningEffort: ReasoningEffortSchema.optional(),
   responseFormat: z.string().optional(),
   metaData: z.record(z.string(), z.unknown()).optional(),
 });
@@ -147,43 +165,125 @@ export type AgentFetchVariant = "light" | "full" | "extra_light";
 export type GlobalAgentContext = {
   userMessageRank: number;
   sidekickIsNewAgentFromScratch?: boolean;
-  // Pre-formatted text that the global agent should echo as its NOOP
+  // Pre-formatted text that the Uday global agent should echo as its NOOP
   // static reply for this turn. Set by `getStaticReplyForUserMessage` when the
   // triggering user message is a system-posted bootstrap/status update that
   // carries its own rendered content.
   staticReply?: string;
 };
 
-export const LightAgentConfigurationSchema = z.object({
+// The synchronously-available part of a configuration: the static row of an agent plus the caller's
+// in-memory permission snapshot (`canRead`/`canEdit` need no query). This is exactly what
+// `AgentResource.toJSON` renders; the `*EnrichmentSchema`s below add the fields that each need a
+// query, and `Light`/`AgentConfigurationSchema` are recomposed from base + enrichments.
+// `agentModelId` carries the agent's stable identity (the `AgentModel.id`) onto every rendered
+// configuration so callers can correlate a configuration back to its `agents` row.
+/**
+ * @cc [owner:tdraier,label:backend] agent-model-id-population
+ * `agentModelId` MUST be the stable `AgentModel.id` for custom agents (`scope !== "global"`) and
+ * MUST be `null` for global agents (`scope === "global"`). A custom-agent configuration MUST NOT
+ * carry a `null` `agentModelId`.
+ */
+export const AgentConfigurationBaseSchema = z.object({
   id: DbModelIdSchema,
+  // Stable `AgentModel.id` shared across every version. Null for global agents,
+  // which have no `agent` identity row.
+  agentModelId: DbModelIdSchema.nullable(),
   versionCreatedAt: z.string().nullable(),
   sId: z.string(),
   version: z.number(),
   versionAuthorId: DbModelIdSchema.nullable(),
-  instructions: z.string().nullable(),
   model: AgentModelConfigurationSchema,
   status: AgentConfigurationStatusSchema,
   scope: z.enum(AGENT_CONFIGURATION_SCOPES),
-  userFavorite: z.boolean(),
   name: z.string(),
   description: z.string(),
   pictureUrl: z.string(),
-  lastAuthors: z.array(z.string()).readonly().optional(),
-  editors: z.array(UserSchema).optional(),
-  usage: AgentUsageSchema.optional(),
-  feedbacks: z.object({ up: z.number(), down: z.number() }).optional(),
   maxStepsPerRun: z.number(),
-  tags: z.array(TagSchema),
   templateId: z.string().nullable(),
   visualizationEnabled: z.boolean().optional(),
   requestedGroupIds: z.array(z.array(z.string())),
   requestedSpaceIds: z.array(z.string()),
   reinforcement: z.enum(AGENT_REINFORCEMENT_MODES).optional(),
   lastReinforcementAnalysisAt: z.string().nullable().optional(),
+  ignoreCreditSpendThresholdAlert: z.boolean().optional(),
   canRead: z.boolean(),
   canEdit: z.boolean(),
+  // Whether the caller can view the agent's private fields (instructions, skills, tools); they are
+  // redacted when `false` (see `agent-content-visibility`).
+  canViewContent: z.boolean().optional(),
   omittedThinking: z.boolean().optional(),
 });
+
+export type AgentConfigurationBaseType = z.infer<
+  typeof AgentConfigurationBaseSchema
+>;
+
+// -- Builder enrichments: fields the resource builders add on top of the base via a matching
+// `enrichWith*` step in `lib/resources/agent_resource_serialization.ts`. Each schema's inferred type
+// is the value of the `Map` that step returns, handed to the configuration builders there. --
+
+// `enrichWithFavorites` (per requesting user).
+export const AgentFavoriteEnrichmentSchema = z.object({
+  userFavorite: z.boolean(),
+});
+export type AgentFavoriteEnrichment = z.infer<
+  typeof AgentFavoriteEnrichmentSchema
+>;
+
+// `enrichWithTags`.
+export const AgentTagsEnrichmentSchema = z.object({
+  tags: z.array(TagSchema),
+});
+export type AgentTagsEnrichment = z.infer<typeof AgentTagsEnrichmentSchema>;
+
+// `enrichWithInstructions` (both `null` when the caller cannot view the content). `instructionsHtml`
+// is only part of the full configuration shape.
+export const AgentInstructionsEnrichmentSchema = z.object({
+  instructions: z.string().nullable(),
+  instructionsHtml: z.string().nullable(),
+});
+export type AgentInstructionsEnrichment = z.infer<
+  typeof AgentInstructionsEnrichmentSchema
+>;
+
+// `enrichWithActions` (full only).
+export const AgentActionsEnrichmentSchema = z.object({
+  actions: z.array(MCPServerConfigurationSchema),
+});
+export type AgentActionsEnrichment = z.infer<
+  typeof AgentActionsEnrichmentSchema
+>;
+
+// -- Route decorations: optional fields the list/detail HTTP handlers attach behind their `with*`
+// query flags (getAgentsUsage / feedback counts / getAgentsEditors / getAgentsRecentAuthors). The
+// resource builders do NOT produce them: they need request context the builders don't have — a Redis
+// handle and a page `limit` (usage), a feedback time window (feedbacks), per-user "Me" rendering
+// (authors). They live in the wire type only because a route may add them. --
+export const AgentConfigurationDecorationsSchema = z.object({
+  usage: AgentUsageSchema.optional(),
+  feedbacks: z.object({ up: z.number(), down: z.number() }).optional(),
+  editors: z.array(UserSchema).optional(),
+  lastAuthors: z.array(z.string()).readonly().optional(),
+});
+
+// The full-only delta over light: `instructionsHtml` + `actions` + `codeDefinedSkillIds`.
+export const AgentConfigurationFullFieldsSchema =
+  AgentActionsEnrichmentSchema.merge(
+    AgentInstructionsEnrichmentSchema.pick({ instructionsHtml: true })
+  ).extend({
+    // Code-defined skill ids, only set by the in-code global agent definitions.
+    codeDefinedSkillIds: z.array(z.string()).optional(),
+  });
+
+// Light = base + the builder enrichments the light builder produces (instructions, favorite, tags) +
+// the optional route decorations.
+export const LightAgentConfigurationSchema = AgentConfigurationBaseSchema.merge(
+  AgentInstructionsEnrichmentSchema.pick({ instructions: true })
+)
+  .merge(AgentFavoriteEnrichmentSchema)
+  .merge(AgentTagsEnrichmentSchema)
+  .merge(AgentConfigurationDecorationsSchema);
 
 /**
  * @swaggerschema AgentConfiguration (swagger_schemas.ts), PrivateLightAgentConfiguration (swagger_private_schemas.ts)
@@ -192,13 +292,21 @@ export type LightAgentConfigurationType = z.infer<
   typeof LightAgentConfigurationSchema
 >;
 
-export const AgentConfigurationSchema = LightAgentConfigurationSchema.extend({
-  instructionsHtml: z.string().nullable(),
-  actions: z.array(MCPServerConfigurationSchema),
-  skills: z.array(z.string()).optional(),
-});
+// Full = light + the full-only fields.
+export const AgentConfigurationSchema = LightAgentConfigurationSchema.merge(
+  AgentConfigurationFullFieldsSchema
+);
 
 export type AgentConfigurationType = z.infer<typeof AgentConfigurationSchema>;
+
+/**
+ * An agent configuration with its attached skills resolved, which is what the API serializes.
+ * `codeDefinedSkillIds` is stripped on the way out: `skills` supersedes it, and the ids on their
+ * own are an internal detail of how global agents declare theirs.
+ */
+export type AgentConfigurationWithSkillsType = LightAgentConfigurationType & {
+  skills: AgentSkillType[];
+};
 
 export type AgentConfigurationWithoutModelType = Omit<
   AgentConfigurationType,
@@ -222,19 +330,6 @@ export interface TemplateAgentConfigurationType {
   isTemplate: true;
   maxStepsPerRun?: number;
   tags: TagType[];
-}
-
-export function isTemplateAgentConfiguration(
-  agentConfiguration:
-    | LightAgentConfigurationType
-    | TemplateAgentConfigurationType
-    | null
-): agentConfiguration is TemplateAgentConfigurationType {
-  return !!(
-    agentConfiguration &&
-    "isTemplate" in agentConfiguration &&
-    agentConfiguration.isTemplate === true
-  );
 }
 
 export const MAX_STEPS_USE_PER_RUN_LIMIT = 64;
@@ -277,18 +372,17 @@ export function isAgentErrorCategory(
   return AgentErrorCategories.includes(category as AgentErrorCategory);
 }
 
-// Event sent when an agent error occurred before we have an agent message in the database.
-export type AgentMessageErrorEvent = {
-  type: "agent_message_error";
-  created: number;
-  configurationId: string;
-  error: {
-    code: string;
-    message: string;
-  };
-};
-
 // Generic type for the content of an agent / tool error.
+/**
+ * @cc [owner:sfriquet,label:error-handling;product] agent-error-text-from-code
+ * For an error produced by the server, `message` and `metadata.errorTitle` are untranslated
+ * English diagnostics, shown to users only as details once localised: the user-facing title and
+ * description are derived from `code`, `metadata.category` and the codes and brand names in
+ * `metadata` only (`formatAgentError` in `components/assistant/conversation/agentErrorMessages.ts`),
+ * so any other detail of `message` is visible under details only. A producer SHOULD send as a
+ * `metadata` code the details users need to act on the error, and a new `code` SHOULD get a
+ * translation there. Errors built on the client may carry translated text.
+ */
 export type GenericErrorContent = {
   code: string;
   message: string;
@@ -315,6 +409,15 @@ export type AgentMessageDoneEvent = {
   status: "success" | "error";
 };
 
+// Event sent once the persisted credit attribution is available to read.
+export type AgentMessageConsumptionUpdatedEvent = {
+  type: "agent_message_consumption_updated";
+  conversationId: string;
+  costCredits: number | null;
+  created: number;
+  messageId: string;
+};
+
 // Event sent when an error occurred during the tool call.
 export type ToolErrorEvent = {
   type: "tool_error";
@@ -327,16 +430,6 @@ export type ToolErrorEvent = {
   // TODO(DURABLE-AGENTS 2025-08-25): Move to a deferred event base interface.
   metadata?: {
     pubsubMessageId?: string;
-  };
-};
-
-export type AgentDisabledErrorEvent = {
-  type: "agent_disabled_error";
-  created: number;
-  configurationId: string;
-  error: {
-    code: string;
-    message: string;
   };
 };
 
@@ -412,41 +505,19 @@ export type AgentActionsEvent = {
   }>;
 };
 
-export type AgentChainOfThoughtEvent = {
-  type: "agent_chain_of_thought";
-  created: number;
-  configurationId: string;
-  messageId: string;
-  message: AgentMessageType;
-  chainOfThought: string;
-};
-
-// Deprecated
-// TODO(agent-step-content): Remove this event
-export type AgentContentEvent = {
-  type: "agent_message_content";
-  created: number;
-  configurationId: string;
-  messageId: string;
-  content: string;
-  processedContent: string;
-};
-
-export type AgentStepContentEvent = {
-  type: "agent_step_content";
-  created: number;
-  configurationId: string;
-  messageId: string;
-  index: number;
-  content:
-    | AgentTextContentType
-    | AgentFunctionCallContentType
-    | AgentReasoningContentType;
-};
-
 export type AgentContextPrunedEvent = {
   type: "agent_context_pruned";
   created: number;
   configurationId: string;
   messageId: string;
+};
+
+// Emitted when the loop pauses on a credit spend checkpoint, and again once a decision has been
+// recorded.
+export type AgentCreditSpendCheckpointUpdatedEvent = {
+  type: "agent_credit_spend_checkpoint_updated";
+  created: number;
+  configurationId: string;
+  messageId: string;
+  status: CreditSpendCheckpointStatus;
 };

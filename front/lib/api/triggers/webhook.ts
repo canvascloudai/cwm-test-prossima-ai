@@ -1,25 +1,28 @@
+import {
+  isPoolDepleted,
+  PROGRAMMATIC_CAP_REACHED_MESSAGE,
+} from "@app/lib/api/credits/access_control";
+import { notifyAdminsTriggerBlockedByProgrammaticCap } from "@app/lib/api/credits/programmatic_cap_trigger_alert";
 import { checkProgrammaticUsageLimits } from "@app/lib/api/programmatic_usage/tracking";
 import { FathomClient } from "@app/lib/api/triggers/built-in-webhooks/fathom/fathom_client";
+import type { RateLimitCheckResult } from "@app/lib/api/triggers/rate_limits";
+import {
+  checkTriggerForExecutionPerDayLimit,
+  checkWebhookRequestForRateLimit,
+  isTriggerProgrammaticCapReached,
+} from "@app/lib/api/triggers/rate_limits";
+import { verifySignature } from "@app/lib/api/triggers/webhook_signature";
 import type { Authenticator } from "@app/lib/auth";
 import type { UdayError } from "@app/lib/error";
 import { getWebhookRequestsBucket } from "@app/lib/file_storage";
 import { isGCSPreconditionFailedError } from "@app/lib/file_storage/types";
 import { matchPayload, parseMatcherExpression } from "@app/lib/matcher";
-import {
-  isApiBlocked,
-  isProgrammaticApiBlocked,
-} from "@app/lib/metronome/user_block";
+import { fireAndForgetNotification } from "@app/lib/notifications/fire_and_forget";
 import { TriggerResource } from "@app/lib/resources/trigger_resource";
 import { WebhookRequestResource } from "@app/lib/resources/webhook_request_resource";
 import type { WebhookSourceResource } from "@app/lib/resources/webhook_source_resource";
 import { WebhookSourcesViewResource } from "@app/lib/resources/webhook_sources_view_resource";
-import type { RateLimitCheckResult } from "@app/lib/triggers/rate_limits";
-import {
-  checkTriggerForExecutionPerDayLimit,
-  checkWebhookRequestForRateLimit,
-} from "@app/lib/triggers/rate_limits";
-import { concurrentExecutor } from "@app/lib/utils/async_utils";
-import { verifySignature } from "@app/lib/webhook_source_server";
+import { WEBHOOK_PRESETS } from "@app/lib/triggers/webhook_presets";
 import logger from "@app/logger/logger";
 import { launchTriggersWorkflows } from "@app/temporal/triggers/webhook_client";
 import type {
@@ -38,19 +41,6 @@ import {
 } from "@app/types/shared/utils/error_utils";
 import { isString, removeNulls } from "@app/types/shared/utils/general";
 import type { WebhookProvider } from "@app/types/triggers/webhooks";
-import { WEBHOOK_PRESETS } from "@app/types/triggers/webhooks";
-
-export interface GetWebhookRequestsResponseBody {
-  requests: Array<{
-    id: number;
-    timestamp: number;
-    status: WebhookRequestTriggerStatus;
-    payload?: {
-      headers?: Record<string, string | string[]>;
-      body?: unknown;
-    };
-  }>;
-}
 
 /**
  * To avoid storing sensitive information, only these headers are allowed to be stored in GCS.
@@ -67,7 +57,7 @@ export const HEADERS_ALLOWED_LIST = [
   "webhook-timestamp",
 ];
 
-export function checkSignature({
+function checkSignature({
   headerName,
   algorithm,
   secret,
@@ -140,7 +130,7 @@ export function checkSignature({
   return new Ok(undefined);
 }
 
-export async function validateEventSubscription({
+async function validateEventSubscription({
   webhookSource,
   headers,
   body,
@@ -258,6 +248,18 @@ export async function validateEventSubscription({
   return new Ok({ skipReason: null, receivedEventValue });
 }
 
+type WorkspaceBlock = {
+  status: Extract<
+    WebhookRequestTriggerStatus,
+    "rate_limited" | "credits_exhausted"
+  >;
+  message: string;
+};
+
+type WorkspaceBlockCheckResult =
+  | { blocked: false; block?: undefined }
+  | { blocked: true; block: WorkspaceBlock };
+
 async function checkWorkspaceRateLimit({
   auth,
   trigger,
@@ -270,8 +272,8 @@ async function checkWorkspaceRateLimit({
   workspaceId: string;
   webhookRequestId: number;
   provider: WebhookProvider | null;
-}): Promise<RateLimitCheckResult> {
-  let errorMessage: string | null = null;
+}): Promise<WorkspaceBlockCheckResult> {
+  let block: WorkspaceBlock | null = null;
 
   const plan = auth.subscription()?.plan;
   const owner = auth.getNonNullableWorkspace();
@@ -280,63 +282,81 @@ async function checkWorkspaceRateLimit({
   // depleted, no downstream message can be posted, so reject early instead of
   // spinning up the trigger workflow only to fail in `checkMessagesLimit`.
   if (plan && isCreditPricedPlan(plan)) {
-    if (owner.metronomeCustomerId && (await isApiBlocked(owner.sId))) {
-      errorMessage =
-        "Your workspace has run out of credits. Please purchase more credits to continue.";
+    if (owner.metronomeCustomerId && (await isPoolDepleted(auth))) {
+      block = {
+        status: "credits_exhausted",
+        message:
+          "Your workspace has run out of credits. Please purchase more credits to continue.",
+      };
     }
+  }
 
-    // Programmatic monthly cap gate: if the programmatic cap is reached, reject
-    // early for programmatic triggers.
-    if (
-      !errorMessage &&
-      owner.metronomeCustomerId &&
-      trigger.executionMode === "programmatic" &&
-      (await isProgrammaticApiBlocked(owner.sId))
-    ) {
-      errorMessage =
-        "Your workspace has reached its programmatic monthly spending cap. An admin can raise the cap in the workspace's usage settings.";
-    }
+  // Programmatic monthly cap gate: if the cap is reached, reject early for
+  // triggers charged to the workspace pool.
+  if (!block && (await isTriggerProgrammaticCapReached(auth, { trigger }))) {
+    block = {
+      status: "credits_exhausted",
+      message: PROGRAMMATIC_CAP_REACHED_MESSAGE,
+    };
+    fireAndForgetNotification(
+      notifyAdminsTriggerBlockedByProgrammaticCap(auth, { trigger }),
+      {
+        message:
+          "[ProgrammaticCapTriggerAlert] Failed to notify admins of blocked trigger",
+        context: { workspaceId, webhookRequestId, triggerId: trigger.sId },
+      }
+    );
   }
 
   /**
    * Check for workspace-level rate limits
-   * - for fair use execution mode, check global rate limits
-   * - for programmatic usage mode, check public API limits
+   * - user pool: check global rate limits
+   * - workspace pool: check public API limits
    */
-  if (!errorMessage) {
-    if (!trigger.executionMode || trigger.executionMode === "fair_use") {
-      const { rateLimited, message } =
-        await checkWebhookRequestForRateLimit(auth);
-      if (rateLimited) {
-        errorMessage = message;
-      }
-    } else {
-      // Programmatic execution mode: legacy programmatic-credit gate applies
-      // to legacy plans only. Credit-priced plans are already gated above by
-      // the workspace pool check.
-      if (!plan || !isCreditPricedPlan(plan)) {
-        const limitsResult = await checkProgrammaticUsageLimits(auth);
-        if (limitsResult.isErr()) {
-          errorMessage = limitsResult.error.message;
+  if (!block) {
+    switch (trigger.executionMode) {
+      case "user_pool": {
+        const { rateLimited, message } =
+          await checkWebhookRequestForRateLimit(auth);
+        if (rateLimited) {
+          block = { status: "rate_limited", message };
         }
+        break;
       }
+      case "workspace_pool": {
+        // The legacy programmatic-credit gate applies to legacy plans only.
+        // Credit-priced plans are already gated above by the pool check.
+        if (!plan || !isCreditPricedPlan(plan)) {
+          const limitsResult = await checkProgrammaticUsageLimits(auth);
+          if (limitsResult.isErr()) {
+            block = {
+              status: "rate_limited",
+              message: limitsResult.error.message,
+            };
+          }
+        }
+        break;
+      }
+      default:
+        assertNever(trigger.executionMode);
     }
   }
 
-  if (errorMessage !== null) {
+  if (block !== null) {
     logger.error(
       {
         workspaceId,
         webhookRequestId,
         triggerId: trigger.sId,
         provider,
+        blockStatus: block.status,
       },
-      errorMessage
+      block.message
     );
-    return { rateLimited: true, message: errorMessage };
+    return { blocked: true, block };
   }
 
-  return { rateLimited: false };
+  return { blocked: false };
 }
 
 async function checkTriggerRateLimit({
@@ -385,7 +405,7 @@ function matchesPayloadFilter({
     return true;
   }
 
-  const _tags = [
+  const tags = [
     `provider:${provider}`,
     `workspace_id:${workspaceId}`,
     `trigger_id:${trigger.sId}`,
@@ -413,48 +433,29 @@ function matchesPayloadFilter({
   return false;
 }
 
-export async function filterTriggers({
-  auth,
-  webhookSource,
-  receivedEventValue,
-  webhookRequest,
-  body,
-}: {
-  auth: Authenticator;
-  webhookSource: { id: number; provider: WebhookProvider | null };
-  receivedEventValue: string | null;
-  webhookRequest: WebhookRequestResource;
-  body: Record<string, unknown>;
-}): Promise<Result<WebhookTriggerType[], Error>> {
+async function filterTriggers(
+  auth: Authenticator,
+  {
+    enabledWebhookTriggers,
+    webhookSource,
+    receivedEventValue,
+    webhookRequest,
+    body,
+  }: {
+    enabledWebhookTriggers: TriggerResource[];
+    webhookSource: WebhookSourceResource;
+    receivedEventValue: string | null;
+    webhookRequest: WebhookRequestResource;
+    body: Record<string, unknown>;
+  }
+): Promise<Result<WebhookTriggerType[], Error>> {
   const workspaceId = auth.getNonNullableWorkspace().sId;
-  const webhookRequestId = webhookRequest.id;
   const { provider } = webhookSource;
-  // Fetch all webhook source views for this webhook source.
-  // We use the internal method that skips space permission filtering because:
-  // 1. The webhook request was already authorized via the URL secret.
-  // 2. Webhook source views in private spaces should still trigger their associated agents.
-  const views =
-    await WebhookSourcesViewResource.listByWebhookSourceForInternalProcessing(
-      auth,
-      webhookSource.id
-    );
 
-  // Fetch all triggers based on the webhook source id and flatten the result.
-  const triggers = (
-    await concurrentExecutor(
-      views,
-      async (view) => {
-        return TriggerResource.listByWebhookSourceViewId(auth, view.id);
-      },
-      { concurrency: 10 }
-    )
-  )
-    .flat()
+  const triggers = enabledWebhookTriggers
     .map((t) => t.toJSON())
     // Filter here to avoid a lot of type checking later.
-    .filter(isWebhookTrigger)
-    // Filter out disabled triggers
-    .filter((t) => t.status === "enabled");
+    .filter(isWebhookTrigger);
 
   const filteredTriggers: WebhookTriggerType[] = [];
 
@@ -486,21 +487,22 @@ export async function filterTriggers({
     }
 
     // Check 3: Workspace-level rate limit.
-    const workspaceRateLimitResult = await checkWorkspaceRateLimit({
+    const workspaceBlockResult = await checkWorkspaceRateLimit({
       auth,
       trigger,
       workspaceId,
-      webhookRequestId,
+      webhookRequestId: webhookRequest.id,
       provider,
     });
-    if (workspaceRateLimitResult.rateLimited) {
+    if (workspaceBlockResult.blocked) {
+      const { status, message } = workspaceBlockResult.block;
       await webhookRequest.markRelatedTrigger({
         trigger,
-        status: "rate_limited",
-        errorMessage: workspaceRateLimitResult.message,
+        status,
+        errorMessage: message,
       });
       // If it's a workspace-level rate limit, return an error immediately.
-      return new Err(new Error(workspaceRateLimitResult.message));
+      return new Err(new Error(message));
     }
 
     // Check 4: Trigger-specific rate limit.
@@ -508,7 +510,7 @@ export async function filterTriggers({
       auth,
       trigger,
       workspaceId,
-      webhookRequestId,
+      webhookRequestId: webhookRequest.id,
       provider,
     });
     if (triggerRateLimitResult.rateLimited) {
@@ -526,7 +528,7 @@ export async function filterTriggers({
   return new Ok(filteredTriggers);
 }
 
-export async function storePayloadInGCS(
+async function storePayloadInGCS(
   auth: Authenticator,
   {
     webhookSource,
@@ -551,8 +553,8 @@ export async function storePayloadInGCS(
 
   const gcsPath = WebhookRequestResource.getGcsPath({
     workspaceId: auth.getNonNullableWorkspace().sId,
-    webhookSourceId: webhookSource.id,
-    webRequestId: webhookRequest.id,
+    webhookSourceModelId: webhookSource.id,
+    webhookRequestModelId: webhookRequest.id,
   });
 
   try {
@@ -574,6 +576,7 @@ export async function storePayloadInGCS(
         "Webhook request payload was already stored in GCS"
       );
 
+
       return;
     }
 
@@ -587,6 +590,7 @@ export async function storePayloadInGCS(
       },
       "Failed to store webhook request"
     );
+
   }
 
   return;
@@ -613,8 +617,8 @@ export async function getWebhookRequestPayloadFromGCS(
     const file = bucket.file(
       WebhookRequestResource.getGcsPath({
         workspaceId: auth.getNonNullableWorkspace().sId,
-        webhookSourceId: webhookRequest.webhookSourceId,
-        webRequestId: webhookRequest.id,
+        webhookSourceModelId: webhookRequest.webhookSourceId,
+        webhookRequestModelId: webhookRequest.id,
       })
     );
     const [content] = await file.download();
@@ -696,8 +700,42 @@ export async function processWebhookRequest(
     return new Ok({ triggerIds: [] });
   }
 
-  const filteredTriggersResult = await filterTriggers({
+  // Fetch all webhook source views for this webhook source.
+  // We use the internal method that skips space permission filtering because:
+  // 1. The webhook request was already authorized via the URL secret.
+  // 2. Webhook source views in private spaces should still trigger their associated agents.
+  const views =
+    await WebhookSourcesViewResource.listByWebhookSourceForInternalProcessing(
+      auth,
+      webhookSource.id
+    );
+
+  // Fetch all triggers based on the webhook source id and flatten the result.
+  const webhookTriggers = await TriggerResource.listByWebhookSourceViewIds(
     auth,
+    views.map((view) => view.id)
+  );
+  const enabledWebhookTriggers = webhookTriggers.filter(
+    ({ status }) => status === "enabled"
+  );
+
+  if (
+    enabledWebhookTriggers.some(
+      (t) =>
+        "includePayload" in t.configuration && t.configuration.includePayload
+    )
+  ) {
+    await storePayloadInGCS(auth, {
+      webhookSource,
+      webhookRequest,
+      headers,
+      body,
+      provider: webhookSource.provider ?? "custom",
+    });
+  }
+
+  const filteredTriggersResult = await filterTriggers(auth, {
+    enabledWebhookTriggers,
     webhookSource,
     receivedEventValue,
     webhookRequest,
@@ -715,16 +753,6 @@ export async function processWebhookRequest(
     localLogger.info("No triggers matched the webhook request.");
     await webhookRequest.markAsProcessed();
     return new Ok({ triggerIds: [] });
-  }
-
-  if (filteredTriggers.some((t) => t.configuration.includePayload)) {
-    await storePayloadInGCS(auth, {
-      webhookSource,
-      webhookRequest,
-      headers,
-      body,
-      provider: webhookSource.provider ?? "custom",
-    });
   }
 
   const launchResult = await launchTriggersWorkflows(auth, {
@@ -759,6 +787,7 @@ export async function fetchRecentWebhookRequestTriggersWithPayload(
     id: number;
     timestamp: number;
     status: WebhookRequestTriggerStatus;
+    errorMessage: string | null;
     payload?: {
       headers?: Record<string, string | string[]>;
       body?: unknown;
@@ -794,8 +823,8 @@ export async function fetchRecentWebhookRequestTriggersWithPayload(
       if (bucket && requestCanHavePayload) {
         const gcsPath = WebhookRequestResource.getGcsPath({
           workspaceId: workspace.sId,
-          webhookSourceId: wrt.webhookRequest.webhookSourceId,
-          webRequestId: wrt.webhookRequest.id,
+          webhookSourceModelId: wrt.webhookRequest.webhookSourceId,
+          webhookRequestModelId: wrt.webhookRequest.id,
         });
 
         try {
@@ -820,6 +849,7 @@ export async function fetchRecentWebhookRequestTriggersWithPayload(
         id: wrt.webhookRequest.id,
         timestamp: wrt.webhookRequest.createdAt.getTime(),
         status: wrt.status,
+        errorMessage: wrt.errorMessage,
         payload,
       };
     })

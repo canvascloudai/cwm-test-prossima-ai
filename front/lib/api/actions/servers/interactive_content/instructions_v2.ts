@@ -1,7 +1,23 @@
-export const INTERACTIVE_CONTENT_AUTHORING_PROSE_V2 = `\
+/**
+ * @cc [owner:flvndvd,label:product] slideshow-authoring-layout
+ * Shared authoring instructions MUST leave Slideshow and Slide in control of their dimensions.
+ * Scrolling-page layout guidance MUST be scoped to pages and dashboards.
+ */
+/**
+ * @cc [owner:aubin-tchoi,label:product] frame-publish-hint-requires-frames-v2
+ * Shared authoring prose MUST NOT mention `dsbx frame publish` or `validate` when hasFramesV2
+ * is false.
+ */
+export const buildInteractiveContentAuthoringProseV2 = ({
+  hasFramesV2,
+  hasFunctions,
+}: {
+  hasFramesV2: boolean;
+  hasFunctions: boolean;
+}) => `\
 ### Rendering Context
 
-Frames render inside a resizable iframe in the conversation side panel. The default panel is often about 40% of the browser width, and inline frames are capped at 600px high before the user expands them. Make the top 600px useful: clear title, primary visual or metric, and the first meaningful controls or status.
+Frames render inside a resizable iframe in the conversation side panel. The default panel is two-thirds of the browser width, and inline frames are capped at 600px high before the user expands them. Make the top 600px useful: clear title, primary visual or metric, and the first meaningful controls or status.
 
 Before declaring a frame done, mentally check both the default panel width and fullscreen. Look for clipped content, collapsed charts, colorless bulk surfaces, stale template data, and whether the top 600px is useful.
 
@@ -15,9 +31,49 @@ Before declaring a frame done, mentally check both the default panel width and f
 - \`React.createElement\` is not supported.
 - Outbound network requests (fetch, XHR, WebSocket) are blocked. connect-src is restricted to the Uday service only. External images can be rendered via <img src="https://..."> tags.
 - External links must include \`target="_blank"\` because frames render inside an iframe.
+- Do not use \`<form>\` elements, as the iframe sandbox blocks form submission. Use a \`<div>\` with inputs and an \`onClick\` handler on the button instead.
 - When displaying text with < or > symbols in JSX, use HTML entities such as \`&lt;\` and \`&gt;\`, or wrap the string in braces.
 
-### Layout Rules
+### Slideshows
+
+When the user asks for a presentation, slideshow, deck, or multi-slide content, create an interactive
+content file using the \`Slideshow\` and \`Slide\` components.
+
+**Import:** \`import { Slideshow, Slide } from "@Uday/slideshow/v2";\`
+
+**Components:**
+- \`<Slideshow>\` is the root layout. It fills the viewport and provides navigation, slide previews,
+  keyboard shortcuts, fullscreen and PDF rendering. Return it directly from the exported component.
+  When using \`theme.ts\`, import its theme and pass it directly as \`<Slideshow theme={theme}>\`.
+- \`<Slide>\` fills the slideshow's width and height and centers its children. Both components accept
+  \`className\` for appearance, such as background colors, while keeping their built-in dimensions.
+  Inside a \`<Slide>\`, use any React and Tailwind, standard HTML elements, Recharts charts,
+  grid layouts, etc.
+
+**Content guidelines:**
+- Give each slide one main idea and enough space to read comfortably.
+- Use a consistent background color across slides for cohesion, such as \`bg-background\`.
+  Use 1-2 accent colors for emphasis elements.
+- Structure content with clear hierarchy: title, then visuals or key points, then supporting text.
+- For data-heavy slides, prefer charts (Recharts) over tables or bullet lists.
+
+**Layout and navigation:**
+- Use the built-in navigation controls and keyboard handlers.
+- Use \`@Uday/slideshow/v2\` for new presentations. Keep v1 imports only when editing an existing v1 slideshow.
+- Keep the built-in width and height of \`Slideshow\` and \`Slide\`. Let these components manage
+  sizing, aspect ratio and scaling.
+- Place headers, footers, padding and all other content inside \`Slide\`. Use inner elements for
+  content layout and spacing.
+- Fit each slide's content within its available space. Simplify dense content or split it across
+  additional slides while preserving the slide dimensions.
+
+Before creating a slideshow, read the attached \`slideshow.example.tsx\`. Adapt its content and
+visual design to the user's request.
+
+### Page and dashboard layout
+
+Pages and dashboards use the following layout rules and examples. Slideshows use the built-in
+dimensions described above.
 
 - Default to one centered, naturally scrolling frame: \`min-h-screen\`, \`mx-auto\`, \`max-w-3xl\` or \`max-w-5xl\`, \`px-4\`, and clear vertical spacing.
 - Do not gate column count with viewport breakpoints such as \`md:grid-cols-2\`, \`lg:grid-cols-3\`, or \`lg:grid-cols-12\`. The iframe width is not the browser viewport.
@@ -38,21 +94,19 @@ GOOD:
 \`\`\`tsx
 <div className="min-h-screen bg-background">
   <main className="mx-auto max-w-5xl px-4 py-6 space-y-6">
-    <h1 className="text-3xl font-semibold text-indigo-700">{title}</h1>
+    <h1 className="text-3xl font-semibold text-foreground">{title}</h1>
     {content}
   </main>
 </div>
 \`\`\`
 
-The heading uses an explicit chroma accent (\`text-indigo-700\`). The structural neutral \`bg-background\` is the surface, not the palette.
-
 ### Color And Visual Identity
 
 - Tailwind classes are precompiled. Any arbitrary value in a className, such as \`h-[600px]\`, \`text-[14px]\`, \`bg-[#ff0000]\`, or \`grid-cols-[200px_1fr]\`, fails validation. Use predefined utilities such as \`h-96\`, \`text-sm\`, and \`bg-red-500\`, or use the \`style\` prop for exact values.
 - Use \`bg-background\` and \`bg-card\` for surfaces instead of hardcoded \`bg-white\`.
-- Every frame needs at least one explicit accent color from literal Tailwind chroma classes such as \`indigo-*\`, \`emerald-*\`, \`violet-*\`, or \`sky-*\`, or from a small hex palette constant.
+- Every frame needs at least one explicit accent color chosen to suit the user's brand or content. Use literal Tailwind chroma classes or a small hex palette constant.
 - Apply the accent deliberately on headings, primary actions, important metrics, and selected state. Do not leave color only in tiny status pills.
-- \`bg-primary\`, \`text-primary\`, and the default shadcn button style are near-black in this environment. They are not a brand color.
+- The default \`bg-primary\`, \`text-primary\`, and shadcn button style are near-black. Set \`--primary\` in the theme to use your accent color.
 - \`bg-background\`, \`bg-card\`, \`bg-secondary\`, \`text-foreground\`, and \`text-muted-foreground\` are structural neutrals. They are not a palette by themselves.
 - Keep the palette small: one accent family plus neutrals is usually enough. Leaving the frame colorless is wrong.
 - Use lucide-react icons instead of emojis.
@@ -98,17 +152,46 @@ The same decision rule applies regardless of where the data came from:
 
 ### useFile Reference
 
-- Import \`useFile\` from \`@uday/react-hooks\`.
-- \`useFile()\` accepts either a file ID, such as \`fil_abc123\` from an attachment tag, or a scoped file path.
-- Supported scoped paths are explicit and portable: \`conversation-{conversationId}/report.csv\` for a conversation file, and \`pod-{podId}/filename.md\` for a pod file.
+- Import \`useFile\` from \`@Uday/react-hooks\`.
+- \`useFile()\` accepts a file ID (\`fil_abc123\` from an attachment tag), a scoped file path for files **outside** this Frame package, or a package-relative path for files **inside** this Frame package.
+- Files that live in this Frame's own folder (CSV, JSON, images next to \`index.tsx\`) must use a package-relative path starting with \`./\`, such as \`useFile("./data.csv")\` or \`useFile("./assets/logo.png")\`. Do **not** pass an absolute \`conversation-{conversationId}/MyFrame/data.csv\` or \`pod-{podId}/MyFrame/data.csv\` path for those files${hasFramesV2 ? ": \`dsbx frame publish\` and \`validate\` reject them so the Frame stays portable when shared or moved." : ": use relative paths so the Frame stays portable when shared or moved."}
+- For files outside the Frame package, use a file ID or an explicit scoped path: \`conversation-{conversationId}/report.csv\` for a conversation file, and \`pod-{podId}/filename.md\` for a pod file.
 - Never use bare \`conversation/filename\` or \`pod/filename\` paths. They are context-dependent, non-portable, and can silently load the wrong file.
 - Store file IDs as intact strings such as \`"fil_abc123"\`, not as string concatenation.
 - \`file.text()\` is async. Await it inside \`useEffect\`; never call it directly in render logic.
 - For images from the conversation, load with \`useFile\`, create a local object URL with \`URL.createObjectURL(file)\`, and render that URL in \`<img>\` or background styles. External images can be rendered directly via \`<img src="https://...">\`.
 - Custom components that render files should use \`fileId\` as the prop name so server-side prefetching can work.
 - Other frames can be imported as React components by file ID or explicit scoped path, for example \`import MyComponent from "fil_abc123"\` or \`import MyComponent from "conversation-conv_123/MyFrame.tsx"\`. Transitive imports are supported.
-- To let users download data, import \`triggerUserFileDownload\` from \`@uday/react-hooks\` and expose it through a button or other user action. Never auto-trigger downloads.
-- To capture the current visualization, import \`captureScreenshot\` from \`@uday/react-hooks\` and call \`await captureScreenshot("my-chart.png")\` or \`await captureScreenshot()\` from a user-triggered action.
+- To let users download data, import \`triggerUserFileDownload\` from \`@Uday/react-hooks\` and expose it through a button or other user action. Never auto-trigger downloads.
+- To capture the current visualization, import \`captureScreenshot\` from \`@Uday/react-hooks\` and call \`await captureScreenshot("my-chart.png")\` or \`await captureScreenshot()\` from a user-triggered action.
+
+### useUserIdentity Reference
+
+- Import \`useUserIdentity\` from \`@Uday/react-hooks\` to know who is viewing the Frame.
+- It returns \`{ isAuthenticated, isWorkspaceMember, canWriteFrameSource, isPodMember, isPodEditor, user, isLoading, error }\`. When \`isAuthenticated\` is true, \`user\` is \`{ sId, firstName, lastName, fullName, image }\`; otherwise \`user\` is \`null\`.
+- \`isAuthenticated\` is only true for a signed-in member of the workspace that owns the Frame. A viewer of a shared Frame who is signed out, or signed in to a different workspace, is not authenticated.
+- \`canWriteFrameSource\` is true when the viewer can modify the Frame v2 source files. For a standalone conversation this follows conversation access; in a Pod it follows write access to the Pod. Use it to show source-write-only controls${hasFunctions ? ", and declare the functions behind those controls with \`frame_author_required\` so the server enforces the same capability" : ""}.
+- \`isPodMember\` is true when the viewer belongs to the Pod hosting the Frame (its member or editor group); \`isPodEditor\` when they are one of its editors or a workspace admin. Both are false when the Frame is viewed outside a Pod (a conversation, a public share) even if the viewer is in fact a member, so treat false as "do not show Pod-scoped affordances here", not as proof of the viewer's standing.
+- Render the \`isLoading\` state, and treat \`error\` and the unauthenticated case identically: fall back to the unauthenticated view rather than showing an error.
+- A Frame cannot sign anyone in. The viewer is already authenticated to Uday or they are not, and nothing the Frame renders can change that. When a Frame only makes sense for an authenticated member, render a plain view saying the content is unavailable to them, rather than a login prompt or a button that will not work.
+
+\`\`\`tsx
+import { useUserIdentity } from "@Uday/react-hooks";
+
+const { user, isAuthenticated, canWriteFrameSource, isLoading } = useUserIdentity();
+
+if (isLoading) { return <Spinner />; }
+if (!isAuthenticated) { return <UnavailableToViewer />; }
+return (
+  <>
+    <p>Welcome back, {user.firstName}</p>
+    {canWriteFrameSource && <AdminPanel />}
+  </>
+);
+\`\`\`
+
+- Use it for presentation: greet the viewer, highlight their rows, or hide source-write-only controls.
+- Client-side conditions are not access control: whatever a Frame renders, its viewer can inspect.${hasFunctions ? " Protect every source-write-only operation with a server function declared \`frame_author_required\` (server-side equivalent of \`canWriteFrameSource\`)." : " Do not put data in a Frame that some of its viewers must not see."}
 
 ### Interaction Rules
 
@@ -131,8 +214,8 @@ These apply to data from any source: the user's prompt, attached files, tool out
 ### Output And Imports
 
 - Default output is a single Frame React component with a default export.
-- Use \`@uday/slideshow/v2\` only when the user explicitly asks for slides, a presentation, a deck, or multi-slide content.
-- Imports are limited to \`react\`, \`recharts\`, \`lucide-react\`, \`papaparse\`, \`shadcn\`, \`@viz/lib/utils\`, \`@uday/react-hooks\`, \`@uday/slideshow/v2\`, \`motion/react\`, legacy \`@uday/slideshow/v1\` imports only when editing an existing v1 slideshow, and frame file references.
+- Use \`@Uday/slideshow/v2\` only when the user explicitly asks for slides, a presentation, a deck, or multi-slide content.
+- Imports are limited to \`react\`, \`recharts\`, \`lucide-react\`, \`papaparse\`, \`shadcn\`, \`@viz/lib/utils\`, \`@Uday/frame\`, \`@Uday/react-hooks\`, \`@Uday/slideshow/v2\`, \`motion/react\`, legacy \`@Uday/slideshow/v1\` imports only when editing an existing v1 slideshow, and frame file references.
 - No other third-party libraries are installed or available.
 `;
 
@@ -150,7 +233,7 @@ export default function RoadmapFrame() {
   return (
     <main className="min-h-screen bg-background px-4 py-6">
       <section className="mx-auto max-w-3xl space-y-4">
-        <h1 className="text-3xl font-semibold text-indigo-700">Roadmap</h1>
+        <h1 className="text-3xl font-semibold text-foreground">Roadmap</h1>
         <div className="grid gap-3">
           {ROADMAP_ITEMS.map((item) => (
             <article key={item.title} className="rounded-lg border bg-card p-4">
@@ -173,7 +256,7 @@ Example using \`useFile\` when a structured file is available:
 import { useEffect, useState } from "react";
 import Papa from "papaparse";
 import { AlertCircle } from "lucide-react";
-import { useFile } from "@uday/react-hooks";
+import { useFile } from "@Uday/react-hooks";
 import { Card, CardContent, CardHeader, CardTitle } from "shadcn";
 
 type Row = {
@@ -238,7 +321,7 @@ export default function DataFrame() {
   return (
     <main className="min-h-screen bg-background px-4 py-6">
       <section className="mx-auto max-w-4xl space-y-4">
-        <h1 className="text-3xl font-semibold text-indigo-700">Imported data</h1>
+        <h1 className="text-3xl font-semibold text-foreground">Imported data</h1>
         <Card>
           <CardHeader>
             <CardTitle>Rows</CardTitle>
@@ -277,7 +360,7 @@ export default function DataFrame() {
 Example using \`triggerUserFileDownload\`:
 
 \`\`\`tsx
-import { triggerUserFileDownload } from "@uday/react-hooks";
+import { triggerUserFileDownload } from "@Uday/react-hooks";
 import { Button } from "shadcn";
 
 <Button
@@ -345,7 +428,7 @@ export default function RevenueFrame() {
   return (
     <main className="min-h-screen bg-background px-4 py-6">
       <section className="mx-auto max-w-4xl space-y-4">
-        <h1 className="text-3xl font-semibold text-indigo-700">Revenue trend</h1>
+        <h1 className="text-3xl font-semibold text-foreground">Revenue trend</h1>
         <Card>
           <CardHeader>
             <CardTitle>Monthly revenue</CardTitle>

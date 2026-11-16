@@ -1179,9 +1179,10 @@ describe("AgentResource", () => {
         status: "active",
         scope: "hidden",
         model: {
-          provider_id: "openai",
-          model_id: "gpt-5-mini",
-          reasoning_effort: "medium",
+          // Servable-default fixture (factory default: deepseek/deepseek-chat).
+          provider_id: "deepseek",
+          model_id: "deepseek-chat",
+          reasoning_effort: "none",
         },
         name: "Indexed",
         description: "Indexed description",

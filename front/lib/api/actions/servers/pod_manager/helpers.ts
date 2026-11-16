@@ -141,7 +141,10 @@ export async function getPod(
     const pod = await SpaceResource.fetchById(auth, podId);
     if (!pod) {
       return new Err(
-        new MCPError(`Pod not found: ${podId}`, { tracked: false })
+        // Ours (#415): the error teaches the pod-uri contract.
+        new MCPError(`Pod not found: ${podId}. ${POD_URI_HINT}`, {
+          tracked: false,
+        })
       );
     }
 
@@ -151,7 +154,10 @@ export async function getPod(
     // probe which pod sIds exist.
     if (!auth.can("read", pod)) {
       return new Err(
-        new MCPError(`Pod not found: ${podId}`, { tracked: false })
+        // Ours (#415): the error teaches the pod-uri contract.
+        new MCPError(`Pod not found: ${podId}. ${POD_URI_HINT}`, {
+          tracked: false,
+        })
       );
     }
 

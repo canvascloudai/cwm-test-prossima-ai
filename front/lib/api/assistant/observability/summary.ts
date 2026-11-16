@@ -7,7 +7,7 @@ import { fetchAgentOverview } from "@app/lib/api/assistant/observability/overvie
 import type { AgentVersionMarker } from "@app/lib/api/assistant/observability/version_markers";
 import { fetchVersionMarkers } from "@app/lib/api/assistant/observability/version_markers";
 import type { Authenticator } from "@app/lib/auth";
-import { GPT_5_4_MINI_MODEL_ID } from "@app/types/assistant/models/openai";
+import { GLM47FLASH_MODEL_ID } from "@app/types/assistant/models/bedrock";
 import type { Result } from "@app/types/shared/result";
 import { Err, Ok } from "@app/types/shared/result";
 
@@ -158,11 +158,15 @@ export async function generateAgentObservabilitySummary({
     ],
   };
 
+  // Servable pick (the Oct-13 schedule-generation class): upstream pins
+  // openai/gpt-5.4-mini, unservable in this deployment (no OpenAI credential,
+  // not in SUPPORTED_MODEL_CONFIGS). GLM-4.7-Flash is the small/fast servable
+  // lead (Bedrock via LiteLLM), the like-for-like for a mini summarizer.
   const res = await runMultiActionsAgent(
     auth,
     {
-      modelId: GPT_5_4_MINI_MODEL_ID,
-      providerId: "openai",
+      modelId: GLM47FLASH_MODEL_ID,
+      providerId: "bedrock",
     },
     {
       conversation,

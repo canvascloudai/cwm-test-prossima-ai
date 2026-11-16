@@ -10,6 +10,7 @@ import {
 } from "@app/lib/actions/types";
 import {
   getPod,
+  getWritablePodContext,
   withErrorHandling,
 } from "@app/lib/api/actions/servers/pod_manager/helpers";
 import {
@@ -347,7 +348,8 @@ export function createProjectTasksTools(
 
     [CREATE_TASKS_TOOL_NAME]: async ({ creatorType, tasks, udayPod }) => {
       return withErrorHandling(async () => {
-        const contextRes = await getPod(auth, {
+                           // Write handlers resolve the pod through the writable-pod gate
+        const contextRes = await getWritablePodContext(auth, {
           toolContext,
           udayPod,
         });
@@ -476,7 +478,7 @@ export function createProjectTasksTools(
 
     [UPDATE_TASKS_TOOL_NAME]: async ({ tasks, udayPod }) => {
       return withErrorHandling(async () => {
-        const contextRes = await getPod(auth, {
+        const contextRes = await getWritablePodContext(auth, {
           toolContext,
           udayPod,
         });
@@ -545,7 +547,7 @@ export function createProjectTasksTools(
       udayPod,
     }) => {
       return withErrorHandling(async () => {
-        const contextRes = await getPod(auth, {
+        const contextRes = await getWritablePodContext(auth, {
           toolContext,
           udayPod,
         });

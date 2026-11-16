@@ -1,5 +1,5 @@
-import { archiveAgentConfiguration } from "@app/lib/api/assistant/configuration/agent";
 import {
+  deleteOrLeaveConversation,
   editUserMessage,
   isConversationEventAllowedForAuth,
   postNewContentFragment,
@@ -15,12 +15,14 @@ import {
   getConversation,
   getLightConversation,
 } from "@app/lib/api/assistant/conversation/fetch";
+import { refreshDegradedModelIds } from "@app/lib/api/assistant/degraded_models";
 import { gracefullyStopAgentLoop } from "@app/lib/api/assistant/pubsub";
 import { publishAgentMessagesEvents } from "@app/lib/api/assistant/streaming/events";
 import * as attachmentsModule from "@app/lib/api/files/attachments";
 import { fetchLatestProjectContextFileContentFragment } from "@app/lib/api/projects/context";
 import { Authenticator } from "@app/lib/auth";
 import { serializeMention } from "@app/lib/mentions/format";
+import { OPENAI_RESPONSES_HOST } from "@app/lib/model_constructors/types/hosts";
 import { GlobalAgentSettingsModel } from "@app/lib/models/agent/agent";
 import {
   AgentMessageModel,
@@ -28,9 +30,10 @@ import {
   ConversationModel,
   MentionModel,
   MessageModel,
-  UserMessageModel,
 } from "@app/lib/models/agent/conversation";
+import { AgentResource } from "@app/lib/resources/agent_resource";
 import { launchAgentLoopWorkflow } from "@app/temporal/agent_loop/client";
+import * as wakeUpClient from "@app/temporal/triggers/wakeup_client";
 import { AgentConfigurationFactory } from "@app/tests/utils/AgentConfigurationFactory";
 import { ConversationFactory } from "@app/tests/utils/ConversationFactory";
 import { DataSourceViewFactory } from "@app/tests/utils/DataSourceViewFactory";
@@ -40,18 +43,23 @@ import { MembershipFactory } from "@app/tests/utils/MembershipFactory";
 import { ProjectFileFactory } from "@app/tests/utils/ProjectFileFactory";
 import { SpaceFactory } from "@app/tests/utils/SpaceFactory";
 import { UserFactory } from "@app/tests/utils/UserFactory";
+import { WakeUpFactory } from "@app/tests/utils/WakeUpFactory";
 import { WorkspaceFactory } from "@app/tests/utils/WorkspaceFactory";
 import type {
   ContentFragmentInputWithContentNode,
   ContentFragmentInputWithFileIdType,
 } from "@app/types/api/assistant";
 import { isContentFragmentInputWithContentNode } from "@app/types/api/assistant";
-import type { LightAgentConfigurationType } from "@app/types/assistant/agent";
+import type {
+  AgentConfigurationType,
+  LightAgentConfigurationType,
+} from "@app/types/assistant/agent";
 import { GLOBAL_AGENTS_SID } from "@app/types/assistant/assistant";
 import type {
   AgentMessageType,
   ConversationType,
   UserMessageNewEvent,
+  UserMessageOrigin,
   UserMessageType,
 } from "@app/types/assistant/conversation";
 import {
@@ -63,6 +71,14 @@ import {
   isRichAgentMention,
   isRichUserMention,
 } from "@app/types/assistant/mentions";
+import {
+  AUTO_FAST_MODEL_ID,
+  AUTO_MODEL_ID,
+} from "@app/types/assistant/models/auto";
+import {
+  GPT_5_6_LUNA_MODEL_ID,
+  GPT_5_6_SOL_MODEL_ID,
+} from "@app/types/assistant/models/openai";
 import { Ok } from "@app/types/shared/result";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -82,21 +98,26 @@ vi.mock("@app/lib/api/assistant/pubsub", () => ({
   gracefullyStopAgentLoop: vi.fn(),
 }));
 
-vi.mock("@app/lib/api/assistant/conversation/content_fragment", () => ({
-  getContentFragmentBlob: vi.fn(),
-}));
+vi.mock(
+  "@app/lib/api/assistant/conversation/content_fragment",
+  async (importOriginal) => ({
+    ...(await importOriginal<
+      typeof import("@app/lib/api/assistant/conversation/content_fragment")
+    >()),
+    getContentFragmentBlob: vi.fn(),
+  })
+);
 
 import { runOnRedis } from "@app/lib/api/redis";
-import { ConversationBranchResource } from "@app/lib/resources/conversation_branch_resource";
+// Mock rateLimiter from the utils module
+import * as spendLimitModule from "@app/lib/api/users/spend_limit";
 import { ConversationForkResource } from "@app/lib/resources/conversation_fork_resource";
 import { ConversationResource } from "@app/lib/resources/conversation_resource";
 import { CreditResource } from "@app/lib/resources/credit_resource";
-import { GroupSpaceViewerResource } from "@app/lib/resources/group_space_viewer_resource";
+import { ModelDegradationResource } from "@app/lib/resources/model_degradation_resource";
 import { SpaceResource } from "@app/lib/resources/space_resource";
-import { makeSId } from "@app/lib/resources/string_ids";
 import { generateRandomModelSId } from "@app/lib/resources/string_ids_server";
 import { WorkspaceResource } from "@app/lib/resources/workspace_resource";
-// Mock rateLimiter from the utils module
 import * as rateLimiterModule from "@app/lib/utils/rate_limiter";
 
 const TEST_PROGRAMMATIC_CREDIT_AMOUNT_MICRO_USD = 100_000_000;
@@ -121,14 +142,8 @@ async function fetchRegularAutoGroup(
   space: SpaceResource,
   auth: Authenticator
 ) {
-  const groupReference = space.groups.find((group) => group.isRegularAuto());
-  if (!groupReference) {
-    return null;
-  }
-  const [group] = await space.fetchGroupResources(auth, {
-    groupReferences: [groupReference],
-  });
-  return group;
+  const [group] = await space.fetchRegularAutoGroups(auth);
+  return group ?? null;
 }
 
 async function createActiveProgrammaticCredit(
@@ -247,38 +262,7 @@ describe("retryAgentMessage", () => {
           userMessageId: userMessage!.sId,
           userMessageVersion: userMessage!.version,
           userMessageOrigin: userMessage!.context.origin,
-          conversationBranchId: conversation.branchId,
         },
-        startStep: 0,
-      });
-    }
-  });
-
-  it("should pass non-null conversation branchId when retrying in a branch", async () => {
-    const branchId = "branch-test-id";
-
-    const userMessage = conversation.content
-      .flat()
-      .filter(isUserMessageType)
-      .find((m) => m.sId === agentMessage.parentMessageId);
-
-    expect(userMessage).toBeDefined();
-
-    const result = await retryAgentMessage(auth, {
-      conversationResource,
-      branchId,
-      message: agentMessage,
-    });
-
-    expect(result.isOk()).toBe(true);
-    expect(launchAgentLoopWorkflow).toHaveBeenCalledTimes(1);
-
-    if (result.isOk()) {
-      expect(launchAgentLoopWorkflow).toHaveBeenCalledWith({
-        auth,
-        agentLoopArgs: expect.objectContaining({
-          conversationBranchId: branchId,
-        }),
         startStep: 0,
       });
     }
@@ -339,6 +323,112 @@ describe("retryAgentMessage", () => {
     }
   });
 
+  it("should resolve an explicit model tier for the new version", async () => {
+    const result = await retryAgentMessage(auth, {
+      conversationResource,
+      message: agentMessage,
+      modelSelection: {
+        providerId: AUTO_FAST_MODEL_ID,
+        modelId: AUTO_FAST_MODEL_ID,
+        reasoningEffort: "none",
+      },
+    });
+
+    expect(result.isOk()).toBe(true);
+    if (result.isOk()) {
+      expect(result.value.modelResolutionMethod).toBe(AUTO_FAST_MODEL_ID);
+      expect(result.value.resolvedModel).not.toBeNull();
+      expect(result.value.resolvedModel?.modelId).not.toBe(AUTO_FAST_MODEL_ID);
+    }
+  });
+
+  it("should preserve an existing model resolution without an override", async () => {
+    const resolvedMessage: AgentMessageType = {
+      ...agentMessage,
+      resolvedModel: {
+        providerId: "openai",
+        modelId: GPT_5_6_LUNA_MODEL_ID,
+        reasoningEffort: "high",
+      },
+      modelResolutionMethod: "user",
+    };
+
+    const result = await retryAgentMessage(auth, {
+      conversationResource,
+      message: resolvedMessage,
+    });
+
+    expect(result.isOk()).toBe(true);
+    if (result.isOk()) {
+      expect(result.value.resolvedModel).toEqual(resolvedMessage.resolvedModel);
+      expect(result.value.modelResolutionMethod).toBe(
+        resolvedMessage.modelResolutionMethod
+      );
+    }
+  });
+
+  it("should refresh degradation before resolving an explicit stream selection", async () => {
+    const degradation = {
+      modelId: GPT_5_6_LUNA_MODEL_ID,
+      providerId: "openai" as const,
+      host: OPENAI_RESPONSES_HOST,
+    };
+
+    await refreshDegradedModelIds();
+
+    try {
+      await ModelDegradationResource.updateDegradedEndpoints([
+        { ...degradation, degraded: true },
+      ]);
+
+      const result = await retryAgentMessage(auth, {
+        conversationResource,
+        message: agentMessage,
+        modelSelection: {
+          providerId: AUTO_MODEL_ID,
+          modelId: AUTO_MODEL_ID,
+          reasoningEffort: "none",
+        },
+      });
+
+      expect(result.isOk()).toBe(true);
+      if (result.isOk()) {
+        expect(result.value.modelResolutionMethod).toBe("auto");
+        expect(result.value.resolvedModel?.modelId).not.toBe(
+          GPT_5_6_LUNA_MODEL_ID
+        );
+      }
+    } finally {
+      await ModelDegradationResource.updateDegradedEndpoints([
+        { ...degradation, degraded: false },
+      ]);
+      await refreshDegradedModelIds();
+    }
+  });
+
+  it("should preserve an existing stream resolution without an override", async () => {
+    const resolvedMessage: AgentMessageType = {
+      ...agentMessage,
+      resolvedModel: {
+        providerId: "openai",
+        modelId: GPT_5_6_SOL_MODEL_ID,
+        reasoningEffort: "high",
+      },
+      modelResolutionMethod: "auto",
+    };
+
+    const result = await retryAgentMessage(auth, {
+      conversationResource,
+      message: resolvedMessage,
+    });
+
+    expect(result.isOk()).toBe(true);
+    if (result.isOk()) {
+      expect(result.value.modelResolutionMethod).toBe("auto");
+      expect(result.value.resolvedModel).toEqual(resolvedMessage.resolvedModel);
+    }
+  });
+
   it("should return error when message is not found", async () => {
     const nonExistentMessage: AgentMessageType = {
       ...agentMessage,
@@ -380,7 +470,7 @@ describe("retryAgentMessage", () => {
     expect(secondRetry.isErr()).toBe(true);
     if (secondRetry.isErr()) {
       expect(secondRetry.error.status_code).toBe(400);
-      expect(secondRetry.error.api_error.type).toBe("invalid_request_error");
+      expect(secondRetry.error.api_error.type).toBe("message_outdated");
       expect(secondRetry.error.api_error.message).toContain("already retried");
     }
     expect(launchAgentLoopWorkflow).not.toHaveBeenCalled();
@@ -506,7 +596,7 @@ describe("retryAgentMessage", () => {
     expect(result.isErr()).toBe(true);
     if (result.isErr()) {
       expect(result.error.status_code).toBe(400);
-      expect(result.error.api_error.type).toBe("invalid_request_error");
+      expect(result.error.api_error.type).toBe("message_not_found");
       expect(result.error.api_error.message).toContain("parent user message");
     }
     expect(launchAgentLoopWorkflow).not.toHaveBeenCalled();
@@ -578,10 +668,7 @@ describe("retryAgentMessage", () => {
 
   it("should use the actor api key for rate limiting", async () => {
     const systemKey = await KeyFactory.system(globalGroup);
-    const { workspaceAuth: systemKeyAuth } = await Authenticator.fromKey(
-      systemKey,
-      workspace.sId
-    );
+    const systemKeyAuth = await Authenticator.fromKey(systemKey, workspace.sId);
 
     const rateLimiterSpy = vi
       .spyOn(rateLimiterModule, "rateLimiter")
@@ -601,6 +688,38 @@ describe("retryAgentMessage", () => {
     expect(rateLimiterSpy).toHaveBeenCalledWith(
       expect.objectContaining({
         key: `workspace:${workspace.sId}:api_key:${systemKey.id}:post_user_message`,
+      })
+    );
+
+    rateLimiterSpy.mockRestore();
+  });
+
+  it("should use the attributed key for rate limiting over the system key", async () => {
+    // A run_agent sub-agent re-authenticates with the system key but carries the
+    // originating key as attribution, so its messages must share that key's
+    // bucket instead of pooling every key's sub-agent traffic under the system
+    // key. No user here: the key branch is only reached when auth has none.
+    const systemKey = await KeyFactory.system(globalGroup);
+    const originatingKey = await KeyFactory.regular(globalGroup);
+    const subAgentAuth = (
+      await Authenticator.fromKey(systemKey, workspace.sId)
+    ).withAttributionKey({
+      id: originatingKey.id,
+      name: originatingKey.name,
+    });
+
+    const rateLimiterSpy = vi
+      .spyOn(rateLimiterModule, "rateLimiter")
+      .mockResolvedValue(0);
+
+    await retryAgentMessage(subAgentAuth, {
+      conversationResource,
+      message: agentMessage,
+    });
+
+    expect(rateLimiterSpy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        key: `workspace:${workspace.sId}:api_key:${originatingKey.id}:post_user_message`,
       })
     );
 
@@ -634,8 +753,11 @@ describe("retryAgentMessage", () => {
 
   it("should return error when agent is no longer available", async () => {
     // Archive the agent configuration
-    const archived = await archiveAgentConfiguration(auth, agentConfig.sId);
-    expect(archived).toBe(true);
+    const archived = await (await AgentResource.fetchById(
+      auth,
+      agentConfig.sId
+    ))!.archive(auth);
+    expect(archived).toEqual(new Ok(true));
 
     // Try to retry the agent message
     const result = await retryAgentMessage(auth, {
@@ -646,10 +768,62 @@ describe("retryAgentMessage", () => {
     expect(result.isErr()).toBe(true);
     if (result.isErr()) {
       expect(result.error.status_code).toBe(400);
-      expect(result.error.api_error.type).toBe("invalid_request_error");
+      expect(result.error.api_error.type).toBe("agent_inaccessible");
       expect(result.error.api_error.message).toContain(
         "agent is no longer available"
       );
+    }
+    expect(launchAgentLoopWorkflow).not.toHaveBeenCalled();
+    expect(publishAgentMessagesEvents).not.toHaveBeenCalled();
+  });
+
+  it("should return error when the parent user message has no author", async () => {
+    // A fresh conversation, so the authorless message is not steered into the
+    // pending path by the running agent message the factory sets up.
+    const emptyConversation = await ConversationFactory.create(auth, {
+      agentConfigurationId: agentConfig.sId,
+      messagesCreatedAt: [],
+    });
+    const emptyConversationResource = await fetchConversationResource(
+      auth,
+      emptyConversation.sId
+    );
+
+    const user = auth.getNonNullableUser().toJSON();
+    const postResult = await postUserMessage(auth, {
+      conversationResource: emptyConversationResource,
+      content: "Posted by Uday on the user's behalf",
+      mentions: [{ configurationId: agentConfig.sId }],
+      context: {
+        username: user.username,
+        timezone: "UTC",
+        fullName: user.fullName,
+        email: null,
+        profilePictureUrl: null,
+        origin: "system_activation",
+      },
+      skipToolsValidation: false,
+      skipUdayAutoMention: true,
+      doNotAssociateUser: true,
+    });
+    if (postResult.isErr()) {
+      throw new Error("Failed to post the authorless message");
+    }
+    expect(postResult.value.userMessage.user).toBeNull();
+    expect(postResult.value.agentMessages).toHaveLength(1);
+
+    vi.clearAllMocks();
+
+    const result = await retryAgentMessage(auth, {
+      conversationResource: emptyConversationResource,
+      message: postResult.value.agentMessages[0],
+    });
+
+    expect(result.isErr()).toBe(true);
+    if (result.isErr()) {
+      expect(result.error.status_code).toBe(403);
+      expect(result.error.api_error.type).toBe("workspace_auth_error");
+      expect(result.error.api_error.message).toContain("cannot be retried");
     }
     expect(launchAgentLoopWorkflow).not.toHaveBeenCalled();
     expect(publishAgentMessagesEvents).not.toHaveBeenCalled();
@@ -791,22 +965,26 @@ describe("retryAgentMessage", () => {
       vi.clearAllMocks();
     });
 
-    it("should return error when agent is restricted by space usage in project conversation with more than one manual member on that project", async () => {
+    it("should succeed when retrying an agent that is restricted by space usage in a project conversation", async () => {
+      // Agent messages already present in a Pod conversation were either usable
+      // at creation time or approved via validateAgentMention; retry must work.
+      const rateLimiterSpy = vi
+        .spyOn(rateLimiterModule, "rateLimiter")
+        .mockResolvedValue(100);
+
       const result = await retryAgentMessage(auth, {
         conversationResource: projectConversationResource,
         message: projectAgentMessage,
       });
 
-      expect(result.isErr()).toBe(true);
-      if (result.isErr()) {
-        expect(result.error.status_code).toBe(400);
-        expect(result.error.api_error.type).toBe("invalid_request_error");
-        expect(result.error.api_error.message).toContain(
-          "restricted by space usage"
-        );
+      expect(result.isOk()).toBe(true);
+      if (!result.isOk()) {
+        return;
       }
-      expect(launchAgentLoopWorkflow).not.toHaveBeenCalled();
-      expect(publishAgentMessagesEvents).not.toHaveBeenCalled();
+      expect(launchAgentLoopWorkflow).toHaveBeenCalled();
+      expect(publishAgentMessagesEvents).toHaveBeenCalled();
+
+      rateLimiterSpy.mockRestore();
     });
 
     it("should succeed when agent uses the same project space", async () => {
@@ -950,174 +1128,6 @@ describe("retryAgentMessage", () => {
 
       rateLimiterSpy.mockRestore();
     });
-  });
-});
-
-describe("getConversation with branches", () => {
-  let auth: Authenticator;
-  let workspace: Awaited<ReturnType<typeof createResourceTest>>["workspace"];
-  let conversationId: string;
-  let branchId: string;
-
-  beforeEach(async () => {
-    const setup = await createResourceTest({});
-    auth = setup.authenticator;
-    workspace = setup.workspace;
-
-    const user = setup.user;
-
-    const conversation = await ConversationModel.create({
-      workspaceId: workspace.id,
-      sId: generateRandomModelSId(),
-      title: "Branching conversation",
-      requestedSpaceIds: [],
-    });
-    conversationId = conversation.sId;
-
-    const beforeBranchUserMessage = await UserMessageModel.create({
-      userId: user.id,
-      conversationId: conversation.id,
-      workspaceId: workspace.id,
-      content: "before branch",
-      userContextUsername: "testuser",
-      userContextTimezone: "UTC",
-      userContextFullName: "Test User",
-      userContextEmail: "test@example.com",
-      userContextProfilePictureUrl: null,
-      userContextOrigin: "web",
-      clientSideMCPServerIds: [],
-    });
-    await MessageModel.create({
-      workspaceId: workspace.id,
-      sId: generateRandomModelSId(),
-      rank: 0,
-      conversationId: conversation.id,
-      parentId: null,
-      userMessageId: beforeBranchUserMessage.id,
-      agentMessageId: null,
-      contentFragmentId: null,
-    });
-
-    const atBranchUserMessage = await UserMessageModel.create({
-      userId: user.id,
-      conversationId: conversation.id,
-      workspaceId: workspace.id,
-      content: "at branch",
-      userContextUsername: "testuser",
-      userContextTimezone: "UTC",
-      userContextFullName: "Test User",
-      userContextEmail: "test@example.com",
-      userContextProfilePictureUrl: null,
-      userContextOrigin: "web",
-      clientSideMCPServerIds: [],
-    });
-    const atBranchMessage = await MessageModel.create({
-      workspaceId: workspace.id,
-      sId: generateRandomModelSId(),
-      rank: 1,
-      conversationId: conversation.id,
-      parentId: null,
-      userMessageId: atBranchUserMessage.id,
-      agentMessageId: null,
-      contentFragmentId: null,
-    });
-
-    const afterBranchUserMessage = await UserMessageModel.create({
-      userId: user.id,
-      conversationId: conversation.id,
-      workspaceId: workspace.id,
-      content: "after branch main",
-      userContextUsername: "testuser",
-      userContextTimezone: "UTC",
-      userContextFullName: "Test User",
-      userContextEmail: "test@example.com",
-      userContextProfilePictureUrl: null,
-      userContextOrigin: "web",
-      clientSideMCPServerIds: [],
-    });
-    await MessageModel.create({
-      workspaceId: workspace.id,
-      sId: generateRandomModelSId(),
-      rank: 2,
-      conversationId: conversation.id,
-      parentId: null,
-      userMessageId: afterBranchUserMessage.id,
-      agentMessageId: null,
-      contentFragmentId: null,
-    });
-
-    const branch = await ConversationBranchResource.makeNew(auth, {
-      state: "open",
-      previousMessageId: atBranchMessage.id,
-      conversationId: conversation.id,
-      userId: user.id,
-    });
-    branchId = branch.sId;
-
-    const branchUserMessage = await UserMessageModel.create({
-      userId: user.id,
-      conversationId: conversation.id,
-      workspaceId: workspace.id,
-      content: "branch message",
-      userContextUsername: "testuser",
-      userContextTimezone: "UTC",
-      userContextFullName: "Test User",
-      userContextEmail: "test@example.com",
-      userContextProfilePictureUrl: null,
-      userContextOrigin: "web",
-      clientSideMCPServerIds: [],
-    });
-    await MessageModel.create({
-      workspaceId: workspace.id,
-      sId: generateRandomModelSId(),
-      rank: 3,
-      conversationId: conversation.id,
-      parentId: null,
-      userMessageId: branchUserMessage.id,
-      agentMessageId: null,
-      contentFragmentId: null,
-      branchId: branch.id,
-    });
-  });
-
-  it("returns only main-thread messages when branchId is not provided", async () => {
-    const result = await getConversation(auth, conversationId);
-
-    expect(result.isOk()).toBe(true);
-    if (result.isOk()) {
-      const conv = result.value;
-      expect(conv.branchId).toBeNull();
-
-      const userMessages = conv.content.flat().filter(isUserMessageType);
-      const contents = userMessages.map((m) => m.content);
-
-      expect(contents).toEqual(
-        expect.arrayContaining([
-          "before branch",
-          "at branch",
-          "after branch main",
-        ])
-      );
-      expect(contents).not.toContain("branch message");
-    }
-  });
-
-  it("returns messages up to the branch point plus branch messages when branchId is provided, and sets branchId on the conversation", async () => {
-    const result = await getConversation(auth, conversationId, false, branchId);
-
-    expect(result.isOk()).toBe(true);
-    if (result.isOk()) {
-      const conv = result.value;
-      expect(conv.branchId).toBe(branchId);
-
-      const userMessages = conv.content.flat().filter(isUserMessageType);
-      const contents = userMessages.map((m) => m.content);
-
-      expect(contents).toEqual(
-        expect.arrayContaining(["before branch", "at branch", "branch message"])
-      );
-      expect(contents).not.toContain("after branch main");
-    }
   });
 });
 
@@ -1280,6 +1290,117 @@ describe("softDeleteAgentMessage", () => {
       expect(result.error).toBeInstanceOf(ConversationError);
       expect(result.error.type).toBe("message_deletion_not_authorized");
     }
+  });
+
+  it("succeeds without a new deletion when the message was already deleted with its user message", async () => {
+    const userMessage = conversation.content
+      .flat()
+      .find((m): m is UserMessageType => isUserMessageType(m));
+    if (!userMessage) {
+      throw new Error("No user message found in conversation");
+    }
+    const userMessageDelete = await softDeleteUserMessageAndReplies(auth, {
+      message: userMessage,
+      conversationResource: await fetchConversationResource(
+        auth,
+        conversation.sId
+      ),
+    });
+    expect(userMessageDelete.isOk()).toBe(true);
+
+    // `agentMessage` is now outdated: the cascade added a deleted version 1 at its rank.
+    const result = await softDeleteAgentMessage(auth, {
+      message: agentMessage,
+      conversation,
+    });
+    expect(result.isOk()).toBe(true);
+
+    const updated = await getConversation(auth, conversation.sId);
+    if (updated.isErr()) {
+      throw new Error("Failed to refetch conversation");
+    }
+    expect(updated.value.content[1].map((m) => m.version)).toEqual([0, 1]);
+  });
+});
+
+describe("deleteOrLeaveConversation", () => {
+  let auth: Authenticator;
+  let workspace: Awaited<ReturnType<typeof createResourceTest>>["workspace"];
+  let otherAuth: Authenticator;
+  let conversation: ConversationType;
+
+  beforeEach(async () => {
+    const setup = await createResourceTest({});
+    auth = setup.authenticator;
+    workspace = setup.workspace;
+
+    const otherUser = await UserFactory.basic();
+    await MembershipFactory.associate(workspace, otherUser, { role: "user" });
+    otherAuth = await Authenticator.fromUserIdAndWorkspaceId(
+      otherUser.sId,
+      workspace.sId
+    );
+
+    const agentConfig = await AgentConfigurationFactory.createTestAgent(auth);
+    conversation = await ConversationFactory.create(auth, {
+      agentConfigurationId: agentConfig.sId,
+      messagesCreatedAt: [],
+    });
+  });
+
+  async function addParticipant(participantAuth: Authenticator) {
+    await ConversationResource.upsertParticipation(participantAuth, {
+      conversation,
+      action: "posted",
+      user: participantAuth.getNonNullableUser().toJSON(),
+    });
+  }
+
+  async function isDeleted() {
+    const resource = await ConversationResource.fetchById(
+      auth,
+      conversation.sId,
+      { includeDeleted: true }
+    );
+    return resource?.visibility === "deleted";
+  }
+
+  it("soft-deletes when the last participant deletes", async () => {
+    await addParticipant(auth);
+
+    const result = await deleteOrLeaveConversation(auth, {
+      conversationId: conversation.sId,
+    });
+
+    expect(result.isOk()).toBe(true);
+    expect(await isDeleted()).toBe(true);
+  });
+
+  it("rejects a non-participant on a single-participant conversation", async () => {
+    await addParticipant(auth);
+
+    const result = await deleteOrLeaveConversation(otherAuth, {
+      conversationId: conversation.sId,
+    });
+
+    expect(result.isErr()).toBe(true);
+    if (result.isErr()) {
+      expect(result.error).toBeInstanceOf(ConversationError);
+      expect(result.error).toHaveProperty(
+        "type",
+        "conversation_access_restricted"
+      );
+    }
+    expect(await isDeleted()).toBe(false);
+  });
+
+  it("rejects a non-participant on a conversation without participants", async () => {
+    const result = await deleteOrLeaveConversation(otherAuth, {
+      conversationId: conversation.sId,
+    });
+
+    expect(result.isErr()).toBe(true);
+    expect(await isDeleted()).toBe(false);
   });
 });
 
@@ -1558,6 +1679,31 @@ describe("softDeleteUserMessageAndReplies", () => {
 
     expect(gracefullyStopAgentLoop).not.toHaveBeenCalled();
   });
+
+  it("returns message_outdated when the user message was edited since", async () => {
+    const userMessages = conversation.content
+      .flat()
+      .filter((m): m is UserMessageType => isUserMessageType(m));
+    const lastUserMessage = userMessages[userMessages.length - 1];
+
+    const editResult = await editUserMessage(auth, {
+      conversationResource,
+      message: lastUserMessage,
+      content: "Edited message",
+      mentions: [],
+      skipToolsValidation: false,
+    });
+    expect(editResult.isOk()).toBe(true);
+
+    const result = await softDeleteUserMessageAndReplies(auth, {
+      message: lastUserMessage,
+      conversationResource,
+    });
+    expect(result.isErr()).toBe(true);
+    if (result.isErr()) {
+      expect(result.error.type).toBe("message_outdated");
+    }
+  });
 });
 
 describe("postUserMessage", () => {
@@ -1674,6 +1820,41 @@ describe("postUserMessage", () => {
     );
 
     rateLimiterSpy.mockRestore();
+  });
+
+  it("applies a member's per-user cap to their messages but not to their Slack workflow messages", async () => {
+    const spendLimitSpy = vi
+      .spyOn(spendLimitModule, "isNonCreditPricedUserSpendLimitReached")
+      .mockResolvedValue(true);
+    const userJson = auth.getNonNullableUser().toJSON();
+    const post = (origin: UserMessageOrigin) =>
+      postUserMessage(auth, {
+        conversationResource,
+        content: `Hello @${agentConfig1.name}`,
+        mentions: [
+          { configurationId: agentConfig1.sId } satisfies AgentMention,
+        ],
+        context: {
+          username: userJson.username,
+          timezone: "UTC",
+          fullName: userJson.fullName,
+          email: userJson.email,
+          profilePictureUrl: userJson.image,
+          origin,
+        },
+        skipToolsValidation: false,
+      });
+
+    const webResult = await post("web");
+    expect(webResult.isErr()).toBe(true);
+    if (webResult.isErr()) {
+      expect(webResult.error.api_error.type).toBe("user_cap_reached");
+    }
+
+    const workflowResult = await post("slack_workflow");
+    expect(workflowResult.isOk()).toBe(true);
+
+    spendLimitSpy.mockRestore();
   });
 
   it("should reject mentions of a retired global agent", async () => {
@@ -1942,6 +2123,103 @@ describe("postUserMessage", () => {
     }
   });
 
+  describe("sub-agent message authorship", () => {
+    // Posts a message and returns the sId of the agent message it spawned, which is the origin
+    // message a sub-agent run points at.
+    async function postRootMessage({
+      doNotAssociateUser,
+    }: {
+      doNotAssociateUser: boolean;
+    }): Promise<string> {
+      const userJson = auth.getNonNullableUser().toJSON();
+
+      const result = await postUserMessage(auth, {
+        conversationResource,
+        content: `${serializeMention(agentConfig1)} root message`,
+        mentions: [{ configurationId: agentConfig1.sId }],
+        context: {
+          username: userJson.username,
+          timezone: "UTC",
+          fullName: userJson.fullName,
+          email: doNotAssociateUser ? null : userJson.email,
+          profilePictureUrl: userJson.image,
+          origin: doNotAssociateUser ? "system_activation" : "web",
+        },
+        skipToolsValidation: false,
+        skipUdayAutoMention: true,
+        doNotAssociateUser,
+      });
+      if (result.isErr()) {
+        throw new Error("Failed to post the root message");
+      }
+      expect(result.value.userMessage.user).toEqual(
+        doNotAssociateUser
+          ? null
+          : expect.objectContaining({ sId: userJson.sId })
+      );
+
+      return result.value.agentMessages[0].sId;
+    }
+
+    // Sub-agent runs happen in their own conversation, so the message lands there.
+    async function postSubAgentMessage(
+      originMessageId: string
+    ): Promise<UserMessageType> {
+      const childConversation = await ConversationFactory.create(auth, {
+        agentConfigurationId: agentConfig1.sId,
+        messagesCreatedAt: [],
+        visibility: "unlisted",
+      });
+
+      const result = await postUserMessage(auth, {
+        conversationResource: await fetchConversationResource(
+          auth,
+          childConversation.sId
+        ),
+        content: `${serializeMention(agentConfig1)} sub-agent query`,
+        mentions: [{ configurationId: agentConfig1.sId }],
+        context: {
+          username: agentConfig1.name,
+          timezone: "UTC",
+          fullName: `@${agentConfig1.name}`,
+          email: null,
+          profilePictureUrl: null,
+          origin: "web",
+        },
+        skipToolsValidation: false,
+        skipUdayAutoMention: true,
+        agenticMessageData: { type: "run_agent", originMessageId },
+      });
+      if (result.isErr()) {
+        throw new Error("Failed to post the sub-agent message");
+      }
+
+      return result.value.userMessage;
+    }
+
+    it("leaves the sub-agent message without an author when the run it answers has none", async () => {
+      const originMessageId = await postRootMessage({
+        doNotAssociateUser: true,
+      });
+
+      const subAgentMessage = await postSubAgentMessage(originMessageId);
+
+      expect(subAgentMessage.user).toBeNull();
+    });
+
+    it("keeps the author on the sub-agent message of an authored run", async () => {
+      const originMessageId = await postRootMessage({
+        doNotAssociateUser: false,
+      });
+
+      const subAgentMessage = await postSubAgentMessage(originMessageId);
+
+      expect(subAgentMessage.user?.sId).toBe(
+        auth.getNonNullableUser().toJSON().sId
+      );
+    });
+  });
+
   describe("compaction blocking", () => {
     it("should reject posting when a compaction message is running", async () => {
       const user = auth.getNonNullableUser();
@@ -2049,14 +2327,8 @@ describe("postUserMessage", () => {
     });
   });
 
-  describe("auto-mention global @uday when posting without mentions", () => {
-    const expectedUdayMentionPrefix = serializeMention({
-      id: GLOBAL_AGENTS_SID.UDAY,
-      type: "agent",
-      label: "Uday",
-    });
-
-    it("prepends serialized @uday and persists the mention for web origin", async () => {
+  describe("auto-mention global @Uday when posting without mentions", () => {
+    it("injects @Uday into mentions without rewriting content for web origin", async () => {
       const user = auth.getNonNullableUser();
       const userJson = user.toJSON();
 
@@ -2081,9 +2353,8 @@ describe("postUserMessage", () => {
       }
 
       const { userMessage } = result.value;
-      expect(userMessage.content).toBe(
-        `${expectedUdayMentionPrefix} Hello without explicit mentions`
-      );
+      // Side-channel only: matches the single-agent composer happy path.
+      expect(userMessage.content).toBe("Hello without explicit mentions");
 
       expect(userMessage.mentions?.length).toBe(1);
       expect(userMessage.mentions?.[0]).toEqual({
@@ -2110,7 +2381,7 @@ describe("postUserMessage", () => {
       expect(launchAgentLoopWorkflow).toHaveBeenCalled();
     });
 
-    it("auto-mentions @uday again when only the same user already posted", async () => {
+    it("auto-mentions @Uday again when only the same user already posted", async () => {
       const rateLimiterSpy = vi
         .spyOn(rateLimiterModule, "rateLimiter")
         .mockResolvedValue(100);
@@ -2139,9 +2410,7 @@ describe("postUserMessage", () => {
         return;
       }
 
-      expect(firstFromUser.value.userMessage.content).toBe(
-        `${expectedUdayMentionPrefix} first from A`
-      );
+      expect(firstFromUser.value.userMessage.content).toBe("first from A");
       expect(firstFromUser.value.userMessage.mentions?.length ?? 0).toBe(1);
 
       const afterFirst = await getConversation(auth, conversation.sId);
@@ -2178,10 +2447,8 @@ describe("postUserMessage", () => {
         return;
       }
 
-      // With no other humans present, we should still prepend @uday.
-      expect(secondFromUser.value.userMessage.content).toBe(
-        `${expectedUdayMentionPrefix} second from A`
-      );
+      // With no other humans present, we should still inject @Uday via mentions.
+      expect(secondFromUser.value.userMessage.content).toBe("second from A");
       expect(secondFromUser.value.userMessage.mentions?.length ?? 0).toBe(1);
 
       const mentionsInDb = await MentionModel.findAll({
@@ -2199,7 +2466,7 @@ describe("postUserMessage", () => {
       expect(launchAgentLoopWorkflow).toHaveBeenCalled();
     });
 
-    it("prepends serialized @uday for extension origin", async () => {
+    it("injects @Uday into mentions without rewriting content for extension origin", async () => {
       const user = auth.getNonNullableUser();
       const userJson = user.toJSON();
 
@@ -2223,15 +2490,13 @@ describe("postUserMessage", () => {
         return;
       }
 
-      expect(result.value.userMessage.content).toBe(
-        `${expectedUdayMentionPrefix} From extension`
-      );
+      expect(result.value.userMessage.content).toBe("From extension");
       expect(result.value.userMessage.mentions?.[0]).toEqual({
         configurationId: GLOBAL_AGENTS_SID.UDAY,
       });
     });
 
-    it("does not auto-mention @uday when global @uday agent is disabled for the workspace", async () => {
+    it("does not auto-mention @Uday when global @Uday agent is disabled for the workspace", async () => {
       await GlobalAgentSettingsModel.create({
         workspaceId: workspace.id,
         agentId: GLOBAL_AGENTS_SID.UDAY,
@@ -2275,7 +2540,7 @@ describe("postUserMessage", () => {
       });
       expect(mentionsInDb).toHaveLength(0);
 
-      // Even if @uday is disabled, we should still be able to explicitly call
+      // Even if @Uday is disabled, we should still be able to explicitly call
       // other active agents.
       const rateLimiterSpy = vi
         .spyOn(rateLimiterModule, "rateLimiter")
@@ -2364,7 +2629,7 @@ describe("postUserMessage", () => {
       ).toBe(false);
     });
 
-    it("does not auto-mention @uday for api origin", async () => {
+    it("does not auto-mention @Uday for api origin", async () => {
       const user = auth.getNonNullableUser();
       const userJson = user.toJSON();
 
@@ -2393,7 +2658,7 @@ describe("postUserMessage", () => {
       expect(launchAgentLoopWorkflow).not.toHaveBeenCalled();
     });
 
-    it("does not auto-mention @uday when two distinct users already posted", async () => {
+    it("does not auto-mention @Uday when two distinct users already posted", async () => {
       const rateLimiterSpy = vi
         .spyOn(rateLimiterModule, "rateLimiter")
         .mockResolvedValue(100);
@@ -2632,13 +2897,10 @@ describe("postUserMessage", () => {
     });
 
     it("should reject posting a message without an auth user to a restricted Pod even when user association is disabled", async () => {
-      expect(projectSpace.isOpen()).toBe(false);
+      expect(await projectSpace.isRestricted(auth)).toBe(true);
 
       const apiKey = await KeyFactory.regular(globalGroup);
-      const { workspaceAuth: apiKeyAuth } = await Authenticator.fromKey(
-        apiKey,
-        workspace.sId
-      );
+      const apiKeyAuth = await Authenticator.fromKey(apiKey, workspace.sId);
 
       expect(apiKeyAuth.user()).toBeNull();
       const restrictedPod = await SpaceResource.fetchById(
@@ -2646,7 +2908,7 @@ describe("postUserMessage", () => {
         projectSpace.sId
       );
       expect(restrictedPod).not.toBeNull();
-      expect(restrictedPod?.isOpen()).toBe(false);
+      expect(await restrictedPod?.isRestricted(apiKeyAuth)).toBe(true);
 
       const result = await postUserMessage(apiKeyAuth, {
         conversationResource: projectConversationResource,
@@ -2675,19 +2937,14 @@ describe("postUserMessage", () => {
     });
 
     it("should allow posting a message without an auth user to an open Pod when user association is disabled", async () => {
-      const internalAdminAuth = await Authenticator.internalAdminForWorkspace(
-        workspace.sId
+      await SpaceFactory.attachGroup(
+        projectSpace,
+        globalGroup,
+        "project_viewer"
       );
-      await GroupSpaceViewerResource.makeNew(internalAdminAuth, {
-        group: globalGroup,
-        space: projectSpace,
-      });
 
       const apiKey = await KeyFactory.regular(globalGroup);
-      const { workspaceAuth: apiKeyAuth } = await Authenticator.fromKey(
-        apiKey,
-        workspace.sId
-      );
+      const apiKeyAuth = await Authenticator.fromKey(apiKey, workspace.sId);
 
       expect(apiKeyAuth.user()).toBeNull();
       const openPod = await SpaceResource.fetchById(
@@ -2695,7 +2952,7 @@ describe("postUserMessage", () => {
         projectSpace.sId
       );
       expect(openPod).not.toBeNull();
-      expect(openPod?.isOpen()).toBe(true);
+      expect(await openPod?.isRestricted(apiKeyAuth)).toBe(false);
 
       const result = await postUserMessage(apiKeyAuth, {
         conversationResource: projectConversationResource,
@@ -2723,19 +2980,14 @@ describe("postUserMessage", () => {
     });
 
     it("should reject posting a message without an auth user to an open Pod when user association is enabled", async () => {
-      const internalAdminAuth = await Authenticator.internalAdminForWorkspace(
-        workspace.sId
+      await SpaceFactory.attachGroup(
+        projectSpace,
+        globalGroup,
+        "project_viewer"
       );
-      await GroupSpaceViewerResource.makeNew(internalAdminAuth, {
-        group: globalGroup,
-        space: projectSpace,
-      });
 
       const apiKey = await KeyFactory.regular(globalGroup);
-      const { workspaceAuth: apiKeyAuth } = await Authenticator.fromKey(
-        apiKey,
-        workspace.sId
-      );
+      const apiKeyAuth = await Authenticator.fromKey(apiKey, workspace.sId);
 
       expect(apiKeyAuth.user()).toBeNull();
       const openPod = await SpaceResource.fetchById(
@@ -2743,7 +2995,7 @@ describe("postUserMessage", () => {
         projectSpace.sId
       );
       expect(openPod).not.toBeNull();
-      expect(openPod?.isOpen()).toBe(true);
+      expect(await openPod?.isRestricted(apiKeyAuth)).toBe(false);
 
       const result = await postUserMessage(apiKeyAuth, {
         conversationResource: projectConversationResource,
@@ -2865,10 +3117,7 @@ describe("postUserMessage", () => {
       expect(updateResult.isOk()).toBe(true);
 
       const apiKey = await KeyFactory.regular(globalGroup);
-      const { workspaceAuth: apiKeyAuth } = await Authenticator.fromKey(
-        apiKey,
-        workspace.sId
-      );
+      const apiKeyAuth = await Authenticator.fromKey(apiKey, workspace.sId);
 
       const result = await postUserMessage(apiKeyAuth, {
         conversationResource,
@@ -2892,7 +3141,145 @@ describe("postUserMessage", () => {
     });
   });
 
-  describe("restricted agent branch creation", () => {
+  describe("steering a running agent loop", () => {
+    let runningConversationResource: ConversationResource;
+
+    beforeEach(async () => {
+      // The factory leaves the agent message of each created exchange running.
+      const runningConversation = await ConversationFactory.create(auth, {
+        agentConfigurationId: agentConfig1.sId,
+        messagesCreatedAt: [new Date()],
+      });
+      runningConversationResource = await fetchConversationResource(
+        auth,
+        runningConversation.sId
+      );
+      vi.clearAllMocks();
+    });
+
+    const postSteeringMessage = (
+      postingAuth: Authenticator,
+      email: string | null
+    ) =>
+      postUserMessage(postingAuth, {
+        conversationResource: runningConversationResource,
+        content: "Steering message",
+        mentions: [{ configurationId: agentConfig1.sId }],
+        context: {
+          username: "steering-user",
+          timezone: "UTC",
+          fullName: null,
+          email,
+          profilePictureUrl: null,
+          origin: "api",
+        },
+        skipToolsValidation: false,
+      });
+
+    it("steers the running loop with a message from the authenticated user", async () => {
+      const result = await postSteeringMessage(auth, null);
+
+      if (result.isErr()) {
+        throw new Error("Failed to post the steering message");
+      }
+      expect(result.value.userMessage.visibility).toBe("pending");
+      expect(result.value.agentMessages).toHaveLength(0);
+      expect(gracefullyStopAgentLoop).toHaveBeenCalledTimes(1);
+    });
+
+    it("does not steer with a message an API key attributes to a member by email", async () => {
+      const member = auth.getNonNullableUser();
+      const apiKey = await KeyFactory.regular(globalGroup);
+      const apiKeyAuth = await Authenticator.fromKey(apiKey, workspace.sId);
+
+      const result = await postSteeringMessage(apiKeyAuth, member.email);
+
+      if (result.isErr()) {
+        throw new Error("Failed to post the attributed message");
+      }
+      // The message stays attributed to the member, but is answered by its own agent loop run
+      // with the API key's authority rather than promoted as the member.
+      expect(result.value.userMessage.user?.sId).toBe(member.sId);
+      expect(result.value.userMessage.visibility).toBe("visible");
+      expect(result.value.agentMessages).toHaveLength(1);
+      expect(gracefullyStopAgentLoop).not.toHaveBeenCalled();
+      expect(launchAgentLoopWorkflow).toHaveBeenCalledTimes(1);
+      expect(
+        vi.mocked(launchAgentLoopWorkflow).mock.calls[0][0].auth.user()
+      ).toBeNull();
+    });
+
+    it("refuses, without posting, a message posted only when idle", async () => {
+      const result = await postUserMessage(auth, {
+        conversationResource: runningConversationResource,
+        content: "Only when idle",
+        mentions: [{ configurationId: agentConfig1.sId }],
+        context: {
+          username: "steering-user",
+          timezone: "UTC",
+          fullName: null,
+          email: null,
+          profilePictureUrl: null,
+          origin: "api",
+        },
+        skipToolsValidation: false,
+        onlyWhenIdle: true,
+      });
+
+      expect(result.isErr() && result.error.status_code).toBe(409);
+      expect(gracefullyStopAgentLoop).not.toHaveBeenCalled();
+      expect(launchAgentLoopWorkflow).not.toHaveBeenCalled();
+    });
+
+    it("rechecks idleness inside the conversation lock when posting only when idle", async () => {
+      vi.spyOn(
+        runningConversationResource,
+        "getInFlightMessages"
+      ).mockResolvedValueOnce({
+        runningAgentMessage: null,
+        runningCompactionMessage: null,
+      });
+      const before =
+        await runningConversationResource.getRunningAgentMessage(auth);
+
+      const result = await postUserMessage(auth, {
+        conversationResource: runningConversationResource,
+        content: "Only when idle",
+        mentions: [{ configurationId: agentConfig1.sId }],
+        context: {
+          username: "steering-user",
+          timezone: "UTC",
+          fullName: null,
+          email: null,
+          profilePictureUrl: null,
+          origin: "api",
+        },
+        skipToolsValidation: false,
+        onlyWhenIdle: true,
+      });
+
+      expect(before).not.toBeNull();
+      expect(result.isErr() && result.error.status_code).toBe(409);
+      expect(launchAgentLoopWorkflow).not.toHaveBeenCalled();
+    });
+
+    it("does not steer with an unattributed message from an API key", async () => {
+      const apiKey = await KeyFactory.regular(globalGroup);
+      const apiKeyAuth = await Authenticator.fromKey(apiKey, workspace.sId);
+
+      const result = await postSteeringMessage(apiKeyAuth, null);
+
+      if (result.isErr()) {
+        throw new Error("Failed to post the API key message");
+      }
+      expect(result.value.userMessage.user).toBeNull();
+      expect(result.value.userMessage.visibility).toBe("visible");
+      expect(result.value.agentMessages).toHaveLength(1);
+      expect(gracefullyStopAgentLoop).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("restricted agent in project conversation", () => {
     let projectSpace: Awaited<ReturnType<typeof SpaceFactory.project>>;
     let anotherProjectSpace: Awaited<ReturnType<typeof SpaceFactory.project>>;
     let projectConversation: ConversationType;
@@ -3013,25 +3400,18 @@ describe("postUserMessage", () => {
       );
     }
 
-    describe("with projects feature flag enabled regarding branches", () => {
+    describe("when posting with a restricted agent", () => {
       beforeEach(async () => {
         await setupProjectWithRestrictedAgent();
       });
 
-      it("should create a branch and put first message in branch when posting with restricted agent", async () => {
+      it("records a restricted mention without an agent message", async () => {
         const user = auth.getNonNullableUser();
         const userJson = user.toJSON();
 
         const rateLimiterSpy = vi
           .spyOn(rateLimiterModule, "rateLimiter")
           .mockResolvedValue(100);
-
-        const branchesBefore =
-          await ConversationBranchResource.listForConversation(
-            auth,
-            projectConversation.id
-          );
-        expect(branchesBefore.length).toBe(0);
 
         const result = await postUserMessage(auth, {
           conversationResource: projectConversationResource,
@@ -3053,124 +3433,33 @@ describe("postUserMessage", () => {
           return;
         }
 
-        const branchesAfter =
-          await ConversationBranchResource.listForConversation(
-            auth,
-            projectConversation.id
-          );
-        expect(branchesAfter.length).toBe(1);
-        const branch = branchesAfter[0];
+        expect(result.value.agentMessages.length).toBe(0);
 
-        const newUserMessageId = result.value.userMessage.id;
-        const newUserMessageRow = await MessageModel.findOne({
+        const mentionRow = await MentionModel.findOne({
           where: {
-            id: newUserMessageId,
+            messageId: result.value.userMessage.id,
             workspaceId: workspace.id,
+            agentConfigurationId: agentWithDifferentSpace.sId,
           },
         });
-        expect(newUserMessageRow).not.toBeNull();
-        expect(newUserMessageRow!.branchId).toBe(branch.id);
+        expect(mentionRow).not.toBeNull();
+        expect(mentionRow!.status).toBe("agent_restricted_by_space_usage");
 
-        const agentMessages = result.value.agentMessages;
-        expect(agentMessages.length).toBe(1);
-        const agentMessageRow = await MessageModel.findOne({
-          where: {
-            id: agentMessages[0].id,
-            workspaceId: workspace.id,
-          },
-        });
-        expect(agentMessageRow).not.toBeNull();
-        expect(agentMessageRow!.branchId).toBe(branch.id);
-
-        rateLimiterSpy.mockRestore();
-      });
-
-      it("should put subsequent messages in branch when conversation has branchId", async () => {
-        const user = auth.getNonNullableUser();
-        const userJson = user.toJSON();
-
-        const rateLimiterSpy = vi
-          .spyOn(rateLimiterModule, "rateLimiter")
-          .mockResolvedValue(100);
-
-        const firstPost = await postUserMessage(auth, {
-          conversationResource: projectConversationResource,
-          content: `First message @${agentWithDifferentSpace.name}`,
-          mentions: [{ configurationId: agentWithDifferentSpace.sId }],
-          context: {
-            username: userJson.username,
-            timezone: "UTC",
-            fullName: userJson.fullName,
-            email: userJson.email,
-            profilePictureUrl: userJson.image,
-            origin: "web",
-          },
-          skipToolsValidation: false,
-        });
-
-        expect(firstPost.isOk()).toBe(true);
-        if (!firstPost.isOk()) {
-          return;
-        }
-
-        const branchesAfterFirstPost =
-          await ConversationBranchResource.listForConversation(
-            auth,
-            projectConversation.id
-          );
-        expect(branchesAfterFirstPost.length).toBe(1);
-        const branchId = branchesAfterFirstPost[0].sId;
-
-        const convInBranchResource = await fetchConversationResource(
-          auth,
-          projectConversation.sId
-        );
-
-        const secondPost = await postUserMessage(auth, {
-          conversationResource: convInBranchResource,
-          branchId,
-          content: "Second message in branch",
-          mentions: [],
-          context: {
-            username: userJson.username,
-            timezone: "UTC",
-            fullName: userJson.fullName,
-            email: userJson.email,
-            profilePictureUrl: userJson.image,
-            origin: "web",
-          },
-          skipToolsValidation: false,
-        });
-
-        expect(secondPost.isOk()).toBe(true);
-        if (!secondPost.isOk()) {
-          return;
-        }
-
-        const secondUserMessageRow = await MessageModel.findOne({
-          where: {
-            id: secondPost.value.userMessage.id,
-            workspaceId: workspace.id,
-          },
-        });
-        expect(secondUserMessageRow).not.toBeNull();
-        const branchRow = await ConversationBranchResource.fetchById(
-          auth,
-          branchId
-        );
-        expect(branchRow).not.toBeNull();
-        expect(secondUserMessageRow!.branchId).toBe(branchRow!.id);
+        const agentMentions =
+          result.value.userMessage.richMentions.filter(isRichAgentMention);
+        expect(agentMentions).toHaveLength(1);
+        expect(agentMentions[0].status).toBe("agent_restricted_by_space_usage");
 
         rateLimiterSpy.mockRestore();
       });
     });
 
-    describe("with empty conversation and projects feature flag enabled", () => {
+    describe("with empty conversation", () => {
       beforeEach(async () => {
         await setupProjectWithRestrictedAgent({ messagesCreatedAt: [] });
       });
 
-      it("should create a branch with an anchor message when first message mentions a restricted agent", async () => {
+      it("records a restricted mention when first message mentions a restricted agent", async () => {
         const user = auth.getNonNullableUser();
         const userJson = user.toJSON();
 
@@ -3200,59 +3489,8 @@ describe("postUserMessage", () => {
           return;
         }
 
-        const branchesAfter =
-          await ConversationBranchResource.listForConversation(
-            auth,
-            projectConversation.id
-          );
-        expect(branchesAfter.length).toBe(1);
-        const branch = branchesAfter[0];
+        expect(result.value.agentMessages.length).toBe(0);
 
-        // Anchor message: rank 0, empty content, origin "branch_anchor".
-        const anchorMessageRow = await MessageModel.findOne({
-          where: {
-            conversationId: projectConversation.id,
-            workspaceId: workspace.id,
-            rank: 0,
-            branchId: null,
-          },
-          include: [
-            {
-              model: UserMessageModel,
-              as: "userMessage",
-              required: true,
-            },
-          ],
-        });
-        expect(anchorMessageRow).not.toBeNull();
-        expect(anchorMessageRow!.userMessage!.content).toBe("");
-        expect(anchorMessageRow!.userMessage!.userContextOrigin).toBe(
-          "branch_anchor"
-        );
-
-        // The actual user message lives on the branch at rank 1.
-        const newUserMessageRow = await MessageModel.findOne({
-          where: {
-            id: result.value.userMessage.id,
-            workspaceId: workspace.id,
-          },
-        });
-        expect(newUserMessageRow).not.toBeNull();
-        expect(newUserMessageRow!.branchId).toBe(branch.id);
-        expect(newUserMessageRow!.rank).toBe(1);
-
-        // Agent message also lives on the branch.
-        expect(result.value.agentMessages.length).toBe(1);
-        const agentMessageRow = await MessageModel.findOne({
-          where: {
-            id: result.value.agentMessages[0].id,
-            workspaceId: workspace.id,
-          },
-        });
-        expect(agentMessageRow).not.toBeNull();
-        expect(agentMessageRow!.branchId).toBe(branch.id);
-
-        // Mention is approved (not restricted) because it lives on a branch.
         const mentionRow = await MentionModel.findOne({
           where: {
             messageId: result.value.userMessage.id,
@@ -3261,12 +3499,12 @@ describe("postUserMessage", () => {
           },
         });
         expect(mentionRow).not.toBeNull();
-        expect(mentionRow!.status).toBe("approved");
+        expect(mentionRow!.status).toBe("agent_restricted_by_space_usage");
 
         rateLimiterSpy.mockRestore();
       });
 
-      it("should create a branch anchor when the conversation only contains content fragments", async () => {
+      it("records a restricted mention when the conversation only contains content fragments", async () => {
         const user = auth.getNonNullableUser();
         const userJson = user.toJSON();
         const dsViewInGlobalSpace = await DataSourceViewFactory.folder(
@@ -3336,44 +3574,17 @@ describe("postUserMessage", () => {
           return;
         }
 
-        const branchesAfter =
-          await ConversationBranchResource.listForConversation(
-            auth,
-            projectConversation.id
-          );
-        expect(branchesAfter.length).toBe(1);
-        const branch = branchesAfter[0];
+        expect(result.value.agentMessages.length).toBe(0);
 
-        const anchorMessageRow = await MessageModel.findOne({
+        const mentionRow = await MentionModel.findOne({
           where: {
-            conversationId: projectConversation.id,
+            messageId: result.value.userMessage.id,
             workspaceId: workspace.id,
-            rank: 1,
-            branchId: null,
-          },
-          include: [
-            {
-              model: UserMessageModel,
-              as: "userMessage",
-              required: true,
-            },
-          ],
-        });
-        expect(anchorMessageRow).not.toBeNull();
-        expect(anchorMessageRow!.userMessage!.content).toBe("");
-        expect(anchorMessageRow!.userMessage!.userContextOrigin).toBe(
-          "branch_anchor"
-        );
-
-        const newUserMessageRow = await MessageModel.findOne({
-          where: {
-            id: result.value.userMessage.id,
-            workspaceId: workspace.id,
+            agentConfigurationId: agentWithDifferentSpace.sId,
           },
         });
-        expect(newUserMessageRow).not.toBeNull();
-        expect(newUserMessageRow!.branchId).toBe(branch.id);
-        expect(newUserMessageRow!.rank).toBe(2);
+        expect(mentionRow).not.toBeNull();
+        expect(mentionRow!.status).toBe("agent_restricted_by_space_usage");
 
         rateLimiterSpy.mockRestore();
       });
@@ -3507,6 +3718,9 @@ describe("compactConversation", () => {
 describe("editUserMessage", () => {
   let auth: Authenticator;
   let workspace: Awaited<ReturnType<typeof createResourceTest>>["workspace"];
+  let globalGroup: Awaited<
+    ReturnType<typeof createResourceTest>
+  >["globalGroup"];
   let conversationResource: ConversationResource;
   let agentConfig1: LightAgentConfigurationType;
   let agentConfig2: LightAgentConfigurationType;
@@ -3516,6 +3730,7 @@ describe("editUserMessage", () => {
     const setup = await createResourceTest({});
     auth = setup.authenticator;
     workspace = setup.workspace;
+    globalGroup = setup.globalGroup;
 
     agentConfig1 = await AgentConfigurationFactory.createTestAgent(auth, {
       name: "Test Agent 1",
@@ -3566,7 +3781,54 @@ describe("editUserMessage", () => {
     vi.clearAllMocks();
   });
 
-  it("should preserve agent mentions when editing a user message", async () => {
+  it("should preserve the agent mention when editing a user message", async () => {
+    const mentions: MentionType[] = [
+      {
+        configurationId: agentConfig1.sId,
+      } satisfies AgentMention,
+    ];
+
+    const result = await editUserMessage(auth, {
+      conversationResource,
+      message: originalUserMessage,
+      content: `Edited message with @${agentConfig1.name}`,
+      mentions,
+      skipToolsValidation: false,
+    });
+
+    expect(result.isOk()).toBe(true);
+    if (result.isOk()) {
+      const { userMessage } = result.value;
+
+      // Verify userMessage has mentions
+      expect(userMessage.mentions).toBeDefined();
+      expect(userMessage.mentions.length).toBe(1);
+
+      // Verify userMessage has richMentions
+      expect(userMessage.richMentions).toBeDefined();
+      expect(userMessage.richMentions.length).toBe(1);
+
+      // Verify the mention is an agent mention for the right agent
+      const agentMentions = userMessage.richMentions.filter(isRichAgentMention);
+      expect(agentMentions.length).toBe(1);
+      expect(agentMentions[0].id).toBe(agentConfig1.sId);
+
+      // Verify the mention is stored in the database for the edited message
+      const mentionsInDb = await MentionModel.findAll({
+        where: {
+          messageId: userMessage.id,
+          workspaceId: workspace.id,
+        },
+      });
+      expect(mentionsInDb.length).toBe(1);
+      expect(mentionsInDb[0].agentConfigurationId).toBe(agentConfig1.sId);
+
+      // Verify launchAgentLoopWorkflow was called for the agent mention
+      expect(launchAgentLoopWorkflow).toHaveBeenCalled();
+    }
+  });
+
+  it("should create a single agent message when editing with several agents", async () => {
     const mentions: MentionType[] = [
       {
         configurationId: agentConfig1.sId,
@@ -3584,44 +3846,57 @@ describe("editUserMessage", () => {
       skipToolsValidation: false,
     });
 
+    // The edit is still accepted, only the first mentioned agent answers.
     expect(result.isOk()).toBe(true);
     if (result.isOk()) {
-      const { userMessage } = result.value;
+      const { userMessage, agentMessages } = result.value;
 
-      // Verify userMessage has mentions
-      expect(userMessage.mentions).toBeDefined();
-      expect(userMessage.mentions.length).toBe(2);
+      expect(agentMessages.length).toBe(1);
 
-      // Verify userMessage has richMentions
-      expect(userMessage.richMentions).toBeDefined();
-      expect(userMessage.richMentions.length).toBe(2);
-
-      // Verify all mentions are agent mentions
       const agentMentions = userMessage.richMentions.filter(isRichAgentMention);
-      expect(agentMentions.length).toBe(2);
-
-      // Verify the agent configurations match
-      const mentionedAgentIds = agentMentions.map((m) => m.id);
-      expect(mentionedAgentIds).toContain(agentConfig1.sId);
-      expect(mentionedAgentIds).toContain(agentConfig2.sId);
-
-      // Verify mentions are stored in the database for the edited message
-      const mentionsInDb = await MentionModel.findAll({
-        where: {
-          messageId: userMessage.id,
-          workspaceId: workspace.id,
-        },
-      });
-      expect(mentionsInDb.length).toBe(2);
-      const agentConfigIdsInDb = mentionsInDb
-        .map((m) => m.agentConfigurationId)
-        .filter((id): id is string => id !== null);
-      expect(agentConfigIdsInDb).toContain(agentConfig1.sId);
-      expect(agentConfigIdsInDb).toContain(agentConfig2.sId);
-
-      // Verify launchAgentLoopWorkflow was called for agent mentions
-      expect(launchAgentLoopWorkflow).toHaveBeenCalled();
+      expect(agentMentions.length).toBe(1);
+      expect(agentMentions[0].id).toBe(agentMessages[0].configuration.sId);
     }
+  });
+
+  it("should not create agent messages when editing a message that already has agent replies", async () => {
+    // An agent reply after the original message means the edit creates no agent messages.
+    const user = auth.getNonNullableUser();
+    const userJson = user.toJSON();
+    const postResult = await postUserMessage(auth, {
+      conversationResource,
+      content: `Hello @${agentConfig1.name}`,
+      mentions: [{ configurationId: agentConfig1.sId } satisfies AgentMention],
+      context: {
+        username: userJson.username,
+        timezone: "UTC",
+        fullName: userJson.fullName,
+        email: userJson.email,
+        profilePictureUrl: userJson.image,
+        origin: "web",
+      },
+      skipToolsValidation: false,
+      skipUdayAutoMention: true,
+    });
+    expect(postResult.isOk()).toBe(true);
+    vi.clearAllMocks();
+
+    const result = await editUserMessage(auth, {
+      conversationResource,
+      message: originalUserMessage,
+      content: `Edited message with @${agentConfig1.name} and @${agentConfig2.name}`,
+      mentions: [
+        { configurationId: agentConfig1.sId } satisfies AgentMention,
+        { configurationId: agentConfig2.sId } satisfies AgentMention,
+      ],
+      skipToolsValidation: false,
+    });
+
+    expect(result.isOk()).toBe(true);
+    if (result.isOk()) {
+      expect(result.value.agentMessages.length).toBe(0);
+    }
+    expect(launchAgentLoopWorkflow).not.toHaveBeenCalled();
   });
 
   it("should preserve user mentions when editing a user message", async () => {
@@ -3821,13 +4096,58 @@ describe("editUserMessage", () => {
       expect(launchAgentLoopWorkflow).not.toHaveBeenCalled();
     }
   });
+
+  it("should refuse to edit a message that has no author, including under API key auth", async () => {
+    const user = auth.getNonNullableUser().toJSON();
+    const postResult = await postUserMessage(auth, {
+      conversationResource,
+      content: "Posted by Uday on the user's behalf",
+      mentions: [],
+      context: {
+        username: user.username,
+        timezone: "UTC",
+        fullName: user.fullName,
+        email: null,
+        profilePictureUrl: null,
+        origin: "system_activation",
+      },
+      skipToolsValidation: false,
+      skipUdayAutoMention: true,
+      doNotAssociateUser: true,
+    });
+    if (postResult.isErr()) {
+      throw new Error("Failed to post the authorless message");
+    }
+    const authorlessMessage = postResult.value.userMessage;
+    expect(authorlessMessage.user).toBeNull();
+
+    // A key has no `auth.user()` either, so the author check used to compare
+    // null against null and let this through.
+    const systemKey = await KeyFactory.system(globalGroup);
+    const keyAuth = await Authenticator.fromKey(systemKey, workspace.sId);
+
+    const result = await editUserMessage(keyAuth, {
+      conversationResource,
+      message: authorlessMessage,
+      content: "Edited by an API key",
+      mentions: [],
+      skipToolsValidation: false,
+    });
+
+    expect(result.isErr()).toBe(true);
+    if (result.isErr()) {
+      expect(result.error.status_code).toBe(403);
+      expect(result.error.api_error.type).toBe("workspace_auth_error");
+    }
+    expect(launchAgentLoopWorkflow).not.toHaveBeenCalled();
+  });
 });
 
 describe("postNewContentFragment", () => {
   let auth: Authenticator;
   let workspace: Awaited<ReturnType<typeof createResourceTest>>["workspace"];
   let conversation: ConversationType;
-  let agentConfig: LightAgentConfigurationType;
+  let agentConfig: AgentConfigurationType;
   let globalSpace: Awaited<
     ReturnType<typeof createResourceTest>
   >["globalSpace"];
@@ -4327,17 +4647,16 @@ describe("postNewContentFragment", () => {
       });
       expect(messageCountAfterFirst).toBe(1);
 
-      const conversationWithoutContentResult =
-        await ConversationResource.fetchConversationWithoutContent(
-          auth,
-          conversationWithoutContent.sId
-        );
-      expect(conversationWithoutContentResult.isOk()).toBe(true);
-      if (conversationWithoutContentResult.isErr()) {
+      const conversationResource = await ConversationResource.fetchById(
+        auth,
+        conversationWithoutContent.sId
+      );
+      expect(conversationResource).not.toBeNull();
+      if (!conversationResource) {
         throw new Error("Failed to fetch conversation metadata");
       }
 
-      const conversationAfterFirst = conversationWithoutContentResult.value;
+      const conversationAfterFirst = conversationResource.toJSON();
 
       const second = await postNewContentFragment(
         auth,
@@ -4409,19 +4728,18 @@ describe("postNewContentFragment", () => {
       );
       expect(first.isOk()).toBe(true);
 
-      const conversationMetadataResult =
-        await ConversationResource.fetchConversationWithoutContent(
-          auth,
-          conversationWithoutContent.sId
-        );
-      expect(conversationMetadataResult.isOk()).toBe(true);
-      if (conversationMetadataResult.isErr()) {
+      const conversationResource = await ConversationResource.fetchById(
+        auth,
+        conversationWithoutContent.sId
+      );
+      expect(conversationResource).not.toBeNull();
+      if (!conversationResource) {
         throw new Error("Failed to fetch conversation metadata");
       }
 
       const second = await postNewContentFragment(
         auth,
-        conversationMetadataResult.value,
+        conversationResource.toJSON(),
         {
           ...input,
           supersededContentFragmentId: first.isOk()
@@ -4437,22 +4755,29 @@ describe("postNewContentFragment", () => {
         );
       }
     });
+  });
 
-    it("allows superseding a trunk content fragment from a branch conversation", async () => {
-      const user = auth.getNonNullableUser();
-      const blob = new Ok({
-        contentType: "text/plain" as const,
-        fileId: null,
-        nodeId: "branch-node-id",
-        nodeDataSourceViewId: dsViewInGlobalSpace.id,
-        nodeType: "document" as const,
-        sourceUrl: null,
-        textBytes: null,
-        title: "Branch superseded fragment",
-      });
-      vi.mocked(getContentFragmentBlob)
-        .mockResolvedValueOnce(blob)
-        .mockResolvedValueOnce(blob);
+  describe("active wake-up owner lock", () => {
+    let contentFragment: ContentFragmentInputWithContentNode;
+
+    beforeEach(async () => {
+      vi.spyOn(
+        wakeUpClient,
+        "launchOrScheduleWakeUpTemporalWorkflow"
+      ).mockResolvedValue(new Ok(undefined));
+      vi.mocked(getContentFragmentBlob).mockImplementation(
+        async (_auth, cf) =>
+          new Ok({
+            contentType: "text/plain",
+            fileId: null,
+            nodeId: "test-node-id",
+            nodeDataSourceViewId: dsViewInGlobalSpace.id,
+            nodeType: "document",
+            sourceUrl: null,
+            textBytes: null,
+            title: cf.title,
+          })
+      );
 
       const conversationWithoutContent = await ConversationFactory.create(
         auth,
@@ -4461,134 +4786,66 @@ describe("postNewContentFragment", () => {
           messagesCreatedAt: [],
         }
       );
-
-      const conversationResult = await getConversation(
+      const fetchedConversationResult = await getConversation(
         auth,
         conversationWithoutContent.sId
       );
-      expect(conversationResult.isOk()).toBe(true);
-      if (conversationResult.isErr()) {
+      if (fetchedConversationResult.isErr()) {
         throw new Error("Failed to fetch conversation");
       }
-
-      const input: ContentFragmentInputWithContentNode = {
-        title: "Branch superseded fragment",
-        nodeId: "branch-node-id",
+      conversation = fetchedConversationResult.value;
+      contentFragment = {
+        title: "Test Content Fragment",
+        nodeId: "test-node-id",
         nodeDataSourceViewId: dsViewInGlobalSpace.sId,
       };
-      const context = {
-        username: user.username,
-        fullName: user.fullName(),
-        email: user.email,
-        profilePictureUrl: null,
-      };
 
-      const first = await postNewContentFragment(
-        auth,
-        conversationResult.value,
-        input,
-        context
-      );
-      expect(first.isOk()).toBe(true);
-      if (first.isErr()) {
-        throw new Error("Failed to create the trunk content fragment");
-      }
+      await WakeUpFactory.cron(auth, conversation, agentConfig);
+    });
 
-      const branch = await ConversationBranchResource.makeNew(auth, {
-        state: "open",
-        previousMessageId: first.value.id,
-        conversationId: conversationResult.value.id,
-        userId: user.id,
+    it("rejects a content fragment from a user other than the wake-up owner", async () => {
+      const otherUser = await UserFactory.basic();
+      await MembershipFactory.associate(workspace, otherUser, {
+        role: "user",
       });
-
-      const branchConversationResult = await getConversation(
-        auth,
-        conversationWithoutContent.sId,
-        false,
-        branch.sId
+      const otherAuth = await Authenticator.fromUserIdAndWorkspaceId(
+        otherUser.sId,
+        workspace.sId
       );
-      expect(branchConversationResult.isOk()).toBe(true);
-      if (branchConversationResult.isErr()) {
-        throw new Error("Failed to fetch branch conversation");
-      }
 
-      const second = await postNewContentFragment(
-        auth,
-        branchConversationResult.value,
-        {
-          ...input,
-          supersededContentFragmentId: first.value.contentFragmentId,
-        },
-        context
+      const result = await postNewContentFragment(
+        otherAuth,
+        conversation,
+        contentFragment,
+        null
       );
-      expect(second.isOk()).toBe(true);
-      if (second.isOk()) {
-        expect(second.value.contentFragmentId).toBe(
-          first.value.contentFragmentId
-        );
+
+      expect(result.isErr()).toBe(true);
+      if (result.isErr()) {
+        expect(result.error.code).toBe("conversation_locked");
       }
+      expect(getContentFragmentBlob).not.toHaveBeenCalled();
+    });
+
+    it("allows the wake-up owner to post a content fragment", async () => {
+      const result = await postNewContentFragment(
+        auth,
+        conversation,
+        contentFragment,
+        null
+      );
+
+      expect(result.isOk()).toBe(true);
     });
   });
 });
 
 describe("isConversationEventAllowedForAuth", () => {
   let auth: Authenticator;
-  let workspace: Awaited<ReturnType<typeof createResourceTest>>["workspace"];
-  let otherAuth: Authenticator;
-  let branchId: string;
 
   beforeEach(async () => {
     const setup = await createResourceTest({});
     auth = setup.authenticator;
-    workspace = setup.workspace;
-
-    const user = setup.user;
-    const otherUser = await UserFactory.basic();
-    await MembershipFactory.associate(workspace, otherUser, { role: "user" });
-    otherAuth = await Authenticator.fromUserIdAndWorkspaceId(
-      otherUser.sId,
-      workspace.sId
-    );
-
-    const conversation = await ConversationModel.create({
-      workspaceId: workspace.id,
-      sId: generateRandomModelSId(),
-      title: "Branch test conversation",
-      requestedSpaceIds: [],
-    });
-
-    const baseUserMessage = await UserMessageModel.create({
-      userId: user.id,
-      conversationId: conversation.id,
-      workspaceId: workspace.id,
-      content: "Base message",
-      userContextUsername: "testuser",
-      userContextTimezone: "UTC",
-      userContextFullName: "Test User",
-      userContextEmail: "test@example.com",
-      userContextProfilePictureUrl: null,
-      userContextOrigin: "web",
-      clientSideMCPServerIds: [],
-    });
-
-    const baseMessage = await MessageModel.create({
-      workspaceId: workspace.id,
-      sId: generateRandomModelSId(),
-      rank: 0,
-      conversationId: conversation.id,
-      parentId: null,
-      userMessageId: baseUserMessage.id,
-      agentMessageId: null,
-      contentFragmentId: null,
-    });
-
-    const branch = await ConversationBranchResource.makeNew(auth, {
-      state: "open",
-      previousMessageId: baseMessage.id,
-      conversationId: conversation.id,
-      userId: user.id,
-    });
-    branchId = branch.sId;
   });
 
   it("returns true for agent_message_done event", async () => {
@@ -4605,6 +4862,18 @@ describe("isConversationEventAllowedForAuth", () => {
     expect(result).toBe(true);
   });
 
+  it("returns true for agent_message_consumption_updated event", async () => {
+    const event = {
+      type: "agent_message_consumption_updated" as const,
+      created: Date.now(),
+      conversationId: "conv-1",
+      messageId: "msg-1",
+      costCredits: 12,
+    };
+    const result = await isConversationEventAllowedForAuth(auth, { event });
+    expect(result).toBe(true);
+  });
+
   it("returns true for conversation_title event", async () => {
     const event = {
       type: "conversation_title" as const,
@@ -4615,13 +4884,12 @@ describe("isConversationEventAllowedForAuth", () => {
     expect(result).toBe(true);
   });
 
-  it("returns true for user_message_new when message has no branchId", async () => {
+  it("returns true for user_message_new event", async () => {
     const event: UserMessageNewEvent = {
       type: "user_message_new",
       created: Date.now(),
       messageId: "msg-1",
       message: {
-        branchId: null,
         contentFragments: [],
       } as unknown as UserMessageNewEvent["message"],
     };
@@ -4629,89 +4897,16 @@ describe("isConversationEventAllowedForAuth", () => {
     expect(result).toBe(true);
   });
 
-  it("returns true for user_message_new when branch exists and auth can read it", async () => {
-    const event: UserMessageNewEvent = {
-      type: "user_message_new",
-      created: Date.now(),
-      messageId: "msg-1",
-      message: {
-        branchId,
-        contentFragments: [],
-      } as unknown as UserMessageNewEvent["message"],
-    };
-    const result = await isConversationEventAllowedForAuth(auth, { event });
-    expect(result).toBe(true);
-  });
-
-  it("returns false for user_message_new when branch exists but auth cannot read it", async () => {
-    const event: UserMessageNewEvent = {
-      type: "user_message_new",
-      created: Date.now(),
-      messageId: "msg-1",
-      message: {
-        branchId,
-        contentFragments: [],
-      } as unknown as UserMessageNewEvent["message"],
-    };
-    const result = await isConversationEventAllowedForAuth(otherAuth, {
-      event,
-    });
-    expect(result).toBe(false);
-  });
-
-  it("returns false for user_message_new when branchId does not exist", async () => {
-    const event: UserMessageNewEvent = {
-      type: "user_message_new",
-      created: Date.now(),
-      messageId: "msg-1",
-      message: {
-        branchId: makeSId("conversation_branch", {
-          id: 999999,
-          workspaceId: workspace.id,
-        }),
-        contentFragments: [],
-      } as unknown as UserMessageNewEvent["message"],
-    };
-    const result = await isConversationEventAllowedForAuth(auth, { event });
-    expect(result).toBe(false);
-  });
-
-  it("returns true for agent_message_new when message has no branchId", async () => {
+  it("returns true for agent_message_new event", async () => {
     const event = {
       type: "agent_message_new" as const,
       created: Date.now(),
       configurationId: "config-1",
       messageId: "msg-1",
-      message: { branchId: null } as AgentMessageType,
+      message: {} as AgentMessageType,
     };
     const result = await isConversationEventAllowedForAuth(auth, { event });
     expect(result).toBe(true);
-  });
-
-  it("returns true for agent_message_new when branch exists and auth can read it", async () => {
-    const event = {
-      type: "agent_message_new" as const,
-      created: Date.now(),
-      configurationId: "config-1",
-      messageId: "msg-1",
-      message: { branchId } as AgentMessageType,
-    };
-    const result = await isConversationEventAllowedForAuth(auth, { event });
-    expect(result).toBe(true);
-  });
-
-  it("returns false for agent_message_new when branch exists but auth cannot read it", async () => {
-    const event = {
-      type: "agent_message_new" as const,
-      created: Date.now(),
-      configurationId: "config-1",
-      messageId: "msg-1",
-      message: { branchId } as AgentMessageType,
-    };
-    const result = await isConversationEventAllowedForAuth(otherAuth, {
-      event,
-    });
-    expect(result).toBe(false);
   });
 });
 
@@ -4918,19 +5113,16 @@ describe("conversation fetch forkingData", () => {
       },
     ];
 
-    const conversationResult =
-      await ConversationResource.fetchConversationWithoutContent(
-        auth,
-        parentConversation.sId,
-        { includeForkingData: true }
-      );
-    expect(conversationResult.isOk()).toBe(true);
-
-    if (conversationResult.isOk()) {
-      expect(conversationResult.value.forkingData).toEqual({
-        forkedChildren: expectedForkedChildren,
-      });
-    }
+    const conversationResource = await ConversationResource.fetchById(
+      auth,
+      parentConversation.sId,
+      { includeForkingData: true }
+    );
+    expect(conversationResource).not.toBeNull();
+    const forkingData = await conversationResource!.fetchForkingData(auth);
+    expect(forkingData).toEqual({
+      forkedChildren: expectedForkedChildren,
+    });
   });
 });
 

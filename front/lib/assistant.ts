@@ -47,8 +47,15 @@ function checkModelSpecificAccessRules(
     }
   }
 
+  // Uday models_picker grant (ours, restored): the picker flag surfaces
+  // advanced models even without plan access — see the "models_picker" cases
+  // in assistant.test.ts.
+  const includeAdvancedModelInPicker =
+    featureFlags.includes("models_picker") &&
+    availableIfOneOf?.plansWithAdvancedModels === true;
+
   // First check: downgraded plans only have access to the small models.
-  if (largeModel && !isUpgraded(plan)) {
+  if (largeModel && !isUpgraded(plan) && !includeAdvancedModelInPicker) {
     return false;
   }
 
@@ -63,7 +70,8 @@ function checkModelSpecificAccessRules(
       isCreditPricedPlanPrefix(plan.code);
 
     const passesAdvancedModelCondition =
-      plansWithAdvancedModels === true && plan?.hasAdvancedModelAccess === true;
+      (plansWithAdvancedModels === true && plan?.hasAdvancedModelAccess === true) ||
+      includeAdvancedModelInPicker;
 
     const passesFeatureFlagCondition =
       featureFlag !== undefined && featureFlags.includes(featureFlag);
@@ -109,7 +117,6 @@ export function isModelAvailable(
     featureFlags,
     plan,
   });
-
   if (!hasAccess) {
     return false;
   }

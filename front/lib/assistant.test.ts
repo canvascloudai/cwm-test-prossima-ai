@@ -1,94 +1,107 @@
 import { getWhitelistedProviders } from "@app/lib/api/assistant/models";
-import { filterEnabledModels, isModelAvailable } from "@app/lib/assistant";
-import { Authenticator } from "@app/lib/auth";
 import {
+  filterEnabledModels,
+  isModelAvailable,
+  isModelReleased,
+} from "@app/lib/assistant";
+import { Authenticator } from "@app/lib/auth";
+import { FREE_NO_PLAN_DATA } from "@app/lib/plans/free_plans";
+import {
+  CREDIT_PRICED_BUSINESS_PLAN_CODE,
+  FREE_BYOK_PLAN_CODE,
   FREE_NO_PLAN_CODE,
   FREE_UPGRADED_PLAN_CODE,
   PRO_PLAN_SEAT_29_CODE,
 } from "@app/lib/plans/plan_codes";
+import { renderPlanFromModel } from "@app/lib/plans/renderers";
 import { LightWorkspaceFactory } from "@app/tests/utils/LightWorkspaceFactory";
 import { WorkspaceFactory } from "@app/tests/utils/WorkspaceFactory";
-import { SUPPORTED_MODEL_CONFIGS } from "@app/types/assistant/models/models";
+import {
+  AUTO_COMPLEX_MODEL_CONFIG,
+  AUTO_FAST_MODEL_CONFIG,
+  AUTO_MODEL_CONFIG,
+} from "@app/types/assistant/models/auto";
+import { FIREWORKS_GLM_5P2_MODEL_ID } from "@app/types/assistant/models/fireworks";
+import {
+  GPT_5_6_LUNA_MODEL_CONFIG,
+  GPT_5_6_SOL_MODEL_CONFIG,
+  GPT_6_ASTRA_MODEL_CONFIG,
+} from "@app/types/assistant/models/openai";
 import type { ModelConfigurationType } from "@app/types/assistant/models/types";
 import type { PlanType } from "@app/types/plan";
 import type { RegionType } from "@app/types/region";
+import type { WhitelistableFeature } from "@app/types/shared/feature_flags";
 import type { WorkspaceType } from "@app/types/user";
 import { describe, expect, it } from "vitest";
 
 const TEST_REGION: RegionType = "us-central1";
+const TEST_WORKSPACE: WorkspaceType = LightWorkspaceFactory.build();
 
 function createMockModel(
   overrides: Partial<ModelConfigurationType>
 ): ModelConfigurationType {
-  const baseModel = SUPPORTED_MODEL_CONFIGS[0];
+  // Use a stable, ungated model — not catalog index 0, whose availability
+  // gates change when catalog order changes.
   return {
-    ...baseModel,
+    ...GPT_5_6_LUNA_MODEL_CONFIG,
     ...overrides,
   };
 }
 
-// createMockPlan is only used by isModelAvailable tests (pure sync, no factory available).
+// GLM's ids on an ungated base, so only the whitelist decides. Servable-catalog
+// adaptation: the Fireworks-hosted entry we actually serve is GLM-5.2 (maker
+// zai); the 5p3 id rides the z_ai managed rail, so the host-gated map lookup
+// would miss it.
+function createFireworksGlmModel(): ModelConfigurationType {
+  return createMockModel({
+    providerId: "fireworks",
+    modelId: FIREWORKS_GLM_5P2_MODEL_ID,
+    largeModel: false,
+  });
+}
+
 function createMockPlan(
   code: string,
-  { hasAdvancedModelAccess = false }: { hasAdvancedModelAccess?: boolean } = {}
+  {
+    hasAdvancedModelAccess = false,
+    isByok = false,
+  }: { hasAdvancedModelAccess?: boolean; isByok?: boolean } = {}
 ): PlanType {
-  return {
-    code,
-    name: `Test Plan ${code}`,
-    trialPeriodDays: 0,
-    limits: {
-      assistant: {
-        isSlackBotAllowed: false,
-        maxMessages: 1000,
-        maxMessagesTimeframe: "day",
-        maxAwuCredits: 1000,
-        maxAwuCreditsTimeframe: "day",
-        isDeepDiveAllowed: false,
-      },
-      connections: {
-        count: -1,
-        isConfluenceAllowed: false,
-        isSlackAllowed: false,
-        isNotionAllowed: false,
-        isGoogleDriveAllowed: false,
-        isGithubAllowed: false,
-        isIntercomAllowed: false,
-        isWebCrawlerAllowed: false,
-        isSalesforceAllowed: false,
-      },
-      dataSources: {
-        count: 10,
-        documents: {
-          count: 1000,
-          sizeMb: 100,
-        },
-      },
-      capabilities: {
-        images: {
-          maxImagesPerWeek: 10,
-        },
-      },
-      users: {
-        maxUsers: 10,
-        maxFreeUsers: -1,
-        maxLifetimeFreeUsers: -1,
-        isSSOAllowed: false,
-        isSCIMAllowed: false,
-      },
-      vaults: {
-        maxVaults: 10,
-      },
-      canUseProduct: true,
+  return renderPlanFromModel({
+    plan: {
+      ...FREE_NO_PLAN_DATA,
+      code,
+      hasAdvancedModelAccess,
+      isByok,
     },
-    isByok: false,
-    isAuditLogsAllowed: false,
-    hasAdvancedModelAccess,
-  };
+  });
+}
+
+function isSolAvailable(
+  plan: PlanType,
+  featureFlags: WhitelistableFeature[] = []
+) {
+  return isModelAvailable(GPT_5_6_SOL_MODEL_CONFIG, {
+    featureFlags,
+    plan,
+    regionalModelsOnly: TEST_WORKSPACE.regionalModelsOnly,
+    region: TEST_REGION,
+  });
+}
+
+function isAstraAvailable(
+  plan: PlanType,
+  featureFlags: WhitelistableFeature[] = []
+) {
+  return isModelAvailable(GPT_6_ASTRA_MODEL_CONFIG, {
+    featureFlags,
+    plan,
+    regionalModelsOnly: TEST_WORKSPACE.regionalModelsOnly,
+    region: TEST_REGION,
+  });
 }
 
 describe("isModelAvailable", () => {
-  const owner: WorkspaceType = LightWorkspaceFactory.build();
-
   it("should return true for a basic model without restrictions", () => {
     const model = createMockModel({ largeModel: false });
     const plan = createMockPlan(PRO_PLAN_SEAT_29_CODE);
@@ -97,10 +110,63 @@ describe("isModelAvailable", () => {
       isModelAvailable(model, {
         featureFlags: [],
         plan,
-        regionalModelsOnly: owner.regionalModelsOnly,
+        regionalModelsOnly: TEST_WORKSPACE.regionalModelsOnly,
         region: TEST_REGION,
       })
     ).toBe(true);
+  });
+
+  it("should return false for an EAP model on a BYOK plan, true otherwise", () => {
+    const model = createMockModel({
+      providerId: "anthropic",
+      useEapKey: true,
+      largeModel: false,
+      availableIfOneOf: undefined,
+    });
+
+    expect(
+      isModelAvailable(model, {
+        featureFlags: [],
+        plan: createMockPlan(FREE_BYOK_PLAN_CODE, { isByok: true }),
+        regionalModelsOnly: TEST_WORKSPACE.regionalModelsOnly,
+        region: TEST_REGION,
+      })
+    ).toBe(false);
+
+    expect(
+      isModelAvailable(model, {
+        featureFlags: [],
+        plan: createMockPlan(PRO_PLAN_SEAT_29_CODE),
+        regionalModelsOnly: TEST_WORKSPACE.regionalModelsOnly,
+        region: TEST_REGION,
+      })
+    ).toBe(true);
+  });
+
+  it("overlay: keeps streams and platform-managed models available on a BYOK plan", () => {
+    const byokPlan = createMockPlan(FREE_BYOK_PLAN_CODE, {
+      isByok: true,
+      hasAdvancedModelAccess: true,
+    });
+    const context = {
+      featureFlags: [],
+      plan: byokPlan,
+      regionalModelsOnly: TEST_WORKSPACE.regionalModelsOnly,
+      region: TEST_REGION,
+    };
+
+    for (const stream of [
+      AUTO_MODEL_CONFIG,
+      AUTO_FAST_MODEL_CONFIG,
+      AUTO_COMPLEX_MODEL_CONFIG,
+    ]) {
+      expect(isModelAvailable(stream, context)).toBe(true);
+    }
+    // Overlay semantics (ours, #399): BYOK plans no longer hide non-BYOK
+    // providers — platform-managed models stay available; BYOK-provider
+    // models are gated by provider whitelisting (covered in
+    // api/assistant/models.test.ts).
+    expect(isModelAvailable(createFireworksGlmModel(), context)).toBe(true);
   });
 
   it("should return true when featureFlag is enabled", () => {
@@ -114,7 +180,7 @@ describe("isModelAvailable", () => {
       isModelAvailable(model, {
         featureFlags: ["deepseek_feature"],
         plan,
-        regionalModelsOnly: owner.regionalModelsOnly,
+        regionalModelsOnly: TEST_WORKSPACE.regionalModelsOnly,
         region: TEST_REGION,
       })
     ).toBe(true);
@@ -131,7 +197,7 @@ describe("isModelAvailable", () => {
       isModelAvailable(model, {
         featureFlags: [],
         plan,
-        regionalModelsOnly: owner.regionalModelsOnly,
+        regionalModelsOnly: TEST_WORKSPACE.regionalModelsOnly,
         region: TEST_REGION,
       })
     ).toBe(false);
@@ -145,7 +211,7 @@ describe("isModelAvailable", () => {
       isModelAvailable(model, {
         featureFlags: [],
         plan,
-        regionalModelsOnly: owner.regionalModelsOnly,
+        regionalModelsOnly: TEST_WORKSPACE.regionalModelsOnly,
         region: TEST_REGION,
       })
     ).toBe(true);
@@ -159,7 +225,27 @@ describe("isModelAvailable", () => {
       isModelAvailable(model, {
         featureFlags: [],
         plan,
-        regionalModelsOnly: owner.regionalModelsOnly,
+        regionalModelsOnly: TEST_WORKSPACE.regionalModelsOnly,
+        region: TEST_REGION,
+      })
+    ).toBe(true);
+  });
+
+  it("should return true for advanced models when models_picker is enabled without plan access", () => {
+    // Ours: the models_picker flag surfaces advanced models without plan access.
+    const model = createMockModel({
+      availableIfOneOf: { plansWithAdvancedModels: true },
+      largeModel: false,
+    });
+    const plan = createMockPlan(PRO_PLAN_SEAT_29_CODE, {
+      hasAdvancedModelAccess: false,
+    });
+
+    expect(
+      isModelAvailable(model, {
+        featureFlags: ["models_picker"],
+        plan,
+        regionalModelsOnly: TEST_WORKSPACE.regionalModelsOnly,
         region: TEST_REGION,
       })
     ).toBe(true);
@@ -176,7 +262,7 @@ describe("isModelAvailable", () => {
       isModelAvailable(model, {
         featureFlags: [],
         plan,
-        regionalModelsOnly: owner.regionalModelsOnly,
+        regionalModelsOnly: TEST_WORKSPACE.regionalModelsOnly,
         region: TEST_REGION,
       })
     ).toBe(false);
@@ -192,7 +278,7 @@ describe("isModelAvailable", () => {
       isModelAvailable(model, {
         featureFlags: [],
         plan: null,
-        regionalModelsOnly: owner.regionalModelsOnly,
+        regionalModelsOnly: TEST_WORKSPACE.regionalModelsOnly,
         region: TEST_REGION,
       })
     ).toBe(false);
@@ -209,7 +295,75 @@ describe("isModelAvailable", () => {
       isModelAvailable(model, {
         featureFlags: [],
         plan,
-        regionalModelsOnly: owner.regionalModelsOnly,
+        regionalModelsOnly: TEST_WORKSPACE.regionalModelsOnly,
+        region: TEST_REGION,
+      })
+    ).toBe(false);
+  });
+
+  describe("GPT 5.6 Sol availability", () => {
+    it("should be configured as a large model", () => {
+      expect(GPT_5_6_SOL_MODEL_CONFIG.largeModel).toBe(true);
+    });
+
+    it("should be available on credit-priced plans", () => {
+      expect(
+        isSolAvailable(createMockPlan(CREDIT_PRICED_BUSINESS_PLAN_CODE))
+      ).toBe(true);
+    });
+
+    it("should be available when the plan has advanced model access", () => {
+      const plan = createMockPlan(FREE_UPGRADED_PLAN_CODE, {
+        hasAdvancedModelAccess: true,
+      });
+
+      expect(isSolAvailable(plan)).toBe(true);
+    });
+
+    it("should be unavailable without an entitlement", () => {
+      expect(isSolAvailable(createMockPlan(PRO_PLAN_SEAT_29_CODE))).toBe(false);
+    });
+
+    it("should be available with premium_model_access on a plan that is neither credit-priced nor advanced", () => {
+      expect(
+        isSolAvailable(createMockPlan(PRO_PLAN_SEAT_29_CODE), [
+          "premium_model_access",
+        ])
+      ).toBe(true);
+    });
+  });
+
+  it("should preserve the upgraded-plan requirement for other feature-gated large models", () => {
+    const model = createMockModel({
+      availableIfOneOf: { featureFlag: "deepseek_feature" },
+      largeModel: true,
+    });
+    const plan = createMockPlan(FREE_NO_PLAN_CODE);
+
+    expect(
+      isModelAvailable(model, {
+        featureFlags: ["deepseek_feature"],
+        plan,
+        regionalModelsOnly: TEST_WORKSPACE.regionalModelsOnly,
+        region: TEST_REGION,
+      })
+    ).toBe(false);
+  });
+
+  it("should preserve the upgraded-plan requirement for other advanced large models", () => {
+    const model = createMockModel({
+      availableIfOneOf: { plansWithAdvancedModels: true },
+      largeModel: true,
+    });
+    const plan = createMockPlan(FREE_NO_PLAN_CODE, {
+      hasAdvancedModelAccess: true,
+    });
+
+    expect(
+      isModelAvailable(model, {
+        featureFlags: [],
+        plan,
+        regionalModelsOnly: TEST_WORKSPACE.regionalModelsOnly,
         region: TEST_REGION,
       })
     ).toBe(false);
@@ -228,7 +382,7 @@ describe("isModelAvailable", () => {
       isModelAvailable(model, {
         featureFlags: [],
         plan,
-        regionalModelsOnly: owner.regionalModelsOnly,
+        regionalModelsOnly: TEST_WORKSPACE.regionalModelsOnly,
         region: TEST_REGION,
       })
     ).toBe(true);
@@ -247,29 +401,10 @@ describe("isModelAvailable", () => {
       isModelAvailable(model, {
         featureFlags: [],
         plan,
-        regionalModelsOnly: owner.regionalModelsOnly,
+        regionalModelsOnly: TEST_WORKSPACE.regionalModelsOnly,
         region: TEST_REGION,
       })
     ).toBe(false);
-  });
-
-  it("should return true for advanced models when models_picker is enabled without plan access", () => {
-    const model = createMockModel({
-      availableIfOneOf: { plansWithAdvancedModels: true },
-      largeModel: false,
-    });
-    const plan = createMockPlan(PRO_PLAN_SEAT_29_CODE, {
-      hasAdvancedModelAccess: false,
-    });
-
-    expect(
-      isModelAvailable(model, {
-        featureFlags: ["models_picker"],
-        plan,
-        regionalModelsOnly: owner.regionalModelsOnly,
-        region: TEST_REGION,
-      })
-    ).toBe(true);
   });
 
   it("should return true when both plansWithAdvancedModels and featureFlag are set, with advanced model access", () => {
@@ -288,7 +423,7 @@ describe("isModelAvailable", () => {
       isModelAvailable(model, {
         featureFlags: [],
         plan,
-        regionalModelsOnly: owner.regionalModelsOnly,
+        regionalModelsOnly: TEST_WORKSPACE.regionalModelsOnly,
         region: TEST_REGION,
       })
     ).toBe(true);
@@ -308,7 +443,7 @@ describe("isModelAvailable", () => {
       isModelAvailable(model, {
         featureFlags: ["deepseek_feature"],
         plan,
-        regionalModelsOnly: owner.regionalModelsOnly,
+        regionalModelsOnly: TEST_WORKSPACE.regionalModelsOnly,
         region: TEST_REGION,
       })
     ).toBe(true);
@@ -328,36 +463,78 @@ describe("isModelAvailable", () => {
       isModelAvailable(model, {
         featureFlags: [],
         plan,
-        regionalModelsOnly: owner.regionalModelsOnly,
+        regionalModelsOnly: TEST_WORKSPACE.regionalModelsOnly,
         region: TEST_REGION,
       })
     ).toBe(false);
   });
 
-  it("overlay: BYOK plans no longer hide non-BYOK-provider models", () => {
-    // Ticket #399: the byok-plans-hide-non-BYOK-providers gate is removed —
-    // platform-managed models stay available on BYOK plans (provider
-    // visibility is gated by whitelisting against configured-or-staged keys
-    // instead, covered in api/assistant/models.test.ts).
+  it("should return false when the model matches an unavailableIfOneOf condition, even if another condition grants access", () => {
     const model = createMockModel({
-      providerId: "fireworks",
+      availableIfOneOf: { featureFlag: "deepseek_feature" },
+      unavailableIfOneOf: { featureFlag: "disable_gpt_6_astra" },
       largeModel: false,
     });
-    const plan = { ...createMockPlan(PRO_PLAN_SEAT_29_CODE), isByok: true };
+    const plan = createMockPlan(PRO_PLAN_SEAT_29_CODE);
+
+    expect(
+      isModelAvailable(model, {
+        featureFlags: ["deepseek_feature", "disable_gpt_6_astra"],
+        plan,
+        regionalModelsOnly: TEST_WORKSPACE.regionalModelsOnly,
+        region: TEST_REGION,
+      })
+    ).toBe(false);
+  });
+
+  it("should return true when the model matches no unavailableIfOneOf condition", () => {
+    const model = createMockModel({
+      unavailableIfOneOf: { featureFlag: "disable_gpt_6_astra" },
+      availableIfOneOf: undefined,
+      largeModel: false,
+    });
+    const plan = createMockPlan(PRO_PLAN_SEAT_29_CODE);
 
     expect(
       isModelAvailable(model, {
         featureFlags: [],
         plan,
-        regionalModelsOnly: owner.regionalModelsOnly,
+        regionalModelsOnly: TEST_WORKSPACE.regionalModelsOnly,
         region: TEST_REGION,
       })
     ).toBe(true);
   });
+
+  it("should hide GPT 6 Astra from a credit-priced workspace with the disable_gpt_6_astra flag", () => {
+    const plan = createMockPlan(CREDIT_PRICED_BUSINESS_PLAN_CODE);
+
+    expect(isAstraAvailable(plan)).toBe(true);
+    expect(isAstraAvailable(plan, ["disable_gpt_6_astra"])).toBe(false);
+  });
+});
+
+describe("isModelReleased", () => {
+  it("should return true for a model with no availability restriction", () => {
+    const model = createMockModel({ availableIfOneOf: undefined });
+
+    expect(isModelReleased(model)).toBe(true);
+  });
+
+  it("should return false for a model gated behind a feature flag", () => {
+    const model = createMockModel({
+      availableIfOneOf: { featureFlag: "deepseek_feature" },
+    });
+
+    expect(isModelReleased(model)).toBe(false);
+  });
+
+  it("should return true for a premium model waived by premium_model_access", () => {
+    expect(isModelReleased(GPT_5_6_SOL_MODEL_CONFIG)).toBe(true);
+  });
 });
 
 describe("filterEnabledModels", () => {
-  it("includes advanced models when models_picker is enabled without plan access", async () => {
+  it("excludes advanced models when the plan lacks advanced model access", async () => {
     const workspace = await WorkspaceFactory.basic();
     const auth = await Authenticator.internalAdminForWorkspace(workspace.sId);
     const model = createMockModel({
@@ -367,14 +544,14 @@ describe("filterEnabledModels", () => {
     });
 
     const result = filterEnabledModels([model], {
-      featureFlags: ["models_picker"],
+      featureFlags: [],
       plan: { ...auth.plan()!, hasAdvancedModelAccess: false },
       regionalModelsOnly: auth.getNonNullableWorkspace().regionalModelsOnly,
       region: TEST_REGION,
       whitelistedProviders: getWhitelistedProviders(auth),
     });
 
-    expect(result).toEqual([model]);
+    expect(result).toEqual([]);
   });
 
   it("should include model when available and provider is whitelisted", async () => {
@@ -477,10 +654,7 @@ describe("filterEnabledModels", () => {
   it("should include all providers when whiteListedProviders is null", async () => {
     const workspace = await WorkspaceFactory.basic();
     const auth = await Authenticator.internalAdminForWorkspace(workspace.sId);
-    const model = createMockModel({
-      providerId: "fireworks",
-      largeModel: false,
-    });
+    const model = createFireworksGlmModel();
 
     const result = filterEnabledModels([model], {
       featureFlags: [],
@@ -490,5 +664,50 @@ describe("filterEnabledModels", () => {
       whitelistedProviders: getWhitelistedProviders(auth),
     });
     expect(result).toContain(model);
+  });
+
+  it("includes advanced models when models_picker is enabled without plan access", async () => {
+    // Ours: the models_picker flag surfaces advanced models without plan access.
+    const workspace = await WorkspaceFactory.basic();
+    const auth = await Authenticator.internalAdminForWorkspace(workspace.sId);
+    const model = createMockModel({
+      availableIfOneOf: { plansWithAdvancedModels: true },
+      largeModel: false,
+      providerId: "anthropic",
+    });
+
+    const result = filterEnabledModels([model], {
+      featureFlags: ["models_picker"],
+      plan: { ...auth.plan()!, hasAdvancedModelAccess: false },
+      regionalModelsOnly: auth.getNonNullableWorkspace().regionalModelsOnly,
+      region: TEST_REGION,
+      whitelistedProviders: getWhitelistedProviders(auth),
+    });
+
+    expect(result).toEqual([model]);
+  });
+
+  it("should gate a Fireworks-served model on its lab, not on its host", async () => {
+    const zaiWorkspace = await WorkspaceFactory.basic({
+      whiteListedProviders: ["zai"],
+    });
+    const openaiWorkspace = await WorkspaceFactory.basic({
+      whiteListedProviders: ["openai"],
+    });
+    const model = createFireworksGlmModel();
+
+    const enabledFor = async (workspaceId: string) => {
+      const auth = await Authenticator.internalAdminForWorkspace(workspaceId);
+      return filterEnabledModels([model], {
+        featureFlags: [],
+        plan: auth.plan(),
+        regionalModelsOnly: false,
+        region: TEST_REGION,
+        whitelistedProviders: getWhitelistedProviders(auth),
+      });
+    };
+
+    expect(await enabledFor(zaiWorkspace.sId)).toContain(model);
+    expect(await enabledFor(openaiWorkspace.sId)).toHaveLength(0);
   });
 });

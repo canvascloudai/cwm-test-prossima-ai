@@ -179,7 +179,7 @@ describe("nodeCandidateFromUrl", () => {
   describe("Notion", () => {
     it("should extract node ID from Notion page URL with 32-char ID", () => {
       const url =
-        "https://www.notion.so/Page-Title-12345678901234567890123456789012";
+        "https://app.notion.com/p/Page-Title-12345678901234567890123456789012";
       const result = nodeCandidateFromUrl(url);
 
       expect(result).not.toBeNull();
@@ -193,7 +193,7 @@ describe("nodeCandidateFromUrl", () => {
     it("should handle Notion URLs with multiple dashes", () => {
       // The last part after splitting by "-" must be exactly 32 characters
       const url =
-        "https://www.notion.so/My-Page-Title-With-Many-Words-abcdef12345678901234567890123456";
+        "https://uday-tt.notion.site/My-Page-Title-With-Many-Words-abcdef12345678901234567890123456";
       const result = nodeCandidateFromUrl(url);
 
       expect(result).not.toBeNull();
@@ -217,7 +217,7 @@ describe("nodeCandidateFromUrl", () => {
     });
 
     it("should return null node when ID is not 32 characters", () => {
-      const url = "https://www.notion.so/Page-12345";
+      const url = "https://app.notion.com/p/Page-12345";
       const result = nodeCandidateFromUrl(url);
 
       expect(result).not.toBeNull();
@@ -226,6 +226,14 @@ describe("nodeCandidateFromUrl", () => {
         expect(result.node).toBeNull();
         expect(result.provider).toBe("notion");
       }
+    });
+
+    it("should not match lookalike Notion domains", () => {
+      const result = nodeCandidateFromUrl(
+        "https://app.notion.com.example.com/p/Page-12345"
+      );
+
+      expect(result).toBeNull();
     });
   });
 
@@ -440,8 +448,11 @@ describe("nodeCandidateFromUrl", () => {
     });
 
     it("should handle Uday project URLs with subdomains when implementation supports it", () => {
+      // Env-adapted fixture: use a real subdomain — in this deployment
+      // getAppUrl() resolves to https://uday.prossimatech.com, so the
+      // upstream fixture (the app host itself) would match.
       const url =
-        "https://app.uday.prossimatech.com/w/workspace123/spaces/space456";
+        "https://team.uday.prossimatech.com/w/workspace123/spaces/space456";
       const result = nodeCandidateFromUrl(url);
 
       // For now, with startsWith, subdomains don't match

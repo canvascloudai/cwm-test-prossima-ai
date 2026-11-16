@@ -809,10 +809,10 @@ export function getGlobalAgentMetadata(sId: GLOBAL_AGENTS_SID): AgentMetadata {
         sId: GLOBAL_AGENTS_SID.ANALYST,
         name: "analyst",
         description:
-          "Admin-only agent that answers questions about how your workspace " +
-          "is being used.",
+          "Agent for admins and managers that answers questions about how " +
+          "your workspace is being used.",
         pictureUrl: UDAY_AVATAR_URL,
-        audience: "admins",
+        audience: "managers",
       };
     default:
       assertNever(sId);

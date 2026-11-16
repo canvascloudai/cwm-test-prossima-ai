@@ -47,8 +47,10 @@ export class AgentConfigurationFactory {
     const instructions = overrides.instructions ?? "Test Instructions";
     const instructionsHtml = overrides.instructionsHtml ?? null;
     const scope = overrides.scope ?? "visible";
-    const providerId = overrides.model?.providerId ?? "openai";
-    const modelId = overrides.model?.modelId ?? "gpt-5-mini";
+    // Servable-default fixture (upstream defaults to openai/gpt-5-mini, unservable in this
+    // deployment — catalog-assumption class, see docs/upstream-absorb/packets/T8P1-models-tests.md).
+    const providerId = overrides.model?.providerId ?? "deepseek";
+    const modelId = overrides.model?.modelId ?? "deepseek-chat";
     const temperature = overrides.model?.temperature ?? 0.7;
     const requestedSpaceIds = overrides.requestedSpaceIds ?? [];
 
@@ -162,8 +164,9 @@ export class AgentConfigurationFactory {
         "https://uday.prossimatech.com/static/systemavatar/test_avatar_1.png",
       status: "active",
       model: {
-        providerId: "openai",
-        modelId: "gpt-5-mini",
+        // Servable default, see basic() above.
+        providerId: "deepseek",
+        modelId: "deepseek-chat",
         temperature: 0.7,
       },
       templateId: null,
