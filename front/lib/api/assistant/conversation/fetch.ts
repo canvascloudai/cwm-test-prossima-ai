@@ -14,7 +14,6 @@ import { ConversationResource } from "@app/lib/resources/conversation_resource";
 import { ContentFragmentModel } from "@app/lib/resources/storage/models/content_fragment";
 import { concurrentExecutor } from "@app/lib/utils/async_utils";
 import { getConversationRoute } from "@app/lib/utils/router";
-import { getStatsDClient } from "@app/lib/utils/statsd";
 import type {
   AgentMessageType,
   CompactionMessageType,
@@ -45,7 +44,7 @@ import {
   ConversationForDataSourceSyncSchema,
   type ConversationForDataSourceSyncType,
   // biome-ignore lint/plugin/enforceClientTypesInPublicApi: useful to convert for sync
-} from "@dust-tt/client";
+} from "@uday-tt/client";
 import { Op, type WhereOptions } from "sequelize";
 
 // Helper type to map viewType to the correct message type
@@ -294,10 +293,6 @@ async function _getConversation<V extends "light" | "full">(
     );
 
     // Purely observational, see TOOL_OUTPUT_FETCH_BATCH_SIZE above.
-    getStatsDClient().distribution(
-      "conversation.interactions_count",
-      interactions.length
-    );
 
     messagesWithToolOutputContent = computeMessagesWithToolOutputContent(
       interactions,

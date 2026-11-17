@@ -1,7 +1,7 @@
 import { UdayLogoSquare } from "@app/components/UdayBrand";
 import config from "@app/lib/api/config";
 import { LinkWrapper, useSearchParam } from "@app/lib/platform";
-import { Button, Icon, LogIn01, Page } from "@dust-tt/sparkle";
+import { Button, Icon, LogIn01, Page } from "@uday-tt/sparkle";
 
 const defaultErrorMessageClassName = "text-base text-primary-100";
 
@@ -119,6 +119,19 @@ function getErrorMessage(domain: string | null, reason: string | null) {
             assistance.
             <br />
             Need more help? Email us at ashish@prossimatech.com.
+          </p>
+        </>
+      );
+
+    case "zoho_not_configured":
+      return (
+        <>
+          {headerNode}
+          <p className={defaultErrorMessageClassName}>
+            Sign in with Zoho isn't set up yet.
+            <br />
+            Please use another sign-in method for now, or contact us at
+            ashish@prossimatech.com.
           </p>
         </>
       );

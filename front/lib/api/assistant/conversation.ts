@@ -117,7 +117,6 @@ import {
   rateLimiter,
 } from "@app/lib/utils/rate_limiter";
 import { withTransaction } from "@app/lib/utils/sql_utils";
-import { getStatsDClient } from "@app/lib/utils/statsd";
 import logger, { auditLog } from "@app/logger/logger";
 import { launchAgentLoopWorkflow } from "@app/temporal/agent_loop/client";
 import type {
@@ -471,7 +470,7 @@ export function isUserMessageContextValid(
 
   const {
     "user-agent": userAgent,
-    "x-dust-extension-version": extensionVersion,
+    "x-uday-extension-version": extensionVersion,
     "x-zendesk-user-id": zendeskUserId,
   } = headers;
 
@@ -491,7 +490,7 @@ export function isUserMessageContextValid(
       );
     case "cli":
     case "cli_programmatic":
-      return authMethod === "oauth" && userAgent === "Dust CLI";
+      return authMethod === "oauth" && userAgent === "Uday CLI";
     case "extension":
       return authMethod === "oauth" && !!extensionVersion;
     case "raycast":
@@ -530,7 +529,7 @@ export async function postUserMessage(
     context,
     agenticMessageData,
     skipToolsValidation,
-    skipDustAutoMention,
+    skipUdayAutoMention,
     doNotAssociateUser,
     modelSelection,
   }: {
@@ -542,7 +541,7 @@ export async function postUserMessage(
     agenticMessageData?: AgenticMessageData;
     skipToolsValidation: boolean;
     doNotAssociateUser?: boolean;
-    skipDustAutoMention?: boolean;
+    skipUdayAutoMention?: boolean;
     modelSelection?: ModelSelectionType;
   }
 ): Promise<
@@ -608,12 +607,12 @@ export async function postUserMessage(
   // visibility decisions downstream depend on user intent, not on server-injected mentions.
   const explicitAgentMentions = mentions.filter(isAgentMention);
 
-  // Auto-inject @dust for mention-less web/extension messages in single-user conversations.
+  // Auto-inject @uday for mention-less web/extension messages in single-user conversations.
   // Must run before the plan rate-limit check so the resulting agent message is counted.
   // Note: the per-pod default agent is applied client-side via the input bar sticky mention,
   // so the normal pod flow sends an explicit mention and never reaches this backstop.
   if (
-    !skipDustAutoMention &&
+    !skipUdayAutoMention &&
     mentions.length === 0 &&
     (context.origin === "web" || context.origin === "extension")
   ) {
@@ -624,14 +623,14 @@ export async function postUserMessage(
       });
 
     if (!hasOtherHumans) {
-      const dustAgent = await getAgentConfiguration(auth, {
-        agentId: GLOBAL_AGENTS_SID.DUST,
+      const udayAgent = await getAgentConfiguration(auth, {
+        agentId: GLOBAL_AGENTS_SID.UDAY,
         variant: "extra_light",
       });
 
-      if (dustAgent && dustAgent.status === "active") {
-        mentions.push({ configurationId: dustAgent.sId });
-        content = `${serializeMention({ id: dustAgent.sId, type: "agent", label: dustAgent.name })} ${content}`;
+      if (udayAgent && udayAgent.status === "active") {
+        mentions.push({ configurationId: udayAgent.sId });
+        content = `${serializeMention({ id: udayAgent.sId, type: "agent", label: udayAgent.name })} ${content}`;
       }
     }
   }
@@ -2711,12 +2710,6 @@ async function checkPoolCreditConcurrencyLimit(
       "Pool credit concurrency limit triggered."
     );
 
-    getStatsDClient().increment(
-      "assistant.rate_limiter.pool_credit.concurrency_limit_triggered",
-      1,
-      { workspace_id: owner.sId }
-    );
-
     return {
       isLimitReached: true,
       limitType: "rate_limit_error",
@@ -2757,12 +2750,6 @@ async function checkProgrammaticCreditConcurrencyLimit(
         maxConcurrent,
       },
       "Programmatic credit concurrency limit triggered."
-    );
-
-    getStatsDClient().increment(
-      "assistant.rate_limiter.programmatic_credit.concurrency_limit_triggered",
-      1,
-      { workspace_id: owner.sId }
     );
 
     return {
@@ -2814,12 +2801,6 @@ async function checkProgrammaticUsageRateLimit(
       "Pre-emptive rate limit triggered for programmatic usage."
     );
 
-    getStatsDClient().increment(
-      "assistant.rate_limiter.programmatic_usage.credit_based_limit_triggered",
-      1,
-      { workspace_id: owner.sId }
-    );
-
     return {
       isLimitReached: true,
       limitType: "rate_limit_error",
@@ -2855,12 +2836,6 @@ async function checkProgrammaticUsageRateLimit(
             remainingCapDollars,
           },
           "Pre-emptive rate limit triggered for key cap."
-        );
-
-        getStatsDClient().increment(
-          "assistant.rate_limiter.key_cap.credit_based_limit_triggered",
-          1,
-          { workspace_id: owner.sId }
         );
 
         return {

@@ -26,7 +26,7 @@ import {
   isValidInternalMCPServerId,
   matchesInternalMCPServerName,
 } from "@app/lib/actions/mcp_internal_actions/constants";
-import { isDeepDiveDisabledByAdmin } from "@app/lib/api/assistant/global_agents/configurations/dust/utils";
+import { isDeepDiveDisabledByAdmin } from "@app/lib/api/assistant/global_agents/configurations/uday/utils";
 import type {
   MCPServerLightType,
   MCPServerType,
@@ -34,7 +34,7 @@ import type {
   MCPServerViewType,
 } from "@app/lib/api/mcp";
 import { type Authenticator, getFeatureFlags } from "@app/lib/auth";
-import { DustError } from "@app/lib/error";
+import { UdayError } from "@app/lib/error";
 import { AgentMCPServerConfigurationModel } from "@app/lib/models/agent/actions/mcp";
 import { MCPServerViewModel } from "@app/lib/models/agent/actions/mcp_server_view";
 import { destroyMCPServerViewDependencies } from "@app/lib/models/agent/actions/mcp_server_view_helper";
@@ -55,7 +55,6 @@ import type {
 import type { UserResource } from "@app/lib/resources/user_resource";
 import { mcpToolsRequireConfiguration } from "@app/lib/utils/json_schemas";
 import logger from "@app/logger/logger";
-import { tracer } from "@app/logger/tracer";
 import type { MCPOAuthUseCase } from "@app/types/oauth/lib";
 import type { PlanType } from "@app/types/plan";
 import type { WhitelistableFeature } from "@app/types/shared/feature_flags";
@@ -201,7 +200,7 @@ export class MCPServerViewResource extends ResourceWithSpace<MCPServerViewModel>
         }
       );
       if (!remoteServer) {
-        throw new DustError(
+        throw new UdayError(
           "remote_server_not_found",
           "Remote server not found after creation."
         );
@@ -213,7 +212,7 @@ export class MCPServerViewResource extends ResourceWithSpace<MCPServerViewModel>
         blob.internalMCPServerId
       );
       if (!internalServer) {
-        throw new DustError(
+        throw new UdayError(
           "internal_server_not_found",
           "Internal server not found, it might have been deleted from the list of internal servers."
         );
@@ -1106,10 +1105,10 @@ export class MCPServerViewResource extends ResourceWithSpace<MCPServerViewModel>
   public async updateOAuthUseCase(
     auth: Authenticator,
     oAuthUseCase: MCPOAuthUseCase
-  ): Promise<Result<number, DustError<"unauthorized">>> {
+  ): Promise<Result<number, UdayError<"unauthorized">>> {
     if (!this.canAdministrate(auth)) {
       return new Err(
-        new DustError("unauthorized", "Not allowed to update OAuth use case.")
+        new UdayError("unauthorized", "Not allowed to update OAuth use case.")
       );
     }
 
@@ -1125,10 +1124,10 @@ export class MCPServerViewResource extends ResourceWithSpace<MCPServerViewModel>
     auth: Authenticator,
     name?: string,
     description?: string
-  ): Promise<Result<number, DustError<"unauthorized">>> {
+  ): Promise<Result<number, UdayError<"unauthorized">>> {
     if (!this.canAdministrate(auth)) {
       return new Err(
-        new DustError(
+        new UdayError(
           "unauthorized",
           "Not allowed to update name and description."
         )
@@ -1491,7 +1490,7 @@ export class MCPServerViewResource extends ResourceWithSpace<MCPServerViewModel>
     createdViewsCount: number;
     complete: boolean;
   }> {
-    return tracer.trace("ensureAllAutoToolsAreCreated", async () => {
+    return (async () => {
       const workspace = auth.getNonNullableWorkspace();
       const plan = auth.getNonNullablePlan();
 
@@ -1657,7 +1656,7 @@ export class MCPServerViewResource extends ResourceWithSpace<MCPServerViewModel>
       }
 
       return { createdViewsCount, complete };
-    });
+    })();
   }
 
   static modelIdToSId({

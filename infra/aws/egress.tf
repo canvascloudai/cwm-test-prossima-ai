@@ -1,6 +1,6 @@
 # ---------------------------------------------------------------------------
 # Phase E6 (#26) — the egress-proxy 7th service: public NLB (ACM-terminated
-# TLS) in front of a Fargate task running dust/egress-proxy.
+# TLS) in front of a Fargate task running uday/egress-proxy.
 #
 # TOPOLOGY (the approved design): sandbox forwarders connect by RESOLVED IP
 # to `sandbox-egress.prossimatech.com` -> the per-AZ Elastic IPs on the
@@ -282,7 +282,7 @@ resource "aws_ecs_task_definition" "egress_proxy" {
   container_definitions = jsonencode([
     {
       name      = "egress-proxy"
-      image     = "${local.ecr_registry}/dust/egress-proxy:latest"
+      image     = "${local.ecr_registry}/uday/egress-proxy:latest"
       essential = true
 
       portMappings = [
@@ -339,9 +339,8 @@ resource "aws_ecs_task_definition" "egress_proxy" {
       systemControls = []
       volumesFrom    = []
 
-      logConfiguration = local.datadog_firelens_log["egress-proxy"]
+      logConfiguration = local.awslogs_app_log["egress-proxy"]
     },
-    local.datadog_log_router["egress-proxy"],
   ])
 
   tags = merge(local.common_tags, {

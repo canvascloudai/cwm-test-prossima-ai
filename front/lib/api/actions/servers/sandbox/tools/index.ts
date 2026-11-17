@@ -42,7 +42,6 @@ import {
   buildWaitAndCollectCommand,
   wrapCommandWithCapture,
 } from "@app/lib/api/sandbox/image/profile";
-import { recordToolDuration } from "@app/lib/api/sandbox/instrumentation";
 import { ensureConversationSandboxReady } from "@app/lib/api/sandbox/lifecycle";
 import type { ExecResult } from "@app/lib/api/sandbox/provider";
 import type { Authenticator } from "@app/lib/auth";
@@ -54,7 +53,7 @@ import type { ModelProviderIdType } from "@app/types/assistant/models/types";
 import { isDevelopment } from "@app/types/shared/env";
 import { isComputerFeatureEnabled } from "@app/types/shared/feature_flags";
 import { Err, Ok, type Result } from "@app/types/shared/result";
-import { INTERNAL_MIME_TYPES } from "@dust-tt/client";
+import { INTERNAL_MIME_TYPES } from "@uday-tt/client";
 import assert from "assert";
 import { z } from "zod";
 
@@ -388,8 +387,8 @@ export async function runSandboxBashTool(
   const execResult = await sandbox.exec(auth, commandToRun, {
     workingDirectory: workingDirectory ?? DEFAULT_WORKING_DIRECTORY,
     envVars: {
-      DUST_SANDBOX_TOKEN: sandboxToken,
-      DUST_API_URL: `${sandboxAPIBase}/api/v1/w/${auth.getNonNullableWorkspace().sId}`,
+      UDAY_SANDBOX_TOKEN: sandboxToken,
+      UDAY_API_URL: `${sandboxAPIBase}/api/v1/w/${auth.getNonNullableWorkspace().sId}`,
     },
     timeoutMs: execTimeoutMs,
     user: "agent-proxied",
@@ -410,12 +409,7 @@ export async function runSandboxBashTool(
     freshParent !== null && isToolExecutionStatusBlocked(freshParent.status);
 
   if (!wasPaused) {
-    const durationMs = performance.now() - startMs;
-    recordToolDuration(
-      "bash",
-      durationMs,
-      execResult.isOk() ? "success" : "error"
-    );
+    const _durationMs = performance.now() - startMs;
   }
 
   if (wasPaused) {

@@ -15,7 +15,6 @@ const {
   mockSetupSandboxMount,
   mockRefreshSandboxMount,
   mockPrepareSandboxEgressBeforeMount,
-  mockStartTelemetry,
   mockSetupPodStateOnColdStart,
 } = vi.hoisted(() => {
   const mockSetupSandboxMount = vi.fn();
@@ -34,7 +33,6 @@ const {
     mockSetupSandboxMount,
     mockRefreshSandboxMount,
     mockPrepareSandboxEgressBeforeMount: vi.fn(),
-    mockStartTelemetry: vi.fn(),
     mockSetupPodStateOnColdStart: vi.fn(),
   };
 });
@@ -55,8 +53,8 @@ vi.mock("@app/lib/api/sandbox/egress", () => ({
   prepareSandboxEgressBeforeMount: mockPrepareSandboxEgressBeforeMount,
 }));
 
-vi.mock("@app/lib/api/file_system/dust_file_system", () => ({
-  DustFileSystem: {
+vi.mock("@app/lib/api/file_system/uday_file_system", () => ({
+  UdayFileSystem: {
     forConversation: mockForConversation,
     forPod: mockForPod,
   },
@@ -64,10 +62,6 @@ vi.mock("@app/lib/api/file_system/dust_file_system", () => ({
 
 vi.mock("@app/lib/api/sandbox/image", () => ({
   getSandboxImage: mockGetSandboxImage,
-}));
-
-vi.mock("@app/lib/api/sandbox/telemetry", () => ({
-  startTelemetry: mockStartTelemetry,
 }));
 
 vi.mock(
@@ -145,7 +139,7 @@ describe("ensureConversationSandboxReady", () => {
   // The capability predicate must exist: the pod-state arms gate on
   // image.hasCapability. `false` = GCS arm (db.ts behavior is mocked at the
   // boundary here; the arms themselves are pinned in pod_state_s3*.test.ts).
-  const image = { name: "dust-base", hasCapability: () => false };
+  const image = { name: "uday-base", hasCapability: () => false };
   let sandbox: SandboxResource;
   const mockFs = {
     setupSandboxMount: mockSetupSandboxMount,
@@ -177,7 +171,6 @@ describe("ensureConversationSandboxReady", () => {
     mockPrepareSandboxEgressBeforeMount.mockResolvedValue(new Ok(undefined));
     mockEnsureSandboxEgressOnExec.mockResolvedValue(new Ok(undefined));
     mockGetSandboxImage.mockReturnValue(new Ok(image));
-    mockStartTelemetry.mockResolvedValue(new Ok(undefined));
     mockForConversation.mockResolvedValue(new Ok(mockFs));
     mockForPod.mockResolvedValue(new Ok(mockFs));
     mockSetupSandboxMount.mockResolvedValue(new Ok(undefined));
@@ -201,11 +194,6 @@ describe("ensureConversationSandboxReady", () => {
       auth,
       sandbox,
       { runtimeOwner: conversationOwner, egressPolicyOwnerId: conversation.sId }
-    );
-    expect(mockStartTelemetry).toHaveBeenCalledWith(
-      auth,
-      sandbox,
-      conversationOwner
     );
     expect(mockForConversation).toHaveBeenCalledWith(auth, conversation);
     expect(mockSetupSandboxMount).toHaveBeenCalledWith(sandbox, image);
@@ -294,11 +282,6 @@ describe("ensureConversationSandboxReady", () => {
     expect(result.isOk()).toBe(true);
     expect(mockPrepareSandboxEgressBeforeMount).not.toHaveBeenCalled();
     expect(mockSetupSandboxMount).not.toHaveBeenCalled();
-    expect(mockStartTelemetry).toHaveBeenCalledWith(
-      auth,
-      sandbox,
-      conversationOwner
-    );
     expect(mockForConversation).toHaveBeenCalledWith(auth, conversation);
     expect(mockRefreshSandboxMount).toHaveBeenCalledWith(sandbox, image);
     expect(mockEnsureSandboxEgressOnExec).toHaveBeenCalledWith(auth, sandbox, {
@@ -317,7 +300,6 @@ describe("ensureConversationSandboxReady", () => {
     expect(result.isOk()).toBe(true);
     expect(mockPrepareSandboxEgressBeforeMount).not.toHaveBeenCalled();
     expect(mockSetupSandboxMount).not.toHaveBeenCalled();
-    expect(mockStartTelemetry).not.toHaveBeenCalled();
     expect(mockForConversation).toHaveBeenCalledWith(auth, conversation);
     expect(mockRefreshSandboxMount).toHaveBeenCalledWith(sandbox, image);
     expect(mockRefreshSandboxMount.mock.invocationCallOrder[0]).toBeLessThan(
@@ -377,7 +359,6 @@ describe("ensureConversationSandboxReady", () => {
       sandbox,
       { runtimeOwner: podOwner, egressPolicyOwnerId: pod.sId }
     );
-    expect(mockStartTelemetry).toHaveBeenCalledWith(auth, sandbox, podOwner);
     expect(mockSetupSandboxMount).toHaveBeenCalledWith(sandbox, image);
     // Pod state bring-up runs after the mounts and before egress-on-exec.
     // E5: the image + pod sId ride along — the S3 arm gates on the
@@ -440,7 +421,6 @@ describe("ensureConversationSandboxReady", () => {
     );
 
     expect(result.isErr()).toBe(true);
-    expect(mockStartTelemetry).not.toHaveBeenCalled();
     expect(mockSetupSandboxMount).not.toHaveBeenCalled();
     expect(mockRefreshSandboxMount).not.toHaveBeenCalled();
     expect(mockEnsureSandboxEgressOnExec).not.toHaveBeenCalled();
@@ -521,7 +501,7 @@ describe("ensureConversationSandboxReady", () => {
     expect(mockEnsureSandboxEgressOnExec).not.toHaveBeenCalled();
   });
 
-  it("short-circuits when DustFileSystem.forConversation fails", async () => {
+  it("short-circuits when UdayFileSystem.forConversation fails", async () => {
     mockEnsureSandboxActive.mockResolvedValue(
       new Ok({ freshlyCreated: true, sandbox, wokeFromSleep: false })
     );

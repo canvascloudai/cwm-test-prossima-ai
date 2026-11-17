@@ -18,13 +18,12 @@ import {
   getWorkOSSessionWithSetCookies,
 } from "@app/lib/api/workos/user";
 import { Authenticator } from "@app/lib/auth";
-import { DUST_HAS_SESSION } from "@app/lib/cookies";
+import { UDAY_HAS_SESSION } from "@app/lib/cookies";
 import type { SessionWithUser } from "@app/lib/iam/provider";
 import { fetchUserFromSession } from "@app/lib/iam/users";
 import { MembershipInvitationResource } from "@app/lib/resources/membership_invitation_resource";
 import { WorkspaceResource } from "@app/lib/resources/workspace_resource";
 import { cacheWithRedis } from "@app/lib/utils/cache";
-import { getStatsDClient } from "@app/lib/utils/statsd";
 import { extractUTMParams } from "@app/lib/utils/utm";
 import { renderLightWorkspaceType } from "@app/lib/workspace";
 import logger from "@app/logger/logger";
@@ -82,6 +81,18 @@ const app = createHono();
  *       - Private Authentication
  *     security: []
  *     parameters:
+ *       - in: query
+ *         name: provider
+ *         required: false
+ *         description: >
+ *           Login provider. "authkit" (default) sends to the WorkOS-hosted
+ *           page (email fallback); "GoogleOAuth" and "GitHubOAuth" (aliases
+ *           "Google"/"GitHub") go straight to the native WorkOS social
+ *           provider; "Zoho" routes through the custom OIDC connection
+ *           configured via WORKOS_ZOHO_CONNECTION_ID.
+ *         schema:
+ *           type: string
+ *           enum: [authkit, GoogleOAuth, GitHubOAuth, Google, GitHub, Zoho]
  *       - in: query
  *         name: redirect_uri
  *         required: false
@@ -227,11 +238,48 @@ const getActiveConnectionIdForOrg = cacheWithRedis(
   { ttlMs: 6 * 60 * 60 * 1000 }
 );
 
+// Login providers the sign-in screen offers. Google and GitHub are native
+// WorkOS social providers — the API's canonical provider values are
+// "GoogleOAuth"/"GitHubOAuth" (live-verified: those 302 straight to
+// accounts.google.com / github.com once social auth is enabled in the
+// WorkOS dashboard); the short spellings are accepted as aliases. "Zoho"
+// is not a native provider — it rides a custom OIDC connection resolved
+// from config into a connectionId (the same provider+connectionId shape
+// enterprise SSO orgs already use). "authkit" stays the default: the
+// WorkOS-hosted page and the email fallback. Unknown values are ignored
+// and fall back to "authkit", the same posture as `screenHint`.
+export function resolveLoginProviderParams(provider: unknown):
+  | {
+      ok: true;
+      provider: "authkit" | "GoogleOAuth" | "GitHubOAuth";
+      connectionId?: string;
+    }
+  | { ok: false; reason: "zoho_not_configured" } {
+  if (!isString(provider) || provider === "authkit") {
+    return { ok: true, provider: "authkit" };
+  }
+  if (provider === "GoogleOAuth" || provider === "Google") {
+    return { ok: true, provider: "GoogleOAuth" };
+  }
+  if (provider === "GitHubOAuth" || provider === "GitHub") {
+    return { ok: true, provider: "GitHubOAuth" };
+  }
+  if (provider === "Zoho") {
+    const connectionId = config.getWorkOSZohoConnectionId();
+    if (!connectionId) {
+      return { ok: false, reason: "zoho_not_configured" };
+    }
+    return { ok: true, provider: "authkit", connectionId };
+  }
+  return { ok: true, provider: "authkit" };
+}
+
 async function handleLogin(ctx: Context) {
   try {
     const query = ctx.req.query();
     const {
       organizationId,
+      provider,
       screenHint,
       loginHint,
       returnTo,
@@ -239,6 +287,11 @@ async function handleLogin(ctx: Context) {
       code_challenge,
       code_challenge_method,
     } = query;
+
+    const providerParams = resolveLoginProviderParams(provider);
+    if (!providerParams.ok) {
+      return redirect(ctx, "/login-error?reason=zoho_not_configured");
+    }
 
     const redirectUri = isString(redirect_uri)
       ? redirect_uri
@@ -249,9 +302,16 @@ async function handleLogin(ctx: Context) {
       organizationIdToUse = organizationId;
     }
 
+    // An explicit social provider (or the Zoho connection) takes precedence
+    // over the enterprise organization flow: WorkOS treats provider and
+    // organization/connection as mutually exclusive routing hints.
+    const explicitSocialConnection =
+      providerParams.provider !== "authkit" ||
+      providerParams.connectionId !== undefined;
+
     const enterpriseParams: { organizationId?: string; connectionId?: string } =
       {};
-    if (organizationIdToUse) {
+    if (organizationIdToUse && !explicitSocialConnection) {
       enterpriseParams.organizationId = organizationIdToUse;
 
       const connectionId =
@@ -269,15 +329,20 @@ async function handleLogin(ctx: Context) {
     const utmParams = extractUTMParams(query);
     const state = {
       ...(sanitizedReturnTo ? { returnTo: sanitizedReturnTo } : {}),
-      ...(organizationIdToUse ? { organizationId: organizationIdToUse } : {}),
+      ...(organizationIdToUse && !explicitSocialConnection
+        ? { organizationId: organizationIdToUse }
+        : {}),
       ...(Object.keys(utmParams).length > 0 ? { utm: utmParams } : {}),
     };
 
     const authorizationUrl = getWorkOS().userManagement.getAuthorizationUrl({
-      provider: "authkit",
+      provider: providerParams.provider,
       redirectUri,
       clientId: config.getWorkOSClientId(),
       ...enterpriseParams,
+      ...(providerParams.connectionId
+        ? { connectionId: providerParams.connectionId }
+        : {}),
       state:
         Object.keys(state).length > 0
           ? Buffer.from(JSON.stringify(state)).toString("base64")
@@ -293,7 +358,6 @@ async function handleLogin(ctx: Context) {
     return redirect(ctx, authorizationUrl);
   } catch (error) {
     logger.error({ error }, "Error during WorkOS login");
-    getStatsDClient().increment("login.error", 1);
     return redirect(ctx, "/login-error?type=workos-login");
   }
 }
@@ -439,9 +503,9 @@ async function handleCallback(ctx: Context) {
       authenticationMethod,
       region:
         // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
-        decodedPayload["https://dust.tt/region"] ||
+        decodedPayload["https://uday.prossimatech.com/region"] ||
         multiRegionsConfig.getCurrentRegion(),
-      workspaceId: decodedPayload["https://dust.tt/workspaceId"],
+      workspaceId: decodedPayload["https://uday.prossimatech.com/workspaceId"],
     };
 
     callbackWorkspaceId = sessionCookie.workspaceId;
@@ -533,8 +597,8 @@ async function handleCallback(ctx: Context) {
     const secureFlag = isDevelopment() ? "" : "; Secure";
 
     const indicatorCookie = domain
-      ? `${DUST_HAS_SESSION}=1; Domain=${domain}; Path=/${secureFlag}; SameSite=Lax; Max-Age=2592000`
-      : `${DUST_HAS_SESSION}=1; Path=/${secureFlag}; SameSite=Lax; Max-Age=2592000`;
+      ? `${UDAY_HAS_SESSION}=1; Domain=${domain}; Path=/${secureFlag}; SameSite=Lax; Max-Age=2592000`
+      : `${UDAY_HAS_SESSION}=1; Path=/${secureFlag}; SameSite=Lax; Max-Age=2592000`;
 
     if (domain) {
       ctx.header(
@@ -673,7 +737,6 @@ async function handleCallback(ctx: Context) {
       });
     }
 
-    getStatsDClient().increment("login.callback.error", 1);
     return redirectTo(ctx, `/login-error?type=workos-callback`);
   }
 }
@@ -738,12 +801,12 @@ async function handleLogout(ctx: Context) {
     );
     ctx.header(
       "Set-Cookie",
-      `${DUST_HAS_SESSION}=; Path=/; Expires=Thu, 01 Jan 1970 00:00:00 GMT${secureFlag}; SameSite=Lax`,
+      `${UDAY_HAS_SESSION}=; Path=/; Expires=Thu, 01 Jan 1970 00:00:00 GMT${secureFlag}; SameSite=Lax`,
       { append: true }
     );
     ctx.header(
       "Set-Cookie",
-      `${DUST_HAS_SESSION}=; Domain=${domain}; Path=/; Expires=Thu, 01 Jan 1970 00:00:00 GMT${secureFlag}; SameSite=Lax`,
+      `${UDAY_HAS_SESSION}=; Domain=${domain}; Path=/; Expires=Thu, 01 Jan 1970 00:00:00 GMT${secureFlag}; SameSite=Lax`,
       { append: true }
     );
   } else {
@@ -754,16 +817,22 @@ async function handleLogout(ctx: Context) {
     );
     ctx.header(
       "Set-Cookie",
-      `${DUST_HAS_SESSION}=; Path=/; Expires=Thu, 01 Jan 1970 00:00:00 GMT${secureFlag}; SameSite=Lax`,
+      `${UDAY_HAS_SESSION}=; Path=/; Expires=Thu, 01 Jan 1970 00:00:00 GMT${secureFlag}; SameSite=Lax`,
       { append: true }
     );
   }
 
   const returnTo = ctx.req.query("returnTo");
   const validatedReturnTo = validateRelativePath(returnTo);
+  // Default back to the in-app sign-in screen — the user just left, the
+  // natural next step is signing back in. Kill switch off (default):
+  // previous behavior, the marketing site (the screen's route only exists
+  // in the matching SPA bundle).
   const sanitizedReturnTo = validatedReturnTo.valid
     ? validatedReturnTo.sanitizedPath
-    : config.getStaticWebsiteUrl();
+    : config.isLoginScreenEnabled()
+      ? "/signin"
+      : config.getStaticWebsiteUrl();
 
   return redirectTo(ctx, sanitizedReturnTo);
 }

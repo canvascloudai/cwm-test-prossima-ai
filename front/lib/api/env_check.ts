@@ -62,7 +62,7 @@ export interface Check {
 // a false negative here, so we match explicit placeholder vocabulary and the
 // documented `local-placeholder` stub.
 const PLACEHOLDER_PATTERN =
-  /placeholder|local-placeholder|^stub$|^changeme$|^your[-_]|^xxx+$|^todo$|^replace[-_]?me$|^dummy$|^example$|^test[-_]?key$/i;
+  /placeholder|local-placeholder|^stub$|^changeme$|^your[-_]|^xxx+$|^todo$|^replace[-_]?me$|^dummy$|^example$|^test[-_]?key$|^rzp_test/i;
 
 // Real secrets, tokens, JWT signing keys, and connection URIs are all well
 // over this length. A "secret" shorter than this is almost certainly a stub.
@@ -293,13 +293,13 @@ function buildChecks(): Check[] {
       probe: () => void config.getConnectorsAPIConfig(),
     },
     {
-      envVar: "DUST_CONNECTORS_SECRET",
+      envVar: "UDAY_CONNECTORS_SECRET",
       critical: true,
       rejectPlaceholderValue: true,
       probe: () => void config.getConnectorsAPIConfig(),
     },
     {
-      envVar: "DUST_CONNECTORS_WEBHOOKS_SECRET",
+      envVar: "UDAY_CONNECTORS_WEBHOOKS_SECRET",
       critical: true,
       rejectPlaceholderValue: true,
       probe: () => void config.getConnectorsAPIConfig(),
@@ -410,7 +410,7 @@ function buildChecks(): Check[] {
       probe: () => fileStorageConfig.getServiceAccount(),
     },
     {
-      envVar: "DUST_PRIVATE_UPLOADS_BUCKET",
+      envVar: "UDAY_PRIVATE_UPLOADS_BUCKET",
       critical: true,
       probe: () => fileStorageConfig.getPrivateUploadsBucket(),
     },
@@ -457,60 +457,60 @@ function buildChecks(): Check[] {
 
     // --- App URLs (client-facing) ---
     {
-      envVar: "NEXT_PUBLIC_DUST_API_URL",
+      envVar: "NEXT_PUBLIC_UDAY_API_URL",
       critical: true,
       probe: () => void config.getApiBaseUrl(),
     },
     {
-      envVar: "NEXT_PUBLIC_DUST_APP_URL",
+      envVar: "NEXT_PUBLIC_UDAY_APP_URL",
       critical: true,
       probe: () => void config.getAppUrl(),
     },
     {
-      envVar: "NEXT_PUBLIC_DUST_STATIC_WEBSITE_URL",
+      envVar: "NEXT_PUBLIC_UDAY_STATIC_WEBSITE_URL",
       critical: true,
       probe: () => void config.getStaticWebsiteUrl(),
     },
 
     // --- Optional: LLM provider keys (only DeepSeek is set today) ---
     {
-      envVar: "DUST_MANAGED_DEEPSEEK_API_KEY",
+      envVar: "UDAY_MANAGED_DEEPSEEK_API_KEY",
       critical: false,
       rejectPlaceholderValue: true,
       probe: () =>
-        EnvironmentConfig.getEnvVariable("DUST_MANAGED_DEEPSEEK_API_KEY"),
+        EnvironmentConfig.getEnvVariable("UDAY_MANAGED_DEEPSEEK_API_KEY"),
     },
 
     // --- Optional: additional GCS buckets (each throws lazily on first use) ---
     {
-      envVar: "DUST_DATA_SOURCES_BUCKET",
+      envVar: "UDAY_DATA_SOURCES_BUCKET",
       critical: false,
-      probe: () => fileStorageConfig.getDustDataSourcesBucket(),
+      probe: () => fileStorageConfig.getUdayDataSourcesBucket(),
     },
     {
-      envVar: "DUST_UPSERT_QUEUE_BUCKET",
+      envVar: "UDAY_UPSERT_QUEUE_BUCKET",
       critical: false,
       probe: () => fileStorageConfig.getUpsertQueueBucket(),
     },
     {
-      envVar: "DUST_WEBHOOK_REQUESTS_BUCKET",
+      envVar: "UDAY_WEBHOOK_REQUESTS_BUCKET",
       critical: false,
       probe: () => fileStorageConfig.getWebhookRequestsBucket(),
     },
     {
-      envVar: "DUST_LLM_TRACES_BUCKET",
+      envVar: "UDAY_LLM_TRACES_BUCKET",
       critical: false,
       probe: () => fileStorageConfig.getLLMTracesBucket(),
     },
     {
-      envVar: "DUST_POKE_USER_CONFIG_BUCKET",
+      envVar: "UDAY_POKE_USER_CONFIG_BUCKET",
       critical: false,
       probe: () => fileStorageConfig.getPokeUserConfigBucket(),
     },
     {
-      envVar: "DUST_TABLES_BUCKET",
+      envVar: "UDAY_TABLES_BUCKET",
       critical: false,
-      probe: () => fileStorageConfig.getDustTablesBucket(),
+      probe: () => fileStorageConfig.getUdayTablesBucket(),
     },
 
     // --- Optional: integrations (each only fails when its feature runs) ---
@@ -521,16 +521,22 @@ function buildChecks(): Check[] {
       probe: () => void config.getSendgridApiKey(),
     },
     {
-      envVar: "STRIPE_SECRET_KEY",
+      envVar: "RAZORPAY_KEY_ID",
       critical: false,
       rejectPlaceholderValue: true,
-      probe: () => void config.getStripeSecretKey(),
+      probe: () => void config.getRazorpayKeyId(),
     },
     {
-      envVar: "STRIPE_SECRET_WEBHOOK_KEY",
+      envVar: "RAZORPAY_KEY_SECRET",
       critical: false,
       rejectPlaceholderValue: true,
-      probe: () => void config.getStripeSecretWebhookKey(),
+      probe: () => void config.getRazorpayKeySecret(),
+    },
+    {
+      envVar: "RAZORPAY_WEBHOOK_SECRET",
+      critical: false,
+      rejectPlaceholderValue: true,
+      probe: () => void config.getRazorpayWebhookSecret(),
     },
     {
       envVar: "NOVU_SECRET_KEY",
