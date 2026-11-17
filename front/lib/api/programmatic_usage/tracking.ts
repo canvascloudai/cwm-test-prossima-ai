@@ -1,6 +1,6 @@
 import assert from "node:assert";
 
-import { DUST_MARKUP_PERCENT } from "@app/lib/api/assistant/token_pricing";
+import { UDAY_MARKUP_PERCENT } from "@app/lib/api/assistant/token_pricing";
 import { USAGE_ORIGINS_CLASSIFICATION } from "@app/lib/api/programmatic_usage/common";
 import {
   hasReachedDailyUsageCap,
@@ -13,7 +13,6 @@ import {
 import type { Authenticator } from "@app/lib/auth";
 import { CreditResource } from "@app/lib/resources/credit_resource";
 import { RunResource } from "@app/lib/resources/run_resource";
-import { getStatsDClient } from "@app/lib/utils/statsd";
 import type { Logger } from "@app/logger/logger";
 import logger from "@app/logger/logger";
 
@@ -146,10 +145,6 @@ export async function maybeLaunchCreditLowBalanceAlert(
     return;
   }
   const workspace = auth.getNonNullableWorkspace();
-  getStatsDClient().increment("credits.consumption.alert", 1, [
-    `workspace_id:${workspace.sId}`,
-    `origin:${userMessageOrigin}`,
-  ]);
   const creditAlertThresholdKey = computeCreditAlertThresholdKey(
     activeCredits,
     CREDIT_ALERT_THRESHOLD_PERCENT
@@ -181,7 +176,7 @@ export async function decreaseProgrammaticCredits(
   activeCredits: CreditResource[];
 }> {
   const localLogger = parentLogger ?? logger;
-  const workspace = auth.getNonNullableWorkspace();
+  const _workspace = auth.getNonNullableWorkspace();
   const activeCredits = await CreditResource.listActive(auth);
 
   const sortedCredits = [...activeCredits].sort(compareCreditsForConsumption);
@@ -231,14 +226,6 @@ export async function decreaseProgrammaticCredits(
       }
 
       // Emit both metrics for backwards compatibility with existing dashboards.
-      getStatsDClient().increment("credits.consumption.blocked", 1, [
-        `workspace_id:${workspace.sId}`,
-        `origin:${userMessageOrigin}`,
-      ]);
-      getStatsDClient().increment("credits.consumption.excess", 1, [
-        `workspace_id:${workspace.sId}`,
-        `origin:${userMessageOrigin}`,
-      ]);
 
       consumedAmountMicroUsd += remainingAmountMicroUsd;
       break;
@@ -268,10 +255,6 @@ export async function decreaseProgrammaticCredits(
         },
         "[Programmatic Usage Tracking] Error consuming credit."
       );
-      getStatsDClient().increment("credits.consumption.error", 1, [
-        `workspace_id:${workspace.sId}`,
-        `origin:${userMessageOrigin}`,
-      ]);
       break;
     }
     consumedAmountMicroUsd += amountToConsumeMicroUsd;
@@ -287,10 +270,6 @@ export async function decreaseProgrammaticCredits(
     );
   }
 
-  getStatsDClient().increment("credits.consumption.success", 1, [
-    `workspace_id:${workspace.sId}`,
-    `origin:${userMessageOrigin}`,
-  ]);
   return {
     totalConsumedMicroUsd: totalConsumedBeforeMicroUsd + consumedAmountMicroUsd,
     totalInitialMicroUsd: totalInitialMicroUsd,
@@ -333,10 +312,10 @@ export function computeCreditAlertThresholdKey(
 export async function trackProgrammaticCost(
   auth: Authenticator,
   {
-    dustRunIds,
+    udayRunIds,
     userMessageOrigin,
   }: {
-    dustRunIds: string[];
+    udayRunIds: string[];
     userMessageOrigin: UserMessageOrigin;
   },
   parentLogger?: Logger
@@ -356,14 +335,14 @@ export async function trackProgrammaticCost(
   }
 
   // Retrieve all runs for the given run ids.
-  const runs = await RunResource.listByDustRunIds(auth, { dustRunIds });
+  const runs = await RunResource.listByUdayRunIds(auth, { udayRunIds });
 
   // Compute the token usage for each run.
   const runUsages = await RunResource.listRunUsagesForRuns(auth, { runs });
 
   // There is a race condition where the run is not created before we emit the event.
-  if (runUsages.length === 0 && dustRunIds.length > 0) {
-    logger.error({ dustRunIds }, "No run usages found for the given run ids");
+  if (runUsages.length === 0 && udayRunIds.length > 0) {
+    logger.error({ udayRunIds }, "No run usages found for the given run ids");
   }
 
   // Compute the price for all the runs.
@@ -373,7 +352,7 @@ export async function trackProgrammaticCost(
   );
 
   const costWithMarkupMicroUsd = Math.ceil(
-    runsCostMicroUsd * (1 + DUST_MARKUP_PERCENT / 100)
+    runsCostMicroUsd * (1 + UDAY_MARKUP_PERCENT / 100)
   );
   const { totalConsumedMicroUsd, totalInitialMicroUsd, activeCredits } =
     await decreaseProgrammaticCredits(

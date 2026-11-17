@@ -1,8 +1,7 @@
 import { apiConfig } from "@connectors/lib/api/config";
-import { getDustAPI } from "@connectors/lib/api/dust_api";
-import { DustConnectorWorkflowError, TablesError } from "@connectors/lib/error";
+import { getUdayAPI } from "@connectors/lib/api/uday_api";
+import { TablesError, UdayConnectorWorkflowError } from "@connectors/lib/error";
 import logger from "@connectors/logger/logger";
-import { statsDClient } from "@connectors/logger/withlogging";
 import type { DataSourceConfig, ProviderVisibility } from "@connectors/types";
 import {
   isValidDate,
@@ -20,10 +19,9 @@ import type {
   PostDataSourceDocumentRequestType,
   UpsertDatabaseTableRequestType,
   UpsertTableFromCsvRequestType,
-} from "@dust-tt/client";
+} from "@uday-tt/client";
 import type { AxiosError, AxiosRequestConfig, AxiosResponse } from "axios";
 import axios from "axios";
-import tracer from "dd-trace";
 import http from "http";
 import https from "https";
 import type { Branded, IntBrand } from "io-ts";
@@ -107,140 +105,88 @@ async function _upsertDataSourceDocument({
   async,
   parentId,
 }: UpsertDataSourceDocumentParams) {
-  return tracer.trace(
-    `connectors`,
-    {
-      resource: `upsertToDatasource`,
-    },
-    async (span) => {
-      span?.setTag("documentId", documentId);
-      span?.setTag("workspaceId", dataSourceConfig.workspaceId);
-      Object.keys(loggerArgs).forEach((key) => {
-        span?.setTag(key, loggerArgs[key]);
-      });
+  return (async () => {
+    Object.keys(loggerArgs).forEach((key) => {});
 
-      const endpoint =
-        `${apiConfig.getDustFrontAPIUrl()}/api/v1/w/${dataSourceConfig.workspaceId}` +
-        `/data_sources/${dataSourceConfig.dataSourceId}/documents/${documentId}`;
+    const endpoint =
+      `${apiConfig.getUdayFrontAPIUrl()}/api/v1/w/${dataSourceConfig.workspaceId}` +
+      `/data_sources/${dataSourceConfig.dataSourceId}/documents/${documentId}`;
 
-      const localLogger = logger.child({
-        ...loggerArgs,
-        documentId,
-        documentUrl,
-        documentLength: sectionFullText(documentContent).length,
-        workspaceId: dataSourceConfig.workspaceId,
-        dataSourceId: dataSourceConfig.dataSourceId,
+    const localLogger = logger.child({
+      ...loggerArgs,
+      documentId,
+      documentUrl,
+      documentLength: sectionFullText(documentContent).length,
+      workspaceId: dataSourceConfig.workspaceId,
+      dataSourceId: dataSourceConfig.dataSourceId,
+      endpoint,
+      parents,
+    });
+    const _statsDTags = [`workspace_id:${dataSourceConfig.workspaceId}`];
+
+    localLogger.info("Attempting to upload document to Uday.");
+
+    const now = new Date();
+
+    const timestamp = timestampMs
+      ? (Math.floor(timestampMs) as Branded<number, IntBrand>)
+      : null;
+
+    const udayRequestPayload: PostDataSourceDocumentRequestType = {
+      text: null,
+      section: documentContent,
+      source_url: documentUrl ?? null,
+      timestamp,
+      title: safeSubstring(title, 0, MAX_TITLE_LENGTH),
+      mime_type: mimeType,
+      tags: tags?.map((tag) => safeSubstring(tag, 0, MAX_TAG_LENGTH)),
+      parent_id: parentId,
+      parents,
+      light_document_output: true,
+      upsert_context: upsertContext,
+      async,
+    };
+
+    const udayRequestConfig: AxiosRequestConfig = {
+      headers: {
+        Authorization: `Bearer ${dataSourceConfig.workspaceAPIKey}`,
+      },
+    };
+
+    let udayRequestResult: AxiosResponse;
+    try {
+      udayRequestResult = await axiosWithTimeout.post(
         endpoint,
-        parents,
-      });
-      const statsDTags = [`workspace_id:${dataSourceConfig.workspaceId}`];
-
-      localLogger.info("Attempting to upload document to Dust.");
-      statsDClient.increment(
-        "data_source_upserts_attempt.count",
-        1,
-        statsDTags
+        udayRequestPayload,
+        udayRequestConfig
       );
-
-      const now = new Date();
-
-      const timestamp = timestampMs
-        ? (Math.floor(timestampMs) as Branded<number, IntBrand>)
-        : null;
-
-      const dustRequestPayload: PostDataSourceDocumentRequestType = {
-        text: null,
-        section: documentContent,
-        source_url: documentUrl ?? null,
-        timestamp,
-        title: safeSubstring(title, 0, MAX_TITLE_LENGTH),
-        mime_type: mimeType,
-        tags: tags?.map((tag) => safeSubstring(tag, 0, MAX_TAG_LENGTH)),
-        parent_id: parentId,
-        parents,
-        light_document_output: true,
-        upsert_context: upsertContext,
-        async,
-      };
-
-      const dustRequestConfig: AxiosRequestConfig = {
-        headers: {
-          Authorization: `Bearer ${dataSourceConfig.workspaceAPIKey}`,
-        },
-      };
-
-      let dustRequestResult: AxiosResponse;
-      try {
-        dustRequestResult = await axiosWithTimeout.post(
-          endpoint,
-          dustRequestPayload,
-          dustRequestConfig
-        );
-      } catch (e) {
-        const elapsed = new Date().getTime() - now.getTime();
-        if (axios.isAxiosError(e) && e.config?.data) {
-          e.config.data = "[REDACTED]";
-        }
-
-        statsDClient.increment(
-          "data_source_upserts_error.count",
-          1,
-          statsDTags
-        );
-        statsDClient.distribution(
-          "data_source_upserts_error.duration.distribution",
-          elapsed,
-          statsDTags
-        );
-        localLogger.error({ error: e }, "Error uploading document to Dust.");
-        throw e;
+    } catch (e) {
+      const _elapsed = new Date().getTime() - now.getTime();
+      if (axios.isAxiosError(e) && e.config?.data) {
+        e.config.data = "[REDACTED]";
       }
 
-      const elapsed = new Date().getTime() - now.getTime();
-
-      if (dustRequestResult.status >= 200 && dustRequestResult.status < 300) {
-        statsDClient.increment(
-          "data_source_upserts_success.count",
-          1,
-          statsDTags
-        );
-        statsDClient.distribution(
-          "data_source_upserts_success.duration.distribution",
-          elapsed,
-          statsDTags
-        );
-        localLogger.info(
-          { elapsed },
-          "Successfully uploaded document to Dust."
-        );
-      } else {
-        statsDClient.increment(
-          "data_source_upserts_error.count",
-          1,
-          statsDTags
-        );
-        statsDClient.distribution(
-          "data_source_upserts_error.duration.distribution",
-          elapsed,
-          statsDTags
-        );
-        localLogger.error(
-          {
-            status: dustRequestResult.status,
-            elapsed,
-          },
-          "Error uploading document to Dust."
-        );
-        throw new Error(
-          `Error uploading to dust: ${JSON.stringify(
-            dustRequestResult,
-            null,
-            2
-          )}`
-        );
-      }
+      localLogger.error({ error: e }, "Error uploading document to Uday.");
+      throw e;
     }
-  );
+
+    const elapsed = new Date().getTime() - now.getTime();
+
+    if (udayRequestResult.status >= 200 && udayRequestResult.status < 300) {
+      localLogger.info({ elapsed }, "Successfully uploaded document to Uday.");
+    } else {
+      localLogger.error(
+        {
+          status: udayRequestResult.status,
+          elapsed,
+        },
+        "Error uploading document to Uday."
+      );
+      throw new Error(
+        `Error uploading to uday: ${JSON.stringify(udayRequestResult, null, 2)}`
+      );
+    }
+  })();
 }
 
 export type CoreAPIDataSourceDocument =
@@ -258,27 +204,27 @@ export async function getDataSourceDocument({
   });
 
   const endpoint =
-    `${apiConfig.getDustFrontAPIUrl()}/api/v1/w/${dataSourceConfig.workspaceId}` +
+    `${apiConfig.getUdayFrontAPIUrl()}/api/v1/w/${dataSourceConfig.workspaceId}` +
     `/data_sources/${dataSourceConfig.dataSourceId}/documents?document_ids=${documentId}`;
-  const dustRequestConfig: AxiosRequestConfig = {
+  const udayRequestConfig: AxiosRequestConfig = {
     headers: {
       Authorization: `Bearer ${dataSourceConfig.workspaceAPIKey}`,
     },
   };
 
-  let dustRequestResult: AxiosResponse<GetDocumentsResponseType>;
+  let udayRequestResult: AxiosResponse<GetDocumentsResponseType>;
   try {
-    dustRequestResult = await axiosWithTimeout.get(endpoint, dustRequestConfig);
+    udayRequestResult = await axiosWithTimeout.get(endpoint, udayRequestConfig);
   } catch (e) {
-    localLogger.error({ error: e }, "Error getting document from Dust.");
+    localLogger.error({ error: e }, "Error getting document from Uday.");
     throw e;
   }
-  if (dustRequestResult.data.documents.length === 0) {
-    localLogger.info("Document doesn't exist on Dust. Ignoring.");
+  if (udayRequestResult.data.documents.length === 0) {
+    localLogger.info("Document doesn't exist on Uday. Ignoring.");
     return;
   }
 
-  return dustRequestResult.data.documents[0];
+  return udayRequestResult.data.documents[0];
 }
 
 export async function getDataSourceDocumentBlob({
@@ -293,28 +239,28 @@ export async function getDataSourceDocumentBlob({
   });
 
   const endpoint =
-    `${apiConfig.getDustFrontAPIUrl()}/api/v1/w/${dataSourceConfig.workspaceId}` +
+    `${apiConfig.getUdayFrontAPIUrl()}/api/v1/w/${dataSourceConfig.workspaceId}` +
     `/data_sources/${dataSourceConfig.dataSourceId}/documents/${documentId}/blob`;
-  const dustRequestConfig: AxiosRequestConfig = {
+  const udayRequestConfig: AxiosRequestConfig = {
     headers: {
       Authorization: `Bearer ${dataSourceConfig.workspaceAPIKey}`,
     },
   };
 
-  let dustRequestResult: AxiosResponse<GetDocumentBlobResponseType>;
+  let udayRequestResult: AxiosResponse<GetDocumentBlobResponseType>;
   try {
-    dustRequestResult = await axiosWithTimeout.get(endpoint, dustRequestConfig);
+    udayRequestResult = await axiosWithTimeout.get(endpoint, udayRequestConfig);
   } catch (e) {
     if (axios.isAxiosError(e) && e.response?.status === 404) {
-      localLogger.info("Document doesn't exist on Dust. Ignoring.");
+      localLogger.info("Document doesn't exist on Uday. Ignoring.");
       return undefined;
     }
 
-    localLogger.error({ error: e }, "Error getting document from Dust.");
+    localLogger.error({ error: e }, "Error getting document from Uday.");
     throw e;
   }
 
-  return dustRequestResult.data.blob;
+  return udayRequestResult.data.blob;
 }
 
 export async function deleteDataSourceDocument(
@@ -326,36 +272,36 @@ export async function deleteDataSourceDocument(
   const localLogger = logger.child({ ...loggerArgs, documentId });
 
   const endpoint =
-    `${apiConfig.getDustFrontAPIUrl()}/api/v1/w/${dataSourceConfig.workspaceId}` +
+    `${apiConfig.getUdayFrontAPIUrl()}/api/v1/w/${dataSourceConfig.workspaceId}` +
     `/data_sources/${dataSourceConfig.dataSourceId}/documents/${documentId}`;
-  const dustRequestConfig: AxiosRequestConfig = {
+  const udayRequestConfig: AxiosRequestConfig = {
     headers: {
       Authorization: `Bearer ${dataSourceConfig.workspaceAPIKey}`,
-      ...(caller ? { "X-Dust-Caller": caller } : {}),
+      ...(caller ? { "X-Uday-Caller": caller } : {}),
     },
   };
 
-  let dustRequestResult: AxiosResponse;
+  let udayRequestResult: AxiosResponse;
   try {
-    dustRequestResult = await axiosWithTimeout.delete(
+    udayRequestResult = await axiosWithTimeout.delete(
       endpoint,
-      dustRequestConfig
+      udayRequestConfig
     );
   } catch (e) {
-    localLogger.error({ error: e }, "Error deleting document from Dust.");
+    localLogger.error({ error: e }, "Error deleting document from Uday.");
     throw e;
   }
 
-  if (dustRequestResult.status >= 200 && dustRequestResult.status < 300) {
-    localLogger.info("Successfully deleted document from Dust.");
+  if (udayRequestResult.status >= 200 && udayRequestResult.status < 300) {
+    localLogger.info("Successfully deleted document from Uday.");
   } else {
     localLogger.error(
       {
-        status: dustRequestResult.status,
+        status: udayRequestResult.status,
       },
-      "Error deleting document from Dust."
+      "Error deleting document from Uday."
     );
-    throw new Error(`Error deleting from dust: ${dustRequestResult}`);
+    throw new Error(`Error deleting from uday: ${udayRequestResult}`);
   }
 }
 
@@ -425,23 +371,23 @@ async function _updateDocumentOrTableParentsField({
       ? logger.child({ ...loggerArgs, documentId: id })
       : logger.child({ ...loggerArgs, tableId: id });
   const endpoint =
-    `${apiConfig.getDustFrontAPIUrl()}/api/v1/w/${dataSourceConfig.workspaceId}` +
+    `${apiConfig.getUdayFrontAPIUrl()}/api/v1/w/${dataSourceConfig.workspaceId}` +
     `/data_sources/${dataSourceConfig.dataSourceId}/${tableOrDocument}s/${id}/parents`;
-  const dustRequestConfig: AxiosRequestConfig = {
+  const udayRequestConfig: AxiosRequestConfig = {
     headers: {
       Authorization: `Bearer ${dataSourceConfig.workspaceAPIKey}`,
     },
   };
 
-  let dustRequestResult: AxiosResponse;
+  let udayRequestResult: AxiosResponse;
   try {
-    dustRequestResult = await axiosWithTimeout.post(
+    udayRequestResult = await axiosWithTimeout.post(
       endpoint,
       {
         parents: parents,
         parent_id: parentId,
       },
-      dustRequestConfig
+      udayRequestConfig
     );
   } catch (e) {
     localLogger.error(
@@ -451,18 +397,18 @@ async function _updateDocumentOrTableParentsField({
     throw e;
   }
 
-  if (dustRequestResult.status >= 200 && dustRequestResult.status < 300) {
+  if (udayRequestResult.status >= 200 && udayRequestResult.status < 300) {
     return;
   } else {
     localLogger.error(
       {
-        status: dustRequestResult.status,
-        data: dustRequestResult.data,
+        status: udayRequestResult.status,
+        data: udayRequestResult.data,
       },
       `Error updating ${tableOrDocument} parents field.`
     );
     throw new Error(
-      `Error updating ${tableOrDocument} parents field: ${dustRequestResult}`
+      `Error updating ${tableOrDocument} parents field: ${udayRequestResult}`
     );
   }
 }
@@ -537,7 +483,7 @@ async function tokenize(text: string, ds: DataSourceConfig) {
 
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), TOKENIZE_TIMEOUT_MS);
-  const tokensRes = await getDustAPI(ds).tokenize(
+  const tokensRes = await getUdayAPI(ds).tokenize(
     sanitizedText,
     ds.dataSourceId,
     { signal: controller.signal }
@@ -552,7 +498,7 @@ async function tokenize(text: string, ds: DataSourceConfig) {
       },
       `Error tokenizing text for ${ds.dataSourceId}`
     );
-    throw new DustConnectorWorkflowError(
+    throw new UdayConnectorWorkflowError(
       `Error tokenizing text for ${ds.dataSourceId}`,
       "transient_upstream_activity_error",
       tokensRes.error
@@ -857,24 +803,19 @@ export async function upsertDataSourceRemoteTable({
   tags?: string[];
 }) {
   const localLogger = logger.child({ ...loggerArgs, tableId, tableName });
-  const statsDTags = [
+  const _statsDTags = [
     `data_source_id:${dataSourceConfig.dataSourceId}`,
     `workspace_id:${dataSourceConfig.workspaceId}`,
   ];
 
-  localLogger.info("Attempting to upsert table to Dust.");
-  statsDClient.increment(
-    "data_source_table_upserts_attempt.count",
-    1,
-    statsDTags
-  );
+  localLogger.info("Attempting to upsert table to Uday.");
 
   const now = new Date();
 
   const endpoint =
-    `${apiConfig.getDustFrontAPIUrl()}/api/v1/w/${dataSourceConfig.workspaceId}` +
+    `${apiConfig.getUdayFrontAPIUrl()}/api/v1/w/${dataSourceConfig.workspaceId}` +
     `/data_sources/${dataSourceConfig.dataSourceId}/tables`;
-  const dustRequestPayload: UpsertDatabaseTableRequestType = {
+  const udayRequestPayload: UpsertDatabaseTableRequestType = {
     name: tableName,
     parents,
     parent_id: parentId,
@@ -886,32 +827,22 @@ export async function upsertDataSourceRemoteTable({
     mime_type: mimeType,
     tags: tags,
   };
-  const dustRequestConfig: AxiosRequestConfig = {
+  const udayRequestConfig: AxiosRequestConfig = {
     headers: {
       Authorization: `Bearer ${dataSourceConfig.workspaceAPIKey}`,
     },
     validateStatus: null,
   };
 
-  let dustRequestResult: AxiosResponse;
+  let udayRequestResult: AxiosResponse;
   try {
-    dustRequestResult = await axiosWithTimeout.post(
+    udayRequestResult = await axiosWithTimeout.post(
       endpoint,
-      dustRequestPayload,
-      dustRequestConfig
+      udayRequestPayload,
+      udayRequestConfig
     );
   } catch (e) {
-    const elapsed = new Date().getTime() - now.getTime();
-    statsDClient.increment(
-      "data_source_table_upserts_error.count",
-      1,
-      statsDTags
-    );
-    statsDClient.distribution(
-      "data_source_table_upserts_error.duration.distribution",
-      elapsed,
-      statsDTags
-    );
+    const _elapsed = new Date().getTime() - now.getTime();
     if (axios.isAxiosError(e)) {
       const sanitizedError = {
         ...e,
@@ -921,68 +852,48 @@ export async function upsertDataSourceRemoteTable({
         {
           error: sanitizedError,
           payload: {
-            ...dustRequestPayload,
+            ...udayRequestPayload,
           },
         },
-        "Axios error upserting table to Dust."
+        "Axios error upserting table to Uday."
       );
     } else if (e instanceof Error) {
       localLogger.error(
         {
           error: e.message,
           payload: {
-            ...dustRequestPayload,
+            ...udayRequestPayload,
           },
         },
-        "Error upserting table to Dust."
+        "Error upserting table to Uday."
       );
     } else {
-      localLogger.error("Unknown error upserting table to Dust.");
+      localLogger.error("Unknown error upserting table to Uday.");
     }
 
-    throw new Error("Error upserting table to Dust.");
+    throw new Error("Error upserting table to Uday.");
   }
 
-  if (!dustRequestResult) {
+  if (!udayRequestResult) {
     throw new Error("Upload attempt finished without a response");
   }
 
   const elapsed = new Date().getTime() - now.getTime();
 
-  if (dustRequestResult.status >= 200 && dustRequestResult.status < 300) {
-    statsDClient.increment(
-      "data_source_table_upserts_success.count",
-      1,
-      statsDTags
-    );
-    statsDClient.distribution(
-      "data_source_table_upserts_success.duration.distribution",
-      elapsed,
-      statsDTags
-    );
-    localLogger.info("Successfully uploaded table to Dust.");
+  if (udayRequestResult.status >= 200 && udayRequestResult.status < 300) {
+    localLogger.info("Successfully uploaded table to Uday.");
   } else {
-    statsDClient.increment(
-      "data_source_table_upserts_error.count",
-      1,
-      statsDTags
-    );
-    statsDClient.distribution(
-      "data_source_table_upserts_error.duration.distribution",
-      elapsed,
-      statsDTags
-    );
     localLogger.error(
       {
-        status: dustRequestResult.status,
+        status: udayRequestResult.status,
         elapsed,
       },
-      "Error upserting table to Dust."
+      "Error upserting table to Uday."
     );
     throw new Error(
-      `Error uploading to dust, got ${
-        dustRequestResult.status
-      }: ${JSON.stringify(dustRequestResult.data, null, 2)}`
+      `Error uploading to uday, got ${
+        udayRequestResult.status
+      }: ${JSON.stringify(udayRequestResult.data, null, 2)}`
     );
   }
 }
@@ -1054,17 +965,12 @@ export async function upsertDataSourceTableFromCsv({
   allowEmptySchema?: boolean;
 }) {
   const localLogger = logger.child({ ...loggerArgs, tableId });
-  const statsDTags = [
+  const _statsDTags = [
     `data_source_id:${dataSourceConfig.dataSourceId}`,
     `workspace_id:${dataSourceConfig.workspaceId}`,
   ];
 
-  localLogger.info("Attempting to upload table to Dust.");
-  statsDClient.increment(
-    "data_source_structured_data_upserts_attempt.count",
-    1,
-    statsDTags
-  );
+  localLogger.info("Attempting to upload table to Uday.");
 
   const now = new Date();
   const blob = new Blob([tableCsv]);
@@ -1076,9 +982,9 @@ export async function upsertDataSourceTableFromCsv({
     );
   }
 
-  const dustAPI = getDustAPI(dataSourceConfig);
+  const udayAPI = getUdayAPI(dataSourceConfig);
 
-  const fileRes = await dustAPI.uploadFile({
+  const fileRes = await udayAPI.uploadFile({
     contentType: "text/csv",
     fileName: `${tableId}.csv`,
     fileSize: blob.size,
@@ -1090,9 +996,9 @@ export async function upsertDataSourceTableFromCsv({
   }
 
   const endpoint =
-    `${apiConfig.getDustFrontAPIUrl()}/api/v1/w/${dataSourceConfig.workspaceId}` +
+    `${apiConfig.getUdayFrontAPIUrl()}/api/v1/w/${dataSourceConfig.workspaceId}` +
     `/data_sources/${dataSourceConfig.dataSourceId}/tables/csv`;
-  const dustRequestPayload: UpsertTableFromCsvRequestType = {
+  const udayRequestPayload: UpsertTableFromCsvRequestType = {
     name: tableName,
     parentId,
     parents,
@@ -1108,22 +1014,22 @@ export async function upsertDataSourceTableFromCsv({
     sourceUrl: sourceUrl ?? null,
     allowEmptySchema,
   };
-  const dustRequestConfig: AxiosRequestConfig = {
+  const udayRequestConfig: AxiosRequestConfig = {
     headers: {
       Authorization: `Bearer ${dataSourceConfig.workspaceAPIKey}`,
     },
     validateStatus: null,
   };
 
-  let dustRequestResult: AxiosResponse | undefined;
+  let udayRequestResult: AxiosResponse | undefined;
   let currentTimeoutMs = 60000;
   try {
-    dustRequestResult = await withRetries(
+    udayRequestResult = await withRetries(
       localLogger,
       async () => {
         currentTimeoutMs += 30000;
-        return axiosWithTimeout.post(endpoint, dustRequestPayload, {
-          ...dustRequestConfig,
+        return axiosWithTimeout.post(endpoint, udayRequestPayload, {
+          ...udayRequestConfig,
           timeout: currentTimeoutMs,
         });
       },
@@ -1133,25 +1039,15 @@ export async function upsertDataSourceTableFromCsv({
       }
     )();
   } catch (e) {
-    const elapsed = new Date().getTime() - now.getTime();
-    statsDClient.increment(
-      "data_source_structured_data_upserts_error.count",
-      1,
-      statsDTags
-    );
-    statsDClient.distribution(
-      "data_source_structured_data_upserts_error.duration.distribution",
-      elapsed,
-      statsDTags
-    );
+    const _elapsed = new Date().getTime() - now.getTime();
     if (axios.isAxiosError(e)) {
       const sanitizedError = { ...e, config: { ...e.config, data: undefined } };
       localLogger.error(
         {
           error: sanitizedError,
-          payload: { ...dustRequestPayload, csv: tableCsv.substring(0, 100) },
+          payload: { ...udayRequestPayload, csv: tableCsv.substring(0, 100) },
         },
-        "Axios error uploading table to Dust."
+        "Axios error uploading table to Uday."
       );
     } else if (
       e instanceof WithRetriesError &&
@@ -1159,7 +1055,7 @@ export async function upsertDataSourceTableFromCsv({
     ) {
       localLogger.warn(
         { error: e.message },
-        "Upload to Dust failed after retries."
+        "Upload to Uday failed after retries."
       );
       throw new TablesError(
         "invalid_csv",
@@ -1169,68 +1065,48 @@ export async function upsertDataSourceTableFromCsv({
       localLogger.error(
         {
           error: e.message,
-          payload: { ...dustRequestPayload, csv: tableCsv.substring(0, 100) },
+          payload: { ...udayRequestPayload, csv: tableCsv.substring(0, 100) },
         },
-        "Error uploading table to Dust."
+        "Error uploading table to Uday."
       );
     } else {
-      localLogger.error("Unknown error uploading table to Dust.");
+      localLogger.error("Unknown error uploading table to Uday.");
     }
 
-    throw new Error("Error uploading table to Dust.");
+    throw new Error("Error uploading table to Uday.");
   }
 
   const elapsed = new Date().getTime() - now.getTime();
 
-  if (dustRequestResult.status >= 200 && dustRequestResult.status < 300) {
-    statsDClient.increment(
-      "data_source_structured_data_upserts_success.count",
-      1,
-      statsDTags
-    );
-    statsDClient.distribution(
-      "data_source_structured_data_upserts_success.duration.distribution",
-      elapsed,
-      statsDTags
-    );
-    localLogger.info("Successfully uploaded table to Dust.");
+  if (udayRequestResult.status >= 200 && udayRequestResult.status < 300) {
+    localLogger.info("Successfully uploaded table to Uday.");
   } else {
-    statsDClient.increment(
-      "data_source_structured_data_upserts_error.count",
-      1,
-      statsDTags
-    );
-    statsDClient.distribution(
-      "data_source_structured_data_upserts_error.duration.distribution",
-      elapsed,
-      statsDTags
-    );
     localLogger.error(
       {
-        status: dustRequestResult.status,
+        status: udayRequestResult.status,
         elapsed,
       },
-      "Error uploading table to Dust."
+      "Error uploading table to Uday."
     );
     if (
-      dustRequestResult.status === 400 &&
-      dustRequestResult.data.error?.type === "invalid_rows_request_error"
+      udayRequestResult.status === 400 &&
+      udayRequestResult.data.error?.type === "invalid_rows_request_error"
     ) {
       throw new TablesError(
         "invalid_csv",
-        dustRequestResult.data.error.message
+        udayRequestResult.data.error.message
       );
-    } else if (dustRequestResult.status === 413) {
+    } else if (udayRequestResult.status === 413) {
       throw new TablesError(
         "file_too_large",
-        dustRequestResult.data.error?.message ||
+        udayRequestResult.data.error?.message ||
           "File size exceeds the maximum limit"
       );
     } else {
       throw new Error(
-        `Error uploading table to dust, got ${
-          dustRequestResult.status
-        }: ${JSON.stringify(dustRequestResult.data, null, 2)}`
+        `Error uploading table to uday, got ${
+          udayRequestResult.status
+        }: ${JSON.stringify(udayRequestResult.data, null, 2)}`
       );
     }
   }
@@ -1252,86 +1128,55 @@ export async function deleteDataSourceTableRow({
     tableId,
     rowId,
   });
-  const statsDTags = [
+  const _statsDTags = [
     `data_source_id:${dataSourceConfig.dataSourceId}`,
     `workspace_id:${dataSourceConfig.workspaceId}`,
   ];
 
-  localLogger.info("Attempting to delete table from Dust.");
-  statsDClient.increment(
-    "data_source_structured_data_deletes_attempt.count",
-    1,
-    statsDTags
-  );
+  localLogger.info("Attempting to delete table from Uday.");
 
   const now = new Date();
 
   const endpoint =
-    `${apiConfig.getDustFrontAPIUrl()}/api/v1/w/${dataSourceConfig.workspaceId}` +
+    `${apiConfig.getUdayFrontAPIUrl()}/api/v1/w/${dataSourceConfig.workspaceId}` +
     `/data_sources/${dataSourceConfig.dataSourceId}/tables/${tableId}/rows/${rowId}`;
-  const dustRequestConfig: AxiosRequestConfig = {
+  const udayRequestConfig: AxiosRequestConfig = {
     headers: {
       Authorization: `Bearer ${dataSourceConfig.workspaceAPIKey}`,
     },
     validateStatus: null,
   };
 
-  let dustRequestResult: AxiosResponse;
+  let udayRequestResult: AxiosResponse;
   try {
-    dustRequestResult = await axiosWithTimeout.delete(
+    udayRequestResult = await axiosWithTimeout.delete(
       endpoint,
-      dustRequestConfig
+      udayRequestConfig
     );
   } catch (e) {
-    const elapsed = new Date().getTime() - now.getTime();
-    statsDClient.increment(
-      "data_source_structured_data_deletes_error.count",
-      1,
-      statsDTags
-    );
-    statsDClient.distribution(
-      "data_source_structured_data_deletes_error.duration.distribution",
-      elapsed,
-      statsDTags
-    );
-    localLogger.error({ error: e }, "Error deleting table from Dust.");
+    const _elapsed = new Date().getTime() - now.getTime();
+    localLogger.error({ error: e }, "Error deleting table from Uday.");
     throw e;
   }
 
   const elapsed = new Date().getTime() - now.getTime();
 
-  if (dustRequestResult.status === 404) {
-    localLogger.info("Table doesn't exist on Dust. Ignoring.");
+  if (udayRequestResult.status === 404) {
+    localLogger.info("Table doesn't exist on Uday. Ignoring.");
     return;
   }
 
-  if (dustRequestResult.status >= 200 && dustRequestResult.status < 300) {
-    statsDClient.increment(
-      "data_source_structured_data_deletes_success.count",
-      1,
-      statsDTags
-    );
-
-    localLogger.info("Successfully deleted table from Dust.");
+  if (udayRequestResult.status >= 200 && udayRequestResult.status < 300) {
+    localLogger.info("Successfully deleted table from Uday.");
   } else {
-    statsDClient.increment(
-      "data_source_structured_data_deletes_error.count",
-      1,
-      statsDTags
-    );
-    statsDClient.distribution(
-      "data_source_structured_data_deletes_error.duration.distribution",
-      elapsed,
-      statsDTags
-    );
     localLogger.error(
       {
-        status: dustRequestResult.status,
+        status: udayRequestResult.status,
         elapsed,
       },
-      "Error deleting table from Dust."
+      "Error deleting table from Uday."
     );
-    throw new Error(`Error deleting from dust: ${dustRequestResult}`);
+    throw new Error(`Error deleting from uday: ${udayRequestResult}`);
   }
 }
 
@@ -1351,31 +1196,31 @@ async function _getDataSourceTable({
   });
 
   const endpoint =
-    `${apiConfig.getDustFrontAPIUrl()}/api/v1/w/${dataSourceConfig.workspaceId}` +
+    `${apiConfig.getUdayFrontAPIUrl()}/api/v1/w/${dataSourceConfig.workspaceId}` +
     `/data_sources/${dataSourceConfig.dataSourceId}/tables/${tableId}`;
-  const dustRequestConfig: AxiosRequestConfig = {
+  const udayRequestConfig: AxiosRequestConfig = {
     headers: {
       Authorization: `Bearer ${dataSourceConfig.workspaceAPIKey}`,
     },
   };
 
-  let dustRequestResult: AxiosResponse<GetTableResponseType>;
+  let udayRequestResult: AxiosResponse<GetTableResponseType>;
   try {
-    dustRequestResult = await axiosWithTimeout.get<GetTableResponseType>(
+    udayRequestResult = await axiosWithTimeout.get<GetTableResponseType>(
       endpoint,
-      dustRequestConfig
+      udayRequestConfig
     );
   } catch (e) {
     const axiosError = e as AxiosError;
     if (axiosError?.response?.status === 404) {
-      localLogger.info("Table doesn't exist on Dust. Ignoring.");
+      localLogger.info("Table doesn't exist on Uday. Ignoring.");
       return;
     }
-    localLogger.error({ error: e }, "Error getting table from Dust.");
+    localLogger.error({ error: e }, "Error getting table from Uday.");
     throw e;
   }
 
-  return dustRequestResult.data.table;
+  return udayRequestResult.data.table;
 }
 
 export async function deleteDataSourceTable({
@@ -1391,86 +1236,55 @@ export async function deleteDataSourceTable({
     ...loggerArgs,
     tableId,
   });
-  const statsDTags = [
+  const _statsDTags = [
     `data_source_id:${dataSourceConfig.dataSourceId}`,
     `workspace_id:${dataSourceConfig.workspaceId}`,
   ];
 
-  localLogger.info("Attempting to delete table from Dust.");
-  statsDClient.increment(
-    "data_source_structured_data_deletes_attempt.count",
-    1,
-    statsDTags
-  );
+  localLogger.info("Attempting to delete table from Uday.");
 
   const now = new Date();
 
   const endpoint =
-    `${apiConfig.getDustFrontAPIUrl()}/api/v1/w/${dataSourceConfig.workspaceId}` +
+    `${apiConfig.getUdayFrontAPIUrl()}/api/v1/w/${dataSourceConfig.workspaceId}` +
     `/data_sources/${dataSourceConfig.dataSourceId}/tables/${tableId}`;
-  const dustRequestConfig: AxiosRequestConfig = {
+  const udayRequestConfig: AxiosRequestConfig = {
     headers: {
       Authorization: `Bearer ${dataSourceConfig.workspaceAPIKey}`,
     },
     validateStatus: null,
   };
 
-  let dustRequestResult: AxiosResponse;
+  let udayRequestResult: AxiosResponse;
   try {
-    dustRequestResult = await axiosWithTimeout.delete(
+    udayRequestResult = await axiosWithTimeout.delete(
       endpoint,
-      dustRequestConfig
+      udayRequestConfig
     );
   } catch (e) {
-    const elapsed = new Date().getTime() - now.getTime();
-    statsDClient.increment(
-      "data_source_structured_data_deletes_error.count",
-      1,
-      statsDTags
-    );
-    statsDClient.distribution(
-      "data_source_structured_data_deletes_error.duration.distribution",
-      elapsed,
-      statsDTags
-    );
-    localLogger.error({ error: e }, "Error deleting table from Dust.");
+    const _elapsed = new Date().getTime() - now.getTime();
+    localLogger.error({ error: e }, "Error deleting table from Uday.");
     throw e;
   }
 
   const elapsed = new Date().getTime() - now.getTime();
 
-  if (dustRequestResult.status === 404) {
-    localLogger.info("Table doesn't exist on Dust. Ignoring.");
+  if (udayRequestResult.status === 404) {
+    localLogger.info("Table doesn't exist on Uday. Ignoring.");
     return;
   }
 
-  if (dustRequestResult.status >= 200 && dustRequestResult.status < 300) {
-    statsDClient.increment(
-      "data_source_structured_data_deletes_success.count",
-      1,
-      statsDTags
-    );
-
-    localLogger.info("Successfully deleted table from Dust.");
+  if (udayRequestResult.status >= 200 && udayRequestResult.status < 300) {
+    localLogger.info("Successfully deleted table from Uday.");
   } else {
-    statsDClient.increment(
-      "data_source_structured_data_deletes_error.count",
-      1,
-      statsDTags
-    );
-    statsDClient.distribution(
-      "data_source_structured_data_deletes_error.duration.distribution",
-      elapsed,
-      statsDTags
-    );
     localLogger.error(
       {
-        status: dustRequestResult.status,
+        status: udayRequestResult.status,
         elapsed,
       },
-      "Error deleting table from Dust."
+      "Error deleting table from Uday."
     );
-    throw new Error(`Error deleting from dust: ${dustRequestResult}`);
+    throw new Error(`Error deleting from uday: ${udayRequestResult}`);
   }
 }
 
@@ -1490,28 +1304,28 @@ export async function _getDataSourceFolder({
   });
 
   const endpoint =
-    `${apiConfig.getDustFrontAPIUrl()}/api/v1/w/${dataSourceConfig.workspaceId}` +
+    `${apiConfig.getUdayFrontAPIUrl()}/api/v1/w/${dataSourceConfig.workspaceId}` +
     `/data_sources/${dataSourceConfig.dataSourceId}/folders/${folderId}`;
-  const dustRequestConfig: AxiosRequestConfig = {
+  const udayRequestConfig: AxiosRequestConfig = {
     headers: {
       Authorization: `Bearer ${dataSourceConfig.workspaceAPIKey}`,
     },
   };
 
-  let dustRequestResult: AxiosResponse<GetFolderResponseType>;
+  let udayRequestResult: AxiosResponse<GetFolderResponseType>;
   try {
-    dustRequestResult = await axiosWithTimeout.get(endpoint, dustRequestConfig);
+    udayRequestResult = await axiosWithTimeout.get(endpoint, udayRequestConfig);
   } catch (e) {
     const axiosError = e as AxiosError;
     if (axiosError?.response?.status === 404) {
-      localLogger.info("Folder doesn't exist on Dust. Ignoring.");
+      localLogger.info("Folder doesn't exist on Uday. Ignoring.");
       return;
     }
-    localLogger.error({ error: e }, "Error getting folder from Dust.");
+    localLogger.error({ error: e }, "Error getting folder from Uday.");
     throw e;
   }
 
-  return dustRequestResult.data.folder;
+  return udayRequestResult.data.folder;
 }
 
 export const upsertDataSourceFolder = withRetries(
@@ -1545,7 +1359,7 @@ export async function _upsertDataSourceFolder({
 }) {
   const now = new Date();
 
-  const r = await getDustAPI(dataSourceConfig).upsertFolder({
+  const r = await getUdayAPI(dataSourceConfig).upsertFolder({
     dataSourceId: dataSourceConfig.dataSourceId,
     folderId,
     timestamp: timestampMs ? timestampMs : now.getTime(),
@@ -1570,7 +1384,7 @@ export async function deleteDataSourceFolder({
   folderId: string;
   loggerArgs?: Record<string, string | number>;
 }) {
-  const r = await getDustAPI(dataSourceConfig).deleteFolder({
+  const r = await getUdayAPI(dataSourceConfig).deleteFolder({
     dataSourceId: dataSourceConfig.dataSourceId,
     folderId,
   });
@@ -1598,9 +1412,9 @@ export async function checkDataSourceUpsertQueueStatus({
   });
 
   const endpoint =
-    `${apiConfig.getDustFrontAPIUrl()}/api/v1/w/${dataSourceConfig.workspaceId}` +
+    `${apiConfig.getUdayFrontAPIUrl()}/api/v1/w/${dataSourceConfig.workspaceId}` +
     `/data_sources/${dataSourceConfig.dataSourceId}/check_upsert_queue`;
-  const dustRequestConfig: AxiosRequestConfig = {
+  const udayRequestConfig: AxiosRequestConfig = {
     headers: {
       Authorization: `Bearer ${dataSourceConfig.workspaceAPIKey}`,
     },
@@ -1608,13 +1422,13 @@ export async function checkDataSourceUpsertQueueStatus({
   };
 
   try {
-    const dustRequestResult = await axiosWithTimeout.get(
+    const udayRequestResult = await axiosWithTimeout.get(
       endpoint,
-      dustRequestConfig
+      udayRequestConfig
     );
 
-    if (dustRequestResult.status >= 200 && dustRequestResult.status < 300) {
-      const runningCount = dustRequestResult.data.running_count as number;
+    if (udayRequestResult.status >= 200 && udayRequestResult.status < 300) {
+      const runningCount = udayRequestResult.data.running_count as number;
       localLogger.info(
         { runningCount },
         "Checked upsert queue status for data source."
@@ -1623,7 +1437,7 @@ export async function checkDataSourceUpsertQueueStatus({
     } else {
       localLogger.error(
         {
-          status: dustRequestResult.status,
+          status: udayRequestResult.status,
         },
         "Error checking upsert queue for data source."
       );

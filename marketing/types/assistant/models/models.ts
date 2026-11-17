@@ -189,6 +189,11 @@ export const SUPPORTED_MODEL_CONFIGS: ReadonlyArray<ModelConfig> = [
     providerId: "fireworks",
   },
   {
+    modelId: "glm-5p3",
+    displayName: "UDAY Anant (Free)",
+    providerId: "z_ai",
+  },
+  {
     modelId: "grok-4.5",
     displayName: "Grok 4.5",
     providerId: "xai",

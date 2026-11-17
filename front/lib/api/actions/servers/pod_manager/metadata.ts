@@ -1,4 +1,7 @@
-import { ConfigurableToolInputSchemas } from "@app/lib/actions/mcp_internal_actions/input_schemas";
+import {
+  ConfigurableToolInputSchemas,
+  POD_URI_HINT,
+} from "@app/lib/actions/mcp_internal_actions/input_schemas";
 import type { ServerMetadata } from "@app/lib/actions/mcp_internal_actions/tool_definition";
 import {
   IncludeInputSchema,
@@ -11,7 +14,7 @@ import {
 } from "@app/lib/api/actions/servers/pod_manager/types";
 import { SCOPED_PREFIX_POD } from "@app/lib/api/file_system/types";
 import { DATA_SOURCE_NODE_ID } from "@app/types/core/content_node";
-import { INTERNAL_MIME_TYPES } from "@dust-tt/client";
+import { INTERNAL_MIME_TYPES } from "@uday-tt/client";
 import { z } from "zod";
 
 export const POD_MANAGER_SERVER_NAME = "pod_manager" as const;
@@ -35,13 +38,11 @@ export const POD_MANAGER_TOOLS_METADATA = [
         .describe("Internal data source node ID to attach"),
       nodeId: z.string().describe("Internal node ID to attach"),
       url: z.string().nullable().optional().describe("Optional source URL"),
-      dustPod: ConfigurableToolInputSchemas[
-        INTERNAL_MIME_TYPES.TOOL_INPUT.DUST_POD
+      udayPod: ConfigurableToolInputSchemas[
+        INTERNAL_MIME_TYPES.TOOL_INPUT.UDAY_POD
       ]
         .optional()
-        .describe(
-          "Optional Pod to add the content node to, will fallback to the conversation's Pod."
-        ),
+        .describe("Optional Pod to add the content node to. " + POD_URI_HINT),
     },
     stake: "never_ask",
     displayLabels: {
@@ -63,12 +64,12 @@ export const POD_MANAGER_TOOLS_METADATA = [
         .describe(
           "Internal data source view ID for the content node reference (from get_information attachments)"
         ),
-      dustPod: ConfigurableToolInputSchemas[
-        INTERNAL_MIME_TYPES.TOOL_INPUT.DUST_POD
+      udayPod: ConfigurableToolInputSchemas[
+        INTERNAL_MIME_TYPES.TOOL_INPUT.UDAY_POD
       ]
         .optional()
         .describe(
-          "Optional Pod to remove the content node from, will fallback to the conversation's Pod."
+          "Optional Pod to remove the content node from. " + POD_URI_HINT
         ),
     },
     stake: "low",
@@ -99,13 +100,11 @@ export const POD_MANAGER_TOOLS_METADATA = [
         .describe(
           "Pod access. restricted = limited to invited members; open = all workspace members can join. Open Pods are subject to workspace policy."
         ),
-      dustPod: ConfigurableToolInputSchemas[
-        INTERNAL_MIME_TYPES.TOOL_INPUT.DUST_POD
+      udayPod: ConfigurableToolInputSchemas[
+        INTERNAL_MIME_TYPES.TOOL_INPUT.UDAY_POD
       ]
         .optional()
-        .describe(
-          "Optional Pod to edit, will fallback to the conversation's Pod."
-        ),
+        .describe("Optional Pod to edit. " + POD_URI_HINT),
     },
     stake: "low",
     displayLabels: {
@@ -127,13 +126,11 @@ export const POD_MANAGER_TOOLS_METADATA = [
         .describe(
           `Path to a Pod file to pin as the Pod banner frame (e.g. ${SCOPED_PREFIX_POD}<id>/banner.html). Pass null to unpin.`
         ),
-      dustPod: ConfigurableToolInputSchemas[
-        INTERNAL_MIME_TYPES.TOOL_INPUT.DUST_POD
+      udayPod: ConfigurableToolInputSchemas[
+        INTERNAL_MIME_TYPES.TOOL_INPUT.UDAY_POD
       ]
         .optional()
-        .describe(
-          "Optional Pod to update, will fallback to the conversation's Pod."
-        ),
+        .describe("Optional Pod to update. " + POD_URI_HINT),
     },
     stake: "never_ask",
     displayLabels: {
@@ -158,13 +155,11 @@ export const POD_MANAGER_TOOLS_METADATA = [
       membersToRemove: PodMembersToRemoveSchema.optional().describe(
         "User ids to remove from the Pod (membership or editorship)."
       ),
-      dustPod: ConfigurableToolInputSchemas[
-        INTERNAL_MIME_TYPES.TOOL_INPUT.DUST_POD
+      udayPod: ConfigurableToolInputSchemas[
+        INTERNAL_MIME_TYPES.TOOL_INPUT.UDAY_POD
       ]
         .optional()
-        .describe(
-          "Optional Pod to update members for, will fallback to the conversation's Pod."
-        ),
+        .describe("Optional Pod to update members for. " + POD_URI_HINT),
     },
     stake: "low",
     displayLabels: {
@@ -184,13 +179,11 @@ export const POD_MANAGER_TOOLS_METADATA = [
       `\`${SCOPED_PREFIX_POD}<id>/<rel>\` paths in the ` +
       `\`${FILES_SERVER_NAME}\` MCP server.`,
     schema: {
-      dustPod: ConfigurableToolInputSchemas[
-        INTERNAL_MIME_TYPES.TOOL_INPUT.DUST_POD
+      udayPod: ConfigurableToolInputSchemas[
+        INTERNAL_MIME_TYPES.TOOL_INPUT.UDAY_POD
       ]
         .optional()
-        .describe(
-          "Optional Pod to get information from, will fallback to the conversation's Pod."
-        ),
+        .describe("Optional Pod to get information from. " + POD_URI_HINT),
     },
     stake: "never_ask",
     displayLabels: {
@@ -203,9 +196,11 @@ export const POD_MANAGER_TOOLS_METADATA = [
   {
     name: LIST_MEMBERS_TOOL_NAME,
     description:
-      "List all people in the Pod, including members and editors. " +
-      "Each entry includes user ID, name, email, and role or status " +
-      "within the Pod.",
+      "List all people in the Pod with their role — every member and " +
+      "every editor of the Pod, including pending invitations. Each entry " +
+      "includes user ID, name, email, and role (member or editor) or " +
+      "status within the Pod. Read-only roster: to invite, add, remove, " +
+      "promote or demote a member or editor, use update_members instead.",
     schema: {
       limit: z
         .number()
@@ -222,13 +217,11 @@ export const POD_MANAGER_TOOLS_METADATA = [
         .describe(
           "Opaque cursor from nextPageCursor of a prior list_members call. Only for pagination."
         ),
-      dustPod: ConfigurableToolInputSchemas[
-        INTERNAL_MIME_TYPES.TOOL_INPUT.DUST_POD
+      udayPod: ConfigurableToolInputSchemas[
+        INTERNAL_MIME_TYPES.TOOL_INPUT.UDAY_POD
       ]
         .optional()
-        .describe(
-          "Optional Pod to list members of, will fallback to the conversation's Pod."
-        ),
+        .describe("Optional Pod to list members of. " + POD_URI_HINT),
     },
     stake: "never_ask",
     displayLabels: {
@@ -243,7 +236,7 @@ export const POD_MANAGER_TOOLS_METADATA = [
     description:
       "List non-archived Pods. Defaults to Pods where you are a member (access='member'). " +
       "Use access='open' to list all open Pods in the workspace. " +
-      "Each entry includes id, name, and dustPod (uri + mimeType) to pass as the dustPod argument to other pod_manager tools.",
+      "Each entry includes id, name, and udayPod (uri + mimeType) to pass as the udayPod argument to other pod_manager tools.",
     schema: {
       access: z
         .enum(["member", "open"])
@@ -325,10 +318,11 @@ export const POD_MANAGER_TOOLS_METADATA = [
     schema: {
       timeFrame: IncludeInputSchema.shape.timeFrame,
       nodeIds: SearchWithNodesInputSchema.shape.nodeIds,
-      dustPod:
-        ConfigurableToolInputSchemas[
-          INTERNAL_MIME_TYPES.TOOL_INPUT.DUST_POD
-        ].optional(),
+      udayPod: ConfigurableToolInputSchemas[
+        INTERNAL_MIME_TYPES.TOOL_INPUT.UDAY_POD
+      ]
+        .optional()
+        .describe(POD_URI_HINT),
     },
     stake: "never_ask",
     displayLabels: {
@@ -365,13 +359,11 @@ export const POD_MANAGER_TOOLS_METADATA = [
           "Restrict matches by document time (same as company search): `all`, or `{k}h|d|w|m|y`. Omit for all time."
         ),
       nodeIds: SearchWithNodesInputSchema.shape.nodeIds,
-      dustPod: ConfigurableToolInputSchemas[
-        INTERNAL_MIME_TYPES.TOOL_INPUT.DUST_POD
+      udayPod: ConfigurableToolInputSchemas[
+        INTERNAL_MIME_TYPES.TOOL_INPUT.UDAY_POD
       ]
         .optional()
-        .describe(
-          "Optional Pod to search, will fallback to the conversation's Pod."
-        ),
+        .describe("Optional Pod to search. " + POD_URI_HINT),
     },
     stake: "never_ask",
     displayLabels: {
@@ -408,10 +400,11 @@ export const POD_MANAGER_TOOLS_METADATA = [
             "message is posted as a static result. Use this only to " +
             "deposit a finished artifact you have already fully produced."
         ),
-      dustPod:
-        ConfigurableToolInputSchemas[
-          INTERNAL_MIME_TYPES.TOOL_INPUT.DUST_POD
-        ].optional(),
+      udayPod: ConfigurableToolInputSchemas[
+        INTERNAL_MIME_TYPES.TOOL_INPUT.UDAY_POD
+      ]
+        .optional()
+        .describe(POD_URI_HINT),
     },
     stake: "medium",
     displayLabels: {
@@ -466,10 +459,11 @@ export const POD_MANAGER_TOOLS_METADATA = [
         .describe(
           "If true, fetch each conversation with messages and return formatted transcript text. If false (default), return metadata only (no getLightConversation calls)."
         ),
-      dustPod:
-        ConfigurableToolInputSchemas[
-          INTERNAL_MIME_TYPES.TOOL_INPUT.DUST_POD
-        ].optional(),
+      udayPod: ConfigurableToolInputSchemas[
+        INTERNAL_MIME_TYPES.TOOL_INPUT.UDAY_POD
+      ]
+        .optional()
+        .describe(POD_URI_HINT),
     },
     stake: "never_ask",
     displayLabels: {
@@ -483,7 +477,7 @@ export const POD_MANAGER_TOOLS_METADATA = [
     name: MOVE_CONVERSATION_TOOL_NAME,
     description:
       "Move a conversation into a Pod or out of its Pod to the user's personal conversations. " +
-      "Set destination to 'pod' to move into a Pod (requires dustPod), or 'personal' to move out of the current Pod. " +
+      "Set destination to 'pod' to move into a Pod (requires udayPod), or 'personal' to move out of the current Pod. " +
       "If conversationId is omitted, the current agent conversation is used when available.",
     schema: {
       destination: z
@@ -497,12 +491,13 @@ export const POD_MANAGER_TOOLS_METADATA = [
         .describe(
           "Conversation id to move; defaults to the conversation this agent run is in when omitted"
         ),
-      dustPod: ConfigurableToolInputSchemas[
-        INTERNAL_MIME_TYPES.TOOL_INPUT.DUST_POD
+      udayPod: ConfigurableToolInputSchemas[
+        INTERNAL_MIME_TYPES.TOOL_INPUT.UDAY_POD
       ]
         .optional()
         .describe(
-          "Target Pod when destination is 'pod'. Required when moving into a Pod."
+          "Target Pod when destination is 'pod'. Required when moving into a Pod. " +
+            POD_URI_HINT
         ),
     },
     stake: "never_ask",
@@ -548,10 +543,11 @@ export const POD_MANAGER_TOOLS_METADATA = [
             "message is posted as a static result. Use this only to " +
             "deposit a finished artifact you have already fully produced."
         ),
-      dustPod:
-        ConfigurableToolInputSchemas[
-          INTERNAL_MIME_TYPES.TOOL_INPUT.DUST_POD
-        ].optional(),
+      udayPod: ConfigurableToolInputSchemas[
+        INTERNAL_MIME_TYPES.TOOL_INPUT.UDAY_POD
+      ]
+        .optional()
+        .describe(POD_URI_HINT),
     },
     stake: "medium",
     displayLabels: {

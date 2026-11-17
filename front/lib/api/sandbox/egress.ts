@@ -8,7 +8,6 @@ import {
 } from "@app/lib/api/sandbox/egress_secrets";
 import { writeSandboxEnvManifestFile } from "@app/lib/api/sandbox/env_manifest";
 import { SANDBOX_AGENT_PROXIED_UID } from "@app/lib/api/sandbox/image/types";
-import { traceSandboxStartupPhase } from "@app/lib/api/sandbox/instrumentation";
 import type { SandboxRuntimeOwner } from "@app/lib/api/sandbox/owner";
 import {
   type RootCommand,
@@ -31,35 +30,35 @@ import { fromError } from "zod-validation-error";
 const EGRESS_FORWARDER_LISTEN_ADDR = "127.0.0.1:9990";
 const EGRESS_RESOLVER_LISTEN_ADDR = "127.0.0.1:1053";
 const EGRESS_PROXIED_UID = SANDBOX_AGENT_PROXIED_UID;
-const EGRESS_TOKEN_DIR = "/etc/dust";
-const EGRESS_TOKEN_PATH = "/etc/dust/egress-token";
-const EGRESS_DENY_LOG_PATH = "/tmp/dust-egress-denied.log";
-const EGRESS_DENY_LOG_OFFSET_PATH = "/tmp/.dust-egress-deny-offset";
-const EGRESS_FORWARDER_LOG_PATH = "/tmp/dust-forwarder.log";
+const EGRESS_TOKEN_DIR = "/etc/uday";
+const EGRESS_TOKEN_PATH = "/etc/uday/egress-token";
+const EGRESS_DENY_LOG_PATH = "/tmp/uday-egress-denied.log";
+const EGRESS_DENY_LOG_OFFSET_PATH = "/tmp/.uday-egress-deny-offset";
+const EGRESS_FORWARDER_LOG_PATH = "/tmp/uday-forwarder.log";
 const EGRESS_SETUP_WAIT_RETRIES = 6;
 const EGRESS_SETUP_WAIT_MS = 500;
 const EGRESS_JWT_TTL_SECONDS = 24 * 60 * 60;
 const MAX_DENY_LOG_LINES_PER_EXEC = 20;
 
-// dsbx owns /run/dust/egress-ca.pem and reuses the file across restarts when
+// dsbx owns /run/uday/egress-ca.pem and reuses the file across restarts when
 // it's present; load_or_generate handles a missing file by minting a new CA.
-const MITM_CA_PATH = "/run/dust/egress-ca.pem";
-const MITM_CA_BUNDLE_PATH = "/etc/dust/ca-bundle.pem";
+const MITM_CA_PATH = "/run/uday/egress-ca.pem";
+const MITM_CA_BUNDLE_PATH = "/etc/uday/ca-bundle.pem";
 const MITM_TRUST_BUNDLE_INSTALLER_PATH =
-  "/usr/local/bin/dust-install-trust-bundle";
+  "/usr/local/bin/uday-install-trust-bundle";
 // Constants used by the pre-0.8.8 fallback path. Remove with the fallback
-// once all dust-base:0.8.7 sandboxes have aged out.
+// once all uday-base:0.8.7 sandboxes have aged out.
 const MITM_SYSTEM_CA_DIR = "/usr/local/share/ca-certificates";
-const MITM_SYSTEM_CA_DEST = "/usr/local/share/ca-certificates/dust-egress.crt";
+const MITM_SYSTEM_CA_DEST = "/usr/local/share/ca-certificates/uday-egress.crt";
 const MITM_SYSTEM_CA_BUNDLE = "/etc/ssl/certs/ca-certificates.crt";
 // Sentinel written atomically alongside the merged bundle so the health probe
 // can distinguish "installMitmTrustBundle ran successfully" from "image-seeded
 // system-only placeholder". Without it, [ -s ca-bundle.pem ] is true the
 // moment the sandbox boots and the bundle self-heal never fires.
-const MITM_CA_BUNDLE_MARKER_PATH = "/etc/dust/.ca-bundle.merged";
+const MITM_CA_BUNDLE_MARKER_PATH = "/etc/uday/.ca-bundle.merged";
 
-// Region -> subdomain prefix of the dust.tt sandbox-egress hosts. Only the
-// GCP-era regions have one; the AWS region (ap-southeast-2) has NO dust.tt
+// Region -> subdomain prefix of the uday.prossimatech.com sandbox-egress hosts. Only the
+// GCP-era regions have one; the AWS region (ap-southeast-2) has NO uday.prossimatech.com
 // egress host — its proxy is deployed and configured via EGRESS_PROXY_HOST
 // (the E6 ticket owns that deployment), so the default below must fail loud
 // rather than fabricate a dead hostname.
@@ -76,7 +75,7 @@ function getDefaultProxyHost(): string {
       `No sandbox egress proxy host for region ${region}: EGRESS_PROXY_HOST must be set`
     );
   }
-  return `${prefix}.sandbox-egress.dust.tt`;
+  return `${prefix}.sandbox-egress.prossimatech.com`;
 }
 
 function getProxyHost(): string {
@@ -135,8 +134,8 @@ export function mintEgressJwt({
 }): string {
   return jwt.sign(
     {
-      iss: "dust-front",
-      aud: "dust-egress-proxy",
+      iss: "uday-front",
+      aud: "uday-egress-proxy",
       sbId: providerId,
       wId: workspaceId,
       ownerId,
@@ -164,8 +163,8 @@ export function mintEgressInvalidationJwt({
 }): string {
   return jwt.sign(
     {
-      iss: "dust-front",
-      aud: "dust-egress-proxy",
+      iss: "uday-front",
+      aud: "uday-egress-proxy",
       action: "invalidate-policy",
       wId: workspaceId,
       ...(ownerId ? { ownerId } : {}),
@@ -280,24 +279,22 @@ export async function checkEgressForwarderHealth(
 
   // Root is required: `nft list table` needs CAP_NET_ADMIN, and the probe also
   // reads /proc/net/{tcp,udp} which is fine non-root but pointless to split.
-  const result = await traceSandboxStartupPhase("egress.healthcheck", () =>
-    sandbox.execRoot(
-      auth,
-      rootCommand.exec("/opt/bin/dsbx", [
-        "healthcheck",
-        "--forwarder-listen",
-        EGRESS_FORWARDER_LISTEN_ADDR,
-        "--resolver-listen",
-        EGRESS_RESOLVER_LISTEN_ADDR,
-        "--proxied-uid",
-        EGRESS_PROXIED_UID,
-        "--ca-bundle",
-        MITM_CA_BUNDLE_PATH,
-        "--ca-bundle-marker",
-        MITM_CA_BUNDLE_MARKER_PATH,
-      ]),
-      { timeoutMs: 1_000 }
-    )
+  const result = await sandbox.execRoot(
+    auth,
+    rootCommand.exec("/opt/bin/dsbx", [
+      "healthcheck",
+      "--forwarder-listen",
+      EGRESS_FORWARDER_LISTEN_ADDR,
+      "--resolver-listen",
+      EGRESS_RESOLVER_LISTEN_ADDR,
+      "--proxied-uid",
+      EGRESS_PROXIED_UID,
+      "--ca-bundle",
+      MITM_CA_BUNDLE_PATH,
+      "--ca-bundle-marker",
+      MITM_CA_BUNDLE_MARKER_PATH,
+    ]),
+    { timeoutMs: 1_000 }
   );
 
   if (result.isErr()) {
@@ -473,17 +470,17 @@ export async function teardownInSandboxEgressRedirect(
   }
 
   const command = rootCommand.unsafeShell(
-    "/usr/bin/systemctl disable --now dust-egress-resolver.service dust-egress-nftables.service >/dev/null 2>&1 || true; " +
-      "/usr/sbin/nft delete table ip dust-egress >/dev/null 2>&1 || true; " +
-      "/usr/sbin/nft delete table ip6 dust-egress >/dev/null 2>&1 || true; " +
-      "/usr/local/bin/dust-gcs-token-firewall.sh",
+    "/usr/bin/systemctl disable --now uday-egress-resolver.service uday-egress-nftables.service >/dev/null 2>&1 || true; " +
+      "/usr/sbin/nft delete table ip uday-egress >/dev/null 2>&1 || true; " +
+      "/usr/sbin/nft delete table ip6 uday-egress >/dev/null 2>&1 || true; " +
+      "/usr/local/bin/uday-gcs-token-firewall.sh",
     "dev-only teardown needs best-effort shell fallbacks and must retain the GCS broker UID drop"
   );
 
   return runSuccessfulRootCommand(auth, sandbox, command);
 }
 
-// Writes the egress JWT to /etc/dust/egress-token as root, mode 600, in a
+// Writes the egress JWT to /etc/uday/egress-token as root, mode 600, in a
 // single round-trip (was a writeFile followed by a separate chmod). The token
 // is fed through stdin so it never lands in argv/journald, and goes via a tmp
 // file + mv so a reader (an old forwarder mid-restart) never sees a partial
@@ -554,9 +551,7 @@ export async function setupEgressForwarder(
   // command, so it has no provider span — a genuine timing blindspot until now.
   let proxyAddr: string;
   try {
-    proxyAddr = await traceSandboxStartupPhase("egress.resolve_proxy", () =>
-      resolveProxyAddr()
-    );
+    proxyAddr = await resolveProxyAddr();
   } catch (error) {
     return new Err(normalizeError(error));
   }
@@ -589,35 +584,27 @@ export async function setupEgressForwarder(
   // the sandbox-visible state from what the forwarder actually loaded. The big
   // round-trip wins in this path come from the merged token install and the
   // GCS changes, not from overlapping these three.
-  const tokenWriteResult = await traceSandboxStartupPhase(
-    "egress.write_token",
-    () => writeEgressTokenFile(auth, sandbox, token)
-  );
+  const tokenWriteResult = await writeEgressTokenFile(auth, sandbox, token);
   if (tokenWriteResult.isErr()) {
     return tokenWriteResult;
   }
 
-  const secretsWriteResult = await traceSandboxStartupPhase(
-    "egress.write_secrets",
-    () => writeEgressSecretsFile(auth, sandbox)
-  );
+  const secretsWriteResult = await writeEgressSecretsFile(auth, sandbox);
   if (secretsWriteResult.isErr()) {
     return secretsWriteResult;
   }
 
-  const manifestWriteResult = await traceSandboxStartupPhase(
-    "egress.write_manifest",
-    () => writeSandboxEnvManifestFile(auth, sandbox, runtimeOwner)
+  const manifestWriteResult = await writeSandboxEnvManifestFile(
+    auth,
+    sandbox,
+    runtimeOwner
   );
   if (manifestWriteResult.isErr()) {
     return manifestWriteResult;
   }
 
   if (restartExisting) {
-    const killResult = await traceSandboxStartupPhase(
-      "egress.kill_existing",
-      () => killEgressForwarder(auth, sandbox)
-    );
+    const killResult = await killEgressForwarder(auth, sandbox);
     if (killResult.isErr()) {
       return killResult;
     }
@@ -656,9 +643,10 @@ export async function setupEgressForwarder(
     )
   );
 
-  const startResult = await traceSandboxStartupPhase(
-    "egress.start_forwarder",
-    () => runSuccessfulRootCommand(auth, sandbox, startForwarderCommand)
+  const startResult = await runSuccessfulRootCommand(
+    auth,
+    sandbox,
+    startForwarderCommand
   );
   if (startResult.isErr()) {
     return startResult;
@@ -668,40 +656,33 @@ export async function setupEgressForwarder(
   // with EGRESS_SETUP_WAIT_MS sleeps + per-iteration healthchecks) so the time
   // spent waiting for the forwarder + DNS enforcement to come up is measured
   // separately from installing the trust bundle.
-  const waitResult = await traceSandboxStartupPhase(
-    "egress.wait_healthy",
-    async () => {
-      for (let i = 0; i < EGRESS_SETUP_WAIT_RETRIES; i++) {
-        const healthResult = await checkEgressForwarderHealth(auth, sandbox);
-        if (healthResult.isErr()) {
-          return healthResult;
-        }
-        // Setup waits on the forwarder and DNS enforcement. The bundle gets
-        // installed below and is checked on subsequent execs.
-        if (
-          healthResult.value.portOk &&
-          healthResult.value.resolverOk &&
-          healthResult.value.nftablesOk
-        ) {
-          logger.info(logContext, "Sandbox egress is healthy");
-          return new Ok(undefined);
-        }
-
-        await sleep(EGRESS_SETUP_WAIT_MS);
+  const waitResult = await (async () => {
+    for (let i = 0; i < EGRESS_SETUP_WAIT_RETRIES; i++) {
+      const healthResult = await checkEgressForwarderHealth(auth, sandbox);
+      if (healthResult.isErr()) {
+        return healthResult;
+      }
+      // Setup waits on the forwarder and DNS enforcement. The bundle gets
+      // installed below and is checked on subsequent execs.
+      if (
+        healthResult.value.portOk &&
+        healthResult.value.resolverOk &&
+        healthResult.value.nftablesOk
+      ) {
+        logger.info(logContext, "Sandbox egress is healthy");
+        return new Ok(undefined);
       }
 
-      return new Err(
-        new Error("Sandbox egress did not become healthy in time")
-      );
+      await sleep(EGRESS_SETUP_WAIT_MS);
     }
-  );
+
+    return new Err(new Error("Sandbox egress did not become healthy in time"));
+  })();
   if (waitResult.isErr()) {
     return waitResult;
   }
 
-  return traceSandboxStartupPhase("egress.install_trust_bundle", () =>
-    installMitmTrustBundle(auth, sandbox)
-  );
+  return installMitmTrustBundle(auth, sandbox);
 }
 
 async function killEgressForwarder(
@@ -745,8 +726,8 @@ async function installMitmTrustBundle(
   // TODO(2026-08-01 SANDBOX): remove the fallback once all pre-0.8.8
   // sandboxes have aged out.
   const inlineFallback =
-    `/usr/bin/mkdir -p ${shellEscape("/etc/dust")} && ` +
-    `_ca_tmp=$(/usr/bin/mktemp ${shellEscape("/etc/dust/.egress-ca.pem.XXXXXX")}) && ` +
+    `/usr/bin/mkdir -p ${shellEscape("/etc/uday")} && ` +
+    `_ca_tmp=$(/usr/bin/mktemp ${shellEscape("/etc/uday/.egress-ca.pem.XXXXXX")}) && ` +
     `([ ! -L ${shellEscape(MITM_SYSTEM_CA_DIR)} ] && { [ ! -e ${shellEscape(MITM_SYSTEM_CA_DIR)} ] || [ -d ${shellEscape(MITM_SYSTEM_CA_DIR)} ]; } || /bin/rm -f ${shellEscape(MITM_SYSTEM_CA_DIR)}) && ` +
     `/usr/bin/install -d -o root -g root -m 755 ${shellEscape(MITM_SYSTEM_CA_DIR)} && ` +
     `/usr/bin/chown root:root ${shellEscape(MITM_SYSTEM_CA_DIR)} && ` +
@@ -756,7 +737,7 @@ async function installMitmTrustBundle(
     `/usr/bin/openssl x509 -in ${shellEscape(MITM_CA_PATH)} -out "$_ca_tmp" -outform PEM >/dev/null 2>&1 && ` +
     `/usr/bin/install -o root -g root -m 644 "$_ca_tmp" ${shellEscape(MITM_SYSTEM_CA_DEST)} && ` +
     `(/usr/sbin/update-ca-certificates >/dev/null 2>&1 || true) && ` +
-    `_bundle_tmp=$(/usr/bin/mktemp ${shellEscape("/etc/dust/.ca-bundle.pem.XXXXXX")}) && ` +
+    `_bundle_tmp=$(/usr/bin/mktemp ${shellEscape("/etc/uday/.ca-bundle.pem.XXXXXX")}) && ` +
     `{ /bin/cat ${shellEscape(MITM_SYSTEM_CA_BUNDLE)}; printf '\\n'; /bin/cat "$_ca_tmp"; } > "$_bundle_tmp" && ` +
     `/usr/bin/chmod 644 "$_bundle_tmp" && ` +
     `/usr/bin/mv "$_bundle_tmp" ${shellEscape(MITM_CA_BUNDLE_PATH)} && ` +

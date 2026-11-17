@@ -52,26 +52,47 @@ const FILE_PREVIEW_DIRECTIVE_HINT =
   "The rendered citation opens Frame files in the side panel and other files in the file preview, where the user can download them. " +
   "Use the scoped path exactly as returned by this server and never invent an app URL for it.";
 
-const LIST_SCOPE_SCHEMA = z.discriminatedUnion("type", [
-  z.object({
-    type: z.literal("conversation"),
-    conversation_id: z
-      .string()
-      .optional()
-      .describe(
-        "Conversation id to list. Defaults to the current conversation."
-      ),
-  }),
-  z.object({
-    type: z.literal("pod"),
-    pod_id: z
-      .string()
-      .optional()
-      .describe(
-        "Pod id to list. Defaults to the current conversation's Pod when it has one."
-      ),
-  }),
-]);
+/**
+ * Some models (observed with deepseek-chat) emit nested object arguments as
+ * JSON strings. Wrap object-valued schemas so a JSON-encoded string is parsed
+ * and validated instead of failing with `expected object, received string`.
+ * Non-JSON strings fall through and fail validation with the usual message.
+ */
+function coerceJsonStringArg<T extends z.ZodTypeAny>(schema: T) {
+  return z.preprocess((value) => {
+    if (typeof value === "string") {
+      try {
+        return JSON.parse(value);
+      } catch {
+        return value;
+      }
+    }
+    return value;
+  }, schema);
+}
+
+export const LIST_SCOPE_SCHEMA = coerceJsonStringArg(
+  z.discriminatedUnion("type", [
+    z.object({
+      type: z.literal("conversation"),
+      conversation_id: z
+        .string()
+        .optional()
+        .describe(
+          "Conversation id to list. Defaults to the current conversation."
+        ),
+    }),
+    z.object({
+      type: z.literal("pod"),
+      pod_id: z
+        .string()
+        .optional()
+        .describe(
+          "Pod id to list. Defaults to the current conversation's Pod when it has one."
+        ),
+    }),
+  ])
+);
 
 const LIST_TOOL = {
   description:
@@ -100,7 +121,7 @@ const LIST_TOOL = {
 // and adds an example of the cross-scope promotion the agent can perform there.
 const COPY_DESCRIPTION_BASE =
   "Copy a file between scoped paths, keeping the source intact. " +
-  `Does not support frame files (\`application/vnd.dust.frame\`); use \`${getPrefixedToolName(FILES_SERVER_NAME, FILES_MOVE_ACTION_NAME)}\` for those. ` +
+  `Does not support frame files (\`application/vnd.uday.frame\`); use \`${getPrefixedToolName(FILES_SERVER_NAME, FILES_MOVE_ACTION_NAME)}\` for those. ` +
   "Useful for duplicating a file without round-tripping content through the agent. " +
   "Overwrites `dest` if it already exists.";
 
@@ -109,7 +130,7 @@ const COPY_DESCRIPTION_BASE =
 // with no FileResource record, breaking interactive rendering.
 const MOVE_DESCRIPTION_BASE =
   "Move a file from one scoped path to another, removing the source after a successful transfer. " +
-  "Frame files (`application/vnd.dust.frame`) must be moved rather than copied.";
+  "Frame files (`application/vnd.uday.frame`) must be moved rather than copied.";
 
 const COPY_TOOL = {
   description:

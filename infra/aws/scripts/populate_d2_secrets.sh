@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # ---------------------------------------------------------------------------
-# Phase D2 - populate the 9 runtime Secrets Manager secrets (ecs_app.tf,
-# + temporal.tf's temporal_datadog).
+# Phase D2 - populate the 8 runtime Secrets Manager secrets (ecs_app.tf).
+# (temporal.tf's temporal_datadog family was removed by the Datadog
+# removal #388; #389 destroys that secret itself.)
 #
 # Reads ONLY gitignored operator files + terraform outputs; NEVER prints a
 # value (dry-run prints key NAMES + sources only); writes each payload to a
@@ -51,7 +52,7 @@
 # LITELLM_MASTER_KEY=<64-hex> in .env.aws-prod-d2.local (openssl rand -hex
 # 32). It feeds TWO payload keys so rotation stays single-point:
 #   litellm family: LITELLM_MASTER_KEY (the proxy's general_settings key)
-#   front family:   DUST_MANAGED_LITELLM_API_KEY (the Dust-side bearer key)
+#   front family:   UDAY_MANAGED_LITELLM_API_KEY (the Uday-side bearer key)
 #
 # Usage:
 #   ./scripts/populate_d2_secrets.sh --dry-run   # inventory + source check
@@ -203,7 +204,7 @@ def check(key, v):
             continue
         if w in low:
             sys.exit(f"FATAL: {key} looks like a placeholder (contains '{w}') - set the real value in .env.aws-prod-d2.local")
-    if key.startswith("NEXT_PUBLIC_") or key == "DUST_APP_URL":
+    if key.startswith("NEXT_PUBLIC_") or key == "UDAY_APP_URL":
         if "localhost" in low or "127.0.0.1" in low:
             sys.exit(f"FATAL: {key} is localhost-shaped - set the prod value in .env.aws-prod-d2.local")
     if key.endswith("_DATABASE_URI") and not v.startswith("postgresql://"):
@@ -215,7 +216,7 @@ def from_rds(k):   return rds.get(k), ".env.aws-prod-rds.local"
 def from_os(k):    return opensearch.get(k), ".env.aws-prod-opensearch.local"
 def from_qd(k):    return qdrant.get(k), ".env.aws-prod-qdrant.local"
 def composed(k):   return {"REDIS_URI": REDIS_URI, "REDIS_CACHE_URI": REDIS_CACHE_URI}[k], "composed (token + terraform output)"
-# D5 (#17): ONE source value feeds two payload keys - the Dust bearer key IS
+# D5 (#17): ONE source value feeds two payload keys - the Uday bearer key IS
 # the proxy master key, so resolving it from the LITELLM_MASTER_KEY source
 # keeps rotation single-point.
 def from_litellm_master(k): return val("LITELLM_MASTER_KEY")
@@ -224,7 +225,7 @@ def from_litellm_master(k): return val("LITELLM_MASTER_KEY")
 # payload keys again - the sidecar's BROWSERLESS_API_KEY IS the front
 # family's managed Browserless token, so rotation stays single-point (same
 # shape as from_litellm_master).
-def from_browserless(k): return val("DUST_MANAGED_BROWSERLESS_API_KEY")
+def from_browserless(k): return val("UDAY_MANAGED_BROWSERLESS_API_KEY")
 
 # GitHub App (oauth family): the PEM rides the operator file base64-wrapped
 # (multi-line values cannot live in a KEY=VALUE file); decode + sanity-check
@@ -264,29 +265,47 @@ REQUIRED_FRONT = [
     "REDIS_URI", "REDIS_CACHE_URI", "ELASTICSEARCH_PASSWORD",
     "WORKOS_API_KEY", "WORKOS_CLIENT_ID", "WORKOS_ISSUER_URL", "WORKOS_AUTHKIT_DOMAIN",
     "WORKOS_ENVIRONMENT_ID", "WORKOS_COOKIE_PASSWORD",
+    # Zoho login (2026-11-14): WorkOS custom OIDC connection id for the
+    # sign-in screen's Zoho button. Referenced by the front task-def secrets
+    # blocks - stage an empty string until the operator creates the
+    # connection (the login route refuses provider=Zoho honestly while
+    # empty; NOVU/stand-in precedent).
+    "WORKOS_ZOHO_CONNECTION_ID",
     "WORKOS_WEBHOOK_SECRET", "WORKOS_WEBHOOK_SIGNING_SECRET",
     "WORKOS_ACTION_SECRET", "WORKOS_ACTION_SIGNING_SECRET",
-    "DUST_CONNECTORS_SECRET", "DUST_CONNECTORS_WEBHOOKS_SECRET",
-    "E2B_API_KEY", "DUST_MANAGED_DEEPSEEK_API_KEY", "NOVU_SECRET_KEY",
+    "UDAY_CONNECTORS_SECRET", "UDAY_CONNECTORS_WEBHOOKS_SECRET",
+    "E2B_API_KEY", "UDAY_MANAGED_DEEPSEEK_API_KEY", "NOVU_SECRET_KEY",
+    # Platform-managed Z.ai key (2026-11-12): present => z_ai is a
+    # Uday-managed provider (GLM models for every workspace, BYOK rows
+    # untouched and still take precedence for BYOK workspaces).
+    "UDAY_MANAGED_ZAI_API_KEY",
     # KEEP-elected 2026-08-26 (#108): self-generatable pure secrets now
     # referenced by the front task-def secrets blocks (audit F7 fix).
-    "DUST_DEVELOPERS_SECRETS_SECRET", "DUST_MCP_SERVER_CREDENTIALS_SECRET",
-    "DUST_INVITE_TOKEN_SECRET",
-    # D5 (#17): the Dust-side LiteLLM proxy bearer key (referenced by the
+    "UDAY_DEVELOPERS_SECRETS_SECRET", "UDAY_MCP_SERVER_CREDENTIALS_SECRET",
+    "UDAY_INVITE_TOKEN_SECRET",
+    # D5 (#17): the Uday-side LiteLLM proxy bearer key (referenced by the
     # front task-def secrets blocks) - resolved from the SAME source value
     # as the litellm family's LITELLM_MASTER_KEY (see dispatch below).
-    "DUST_MANAGED_LITELLM_API_KEY",
+    "UDAY_MANAGED_LITELLM_API_KEY",
     # Google Drive OAuth (2026-09-08): the client ID builds the authorize
     # URL - public value, but PAIRED with the oauth family's Drive secret
     # (one operator file feeds both families via the gdrive dispatch below,
     # so the pair cannot diverge; WORKOS_CLIENT_ID precedent).
     "OAUTH_GOOGLE_DRIVE_CLIENT_ID",
+    # GitHub platform-actions App client ID (2026-11-05): personal/user OAuth
+    # start on front-api (GithubOAuthProvider.start) - without it the connect
+    # flow throws. Public value, PAIRED with the oauth family's
+    # platform-actions private key (ONE operator file:
+    # .env.aws-prod-github-actions.local feeds both payloads via the
+    # github_actions dispatch - OAUTH_GOOGLE_DRIVE_CLIENT_ID precedent). The
+    # workspace install flow needs only the slug (plain task-def env).
+    "OAUTH_GITHUB_APP_PLATFORM_ACTIONS_CLIENT_ID",
     # Browserless (2026-09-09, #182): the webbrowser tool's browser-based
     # browse provider (smart-scrape) - present => DEFAULT browse provider.
     # REQUIRED because the front task-def secrets blocks reference it
     # (check_d2_secret_contract.sh); populate the REAL token BEFORE the
     # task-def apply - a stand-in 401s every browse (README #182).
-    "DUST_MANAGED_BROWSERLESS_API_KEY",
+    "UDAY_MANAGED_BROWSERLESS_API_KEY",
     # SendGrid transactional email (2026-09-15): the Web API key (Mail Send
     # scope). REQUIRED because the front task-def secrets blocks reference it
     # (check_d2_secret_contract.sh) - populate the REAL key (SG.…) from
@@ -294,9 +313,14 @@ REQUIRED_FRONT = [
     # the front tasks at secret resolution (loud, by design). The three
     # SENDGRID_*_TEMPLATE_ID values are plain task-def env, not payload.
     "SENDGRID_API_KEY",
-    # Stripe (spec #251): secret key + webhook signing secret - referenced by
-    # d2_front_common_secrets (REQUIRED; populate before the task-def apply).
-    "STRIPE_SECRET_KEY", "STRIPE_SECRET_WEBHOOK_KEY",
+    # Razorpay (spec #333): key id + key secret + webhook signing secret -
+    # referenced by d2_front_common_secrets (REQUIRED; populate before the
+    # task-def apply). Source: .env.aws-prod-d2.local. Sequence (#339): the
+    # drill window stages TEST keys (rzp_test_... - env_check flags them
+    # warn-only, the expected drill signal); LIVE keys replace them at
+    # go-live. The webhook drill runs against prod (the webhook URL is the
+    # ALB path), so test keys must be staged HERE, not run from a local env.
+    "RAZORPAY_KEY_ID", "RAZORPAY_KEY_SECRET", "RAZORPAY_WEBHOOK_SECRET",
     # Egress (E6, #26): the sandbox egress JWT secret - ONE source value in
     # .env.aws-prod-d2.local feeds BOTH this key and the egress-proxy
     # family's payload key (same name), so front-minted tokens and the
@@ -304,6 +328,12 @@ REQUIRED_FRONT = [
     # precedents). Referenced by d2_front_common_secrets; populate before
     # the task-def apply.
     "EGRESS_PROXY_JWT_SECRET",
+    # Firecrawl (2026-11-02): the websearch tool's DEFAULT search provider
+    # (workspace metadata webSearchProvider unset -> firecrawl in
+    # web_search_browse/tools/index.ts). Referenced by
+    # d2_front_common_secrets (REQUIRED; populate before the task-def
+    # apply). Source: .env.aws-prod-d2.local.
+    "DUST_MANAGED_FIRECRAWL_API_KEY",
 ]
 # NOTE: WORKOS_API_HOSTNAME and WORKOS_SESSION_COOKIE_DOMAIN are plain
 # task-def env in ecs_app.tf (public config, not secrets) - do NOT add them
@@ -312,8 +342,16 @@ REQUIRED_FRONT = [
 # ecs_app.tf.
 OPTIONAL_FRONT = [
     "E2B_DOMAIN",
-    "VIZ_JWT_SECRET", "DUST_SANDBOX_JWT_SECRET",
-    "DUST_AUTH_REDIRECT_BASE_URL",
+    "VIZ_JWT_SECRET", "UDAY_SANDBOX_JWT_SECRET",
+    "UDAY_AUTH_REDIRECT_BASE_URL",
+    # TRANSITIONAL (spec #333 / #338, remove in #340 post-apply cleanup):
+    # the LIVE pre-apply front task-def revisions still reference the Stripe
+    # pair, and put-secret-value replaces the payload wholesale - dropping
+    # them here would kill any NEW front launch between key staging and the
+    # task-def apply (the #278 class). Inert once the apply removes the
+    # references (payload key with no task-def secrets entry); keep the
+    # documented stand-ins in .env.aws-prod-d2.local until then.
+    "STRIPE_SECRET_KEY", "STRIPE_SECRET_WEBHOOK_KEY",
 ]
 def build(secret, required, optional):
     payload, manifest, errors = {}, [], []
@@ -335,7 +373,7 @@ def build(secret, required, optional):
             add(k, from_os)
         elif k == "QDRANT_CLUSTER_0_API_KEY":
             add(k, from_qd)
-        elif k == "DUST_MANAGED_LITELLM_API_KEY":
+        elif k == "UDAY_MANAGED_LITELLM_API_KEY":
             add(k, from_litellm_master)
         elif k == "BROWSERLESS_API_KEY":
             add(k, from_browserless)
@@ -358,12 +396,40 @@ def build(secret, required, optional):
         check(k, payload.get(k))
     return payload, manifest
 
+def add_legacy_aliases(payload):
+    """Rebrand compat window (REMOVE after the cutover completes).
+
+    Emits, next to every UDAY_* key, the pre-rebrand DUST_-prefixed alias of
+    the same value, and rewrites the legacy DSN aliases back to /dust_* dbnames.
+    This is what makes BOTH task-def generations resolvable during the
+    migration: pre-rebrand task defs (DUST_* names, dust_* databases) keep
+    launching cleanly from populate-time until every service has rolled,
+    closing the crash-loop window where a task recycle meets a half-migrated
+    secret. Keys absent from a task-def secrets block are inert (see NOTE
+    above), so the extra aliases cost nothing.
+
+    UDAY_REBRAND_CUTOVER.md step 8 removes this function (and the audit's
+    exception for it) once no pre-rebrand task def can launch again.
+    """
+    out = dict(payload)
+    for k, v in payload.items():
+        if not k.startswith("UDAY_"):
+            continue
+        legacy = "DUST_" + k[len("UDAY_"):]
+        if k.endswith("_DATABASE_URI") or k.endswith("_DATABASE_READ_REPLICA_URI"):
+            out[legacy] = v.replace("/uday_", "/dust_")
+        else:
+            out[legacy] = v
+    return out
+
 secrets = {}
 p, m = build("front", REQUIRED_FRONT, OPTIONAL_FRONT)
+p = add_legacy_aliases(p)
 secrets["front"] = (p, m)
 
 p, m = build("core",
     ["CORE_DATABASE_URI", "ELASTICSEARCH_PASSWORD", "QDRANT_CLUSTER_0_API_KEY", "REDIS_URI"], [])
+p = add_legacy_aliases(p)
 secrets["core"] = (p, m)
 
 p, m = build("oauth",
@@ -384,40 +450,44 @@ p, m = build("oauth",
 # Other providers follow the same one-at-a-time pattern: add the key here
 # AND a task-def secrets entry (ECS secrets blocks are static - never a
 # dynamic per-provider set).
+p = add_legacy_aliases(p)
 secrets["oauth"] = (p, m)
 
-p, m = build("temporal-datadog", ["DD_API_KEY"], [])
-secrets["temporal-datadog"] = (p, m)
-
-# D8: the SHARED datadog secret (ecs_app.tf d2_secrets["datadog"]) - the
-# same source value as temporal's, so key rotation stays single-point: ONE
-# DD_API_KEY edit + one script run updates BOTH secrets, then a re-roll of
-# the datadog-carrying services picks it up.
+# D8 remnant: the SHARED datadog secret (ecs_app.tf d2_secrets["datadog"]).
+# Post-#387/#388 only the datadog-agent stack reads it (the temporal-datadog
+# populate family is GONE with the temporal revert; that secret is inert
+# until #389 destroys it). Rotation = ONE DD_API_KEY edit + one script run
+# + a re-roll of the datadog-agent service.
 p, m = build("datadog", ["DD_API_KEY"], [])
+p = add_legacy_aliases(p)
 secrets["datadog"] = (p, m)
 
 # D5 (#17): the LiteLLM proxy's own family (ecs_app.tf d2_secrets["litellm"])
 # - exactly one key, same source value as the front family's bearer key.
 p, m = build("litellm", ["LITELLM_MASTER_KEY"], [])
+p = add_legacy_aliases(p)
 secrets["litellm"] = (p, m)
 
 # Web-session sidecar (#203/#205 as amended) - exactly one key, same
-# Browserless source value as the front family's DUST_MANAGED_BROWSERLESS_API_KEY.
+# Browserless source value as the front family's UDAY_MANAGED_BROWSERLESS_API_KEY.
 p, m = build("web-session", ["BROWSERLESS_API_KEY"], [])
+p = add_legacy_aliases(p)
 secrets["web-session"] = (p, m)
 
 # E6 (#26): the egress proxy's own family (ecs_app.tf d2_secrets["egress-proxy"])
 # - exactly one key, the SAME source value as the front family's
 # EGRESS_PROXY_JWT_SECRET (identical key names, one operator-held value).
 p, m = build("egress-proxy", ["EGRESS_PROXY_JWT_SECRET"], [])
+p = add_legacy_aliases(p)
 secrets["egress-proxy"] = (p, m)
 
 p, m = build("connectors",
     ["CONNECTORS_DATABASE_URI", "CONNECTORS_DATABASE_READ_REPLICA_URI",
      "REDIS_URI", "REDIS_CACHE_URI",
-     "DUST_CONNECTORS_SECRET", "DUST_CONNECTORS_WEBHOOKS_SECRET",
+     "UDAY_CONNECTORS_SECRET", "UDAY_CONNECTORS_WEBHOOKS_SECRET",
      "GITHUB_WEBHOOK_SECRET"],
     ["FIRECRAWL_API_KEY", "INTERCOM_CLIENT_SECRET"])
+p = add_legacy_aliases(p)
 secrets["connectors"] = (p, m)
 
 # DBM (spec #283): the datadog DB monitoring user's passwords, one per RDS
@@ -449,7 +519,7 @@ python3 -c "$PY" || exit 1
 # Matches ${local.name_prefix}-secret-* in ecs_app.tf; overridable via env
 # so a renamed prefix never silently diverges the script from state.
 PREFIX="${D2_SECRET_PREFIX:-prossima-prod-secret}"
-for name in front core oauth connectors temporal-datadog litellm web-session datadog datadog-db; do
+for name in front core oauth connectors litellm web-session datadog datadog-db; do
   COUNT=$(wc -l < "$TMPDIR_D2/manifest-$name.txt")
   echo ""
   echo "== $PREFIX-$name : $COUNT keys =="

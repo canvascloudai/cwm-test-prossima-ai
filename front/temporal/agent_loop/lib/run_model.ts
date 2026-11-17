@@ -17,7 +17,7 @@ import { createClientSideMCPServerConfigurations } from "@app/lib/api/actions/mc
 import { renderConversationForModel } from "@app/lib/api/assistant/conversation_rendering";
 import { categorizeConversationRenderErrorMessage } from "@app/lib/api/assistant/errors";
 import { constructPromptMultiActions } from "@app/lib/api/assistant/generation";
-import { buildToolsetsContext } from "@app/lib/api/assistant/global_agents/configurations/dust/dust";
+import { buildToolsetsContext } from "@app/lib/api/assistant/global_agents/configurations/uday/uday";
 import {
   globalAgentInjectsToolsets,
   globalAgentInjectsUserContext,
@@ -47,7 +47,6 @@ import { systemPromptToText } from "@app/lib/api/llm/types/options";
 import { DEFAULT_MCP_TOOL_RETRY_POLICY } from "@app/lib/api/mcp";
 import { getLlmCredentials } from "@app/lib/api/provider_credentials";
 import { type Authenticator, getFeatureFlags } from "@app/lib/auth";
-import type { DurationRecorder } from "@app/lib/duration_recorder";
 import {
   AgentMessageContentParser,
   getDelimitersConfiguration,
@@ -66,12 +65,10 @@ import { constructProjectContext } from "@app/lib/resources/skill/code_defined/g
 import { SkillResource } from "@app/lib/resources/skill/skill_resource";
 import { generateRandomModelSId } from "@app/lib/resources/string_ids_server";
 import logger from "@app/logger/logger";
-import tracer from "@app/logger/tracer";
 import {
   updateAgentMessageDBAndMemory,
   updateResourceAndPublishEvent,
 } from "@app/temporal/agent_loop/activities/common";
-import { METRICS } from "@app/temporal/agent_loop/activities/instrumentation";
 import { RUN_MODEL_MAX_RETRIES } from "@app/temporal/agent_loop/config";
 import { getOutputFromLLMStream } from "@app/temporal/agent_loop/lib/get_output_from_llm";
 import { sliceConversationForAgentMessage } from "@app/temporal/agent_loop/lib/loop_utils";
@@ -363,14 +360,12 @@ export async function runModel(
     runIds,
     step,
     functionCallStepContentIds,
-    durationRecorder,
     activityTimeoutDeadlineMs,
   }: {
     runAgentData: AgentLoopExecutionData;
     runIds: string[];
     step: number;
     functionCallStepContentIds: Record<string, ModelId>;
-    durationRecorder: DurationRecorder;
     activityTimeoutDeadlineMs: number;
   }
 ): Promise<{
@@ -418,7 +413,7 @@ export async function runModel(
       message: string;
       metadata: Record<string, string | number | boolean> | null;
     },
-    dustRunId?: string
+    udayRunId?: string
   ): Promise<void> {
     // Check if this is a multi_actions_error that hit max retries
     const logMessage = `Agent error: ${error.message}`;
@@ -437,7 +432,7 @@ export async function runModel(
         configurationId: agentConfiguration.sId,
         messageId: agentMessage.sId,
         error,
-        runIds: dustRunId ? [...runIds, dustRunId] : runIds,
+        runIds: udayRunId ? [...runIds, udayRunId] : runIds,
       },
       agentMessage,
       conversation,
@@ -658,20 +653,17 @@ export async function runModel(
   const modelConversationRes = await startActiveObservation(
     "render-conversation",
     () =>
-      tracer.trace("renderConversationForModel", async () =>
-        renderConversationForModel(auth, {
-          conversation,
-          model: modelConfig,
-          prompt: promptText,
-          tools,
-          allowedTokenCount:
-            modelConfig.contextSize - modelConfig.generationTokensCount,
-          agentConfiguration,
-          leadingMessages,
-          enabledSkills,
-          metricsCaller: "agent_loop",
-        })
-      )
+      renderConversationForModel(auth, {
+        conversation,
+        model: modelConfig,
+        prompt: promptText,
+        tools,
+        allowedTokenCount:
+          modelConfig.contextSize - modelConfig.generationTokensCount,
+        agentConfiguration,
+        leadingMessages,
+        enabledSkills,
+      })
   );
 
   if (modelConversationRes.isErr()) {
@@ -843,8 +835,6 @@ export async function runModel(
     });
   }
 
-  durationRecorder.record(METRICS.TIME_TO_PROVIDER_CALL);
-
   const getOutputFromActionResponse = await getOutputFromLLMStream(auth, {
     modelConversationRes,
     conversation,
@@ -876,7 +866,7 @@ export async function runModel(
     switch (error.type) {
       case "shouldRetryMessage": {
         const { type, isRetryable } = error.content;
-        const errorDustRunId = llm?.getTraceId();
+        const errorUdayRunId = llm?.getTraceId();
         const currentAttempt = Context.current().info.attempt;
         const isLastAttempt = currentAttempt >= RUN_MODEL_MAX_RETRIES;
         const plan = auth.getNonNullablePlan();
@@ -934,7 +924,7 @@ export async function runModel(
                 category: LLM_ERROR_TYPE_TO_CATEGORY[type],
               },
             },
-            errorDustRunId
+            errorUdayRunId
           );
           return null;
         }
@@ -952,7 +942,7 @@ export async function runModel(
     }
   }
 
-  const { dustRunId, nativeChainOfThought, output } =
+  const { udayRunId, nativeChainOfThought, output } =
     getOutputFromActionResponse.value;
 
   // Create a new object to avoid mutation
@@ -1033,7 +1023,7 @@ export async function runModel(
             errorTitle: "Too many steps",
           },
         },
-        dustRunId
+        udayRunId
       );
       return null;
     }
@@ -1068,7 +1058,7 @@ export async function runModel(
         messageId: agentMessage.sId,
         message: updatedAgentMessage,
         // TODO(OBSERVABILITY 2025-11-04): Create a row in run with the associated usage.
-        runIds: [...runIds, dustRunId],
+        runIds: [...runIds, udayRunId],
       },
       agentMessage,
       conversation,
@@ -1080,7 +1070,7 @@ export async function runModel(
 
     return {
       actions: [],
-      runId: dustRunId,
+      runId: udayRunId,
       functionCallStepContentIds: updatedFunctionCallStepContentIds,
       stepContexts: [],
     };
@@ -1203,10 +1193,10 @@ export async function runModel(
         timeFrame: null,
         jsonSchema: null,
         secretName: null,
-        dustProject: null,
+        udayProject: null,
         additionalConfiguration: {},
         mcpServerViewId: mcpServerView.sId,
-        dustAppConfiguration: null,
+        udayAppConfiguration: null,
         internalMCPServerId: mcpServerView.internalMCPServerId,
         inputSchema: {},
         availability: "auto_hidden_builder",
@@ -1255,7 +1245,7 @@ export async function runModel(
 
   return {
     actions,
-    runId: dustRunId,
+    runId: udayRunId,
     functionCallStepContentIds: updatedFunctionCallStepContentIds,
     stepContexts,
   };

@@ -13,7 +13,6 @@ import type { ModelMakerIdType } from "@app/types/assistant/models/types";
 import {
   AnthropicLogo,
   DeepseekLogo,
-  DustLogo,
   FireworksLogo,
   GeminiLogo,
   GrokLogo,
@@ -21,8 +20,8 @@ import {
   MistralLogo,
   MoonshotLogo,
   OpenaiLogo,
-  ZaiLogo,
-} from "@dust-tt/sparkle";
+  UdayLogo,
+} from "@uday-tt/sparkle";
 import type { ComponentType } from "react";
 
 type ModelProvider = (typeof SUPPORTED_MODEL_CONFIGS)[number]["providerId"];
@@ -60,17 +59,22 @@ const MODEL_PROVIDER_LOGOS: ModelProviderLogos = {
   bedrock: {
     light: BedrockLogo,
   },
+  z_ai: {
+    // UDAY Anant (Free) is platform-served — it wears the Uday mark, not the
+    // upstream's Z (operator directive, 2026-11-13).
+    light: UdayLogo,
+  },
   noop: {
-    light: DustLogo,
+    light: UdayLogo,
   },
   auto: {
-    light: DustLogo,
+    light: UdayLogo,
   },
   auto_fast: {
-    light: DustLogo,
+    light: UdayLogo,
   },
   auto_complex: {
-    light: DustLogo,
+    light: UdayLogo,
   },
 };
 
@@ -90,7 +94,8 @@ export const getModelMakerLogo = (
 ): ComponentType => {
   switch (makerId) {
     case "zai":
-      return ZaiLogo;
+      // UDAY Anant (Free): platform brand, not the upstream Z.
+      return UdayLogo;
     case "moonshot":
       return MoonshotLogo;
     case "minimax":

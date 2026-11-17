@@ -13,7 +13,6 @@ import {
 } from "@app/lib/resources/storage/models/runs";
 import type { ReadonlyAttributesType } from "@app/lib/resources/storage/types";
 import type { ResourceFindOptions } from "@app/lib/resources/types";
-import { getStatsDClient } from "@app/lib/utils/statsd";
 import logger from "@app/logger/logger";
 import { getRunExecutionsDeletionCutoffDate } from "@app/temporal/hard_delete/utils";
 import type {
@@ -158,13 +157,13 @@ export class RunResource extends BaseResource<RunModel> {
     return runs.map((r) => new this(this.model, r.get()));
   }
 
-  static async listByDustRunIds(
+  static async listByUdayRunIds(
     auth: Authenticator,
-    { dustRunIds }: { dustRunIds: string[] }
+    { udayRunIds }: { udayRunIds: string[] }
   ) {
     const runs = await this.model.findAll({
       where: {
-        dustRunId: { [Op.in]: dustRunIds },
+        udayRunId: { [Op.in]: udayRunIds },
         workspaceId: auth.getNonNullableWorkspace().id,
       },
     });
@@ -175,18 +174,18 @@ export class RunResource extends BaseResource<RunModel> {
   // Tag an agent-loop execution's runs with their runKey so credit cost can be
   // ceiled per execution group (matching the Metronome billing partition).
   // Idempotent: a finalize retry recomputes the same key for the same runIds.
-  static async setRunKeyForDustRunIds(
+  static async setRunKeyForUdayRunIds(
     auth: Authenticator,
-    { dustRunIds, runKey }: { dustRunIds: string[]; runKey: string }
+    { udayRunIds, runKey }: { udayRunIds: string[]; runKey: string }
   ): Promise<void> {
-    if (dustRunIds.length === 0) {
+    if (udayRunIds.length === 0) {
       return;
     }
     await this.model.update(
       { runKey },
       {
         where: {
-          dustRunId: { [Op.in]: dustRunIds },
+          udayRunId: { [Op.in]: udayRunIds },
           workspaceId: auth.getNonNullableWorkspace().id,
         },
       }
@@ -236,13 +235,13 @@ export class RunResource extends BaseResource<RunModel> {
     }));
   }
 
-  static async fetchByDustRunId(
+  static async fetchByUdayRunId(
     auth: Authenticator,
-    { dustRunId }: { dustRunId: string }
+    { udayRunId }: { udayRunId: string }
   ): Promise<RunResource | null> {
     const run = await this.model.findOne({
       where: {
-        dustRunId,
+        udayRunId,
         workspaceId: auth.getNonNullableWorkspace().id,
       },
     });
@@ -373,40 +372,14 @@ export class RunResource extends BaseResource<RunModel> {
     );
 
     for (const usage of usages) {
-      const tags = [
+      const _tags = [
         `provider_id:${usage.providerId}`,
         `model_id:${usage.modelId}`,
       ];
 
-      getStatsDClient().increment(
-        "run_usage.prompt_tokens",
-        usage.promptTokens,
-        tags
-      );
-      getStatsDClient().increment(
-        "run_usage.completion_tokens",
-        usage.completionTokens,
-        tags
-      );
-      getStatsDClient().increment(
-        "run_usage.cost_micro_usd",
-        usage.costMicroUsd,
-        tags
-      );
-
       if (usage.cachedTokens) {
-        getStatsDClient().increment(
-          "run_usage.cached_tokens",
-          usage.cachedTokens,
-          tags
-        );
       }
       if (usage.cacheCreationTokens) {
-        getStatsDClient().increment(
-          "run_usage.cache_creation_tokens",
-          usage.cacheCreationTokens,
-          tags
-        );
       }
     }
   }

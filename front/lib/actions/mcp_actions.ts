@@ -52,7 +52,7 @@ import type {
 import {
   connectToMCPServer,
   extractMetadataFromTools,
-  getDustToolMeta,
+  getUdayToolMeta,
   isConnectViaClientSideMCPServer,
   isConnectViaMCPServerId,
 } from "@app/lib/actions/mcp_metadata";
@@ -104,8 +104,6 @@ import { Err, Ok } from "@app/types/shared/result";
 import { assertNever } from "@app/types/shared/utils/assert_never";
 import { normalizeError } from "@app/types/shared/utils/error_utils";
 import { slugify } from "@app/types/shared/utils/string_utils";
-// biome-ignore lint/plugin/enforceClientTypesInPublicApi: existing usage
-import { INTERNAL_MIME_TYPES } from "@dust-tt/client";
 import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import {
@@ -113,8 +111,9 @@ import {
   ProgressNotificationSchema,
 } from "@modelcontextprotocol/sdk/types.js";
 import { Context, heartbeat } from "@temporalio/activity";
+// biome-ignore lint/plugin/enforceClientTypesInPublicApi: existing usage
+import { INTERNAL_MIME_TYPES } from "@uday-tt/client";
 import assert from "assert";
-import tracer from "dd-trace";
 import EventEmitter from "events";
 import type { JSONSchema7 as JSONSchema } from "json-schema";
 
@@ -239,9 +238,9 @@ export function makeServerSideMCPToolConfigurations(
     toolServerId: tool.toolServerId,
     originalName: tool.name,
     mcpServerName: config.name,
-    dustAppConfiguration: config.dustAppConfiguration,
+    udayAppConfiguration: config.udayAppConfiguration,
     secretName: config.secretName,
-    dustProject: config.dustProject,
+    udayProject: config.udayProject,
     ...(tool.timeoutMs && { timeoutMs: tool.timeoutMs }),
     ...(tool.displayLabels && { displayLabels: tool.displayLabels }),
     ...(tool.eager && { eager: true }),
@@ -521,37 +520,32 @@ export async function* tryCallMCPTool(
     );
 
     // Alias needed: `mcpClient` is declared with `let`, so TypeScript won't
-    // narrow it as non-null inside the async closure passed to tracer.trace().
+    // narrow it as non-null inside the async closure below.
     const client = mcpClient;
 
     // Start the tool call in parallel.
-    const toolPromise = tracer.trace(
-      "mcp.tool.call",
-      { resource: toolConfiguration.originalName },
-      async () =>
-        // Hand the SDK a throwaway per-call signal instead of `abortSignal`.
-        // The SDK attaches an `abort` listener it never removes; `abortSignal`
-        // is composed with the pod-lifetime shutdown signal, so that listener
-        // would pin the tool result until the pod dies.
-        runToolCallWithDetachedSignal(abortSignal, (signal) =>
-          client.callTool(
-            {
-              name: toolConfiguration.originalName,
-              arguments: inputs,
-              _meta: {
-                ...toolConfiguration.meta,
-                progressToken,
-              },
+    const toolPromise = // Hand the SDK a throwaway per-call signal instead of `abortSignal`.
+      // The SDK attaches an `abort` listener it never removes; `abortSignal`
+      // is composed with the pod-lifetime shutdown signal, so that listener
+      // would pin the tool result until the pod dies.
+      runToolCallWithDetachedSignal(abortSignal, (signal) =>
+        client.callTool(
+          {
+            name: toolConfiguration.originalName,
+            arguments: inputs,
+            _meta: {
+              ...toolConfiguration.meta,
+              progressToken,
             },
-            CallToolResultSchema,
-            {
-              timeout:
-                toolConfiguration.timeoutMs ?? DEFAULT_MCP_REQUEST_TIMEOUT_MS,
-              signal,
-            }
-          )
+          },
+          CallToolResultSchema,
+          {
+            timeout:
+              toolConfiguration.timeoutMs ?? DEFAULT_MCP_REQUEST_TIMEOUT_MS,
+            signal,
+          }
         )
-    );
+      );
 
     // Read from notificationStream and yield events until the tool is done.
     let toolDone = false;
@@ -1258,20 +1252,20 @@ async function listToolsForClientSideMCPServer(
     const { tools, nextCursor } = await mcpClient.listTools();
 
     nextPageCursor = nextCursor;
-    const dustMetaByTool = new Map(
-      tools.map((t) => [t.name, getDustToolMeta(t._meta)])
+    const udayMetaByTool = new Map(
+      tools.map((t) => [t.name, getUdayToolMeta(t._meta)])
     );
     allTools = [
       ...allTools,
       ...extractMetadataFromTools(tools).map((tool) => {
-        const dustMeta = dustMetaByTool.get(tool.name);
+        const udayMeta = udayMetaByTool.get(tool.name);
         return {
           ...tool,
           availability: "manual" as const,
           stakeLevel:
-            dustMeta?.stake ?? DEFAULT_CLIENT_SIDE_MCP_TOOL_STAKE_LEVEL,
-          argumentsRequiringApproval: dustMeta?.argumentsRequiringApproval,
-          ...(dustMeta?.timeoutMs && { timeoutMs: dustMeta.timeoutMs }),
+            udayMeta?.stake ?? DEFAULT_CLIENT_SIDE_MCP_TOOL_STAKE_LEVEL,
+          argumentsRequiringApproval: udayMeta?.argumentsRequiringApproval,
+          ...(udayMeta?.timeoutMs && { timeoutMs: udayMeta.timeoutMs }),
         };
       }),
     ];
