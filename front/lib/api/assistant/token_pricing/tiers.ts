@@ -378,6 +378,9 @@ export const STATIC_MODEL_TIERS: StaticModelTiersLookup = {
   "accounts/fireworks/models/glm-5p2": {
     high: "balanced",
   },
+  "glm-5p3": {
+    high: "balanced",
+  },
   "grok-3-latest": {
     none: "balanced",
   },

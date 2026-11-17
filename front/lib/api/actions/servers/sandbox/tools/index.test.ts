@@ -12,7 +12,6 @@ const {
   mockGenerateExecId,
   mockGenerateSandboxExecToken,
   mockGetSandboxImage,
-  mockRecordToolDuration,
   mockRevokeExecToken,
   mockEnsureSandboxReady,
   mockLoadEnv,
@@ -27,7 +26,6 @@ const {
   mockGenerateExecId: vi.fn(),
   mockGenerateSandboxExecToken: vi.fn(),
   mockGetSandboxImage: vi.fn(),
-  mockRecordToolDuration: vi.fn(),
   mockRevokeExecToken: vi.fn(),
   mockEnsureSandboxReady: vi.fn(),
   mockLoadEnv: vi.fn(),
@@ -39,7 +37,7 @@ const {
 
 vi.mock("@app/lib/api/config", () => ({
   default: {
-    getApiBaseUrl: () => "https://dust.tt",
+    getApiBaseUrl: () => "https://uday.prossimatech.com",
     getSandboxDevFrontHostName: () => undefined,
     // No getDisableSandboxTools entry: isComputerFeatureEnabled reads the
     // DISABLE_SANDBOX_TOOLS env directly (mock-immune); unset = enabled.
@@ -92,10 +90,6 @@ vi.mock("@app/lib/resources/agent_mcp_action_resource", () => ({
   AgentMCPActionResource: {
     fetchById: mockFetchActionById,
   },
-}));
-
-vi.mock("@app/lib/api/sandbox/instrumentation", () => ({
-  recordToolDuration: mockRecordToolDuration,
 }));
 
 vi.mock("@app/lib/api/sandbox/lifecycle", () => ({
@@ -725,11 +719,11 @@ describe("runSandboxBashTool", () => {
       );
 
       expect(result.isOk()).toBe(true);
-      // wait-and-collect uses dust_wac_<execId> as a pid file marker;
+      // wait-and-collect uses uday_wac_<execId> as a pid file marker;
       // wrapCommandWithCapture would emit `exec > >(tee` instead.
       const [, command] = (sandbox.exec as ReturnType<typeof vi.fn>).mock
         .calls[0];
-      expect(command).toContain("dust_wac_0123456789abcdef");
+      expect(command).toContain("uday_wac_0123456789abcdef");
       expect(command).not.toContain("exec > >(tee");
       expect(command).not.toContain("echo new");
     });

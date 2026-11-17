@@ -1,6 +1,6 @@
 import config from "@app/lib/api/config";
-import { DustFileSystem } from "@app/lib/api/file_system/dust_file_system";
-import type { DustFileSystemError } from "@app/lib/api/file_system/types";
+import type { UdayFileSystemError } from "@app/lib/api/file_system/types";
+import { UdayFileSystem } from "@app/lib/api/file_system/uday_file_system";
 import {
   convertCanonicalFileToPdf,
   deleteCanonicalFile,
@@ -12,7 +12,7 @@ import {
   WriteCanonicalFileContentError,
   writeCanonicalFileContent,
 } from "@app/lib/api/files/file_system_ops";
-import { DUST_FILE_ID_HEADER } from "@app/types/files";
+import { UDAY_FILE_ID_HEADER } from "@app/types/files";
 import { assertNever } from "@app/types/shared/utils/assert_never";
 import { readableToReadableStream } from "@app/types/shared/utils/streams";
 import {
@@ -106,9 +106,9 @@ async function resolveFs(
   }
 
   const auth = ctx.get("auth");
-  const fsResult = await DustFileSystem.fromScopedPath(auth, canonicalPath);
+  const fsResult = await UdayFileSystem.fromScopedPath(auth, canonicalPath);
   if (fsResult.isErr()) {
-    return { fs: null, err: apiError(ctx, mapDustFsError(fsResult.error)) };
+    return { fs: null, err: apiError(ctx, mapUdayFsError(fsResult.error)) };
   }
 
   return { fs: fsResult.value, err: null };
@@ -119,14 +119,14 @@ async function handleHeadRequest(
   canonicalPath: string
 ) {
   const auth = ctx.get("auth");
-  const { fs: dustFs, err } = await resolveFs(ctx, canonicalPath);
+  const { fs: udayFs, err } = await resolveFs(ctx, canonicalPath);
   if (err) {
     return err;
   }
 
-  const statResult = await dustFs.stat(canonicalPath);
+  const statResult = await udayFs.stat(canonicalPath);
   if (statResult.isErr()) {
-    return apiError(ctx, mapDustFsError(statResult.error));
+    return apiError(ctx, mapUdayFsError(statResult.error));
   }
   if (!statResult.value) {
     return apiError(ctx, {
@@ -137,7 +137,7 @@ async function handleHeadRequest(
 
   const linkedFileResource = await fetchLinkedFileResource(
     auth,
-    dustFs,
+    udayFs,
     canonicalPath
   );
   const headers: Record<string, string> = {
@@ -145,7 +145,7 @@ async function handleHeadRequest(
     "Content-Length": String(statResult.value.sizeBytes),
   };
   if (linkedFileResource) {
-    headers[DUST_FILE_ID_HEADER] = linkedFileResource.sId;
+    headers[UDAY_FILE_ID_HEADER] = linkedFileResource.sId;
   }
 
   return new Response(null, {
@@ -164,7 +164,7 @@ app.get("/:canonicalPath{.+}", validate("param", ParamsSchema), async (ctx) => {
   }
 
   const auth = ctx.get("auth");
-  const { fs: dustFs, err } = await resolveFs(ctx, canonicalPath);
+  const { fs: udayFs, err } = await resolveFs(ctx, canonicalPath);
   if (err) {
     return err;
   }
@@ -187,7 +187,7 @@ app.get("/:canonicalPath{.+}", validate("param", ParamsSchema), async (ctx) => {
     }
 
     const conversionResult = await convertCanonicalFileToPdf(
-      dustFs,
+      udayFs,
       canonicalPath,
       rendererUrl
     );
@@ -200,7 +200,7 @@ app.get("/:canonicalPath{.+}", validate("param", ParamsSchema), async (ctx) => {
 
   // ?thumbnail=1 serves the resized/processed version (images only).
   if (thumbnail && thumbnail !== "0") {
-    const thumbResult = await streamThumbnail(auth, dustFs, canonicalPath);
+    const thumbResult = await streamThumbnail(auth, udayFs, canonicalPath);
     if (thumbResult.isErr()) {
       const e = thumbResult.error;
       switch (e.code) {
@@ -235,9 +235,9 @@ app.get("/:canonicalPath{.+}", validate("param", ParamsSchema), async (ctx) => {
   }
 
   // Normal inline or attachment stream.
-  const statResult = await dustFs.stat(canonicalPath);
+  const statResult = await udayFs.stat(canonicalPath);
   if (statResult.isErr()) {
-    return apiError(ctx, mapDustFsError(statResult.error));
+    return apiError(ctx, mapUdayFsError(statResult.error));
   }
   if (!statResult.value) {
     return apiError(ctx, {
@@ -248,9 +248,9 @@ app.get("/:canonicalPath{.+}", validate("param", ParamsSchema), async (ctx) => {
 
   const { contentType } = statResult.value;
 
-  const readResult = await dustFs.read(canonicalPath);
+  const readResult = await udayFs.read(canonicalPath);
   if (readResult.isErr()) {
-    return apiError(ctx, mapDustFsError(readResult.error));
+    return apiError(ctx, mapUdayFsError(readResult.error));
   }
   if (!readResult.value) {
     return apiError(ctx, {
@@ -282,7 +282,7 @@ app.patch(
   async (ctx) => {
     const auth = ctx.get("auth");
     const { canonicalPath } = ctx.req.valid("param");
-    const { fs: dustFs, err } = await resolveFs(ctx, canonicalPath);
+    const { fs: udayFs, err } = await resolveFs(ctx, canonicalPath);
     if (err) {
       return err;
     }
@@ -317,12 +317,12 @@ app.patch(
       case "rename": {
         const renameResult = await renameCanonicalFile(
           auth,
-          dustFs,
+          udayFs,
           canonicalPath,
           data.fileName
         );
         if (renameResult.isErr()) {
-          return apiError(ctx, mapDustFsError(renameResult.error));
+          return apiError(ctx, mapUdayFsError(renameResult.error));
         }
         break;
       }
@@ -333,12 +333,12 @@ app.patch(
         }
         const moveResult = await moveCanonicalFile(
           auth,
-          dustFs,
+          udayFs,
           canonicalPath,
           data.dest
         );
         if (moveResult.isErr()) {
-          return apiError(ctx, mapDustFsError(moveResult.error));
+          return apiError(ctx, mapUdayFsError(moveResult.error));
         }
         break;
       }
@@ -359,7 +359,7 @@ app.put(
   async (ctx) => {
     const auth = ctx.get("auth");
     const { canonicalPath } = ctx.req.valid("param");
-    const { fs: dustFs, err } = await resolveFs(ctx, canonicalPath);
+    const { fs: udayFs, err } = await resolveFs(ctx, canonicalPath);
     if (err) {
       return err;
     }
@@ -397,7 +397,7 @@ app.put(
 
     const writeResult = await writeCanonicalFileContent(
       auth,
-      dustFs,
+      udayFs,
       canonicalPath,
       new Uint8Array(contentBuffer),
       ctx.req.header("content-type") ?? undefined
@@ -428,7 +428,7 @@ app.put(
             return assertNever(code);
         }
       }
-      return apiError(ctx, mapDustFsError(error));
+      return apiError(ctx, mapUdayFsError(error));
     }
 
     return new Response(null, {
@@ -443,21 +443,21 @@ app.delete(
   async (ctx) => {
     const auth = ctx.get("auth");
     const { canonicalPath } = ctx.req.valid("param");
-    const { fs: dustFs, err } = await resolveFs(ctx, canonicalPath);
+    const { fs: udayFs, err } = await resolveFs(ctx, canonicalPath);
     if (err) {
       return err;
     }
 
-    const deleteResult = await deleteCanonicalFile(auth, dustFs, canonicalPath);
+    const deleteResult = await deleteCanonicalFile(auth, udayFs, canonicalPath);
     if (deleteResult.isErr()) {
-      return apiError(ctx, mapDustFsError(deleteResult.error));
+      return apiError(ctx, mapUdayFsError(deleteResult.error));
     }
 
     return new Response(null, { status: 204 });
   }
 );
 
-function mapDustFsError(err: DustFileSystemError) {
+function mapUdayFsError(err: UdayFileSystemError) {
   switch (err.code) {
     case "not_found":
       return {

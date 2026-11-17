@@ -10,7 +10,6 @@ import {
   handleChatBot,
   isAppMentionMessage,
   isSlackWebhookEventReqBody,
-  withTrace,
 } from "@connectors/api/webhooks/slack/utils";
 import { getBotUserIdResponse } from "@connectors/connectors/slack/lib/bot_user_helpers";
 import { getSlackClient } from "@connectors/connectors/slack/lib/slack_client";
@@ -76,9 +75,9 @@ const _webhookSlackBotAPIHandler = async (
       };
 
       const requestFromRouter =
-        typeof req.headers["x-dust-clientid"] === "string" &&
+        typeof req.headers["x-uday-clientid"] === "string" &&
         ["slack-webhook-router", "webhook-router"].includes(
-          req.headers["x-dust-clientid"]
+          req.headers["x-uday-clientid"]
         );
 
       if (requestFromRouter) {
@@ -108,10 +107,7 @@ const _webhookSlackBotAPIHandler = async (
     try {
       switch (event.type) {
         case "app_mention": {
-          await withTrace({
-            "slack.team_id": teamId,
-            "slack.app": "slack_bot",
-          })(handleChatBot)(req, res, logger);
+          await handleChatBot(req, res, logger);
           break;
         }
         /**
@@ -180,10 +176,7 @@ const _webhookSlackBotAPIHandler = async (
               return res.status(200).send();
             }
             // Message from an actual user (a human)
-            await withTrace({
-              "slack.team_id": teamId,
-              "slack.app": "slack_bot",
-            })(handleChatBot)(req, res, logger);
+            await handleChatBot(req, res, logger);
           } else if (
             event.channel_type === "channel" ||
             event.channel_type === "group"
@@ -225,10 +218,7 @@ const _webhookSlackBotAPIHandler = async (
                     return res.status(200).send();
                   }
 
-                  await withTrace({
-                    "slack.team_id": teamId,
-                    "slack.app": "slack_bot",
-                  })(handleChatBot)(req, res, logger);
+                  await handleChatBot(req, res, logger);
                 }
               }
             }

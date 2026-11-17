@@ -13,7 +13,7 @@ import { getFoldersToSync } from "@connectors/connectors/google_drive/temporal/a
 import { syncOneFile } from "@connectors/connectors/google_drive/temporal/file";
 import { getMimeTypesToSync } from "@connectors/connectors/google_drive/temporal/mime_types";
 import {
-  driveObjectToDustType,
+  driveObjectToUdayType,
   getAuthObject,
   getCachedLabels,
   getDriveClient,
@@ -35,7 +35,6 @@ import type { GoogleDriveObjectType, ModelId } from "@connectors/types";
 import { FILE_ATTRIBUTES_TO_FETCH, WithRetriesError } from "@connectors/types";
 import { redisClient } from "@connectors/types/shared/redis_client";
 import { uuid4 } from "@temporalio/workflow";
-import tracer from "dd-trace";
 import type { drive_v3 } from "googleapis";
 import type { GaxiosResponse } from "googleapis-common";
 import { GaxiosError } from "googleapis-common";
@@ -191,7 +190,7 @@ export async function incrementalSync(
         continue;
       }
 
-      const file = await driveObjectToDustType(
+      const file = await driveObjectToUdayType(
         connectorId,
         change.file,
         authCredentials
@@ -247,7 +246,7 @@ export async function incrementalSync(
       const dataSourceConfig = dataSourceConfigFromConnector(connector);
 
       await heartbeat();
-      const driveFile: GoogleDriveObjectType = await driveObjectToDustType(
+      const driveFile: GoogleDriveObjectType = await driveObjectToUdayType(
         connectorId,
         change.file,
         authCredentials
@@ -442,50 +441,40 @@ async function recurseUpdateParents(
   parentIds: string[],
   logger: Logger
 ) {
-  return tracer.trace(
-    "gdrive",
-    {
-      resource: "recurseUpdateParents",
-    },
-    async (span) => {
-      span?.setTag("connectorId", connector.id);
-      span?.setTag("workspaceId", connector.workspaceId);
-      span?.setTag("fileId", file.driveFileId);
-
-      let updateBatch: ParentsUpdate[] = [];
-      const flushUpdateBatch = async () => {
-        await updateParentsFieldForBatch(connector, updateBatch, logger);
-        updateBatch = [];
-      };
-      const enqueueUpdate = async (update: ParentsUpdate) => {
-        if (updateBatch.length >= UPDATE_PARENTS_BATCH_SIZE) {
-          await flushUpdateBatch();
-        }
-        updateBatch.push(update);
-      };
-
-      await recurseUpdateParentsInner(
-        connector,
-        file,
-        parentIds,
-        logger,
-        enqueueUpdate
-      );
-      const initialFolderUpdate = updateBatch.pop();
-      await flushUpdateBatch();
-
-      if (!initialFolderUpdate) {
-        return;
+  return (async () => {
+    let updateBatch: ParentsUpdate[] = [];
+    const flushUpdateBatch = async () => {
+      await updateParentsFieldForBatch(connector, updateBatch, logger);
+      updateBatch = [];
+    };
+    const enqueueUpdate = async (update: ParentsUpdate) => {
+      if (updateBatch.length >= UPDATE_PARENTS_BATCH_SIZE) {
+        await flushUpdateBatch();
       }
+      updateBatch.push(update);
+    };
 
-      await updateParentsField(
-        connector,
-        initialFolderUpdate.file,
-        initialFolderUpdate.parentIds,
-        logger
-      );
+    await recurseUpdateParentsInner(
+      connector,
+      file,
+      parentIds,
+      logger,
+      enqueueUpdate
+    );
+    const initialFolderUpdate = updateBatch.pop();
+    await flushUpdateBatch();
+
+    if (!initialFolderUpdate) {
+      return;
     }
-  );
+
+    await updateParentsField(
+      connector,
+      initialFolderUpdate.file,
+      initialFolderUpdate.parentIds,
+      logger
+    );
+  })();
 }
 
 async function recurseUpdateParentsInner(
@@ -516,7 +505,7 @@ async function recurseUpdateParentsInner(
 
   // Move updates recurse from the moved folder itself, so `parentIds[0]` is
   // the current node and only deeper repeats indicate a real parent cycle.
-  if (parentIds.slice(1).includes(file.dustFileId)) {
+  if (parentIds.slice(1).includes(file.udayFileId)) {
     logger.warn(
       {
         fileId: file.driveFileId,
@@ -533,7 +522,7 @@ async function recurseUpdateParentsInner(
     await recurseUpdateParentsInner(
       connector,
       child,
-      [child.dustFileId, ...parentIds],
+      [child.udayFileId, ...parentIds],
       logger,
       enqueueUpdate
     );

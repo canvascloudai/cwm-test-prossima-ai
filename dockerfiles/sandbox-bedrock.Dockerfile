@@ -7,8 +7,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
   ca-certificates curl git unzip xz-utils gnupg lsb-release netcat-openbsd nftables acl \
   && rm -rf /var/lib/apt/lists/*
 
-RUN mkdir -p /etc/dust \
-  && chmod 755 /etc/dust
+RUN mkdir -p /etc/uday \
+  && chmod 755 /etc/uday
 
 # Add gcsfuse repository
 RUN curl -fsSL https://packages.cloud.google.com/apt/doc/apt-key.gpg \
@@ -33,12 +33,6 @@ RUN curl -fsSL "https://s3.amazonaws.com/mountpoint-s3-release/1.24.0/x86_64/mou
   && echo "410e9e1cf25d45d0b26cb19fa53475ba22f179ae46b636d0345a3cd08a4d4a3b  /tmp/mount-s3.deb" | sha256sum -c - \
   && apt-get update && apt-get install -y --no-install-recommends /tmp/mount-s3.deb \
   && rm -rf /var/lib/apt/lists/* /tmp/mount-s3.deb
-
-# Fluent Bit for telemetry
-RUN curl -fsSL https://packages.fluentbit.io/fluentbit.key | gpg --dearmor -o /usr/share/keyrings/fluentbit-keyring.gpg \
-  && echo 'deb [signed-by=/usr/share/keyrings/fluentbit-keyring.gpg] https://packages.fluentbit.io/ubuntu/noble noble main' > /etc/apt/sources.list.d/fluent-bit.list \
-  && apt-get update && apt-get install -y --no-install-recommends fluent-bit \
-  && rm -rf /var/lib/apt/lists/*
 
 # Python via uv (official Astral approach)
 # UV handles arch automatically
@@ -74,7 +68,7 @@ RUN printf '%s\n' \
   'export PATH="$HOME/.local/bin:/opt/bin:/opt/venv/bin:/opt/npm-global/bin:$PATH"' \
   'export VIRTUAL_ENV="/opt/venv"' \
   'export NPM_CONFIG_PREFIX="/opt/npm-global"' \
-  > /etc/profile.d/dust-env.sh
+  > /etc/profile.d/uday-env.sh
 
 RUN if command -v sudo >/dev/null 2>&1; then \
   echo "sudo must not be installed in sandbox images" >&2; \

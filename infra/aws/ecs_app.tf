@@ -71,11 +71,11 @@ locals {
       #   WORKOS_AUTHKIT_DOMAIN, WORKOS_ENVIRONMENT_ID, WORKOS_COOKIE_PASSWORD,
       #   WORKOS_WEBHOOK_SECRET, WORKOS_WEBHOOK_SIGNING_SECRET,
       #   WORKOS_ACTION_SECRET, WORKOS_ACTION_SIGNING_SECRET
-      #   DUST_CONNECTORS_SECRET, DUST_CONNECTORS_WEBHOOKS_SECRET
-      #   E2B_API_KEY, DUST_MANAGED_DEEPSEEK_API_KEY, NOVU_SECRET_KEY,
-      #   DUST_DEVELOPERS_SECRETS_SECRET, DUST_MCP_SERVER_CREDENTIALS_SECRET,
-      #   DUST_INVITE_TOKEN_SECRET (KEEP - elected 2026-08-26, #108)
-      #   DUST_MANAGED_LITELLM_API_KEY (D5 #17: the Dust-side LiteLLM proxy
+      #   UDAY_CONNECTORS_SECRET, UDAY_CONNECTORS_WEBHOOKS_SECRET
+      #   E2B_API_KEY, UDAY_MANAGED_DEEPSEEK_API_KEY, NOVU_SECRET_KEY,
+      #   UDAY_DEVELOPERS_SECRETS_SECRET, UDAY_MCP_SERVER_CREDENTIALS_SECRET,
+      #   UDAY_INVITE_TOKEN_SECRET (KEEP - elected 2026-08-26, #108)
+      #   UDAY_MANAGED_LITELLM_API_KEY (D5 #17: the Uday-side LiteLLM proxy
       #   master key - same value as the litellm family's LITELLM_MASTER_KEY;
       #   wired into the task-def secrets blocks with the D5 endpoint
       #   registration).
@@ -83,7 +83,7 @@ locals {
       #   value, but PAIRED with the oauth family's Drive client secret: the
       #   one gdrive operator file feeds BOTH families, so the authorize-URL
       #   /token-exchange pair cannot diverge on client recreation).
-      #   DUST_MANAGED_BROWSERLESS_API_KEY (#182: webbrowser's browser-based
+      #   UDAY_MANAGED_BROWSERLESS_API_KEY (#182: webbrowser's browser-based
       #   browse provider - default when present; the REAL token must be
       #   populated first, a stand-in 401s every browse).
       #   SENDGRID_API_KEY (2026-09-15: transactional email went live -
@@ -96,7 +96,7 @@ locals {
       #   with the Stripe rail).
       # (Optional keys the script may also carry - unreferenced, inert until
       # a task-def secrets entry exists: E2B_DOMAIN,
-      # VIZ_JWT_SECRET, DUST_SANDBOX_JWT_SECRET.
+      # VIZ_JWT_SECRET, UDAY_SANDBOX_JWT_SECRET.
       # WORKOS_API_HOSTNAME and
       # WORKOS_SESSION_COOKIE_DOMAIN are PLAIN task-def env, not secret
       # payload - see d2_front_common_env.)
@@ -125,22 +125,22 @@ locals {
     connectors = {
       name = "${local.name_prefix}-secret-connectors"
       # CONNECTORS_DATABASE_URI, CONNECTORS_DATABASE_READ_REPLICA_URI,
-      # REDIS_URI, REDIS_CACHE_URI, DUST_CONNECTORS_SECRET,
-      # DUST_CONNECTORS_WEBHOOKS_SECRET, GITHUB_WEBHOOK_SECRET
+      # REDIS_URI, REDIS_CACHE_URI, UDAY_CONNECTORS_SECRET,
+      # UDAY_CONNECTORS_WEBHOOKS_SECRET, GITHUB_WEBHOOK_SECRET
       # (optional, unreferenced: FIRECRAWL_API_KEY, INTERCOM_CLIENT_SECRET)
     }
     # D5 (#17): the LiteLLM proxy's OWN single-key secret. Same shell/no-
     # version contract; populated by the same script run as the front
-    # family's DUST_MANAGED_LITELLM_API_KEY (ONE operator-held source value
+    # family's UDAY_MANAGED_LITELLM_API_KEY (ONE operator-held source value
     # in .env.aws-prod-d2.local feeds both payload keys - the proxy's master
-    # key IS the Dust-side managed key by design).
+    # key IS the Uday-side managed key by design).
     litellm = {
       name = "${local.name_prefix}-secret-litellm"
       # LITELLM_MASTER_KEY
     }
     # Web-session sidecar (#203/#205 as amended): ONE key - the SAME
     # Browserless token value as the front family's
-    # DUST_MANAGED_BROWSERLESS_API_KEY (one operator-held source value in
+    # UDAY_MANAGED_BROWSERLESS_API_KEY (one operator-held source value in
     # .env.aws-prod-d2.local feeds both payload keys, the LITELLM_MASTER_KEY
     # precedent - rotation stays single-point).
     web-session = {
@@ -149,25 +149,25 @@ locals {
       # NOT here: it is per-call caller data (the agent asks the user), never
       # deployment config.
     }
-    # D8: the shared Datadog API key - ONE secret read by EVERY service
-    # family's log_router (fluent-bit resolves ${DD_API_KEY} placeholders in
-    # awsfirelens options) and by the datadog-agent sidecars + the front
-    # app containers' tracer activation. Same shell/no-version contract;
-    # populated from the SAME DD_API_KEY source value as the temporal
-    # family's secret (temporal.tf keeps its own - it predates this one;
-    # rotation updates BOTH via one populate run).
+    # D8 remnant: the shared Datadog API key secret. Post-#387 only the
+    # datadog-agent stack reads it (the app families' log_routers and tracer
+    # injections are gone); #389 destroys this entry with that stack. Same
+    # shell/no-version contract; populated from the SAME DD_API_KEY source
+    # value as the temporal family's secret (temporal.tf keeps its own - it
+    # predates this one; rotation updates BOTH via one populate run).
     datadog = {
       name = "${local.name_prefix}-secret-datadog"
       # DD_API_KEY
     }
     # DBM (spec #283): the datadog DB monitoring user's passwords, ONE key
     # per RDS instance (app primary + temporal). Deliberately NOT keys on
-    # the shared `datadog` secret above: that payload is read by EVERY
-    # family's log_router execution role, so a DB password there would hand
-    # DB credentials to every family. This secret is read only by the
-    # dedicated datadog-agent monitoring task (T6); the keys are OPTIONAL in
-    # the populate script until that task-def secrets block lands (the
-    # contract test enforces REQUIRED-ness from that point).
+    # the shared `datadog` secret above: historically that payload was read
+    # by every family's log_router execution role, so a DB password there
+    # would hand DB credentials to every family. This secret is read only by
+    # the dedicated datadog-agent monitoring task (T6; #389 destroys both);
+    # the keys are OPTIONAL in the populate script until that task-def
+    # secrets block lands (the contract test enforces REQUIRED-ness from
+    # that point).
     datadog-db = {
       name = "${local.name_prefix}-secret-datadog-db"
       # DATADOG_DB_APP_PASSWORD, DATADOG_DB_TEMPORAL_PASSWORD
@@ -175,7 +175,7 @@ locals {
     # E6 (#26): the egress proxy's ONE app secret - the SAME source value as
     # the front family's EGRESS_PROXY_JWT_SECRET (one operator-held value in
     # .env.aws-prod-d2.local feeds both payload keys, the
-    # DUST_MANAGED_BROWSERLESS_API_KEY precedent): front mints the sandbox
+    # UDAY_MANAGED_BROWSERLESS_API_KEY precedent): front mints the sandbox
     # egress JWTs, the proxy validates them, and the pair cannot diverge.
     egress-proxy = {
       name = "${local.name_prefix}-secret-egress-proxy"
@@ -212,9 +212,8 @@ locals {
     tika               = { log_group = "/aws/ecs/${local.name_prefix}-tika" }
     litellm            = { log_group = "/aws/ecs/${local.name_prefix}-litellm" }
     web-session        = { log_group = "/aws/ecs/${local.name_prefix}-web-session" }
-    # E6 (#26): the 7th service (sandbox egress proxy) - same FireLens shape
-    # as every family (the datadog_firelens_log/datadog_log_router maps below
-    # derive from this local).
+    # E6 (#26): the 7th service (sandbox egress proxy) - same awslogs shape
+    # as every family (the awslogs_app_log map derives from this local).
     egress-proxy  = { log_group = "/aws/ecs/${local.name_prefix}-egress-proxy" }
     front-api     = { log_group = "/aws/ecs/${local.name_prefix}-front-api" }
     front-workers = { log_group = "/aws/ecs/${local.name_prefix}-front-workers" }
@@ -270,7 +269,7 @@ resource "aws_iam_role" "sandbox_storage_mount" {
   # DEFAULT_SANDBOX_MOUNT_SESSION_DURATION_SECONDS in
   # front/lib/api/sandbox/s3/token.ts. The role name literal is reconstructed
   # by that module's SANDBOX_STORAGE_MOUNT_ROLE_NAME constant (or overridden
-  # via the DUST_SANDBOX_STORAGE_MOUNT_ROLE_ARN env) - keep them in lockstep.
+  # via the UDAY_SANDBOX_STORAGE_MOUNT_ROLE_ARN env) - keep them in lockstep.
   max_session_duration = 43200
 
   assume_role_policy = jsonencode({
@@ -493,34 +492,34 @@ locals {
   # family -> { images, log_groups, secrets }
   d2_execution = {
     front = {
-      images     = ["dust/front-api", "dust/front-workers"]
+      images     = ["uday/front-api", "uday/front-workers"]
       log_groups = ["/aws/ecs/${local.name_prefix}-front-api", "/aws/ecs/${local.name_prefix}-front-workers"]
-      secrets    = ["front", "datadog"]
+      secrets    = ["front"]
     }
     # core: TWO app secrets since D4 (#16) - the core-migrate run-task (init_db)
     # initializes BOTH stores, so the core execution role also reads the oauth
     # family secret (exactly one extra key: OAUTH_DATABASE_URI). Plus litellm
     # since the Bedrock-embeddings change: core injects the proxy master key
     # as CORE_DATA_SOURCES_OPENAI_API_KEY.
-    core       = { images = ["dust/core"], log_groups = ["/aws/ecs/${local.name_prefix}-core"], secrets = ["core", "oauth", "litellm", "datadog"] }
-    oauth      = { images = ["dust/oauth"], log_groups = ["/aws/ecs/${local.name_prefix}-oauth"], secrets = ["oauth", "datadog"] }
-    connectors = { images = ["dust/connectors"], log_groups = ["/aws/ecs/${local.name_prefix}-connectors", "/aws/ecs/${local.name_prefix}-connectors-workers"], secrets = ["connectors", "datadog"] }
-    # tika: thin upstream image, no APP secrets - but D8 gave it a log_router,
-    # so its execution role reads the shared datadog secret (exactly one key).
-    tika = { images = ["dust/tika"], log_groups = ["/aws/ecs/${local.name_prefix}-tika"], secrets = ["datadog"] }
+    core       = { images = ["uday/core"], log_groups = ["/aws/ecs/${local.name_prefix}-core"], secrets = ["core", "oauth", "litellm"] }
+    oauth      = { images = ["uday/oauth"], log_groups = ["/aws/ecs/${local.name_prefix}-oauth"], secrets = ["oauth"] }
+    connectors = { images = ["uday/connectors"], log_groups = ["/aws/ecs/${local.name_prefix}-connectors", "/aws/ecs/${local.name_prefix}-connectors-workers"], secrets = ["connectors"] }
+    # tika: thin upstream image, no APP secrets - and plain awslogs again
+    # (#387), so its execution role reads NO secret at all.
+    tika = { images = ["uday/tika"], log_groups = ["/aws/ecs/${local.name_prefix}-tika"], secrets = [] }
     # D5 (#17): litellm thin build - ONE app secret (the master key family).
     litellm = {
-      images     = ["dust/litellm"]
+      images     = ["uday/litellm"]
       log_groups = ["/aws/ecs/${local.name_prefix}-litellm"]
-      secrets    = ["litellm", "datadog"]
+      secrets    = ["litellm"]
     }
     # Web-session sidecar (#203/#205 as amended): own image + ONE app secret
     # (the Browserless token, same source value as the front family's managed
-    # key) + the D8 shared datadog secret for its log_router.
+    # key).
     web-session = {
-      images     = ["dust/web-session"]
+      images     = ["uday/web-session"]
       log_groups = ["/aws/ecs/${local.name_prefix}-web-session"]
-      secrets    = ["web-session", "datadog"]
+      secrets    = ["web-session"]
     }
     # DBM (spec #283): the monitoring agent family - the datadog-db secret
     # for the DBM check passwords + the shared datadog secret for the agent's
@@ -528,17 +527,16 @@ locals {
     # plain awslogs via the execution role's WriteOwnLogs - but the agent
     # process itself cannot ship a byte to Datadog without the key).
     datadog-agent = {
-      images     = ["dust/datadog-agent"]
+      images     = ["uday/datadog-agent"]
       log_groups = ["/aws/ecs/${local.name_prefix}-datadog-agent"]
       secrets    = ["datadog-db", "datadog"]
     }
     # E6 (#26): the egress proxy - own image + ONE app secret (the shared JWT
-    # secret, same source value as the front family's) + the D8 shared
-    # datadog secret for its log_router.
+    # secret, same source value as the front family's).
     egress-proxy = {
-      images     = ["dust/egress-proxy"]
+      images     = ["uday/egress-proxy"]
       log_groups = ["/aws/ecs/${local.name_prefix}-egress-proxy"]
-      secrets    = ["egress-proxy", "datadog"]
+      secrets    = ["egress-proxy"]
     }
   }
 }
@@ -564,9 +562,10 @@ resource "aws_iam_role_policy" "d2_execution" {
   policy = jsonencode({
     Version = "2012-10-17"
     # The secret statement is appended ONLY for families that inject at least
-    # one (secrets != []). Since D8 every family injects the shared datadog
-    # key, so all six read exactly that; tika (#104) reads NO app family
-    # secret - its only grant is the datadog one its log_router needs.
+    # one (secrets != []). Post-#387 the app families read only their own app
+    # secrets (no shared datadog grant); tika reads NONE - plain awslogs
+    # needs no secret grant. The datadog-agent family keeps its grants until
+    # #389 destroys that stack.
     Statement = concat(
       [
         {
@@ -576,7 +575,18 @@ resource "aws_iam_role_policy" "d2_execution" {
             "ecr:BatchGetImage",
             "ecr:GetDownloadUrlForLayer",
           ]
-          Resource = [for repo in each.value.images : aws_ecr_repository.main[repo].arn]
+          # LEGACY COMPAT (rebrand cutover window): pre-rebrand task defs
+          # still pull dust/* images — keep their ARNs until every service
+          # has rolled onto uday/* (remove with the dust/* repos,
+          # UDAY_REBRAND_CUTOVER.md step 9; mirrors the ecr_repositories
+          # legacy list).
+          Resource = concat(
+            [for repo in each.value.images : aws_ecr_repository.main[repo].arn],
+            [
+              for repo in each.value.images :
+              aws_ecr_repository.main["dust/${basename(repo)}"].arn
+            ],
+          )
         },
         {
           # Global API - no resource ARN exists for the authorization exchange.
@@ -866,11 +876,11 @@ locals {
   # C7 the assets CloudFront distribution is a second, read-only entry
   # point (avatars - GET/HEAD only, no ALB involvement).
   #
-  # `api` is an ORIGIN on purpose: every consumer of NEXT_PUBLIC_DUST_API_URL
+  # `api` is an ORIGIN on purpose: every consumer of NEXT_PUBLIC_UDAY_API_URL
   # goes through getApiBaseUrl() (front/lib/api/config.ts) and appends
   # "/api/..." itself (signup.ts, enterprise_connection.ts, the WorkOS
   # callback) - an /api-suffixed value here would produce /api/api/...
-  # (NEXT_PUBLIC_DUST_APP_URL shares the same origin). It is the API HOST
+  # (NEXT_PUBLIC_UDAY_APP_URL shares the same origin). It is the API HOST
   # (api.prossimatech.com - the ALB), not the SPA host: the server-side
   # WorkOS redirect_uri is built from it and must land on the API, and the
   # SPA bundle bakes the same value (.github/configs/us-central1/.env.prossima).
@@ -896,152 +906,33 @@ locals {
 # at start - the loud bootstrap gate). OPTIONAL script keys are deliberately
 # NOT referenced here.
 
-# (4b) Datadog over FireLens - shared building blocks (D8). The pattern is
-# the temporal one (temporal.tf, PR #84), generalized to every service
-# family:
-#   - the APP container logs with driver awsfirelens; fluent-bit resolves
-#     ${DD_API_KEY} from the ROUTER's env (its ECS secrets block), so the
-#     key never appears in task-def text (the 2026-09-04 connectors :6/:8
-#     revisions embedded it in plaintext - codified away here);
-#   - the log_router (aws-for-fluent-bit) owns firelensConfiguration and
-#     writes ITS OWN logs to the family's EXISTING CloudWatch group under a
-#     firelens/ stream prefix - reusing the group the execution role already
-#     owns means ZERO IAM changes for logging (the console-default
-#     /ecs/ecs-aws-firelens-sidecar-container group would need new grants:
-#     the 2026-09-04 connectors launch failure);
-#   - app stdout goes to Datadog ONLY (temporal precedent): CloudWatch keeps
-#     the firelens/ router streams; the app's own CW streams stop growing.
-#   - the datadog-agent sidecar (APM + live process metrics) rides only the
-#     families decided in D8: both front tasks, both connectors tasks. It is
-#     deliberately essential=FALSE: monitoring must never take a service
-#     down (an agent crash stops traces/metrics, the task keeps serving);
-#     the log_router stays essential=TRUE per the FireLens contract - a dead
-#     router silently loses logs, so the task is replaced instead.
+# (4b) Application logging - plain awslogs to the family's MANAGED
+# CloudWatch group: the pre-D8 shape, restored by the Datadog removal
+# (#386/#387). App stdout lands in the family group under the family
+# stream prefix; the D8 firelens/ router streams (and datadog-agent/
+# streams on the agent families) stop growing once every family has
+# rolled. The groups themselves are managed resources, unchanged - only
+# the destination of app stdout moves back into them.
 locals {
-  # Families whose task defs carry the datadog-agent sidecar (APM + process
-  # metrics). core/oauth (Rust, no dd-trace), tika (upstream JVM), litellm
-  # (upstream python proxy) are logs-only.
-  datadog_agent_families = toset(["front-api", "front-workers", "connectors", "connectors-workers"])
+  # Stream-prefix overrides carried over from the pre-D8 task defs: the two
+  # worker variants logged as "workers"; every other family under its own
+  # name. web-session and egress-proxy never had a pre-D8 def - they take
+  # the family-name default.
+  awslogs_stream_prefix = {
+    connectors-workers = "workers"
+    front-workers      = "workers"
+  }
 
-  # The app container's awsfirelens logConfiguration (identical for every
-  # family - only the router differs, by log group). "Name" MUST be exactly
-  # this key: FireLens config generation requires it to select the output
-  # plugin (the 2026-09-04 incident: a lowercase "name" on the
-  # datadog-agent container failed EVERY task launch with "missing output
-  # key Name"). agent containers carry NO awsfirelens config at all.
-  # NO mode/max-buffer-size HERE (live-verified 2026-09-04, review R3
-  # attempt reverted): unlike awslogs, the ECS agent does NOT consume these
-  # docker-level keys for awsfirelens - they pass into the fluent-bit
-  # OUTPUT section, which this generator mangles to output:null and the
-  # router exits 255 (task 60c138b4, tika :3). Backpressure protection is
-  # the router-side buffers + fluent-bit's own retry pipeline (temporal's
-  # proven shape). Revisit only with a router-image upgrade.
-  datadog_firelens_log = {
+  awslogs_app_log = {
     for fam, svc in local.d2_services : fam => {
-      logDriver = "awsfirelens"
+      logDriver = "awslogs"
       options = {
-        Name     = "datadog"
-        Host     = "http-intake.logs.datadoghq.com"
-        TLS      = "on"
-        provider = "ecs"
-        apikey   = "$${DD_API_KEY}"
+        awslogs-group         = aws_cloudwatch_log_group.d2[fam].name
+        awslogs-region        = var.region
+        awslogs-stream-prefix = try(local.awslogs_stream_prefix[fam], fam)
       }
     }
   }
-
-  # The log_router container, one per family (log group is the only per-
-  # family part). No awslogs-create-group: the family group is a MANAGED
-  # aws_cloudwatch_log_group.d2 resource (the C5 lesson - no create-group
-  # permission grants, no unbounded groups). Non-blocking with a 25MB
-  # buffer: a slow Datadog intake must never stall the app's stdout.
-  datadog_log_router = {
-    for fam, svc in local.d2_services : fam => {
-      name      = "log_router"
-      image     = "public.ecr.aws/aws-observability/aws-for-fluent-bit:stable"
-      essential = true
-
-      firelensConfiguration = {
-        type = "fluentbit"
-      }
-
-      # The ECS API stores user "0" for firelens log_router containers on
-      # every register - capture it so config == API shape (#128; same as
-      # temporal.tf's router).
-      user = "0"
-
-      # Explicit empties - the ECS API returns these normalized fields on
-      # every register (#128). See the app containers' sibling notes.
-      environment    = []
-      portMappings   = []
-      mountPoints    = []
-      systemControls = []
-      volumesFrom    = []
-
-      # Resolves the ${DD_API_KEY} placeholder in the app container's
-      # awsfirelens options (FireLens secret substitution reads the ROUTER's
-      # environment, not the app's).
-      secrets = [
-        { name = "DD_API_KEY", valueFrom = "${aws_secretsmanager_secret.d2["datadog"].arn}:DD_API_KEY::" },
-      ]
-
-      logConfiguration = {
-        logDriver = "awslogs"
-        options = {
-          awslogs-group         = aws_cloudwatch_log_group.d2[fam].name
-          awslogs-region        = var.region
-          awslogs-stream-prefix = "firelens"
-          mode                  = "non-blocking"
-          max-buffer-size       = "25m"
-        }
-      }
-    }
-  }
-
-  # The datadog-agent sidecar (only datadog_agent_families). Same env
-  # contract as the temporal agent (ECS_FARGATE autodiscovery + APM on +
-  # the site). Its OWN logs go to the family group (datadog-agent/ prefix)
-  # so "traces not arriving" is debuggable from CloudWatch.
-  datadog_agent = {
-    for fam in local.datadog_agent_families : fam => {
-      name      = "datadog-agent"
-      image     = "public.ecr.aws/datadog/agent:latest"
-      essential = false
-
-      environment = [
-        { name = "ECS_FARGATE", value = "true" },
-        { name = "DD_APM_ENABLED", value = "true" },
-        { name = "DD_SITE", value = "datadoghq.com" },
-      ]
-
-      # Explicit empties - the ECS API returns these normalized fields on
-      # every register (#128).
-      portMappings   = []
-      mountPoints    = []
-      systemControls = []
-      volumesFrom    = []
-
-      secrets = [
-        { name = "DD_API_KEY", valueFrom = "${aws_secretsmanager_secret.d2["datadog"].arn}:DD_API_KEY::" },
-      ]
-
-      logConfiguration = {
-        logDriver = "awslogs"
-        options = {
-          awslogs-group         = aws_cloudwatch_log_group.d2[fam].name
-          awslogs-region        = var.region
-          awslogs-stream-prefix = "datadog-agent"
-        }
-      }
-    }
-  }
-
-  # The front app containers' tracer activation: front/lib/api/config.ts
-  # getOptionalDatadogApiKey() reads plain env DD_API_KEY and the D4-hardened
-  # tracer (lazy Proxy, noop degradation) loads dd-trace exactly when it is
-  # present. NOT in d2_front_common_secrets on purpose: this key comes from
-  # the shared datadog secret, not the front family payload (rotation stays
-  # single-point; the contract test checks the datadog family).
-  datadog_tracer_secret = { name = "DD_API_KEY", valueFrom = "${aws_secretsmanager_secret.d2["datadog"].arn}:DD_API_KEY::" }
 }
 
 resource "aws_ecs_task_definition" "core" {
@@ -1061,7 +952,7 @@ resource "aws_ecs_task_definition" "core" {
   container_definitions = jsonencode([
     {
       name      = "core"
-      image     = "${local.ecr_registry}/dust/core:latest"
+      image     = "${local.ecr_registry}/uday/core:latest"
       essential = true
 
       portMappings = [
@@ -1140,21 +1031,18 @@ resource "aws_ecs_task_definition" "core" {
         # The LiteLLM proxy master key — core's embedding auth when
         # CORE_DATA_SOURCES_OPENAI_EMBEDDINGS_BASE_URL points at the proxy
         # (the same value the front family injects as
-        # DUST_MANAGED_LITELLM_API_KEY).
+        # UDAY_MANAGED_LITELLM_API_KEY).
         { name = "CORE_DATA_SOURCES_OPENAI_API_KEY", valueFrom = "${aws_secretsmanager_secret.d2["litellm"].arn}:LITELLM_MASTER_KEY::" },
       ]
 
-      # D8: app stdout ships to Datadog via the log_router (see (4b)); the
-      # family's CW group keeps only the router's own firelens/ streams.
       # Explicit empties - the ECS API returns these normalized fields on
       # every register (#128).
       mountPoints    = []
       systemControls = []
       volumesFrom    = []
 
-      logConfiguration = local.datadog_firelens_log["core"]
+      logConfiguration = local.awslogs_app_log["core"]
     },
-    local.datadog_log_router["core"],
   ])
 
   tags = merge(local.common_tags, {
@@ -1180,7 +1068,7 @@ resource "aws_ecs_task_definition" "oauth" {
   container_definitions = jsonencode([
     {
       name      = "oauth"
-      image     = "${local.ecr_registry}/dust/oauth:latest"
+      image     = "${local.ecr_registry}/uday/oauth:latest"
       essential = true
 
       portMappings = [
@@ -1254,16 +1142,14 @@ resource "aws_ecs_task_definition" "oauth" {
         { name = "OAUTH_GOOGLE_DRIVE_CLIENT_SECRET", valueFrom = "${aws_secretsmanager_secret.d2["oauth"].arn}:OAUTH_GOOGLE_DRIVE_CLIENT_SECRET::" },
       ]
 
-      # D8: Datadog via the log_router (see (4b)) - logs-only family.
       # Explicit empties - the ECS API returns these normalized fields on
       # every register (#128).
       mountPoints    = []
       systemControls = []
       volumesFrom    = []
 
-      logConfiguration = local.datadog_firelens_log["oauth"]
+      logConfiguration = local.awslogs_app_log["oauth"]
     },
-    local.datadog_log_router["oauth"],
   ])
 
   tags = merge(local.common_tags, {
@@ -1294,14 +1180,14 @@ locals {
     # The 2 D0 buckets, wired via the purpose->env-var pair (s3.tf).
     { name = local.connectors_buckets["tmp-sync"], value = aws_s3_bucket.connectors["tmp-sync"].id },
     { name = local.connectors_buckets["webhook-router-config"], value = aws_s3_bucket.connectors["webhook-router-config"].id },
-    { name = "DUST_FRONT_API", value = local.cloudmap.front_api },
+    { name = "UDAY_FRONT_API", value = local.cloudmap.front_api },
     { name = "OAUTH_API", value = local.cloudmap.oauth },
     { name = "CONNECTORS_PUBLIC_URL", value = local.public_urls.connectors },
-    # Bot response paths build conversation links via getDustAppUrl()
-    # (connectors/src/lib/api/config.ts) - without DUST_APP_URL (and no
-    # DUST_CLIENT_FACING_URL fallback) every bot reply 500s. Public app
+    # Bot response paths build conversation links via getUdayAppUrl()
+    # (connectors/src/lib/api/config.ts) - without UDAY_APP_URL (and no
+    # UDAY_CLIENT_FACING_URL fallback) every bot reply 500s. Public app
     # origin, same value the front family serves under.
-    { name = "DUST_APP_URL", value = local.public_urls.app },
+    { name = "UDAY_APP_URL", value = local.public_urls.app },
     # Binary-document text extraction (#104): the tika service on Cloud Map
     # (the TextExtraction client calls ${URL}/tika/).
     { name = "TEXT_EXTRACTION_URL", value = local.cloudmap.tika },
@@ -1320,8 +1206,8 @@ locals {
     { name = "CONNECTORS_DATABASE_READ_REPLICA_URI", valueFrom = "${aws_secretsmanager_secret.d2["connectors"].arn}:CONNECTORS_DATABASE_READ_REPLICA_URI::" },
     { name = "REDIS_URI", valueFrom = "${aws_secretsmanager_secret.d2["connectors"].arn}:REDIS_URI::" },
     { name = "REDIS_CACHE_URI", valueFrom = "${aws_secretsmanager_secret.d2["connectors"].arn}:REDIS_CACHE_URI::" },
-    { name = "DUST_CONNECTORS_SECRET", valueFrom = "${aws_secretsmanager_secret.d2["connectors"].arn}:DUST_CONNECTORS_SECRET::" },
-    { name = "DUST_CONNECTORS_WEBHOOKS_SECRET", valueFrom = "${aws_secretsmanager_secret.d2["connectors"].arn}:DUST_CONNECTORS_WEBHOOKS_SECRET::" },
+    { name = "UDAY_CONNECTORS_SECRET", valueFrom = "${aws_secretsmanager_secret.d2["connectors"].arn}:UDAY_CONNECTORS_SECRET::" },
+    { name = "UDAY_CONNECTORS_WEBHOOKS_SECRET", valueFrom = "${aws_secretsmanager_secret.d2["connectors"].arn}:UDAY_CONNECTORS_WEBHOOKS_SECRET::" },
     # GitHub webhook HMAC verification (middleware/auth.ts): absent =
     # 500 "Webhook secret is not defined." on every POST to
     # /webhooks/:secret/github. The public listener rule (8) exists for
@@ -1347,7 +1233,7 @@ resource "aws_ecs_task_definition" "connectors" {
   container_definitions = jsonencode([
     {
       name      = "connectors"
-      image     = "${local.ecr_registry}/dust/connectors:latest"
+      image     = "${local.ecr_registry}/uday/connectors:latest"
       essential = true
 
       portMappings = [
@@ -1369,15 +1255,8 @@ resource "aws_ecs_task_definition" "connectors" {
 
       secrets = local.d2_connectors_common_secrets
 
-      # D8: Datadog via the log_router (see (4b)). This codifies the shape
-      # hot-fixed live on 2026-09-04 (revisions :7/:8, after the console-made
-      # :6 crash-looped) with TWO improvements: the apikey placeholder +
-      # Secrets Manager (the live :6/:8 revisions carry it in plaintext), and
-      # the agent at essential=false.
-      logConfiguration = local.datadog_firelens_log["connectors"]
+      logConfiguration = local.awslogs_app_log["connectors"]
     },
-    local.datadog_agent["connectors"],
-    local.datadog_log_router["connectors"],
   ])
 
   tags = merge(local.common_tags, {
@@ -1588,7 +1467,7 @@ resource "aws_ecs_task_definition" "connectors_workers" {
   container_definitions = jsonencode([
     {
       name      = "connectors-workers"
-      image     = "${local.ecr_registry}/dust/connectors:latest"
+      image     = "${local.ecr_registry}/uday/connectors:latest"
       essential = true
 
       # Worker entry, not the API server (the image's default CMD). The npm
@@ -1624,11 +1503,8 @@ resource "aws_ecs_task_definition" "connectors_workers" {
         startPeriod = 60
       }
 
-      # D8: Datadog via the log_router + agent sidecar (see (4b)).
-      logConfiguration = local.datadog_firelens_log["connectors-workers"]
+      logConfiguration = local.awslogs_app_log["connectors-workers"]
     },
-    local.datadog_agent["connectors-workers"],
-    local.datadog_log_router["connectors-workers"],
   ])
 
   tags = merge(local.common_tags, {
@@ -1688,7 +1564,7 @@ resource "aws_ecs_task_definition" "tika" {
   container_definitions = jsonencode([
     {
       name      = "tika"
-      image     = "${local.ecr_registry}/dust/tika:latest"
+      image     = "${local.ecr_registry}/uday/tika:latest"
       essential = true
 
       portMappings = [
@@ -1710,8 +1586,6 @@ resource "aws_ecs_task_definition" "tika" {
         startPeriod = 60
       }
 
-      # D8: Datadog via the log_router (see (4b)) - logs-only family (no
-      # app secrets, no agent: upstream JVM image, nothing to trace).
       environment = []
       # Explicit empties - the ECS API returns these normalized fields on
       # every register (#128).
@@ -1719,9 +1593,8 @@ resource "aws_ecs_task_definition" "tika" {
       systemControls = []
       volumesFrom    = []
 
-      logConfiguration = local.datadog_firelens_log["tika"]
+      logConfiguration = local.awslogs_app_log["tika"]
     },
-    local.datadog_log_router["tika"],
   ])
 
   tags = merge(local.common_tags, {
@@ -1758,13 +1631,13 @@ resource "aws_ecs_service" "tika" {
 }
 
 # (7d) D5 (#17): the LITELLM proxy - the OpenAI-compatible Bedrock front
-# door (thin ECR build dust/litellm: pinned upstream digest + baked
+# door (thin ECR build uday/litellm: pinned upstream digest + baked
 # litellm/config.yaml with the 11 B2-verified ap-southeast-2 aliases).
 # Internal-only like tika (no ALB, no public route): the front family's
 # LiteLLMStream client reaches it at litellm.prossima.internal:4000. Bedrock
 # auth = the TASK ROLE above (ECS credential chain; zero static keys); caller
-# auth = the LITELLM_MASTER_KEY family secret (the same value Dust injects as
-# DUST_MANAGED_LITELLM_API_KEY on the front family).
+# auth = the LITELLM_MASTER_KEY family secret (the same value Uday injects as
+# UDAY_MANAGED_LITELLM_API_KEY on the front family).
 #
 # Deploy ORDER is load-bearing (live incident L4, 2026-08-22): the proxy
 # service must be deployed + reachable BEFORE the LiteLLM endpoint
@@ -1788,7 +1661,7 @@ resource "aws_ecs_task_definition" "litellm" {
   container_definitions = jsonencode([
     {
       name      = "litellm"
-      image     = "${local.ecr_registry}/dust/litellm:latest"
+      image     = "${local.ecr_registry}/uday/litellm:latest"
       essential = true
 
       portMappings = [
@@ -1816,16 +1689,14 @@ resource "aws_ecs_task_definition" "litellm" {
         { name = "LITELLM_MASTER_KEY", valueFrom = "${aws_secretsmanager_secret.d2["litellm"].arn}:LITELLM_MASTER_KEY::" },
       ]
 
-      # D8: Datadog via the log_router (see (4b)) - logs-only family.
       # Explicit empties - the ECS API returns these normalized fields on
       # every register (#128).
       mountPoints    = []
       systemControls = []
       volumesFrom    = []
 
-      logConfiguration = local.datadog_firelens_log["litellm"]
+      logConfiguration = local.awslogs_app_log["litellm"]
     },
-    local.datadog_log_router["litellm"],
   ])
 
   tags = merge(local.common_tags, {
@@ -1862,7 +1733,7 @@ resource "aws_ecs_service" "litellm" {
 }
 
 # (9b) Web-session sidecar (#203/#205 as amended): thin Node service
-# (dust/web-session) that drives short Browserless browser sessions for
+# (uday/web-session) that drives short Browserless browser sessions for
 # GENERIC authenticated web fetching - per-domain cookie jars, per-site
 # login-relay adapters (IREPS is the first configured site). No task role -
 # it touches no AWS APIs (egress to Browserless rides the shared NAT path
@@ -1889,7 +1760,7 @@ resource "aws_ecs_task_definition" "web_session" {
   container_definitions = jsonencode([
     {
       name      = "web-session"
-      image     = "${local.ecr_registry}/dust/web-session:latest"
+      image     = "${local.ecr_registry}/uday/web-session:latest"
       essential = true
 
       portMappings = [
@@ -1930,9 +1801,8 @@ resource "aws_ecs_task_definition" "web_session" {
       systemControls = []
       volumesFrom    = []
 
-      logConfiguration = local.datadog_firelens_log["web-session"]
+      logConfiguration = local.awslogs_app_log["web-session"]
     },
-    local.datadog_log_router["web-session"],
   ])
 
   tags = merge(local.common_tags, {
@@ -2003,6 +1873,14 @@ locals {
       # reason). The front-migrate mirror below inherits it harmlessly
       # (migrations never call publicUrl()).
       { name = "S3_PUBLIC_BASE_URL", value = local.public_urls.assets },
+      # Fork migration (2026-11-02): getUdayAPIConfig() defaults to the
+      # upstream SaaS constant PRODUCTION_UDAY_API (https://uday.prossimatech.com) when
+      # UDAY_PROD_API is unset - every internal self-API caller (toolsets
+      # list/enable, skill lookups) authenticated against uday.prossimatech.com with this
+      # deployment's system key and drew 401 "API key provided is invalid or
+      # disabled" on every call (live-pinned: the same system key + route
+      # against THIS url returns 200). Point the self-API home.
+      { name = "UDAY_PROD_API", value = local.public_urls.api },
       # E6 FLIP (2026-09-30): DISABLE_SANDBOX_TOOLS=true was REMOVED here in
       # the same task-def apply + front roll that set EGRESS_PROXY_HOST
       # below - the code default (sandbox tools enabled) went live together
@@ -2026,7 +1904,7 @@ locals {
       # bucket dies in the intersection (E1 battery lesson) — replication
       # would be list-only. Plain non-secret ARN, not an IAM change; E4
       # deferred the KMS wiring to the first S3-path consumer (this).
-      { name = "DUST_SANDBOX_STORAGE_KMS_KEY_ARN", value = aws_kms_key.foundation.arn },
+      { name = "UDAY_SANDBOX_STORAGE_KMS_KEY_ARN", value = aws_kms_key.foundation.arn },
       # REGION (app-level union; D6 set it to the honest AWS region) is NOT
       # AWS_REGION: getCurrentRegion() (front/lib/api/regions/config.ts)
       # reads it with NO fallback and throws - it is on the login-callback
@@ -2041,8 +1919,8 @@ locals {
       # SESSION_COOKIE_DOMAIN is PROD-FATAL when absent (the getter throws
       # outside dev; read on the login callback [action].ts:506 + logout
       # :699) - leading dot so the session cookie spans subdomains (share
-      # frames read it, frame_session.ts). API_HOSTNAME overrides Dust's
-      # own default "auth-api.dust.tt" proxy with the real WorkOS API host.
+      # frames read it, frame_session.ts). API_HOSTNAME overrides Uday's
+      # own default "uday.prossimatech.com" proxy with the real WorkOS API host.
       { name = "WORKOS_SESSION_COOKIE_DOMAIN", value = ".${local.app_domain}" },
       { name = "WORKOS_API_HOSTNAME", value = "api.workos.com" },
       # VIZ_PUBLIC_URL: read by getVizPublicUrl() (config.ts:419, THROWS when
@@ -2051,18 +1929,18 @@ locals {
       # placeholder origin keeps the getter satisfied - screenshot/chart/PDF
       # rendering (the only real viz callers) fails per-use until one exists.
       { name = "VIZ_PUBLIC_URL", value = local.public_urls.app },
-      { name = "NEXT_PUBLIC_DUST_API_URL", value = local.public_urls.api },
+      { name = "NEXT_PUBLIC_UDAY_API_URL", value = local.public_urls.api },
       # REMOVED-IN-EFFECT (spec #333): the Stripe credit-purchase PRICE id
       # override (spec #251) was never added - the pack flow left Stripe
       # before activation; no entry exists and none will. The Razorpay rail
       # needs no price-id env (amounts come from the pack catalog).
-      { name = "NEXT_PUBLIC_DUST_APP_URL", value = local.public_urls.app },
-      { name = "NEXT_PUBLIC_DUST_STATIC_WEBSITE_URL", value = local.public_urls.app },
-      # DUST_CLIENT_FACING_URL: front/lib/api/mcp_server/urls.ts reads it via
+      { name = "NEXT_PUBLIC_UDAY_APP_URL", value = local.public_urls.app },
+      { name = "NEXT_PUBLIC_UDAY_STATIC_WEBSITE_URL", value = local.public_urls.app },
+      # UDAY_CLIENT_FACING_URL: front/lib/api/mcp_server/urls.ts reads it via
       # the THROWING getEnvVariable at MODULE LOAD (MCP URL construction) -
       # without it front-api exits(1) before env-check even reports. Same
-      # origin as NEXT_PUBLIC_DUST_APP_URL (the client-facing app).
-      { name = "DUST_CLIENT_FACING_URL", value = local.public_urls.app },
+      # origin as NEXT_PUBLIC_UDAY_APP_URL (the client-facing app).
+      { name = "UDAY_CLIENT_FACING_URL", value = local.public_urls.app },
       { name = "CORE_API", value = local.cloudmap.core },
       { name = "CONNECTORS_API", value = local.cloudmap.connectors },
       { name = "OAUTH_API", value = local.cloudmap.oauth },
@@ -2166,6 +2044,13 @@ locals {
     { name = "WORKOS_ISSUER_URL", valueFrom = "${aws_secretsmanager_secret.d2["front"].arn}:WORKOS_ISSUER_URL::" },
     { name = "WORKOS_AUTHKIT_DOMAIN", valueFrom = "${aws_secretsmanager_secret.d2["front"].arn}:WORKOS_AUTHKIT_DOMAIN::" },
     { name = "WORKOS_ENVIRONMENT_ID", valueFrom = "${aws_secretsmanager_secret.d2["front"].arn}:WORKOS_ENVIRONMENT_ID::" },
+    # Zoho login (2026-11-14): connection id of the WorkOS custom OIDC
+    # connection fronting the sign-in screen's Zoho button. Not a
+    # credential - opaque id - but kept with the WorkOS family so it stages
+    # through the same operator file. Empty-string stand-in until the
+    # operator creates the connection; the login route refuses provider=Zoho
+    # honestly while empty (zoho_not_configured).
+    { name = "WORKOS_ZOHO_CONNECTION_ID", valueFrom = "${aws_secretsmanager_secret.d2["front"].arn}:WORKOS_ZOHO_CONNECTION_ID::" },
     { name = "WORKOS_COOKIE_PASSWORD", valueFrom = "${aws_secretsmanager_secret.d2["front"].arn}:WORKOS_COOKIE_PASSWORD::" },
     # WorkOS webhook/action secrets - lazily required (their routes 500 when
     # absent), so they ride the REQUIRED population contract like the rest:
@@ -2176,18 +2061,23 @@ locals {
     { name = "WORKOS_WEBHOOK_SIGNING_SECRET", valueFrom = "${aws_secretsmanager_secret.d2["front"].arn}:WORKOS_WEBHOOK_SIGNING_SECRET::" },
     { name = "WORKOS_ACTION_SECRET", valueFrom = "${aws_secretsmanager_secret.d2["front"].arn}:WORKOS_ACTION_SECRET::" },
     { name = "WORKOS_ACTION_SIGNING_SECRET", valueFrom = "${aws_secretsmanager_secret.d2["front"].arn}:WORKOS_ACTION_SIGNING_SECRET::" },
-    { name = "DUST_CONNECTORS_SECRET", valueFrom = "${aws_secretsmanager_secret.d2["front"].arn}:DUST_CONNECTORS_SECRET::" },
-    { name = "DUST_CONNECTORS_WEBHOOKS_SECRET", valueFrom = "${aws_secretsmanager_secret.d2["front"].arn}:DUST_CONNECTORS_WEBHOOKS_SECRET::" },
+    { name = "UDAY_CONNECTORS_SECRET", valueFrom = "${aws_secretsmanager_secret.d2["front"].arn}:UDAY_CONNECTORS_SECRET::" },
+    { name = "UDAY_CONNECTORS_WEBHOOKS_SECRET", valueFrom = "${aws_secretsmanager_secret.d2["front"].arn}:UDAY_CONNECTORS_WEBHOOKS_SECRET::" },
     { name = "E2B_API_KEY", valueFrom = "${aws_secretsmanager_secret.d2["front"].arn}:E2B_API_KEY::" },
-    { name = "DUST_MANAGED_DEEPSEEK_API_KEY", valueFrom = "${aws_secretsmanager_secret.d2["front"].arn}:DUST_MANAGED_DEEPSEEK_API_KEY::" },
-    # D5 (#17): the Dust-side LiteLLM proxy master key (same value as the
+    { name = "UDAY_MANAGED_DEEPSEEK_API_KEY", valueFrom = "${aws_secretsmanager_secret.d2["front"].arn}:UDAY_MANAGED_DEEPSEEK_API_KEY::" },
+    # Platform-managed Z.ai key (2026-11-12): makes z_ai a Uday-managed
+    # provider (getUdayManagedProviderIds) — GLM models become available to
+    # every workspace (overlay semantics; BYOK rows are untouched and take
+    # precedence for BYOK workspaces). Absent => z_ai stays BYOK-only.
+    { name = "UDAY_MANAGED_ZAI_API_KEY", valueFrom = "${aws_secretsmanager_secret.d2["front"].arn}:UDAY_MANAGED_ZAI_API_KEY::" },
+    # D5 (#17): the Uday-side LiteLLM proxy master key (same value as the
     # litellm family's LITELLM_MASTER_KEY). The LiteLLMStream client sends
     # it as the proxy's bearer key (LITELLM_API_KEY credential).
-    { name = "DUST_MANAGED_LITELLM_API_KEY", valueFrom = "${aws_secretsmanager_secret.d2["front"].arn}:DUST_MANAGED_LITELLM_API_KEY::" },
+    { name = "UDAY_MANAGED_LITELLM_API_KEY", valueFrom = "${aws_secretsmanager_secret.d2["front"].arn}:UDAY_MANAGED_LITELLM_API_KEY::" },
     # E6 (#26): the sandbox egress JWT secret - front MINTS the sandbox
     # egress tokens (mintEgressJwt) and the egress-proxy family validates
     # them; ONE source value in .env.aws-prod-d2.local feeds both payload
-    # keys so the pair cannot diverge (DUST_MANAGED_BROWSERLESS_API_KEY
+    # keys so the pair cannot diverge (UDAY_MANAGED_BROWSERLESS_API_KEY
     # precedent). Populate BEFORE the task-def apply: a missing key fails
     # the front tasks at secret resolution (the loud bootstrap gate).
     { name = "EGRESS_PROXY_JWT_SECRET", valueFrom = "${aws_secretsmanager_secret.d2["front"].arn}:EGRESS_PROXY_JWT_SECRET::" },
@@ -2198,12 +2088,12 @@ locals {
     { name = "NOVU_SECRET_KEY", valueFrom = "${aws_secretsmanager_secret.d2["front"].arn}:NOVU_SECRET_KEY::" },
     # W2 (#108) first-use-500 fix: three self-generatable pure secrets
     # (openssl rand -hex 32) whose features are core-adjacent - workspace
-    # Dust App Secrets (encryption.ts), internal MCP server credentials,
+    # Uday App Secrets (encryption.ts), internal MCP server credentials,
     # workspace invite tokens. Elected KEEP 2026-08-26; wiring makes them
     # resolve at start instead of throwing at first use (audit F7).
-    { name = "DUST_DEVELOPERS_SECRETS_SECRET", valueFrom = "${aws_secretsmanager_secret.d2["front"].arn}:DUST_DEVELOPERS_SECRETS_SECRET::" },
-    { name = "DUST_MCP_SERVER_CREDENTIALS_SECRET", valueFrom = "${aws_secretsmanager_secret.d2["front"].arn}:DUST_MCP_SERVER_CREDENTIALS_SECRET::" },
-    { name = "DUST_INVITE_TOKEN_SECRET", valueFrom = "${aws_secretsmanager_secret.d2["front"].arn}:DUST_INVITE_TOKEN_SECRET::" },
+    { name = "UDAY_DEVELOPERS_SECRETS_SECRET", valueFrom = "${aws_secretsmanager_secret.d2["front"].arn}:UDAY_DEVELOPERS_SECRETS_SECRET::" },
+    { name = "UDAY_MCP_SERVER_CREDENTIALS_SECRET", valueFrom = "${aws_secretsmanager_secret.d2["front"].arn}:UDAY_MCP_SERVER_CREDENTIALS_SECRET::" },
+    { name = "UDAY_INVITE_TOKEN_SECRET", valueFrom = "${aws_secretsmanager_secret.d2["front"].arn}:UDAY_INVITE_TOKEN_SECRET::" },
     # Google Drive OAuth client ID (2026-09-08, review round 1): builds the
     # consent URL. A public value, but PAIRED with the oauth family's Drive
     # client secret - both families resolve from the ONE gdrive operator
@@ -2211,6 +2101,16 @@ locals {
     # updates both sides together (WORKOS_CLIENT_ID precedent; the PR-1 TF
     # literal was the divergence hazard this replaces).
     { name = "OAUTH_GOOGLE_DRIVE_CLIENT_ID", valueFrom = "${aws_secretsmanager_secret.d2["front"].arn}:OAUTH_GOOGLE_DRIVE_CLIENT_ID::" },
+    # GitHub platform-actions App client ID (2026-11-05): personal/user OAuth
+    # start (GithubOAuthProvider.start) reads it on front-api - without it the
+    # connect flow throws instead of building the authorize URL. Public value,
+    # PAIRED with the oauth family's platform-actions private key: ONE source
+    # file (.env.aws-prod-github-actions.local) feeds both payloads via the
+    # populate script, so recreating the GitHub App updates both sides
+    # together (OAUTH_GOOGLE_DRIVE_CLIENT_ID pairing precedent). The workspace
+    # (platform) install flow needs only the OAUTH_GITHUB_APP_PLATFORM_ACTIONS
+    # slug, already plain env on both containers.
+    { name = "OAUTH_GITHUB_APP_PLATFORM_ACTIONS_CLIENT_ID", valueFrom = "${aws_secretsmanager_secret.d2["front"].arn}:OAUTH_GITHUB_APP_PLATFORM_ACTIONS_CLIENT_ID::" },
     # Browserless (#182): the webbrowser tool's browser-based browse
     # provider (smart-scrape). Present => browserless becomes the DEFAULT
     # browse provider (a workspace metadata override and the
@@ -2221,7 +2121,17 @@ locals {
     # Optional endpoint override BROWSERLESS_BASE_URL is deliberately NOT
     # set here (the code defaults to production-sfo.browserless.io); add a
     # plain d2_front_common_env entry only when pointing elsewhere.
-    { name = "DUST_MANAGED_BROWSERLESS_API_KEY", valueFrom = "${aws_secretsmanager_secret.d2["front"].arn}:DUST_MANAGED_BROWSERLESS_API_KEY::" },
+    { name = "UDAY_MANAGED_BROWSERLESS_API_KEY", valueFrom = "${aws_secretsmanager_secret.d2["front"].arn}:UDAY_MANAGED_BROWSERLESS_API_KEY::" },
+    # Firecrawl (2026-11-02): the websearch tool's DEFAULT search provider
+    # (workspace metadata webSearchProvider unset -> "firecrawl" in
+    # web_search_browse/tools/index.ts). Present => agent web search works;
+    # absent => every websearch call errors "a UDAY_MANAGED_FIRECRAWL_API_KEY
+    # is required" (websearch.ts - 23/23 recorded searches failed on the
+    # missing key before staging). REQUIRED by the shared-local contract:
+    # front-migrate resolves it too, so populate BEFORE the task-def apply
+    # (the SendGrid precedent - absent key fails the D4 gate, blocking every
+    # deploy, not just front rolls).
+    { name = "UDAY_MANAGED_FIRECRAWL_API_KEY", valueFrom = "${aws_secretsmanager_secret.d2["front"].arn}:UDAY_MANAGED_FIRECRAWL_API_KEY::" },
     # SendGrid transactional email (2026-09-15): the Web API key (Mail Send
     # scope only - created Restricted in the operator's SendGrid account).
     # getSgMailClient() resolves it lazily on first send (email.ts), so an
@@ -2270,7 +2180,7 @@ resource "aws_ecs_task_definition" "front_api" {
   container_definitions = jsonencode([
     {
       name      = "front-api"
-      image     = "${local.ecr_registry}/dust/front-api:latest"
+      image     = "${local.ecr_registry}/uday/front-api:latest"
       essential = true
 
       portMappings = [
@@ -2287,33 +2197,24 @@ resource "aws_ecs_task_definition" "front_api" {
       # the ALB pulls the target at drain start (the alb.tf D2 contract).
       stopTimeout = 120
 
-      # D8: DD tracer activation - the D4-hardened lazy tracer loads dd-trace
-      # exactly when DD_API_KEY is present (see (4b) datadog_tracer_secret).
-      # DD_ENV/DD_SERVICE tag traces; the agent sidecar in this same task
-      # receives them on localhost:8126 (awsvpc shares the network namespace).
       environment = concat(
         [
           { name = "PORT", value = "3000" },
           { name = "HOSTNAME", value = "0.0.0.0" },
-          { name = "DD_ENV", value = "production" },
-          { name = "DD_SERVICE", value = "front-api" },
         ],
         local.d2_front_common_env,
       )
 
-      secrets = concat(local.d2_front_common_secrets, [local.datadog_tracer_secret])
+      secrets = local.d2_front_common_secrets
 
-      # D8: Datadog via the log_router + agent sidecar (see (4b)).
       # Explicit empties - the ECS API returns these normalized fields on
       # every register (#128).
       mountPoints    = []
       systemControls = []
       volumesFrom    = []
 
-      logConfiguration = local.datadog_firelens_log["front-api"]
+      logConfiguration = local.awslogs_app_log["front-api"]
     },
-    local.datadog_agent["front-api"],
-    local.datadog_log_router["front-api"],
   ])
 
   tags = merge(local.common_tags, {
@@ -2344,7 +2245,7 @@ resource "aws_ecs_task_definition" "front_workers" {
   container_definitions = jsonencode([
     {
       name      = "front-workers"
-      image     = "${local.ecr_registry}/dust/front-workers:latest"
+      image     = "${local.ecr_registry}/uday/front-workers:latest"
       essential = true
 
       # No portMappings: worker-only (start_worker.js has no HTTP listener)
@@ -2362,13 +2263,10 @@ resource "aws_ecs_task_definition" "front_workers" {
         local.d2_front_common_env,
         [
           { name = "NODE_OPTIONS", value = "--max-old-space-size=3072" },
-          # D8: DD tracer activation (see front-api's note + (4b)).
-          { name = "DD_ENV", value = "production" },
-          { name = "DD_SERVICE", value = "front-workers" },
         ]
       )
 
-      secrets = concat(local.d2_front_common_secrets, [local.datadog_tracer_secret])
+      secrets = local.d2_front_common_secrets
 
       # Trivial liveness proof for a process with no HTTP surface: pid 1
       # (node) alive = healthy. Temporal worker registration is the real
@@ -2381,17 +2279,14 @@ resource "aws_ecs_task_definition" "front_workers" {
         startPeriod = 60
       }
 
-      # D8: Datadog via the log_router + agent sidecar (see (4b)).
       # Explicit empties - the ECS API returns these normalized fields on
       # every register (#128).
       mountPoints    = []
       systemControls = []
       volumesFrom    = []
 
-      logConfiguration = local.datadog_firelens_log["front-workers"]
+      logConfiguration = local.awslogs_app_log["front-workers"]
     },
-    local.datadog_agent["front-workers"],
-    local.datadog_log_router["front-workers"],
   ])
 
   tags = merge(local.common_tags, {
@@ -2501,7 +2396,7 @@ resource "aws_ecs_task_definition" "core_migrate" {
   container_definitions = jsonencode([
     {
       name      = "core-migrate"
-      image     = "${local.ecr_registry}/dust/core:latest"
+      image     = "${local.ecr_registry}/uday/core:latest"
       essential = true
 
       # init_db creates both stores' tables (idempotent IF NOT EXISTS) and -
@@ -2553,7 +2448,7 @@ resource "aws_ecs_task_definition" "connectors_migrate" {
   container_definitions = jsonencode([
     {
       name      = "connectors-migrate"
-      image     = "${local.ecr_registry}/dust/connectors:latest"
+      image     = "${local.ecr_registry}/uday/connectors:latest"
       essential = true
 
       # The image's WORKDIR is /app/connectors: esbuild bundles
@@ -2598,7 +2493,7 @@ resource "aws_ecs_task_definition" "front_migrate" {
   container_definitions = jsonencode([
     {
       name      = "front-migrate"
-      image     = "${local.ecr_registry}/dust/front-workers:latest"
+      image     = "${local.ecr_registry}/uday/front-workers:latest"
       essential = true
 
       # The front-WORKERS image (not front-api): it carries the front

@@ -267,7 +267,6 @@ export const FIREWORKS_MINIMAX_M2P5_MODEL_CONFIG: StaticModelConfigurationType =
 // https://fireworks.ai/models/fireworks/glm-5p2
 export const FIREWORKS_GLM_5P2_MODEL_CONFIG: StaticModelConfigurationType = {
   providerId: "fireworks",
-  modelMaker: "zai",
   modelId: FIREWORKS_GLM_5P2_MODEL_ID,
   displayName: "GLM-5.2 (Fireworks)",
   contextSize: 1_000_000,
@@ -275,7 +274,7 @@ export const FIREWORKS_GLM_5P2_MODEL_CONFIG: StaticModelConfigurationType = {
   recommendedExhaustiveTopK: 64,
   largeModel: true,
   description:
-    "Z.ai's GLM-5.2 Mixture-of-Experts model with advanced coding and long-horizon agentic capabilities (1M context, served via Fireworks).",
+    "GLM-5.2 Mixture-of-Experts model with advanced coding and long-horizon agentic capabilities (1M context, served via Fireworks).",
   shortDescription: "GLM-5.2 for coding and agentic tasks.",
   isLegacy: false,
   isLatest: true,
@@ -298,7 +297,6 @@ export const FIREWORKS_GLM_5P2_MODEL_CONFIG: StaticModelConfigurationType = {
 };
 export const FIREWORKS_GLM_5_MODEL_CONFIG: StaticModelConfigurationType = {
   providerId: "fireworks",
-  modelMaker: "zai",
   modelId: FIREWORKS_GLM_5_MODEL_ID,
   displayName: "GLM-5 (Fireworks)",
   contextSize: 202_752,

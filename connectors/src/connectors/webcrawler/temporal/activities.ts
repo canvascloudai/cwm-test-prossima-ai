@@ -29,7 +29,6 @@ import {
   syncSucceeded,
 } from "@connectors/lib/sync_status";
 import logger from "@connectors/logger/logger";
-import { statsDClient } from "@connectors/logger/withlogging";
 import { ConnectorResource } from "@connectors/resources/connector_resource";
 import { WebCrawlerConfigurationResource } from "@connectors/resources/webcrawler_resource";
 import type { ModelId } from "@connectors/types";
@@ -217,7 +216,7 @@ function getFirecrawlScrapeOptions<
 
 function getFirecrawlWebhookConfig(connector: ConnectorResource) {
   return {
-    url: `${apiConfig.getConnectorsPublicURL()}/webhooks/${apiConfig.getDustConnectorsWebhooksSecret()}/firecrawl`,
+    url: `${apiConfig.getConnectorsPublicURL()}/webhooks/${apiConfig.getUdayConnectorsWebhooksSecret()}/firecrawl`,
     metadata: {
       connectorId: String(connector.id),
     },
@@ -249,7 +248,7 @@ async function startCrawlJob(
     maxConcurrency: 2,
     delay: 3,
     // Ok to `as` for now. API support actions but the SDK doesn't have the types
-    // PR: https://github.com/dust-tt/dust/pull/14308
+    // PR: https://github.com/prossima-ai/Beta-App-ProssimaAI/pull/14308
     scrapeOptions: getFirecrawlScrapeOptions(
       webCrawlerConfig
     ) as CrawlScrapeOptions & { actions?: Action[] },
@@ -617,12 +616,6 @@ export async function firecrawlCrawlPage(
       url: sourceUrl,
     },
     "Successfully processed crawl page"
-  );
-
-  statsDClient.increment("connectors_webcrawler_crawls.count", 1);
-  statsDClient.increment(
-    "connectors_webcrawler_crawls_bytes.count",
-    extracted.length
   );
 
   Context.current().heartbeat({

@@ -8,7 +8,7 @@ import { safeParseJSON } from "@app/types/shared/utils/json_utils";
 import {
   FORCE_RELOAD_INTERVAL_MS,
   FORCE_RELOAD_SESSION_KEY,
-} from "@dust-tt/sparkle";
+} from "@uday-tt/sparkle";
 
 const addClientVersionHeaders = (headers: HeadersInit = {}): HeadersInit => ({
   ...headers,
@@ -62,11 +62,15 @@ const makeResHandler =
             parseRes.value.error.type === "not_authenticated" &&
             redirectOnUnauthenticated
           ) {
+            // Land on the in-app sign-in screen (social buttons + email
+            // fallback) instead of bouncing straight to WorkOS. The screen
+            // forwards `returnTo` to /api/workos/login when a provider is
+            // picked, so deep links still restore after the callback.
             const returnTo =
               window.location.pathname !== "/"
                 ? `?returnTo=${encodeURIComponent(window.location.pathname + window.location.search)}`
                 : "";
-            window.location.href = `${config.getApiBaseUrl()}/api/workos/login${returnTo}`;
+            window.location.href = `${config.getAppUrl()}/signin${returnTo}`;
             // Return a never-resolving promise to prevent SWR from processing.
             return new Promise(() => {});
           }
@@ -100,7 +104,7 @@ export const fetcher: FetcherFn = async (url, init) => {
 };
 
 // Throws on `not_authenticated` instead of redirecting to login. Use when a
-// 401 should leave the page in place (e.g. a stale `dust-has-session` cookie
+// 401 should leave the page in place (e.g. a stale `uday-has-session` cookie
 // on the public website should not bounce the visitor through login).
 export const nonRedirectingFetcher: FetcherFn = async (url, init) => {
   const res = await clientFetch(url, {

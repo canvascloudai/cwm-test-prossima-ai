@@ -18,7 +18,7 @@ import {
 } from "@app/types/assistant/conversation";
 import { isInteractiveContentType } from "@app/types/files";
 import type { LightWorkspaceType } from "@app/types/user";
-import { Button, Eye, XClose } from "@dust-tt/sparkle";
+import { Button, Eye, XClose } from "@uday-tt/sparkle";
 import { useCallback, useMemo } from "react";
 
 const POD_CONVERSATION_SCOPE_ROOTS = ["conversation", "pod"] as const;

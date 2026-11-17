@@ -34,7 +34,6 @@ import logger from "@connectors/logger/logger";
 import { authMiddleware } from "@connectors/middleware/auth";
 import { connectorsSequelize } from "@connectors/resources/storage";
 import { rateLimiter, setupGlobalErrorHandler } from "@connectors/types";
-import { getStatsDClient } from "@connectors/types/shared/statsd";
 import bodyParser from "body-parser";
 import type { NextFunction, Request, Response } from "express";
 import express from "express";
@@ -75,17 +74,6 @@ export function startServer(port: number) {
     // routing here while in-flight requests drain (mirrors front-api's
     // markShuttingDown contract).
     if (isInShutdown()) {
-      // #134: the drain window is a probe outcome too — mirrors front-api's
-      // shutdown-path emission (duration + the shutdown counter).
-      const startMs = performance.now();
-      getStatsDClient().distribution(
-        "healthz.ready.duration_ms",
-        performance.now() - startMs,
-        { service: "connectors", dependency: "none", outcome: "shutdown" }
-      );
-      getStatsDClient().increment("healthz.ready.shutdown", 1, {
-        service: "connectors",
-      });
       res.status(503).json({ status: "shutting_down" });
       return;
     }
@@ -182,19 +170,19 @@ export function startServer(port: number) {
     getNotionWorkspaceIdHandler
   );
 
-  // (legacy) "Dust Data-sync" for indexing and handling calls to the dust bot.
+  // (legacy) "Uday Data-sync" for indexing and handling calls to the uday bot.
   app.post("/webhooks/:webhook_secret/slack", webhookSlackAPIHandler);
 
-  // (legacy) "Dust Data-sync" (legacy) when the user interacts with the dust bot.
+  // (legacy) "Uday Data-sync" (legacy) when the user interacts with the uday bot.
   app.post(
     "/webhooks/:webhook_secret/slack_interaction",
     webhookSlackInteractionsAPIHandler
   );
 
-  // "Dust" for handling calls to the dust bot.
+  // "Uday" for handling calls to the uday bot.
   app.post("/webhooks/:webhook_secret/slack_bot", webhookSlackBotAPIHandler);
 
-  // "Dust" when the user interacts with the dust bot.
+  // "Uday" when the user interacts with the uday bot.
   app.post(
     "/webhooks/:webhook_secret/slack_bot_interaction",
     webhookSlackBotInteractionsAPIHandler

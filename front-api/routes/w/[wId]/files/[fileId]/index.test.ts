@@ -1,5 +1,5 @@
 import config from "@app/lib/api/config";
-import { DustError } from "@app/lib/error";
+import { UdayError } from "@app/lib/error";
 import { ConversationFactory } from "@app/tests/utils/ConversationFactory";
 import { FileFactory } from "@app/tests/utils/FileFactory";
 import { createPrivateApiMockRequest } from "@app/tests/utils/generic_private_api_tests";
@@ -488,7 +488,7 @@ describe("POST /api/w/:wId/files/:fileId", () => {
 
     const csvErrorMessage = "This CSV file is not UTF-8 encoded.";
     vi.mocked(processAndUpsertToDataSource).mockResolvedValueOnce(
-      new Err(new DustError("invalid_csv_content", csvErrorMessage))
+      new Err(new UdayError("invalid_csv_content", csvErrorMessage))
     );
 
     const response = await honoApp.request(fileUrl(workspace, file.sId), {

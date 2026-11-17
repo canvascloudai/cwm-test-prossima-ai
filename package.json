@@ -1,5 +1,5 @@
 {
-  "name": "dust-monorepo",
+  "name": "uday-monorepo",
   "version": "1.0.0",
   "private": true,
   "workspaces": [
@@ -10,7 +10,7 @@
     "marketing",
     "sparkle",
     "connectors",
-    "cli/dust-cli",
+    "cli/uday-cli",
     "extension",
     "viz",
     "sdks/js"
@@ -48,7 +48,6 @@
     "@types/react": "^18.3.18",
     "@modelcontextprotocol/sdk": "^1.29.0",
     "@types/node": "^24.12.2",
-    "dd-trace": "^5.87.0",
     "esbuild": "^0.27.3",
     "undici": "^7.24.0"
   }

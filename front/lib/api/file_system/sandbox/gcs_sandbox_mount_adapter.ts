@@ -3,7 +3,6 @@ import {
   mintDownscopedGcsToken,
 } from "@app/lib/api/sandbox/gcs/token";
 import type { SandboxImage } from "@app/lib/api/sandbox/image/sandbox_image";
-import { traceSandboxStartupPhase } from "@app/lib/api/sandbox/instrumentation";
 import {
   type RootCommand,
   rootCommand,
@@ -22,10 +21,10 @@ const MOUNT_TIMEOUT_MS = 30_000;
 const TOKEN_SERVER_URL = "http://127.0.0.1:987";
 const TOKEN_SERVER_PATH_PREFIX = `${TOKEN_SERVER_URL}/token`;
 const TOKEN_SERVER_HEALTH_URL = `${TOKEN_SERVER_URL}/healthz`;
-const TOKEN_DIRECTORY = "/run/dust-gcs";
-const TOKEN_SERVER_PATH = "/usr/local/bin/dust-gcs-token-server.py";
-const TOKEN_WRITER_PATH = "/usr/local/bin/dust-gcs-write-token.sh";
-const TOKEN_FIREWALL_PATH = "/usr/local/bin/dust-gcs-token-firewall.sh";
+const TOKEN_DIRECTORY = "/run/uday-gcs";
+const TOKEN_SERVER_PATH = "/usr/local/bin/uday-gcs-token-server.py";
+const TOKEN_WRITER_PATH = "/usr/local/bin/uday-gcs-write-token.sh";
+const TOKEN_FIREWALL_PATH = "/usr/local/bin/uday-gcs-token-firewall.sh";
 const TOKEN_SERVER_POLL_ATTEMPTS = 100;
 const TOKEN_SERVER_POLL_INTERVAL_SECONDS = 0.05;
 const TOKEN_SERVER_EXEC_TIMEOUT_MS = 10_000;
@@ -71,11 +70,11 @@ function tokenUrl(index: number): string {
  * - "workload": root-mounted with `allow_other` so the unprivileged sandbox
  *   users can access it; permissive file/dir modes; 60s kernel list cache
  *   (read-mostly workloads). All agent-facing mounts.
- * - "pod_state_replica": mounted AS `dust-state` (via runuser) so the FUSE
+ * - "pod_state_replica": mounted AS `uday-state` (via runuser) so the FUSE
  *   default — only the mounting user can access the fs — makes it invisible to
  *   every other uid, including the untrusted workload uid 1003 and root. No
  *   `allow_other`, restrictive modes, and NO kernel list caching: litestream
- *   restore must never see a stale LTX listing. Needs the dust-state user and
+ *   restore must never see a stale LTX listing. Needs the uday-state user and
  *   /pod-state layout in the image; targets with this profile are only ever
  *   constructed when a pod sandbox (the sandbox-functions computer) boots.
  */
@@ -176,40 +175,35 @@ export class GCSSandboxMountAdapter implements SandboxMountAdapter {
     // 3-4. Start the root-owned token server and poll it ready in
     // ONE exec. Polling every 50ms returns the instant the server is listening
     // instead of a flat sleep 1, and folds three round-trips into one.
-    const tokenServerResult = await traceSandboxStartupPhase(
-      "gcs.token_server",
-      () =>
-        sandbox.execRoot(
-          auth,
-          rootCommand.unsafeShell(
-            `${TOKEN_FIREWALL_PATH}; firewall_exit=$?; ` +
-              `if [ $firewall_exit -ne 0 ]; then ` +
-              `/usr/bin/printf 'GCS token firewall setup failed (exit code %s)\\n' "$firewall_exit" >&2; ` +
-              `exit $firewall_exit; fi; ` +
-              `(/usr/bin/nohup ${TOKEN_SERVER_PATH} >${TOKEN_DIRECTORY}/server.log 2>&1 &); server_start_exit=$?; ` +
-              `if [ $server_start_exit -ne 0 ]; then ` +
-              `/usr/bin/printf 'GCS token server start failed (exit code %s)\\n' "$server_start_exit" >&2; ` +
-              `exit $server_start_exit; fi; ` +
-              `i=0; while [ $i -lt ${TOKEN_SERVER_POLL_ATTEMPTS} ]; do ` +
-              `if ! /usr/bin/curl -sf ${TOKEN_SERVER_HEALTH_URL} > /dev/null 2>&1; then ` +
-              `/usr/bin/sleep ${TOKEN_SERVER_POLL_INTERVAL_SECONDS}; ` +
-              `i=$((i+1)); continue; fi; ` +
-              `/usr/sbin/runuser -u agent-proxied -- /usr/bin/curl -sf --connect-timeout 0.3 --max-time 1 ${tokenUrl(0)} > /dev/null 2>&1; ` +
-              `deny_check_exit=$?; ` +
-              `if [ $deny_check_exit -eq 0 ]; then ` +
-              `/usr/bin/printf 'GCS token firewall deny-check unexpectedly reached the broker\\n' >&2; ` +
-              `exit 1; fi; ` +
-              `if [ $deny_check_exit -ne 28 ]; then ` +
-              `/usr/bin/printf 'GCS token firewall deny-check could not be verified (exit code %s)\\n' "$deny_check_exit" >&2; ` +
-              `exit 1; fi; ` +
-              `exit 0; ` +
-              `done; ` +
-              `/usr/bin/printf 'GCS token server readiness timed out\\n' >&2; exit 1`,
-            "Start and readiness-check the root-owned GCS token broker"
-          ),
-          { timeoutMs: TOKEN_SERVER_EXEC_TIMEOUT_MS }
-        ),
-      { sandbox_id: sandbox.sId }
+    const tokenServerResult = await sandbox.execRoot(
+      auth,
+      rootCommand.unsafeShell(
+        `${TOKEN_FIREWALL_PATH}; firewall_exit=$?; ` +
+          `if [ $firewall_exit -ne 0 ]; then ` +
+          `/usr/bin/printf 'GCS token firewall setup failed (exit code %s)\\n' "$firewall_exit" >&2; ` +
+          `exit $firewall_exit; fi; ` +
+          `(/usr/bin/nohup ${TOKEN_SERVER_PATH} >${TOKEN_DIRECTORY}/server.log 2>&1 &); server_start_exit=$?; ` +
+          `if [ $server_start_exit -ne 0 ]; then ` +
+          `/usr/bin/printf 'GCS token server start failed (exit code %s)\\n' "$server_start_exit" >&2; ` +
+          `exit $server_start_exit; fi; ` +
+          `i=0; while [ $i -lt ${TOKEN_SERVER_POLL_ATTEMPTS} ]; do ` +
+          `if ! /usr/bin/curl -sf ${TOKEN_SERVER_HEALTH_URL} > /dev/null 2>&1; then ` +
+          `/usr/bin/sleep ${TOKEN_SERVER_POLL_INTERVAL_SECONDS}; ` +
+          `i=$((i+1)); continue; fi; ` +
+          `/usr/sbin/runuser -u agent-proxied -- /usr/bin/curl -sf --connect-timeout 0.3 --max-time 1 ${tokenUrl(0)} > /dev/null 2>&1; ` +
+          `deny_check_exit=$?; ` +
+          `if [ $deny_check_exit -eq 0 ]; then ` +
+          `/usr/bin/printf 'GCS token firewall deny-check unexpectedly reached the broker\\n' >&2; ` +
+          `exit 1; fi; ` +
+          `if [ $deny_check_exit -ne 28 ]; then ` +
+          `/usr/bin/printf 'GCS token firewall deny-check could not be verified (exit code %s)\\n' "$deny_check_exit" >&2; ` +
+          `exit 1; fi; ` +
+          `exit 0; ` +
+          `done; ` +
+          `/usr/bin/printf 'GCS token server readiness timed out\\n' >&2; exit 1`,
+        "Start and readiness-check the root-owned GCS token broker"
+      ),
+      { timeoutMs: TOKEN_SERVER_EXEC_TIMEOUT_MS }
     );
     if (tokenServerResult.isErr()) {
       childLogger.error(
@@ -247,15 +241,10 @@ export class GCSSandboxMountAdapter implements SandboxMountAdapter {
           return mkdirResult;
         }
 
-        const mountResult = await traceSandboxStartupPhase(
-          "gcs.gcsfuse_mount",
-          () =>
-            sandbox.execRoot(
-              auth,
-              buildMountCommand({ bucket, target, targetIndex: index }),
-              { timeoutMs: MOUNT_TIMEOUT_MS }
-            ),
-          { mount_point: target.sandboxMountPoint }
+        const mountResult = await sandbox.execRoot(
+          auth,
+          buildMountCommand({ bucket, target, targetIndex: index }),
+          { timeoutMs: MOUNT_TIMEOUT_MS }
         );
 
         if (mountResult.isErr()) {
@@ -440,7 +429,7 @@ export function buildMountCommand({
     }
 
     case "pod_state_replica": {
-      // Mounted AS dust-state (runuser): with no allow_other, the FUSE layer
+      // Mounted AS uday-state (runuser): with no allow_other, the FUSE layer
       // denies every uid but the mounting one — the kernel-enforced version of
       // "invisible to uid 1003". List caching is OFF: litestream restore reads
       // the LTX listing at cold start and must never see a cached view.
@@ -455,7 +444,7 @@ export function buildMountCommand({
         rootCommand.timeout(
           rootCommand.exec("/usr/sbin/runuser", [
             "-u",
-            "dust-state",
+            "uday-state",
             "--",
             "/usr/bin/gcsfuse",
             ...flags,
@@ -499,15 +488,10 @@ async function mintAndWriteToken({
   target: GCSMountTarget;
   targetIndex: number;
 }): Promise<Result<void, Error>> {
-  const tokenResult = await traceSandboxStartupPhase(
-    "gcs.mint_token",
-    () =>
-      mintDownscopedGcsToken({
-        bucket,
-        prefixes: [{ prefix: target.gcsPrefix, readOnly: target.readOnly }],
-      }),
-    { mount_point: target.sandboxMountPoint }
-  );
+  const tokenResult = await mintDownscopedGcsToken({
+    bucket,
+    prefixes: [{ prefix: target.gcsPrefix, readOnly: target.readOnly }],
+  });
   if (tokenResult.isErr()) {
     return tokenResult;
   }

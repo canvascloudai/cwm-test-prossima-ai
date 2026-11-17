@@ -20,7 +20,7 @@ import type { ConversationWithoutContentType } from "@app/types/assistant/conver
 import { parseFilePreviewPanelData } from "@app/types/conversation_side_panel";
 import { contentTypeFromFileName } from "@app/types/files";
 import type { LightWorkspaceType } from "@app/types/user";
-import { Button, Download01, Icon, Spinner } from "@dust-tt/sparkle";
+import { Button, Download01, Icon, Spinner } from "@uday-tt/sparkle";
 import type { ReactNode } from "react";
 
 interface FilePreviewPanelProps {

@@ -1,11 +1,12 @@
-import { ProfileOnboardingDialog } from "@dust-tt/front/components/onboarding/ProfileOnboardingDialog";
-import { AppAuthContextLayout } from "@dust-tt/front/components/sparkle/AppAuthContextLayout";
-import { computeIsMetronomeCheckout } from "@dust-tt/front/lib/client/subscription";
-import { useKillSwitches } from "@dust-tt/front/lib/swr/kill";
-import { useAuthContext } from "@dust-tt/front/lib/swr/workspaces";
 import { AuthErrorPage } from "@spa/app/components/AuthErrorPage";
 import { useAppReadyContext } from "@spa/app/contexts/AppReadyContext";
 import { useRequiredPathParam } from "@spa/lib/platform";
+import { ProfileOnboardingDialog } from "@uday-tt/front/components/onboarding/ProfileOnboardingDialog";
+import { AppAuthContextLayout } from "@uday-tt/front/components/sparkle/AppAuthContextLayout";
+import { computeIsMetronomeCheckout } from "@uday-tt/front/lib/client/subscription";
+import { useKillSwitches } from "@uday-tt/front/lib/swr/kill";
+import { useAuthContext } from "@uday-tt/front/lib/swr/workspaces";
+import { isCreditPricedPlan } from "@uday-tt/front/types/plan";
 import { type ReactNode, useEffect } from "react";
 import { Navigate, Outlet, useMatches } from "react-router-dom";
 
@@ -61,14 +62,15 @@ export function WorkspacePage({ children }: WorkspacePageProps) {
 
   // Paywall enforcement: redirect when canUseProduct is false
   // and the current route requires canUseProduct (via route handle).
-  // Mirrors the Next.js session.ts logic: redirect to the trial / plan
-  // selection page if eligible, /subscribe otherwise.
+  // Credit-priced (CP/Metronome seat) workspaces keep the seat plan-selection
+  // page; everything else — in this deployment a lapsed prepaid pack resolves
+  // to FREE_NO_PLAN here — lands on the pack-based plan screen (restore
+  // Free / buy Pro / Max through Razorpay).
   if (!canUseProduct && isRequireCanUseProduct) {
-    const target = authContext.isEligibleForTrial
-      ? isMetronomeCheckout
-        ? "select-subscription"
-        : "trial"
-      : "subscribe";
+    const isCreditPriced = isCreditPricedPlan(authContext.subscription.plan);
+    const target = isCreditPriced
+      ? "select-subscription"
+      : "choose-plan?reason=lapsed";
     return <Navigate to={`/w/${wId}/${target}`} replace />;
   }
 
