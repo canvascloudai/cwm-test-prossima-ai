@@ -61,7 +61,14 @@ def scan_method_usage() -> tuple[dict[str, list[str]], list[str]]:
                 continue
             text = path.read_text(errors="replace")
             rel = str(path.relative_to(REPO))
-            for regex in (METHOD_CALL_RE, API_URL_RE):
+            # `method:` is a generic input name — only treat it as a Slack
+            # call when the file is Slack-related at all; otherwise a plain
+            # HTTP-method input (e.g. `method: GET` on a curl step) would
+            # false-positive here. The slack.com/api regex needs no guard.
+            regexes = (METHOD_CALL_RE, API_URL_RE)
+            if "slack" not in text.lower():
+                regexes = (API_URL_RE,)
+            for regex in regexes:
                 for method in regex.findall(text):
                     if method in METHOD_TO_SCOPES:
                         files = used.setdefault(method, [])
