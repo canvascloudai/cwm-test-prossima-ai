@@ -89,15 +89,15 @@ msgstr ""
 msgid "Whether members can receive conversation notifications by email or Slack. In-app Uday notifications are not affected."
 msgstr ""
 
-#: front/components/workspace/settings/DustMcpServerSettingsItem.tsx
+#: front/components/workspace/settings/UdayMcpServerSettingsItem.tsx
 msgid "MCP server"
 msgstr ""
 
-#: front/components/workspace/settings/DustMcpServerSettingsItem.tsx
+#: front/components/workspace/settings/UdayMcpServerSettingsItem.tsx
 msgid "Whether external MCP clients can connect to this workspace"
 msgstr ""
 
-#: front/components/workspace/settings/DustMcpServerSettingsItem.tsx
+#: front/components/workspace/settings/UdayMcpServerSettingsItem.tsx
 msgid "Manage"
 msgstr ""
 

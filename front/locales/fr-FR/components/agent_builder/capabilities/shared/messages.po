@@ -42,18 +42,18 @@ msgid "Configure additional parameters required by this action."
 msgstr "Configurez les paramètres supplémentaires requis par cette action."
 
 #: front/components/agent_builder/capabilities/shared/ChildAgentSection.tsx
-#: front/components/agent_builder/capabilities/shared/DustAppSection.tsx
+#: front/components/agent_builder/capabilities/shared/UdayAppSection.tsx
 msgid "Search"
 msgstr "Rechercher"
 
 #: front/components/agent_builder/capabilities/shared/ChildAgentSection.tsx
-#: front/components/agent_builder/capabilities/shared/DustAppSection.tsx
+#: front/components/agent_builder/capabilities/shared/UdayAppSection.tsx
 #: front/components/agent_builder/capabilities/shared/SecretSection.tsx
 msgid "Name"
 msgstr "Nom"
 
 #: front/components/agent_builder/capabilities/shared/ChildAgentSection.tsx
-#: front/components/agent_builder/capabilities/shared/DustAppSection.tsx
+#: front/components/agent_builder/capabilities/shared/UdayAppSection.tsx
 msgid "No description available"
 msgstr "Aucune description disponible"
 
@@ -125,31 +125,31 @@ msgstr "Activer le filtrage en conversation"
 msgid "Disable in-conversation filtering"
 msgstr "Désactiver le filtrage en conversation"
 
-#: front/components/agent_builder/capabilities/shared/DustAppSection.tsx
+#: front/components/agent_builder/capabilities/shared/UdayAppSection.tsx
 msgid "Select a Uday app"
 msgstr "Sélectionner une app Uday"
 
-#: front/components/agent_builder/capabilities/shared/DustAppSection.tsx
+#: front/components/agent_builder/capabilities/shared/UdayAppSection.tsx
 msgid "The agent will execute a <0>Uday Application</0> of your design before replying. The output of the app (last block) is injected in context for the model to generate an answer."
 msgstr "L’agent exécutera une <0>app Uday</0> de votre conception avant de répondre. La sortie de l’app (dernier bloc) est injectée dans le contexte pour que le modèle génère une réponse."
 
-#: front/components/agent_builder/capabilities/shared/DustAppSection.tsx
+#: front/components/agent_builder/capabilities/shared/UdayAppSection.tsx
 msgid "Space:"
 msgstr "Espace :"
 
-#: front/components/agent_builder/capabilities/shared/DustAppSection.tsx
+#: front/components/agent_builder/capabilities/shared/UdayAppSection.tsx
 msgid "Select a space..."
 msgstr "Sélectionner un espace…"
 
-#: front/components/agent_builder/capabilities/shared/DustAppSection.tsx
+#: front/components/agent_builder/capabilities/shared/UdayAppSection.tsx
 msgid "Edit selection"
 msgstr "Modifier la sélection"
 
-#: front/components/agent_builder/capabilities/shared/DustAppSection.tsx
+#: front/components/agent_builder/capabilities/shared/UdayAppSection.tsx
 msgid "No Uday apps available for this space"
 msgstr "Aucune app Uday disponible pour cet espace"
 
-#: front/components/agent_builder/capabilities/shared/DustAppSection.tsx
+#: front/components/agent_builder/capabilities/shared/UdayAppSection.tsx
 msgid "Create one or ask your admin to install apps from other spaces."
 msgstr "Créez-en une ou demandez à votre administrateur d’installer des apps depuis d’autres espaces."
 

@@ -556,7 +556,7 @@ msgid "By submitting feedback, you agree to share your conversation internally w
 msgstr ""
 
 #. js-lingui-explicit-id
-#: connectors/src/connectors/slack/lib/continue_on_dust.ts
+#: connectors/src/connectors/slack/lib/continue_on_uday.ts
 msgid "Continue on Uday"
 msgstr ""
 

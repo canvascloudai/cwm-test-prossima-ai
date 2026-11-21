@@ -115,7 +115,7 @@ msgstr "• Mentionner un agent pour commencer à discuter"
 #. js-lingui-explicit-id
 #: connectors/src/api/webhooks/teams/adaptive_cards.ts
 msgid "📚 [Read the full documentation](https://uday.prossimatech.com/docs/uday-in-teams) to learn more about using Uday in Teams."
-msgstr "📚 [Consultez la documentation complète](https://uday.prossimatech.com/docs/dust-in-teams) pour en savoir plus sur l’utilisation de Uday dans Teams."
+msgstr "📚 [Consultez la documentation complète](https://uday.prossimatech.com/docs/uday-in-teams) pour en savoir plus sur l’utilisation de Uday dans Teams."
 
 #. js-lingui-explicit-id
 #: connectors/src/api/webhooks/teams/adaptive_cards.ts
@@ -556,7 +556,7 @@ msgid "By submitting feedback, you agree to share your conversation internally w
 msgstr "En envoyant votre avis, vous acceptez de partager votre conversation en interne avec les éditeurs de l’agent."
 
 #. js-lingui-explicit-id
-#: connectors/src/connectors/slack/lib/continue_on_dust.ts
+#: connectors/src/connectors/slack/lib/continue_on_uday.ts
 msgid "Continue on Uday"
 msgstr "Continuer sur Uday"
 

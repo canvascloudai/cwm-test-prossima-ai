@@ -47,6 +47,14 @@ def excluded(path: str) -> bool:
         or path.startswith("LICENSE")
         or path.startswith(".scratch/")
         or path == "scripts/audit-uday-rebrand.py"  # self-referential: contains the pattern
+        # Upstream-absorb program artifacts: the rebrand TOOLING must spell the
+        # dust patterns it rewrites, and the program documents (packets,
+        # resolution log, review guide, change reports) are ABOUT absorbing
+        # dust-tt/dust — the word is the subject matter, not residue.
+        or path == "scripts/rebrand-uday.py"
+        or path == "scripts/rebrand_uday_map.json"
+        or path.startswith("docs/upstream-absorb/")
+        or path.startswith("change-reports/")
         # Rebrand compat window: the populate script emits pre-rebrand DUST_*
         # secret-key aliases so pre-rebrand task defs keep launching until the
         # cutover completes. REMOVE together with add_legacy_aliases() (see
@@ -71,6 +79,19 @@ def excluded(path: str) -> bool:
         # so live task defs keep their pull source until the cutover completes
         # (UDAY_REBRAND_CUTOVER.md step 9 removes the repos + this exception).
         or path == "infra/aws/ecr.tf"
+        # Same LEGACY COMPAT class, other file: ecs_app.tf carries the
+        # pre-rebrand dust/* image ARNs live task defs still pull until the
+        # cutover completes (remove with the ecr.tf exception, step 9).
+        or path == "infra/aws/ecs_app.tf"
+        # SELF-REFERENTIAL tripwire: branding_guard must spell the dust
+        # patterns it exists to detect (its allowlist is data with reasons).
+        or path == "front/lib/api/assistant/branding_guard.ts"
+        or path == "front/lib/api/assistant/branding_guard.test.ts"
+        # THE ONE SANCTIONED MENTION: the non-affiliation rule in the @help
+        # prompt names the competitor product once, deliberately (allowlisted
+        # and drift-sync tested by the brand guard since #412).
+        or path
+        == "front/lib/api/assistant/global_agents/configurations/helper_prompt.ts"
         # EXTERNAL upstream pointers that must keep pointing at the real
         # dust-tt GitHub org: CI composite actions (dust-tt/postgresql-action),
         # CODEOWNERS teams, and notion workspace links — renamed forms 404.

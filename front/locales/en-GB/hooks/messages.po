@@ -133,7 +133,7 @@ msgstr ""
 msgid "The feedback has been marked as unseen."
 msgstr ""
 
-#: front/hooks/useDustMcpServerSettings.ts
+#: front/hooks/useUdayMcpServerSettings.ts
 msgid "Failed to update the Uday MCP server settings"
 msgstr ""
 

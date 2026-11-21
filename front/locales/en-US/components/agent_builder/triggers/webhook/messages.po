@@ -35,7 +35,7 @@ msgstr "Set conditions that must be met to run the agent."
 
 #: front/components/agent_builder/triggers/webhook/WebhookEditionFilters.tsx
 msgid "Describe the conditions (e.g \"Pull requests by John on uday repository\")"
-msgstr "Describe the conditions (e.g \"Pull requests by John on dust repository\")"
+msgstr "Describe the conditions (e.g \"Pull requests by John on uday repository\")"
 
 #: front/components/agent_builder/triggers/webhook/WebhookEditionFilters.tsx
 msgid "Please select an event first"

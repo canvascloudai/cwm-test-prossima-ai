@@ -382,7 +382,7 @@ msgstr "docs documentation référence de l’api"
 
 #: front/components/pages/workspace/developers/developersAdminSearchEntries.ts
 msgid "env.secrets uday apps mcp servers"
-msgstr "env.secrets dust apps serveurs mcp"
+msgstr "env.secrets uday apps serveurs mcp"
 
 #: front/components/pages/workspace/developers/developersAdminSearchEntries.ts
 msgid "secret name value"

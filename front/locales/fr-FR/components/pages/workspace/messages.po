@@ -483,7 +483,7 @@ msgstr "Agents par e-mail"
 
 #: front/components/pages/workspace/integrationsAdminSearchEntries.ts
 msgid "reach agents by email AGENT_NAME@uday.team"
-msgstr "contacter les agents par e-mail AGENT_NAME@dust.team"
+msgstr "contacter les agents par e-mail AGENT_NAME@uday.team"
 
 #: front/components/pages/workspace/integrationsAdminSearchEntries.ts
 msgid "MCP server"
@@ -591,7 +591,7 @@ msgstr "niveaux de modèles groupe niveau d’accès par groupe standard avancé
 
 #: front/components/pages/workspace/modelProvidersAdminSearchEntries.ts
 msgid "uday apps providers api keys openai azure anthropic"
-msgstr "dust apps fournisseurs clés api openai azure anthropic"
+msgstr "uday apps fournisseurs clés api openai azure anthropic"
 
 #: front/components/pages/workspace/modelProvidersAdminSearchEntries.ts
 msgid "Model providers for Uday Apps"
@@ -615,7 +615,7 @@ msgstr "Onglet Identifiants des apps"
 
 #: front/components/pages/workspace/modelProvidersAdminSearchEntries.ts
 msgid "legacy uday apps credentials"
-msgstr "anciennes dust apps identifiants"
+msgstr "anciennes apps Uday identifiants"
 
 #: front/components/pages/workspace/peopleAdminSearchEntries.ts
 msgid "Invite members"

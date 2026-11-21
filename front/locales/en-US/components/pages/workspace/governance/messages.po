@@ -172,7 +172,7 @@ msgstr "Who can make skills discoverable to Uday and agents with Discover Skills
 
 #: front/components/pages/workspace/governance/capabilityMetadata.ts
 msgid "@Uday discover skills"
-msgstr "@dust discover skills"
+msgstr "@Uday discover skills"
 
 #: front/components/pages/workspace/governance/capabilityMetadata.ts
 msgid "Invite people by email"

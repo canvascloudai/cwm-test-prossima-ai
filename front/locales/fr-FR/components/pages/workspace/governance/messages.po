@@ -172,7 +172,7 @@ msgstr "Qui peut rendre les compétences détectables par Uday et les agents dot
 
 #: front/components/pages/workspace/governance/capabilityMetadata.ts
 msgid "@Uday discover skills"
-msgstr "@dust discover skills découvrir compétences"
+msgstr "@Uday discover skills découvrir compétences"
 
 #: front/components/pages/workspace/governance/capabilityMetadata.ts
 msgid "Invite people by email"

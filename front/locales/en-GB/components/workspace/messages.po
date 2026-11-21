@@ -73,7 +73,7 @@ msgstr ""
 #: front/components/workspace/ChangeMemberModal.tsx
 #: front/components/workspace/ChangeSeatModal.tsx
 #: front/components/workspace/DirectorySync.tsx
-#: front/components/workspace/DustMcpServerSettingsSheet.tsx
+#: front/components/workspace/UdayMcpServerSettingsSheet.tsx
 #: front/components/workspace/EditGroupUsageDialog.tsx
 #: front/components/workspace/EditMemberSpendLimitModal.tsx
 #: front/components/workspace/UpgradePlanDialog.tsx
@@ -809,71 +809,71 @@ msgstr ""
 msgid "No groups found in this workspace."
 msgstr ""
 
-#: front/components/workspace/DustMcpServerSettingsSheet.tsx
+#: front/components/workspace/UdayMcpServerSettingsSheet.tsx
 msgid "Redirect URI cannot be empty."
 msgstr ""
 
-#: front/components/workspace/DustMcpServerSettingsSheet.tsx
+#: front/components/workspace/UdayMcpServerSettingsSheet.tsx
 msgid "Redirect URI must include a scheme (for example http://, https://, or cursor://)."
 msgstr ""
 
-#: front/components/workspace/DustMcpServerSettingsSheet.tsx
+#: front/components/workspace/UdayMcpServerSettingsSheet.tsx
 msgid "This redirect URI is already in the list."
 msgstr ""
 
-#: front/components/workspace/DustMcpServerSettingsSheet.tsx
+#: front/components/workspace/UdayMcpServerSettingsSheet.tsx
 msgid "Will be saved as {normalizedRedirectUri}."
 msgstr ""
 
-#: front/components/workspace/DustMcpServerSettingsSheet.tsx
+#: front/components/workspace/UdayMcpServerSettingsSheet.tsx
 msgid "Use a full redirect URI such as https://example.com/oauth/callback."
 msgstr ""
 
-#: front/components/workspace/DustMcpServerSettingsSheet.tsx
+#: front/components/workspace/UdayMcpServerSettingsSheet.tsx
 msgid "Redirect URIs"
 msgstr ""
 
-#: front/components/workspace/DustMcpServerSettingsSheet.tsx
+#: front/components/workspace/UdayMcpServerSettingsSheet.tsx
 msgid "Only workspace admins can manage MCP server settings."
 msgstr ""
 
-#: front/components/workspace/DustMcpServerSettingsSheet.tsx
+#: front/components/workspace/UdayMcpServerSettingsSheet.tsx
 msgid "Accept all redirect URIs"
 msgstr ""
 
-#: front/components/workspace/DustMcpServerSettingsSheet.tsx
+#: front/components/workspace/UdayMcpServerSettingsSheet.tsx
 msgid "Any redirect URI requested during OAuth will be allowed."
 msgstr ""
 
-#: front/components/workspace/DustMcpServerSettingsSheet.tsx
+#: front/components/workspace/UdayMcpServerSettingsSheet.tsx
 msgid "Allowlisted redirect URIs only"
 msgstr ""
 
-#: front/components/workspace/DustMcpServerSettingsSheet.tsx
+#: front/components/workspace/UdayMcpServerSettingsSheet.tsx
 msgid "Only the redirect URIs listed below will be accepted."
 msgstr ""
 
-#: front/components/workspace/DustMcpServerSettingsSheet.tsx
+#: front/components/workspace/UdayMcpServerSettingsSheet.tsx
 msgid "Redirect URI"
 msgstr ""
 
-#: front/components/workspace/DustMcpServerSettingsSheet.tsx
+#: front/components/workspace/UdayMcpServerSettingsSheet.tsx
 msgid "Add URI"
 msgstr ""
 
-#: front/components/workspace/DustMcpServerSettingsSheet.tsx
+#: front/components/workspace/UdayMcpServerSettingsSheet.tsx
 msgid "Add at least one redirect URI before saving."
 msgstr ""
 
-#: front/components/workspace/DustMcpServerSettingsSheet.tsx
+#: front/components/workspace/UdayMcpServerSettingsSheet.tsx
 msgid "Remove {uri}"
 msgstr ""
 
-#: front/components/workspace/DustMcpServerSettingsSheet.tsx
+#: front/components/workspace/UdayMcpServerSettingsSheet.tsx
 msgid "Saving..."
 msgstr ""
 
-#: front/components/workspace/DustMcpServerSettingsSheet.tsx
+#: front/components/workspace/UdayMcpServerSettingsSheet.tsx
 #: front/components/workspace/EditGroupUsageDialog.tsx
 msgid "Save"
 msgstr ""

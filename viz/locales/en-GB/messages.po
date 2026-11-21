@@ -69,72 +69,72 @@ msgstr ""
 msgid "Code"
 msgstr ""
 
-#: components/dust/slideshow/FullscreenButton.tsx
+#: components/uday/slideshow/FullscreenButton.tsx
 msgid "Exit fullscreen"
 msgstr ""
 
-#: components/dust/slideshow/FullscreenButton.tsx
+#: components/uday/slideshow/FullscreenButton.tsx
 msgid "Enter fullscreen"
 msgstr ""
 
-#: components/dust/slideshow/FullscreenButton.tsx
+#: components/uday/slideshow/FullscreenButton.tsx
 msgid "Fullscreen is unavailable in this browser"
 msgstr ""
 
-#: components/dust/slideshow/FullscreenButton.tsx
+#: components/uday/slideshow/FullscreenButton.tsx
 msgid "Fullscreen could not be changed. Please try again."
 msgstr ""
 
-#: components/dust/slideshow/SlideshowControls.tsx
+#: components/uday/slideshow/SlideshowControls.tsx
 msgid "Slideshow controls"
 msgstr ""
 
-#: components/dust/slideshow/SlideshowControls.tsx
+#: components/uday/slideshow/SlideshowControls.tsx
 msgid "Previous slide"
 msgstr ""
 
-#: components/dust/slideshow/SlideshowControls.tsx
+#: components/uday/slideshow/SlideshowControls.tsx
 msgid "Previous slide (←)"
 msgstr ""
 
-#: components/dust/slideshow/SlideshowControls.tsx
-#: components/dust/slideshow/v1/index.tsx
+#: components/uday/slideshow/SlideshowControls.tsx
+#: components/uday/slideshow/v1/index.tsx
 msgid "Slide {slideNumber} of {total}"
 msgstr ""
 
-#: components/dust/slideshow/SlideshowControls.tsx
+#: components/uday/slideshow/SlideshowControls.tsx
 msgid "Next slide"
 msgstr ""
 
-#: components/dust/slideshow/SlideshowControls.tsx
+#: components/uday/slideshow/SlideshowControls.tsx
 msgid "Next slide (→)"
 msgstr ""
 
-#: components/dust/slideshow/SlideshowGrid.tsx
+#: components/uday/slideshow/SlideshowGrid.tsx
 msgid "Show slide previews"
 msgstr ""
 
-#: components/dust/slideshow/SlideshowGrid.tsx
+#: components/uday/slideshow/SlideshowGrid.tsx
 msgid "Slide previews"
 msgstr ""
 
-#: components/dust/slideshow/SlideshowGrid.tsx
+#: components/uday/slideshow/SlideshowGrid.tsx
 msgid "Choose a slide to jump to it."
 msgstr ""
 
-#: components/dust/slideshow/SlideshowGrid.tsx
+#: components/uday/slideshow/SlideshowGrid.tsx
 msgid "Close slide previews"
 msgstr ""
 
-#: components/dust/slideshow/SlideshowGrid.tsx
+#: components/uday/slideshow/SlideshowGrid.tsx
 msgid "Go to slide {slideNumber}"
 msgstr ""
 
-#: components/dust/slideshow/v1/index.tsx
+#: components/uday/slideshow/v1/index.tsx
 msgid "No slides available"
 msgstr ""
 
-#: components/dust/slideshow/v1/index.tsx
-#: components/dust/slideshow/v2/index.tsx
+#: components/uday/slideshow/v1/index.tsx
+#: components/uday/slideshow/v2/index.tsx
 msgid "Slideshow"
 msgstr ""

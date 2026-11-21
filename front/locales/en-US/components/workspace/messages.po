@@ -73,7 +73,7 @@ msgstr "Archiving will cancel their pending runs and suspend their editors' acce
 #: front/components/workspace/ChangeMemberModal.tsx
 #: front/components/workspace/ChangeSeatModal.tsx
 #: front/components/workspace/DirectorySync.tsx
-#: front/components/workspace/DustMcpServerSettingsSheet.tsx
+#: front/components/workspace/UdayMcpServerSettingsSheet.tsx
 #: front/components/workspace/EditGroupUsageDialog.tsx
 #: front/components/workspace/EditMemberSpendLimitModal.tsx
 #: front/components/workspace/UpgradePlanDialog.tsx
@@ -809,71 +809,71 @@ msgstr "Workspace groups"
 msgid "No groups found in this workspace."
 msgstr "No groups found in this workspace."
 
-#: front/components/workspace/DustMcpServerSettingsSheet.tsx
+#: front/components/workspace/UdayMcpServerSettingsSheet.tsx
 msgid "Redirect URI cannot be empty."
 msgstr "Redirect URI cannot be empty."
 
-#: front/components/workspace/DustMcpServerSettingsSheet.tsx
+#: front/components/workspace/UdayMcpServerSettingsSheet.tsx
 msgid "Redirect URI must include a scheme (for example http://, https://, or cursor://)."
 msgstr "Redirect URI must include a scheme (for example http://, https://, or cursor://)."
 
-#: front/components/workspace/DustMcpServerSettingsSheet.tsx
+#: front/components/workspace/UdayMcpServerSettingsSheet.tsx
 msgid "This redirect URI is already in the list."
 msgstr "This redirect URI is already in the list."
 
-#: front/components/workspace/DustMcpServerSettingsSheet.tsx
+#: front/components/workspace/UdayMcpServerSettingsSheet.tsx
 msgid "Will be saved as {normalizedRedirectUri}."
 msgstr "Will be saved as {normalizedRedirectUri}."
 
-#: front/components/workspace/DustMcpServerSettingsSheet.tsx
+#: front/components/workspace/UdayMcpServerSettingsSheet.tsx
 msgid "Use a full redirect URI such as https://example.com/oauth/callback."
 msgstr "Use a full redirect URI such as https://example.com/oauth/callback."
 
-#: front/components/workspace/DustMcpServerSettingsSheet.tsx
+#: front/components/workspace/UdayMcpServerSettingsSheet.tsx
 msgid "Redirect URIs"
 msgstr "Redirect URIs"
 
-#: front/components/workspace/DustMcpServerSettingsSheet.tsx
+#: front/components/workspace/UdayMcpServerSettingsSheet.tsx
 msgid "Only workspace admins can manage MCP server settings."
 msgstr "Only workspace admins can manage MCP server settings."
 
-#: front/components/workspace/DustMcpServerSettingsSheet.tsx
+#: front/components/workspace/UdayMcpServerSettingsSheet.tsx
 msgid "Accept all redirect URIs"
 msgstr "Accept all redirect URIs"
 
-#: front/components/workspace/DustMcpServerSettingsSheet.tsx
+#: front/components/workspace/UdayMcpServerSettingsSheet.tsx
 msgid "Any redirect URI requested during OAuth will be allowed."
 msgstr "Any redirect URI requested during OAuth will be allowed."
 
-#: front/components/workspace/DustMcpServerSettingsSheet.tsx
+#: front/components/workspace/UdayMcpServerSettingsSheet.tsx
 msgid "Allowlisted redirect URIs only"
 msgstr "Allowlisted redirect URIs only"
 
-#: front/components/workspace/DustMcpServerSettingsSheet.tsx
+#: front/components/workspace/UdayMcpServerSettingsSheet.tsx
 msgid "Only the redirect URIs listed below will be accepted."
 msgstr "Only the redirect URIs listed below will be accepted."
 
-#: front/components/workspace/DustMcpServerSettingsSheet.tsx
+#: front/components/workspace/UdayMcpServerSettingsSheet.tsx
 msgid "Redirect URI"
 msgstr "Redirect URI"
 
-#: front/components/workspace/DustMcpServerSettingsSheet.tsx
+#: front/components/workspace/UdayMcpServerSettingsSheet.tsx
 msgid "Add URI"
 msgstr "Add URI"
 
-#: front/components/workspace/DustMcpServerSettingsSheet.tsx
+#: front/components/workspace/UdayMcpServerSettingsSheet.tsx
 msgid "Add at least one redirect URI before saving."
 msgstr "Add at least one redirect URI before saving."
 
-#: front/components/workspace/DustMcpServerSettingsSheet.tsx
+#: front/components/workspace/UdayMcpServerSettingsSheet.tsx
 msgid "Remove {uri}"
 msgstr "Remove {uri}"
 
-#: front/components/workspace/DustMcpServerSettingsSheet.tsx
+#: front/components/workspace/UdayMcpServerSettingsSheet.tsx
 msgid "Saving..."
 msgstr "Saving..."
 
-#: front/components/workspace/DustMcpServerSettingsSheet.tsx
+#: front/components/workspace/UdayMcpServerSettingsSheet.tsx
 #: front/components/workspace/EditGroupUsageDialog.tsx
 msgid "Save"
 msgstr "Save"

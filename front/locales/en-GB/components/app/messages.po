@@ -308,7 +308,7 @@ msgid "Query a database by executing SQL queries on structured data sources."
 msgstr ""
 
 #: front/components/app/NewBlock.tsx
-msgctxt "Dust app block name"
+msgctxt "Uday app block name"
 msgid "Input"
 msgstr ""
 

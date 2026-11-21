@@ -418,7 +418,7 @@ msgid "Workspace"
 msgstr ""
 
 #: front/components/skills/skillFilter.ts
-msgctxt "tab of the skills provided by Dust"
+msgctxt "tab of the skills provided by Uday"
 msgid "Uday"
 msgstr ""
 
