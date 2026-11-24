@@ -117,6 +117,7 @@ CODE_OPTIONAL_KEYS = {
     # the services that send.
     "WHATSAPP_MONTHLY_SEND_CAP",
 }
+# infra/aws/ecs_app.tf -> the repository root (infra/aws -> infra -> repo).
 repo_root = os.path.abspath(
     os.path.join(os.path.dirname(os.environ["D2_TF_FILE"]), "..", "..")
 )
@@ -132,13 +133,17 @@ for base in ("front", "connectors/src"):
                 continue
             path = os.path.join(dirpath, fn)
             with open(path, encoding="utf-8", errors="replace") as f:
-                for lineno, line in enumerate(f, 1):
-                    m = GETTER.search(line)
-                    if m and m.group(1).startswith(CODE_ENV_PREFIXES):
-                        code_env.setdefault(
-                            m.group(1),
-                            f"{os.path.relpath(path, repo_root)}:{lineno}",
-                        )
+                text = f.read()
+            # The key often sits on the line AFTER the getter call (a wrapped
+            # argument), so each match may span lines - hence the whole-file
+            # search, with the line number taken from the match's start.
+            for m in GETTER.finditer(text):
+                if m.group(1).startswith(CODE_ENV_PREFIXES):
+                    lineno = text.count("\n", 0, m.start()) + 1
+                    code_env.setdefault(
+                        m.group(1),
+                        f"{os.path.relpath(path, repo_root)}:{lineno}",
+                    )
 
 provided = set()
 for keys in tf_refs.values():
