@@ -1919,6 +1919,15 @@ key every front task needs. The operator file may keep either spelling as
 the source (`from_firecrawl` accepts both); the payload key is always
 `UDAY_`.
 
+**Empty stand-ins (fixed with this change).** `WORKOS_ZOHO_CONNECTION_ID`
+documents an empty string as its stand-in, and the operator file carries it
+empty. The build treated an empty value as a missing one and aborted on it,
+so the populate script could not run at all from a file that followed its
+own comment. `EMPTY_OK_KEYS` (in the script) now accepts an empty value for
+these keys and writes it as `""` — the key must exist in the payload,
+because the task definition references it. An empty value is still refused
+for every other required key.
+
 The full rollout — what flips for a real workspace, the pilot evidence,
 rollback — is in [`WHATSAPP_ROLLOUT.md`](./WHATSAPP_ROLLOUT.md).
 

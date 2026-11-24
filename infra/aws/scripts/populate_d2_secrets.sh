@@ -116,6 +116,14 @@ PLACEHOLDER_WORDS = (
     "staging",
 )
 ALLOW_STAGING = os.environ.get("D2_ALLOW_STAGING") == "1"
+
+# REQUIRED keys whose documented stand-in is an EMPTY string (the operator
+# stages nothing until a dependency exists). The key must still be WRITTEN:
+# a task-def secrets entry that points at an absent key fails the task at
+# start. Until 2026-11-24 the build treated an empty value as a missing one
+# and aborted on exactly these keys, so a file that followed the comment
+# ("stage an empty string") could not be populated at all (ticket #463).
+EMPTY_OK_KEYS = frozenset({"WORKOS_ZOHO_CONNECTION_ID"})
 if ALLOW_STAGING:
     print("WARNING: D2_ALLOW_STAGING=1 - staging-shaped values are allowed "
           "for THIS run only (temporary test). Never use this for a real "
@@ -296,7 +304,8 @@ REQUIRED_FRONT = [
     # sign-in screen's Zoho button. Referenced by the front task-def secrets
     # blocks - stage an empty string until the operator creates the
     # connection (the login route refuses provider=Zoho honestly while
-    # empty; NOVU/stand-in precedent).
+    # empty). Accepted as EMPTY_OK_KEYS: written to the payload as "" so the
+    # task-def reference resolves.
     "WORKOS_ZOHO_CONNECTION_ID",
     "WORKOS_WEBHOOK_SECRET", "WORKOS_WEBHOOK_SIGNING_SECRET",
     "WORKOS_ACTION_SECRET", "WORKOS_ACTION_SIGNING_SECRET",
@@ -400,8 +409,13 @@ def build(secret, required, optional):
         if v:
             payload[key] = v
             manifest.append((key, src))
-        elif key in required:
+        elif key in required and key not in EMPTY_OK_KEYS:
             errors.append(key)
+        elif key in required:
+            # An accepted empty stand-in: written as "" so the referenced
+            # key exists in the payload (see EMPTY_OK_KEYS).
+            payload[key] = ""
+            manifest.append((key, src + " (EMPTY stand-in)"))
     for k in required + optional:
         # DSN keys come ONLY from .env.aws-prod-rds.local: a .env fallback
         # would silently deliver the OLD GCP-instance DSNs.
@@ -439,6 +453,8 @@ def build(secret, required, optional):
         sys.exit(f"FATAL [{secret}]: required values missing: {', '.join(errors)}")
     # validate requireds now that they are resolved
     for k in required:
+        if k in EMPTY_OK_KEYS and payload.get(k) == "":
+            continue
         check(k, payload.get(k))
     return payload, manifest
 
