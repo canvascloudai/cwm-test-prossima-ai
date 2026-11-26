@@ -20,17 +20,26 @@ every new `front-api` and `connectors` task failing at secret resolution.
 
 - [ ] The WhatsApp PRs are merged and deployed: #465, #466, #470, #471,
       #472 (Phase 1) and #473 (Phase 2).
-- [ ] The WhatsApp audit schemas are registered in the **production**
-      WorkOS environment — eight actions, by name:
+- [x] The WhatsApp audit schemas are registered in the **production**
+      WorkOS environment — eight actions, by name (**DONE 2026-11-26**: all
+      eight at v1, matching the committed version map). For a future run:
       ```bash
-      npx tsx front/admin/register_audit_log_schemas.ts --execute \
+      cd front
+      set -a; source /home/dust/dust/.env.aws-prod-d2.local; set +a
+      WORKOS_API_HOSTNAME=api.workos.com \
+      npx tsx admin/register_audit_log_schemas.ts --execute \
         whatsapp_connection.agent_designated whatsapp_connection.created \
         whatsapp_connection.disconnected whatsapp_phone_binding.created \
         whatsapp_phone_binding.consent_granted whatsapp_phone_binding.consent_revoked \
         whatsapp_phone_binding.removed whatsapp_phone_binding.updated_number
       ```
-      Run it from a shell that holds the production `WORKOS_API_KEY`, after
-      the merge and before the roll (AUDIT10). An audit event emitted before
+      `WORKOS_API_HOSTNAME` is REQUIRED for local runs: without it the
+      config default sends the SDK to the app's own domain, which answers
+      HTML, and the SDK crashes with the cryptic
+      `Cannot read properties of null (reading 'object')` after every
+      action. The ECS tasks are unaffected — they set
+      `WORKOS_API_HOSTNAME=api.workos.com` as plain env. Re-registering an
+      identical schema is idempotent (same version, same created_at). An audit event emitted before
       its schema exists fails validation and that record is lost — nothing
       else breaks, which is why it is easy to miss. The version map carries
       `1` for each action.
