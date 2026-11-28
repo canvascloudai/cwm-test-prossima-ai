@@ -1,0 +1,423 @@
+{
+ "home": {
+  "loadedAfterSec": 24,
+  "audited": 49,
+  "skippedEmoji": 0,
+  "skippedHidden": 1,
+  "failing": 0,
+  "unique": []
+ },
+ "pg-Conversation": {
+  "loadedAfterSec": 15,
+  "audited": 352,
+  "skippedEmoji": 15,
+  "skippedHidden": 2,
+  "failing": 3,
+  "unique": [
+   {
+    "text": "Wednesday",
+    "tag": "div",
+    "cls": "",
+    "size": 16,
+    "weight": 400,
+    "ratio": 1.14,
+    "fg": "rgb(0, 0, 0)",
+    "bg": "rgb(23,18,27)",
+    "min": 4.5,
+    "faded": false,
+    "overImage": false
+   },
+   {
+    "text": "Yesterday",
+    "tag": "div",
+    "cls": "",
+    "size": 16,
+    "weight": 400,
+    "ratio": 1.14,
+    "fg": "rgb(0, 0, 0)",
+    "bg": "rgb(23,18,27)",
+    "min": 4.5,
+    "faded": false,
+    "overImage": false
+   },
+   {
+    "text": "Today",
+    "tag": "div",
+    "cls": "",
+    "size": 16,
+    "weight": 400,
+    "ratio": 1.14,
+    "fg": "rgb(0, 0, 0)",
+    "bg": "rgb(23,18,27)",
+    "min": 4.5,
+    "faded": false,
+    "overImage": false
+   }
+  ]
+ },
+ "pg-Pods": {
+  "loadedAfterSec": 12,
+  "audited": 97,
+  "skippedEmoji": 0,
+  "skippedHidden": 94,
+  "failing": 4,
+  "unique": [
+   {
+    "text": "Yesterday",
+    "tag": "div",
+    "cls": "text-ellipsis",
+    "size": 10,
+    "weight": 550,
+    "ratio": 2.71,
+    "fg": "rgb(91, 97, 112)",
+    "bg": "rgb(33,27,40)",
+    "min": 4.5,
+    "faded": false,
+    "overImage": false
+   },
+   {
+    "text": "Last week",
+    "tag": "div",
+    "cls": "text-ellipsis",
+    "size": 10,
+    "weight": 550,
+    "ratio": 2.71,
+    "fg": "rgb(91, 97, 112)",
+    "bg": "rgb(33,27,40)",
+    "min": 4.5,
+    "faded": false,
+    "overImage": false
+   },
+   {
+    "text": "Last month",
+    "tag": "div",
+    "cls": "text-ellipsis",
+    "size": 10,
+    "weight": 550,
+    "ratio": 2.71,
+    "fg": "rgb(91, 97, 112)",
+    "bg": "rgb(33,27,40)",
+    "min": 4.5,
+    "faded": false,
+    "overImage": false
+   },
+   {
+    "text": "K",
+    "tag": "span",
+    "cls": "text-sm text-emerald-700",
+    "size": 14,
+    "weight": 550,
+    "ratio": 3.98,
+    "fg": "oklch(0.5045 0.1102 152.21)",
+    "bg": "rgb(130,239,184)",
+    "min": 4.5,
+    "faded": false,
+    "overImage": false
+   }
+  ]
+ },
+ "pg-Pods_After": {
+  "loadedAfterSec": 14,
+  "audited": 69,
+  "skippedEmoji": 2,
+  "skippedHidden": 29,
+  "failing": 3,
+  "unique": [
+   {
+    "text": "Tasks",
+    "tag": "span",
+    "cls": "",
+    "size": 14,
+    "weight": 450,
+    "ratio": 2.38,
+    "fg": "rgb(171, 166, 178)",
+    "bg": "rgb(255,255,255)",
+    "min": 4.5,
+    "faded": false,
+    "overImage": false
+   },
+   {
+    "text": "G",
+    "tag": "span",
+    "cls": "text-sm text-violet-700",
+    "size": 14,
+    "weight": 550,
+    "ratio": 3.93,
+    "fg": "oklch(0.491 0.27 292.581)",
+    "bg": "rgb(196,180,255)",
+    "min": 4.5,
+    "faded": false,
+    "overImage": false
+   }
+  ]
+ },
+ "pg-Pods_as_Spaces": {
+  "loadedAfterSec": 14,
+  "audited": 174,
+  "skippedEmoji": 11,
+  "skippedHidden": 0,
+  "failing": 10,
+  "unique": [
+   {
+    "text": "K",
+    "tag": "span",
+    "cls": "text-[10px] text-pink-700",
+    "size": 10,
+    "weight": 550,
+    "ratio": 2.89,
+    "fg": "oklch(0.5316 0.1734 5.35)",
+    "bg": "rgb(249,155,195)",
+    "min": 4.5,
+    "faded": false,
+    "overImage": false
+   },
+   {
+    "text": "Yesterday",
+    "tag": "div",
+    "cls": "text-ellipsis",
+    "size": 10,
+    "weight": 550,
+    "ratio": 2.71,
+    "fg": "rgb(91, 97, 112)",
+    "bg": "rgb(33,27,40)",
+    "min": 4.5,
+    "faded": false,
+    "overImage": false
+   },
+   {
+    "text": "Last week",
+    "tag": "div",
+    "cls": "text-ellipsis",
+    "size": 10,
+    "weight": 550,
+    "ratio": 2.71,
+    "fg": "rgb(91, 97, 112)",
+    "bg": "rgb(33,27,40)",
+    "min": 4.5,
+    "faded": false,
+    "overImage": false
+   },
+   {
+    "text": "Last month",
+    "tag": "div",
+    "cls": "text-ellipsis",
+    "size": 10,
+    "weight": 550,
+    "ratio": 2.71,
+    "fg": "rgb(91, 97, 112)",
+    "bg": "rgb(33,27,40)",
+    "min": 4.5,
+    "faded": false,
+    "overImage": false
+   },
+   {
+    "text": "M",
+    "tag": "span",
+    "cls": "text-sm text-violet-700",
+    "size": 14,
+    "weight": 550,
+    "ratio": 3.93,
+    "fg": "oklch(0.491 0.27 292.581)",
+    "bg": "rgb(196,180,255)",
+    "min": 4.5,
+    "faded": false,
+    "overImage": false
+   },
+   {
+    "text": "G",
+    "tag": "span",
+    "cls": "text-sm text-violet-700",
+    "size": 14,
+    "weight": 550,
+    "ratio": 3.93,
+    "fg": "oklch(0.491 0.27 292.581)",
+    "bg": "rgb(196,180,255)",
+    "min": 4.5,
+    "faded": false,
+    "overImage": false
+   },
+   {
+    "text": "R",
+    "tag": "span",
+    "cls": "text-sm text-golden-700",
+    "size": 14,
+    "weight": 550,
+    "ratio": 2.09,
+    "fg": "oklch(0.6785 0.1628 54.48)",
+    "bg": "rgb(255,208,70)",
+    "min": 4.5,
+    "faded": false,
+    "overImage": false
+   }
+  ]
+ },
+ "pg-Panels": {
+  "loadedAfterSec": 12,
+  "audited": 11,
+  "skippedEmoji": 0,
+  "skippedHidden": 3,
+  "failing": 8,
+  "unique": [
+   {
+    "text": "Conversation 1",
+    "tag": "button",
+    "cls": "text-left text-sm text-foreground",
+    "size": 14,
+    "weight": 400,
+    "ratio": 1.19,
+    "fg": "rgb(237, 234, 238)",
+    "bg": "rgb(255,255,255)",
+    "min": 4.5,
+    "faded": false,
+    "overImage": false
+   },
+   {
+    "text": "Conversation 2",
+    "tag": "button",
+    "cls": "text-left text-sm text-foreground",
+    "size": 14,
+    "weight": 400,
+    "ratio": 1.19,
+    "fg": "rgb(237, 234, 238)",
+    "bg": "rgb(255,255,255)",
+    "min": 4.5,
+    "faded": false,
+    "overImage": false
+   },
+   {
+    "text": "Conversation 3",
+    "tag": "button",
+    "cls": "text-left text-sm text-foreground",
+    "size": 14,
+    "weight": 400,
+    "ratio": 1.19,
+    "fg": "rgb(237, 234, 238)",
+    "bg": "rgb(255,255,255)",
+    "min": 4.5,
+    "faded": false,
+    "overImage": false
+   },
+   {
+    "text": "Frame 1",
+    "tag": "button",
+    "cls": "text-left text-sm text-foreground",
+    "size": 14,
+    "weight": 400,
+    "ratio": 1.19,
+    "fg": "rgb(237, 234, 238)",
+    "bg": "rgb(255,255,255)",
+    "min": 4.5,
+    "faded": false,
+    "overImage": false
+   },
+   {
+    "text": "Frame 2",
+    "tag": "button",
+    "cls": "text-left text-sm text-foreground",
+    "size": 14,
+    "weight": 400,
+    "ratio": 1.19,
+    "fg": "rgb(237, 234, 238)",
+    "bg": "rgb(255,255,255)",
+    "min": 4.5,
+    "faded": false,
+    "overImage": false
+   },
+   {
+    "text": "CSV 1",
+    "tag": "button",
+    "cls": "text-left text-sm text-foreground",
+    "size": 14,
+    "weight": 400,
+    "ratio": 1.19,
+    "fg": "rgb(237, 234, 238)",
+    "bg": "rgb(255,255,255)",
+    "min": 4.5,
+    "faded": false,
+    "overImage": false
+   },
+   {
+    "text": "Co-Edition text 1",
+    "tag": "button",
+    "cls": "text-left text-sm text-foreground",
+    "size": 14,
+    "weight": 400,
+    "ratio": 1.19,
+    "fg": "rgb(237, 234, 238)",
+    "bg": "rgb(255,255,255)",
+    "min": 4.5,
+    "faded": false,
+    "overImage": false
+   },
+   {
+    "text": "Co-Edition text 2",
+    "tag": "button",
+    "cls": "text-left text-sm text-foreground",
+    "size": 14,
+    "weight": 400,
+    "ratio": 1.19,
+    "fg": "rgb(237, 234, 238)",
+    "bg": "rgb(255,255,255)",
+    "min": 4.5,
+    "faded": false,
+    "overImage": false
+   }
+  ]
+ },
+ "pg-AgentBuilder": {
+  "loadedAfterSec": 28,
+  "audited": 50,
+  "skippedEmoji": 3,
+  "skippedHidden": 0,
+  "failing": 4,
+  "unique": [
+   {
+    "text": "Role: Finance Operations agent for a marketplace",
+    "tag": "p",
+    "cls": "",
+    "size": 16,
+    "weight": 400,
+    "ratio": 1.14,
+    "fg": "rgb(0, 0, 0)",
+    "bg": "rgb(23,18,27)",
+    "min": 4.5,
+    "faded": false,
+    "overImage": false
+   },
+   {
+    "text": "Emma Andersson",
+    "tag": "div",
+    "cls": "",
+    "size": 16,
+    "weight": 400,
+    "ratio": 1.14,
+    "fg": "rgb(0, 0, 0)",
+    "bg": "rgb(23,18,27)",
+    "min": 4.5,
+    "faded": false,
+    "overImage": false
+   },
+   {
+    "text": "S",
+    "tag": "span",
+    "cls": "text-xs text-red-700",
+    "size": 12,
+    "weight": 550,
+    "ratio": 2.53,
+    "fg": "oklch(0.5057 0.1727 33.04)",
+    "bg": "rgb(236,136,116)",
+    "min": 4.5,
+    "faded": false,
+    "overImage": false
+   }
+  ]
+ },
+ "pg-Frame": {
+  "loadedAfterSec": 12,
+  "audited": 0,
+  "skippedEmoji": 0,
+  "skippedHidden": 0,
+  "failing": 0,
+  "unique": []
+ }
+}
