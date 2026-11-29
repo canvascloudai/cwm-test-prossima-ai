@@ -1,0 +1,1480 @@
+diff --git a/front/components/assistant/conversation/AgentBrowserContainer.tsx b/front/components/assistant/conversation/AgentBrowserContainer.tsx
+deleted file mode 100644
+index d094f461d4..0000000000
+--- a/front/components/assistant/conversation/AgentBrowserContainer.tsx
++++ /dev/null
+@@ -1,73 +0,0 @@
+-import { AgentBrowser } from "@app/components/assistant/conversation/agent_browser/AgentBrowser";
+-import { useClientType } from "@app/lib/context/clientType";
+-import { useUnifiedAgentConfigurations } from "@app/lib/swr/assistants";
+-import { useIsMobile } from "@app/lib/swr/useIsMobile";
+-import { classNames, smoothScrollIntoView } from "@app/lib/utils";
+-import type { LightAgentConfigurationType } from "@app/types/assistant/agent";
+-import type { UserType, WorkspaceType } from "@app/types/user";
+-import { Page } from "@uday-tt/sparkle";
+-import { useCallback } from "react";
+-
+-interface AgentBrowserContainerProps {
+-  onAgentConfigurationClick: (agent: LightAgentConfigurationType) => void;
+-  user: UserType;
+-  owner: WorkspaceType;
+-}
+-
+-export function AgentBrowserContainer({
+-  onAgentConfigurationClick,
+-  owner,
+-  user,
+-}: AgentBrowserContainerProps) {
+-  // We use this specific hook because this component is involved in the new conversation page.
+-  const { agentConfigurations, isLoading } = useUnifiedAgentConfigurations({
+-    workspaceId: owner.sId,
+-  });
+-
+-  const clientType = useClientType();
+-  const isMobile = useIsMobile();
+-  const isMobileOrExtension = isMobile || clientType === "extension";
+-
+-  const handleAgentClick = useCallback(
+-    // On click, scroll to the input bar and set the selected agent.
+-    async (agent: LightAgentConfigurationType) => {
+-      const scrollContainerElement =
+-        document.getElementById("agent-input-header");
+-
+-      if (!scrollContainerElement) {
+-        console.log("Unexpected: scrollContainerElement not found");
+-        return;
+-      }
+-
+-      await smoothScrollIntoView({
+-        element: scrollContainerElement,
+-      });
+-
+-      onAgentConfigurationClick(agent);
+-    },
+-    [onAgentConfigurationClick]
+-  );
+-
+-  return (
+-    <div
+-      id="agents-lists-container"
+-      className={classNames(
+-        "duration-400 flex h-full w-full max-w-conversation flex-col gap-2 py-8"
+-      )}
+-    >
+-      {!isMobileOrExtension && (
+-        <div id="agents-list-header">
+-          <Page.SectionHeader title="Chat with..." />
+-        </div>
+-      )}
+-      <AgentBrowser
+-        owner={owner}
+-        agentConfigurations={agentConfigurations}
+-        isLoading={isLoading}
+-        handleAgentClick={handleAgentClick}
+-        user={user}
+-      />
+-      <div className="h-8 w-8 shrink-0" />
+-    </div>
+-  );
+-}
+diff --git a/front/components/assistant/conversation/ConversationContainer.tsx b/front/components/assistant/conversation/ConversationContainer.tsx
+index 623a5f28a8..43682c7614 100644
+--- a/front/components/assistant/conversation/ConversationContainer.tsx
++++ b/front/components/assistant/conversation/ConversationContainer.tsx
+@@ -4,12 +4,11 @@ import {
+   ReachedLimitPopup,
+ } from "@app/components/app/ReachedLimitPopup";
+ import { ActivationNextSteps } from "@app/components/assistant/conversation/ActivationNextSteps";
+-import { AgentBrowserContainer } from "@app/components/assistant/conversation/AgentBrowserContainer";
+ import { ConversationViewer } from "@app/components/assistant/conversation/ConversationViewer";
+ import { InputBar } from "@app/components/assistant/conversation/input_bar/InputBar";
+-import { InputBarContext } from "@app/components/assistant/conversation/input_bar/InputBarContext";
+ import { useWelcomeTourGuide } from "@app/components/assistant/WelcomeTourGuideProvider";
+ import { DropzoneContainer } from "@app/components/misc/DropzoneContainer";
++import { UserMenu } from "@app/components/UserMenu";
+ import { useConversations } from "@app/hooks/conversations";
+ import { useActiveConversationId } from "@app/hooks/useActiveConversationId";
+ import { useCreateConversationWithMessage } from "@app/hooks/useCreateConversationWithMessage";
+@@ -19,7 +18,7 @@ import { getRandomGreetingForName } from "@app/lib/client/greetings";
+ import type { UdayError } from "@app/lib/error";
+ import { useAppRouter } from "@app/lib/platform";
+ import { useIsMobile } from "@app/lib/swr/useIsMobile";
+-import { useWorkspaceUsageStatus } from "@app/lib/swr/user";
++import { useUser, useWorkspaceUsageStatus } from "@app/lib/swr/user";
+ import { classNames } from "@app/lib/utils";
+ import { getConversationRoute } from "@app/lib/utils/router";
+ import type {
+@@ -27,10 +26,7 @@ import type {
+   SubmitMessageError,
+ } from "@app/types/assistant/conversation";
+ import type { RichMention } from "@app/types/assistant/mentions";
+-import {
+-  toMentionType,
+-  toRichAgentMentionType,
+-} from "@app/types/assistant/mentions";
++import { toMentionType } from "@app/types/assistant/mentions";
+ import type { ModelSelectionType } from "@app/types/assistant/models/types";
+ import type { ContentFragmentsType } from "@app/types/content_fragment";
+ import type { SubscriptionType } from "@app/types/plan";
+@@ -47,7 +43,7 @@ import {
+   ScrollArea,
+   XClose,
+ } from "@uday-tt/sparkle";
+-import { useCallback, useContext, useEffect, useState } from "react";
++import { useCallback, useEffect, useState } from "react";
+ 
+ interface ConversationContainerProps {
+   owner: WorkspaceType;
+@@ -80,7 +76,6 @@ export function ConversationContainerVirtuoso({
+ 
+   const [limitReachedCode, setLimitReachedCode] =
+     useState<WorkspaceLimit | null>(null);
+-  const { setSelectedSingleAgent } = useContext(InputBarContext);
+ 
+   const router = useAppRouter();
+ 
+@@ -244,6 +239,9 @@ export function ConversationContainerVirtuoso({
+     setGreeting(getRandomGreetingForName(user.firstName));
+   }, [user]);
+ 
++  // Full user shape (with workspaces) for the home account chip.
++  const { user: userWithWorkspaces } = useUser();
++
+   const { startConversationRef } = useWelcomeTourGuide();
+   const isMobile = useIsMobile();
+ 
+@@ -267,10 +265,32 @@ export function ConversationContainerVirtuoso({
+           clientSideMCPServerIds={clientSideMCPServerIds}
+         />
+       ) : (
+-        <>
++        <div className="relative isolate flex min-h-full w-full flex-col items-center justify-center">
++          {/* Soft blue/green wash behind the composer, per the approved home
++             design; token-driven so it follows the theme ramp. */}
++          <div
++            aria-hidden="true"
++            className="pointer-events-none absolute inset-x-0 top-0 -z-10 h-80"
++            style={{
++              backgroundImage:
++                "radial-gradient(62% 64% at 50% 42%, color-mix(in srgb, var(--color-blue-400) 16%, transparent) 0%, color-mix(in srgb, var(--color-blue-400) 8%, transparent) 36%, transparent 74%), radial-gradient(46% 52% at 24% 62%, color-mix(in srgb, var(--color-green-500) 13%, transparent) 0%, color-mix(in srgb, var(--color-green-500) 6%, transparent) 40%, transparent 74%)",
++              filter: "blur(14px)",
++            }}
++          />
++          {/* The navigation panel is closed on the home screen (near-empty by
++             design), so the account menu gets its own anchor here. */}
++          {userWithWorkspaces && (
++            <div className="absolute right-0 top-0 z-30 hidden md:block">
++              <UserMenu
++                user={userWithWorkspaces}
++                owner={owner}
++                subscription={subscription}
++              />
++            </div>
++          )}
+           <div
+             id="agent-input-header"
+-            className="flex h-fit w-full max-w-conversation flex-col items-center justify-end gap-4 py-4 md:min-h-[20vh]"
++            className="flex h-fit w-full max-w-conversation flex-col items-center justify-end gap-4 py-4"
+             ref={startConversationRef}
+           >
+             <div className="flex w-full justify-center">
+@@ -294,6 +314,17 @@ export function ConversationContainerVirtuoso({
+               defaultAgentId={workspaceDefaultAgentId}
+             />
+           </div>
++          <p className="mt-6 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 pb-4 text-sm text-muted-foreground">
++            <span>
++              <span className="font-medium text-foreground">@</span> mentions an
++              agent or a colleague
++            </span>
++            <span aria-hidden="true">·</span>
++            <span>
++              <span className="font-medium text-foreground">⌘K</span> searches
++              everything
++            </span>
++          </p>
+ 
+           {suggestion && (
+             <div className="w-full max-w-conversation mt-1">
+@@ -324,14 +355,7 @@ export function ConversationContainerVirtuoso({
+               </Card>
+             </div>
+           )}
+-          <AgentBrowserContainer
+-            onAgentConfigurationClick={(agent) => {
+-              setSelectedSingleAgent(toRichAgentMentionType(agent));
+-            }}
+-            owner={owner}
+-            user={user}
+-          />
+-        </>
++        </div>
+       )}
+       <ReachedLimitPopup
+         isAdmin={isAdmin(owner)}
+diff --git a/front/components/assistant/conversation/agent_browser/AgentBrowser.tsx b/front/components/assistant/conversation/agent_browser/AgentBrowser.tsx
+deleted file mode 100644
+index 024e5d9ea8..0000000000
+--- a/front/components/assistant/conversation/agent_browser/AgentBrowser.tsx
++++ /dev/null
+@@ -1,239 +0,0 @@
+-import { MobileOrExtensionAgentBrowser } from "@app/components/assistant/conversation/agent_browser/MobileOrExtensionAgentBrowser";
+-import {
+-  AGENTS_TABS,
+-  type AgentsByTab,
+-  ALL_TAG,
+-  isValidTab,
+-  MOST_POPULAR_TAG,
+-  OTHERS_TAG,
+-  type SortType,
+-} from "@app/components/assistant/conversation/agent_browser/shared";
+-import { WebAgentBrowser } from "@app/components/assistant/conversation/agent_browser/WebAgentBrowser";
+-import { AgentDetailsSheet } from "@app/components/assistant/details/AgentDetailsSheet";
+-import { rankAgentsByPopularity } from "@app/components/assistant/helpers/agents";
+-import { useHashParam } from "@app/hooks/useHashParams";
+-import { usePersistedAgentBrowserSelection } from "@app/hooks/usePersistedAgentBrowserSelection";
+-import { useClientType } from "@app/lib/context/clientType";
+-import { useIsMobile } from "@app/lib/swr/useIsMobile";
+-import {
+-  compareForFuzzySort,
+-  getAgentSearchString,
+-  subFilter,
+-  tagsSorter,
+-} from "@app/lib/utils";
+-import type { LightAgentConfigurationType } from "@app/types/assistant/agent";
+-import { compareAgentsForSort } from "@app/types/assistant/assistant";
+-import type { UserType, WorkspaceType } from "@app/types/user";
+-import { useCallback, useEffect, useMemo, useState } from "react";
+-
+-interface AssistantBrowserProps {
+-  owner: WorkspaceType;
+-  agentConfigurations: LightAgentConfigurationType[];
+-  isLoading: boolean;
+-  handleAgentClick: (agent: LightAgentConfigurationType) => void;
+-  user: UserType;
+-}
+-
+-export function AgentBrowser({
+-  owner,
+-  agentConfigurations,
+-  isLoading,
+-  handleAgentClick,
+-  user,
+-}: AssistantBrowserProps) {
+-  const [assistantSearch, setAssistantSearch] = useState<string>("");
+-  const [selectedTab, setSelectedTab] = useHashParam(
+-    "selectedTab",
+-    "favorites"
+-  );
+-  const [displayedAssistantId, setDisplayedAssistantId] = useState<
+-    string | null
+-  >(null);
+-  const [selectedTag, setSelectedTag] = useState<string | null>(null);
+-  const [sortType, setSortType] = useState<SortType>("popularity");
+-
+-  const clientType = useClientType();
+-  const isMobile = useIsMobile();
+-  const isMobileOrExtension = clientType === "extension" || isMobile;
+-
+-  const { selectedTagId: persistedSelectedTagId, setSelectedTagId } =
+-    usePersistedAgentBrowserSelection(owner.sId);
+-
+-  const sortAgents = useCallback(
+-    (a: LightAgentConfigurationType, b: LightAgentConfigurationType) => {
+-      if (sortType === "popularity") {
+-        return (
+-          (b.usage?.messageCount ?? 0) - (a.usage?.messageCount ?? 0) ||
+-          a.name.toLowerCase().localeCompare(b.name.toLowerCase())
+-        );
+-      }
+-      if (sortType === "updated") {
+-        return (
+-          new Date(b.versionCreatedAt ?? 0).getTime() -
+-            new Date(a.versionCreatedAt ?? 0).getTime() ||
+-          a.name.toLowerCase().localeCompare(b.name.toLowerCase())
+-        );
+-      }
+-      return a.name.toLowerCase().localeCompare(b.name.toLowerCase());
+-    },
+-    [sortType]
+-  );
+-
+-  const agentsByTab: AgentsByTab = useMemo(() => {
+-    const allAgents: LightAgentConfigurationType[] = agentConfigurations
+-      .filter((a) => a.status === "active")
+-      .sort(sortAgents);
+-
+-    return {
+-      // do not show the "all" tab while still loading all agents
+-      all: allAgents,
+-      favorites: allAgents.filter((a) => a.userFavorite),
+-      editable_by_me: allAgents.filter((a) => a.canEdit),
+-      most_popular: rankAgentsByPopularity(allAgents),
+-    };
+-  }, [agentConfigurations, sortAgents]);
+-
+-  const { filteredAgents, filteredTags, uniqueTags, noTagsDefined } =
+-    useMemo(() => {
+-      const tags = agentConfigurations.flatMap((a) => a.tags);
+-      // Remove duplicate tags by unique sId
+-      const uniqueTags = Array.from(
+-        new Map(tags.map((tag) => [tag.sId, tag])).values()
+-      ).sort(tagsSorter);
+-
+-      uniqueTags.unshift(ALL_TAG);
+-      uniqueTags.unshift(MOST_POPULAR_TAG);
+-
+-      // Always append others at the end
+-      uniqueTags.push(OTHERS_TAG);
+-
+-      if (assistantSearch.trim() === "") {
+-        return {
+-          filteredAgents: [],
+-          filteredTags: [],
+-          uniqueTags,
+-          noTagsDefined: uniqueTags.length === 3, // Only all, most popular and others
+-        };
+-      }
+-      const search = assistantSearch.toLowerCase().trim().replace(/^@/, "");
+-
+-      const filteredAgents: LightAgentConfigurationType[] = agentConfigurations
+-        .filter(
+-          (a) =>
+-            a.status === "active" &&
+-            // Filters on search query
+-            subFilter(search, getAgentSearchString(a))
+-        )
+-        .sort((a, b) => {
+-          return (
+-            compareForFuzzySort(
+-              assistantSearch.toLowerCase(),
+-              getAgentSearchString(a),
+-              getAgentSearchString(b)
+-            ) ||
+-            (b.usage?.messageCount ?? 0) - (a.usage?.messageCount ?? 0) ||
+-            compareAgentsForSort(a, b)
+-          );
+-        });
+-
+-      const filteredTags =
+-        selectedTag === ALL_TAG.sId
+-          ? uniqueTags
+-          : uniqueTags.filter((t) => subFilter(search, t.name.toLowerCase()));
+-
+-      return {
+-        filteredAgents,
+-        filteredTags,
+-        uniqueTags,
+-        noTagsDefined: uniqueTags.length === 2, // Only most popular and others
+-      };
+-    }, [agentConfigurations, assistantSearch, selectedTag]);
+-
+-  // check the query string for the tab to show, the query param to look for is called "selectedTab"
+-  // if it's not found, show the first tab with agents
+-  const viewTab = useMemo(() => {
+-    const enabledTabs = AGENTS_TABS.filter(
+-      (tab) => agentsByTab[tab.id].length > 0
+-    );
+-    return selectedTab &&
+-      isValidTab(
+-        selectedTab,
+-        enabledTabs.map((tab) => tab.id)
+-      )
+-      ? selectedTab
+-      : enabledTabs[0]?.id;
+-  }, [selectedTab, agentsByTab]);
+-
+-  // Initialize `selectedTag` from persisted selection (or default to Most popular).
+-  // biome-ignore lint/correctness/useExhaustiveDependencies: ignored using `--suppress`
+-  useEffect(() => {
+-    if (noTagsDefined || selectedTag) {
+-      return;
+-    }
+-
+-    const validTagIds = new Set(uniqueTags.map((t) => t.sId));
+-    const persistedValid =
+-      persistedSelectedTagId && validTagIds.has(persistedSelectedTagId);
+-
+-    if (persistedValid) {
+-      setSelectedTag(persistedSelectedTagId);
+-    } else {
+-      setSelectedTag(MOST_POPULAR_TAG.sId);
+-    }
+-  }, [
+-    noTagsDefined,
+-    persistedSelectedTagId,
+-    uniqueTags,
+-    selectedTag,
+-    setSelectedTag,
+-  ]);
+-
+-  // Persist selectedTag when they change (and tags exist).
+-  useEffect(() => {
+-    if (noTagsDefined) {
+-      return;
+-    }
+-
+-    if (persistedSelectedTagId !== selectedTag) {
+-      setSelectedTagId(selectedTag);
+-    }
+-  }, [selectedTag, noTagsDefined, persistedSelectedTagId, setSelectedTagId]);
+-
+-  const sharedProps = {
+-    owner,
+-    isLoading,
+-    handleAgentClick,
+-    assistantSearch,
+-    setAssistantSearch,
+-    filteredTags,
+-    filteredAgents,
+-    agentsByTab,
+-    viewTab,
+-    setSelectedTab,
+-    uniqueTags,
+-    noTagsDefined,
+-    selectedTag,
+-    setSelectedTag: (tag: string) => setSelectedTag(tag),
+-    setDisplayedAssistantId,
+-  };
+-
+-  return (
+-    <>
+-      <AgentDetailsSheet
+-        owner={owner}
+-        user={user}
+-        agentId={displayedAssistantId}
+-        onClose={() => setDisplayedAssistantId(null)}
+-      />
+-      {isMobileOrExtension ? (
+-        <MobileOrExtensionAgentBrowser {...sharedProps} />
+-      ) : (
+-        <WebAgentBrowser
+-          {...sharedProps}
+-          sortType={sortType}
+-          setSortType={setSortType}
+-        />
+-      )}
+-    </>
+-  );
+-}
+diff --git a/front/components/assistant/conversation/agent_browser/MobileOrExtensionAgentBrowser.tsx b/front/components/assistant/conversation/agent_browser/MobileOrExtensionAgentBrowser.tsx
+deleted file mode 100644
+index a482ba0bd9..0000000000
+--- a/front/components/assistant/conversation/agent_browser/MobileOrExtensionAgentBrowser.tsx
++++ /dev/null
+@@ -1,117 +0,0 @@
+-import type { AgentBrowserSharedProps } from "@app/components/assistant/conversation/agent_browser/shared";
+-import {
+-  AGENTS_TABS,
+-  AgentBrowserSearchDropdown,
+-  AgentGrid,
+-  AllTabContent,
+-  useTagClick,
+-} from "@app/components/assistant/conversation/agent_browser/shared";
+-import {
+-  Button,
+-  DropdownMenu,
+-  DropdownMenuContent,
+-  DropdownMenuItem,
+-  DropdownMenuTrigger,
+-  Spinner,
+-} from "@uday-tt/sparkle";
+-
+-export function MobileOrExtensionAgentBrowser({
+-  owner,
+-  isLoading,
+-  handleAgentClick,
+-  assistantSearch,
+-  setAssistantSearch,
+-  filteredTags,
+-  filteredAgents,
+-  agentsByTab,
+-  viewTab,
+-  setSelectedTab,
+-  uniqueTags,
+-  noTagsDefined,
+-  selectedTag,
+-  setSelectedTag,
+-  setDisplayedAssistantId,
+-}: AgentBrowserSharedProps) {
+-  const handleTagClick = useTagClick(
+-    setSelectedTab,
+-    setAssistantSearch,
+-    setSelectedTag
+-  );
+-
+-  return (
+-    <>
+-      {/* Navigation */}
+-      <div className="w-full flex flex-row gap-2">
+-        <DropdownMenu>
+-          <DropdownMenuTrigger asChild>
+-            <Button
+-              isSelect
+-              variant="outline"
+-              label={
+-                viewTab
+-                  ? AGENTS_TABS.find((tab) => tab.id === viewTab)?.label
+-                  : "Select view"
+-              }
+-              size="sm"
+-            />
+-          </DropdownMenuTrigger>
+-          <DropdownMenuContent>
+-            {AGENTS_TABS.map((tab) => (
+-              <DropdownMenuItem
+-                key={tab.id}
+-                disabled={agentsByTab[tab.id].length === 0}
+-                onClick={() => setSelectedTab(tab.id)}
+-                className="notranslate"
+-                label={tab.label}
+-              />
+-            ))}
+-          </DropdownMenuContent>
+-        </DropdownMenu>
+-        <AgentBrowserSearchDropdown
+-          assistantSearch={assistantSearch}
+-          setAssistantSearch={setAssistantSearch}
+-          filteredTags={filteredTags}
+-          filteredAgents={filteredAgents}
+-          isLoading={isLoading}
+-          onTagClick={handleTagClick}
+-          onAgentClick={(agent) => {
+-            handleAgentClick(agent);
+-            setAssistantSearch("");
+-          }}
+-        />
+-      </div>
+-
+-      {/* Content */}
+-      {viewTab === "all" ? (
+-        <AllTabContent
+-          noTagsDefined={noTagsDefined}
+-          uniqueTags={uniqueTags}
+-          selectedTag={selectedTag}
+-          setSelectedTag={setSelectedTag}
+-          agentsByTab={agentsByTab}
+-          handleAgentClick={handleAgentClick}
+-          setDisplayedAssistantId={setDisplayedAssistantId}
+-          owner={owner}
+-          showTagHeadings={false}
+-          canGetMore={false}
+-        />
+-      ) : (
+-        viewTab && (
+-          <AgentGrid
+-            agentConfigurations={agentsByTab[viewTab]}
+-            handleAssistantClick={handleAgentClick}
+-            handleMoreClick={setDisplayedAssistantId}
+-            owner={owner}
+-            canGetMore={false}
+-          />
+-        )
+-      )}
+-
+-      {isLoading && (
+-        <div className="flex justify-center py-8">
+-          <Spinner size="lg" />
+-        </div>
+-      )}
+-    </>
+-  );
+-}
+diff --git a/front/components/assistant/conversation/agent_browser/WebAgentBrowser.tsx b/front/components/assistant/conversation/agent_browser/WebAgentBrowser.tsx
+deleted file mode 100644
+index c1023d94f1..0000000000
+--- a/front/components/assistant/conversation/agent_browser/WebAgentBrowser.tsx
++++ /dev/null
+@@ -1,218 +0,0 @@
+-import { CreateDropdown } from "@app/components/assistant/CreateDropdown";
+-import { ManageDropdownMenu } from "@app/components/assistant/ManageDropdownMenu";
+-import { useWelcomeTourGuide } from "@app/components/assistant/WelcomeTourGuideProvider";
+-import { useAppRouter } from "@app/lib/platform";
+-import { SKILL_ICON } from "@app/lib/skill";
+-import { useWorkspacePermissions } from "@app/lib/swr/permissions";
+-import { TRACKING_AREAS, withTracking } from "@app/lib/tracking";
+-import {
+-  getAgentBuilderRoute,
+-  getSkillBuilderRoute,
+-  setQueryParam,
+-} from "@app/lib/utils/router";
+-import {
+-  Button,
+-  ContactsRobot,
+-  DropdownMenu,
+-  DropdownMenuContent,
+-  DropdownMenuItem,
+-  DropdownMenuTrigger,
+-  ScrollArea,
+-  ScrollBar,
+-  Spinner,
+-  Tabs,
+-  TabsList,
+-  TabsTrigger,
+-} from "@uday-tt/sparkle";
+-import { useMemo } from "react";
+-import {
+-  AGENTS_TABS,
+-  AgentBrowserSearchDropdown,
+-  AgentGrid,
+-  AllTabContent,
+-  useTagClick,
+-  type WebAgentBrowserProps,
+-} from "./shared";
+-
+-export function WebAgentBrowser({
+-  owner,
+-  isLoading,
+-  handleAgentClick,
+-  assistantSearch,
+-  setAssistantSearch,
+-  filteredTags,
+-  filteredAgents,
+-  agentsByTab,
+-  viewTab,
+-  setSelectedTab,
+-  uniqueTags,
+-  noTagsDefined,
+-  selectedTag,
+-  setSelectedTag,
+-  setDisplayedAssistantId,
+-  sortType,
+-  setSortType,
+-}: WebAgentBrowserProps) {
+-  const router = useAppRouter();
+-  const { createAgentButtonRef } = useWelcomeTourGuide();
+-  const { hasPermission } = useWorkspacePermissions();
+-
+-  const canCreateAgent = hasPermission("create", "agent");
+-  const canPublishAgent = hasPermission("publish", "agent");
+-  // Users who can publish agents can reach the manage agents page to discover
+-  // existing agents and edit the ones they can, even without create permission.
+-  const canManageAgents = canCreateAgent || canPublishAgent;
+-  const canCreateSkill = hasPermission("create", "skill");
+-
+-  const sortTypeLabel = useMemo(() => {
+-    switch (sortType) {
+-      case "popularity":
+-        return "By popularity";
+-      case "alphabetical":
+-        return "Alphabetical";
+-      case "updated":
+-        return "Recently updated";
+-    }
+-  }, [sortType]);
+-
+-  const handleTagClick = useTagClick(
+-    setSelectedTab,
+-    setAssistantSearch,
+-    setSelectedTag
+-  );
+-
+-  return (
+-    <>
+-      {/* Search bar */}
+-      <div
+-        id="search-container"
+-        className="mb-2 flex w-full flex-row items-center justify-center gap-2 align-middle"
+-      >
+-        <AgentBrowserSearchDropdown
+-          assistantSearch={assistantSearch}
+-          setAssistantSearch={setAssistantSearch}
+-          filteredTags={filteredTags}
+-          filteredAgents={filteredAgents}
+-          isLoading={isLoading}
+-          onTagClick={handleTagClick}
+-          onAgentClick={(agent) => {
+-            handleAgentClick(agent);
+-            setAssistantSearch("");
+-          }}
+-          onAgentMoreClick={(agentId) =>
+-            setQueryParam(router, "agentDetails", agentId)
+-          }
+-          trackAgentBrowserEvents
+-        />
+-
+-        <div className="hidden sm:block">
+-          <div className="flex gap-2">
+-            {canCreateAgent && (
+-              <div ref={createAgentButtonRef}>
+-                <CreateDropdown owner={owner} dataGtmLocation="homepage" />
+-              </div>
+-            )}
+-            {canManageAgents && canCreateSkill ? (
+-              <ManageDropdownMenu owner={owner} />
+-            ) : canManageAgents ? (
+-              <Button
+-                href={getAgentBuilderRoute(owner.sId, "manage")}
+-                variant="primary"
+-                icon={ContactsRobot}
+-                label="Manage agents"
+-                data-gtm-label="assistantManagementButton"
+-                data-gtm-location="homepage"
+-                size="sm"
+-                onClick={withTracking(TRACKING_AREAS.BUILDER, "manage_agents")}
+-              />
+-            ) : canCreateSkill ? (
+-              <Button
+-                href={getSkillBuilderRoute(owner.sId, "manage")}
+-                variant="primary"
+-                icon={SKILL_ICON}
+-                label="Manage skills"
+-                size="sm"
+-              />
+-            ) : null}
+-          </div>
+-        </div>
+-      </div>
+-
+-      {/* Agent tabs */}
+-      <div className="w-full">
+-        <ScrollArea aria-orientation="horizontal">
+-          <Tabs value={viewTab} onValueChange={setSelectedTab}>
+-            <TabsList>
+-              {AGENTS_TABS.map((tab) => (
+-                <TabsTrigger
+-                  disabled={agentsByTab[tab.id].length === 0}
+-                  key={tab.id}
+-                  value={tab.id}
+-                  label={tab.label}
+-                />
+-              ))}
+-              <div className="ml-auto"></div>
+-              <DropdownMenu>
+-                <DropdownMenuTrigger asChild>
+-                  <Button
+-                    isSelect
+-                    variant="outline"
+-                    label={sortTypeLabel}
+-                    size="sm"
+-                  />
+-                </DropdownMenuTrigger>
+-                <DropdownMenuContent>
+-                  <DropdownMenuItem
+-                    label="By popularity"
+-                    onClick={() => setSortType("popularity")}
+-                  />
+-                  <DropdownMenuItem
+-                    label="Alphabetical"
+-                    onClick={() => setSortType("alphabetical")}
+-                  />
+-                  <DropdownMenuItem
+-                    label="Recently updated"
+-                    onClick={() => setSortType("updated")}
+-                  />
+-                </DropdownMenuContent>
+-              </DropdownMenu>
+-            </TabsList>
+-          </Tabs>
+-          <ScrollBar orientation="horizontal" className="hidden" />
+-        </ScrollArea>
+-      </div>
+-
+-      {/* Content */}
+-      {viewTab === "all" ? (
+-        <AllTabContent
+-          noTagsDefined={noTagsDefined}
+-          uniqueTags={uniqueTags}
+-          selectedTag={selectedTag}
+-          setSelectedTag={setSelectedTag}
+-          agentsByTab={agentsByTab}
+-          handleAgentClick={handleAgentClick}
+-          setDisplayedAssistantId={setDisplayedAssistantId}
+-          owner={owner}
+-          showTagHeadings={true}
+-          trackAgentBrowserEvents
+-        />
+-      ) : (
+-        viewTab && (
+-          <AgentGrid
+-            agentConfigurations={agentsByTab[viewTab]}
+-            handleAssistantClick={handleAgentClick}
+-            handleMoreClick={setDisplayedAssistantId}
+-            owner={owner}
+-            trackAgentBrowserEvents
+-          />
+-        )
+-      )}
+-
+-      {isLoading && (
+-        <div className="flex justify-center py-8">
+-          <Spinner size="lg" />
+-        </div>
+-      )}
+-    </>
+-  );
+-}
+diff --git a/front/components/assistant/conversation/agent_browser/shared.tsx b/front/components/assistant/conversation/agent_browser/shared.tsx
+deleted file mode 100644
+index c239fe5fb1..0000000000
+--- a/front/components/assistant/conversation/agent_browser/shared.tsx
++++ /dev/null
+@@ -1,501 +0,0 @@
+-import { AgentDetailsDropdownMenu } from "@app/components/assistant/details/AgentDetailsButtonBar";
+-import {
+-  TRACKING_ACTIONS,
+-  TRACKING_AREAS,
+-  type TrackingAction,
+-  type TrackingExtra,
+-  trackEvent,
+-} from "@app/lib/tracking";
+-import type { LightAgentConfigurationType } from "@app/types/assistant/agent";
+-import { isGlobalAgentId } from "@app/types/assistant/assistant";
+-import type { TagType } from "@app/types/tag";
+-import type { WorkspaceType } from "@app/types/user";
+-import {
+-  AssistantCard,
+-  AssistantCardMore,
+-  Avatar,
+-  Button,
+-  CardGrid,
+-  Chip,
+-  DotsHorizontal,
+-  DropdownMenuItem,
+-  DropdownMenuLabel,
+-  SearchDropdownMenu,
+-  Spinner,
+-} from "@uday-tt/sparkle";
+-import React, { useCallback, useEffect, useRef, useState } from "react";
+-import { useInView } from "react-intersection-observer";
+-
+-export const AGENTS_TABS = [
+-  { label: "Favorites", id: "favorites" },
+-  { label: "All agents", id: "all" },
+-  { label: "Editable by me", id: "editable_by_me" },
+-] as const;
+-
+-export type TabId = (typeof AGENTS_TABS)[number]["id"];
+-
+-export type SortType = "popularity" | "alphabetical" | "updated";
+-
+-export type AgentsByTab = {
+-  all: LightAgentConfigurationType[];
+-  favorites: LightAgentConfigurationType[];
+-  editable_by_me: LightAgentConfigurationType[];
+-  most_popular: LightAgentConfigurationType[];
+-};
+-
+-export const MOST_POPULAR_TAG: TagType = {
+-  sId: "--most_popular--",
+-  name: "Most popular",
+-  kind: "protected",
+-};
+-
+-export const ALL_TAG: TagType = {
+-  sId: "--all--",
+-  name: "All",
+-  kind: "protected",
+-};
+-
+-export const OTHERS_TAG: TagType = {
+-  sId: "--others--",
+-  name: "Others",
+-  kind: "protected",
+-};
+-
+-export function isValidTab(tab: string, visibleTabs: TabId[]): tab is TabId {
+-  return visibleTabs.includes(tab as TabId);
+-}
+-
+-export type AgentBrowserSharedProps = {
+-  owner: WorkspaceType;
+-  isLoading: boolean;
+-  handleAgentClick: (agent: LightAgentConfigurationType) => void;
+-  assistantSearch: string;
+-  setAssistantSearch: (v: string) => void;
+-  filteredTags: TagType[];
+-  filteredAgents: LightAgentConfigurationType[];
+-  agentsByTab: AgentsByTab;
+-  viewTab: TabId | undefined;
+-  setSelectedTab: (tab: string) => void;
+-  uniqueTags: TagType[];
+-  noTagsDefined: boolean;
+-  selectedTag: string | null;
+-  setSelectedTag: (tag: string) => void;
+-  setDisplayedAssistantId: (id: string) => void;
+-};
+-
+-export type WebAgentBrowserProps = AgentBrowserSharedProps & {
+-  sortType: SortType;
+-  setSortType: (sortType: SortType) => void;
+-};
+-
+-type AgentGridProps = {
+-  agentConfigurations: LightAgentConfigurationType[];
+-  handleAssistantClick: (agent: LightAgentConfigurationType) => void;
+-  handleMoreClick: (agentId: string) => void;
+-  owner: WorkspaceType;
+-  trackAgentBrowserEvents?: boolean;
+-  canGetMore?: boolean;
+-};
+-
+-export function trackAgentBrowserEvent({
+-  enabled,
+-  object,
+-  action = TRACKING_ACTIONS.CLICK,
+-  extra,
+-}: {
+-  enabled?: boolean;
+-  object: string;
+-  action?: TrackingAction;
+-  extra?: TrackingExtra;
+-}) {
+-  if (!enabled) {
+-    return;
+-  }
+-
+-  trackEvent({
+-    area: TRACKING_AREAS.ASSISTANT,
+-    object: `agent_browser_${object}`,
+-    action,
+-    extra,
+-  });
+-}
+-
+-function getAgentTrackingExtra(
+-  agent: LightAgentConfigurationType
+-): TrackingExtra {
+-  return {
+-    agent_id: agent.sId,
+-    agent_scope: agent.scope,
+-    is_global_agent: isGlobalAgentId(agent.sId),
+-    is_favorite: agent.userFavorite,
+-    can_edit: agent.canEdit,
+-    tag_count: agent.tags.length,
+-    has_template: agent.templateId !== null,
+-  };
+-}
+-
+-export const AgentGrid = ({
+-  agentConfigurations,
+-  handleAssistantClick,
+-  handleMoreClick,
+-  owner,
+-  trackAgentBrowserEvents,
+-  canGetMore = true,
+-}: AgentGridProps) => {
+-  // Context menu state
+-  const [contextMenuAgent, setContextMenuAgent] =
+-    useState<LightAgentConfigurationType | null>(null);
+-  const [contextMenuPosition, setContextMenuPosition] = useState<{
+-    x: number;
+-    y: number;
+-  } | null>(null);
+-
+-  // Handle "infinite" scroll
+-  // We only start with 9 items shown (no need more on mobile) and load more until we fill the parent container.
+-  // We use an intersection observer to detect when the bottom of the list is visible and load more items.
+-  // That way, the list starts lightweight and only show more items when needed.
+-  const ITEMS_PER_PAGE = 9; // Should be a multiple of 3
+-
+-  const [itemsPage, setItemsPage] = useState(0);
+-
+-  // biome-ignore lint/correctness/useExhaustiveDependencies: ignored using `--suppress`
+-  const nextPage = useCallback(() => {
+-    setItemsPage(itemsPage + 1);
+-  }, [setItemsPage, itemsPage]);
+-
+-  const previousEntry = useRef<IntersectionObserverEntry | undefined>(
+-    undefined
+-  );
+-
+-  const { ref, inView, entry } = useInView({
+-    threshold: 0,
+-  });
+-
+-  useEffect(() => {
+-    if (
+-      // The observer is in view.
+-      inView &&
+-      // We have more items to show.
+-      agentConfigurations.length > itemsPage * ITEMS_PER_PAGE &&
+-      // The entry is different from the previous one to avoid multiple calls for the same intersection.
+-      entry != previousEntry.current
+-    ) {
+-      previousEntry.current = entry;
+-      nextPage();
+-    }
+-  }, [inView, nextPage, entry, agentConfigurations.length, itemsPage]);
+-
+-  const slicedAgentConfigurations = agentConfigurations.slice(
+-    0,
+-    (itemsPage + 1) * ITEMS_PER_PAGE
+-  );
+-
+-  return (
+-    <>
+-      <CardGrid>
+-        {slicedAgentConfigurations.map((agent, index) => {
+-          const isLastItem = index === slicedAgentConfigurations.length - 1;
+-          return (
+-            <AssistantCard
+-              // Force a re-render of the last item to trigger the intersection observer
+-              key={isLastItem ? `${agent.sId}-${itemsPage}` : agent.sId}
+-              ref={isLastItem ? ref : undefined}
+-              title={agent.name}
+-              pictureUrl={agent.pictureUrl}
+-              subtitle={agent.lastAuthors?.join(", ") ?? ""}
+-              description={agent.description}
+-              onClick={() => {
+-                trackAgentBrowserEvent({
+-                  enabled: trackAgentBrowserEvents,
+-                  object: "agent",
+-                  action: TRACKING_ACTIONS.SELECT,
+-                  extra: {
+-                    source: "grid",
+-                    ...getAgentTrackingExtra(agent),
+-                  },
+-                });
+-                handleAssistantClick(agent);
+-              }}
+-              onContextMenu={(e) => {
+-                e.preventDefault();
+-                setContextMenuAgent(agent);
+-                setContextMenuPosition({ x: e.clientX, y: e.clientY });
+-              }}
+-              iconSize="sm"
+-              action={
+-                canGetMore && (
+-                  <AssistantCardMore
+-                    onClick={(e: React.MouseEvent<HTMLButtonElement>) => {
+-                      e.stopPropagation();
+-                      trackAgentBrowserEvent({
+-                        enabled: trackAgentBrowserEvents,
+-                        object: "agent_details",
+-                        action: TRACKING_ACTIONS.OPEN,
+-                        extra: {
+-                          source: "grid",
+-                          ...getAgentTrackingExtra(agent),
+-                        },
+-                      });
+-                      handleMoreClick(agent.sId);
+-                    }}
+-                  />
+-                )
+-              }
+-            />
+-          );
+-        })}
+-      </CardGrid>
+-      <AgentDetailsDropdownMenu
+-        agentConfiguration={contextMenuAgent ?? undefined}
+-        owner={owner}
+-        onClose={() => {
+-          setContextMenuPosition(null);
+-        }}
+-        showEditOption={true}
+-        contextMenuPosition={contextMenuPosition ?? undefined}
+-      />
+-    </>
+-  );
+-};
+-
+-type SearchDropdownContentProps = {
+-  filteredTags: TagType[];
+-  filteredAgents: LightAgentConfigurationType[];
+-  isLoading: boolean;
+-  onTagClick: (tagSId: string) => void;
+-  onAgentClick: (agent: LightAgentConfigurationType) => void;
+-  onAgentMoreClick?: (agentId: string) => void;
+-  trackAgentBrowserEvents?: boolean;
+-};
+-
+-export function SearchDropdownContent({
+-  filteredTags,
+-  filteredAgents,
+-  isLoading,
+-  onTagClick,
+-  onAgentClick,
+-  onAgentMoreClick,
+-  trackAgentBrowserEvents,
+-}: SearchDropdownContentProps) {
+-  if (filteredTags.length === 0 && filteredAgents.length === 0) {
+-    return isLoading ? (
+-      <div className="flex justify-center py-8">
+-        <Spinner size="md" />
+-      </div>
+-    ) : (
+-      <div className="p-2 text-sm text-muted-foreground">No results found</div>
+-    );
+-  }
+-  return (
+-    <>
+-      {filteredTags.length > 0 && (
+-        <>
+-          <DropdownMenuLabel label="Tags" />
+-          <div className="flex flex-wrap gap-1 px-2 py-1">
+-            {filteredTags.map((tag) => (
+-              <Chip
+-                key={tag.sId}
+-                label={tag.name}
+-                color="info"
+-                size="xs"
+-                onClick={() => onTagClick(tag.sId)}
+-              />
+-            ))}
+-          </div>
+-        </>
+-      )}
+-      {filteredAgents.length > 0 && <DropdownMenuLabel label="Agents" />}
+-      {filteredAgents.map((agent) => (
+-        <DropdownMenuItem
+-          className="notranslate"
+-          key={agent.sId}
+-          onClick={() => {
+-            trackAgentBrowserEvent({
+-              enabled: trackAgentBrowserEvents,
+-              object: "agent",
+-              action: TRACKING_ACTIONS.SELECT,
+-              extra: {
+-                source: "search_dropdown",
+-                ...getAgentTrackingExtra(agent),
+-              },
+-            });
+-            onAgentClick(agent);
+-          }}
+-          truncateText
+-          label={agent.name}
+-          description={agent.description}
+-          icon={() => <Avatar size="sm" visual={agent.pictureUrl} />}
+-          endComponent={
+-            onAgentMoreClick ? (
+-              <Button
+-                variant="ghost"
+-                size="xs"
+-                icon={DotsHorizontal}
+-                onClick={(e: React.MouseEvent<HTMLButtonElement>) => {
+-                  e.stopPropagation();
+-                  trackAgentBrowserEvent({
+-                    enabled: trackAgentBrowserEvents,
+-                    object: "agent_details",
+-                    action: TRACKING_ACTIONS.OPEN,
+-                    extra: {
+-                      source: "search_dropdown",
+-                      ...getAgentTrackingExtra(agent),
+-                    },
+-                  });
+-                  onAgentMoreClick(agent.sId);
+-                }}
+-              />
+-            ) : undefined
+-          }
+-        />
+-      ))}
+-    </>
+-  );
+-}
+-
+-export function useTagClick(
+-  setSelectedTab: (tab: string) => void,
+-  setAssistantSearch: (v: string) => void,
+-  setSelectedTag: (tag: string) => void
+-) {
+-  return useCallback(
+-    (tagSId: string) => {
+-      setSelectedTab("all");
+-      setAssistantSearch("");
+-      setSelectedTag(tagSId);
+-      setTimeout(() => {
+-        const element = document.getElementById(`anchor-${tagSId}`);
+-        if (element) {
+-          element.scrollIntoView({
+-            behavior: "smooth",
+-            block: "start",
+-            inline: "nearest",
+-          });
+-        }
+-      }, 300); // Need to wait for the dropdown to close before scrolling
+-    },
+-    [setSelectedTab, setAssistantSearch, setSelectedTag]
+-  );
+-}
+-
+-type AllTabContentProps = {
+-  noTagsDefined: boolean;
+-  uniqueTags: TagType[];
+-  selectedTag: string | null;
+-  setSelectedTag: (tag: string) => void;
+-  agentsByTab: AgentsByTab;
+-  handleAgentClick: (agent: LightAgentConfigurationType) => void;
+-  setDisplayedAssistantId: (id: string) => void;
+-  owner: WorkspaceType;
+-  showTagHeadings: boolean;
+-  trackAgentBrowserEvents?: boolean;
+-  canGetMore?: boolean;
+-};
+-
+-export function AllTabContent({
+-  noTagsDefined,
+-  uniqueTags,
+-  selectedTag,
+-  setSelectedTag,
+-  agentsByTab,
+-  handleAgentClick,
+-  setDisplayedAssistantId,
+-  owner,
+-  showTagHeadings,
+-  trackAgentBrowserEvents,
+-  canGetMore = true,
+-}: AllTabContentProps) {
+-  return (
+-    <>
+-      <div className="mb-2 flex flex-wrap items-center gap-2">
+-        {!noTagsDefined && (
+-          <>
+-            {uniqueTags.map((tag) => (
+-              <Button
+-                size="xs"
+-                variant={selectedTag === tag.sId ? "primary" : "outline"}
+-                key={tag.sId}
+-                label={tag.name}
+-                onClick={() => setSelectedTag(tag.sId)}
+-              />
+-            ))}
+-          </>
+-        )}
+-      </div>
+-      <div className="flex flex-col gap-4">
+-        {uniqueTags
+-          .filter((t) => selectedTag === t.sId || noTagsDefined)
+-          .map((tag) => (
+-            <React.Fragment key={tag.sId}>
+-              <a id={`anchor-${tag.sId}`} />
+-              {showTagHeadings && (
+-                <span className="heading-base">{tag.name}</span>
+-              )}
+-              <AgentGrid
+-                agentConfigurations={agentsByTab.all.filter((a) => {
+-                  return (
+-                    a.tags.some((t) => t.sId === tag.sId) ||
+-                    (tag.sId === OTHERS_TAG.sId &&
+-                      a.tags.length === 0 &&
+-                      !agentsByTab.most_popular.some(
+-                        (ap) => ap.sId === a.sId
+-                      )) ||
+-                    (tag.sId === MOST_POPULAR_TAG.sId &&
+-                      agentsByTab.most_popular.some(
+-                        (ap) => ap.sId === a.sId
+-                      )) ||
+-                    (tag.sId === ALL_TAG.sId &&
+-                      agentsByTab.all.some((ap) => ap.sId === a.sId))
+-                  );
+-                })}
+-                handleAssistantClick={handleAgentClick}
+-                handleMoreClick={setDisplayedAssistantId}
+-                owner={owner}
+-                trackAgentBrowserEvents={trackAgentBrowserEvents}
+-                canGetMore={canGetMore}
+-              />
+-            </React.Fragment>
+-          ))}
+-      </div>
+-    </>
+-  );
+-}
+-
+-export function AgentBrowserSearchDropdown({
+-  assistantSearch,
+-  setAssistantSearch,
+-  filteredTags,
+-  filteredAgents,
+-  isLoading,
+-  onTagClick,
+-  onAgentClick,
+-  onAgentMoreClick,
+-  trackAgentBrowserEvents,
+-}: {
+-  assistantSearch: string;
+-  setAssistantSearch: (v: string) => void;
+-  filteredTags: TagType[];
+-  filteredAgents: LightAgentConfigurationType[];
+-  isLoading: boolean;
+-  onTagClick: (tagSId: string) => void;
+-  onAgentClick: (agent: LightAgentConfigurationType) => void;
+-  onAgentMoreClick?: (agentId: string) => void;
+-  trackAgentBrowserEvents?: boolean;
+-}) {
+-  return (
+-    <SearchDropdownMenu
+-      searchInputValue={assistantSearch}
+-      setSearchInputValue={setAssistantSearch}
+-    >
+-      <SearchDropdownContent
+-        filteredTags={filteredTags}
+-        filteredAgents={filteredAgents}
+-        isLoading={isLoading}
+-        onTagClick={onTagClick}
+-        onAgentClick={onAgentClick}
+-        onAgentMoreClick={onAgentMoreClick}
+-        trackAgentBrowserEvents={trackAgentBrowserEvents}
+-      />
+-    </SearchDropdownMenu>
+-  );
+-}
+diff --git a/front/components/navigation/DesktopNavigationContext.tsx b/front/components/navigation/DesktopNavigationContext.tsx
+index 249e25b65c..3aa8ff10b9 100644
+--- a/front/components/navigation/DesktopNavigationContext.tsx
++++ b/front/components/navigation/DesktopNavigationContext.tsx
+@@ -1,9 +1,13 @@
++import { isHomeConversationRoute } from "@app/components/navigation/config";
++import { useAppRouter } from "@app/lib/platform";
+ import type { ReactNode } from "react";
+ import {
+   createContext,
+   useCallback,
+   useContext,
++  useEffect,
+   useMemo,
++  useRef,
+   useState,
+ } from "react";
+ 
+@@ -44,14 +48,35 @@ export function DesktopNavigationProvider({
+   children,
+   defaultOpen = true,
+ }: DesktopNavigationProviderProps) {
+-  const [isNavigationBarOpen, setIsNavigationBarOpen] = useState(defaultOpen);
++  const router = useAppRouter();
++
++  // The panel opens only where it helps: closed by default on the home
++  // screen (near-empty by design), open elsewhere. Until the user toggles
++  // it themselves, the open state follows this per-route default.
++  const routeDefaultOpen = isHomeConversationRoute(router.pathname ?? "")
++    ? false
++    : defaultOpen;
++
++  const [isNavigationBarOpen, setNavigationBarOpenState] =
++    useState(routeDefaultOpen);
++  const hasUserToggledRef = useRef(false);
++
++  useEffect(() => {
++    if (!hasUserToggledRef.current) {
++      setNavigationBarOpenState(routeDefaultOpen);
++    }
++  }, [routeDefaultOpen]);
++
++  const setIsNavigationBarOpen = useCallback((open: boolean) => {
++    hasUserToggledRef.current = true;
++    setNavigationBarOpenState(open);
++  }, []);
+ 
+-  // biome-ignore lint/correctness/useExhaustiveDependencies: ignored using `--suppress`
+   const toggleNavigationBar = useCallback(() => {
+-    setIsNavigationBarOpen((prev) => !prev);
+-  }, [setIsNavigationBarOpen]);
++    hasUserToggledRef.current = true;
++    setNavigationBarOpenState((prev) => !prev);
++  }, []);
+ 
+-  // biome-ignore lint/correctness/useExhaustiveDependencies: ignored using `--suppress`
+   const value = useMemo(
+     () => ({
+       setIsNavigationBarOpen,
+diff --git a/front/components/navigation/config.test.ts b/front/components/navigation/config.test.ts
+index 3c142ecce2..2804ed6354 100644
+--- a/front/components/navigation/config.test.ts
++++ b/front/components/navigation/config.test.ts
+@@ -1,6 +1,7 @@
+ import {
+   ADMIN_ROUTE_PATTERNS,
+   getTopNavigationTabs,
++  isHomeConversationRoute,
+   isPodsSectionRoute,
+   subNavigationAdmin,
+ } from "@app/components/navigation/config";
+@@ -251,3 +252,20 @@ describe("isPodsSectionRoute", () => {
+     expect(isPodsSectionRoute("")).toBe(false);
+   });
+ });
++
++describe("isHomeConversationRoute", () => {
++  it("matches the home screen (concrete and pattern forms)", () => {
++    expect(isHomeConversationRoute("/w/ws1/conversation/new")).toBe(true);
++    expect(isHomeConversationRoute("/w/[wId]/conversation/new")).toBe(true);
++  });
++
++  it("does not match conversations, other sections, or suffixes", () => {
++    expect(isHomeConversationRoute("/w/ws1/conversation/conv123")).toBe(false);
++    expect(isHomeConversationRoute("/w/ws1/pods")).toBe(false);
++    expect(isHomeConversationRoute("/w/ws1/conversation/newXYZ")).toBe(false);
++    expect(isHomeConversationRoute("/w/ws1/conversation/new/extra")).toBe(
++      false
++    );
++    expect(isHomeConversationRoute("")).toBe(false);
++  });
++});
+diff --git a/front/components/navigation/config.ts b/front/components/navigation/config.ts
+index 1610b7b0a7..a01d38d18c 100644
+--- a/front/components/navigation/config.ts
++++ b/front/components/navigation/config.ts
+@@ -103,6 +103,18 @@ export function isPodsSectionRoute(currentRoute: string): boolean {
+   );
+ }
+ 
++/**
++ * Check if a route path is the home screen — the new-conversation page the
++ * workspace index redirects to. The navigation panel opens only where it
++ * helps and stays closed on the home screen, which is deliberately
++ * near-empty (redesign stage 2). Handles concrete paths
++ * ("/w/abc123/conversation/new") and the Next.js pattern form
++ * ("/w/[wId]/conversation/new").
++ */
++export function isHomeConversationRoute(currentRoute: string): boolean {
++  return matchesRoutePattern(currentRoute, ["/w/[wId]/conversation/new"]);
++}
++
+ /**
+  * NavigationIds are typed ids we use to identify which navigation item is currently active. We need
+  * ones for the topNavigation (same across the whole app) and for the subNavigation which appears in
+diff --git a/front/hooks/usePersistedAgentBrowserSelection.ts b/front/hooks/usePersistedAgentBrowserSelection.ts
+deleted file mode 100644
+index 0e56431f7a..0000000000
+--- a/front/hooks/usePersistedAgentBrowserSelection.ts
++++ /dev/null
+@@ -1,46 +0,0 @@
+-import { useCallback, useState } from "react";
+-
+-const LOCAL_STORAGE_KEY = "agentBrowserSelection";
+-
+-function readStore(): Record<string, string | null> {
+-  if (typeof window === "undefined") {
+-    return {};
+-  }
+-  try {
+-    const raw = localStorage.getItem(LOCAL_STORAGE_KEY);
+-    if (raw) {
+-      const parsed: unknown = JSON.parse(raw);
+-      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+-        return parsed as Record<string, string | null>;
+-      }
+-    }
+-  } catch {
+-    // Corrupted or unavailable localStorage — start fresh.
+-  }
+-  return {};
+-}
+-
+-export const usePersistedAgentBrowserSelection = (workspaceId: string) => {
+-  const [selectedTagId, setSelectedTagIdState] = useState<string | null>(
+-    () => readStore()[workspaceId] ?? null
+-  );
+-
+-  const setSelectedTagId = useCallback(
+-    (tagId: string | null) => {
+-      setSelectedTagIdState(tagId);
+-      try {
+-        const store = readStore();
+-        store[workspaceId] = tagId;
+-        localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(store));
+-      } catch {
+-        // localStorage may be full or unavailable — silently ignore.
+-      }
+-    },
+-    [workspaceId]
+-  );
+-
+-  return {
+-    selectedTagId,
+-    setSelectedTagId,
+-  };
+-};
