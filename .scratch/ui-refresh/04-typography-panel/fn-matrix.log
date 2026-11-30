@@ -1,0 +1,20 @@
+PASS home panel closed by default — w=0
+PASS pods panel open (client nav) — w=276
+PASS workspace row visible in panel
+PASS search row opens palette
+PASS Ctrl/Cmd+K opens palette
+PASS rail search button opens palette
+PASS user menu opens from workspace row
+PASS menu has workspace section — [data-radix-scroll-area-viewport]{scrollbar-width:none;-ms-overflow-style:none;-
+PASS menu has sign out
+PASS sidebar search reacts to input — before=20 after=0 noResults=true (baseline-identical)
+PASS clearing filter restores list — restored=20
+PASS New button navigates to new conversation — http://127.0.0.1:3097/w/txF19TxDsq/conversation/new
+PASS '...' menu opens
+PASS panel toggle override sticks across nav — afterToggle=0 onPods=0 (override=closed)
+PASS mobile: no workspace row in main view
+PASS mobile: user menu still at bottom (in sheet)
+PASS mobile: workspace row not duplicated in sheet
+PASS no NEW console errors (404s + DialogTitle + shim artifact excluded)
+
+18/18 passed
