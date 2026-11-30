@@ -72,6 +72,28 @@ resource "aws_sns_topic_subscription" "alerts_email" {
 locals {
   alerts_actions = [aws_sns_topic.alerts.arn]
 
+  # The ECS service short names as a plain LIST: the single source of truth
+  # for the key set of d7_ecs_services below (keep the two in step). Alarms
+  # that must stay appliable on their own - the right-sizing watch set in 2f
+  # - iterate THIS list and build the service name from the prefix, because
+  # iterating the resource map drags the services' own pending changes into
+  # every targeted alarm plan (verified 2026-12-01: a -target of the 2f
+  # alarms alone carried 8 task-definition replacements + their service
+  # rolls).
+  d7_ecs_service_keys = toset([
+    "core",
+    "oauth",
+    "connectors",
+    "connectors-workers",
+    "tika",
+    "litellm",
+    "web-session",
+    "egress-proxy",
+    "front-api",
+    "front-workers",
+    "temporal",
+  ])
+
   # All eleven long-running ECS services, keyed by short name and valued by
   # the SERVICE RESOURCE (not a string) - the LiveTaskCount dimension reads
   # .name off the resource, so this map cannot drift from reality. temporal
@@ -339,6 +361,76 @@ resource "aws_cloudwatch_metric_alarm" "front_workers_memory_high" {
 
   tags = merge(local.common_tags, {
     Name  = "${local.name_prefix}-front-workers-memory-high"
+    Phase = "D"
+  })
+}
+
+# 2f. Right-sizing watch alarms (cost-400 programme, 2026-12). The services
+# were re-sized to their measured 30-day peaks plus margin (fleet CPU 8.5 ->
+# 3.75 vCPU, memory 21 -> 14 GB, against a 0.72 vCPU / 6.76 GB sum-of-peaks;
+# evidence in .scratch/aws-cost-400). These two alarms are the contract that
+# makes the smaller limits safe: they page when ONE service has outgrown its
+# new limit, and the documented response is a one-step size-up of that
+# service (its task-def cpu/memory + apply) - not a fleet-wide revert.
+#   - memory >= 85% for 15 minutes (3 of 3 five-minute samples). front-workers
+#     is excluded on purpose: alarm 2e already watches it at this threshold.
+#   - CPU >= 80% for 30 minutes (6 of 6 five-minute samples). The long window
+#     is deliberate: CPU here is bursty (agent steps, document extraction) and
+#     the new limits exist to absorb bursts - only SUSTAINED saturation means
+#     a limit is too small.
+# Missing data = notBreaching: the zero-task case is alarm 2a's job.
+resource "aws_cloudwatch_metric_alarm" "rightsize_memory_high" {
+  for_each = { for k in local.d7_ecs_service_keys : k => k if k != "front-workers" }
+
+  alarm_name        = "${local.name_prefix}-${each.key}-memory-high"
+  alarm_description = "${each.key} memory utilization >= 85% of its task limit for 15 minutes (right-sizing watch, cost-400). WHAT TO DO: the task has not died yet. Find what is holding the memory (${each.key} log group; a retry storm against a down dependency is the known shape), then if the load is real give THIS service one more memory step in its task definition and apply - the limits are a reviewed starting point, not a ceiling."
+  namespace         = "AWS/ECS"
+  metric_name       = "MemoryUtilization"
+  dimensions = {
+    ClusterName = aws_ecs_cluster.main.name
+    ServiceName = "${local.name_prefix}-${each.key}"
+  }
+  statistic           = "Average"
+  period              = 300
+  evaluation_periods  = 3
+  datapoints_to_alarm = 3
+  threshold           = 85
+  comparison_operator = "GreaterThanOrEqualToThreshold"
+  treat_missing_data  = "notBreaching"
+
+  alarm_actions = local.alerts_actions
+  ok_actions    = local.alerts_actions
+
+  tags = merge(local.common_tags, {
+    Name  = "${local.name_prefix}-${each.key}-memory-high"
+    Phase = "D"
+  })
+}
+
+resource "aws_cloudwatch_metric_alarm" "rightsize_cpu_high" {
+  for_each = local.d7_ecs_service_keys
+
+  alarm_name        = "${local.name_prefix}-${each.key}-cpu-high"
+  alarm_description = "${each.key} CPU utilization >= 80% of its task limit for 30 minutes (right-sizing watch, cost-400). WHAT TO DO: 30 minutes of saturation is a load that outgrew the reviewed limit, not a burst. Confirm it is real work (${each.key} log group), then give THIS service one more CPU step in its task definition and apply."
+  namespace         = "AWS/ECS"
+  metric_name       = "CPUUtilization"
+  dimensions = {
+    ClusterName = aws_ecs_cluster.main.name
+    ServiceName = "${local.name_prefix}-${each.key}"
+  }
+  statistic           = "Average"
+  period              = 300
+  evaluation_periods  = 6
+  datapoints_to_alarm = 6
+  threshold           = 80
+  comparison_operator = "GreaterThanOrEqualToThreshold"
+  treat_missing_data  = "notBreaching"
+
+  alarm_actions = local.alerts_actions
+  ok_actions    = local.alerts_actions
+
+  tags = merge(local.common_tags, {
+    Name  = "${local.name_prefix}-${each.key}-cpu-high"
     Phase = "D"
   })
 }
