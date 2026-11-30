@@ -409,8 +409,8 @@ resource "aws_ecs_task_definition" "temporal" {
   family                   = "${local.name_prefix}-temporal"
   requires_compatibilities = ["FARGATE"]
   network_mode             = "awsvpc"
-  cpu                      = 1024
-  memory                   = 2048
+  cpu                      = 256
+  memory                   = 1024
   execution_role_arn       = aws_iam_role.temporal_task_execution.arn
   # No task role: the server needs no AWS API access beyond its execution role.
   task_role_arn = null
