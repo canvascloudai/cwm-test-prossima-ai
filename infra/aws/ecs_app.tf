@@ -1530,7 +1530,7 @@ resource "aws_ecs_task_definition" "connectors_workers" {
   family                   = "${local.name_prefix}-connectors-workers"
   requires_compatibilities = ["FARGATE"]
   network_mode             = "awsvpc"
-  cpu                      = 1024
+  cpu                      = 512
   memory                   = 2048
   execution_role_arn       = aws_iam_role.d2_execution["connectors"].arn
   task_role_arn            = aws_iam_role.d2_connectors_task.arn
