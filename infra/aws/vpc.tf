@@ -174,24 +174,26 @@ resource "aws_security_group" "vpc_endpoints" {
 }
 
 locals {
-  # Interface endpoints the private-subnet tasks need to reach privately.
-  # Each is DNS-enabled so the AWS SDK default endpoint hostnames resolve
-  # inside the VPC.
+  # Interface endpoints the private-subnet tasks reach privately. Each entry
+  # is DNS-enabled so the AWS SDK default endpoint hostnames resolve inside
+  # the VPC.
   #
-  # ECR PAIR ONLY (#270, Oct 2026 cost program): interface endpoints bill
-  # per ENI-hour (~$7.3/mo per ENI; the dropped four x 3 AZ = 12 ENIs was
-  # ~$88/mo of the old ~$168 endpoint line). The ECR pair EARNS its keep
-  # on bytes: endpoint data processing (~$0.01/GB) vs NAT processing
-  # ($0.045/GB) — ~4.5x cheaper per byte, and image layers are the only
-  # GB-scale traffic. sts/secretsmanager/logs/monitoring is small API
-  # chatter — since #271 it rides the single NAT (cross-AZ ~$0.01/GB,
-  # negligible at these volumes). Private DNS for the
-  # dropped services stops resolving in-VPC -> SDKs fall back to public
-  # endpoints over NAT automatically. Restore entries to re-provision.
-  interface_endpoints = [
-    "ecr.api",
-    "ecr.dkr",
-  ]
+  # EMPTY SINCE 2026-12-01 (cost-400). The #270 note below kept the ECR pair
+  # on the premise of GB-scale image traffic; the volume measured through the
+  # pair was 9.14 GB in 30 days. Six ENI-hours cost ~$59.75/mo, the same bytes
+  # through the single NAT gateway ~$0.60/mo of processing - so the pair was
+  # removed and image pulls ride the NAT (the S3 layer-download leg of a pull
+  # stays on the free S3 gateway endpoint). The vpc-endpoints security group
+  # is kept so a restore is a one-line list edit + apply.
+  #
+  # History (#270, Oct 2026 cost program): interface endpoints bill per
+  # ENI-hour (~$7.3/mo per ENI; the dropped four x 3 AZ = 12 ENIs was ~$88/mo
+  # of the old ~$168 endpoint line). sts/secretsmanager/logs/monitoring is
+  # small API chatter - since #271 it rides the single NAT (cross-AZ
+  # ~$0.01/GB, negligible at these volumes). Private DNS for a dropped
+  # service stops resolving in-VPC -> SDKs fall back to public endpoints over
+  # NAT automatically. Restore entries to re-provision.
+  interface_endpoints = []
 }
 
 resource "aws_vpc_endpoint" "interface" {
