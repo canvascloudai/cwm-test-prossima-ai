@@ -1,0 +1,60 @@
+PASS [dev] agents All tab renders 8 custom agents — rows=8
+PASS [dev] agents search filters rows — rows=1
+PASS [dev] agents Editable by me filters
+PASS [dev] agents Default filters
+PASS [dev] agents Archived renders
+PASS [dev] Batch edit opens batch selection
+PASS [dev] Models filter dropdown opens
+PASS [dev] Tags filter dropdown opens
+PASS [dev] Create dropdown opens with agent & skill items
+PASS [dev] agents row menu has all 5 actions
+PASS [dev] More info opens AgentDetailsSheet
+PASS [dev] AgentDetailsSheet all 5 tabs render — Info, Insights, Triggers, Editors, Memory
+PASS [dev] row Archive opens confirmation dialog
+PASS [dev] skills All tab renders 6 skills
+PASS [dev] skills Suggested section renders cards
+PASS [dev] skills Editable by me filters
+PASS [dev] skills Default filters
+PASS [dev] Create skill dropdown opens
+PASS [dev] skill row opens SkillDetailsSheet
+PASS [dev] spaces root renders 4 categories
+PASS [dev] Space settings opens modal
+PASS [dev] Add data menu opens
+PASS [dev] Connected Data navigates to /categories/managed
+PASS [dev] Connected Data shows sources
+PASS [dev] source card UsedByButton opens popover without navigating
+PASS [dev] Folders category shows 4 folder rows
+PASS [dev] Tools category shows 4 tool rows
+PASS [base] agents All tab renders 8 custom agents — rows=8
+PASS [base] agents search filters rows — rows=1
+PASS [base] agents Editable by me filters
+PASS [base] agents Default filters
+PASS [base] agents Archived renders
+PASS [base] Batch edit opens batch selection
+PASS [base] Models filter dropdown opens
+PASS [base] Tags filter dropdown opens
+PASS [base] Create dropdown opens with agent & skill items
+PASS [base] agents row menu has all 5 actions
+PASS [base] More info opens AgentDetailsSheet
+PASS [base] AgentDetailsSheet all 5 tabs render — Info, Insights, Triggers, Editors, Memory
+PASS [base] row Archive opens confirmation dialog
+PASS [base] skills All tab renders 6 skills
+PASS [base] skills Suggested section renders cards
+PASS [base] skills Editable by me filters
+PASS [base] skills Default filters
+PASS [base] Create skill dropdown opens
+PASS [base] skill row opens SkillDetailsSheet
+PASS [base] spaces root renders 4 categories
+PASS [base] Space settings opens modal
+PASS [base] Add data menu opens
+PASS [base] Connected Data navigates to /categories/managed
+PASS [base] Connected Data shows sources
+PASS [base] Folders category shows 4 folder rows
+PASS [base] Tools category shows 4 tool rows
+PASS no NEW page errors vs baseline — dev=0 base=0
+FAIL no NEW console errors vs baseline — dev=3 base=3 new=Warning: validateDOMNesting(...): %s cannot appear as a descendant of <%s>.%s <div> p 
+    at div
+    at p
+    at http://127.0.0.1:3097/.vite/deps/chunk-5VJTVYU
+
+54/55 passed
