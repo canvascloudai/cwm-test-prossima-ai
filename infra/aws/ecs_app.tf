@@ -1015,10 +1015,16 @@ resource "aws_ecs_task_definition" "core" {
   family                   = "${local.name_prefix}-core"
   requires_compatibilities = ["FARGATE"]
   network_mode             = "awsvpc"
-  cpu                      = 1024
-  memory                   = 2048
-  execution_role_arn       = aws_iam_role.d2_execution["core"].arn
-  task_role_arn            = aws_iam_role.d2_core_task.arn
+  # Right-sized 2026-12-01 (cost-400) to the 30-day measured peaks: 1.8% of
+  # 1 vCPU, 0.10 GB of 2 GB. Landed live by cloning the RUNNING revision
+  # (cpu/memory only), because applying this block from main would also
+  # carry this definition's not-yet-deployed changes (uday/ image, UDAY_*
+  # bucket env). The next real apply of this resource converges on these
+  # numbers. Watch alarms: rightsize_cpu_high / rightsize_memory_high.
+  cpu                = 256
+  memory             = 512
+  execution_role_arn = aws_iam_role.d2_execution["core"].arn
+  task_role_arn      = aws_iam_role.d2_core_task.arn
 
   runtime_platform {
     operating_system_family = "LINUX"
@@ -1131,10 +1137,12 @@ resource "aws_ecs_task_definition" "oauth" {
   family                   = "${local.name_prefix}-oauth"
   requires_compatibilities = ["FARGATE"]
   network_mode             = "awsvpc"
-  cpu                      = 512
-  memory                   = 1024
-  execution_role_arn       = aws_iam_role.d2_execution["oauth"].arn
-  task_role_arn            = null
+  # Right-sized 2026-12-01 (cost-400): 30-day peaks 0.4% of 0.5 vCPU, 0.03 GB
+  # of 1 GB. Landed live from the running revision (same reason as core).
+  cpu                = 256
+  memory             = 512
+  execution_role_arn = aws_iam_role.d2_execution["oauth"].arn
+  task_role_arn      = null
 
   runtime_platform {
     operating_system_family = "LINUX"
@@ -1625,8 +1633,11 @@ resource "aws_ecs_task_definition" "tika" {
   requires_compatibilities = ["FARGATE"]
   network_mode             = "awsvpc"
   # The FULL flavor runs tesseract for OCR; large PDFs spike heap. 4096 is
-  # the 1-vCPU bracket ceiling.
-  cpu                = 1024
+  # kept for exactly that reason (the spike is real but was not exercised in
+  # the 30-day window that right-sized the rest of the fleet: 7.3% of 1 vCPU,
+  # 0.28 GB peak). Only CPU was halved on 2026-12-01 (cost-400); memory
+  # stays until an OCR load test on a large PDF says otherwise.
+  cpu                = 512
   memory             = 4096
   execution_role_arn = aws_iam_role.d2_execution["tika"].arn
   # No task role: tika touches no AWS APIs.
@@ -2241,9 +2252,13 @@ resource "aws_ecs_task_definition" "front_api" {
   family                   = "${local.name_prefix}-front-api"
   requires_compatibilities = ["FARGATE"]
   network_mode             = "awsvpc"
-  cpu                      = 1024
-  memory                   = 2048
-  execution_role_arn       = aws_iam_role.d2_execution["front"].arn
+  # CPU halved 2026-12-01 (cost-400; 30-day peaks 8.6% of 1 vCPU). Memory
+  # unchanged: 1.02 GB peak of 2 GB is the binding constraint. Landed live
+  # from the running revision (this definition has a not-yet-deployed secret
+  # on main: WORKOS_ZOHO_CONNECTION_ID).
+  cpu                = 512
+  memory             = 2048
+  execution_role_arn = aws_iam_role.d2_execution["front"].arn
   # front-api's S3 storage backend (uploads, tables, traces, ...) rides the
   # C6 front_task_s3 policy.
   task_role_arn = aws_iam_role.d2_front_task.arn
@@ -2303,7 +2318,11 @@ resource "aws_ecs_task_definition" "front_workers" {
   family                   = "${local.name_prefix}-front-workers"
   requires_compatibilities = ["FARGATE"]
   network_mode             = "awsvpc"
-  cpu                      = 1024
+  # CPU halved 2026-12-01 (cost-400; 30-day peaks 26.8% of 1 vCPU). The
+  # memory step 4096 -> 3072 is deliberately NOT taken yet: it needs the
+  # NODE_OPTIONS heap cap below lowered with it, and a week of clean
+  # rightsize_memory readings first. Landed live from the running revision.
+  cpu = 512
   # 4096 (was 2048): ~30 Temporal workers in ONE Node process OOM-looped at
   # 2048 (live exit-137 cycles 2026-08-22, audit L2). 4096 is the ceiling of
   # Fargate's 1-vCPU bracket; NODE_OPTIONS below caps the V8 heap at 3072 so
