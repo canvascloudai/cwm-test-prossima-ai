@@ -2,6 +2,71 @@
 
 # Work history
 
+## COST-400 PHASES 0+1 EXECUTED LIVE — $938 -> ~$560/mo prod run-rate: 2 leaked bastions + Datadog CF integration deleted, 9/10 ECS services right-sized, ECR endpoint pair removed (NAT pull test passed), OpenSearch + Qdrant to single node, Redis main to micro, temporal logs to warn — worktree dust-cost400, branch ws-4/cost-400-phase0-1, 6 commits, NOTHING PUSHED (added 2026-12-01)
+
+**The run**: the operator said "proceed with the plan yourself" (PLAN.md +
+RUNBOOK.md from 2026-11-28/29). Every apply was a GATED targeted saved-plan
+(plancheck.py vs an intended-change allowlist; tfapply.sh refuses unless the
+gate's own exit code is 0); each lever verified then committed. Zero downtime
+on every roll (all 1->2->1 transitions), healthz 200 throughout, zero alarms.
+
+**Landed (~$360-380/mo)**: bastions i-0668dbf0/i-0d6b9fa8 (inspected first:
+0 users, load 0.00, no docker — pure leaks) · DatadogIntegration CF stacks x3
+(only IAM+helper lambdas inside) · connectors-workers 0.5/2, connectors
+0.25/1, temporal 0.25/1 via TF; core 0.25/0.5, oauth 0.25/0.5, tika 0.5/4,
+front-api 0.5/2, front-workers 0.5/4 via LIVE-REVISION CLONES (resize_live.py
+registers a copy of the RUNNING revision with cpu/memory changed only and
+proves semantic identity) — because main carries UNDEPLOYED changes for those
+defs (uday/* image renames, WORKOS_ZOHO_CONNECTION_ID secret) a plain TF
+apply would have smuggled in · ECR vpce pair destroyed (9.14 GB/30d measured
+vs $59.75 ENI cost) + forced-redeploy pull test through NAT · OpenSearch 2->1
+(first apply 400s: single-node needs EXACTLY ONE subnet — vpc_options now
+conditional; zone_awareness var added; static zone_awareness_config block
+dropped: perpetual drift with awareness off) · Qdrant 2->1 (Raft peer removed
+FIRST via leader API DELETE /cluster/peer/<id>?force=true — never terminate a
+voter; then gated TF destroy incl. the documented volume prevent_destroy
+break-glass, restored in the same commit; core readiness_probe qdrant=ok
+throughout) · Redis main cache.t4g.small->micro (endpoint UNCHANGED — derives
+from the group ID, so no secret/roll needed) · temporal LOG_LEVEL=warn
+(:13->:14, was ~290 MB/day of info logs).
+
+**Deliberately NOT done**: eu-north-1 KMS key KEPT (encrypts 133,657 archived
+CloudTrail objects in the old eu-north-1 bucket — my Nov-28 "stray key" call
+was WRONG, caught by looking before deleting) · litellm not resized (Python
+proxy slow-start at 0.25 vCPU > $8.86) · tika/front-workers memory steps
+deferred (OCR heap warning in TF / NODE_OPTIONS cap + watch week) · the 3
+Datadog secrets left for spec #389 (TF-declared; deletion = drift).
+
+**Own errors, on the record**: (1) a `plancheck | tail` chain masked a STOP
+exit and the plan below it applied — the plan had been fully enumerated one
+step earlier AND the STOP was a plancheck bug ('OK (tags-only)' mis-flagged),
+but the pattern was wrong; tfapply.sh now gates on the exit code itself.
+(2) assumed a rejected tool call had not run — it HAD (state check buried in
+the same call showed core already at :9); cost: one redundant identical
+revision :10 + a no-op re-roll. Rule: state check is its own step.
+(3) tfrun.sh parent-truncation race (waiter could read the previous run's
+EXIT marker) — fixed before any apply relied on it.
+
+**Gotchas (new)**: this CLI build hides `es describe-domain`/`ssm
+send-command` ("badly formed help string") — read domain state via a
+targeted TF plan refresh + the AWS/ES Nodes metric, and run SSM commands via
+start-session AWS-StartInteractiveCommand from a FILE (sshrun.py; print
+partial output on session-hang timeout). ECS targeted plans DRAG DEPENDENTS:
+alarms for_each over the SERVICE RESOURCE MAP carried 8 task-def
+replacements — iterate a plain key list instead (alarms.tf
+d7_ecs_service_keys). ElastiCache primary endpoint survives node-type
+replacement. A 2-node Qdrant Raft has NO fault tolerance anyway (2/2 quorum).
+`~/.cache` on this host flapped invisible once mid-session (cd ENOENT,
+contents intact a minute later) — keep evidence in the repo scratch, not
+.cache. /tmp ate two background-task output files mid-session (known).
+
+**Next**: watch week on the 21 rightsize alarms (any breach = one service,
+one size step) -> deferred memory steps; Phase 2 (temporal-DB merge ~$40,
+redis merge ~$17.5, egress-stack park ~$37 pending the pods decision); the
+member account (~$359) and Phase 3 (~$100) still need operator decisions;
+branch NOT pushed - PR when the operator says so. Evidence:
+.scratch/aws-cost-400/{PLAN,RUNBOOK,IMPLEMENTATION,evidence}.md + raw/.
+
 ## LAST DUST ARTWORK REPLACED + GUARD PINNED — the "check the icon, it is still there" screenshot root-caused to THREE surviving Dust-artwork legs (self-hosted droid/spirit mascots; dev-mode local_favicon on the tab; AppIcon_180 = the ORIGINAL Dust icon, corr 1.000 vs initial commit despite the Oct-1 "Uday renders" swap) — PR #497, tarball UPLOAD-ME-uday-dde1dfd514-FLAT (added 2026-11-26)
 
 **The three legs (all pixel/correlation-pinned, not eyeballed):**
