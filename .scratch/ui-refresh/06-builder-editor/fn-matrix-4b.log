@@ -1,0 +1,36 @@
+PASS [dev] editor renders instructions & capabilities
+PASS [dev] typing in instruction editor updates content
+PASS [dev] edit shows Unsaved changes indicator
+PASS [dev] Save submits and shows success notification
+PASS [dev] Save clears Unsaved changes indicator
+PASS [dev] Preview tab renders
+PASS [dev] Insights tab renders
+PASS [dev] Sidekick tab switches back
+PASS [dev] right panel collapses on toggle — open=720 collapsed=43
+PASS [dev] right panel re-expands on toggle — reopened=720
+PASS [dev] Advanced dropdown opens
+PASS [dev] Manage spaces sheet opens
+PASS [dev] Add capabilities sheet opens
+PASS [dev] Add triggers sheet opens
+PASS [dev] Cancel -> discard dialog shown and leaves editor — dialog=true url=http://127.0.0.1:3097/w/txF19TxDsq/conversation/new
+PASS [dev] template picker renders templates
+PASS [dev] template picker tag filter works
+PASS [base] editor renders instructions & capabilities
+PASS [base] typing in instruction editor updates content
+PASS [base] Save submits and shows success notification
+PASS [base] Preview tab renders
+PASS [base] Insights tab renders
+PASS [base] Sidekick tab switches back
+PASS [base] right panel collapses on toggle — open=720 collapsed=43
+PASS [base] right panel re-expands on toggle — reopened=720
+PASS [base] Advanced dropdown opens
+PASS [base] Manage spaces sheet opens
+PASS [base] Add capabilities sheet opens
+PASS [base] Add triggers sheet opens
+PASS [base] Cancel -> discard dialog shown and leaves editor — dialog=true url=http://127.0.0.1:3098/w/txF19TxDsq/conversation/new#?selectedTab=favorites
+PASS [base] template picker renders templates
+PASS [base] template picker tag filter works
+PASS no NEW page errors vs baseline — dev=0 base=0
+PASS no NEW console errors vs baseline — dev=1 base=1 new=
+
+34/34 passed
