@@ -455,6 +455,11 @@ resource "aws_ecs_task_definition" "temporal" {
         { name = "DBNAME", value = "temporal" },
         { name = "VISIBILITY_DBNAME", value = "temporal_visibility" },
         { name = "ENABLE_ES", value = "false" },
+        # cost-400 (2026-12-01): warn - the server emitted ~8.6 GB/month of
+        # info-level logs (~290 MB/day, the noisiest group in the fleet) for
+        # a workload of ~6 agent runs/day. Re-raise to info when debugging a
+        # live incident.
+        { name = "LOG_LEVEL", value = "warn" },
       ]
 
       # Explicit empty arrays: the ECS API RETURNS these normalized fields

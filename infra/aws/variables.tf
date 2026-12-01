@@ -333,13 +333,19 @@ variable "opensearch_instance_type" {
 
 variable "opensearch_instance_count" {
   type        = number
-  description = "Number of OpenSearch data nodes. 2 (one per AZ across the first two private subnets, zone-aware). The floor is enforced at 2 because zone_awareness_enabled is true in opensearch.tf — a single node fails at the AWS API."
+  description = "Number of OpenSearch data nodes. 1 since 2026-12-01 (cost-400: 3,000 docs / ~5 GB at 7 searches per minute on the measured 30 days; the second node's ~$41/mo bought node-level failover the single-task services in front of it could not use). Must be >= 2 while opensearch_zone_awareness is true - a zone-aware domain with one node fails at the AWS API."
   default     = 2
 
   validation {
-    condition     = var.opensearch_instance_count >= 2 && var.opensearch_instance_count <= 6
-    error_message = "opensearch_instance_count must be 2-6 nodes (zone_awareness_enabled=true requires >= 2)."
+    condition     = var.opensearch_instance_count >= 1 && var.opensearch_instance_count <= 6 && (!var.opensearch_zone_awareness || var.opensearch_instance_count >= 2)
+    error_message = "opensearch_instance_count must be 1-6 nodes, and >= 2 when opensearch_zone_awareness is true."
   }
+}
+
+variable "opensearch_zone_awareness" {
+  type        = bool
+  description = "Spread the OpenSearch data nodes across availability zones. false since 2026-12-01 (cost-400) together with instance_count = 1. Re-hydrate BOTH together (zone awareness on + count 2) when a second node is justified: sustained node CPU > 40%, JVM heap > 75%, or the first paying customer."
+  default     = true
 }
 
 variable "opensearch_ebs_size_gb" {

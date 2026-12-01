@@ -200,8 +200,7 @@ output "qdrant_grpc_url" {
 output "qdrant_rest_endpoints" {
   description = "REST endpoints (6333, TLS) per node for smokes/runbooks — curl --cacert <ca.pem> /readyz and /cluster with the api-key header (see README C4 + scripts/qdrant-smoke.sh)."
   value = {
-    primary   = "https://${aws_instance.qdrant_primary.private_ip}:6333"
-    secondary = "https://${aws_instance.qdrant_secondary.private_ip}:6333"
+    primary = "https://${aws_instance.qdrant_primary.private_ip}:6333"
   }
 }
 
@@ -217,8 +216,7 @@ output "qdrant_ca_cert" {
 output "qdrant_private_ips" {
   description = "Pinned private IPs per node (gossip 6335 URIs derive from these; stable across instance replacement by design)."
   value = {
-    primary   = aws_instance.qdrant_primary.private_ip
-    secondary = aws_instance.qdrant_secondary.private_ip
+    primary = aws_instance.qdrant_primary.private_ip
   }
 }
 

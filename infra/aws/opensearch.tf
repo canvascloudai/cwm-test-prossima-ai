@@ -88,14 +88,23 @@ resource "aws_opensearch_domain" "app" {
   # EXPLICITLY ACCEPTED by the operator for beta scale (issue #9 sizing
   # amendment, 2026-08-17) — upgrade triggers: dedicated master nodes (3x) or
   # 3 data nodes across 3 AZs when traffic warrants.
+  #
+  # SINGLE NODE since 2026-12-01 (cost-400): with one task per service in
+  # front of it, the second node's node-level protection never failed over
+  # end-to-end, so the ~$41/mo was paying for nothing measurable (3,000 docs,
+  # ~5 GB, 7 searches/minute). A node loss is now a domain outage until AWS
+  # replaces the node and restores the hourly automated snapshot. Both knobs
+  # (count + zone awareness) come from tfvars so they re-hydrate together.
   cluster_config {
     instance_type          = var.opensearch_instance_type
     instance_count         = var.opensearch_instance_count
-    zone_awareness_enabled = true
+    zone_awareness_enabled = var.opensearch_zone_awareness
 
-    zone_awareness_config {
-      availability_zone_count = 2
-    }
+    # NOTE: no static zone_awareness_config block. With zone awareness off
+    # the API DROPS the block and a declared-but-inert one shows as perpetual
+    # drift (verified 2026-12-01). When re-hydrating (zone awareness true +
+    # count >= 2) re-add:
+    #   zone_awareness_config { availability_zone_count = 2 }
   }
 
   ebs_options {
@@ -132,9 +141,12 @@ resource "aws_opensearch_domain" "app" {
     }
   }
 
-  # Private subnets (first two AZs — matches zone_awareness_config above).
+  # Private subnets. Zone-aware (2+ nodes): first two AZs, matching
+  # zone_awareness_config. Single-node (zone awareness off): EXACTLY ONE
+  # subnet - the AWS API rejects UpdateDomainConfig with "You must specify
+  # exactly one subnet" otherwise (hit live 2026-12-01).
   vpc_options {
-    subnet_ids         = [aws_subnet.private[0].id, aws_subnet.private[1].id]
+    subnet_ids         = var.opensearch_zone_awareness ? [aws_subnet.private[0].id, aws_subnet.private[1].id] : [aws_subnet.private[0].id]
     security_group_ids = [aws_security_group.opensearch.id]
   }
 

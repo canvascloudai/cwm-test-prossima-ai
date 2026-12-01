@@ -148,14 +148,14 @@ resource "tls_self_signed_cert" "qdrant_ca" {
 }
 
 resource "tls_private_key" "qdrant_node" {
-  for_each = toset(["primary", "secondary"])
+  for_each = toset(["primary"])
 
   algorithm   = "ECDSA"
   ecdsa_curve = "P256"
 }
 
 resource "tls_cert_request" "qdrant_node" {
-  for_each = toset(["primary", "secondary"])
+  for_each = toset(["primary"])
 
   private_key_pem = tls_private_key.qdrant_node[each.key].private_key_pem
 
@@ -176,7 +176,7 @@ resource "tls_cert_request" "qdrant_node" {
 }
 
 resource "tls_locally_signed_cert" "qdrant_node" {
-  for_each = toset(["primary", "secondary"])
+  for_each = toset(["primary"])
 
   cert_request_pem   = tls_cert_request.qdrant_node[each.key].cert_request_pem
   ca_cert_pem        = tls_self_signed_cert.qdrant_ca.cert_pem
@@ -320,8 +320,14 @@ resource "aws_iam_instance_profile" "qdrant_ssm" {
 # tags, its own ARN for the AWS Backup selection, and OUTLIVES instance
 # replacement (user_data_replace_on_change / instance-type bumps) — the
 # collections survive with their filesystems intact.
+# Single data node since 2026-12-01 (cost-400): the secondary peer was
+# removed from the Raft cluster via the leader API FIRST (DELETE
+# /cluster/peer/<id>?force=true - never just terminate a voter; the survivor
+# loses quorum), then this for_each dropped its key. BREAK-GLASS in effect
+# for the removal apply; prevent_destroy was restored by the same commit
+# after the verified apply (2026-12-01).
 resource "aws_ebs_volume" "qdrant_storage" {
-  for_each = toset(["primary", "secondary"])
+  for_each = toset(["primary"])
 
   availability_zone = each.key == "primary" ? local.az_names[0] : local.az_names[1]
   type              = "gp3"
@@ -427,78 +433,6 @@ resource "aws_instance" "qdrant_primary" {
   depends_on = [aws_iam_role_policy_attachment.qdrant_ssm]
 }
 
-# (5) Secondary node — private subnet 1 (other AZ), pinned IP. Joins the
-# primary via --bootstrap (compose parity: --bootstrap
-# http://qdrant_primary:6335 --uri http://qdrant_secondary:6335). With
-# replication_factor=2 in create_collection every shard has a copy per node.
-resource "aws_instance" "qdrant_secondary" {
-  ami                         = data.aws_ssm_parameter.al2023_arm64.value
-  instance_type               = var.qdrant_instance_type
-  availability_zone           = local.az_names[1]
-  subnet_id                   = aws_subnet.private[1].id
-  private_ip                  = local.qdrant_private_ips.secondary
-  associate_public_ip_address = false
-  vpc_security_group_ids      = [aws_security_group.qdrant.id]
-  iam_instance_profile        = aws_iam_instance_profile.qdrant_ssm.name
-
-  metadata_options {
-    http_endpoint               = "enabled"
-    http_tokens                 = "required"
-    http_put_response_hop_limit = 1
-  }
-
-  root_block_device {
-    volume_type           = "gp3"
-    volume_size           = 8
-    encrypted             = true
-    kms_key_id            = aws_kms_key.foundation.arn
-    delete_on_termination = true
-
-    tags = merge(local.common_tags, {
-      Name    = "${local.name_prefix}-qdrant-secondary-root"
-      Phase   = "C"
-      Service = "qdrant"
-    })
-  }
-
-  user_data = templatefile("${path.module}/scripts/qdrant-user-data.sh.tftpl", {
-    role         = "secondary"
-    api_key      = var.qdrant_api_key
-    qdrant_image = var.qdrant_image
-    qdrant_uri   = "https://${local.qdrant_private_ips.secondary}:6335"
-    # The bootstrap peer is the PRIMARY over p2p TLS (must be up first —
-    # hence the depends_on below; cloud-init retries the pull but
-    # --bootstrap needs the primary answering on 6335, which systemd
-    # Restart=always covers).
-    qdrant_bootstrap = "--bootstrap https://${local.qdrant_private_ips.primary}:6335"
-    # Fail-closed volume identity for this node (see the primary's comment).
-    volume_id = aws_ebs_volume.qdrant_storage["secondary"].id
-    # TLS material (service + peer TLS + internal auth; see section (0)).
-    tls_ca_pem   = tls_self_signed_cert.qdrant_ca.cert_pem
-    tls_cert_pem = tls_locally_signed_cert.qdrant_node["secondary"].cert_pem
-    tls_key_pem  = tls_private_key.qdrant_node["secondary"].private_key_pem
-  })
-
-  user_data_replace_on_change = true
-
-  # EC2's own termination guard, mirroring db_deletion_protection (C1) —
-  # same var as the primary, and likewise the ONLY instance-level guard:
-  # replaceable compute gets no prevent_destroy (see the primary's comment).
-  disable_api_termination = var.qdrant_deletion_protection
-
-  tags = merge(local.common_tags, {
-    Name    = "${local.name_prefix}-qdrant-secondary"
-    Phase   = "C"
-    Service = "qdrant"
-  })
-
-  # Deliberately NO depends_on the primary: the nodes are independent
-  # resources, and the cross-instance edge (removed 2026-09-01) silently
-  # pulled BOTH into any targeted plan - breaking the staged-rollout
-  # runbook's one-node-at-a-time replacement (#128).
-  depends_on = [aws_iam_role_policy_attachment.qdrant_ssm]
-}
-
 # (6) Attach the data volumes. /dev/sdf lands as an NVMe device on AL2023
 # (name not guaranteed — Nitro enumeration is unstable); user_data identifies
 # the EXACT volume by its NVMe serial (volume ID, hyphen dropped — the
@@ -516,24 +450,6 @@ resource "aws_volume_attachment" "qdrant_storage_primary" {
   instance_id = aws_instance.qdrant_primary.id
 
   stop_instance_before_detaching = true
-}
-
-resource "aws_volume_attachment" "qdrant_storage_secondary" {
-  device_name = "/dev/sdf"
-  volume_id   = aws_ebs_volume.qdrant_storage["secondary"].id
-  instance_id = aws_instance.qdrant_secondary.id
-
-  stop_instance_before_detaching = true
-}
-
-moved {
-  from = aws_volume_attachment.qdrant_storage["primary"]
-  to   = aws_volume_attachment.qdrant_storage_primary
-}
-
-moved {
-  from = aws_volume_attachment.qdrant_storage["secondary"]
-  to   = aws_volume_attachment.qdrant_storage_secondary
 }
 
 # (7) AWS Backup — daily snapshots of the two data volumes into a dedicated
@@ -606,7 +522,7 @@ resource "aws_backup_selection" "qdrant_storage" {
   iam_role_arn = aws_iam_role.qdrant_backup.arn
   # Explicit ARNs (not tag-based): the reviewed diff IS the selection — no
   # other resource can drift into the plan by acquiring a tag.
-  resources = [aws_ebs_volume.qdrant_storage["primary"].arn, aws_ebs_volume.qdrant_storage["secondary"].arn]
+  resources = [aws_ebs_volume.qdrant_storage["primary"].arn]
 
   depends_on = [aws_iam_role_policy_attachment.qdrant_backup]
 }
