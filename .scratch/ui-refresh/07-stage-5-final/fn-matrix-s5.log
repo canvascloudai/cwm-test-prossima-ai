@@ -1,0 +1,41 @@
+=== DEV (:3097, stage-5) ===
+PASS palette opens via Ctrl+K
+PASS palette typing filters: 0 items
+PASS palette Escape closes: was open pre-Esc
+PASS people renders members
+PASS people role column
+PASS people invitations view
+PASS people search filters
+PASS usage pool card
+PASS usage numbers
+PASS usage Groups tab switches
+PASS welcome name input
+PASS welcome role chip selects
+PASS welcome Next proceeds without validation errors
+PASS mobile 5 tabs: Conversations/Pods/Agents/Skills/Spaces
+PASS mobile tabbar navigates to pods: http://127.0.0.1:3097/w/txF19TxDsq/pods
+PASS mobile active tab highlights: Pods
+PASS mobile sheet opens + Admin reachable
+PASS desktop: no mobile tabbar
+PASS desktop home renders
+
+=== BASELINE (:3098, pre-redesign) ===
+PASS palette opens via Ctrl+K
+PASS palette typing filters: 0 items
+PASS palette Escape closes: was open pre-Esc
+PASS people renders members
+PASS people role column
+PASS people invitations view
+PASS people search filters
+PASS usage pool card
+PASS usage numbers
+PASS usage Groups tab switches
+PASS welcome name input
+FAIL welcome role chips: chip not found
+FAIL mobile 5 tabs
+FAIL mobile pods tab: not found
+PASS mobile sheet opens + Admin reachable
+PASS desktop: no mobile tabbar
+PASS desktop home renders
+
+DEV: 19/19 passed

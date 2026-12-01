@@ -1,0 +1,776 @@
+diff --git a/front/components/command_palette/CommandPalette.tsx b/front/components/command_palette/CommandPalette.tsx
+index 83859e61bbd..a221dd86e44 100644
+--- a/front/components/command_palette/CommandPalette.tsx
++++ b/front/components/command_palette/CommandPalette.tsx
+@@ -235,7 +235,12 @@ export function CommandPalette({ owner, user }: CommandPaletteProps) {
+   return (
+     <>
+       <Dialog open={isOpen} onOpenChange={handleOpenChange}>
+-        <DialogContent size="lg" variant="command" trapFocusScope>
++        <DialogContent
++          size="lg"
++          variant="command"
++          trapFocusScope
++          className="max-w-[660px] rounded-[18px] border border-border-dark bg-overlay-background shadow-lg sm:max-w-[660px]"
++        >
+           {phase === "search" ? (
+             <CommandPaletteSearchPhase
+               searchQuery={searchQuery}
+diff --git a/front/components/command_palette/CommandPaletteActionPhase.tsx b/front/components/command_palette/CommandPaletteActionPhase.tsx
+index cd5577a9bc7..8f7cfe90589 100644
+--- a/front/components/command_palette/CommandPaletteActionPhase.tsx
++++ b/front/components/command_palette/CommandPaletteActionPhase.tsx
+@@ -137,9 +137,9 @@ export function CommandPaletteActionPhase({
+     >
+       <button
+         className={cn(
+-          "flex items-center gap-2 border-b px-4 py-3",
++          "flex h-[60px] items-center gap-2.5 border-b px-5",
+           "border-separator",
+-          "text-sm text-muted-foreground",
++          "text-[15px] text-muted-foreground",
+           "transition-colors duration-100",
+           "hover:text-foreground"
+         )}
+@@ -155,19 +155,25 @@ export function CommandPaletteActionPhase({
+           <div
+             key={action}
+             className={cn(
+-              "flex cursor-pointer items-center gap-3 rounded-lg px-3 py-2.5 transition-colors duration-100",
+-              "text-foreground",
++              "flex min-h-[46px] cursor-pointer items-center gap-3 rounded-[10px] px-3 py-2 transition-colors duration-100",
+               selectedIndex === i
+-                ? "bg-primary-100"
+-                : "hover:bg-muted-background"
++                ? "bg-selected text-highlight"
++                : "text-foreground hover:bg-hover"
+             )}
+             onClick={() => onAction(action)}
+             onMouseEnter={() => setSelectedIndex(i)}
+           >
+             <Icon visual={icon} size="sm" className="shrink-0" />
+             <div className="flex flex-col">
+-              <span className="text-sm font-medium">{label}</span>
+-              <span className="text-xs text-muted-foreground">
++              <span className="text-[14.5px] font-medium">{label}</span>
++              <span
++                className={cn(
++                  "text-xs",
++                  selectedIndex === i
++                    ? "text-highlight/80"
++                    : "text-muted-foreground"
++                )}
++              >
+                 {description}
+               </span>
+             </div>
+diff --git a/front/components/command_palette/CommandPaletteItems.tsx b/front/components/command_palette/CommandPaletteItems.tsx
+index f63cadc953f..a3d4718a220 100644
+--- a/front/components/command_palette/CommandPaletteItems.tsx
++++ b/front/components/command_palette/CommandPaletteItems.tsx
+@@ -14,10 +14,10 @@ export const ItemRow = React.forwardRef<HTMLDivElement, ItemRowProps>(
+       <div
+         ref={ref}
+         className={cn(
+-          "flex cursor-pointer items-center gap-2.5 rounded-lg px-3 py-2.5 text-sm transition-colors duration-150",
+-          "text-foreground",
+-          // Match the hover/selected background used by menus and dropdowns.
+-          isSelected ? "bg-hover" : "hover:bg-hover"
++          "flex h-[46px] cursor-pointer items-center gap-2.5 rounded-[10px] px-3 text-[14.5px] transition-colors duration-150",
++          isSelected
++            ? "bg-selected text-highlight"
++            : "text-foreground hover:bg-hover"
+         )}
+         onClick={onClick}
+         onMouseMove={onMouseMove}
+@@ -34,7 +34,7 @@ interface ItemTitleProps {
+ 
+ export function ItemTitle({ children }: ItemTitleProps) {
+   return (
+-    <div className="px-3 pb-1.5 pt-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
++    <div className="px-3 pb-1.5 pt-2.5 text-[11.5px] font-semibold uppercase tracking-[0.05em] text-muted-foreground">
+       {children}
+     </div>
+   );
+@@ -62,9 +62,9 @@ export function KeyboardHints({ hints }: { hints: KeyboardHint[] }) {
+   return (
+     <div
+       className={cn(
+-        "flex items-center justify-end gap-4 border-t px-4 py-2",
++        "flex h-11 items-center gap-3.5 border-t px-3.5",
+         "border-separator",
+-        "text-xs text-muted-foreground"
++        "text-[12.5px] text-muted-foreground"
+       )}
+     >
+       {hints.map((hint) => (
+@@ -73,9 +73,9 @@ export function KeyboardHints({ hints }: { hints: KeyboardHint[] }) {
+             <kbd
+               key={key}
+               className={cn(
+-                "inline-flex h-6 min-w-6 items-center justify-center rounded border px-1",
+-                "border-separator",
+-                hint.textSize ?? "text-xs"
++                "inline-flex h-5 min-w-5 items-center justify-center rounded border px-1.5",
++                "border-border-dark bg-muted-background text-muted-foreground",
++                hint.textSize ?? "text-[11.5px]"
+               )}
+             >
+               {key}
+diff --git a/front/components/command_palette/CommandPaletteSearchPhase.tsx b/front/components/command_palette/CommandPaletteSearchPhase.tsx
+index 8c8878c893e..a81f00057c5 100644
+--- a/front/components/command_palette/CommandPaletteSearchPhase.tsx
++++ b/front/components/command_palette/CommandPaletteSearchPhase.tsx
+@@ -122,15 +122,12 @@ export function CommandPaletteSearchPhase({
+ 
+   return (
+     <div className="flex flex-col">
+-      <div className="px-1.5 py-3">
++      <div className="flex h-[60px] items-center border-b border-separator px-5">
+         <SearchInput
+           ref={searchInputRef}
+           className={cn(
+-            // Command palette: the dialog is the container, so the search input
+-            // drops its border, background and focus ring. border-0 (not just
+-            // transparent) removes the 1px offset so the input text lines up
+-            // with the items below, which share the px-1.5 + px-3 inset.
+-            "[&_input]:border-0 [&_input]:bg-transparent",
++            "w-full",
++            "[&_input]:h-[58px] [&_input]:border-0 [&_input]:bg-transparent [&_input]:text-[17px]",
+             "[&_input]:focus-visible:ring-0"
+           )}
+           name="command-palette-search"
+@@ -141,7 +138,7 @@ export function CommandPaletteSearchPhase({
+           isLoading={isLoading}
+         />
+       </div>
+-      <div className="flex max-h-125 flex-col gap-2 overflow-y-auto p-1.5">
++      <div className="flex max-h-125 flex-col gap-1 overflow-y-auto p-1.5">
+         {isLoading && flatItems.length === 0 && (
+           <div className="flex flex-col gap-1 p-1">
+             {Array.from({ length: 9 }, (_, i) => (
+diff --git a/front/components/layouts/AdminLayout.tsx b/front/components/layouts/AdminLayout.tsx
+index c19f3a26b08..fb9dd96705e 100644
+--- a/front/components/layouts/AdminLayout.tsx
++++ b/front/components/layouts/AdminLayout.tsx
+@@ -42,7 +42,7 @@ export function AdminLayout({ children }: AdminLayoutProps) {
+     <div
+       className={cn("flex h-full w-full flex-col items-center pt-4 sm:pt-8")}
+     >
+-      <div className="flex w-full max-w-6xl grow flex-col px-4 sm:px-8 pb-4 sm:pb-8">
++      <div className="flex w-full max-w-[var(--container-page)] grow flex-col px-4 sm:px-8 pb-4 sm:pb-8">
+         {children}
+       </div>
+     </div>
+diff --git a/front/components/members/WorkspaceMembersSection.tsx b/front/components/members/WorkspaceMembersSection.tsx
+index fccce7b2a8e..f7576ec07e2 100644
+--- a/front/components/members/WorkspaceMembersSection.tsx
++++ b/front/components/members/WorkspaceMembersSection.tsx
+@@ -74,7 +74,7 @@ export function WorkspaceMembersSection({
+ 
+   return (
+     <>
+-      <div className="flex flex-row gap-2">
++      <div className="flex flex-wrap items-center gap-3">
+         <SearchInput
+           placeholder={
+             isProvisioningEnabled ? "Search" : "Search members (email)"
+@@ -82,34 +82,35 @@ export function WorkspaceMembersSection({
+           value={searchTerm}
+           name="search"
+           onChange={setSearchTerm}
+-          className="w-full"
++          className="w-full sm:w-[280px]"
+         />
+         {isManualInvitationsEnabled && (
+-          <InviteEmailButtonWithModal
+-            owner={owner}
+-            prefillText=""
+-            perSeatPricing={perSeatPricing}
+-            onInviteClick={onInviteClick}
+-            isFreePlan={isFreePlan(plan.code)}
+-          />
++          <ButtonsSwitchList defaultValue="members" size="xs" className="w-fit">
++            <ButtonsSwitch
++              value="members"
++              label="Members"
++              onClick={() => setView("members")}
++            />
++            <ButtonsSwitch
++              value="invitations"
++              label="Invitations"
++              onClick={() => setView("invitations")}
++            />
++          </ButtonsSwitchList>
++        )}
++        {isManualInvitationsEnabled && (
++          <div className="ml-auto">
++            <InviteEmailButtonWithModal
++              owner={owner}
++              prefillText=""
++              perSeatPricing={perSeatPricing}
++              onInviteClick={onInviteClick}
++              isFreePlan={isFreePlan(plan.code)}
++            />
++          </div>
+         )}
+       </div>
+ 
+-      {isManualInvitationsEnabled && (
+-        <ButtonsSwitchList defaultValue="members" size="xs" className="w-fit">
+-          <ButtonsSwitch
+-            value="members"
+-            label="Members"
+-            onClick={() => setView("members")}
+-          />
+-          <ButtonsSwitch
+-            value="invitations"
+-            label="Invitations"
+-            onClick={() => setView("invitations")}
+-          />
+-        </ButtonsSwitchList>
+-      )}
+-
+       {view === "members" && (
+         <WorkspaceMembersList
+           currentUser={currentUser}
+diff --git a/front/components/navigation/MobileTabBar.test.tsx b/front/components/navigation/MobileTabBar.test.tsx
+new file mode 100644
+index 00000000000..1bb52f5898a
+--- /dev/null
++++ b/front/components/navigation/MobileTabBar.test.tsx
+@@ -0,0 +1,95 @@
++// @vitest-environment jsdom
++
++import type { TabAppLayoutNavigation } from "@app/components/navigation/config";
++import { MobileTabBar } from "@app/components/navigation/MobileTabBar";
++import { render, screen } from "@testing-library/react";
++import { describe, expect, it, vi } from "vitest";
++
++vi.mock("@app/lib/platform", () => ({
++  LinkWrapper: ({
++    href,
++    children,
++    ...rest
++  }: {
++    href: string;
++    children: React.ReactNode;
++  }) => (
++    <a href={href} {...rest}>
++      {children}
++    </a>
++  ),
++}));
++
++const DummyIcon = () => <svg />;
++
++const SAMPLE_NAVS: TabAppLayoutNavigation[] = [
++  {
++    id: "conversations",
++    label: "Conversations",
++    icon: DummyIcon,
++    href: "/w/test/conversation/new",
++    isCurrent: (p) => p.includes("/conversation"),
++  },
++  {
++    id: "pods",
++    label: "Pods",
++    icon: DummyIcon,
++    href: "/w/test/pods",
++    isCurrent: (p) => p.includes("/pods"),
++  },
++  {
++    id: "agents",
++    label: "Agents",
++    icon: DummyIcon,
++    href: "/w/test/builder/agents",
++    isCurrent: (p) => p.includes("/builder/agents"),
++  },
++  {
++    id: "skills",
++    label: "Skills",
++    icon: DummyIcon,
++    href: "/w/test/builder/skills",
++    isCurrent: (p) => p.includes("/builder/skills"),
++  },
++  {
++    id: "spaces",
++    label: "Spaces",
++    icon: DummyIcon,
++    href: "/w/test/spaces",
++    isCurrent: (p) => p.includes("/spaces"),
++  },
++  {
++    id: "admin",
++    label: "Admin",
++    icon: DummyIcon,
++    href: "/w/test/members",
++    isCurrent: (p) => p.includes("/members"),
++  },
++];
++
++describe("MobileTabBar", () => {
++  it("renders up to 5 primary tabs and excludes admin (which lives in the mobile sheet)", () => {
++    render(
++      <MobileTabBar navs={SAMPLE_NAVS} activePath="/w/test/conversation/new" />
++    );
++
++    const nav = screen.getByRole("navigation", { name: "Mobile navigation" });
++    const links = nav.querySelectorAll("a");
++    expect(links).toHaveLength(5);
++    expect(screen.getByText("Conversations")).toBeTruthy();
++    expect(screen.getByText("Pods")).toBeTruthy();
++    expect(screen.getByText("Agents")).toBeTruthy();
++    expect(screen.getByText("Skills")).toBeTruthy();
++    expect(screen.getByText("Spaces")).toBeTruthy();
++    expect(screen.queryByText("Admin")).toBeNull();
++  });
++
++  it("marks the active section with aria-current=page", () => {
++    render(<MobileTabBar navs={SAMPLE_NAVS} activePath="/w/test/pods" />);
++
++    const podsLink = screen.getByText("Pods").closest("a");
++    const convLink = screen.getByText("Conversations").closest("a");
++    expect(podsLink?.getAttribute("aria-current")).toBe("page");
++    expect(convLink?.getAttribute("aria-current")).toBeNull();
++  });
++});
+diff --git a/front/components/navigation/MobileTabBar.tsx b/front/components/navigation/MobileTabBar.tsx
+new file mode 100644
+index 00000000000..7fc8a38df69
+--- /dev/null
++++ b/front/components/navigation/MobileTabBar.tsx
+@@ -0,0 +1,55 @@
++import {
++  getCurrentNavigationId,
++  type TabAppLayoutNavigation,
++} from "@app/components/navigation/config";
++import { LinkWrapper } from "@app/lib/platform";
++import { cn, Icon } from "@uday-tt/sparkle";
++
++interface MobileTabBarProps {
++  navs: TabAppLayoutNavigation[];
++  activePath: string;
++}
++
++export function MobileTabBar({ navs, activePath }: MobileTabBarProps) {
++  // Show up to 5 primary top-level sections in the bottom bar; Admin & UserMenu
++  // remain reachable through the mobile navigation sheet trigger.
++  const tabs = navs
++    .filter(
++      (tab): tab is TabAppLayoutNavigation & { href: string } =>
++        tab.id !== "admin" && typeof tab.href === "string"
++    )
++    .slice(0, 5);
++  if (tabs.length === 0) {
++    return null;
++  }
++
++  const currentId = getCurrentNavigationId(navs, activePath);
++
++  return (
++    <nav
++      aria-label="Mobile navigation"
++      className="fixed inset-x-0 bottom-0 z-40 grid h-16 border-t border-separator bg-panel-background pb-2"
++      style={{
++        gridTemplateColumns: `repeat(${tabs.length}, minmax(0, 1fr))`,
++      }}
++    >
++      {tabs.map((tab) => {
++        const isActive = currentId === tab.id;
++        return (
++          <LinkWrapper
++            key={tab.id}
++            href={tab.href}
++            aria-current={isActive ? "page" : undefined}
++            className={cn(
++              "flex flex-col items-center justify-center gap-0.5 text-[9.5px] font-medium transition-colors",
++              isActive ? "text-highlight" : "text-faint"
++            )}
++          >
++            <Icon visual={tab.icon} size="sm" />
++            <span className="truncate">{tab.label}</span>
++          </LinkWrapper>
++        );
++      })}
++    </nav>
++  );
++}
+diff --git a/front/components/navigation/Navigation.tsx b/front/components/navigation/Navigation.tsx
+index e299f8a1ff4..28d6397b4f2 100644
+--- a/front/components/navigation/Navigation.tsx
++++ b/front/components/navigation/Navigation.tsx
+@@ -6,6 +6,7 @@ import {
+   type SidebarNavigation,
+   type TabAppLayoutNavigation,
+ } from "@app/components/navigation/config";
++import { MobileTabBar } from "@app/components/navigation/MobileTabBar";
+ import { NavigationRail } from "@app/components/navigation/NavigationRail";
+ import { NavigationSidebar } from "@app/components/navigation/NavigationSidebar";
+ import { SidebarContext } from "@app/components/sparkle/SidebarContext";
+@@ -135,42 +136,45 @@ export function Navigation({
+       )}
+     >
+       {isMobile ? (
+-        <Sheet open={sidebarOpen} onOpenChange={setSidebarOpen}>
+-          <div className="fixed left-0 top-0 z-40 flex shrink-0 items-center px-2 pt-2">
+-            <SheetTrigger asChild>
+-              <Button
+-                variant="ghost"
+-                icon={Menu01}
+-                className={MOBILE_NAV_MENU_BUTTON_CLASSES}
+-                onClick={() => setSidebarOpen(true)}
+-                aria-label="Open navigation"
+-              />
+-            </SheetTrigger>
+-          </div>
+-          <SheetContent
+-            side="left"
+-            className="flex w-full max-w-xs flex-1 bg-app-background"
+-          >
+-            <SheetHeader className="bg-app-background p-0" hideButton={true}>
+-              <VisuallyHidden>
+-                <SheetTitle className="hidden" />
+-              </VisuallyHidden>
+-            </SheetHeader>
+-            <MobileSectionsList
+-              navs={navs}
+-              activePath={activePath}
+-              onClose={() => setSidebarOpen(false)}
+-            />
+-            <NavigationSidebar
+-              subscription={subscription}
+-              owner={owner}
+-              subNavigation={subNavigation}
+-              user={user}
++        <>
++          <Sheet open={sidebarOpen} onOpenChange={setSidebarOpen}>
++            <div className="fixed left-0 top-0 z-40 flex shrink-0 items-center px-2 pt-2">
++              <SheetTrigger asChild>
++                <Button
++                  variant="ghost"
++                  icon={Menu01}
++                  className={MOBILE_NAV_MENU_BUTTON_CLASSES}
++                  onClick={() => setSidebarOpen(true)}
++                  aria-label="Open navigation"
++                />
++              </SheetTrigger>
++            </div>
++            <SheetContent
++              side="left"
++              className="flex w-full max-w-xs flex-1 bg-app-background"
+             >
+-              {navChildren && navChildren}
+-            </NavigationSidebar>
+-          </SheetContent>
+-        </Sheet>
++              <SheetHeader className="bg-app-background p-0" hideButton={true}>
++                <VisuallyHidden>
++                  <SheetTitle className="hidden" />
++                </VisuallyHidden>
++              </SheetHeader>
++              <MobileSectionsList
++                navs={navs}
++                activePath={activePath}
++                onClose={() => setSidebarOpen(false)}
++              />
++              <NavigationSidebar
++                subscription={subscription}
++                owner={owner}
++                subNavigation={subNavigation}
++                user={user}
++              >
++                {navChildren && navChildren}
++              </NavigationSidebar>
++            </SheetContent>
++          </Sheet>
++          <MobileTabBar navs={navs} activePath={activePath} />
++        </>
+       ) : (
+         <>
+           <NavigationRail owner={owner} navs={navs} />
+diff --git a/front/components/onboarding/ProfileOnboardingSteps.tsx b/front/components/onboarding/ProfileOnboardingSteps.tsx
+index 714afdb5eb3..6a50e799415 100644
+--- a/front/components/onboarding/ProfileOnboardingSteps.tsx
++++ b/front/components/onboarding/ProfileOnboardingSteps.tsx
+@@ -9,8 +9,9 @@ import type { WorkspaceType } from "@app/types/user";
+ import {
+   Button,
+   Card,
+-  Chip,
++  Check,
+   ConfluenceLogo,
++  cn,
+   FrontLogo,
+   GithubLogo,
+   GmailLogo,
+@@ -95,21 +96,33 @@ export function UserProfileStep({
+   onNext,
+ }: UserProfileStepProps) {
+   return (
+-    <div className="flex h-full flex-col gap-8 pt-4 md:justify-center md:pt-0">
+-      <Page.Header
+-        title={`Hello ${formData.firstName || "there"}!`}
+-        icon={() => <UdayLogoSquare className="-ml-11 h-10 w-32" />}
+-      />
+-      <p className="text-muted-foreground">Let's check a few things.</p>
+-      {!isAdmin && (
+-        <p className="text-muted-foreground">
+-          You'll be joining the workspace:{" "}
+-          <span className="font-medium">{owner.name}</span>.
++    <div className="flex flex-col gap-6">
++      <div>
++        <div className="mb-3 flex items-center gap-2 md:hidden">
++          <UdayLogoSquare className="h-8 w-8 rounded-lg" />
++        </div>
++        <h1 className="text-[26px] font-semibold tracking-[-0.02em] text-foreground">
++          Hello, {formData.firstName || "there"}!
++        </h1>
++        <p className="mt-1.5 text-[14.5px] text-muted-foreground">
++          Let&apos;s check a few things.
++          {!isAdmin && (
++            <>
++              {" "}
++              You will be joining{" "}
++              <span className="font-semibold text-foreground">
++                {owner.name}
++              </span>
++              .
++            </>
++          )}
+         </p>
+-      )}
++      </div>
+       <div>
+-        <p className="pb-2 text-muted-foreground">Your name is:</p>
+-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
++        <p className="pb-2 text-[13.5px] font-medium text-muted-foreground">
++          Your name is:
++        </p>
++        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+           <div>
+             <Input
+               name="firstName"
+@@ -144,35 +157,42 @@ export function UserProfileStep({
+         </div>
+       </div>
+       <div>
+-        <p className="pb-2 text-muted-foreground">
++        <p className="pb-2 text-[13.5px] font-medium text-muted-foreground">
+           Pick your role to customize your experience:
+         </p>
+         <div className="flex flex-wrap gap-2">
+-          {JOB_TYPE_OPTIONS.map((jobTypeOption) => (
+-            <Chip
+-              key={jobTypeOption.value}
+-              label={jobTypeOption.label}
+-              size="xs"
+-              color={
+-                formData.jobType === jobTypeOption.value
+-                  ? "highlight"
+-                  : "primary"
+-              }
+-              onClick={() =>
+-                setFormData((prev) => ({
+-                  ...prev,
+-                  jobType: jobTypeOption.value,
+-                }))
+-              }
+-            />
+-          ))}
++          {JOB_TYPE_OPTIONS.map((jobTypeOption) => {
++            const isSelected = formData.jobType === jobTypeOption.value;
++            return (
++              <button
++                key={jobTypeOption.value}
++                type="button"
++                aria-pressed={isSelected}
++                onClick={() =>
++                  setFormData((prev) => ({
++                    ...prev,
++                    jobType: jobTypeOption.value,
++                  }))
++                }
++                className={cn(
++                  "inline-flex h-[38px] cursor-pointer items-center gap-2 rounded-[10px] border px-3 text-[13.5px] font-medium transition-colors",
++                  isSelected
++                    ? "border-highlight bg-highlight-50 text-highlight ring-2 ring-highlight/20"
++                    : "border-border-dark bg-panel-background text-foreground hover:bg-hover"
++                )}
++              >
++                <span>{jobTypeOption.label}</span>
++                {isSelected && <Icon visual={Check} size="xs" />}
++              </button>
++            );
++          })}
+         </div>
+         {showErrors && formErrors.jobType && (
+           <p className="mt-1 text-sm text-red-500">{formErrors.jobType}</p>
+         )}
+       </div>
+-      <div className="flex justify-end">
+-        <Button label="Next" size="md" onClick={onNext} />
++      <div className="flex justify-end pt-2">
++        <Button label="Next" size="md" variant="highlight" onClick={onNext} />
+       </div>
+     </div>
+   );
+diff --git a/front/components/pages/workspace/UsagePage.tsx b/front/components/pages/workspace/UsagePage.tsx
+index 2d1352c7e41..c691bf60ffb 100644
+--- a/front/components/pages/workspace/UsagePage.tsx
++++ b/front/components/pages/workspace/UsagePage.tsx
+@@ -982,9 +982,13 @@ export function UsagePage() {
+         currentTotalPoolCredits={totalActiveCredits}
+       />
+ 
+-      <div className="flex flex-col items-stretch gap-10 pb-20">
+-        <div className="flex items-center justify-between">
+-          <Page.Header title="Usage" icon={PieChart01} />
++      <div className="flex flex-col items-stretch gap-6 pb-20">
++        <div className="flex items-start justify-between gap-4">
++          <Page.Header
++            title="Usage"
++            icon={PieChart01}
++            description="Credits spent across the workspace this period."
++          />
+           {!isReadOnly && usageSettings.topUpEnabled && isWorkspaceAdmin && (
+             <Button
+               label="Top up"
+@@ -1010,8 +1014,10 @@ export function UsagePage() {
+         )}
+ 
+         {showPoolSection && (
+-          <Page.Vertical gap="xs" align="stretch">
+-            <Page.H variant="h4">Workspace credit pool</Page.H>
++          <div className="flex flex-col gap-2.5 rounded-2xl border border-border-dark bg-panel-background px-6 py-[22px]">
++            <div className="text-[13.5px] font-medium text-muted-foreground">
++              Workspace credit pool
++            </div>
+ 
+             {isAwuPoolSummaryError && (
+               <ContentMessage
+@@ -1033,18 +1039,18 @@ export function UsagePage() {
+ 
+             {!isAwuPoolSummaryLoading && !isAwuPoolSummaryError && (
+               <>
+-                <div className="flex items-baseline gap-1">
+-                  <span className="heading-mono-4xl text-foreground">
++                <div className="flex items-baseline gap-1.5">
++                  <span className="text-[28px] font-semibold leading-tight tracking-[-0.015em] tabular-nums text-foreground">
+                     {formatCredits(totalConsumedCredits)}
+                   </span>
+-                  <span className="copy-sm text-muted-foreground">
++                  <span className="text-[13.5px] font-medium text-muted-foreground">
+                     /{formatCredits(initialTotalCredits)}
+                   </span>
+                 </div>
+                 {hasPool && (
+-                  <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted-foreground/20">
++                  <div className="my-1 h-2 w-full overflow-hidden rounded-full bg-muted-background">
+                     <div
+-                      className="h-full rounded-full bg-foreground/80 transition-all"
++                      className="h-full rounded-full bg-highlight transition-all"
+                       style={{
+                         width: `${Math.min(100, initialTotalCredits > 0 ? (totalConsumedCredits / initialTotalCredits) * 100 : 0)}%`,
+                       }}
+@@ -1053,19 +1059,19 @@ export function UsagePage() {
+                 )}
+                 <div className="flex items-center gap-2">
+                   {isReadOnly ? (
+-                    <span className="copy-sm text-muted-foreground">
++                    <span className="text-[13.5px] text-muted-foreground">
+                       {formatCredits(periodSpendCredits)} credits spent this
+                       period
+                     </span>
+                   ) : (
+                     <>
+                       {overageCredits !== null && overageCredits > 0 && (
+-                        <span className="copy-sm text-muted-foreground">
++                        <span className="text-[13.5px] text-muted-foreground">
+                           {formatCredits(overageCredits)} overage credits
+                         </span>
+                       )}
+                       {isEnterprise && (
+-                        <span className="copy-sm text-muted-foreground">
++                        <span className="text-[13.5px] text-muted-foreground">
+                           Contact your Uday sales representative to buy credits
+                         </span>
+                       )}
+@@ -1074,7 +1080,7 @@ export function UsagePage() {
+                 </div>
+               </>
+             )}
+-          </Page.Vertical>
++          </div>
+         )}
+ 
+         <Tabs defaultValue="members">
+diff --git a/front/components/sparkle/AppContentLayout.tsx b/front/components/sparkle/AppContentLayout.tsx
+index d17b5f51733..d207b606df0 100644
+--- a/front/components/sparkle/AppContentLayout.tsx
++++ b/front/components/sparkle/AppContentLayout.tsx
+@@ -113,7 +113,10 @@ export function AppContentLayout({ children }: AppContentLayoutProps) {
+           className={cn(
+             "relative flex w-full flex-1 flex-col text-foreground",
+             isMobile
+-              ? MOBILE_DOCUMENT_SCROLL_CLASSES.contentMain
++              ? cn(
++                  MOBILE_DOCUMENT_SCROLL_CLASSES.contentMain,
++                  !hideSidebar && "pb-16"
++                )
+               : "h-full overflow-x-hidden bg-app-background"
+           )}
+         >
+diff --git a/front/components/sparkle/OnboardingLayout.tsx b/front/components/sparkle/OnboardingLayout.tsx
+index abeb80f83e2..130557783e6 100644
+--- a/front/components/sparkle/OnboardingLayout.tsx
++++ b/front/components/sparkle/OnboardingLayout.tsx
+@@ -1,8 +1,8 @@
++import { UdayLogoSquare } from "@app/components/UdayBrand";
+ import { useAppHeadSetup } from "@app/hooks/useAppHeadSetup";
+ import { useDocumentTitle } from "@app/hooks/useDocumentTitle";
+ import { PRODUCT_NAME } from "@app/lib/product";
+ import type { LightWorkspaceType } from "@app/types/user";
+-import { Page } from "@uday-tt/sparkle";
+ import type React from "react";
+ 
+ export default function OnboardingLayout({
+@@ -15,5 +15,37 @@ export default function OnboardingLayout({
+   useDocumentTitle(`${PRODUCT_NAME} - ${owner.name || "Onboarding"}`);
+   useAppHeadSetup();
+ 
+-  return <Page>{children}</Page>;
++  return (
++    <div className="grid min-h-screen w-full grid-cols-1 bg-panel-background md:grid-cols-[46%_minmax(0,1fr)]">
++      <aside className="relative hidden flex-col overflow-hidden bg-[#0B66C3] px-12 py-11 text-white md:flex">
++        <div
++          aria-hidden="true"
++          className="pointer-events-none absolute inset-0"
++          style={{
++            background:
++              "radial-gradient(60% 55% at 18% 102%, rgba(235, 240, 225, 0.55) 0%, transparent 62%), radial-gradient(70% 70% at 88% 10%, rgba(45, 156, 255, 0.75) 0%, transparent 60%), radial-gradient(45% 40% at 60% 78%, rgba(23, 122, 221, 0.85) 0%, transparent 65%)",
++          }}
++        />
++        <div className="relative flex items-center gap-2.5">
++          <UdayLogoSquare className="h-8 w-8 rounded-lg" />
++          <span className="text-lg font-semibold tracking-tight text-white">
++            {PRODUCT_NAME}
++          </span>
++        </div>
++        <div className="relative mt-auto">
++          <UdayLogoSquare className="h-11 w-11 rounded-xl" />
++          <h2 className="mt-5 max-w-[360px] text-[30px] font-semibold leading-[1.2] tracking-[-0.02em] text-white">
++            AI agents for your workspace.
++          </h2>
++          <p className="mt-2.5 max-w-[340px] text-[15px] leading-relaxed text-white/80">
++            {PRODUCT_NAME} learns how your team works, then takes the repeat
++            work off your plate.
++          </p>
++        </div>
++      </aside>
++      <main className="flex flex-col justify-center px-6 py-11 sm:px-16">
++        <div className="mx-auto w-full max-w-[440px]">{children}</div>
++      </main>
++    </div>
++  );
+ }
