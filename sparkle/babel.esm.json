@@ -10,18 +10,23 @@
           "firefox": "78",
           "safari": "12",
           "ios": "12"
-        },
-        "modules": false,
-        "bugfixes": true
+        }
       }
     ],
     "@babel/preset-typescript"
   ],
   "plugins": [
-    ["@lingui/babel-plugin-lingui-macro", { "descriptorFields": "message" }],
+    [
+      "@lingui/babel-plugin-lingui-macro",
+      {
+        "descriptorFields": "message"
+      }
+    ],
     [
       "@babel/plugin-transform-react-jsx",
-      { "runtime": "classic", "useSpread": true }
+      {
+        "runtime": "classic"
+      }
     ]
   ]
 }

@@ -60,6 +60,10 @@ function getWorkerDirectory(workerName: WorkerName): string | null {
       return path.join(baseDir, "temporal/credit_consumption");
     case "conversation_fork_queue":
       return path.join(baseDir, "temporal/conversation_fork_queue");
+    case "project_task":
+      return path.join(baseDir, "temporal/project_task");
+    case "cost_collector":
+      return path.join(baseDir, "temporal/cost_collector");
     case "credit_alerts":
       return path.join(baseDir, "temporal/credit_alerts");
     case "data_retention":
@@ -102,6 +106,8 @@ function getWorkerDirectory(workerName: WorkerName): string | null {
       return path.join(baseDir, "temporal/workos_events_queue");
     case "metronome_events_queue":
       return path.join(baseDir, "temporal/metronome_events_queue");
+    case "whatsapp":
+      return path.join(baseDir, "temporal/whatsapp");
     case "reinforcement":
       return path.join(baseDir, "temporal/reinforcement");
     default:

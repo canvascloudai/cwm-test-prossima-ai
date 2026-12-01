@@ -1,146 +1,357 @@
 import {
-  getAdminSectionHref,
-  subNavigationAdmin,
+	ADMIN_ROUTE_PATTERNS,
+	getAdminSectionHref,
+	getTopNavigationTabs,
+	isHomeConversationRoute,
+	isPodsSectionRoute,
+	subNavigationAdmin,
 } from "@app/components/navigation/config";
 import { i18n } from "@app/lib/i18n/i18n";
 import { LightSubscriptionFactory } from "@app/tests/utils/LightSubscriptionFactory";
 import { LightWorkspaceFactory } from "@app/tests/utils/LightWorkspaceFactory";
+import { WorkspaceFactory } from "@app/tests/utils/WorkspaceFactory";
 import type { MembershipRoleType } from "@app/types/memberships";
+import type { SubscriptionType } from "@app/types/plan";
+import type { WhitelistableFeature } from "@app/types/shared/feature_flags";
 import type { WorkspaceType } from "@app/types/user";
 import type { MessageDescriptor } from "@lingui/core";
 import { describe, expect, it } from "vitest";
+
+/**
+ * The Cost & Architecture entry is the one navigation item that leads to the
+ * platform's own bill: it must appear for admins, only when the workspace
+ * holds the operator feature flag.
+ */
+
+const denyAll = () => false;
 
 const SUBSCRIPTION = LightSubscriptionFactory.build();
 
 const translate = (descriptor: MessageDescriptor) => i18n._(descriptor);
 
 function ownerWithRole(role: MembershipRoleType): WorkspaceType {
-  return LightWorkspaceFactory.build({ role });
+	return LightWorkspaceFactory.build({ role });
 }
 
-function platformNavItem(owner: WorkspaceType, id: string) {
-  const nav = subNavigationAdmin({
-    owner,
-    currentRoute: "/w/ws_1/automations",
-    featureFlags: [],
-    subscription: SUBSCRIPTION,
-    hasPermission: () => false,
-    t: translate,
-  });
-  const section = nav.find((s) => s.id === "platform");
-  return section?.menus.find((menu) => menu.id === id);
+function adminNavigation({
+	sId,
+	featureFlags = [],
+}: {
+	sId: string;
+	featureFlags?: WhitelistableFeature[];
+}) {
+	const workspace = { sId, role: "admin" } as unknown as Parameters<
+		typeof subNavigationAdmin
+	>[0]["owner"];
+	// The admin navigation only reads the plan's code from the subscription.
+	const subscription = {
+		plan: { code: "PRO_PLAN_SEAT_29" },
+	} as unknown as SubscriptionType;
+	return subNavigationAdmin({
+		owner: workspace,
+		currentRoute: `/w/${sId}/cost`,
+		featureFlags,
+		subscription,
+		hasPermission: denyAll,
+		t: translate,
+	});
 }
 
-function spendNavItems(owner: WorkspaceType, currentRoute: string) {
-  const nav = subNavigationAdmin({
-    owner,
-    currentRoute,
-    featureFlags: [],
-    subscription: SUBSCRIPTION,
-    hasPermission: () => false,
-    t: translate,
-  });
+describe("admin navigation: Cost & Architecture entry", () => {
+	it("is tagged with the operator flag, which the sidebar hides entries on", async () => {
+		const workspace = await WorkspaceFactory.basic();
 
-  return nav.find((section) => section.id === "spend")?.menus ?? [];
-}
+		const withoutFlag = adminNavigation({ sId: workspace.sId }).flatMap(
+			(menu) => menu.menus,
+		);
+		const entry = withoutFlag.find((item) => item.id === "cost_dashboard");
+		expect(entry?.featureFlag).toBe("cost_dashboard");
 
-describe("subNavigationAdmin automation entry", () => {
-  it("is enabled for a manager", () => {
-    const item = platformNavItem(ownerWithRole("manager"), "automations");
-    expect(item?.disabled).toBe(false);
-  });
+		// The sidebar shows a menu entry when it has no flag or holds it
+		// (NavigationSidebar): the entry is only shown with the flag.
+		const shownWithoutFlag = withoutFlag.filter(
+			(item) => item.featureFlag === undefined,
+		);
+		expect(shownWithoutFlag.map((item) => item.id)).not.toContain(
+			"cost_dashboard",
+		);
 
-  it("is enabled for an admin", () => {
-    const item = platformNavItem(ownerWithRole("admin"), "automations");
-    expect(item?.disabled).toBe(false);
-  });
+		const withFlag = adminNavigation({
+			sId: workspace.sId,
+			featureFlags: ["cost_dashboard"],
+		}).flatMap((menu) => menu.menus);
+		expect(
+			withFlag
+				.filter(
+					(item) =>
+						item.featureFlag === undefined ||
+						["cost_dashboard"].includes(item.featureFlag),
+				)
+				.map((item) => item.id),
+		).toContain("cost_dashboard");
+	});
 
-  it("is absent for a regular user, who has no admin sidebar at all", () => {
-    const item = platformNavItem(ownerWithRole("user"), "automations");
-    expect(item).toBeUndefined();
-  });
+	it("links to the dashboard and is marked current on its route", async () => {
+		const workspace = await WorkspaceFactory.basic();
+
+		const entry = adminNavigation({
+			sId: workspace.sId,
+			featureFlags: ["cost_dashboard"],
+		})
+			.flatMap((menu) => menu.menus)
+			.find((item) => item.id === "cost_dashboard");
+
+		expect(entry).toMatchObject({
+			label: "Cost & Architecture",
+			href: `/w/${workspace.sId}/cost`,
+			current: true,
+			disabled: false,
+			featureFlag: "cost_dashboard",
+		});
+		expect(ADMIN_ROUTE_PATTERNS.cost_dashboard).toEqual(["/w/[wId]/cost"]);
+	});
 });
 
-describe("subNavigationAdmin analytics entry", () => {
-  it("links to consumption analytics without a feature flag", () => {
-    const items = spendNavItems(
-      ownerWithRole("manager"),
-      "/w/ws_1/analytics/consumption"
-    );
-    const analyticsItems = items.filter((item) => item.label === "Analytics");
+const owner = {
+	id: 0,
+	sId: "ws1",
+	name: "Test Workspace",
+	role: "admin",
+	segmentation: null,
+	whiteListedProviders: null,
+	defaultEmbeddingProvider: null,
+	metadata: null,
+	sharingPolicy: "all_scopes",
+	metronomeCustomerId: null,
+	regionalModelsOnly: false,
+} satisfies WorkspaceType;
 
-    expect(analyticsItems).toHaveLength(1);
-    expect(analyticsItems[0]).toMatchObject({
-      current: true,
-      href: expect.stringMatching(/\/analytics\/consumption$/),
-      id: "analytics",
-    });
-  });
+const NO_REF = { current: null };
 
-  it("keeps the legacy analytics route out of the sidebar", () => {
-    const items = spendNavItems(ownerWithRole("manager"), "/w/ws_1/analytics");
+function tabs({
+	canManageAgents = true,
+	canCreateSkill = true,
+	showAdminSection = true,
+}: {
+	canManageAgents?: boolean;
+	canCreateSkill?: boolean;
+	showAdminSection?: boolean;
+} = {}) {
+	return getTopNavigationTabs(
+		owner,
+		NO_REF,
+		showAdminSection,
+		showAdminSection ? `/w/${owner.sId}/members` : null,
+		canManageAgents,
+		canCreateSkill,
+		translate,
+	);
+}
 
-    expect(items).not.toContainEqual(
-      expect.objectContaining({ href: expect.stringMatching(/\/analytics$/) })
-    );
-    expect(items.find((item) => item.id === "analytics")?.current).toBe(false);
-  });
+function currentIds(route: string): string[] {
+	return tabs()
+		.filter((tab) => tab.isCurrent(route))
+		.map((tab) => tab.id);
+}
+
+describe("getTopNavigationTabs", () => {
+	it("returns the six sections in order with the renamed label", () => {
+		expect(tabs().map((tab) => tab.id)).toEqual([
+			"conversations",
+			"pods",
+			"agents",
+			"skills",
+			"data_sources",
+			"settings",
+		]);
+		expect(tabs()[0].label).toBe("Conversations");
+	});
+
+	it("gates Agents and Skills like the sidebar '...' menu", () => {
+		expect(
+			tabs({ canManageAgents: false, canCreateSkill: false }).map(
+				(tab) => tab.id,
+			),
+		).toEqual(["conversations", "pods", "data_sources", "settings"]);
+
+		expect(tabs({ canManageAgents: false }).map((tab) => tab.id)).not.toContain(
+			"agents",
+		);
+		expect(tabs({ canCreateSkill: false }).map((tab) => tab.id)).not.toContain(
+			"skills",
+		);
+	});
+
+	it("omits the Admin section when no admin surface is reachable", () => {
+		expect(
+			tabs({ showAdminSection: false }).map((tab) => tab.id),
+		).not.toContain("settings");
+	});
+
+	it("routes the section hrefs", () => {
+		const byId = Object.fromEntries(tabs().map((tab) => [tab.id, tab.href]));
+		expect(byId.conversations).toBe("/w/ws1/conversation/new");
+		expect(byId.pods).toBe("/w/ws1/pods");
+		expect(byId.agents).toBe("/w/ws1/builder/agents");
+		expect(byId.skills).toBe("/w/ws1/builder/skills");
+		expect(byId.settings).toBe("/w/ws1/members");
+	});
+
+	it("attaches the welcome-tour ref to the Spaces tab", () => {
+		const ref = { current: null };
+		const tabsWithRef = getTopNavigationTabs(
+			owner,
+			ref,
+			true,
+			`/w/${owner.sId}/members`,
+			true,
+			true,
+			translate,
+		);
+		expect(tabsWithRef.find((tab) => tab.id === "data_sources")?.ref).toBe(ref);
+	});
+
+	it("claims conversations routes for the Conversations section only", () => {
+		expect(currentIds("/w/ws1/conversation/new")).toEqual(["conversations"]);
+		expect(currentIds("/w/ws1/conversation/abc123")).toEqual(["conversations"]);
+		// Next.js-style pattern pathnames also match.
+		expect(currentIds("/w/[wId]/conversation/[cId]")).toEqual([
+			"conversations",
+		]);
+	});
+
+	it("claims pods routes AND legacy /conversation/space/:spaceId for Pods", () => {
+		expect(currentIds("/w/ws1/pods")).toEqual(["pods"]);
+		expect(currentIds("/w/ws1/pods/spcBidDsk2")).toEqual(["pods"]);
+		expect(currentIds("/w/[wId]/pods/[podId]")).toEqual(["pods"]);
+		// Legacy space URLs redirect to /pods/:podId, so Pods is current there.
+		expect(currentIds("/w/ws1/conversation/space/spcBidDsk2")).toEqual([
+			"pods",
+		]);
+	});
+
+	it("claims builder routes for Agents and Skills", () => {
+		expect(currentIds("/w/ws1/builder/agents")).toEqual(["agents"]);
+		expect(currentIds("/w/ws1/builder/agents/create")).toEqual(["agents"]);
+		expect(currentIds("/w/ws1/builder/agents/a1/edit")).toEqual(["agents"]);
+		expect(currentIds("/w/ws1/builder/skills")).toEqual(["skills"]);
+		expect(currentIds("/w/ws1/builder/skills/new")).toEqual(["skills"]);
+	});
+
+	it("does not over-match pattern-form prefixes (segment must end)", () => {
+		expect(currentIds("/w/[wId]/podsXYZ")).toEqual([]);
+		expect(currentIds("/w/[wId]/builder/agentsXYZ")).toEqual([]);
+		expect(currentIds("/w/[wId]/builder/skillsXYZ")).toEqual([]);
+	});
 });
 
-describe("subNavigationAdmin Organization / Spend / Platform groups", () => {
-  it("exposes the three IA groups in order", () => {
-    const nav = subNavigationAdmin({
-      owner: ownerWithRole("admin"),
-      currentRoute: "/w/ws_1/members",
-      featureFlags: [],
-      subscription: SUBSCRIPTION,
-      hasPermission: () => true,
-      t: translate,
-    });
+describe("isPodsSectionRoute", () => {
+	it("matches pods routes (concrete and pattern forms)", () => {
+		expect(isPodsSectionRoute("/w/ws1/pods")).toBe(true);
+		expect(isPodsSectionRoute("/w/ws1/pods/spcBidDsk2")).toBe(true);
+		expect(isPodsSectionRoute("/w/[wId]/pods/[podId]")).toBe(true);
+	});
 
-    expect(nav.map((section) => section.id)).toEqual([
-      "organization",
-      "spend",
-      "platform",
-    ]);
-    expect(nav.map((section) => section.label)).toEqual([
-      "Organization",
-      "Spend",
-      "Platform",
-    ]);
-  });
+	it("matches the legacy /conversation/space/:spaceId URLs claimed by Pods", () => {
+		expect(isPodsSectionRoute("/w/ws1/conversation/space/spcBidDsk2")).toBe(
+			true,
+		);
+		expect(isPodsSectionRoute("/w/[wId]/conversation/space/[spaceId]")).toBe(
+			true,
+		);
+	});
 
-  it("shows Members and Credits but keeps Governance disabled for a group manager", () => {
-    const nav = subNavigationAdmin({
-      owner: ownerWithRole("user"),
-      currentRoute: "/w/ws_1/credits",
-      featureFlags: [],
-      subscription: SUBSCRIPTION,
-      hasPermission: () => false,
-      hasManagedGroups: true,
-      t: translate,
-    });
-    const organization = nav.find(
-      (section) => section.id === "organization"
-    )?.menus;
-    const spend = nav.find((section) => section.id === "spend")?.menus;
+	it("does not match other sections or embedded segments", () => {
+		expect(isPodsSectionRoute("/w/ws1/conversation/new")).toBe(false);
+		expect(isPodsSectionRoute("/w/ws1/builder/agents")).toBe(false);
+		expect(isPodsSectionRoute("/w/ws1/builder/podsXYZ")).toBe(false);
+		expect(isPodsSectionRoute("/w/ws1/podsuffix")).toBe(false);
+		expect(isPodsSectionRoute("")).toBe(false);
+	});
+});
 
-    expect(spend?.find((item) => item.id === "credits")?.disabled).toBe(false);
-    expect(organization?.find((item) => item.id === "members")?.disabled).toBe(
-      false
-    );
-    expect(
-      organization?.find((item) => item.id === "governance")?.disabled
-    ).toBe(true);
-  });
+describe("isHomeConversationRoute", () => {
+	it("matches the home screen (concrete and pattern forms)", () => {
+		expect(isHomeConversationRoute("/w/ws1/conversation/new")).toBe(true);
+		expect(isHomeConversationRoute("/w/[wId]/conversation/new")).toBe(true);
+	});
+
+	it("does not match conversations, other sections, or suffixes", () => {
+		expect(isHomeConversationRoute("/w/ws1/conversation/conv123")).toBe(false);
+		expect(isHomeConversationRoute("/w/ws1/pods")).toBe(false);
+		expect(isHomeConversationRoute("/w/ws1/conversation/newXYZ")).toBe(false);
+		expect(isHomeConversationRoute("/w/ws1/conversation/new/extra")).toBe(
+			false,
+		);
+		expect(isHomeConversationRoute("")).toBe(false);
+	});
+});
+
+describe("subNavigationAdmin: fork semantics on the merged structure", () => {
+	it("shows Credits and People for a group manager and keeps Governance disabled", () => {
+		const nav = subNavigationAdmin({
+			owner: ownerWithRole("user"),
+			currentRoute: "/w/ws_1/credits",
+			featureFlags: ["admin_governance"],
+			subscription: SUBSCRIPTION,
+			hasPermission: () => false,
+			hasManagedGroups: true,
+			t: translate,
+		});
+		const workspace = nav.find((section) => section.id === "workspace")?.menus;
+
+		expect(workspace?.find((item) => item.id === "credits")?.disabled).toBe(
+			false,
+		);
+		expect(workspace?.find((item) => item.id === "members")?.disabled).toBe(
+			false,
+		);
+		expect(workspace?.find((item) => item.id === "governance")?.disabled).toBe(
+			true,
+		);
+	});
+
+	it("keeps the whole admin sidebar hidden for a plain user", () => {
+		const nav = subNavigationAdmin({
+			owner: ownerWithRole("user"),
+			currentRoute: "/w/ws_1/credits",
+			featureFlags: [],
+			subscription: SUBSCRIPTION,
+			hasPermission: () => false,
+			hasManagedGroups: false,
+			t: translate,
+		});
+		expect(nav).toEqual([]);
+	});
+
+	it("keeps the Automations item for managers (fork feature)", () => {
+		const owner = ownerWithRole("manager");
+		const nav = subNavigationAdmin({
+			owner,
+			currentRoute: "/w/ws_1/automations",
+			featureFlags: [],
+			subscription: SUBSCRIPTION,
+			hasPermission: () => false,
+			t: translate,
+		});
+		const developers = nav.find(
+			(section) => section.id === "developers",
+		)?.menus;
+		expect(developers?.find((item) => item.id === "automations")).toMatchObject(
+			{
+				disabled: false,
+				href: `/w/${owner.sId}/automations`,
+			},
+		);
+	});
 });
 
 it("links group managers to Credits from the Admin tab", () => {
-  const owner = ownerWithRole("user");
-  const hasPermission = () => false;
+	const owner = ownerWithRole("user");
+	const hasPermission = () => false;
 
-  expect(getAdminSectionHref(owner, hasPermission, false)).toBeNull();
-  expect(getAdminSectionHref(owner, hasPermission, true)).toBe(
-    `/w/${owner.sId}/credits`
-  );
+	expect(getAdminSectionHref(owner, hasPermission, false)).toBeNull();
+	expect(getAdminSectionHref(owner, hasPermission, true)).toBe(
+		`/w/${owner.sId}/credits`,
+	);
 });

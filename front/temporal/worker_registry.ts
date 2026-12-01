@@ -9,6 +9,7 @@ import {
 } from "@app/temporal/agent_loop/worker";
 import { runAnalyticsWorker } from "@app/temporal/analytics_queue/worker";
 import { runConversationForkQueueWorker } from "@app/temporal/conversation_fork_queue/worker";
+import { runCostCollectorWorker } from "@app/temporal/cost_collector/worker";
 import { runCreditAlertsWorker } from "@app/temporal/credit_alerts/worker";
 import { runCreditConsumptionWorker } from "@app/temporal/credit_consumption/worker";
 import { runDataRetentionWorker } from "@app/temporal/data_retention/worker";
@@ -32,6 +33,7 @@ import { runAgentTriggerWebhookWorker } from "@app/temporal/triggers_garbage_col
 import { runUpsertQueueWorker } from "@app/temporal/upsert_queue/worker";
 import { runUpsertTableQueueWorker } from "@app/temporal/upsert_tables/worker";
 import { runUpdateWorkspaceUsageWorker } from "@app/temporal/usage_queue/worker";
+import { runWhatsAppWorker } from "@app/temporal/whatsapp/worker";
 import { runWorkOSEventsWorker } from "@app/temporal/workos_events_queue/worker";
 
 export type WorkerName =
@@ -46,6 +48,8 @@ export type WorkerName =
   | "analytics_queue"
   | "credit_consumption"
   | "conversation_fork_queue"
+  | "cost_collector"
+  | "project_task"
   | "credit_alerts"
   | "data_retention"
   | "es_indexation_queue"
@@ -67,6 +71,7 @@ export type WorkerName =
   | "update_workspace_usage"
   | "upsert_queue"
   | "upsert_table_queue"
+  | "whatsapp"
   | "workos_events_queue";
 
 export const workerFunctions: Record<WorkerName, () => Promise<void>> = {
@@ -81,6 +86,7 @@ export const workerFunctions: Record<WorkerName, () => Promise<void>> = {
   analytics_queue: runAnalyticsWorker,
   credit_consumption: runCreditConsumptionWorker,
   conversation_fork_queue: runConversationForkQueueWorker,
+  cost_collector: runCostCollectorWorker,
   credit_alerts: runCreditAlertsWorker,
   data_retention: runDataRetentionWorker,
   hard_delete: runHardDeleteWorker,
@@ -102,6 +108,7 @@ export const workerFunctions: Record<WorkerName, () => Promise<void>> = {
   upsert_queue: runUpsertQueueWorker,
   upsert_table_queue: runUpsertTableQueueWorker,
   es_indexation_queue: runESIndexationQueueWorker,
+  whatsapp: runWhatsAppWorker,
   workos_events_queue: runWorkOSEventsWorker,
 };
 

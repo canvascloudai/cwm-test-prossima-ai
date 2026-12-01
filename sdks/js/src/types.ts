@@ -564,6 +564,7 @@ const USER_MESSAGE_ORIGINS = [
   "triggered",
   "wakeup",
   "web",
+  "whatsapp",
   "zapier",
   "zendesk",
   "onboarding_conversation",
@@ -914,6 +915,8 @@ const WhitelistableFeaturesSchema = FlexibleEnumSchema<
   | "group_seat_provisioning"
   | "group_limits"
   | "claude_fable_5_feature"
+  | "cost_dashboard"
+  | "databricks_tool"
   | "deepseek_feature"
   | "exa_people_and_company"
   | "disable_formatting_prompt"
@@ -991,6 +994,9 @@ const WhitelistableFeaturesSchema = FlexibleEnumSchema<
   | "discovery_homepage"
   | "co_edition"
   | "self_configuration_tool"
+  | "workday_mcp"
+  | "web_session_tools"
+  | "whatsapp_integration"
 >();
 
 export type WhitelistableFeature = z.infer<typeof WhitelistableFeaturesSchema>;

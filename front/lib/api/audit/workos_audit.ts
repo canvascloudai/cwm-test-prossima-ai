@@ -70,6 +70,16 @@ export const AUDIT_ACTIONS = [
   "oauth.initiated",
   "oauth.authorized",
   "oauth.revoked",
+  // The WhatsApp Connection (ticket #459) and its WhatsApp Agent (#462).
+  "whatsapp_connection.created",
+  "whatsapp_connection.disconnected",
+  "whatsapp_connection.agent_designated",
+  // The Phone Binding (ticket #460).
+  "whatsapp_phone_binding.consent_granted",
+  "whatsapp_phone_binding.consent_revoked",
+  "whatsapp_phone_binding.created",
+  "whatsapp_phone_binding.removed",
+  "whatsapp_phone_binding.updated_number",
   "credentials.created",
   "credentials.updated",
   "credentials.revoked",

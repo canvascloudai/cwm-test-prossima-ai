@@ -1,5 +1,33 @@
 # Upstream absorb merge — conflict resolution log
 
+## SECOND MERGE (2026-11-30, in progress): main's 129 commits — the union rule
+
+This file now records TWO merges. The first (below) absorbed upstream
+@ 851fba0b73. The **current open merge** brings `origin/main`'s 129 commits
+since divergence `23725b44eb` — including the **live UI redesign**
+(stage-1b shell: NavigationRail / panel / six sections; stage 2: home-emptiness)
+and the WhatsApp + cost-dashboard clusters — into this branch.
+
+**UNION RULE for the second merge (binds every resolution below the line):**
+
+> Resolve STRUCTURE toward `theirs` (`main` = the live product, deployed from
+> `df650eb742`). Re-apply `ours`' lingui wiring onto it: wrap main's literal
+> labels in the absorb side's own `t`…`` / `useLingui` idiom, copying the
+> import/wrapper shapes from already-lingui'd absorb files. Upstream FEATURE
+> hunks (non-i18n) that main's redesign supersedes → resolve to main + log the
+> supersession here. Upstream features main never had → take-ours placeholder +
+> a RESOLUTION-LOG entry (the program's established pattern).
+
+Judgment sets: UD (absorb-modified, main-deleted) → `git rm` when the deletion
+is deliberate (verified against the stage-2 change report — e.g. the
+agent_browser cluster, removed as proven orphans). DU (absorb-deleted,
+main-modified, still rendered on home) → restore main's version. AA
+(added by both) → union both suites. All logged per file below.
+
+---
+
+# FIRST MERGE (2026-11-28, resolved): upstream @ 851fba0b73
+
 Merge of archive/ua-transform (upstream @ 851fba0b73 = dust-tt/dust 2026-10-16,
 rebrand-scripted + biome-formatted) into ws-4/upstream-absorb via graft at base
 64ceec08. 1,884 conflicts:
@@ -2097,3 +2125,155 @@ UU	sparkle/src/logo/platforms/index.ts
 UU	sparkle/src/logo/platforms/registry.ts
 ```
 
+
+## Second-merge log — tokens.css (sparkle/src/styles/tokens.css)
+
+Resolved to main's stage-1a Uday token system (structural, live: hex-based
+Uday blue scale replacing upstream's oklch scale, `.dark` block). Ours
+carried upstream's accessibility adjustments that MODIFY tokens the redesign
+redesigned — NOT silently dropped, logged here as design-line follow-ups
+(stage 3 typography is next on the redesign line):
+- `--color-faint`: upstream@10-16 moved stone-400 → stone-500.
+- `--color-foreground`: stone-950 → stone-900 ("softens the black; 17.9:1 on
+  white vs 19.8:1" — a WCAG contrast comment).
+- `--color-border-form` / `--color-border-form-active`: NEW form-control
+  boundary tokens (WCAG 1.4.11 non-text contrast, 3:1 on the field
+  background) — genuinely additive; worth having when the design line
+  touches form controls.
+
+## Second-merge log — navigation cluster + home + admin routes (final batch)
+
+The remaining 8 conflicted files, resolved under the recorded union rule
+(structure toward main; re-apply ours' lingui; ours' features main never
+had survive):
+
+- **AppContentLayout.tsx** — main's seamless `AppContentInnerWrapper`
+  (stage-1b shell) + OURS' stable-outlet skeleton (the always-present
+  wrapper divs with the `"contents"` display trick). NOT cosmetic: ours'
+  test ("keeps the outlet mounted across every transition between layout
+  states") proves main's redesign REMOUNTS the route outlet whenever
+  `contentWidth` transitions undefined↔set — losing scroll state and SWR
+  caches. The union keeps main's visual with ours' guarantee; the test is
+  green. Ours' TopBanners superset wrapper renders main's
+  SubscriptionEndBanner inside it (banner slot). `key={owner.sId}` on
+  CommandPalette kept (ours). PRODUCT_NAME document title (main's
+  mechanism) over ours' literal.
+- **Navigation.tsx** — both imports (ours' useLingui + main's isManager);
+  getAdminSectionHref moved to config.ts (below) with ours' 3-arg shape;
+  Navigation.tsx computes hasManagedGroups via useAuth + scope.
+- **NavigationSidebar.tsx** — main's rail-panel version verbatim (base's
+  pill-tab structure was ours' side; main's redesign supersedes). IsMobile
+  prop and ToggleNavigationSidebarButton dropped with main.
+- **AppStatusBanner.tsx** — merged file had only ours' `StatusBanners`;
+  main renamed it `SidebarBanners` and added the BYOK plan-code
+  info-variant. Union: ours' lingui bodies kept, export renamed to
+  SidebarBanners (main's name, main's NavigationSidebar imports it),
+  `subscription` threaded into UnhealthyCredentialsBanner with main's
+  FREE_BYOK_TRANSITIONING info/warning variant. TopBanners.tsx import
+  updated.
+- **navigation/config.ts** — main's structure + signatures (6-arg
+  getTopNavigationTabs + canManageAgents/canCreateSkill) with OURS' lingui
+  `t: Translate` threaded as the last param and every label wrapped in
+  `t(msg\`...\`)` (29 wraps). Fork grafts onto main's admin nav: the
+  Credits item (`/credits` wallet — main's tip still points /usage which
+  this fork redirects to /credits; group-manager gating
+  `!hasManagerRole && !hasManagedGroups`), the Automations item (fork-added
+  post-fork, page survives in the route table; Clock icon), members gating
+  `!hasManagerRole && !hasManagedGroups`, the hasManagedGroups OR in the
+  admin-sidebar early-return, and ours' exported `getAdminSectionHref`
+  (main's routes incl. identity-and-provisioning + ours'
+  hasManagedGroups→credits fallback; group managers keep an admin entry
+  point). Main's "usage" item replaced by ours' credits item (main's tip
+  predates the fork's rename). PieChart01 import dropped.
+- **navigation/config.test.ts** — whole-file AA. Unified: main's suite
+  verbatim (helpers gained `t: translate`) + ours' surviving fork tests
+  rewritten to main's section structure (group-manager credits/members/
+  governance; plain-user hidden sidebar; automations-for-managers; the
+  getAdminSectionHref credits-linking test verbatim). Ours'
+  spend/platform-IA and analytics-consumption describes dropped with the
+  structure they asserted. 20/20 green.
+- **SidebarMenu.tsx** — main's redesign verbatim (search pods, flat
+  sections, YAML upload) + ours' lingui re-applied: 5 useLingui hooks, 25
+  t-wraps (labels, toasts, date-bucket map via RELATIVE_DATE_BUCKET_LABELS).
+  Ours' tabbed/UnifiedSearchNav evolution superseded by main's live
+  redesign. Toast DESCRIPTIONS with interpolation left English (logged
+  i18n follow-up); titles wrapped.
+- **ConversationContainer.tsx** — home screen: ours' discovery-home
+  feature (OptInLine, isDiscoveryHomepage hero wrappers, teaser +
+  DiscoverContainer with ours' InputBarContext single-agent/skill wiring)
+  spliced INTO main's approved home (soft wash, UserMenu anchor — nav is
+  closed on home, ActivationNextSteps in the header, ⌘K/@ hints before the
+  suggestion card). The agents strip (AgentBrowserContainer) dropped with
+  the earlier stage-2 deletion of its component; its helpers
+  (chatWithEntranceStyle, useAgentsSectionVisibility) removed as dead.
+  Ours' hint placement follows main's order (composer → hints).
+- **UserSettingsPopover.tsx** — both sides' sections survive in the merged
+  body (ours' fonts/roles + main's UserToolsTable/WhatsApp toggle); imports
+  union; main's WhatsAppNotificationToggle placed above ours'
+  notif.status-error block + status-gated render (ours' robustness).
+- **adminRoutes.tsx (SPA)** — main's dedicated-page architecture verbatim
+  (APIKeys/Providers/Secrets/Sandbox/SelfImprovingSkills/CostDashboard/
+  WorkspaceSettings/IdentityProvisioning pages, cost behind
+  RequireFeatureFlagLayout) + ours' fork routes grafted: PeopleRoute-gated
+  members (group managers), CreditsRoute + /credits + /usage→credits
+  redirect, analytics/consumption + automations subroutes, /brand alias.
+  Ours' tabbed DevelopersPage/SecurityPage/ModelsPage/IntegrationsPage
+  routes dropped with main's IA; their components remain (unrouted).
+
+### Silent-deletion repairs (the auto-merge's delete-beats-unchanged class)
+
+Ours deleted base files that main kept unmodified; the auto-merge silently
+took OURS' deletions while main's consumers still referenced them.
+Restored from MERGE_HEAD: 31 components/lib files (agent_builder contexts,
+SidebarSearch, workspace analytics charts + settings sections, six MCP
+server dirs' index/tools/metadata, activation trigger, publishing
+restrictions, RegionContext, two moonshot endpoints, takeaway-evals types,
+types/labs) + the whole `front/temporal/project_task/` dir + seven admin
+pages + NetworkSection. Three gone-everywhere consumers repaired by
+restoring from upstream@851fba0b73: `lib/api/sandbox/instrumentation.ts`,
+`logger/tracer.ts`, `types/dfs.ts` (first-merge leftovers — Q2 deleted the
+dfs PRODUCT; the dfsObjectId column typing is load-bearing for
+space_resource).
+
+### Cross-file consistency fixes surfaced by the gate
+
+- `admin/db.ts`: stale `ActivationNudgeModel` registry entry (ours deleted
+  the model per upstream #30099; main's registry line survived the
+  auto-merge) — removed; the merged registry keeps main's cost + WhatsApp
+  additions.
+- `mcp_internal_actions/constants.ts`: duplicated
+  `WORKSPACE_ANALYTICS_SERVER` import (ours' grouped + main's standalone
+  survived the auto-merge) — deduped; orphaned WORKDAY import removed.
+- `lib/api/assistant/messages.ts`: missing closing brace after
+  `return mentionsById;` (union seam) — restored; the mention map callback
+  got an explicit `return null` (biome useIterableCallbackReturn).
+- `poke/temporal/activities.test.ts`: glued
+  `deleteConversationsActivity,import {` line — repaired into the
+  activities import block.
+- `sparkle/babel.esm.json`: dropped `bugfixes` + `useSpread` options
+  (removed in Babel 8; default/always-on in ≥7.9 — semantically identical).
+
+### Residual state at commit (the honest numbers)
+
+- **tsgo (front, via tsconfig.zcheck.json mapping @uday-tt/* to THIS
+  worktree's packages): 709 errors across 342 files** — the auto-merge debt
+  of ~700 line-merged files (both sides' signatures evolved), on top of the
+  first merge's known residuals. Classes: TS2305 missing exports (ours'
+  i18n email renderer, analytics hooks), TS2339/2345/2322/2740 consumer
+  mismatches. This is the branch's known-debt list for the fix-forward pass
+  BEFORE T11's merge to main; the navigation/home/admin surfaces this
+  session resolved are green.
+- **vitest**: AppContentLayout (outlet stability) + unified navigation
+  config suite 21/21 GREEN via `vite.zcheck.mjs` (aliases @uday-tt/sparkle
+  + @sparkle/* to the worktree's sources; the shared node_modules resolves
+  them to another checkout's stale builds).
+- **biome**: all 15 touched files clean. **Brand audit**: exit 0.
+
+### Local gate plumbing (untracked, excluded via .git/info/exclude)
+
+`front/tsconfig.zcheck.json` (tsgo: @uday-tt/* → worktree dist
+declarations) and `front/vite.zcheck.mjs` (vitest: the same packages →
+worktree sources + inline). The worktree's `front/node_modules` is a thin
+real dir (@uday-tt + .bin symlinks; other deps resolve up to the shared
+roots). Sparkle's dist was rebuilt from the merged sources (985 modules;
+Babel 7.x pair pinned — see the babel.esm.json note).

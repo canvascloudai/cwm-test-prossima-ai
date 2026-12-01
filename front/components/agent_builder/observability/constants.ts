@@ -175,4 +175,8 @@ export const USER_MESSAGE_ORIGIN_LABELS: Record<
     label: SOURCE_ORIGIN_LABELS.project_kickoff,
     color: buildColorClass("lime", 300),
   },
+  whatsapp: {
+    label: SOURCE_ORIGIN_LABELS.whatsapp,
+    color: buildColorClass("green", 600),
+  },
 };

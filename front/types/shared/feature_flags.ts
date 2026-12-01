@@ -151,6 +151,11 @@ export const WHITELISTABLE_FEATURES_CONFIG = {
     stage: "self_serve",
     owner: "frankaloia",
   },
+  whatsapp_integration: {
+    description:
+      "WhatsApp integration (spec #456): the workspace's WhatsApp Connection can send messages through the send boundary (STOP-list + monthly-cap gated). Default OFF until the pilot and the Meta runway clear.",
+    stage: "uday_only",
+  },
   index_private_slack_channel: {
     description: "Allow indexing of private Slack channels",
     stage: "self_serve",
@@ -490,6 +495,11 @@ export const WHITELISTABLE_FEATURES_CONFIG = {
       "Enable Razorpay prepaid-pack purchases for this workspace (spec #333): the pack section shows, purchases create an INR payment link. Default OFF until Razorpay keys are live; doubles as the kill-switch.",
     stage: "uday_only",
     owner: "prossima-ops",
+  },
+  cost_dashboard: {
+    description:
+      "Cost & Architecture (spec #505): operator dashboard for workspace admins — AWS spend per account and service, the paid-platform ledger, the live architecture map and per-workspace cost attribution. Enable on the operator workspace only: it exposes platform-level billing data.",
+    stage: "uday_only",
   },
 } as const satisfies Record<string, FeatureFlag>;
 

@@ -7,6 +7,7 @@ import pendingInvitations from "./pending-invitations";
 import slackNotifications from "./slack-notifications";
 import triggers from "./triggers";
 import wakeups from "./wakeups";
+import whatsapp from "./whatsapp";
 
 // Mounted under /api/w/:wId/me.
 const app = workspaceApp();
@@ -18,5 +19,6 @@ app.route("/pending-invitations", pendingInvitations);
 app.route("/slack-notifications", slackNotifications);
 app.route("/triggers", triggers);
 app.route("/wakeups", wakeups);
+app.route("/whatsapp", whatsapp);
 
 export default app;

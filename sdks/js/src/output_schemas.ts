@@ -585,6 +585,8 @@ export const OAuthProviderSchema = FlexibleEnumSchema<
   | "notion"
   | "slack"
   | "slack_tools"
+  // The WhatsApp Connection (ticket #459) — Embedded Signup v4 provider.
+  | "whatsapp"
   | "snowflake"
   | "gong"
   | "microsoft"

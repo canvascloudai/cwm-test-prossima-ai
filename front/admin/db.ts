@@ -6,10 +6,10 @@ import { ConversationMCPServerViewModel } from "@app/lib/models/agent/actions/co
 import { AgentDataSourceConfigurationModel } from "@app/lib/models/agent/actions/data_sources";
 import { InternalMCPServerCredentialModel } from "@app/lib/models/agent/actions/internal_mcp_server_credentials";
 import {
-  AgentChildAgentConfigurationModel,
-  AgentMCPActionModel,
-  AgentMCPActionOutputItemModel,
-  AgentMCPServerConfigurationModel,
+	AgentChildAgentConfigurationModel,
+	AgentMCPActionModel,
+	AgentMCPActionOutputItemModel,
+	AgentMCPServerConfigurationModel,
 } from "@app/lib/models/agent/actions/mcp";
 import { MCPServerConnectionModel } from "@app/lib/models/agent/actions/mcp_server_connection";
 import { MCPServerViewModel } from "@app/lib/models/agent/actions/mcp_server_view";
@@ -18,10 +18,10 @@ import { RemoteMCPServerModel } from "@app/lib/models/agent/actions/remote_mcp_s
 import { RemoteMCPServerToolMetadataModel } from "@app/lib/models/agent/actions/remote_mcp_server_tool_metadata";
 import { AgentTablesQueryConfigurationTableModel } from "@app/lib/models/agent/actions/tables_query";
 import {
-  AgentConfigurationModel,
-  AgentModel,
-  AgentUserRelationModel,
-  GlobalAgentSettingsModel,
+	AgentConfigurationModel,
+	AgentModel,
+	AgentUserRelationModel,
+	GlobalAgentSettingsModel,
 } from "@app/lib/models/agent/agent";
 import { AgentDataRetentionModel } from "@app/lib/models/agent/agent_data_retention";
 import { AgentMessageConsumptionEventModel } from "@app/lib/models/agent/agent_message_consumption_event";
@@ -31,16 +31,16 @@ import { AgentStepContentModel } from "@app/lib/models/agent/agent_step_content"
 import { AgentSuggestedPromptsModel } from "@app/lib/models/agent/agent_suggested_prompts";
 import { AgentSuggestionModel } from "@app/lib/models/agent/agent_suggestion";
 import {
-  AgentMessageFeedbackModel,
-  AgentMessageModel,
-  CompactionMessageModel,
-  ConversationModel,
-  ConversationParticipantModel,
-  MentionModel,
-  MessageModel,
-  MessageReactionModel,
-  UserConversationReadsModel,
-  UserMessageModel,
+	AgentMessageFeedbackModel,
+	AgentMessageModel,
+	CompactionMessageModel,
+	ConversationModel,
+	ConversationParticipantModel,
+	MentionModel,
+	MessageModel,
+	MessageReactionModel,
+	UserConversationReadsModel,
+	UserMessageModel,
 } from "@app/lib/models/agent/conversation";
 import { ConversationForkModel } from "@app/lib/models/agent/conversation_fork";
 import { ConversationSelectedSpaceModel } from "@app/lib/models/agent/conversation_selected_space";
@@ -58,15 +58,15 @@ import { MembershipInvitationModel } from "@app/lib/models/membership_invitation
 import { PlanModel, SubscriptionModel } from "@app/lib/models/plan";
 import { ProviderCredentialModel } from "@app/lib/models/provider_credential";
 import {
-  SkillConfigurationModel,
-  SkillDataSourceConfigurationModel,
-  SkillFileAttachmentModel,
-  SkillMCPServerConfigurationModel,
-  SkillVersionModel,
+	SkillConfigurationModel,
+	SkillDataSourceConfigurationModel,
+	SkillFileAttachmentModel,
+	SkillMCPServerConfigurationModel,
+	SkillVersionModel,
 } from "@app/lib/models/skill";
 import {
-  AgentMessageSkillModel,
-  ConversationSkillModel,
+	AgentMessageSkillModel,
+	ConversationSkillModel,
 } from "@app/lib/models/skill/conversation_skill";
 import { SelfImprovingSkillsUsageModel } from "@app/lib/models/skill/self_improving_skills_usage";
 import { SkillReferenceModel } from "@app/lib/models/skill/skill_reference";
@@ -80,12 +80,16 @@ import { AcademyChapterVisitModel } from "@app/lib/resources/storage/models/acad
 import { AcademyQuizAttemptModel } from "@app/lib/resources/storage/models/academy_quiz_attempt";
 import { AgentMemoryModel } from "@app/lib/resources/storage/models/agent_memories";
 import {
-  AppModel,
-  CloneModel,
-  DatasetModel,
-  ProviderModel,
+	AppModel,
+	CloneModel,
+	DatasetModel,
+	ProviderModel,
 } from "@app/lib/resources/storage/models/apps";
 import { ContentFragmentModel } from "@app/lib/resources/storage/models/content_fragment";
+import { CostAwsFactModel } from "@app/lib/resources/storage/models/cost_aws_fact";
+import { CostCollectionRunModel } from "@app/lib/resources/storage/models/cost_collection_run";
+import { CostManualEntryModel } from "@app/lib/resources/storage/models/cost_manual_entry";
+import { CostSnapshotModel } from "@app/lib/resources/storage/models/cost_snapshot";
 import { CouponRedemptionModel } from "@app/lib/resources/storage/models/coupon_redemptions";
 import { CouponModel } from "@app/lib/resources/storage/models/coupons";
 import { CreditUsageConfigurationModel } from "@app/lib/resources/storage/models/credit_usage_configurations";
@@ -94,11 +98,11 @@ import { DataSourceModel } from "@app/lib/resources/storage/models/data_source";
 import { DataSourceViewModel } from "@app/lib/resources/storage/models/data_source_view";
 import { FileViewerDailyModel } from "@app/lib/resources/storage/models/file_viewer_daily";
 import {
-  AuthorizedFileAccessModel,
-  ExternalViewerSessionModel,
-  FileModel,
-  ShareableFileModel,
-  SharingGrantModel,
+	AuthorizedFileAccessModel,
+	ExternalViewerSessionModel,
+	FileModel,
+	ShareableFileModel,
+	SharingGrantModel,
 } from "@app/lib/resources/storage/models/files";
 import { FramePublicationModel } from "@app/lib/resources/storage/models/frame_publication";
 import { GroupMembershipModel } from "@app/lib/resources/storage/models/group_memberships";
@@ -115,40 +119,45 @@ import { PluginRunModel } from "@app/lib/resources/storage/models/plugin_runs";
 import { ProgrammaticUsageConfigurationModel } from "@app/lib/resources/storage/models/programmatic_usage_configurations";
 import { ProjectMetadataModel } from "@app/lib/resources/storage/models/project_metadata";
 import {
-  ProjectTaskConversationModel,
-  ProjectTaskModel,
-  ProjectTaskSourceModel,
-  ProjectTaskVersionModel,
+	ProjectTaskConversationModel,
+	ProjectTaskModel,
+	ProjectTaskSourceModel,
+	ProjectTaskVersionModel,
 } from "@app/lib/resources/storage/models/project_task";
 import { ProjectTaskStateModel } from "@app/lib/resources/storage/models/project_task_state";
 import {
-  RunModel,
-  RunUsageModel,
+	RunModel,
+	RunUsageModel,
 } from "@app/lib/resources/storage/models/runs";
 import {
-  SandboxModel,
-  SandboxOwnerModel,
+	SandboxModel,
+	SandboxOwnerModel,
 } from "@app/lib/resources/storage/models/sandbox";
 import { SandboxEnvVarModel } from "@app/lib/resources/storage/models/sandbox_env_var";
 import {
-  SandboxFunctionInvocationModel,
-  SandboxFunctionModel,
+	SandboxFunctionInvocationModel,
+	SandboxFunctionModel,
 } from "@app/lib/resources/storage/models/sandbox_function";
 import { SandboxFunctionMCPActionModel } from "@app/lib/resources/storage/models/sandbox_function_mcp_action";
 import { SpaceModel } from "@app/lib/resources/storage/models/spaces";
 import {
-  TakeawaySourcesModel,
-  TakeawaysModel,
-  TakeawaysVersionModel,
+	TakeawaySourcesModel,
+	TakeawaysModel,
+	TakeawaysVersionModel,
 } from "@app/lib/resources/storage/models/takeaways";
 import { TemplateModel } from "@app/lib/resources/storage/models/templates";
 import {
-  UserMetadataModel,
-  UserModel,
-  UserToolApprovalModel,
+	UserMetadataModel,
+	UserModel,
+	UserToolApprovalModel,
 } from "@app/lib/resources/storage/models/user";
 import { UserProjectPreferencesModel } from "@app/lib/resources/storage/models/user_project_preferences";
 import { WakeUpModel } from "@app/lib/resources/storage/models/wakeup";
+import { WhatsAppChatThreadModel } from "@app/lib/resources/storage/models/whatsapp_chat_thread";
+import { WhatsAppConnectionModel } from "@app/lib/resources/storage/models/whatsapp_connection";
+import { WhatsAppNotificationModel } from "@app/lib/resources/storage/models/whatsapp_notification";
+import { WhatsAppPhoneBindingModel } from "@app/lib/resources/storage/models/whatsapp_phone_binding";
+import { WhatsAppSendLedgerModel } from "@app/lib/resources/storage/models/whatsapp_send_ledger";
 import { WorkspaceModel } from "@app/lib/resources/storage/models/workspace";
 import { WorkspaceHasDomainModel } from "@app/lib/resources/storage/models/workspace_has_domain";
 import { WorkspacePlanLimitOverrideModel } from "@app/lib/resources/storage/models/workspace_plan_limit_override";
@@ -163,201 +172,212 @@ import { QueryTypes } from "sequelize";
  * /!\ Order matters here.
  */
 export function loadAllModels() {
-  return [
-    UserModel,
-    WorkspaceModel,
-    UserMetadataModel,
-    WorkspaceHasDomainModel,
-    MembershipModel,
-    MembershipUpgradeRequestModel,
-    MembershipInvitationModel,
-    GroupModel,
-    GroupMembershipModel,
-    GroupPinnedItemModel,
-    TagModel,
-    SpaceModel,
-    ProjectMetadataModel,
-    AppModel,
-    DatasetModel,
-    ProviderModel,
-    CloneModel,
-    KeyModel,
-    FileModel,
-    FileViewerDailyModel,
-    FramePublicationModel,
-    SandboxFunctionModel,
-    SandboxFunctionInvocationModel,
-    ShareableFileModel,
-    AuthorizedFileAccessModel,
-    SharingGrantModel,
-    ExternalViewerSessionModel,
-    UdayAppSecretModel,
-    GroupPermissionModel,
-    WebhookSourceModel,
-    WebhookSourcesViewModel,
-    TriggerModel,
-    WebhookRequestModel,
-    WebhookRequestTriggerModel,
-    ConversationModel,
-    ConversationSelectedSpaceModel,
-    ConversationParticipantModel,
-    UserConversationReadsModel,
-    WakeUpModel,
-    DataSourceModel,
-    DataSourceViewModel,
-    RunModel,
-    RunUsageModel,
-    ExtensionConfigurationModel,
-    PlanModel,
-    SubscriptionModel,
-    ProviderCredentialModel,
-    TemplateModel,
-    CreditModel,
-    CouponModel,
-    CouponRedemptionModel,
-    ProgrammaticUsageConfigurationModel,
-    CreditUsageConfigurationModel,
-    AgentModel,
-    AgentConfigurationModel,
-    AgentUserRelationModel,
-    AgentSuggestedPromptsModel,
-    GlobalAgentSettingsModel,
-    TagAgentModel,
-    RemoteMCPServerModel,
-    MCPServerViewModel,
-    MCPServerConnectionModel,
-    RemoteMCPServerToolMetadataModel,
-    InternalMCPServerCredentialModel,
-    ConversationMCPServerViewModel,
-    SandboxFunctionMCPActionModel,
-    AgentMCPServerConfigurationModel,
-    AgentTablesQueryConfigurationTableModel,
-    AgentDataSourceConfigurationModel,
-    AgentProjectConfigurationModel,
-    UserMessageModel,
-    AgentMessageModel,
-    AgentMessageFeedbackModel,
-    ContentFragmentModel,
-    CompactionMessageModel,
-    MessageModel,
-    MessageReactionModel,
-    MentionModel,
-    AgentDataRetentionModel,
-    AgentStepContentModel,
-    AgentMCPActionModel,
-    AgentMCPActionOutputItemModel,
-    AgentMessageConsumptionItemModel,
-    AgentMessageConsumptionEventModel,
-    AgentStepContentToolExecutionModel,
-    AgentChildAgentConfigurationModel,
-    FeatureFlagModel,
-    GlobalFeatureFlagModel,
-    KillSwitchModel,
-    ModelDegradationModel,
-    PluginRunModel,
-    AgentMemoryModel,
-    OnboardingTaskModel,
-    UserToolApprovalModel,
-    SkillConfigurationModel,
-    SkillDataSourceConfigurationModel,
-    SkillVersionModel,
-    SkillReferenceModel,
-    AgentSkillModel,
-    ConversationSkillModel,
-    AgentMessageSkillModel,
-    SkillUserFavoriteModel,
-    SkillMCPServerConfigurationModel,
-    SkillFileAttachmentModel,
-    BatchSuggestionModel,
-    SkillSuggestionModel,
-    SelfImprovingSkillsUsageModel,
-    WorkspaceVerificationAttemptModel,
-    AgentSuggestionModel,
-    AcademyQuizAttemptModel,
-    AcademyChapterVisitModel,
-    SandboxModel,
-    SandboxOwnerModel,
-    ConversationForkModel,
-    ProjectTaskModel,
-    ProjectTaskConversationModel,
-    ProjectTaskSourceModel,
-    ProjectTaskStateModel,
-    ProjectTaskVersionModel,
-    TakeawaysModel,
-    TakeawaySourcesModel,
-    TakeawaysVersionModel,
-    UserProjectPreferencesModel,
-    WorkspaceSensitivityLabelConfigModel,
-    SandboxEnvVarModel,
-    WorkspaceSeatLimitModel,
-    WorkspacePlanLimitOverrideModel,
-    ActivationPodModel,
-    ActivationRecommendationModel,
-    ActivationWorkAreaModel,
-  ];
+	return [
+		UserModel,
+		WorkspaceModel,
+		UserMetadataModel,
+		WorkspaceHasDomainModel,
+		MembershipModel,
+		MembershipUpgradeRequestModel,
+		MembershipInvitationModel,
+		GroupModel,
+		GroupMembershipModel,
+		GroupPinnedItemModel,
+		TagModel,
+		SpaceModel,
+		ProjectMetadataModel,
+		AppModel,
+		DatasetModel,
+		ProviderModel,
+		CloneModel,
+		KeyModel,
+		FileModel,
+		FileViewerDailyModel,
+		FramePublicationModel,
+		SandboxFunctionModel,
+		SandboxFunctionInvocationModel,
+		ShareableFileModel,
+		AuthorizedFileAccessModel,
+		SharingGrantModel,
+		ExternalViewerSessionModel,
+		UdayAppSecretModel,
+		GroupPermissionModel,
+		WebhookSourceModel,
+		WebhookSourcesViewModel,
+		TriggerModel,
+		WebhookRequestModel,
+		WebhookRequestTriggerModel,
+		ConversationModel,
+		ConversationSelectedSpaceModel,
+		ConversationParticipantModel,
+		UserConversationReadsModel,
+		WakeUpModel,
+		DataSourceModel,
+		DataSourceViewModel,
+		RunModel,
+		RunUsageModel,
+		ExtensionConfigurationModel,
+		PlanModel,
+		SubscriptionModel,
+		ProviderCredentialModel,
+		TemplateModel,
+		CreditModel,
+		CouponModel,
+		CouponRedemptionModel,
+		ProgrammaticUsageConfigurationModel,
+		CreditUsageConfigurationModel,
+		AgentModel,
+		AgentConfigurationModel,
+		AgentUserRelationModel,
+		AgentSuggestedPromptsModel,
+		GlobalAgentSettingsModel,
+		TagAgentModel,
+		RemoteMCPServerModel,
+		MCPServerViewModel,
+		MCPServerConnectionModel,
+		RemoteMCPServerToolMetadataModel,
+		InternalMCPServerCredentialModel,
+		ConversationMCPServerViewModel,
+		SandboxFunctionMCPActionModel,
+		AgentMCPServerConfigurationModel,
+		AgentTablesQueryConfigurationTableModel,
+		AgentDataSourceConfigurationModel,
+		AgentProjectConfigurationModel,
+		UserMessageModel,
+		AgentMessageModel,
+		AgentMessageFeedbackModel,
+		ContentFragmentModel,
+		CompactionMessageModel,
+		MessageModel,
+		MessageReactionModel,
+		MentionModel,
+		AgentDataRetentionModel,
+		AgentStepContentModel,
+		AgentMCPActionModel,
+		AgentMCPActionOutputItemModel,
+		AgentMessageConsumptionItemModel,
+		AgentMessageConsumptionEventModel,
+		AgentStepContentToolExecutionModel,
+		AgentChildAgentConfigurationModel,
+		FeatureFlagModel,
+		GlobalFeatureFlagModel,
+		KillSwitchModel,
+		ModelDegradationModel,
+		PluginRunModel,
+		AgentMemoryModel,
+		OnboardingTaskModel,
+		UserToolApprovalModel,
+		SkillConfigurationModel,
+		SkillDataSourceConfigurationModel,
+		SkillVersionModel,
+		SkillReferenceModel,
+		AgentSkillModel,
+		ConversationSkillModel,
+		AgentMessageSkillModel,
+		SkillUserFavoriteModel,
+		SkillMCPServerConfigurationModel,
+		SkillFileAttachmentModel,
+		BatchSuggestionModel,
+		SkillSuggestionModel,
+		SelfImprovingSkillsUsageModel,
+		WorkspaceVerificationAttemptModel,
+		AgentSuggestionModel,
+		AcademyQuizAttemptModel,
+		AcademyChapterVisitModel,
+		SandboxModel,
+		SandboxOwnerModel,
+		ConversationForkModel,
+		ProjectTaskModel,
+		ProjectTaskConversationModel,
+		ProjectTaskSourceModel,
+		ProjectTaskStateModel,
+		ProjectTaskVersionModel,
+		TakeawaysModel,
+		TakeawaySourcesModel,
+		TakeawaysVersionModel,
+		UserProjectPreferencesModel,
+		WorkspaceSensitivityLabelConfigModel,
+		SandboxEnvVarModel,
+		WorkspaceSeatLimitModel,
+		WorkspacePlanLimitOverrideModel,
+		ActivationPodModel,
+		ActivationRecommendationModel,
+		ActivationWorkAreaModel,
+		WhatsAppConnectionModel,
+		WhatsAppPhoneBindingModel,
+		WhatsAppSendLedgerModel,
+		WhatsAppNotificationModel,
+		// Last: its foreign keys (bindings, conversations) are synced before it.
+		WhatsAppChatThreadModel,
+		// Cost & Architecture (spec #505); last: cost_manual_entries references users.
+		CostAwsFactModel,
+		CostCollectionRunModel,
+		CostSnapshotModel,
+		CostManualEntryModel,
+	];
 }
 
 // `Model.sync` only reads index names from `showIndex`, but Sequelize's Postgres parser of that
 // query crashes on covering indexes (`INCLUDE (...)` columns, e.g.
 // agent_sc_te_workspace_step_content_action). List names only so sync can diff indexes.
 function patchShowIndexForCoveringIndexes() {
-  frontSequelize.getQueryInterface().showIndex = (
-    tableName: TableName,
-    options?: QueryOptions
-  ) =>
-    // oxlint-disable-next-line uday/noRawSql -- catalog query replacing Sequelize's showIndex
-    frontSequelize.query(
-      "SELECT indexname AS name FROM pg_indexes WHERE schemaname = :schema AND tablename = :table",
-      {
-        ...options,
-        type: QueryTypes.SELECT,
-        replacements: {
-          schema:
-            typeof tableName === "string"
-              ? "public"
-              : (tableName.schema ?? "public"),
-          table:
-            typeof tableName === "string" ? tableName : tableName.tableName,
-        },
-      }
-    );
+	frontSequelize.getQueryInterface().showIndex = (
+		tableName: TableName,
+		options?: QueryOptions,
+	) =>
+		// oxlint-disable-next-line uday/noRawSql -- catalog query replacing Sequelize's showIndex
+		frontSequelize.query(
+			"SELECT indexname AS name FROM pg_indexes WHERE schemaname = :schema AND tablename = :table",
+			{
+				...options,
+				type: QueryTypes.SELECT,
+				replacements: {
+					schema:
+						typeof tableName === "string"
+							? "public"
+							: (tableName.schema ?? "public"),
+					table:
+						typeof tableName === "string" ? tableName : tableName.tableName,
+				},
+			},
+		);
 }
 
 async function main() {
-  if (!isDevelopment() && !isTest()) {
-    throw new Error(
-      "This script should only be run in development or test mode"
-    );
-  }
+	if (!isDevelopment() && !isTest()) {
+		throw new Error(
+			"This script should only be run in development or test mode",
+		);
+	}
 
-  patchShowIndexForCoveringIndexes();
+	patchShowIndexForCoveringIndexes();
 
-  for (const model of loadAllModels()) {
-    await model.sync({ alter: true });
-  }
+	for (const model of loadAllModels()) {
+		await model.sync({ alter: true });
+	}
 
-  // Seed pro plans so they're available before parallel test workers start.
-  // This avoids deadlocks from concurrent upserts in WorkspaceFactory.
-  const { upsertProPlans } = await import("@app/lib/plans/pro_plans");
-  const { upsertCreditPricedPlans } = await import(
-    "@app/lib/plans/credit_priced_plans"
-  );
-  await upsertProPlans();
-  await upsertCreditPricedPlans();
+	// Seed pro plans so they're available before parallel test workers start.
+	// This avoids deadlocks from concurrent upserts in WorkspaceFactory.
+	const { upsertProPlans } = await import("@app/lib/plans/pro_plans");
+	const { upsertCreditPricedPlans } = await import(
+		"@app/lib/plans/credit_priced_plans"
+	);
+	await upsertProPlans();
+	await upsertCreditPricedPlans();
 
-  process.exit(0);
+	process.exit(0);
 }
 
 // Only run main when executed directly (e.g., `npx tsx admin/db.ts`),
 // not when imported as a module (e.g., in tests importing `loadAllModels`).
 if (process.argv[1]?.includes("admin/db")) {
-  main()
-    .then(() => {
-      console.log("Done");
-      process.exit(0);
-    })
-    .catch((err) => {
-      console.error(err);
-      process.exit(1);
-    });
+	main()
+		.then(() => {
+			console.log("Done");
+			process.exit(0);
+		})
+		.catch((err) => {
+			console.error(err);
+			process.exit(1);
+		});
 }

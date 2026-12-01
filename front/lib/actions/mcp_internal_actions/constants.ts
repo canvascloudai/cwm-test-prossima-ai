@@ -2,18 +2,18 @@ import type { InternalAllowedIconType } from "@app/components/resources/resource
 import type { MCPToolStakeLevelType } from "@app/lib/actions/constants";
 import { RUN_AGENT_CALL_TOOL_TIMEOUT_MS } from "@app/lib/actions/constants";
 import type {
-  ServerMetadata,
-  ToolMeta,
+	ServerMetadata,
+	ToolMeta,
 } from "@app/lib/actions/mcp_internal_actions/tool_definition";
 import { ACTIVATION_RECOMMENDATIONS_SERVER } from "@app/lib/api/actions/servers/activation_recommendations/metadata";
 import {
-  AGENT_DELEGATION_SERVER,
-  AGENT_DELEGATION_SERVER_NAME,
+	AGENT_DELEGATION_SERVER,
+	AGENT_DELEGATION_SERVER_NAME,
 } from "@app/lib/api/actions/servers/agent_delegation/metadata";
 import { AGENT_MEMORY_SERVER } from "@app/lib/api/actions/servers/agent_memory/metadata";
 import {
-  AGENT_ROUTER_SERVER,
-  AGENT_ROUTER_SERVER_NAME,
+	AGENT_ROUTER_SERVER,
+	AGENT_ROUTER_SERVER_NAME,
 } from "@app/lib/api/actions/servers/agent_router/metadata";
 import { AGENT_SIDEKICK_AGENT_STATE_SERVER } from "@app/lib/api/actions/servers/agent_sidekick_agent_state/metadata";
 import { AGENT_SIDEKICK_CONTEXT_SERVER } from "@app/lib/api/actions/servers/agent_sidekick_context/metadata";
@@ -62,16 +62,16 @@ import { POD_TASKS_SERVER } from "@app/lib/api/actions/servers/pod_tasks/metadat
 import { POKE_SERVER } from "@app/lib/api/actions/servers/poke/metadata";
 import { PRODUCTBOARD_SERVER } from "@app/lib/api/actions/servers/productboard/metadata";
 import {
-  QUERY_TABLES_V2_SERVER,
-  TABLE_QUERY_V2_SERVER_NAME,
+	QUERY_TABLES_V2_SERVER,
+	TABLE_QUERY_V2_SERVER_NAME,
 } from "@app/lib/api/actions/servers/query_tables_v2/metadata";
 import { RUN_AGENT_SERVER } from "@app/lib/api/actions/servers/run_agent/metadata";
 import { RUN_UDAY_APP_SERVER } from "@app/lib/api/actions/servers/run_uday_app/metadata";
 import { SALESFORCE_SERVER } from "@app/lib/api/actions/servers/salesforce/metadata";
 import { SALESLOFT_SERVER } from "@app/lib/api/actions/servers/salesloft/metadata";
 import {
-  SANDBOX_MCP_REQUEST_TIMEOUT_MS,
-  SANDBOX_SERVER,
+	SANDBOX_MCP_REQUEST_TIMEOUT_MS,
+	SANDBOX_SERVER,
 } from "@app/lib/api/actions/servers/sandbox/metadata";
 import { SEARCH_SERVER } from "@app/lib/api/actions/servers/search/metadata";
 import { SELF_CONFIGURATION_SERVER } from "@app/lib/api/actions/servers/self_configuration/metadata";
@@ -96,20 +96,21 @@ import { VAL_TOWN_SERVER } from "@app/lib/api/actions/servers/val_town/metadata"
 import { VANTA_SERVER } from "@app/lib/api/actions/servers/vanta/metadata";
 import { WAKEUPS_SERVER } from "@app/lib/api/actions/servers/wakeups/metadata";
 import {
-  WEB_SEARCH_BROWSE_SERVER,
-  WEB_SEARCH_BROWSE_SERVER_NAME,
+	WEB_SEARCH_BROWSE_SERVER,
+	WEB_SEARCH_BROWSE_SERVER_NAME,
 } from "@app/lib/api/actions/servers/web_search_browse/metadata";
 import { WEB_SESSION_SERVER } from "@app/lib/api/actions/servers/web_session/metadata";
+import { WHATSAPP_SERVER } from "@app/lib/api/actions/servers/whatsapp/metadata";
 import {
-  WORKSPACE_ANALYTICS_SERVER,
-  WORKSPACE_ANALYTICS_SERVER_NAME,
+	WORKSPACE_ANALYTICS_SERVER,
+	WORKSPACE_ANALYTICS_SERVER_NAME,
 } from "@app/lib/api/actions/servers/workspace_analytics/metadata";
 import { WORKSPACE_MANAGEMENT_SERVER } from "@app/lib/api/actions/servers/workspace_management/metadata";
 import { ZENDESK_SERVER } from "@app/lib/api/actions/servers/zendesk/metadata";
 import type {
-  InternalMCPServerDefinitionType,
-  MCPToolRetryPolicyType,
-  ToolDisplayLabels,
+	InternalMCPServerDefinitionType,
+	MCPToolRetryPolicyType,
+	ToolDisplayLabels,
 } from "@app/lib/api/mcp";
 import { isCreditPricedPlanPrefix } from "@app/lib/plans/plan_codes";
 import { getResourceNameAndIdFromSId } from "@app/lib/resources/string_ids";
@@ -143,7 +144,7 @@ export const TOOLSETS_LIST_TOOL_NAME = "list";
 export const SKILL_MANAGEMENT_SERVER_NAME = "skill_management";
 export const SKILL_AUTHORING_SERVER_NAME = "skill_authoring";
 export const BUILDING_AGENTS_AND_SKILLS_SERVER_NAME =
-  "building_agents_and_skills";
+	"building_agents_and_skills";
 
 export const GENERATE_IMAGE_TOOL_NAME = "generate_image";
 
@@ -157,1507 +158,1536 @@ export const ASHBY_SERVER_NAME = "ashby";
 // We need to keep them to avoid breaking previous output that might reference sId that mapped to these servers.
 // 1047 was workspace_people, folded into workspace_management as list_workspace_members.
 export const LEGACY_INTERNAL_MCP_SERVER_IDS: number[] = [
-  // 3 (file_generation) was superseded by the Computer (sandbox), which generates and converts files.
-  // 32 (openai_usage) was a preview MCP gated by openai_usage_mcp; unused, removed.
-  // 45 (databricks) was removed in favor of the official Databricks managed MCP servers, added as
-  // remote MCP server presets (see DEFAULT_REMOTE_MCP_SERVERS).
-  3,
-  4, 28, 32, 45, 1004, 1016, 1047,
-  // Fork additions: upstream dropped these two registrations without legacy-listing them
-  // (they postdate their id cursor); our prod may still reference their sIds, so reserve the ids.
-  1037, // sandbox_functions (Pod functions on the sandbox subsystem)
-  1038, // workday
+	// 3 (file_generation) was superseded by the Computer (sandbox), which generates and converts files.
+	// 32 (openai_usage) was a preview MCP gated by openai_usage_mcp; unused, removed.
+	// 45 (databricks) was removed in favor of the official Databricks managed MCP servers, added as
+	// remote MCP server presets (see DEFAULT_REMOTE_MCP_SERVERS).
+	3,
+	4,
+	28,
+	32,
+	45,
+	1004,
+	1016,
+	1047,
+	// Fork additions: upstream dropped these two registrations without legacy-listing them
+	// (they postdate their id cursor); our prod may still reference their sIds, so reserve the ids.
+	1037, // sandbox_functions (Pod functions on the sandbox subsystem)
+	1038, // workday
 ];
 
 export const AVAILABLE_INTERNAL_MCP_SERVER_NAMES = [
-  // Note:
-  // Names should reflect the purpose of the server but not directly the tools it contains.
-  // We'll prefix all tools with the server name to avoid conflicts.
-  // It's okay to change the name of the server as we don't refer to it directly.
-  "user_analytics",
-  "user_memory",
-  "agent_sidekick_agent_state",
-  "agent_sidekick_context",
-  "agent_templates",
-  "agent_memory",
-  AGENT_DELEGATION_SERVER_NAME,
-  "agent_router",
-  ASHBY_SERVER_NAME,
-  "clari_copilot",
-  "confluence",
-  "conversation_files",
-  "cursor_cloud_agents",
-  "documents",
-  "files",
-  "data_sources_file_system",
-  DATA_WAREHOUSE_SERVER_NAME,
-  "extract_data",
-  "exa_people_and_company",
-  "fathom",
-  "freshservice",
-  "github",
-  "gmail",
-  "gong",
-  "google_calendar",
-  "google_drive",
-  "google_sheets",
-  "http_client",
-  "hubspot",
-  "image_generation",
-  "include_data",
-  "interactive_content",
-  "jira",
-  "luma",
-  "microsoft_drive",
-  "microsoft_excel",
-  "microsoft_teams",
-  "missing_action_catcher",
-  "monday",
-  "notion",
-  "outlook_calendar",
-  "outlook",
-  "productboard",
-  "common_utilities",
-  "run_agent",
-  "run_uday_app",
-  "salesforce",
-  "salesloft",
-  "servicenow",
-  "shopify",
-  "slab",
-  "slack",
-  "slack_bot",
-  "snowflake",
-  "sound_studio",
-  "speech_generator",
-  "statuspage",
-  "toolsets",
-  "ukg_ready",
-  "user_mentions",
-  "val_town",
-  "vanta",
-  "front",
-  "web_search_&_browse",
-  "web_session",
-  "zendesk",
-  SEARCH_SERVER_NAME,
-  TABLE_QUERY_V2_SERVER_NAME,
-  SKILL_AUTHORING_SERVER_NAME,
-  BUILDING_AGENTS_AND_SKILLS_SERVER_NAME,
-  "skill_management",
-  "triggers_management",
-  "pod_manager",
-  "pod_tasks",
-  "poke",
-  "sandbox",
-  "ask_user_question",
-  "wakeups",
-  "plan_mode",
-  "self_configuration",
-  WORKSPACE_ANALYTICS_SERVER_NAME,
-  "workspace_management",
-  "activation_recommendations",
+	// Note:
+	// Names should reflect the purpose of the server but not directly the tools it contains.
+	// We'll prefix all tools with the server name to avoid conflicts.
+	// It's okay to change the name of the server as we don't refer to it directly.
+	"user_analytics",
+	"user_memory",
+	"agent_sidekick_agent_state",
+	"agent_sidekick_context",
+	"agent_templates",
+	"agent_memory",
+	AGENT_DELEGATION_SERVER_NAME,
+	"agent_router",
+	ASHBY_SERVER_NAME,
+	"clari_copilot",
+	"confluence",
+	"conversation_files",
+	"cursor_cloud_agents",
+	"documents",
+	"files",
+	"data_sources_file_system",
+	DATA_WAREHOUSE_SERVER_NAME,
+	"extract_data",
+	"exa_people_and_company",
+	"fathom",
+	"freshservice",
+	"github",
+	"gmail",
+	"gong",
+	"google_calendar",
+	"google_drive",
+	"google_sheets",
+	"http_client",
+	"hubspot",
+	"image_generation",
+	"include_data",
+	"interactive_content",
+	"jira",
+	"luma",
+	"microsoft_drive",
+	"microsoft_excel",
+	"microsoft_teams",
+	"missing_action_catcher",
+	"monday",
+	"notion",
+	"outlook_calendar",
+	"outlook",
+	"productboard",
+	"common_utilities",
+	"run_agent",
+	"run_uday_app",
+	"salesforce",
+	"salesloft",
+	"servicenow",
+	"shopify",
+	"slab",
+	"slack",
+	"slack_bot",
+	"snowflake",
+	"sound_studio",
+	"speech_generator",
+	"statuspage",
+	"toolsets",
+	"ukg_ready",
+	"user_mentions",
+	"val_town",
+	"vanta",
+	"front",
+	"web_search_&_browse",
+	"web_session",
+	"zendesk",
+	SEARCH_SERVER_NAME,
+	TABLE_QUERY_V2_SERVER_NAME,
+	SKILL_AUTHORING_SERVER_NAME,
+	BUILDING_AGENTS_AND_SKILLS_SERVER_NAME,
+	"skill_management",
+	"triggers_management",
+	"pod_manager",
+	"pod_tasks",
+	"poke",
+	"sandbox",
+	"ask_user_question",
+	"wakeups",
+	"whatsapp",
+	"plan_mode",
+	"self_configuration",
+	WORKSPACE_ANALYTICS_SERVER_NAME,
+	"workspace_management",
+	"activation_recommendations",
 ] as const;
 
 export const INTERNAL_SERVERS_WITH_WEBSEARCH = [
-  "web_search_&_browse",
-  "http_client",
+	"web_search_&_browse",
+	"http_client",
 ] as const;
 
 // Whether the server is available by default in the global space.
 // Hidden servers are available by default in the global space but are not visible in the assistant builder.
 export const MCP_SERVER_AVAILABILITY = [
-  "manual",
-  "auto",
-  "auto_hidden_builder",
+	"manual",
+	"auto",
+	"auto_hidden_builder",
 ] as const;
 export type MCPServerAvailability = (typeof MCP_SERVER_AVAILABILITY)[number];
 
 type HasUniqueNames<Tools extends readonly ToolMeta[]> = {
-  // Loop over each item in the array.
-  [I in keyof Tools]: {
-    // Only check the "name" property.
-    [Key in keyof Tools[I]]: Key extends "name"
-      ? Tools[I][Key] extends {
-          // Build an array of all the other names.
-          [J in keyof Tools]: J extends I ? never : Tools[J];
-        }[number]["name"]
-        ? // The current name (Tools[I][Key]) matches another name: we error.
-          `ERROR: Duplicate tool name detected: ${Tools[I][Key] & string}`
-        : // No match, we just fall through.
-          Tools[I][Key]
-      : // Property other than the name: we just fall through as well.
-        Tools[I][Key];
-  };
+	// Loop over each item in the array.
+	[I in keyof Tools]: {
+		// Only check the "name" property.
+		[Key in keyof Tools[I]]: Key extends "name"
+			? Tools[I][Key] extends {
+					// Build an array of all the other names.
+					[J in keyof Tools]: J extends I ? never : Tools[J];
+				}[number]["name"]
+				? // The current name (Tools[I][Key]) matches another name: we error.
+					`ERROR: Duplicate tool name detected: ${Tools[I][Key] & string}`
+				: // No match, we just fall through.
+					Tools[I][Key]
+			: // Property other than the name: we just fall through as well.
+				Tools[I][Key];
+	};
 };
 
 function ensureUniqueToolNames<
-  const T extends {
-    [K in InternalMCPServerNameType]: InternalMCPServerEntry<K>;
-  },
+	const T extends {
+		[K in InternalMCPServerNameType]: InternalMCPServerEntry<K>;
+	},
 >(
-  servers: T & {
-    [ServerName in InternalMCPServerNameType]: {
-      metadata: {
-        tools: HasUniqueNames<T[ServerName]["metadata"]["tools"]>;
-      };
-    };
-  }
+	servers: T & {
+		[ServerName in InternalMCPServerNameType]: {
+			metadata: {
+				tools: HasUniqueNames<T[ServerName]["metadata"]["tools"]>;
+			};
+		};
+	},
 ): T {
-  return servers;
+	return servers;
 }
 
 export const INTERNAL_MCP_SERVERS = ensureUniqueToolNames({
-  // Note:
-  // ids should be stable, do not change them when moving internal servers to production as it would break existing agents.
+	// Note:
+	// ids should be stable, do not change them when moving internal servers to production as it would break existing agents.
 
-  github: {
-    id: 1,
-    availability: "manual",
-    allowMultipleInstances: true,
-    isRestricted: undefined,
-    isPreview: false,
-    tools_arguments_requiring_approval: undefined,
-    tools_retry_policies: undefined,
-    timeoutMs: undefined,
-    metadata: GITHUB_SERVER,
-  },
-  image_generation: {
-    id: 2,
-    availability: "auto",
-    allowMultipleInstances: false,
-    isRestricted: undefined,
-    isPreview: false,
-    tools_arguments_requiring_approval: undefined,
-    tools_retry_policies: undefined,
-    timeoutMs: undefined,
-    metadata: IMAGE_GENERATION_SERVER,
-  },
-  [WEB_SEARCH_BROWSE_SERVER_NAME]: {
-    id: 5,
-    availability: "auto",
-    allowMultipleInstances: false,
-    isRestricted: undefined,
-    isPreview: false,
-    tools_arguments_requiring_approval: undefined,
-    tools_retry_policies: { default: "retry_on_interrupt" },
-    timeoutMs: undefined,
-    metadata: WEB_SEARCH_BROWSE_SERVER,
-  },
-  hubspot: {
-    id: 7,
-    availability: "manual",
-    allowMultipleInstances: true,
-    isRestricted: undefined,
-    isPreview: false,
-    tools_arguments_requiring_approval: undefined,
-    tools_retry_policies: undefined,
-    timeoutMs: undefined,
-    metadata: HUBSPOT_SERVER,
-  },
-  [AGENT_ROUTER_SERVER_NAME]: {
-    id: 8,
-    availability: "auto_hidden_builder",
-    allowMultipleInstances: false,
-    isRestricted: undefined,
-    isPreview: false,
-    tools_arguments_requiring_approval: undefined,
-    tools_retry_policies: undefined,
-    timeoutMs: undefined,
-    metadata: AGENT_ROUTER_SERVER,
-  },
-  include_data: {
-    id: 9,
-    availability: "auto",
-    allowMultipleInstances: false,
-    isRestricted: undefined,
-    isPreview: false,
-    tools_arguments_requiring_approval: undefined,
-    tools_retry_policies: { default: "retry_on_interrupt" },
-    timeoutMs: undefined,
-    metadata: INCLUDE_DATA_SERVER,
-  },
-  run_uday_app: {
-    id: 10,
-    availability: "auto",
-    allowMultipleInstances: true,
-    isRestricted: ({ featureFlags }) => {
-      return !featureFlags.includes("legacy_uday_apps");
-    },
-    isPreview: false,
-    tools_arguments_requiring_approval: undefined,
-    tools_retry_policies: undefined,
-    timeoutMs: undefined,
-    metadata: RUN_UDAY_APP_SERVER,
-  },
-  notion: {
-    id: 11,
-    availability: "manual",
-    allowMultipleInstances: true,
-    isRestricted: ({ featureFlags }) =>
-      !featureFlags.includes("allow_old_notion_mcp"),
-    isPreview: false,
-    tools_arguments_requiring_approval: undefined,
-    tools_retry_policies: undefined,
-    timeoutMs: undefined,
-    metadata: NOTION_SERVER,
-  },
-  extract_data: {
-    id: 12,
-    availability: "auto",
-    allowMultipleInstances: false,
-    isRestricted: undefined,
-    isPreview: false,
-    tools_arguments_requiring_approval: undefined,
-    tools_retry_policies: { default: "retry_on_interrupt" },
-    timeoutMs: undefined,
-    metadata: EXTRACT_DATA_SERVER,
-  },
-  missing_action_catcher: {
-    id: 13,
-    availability: "auto_hidden_builder",
-    allowMultipleInstances: false,
-    isRestricted: undefined,
-    isPreview: false,
-    tools_arguments_requiring_approval: undefined,
-    tools_retry_policies: undefined,
-    timeoutMs: undefined,
-    metadata: MISSING_ACTION_CATCHER_SERVER,
-  },
-  salesforce: {
-    id: 14,
-    availability: "manual",
-    allowMultipleInstances: true,
-    isRestricted: ({ featureFlags, plan }) => {
-      const isInPlan = plan.limits.connections.isSalesforceAllowed;
-      const hasFeatureFlag = featureFlags.includes("salesforce_tool");
-      const isAvailable = isInPlan || hasFeatureFlag;
-      return !isAvailable;
-    },
-    isPreview: false,
-    tools_arguments_requiring_approval: {
-      create_object: ["objectName"],
-      update_object: ["objectName"],
-    },
-    tools_retry_policies: undefined,
-    timeoutMs: undefined,
-    metadata: SALESFORCE_SERVER,
-  },
-  gmail: {
-    id: 15,
-    availability: "manual",
-    allowMultipleInstances: true,
-    isRestricted: undefined,
-    isPreview: false,
-    tools_arguments_requiring_approval: {
-      create_draft: ["to"],
-      send_mail: ["to", "from"],
-    },
-    tools_retry_policies: undefined,
-    timeoutMs: undefined,
-    metadata: GMAIL_SERVER,
-  },
-  google_calendar: {
-    id: 16,
-    availability: "manual",
-    allowMultipleInstances: true,
-    isRestricted: undefined,
-    isPreview: false,
-    tools_arguments_requiring_approval: {
-      create_event: ["calendarId"],
-      update_event: ["calendarId"],
-      delete_event: ["calendarId"],
-    },
-    tools_retry_policies: undefined,
-    timeoutMs: undefined,
-    metadata: GOOGLE_CALENDAR_SERVER,
-  },
-  conversation_files: {
-    id: 17,
-    availability: "auto_hidden_builder",
-    allowMultipleInstances: false,
-    isRestricted: undefined,
-    isPreview: false,
-    tools_arguments_requiring_approval: undefined,
-    tools_retry_policies: undefined,
-    timeoutMs: undefined,
-    metadata: CONVERSATION_FILES_SERVER,
-  },
-  slack: {
-    id: 18,
-    availability: "manual",
-    allowMultipleInstances: true,
-    isRestricted: undefined,
-    isPreview: false,
-    tools_arguments_requiring_approval: {
-      post_message: ["to"],
-      schedule_message: ["to"],
-    },
-    tools_retry_policies: undefined,
-    timeoutMs: undefined,
-    metadata: SLACK_PERSONAL_SERVER,
-  },
-  google_sheets: {
-    id: 19,
-    availability: "manual",
-    allowMultipleInstances: true,
-    isRestricted: ({ featureFlags }) => {
-      return !featureFlags.includes("google_sheets_tool");
-    },
-    isPreview: true,
-    tools_arguments_requiring_approval: undefined,
-    tools_retry_policies: undefined,
-    timeoutMs: undefined,
-    metadata: GOOGLE_SHEETS_SERVER,
-  },
-  monday: {
-    id: 20,
-    availability: "manual",
-    allowMultipleInstances: true,
-    isRestricted: undefined,
-    isPreview: false,
-    tools_arguments_requiring_approval: undefined,
-    tools_retry_policies: undefined,
-    timeoutMs: undefined,
-    metadata: MONDAY_SERVER,
-  },
-  agent_memory: {
-    id: 21,
-    availability: "auto",
-    allowMultipleInstances: false,
-    isRestricted: undefined,
-    isPreview: false,
-    tools_arguments_requiring_approval: undefined,
-    tools_retry_policies: undefined,
-    timeoutMs: undefined,
-    metadata: AGENT_MEMORY_SERVER,
-  },
-  jira: {
-    id: 22,
-    availability: "manual",
-    allowMultipleInstances: true,
-    isRestricted: undefined,
-    isPreview: false,
-    tools_arguments_requiring_approval: undefined,
-    tools_retry_policies: undefined,
-    timeoutMs: undefined,
-    metadata: JIRA_SERVER,
-  },
-  interactive_content: {
-    id: 23,
-    availability: "auto_hidden_builder",
-    allowMultipleInstances: false,
-    isRestricted: undefined,
-    isPreview: false,
-    tools_arguments_requiring_approval: undefined,
-    tools_retry_policies: undefined,
-    timeoutMs: undefined,
-    metadata: INTERACTIVE_CONTENT_SERVER,
-  },
-  outlook: {
-    id: 24,
-    availability: "manual",
-    allowMultipleInstances: true,
-    isRestricted: undefined,
-    isPreview: false,
-    tools_arguments_requiring_approval: {
-      create_draft: ["to"],
-      send_mail: ["to"],
-    },
-    tools_retry_policies: undefined,
-    timeoutMs: undefined,
-    metadata: OUTLOOK_MAIL_SERVER,
-  },
-  outlook_calendar: {
-    id: 25,
-    availability: "manual",
-    allowMultipleInstances: true,
-    isRestricted: undefined,
-    isPreview: false,
-    tools_arguments_requiring_approval: undefined,
-    tools_retry_policies: undefined,
-    timeoutMs: undefined,
-    metadata: OUTLOOK_CALENDAR_SERVER,
-  },
-  freshservice: {
-    id: 26,
-    availability: "manual",
-    allowMultipleInstances: true,
-    isRestricted: undefined,
-    isPreview: false,
-    tools_arguments_requiring_approval: undefined,
-    tools_retry_policies: undefined,
-    timeoutMs: undefined,
-    metadata: FRESHSERVICE_SERVER,
-  },
-  google_drive: {
-    id: 27,
-    availability: "manual",
-    allowMultipleInstances: true,
-    isRestricted: undefined,
-    isPreview: false,
-    tools_arguments_requiring_approval: undefined,
-    tools_retry_policies: { default: "retry_on_interrupt" },
-    timeoutMs: undefined,
-    metadata: GOOGLE_DRIVE_SERVER,
-  },
-  slack_bot: {
-    id: 31,
-    availability: "manual" as const,
-    allowMultipleInstances: true,
-    isRestricted: undefined,
-    isPreview: false,
-    tools_arguments_requiring_approval: undefined,
-    tools_retry_policies: undefined,
-    timeoutMs: undefined,
-    metadata: SLACK_BOT_SERVER,
-  },
-  confluence: {
-    id: 33,
-    availability: "manual",
-    allowMultipleInstances: true,
-    isRestricted: undefined,
-    isPreview: false,
-    tools_arguments_requiring_approval: undefined,
-    tools_retry_policies: undefined,
-    timeoutMs: undefined,
-    metadata: CONFLUENCE_SERVER,
-  },
-  speech_generator: {
-    id: 34,
-    availability: "auto",
-    allowMultipleInstances: false,
-    isRestricted: ({ plan }) => plan.isByok,
-    isPreview: false,
-    tools_arguments_requiring_approval: undefined,
-    tools_retry_policies: { default: "retry_on_interrupt" },
-    timeoutMs: undefined,
-    metadata: SPEECH_GENERATOR_SERVER,
-  },
-  microsoft_drive: {
-    id: 35,
-    availability: "manual",
-    allowMultipleInstances: true,
-    isRestricted: undefined,
-    isPreview: false,
-    tools_arguments_requiring_approval: undefined,
-    tools_retry_policies: undefined,
-    timeoutMs: undefined,
-    metadata: MICROSOFT_DRIVE_SERVER,
-  },
-  microsoft_teams: {
-    id: 36,
-    availability: "manual",
-    allowMultipleInstances: true,
-    isRestricted: undefined,
-    isPreview: false,
-    tools_arguments_requiring_approval: {
-      post_message: ["channelId"],
-    },
-    tools_retry_policies: undefined,
-    timeoutMs: undefined,
-    metadata: MICROSOFT_TEAMS_SERVER,
-  },
-  sound_studio: {
-    id: 37,
-    availability: "manual",
-    allowMultipleInstances: false,
-    isRestricted: ({ plan }) => plan.isByok,
-    isPreview: false,
-    tools_arguments_requiring_approval: undefined,
-    tools_retry_policies: { default: "retry_on_interrupt" },
-    timeoutMs: undefined,
-    metadata: SOUND_STUDIO_SERVER,
-  },
-  microsoft_excel: {
-    id: 38,
-    availability: "manual",
-    allowMultipleInstances: true,
-    isRestricted: undefined,
-    isPreview: false,
-    tools_arguments_requiring_approval: undefined,
-    tools_retry_policies: undefined,
-    timeoutMs: undefined,
-    metadata: MICROSOFT_EXCEL_SERVER,
-  },
-  http_client: {
-    id: 39,
-    availability: "manual",
-    allowMultipleInstances: false,
-    isRestricted: ({ featureFlags }) => {
-      return !featureFlags.includes("http_client_tool");
-    },
-    isPreview: true,
-    tools_arguments_requiring_approval: undefined,
-    tools_retry_policies: undefined,
-    timeoutMs: undefined,
-    metadata: HTTP_CLIENT_SERVER,
-  },
-  ashby: {
-    id: 40,
-    availability: "manual",
-    allowMultipleInstances: true,
-    isRestricted: undefined,
-    isPreview: false,
-    requiresBearerToken: true,
-    tools_arguments_requiring_approval: undefined,
-    tools_retry_policies: undefined,
-    timeoutMs: undefined,
-    metadata: ASHBY_SERVER,
-  },
-  salesloft: {
-    id: 41,
-    availability: "manual",
-    isRestricted: undefined,
-    isPreview: false,
-    allowMultipleInstances: true,
-    requiresBearerToken: true,
-    tools_arguments_requiring_approval: undefined,
-    tools_retry_policies: undefined,
-    timeoutMs: undefined,
-    metadata: SALESLOFT_SERVER,
-  },
-  zendesk: {
-    id: 42,
-    availability: "manual",
-    allowMultipleInstances: true,
-    isRestricted: undefined,
-    isPreview: false,
-    tools_arguments_requiring_approval: undefined,
-    tools_retry_policies: undefined,
-    timeoutMs: undefined,
-    metadata: ZENDESK_SERVER,
-  },
-  slab: {
-    id: 43,
-    availability: "manual",
-    allowMultipleInstances: true,
-    isRestricted: undefined,
-    isPreview: false,
-    requiresBearerToken: true,
-    tools_arguments_requiring_approval: undefined,
-    tools_retry_policies: undefined,
-    timeoutMs: undefined,
-    metadata: SLAB_SERVER,
-  },
-  vanta: {
-    id: 44,
-    availability: "manual",
-    allowMultipleInstances: true,
-    isRestricted: undefined,
-    isPreview: false,
-    tools_arguments_requiring_approval: undefined,
-    tools_retry_policies: undefined,
-    timeoutMs: undefined,
-    metadata: VANTA_SERVER,
-  },
-  productboard: {
-    id: 46,
-    availability: "manual",
-    allowMultipleInstances: true,
-    isRestricted: undefined,
-    isPreview: false,
-    tools_arguments_requiring_approval: undefined,
-    tools_retry_policies: undefined,
-    timeoutMs: undefined,
-    metadata: PRODUCTBOARD_SERVER,
-  },
-  snowflake: {
-    id: 47,
-    availability: "manual",
-    allowMultipleInstances: true,
-    isRestricted: undefined,
-    isPreview: false,
-    tools_arguments_requiring_approval: undefined,
-    tools_retry_policies: undefined,
-    timeoutMs: undefined,
-    metadata: SNOWFLAKE_SERVER,
-  },
-  ukg_ready: {
-    id: 48,
-    availability: "manual",
-    allowMultipleInstances: true,
-    isRestricted: undefined,
-    isPreview: false,
-    tools_arguments_requiring_approval: undefined,
-    tools_retry_policies: undefined,
-    timeoutMs: undefined,
-    metadata: UKG_READY_SERVER,
-  },
-  statuspage: {
-    id: 49,
-    availability: "manual",
-    allowMultipleInstances: true,
-    isRestricted: undefined,
-    isPreview: false,
-    requiresBearerToken: true,
-    tools_arguments_requiring_approval: undefined,
-    tools_retry_policies: undefined,
-    timeoutMs: undefined,
-    metadata: STATUSPAGE_SERVER,
-  },
-  luma: {
-    id: 51,
-    availability: "manual",
-    allowMultipleInstances: false,
-    isRestricted: undefined,
-    isPreview: false,
-    requiresBearerToken: true,
-    tools_arguments_requiring_approval: undefined,
-    tools_retry_policies: undefined,
-    timeoutMs: undefined,
-    metadata: LUMA_SERVER,
-  },
-  fathom: {
-    id: 50,
-    availability: "manual",
-    allowMultipleInstances: true,
-    isPreview: false,
-    isRestricted: undefined,
-    tools_arguments_requiring_approval: undefined,
-    tools_retry_policies: undefined,
-    timeoutMs: undefined,
-    metadata: FATHOM_SERVER,
-  },
-  gong: {
-    id: 52,
-    availability: "manual",
-    allowMultipleInstances: true,
-    isRestricted: undefined,
-    isPreview: false,
-    tools_arguments_requiring_approval: undefined,
-    tools_retry_policies: undefined,
-    timeoutMs: undefined,
-    metadata: GONG_SERVER,
-  },
-  [SEARCH_SERVER_NAME]: {
-    id: 1006,
-    availability: "auto",
-    allowMultipleInstances: false,
-    isRestricted: undefined,
-    isPreview: false,
-    tools_arguments_requiring_approval: undefined,
-    tools_retry_policies: { default: "retry_on_interrupt" },
-    timeoutMs: undefined,
-    metadata: SEARCH_SERVER,
-  },
-  run_agent: {
-    id: 1008,
-    availability: "auto",
-    allowMultipleInstances: true,
-    isRestricted: undefined,
-    isPreview: false,
-    tools_arguments_requiring_approval: undefined,
-    tools_retry_policies: { default: "retry_on_interrupt" },
-    timeoutMs: RUN_AGENT_CALL_TOOL_TIMEOUT_MS,
-    metadata: RUN_AGENT_SERVER,
-  },
-  [TABLE_QUERY_V2_SERVER_NAME]: {
-    id: 1009,
-    availability: "auto",
-    allowMultipleInstances: false,
-    isRestricted: undefined,
-    isPreview: false,
-    tools_arguments_requiring_approval: undefined,
-    tools_retry_policies: undefined,
-    timeoutMs: undefined,
-    metadata: QUERY_TABLES_V2_SERVER,
-  },
-  data_sources_file_system: {
-    id: 1010,
-    // This server is hidden for everyone, it is only available through the search tool
-    // when the advanced_search mode is enabled.
-    availability: "auto_hidden_builder",
-    allowMultipleInstances: false,
-    isRestricted: undefined,
-    isPreview: false,
-    tools_arguments_requiring_approval: undefined,
-    tools_retry_policies: undefined,
-    timeoutMs: undefined,
-    metadata: DATA_SOURCES_FILE_SYSTEM_SERVER,
-  },
-  [DATA_WAREHOUSE_SERVER_NAME]: {
-    id: 1012,
-    availability: "auto_hidden_builder",
-    allowMultipleInstances: false,
-    isPreview: false,
-    isRestricted: undefined,
-    tools_arguments_requiring_approval: undefined,
-    tools_retry_policies: undefined,
-    timeoutMs: undefined,
-    metadata: DATA_WAREHOUSES_SERVER,
-  },
-  toolsets: {
-    id: 1013,
-    availability: "auto_hidden_builder",
-    allowMultipleInstances: false,
-    isPreview: false,
-    isRestricted: undefined,
-    tools_arguments_requiring_approval: undefined,
-    tools_retry_policies: undefined,
-    timeoutMs: undefined,
-    metadata: TOOLSETS_SERVER,
-  },
-  val_town: {
-    id: 1014,
-    availability: "manual",
-    allowMultipleInstances: false,
-    isPreview: false,
-    isRestricted: undefined,
-    requiresBearerToken: true,
-    tools_arguments_requiring_approval: undefined,
-    tools_retry_policies: undefined,
-    timeoutMs: undefined,
-    metadata: VAL_TOWN_SERVER,
-  },
-  common_utilities: {
-    id: 1017,
-    availability: "auto_hidden_builder",
-    allowMultipleInstances: false,
-    isPreview: false,
-    isRestricted: undefined,
-    tools_arguments_requiring_approval: undefined,
-    tools_retry_policies: undefined,
-    timeoutMs: undefined,
-    metadata: COMMON_UTILITIES_SERVER,
-  },
-  front: {
-    id: 1018,
-    availability: "manual",
-    allowMultipleInstances: true,
-    isRestricted: undefined,
-    isPreview: false,
-    requiresBearerToken: true,
-    tools_arguments_requiring_approval: undefined,
-    tools_retry_policies: { default: "retry_on_interrupt" },
-    timeoutMs: undefined,
-    metadata: FRONT_SERVER,
-  },
-  skill_management: {
-    id: 1019,
-    availability: "auto_hidden_builder",
-    allowMultipleInstances: false,
-    isPreview: false,
-    isRestricted: undefined,
-    tools_arguments_requiring_approval: undefined,
-    tools_retry_policies: undefined,
-    timeoutMs: undefined,
-    metadata: SKILL_MANAGEMENT_SERVER,
-  },
-  [SKILL_AUTHORING_SERVER_NAME]: {
-    id: 1034,
-    availability: "auto_hidden_builder",
-    allowMultipleInstances: false,
-    isPreview: false,
-    isRestricted: undefined,
-    tools_arguments_requiring_approval: undefined,
-    tools_retry_policies: undefined,
-    timeoutMs: undefined,
-    metadata: SKILL_AUTHORING_SERVER,
-  },
-  triggers_management: {
-    id: 1020,
-    availability: "auto_hidden_builder",
-    allowMultipleInstances: false,
-    isPreview: false,
-    isRestricted: undefined,
-    tools_arguments_requiring_approval: undefined,
-    tools_retry_policies: undefined,
-    timeoutMs: undefined,
-    metadata: TRIGGERS_MANAGEMENT_SERVER,
-  },
-  pod_manager: {
-    id: 1021,
-    availability: "auto_hidden_builder",
-    allowMultipleInstances: false,
-    isPreview: false,
-    isRestricted: undefined,
-    tools_arguments_requiring_approval: {
-      create_conversation: ["udayPod"],
-      add_message_to_conversation: ["udayPod"],
-    },
-    tools_retry_policies: undefined,
-    timeoutMs: undefined,
-    metadata: POD_MANAGER_SERVER,
-  },
-  pod_tasks: {
-    id: 1029,
-    availability: "auto_hidden_builder",
-    allowMultipleInstances: false,
-    isPreview: false,
-    isRestricted: undefined,
-    tools_arguments_requiring_approval: undefined,
-    tools_retry_policies: undefined,
-    timeoutMs: undefined,
-    metadata: POD_TASKS_SERVER,
-  },
-  agent_sidekick_context: {
-    id: 1022,
-    availability: "auto_hidden_builder",
-    allowMultipleInstances: false,
-    isPreview: false,
-    isRestricted: undefined,
-    tools_arguments_requiring_approval: undefined,
-    tools_retry_policies: undefined,
-    timeoutMs: undefined,
-    metadata: AGENT_SIDEKICK_CONTEXT_SERVER,
-  },
-  agent_sidekick_agent_state: {
-    id: 1023,
-    availability: "auto_hidden_builder",
-    allowMultipleInstances: false,
-    isPreview: false,
-    isRestricted: undefined,
-    tools_arguments_requiring_approval: undefined,
-    tools_retry_policies: undefined,
-    timeoutMs: undefined,
-    metadata: AGENT_SIDEKICK_AGENT_STATE_SERVER,
-  },
-  sandbox: {
-    id: 1024,
-    availability: "auto_hidden_builder",
-    allowMultipleInstances: false,
-    isPreview: false,
-    isRestricted: undefined,
-    metadata: SANDBOX_SERVER,
-    tools_arguments_requiring_approval: undefined,
-    tools_retry_policies: undefined,
-    // Derived from the max command timeout plus a buffer so the in-container
-    // timeout returns captured output before this MCP deadline aborts the call.
-    timeoutMs: SANDBOX_MCP_REQUEST_TIMEOUT_MS,
-  },
-  user_mentions: {
-    id: 1026,
-    availability: "auto_hidden_builder",
-    allowMultipleInstances: false,
-    isPreview: false,
-    isRestricted: undefined,
-    tools_arguments_requiring_approval: undefined,
-    tools_retry_policies: undefined,
-    timeoutMs: undefined,
-    metadata: USER_MENTIONS_SERVER,
-  },
-  poke: {
-    id: 1027,
-    availability: "manual",
-    allowMultipleInstances: false,
-    isRestricted: ({ featureFlags }) => !featureFlags.includes("poke_mcp"),
-    isPreview: true,
-    tools_arguments_requiring_approval: undefined,
-    tools_retry_policies: undefined,
-    timeoutMs: undefined,
-    metadata: POKE_SERVER,
-  },
-  ask_user_question: {
-    id: 1028,
-    availability: "auto_hidden_builder",
-    allowMultipleInstances: false,
-    isPreview: false,
-    isRestricted: undefined,
-    tools_arguments_requiring_approval: undefined,
-    tools_retry_policies: undefined,
-    timeoutMs: undefined,
-    metadata: ASK_USER_QUESTION_SERVER,
-  },
-  wakeups: {
-    id: 1031,
-    availability: "auto",
-    allowMultipleInstances: false,
-    isPreview: false,
-    isRestricted: undefined,
-    runtimeToolStakeLevelCallback: ({
-      toolName,
-      plan,
-      configuredStakeLevel,
-    }) => {
-      if (toolName !== "schedule_wakeup") {
-        return configuredStakeLevel;
-      }
+	github: {
+		id: 1,
+		availability: "manual",
+		allowMultipleInstances: true,
+		isRestricted: undefined,
+		isPreview: false,
+		tools_arguments_requiring_approval: undefined,
+		tools_retry_policies: undefined,
+		timeoutMs: undefined,
+		metadata: GITHUB_SERVER,
+	},
+	image_generation: {
+		id: 2,
+		availability: "auto",
+		allowMultipleInstances: false,
+		isRestricted: undefined,
+		isPreview: false,
+		tools_arguments_requiring_approval: undefined,
+		tools_retry_policies: undefined,
+		timeoutMs: undefined,
+		metadata: IMAGE_GENERATION_SERVER,
+	},
+	[WEB_SEARCH_BROWSE_SERVER_NAME]: {
+		id: 5,
+		availability: "auto",
+		allowMultipleInstances: false,
+		isRestricted: undefined,
+		isPreview: false,
+		tools_arguments_requiring_approval: undefined,
+		tools_retry_policies: { default: "retry_on_interrupt" },
+		timeoutMs: undefined,
+		metadata: WEB_SEARCH_BROWSE_SERVER,
+	},
+	hubspot: {
+		id: 7,
+		availability: "manual",
+		allowMultipleInstances: true,
+		isRestricted: undefined,
+		isPreview: false,
+		tools_arguments_requiring_approval: undefined,
+		tools_retry_policies: undefined,
+		timeoutMs: undefined,
+		metadata: HUBSPOT_SERVER,
+	},
+	[AGENT_ROUTER_SERVER_NAME]: {
+		id: 8,
+		availability: "auto_hidden_builder",
+		allowMultipleInstances: false,
+		isRestricted: undefined,
+		isPreview: false,
+		tools_arguments_requiring_approval: undefined,
+		tools_retry_policies: undefined,
+		timeoutMs: undefined,
+		metadata: AGENT_ROUTER_SERVER,
+	},
+	include_data: {
+		id: 9,
+		availability: "auto",
+		allowMultipleInstances: false,
+		isRestricted: undefined,
+		isPreview: false,
+		tools_arguments_requiring_approval: undefined,
+		tools_retry_policies: { default: "retry_on_interrupt" },
+		timeoutMs: undefined,
+		metadata: INCLUDE_DATA_SERVER,
+	},
+	run_uday_app: {
+		id: 10,
+		availability: "auto",
+		allowMultipleInstances: true,
+		isRestricted: ({ featureFlags }) => {
+			return !featureFlags.includes("legacy_uday_apps");
+		},
+		isPreview: false,
+		tools_arguments_requiring_approval: undefined,
+		tools_retry_policies: undefined,
+		timeoutMs: undefined,
+		metadata: RUN_UDAY_APP_SERVER,
+	},
+	notion: {
+		id: 11,
+		availability: "manual",
+		allowMultipleInstances: true,
+		isRestricted: ({ featureFlags }) =>
+			!featureFlags.includes("allow_old_notion_mcp"),
+		isPreview: false,
+		tools_arguments_requiring_approval: undefined,
+		tools_retry_policies: undefined,
+		timeoutMs: undefined,
+		metadata: NOTION_SERVER,
+	},
+	extract_data: {
+		id: 12,
+		availability: "auto",
+		allowMultipleInstances: false,
+		isRestricted: undefined,
+		isPreview: false,
+		tools_arguments_requiring_approval: undefined,
+		tools_retry_policies: { default: "retry_on_interrupt" },
+		timeoutMs: undefined,
+		metadata: EXTRACT_DATA_SERVER,
+	},
+	missing_action_catcher: {
+		id: 13,
+		availability: "auto_hidden_builder",
+		allowMultipleInstances: false,
+		isRestricted: undefined,
+		isPreview: false,
+		tools_arguments_requiring_approval: undefined,
+		tools_retry_policies: undefined,
+		timeoutMs: undefined,
+		metadata: MISSING_ACTION_CATCHER_SERVER,
+	},
+	salesforce: {
+		id: 14,
+		availability: "manual",
+		allowMultipleInstances: true,
+		isRestricted: ({ featureFlags, plan }) => {
+			const isInPlan = plan.limits.connections.isSalesforceAllowed;
+			const hasFeatureFlag = featureFlags.includes("salesforce_tool");
+			const isAvailable = isInPlan || hasFeatureFlag;
+			return !isAvailable;
+		},
+		isPreview: false,
+		tools_arguments_requiring_approval: {
+			create_object: ["objectName"],
+			update_object: ["objectName"],
+		},
+		tools_retry_policies: undefined,
+		timeoutMs: undefined,
+		metadata: SALESFORCE_SERVER,
+	},
+	gmail: {
+		id: 15,
+		availability: "manual",
+		allowMultipleInstances: true,
+		isRestricted: undefined,
+		isPreview: false,
+		tools_arguments_requiring_approval: {
+			create_draft: ["to"],
+			send_mail: ["to", "from"],
+		},
+		tools_retry_policies: undefined,
+		timeoutMs: undefined,
+		metadata: GMAIL_SERVER,
+	},
+	google_calendar: {
+		id: 16,
+		availability: "manual",
+		allowMultipleInstances: true,
+		isRestricted: undefined,
+		isPreview: false,
+		tools_arguments_requiring_approval: {
+			create_event: ["calendarId"],
+			update_event: ["calendarId"],
+			delete_event: ["calendarId"],
+		},
+		tools_retry_policies: undefined,
+		timeoutMs: undefined,
+		metadata: GOOGLE_CALENDAR_SERVER,
+	},
+	conversation_files: {
+		id: 17,
+		availability: "auto_hidden_builder",
+		allowMultipleInstances: false,
+		isRestricted: undefined,
+		isPreview: false,
+		tools_arguments_requiring_approval: undefined,
+		tools_retry_policies: undefined,
+		timeoutMs: undefined,
+		metadata: CONVERSATION_FILES_SERVER,
+	},
+	slack: {
+		id: 18,
+		availability: "manual",
+		allowMultipleInstances: true,
+		isRestricted: undefined,
+		isPreview: false,
+		tools_arguments_requiring_approval: {
+			post_message: ["to"],
+			schedule_message: ["to"],
+		},
+		tools_retry_policies: undefined,
+		timeoutMs: undefined,
+		metadata: SLACK_PERSONAL_SERVER,
+	},
+	google_sheets: {
+		id: 19,
+		availability: "manual",
+		allowMultipleInstances: true,
+		isRestricted: ({ featureFlags }) => {
+			return !featureFlags.includes("google_sheets_tool");
+		},
+		isPreview: true,
+		tools_arguments_requiring_approval: undefined,
+		tools_retry_policies: undefined,
+		timeoutMs: undefined,
+		metadata: GOOGLE_SHEETS_SERVER,
+	},
+	monday: {
+		id: 20,
+		availability: "manual",
+		allowMultipleInstances: true,
+		isRestricted: undefined,
+		isPreview: false,
+		tools_arguments_requiring_approval: undefined,
+		tools_retry_policies: undefined,
+		timeoutMs: undefined,
+		metadata: MONDAY_SERVER,
+	},
+	agent_memory: {
+		id: 21,
+		availability: "auto",
+		allowMultipleInstances: false,
+		isRestricted: undefined,
+		isPreview: false,
+		tools_arguments_requiring_approval: undefined,
+		tools_retry_policies: undefined,
+		timeoutMs: undefined,
+		metadata: AGENT_MEMORY_SERVER,
+	},
+	jira: {
+		id: 22,
+		availability: "manual",
+		allowMultipleInstances: true,
+		isRestricted: undefined,
+		isPreview: false,
+		tools_arguments_requiring_approval: undefined,
+		tools_retry_policies: undefined,
+		timeoutMs: undefined,
+		metadata: JIRA_SERVER,
+	},
+	interactive_content: {
+		id: 23,
+		availability: "auto_hidden_builder",
+		allowMultipleInstances: false,
+		isRestricted: undefined,
+		isPreview: false,
+		tools_arguments_requiring_approval: undefined,
+		tools_retry_policies: undefined,
+		timeoutMs: undefined,
+		metadata: INTERACTIVE_CONTENT_SERVER,
+	},
+	outlook: {
+		id: 24,
+		availability: "manual",
+		allowMultipleInstances: true,
+		isRestricted: undefined,
+		isPreview: false,
+		tools_arguments_requiring_approval: {
+			create_draft: ["to"],
+			send_mail: ["to"],
+		},
+		tools_retry_policies: undefined,
+		timeoutMs: undefined,
+		metadata: OUTLOOK_MAIL_SERVER,
+	},
+	outlook_calendar: {
+		id: 25,
+		availability: "manual",
+		allowMultipleInstances: true,
+		isRestricted: undefined,
+		isPreview: false,
+		tools_arguments_requiring_approval: undefined,
+		tools_retry_policies: undefined,
+		timeoutMs: undefined,
+		metadata: OUTLOOK_CALENDAR_SERVER,
+	},
+	freshservice: {
+		id: 26,
+		availability: "manual",
+		allowMultipleInstances: true,
+		isRestricted: undefined,
+		isPreview: false,
+		tools_arguments_requiring_approval: undefined,
+		tools_retry_policies: undefined,
+		timeoutMs: undefined,
+		metadata: FRESHSERVICE_SERVER,
+	},
+	google_drive: {
+		id: 27,
+		availability: "manual",
+		allowMultipleInstances: true,
+		isRestricted: undefined,
+		isPreview: false,
+		tools_arguments_requiring_approval: undefined,
+		tools_retry_policies: { default: "retry_on_interrupt" },
+		timeoutMs: undefined,
+		metadata: GOOGLE_DRIVE_SERVER,
+	},
+	slack_bot: {
+		id: 31,
+		availability: "manual" as const,
+		allowMultipleInstances: true,
+		isRestricted: undefined,
+		isPreview: false,
+		tools_arguments_requiring_approval: undefined,
+		tools_retry_policies: undefined,
+		timeoutMs: undefined,
+		metadata: SLACK_BOT_SERVER,
+	},
+	confluence: {
+		id: 33,
+		availability: "manual",
+		allowMultipleInstances: true,
+		isRestricted: undefined,
+		isPreview: false,
+		tools_arguments_requiring_approval: undefined,
+		tools_retry_policies: undefined,
+		timeoutMs: undefined,
+		metadata: CONFLUENCE_SERVER,
+	},
+	speech_generator: {
+		id: 34,
+		availability: "auto",
+		allowMultipleInstances: false,
+		isRestricted: ({ plan }) => plan.isByok,
+		isPreview: false,
+		tools_arguments_requiring_approval: undefined,
+		tools_retry_policies: { default: "retry_on_interrupt" },
+		timeoutMs: undefined,
+		metadata: SPEECH_GENERATOR_SERVER,
+	},
+	microsoft_drive: {
+		id: 35,
+		availability: "manual",
+		allowMultipleInstances: true,
+		isRestricted: undefined,
+		isPreview: false,
+		tools_arguments_requiring_approval: undefined,
+		tools_retry_policies: undefined,
+		timeoutMs: undefined,
+		metadata: MICROSOFT_DRIVE_SERVER,
+	},
+	microsoft_teams: {
+		id: 36,
+		availability: "manual",
+		allowMultipleInstances: true,
+		isRestricted: undefined,
+		isPreview: false,
+		tools_arguments_requiring_approval: {
+			post_message: ["channelId"],
+		},
+		tools_retry_policies: undefined,
+		timeoutMs: undefined,
+		metadata: MICROSOFT_TEAMS_SERVER,
+	},
+	sound_studio: {
+		id: 37,
+		availability: "manual",
+		allowMultipleInstances: false,
+		isRestricted: ({ plan }) => plan.isByok,
+		isPreview: false,
+		tools_arguments_requiring_approval: undefined,
+		tools_retry_policies: { default: "retry_on_interrupt" },
+		timeoutMs: undefined,
+		metadata: SOUND_STUDIO_SERVER,
+	},
+	microsoft_excel: {
+		id: 38,
+		availability: "manual",
+		allowMultipleInstances: true,
+		isRestricted: undefined,
+		isPreview: false,
+		tools_arguments_requiring_approval: undefined,
+		tools_retry_policies: undefined,
+		timeoutMs: undefined,
+		metadata: MICROSOFT_EXCEL_SERVER,
+	},
+	http_client: {
+		id: 39,
+		availability: "manual",
+		allowMultipleInstances: false,
+		isRestricted: ({ featureFlags }) => {
+			return !featureFlags.includes("http_client_tool");
+		},
+		isPreview: true,
+		tools_arguments_requiring_approval: undefined,
+		tools_retry_policies: undefined,
+		timeoutMs: undefined,
+		metadata: HTTP_CLIENT_SERVER,
+	},
+	ashby: {
+		id: 40,
+		availability: "manual",
+		allowMultipleInstances: true,
+		isRestricted: undefined,
+		isPreview: false,
+		requiresBearerToken: true,
+		tools_arguments_requiring_approval: undefined,
+		tools_retry_policies: undefined,
+		timeoutMs: undefined,
+		metadata: ASHBY_SERVER,
+	},
+	salesloft: {
+		id: 41,
+		availability: "manual",
+		isRestricted: undefined,
+		isPreview: false,
+		allowMultipleInstances: true,
+		requiresBearerToken: true,
+		tools_arguments_requiring_approval: undefined,
+		tools_retry_policies: undefined,
+		timeoutMs: undefined,
+		metadata: SALESLOFT_SERVER,
+	},
+	zendesk: {
+		id: 42,
+		availability: "manual",
+		allowMultipleInstances: true,
+		isRestricted: undefined,
+		isPreview: false,
+		tools_arguments_requiring_approval: undefined,
+		tools_retry_policies: undefined,
+		timeoutMs: undefined,
+		metadata: ZENDESK_SERVER,
+	},
+	slab: {
+		id: 43,
+		availability: "manual",
+		allowMultipleInstances: true,
+		isRestricted: undefined,
+		isPreview: false,
+		requiresBearerToken: true,
+		tools_arguments_requiring_approval: undefined,
+		tools_retry_policies: undefined,
+		timeoutMs: undefined,
+		metadata: SLAB_SERVER,
+	},
+	vanta: {
+		id: 44,
+		availability: "manual",
+		allowMultipleInstances: true,
+		isRestricted: undefined,
+		isPreview: false,
+		tools_arguments_requiring_approval: undefined,
+		tools_retry_policies: undefined,
+		timeoutMs: undefined,
+		metadata: VANTA_SERVER,
+	},
+	productboard: {
+		id: 46,
+		availability: "manual",
+		allowMultipleInstances: true,
+		isRestricted: undefined,
+		isPreview: false,
+		tools_arguments_requiring_approval: undefined,
+		tools_retry_policies: undefined,
+		timeoutMs: undefined,
+		metadata: PRODUCTBOARD_SERVER,
+	},
+	snowflake: {
+		id: 47,
+		availability: "manual",
+		allowMultipleInstances: true,
+		isRestricted: undefined,
+		isPreview: false,
+		tools_arguments_requiring_approval: undefined,
+		tools_retry_policies: undefined,
+		timeoutMs: undefined,
+		metadata: SNOWFLAKE_SERVER,
+	},
+	ukg_ready: {
+		id: 48,
+		availability: "manual",
+		allowMultipleInstances: true,
+		isRestricted: undefined,
+		isPreview: false,
+		tools_arguments_requiring_approval: undefined,
+		tools_retry_policies: undefined,
+		timeoutMs: undefined,
+		metadata: UKG_READY_SERVER,
+	},
+	statuspage: {
+		id: 49,
+		availability: "manual",
+		allowMultipleInstances: true,
+		isRestricted: undefined,
+		isPreview: false,
+		requiresBearerToken: true,
+		tools_arguments_requiring_approval: undefined,
+		tools_retry_policies: undefined,
+		timeoutMs: undefined,
+		metadata: STATUSPAGE_SERVER,
+	},
+	luma: {
+		id: 51,
+		availability: "manual",
+		allowMultipleInstances: false,
+		isRestricted: undefined,
+		isPreview: false,
+		requiresBearerToken: true,
+		tools_arguments_requiring_approval: undefined,
+		tools_retry_policies: undefined,
+		timeoutMs: undefined,
+		metadata: LUMA_SERVER,
+	},
+	fathom: {
+		id: 50,
+		availability: "manual",
+		allowMultipleInstances: true,
+		isPreview: false,
+		isRestricted: undefined,
+		tools_arguments_requiring_approval: undefined,
+		tools_retry_policies: undefined,
+		timeoutMs: undefined,
+		metadata: FATHOM_SERVER,
+	},
+	gong: {
+		id: 52,
+		availability: "manual",
+		allowMultipleInstances: true,
+		isRestricted: undefined,
+		isPreview: false,
+		tools_arguments_requiring_approval: undefined,
+		tools_retry_policies: undefined,
+		timeoutMs: undefined,
+		metadata: GONG_SERVER,
+	},
+	[SEARCH_SERVER_NAME]: {
+		id: 1006,
+		availability: "auto",
+		allowMultipleInstances: false,
+		isRestricted: undefined,
+		isPreview: false,
+		tools_arguments_requiring_approval: undefined,
+		tools_retry_policies: { default: "retry_on_interrupt" },
+		timeoutMs: undefined,
+		metadata: SEARCH_SERVER,
+	},
+	run_agent: {
+		id: 1008,
+		availability: "auto",
+		allowMultipleInstances: true,
+		isRestricted: undefined,
+		isPreview: false,
+		tools_arguments_requiring_approval: undefined,
+		tools_retry_policies: { default: "retry_on_interrupt" },
+		timeoutMs: RUN_AGENT_CALL_TOOL_TIMEOUT_MS,
+		metadata: RUN_AGENT_SERVER,
+	},
+	[TABLE_QUERY_V2_SERVER_NAME]: {
+		id: 1009,
+		availability: "auto",
+		allowMultipleInstances: false,
+		isRestricted: undefined,
+		isPreview: false,
+		tools_arguments_requiring_approval: undefined,
+		tools_retry_policies: undefined,
+		timeoutMs: undefined,
+		metadata: QUERY_TABLES_V2_SERVER,
+	},
+	data_sources_file_system: {
+		id: 1010,
+		// This server is hidden for everyone, it is only available through the search tool
+		// when the advanced_search mode is enabled.
+		availability: "auto_hidden_builder",
+		allowMultipleInstances: false,
+		isRestricted: undefined,
+		isPreview: false,
+		tools_arguments_requiring_approval: undefined,
+		tools_retry_policies: undefined,
+		timeoutMs: undefined,
+		metadata: DATA_SOURCES_FILE_SYSTEM_SERVER,
+	},
+	[DATA_WAREHOUSE_SERVER_NAME]: {
+		id: 1012,
+		availability: "auto_hidden_builder",
+		allowMultipleInstances: false,
+		isPreview: false,
+		isRestricted: undefined,
+		tools_arguments_requiring_approval: undefined,
+		tools_retry_policies: undefined,
+		timeoutMs: undefined,
+		metadata: DATA_WAREHOUSES_SERVER,
+	},
+	toolsets: {
+		id: 1013,
+		availability: "auto_hidden_builder",
+		allowMultipleInstances: false,
+		isPreview: false,
+		isRestricted: undefined,
+		tools_arguments_requiring_approval: undefined,
+		tools_retry_policies: undefined,
+		timeoutMs: undefined,
+		metadata: TOOLSETS_SERVER,
+	},
+	val_town: {
+		id: 1014,
+		availability: "manual",
+		allowMultipleInstances: false,
+		isPreview: false,
+		isRestricted: undefined,
+		requiresBearerToken: true,
+		tools_arguments_requiring_approval: undefined,
+		tools_retry_policies: undefined,
+		timeoutMs: undefined,
+		metadata: VAL_TOWN_SERVER,
+	},
+	common_utilities: {
+		id: 1017,
+		availability: "auto_hidden_builder",
+		allowMultipleInstances: false,
+		isPreview: false,
+		isRestricted: undefined,
+		tools_arguments_requiring_approval: undefined,
+		tools_retry_policies: undefined,
+		timeoutMs: undefined,
+		metadata: COMMON_UTILITIES_SERVER,
+	},
+	front: {
+		id: 1018,
+		availability: "manual",
+		allowMultipleInstances: true,
+		isRestricted: undefined,
+		isPreview: false,
+		requiresBearerToken: true,
+		tools_arguments_requiring_approval: undefined,
+		tools_retry_policies: { default: "retry_on_interrupt" },
+		timeoutMs: undefined,
+		metadata: FRONT_SERVER,
+	},
+	skill_management: {
+		id: 1019,
+		availability: "auto_hidden_builder",
+		allowMultipleInstances: false,
+		isPreview: false,
+		isRestricted: undefined,
+		tools_arguments_requiring_approval: undefined,
+		tools_retry_policies: undefined,
+		timeoutMs: undefined,
+		metadata: SKILL_MANAGEMENT_SERVER,
+	},
+	[SKILL_AUTHORING_SERVER_NAME]: {
+		id: 1034,
+		availability: "auto_hidden_builder",
+		allowMultipleInstances: false,
+		isPreview: false,
+		isRestricted: undefined,
+		tools_arguments_requiring_approval: undefined,
+		tools_retry_policies: undefined,
+		timeoutMs: undefined,
+		metadata: SKILL_AUTHORING_SERVER,
+	},
+	triggers_management: {
+		id: 1020,
+		availability: "auto_hidden_builder",
+		allowMultipleInstances: false,
+		isPreview: false,
+		isRestricted: undefined,
+		tools_arguments_requiring_approval: undefined,
+		tools_retry_policies: undefined,
+		timeoutMs: undefined,
+		metadata: TRIGGERS_MANAGEMENT_SERVER,
+	},
+	pod_manager: {
+		id: 1021,
+		availability: "auto_hidden_builder",
+		allowMultipleInstances: false,
+		isPreview: false,
+		isRestricted: undefined,
+		tools_arguments_requiring_approval: {
+			create_conversation: ["udayPod"],
+			add_message_to_conversation: ["udayPod"],
+		},
+		tools_retry_policies: undefined,
+		timeoutMs: undefined,
+		metadata: POD_MANAGER_SERVER,
+	},
+	pod_tasks: {
+		id: 1029,
+		availability: "auto_hidden_builder",
+		allowMultipleInstances: false,
+		isPreview: false,
+		isRestricted: undefined,
+		tools_arguments_requiring_approval: undefined,
+		tools_retry_policies: undefined,
+		timeoutMs: undefined,
+		metadata: POD_TASKS_SERVER,
+	},
+	agent_sidekick_context: {
+		id: 1022,
+		availability: "auto_hidden_builder",
+		allowMultipleInstances: false,
+		isPreview: false,
+		isRestricted: undefined,
+		tools_arguments_requiring_approval: undefined,
+		tools_retry_policies: undefined,
+		timeoutMs: undefined,
+		metadata: AGENT_SIDEKICK_CONTEXT_SERVER,
+	},
+	agent_sidekick_agent_state: {
+		id: 1023,
+		availability: "auto_hidden_builder",
+		allowMultipleInstances: false,
+		isPreview: false,
+		isRestricted: undefined,
+		tools_arguments_requiring_approval: undefined,
+		tools_retry_policies: undefined,
+		timeoutMs: undefined,
+		metadata: AGENT_SIDEKICK_AGENT_STATE_SERVER,
+	},
+	sandbox: {
+		id: 1024,
+		availability: "auto_hidden_builder",
+		allowMultipleInstances: false,
+		isPreview: false,
+		isRestricted: undefined,
+		metadata: SANDBOX_SERVER,
+		tools_arguments_requiring_approval: undefined,
+		tools_retry_policies: undefined,
+		// Derived from the max command timeout plus a buffer so the in-container
+		// timeout returns captured output before this MCP deadline aborts the call.
+		timeoutMs: SANDBOX_MCP_REQUEST_TIMEOUT_MS,
+	},
+	user_mentions: {
+		id: 1026,
+		availability: "auto_hidden_builder",
+		allowMultipleInstances: false,
+		isPreview: false,
+		isRestricted: undefined,
+		tools_arguments_requiring_approval: undefined,
+		tools_retry_policies: undefined,
+		timeoutMs: undefined,
+		metadata: USER_MENTIONS_SERVER,
+	},
+	poke: {
+		id: 1027,
+		availability: "manual",
+		allowMultipleInstances: false,
+		isRestricted: ({ featureFlags }) => !featureFlags.includes("poke_mcp"),
+		isPreview: true,
+		tools_arguments_requiring_approval: undefined,
+		tools_retry_policies: undefined,
+		timeoutMs: undefined,
+		metadata: POKE_SERVER,
+	},
+	ask_user_question: {
+		id: 1028,
+		availability: "auto_hidden_builder",
+		allowMultipleInstances: false,
+		isPreview: false,
+		isRestricted: undefined,
+		tools_arguments_requiring_approval: undefined,
+		tools_retry_policies: undefined,
+		timeoutMs: undefined,
+		metadata: ASK_USER_QUESTION_SERVER,
+	},
+	wakeups: {
+		id: 1031,
+		availability: "auto",
+		allowMultipleInstances: false,
+		isPreview: false,
+		isRestricted: undefined,
+		runtimeToolStakeLevelCallback: ({
+			toolName,
+			plan,
+			configuredStakeLevel,
+		}) => {
+			if (toolName !== "schedule_wakeup") {
+				return configuredStakeLevel;
+			}
 
-      return plan && isCreditPricedPlanPrefix(plan.code) ? "low" : "high";
-    },
-    tools_arguments_requiring_approval: undefined,
-    tools_retry_policies: undefined,
-    timeoutMs: undefined,
-    metadata: WAKEUPS_SERVER,
-  },
-  clari_copilot: {
-    id: 1030,
-    availability: "manual",
-    allowMultipleInstances: true,
-    isRestricted: undefined,
-    isPreview: false,
-    requiresBearerToken: true,
-    tools_arguments_requiring_approval: undefined,
-    tools_retry_policies: undefined,
-    timeoutMs: undefined,
-    metadata: CLARI_COPILOT_SERVER,
-  },
-  plan_mode: {
-    id: 1032,
-    availability: "auto_hidden_builder",
-    allowMultipleInstances: false,
-    isRestricted: ({ featureFlags }) => !featureFlags.includes("plan_mode"),
-    isPreview: true,
-    tools_arguments_requiring_approval: undefined,
-    tools_retry_policies: undefined,
-    timeoutMs: undefined,
-    metadata: PLAN_MODE_SERVER,
-  },
-  files: {
-    id: 1033,
-    availability: "auto_hidden_builder",
-    allowMultipleInstances: false,
-    isRestricted: undefined,
-    isPreview: false,
-    tools_arguments_requiring_approval: undefined,
-    tools_retry_policies: undefined,
-    timeoutMs: undefined,
-    metadata: FILES_SERVER,
-  },
-  documents: {
-    id: 1051,
-    availability: "auto_hidden_builder",
-    allowMultipleInstances: false,
-    isRestricted: ({ featureFlags }) => !featureFlags.includes("co_edition"),
-    isPreview: false,
-    tools_arguments_requiring_approval: undefined,
-    tools_retry_policies: undefined,
-    timeoutMs: undefined,
-    metadata: DOCUMENTS_SERVER,
-  },
-  workspace_analytics: {
-    id: 1035,
-    // Available to all workspaces unless the admin opts out, and hidden from the
-    // builder tool-picker; the skill wires it by name. Data access is enforced
-    // per-tool via auth.isManager().
-    availability: "auto_hidden_builder",
-    allowMultipleInstances: false,
-    isRestricted: ({ isWorkspaceAnalyticsEnabled }) =>
-      !isWorkspaceAnalyticsEnabled,
-    isPreview: false,
-    tools_arguments_requiring_approval: undefined,
-    tools_retry_policies: undefined,
-    timeoutMs: undefined,
-    metadata: WORKSPACE_ANALYTICS_SERVER,
-  },
-  workspace_management: {
-    id: 1048,
-    availability: "auto_hidden_builder",
-    allowMultipleInstances: false,
-    isRestricted: undefined,
-    isPreview: false,
-    tools_arguments_requiring_approval: undefined,
-    tools_retry_policies: undefined,
-    timeoutMs: undefined,
-    metadata: WORKSPACE_MANAGEMENT_SERVER,
-  },
-  exa_people_and_company: {
-    id: 1036,
-    availability: "auto",
-    allowMultipleInstances: false,
-    isPreview: false,
-    isRestricted: ({ featureFlags }) =>
-      !featureFlags.includes("exa_people_and_company"),
-    tools_arguments_requiring_approval: undefined,
-    tools_retry_policies: undefined,
-    timeoutMs: undefined,
-    metadata: EXA_SERVER,
-  },
-  user_analytics: {
-    id: 1039,
-    availability: "auto_hidden_builder",
-    allowMultipleInstances: false,
-    isRestricted: undefined,
-    isPreview: false,
-    tools_arguments_requiring_approval: undefined,
-    tools_retry_policies: undefined,
-    timeoutMs: undefined,
-    metadata: USER_ANALYTICS_SERVER,
-  },
-  activation_recommendations: {
-    id: 1040,
-    availability: "auto_hidden_builder",
-    allowMultipleInstances: false,
-    isRestricted: undefined,
-    isPreview: false,
-    tools_arguments_requiring_approval: undefined,
-    tools_retry_policies: undefined,
-    timeoutMs: undefined,
-    metadata: ACTIVATION_RECOMMENDATIONS_SERVER,
-  },
-  agent_templates: {
-    id: 1041,
-    availability: "auto_hidden_builder",
-    allowMultipleInstances: false,
-    isPreview: false,
-    isRestricted: undefined,
-    tools_arguments_requiring_approval: undefined,
-    tools_retry_policies: undefined,
-    timeoutMs: undefined,
-    metadata: AGENT_TEMPLATES_SERVER,
-  },
-  servicenow: {
-    id: 1042,
-    availability: "manual",
-    allowMultipleInstances: true,
-    isRestricted: undefined,
-    isPreview: false,
-    tools_arguments_requiring_approval: undefined,
-    tools_retry_policies: undefined,
-    timeoutMs: undefined,
-    metadata: SERVICENOW_SERVER,
-  },
-  shopify: {
-    id: 1046,
-    availability: "manual",
-    allowMultipleInstances: true,
-    isRestricted: ({ featureFlags }) => {
-      return !featureFlags.includes("shopify_tool");
-    },
-    isPreview: true,
-    tools_arguments_requiring_approval: undefined,
-    tools_retry_policies: undefined,
-    timeoutMs: undefined,
-    metadata: SHOPIFY_SERVER,
-  },
-  user_memory: {
-    // Fork collision (upstream-absorb T8P1): upstream assigned 1043 to user_memory,
-    // but this fork's prod already assigned 1043 to web_session (internal MCP server
-    // sIds are sqids over this id — renumbering web_session would orphan every
-    // existing web_session view/connection sId in the prod DB). user_memory takes a
-    // fresh id beyond both registries instead.
-    id: 1053,
-    availability: "auto_hidden_builder",
-    allowMultipleInstances: false,
-    isRestricted: ({ featureFlags }) => {
-      return !featureFlags.includes("user_memory");
-    },
-    isPreview: true,
-    tools_arguments_requiring_approval: undefined,
-    tools_retry_policies: undefined,
-    timeoutMs: undefined,
-    metadata: USER_MEMORY_SERVER,
-  },
-  // Web sessions (#203/#206 as amended): generic authenticated-browser
-  // fetching for any URL + per-site login relays (captcha/OTP shown in
-  // chat; IREPS is the first configured site). AUTO availability (the
-  // websearch precedent): the platform ensures the workspace view at
-  // runtime — no per-workspace manual add. The feature flag remains the
-  // single rollout gate (isRestricted below); retry-on-interrupt is unsafe
-  // (login steps are side-effectful — a retried captcha submit could burn a
-  // site's OTP budget).
-  web_session: {
-    id: 1043,
-    availability: "auto",
-    allowMultipleInstances: false,
-    isRestricted: ({ featureFlags }) => {
-      return !featureFlags.includes("web_session_tools");
-    },
-    isPreview: true,
-    tools_arguments_requiring_approval: undefined,
-    tools_retry_policies: undefined,
-    timeoutMs: undefined,
-    metadata: WEB_SESSION_SERVER,
-  },
-  [AGENT_DELEGATION_SERVER_NAME]: {
-    id: 1045,
-    availability: "auto_hidden_builder",
-    allowMultipleInstances: false,
-    isRestricted: undefined,
-    isPreview: false,
-    tools_arguments_requiring_approval: undefined,
-    tools_retry_policies: undefined,
-    timeoutMs: undefined,
-    metadata: AGENT_DELEGATION_SERVER,
-  },
-  [BUILDING_AGENTS_AND_SKILLS_SERVER_NAME]: {
-    id: 1050,
-    availability: "auto_hidden_builder",
-    allowMultipleInstances: false,
-    isPreview: false,
-    isRestricted: undefined,
-    tools_arguments_requiring_approval: undefined,
-    tools_retry_policies: undefined,
-    timeoutMs: undefined,
-    metadata: BUILDING_AGENTS_AND_SKILLS_SERVER,
-  },
-  cursor_cloud_agents: {
-    id: 1049,
-    availability: "manual",
-    allowMultipleInstances: true,
-    isRestricted: undefined,
-    isPreview: false,
-    requiresBearerToken: true,
-    tools_arguments_requiring_approval: undefined,
-    tools_retry_policies: undefined,
-    timeoutMs: undefined,
-    metadata: CURSOR_CLOUD_AGENTS_SERVER,
-  },
-  self_configuration: {
-    id: 1052,
-    availability: "auto_hidden_builder",
-    allowMultipleInstances: false,
-    isRestricted: ({ featureFlags }) => {
-      return !featureFlags.includes("self_configuration_tool");
-    },
-    isPreview: true,
-    tools_arguments_requiring_approval: undefined,
-    tools_retry_policies: undefined,
-    timeoutMs: undefined,
-    metadata: SELF_CONFIGURATION_SERVER,
-  },
-  // Using satisfies here instead of: type to avoid TypeScript widening the type and breaking the type inference for AutoInternalMCPServerNameType.
+			return plan && isCreditPricedPlanPrefix(plan.code) ? "low" : "high";
+		},
+		tools_arguments_requiring_approval: undefined,
+		tools_retry_policies: undefined,
+		timeoutMs: undefined,
+		metadata: WAKEUPS_SERVER,
+	},
+	clari_copilot: {
+		id: 1030,
+		availability: "manual",
+		allowMultipleInstances: true,
+		isRestricted: undefined,
+		isPreview: false,
+		requiresBearerToken: true,
+		tools_arguments_requiring_approval: undefined,
+		tools_retry_policies: undefined,
+		timeoutMs: undefined,
+		metadata: CLARI_COPILOT_SERVER,
+	},
+	plan_mode: {
+		id: 1032,
+		availability: "auto_hidden_builder",
+		allowMultipleInstances: false,
+		isRestricted: ({ featureFlags }) => !featureFlags.includes("plan_mode"),
+		isPreview: true,
+		tools_arguments_requiring_approval: undefined,
+		tools_retry_policies: undefined,
+		timeoutMs: undefined,
+		metadata: PLAN_MODE_SERVER,
+	},
+	files: {
+		id: 1033,
+		availability: "auto_hidden_builder",
+		allowMultipleInstances: false,
+		isRestricted: undefined,
+		isPreview: false,
+		tools_arguments_requiring_approval: undefined,
+		tools_retry_policies: undefined,
+		timeoutMs: undefined,
+		metadata: FILES_SERVER,
+	},
+	documents: {
+		id: 1051,
+		availability: "auto_hidden_builder",
+		allowMultipleInstances: false,
+		isRestricted: ({ featureFlags }) => !featureFlags.includes("co_edition"),
+		isPreview: false,
+		tools_arguments_requiring_approval: undefined,
+		tools_retry_policies: undefined,
+		timeoutMs: undefined,
+		metadata: DOCUMENTS_SERVER,
+	},
+	workspace_analytics: {
+		id: 1035,
+		// Available to all workspaces unless the admin opts out, and hidden from the
+		// builder tool-picker; the skill wires it by name. Data access is enforced
+		// per-tool via auth.isManager().
+		availability: "auto_hidden_builder",
+		allowMultipleInstances: false,
+		isRestricted: ({ isWorkspaceAnalyticsEnabled }) =>
+			!isWorkspaceAnalyticsEnabled,
+		isPreview: false,
+		tools_arguments_requiring_approval: undefined,
+		tools_retry_policies: undefined,
+		timeoutMs: undefined,
+		metadata: WORKSPACE_ANALYTICS_SERVER,
+	},
+	workspace_management: {
+		id: 1048,
+		availability: "auto_hidden_builder",
+		allowMultipleInstances: false,
+		isRestricted: undefined,
+		isPreview: false,
+		tools_arguments_requiring_approval: undefined,
+		tools_retry_policies: undefined,
+		timeoutMs: undefined,
+		metadata: WORKSPACE_MANAGEMENT_SERVER,
+	},
+	exa_people_and_company: {
+		id: 1036,
+		availability: "auto",
+		allowMultipleInstances: false,
+		isPreview: false,
+		isRestricted: ({ featureFlags }) =>
+			!featureFlags.includes("exa_people_and_company"),
+		tools_arguments_requiring_approval: undefined,
+		tools_retry_policies: undefined,
+		timeoutMs: undefined,
+		metadata: EXA_SERVER,
+	},
+	user_analytics: {
+		id: 1039,
+		availability: "auto_hidden_builder",
+		allowMultipleInstances: false,
+		isRestricted: undefined,
+		isPreview: false,
+		tools_arguments_requiring_approval: undefined,
+		tools_retry_policies: undefined,
+		timeoutMs: undefined,
+		metadata: USER_ANALYTICS_SERVER,
+	},
+	activation_recommendations: {
+		id: 1040,
+		availability: "auto_hidden_builder",
+		allowMultipleInstances: false,
+		isRestricted: undefined,
+		isPreview: false,
+		tools_arguments_requiring_approval: undefined,
+		tools_retry_policies: undefined,
+		timeoutMs: undefined,
+		metadata: ACTIVATION_RECOMMENDATIONS_SERVER,
+	},
+	agent_templates: {
+		id: 1041,
+		availability: "auto_hidden_builder",
+		allowMultipleInstances: false,
+		isPreview: false,
+		isRestricted: undefined,
+		tools_arguments_requiring_approval: undefined,
+		tools_retry_policies: undefined,
+		timeoutMs: undefined,
+		metadata: AGENT_TEMPLATES_SERVER,
+	},
+	servicenow: {
+		id: 1042,
+		availability: "manual",
+		allowMultipleInstances: true,
+		isRestricted: undefined,
+		isPreview: false,
+		tools_arguments_requiring_approval: undefined,
+		tools_retry_policies: undefined,
+		timeoutMs: undefined,
+		metadata: SERVICENOW_SERVER,
+	},
+	shopify: {
+		id: 1046,
+		availability: "manual",
+		allowMultipleInstances: true,
+		isRestricted: ({ featureFlags }) => {
+			return !featureFlags.includes("shopify_tool");
+		},
+		isPreview: true,
+		tools_arguments_requiring_approval: undefined,
+		tools_retry_policies: undefined,
+		timeoutMs: undefined,
+		metadata: SHOPIFY_SERVER,
+	},
+	user_memory: {
+		// Fork collision (upstream-absorb T8P1): upstream assigned 1043 to user_memory,
+		// but this fork's prod already assigned 1043 to web_session (internal MCP server
+		// sIds are sqids over this id — renumbering web_session would orphan every
+		// existing web_session view/connection sId in the prod DB). user_memory takes a
+		// fresh id beyond both registries instead.
+		id: 1053,
+		availability: "auto_hidden_builder",
+		allowMultipleInstances: false,
+		isRestricted: ({ featureFlags }) => {
+			return !featureFlags.includes("user_memory");
+		},
+		isPreview: true,
+		tools_arguments_requiring_approval: undefined,
+		tools_retry_policies: undefined,
+		timeoutMs: undefined,
+		metadata: USER_MEMORY_SERVER,
+	},
+	// Web sessions (#203/#206 as amended): generic authenticated-browser
+	// fetching for any URL + per-site login relays (captcha/OTP shown in
+	// chat; IREPS is the first configured site). AUTO availability (the
+	// websearch precedent): the platform ensures the workspace view at
+	// runtime — no per-workspace manual add. The feature flag remains the
+	// single rollout gate (isRestricted below); retry-on-interrupt is unsafe
+	// (login steps are side-effectful — a retried captcha submit could burn a
+	// site's OTP budget).
+	web_session: {
+		id: 1043,
+		availability: "auto",
+		allowMultipleInstances: false,
+		isRestricted: ({ featureFlags }) => {
+			return !featureFlags.includes("web_session_tools");
+		},
+		isPreview: true,
+		tools_arguments_requiring_approval: undefined,
+		tools_retry_policies: undefined,
+		timeoutMs: undefined,
+		metadata: WEB_SESSION_SERVER,
+	},
+	[AGENT_DELEGATION_SERVER_NAME]: {
+		id: 1045,
+		availability: "auto_hidden_builder",
+		allowMultipleInstances: false,
+		isRestricted: undefined,
+		isPreview: false,
+		tools_arguments_requiring_approval: undefined,
+		tools_retry_policies: undefined,
+		timeoutMs: undefined,
+		metadata: AGENT_DELEGATION_SERVER,
+	},
+	[BUILDING_AGENTS_AND_SKILLS_SERVER_NAME]: {
+		id: 1050,
+		availability: "auto_hidden_builder",
+		allowMultipleInstances: false,
+		isPreview: false,
+		isRestricted: undefined,
+		tools_arguments_requiring_approval: undefined,
+		tools_retry_policies: undefined,
+		timeoutMs: undefined,
+		metadata: BUILDING_AGENTS_AND_SKILLS_SERVER,
+	},
+	cursor_cloud_agents: {
+		id: 1049,
+		availability: "manual",
+		allowMultipleInstances: true,
+		isRestricted: undefined,
+		isPreview: false,
+		requiresBearerToken: true,
+		tools_arguments_requiring_approval: undefined,
+		tools_retry_policies: undefined,
+		timeoutMs: undefined,
+		metadata: CURSOR_CLOUD_AGENTS_SERVER,
+	},
+	self_configuration: {
+		id: 1052,
+		availability: "auto_hidden_builder",
+		allowMultipleInstances: false,
+		isRestricted: ({ featureFlags }) => {
+			return !featureFlags.includes("self_configuration_tool");
+		},
+		isPreview: true,
+		tools_arguments_requiring_approval: undefined,
+		tools_retry_policies: undefined,
+		timeoutMs: undefined,
+		metadata: SELF_CONFIGURATION_SERVER,
+	},
+	whatsapp: {
+		id: 1044,
+		availability: "manual",
+		allowMultipleInstances: false,
+		// The workspace flag gates the tool (decision #430, default OFF): an
+		// admin activates it like any manual server, and it only lists when the
+		// workspace's WhatsApp integration is enabled.
+		isRestricted: ({ featureFlags }) => {
+			return !featureFlags.includes("whatsapp_integration");
+		},
+		isPreview: true,
+		// Medium-stake (paid sends to humans): the user approves the CONTENT
+		// the agent is about to send on the workspace's number.
+		tools_arguments_requiring_approval: {
+			send_reminder: ["message"],
+			send_document_request: ["document"],
+		},
+		tools_retry_policies: undefined,
+		timeoutMs: undefined,
+		metadata: WHATSAPP_SERVER,
+	},
+	// Using satisfies here instead of: type to avoid TypeScript widening the type and breaking the type inference for AutoInternalMCPServerNameType.
 } satisfies {
-  [K in InternalMCPServerNameType]: InternalMCPServerEntry<K>;
+	[K in InternalMCPServerNameType]: InternalMCPServerEntry<K>;
 });
 
 type IsRestrictedCallback = (params: {
-  plan: PlanType;
-  featureFlags: WhitelistableFeature[];
-  isDeepDiveDisabled: boolean;
-  isWorkspaceAnalyticsEnabled: boolean;
+	plan: PlanType;
+	featureFlags: WhitelistableFeature[];
+	isDeepDiveDisabled: boolean;
+	isWorkspaceAnalyticsEnabled: boolean;
 }) => boolean;
 
 type RuntimeToolStakeLevelCallbackParams = {
-  toolName: string;
-  plan: PlanType | null;
-  configuredStakeLevel: MCPToolStakeLevelType;
+	toolName: string;
+	plan: PlanType | null;
+	configuredStakeLevel: MCPToolStakeLevelType;
 };
 
 type RuntimeToolStakeLevelCallback = (
-  params: RuntimeToolStakeLevelCallbackParams
+	params: RuntimeToolStakeLevelCallbackParams,
 ) => MCPToolStakeLevelType;
 
 type InternalMCPServerEntry<
-  K extends InternalMCPServerNameType = InternalMCPServerNameType,
+	K extends InternalMCPServerNameType = InternalMCPServerNameType,
 > = {
-  id: number;
-  availability: MCPServerAvailability;
-  allowMultipleInstances: boolean;
-  isRestricted: IsRestrictedCallback | undefined;
-  isPreview: boolean;
-  runtimeToolStakeLevelCallback?: RuntimeToolStakeLevelCallback;
-  // Defines which argument values scope approval for "medium" stake tools.
-  // The user must approve each specific combination before the tool can execute.
-  tools_arguments_requiring_approval: Record<string, string[]> | undefined;
-  tools_retry_policies: Record<string, MCPToolRetryPolicyType> | undefined;
-  timeoutMs: number | undefined;
-  requiresBearerToken?: boolean;
-  sensitivityLabelProvider?: string;
-  // When false, the server is hidden from direct execution contexts (e.g. sandbox CLI).
-  // Defaults to true.
-  metadata: ServerMetadata & {
-    serverInfo: InternalMCPServerDefinitionType & { name: K };
-  };
+	id: number;
+	availability: MCPServerAvailability;
+	allowMultipleInstances: boolean;
+	isRestricted: IsRestrictedCallback | undefined;
+	isPreview: boolean;
+	runtimeToolStakeLevelCallback?: RuntimeToolStakeLevelCallback;
+	// Defines which argument values scope approval for "medium" stake tools.
+	// The user must approve each specific combination before the tool can execute.
+	tools_arguments_requiring_approval: Record<string, string[]> | undefined;
+	tools_retry_policies: Record<string, MCPToolRetryPolicyType> | undefined;
+	timeoutMs: number | undefined;
+	requiresBearerToken?: boolean;
+	sensitivityLabelProvider?: string;
+	// When false, the server is hidden from direct execution contexts (e.g. sandbox CLI).
+	// Defaults to true.
+	metadata: ServerMetadata & {
+		serverInfo: InternalMCPServerDefinitionType & { name: K };
+	};
 } & (
-  | {
-      // A restricted server is not necessarily in preview (can be restricted based on the plan for instance).
-      isPreview: boolean;
-      isRestricted: IsRestrictedCallback;
-    }
-  // Non restricted server cannot be in preview
-  | { isPreview: false; isRestricted: undefined }
+	| {
+			// A restricted server is not necessarily in preview (can be restricted based on the plan for instance).
+			isPreview: boolean;
+			isRestricted: IsRestrictedCallback;
+	  }
+	// Non restricted server cannot be in preview
+	| { isPreview: false; isRestricted: undefined }
 );
 
 export type InternalMCPServerNameType =
-  (typeof AVAILABLE_INTERNAL_MCP_SERVER_NAMES)[number];
+	(typeof AVAILABLE_INTERNAL_MCP_SERVER_NAMES)[number];
 
 type StaticInternalMCPToolNameType<N extends InternalMCPServerNameType> =
-  (typeof INTERNAL_MCP_SERVERS)[N]["metadata"]["tools"][number]["name"];
+	(typeof INTERNAL_MCP_SERVERS)[N]["metadata"]["tools"][number]["name"];
 
 type DynamicInternalMCPToolNameOverrides = {
-  data_sources_file_system: "find_tags";
-  extract_data: "find_tags";
-  include_data: "find_tags";
-  missing_action_catcher: string;
-  run_agent: string;
-  run_uday_app: string;
-  search: "find_tags";
+	data_sources_file_system: "find_tags";
+	extract_data: "find_tags";
+	include_data: "find_tags";
+	missing_action_catcher: string;
+	run_agent: string;
+	run_uday_app: string;
+	search: "find_tags";
 };
 
 export type InternalMCPToolNameType<N extends InternalMCPServerNameType> =
-  N extends keyof DynamicInternalMCPToolNameOverrides
-    ? StaticInternalMCPToolNameType<N> | DynamicInternalMCPToolNameOverrides[N]
-    : StaticInternalMCPToolNameType<N>;
+	N extends keyof DynamicInternalMCPToolNameOverrides
+		? StaticInternalMCPToolNameType<N> | DynamicInternalMCPToolNameOverrides[N]
+		: StaticInternalMCPToolNameType<N>;
 
 type AutoServerKeys<T> = {
-  [K in keyof T]: T[K] extends { availability: "auto" | "auto_hidden_builder" }
-    ? K
-    : never;
+	[K in keyof T]: T[K] extends { availability: "auto" | "auto_hidden_builder" }
+		? K
+		: never;
 }[keyof T];
 
 export type AutoInternalMCPServerNameType = AutoServerKeys<
-  typeof INTERNAL_MCP_SERVERS
+	typeof INTERNAL_MCP_SERVERS
 >;
 
 export function isAutoInternalMCPServerName(
-  name: InternalMCPServerNameType
+	name: InternalMCPServerNameType,
 ): name is AutoInternalMCPServerNameType {
-  return (
-    INTERNAL_MCP_SERVERS[name].availability === "auto" ||
-    INTERNAL_MCP_SERVERS[name].availability === "auto_hidden_builder"
-  );
+	return (
+		INTERNAL_MCP_SERVERS[name].availability === "auto" ||
+		INTERNAL_MCP_SERVERS[name].availability === "auto_hidden_builder"
+	);
 }
 
 export function getAvailabilityOfInternalMCPServerByName(
-  name: InternalMCPServerNameType
+	name: InternalMCPServerNameType,
 ): MCPServerAvailability {
-  return INTERNAL_MCP_SERVERS[name].availability;
+	return INTERNAL_MCP_SERVERS[name].availability;
 }
 
 export function getAvailabilityOfInternalMCPServerById(
-  sId: string
+	sId: string,
 ): MCPServerAvailability {
-  const r = getInternalMCPServerNameAndWorkspaceId(sId);
-  if (r.isErr()) {
-    return "manual";
-  }
-  return getAvailabilityOfInternalMCPServerByName(r.value.name);
+	const r = getInternalMCPServerNameAndWorkspaceId(sId);
+	if (r.isErr()) {
+		return "manual";
+	}
+	return getAvailabilityOfInternalMCPServerByName(r.value.name);
 }
 
 export function allowsMultipleInstancesOfInternalMCPServerByName(
-  name: InternalMCPServerNameType
+	name: InternalMCPServerNameType,
 ): boolean {
-  return INTERNAL_MCP_SERVERS[name].allowMultipleInstances;
+	return INTERNAL_MCP_SERVERS[name].allowMultipleInstances;
 }
 
 export function allowsMultipleInstancesOfInternalMCPServerById(
-  sId: string
+	sId: string,
 ): boolean {
-  const r = getInternalMCPServerNameAndWorkspaceId(sId);
-  if (r.isErr()) {
-    return false;
-  }
-  return INTERNAL_MCP_SERVERS[r.value.name].allowMultipleInstances;
+	const r = getInternalMCPServerNameAndWorkspaceId(sId);
+	if (r.isErr()) {
+		return false;
+	}
+	return INTERNAL_MCP_SERVERS[r.value.name].allowMultipleInstances;
 }
 
 export function getInternalMCPServerNameAndWorkspaceId(sId: string): Result<
-  {
-    name: InternalMCPServerNameType;
-    workspaceModelId: ModelId;
-  },
-  Error
+	{
+		name: InternalMCPServerNameType;
+		workspaceModelId: ModelId;
+	},
+	Error
 > {
-  const sIdParts = getResourceNameAndIdFromSId(sId);
+	const sIdParts = getResourceNameAndIdFromSId(sId);
 
-  if (!sIdParts) {
-    return new Err(new Error(`Invalid internal MCPServer sId: ${sId}`));
-  }
+	if (!sIdParts) {
+		return new Err(new Error(`Invalid internal MCPServer sId: ${sId}`));
+	}
 
-  if (sIdParts.resourceName !== "internal_mcp_server") {
-    return new Err(
-      new Error(
-        `Invalid internal MCPServer sId: ${sId}, does not refer to an internal MCP server.`
-      )
-    );
-  }
+	if (sIdParts.resourceName !== "internal_mcp_server") {
+		return new Err(
+			new Error(
+				`Invalid internal MCPServer sId: ${sId}, does not refer to an internal MCP server.`,
+			),
+		);
+	}
 
-  // Swap keys and values.
-  const details = Object.entries(INTERNAL_MCP_SERVERS).find(
-    ([, internalMCPServer]) => internalMCPServer.id === sIdParts.resourceModelId
-  );
+	// Swap keys and values.
+	const details = Object.entries(INTERNAL_MCP_SERVERS).find(
+		([, internalMCPServer]) =>
+			internalMCPServer.id === sIdParts.resourceModelId,
+	);
 
-  if (!details) {
-    return new Err(
-      new Error(
-        `Invalid internal MCPServer sId: ${sId}, ID does not match any known internal MCPServer.`
-      )
-    );
-  }
+	if (!details) {
+		return new Err(
+			new Error(
+				`Invalid internal MCPServer sId: ${sId}, ID does not match any known internal MCPServer.`,
+			),
+		);
+	}
 
-  if (!isInternalMCPServerName(details[0])) {
-    return new Err(
-      new Error(`Invalid internal MCPServer name: ${details[0]}, sId: ${sId}`)
-    );
-  }
+	if (!isInternalMCPServerName(details[0])) {
+		return new Err(
+			new Error(`Invalid internal MCPServer name: ${details[0]}, sId: ${sId}`),
+		);
+	}
 
-  const name = details[0];
+	const name = details[0];
 
-  return new Ok({
-    name,
-    workspaceModelId: sIdParts.workspaceModelId,
-  });
+	return new Ok({
+		name,
+		workspaceModelId: sIdParts.workspaceModelId,
+	});
 }
 
 export function getInternalMCPServerNameFromSId(
-  sId: string | null
+	sId: string | null,
 ): InternalMCPServerNameType | null {
-  if (sId === null) {
-    return null;
-  }
+	if (sId === null) {
+		return null;
+	}
 
-  const r = getInternalMCPServerNameAndWorkspaceId(sId);
-  if (r.isOk()) {
-    return r.value.name;
-  }
+	const r = getInternalMCPServerNameAndWorkspaceId(sId);
+	if (r.isOk()) {
+		return r.value.name;
+	}
 
-  return null;
+	return null;
 }
 
 export function getInternalMCPServerIconByName(
-  name: InternalMCPServerNameType
+	name: InternalMCPServerNameType,
 ): InternalAllowedIconType {
-  const server: InternalMCPServerEntry | undefined = INTERNAL_MCP_SERVERS[name];
-  if (!server) {
-    return "ActionRobotIcon";
-  }
+	const server: InternalMCPServerEntry | undefined = INTERNAL_MCP_SERVERS[name];
+	if (!server) {
+		return "ActionRobotIcon";
+	}
 
-  return server.metadata.serverInfo.icon;
+	return server.metadata.serverInfo.icon;
 }
 
 export function getInternalMCPServerToolIcon(
-  serverName: InternalMCPServerNameType,
-  toolName: string
+	serverName: InternalMCPServerNameType,
+	toolName: string,
 ): InternalAllowedIconType | null {
-  const labels = getInternalMCPServerToolDisplayLabels(serverName);
-  return labels?.[toolName]?.icon ?? null;
+	const labels = getInternalMCPServerToolDisplayLabels(serverName);
+	return labels?.[toolName]?.icon ?? null;
 }
 
 export function getInternalMCPServerDisplayedAs(
-  toolServerId: string
+	toolServerId: string,
 ): "agent" | "server" | undefined {
-  const name = getInternalMCPServerNameFromSId(toolServerId);
-  if (!name) {
-    return undefined;
-  }
-  const server: InternalMCPServerEntry | undefined = INTERNAL_MCP_SERVERS[name];
-  if (!server) {
-    return undefined;
-  }
-  return server.metadata.serverInfo.displayedAs;
+	const name = getInternalMCPServerNameFromSId(toolServerId);
+	if (!name) {
+		return undefined;
+	}
+	const server: InternalMCPServerEntry | undefined = INTERNAL_MCP_SERVERS[name];
+	if (!server) {
+		return undefined;
+	}
+	return server.metadata.serverInfo.displayedAs;
 }
 
 export function getInternalMCPServerToolArgumentsRequiringApproval(
-  name: InternalMCPServerNameType,
-  toolName: string
+	name: InternalMCPServerNameType,
+	toolName: string,
 ): string[] | undefined {
-  const server: InternalMCPServerEntry = INTERNAL_MCP_SERVERS[name];
+	const server: InternalMCPServerEntry = INTERNAL_MCP_SERVERS[name];
 
-  return server.tools_arguments_requiring_approval?.[toolName];
+	return server.tools_arguments_requiring_approval?.[toolName];
 }
 
 export function resolveInternalMCPServerToolStakeLevel(
-  name: InternalMCPServerNameType,
-  params: RuntimeToolStakeLevelCallbackParams
+	name: InternalMCPServerNameType,
+	params: RuntimeToolStakeLevelCallbackParams,
 ): MCPToolStakeLevelType {
-  const server: InternalMCPServerEntry = INTERNAL_MCP_SERVERS[name];
+	const server: InternalMCPServerEntry = INTERNAL_MCP_SERVERS[name];
 
-  return (
-    server.runtimeToolStakeLevelCallback?.(params) ??
-    params.configuredStakeLevel
-  );
+	return (
+		server.runtimeToolStakeLevelCallback?.(params) ??
+		params.configuredStakeLevel
+	);
 }
 
 export function getInternalMCPServerToolDisplayLabels(
-  name: InternalMCPServerNameType
+	name: InternalMCPServerNameType,
 ): Record<string, ToolDisplayLabels> | null {
-  const server: InternalMCPServerEntry | undefined = INTERNAL_MCP_SERVERS[name];
-  if (!server) {
-    return null;
-  }
+	const server: InternalMCPServerEntry | undefined = INTERNAL_MCP_SERVERS[name];
+	if (!server) {
+		return null;
+	}
 
-  const displayLabelsByTool: Record<string, ToolDisplayLabels> = {};
-  let hasDisplayLabels = false;
+	const displayLabelsByTool: Record<string, ToolDisplayLabels> = {};
+	let hasDisplayLabels = false;
 
-  for (const tool of server.metadata.tools) {
-    if (tool.displayLabels) {
-      displayLabelsByTool[tool.name] = tool.displayLabels;
-      hasDisplayLabels = true;
-    }
-  }
+	for (const tool of server.metadata.tools) {
+		if (tool.displayLabels) {
+			displayLabelsByTool[tool.name] = tool.displayLabels;
+			hasDisplayLabels = true;
+		}
+	}
 
-  if (!hasDisplayLabels) {
-    return null;
-  }
+	if (!hasDisplayLabels) {
+		return null;
+	}
 
-  return displayLabelsByTool;
+	return displayLabelsByTool;
 }
 
 export function getInternalMCPServerInfo(
-  name: InternalMCPServerNameType
+	name: InternalMCPServerNameType,
 ): InternalMCPServerDefinitionType {
-  const server: InternalMCPServerEntry = INTERNAL_MCP_SERVERS[name];
+	const server: InternalMCPServerEntry = INTERNAL_MCP_SERVERS[name];
 
-  return server.metadata.serverInfo;
+	return server.metadata.serverInfo;
 }
 
 export function isInternalMCPServerName(
-  name: string
+	name: string,
 ): name is InternalMCPServerNameType {
-  return AVAILABLE_INTERNAL_MCP_SERVER_NAMES.includes(
-    name as InternalMCPServerNameType
-  );
+	return AVAILABLE_INTERNAL_MCP_SERVER_NAMES.includes(
+		name as InternalMCPServerNameType,
+	);
 }
 
 export function isInternalMCPToolName<N extends InternalMCPServerNameType>(
-  serverName: N,
-  toolName: string
+	serverName: N,
+	toolName: string,
 ): toolName is InternalMCPToolNameType<N> {
-  return (
-    INTERNAL_MCP_SERVERS[serverName]?.metadata?.tools?.some(
-      (tool) => tool.name === toolName
-    ) ?? false
-  );
+	return (
+		INTERNAL_MCP_SERVERS[serverName]?.metadata?.tools?.some(
+			(tool) => tool.name === toolName,
+		) ?? false
+	);
 }
 
 export function isValidInternalMCPServerId(
-  workspaceModelId: ModelId,
-  sId: string
+	workspaceModelId: ModelId,
+	sId: string,
 ): boolean {
-  const r = getInternalMCPServerNameAndWorkspaceId(sId);
-  if (r.isOk()) {
-    return r.value.workspaceModelId === workspaceModelId;
-  }
+	const r = getInternalMCPServerNameAndWorkspaceId(sId);
+	if (r.isOk()) {
+		return r.value.workspaceModelId === workspaceModelId;
+	}
 
-  return false;
+	return false;
 }
 
 export function matchesInternalMCPServerName(
-  sId: string | null,
-  name: InternalMCPServerNameType
+	sId: string | null,
+	name: InternalMCPServerNameType,
 ): boolean {
-  if (sId === null) {
-    return false;
-  }
+	if (sId === null) {
+		return false;
+	}
 
-  const r = getInternalMCPServerNameAndWorkspaceId(sId);
-  if (r.isOk()) {
-    return r.value.name === name;
-  }
+	const r = getInternalMCPServerNameAndWorkspaceId(sId);
+	if (r.isOk()) {
+		return r.value.name === name;
+	}
 
-  return false;
+	return false;
 }
 
 export function getInternalMCPServerMetadata(name: InternalMCPServerNameType) {
-  const { serverInfo, tools }: ServerMetadata =
-    INTERNAL_MCP_SERVERS[name].metadata;
+	const { serverInfo, tools }: ServerMetadata =
+		INTERNAL_MCP_SERVERS[name].metadata;
 
-  return {
-    serverInfo,
-    tools: tools.map(({ schema, ...tool }) => ({
-      ...tool,
-      // For the input schema we store a zod schema on the tool metadata, it's what's easier to use in the code because
-      // we can infer a type from it, but tool specifications expect a JSON schema.
-      inputSchema: zodToJsonSchema(z.object(schema)) as JSONSchema,
-    })),
-  };
+	return {
+		serverInfo,
+		tools: tools.map(({ schema, ...tool }) => ({
+			...tool,
+			// For the input schema we store a zod schema on the tool metadata, it's what's easier to use in the code because
+			// we can infer a type from it, but tool specifications expect a JSON schema.
+			inputSchema: zodToJsonSchema(z.object(schema)) as JSONSchema,
+		})),
+	};
 }
 
 const SENSITIVITY_LABEL_PROVIDER_BY_SERVER: Partial<
-  Record<InternalMCPServerNameType, "microsoft">
+	Record<InternalMCPServerNameType, "microsoft">
 > = {
-  outlook: "microsoft",
-  microsoft_drive: "microsoft",
-  microsoft_teams: "microsoft",
+	outlook: "microsoft",
+	microsoft_drive: "microsoft",
+	microsoft_teams: "microsoft",
 };
 
 export function getSensitivityLabelProviderForServerId(
-  sId: string
+	sId: string,
 ): "microsoft" | null {
-  const r = getInternalMCPServerNameAndWorkspaceId(sId);
-  if (r.isErr()) {
-    return null;
-  }
-  return SENSITIVITY_LABEL_PROVIDER_BY_SERVER[r.value.name] ?? null;
+	const r = getInternalMCPServerNameAndWorkspaceId(sId);
+	if (r.isErr()) {
+		return null;
+	}
+	return SENSITIVITY_LABEL_PROVIDER_BY_SERVER[r.value.name] ?? null;
 }

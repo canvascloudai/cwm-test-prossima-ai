@@ -221,7 +221,9 @@ const INFRA_STEPS = new Set([
 ]);
 const INFRA_STEP_PREFIXES = [
   "Run actions/checkout@",
-  "Build dust-tt/postgresql-action@",
+  // The PostgreSQL action is vendored (.github/actions/postgresql): its image
+  // build happens inside the "Install Postgres" step (listed in INFRA_STEPS),
+  // so there is no separate "Build <org>/<repo>@<sha>" step to classify.
 ];
 
 function isInfraStep(name: string): boolean {

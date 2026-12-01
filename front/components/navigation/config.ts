@@ -1,33 +1,50 @@
-import { getConversationRoute } from "@app/lib/utils/router";
+import { computeIsSelfImprovementAvailable } from "@app/lib/client/self_improvement";
+import {
+	getAgentBuilderRoute,
+	getConversationRoute,
+	getSkillBuilderRoute,
+} from "@app/lib/utils/router";
 import type { AppType } from "@app/types/app";
 import type {
-  ConcreteResourceType,
-  GrantVerb,
+	ConcreteResourceType,
+	GrantVerb,
 } from "@app/types/group_permissions";
-import type { SubscriptionType } from "@app/types/plan";
-import { isCreditPricedPlan } from "@app/types/plan";
-import type { WhitelistableFeature } from "@app/types/shared/feature_flags";
+import { isCreditPricedPlan, type SubscriptionType } from "@app/types/plan";
+import {
+	isComputerFeatureEnabled,
+	type WhitelistableFeature,
+} from "@app/types/shared/feature_flags";
 import type { WorkspaceType } from "@app/types/user";
 import { isAdmin, isManager } from "@app/types/user";
 import type { MessageDescriptor } from "@lingui/core";
 import { msg } from "@lingui/core/macro";
+
 import {
-  BarChart01,
-  Brain,
-  Clock,
-  CoinsStacked01,
-  CreditCard01,
-  File04,
-  FolderOpen,
-  IntersectUday,
-  Palette,
-  Planet,
-  PuzzlePiece01,
-  Settings01,
-  ShieldTick,
-  Terminal,
-  Toggle01Left,
-  Users01,
+	BarChart01,
+	Brackets,
+	Brain,
+	Building04,
+	Clock,
+	CoinsStacked01,
+	CreditCard01,
+	File04,
+	Fingerprint04,
+	FolderOpen,
+	Globe01,
+	Lock01,
+	MessageChatCircle,
+	Palette,
+	Planet,
+	PuzzlePiece01,
+	Robot,
+	Rocket01,
+	Settings01,
+	Shapes,
+	Stars02,
+	Terminal,
+	Toggle01Left,
+	Users01,
+	Zap,
 } from "@uday-tt/sparkle";
 
 type Translate = (descriptor: MessageDescriptor) => string;
@@ -39,22 +56,68 @@ type Translate = (descriptor: MessageDescriptor) => string;
  * @param patterns - Array of route patterns to match against
  */
 function matchesRoutePattern(
-  currentRoute: string,
-  patterns: string[]
+	currentRoute: string,
+	patterns: string[],
 ): boolean {
-  // First try exact match (works for Next.js where pathname is the pattern)
-  if (patterns.includes(currentRoute)) {
-    return true;
-  }
+	// First try exact match (works for Next.js where pathname is the pattern)
+	if (patterns.includes(currentRoute)) {
+		return true;
+	}
 
-  // Convert patterns to regexes and try matching (works for SPA where pathname is actual path)
-  return patterns.some((pattern) => {
-    // Escape special regex chars except [ and ]
-    const escaped = pattern.replace(/[.*+?^${}()|\\]/g, "\\$&");
-    // Convert [paramName] to [^/]+ to match any segment
-    const regexStr = "^" + escaped.replace(/\[[^\]]+\]/g, "[^/]+") + "$";
-    return new RegExp(regexStr).test(currentRoute);
-  });
+	// Convert patterns to regexes and try matching (works for SPA where pathname is actual path)
+	return patterns.some((pattern) => {
+		// Escape special regex chars except [ and ]
+		const escaped = pattern.replace(/[.*+?^${}()|\\]/g, "\\$&");
+		// Convert [paramName] to [^/]+ to match any segment
+		const regexStr = `^${escaped.replace(/\[[^\]]+\]/g, "[^/]+")}$`;
+		return new RegExp(regexStr).test(currentRoute);
+	});
+}
+
+/**
+ * Check if a route path is, or lives under, a route prefix pattern.
+ * Supports both Next.js patterns like "/w/[wId]/builder/agents" (the
+ * [paramName] segment also matches the literal bracketed form) and actual
+ * paths like "/w/abc123/builder/agents/a1/edit".
+ * @param currentRoute - The actual route path (e.g. "/w/abc123/builder/agents")
+ * @param prefixPattern - The route prefix pattern to match against
+ */
+function matchesRoutePrefix(
+	currentRoute: string,
+	prefixPattern: string,
+): boolean {
+	// Escape special regex chars except [ and ]
+	const escaped = prefixPattern.replace(/[.*+?^${}()|\\]/g, "\\$&");
+	// Convert [paramName] to [^/]+ to match any segment, and require the
+	// prefix to end at a segment boundary (no podsXYZ over-matches).
+	const regexStr = `^${escaped.replace(/\[[^\]]+\]/g, "[^/]+")}(\\/|$)`;
+	return new RegExp(regexStr).test(currentRoute);
+}
+
+/**
+ * Check if a route path (concrete like "/w/abc123/pods" or Next.js pattern
+ * like "/w/[wId]/pods/[podId]") belongs to the Pods section. Pods also claims
+ * the legacy /conversation/space/:spaceId URLs, which redirect to /pods/:podId.
+ * Single source of truth for both the Pods tab's isCurrent and the sidebar's
+ * pods variant.
+ */
+export function isPodsSectionRoute(currentRoute: string): boolean {
+	return (
+		matchesRoutePrefix(currentRoute, "/w/[wId]/pods") ||
+		matchesRoutePattern(currentRoute, ["/w/[wId]/conversation/space/[spaceId]"])
+	);
+}
+
+/**
+ * Check if a route path is the home screen — the new-conversation page the
+ * workspace index redirects to. The navigation panel opens only where it
+ * helps and stays closed on the home screen, which is deliberately
+ * near-empty (redesign stage 2). Handles concrete paths
+ * ("/w/abc123/conversation/new") and the Next.js pattern form
+ * ("/w/[wId]/conversation/new").
+ */
+export function isHomeConversationRoute(currentRoute: string): boolean {
+	return matchesRoutePattern(currentRoute, ["/w/[wId]/conversation/new"]);
 }
 
 /**
@@ -62,424 +125,563 @@ function matchesRoutePattern(
  * ones for the topNavigation (same across the whole app) and for the subNavigation which appears in
  * some section of the app in the AppLayout navigation panel.
  */
-type TopNavigationId =
-  | "conversations"
-  | "assistants"
-  | "admin"
-  | "data_sources";
+export type TopNavigationId =
+	| "conversations"
+	| "pods"
+	| "agents"
+	| "skills"
+	| "assistants"
+	| "admin"
+	| "data_sources";
 
-type SubNavigationConversationsId = "conversation" | "personal_assistants";
+export type SubNavigationConversationsId =
+	| "conversation"
+	| "personal_assistants";
 
-type SubNavigationAssistantsId =
-  | "data_sources_managed"
-  | "data_sources_static"
-  | "workspace_assistants"
-  | "personal_assistants"
-  | "data_sources_url"
-  | "developers"
-  | "documentation"
-  | "community"
-  | "spaces";
+export type SubNavigationAssistantsId =
+	| "data_sources_managed"
+	| "data_sources_static"
+	| "workspace_assistants"
+	| "personal_assistants"
+	| "data_sources_url"
+	| "developers"
+	| "documentation"
+	| "community"
+	| "spaces";
 
 export type SubNavigationAdminId =
-  | "members"
-  | "security"
-  | "governance"
-  | "workspace_branding"
-  | "credits"
-  | "billing"
-  | "subscription"
-  | "analytics"
-  | "models"
-  | "integrations"
-  | "automations"
-  | "developers";
+	| "automations"
+	| "credits"
+	| "subscription"
+	| "billing"
+	| "workspace"
+	| "governance"
+	| "workspace_branding"
+	| "model_providers"
+	| "members"
+	| "identity_and_provisioning"
+	| "providers"
+	| "api_keys"
+	| "dev_secrets"
+	| "sandbox"
+	| "analytics"
+	| "cost_dashboard"
+	| "credits_usage"
+	| "usage"
+	| "self_improving_skills";
 
 export const ADMIN_ROUTE_PATTERNS: Record<SubNavigationAdminId, string[]> = {
-  members: ["/w/[wId]/members"],
-  security: ["/w/[wId]/security", "/w/[wId]/identity-and-provisioning"],
-  governance: ["/w/[wId]/governance"],
-  workspace_branding: ["/w/[wId]/branding", "/w/[wId]/brand"],
-  credits: ["/w/[wId]/credits", "/w/[wId]/usage"],
-  billing: ["/w/[wId]/billing"],
-  subscription: ["/w/[wId]/subscription"],
-  analytics: ["/w/[wId]/analytics/consumption"],
-  models: ["/w/[wId]/models", "/w/[wId]/model-providers"],
-  integrations: ["/w/[wId]/integrations"],
-  automations: ["/w/[wId]/automations"],
-  developers: ["/w/[wId]/developers", "/w/[wId]/developers/api-keys"],
+	automations: ["/w/[wId]/automations"],
+	credits: ["/w/[wId]/credits"],
+	members: ["/w/[wId]/members"],
+	identity_and_provisioning: ["/w/[wId]/identity-and-provisioning"],
+	workspace: ["/w/[wId]/workspace"],
+	governance: ["/w/[wId]/governance"],
+	workspace_branding: ["/w/[wId]/brand"],
+	model_providers: ["/w/[wId]/model-providers"],
+	analytics: ["/w/[wId]/analytics"],
+	cost_dashboard: ["/w/[wId]/cost"],
+	subscription: ["/w/[wId]/subscription"],
+	billing: ["/w/[wId]/billing"],
+	api_keys: ["/w/[wId]/developers/api-keys"],
+	credits_usage: ["/w/[wId]/developers/credits-usage"],
+	providers: ["/w/[wId]/developers/providers"],
+	dev_secrets: ["/w/[wId]/developers/dev-secrets"],
+	sandbox: ["/w/[wId]/developers/sandbox"],
+	usage: ["/w/[wId]/usage"],
+	self_improving_skills: ["/w/[wId]/developers/self-improving-skills"],
 };
 
 export type SubNavigationAppId =
-  | "specification"
-  | "datasets"
-  | "execute"
-  | "runs"
-  | "settings";
+	| "specification"
+	| "datasets"
+	| "execute"
+	| "runs"
+	| "settings";
 
 export type AppLayoutNavigation = {
-  id:
-    | TopNavigationId
-    | SubNavigationConversationsId
-    | SubNavigationAssistantsId
-    | SubNavigationAdminId
-    | SubNavigationAppId;
-  label: string;
-  icon: React.ComponentType<{ className?: string }>;
-  href?: string;
-  target?: string;
-  sizing?: "hug" | "expand";
-  hasSeparator?: boolean;
-  current: boolean;
-  featureFlag?: WhitelistableFeature;
-  // When true, the item is shown but greyed out and not navigable (the current
-  // role lacks the permission to access it).
-  disabled?: boolean;
+	id:
+		| TopNavigationId
+		| SubNavigationConversationsId
+		| SubNavigationAssistantsId
+		| SubNavigationAdminId
+		| SubNavigationAppId;
+	label: string;
+	icon: React.ComponentType<{ className?: string }>;
+	href?: string;
+	target?: string;
+	sizing?: "hug" | "expand";
+	hasSeparator?: boolean;
+	current: boolean;
+	featureFlag?: WhitelistableFeature;
+	// When true, the item is shown but greyed out and not navigable (the current
+	// role lacks the permission to access it).
+	disabled?: boolean;
 };
 
-type TabAppLayoutNavigation = {
-  id:
-    | TopNavigationId
-    | SubNavigationConversationsId
-    | SubNavigationAssistantsId
-    | SubNavigationAdminId
-    | SubNavigationAppId;
-  label: string;
-  icon: React.ComponentType<{ className?: string }>;
-  href?: string;
-  sizing?: "hug" | "expand";
-  hasSeparator?: boolean;
-  current?: never;
-  isCurrent: (currentRoute: string) => boolean;
-  ref?: React.RefObject<HTMLDivElement>;
+export type TabAppLayoutNavigation = {
+	id:
+		| TopNavigationId
+		| SubNavigationConversationsId
+		| SubNavigationAssistantsId
+		| SubNavigationAdminId
+		| SubNavigationAppId;
+	label: string;
+	icon: React.ComponentType<{ className?: string }>;
+	href?: string;
+	sizing?: "hug" | "expand";
+	hasSeparator?: boolean;
+	current?: never;
+	isCurrent: (currentRoute: string) => boolean;
+	ref?: React.RefObject<HTMLDivElement>;
 };
+
+/**
+ * Returns the id of the first navigation tab that is current for the given
+ * route, or undefined when none matches. Single derivation shared by every
+ * consumer of getTopNavigationTabs (rail highlighting, mobile sections list).
+ */
+export function getCurrentNavigationId(
+	navs: TabAppLayoutNavigation[],
+	currentRoute: string,
+): TabAppLayoutNavigation["id"] | undefined {
+	return navs.find((tab) => tab.isCurrent(currentRoute))?.id;
+}
 
 export type SidebarNavigation = {
-  id:
-    | "assistants"
-    | "data_sources"
-    | "organization"
-    | "spend"
-    | "platform"
-    // Legacy group ids kept for non-admin sidebars that still reference them.
-    | "workspace"
-    | "developers"
-    | "help"
-    | "api";
-  label: string | null;
-  menus: AppLayoutNavigation[];
+	id:
+		| "assistants"
+		| "data_sources"
+		| "workspace"
+		| "developers"
+		| "help"
+		| "api";
+	label: string | null;
+	menus: AppLayoutNavigation[];
 };
 
 export function getAdminSectionHref(
-  owner: WorkspaceType,
-  hasPermission: (
-    verb: GrantVerb,
-    resourceType: ConcreteResourceType
-  ) => boolean,
-  hasManagedGroups: boolean
+	owner: WorkspaceType,
+	hasPermission: (
+		verb: GrantVerb,
+		resourceType: ConcreteResourceType,
+	) => boolean,
+	hasManagedGroups: boolean,
 ): string | null {
-  if (isManager(owner)) {
-    return `/w/${owner.sId}/members`;
-  }
-  if (hasPermission("admin", "billing")) {
-    return `/w/${owner.sId}/billing`;
-  }
-  if (hasPermission("admin", "security")) {
-    return `/w/${owner.sId}/security`;
-  }
-  return hasManagedGroups ? `/w/${owner.sId}/credits` : null;
+	if (isManager(owner)) {
+		return `/w/${owner.sId}/members`;
+	}
+	if (hasPermission("admin", "billing")) {
+		return `/w/${owner.sId}/billing`;
+	}
+	if (hasPermission("admin", "security")) {
+		return `/w/${owner.sId}/identity-and-provisioning`;
+	}
+	return hasManagedGroups ? `/w/${owner.sId}/credits` : null;
 }
 
 export const getTopNavigationTabs = (
-  owner: WorkspaceType,
-  spaceMenuButtonRef: React.RefObject<HTMLDivElement>,
-  showAdminSection: boolean,
-  adminSectionHref: string | null,
-  t: Translate
+	owner: WorkspaceType,
+	spaceMenuButtonRef: React.RefObject<HTMLDivElement>,
+	showAdminSection: boolean,
+	adminSectionHref: string | null,
+	canManageAgents: boolean,
+	canCreateSkill: boolean,
+	t: Translate,
 ) => {
-  const nav: TabAppLayoutNavigation[] = [];
+	const nav: TabAppLayoutNavigation[] = [];
 
-  nav.push({
-    id: "conversations",
-    label: t(msg`Work`),
-    href: getConversationRoute(owner.sId),
-    icon: IntersectUday,
-    sizing: "hug",
-    isCurrent: (currentRoute) =>
-      matchesRoutePattern(currentRoute, [
-        "/w/[wId]/conversation/new",
-        "/w/[wId]/conversation/[cId]",
-        "/w/[wId]/conversation/space/[spaceId]",
-        "/w/[wId]/get-started",
-      ]),
-  });
+	nav.push({
+		id: "conversations",
+		label: t(msg`Conversations`),
+		href: getConversationRoute(owner.sId),
+		icon: MessageChatCircle,
+		sizing: "hug",
+		isCurrent: (currentRoute) =>
+			matchesRoutePattern(currentRoute, [
+				"/w/[wId]/conversation/new",
+				"/w/[wId]/conversation/[cId]",
+			]),
+	});
 
-  nav.push({
-    id: "data_sources",
-    label: t(msg`Spaces`),
-    icon: Planet,
-    href: `/w/${owner.sId}/spaces`,
-    isCurrent: (currentRoute: string) =>
-      currentRoute.startsWith("/w/[wId]/spaces") ||
-      /^\/w\/[^/]+\/spaces/.test(currentRoute),
-    sizing: "hug",
-    ref: spaceMenuButtonRef,
-  });
+	// The legacy /conversation/space/:spaceId URLs redirect to /pods/:podId, so
+	// they belong to the Pods section.
+	nav.push({
+		id: "pods",
+		label: t(msg`Pods`),
+		icon: Rocket01,
+		href: `/w/${owner.sId}/pods`,
+		isCurrent: isPodsSectionRoute,
+		sizing: "hug",
+	});
 
-  if (showAdminSection) {
-    nav.push({
-      id: "settings",
-      label: t(msg`Admin`),
-      icon: Settings01,
-      href: adminSectionHref ?? `/w/${owner.sId}/members`,
-      isCurrent: (currentRoute) =>
-        matchesRoutePattern(currentRoute, [
-          "/w/[wId]/members",
-          "/w/[wId]/security",
-          "/w/[wId]/identity-and-provisioning",
-          "/w/[wId]/governance",
-          "/w/[wId]/branding",
-          "/w/[wId]/models",
-          "/w/[wId]/model-providers",
-          "/w/[wId]/subscription",
-          "/w/[wId]/billing",
-          "/w/[wId]/analytics",
-          "/w/[wId]/analytics/consumption",
-          "/w/[wId]/automations",
-          "/w/[wId]/actions",
-          "/w/[wId]/integrations",
-          "/w/[wId]/developers",
-          "/w/[wId]/developers/credits-usage",
-          "/w/[wId]/developers/providers",
-          "/w/[wId]/developers/api-keys",
-          "/w/[wId]/developers/dev-secrets",
-          "/w/[wId]/developers/sandbox",
-          "/w/[wId]/credits",
-          "/w/[wId]/usage",
-          "/w/[wId]/developers/self-improving-skills",
-        ]),
-      sizing: "hug",
-    });
-  }
+	// Same gate as the sidebar "..." menu: users who can manage agents (create
+	// or publish) see the section.
+	if (canManageAgents) {
+		nav.push({
+			id: "agents",
+			label: t(msg`Agents`),
+			icon: Robot,
+			href: getAgentBuilderRoute(owner.sId, "manage"),
+			isCurrent: (currentRoute: string) =>
+				matchesRoutePrefix(currentRoute, "/w/[wId]/builder/agents"),
+			sizing: "hug",
+		});
+	}
 
-  return nav;
+	if (canCreateSkill) {
+		nav.push({
+			id: "skills",
+			label: t(msg`Skills`),
+			icon: PuzzlePiece01,
+			href: getSkillBuilderRoute(owner.sId, "manage"),
+			isCurrent: (currentRoute: string) =>
+				matchesRoutePrefix(currentRoute, "/w/[wId]/builder/skills"),
+			sizing: "hug",
+		});
+	}
+
+	nav.push({
+		id: "data_sources",
+		label: t(msg`Spaces`),
+		icon: Planet,
+		href: `/w/${owner.sId}/spaces`,
+		isCurrent: (currentRoute: string) =>
+			currentRoute.startsWith("/w/[wId]/spaces") ||
+			/^\/w\/[^/]+\/spaces/.test(currentRoute),
+		sizing: "hug",
+		ref: spaceMenuButtonRef,
+	});
+
+	if (showAdminSection) {
+		nav.push({
+			id: "settings",
+			label: t(msg`Admin`),
+			icon: Settings01,
+			href: adminSectionHref ?? `/w/${owner.sId}/members`,
+			isCurrent: (currentRoute) =>
+				matchesRoutePattern(currentRoute, [
+					"/w/[wId]/members",
+					"/w/[wId]/identity-and-provisioning",
+					"/w/[wId]/workspace",
+					"/w/[wId]/governance",
+					"/w/[wId]/branding",
+					"/w/[wId]/model-providers",
+					"/w/[wId]/subscription",
+					"/w/[wId]/billing",
+					"/w/[wId]/analytics",
+					"/w/[wId]/cost",
+					"/w/[wId]/actions",
+					"/w/[wId]/developers/credits-usage",
+					"/w/[wId]/developers/providers",
+					"/w/[wId]/developers/api-keys",
+					"/w/[wId]/developers/dev-secrets",
+					"/w/[wId]/developers/sandbox",
+					"/w/[wId]/usage",
+					"/w/[wId]/credits",
+					"/w/[wId]/automations",
+					"/w/[wId]/developers/self-improving-skills",
+				]),
+			sizing: "hug",
+		});
+	}
+
+	return nav;
 };
 
 export const subNavigationAdmin = ({
-  owner,
-  currentRoute,
-  featureFlags,
-  subscription,
-  hasPermission,
-  hasManagedGroups = false,
-  t,
+	owner,
+	currentRoute,
+	featureFlags,
+	subscription,
+	hasPermission,
+	hasManagedGroups = false,
+	t,
 }: {
-  owner: WorkspaceType;
-  currentRoute: string;
-  featureFlags: WhitelistableFeature[];
-  subscription: SubscriptionType;
-  hasManagedGroups?: boolean;
-  hasPermission: (
-    verb: GrantVerb,
-    resourceType: ConcreteResourceType
-  ) => boolean;
-  t: Translate;
+	owner: WorkspaceType;
+	currentRoute: string;
+	featureFlags: WhitelistableFeature[];
+	subscription: SubscriptionType;
+	hasPermission: (
+		verb: GrantVerb,
+		resourceType: ConcreteResourceType,
+	) => boolean;
+	hasManagedGroups?: boolean;
+	t: Translate;
 }): SidebarNavigation[] => {
-  const nav: SidebarNavigation[] = [];
+	const nav: SidebarNavigation[] = [];
 
-  const canAdminBilling = hasPermission("admin", "billing");
-  const canAdminSecurity = hasPermission("admin", "security");
+	const canAdminBilling = hasPermission("admin", "billing");
+	const canAdminSecurity = hasPermission("admin", "security");
 
-  // Admins and managers see the admin sidebar. Each item is then individually enabled/disabled
-  // based on permission.
-  if (
-    !isManager(owner) &&
-    !canAdminBilling &&
-    !canAdminSecurity &&
-    !hasManagedGroups
-  ) {
-    return nav;
-  }
+	// Admins and managers see the admin sidebar; builders and members do
+	// not. Group managers with managed groups also get it (they administer
+	// the credits wallet for their groups). Each item is then individually
+	// enabled/disabled based on permission.
+	if (
+		!isManager(owner) &&
+		!canAdminBilling &&
+		!canAdminSecurity &&
+		!hasManagedGroups
+	) {
+		return nav;
+	}
 
-  const isCurrent = (id: SubNavigationAdminId): boolean =>
-    matchesRoutePattern(currentRoute, ADMIN_ROUTE_PATTERNS[id]);
+	const isCurrent = (id: SubNavigationAdminId): boolean =>
+		matchesRoutePattern(currentRoute, ADMIN_ROUTE_PATTERNS[id]);
 
-  const hasAdminRole = isAdmin(owner);
-  const hasManagerRole = isManager(owner);
+	const hasAdminRole = isAdmin(owner);
+	const hasManagerRole = isManager(owner);
+	const isAdminGovernanceEnabled = featureFlags.includes("admin_governance");
 
-  nav.push({
-    id: "organization",
-    label: t(msg`Organization`),
-    menus: [
-      {
-        id: "members",
-        label: t(msg`Members`),
-        icon: Users01,
-        href: `/w/${owner.sId}/members`,
-        current: isCurrent("members"),
-        disabled: !hasManagerRole && !hasManagedGroups,
-      },
-      {
-        id: "security",
-        label: t(msg`Security`),
-        icon: ShieldTick,
-        href: `/w/${owner.sId}/security`,
-        current: isCurrent("security"),
-        disabled: !canAdminSecurity,
-      },
-      {
-        id: "governance",
-        label: t(msg`Governance`),
-        icon: Toggle01Left,
-        href: `/w/${owner.sId}/governance`,
-        current: isCurrent("governance"),
-        disabled: !hasManagerRole,
-      },
-      ...(featureFlags.includes("whitelabel_frames")
-        ? [
-            {
-              id: "workspace_branding" as const,
-              label: t(msg`Branding`),
-              icon: Palette,
-              href: `/w/${owner.sId}/branding`,
-              current: isCurrent("workspace_branding"),
-              disabled: !hasAdminRole,
-            },
-          ]
-        : []),
-    ],
-  });
+	nav.push({
+		id: "workspace",
+		label: t(msg`Workspace`),
+		menus: [
+			{
+				id: "members",
+				label: t(msg`People`),
+				icon: Users01,
+				href: `/w/${owner.sId}/members`,
+				current: isCurrent("members"),
+				disabled: !hasManagerRole && !hasManagedGroups,
+			},
+			{
+				id: "identity_and_provisioning",
+				label: isAdminGovernanceEnabled
+					? "IT & Security"
+					: "Identity & Provisioning",
+				icon: Fingerprint04,
+				href: `/w/${owner.sId}/identity-and-provisioning`,
+				current: isCurrent("identity_and_provisioning"),
+				disabled: !canAdminSecurity,
+			},
+			...(isAdminGovernanceEnabled
+				? [
+						{
+							id: "governance" as const,
+							label: t(msg`Workspace & Governance`),
+							icon: Toggle01Left,
+							href: `/w/${owner.sId}/governance`,
+							current: isCurrent("governance"),
+							disabled: !hasManagerRole,
+						},
+					]
+				: [
+						{
+							id: "workspace" as const,
+							label: t(msg`Workspace Settings`),
+							icon: Building04,
+							href: `/w/${owner.sId}/workspace`,
+							current: isCurrent("workspace"),
+							disabled: !hasAdminRole,
+						},
+					]),
+			...(featureFlags.includes("whitelabel_frames")
+				? [
+						{
+							id: "workspace_branding" as const,
+							label: t(msg`Branding`),
+							icon: Palette,
+							href: `/w/${owner.sId}/branding`,
+							current: isCurrent("workspace_branding"),
+							disabled: !hasAdminRole,
+						},
+					]
+				: []),
+			// The credits wallet. Group managers without a manager role may
+			// still see it (read-only) when they manage at least one group.
+			{
+				id: "credits" as const,
+				label: t(msg`Credits`),
+				icon: CoinsStacked01,
+				href: `/w/${owner.sId}/credits`,
+				current: isCurrent("credits"),
+				disabled: !hasManagerRole && !hasManagedGroups,
+			},
+			{
+				id: "model_providers",
+				label: t(msg`Model Providers`),
+				icon: Brain,
+				href: `/w/${owner.sId}/model-providers`,
+				current: isCurrent("model_providers"),
+				disabled: !hasAdminRole,
+			},
+			{
+				id: "analytics",
+				label: t(msg`Analytics`),
+				icon: BarChart01,
+				href: `/w/${owner.sId}/analytics`,
+				current: isCurrent("analytics"),
+				disabled: !hasManagerRole,
+			},
+			// Operator-only: shows the platform's own bill. Hidden unless the
+			// workspace holds the flag, and admins only even then.
+			{
+				id: "cost_dashboard",
+				label: t(msg`Cost & Architecture`),
+				icon: CoinsStacked01,
+				href: `/w/${owner.sId}/cost`,
+				current: isCurrent("cost_dashboard"),
+				disabled: !hasAdminRole,
+				featureFlag: "cost_dashboard",
+			},
+			isCreditPricedPlan(subscription.plan)
+				? {
+						id: "billing",
+						label: t(msg`Billing`),
+						icon: CreditCard01,
+						href: `/w/${owner.sId}/billing`,
+						current: isCurrent("billing"),
+						disabled: !canAdminBilling,
+					}
+				: {
+						id: "subscription",
+						label: t(msg`Subscription`),
+						icon: CreditCard01,
+						href: `/w/${owner.sId}/subscription`,
+						current: isCurrent("subscription"),
+						disabled: !canAdminBilling,
+					},
+		],
+	});
 
-  nav.push({
-    id: "spend",
-    label: t(msg`Spend`),
-    menus: [
-      {
-        id: "credits" as const,
-        label: t(msg`Credits`),
-        icon: CoinsStacked01,
-        href: `/w/${owner.sId}/credits`,
-        current: isCurrent("credits"),
-        disabled: !hasManagerRole && !hasManagedGroups,
-      },
-      isCreditPricedPlan(subscription.plan)
-        ? {
-            id: "billing" as const,
-            label: t(msg`Billing`),
-            icon: CreditCard01,
-            href: `/w/${owner.sId}/billing`,
-            current: isCurrent("billing"),
-            disabled: !canAdminBilling,
-          }
-        : {
-            id: "subscription" as const,
-            label: t(msg`Subscription`),
-            icon: CreditCard01,
-            href: `/w/${owner.sId}/subscription`,
-            current: isCurrent("subscription"),
-            disabled: !canAdminBilling,
-          },
-      {
-        id: "analytics",
-        label: t(msg`Analytics`),
-        icon: BarChart01,
-        href: `/w/${owner.sId}/analytics/consumption`,
-        current: isCurrent("analytics"),
-        disabled: !hasManagerRole,
-      },
-    ],
-  });
+	nav.push({
+		id: "api",
+		label: t(msg`API & Programmatic`),
+		menus: [
+			{
+				id: "api_keys",
+				label: t(msg`API Keys`),
+				icon: Lock01,
+				href: `/w/${owner.sId}/developers/api-keys`,
+				current: isCurrent("api_keys"),
+				disabled: !hasAdminRole,
+			},
+			...(isCreditPricedPlan(subscription.plan)
+				? []
+				: [
+						{
+							id: "credits_usage" as const,
+							label: t(msg`Programmatic Usage`),
+							icon: Zap,
+							href: `/w/${owner.sId}/developers/credits-usage`,
+							current: isCurrent("credits_usage"),
+							disabled: !hasAdminRole,
+						},
+					]),
+		],
+	});
 
-  nav.push({
-    id: "platform",
-    label: t(msg`Platform`),
-    menus: [
-      {
-        id: "models",
-        label: t(msg`Models`),
-        icon: Brain,
-        href: `/w/${owner.sId}/models`,
-        current: isCurrent("models"),
-        disabled: !hasAdminRole,
-      },
-      {
-        id: "integrations",
-        label: t(msg`Integrations`),
-        icon: PuzzlePiece01,
-        href: `/w/${owner.sId}/integrations`,
-        current: isCurrent("integrations"),
-        disabled: !hasAdminRole,
-      },
-      {
-        id: "automations" as const,
-        label: t(msg`Automations`),
-        icon: Clock,
-        href: `/w/${owner.sId}/automations`,
-        current: isCurrent("automations"),
-        disabled: !hasManagerRole,
-      },
-      {
-        id: "developers",
-        label: t(msg`Developers`),
-        icon: Terminal,
-        href: `/w/${owner.sId}/developers`,
-        current: isCurrent("developers"),
-        disabled: !hasAdminRole,
-      },
-    ],
-  });
+	nav.push({
+		id: "developers",
+		label: t(msg`Builder Tools`),
+		menus: [
+			// Fork: workspace-wide automations admin (upstream removed the item
+			// post-fork; the page survives in the merged route table).
+			{
+				id: "automations" as const,
+				label: t(msg`Automations`),
+				icon: Clock,
+				href: `/w/${owner.sId}/automations`,
+				current: isCurrent("automations"),
+				disabled: !hasManagerRole,
+			},
+			{
+				id: "providers",
+				label: t(msg`App Credentials`),
+				icon: Shapes,
+				href: `/w/${owner.sId}/developers/providers`,
+				current: isCurrent("providers"),
+				featureFlag: "legacy_uday_apps",
+				disabled: !hasAdminRole,
+			},
+			{
+				id: "dev_secrets",
+				label: t(msg`Secrets`),
+				icon: Brackets,
+				href: `/w/${owner.sId}/developers/dev-secrets`,
+				current: isCurrent("dev_secrets"),
+				disabled: !hasAdminRole,
+			},
+			{
+				id: "sandbox",
+				label: t(msg`Computer`),
+				icon: Globe01,
+				href: `/w/${owner.sId}/developers/sandbox`,
+				current: isCurrent("sandbox"),
+				disabled: !hasAdminRole || !isComputerFeatureEnabled(featureFlags),
+			},
+			...(computeIsSelfImprovementAvailable({
+				owner,
+				plan: subscription.plan,
+				featureFlags,
+			})
+				? [
+						{
+							id: "self_improving_skills" as const,
+							label: t(msg`Self-Improving Skills`),
+							icon: Stars02,
+							href: `/w/${owner.sId}/developers/self-improving-skills`,
+							current: isCurrent("self_improving_skills"),
+							disabled: !hasAdminRole,
+						},
+					]
+				: []),
+		],
+	});
 
-  return nav;
+	return nav;
 };
 
 export const subNavigationApp = ({
-  owner,
-  app,
-  current,
-  canAdministrateApps,
-  t,
+	owner,
+	app,
+	current,
+	canAdministrateApps,
+	t,
 }: {
-  owner: WorkspaceType;
-  app: AppType;
-  current: SubNavigationAppId;
-  canAdministrateApps: boolean;
-  t: Translate;
+	owner: WorkspaceType;
+	app: AppType;
+	current: SubNavigationAppId;
+	canAdministrateApps: boolean;
+	t: Translate;
 }) => {
-  let nav = [
-    {
-      value: "specification",
-      label: t(msg`Specification`),
-      icon: Terminal,
-      href: `/w/${owner.sId}/spaces/${app.space.sId}/apps/${app.sId}`,
-      current: current === "specification",
-    },
-    {
-      value: "datasets",
-      label: t(msg`Datasets`),
-      icon: File04,
-      href: `/w/${owner.sId}/spaces/${app.space.sId}/apps/${app.sId}/datasets`,
-      current: current === "datasets",
-    },
-  ];
+	let nav = [
+		{
+			value: "specification",
+			label: t(msg`Specification`),
+			icon: Terminal,
+			href: `/w/${owner.sId}/spaces/${app.space.sId}/apps/${app.sId}`,
+			current: current === "specification",
+		},
+		{
+			value: "datasets",
+			label: t(msg`Datasets`),
+			icon: File04,
+			href: `/w/${owner.sId}/spaces/${app.space.sId}/apps/${app.sId}/datasets`,
+			current: current === "datasets",
+		},
+	];
 
-  if (canAdministrateApps) {
-    nav = nav.concat([
-      {
-        value: "runs",
-        label: t(msg`Logs`),
-        icon: FolderOpen,
-        href: `/w/${owner.sId}/spaces/${app.space.sId}/apps/${app.sId}/runs`,
-        current: current === "runs",
-      },
-      {
-        value: "settings",
-        label: t(msg`Settings`),
-        icon: Settings01,
-        href: `/w/${owner.sId}/spaces/${app.space.sId}/apps/${app.sId}/settings`,
-        current: current === "settings",
-      },
-    ]);
-  }
+	if (canAdministrateApps) {
+		nav = nav.concat([
+			{
+				value: "runs",
+				label: t(msg`Logs`),
+				icon: FolderOpen,
+				href: `/w/${owner.sId}/spaces/${app.space.sId}/apps/${app.sId}/runs`,
+				current: current === "runs",
+			},
+			{
+				value: "settings",
+				label: t(msg`Settings`),
+				icon: Settings01,
+				href: `/w/${owner.sId}/spaces/${app.space.sId}/apps/${app.sId}/settings`,
+				current: current === "settings",
+			},
+		]);
+	}
 
-  return nav;
+	return nav;
 };

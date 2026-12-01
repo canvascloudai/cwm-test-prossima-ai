@@ -35,6 +35,7 @@ import authContext from "./auth-context";
 import billing from "./billing";
 import branding from "./branding";
 import builder from "./builder";
+import cost from "./cost";
 import coupon from "./coupon";
 import credentials from "./credentials";
 import creditPacks from "./credit-packs";
@@ -62,6 +63,8 @@ import metronome from "./metronome";
 import modelTiers from "./model_tiers";
 import models from "./models";
 import oauthSetup from "./oauth/[provider]/setup";
+import whatsappComplete from "./oauth/whatsapp/complete";
+import whatsappEmbeddedSignupConfig from "./oauth/whatsapp/embedded_signup_config";
 import permissions from "./permissions";
 import pods from "./pods";
 import projectTasks from "./project_tasks";
@@ -90,6 +93,10 @@ import verifiedDomains from "./verified-domains";
 import verify from "./verify";
 import webhookSources from "./webhook_sources";
 import welcome from "./welcome";
+import whatsappConnection from "./whatsapp/connection";
+import whatsappConnectionAgent from "./whatsapp/connection/agent";
+import whatsappPhoneBindings from "./whatsapp/phone_bindings";
+import whatsappPhoneBinding from "./whatsapp/phone_bindings/[bindingId]";
 import workspaceAnalytics from "./workspace-analytics";
 
 const WorkspaceNameUpdateBodySchema = z.object({
@@ -960,6 +967,7 @@ app.post(
 // targets declared above.
 app.route("/action-recommendations", actionRecommendations);
 app.route("/analytics", analytics);
+app.route("/cost", cost);
 app.route("/model_tiers", modelTiers);
 app.route("/assistant", assistant);
 app.route("/audit-logs", auditLogs);
@@ -993,6 +1001,20 @@ app.route("/members", members);
 app.route("/metronome", metronome);
 app.route("/models", models);
 app.route("/oauth/:provider/setup", oauthSetup);
+// The WhatsApp Connection (ticket #459) — literal mounts beside the
+// :provider wildcard so the ES launcher's complete/config endpoints and the
+// admin connection surface resolve unambiguously.
+app.route("/oauth/whatsapp/complete", whatsappComplete);
+app.route(
+  "/oauth/whatsapp/embedded_signup_config",
+  whatsappEmbeddedSignupConfig
+);
+// The WhatsApp Agent designation (ticket #462) — the more specific mount
+// first, above the connection surface it lives under.
+app.route("/whatsapp/connection/agent", whatsappConnectionAgent);
+app.route("/whatsapp/connection", whatsappConnection);
+app.route("/whatsapp/phone_bindings/:bindingId", whatsappPhoneBinding);
+app.route("/whatsapp/phone_bindings", whatsappPhoneBindings);
 app.route("/pods", pods);
 app.route("/usage-status", usageStatus);
 app.route("/permissions", permissions);

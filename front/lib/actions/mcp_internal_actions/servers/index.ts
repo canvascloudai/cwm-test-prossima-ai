@@ -5,6 +5,89 @@ import {
   isLightServerSideMCPToolConfiguration,
   isServerSideMCPServerConfiguration,
 } from "@app/lib/actions/types/guards";
+import { default as activationRecommendationsServer } from "@app/lib/api/actions/servers/activation_recommendations";
+import { default as agentMemoryServer } from "@app/lib/api/actions/servers/agent_memory";
+import { default as agentRouterServer } from "@app/lib/api/actions/servers/agent_router";
+import { default as agentSidekickAgentStateServer } from "@app/lib/api/actions/servers/agent_sidekick_agent_state";
+import { default as agentSidekickContextServer } from "@app/lib/api/actions/servers/agent_sidekick_context";
+import { default as agentTemplatesServer } from "@app/lib/api/actions/servers/agent_templates";
+import { default as ashbyServer } from "@app/lib/api/actions/servers/ashby";
+import { default as askUserQuestionServer } from "@app/lib/api/actions/servers/ask_user_question";
+import { default as clariCopilotServer } from "@app/lib/api/actions/servers/clari_copilot";
+import { default as commonUtilitiesServer } from "@app/lib/api/actions/servers/common_utilities";
+import { default as confluenceServer } from "@app/lib/api/actions/servers/confluence";
+import { default as conversationFilesServer } from "@app/lib/api/actions/servers/conversation_files";
+import { default as dataSourcesFileSystemServer } from "@app/lib/api/actions/servers/data_sources_file_system";
+import { default as dataWarehousesServer } from "@app/lib/api/actions/servers/data_warehouses";
+import { default as databricksServer } from "@app/lib/api/actions/servers/databricks";
+import { default as exaServer } from "@app/lib/api/actions/servers/exa";
+import { default as extractDataServer } from "@app/lib/api/actions/servers/extract_data";
+import { default as fathomServer } from "@app/lib/api/actions/servers/fathom";
+import { default as fileGenerationServer } from "@app/lib/api/actions/servers/file_generation";
+import { default as filesServer } from "@app/lib/api/actions/servers/files";
+import { default as freshserviceServer } from "@app/lib/api/actions/servers/freshservice";
+import { default as frontServer } from "@app/lib/api/actions/servers/front";
+import { default as githubServer } from "@app/lib/api/actions/servers/github";
+import { default as gmailServer } from "@app/lib/api/actions/servers/gmail";
+import { default as gongServer } from "@app/lib/api/actions/servers/gong";
+import { default as calendarServer } from "@app/lib/api/actions/servers/google_calendar";
+import { default as driveServer } from "@app/lib/api/actions/servers/google_drive";
+import { default as sheetsServer } from "@app/lib/api/actions/servers/google_sheets";
+import { default as httpClientServer } from "@app/lib/api/actions/servers/http_client";
+import { default as hubspotServer } from "@app/lib/api/actions/servers/hubspot";
+import { default as imageGenerationServer } from "@app/lib/api/actions/servers/image_generation";
+import { default as includeDataServer } from "@app/lib/api/actions/servers/include_data";
+import { default as interactiveContentServer } from "@app/lib/api/actions/servers/interactive_content";
+import { default as jiraServer } from "@app/lib/api/actions/servers/jira";
+import { default as jitTestingServer } from "@app/lib/api/actions/servers/jit_testing";
+import { default as lumaServer } from "@app/lib/api/actions/servers/luma";
+import { default as microsoftDriveServer } from "@app/lib/api/actions/servers/microsoft_drive";
+import { default as microsoftExcelServer } from "@app/lib/api/actions/servers/microsoft_excel";
+import { default as microsoftTeamsServer } from "@app/lib/api/actions/servers/microsoft_teams";
+import { default as missingActionCatcherServer } from "@app/lib/api/actions/servers/missing_action_catcher";
+import { default as mondayServer } from "@app/lib/api/actions/servers/monday";
+import { default as notionServer } from "@app/lib/api/actions/servers/notion";
+import { default as openaiUsageServer } from "@app/lib/api/actions/servers/openai_usage";
+import { default as outlookCalendarServer } from "@app/lib/api/actions/servers/outlook/calendar_server";
+import { default as outlookMailServer } from "@app/lib/api/actions/servers/outlook/mail_server";
+import { default as planModeServer } from "@app/lib/api/actions/servers/plan_mode";
+import { default as podManagerServer } from "@app/lib/api/actions/servers/pod_manager";
+import { default as podTasksServer } from "@app/lib/api/actions/servers/pod_tasks";
+import { default as pokeServer } from "@app/lib/api/actions/servers/poke";
+import { default as primitiveTypesDebuggerServer } from "@app/lib/api/actions/servers/primitive_types_debugger";
+import { default as productboardServer } from "@app/lib/api/actions/servers/productboard";
+import { default as tablesQueryServerV2 } from "@app/lib/api/actions/servers/query_tables_v2";
+import { default as runAgentServer } from "@app/lib/api/actions/servers/run_agent";
+import { default as udayAppServer } from "@app/lib/api/actions/servers/run_uday_app";
+import { default as salesforceServer } from "@app/lib/api/actions/servers/salesforce";
+import { default as salesloftServer } from "@app/lib/api/actions/servers/salesloft";
+import { default as sandboxServer } from "@app/lib/api/actions/servers/sandbox";
+import { default as sandboxFunctionsServer } from "@app/lib/api/actions/servers/sandbox_functions";
+import { default as schedulesManagementServer } from "@app/lib/api/actions/servers/schedules_management";
+import { default as searchServer } from "@app/lib/api/actions/servers/search";
+import { default as servicenowServer } from "@app/lib/api/actions/servers/servicenow";
+import { default as skillAuthoringServer } from "@app/lib/api/actions/servers/skill_authoring";
+import { default as skillManagementServer } from "@app/lib/api/actions/servers/skill_management";
+import { default as slabServer } from "@app/lib/api/actions/servers/slab";
+import { default as slackBotServer } from "@app/lib/api/actions/servers/slack_bot";
+import { default as slackServer } from "@app/lib/api/actions/servers/slack_personal";
+import { default as snowflakeServer } from "@app/lib/api/actions/servers/snowflake";
+import { default as soundStudio } from "@app/lib/api/actions/servers/sound_studio";
+import { default as speechGenerator } from "@app/lib/api/actions/servers/speech_generator";
+import { default as statuspageServer } from "@app/lib/api/actions/servers/statuspage";
+import { default as toolsetsServer } from "@app/lib/api/actions/servers/toolsets";
+import { default as ukgReadyServer } from "@app/lib/api/actions/servers/ukg_ready";
+import { default as userAnalyticsServer } from "@app/lib/api/actions/servers/user_analytics";
+import { default as userMentionsServer } from "@app/lib/api/actions/servers/user_mentions";
+import { default as valtownServer } from "@app/lib/api/actions/servers/val_town";
+import { default as vantaServer } from "@app/lib/api/actions/servers/vanta";
+import { default as wakeupsServer } from "@app/lib/api/actions/servers/wakeups";
+import { default as webSearchBrowseServer } from "@app/lib/api/actions/servers/web_search_browse";
+import { default as webSessionServer } from "@app/lib/api/actions/servers/web_session";
+import { default as whatsappServer } from "@app/lib/api/actions/servers/whatsapp";
+import { default as workdayServer } from "@app/lib/api/actions/servers/workday";
+import { default as workspaceAnalyticsServer } from "@app/lib/api/actions/servers/workspace_analytics";
+import { default as zendeskServer } from "@app/lib/api/actions/servers/zendesk";
 import type { Authenticator } from "@app/lib/auth";
 import { assertNever } from "@app/types/shared/utils/assert_never";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
@@ -327,6 +410,9 @@ export async function getInternalMCPServer(
         auth,
         toolContext
       );
+      return webSessionServer(auth, toolContext);
+    case "whatsapp":
+      return whatsappServer(auth, toolContext);
     case "front":
       return (await import("@app/lib/api/actions/servers/front")).default(
         auth,

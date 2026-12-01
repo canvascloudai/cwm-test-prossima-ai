@@ -2641,6 +2641,17 @@ exports[`MCP Servers Metadata Snapshot > should have stable tool billing info ac
       "toolCostCategory": "basic",
     },
   },
+  "whatsapp": {
+    "send_document_request": {
+      "freeUsage": true,
+      "toolCostCategory": "basic",
+    },
+    "send_reminder": {
+  },
+  "workday": {
+    "get_workers": {
+      "freeUsage": false,
+      "toolCostCategory": "advanced",
   "workspace_analytics": {
     "get_consumption_overview": {
       "freeUsage": true,
@@ -3535,6 +3546,12 @@ exports[`MCP Servers Metadata Snapshot > should have stable tool stakes across a
     "web_session_login_submit_otp": "low",
     "web_session_status": "never_ask",
   },
+  "whatsapp": {
+    "send_document_request": "medium",
+    "send_reminder": "medium",
+  },
+  "workday": {
+    "get_workers": "never_ask",
   "workspace_analytics": {
     "get_consumption_overview": "never_ask",
     "get_credit_timeseries": "never_ask",

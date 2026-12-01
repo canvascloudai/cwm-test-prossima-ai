@@ -25,6 +25,10 @@
       "@app/*": ["../front/*"]
     }
   },
-  "include": ["./global.d.ts", "./css.d.ts", "./domino.d.ts", "../front/lib/i18n/catalog.d.ts", "./shared/**/*", "./platforms/**/*", "./ui/**/*", "./run/**/*"],
+<<<<<<< HEAD
+  "include": ["./global.d.ts", "./css.d.ts", "./domino.d.ts", "../front/lib/i18n/catalog.d.ts", "./shared/**/*", "./platforms/**/*", "./ui/**/*", "./run/**/*", "../front/global.d.ts"],
+=======
+  "include": ["./global.d.ts", "./css.d.ts", "./domino.d.ts", "./shared/**/*", "./platforms/**/*", "./ui/**/*", "./run/**/*", "../front/global.d.ts"],
+>>>>>>> origin/main
   "exclude": ["node_modules", "build"]
 }

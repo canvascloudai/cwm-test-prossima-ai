@@ -38,6 +38,53 @@ import { workflow } from "@novu/framework";
 import assert from "assert";
 import z from "zod";
 
+// The unread workflow operates on the shared conversation-details payload.
+export type ConversationUnreadPayloadType = ConversationDetailsPayload;
+
+export const shouldSendNotificationForAgentAnswer = (
+  userMessageOrigin?: UserMessageOrigin | null
+): boolean => {
+  switch (userMessageOrigin) {
+    case "web":
+    case "extension":
+    case "cli":
+    case "cli_programmatic":
+    case "wakeup":
+      return true;
+    case "onboarding_conversation":
+    case "agent_sidekick":
+    case "reinforced_skill_notification":
+    case "reinforcement":
+    case "branch_anchor":
+      // Internal bootstrap conversations shouldn't trigger unread notifications.
+      return false;
+    case "api":
+    case "email":
+    case "excel":
+    case "gsheet":
+    case "make":
+    case "n8n":
+    case "powerpoint":
+    case "raycast":
+    case "slack":
+    case "slack_workflow":
+    case "teams":
+    case "transcript":
+    case "triggered_programmatic":
+    case "triggered":
+    // The teammate asked on WhatsApp and is answered there (ticket #462).
+    case "whatsapp":
+    case "zapier":
+    case "zendesk":
+    case "project_kickoff":
+    case undefined:
+    case null:
+      return false;
+    default:
+      assertNever(userMessageOrigin);
+  }
+};
+
 // Wrapper for workflow step that may fail when conversation is deleted.
 const ConversationDetailsResultSchema = z.discriminatedUnion("success", [
   z.object({

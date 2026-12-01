@@ -56,7 +56,7 @@ const config = {
     // We override the NEXT_PUBLIC_UDAY_API_URL in `front-internal` to ensure that the
     // uploadUrl returned by the file API points to the `http://front-internal-service` and not our
     // public API URL.
-    let override = EnvironmentConfig.getOptionalEnvVariable(
+    const override = EnvironmentConfig.getOptionalEnvVariable(
       "UDAY_INTERNAL_API_URL"
     );
     if (override) {
@@ -416,6 +416,41 @@ const config = {
   },
   getOAuthSlackToolsClientId: (): string => {
     return EnvironmentConfig.getEnvVariable("OAUTH_SLACK_TOOLS_CLIENT_ID");
+  },
+  // WhatsApp Embedded Signup (ticket #459; Meta runway #431): the Tech
+  // Provider app identity the connect flow runs under. All three are
+  // OPTIONAL until the runway delivers the app + config — unset means the
+  // in-product connect surface reports WhatsApp as not configured (the
+  // flow lights up with env alone, no code change).
+  getWhatsAppMetaAppId: (): string | null => {
+    return (
+      EnvironmentConfig.getOptionalEnvVariable("WHATSAPP_META_APP_ID") ?? null
+    );
+  },
+  getWhatsAppMetaAppSecret: (): string | null => {
+    return (
+      EnvironmentConfig.getOptionalEnvVariable("WHATSAPP_META_APP_SECRET") ??
+      null
+    );
+  },
+  getWhatsAppMetaConfigId: (): string | null => {
+    return (
+      EnvironmentConfig.getOptionalEnvVariable("WHATSAPP_META_CONFIG_ID") ??
+      null
+    );
+  },
+  // The per-workspace monthly send cap override (ticket #461, decision #430
+  // — the runaway-sweep safety valve). OPTIONAL: unset falls back to the
+  // module default (front/lib/whatsapp/send_ledger.ts).
+  getWhatsAppMonthlySendCap: (): number | null => {
+    const raw = EnvironmentConfig.getOptionalEnvVariable(
+      "WHATSAPP_MONTHLY_SEND_CAP"
+    );
+    if (!raw) {
+      return null;
+    }
+    const parsed = Number.parseInt(raw, 10);
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
   },
   getOAuthIntercomClientId: (): string => {
     return EnvironmentConfig.getEnvVariable("OAUTH_INTERCOM_CLIENT_ID");
@@ -1095,6 +1130,47 @@ const config = {
     return config.getVizPublicUrl();
   },
 
+  // Cost & Architecture dashboard (spec #505). Every key is optional: a platform
+  // whose key is absent is listed as "not connected", never as "$0".
+  getOptionalFirecrawlApiKey: (): string | null => {
+    const apiKey = EnvironmentConfig.getOptionalEnvVariable(
+      "UDAY_MANAGED_FIRECRAWL_API_KEY"
+    );
+    return apiKey ? apiKey : null;
+  },
+  getOptionalBrowserlessApiKey: (): string | null => {
+    const apiKey = EnvironmentConfig.getOptionalEnvVariable(
+      "UDAY_MANAGED_BROWSERLESS_API_KEY"
+    );
+    return apiKey ? apiKey : null;
+  },
+  getOptionalWorkOSApiKey: (): string | null => {
+    const apiKey = EnvironmentConfig.getOptionalEnvVariable("WORKOS_API_KEY");
+    return apiKey ? apiKey : null;
+  },
+  // The app's AWS region, for links into the AWS console. Optional: unlike
+  // the file-storage accessor it must not throw where the region is not
+  // configured (the API test environment, a local run) — links are optional.
+  getOptionalAwsRegion: (): string | null => {
+    return EnvironmentConfig.getOptionalEnvVariable("AWS_REGION") ?? null;
+  },
+  getOptionalE2BApiKey: (): string | null => {
+    const apiKey = EnvironmentConfig.getOptionalEnvVariable("E2B_API_KEY");
+    return apiKey ? apiKey : null;
+  },
+  // WorkOS exposes no active-user allowance, so the quota bar only appears
+  // when the operator sets the limit their plan grants (COST_WORKOS_MAU_LIMIT).
+  // Unset or not a positive integer → null → no quota shown.
+  getCostWorkosMauLimit: (): number | null => {
+    const value = EnvironmentConfig.getOptionalEnvVariable(
+      "COST_WORKOS_MAU_LIMIT"
+    );
+    if (value === undefined) {
+      return null;
+    }
+    const limit = Number.parseInt(value, 10);
+    return Number.isNaN(limit) || limit <= 0 ? null : limit;
+  },
 };
 
 export default config;
