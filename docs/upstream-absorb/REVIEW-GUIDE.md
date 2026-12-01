@@ -22,6 +22,7 @@ everything is and a sane order to read it in.
 | 448e1b77c5 | tooling close-out (oxlint era; kill-switch regression fixed) |
 | dba88123c3 | T9 migration fixes (3, from the live rehearsal) |
 | bf10fe2f19 | T10 fixes (4, incl. the redis_tls runtime-fatal catch) |
+| **d1288d6420** | SECOND MERGE (main @ df650eb sync): 44 conflicts resolved under the union rule + 40+ silent-deletion restores — see the "Second-merge log" sections in RESOLUTION-LOG.md |
 
 ## The review universe (your line-by-line set)
 
@@ -64,7 +65,7 @@ tarball. The full drill was rehearsed on the prod copy.
 
 ## Known open items (documented, none blocking review)
 
-- The 261 genuine tsgo residuals (b1–b9 classes) — post-install work.
+- **709 tsgo residuals across 342 files** (the 261 first-merge residuals + the second merge's line-merged signature drift) — the fix-forward list before merging to main; run via `front/tsconfig.zcheck.json` (worktree-local, untracked).
 - metronome isApiBlocked supersession (product note in T8P2S packet).
 - POOL_MAX stayed 25 (T6B rationale) — say the word to change.
 - 20k/week legacy-Pro cap NOT adopted (T7 UNRESOLVED-1).
