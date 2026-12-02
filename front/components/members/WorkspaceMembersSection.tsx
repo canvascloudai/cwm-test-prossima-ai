@@ -9,7 +9,10 @@ import {
 import { MembersList } from "@app/components/members/MembersList";
 import { ChangeMemberModal } from "@app/components/workspace/ChangeMemberModal";
 import { isFreePlan, isUpgraded } from "@app/lib/plans/plan_codes";
-import { useSearchMembers } from "@app/lib/swr/memberships";
+import {
+  useSearchMembers,
+  useWorkspaceInvitations,
+} from "@app/lib/swr/memberships";
 import type {
   SubscriptionPerSeatPricing,
   SubscriptionType,
@@ -21,12 +24,8 @@ import type {
 } from "@app/types/user";
 import { isAdmin } from "@app/types/user";
 import type { PaginationState } from "@tanstack/react-table";
-import {
-  ButtonsSwitch,
-  ButtonsSwitchList,
-  SearchInput,
-} from "@uday-tt/sparkle";
-import { useCallback, useState } from "react";
+import { cn, SearchInput } from "@uday-tt/sparkle";
+import { useCallback, useEffect, useMemo, useState } from "react";
 
 const DEFAULT_PAGE_SIZE = 25;
 
@@ -38,6 +37,8 @@ interface WorkspaceMembersSectionProps {
   subscription: SubscriptionType;
   perSeatPricing: SubscriptionPerSeatPricing | null;
   hasAvailableSeats: boolean;
+  // Reports the member count behind the list so the page can label its tab.
+  onMembersTotalChange?: (total: number) => void;
 }
 
 export function WorkspaceMembersSection({
@@ -48,11 +49,31 @@ export function WorkspaceMembersSection({
   subscription,
   perSeatPricing,
   hasAvailableSeats,
+  onMembersTotalChange,
 }: WorkspaceMembersSectionProps) {
   const [view, setView] = useState("members");
   const [searchTerm, setSearchTerm] = useState("");
   const [inviteBlockedPopupReason, setInviteBlockedPopupReason] =
     useState<WorkspaceLimit | null>(null);
+  const [membersTotal, setMembersTotal] = useState(0);
+
+  // Same request the Invitations view issues (same cache key, so it is
+  // fetched once); here it only feeds the count on the view switch.
+  const { invitations } = useWorkspaceInvitations(owner, {
+    includeExpired: true,
+  });
+  const pendingInvitationsCount = useMemo(
+    () => invitations.filter((i) => i.status === "pending").length,
+    [invitations]
+  );
+
+  const handleMembersTotalChange = useCallback(
+    (total: number) => {
+      setMembersTotal(total);
+      onMembersTotalChange?.(total);
+    },
+    [onMembersTotalChange]
+  );
 
   const plan = subscription.plan;
 
@@ -85,18 +106,12 @@ export function WorkspaceMembersSection({
           className="w-full sm:w-[280px]"
         />
         {isManualInvitationsEnabled && (
-          <ButtonsSwitchList defaultValue="members" size="xs" className="w-fit">
-            <ButtonsSwitch
-              value="members"
-              label="Members"
-              onClick={() => setView("members")}
-            />
-            <ButtonsSwitch
-              value="invitations"
-              label="Invitations"
-              onClick={() => setView("invitations")}
-            />
-          </ButtonsSwitchList>
+          <MembersViewSwitch
+            view={view}
+            onChange={setView}
+            membersCount={membersTotal}
+            invitationsCount={pendingInvitationsCount}
+          />
         )}
         {isManualInvitationsEnabled && (
           <div className="ml-auto">
@@ -117,6 +132,7 @@ export function WorkspaceMembersSection({
           owner={owner}
           searchTerm={searchTerm}
           isProvisioningEnabled={isProvisioningEnabled}
+          onMembersTotalChange={handleMembersTotalChange}
         />
       )}
       {view === "invitations" && isManualInvitationsEnabled && (
@@ -142,6 +158,7 @@ interface WorkspaceMembersListProps {
   owner: WorkspaceType;
   searchTerm: string;
   isProvisioningEnabled: boolean;
+  onMembersTotalChange?: (total: number) => void;
 }
 
 function WorkspaceMembersList({
@@ -149,6 +166,7 @@ function WorkspaceMembersList({
   owner,
   searchTerm,
   isProvisioningEnabled,
+  onMembersTotalChange,
 }: WorkspaceMembersListProps) {
   const [pagination, setPagination] = useState<PaginationState>({
     pageIndex: 0,
@@ -172,6 +190,12 @@ function WorkspaceMembersList({
     setPagination({ pageIndex: 0, pageSize: DEFAULT_PAGE_SIZE });
   }
 
+  // Report the result count upward for the view switch and the page tab.
+  const { totalMembersCount } = membersData;
+  useEffect(() => {
+    onMembersTotalChange?.(totalMembersCount);
+  }, [totalMembersCount, onMembersTotalChange]);
+
   // biome-ignore lint/correctness/useExhaustiveDependencies: ignored using `--suppress`
   const resetSelectedMember = useCallback(() => {
     setSelectedMember(null);
@@ -190,10 +214,11 @@ function WorkspaceMembersList({
         currentUser={currentUser}
         membersData={membersData}
         onRowClick={handleRowClick}
+        layout="stacked"
         showColumns={
           isProvisioningEnabled
-            ? ["name", "email", "role", "status", "groups"]
-            : ["name", "email", "role"]
+            ? ["name", "role", "lastLogin", "status", "groups"]
+            : ["name", "role", "lastLogin"]
         }
         pagination={pagination}
         setPagination={setPagination}
@@ -205,5 +230,55 @@ function WorkspaceMembersList({
         workspace={owner}
       />
     </>
+  );
+}
+
+// Members / Invitations view switch, styled as the design's segmented control.
+// Same two actions as the button switch it replaces.
+function MembersViewSwitch({
+  view,
+  onChange,
+  membersCount,
+  invitationsCount,
+}: {
+  view: string;
+  onChange: (view: "members" | "invitations") => void;
+  membersCount: number;
+  invitationsCount: number;
+}) {
+  const item = (
+    value: "members" | "invitations",
+    label: string,
+    count: number
+  ) => {
+    const isSelected = view === value;
+    return (
+      <button
+        key={value}
+        type="button"
+        aria-pressed={isSelected}
+        onClick={() => onChange(value)}
+        className={cn(
+          "inline-flex h-[26px] cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-md px-2.5 text-[13px] font-medium transition-colors",
+          isSelected
+            ? "bg-panel-background text-foreground shadow-xs"
+            : "text-muted-foreground hover:text-foreground"
+        )}
+      >
+        {label}
+        <span className="text-[11.5px] font-semibold text-faint">{count}</span>
+      </button>
+    );
+  };
+
+  return (
+    <div
+      role="group"
+      aria-label="People views"
+      className="inline-flex items-center gap-0.5 rounded-lg border border-border bg-muted-background p-0.5"
+    >
+      {item("members", "Members", membersCount)}
+      {item("invitations", "Invitations", invitationsCount)}
+    </div>
   );
 }
