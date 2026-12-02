@@ -7,6 +7,7 @@ import {
   type SearchMemberWithWorkspaceType,
 } from "@app/components/members/MemberSelectionTable";
 import { MembersList } from "@app/components/members/MembersList";
+import { CountedSegmentedControl } from "@app/components/sparkle/CountedSegmentedControl";
 import { ChangeMemberModal } from "@app/components/workspace/ChangeMemberModal";
 import { isFreePlan, isUpgraded } from "@app/lib/plans/plan_codes";
 import {
@@ -24,7 +25,7 @@ import type {
 } from "@app/types/user";
 import { isAdmin } from "@app/types/user";
 import type { PaginationState } from "@tanstack/react-table";
-import { cn, SearchInput } from "@uday-tt/sparkle";
+import { SearchInput } from "@uday-tt/sparkle";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 const DEFAULT_PAGE_SIZE = 25;
@@ -51,7 +52,7 @@ export function WorkspaceMembersSection({
   hasAvailableSeats,
   onMembersTotalChange,
 }: WorkspaceMembersSectionProps) {
-  const [view, setView] = useState("members");
+  const [view, setView] = useState<"members" | "invitations">("members");
   const [searchTerm, setSearchTerm] = useState("");
   const [inviteBlockedPopupReason, setInviteBlockedPopupReason] =
     useState<WorkspaceLimit | null>(null);
@@ -191,10 +192,15 @@ function WorkspaceMembersList({
   }
 
   // Report the result count upward for the view switch and the page tab.
+  // Only the unfiltered total is reported: with a search active
+  // `totalMembersCount` is the number of hits, and the counter must keep
+  // describing the workspace, not the current query.
   const { totalMembersCount } = membersData;
   useEffect(() => {
-    onMembersTotalChange?.(totalMembersCount);
-  }, [totalMembersCount, onMembersTotalChange]);
+    if (!searchTerm) {
+      onMembersTotalChange?.(totalMembersCount);
+    }
+  }, [searchTerm, totalMembersCount, onMembersTotalChange]);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: ignored using `--suppress`
   const resetSelectedMember = useCallback(() => {
@@ -233,7 +239,7 @@ function WorkspaceMembersList({
   );
 }
 
-// Members / Invitations view switch, styled as the design's segmented control.
+// Members / Invitations view switch — the design's counted segmented control.
 // Same two actions as the button switch it replaces.
 function MembersViewSwitch({
   view,
@@ -241,44 +247,24 @@ function MembersViewSwitch({
   membersCount,
   invitationsCount,
 }: {
-  view: string;
+  view: "members" | "invitations";
   onChange: (view: "members" | "invitations") => void;
   membersCount: number;
   invitationsCount: number;
 }) {
-  const item = (
-    value: "members" | "invitations",
-    label: string,
-    count: number
-  ) => {
-    const isSelected = view === value;
-    return (
-      <button
-        key={value}
-        type="button"
-        aria-pressed={isSelected}
-        onClick={() => onChange(value)}
-        className={cn(
-          "inline-flex h-[26px] cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-md px-2.5 text-[13px] font-medium transition-colors",
-          isSelected
-            ? "bg-panel-background text-foreground shadow-xs"
-            : "text-muted-foreground hover:text-foreground"
-        )}
-      >
-        {label}
-        <span className="text-[11.5px] font-semibold text-faint">{count}</span>
-      </button>
-    );
-  };
-
   return (
-    <div
-      role="group"
-      aria-label="People views"
-      className="inline-flex items-center gap-0.5 rounded-lg border border-border bg-muted-background p-0.5"
-    >
-      {item("members", "Members", membersCount)}
-      {item("invitations", "Invitations", invitationsCount)}
-    </div>
+    <CountedSegmentedControl
+      ariaLabel="People views"
+      value={view}
+      onChange={onChange}
+      items={[
+        { value: "members", label: "Members", count: membersCount },
+        {
+          value: "invitations",
+          label: "Invitations",
+          count: invitationsCount,
+        },
+      ]}
+    />
   );
 }

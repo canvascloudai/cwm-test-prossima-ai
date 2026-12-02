@@ -4,6 +4,7 @@ import {
   useSetContentWidth,
   useSetNavChildren,
 } from "@app/components/sparkle/AppLayoutContext";
+import { CountedSegmentedControl } from "@app/components/sparkle/CountedSegmentedControl";
 import { usePodConversationsSummary } from "@app/hooks/conversations/usePodConversations";
 import { useWorkspace } from "@app/lib/auth/AuthContext";
 import { useAppRouter } from "@app/lib/platform";
@@ -13,7 +14,6 @@ import type { PodListItemType } from "@app/types/space";
 import type { WorkspaceType } from "@app/types/user";
 import {
   Button,
-  cn,
   Icon,
   LinkWrapper,
   Page,
@@ -85,55 +85,6 @@ interface PodCardItem {
 }
 
 type PodView = "all" | "starred" | "archived";
-
-// The design's segmented view switch (All / Starred / Archived), replacing
-// the three section headings. Client-side over the already-loaded summary.
-function PodViewSwitch({
-  view,
-  onChange,
-  allCount,
-  starredCount,
-  archivedCount,
-}: {
-  view: PodView;
-  onChange: (view: PodView) => void;
-  allCount: number;
-  starredCount: number;
-  archivedCount: number;
-}) {
-  const item = (value: PodView, label: string, count: number) => {
-    const isSelected = view === value;
-    return (
-      <button
-        key={value}
-        type="button"
-        aria-pressed={isSelected}
-        onClick={() => onChange(value)}
-        className={cn(
-          "inline-flex h-[26px] cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-md px-2.5 text-[13px] font-medium transition-colors",
-          isSelected
-            ? "bg-panel-background text-foreground shadow-xs"
-            : "text-muted-foreground hover:text-foreground"
-        )}
-      >
-        {label}
-        <span className="text-[11.5px] font-semibold text-faint">{count}</span>
-      </button>
-    );
-  };
-
-  return (
-    <div
-      role="group"
-      aria-label="Pod views"
-      className="inline-flex items-center gap-0.5 rounded-lg border border-border bg-muted-background p-0.5"
-    >
-      {item("all", "All", allCount)}
-      {item("starred", "Starred", starredCount)}
-      {item("archived", "Archived", archivedCount)}
-    </div>
-  );
-}
 
 export function PodsListPage() {
   const owner = useWorkspace();
@@ -218,12 +169,19 @@ export function PodsListPage() {
               onChange={setSearchTerm}
               className="w-full sm:w-[280px]"
             />
-            <PodViewSwitch
-              view={view}
+            <CountedSegmentedControl
+              ariaLabel="Pod views"
+              value={view}
               onChange={setView}
-              allCount={counts.all}
-              starredCount={counts.starred}
-              archivedCount={counts.archived}
+              items={[
+                { value: "all", label: "All", count: counts.all },
+                { value: "starred", label: "Starred", count: counts.starred },
+                {
+                  value: "archived",
+                  label: "Archived",
+                  count: counts.archived,
+                },
+              ]}
             />
           </div>
         )}
