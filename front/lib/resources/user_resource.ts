@@ -529,6 +529,27 @@ export class UserResource extends BaseResource<UserModel> {
     });
   }
 
+  /**
+   * Resets the login/profile state the first-login machinery reads: nulls
+   * `lastLoginAt` (performLogin computes first-login from it) and restores the
+   * name fields. Values must already be escaped by the caller. Only used by
+   * the demo-user factory reset (lib/api/demo_user.ts); deliberately skips
+   * the user-search index workflow, which a demo account does not need.
+   */
+  async resetFirstLoginState({
+    firstName,
+    lastName,
+  }: {
+    firstName: string;
+    lastName: string;
+  }) {
+    return this.update({
+      firstName,
+      lastName,
+      lastLoginAt: null,
+    });
+  }
+
   async updateName(firstName: string, lastName: string | null) {
     firstName = escape(firstName);
     if (lastName) {
