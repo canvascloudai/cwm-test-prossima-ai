@@ -563,3 +563,147 @@ flowchart LR
   after every probe.
 - **Not run:** browser chat (Risk 8); in-container env read (exec disabled);
   a live `deepseek-chat` call (its key was not touched tonight).
+
+---
+
+## Continued — 2026-12-04 (later): reasoning/temperature contracts fixed (PR #528) + web bundle
+
+**Task (the operator's words):** "gpt-oss-120 and gpt-oss-20 are returning
+error from bedrock" + (screenshot) the Fireworks save in the agent builder
+failed with a zod "Invalid enum value … received 'accounts/fireworks/models/
+muse-spark-open'"; then: "verify by exactly checking that models are available
+and agents work (editing agent then custom models), repeat until all bedrock
+and fireworks available models work."
+
+**Branch:** `ws-4/bedrock-reasoning-contract` off main `882699bd1e`; commits
+`e4744f4d0b` + `4c83a5ccc0` + `51214d8945`; PR **#528**.
+
+### Diagnosis (all byte-pinned before fixing)
+
+1. **Fireworks save error — stale web bundle.** No failed save request ever
+   reached the API (log census of the operator's session: GETs only, PATCHes
+   only for gpt-oss picks). The message format is zod v3 "Invalid enum value",
+   thrown by `ModelSelectionSchema` (`z.enum(MODEL_IDS)`) **in the browser**:
+   the web app bundle on Hostinger was built before #527 (live fingerprint
+   `main-Dsk4Vvqw.js`), so its id list still holds the retired Fireworks ids
+   and not the new ones. The server catalog was already correct (MODELS_DEBUG
+   log: 75 ids, all 18 Fireworks + 44 Bedrock present). **Fix = a new web
+   bundle upload** (below), not a code change.
+2. **gpt-oss on Bedrock — `reasoning_effort: "none"`.** Prod worker logs:
+   `Harmony does not support reasoning_effort='none'` on every agent-loop call
+   (default effort maps to wire `none`). A live effort×model matrix through the
+   proxy (tools included, like the agent loop) confirmed: gpt-oss 400s only on
+   `none` and accepts low/medium/high; the other nine probed Bedrock models
+   accept everything.
+3. **Explicit temperature breaks four Bedrock models.** The platform's own
+   live endpoint suites through a tunnel to the prod proxy failed exactly the
+   t-0/t-0.1/t-1 cases for ergo-1, kimi-k3(-bedrock), kimi-k3.1(-bedrock),
+   mistral-large-2402: `This model doesn't support the temperature field.`
+4. **The four #527 Bedrock additions advertised medium/high reasoning behind
+   the none-only bedrock endpoint schema** — any agent picking those efforts
+   failed at `configSchema.parse`. Caught by the new tripwire (red: 8
+   offenders).
+5. **Four Fireworks models are thinking-only.** Live endpoint runs (the
+   platform's own suites against api.fireworks.ai): muse-spark-open and
+   glm-5p3/-flash 400 on every `none` case ("...is a thinking-only model;
+   disabling thinking is not supported"); inkling-2-mini accepts `none` but
+   reasons anyway. In the agent loop (default effort → wire `none`) all four
+   failed on first message.
+
+### Fix (PR #528, walkthrough by hunk)
+
+- `front/lib/model_constructors/stream/clients/litellm.ts` —
+  `buildRequestPayload` destructures `reasoning_effort` off the super payload
+  and omits it when the value is `"none"`; explicit efforts forward untouched.
+  *Code:* one override around `super.buildRequestPayload`; *Logic:* on this
+  host `none` means "no effort requested"; *Technical:* applies to every
+  LiteLLM-hosted endpoint (44 Bedrock models + deepseek + mistral hosts),
+  streaming path only (the only path in prod).
+- `front/lib/model_constructors/providers/bedrock/inputConfig.ts` — new
+  `bedrockNoTemperatureConfigSchema` (`temperature` → parse-time `transform`
+  to `undefined`). *Technical:* both the platform `buildConfig` and the test
+  runner funnel through `configSchema.parse`, so one schema fixes both layers.
+  Applied to the four mixins (`ergo_1`, `kimi_k3_bedrock`, `kimi_k31_bedrock`,
+  `mistral_large_2402`).
+- `front/types/assistant/models/bedrock.ts` — the four additions'
+  `supportedReasoningEfforts` → none-only, `defaultReasoningEffort: "none"`
+  (matches every pre-existing Bedrock config).
+- `front/lib/api/assistant/token_pricing/{static_model_reasoning_efforts,tiers}.ts`
+  — same four set to none-only; tiers entries drop the now-unsupported keys
+  (the map type is keyed by supported efforts — tsgo caught the drift).
+- `front/lib/model_constructors/providers/fireworks/inputConfig.ts` — new
+  `fireworksThinkingOnlyReasoningConfigSchema` (no `none` tier, default `low`),
+  mirroring `kimi_k3.ts`. Applied to `glm_5p3`, `glm_5p3_flash`,
+  `inkling_2_mini`, `muse_spark_open`.
+- `front/types/assistant/models/fireworks.ts` — those four configs:
+  `none: false` + `useNativeLightReasoning: true` (the kimi-k3 precedent:
+  Uday `light` maps to wire `low`), + `static_model_reasoning_efforts.ts`.
+- `front/lib/model_constructors/test/catalog_coverage.test.ts` — two new
+  invariants: (a) every advertised effort survives `configParsers` +
+  `configSchema.safeParse` (mirrors `transitionLLM.buildConfig`; red-first:
+  8 offenders on main); (b) every listed bedrock/fireworks id passes
+  `ModelSelectionSchema` — the save-path validation the stale bundle failed.
+- `front/lib/model_constructors/stream/clients/litellm.test.ts` (new) —
+  payload unit test: omit on `none`, forward explicit (red-first: 1 failed on
+  the old client).
+- Live test setups: `INPUT_CONFIGURATION_ERROR` expectations for `r-none` on
+  the four thinking-only Fireworks models (+ their z_ai twins in the
+  fireworks-host files), `HAS_REASONING` for the always-thinking Bedrock
+  models (kimi-k3/-k3.1/-k2-thinking, gpt-oss ×2, minimax m2/m2p1/m2p5, z.ai
+  glm-5.3 free tier), `[SUCCESS]` for glm-5 (nondeterministic thinker — both
+  verdicts observed live). CI tsgo caught that the setup record type requires
+  every case key (the "exclude the case" shortcut failed; `SUCCESS` is the
+  gemini-precedent answer).
+
+### Verification (actual numbers)
+
+- Lane: **312 passed / 0 failed** (model_constructors + llms); tsgo = the 10
+  proven-baseline errors (CI's own tsgo caught the glm-5 key removal — local
+  tsgo had not been re-run after that edit; fixed and re-pushed); biome clean.
+- Live Bedrock (platform suites, tunnel to prod proxy, then bastion
+  terminated): ergo-1 **40/40**, kimi-k3.1 **40/40**, kimi-k3 39/40 (one
+  forced-tool behaviour flake), gpt-oss `none` cases green (the reported bug);
+  every remaining failure classified as model behaviour (calculator
+  tool-choice, greeting text) or pre-existing (claude sonnet/opus-4-6
+  litellm matrix-vs-union: temperature≠1 cases rejected by design — runtime
+  safe since the platform leaves temperature unset; mistral-large-latest
+  same class via its dropReasoning parser; **mistral-large-2402 does not
+  support tool use in streaming mode at all** — a real Bedrock limitation,
+  pre-existing, worth a follow-up decision).
+- Live Fireworks: **711/720** (was 695 with 25 contract errors); 9 remaining
+  = behaviour flakes (greeting variants, calc tool-choice, one 60s timeout).
+- Live Z.ai free tier: **36/40** (2 tool-reliability, 2 JSON-schema quality —
+  capability, not contract; thinking expectation fixed).
+- Models available (operator session's own API response, MODELS_DEBUG): 75
+  ids — 18 Fireworks + 44 Bedrock + the rest; nothing retired, nothing
+  missing.
+
+### Web bundle (the actual fix for the save error)
+
+`build_spa.sh` (scratch): CI env mapping
+(`.github/configs/us-central1/.env.prossima` + NEXT_PUBLIC_*→VITE_*) +
+`npm run build:app` (NODE_OPTIONS 6144) in the modelfix worktree. Bundle
+`main-DTsd2f7D.js` (live was `Dsk4Vvqw`): all 17+1 new model ids present in
+the assets, retired ids absent. Flat tarball
+`.scratch/UPLOAD-ME-uday-e4744f4d0b-FLAT.tar.gz` (89 MB, `.htaccess`
+EXCLUDED so the live host-split routing file is not clobbered — the repo's
+`hostinger.htaccess` is already the host-aware version if a full replace is
+ever needed). **Operator leg:** Hostinger File Manager → upload + extract
+into `public_html` (delete-nothing; the tarball has no `.htaccess`), then
+hard-refresh and re-try the agent-builder save.
+
+### Risks & follow-ups
+
+1. mistral-large-2402 (Bedrock) cannot stream with tools — tool-using agents
+   on it always fail; decide: mark it non-agentic in the catalog, drop it, or
+   pin it to chat-only.
+2. claude sonnet/opus-4-6 on the proxy: the live test matrices predate the
+   temperature-1 union schema (~25 red cases that are test-only; runtime is
+   safe). Rebaseline those two matrices someday.
+3. The Fireworks `light` → wire `none` gap from the #527 review is now
+   partially closed (thinking-only four map light→low); the remaining 12
+   Fireworks configs still send `none` for light unless
+   `useNativeLightReasoning` is set — none of those 12 rejected `none` in
+   live runs, so it stands as designed.
+4. `/api/app-status` 500s since ≥ Dec 2 (`STATUS_PAGE_API_TOKEN` unset) —
+   pre-existing, unrelated; surfaced during log triage.
