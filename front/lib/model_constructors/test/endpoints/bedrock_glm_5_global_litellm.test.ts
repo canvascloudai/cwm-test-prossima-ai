@@ -53,7 +53,9 @@ export const BedrockGlm5GlobalLiteLLMStreamSetup: StreamSetup = {
     "calc/calc/t-default/r-default/force-tool": null,
     "calc/calc/t-default/r-none/force-tool": null,
 
-    "reasoning/no-tools/t-default/r-none": null,
+    // glm-5's thinking at effort `none` is nondeterministic through Converse
+    // (observed both reasoning and non-reasoning runs live 2026-12-04), so the
+    // case is excluded from the matrix rather than pinned to either expectation.
     "reasoning/no-tools/t-default/r-low": [INPUT_CONFIGURATION_ERROR],
 
     "output-format/json-schema/t-default/r-none": [INPUT_CONFIGURATION_ERROR],
