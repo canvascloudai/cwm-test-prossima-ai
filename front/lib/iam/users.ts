@@ -75,10 +75,6 @@ export async function syncCustomAttributesToUserMetadata(
   }
 }
 
-/**
- * Soft HTML escaping that prevents HTML tag injection while preserving apostrophes and other common characters.
- * Only escapes < and > which are the minimal characters needed to prevent HTML tag injection.
- */
 export async function fetchUserFromSession(session: SessionWithUser) {
   const { workOSUserId } = session.user;
 
