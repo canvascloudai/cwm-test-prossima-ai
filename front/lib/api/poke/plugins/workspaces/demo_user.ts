@@ -9,6 +9,7 @@ import { UserResource } from "@app/lib/resources/user_resource";
 import { isEmailValid } from "@app/lib/utils";
 import { mapToEnumValues } from "@app/types/poke/plugins";
 import { Err, Ok } from "@app/types/shared/result";
+import { assertNever } from "@app/types/shared/utils/assert_never";
 
 const DEMO_USER_ACTIONS = ["mark", "unmark", "reset"] as const;
 type DemoUserAction = (typeof DEMO_USER_ACTIONS)[number];
@@ -68,45 +69,47 @@ export const demoUserPlugin = createPlugin({
     }
     const action = actionArg;
 
-    if (action === "mark") {
-      await markDemoUser(user, workspace.id);
-      return new Ok({
-        display: "text",
-        value: `User ${email} is now the demo user for workspace ${workspace.sId}. Every login will factory-reset the workspace and replay the full onboarding experience.`,
-      });
-    }
-
-    if (action === "unmark") {
-      if (!(await isDemoUser(user, workspace.id))) {
+    switch (action) {
+      case "mark": {
+        await markDemoUser(user, workspace.id);
         return new Ok({
           display: "text",
-          value: `User ${email} was not marked as demo user for workspace ${workspace.sId}.`,
+          value: `User ${email} is now the demo user for workspace ${workspace.sId}. Every login will factory-reset the workspace and replay the full onboarding experience.`,
         });
       }
-      await unmarkDemoUser(user, workspace.id);
-      return new Ok({
-        display: "text",
-        value: `User ${email} is no longer the demo user for workspace ${workspace.sId}.`,
-      });
-    }
 
-    if (!(await isDemoUser(user, workspace.id))) {
-      return new Err(
-        new Error(
-          `User ${email} is not marked as demo user for workspace ${workspace.sId}; mark them first.`
-        )
-      );
-    }
+      case "unmark": {
+        if (!(await isDemoUser(user, workspace.id))) {
+          return new Ok({
+            display: "text",
+            value: `User ${email} was not marked as demo user for workspace ${workspace.sId}.`,
+          });
+        }
+        await unmarkDemoUser(user, workspace.id);
+        return new Ok({
+          display: "text",
+          value: `User ${email} is no longer the demo user for workspace ${workspace.sId}.`,
+        });
+      }
 
-    const resetRes = await resetDemoUserToFactory({ user, workspace });
-    if (resetRes.isErr()) {
-      return new Err(resetRes.error);
-    }
+      case "reset": {
+        if (!(await isDemoUser(user, workspace.id))) {
+          return new Err(
+            new Error(
+              `User ${email} is not marked as demo user for workspace ${workspace.sId}; mark them first.`
+            )
+          );
+        }
 
-    const summary = resetRes.value;
-    return new Ok({
-      display: "text",
-      value: `Demo workspace ${workspace.sId} reset for ${email}.
+        const resetRes = await resetDemoUserToFactory({ user, workspace });
+        if (resetRes.isErr()) {
+          return new Err(resetRes.error);
+        }
+
+        const summary = resetRes.value;
+        return new Ok({
+          display: "text",
+          value: `Demo workspace ${workspace.sId} reset for ${email}.
   - conversations deleted: ${summary.conversationsDeleted}
   - agents deleted: ${summary.agentsDeleted}
   - spaces deleted: ${summary.spacesDeleted}
@@ -114,6 +117,11 @@ export const demoUserPlugin = createPlugin({
   - errors: ${summary.errors.length}${
     summary.errors.length > 0 ? `\n  - ${summary.errors.join("\n  - ")}` : ""
   }`,
-    });
+        });
+      }
+
+      default:
+        return new Err(new Error(assertNever(action)));
+    }
   },
 });

@@ -9,6 +9,7 @@ import {
   UserToolApprovalModel,
 } from "@app/lib/resources/storage/models/user";
 import type { ReadonlyAttributesType } from "@app/lib/resources/storage/types";
+import { softHtmlEscape } from "@app/lib/user";
 import type { SearchUsersOrderBy } from "@app/lib/user_search/search";
 import {
   searchAllUsers as searchAllUserDocuments,
@@ -20,7 +21,6 @@ import {
   invalidateCacheWithRedis,
 } from "@app/lib/utils/cache";
 import logger from "@app/logger/logger";
-
 import { launchIndexUserSearchWorkflow } from "@app/temporal/es_indexation/client";
 import type { ModelId } from "@app/types/shared/model_id";
 import type { Result } from "@app/types/shared/result";
@@ -532,20 +532,22 @@ export class UserResource extends BaseResource<UserModel> {
   /**
    * Resets the login/profile state the first-login machinery reads: nulls
    * `lastLoginAt` (performLogin computes first-login from it) and restores the
-   * name fields. Values must already be escaped by the caller. Only used by
-   * the demo-user factory reset (lib/api/demo_user.ts); deliberately skips
-   * the user-search index workflow, which a demo account does not need.
+   * name fields, escaped exactly like the login user sync (softHtmlEscape) so
+   * the welcome form prefills byte-identically to a genuine first login.
+   * Only used by the demo-user factory reset (lib/api/demo_user.ts);
+   * deliberately skips the user-search index workflow, which a demo account
+   * does not need.
    */
   async resetFirstLoginState({
     firstName,
     lastName,
   }: {
     firstName: string;
-    lastName: string;
+    lastName: string | null;
   }) {
     return this.update({
-      firstName,
-      lastName,
+      firstName: softHtmlEscape(firstName),
+      lastName: lastName ? softHtmlEscape(lastName) : lastName,
       lastLoginAt: null,
     });
   }

@@ -1,4 +1,6 @@
 import { destroyConversation } from "@app/lib/api/assistant/conversation/destroy";
+import { softDeleteDataSourceAndLaunchScrubWorkflow } from "@app/lib/api/data_sources";
+import { softDeleteSpaceAndLaunchScrubWorkflow } from "@app/lib/api/spaces";
 import { Authenticator } from "@app/lib/auth";
 import type { ExternalUser } from "@app/lib/iam/provider";
 import { AgentDataSourceConfigurationModel } from "@app/lib/models/agent/actions/data_sources";
@@ -8,13 +10,17 @@ import {
 } from "@app/lib/models/agent/actions/mcp";
 import { MCPServerConnectionModel } from "@app/lib/models/agent/actions/mcp_server_connection";
 import { AgentTablesQueryConfigurationTableModel } from "@app/lib/models/agent/actions/tables_query";
-import { AgentConfigurationModel } from "@app/lib/models/agent/agent";
+import {
+  AgentConfigurationModel,
+  AgentUserRelationModel,
+} from "@app/lib/models/agent/agent";
 import { AgentSkillModel } from "@app/lib/models/agent/agent_skill";
 import { AgentSuggestionModel } from "@app/lib/models/agent/agent_suggestion";
 import { GroupAgentModel } from "@app/lib/models/agent/group_agent";
 import { TagAgentModel } from "@app/lib/models/agent/tag_agent";
 import { AgentUserRelationResource } from "@app/lib/resources/agent_user_relation_resource";
 import { ConversationResource } from "@app/lib/resources/conversation_resource";
+import { DataSourceResource } from "@app/lib/resources/data_source_resource";
 import { GroupResource } from "@app/lib/resources/group_resource";
 import { OnboardingTaskResource } from "@app/lib/resources/onboarding_task_resource";
 import { SpaceResource } from "@app/lib/resources/space_resource";
@@ -38,7 +44,6 @@ import { normalizeError } from "@app/types/shared/utils/error_utils";
 import type { SpaceKind } from "@app/types/space";
 import { UNIQUE_SPACE_KINDS } from "@app/types/space";
 import type { LightWorkspaceType } from "@app/types/user";
-import { escape } from "html-escaper";
 import { Op } from "sequelize";
 
 /**
@@ -129,6 +134,15 @@ export async function resetDemoUserToFactory({
     errors: [],
   };
 
+  // Runs one reset step; a thrown error is collected and the reset continues.
+  const step = async (name: string, fn: () => Promise<void>) => {
+    try {
+      await fn();
+    } catch (e) {
+      summary.errors.push(`${name}: ${normalizeError(e).message}`);
+    }
+  };
+
   let auth: Authenticator;
   try {
     auth = await Authenticator.internalAdminForWorkspace(workspace.sId);
@@ -139,7 +153,7 @@ export async function resetDemoUserToFactory({
   // Conversations: destroy everything in the demo workspace. Demo workspaces
   // hold at most a few dozen conversations; sequential destroys keep resource
   // cleanup (files, sandbox policies) correct.
-  try {
+  await step("conversations", async () => {
     const conversations = await ConversationResource.listAll(auth, {
       includeDeleted: true,
       dangerouslySkipPermissionFiltering: true,
@@ -154,20 +168,23 @@ export async function resetDemoUserToFactory({
         summary.conversationsDeleted++;
       }
     }
-  } catch (e) {
-    summary.errors.push(`conversations: ${normalizeError(e).message}`);
-  }
+  });
 
   // Agents: delete every agent authored by the demo user (the global/system
   // agents have no author in the workspace and are untouched). Bounded by the
-  // number of agents built during demos (small).
-  try {
+  // number of agents built during demos (small). Each agent is deleted
+  // independently so one failure does not skip the rest.
+  await step("agents", async () => {
     const agents = await AgentConfigurationModel.findAll({
       where: { workspaceId: workspace.id, authorId: user.id },
     });
     for (const agent of agents) {
-      await deleteAgentForDemoReset(auth, agent);
-      summary.agentsDeleted++;
+      try {
+        await deleteAgentForDemoReset(auth, agent);
+        summary.agentsDeleted++;
+      } catch (e) {
+        summary.errors.push(`agent ${agent.sId}: ${normalizeError(e).message}`);
+      }
     }
     if (agents.length > 0) {
       await AgentUserRelationResource.deleteForAgents(
@@ -175,56 +192,82 @@ export async function resetDemoUserToFactory({
         { workspaceId: workspace.id }
       );
     }
-  } catch (e) {
-    summary.errors.push(`agents: ${normalizeError(e).message}`);
-  }
+  });
+
+  // Data sources in the kept default spaces (global/system/conversations):
+  // anything uploaded or connected during a demo is residue. Mirrors the
+  // scrub_workspace activity: soft delete + scrub workflow for the permanent
+  // cleanup. Bounded by the number of demo uploads (small).
+  await step("data sources", async () => {
+    const defaultSpaces = await SpaceResource.listWorkspaceDefaultSpaces(auth, {
+      includeConversationsSpace: true,
+    });
+    const dataSources = await DataSourceResource.listBySpaces(
+      auth,
+      defaultSpaces
+    );
+    for (const dataSource of dataSources) {
+      const deleteRes = await softDeleteDataSourceAndLaunchScrubWorkflow(auth, {
+        dataSource,
+      });
+      if (deleteRes.isErr()) {
+        summary.errors.push(
+          `data source ${dataSource.sId}: ${deleteRes.error.message}`
+        );
+      }
+    }
+  });
 
   // Spaces: keep the workspace defaults (global, system, conversations),
-  // hard-delete everything created during demos (regular, project).
-  try {
+  // delete everything created during demos (regular, project) via the scrub
+  // machinery, which also scrubs the data sources inside them. Agents are
+  // already deleted above, so the in-use guard is satisfied; force covers
+  // any residual reference.
+  await step("spaces", async () => {
     const spaces = await SpaceResource.listWorkspaceSpaces(auth, {
       includeProjectSpaces: true,
     });
     for (const space of spaces) {
       if (!DEFAULT_SPACE_KINDS.has(space.kind)) {
-        const deleteRes = await space.delete(auth, { hardDelete: true });
-        if (deleteRes.isErr()) {
-          summary.errors.push(`space ${space.sId}: ${deleteRes.error.message}`);
-        } else {
-          summary.spacesDeleted++;
-        }
+        await softDeleteSpaceAndLaunchScrubWorkflow(auth, space, true);
+        summary.spacesDeleted++;
       }
     }
-  } catch (e) {
-    summary.errors.push(`spaces: ${normalizeError(e).message}`);
-  }
+  });
 
   // Connections: the demo workspace is dedicated, so both workspace and
   // personal tool connections are all demo residue.
-  try {
+  await step("connections", async () => {
     summary.connectionsDeleted = await MCPServerConnectionModel.destroy({
       where: { workspaceId: workspace.id },
     });
-  } catch (e) {
-    summary.errors.push(`connections: ${normalizeError(e).message}`);
-  }
+  });
 
-  // User-scoped state: wipe all metadata (onboarding selections, favorite
-  // platforms, notification and navigation preferences) except the demo
-  // marker itself, which must survive to re-arm the next reset.
-  try {
+  // User-scoped state: wipe the user's global metadata (onboarding
+  // selections, notification and navigation preferences) and their metadata
+  // for THIS workspace (favorite platforms, onboarding conversation marker)
+  // except the demo marker itself, which must survive to re-arm the next
+  // reset. Metadata scoped to OTHER workspaces is left alone.
+  // Favorites on kept (global/built-in) agents are demo residue too, and
+  // templates are workspace-level presets with no user attribution — kept
+  // deliberately. Labs transcripts: histories reference the configuration,
+  // not the user.
+  await step("user state", async () => {
     const marker = await user.getMetadata(DEMO_USER_METADATA_KEY, workspace.id);
     await UserMetadataModel.destroy({
       where: {
         userId: user.id,
+        workspaceId: { [Op.or]: [{ [Op.is]: null }, workspace.id] },
         ...(marker ? { id: { [Op.ne]: marker.id } } : {}),
       },
     });
     await UserToolApprovalModel.destroy({
       where: { userId: user.id, workspaceId: workspace.id },
     });
+    await AgentUserRelationModel.destroy({
+      where: { userId: user.id, workspaceId: workspace.id },
+    });
     await OnboardingTaskResource.deleteAllForUser(auth, user.toJSON());
-    // Labs transcripts: histories reference the configuration, not the user.
     const labConfigurations = await LabsTranscriptsConfigurationModel.findAll({
       where: { userId: user.id, workspaceId: workspace.id },
       attributes: ["id"],
@@ -239,23 +282,16 @@ export async function resetDemoUserToFactory({
         where: { userId: user.id, workspaceId: workspace.id },
       });
     }
-  } catch (e) {
-    summary.errors.push(`user state: ${normalizeError(e).message}`);
-  }
+  });
 
   // Re-arm the first-login state: null lastLoginAt (performLogin computes
   // first-login from it) and restore the name from the identity provider,
   // like a genuine signup would prefill them.
-  try {
+  await step("first-login re-arm", async () => {
     const { firstName, lastName } = idpName(externalUser);
-    await user.resetFirstLoginState({
-      firstName: escapeName(firstName),
-      lastName: escapeName(lastName),
-    });
+    await user.resetFirstLoginState({ firstName, lastName });
     await user.setMetadata(ONBOARDING_PROFILE_PENDING_METADATA_KEY, "true");
-  } catch (e) {
-    summary.errors.push(`first-login re-arm: ${normalizeError(e).message}`);
-  }
+  });
 
   if (summary.errors.length > 0) {
     logger.error(
@@ -393,7 +429,7 @@ async function deleteAgentForDemoReset(
 // parts when present, otherwise a split of the full name, otherwise empty.
 function idpName(externalUser?: ExternalUser | null): {
   firstName: string;
-  lastName: string;
+  lastName: string | null;
 } {
   if (externalUser?.given_name && externalUser?.family_name) {
     return {
@@ -402,16 +438,7 @@ function idpName(externalUser?: ExternalUser | null): {
     };
   }
   if (externalUser?.name) {
-    const { firstName, lastName } = guessFirstAndLastNameFromFullName(
-      externalUser.name
-    );
-    return { firstName, lastName: lastName ?? "" };
+    return guessFirstAndLastNameFromFullName(externalUser.name);
   }
   return { firstName: "", lastName: "" };
-}
-
-// Same escaping as the login user sync (iam/users.ts) so names restored from
-// the identity provider round-trip identically to a genuine first login.
-function escapeName(value: string | undefined): string {
-  return escape((value ?? "").trim());
 }

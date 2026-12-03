@@ -97,7 +97,7 @@ describe("demo user factory reset", () => {
     // Simulate completed onboarding selections and demo residue.
     await user.setMetadata("job_type", "marketing");
     await user.setMetadata("onboarding:email_provider", "google");
-    await user.setMetadata("onboarding:profile_pending", "false");
+    await user.setMetadata(ONBOARDING_PROFILE_PENDING_METADATA_KEY, "false");
     await user.setMetadata("onboarding:conversation", "true", workspace.id);
     await user.setMetadata("favorite_platforms", '["slack"]', workspace.id);
     await user.setMetadata("navigationSelection", "assistants");
