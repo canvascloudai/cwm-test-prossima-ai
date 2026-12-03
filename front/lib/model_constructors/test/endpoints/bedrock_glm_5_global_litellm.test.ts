@@ -1,7 +1,10 @@
 // @vitest-environment node
 
 import { BedrockGlm5GlobalLiteLLMStream } from "@app/lib/model_constructors/stream/endpoints/bedrock_glm_5_global_litellm";
-import { INPUT_CONFIGURATION_ERROR } from "@app/lib/model_constructors/test/cases";
+import {
+  INPUT_CONFIGURATION_ERROR,
+  SUCCESS,
+} from "@app/lib/model_constructors/test/cases";
 import { runStreamEndpointTests } from "@app/lib/model_constructors/test/runner";
 import type { StreamSetup } from "@app/lib/model_constructors/test/setup";
 
@@ -55,7 +58,8 @@ export const BedrockGlm5GlobalLiteLLMStreamSetup: StreamSetup = {
 
     // glm-5's thinking at effort `none` is nondeterministic through Converse
     // (observed both reasoning and non-reasoning runs live 2026-12-04), so the
-    // case is excluded from the matrix rather than pinned to either expectation.
+    // case only asserts a successful stream, not a reasoning verdict.
+    "reasoning/no-tools/t-default/r-none": [SUCCESS],
     "reasoning/no-tools/t-default/r-low": [INPUT_CONFIGURATION_ERROR],
 
     "output-format/json-schema/t-default/r-none": [INPUT_CONFIGURATION_ERROR],
