@@ -28,6 +28,7 @@ import {
   UserToolApprovalModel,
 } from "@app/lib/resources/storage/models/user";
 import type { UserResource } from "@app/lib/resources/user_resource";
+import { guessFirstAndLastNameFromFullName } from "@app/lib/user";
 import logger from "@app/logger/logger";
 import { ONBOARDING_PROFILE_PENDING_METADATA_KEY } from "@app/types/onboarding";
 import type { ModelId } from "@app/types/shared/model_id";
@@ -246,9 +247,11 @@ export async function resetDemoUserToFactory({
   // first-login from it) and restore the name from the identity provider,
   // like a genuine signup would prefill them.
   try {
-    const firstName = escapeName(externalUser?.given_name);
-    const lastName = escapeName(externalUser?.family_name);
-    await user.resetFirstLoginState({ firstName, lastName });
+    const { firstName, lastName } = idpName(externalUser);
+    await user.resetFirstLoginState({
+      firstName: escapeName(firstName),
+      lastName: escapeName(lastName),
+    });
     await user.setMetadata(ONBOARDING_PROFILE_PENDING_METADATA_KEY, "true");
   } catch (e) {
     summary.errors.push(`first-login re-arm: ${normalizeError(e).message}`);
@@ -382,6 +385,29 @@ async function deleteAgentForDemoReset(
 
   // 4. The agent configuration itself.
   await agent.destroy();
+}
+
+// Derives the (firstName, lastName) pair from the identity-provider user the
+// same way the login sync (iam/users.ts createOrUpdateUser) does, so a reset
+// prefills the welcome form exactly like a genuine first login: both name
+// parts when present, otherwise a split of the full name, otherwise empty.
+function idpName(externalUser?: ExternalUser | null): {
+  firstName: string;
+  lastName: string;
+} {
+  if (externalUser?.given_name && externalUser?.family_name) {
+    return {
+      firstName: externalUser.given_name,
+      lastName: externalUser.family_name,
+    };
+  }
+  if (externalUser?.name) {
+    const { firstName, lastName } = guessFirstAndLastNameFromFullName(
+      externalUser.name
+    );
+    return { firstName, lastName: lastName ?? "" };
+  }
+  return { firstName: "", lastName: "" };
 }
 
 // Same escaping as the login user sync (iam/users.ts) so names restored from
