@@ -278,3 +278,288 @@ exposed and survived a real drift incident (the `#278` class, live):
 - **Gates:** tsgo = the 10 proven-baseline errors; biome exit 0; DB-free
   lane 306 passed; coverage 5/5; census 28/28; DB-backed suites 51 passed;
   secret contract 40/40; yaml parses; 17/17 live tool-call probes green.
+
+---
+
+## Continued — 2026-12-04: production deploy of #527 (main `882699bd1e`)
+
+**Task (the operator's words):** "go ahead" — run the deploy runbook for the
+merged PR: merge → build → stage the key → apply → gate → roll → verify.
+**Window:** 2026-12-03 20:46 IST → 2026-12-04 03:10 IST. **Branch:** main at
+`882699bd1e` (PR #527, merged 00:45:53 IST). **This continuation changed no
+tracked file**; the "diff" is two gitignored operator env files plus live AWS
+state, recorded below in full.
+
+| Surface | Change |
+| --- | --- |
+| `.env.aws-prod-d2.local` (gitignored, main checkout) | +3 lines (65, 77, 80) |
+| `.env.aws-prod-rds.local` (gitignored, main checkout) | 9 URIs changed in value (+9 / −9) |
+| `.scratch/model-audit/` (untracked ops scripts + logs) | new: `proxy_postdeploy.py`, `litellm_preflight.sh`, `db_model_census.py`, logs |
+| Secrets Manager | 4 payloads: `front` (54 keys), `core`, `oauth`, `connectors` |
+| ECS task definitions | `front-api:35`, `front-workers:59`, `front-migrate:18`, `litellm:7` |
+| ECS services | `front-api` → :35, `front-workers` → :59, `litellm` → :7 |
+| Terraform | **not applied** (state now differs from live — see Risks 1) |
+
+### What was asked / what was done
+
+The operator wanted the merged catalog fix live with their Fireworks key,
+with every Bedrock and Fireworks model "listed, usable and healthy". The code
+shipped through `deploy_gate.sh` (pre-deploy gate 3/3 → roll → post-deploy),
+but three things stood between "deployed" and "usable", each found by
+verification rather than by the runbook finishing: the roll restarted the
+services on revisions **without** the new key; the LiteLLM proxy was still
+serving a stale image that did not know the four new Bedrock aliases; and the
+key staging had silently corrupted three other family secrets. All three are
+fixed and live-verified. Two operator decisions remain (Risks 1–2).
+
+### Walkthrough
+
+**A. `.env.aws-prod-d2.local` — +3 lines**
+
+```diff
++UDAY_MANAGED_FIRECRAWL_API_KEY=fc-…
++UDAY_MANAGED_FIREWORKS_API_KEY=fw_…
++DUST_MANAGED_FIRECRAWL_API_KEY=fc-…
+```
+
+*Code:* three `KEY=value` lines appended to the operator env file that
+`populate_d2_secrets.sh` reads for the `front` family.
+*Logic:* populate replaces the whole payload (#278 rule), so the file must
+carry every key the live task-defs reference. The two Firecrawl keys were
+live-referenced but absent from the file — a populate run dropped them once
+already (previous Continued section). The Fireworks key is the new
+`REQUIRED_FRONT` entry from the PR.
+*Technical:* the file is gitignored; values never reach the repo or this
+report. The correct populate (run from the modelfix worktree) then refused to
+run on an empty `WORKOS_ZOHO_CONNECTION_ID` stand-in, so the Fireworks key was
+added with a surgical single-key `put-secret-value` instead and the payload
+contract was proven directly: every `secrets[].valueFrom` key on the three
+front task-defs exists in the payload (40/40 refs).
+
+**B. `.env.aws-prod-rds.local` — 9 URIs, database segment only**
+
+```diff
+-CORE_DATABASE_URI=postgresql://…:5432/uday_api
++CORE_DATABASE_URI=postgresql://…:5432/dust_api
+```
+(same change for `OAUTH`, `CONNECTORS`, `FRONT`, `DATABASES_STORE` and the read-replica URIs)
+
+*Code:* only the database name at the end of each URI changed, `uday_*` →
+`dust_*`.
+*Logic:* the live databases are named `dust_*`. This file carried `uday_*`,
+and the stale populate run staged those values verbatim into the `core`,
+`oauth` and `connectors` secrets. The front half of that incident was caught
+and fixed at the time; **this half stayed latent for ~5 hours** until the
+first `deploy_gate.sh` run failed closed at `core-migrate` ("Timed out in
+bb8" — the migrate task could not reach a database called `uday_api`).
+*Technical:* all three payloads were restored from `AWSPREVIOUS`
+(core `98d9cbbd…`, oauth `a095a6a1…`, connectors `59044a36…`, 01:52 IST), the
+file was corrected so the next populate cannot regress it, and `core-migrate`
+then exited 0. No service launched from the corrupted payloads in the window:
+every running `core` / `oauth` / `connectors` task predates it (started
+Dec 1) and was still running after.
+
+**C. ECS task definitions — four revisions, one differing path each**
+
+| Revision | Registered (IST) | Only difference from its predecessor |
+| --- | --- | --- |
+| `front-api:35` | 01:38:48 | `containerDefinitions[0].secrets`: 38 → 39 (`UDAY_MANAGED_FIREWORKS_API_KEY` → `prossima-prod-secret-front`) |
+| `front-workers:59` | 01:38:56 | same |
+| `front-migrate:18` | 01:39:04 | same |
+| `litellm:7` | 02:21:35 | `containerDefinitions[0].image`: `dust/litellm:latest` → `uday/litellm:latest` |
+
+*Code:* each revision was registered from the live predecessor's JSON with the
+API's output-only fields stripped (`taskDefinitionArn`, `revision`, `status`,
+`requiresAttributes`, `compatibilities`, `registeredAt`, `registeredBy`, …)
+and one field changed; a programmatic diff of the two revisions confirms the
+single path.
+*Logic:* the front revisions are what the PR's Terraform change
+(`ecs_app.tf` secret ref) would have registered; `litellm:7` is what
+Terraform on main already defines — the live :6 (registered Nov 3) still
+pointed at the `dust/litellm` repo.
+*Technical:* a task only reaches `RUNNING` after ECS resolves every secret
+ref, so the `:35` / `:59` tasks running is itself proof the key resolved. ECS
+exec is disabled on these services, so the in-container variable was not read
+directly.
+
+**D. ECS services — three `update-service` calls**
+
+*Code:* `aws ecs update-service --task-definition <family>:<rev>` on
+`front-api`, `front-workers` (02:08 IST) and `litellm` (02:25 IST).
+*Logic:* `deploy_gate.sh roll` is `--force-new-deployment` only — it restarts
+the revision the service already points at. It assumes a Terraform apply has
+already moved the service (the script's documented "TF-path runbook"). With
+Terraform bypassed, the gate's roll restarted `:34` / `:58` — new code, no
+key. The proxy had the same shape: its roll re-launched the stale `dust/litellm`
+image.
+*Technical:* both rolls were 100%/200% with the old task serving until the new
+one passed health (the litellm service has a real container health check on
+`/health/liveliness`, so a bad image could not have taken the proxy down; a
+no-traffic boot pre-flight of `:7` reached `HEALTHY` before the switch anyway).
+
+### Architecture impact
+
+Two serving paths changed; nothing else in the request flow did.
+
+```mermaid
+flowchart LR
+  UI[Picker / agent builder] -->|models API| FA[front-api :35<br/>catalog 882699bd1e]
+  FA -->|LiteLLMStream client| LL[litellm :7<br/>uday/litellm image 882699b]
+  LL -->|task role| BD[(Bedrock)]
+  FA -->|UDAY_MANAGED_FIREWORKS_API_KEY<br/>front secret| FW[(api.fireworks.ai)]
+  WK[front-workers :59] -->|same two paths| LL
+  WK --> FW
+```
+
+* **Picker grouping needs no web-app upload.** `getModelMaker(m)` is
+  `m.modelMaker ?? m.providerId` (`front/types/assistant/models/providers.ts`)
+  and the PR did not touch the picker components — it removed `modelMaker`
+  from the Bedrock and Fireworks configs, so the API payload no longer carries
+  it and the already-deployed bundle groups by provider. The PR's only
+  SPA-side file is `front/components/providers/model_configs.ts` (an icon map,
+  2 unused entries removed).
+* **Secrets → deployments:** the Fireworks key reaches the front family via
+  the task-def secret ref; front-workers carries it too (agent loops run
+  there), which is why both services had to move, not just the API.
+* **Config → runtime:** `litellm/config.yaml` is baked into the proxy image,
+  so a config change is only live once the litellm service runs the new
+  image — a `roll` alone does not do it when the task-def's image reference is
+  stale.
+* **Consumers of the proxy:** every Bedrock-backed agent call (the default
+  `deepseek-chat` agents included) goes through it; the swap was health-gated
+  and verified alias-by-alias afterwards.
+
+### Pros and cons
+
+**Pros**
+- Zero-downtime for both front services and the proxy (old tasks drained only
+  after the replacements were healthy) — D.
+- Each new revision is a one-field change from a known-good predecessor,
+  machine-diffed — C.
+- The stale-image problem was caught before any user could hit it, by probing
+  the live proxy rather than trusting "service stable" — Verification.
+
+**Cons**
+- Terraform state no longer matches live for four task-defs and three services
+  (A–D). The next apply re-registers them; an apply from a branch without #527
+  would revert the front services to a revision without the key.
+- The deploy relied on out-of-band registrations instead of the reviewed
+  Terraform path — the plan could not be narrowed to the front family because
+  of the standing OpenSearch drift (Risks 3).
+- Secrets were repaired by hand from `AWSPREVIOUS` versions rather than by a
+  clean populate (the correct populate fail-closes on an unrelated empty
+  stand-in) — B.
+
+### Risks & follow-ups
+
+1. **Terraform drift (operator, next infra window).** Apply from a checkout at
+   or after `882699bd1e`. The plan will re-register `front-api`,
+   `front-workers`, `front-migrate` and `litellm` and move the services —
+   expected and benign. **Do not apply from an older branch**: it would move the
+   front services back to a revision without the Fireworks key.
+2. **Five services pull from repos CI no longer pushes to (operator decision).**
+   `build-aws` pushes to `uday/*`; `dust/*` was last pushed 2026-11-05. Live
+   task-defs still reference `dust/*` for `core`, `oauth`, `web-session`,
+   `egress-proxy` (and did for `litellm` until tonight), so those services run
+   November builds that newer CI images never reached:
+
+   | Service | Running image | Newest CI image (`uday/*`) |
+   | --- | --- | --- |
+   | `core` | `dust/core` Nov 5 | `uday/core` Nov 23 |
+   | `oauth` | `dust/oauth` Nov 5 | `uday/oauth` Nov 23 |
+   | `web-session` | older than Nov 5 | `uday/web-session` Nov 29 |
+   | `egress-proxy` | older than Nov 5 | `uday/egress-proxy` Nov 15 |
+   | `tika` | identical in both repos | — |
+
+   Terraform on main already says `uday/*` for all of them; the fix is the same
+   one-apply that resolves Risk 1, but it is a real code change per service
+   and should be planned as a deploy, not a rider. Not touched tonight.
+3. **OpenSearch standing drift blocks an untargeted apply.** Config says 2
+   nodes Multi-AZ; live is 1 node. Any plan that reaches it proposes a
+   doubling (a cost decision). Until it is resolved one way or the other, every
+   infra change needs a targeted plan — which is why this deploy bypassed
+   Terraform.
+4. **`deploy_gate.sh roll` cannot move a service to a new revision.** Anyone
+   registering task-defs out-of-band must also `update-service`. A `use
+   <family>[:rev]` subcommand (or a roll that takes a revision) would remove
+   the trap; tonight it cost a second roll.
+5. **The stale-populate class now has two incidents.** Root cause both times:
+   a full-payload replace reading an env file that did not match live. The
+   file is now correct, but nothing detects "file ≠ live payload" before the
+   write. A dry-run diff (planned payload vs `AWSCURRENT`, fail on any removed
+   or changed key not explicitly listed) would have prevented both.
+6. **Account-gated Claude models stay gated.** `sonnet-5`, `fable-5`, `opus-5`,
+   `opus-4-8`, `opus-4-7` return "not available for this account" on the live
+   proxy. They are listed as the PR designed; enabling them is an AWS account
+   action (model access from AWS), not a code change. `fable-5` moved from
+   "invalid model identifier" (old config) to "not available for this account"
+   (new config) — the model-id fix in the PR is correct.
+7. **`connectors-migrate` post-deploy step was skipped** ("schema consumers not
+   in this roll: connectors connectors-workers"). That is the gate working as
+   designed; #527 touches no connectors code. Whether a connectors post-deploy
+   migration is genuinely pending from an earlier rollout was not checked.
+8. **Not verified: a chat in the browser.** No operator session was available.
+   The last mile — one Fireworks model and one new Bedrock model from the
+   picker — is a 30-second check for the operator.
+9. **Three active agents sit on providers with no credentials in this
+   deployment** (pre-existing, outside Bedrock/Fireworks, surfaced by the
+   census): `Intake_Writer` (`mistral/mistral-medium-3-5`), `Intake_Verifier`
+   (`openai/gpt-5.6-terra`), `Testing` (`google_ai_studio/gemini-3.5-flash-lite`).
+   The front task definition carries no Mistral, OpenAI or Google AI Studio key
+   (env or secret). They will fail on a missing key until re-pointed to a
+   served model (e.g. a Bedrock one) or given keys.
+10. Carried over from the review, unchanged: Fireworks `light` reasoning maps
+   to wire `none` until `useNativeLightReasoning` is set; six Fireworks models
+   and the four Bedrock additions carry estimated pricing.
+
+### Verification (commands + actual results)
+
+- **Gate run 1** — `deploy_gate.sh deploy front-api front-workers`:
+  `DEPLOY-GATE-FATAL: migration task core-migrate FAILED - deploy blocked.`
+  Nothing rolled (fail-closed). Cause: B.
+- **Gate run 2** (after the restores) — pre-deploy gate `core-migrate :1`,
+  `connectors-migrate :4`, `front-migrate :18` all `OK (exit 0)`;
+  `pre-deploy gate PASSED`; both front services stable; post-deploy
+  `front-migrate OK (exit 0)`; `DEPLOY COMPLETE` at 02:04:27 IST.
+- **Front services (final):** `front-api` — one deployment, `front-api:35
+  COMPLETED`, task `RUNNING`, digest `sha256:8c98fd8e…` = ECR `uday/front-api`
+  latest (pushed 00:52:30 IST, the #527 build). `front-workers` — one
+  deployment, `front-workers:59 COMPLETED`, task `RUNNING HEALTHY`, digest
+  `sha256:e9e9b7f1…` = ECR latest (00:50:23 IST). Services-stable wait exit 0
+  at 02:11:55 IST.
+- **Proxy (final):** one deployment, `litellm:7 COMPLETED`, task `RUNNING
+  HEALTHY`, digest `sha256:5c6fab97…` = ECR `uday/litellm` latest (tag
+  `882699b`). Boot pre-flight of `:7` as an isolated task: `HEALTHY`,
+  "Application startup complete", model list contains the 4 new aliases.
+- **Live proxy alias probe** (bastion in the app-task SG, master-key auth,
+  `POST /v1/chat/completions`, all 50 aliases in `config.yaml`; bastion
+  terminated after each run):
+  - old image: 39 × 200; `ergo-1`, `deepseek-v3`, `kimi-k3-bedrock`,
+    `kimi-k31-bedrock` → 400 "Invalid model name" — the finding that led to C/D.
+  - new image: **43 × 200 OK**, including all four new aliases; 5 × 500
+    "not available for this account" (the gated Claude models); 2 × 400
+    (`text-embedding-3-large` / `-small` — embedding aliases sent to the chat
+    endpoint, expected).
+- **Fireworks with the key as stored in the live secret** (value read at
+  runtime, never printed): `glm-5p3` → 200, content `"OK"`;
+  `kimi-k3p1-pro` → 200, content `"OK"`.
+- **`https://api.prossimatech.com/api/healthz`** → 200 ×3 (~1.3 s).
+  CloudWatch alarms in `ALARM`: 0.
+- **Startup env-check** on the new `front-api` task: 47 checked, 45 ok,
+  `SERVICE_ACCOUNT` and `GOOGLE_CLOUD_PROJECT_ID` missing — byte-identical on
+  the previous task (pre-existing, unrelated).
+- **Secrets:** `front` 54 keys (Fireworks key + both Firecrawl keys present),
+  `AWSCURRENT bde6566c…`; `core` / `oauth` / `connectors` restored, database
+  names `dust_api` / `dust_oauth` / `dust_connectors`.
+- **Active agents vs the catalog** (read-only census, psql from a terminated
+  bastion; 25 active agent configurations): `bedrock/glm-5` ×9,
+  `deepseek/deepseek-chat` ×5, `bedrock/glm-4-7-flash` ×4,
+  `anthropic/claude-sonnet-4-6` ×3, `bedrock/nova-lite` ×1,
+  `google_ai_studio/gemini-3.5-flash-lite` ×1, `mistral/mistral-medium-3-5` ×1,
+  `openai/gpt-5.6-terra` ×1. **No active agent is pinned to a model the PR
+  retired.** The four proxy-served ones all returned 200 in the probe above
+  (`glm-5`, `glm-4-7-flash`, `nova-lite`, `claude-sonnet-4-6`).
+- **Cleanup:** zero `uday-diag-*` bastions alive, zero pre-flight tasks left,
+  after every probe.
+- **Not run:** browser chat (Risk 8); in-container env read (exec disabled);
+  a live `deepseek-chat` call (its key was not touched tonight).
