@@ -26,10 +26,21 @@ keep byte-identical behavior. `isReadableAsText` moved to @app/types/files
 (re-exported from tools utils) so the sniffer stays DB-free-importable.
 
 **Red-first:** 6 tests red on main (unlabeled image/text/pdf via cat; unlabeled
-image/pdf extraction + refusal suffix), 13/13 green after; sniff suite 21/21 in
-vitest.storage.config.mjs; full tools dir 85/85; tsgo 0; biome clean. Deploy note:
+image/pdf extraction + refusal suffix), 13/13 green after; sniff suite 20/20 in
+vitest.storage.config.mjs; full tools dir 86/86; tsgo 0; biome clean. Deploy note:
 front-api + front-workers roll; existing unlabeled objects heal at read time — the
 stuck run can restart as-is, no backfill.
+
+**pr-review round (same day):** 9-gap ledger (8 fix, 1 question) — 8 landed on the
+branch: PDF extract hint scoped to the SNIFFED path (labeled refusals now truly
+byte-identical, pinned both ways), exhaustive switch + assertNever on CatReadAction
+(GEN6), stripMimeParameters in the generic-label gate, shared isExtractionEligible_
+ContentType type guard (a bare-boolean refactor breaks fromStream narrowing — found
+live via tsgo), GEN4 in-guard in cat.test.ts, dead .gz/.svg ext entries dropped,
+orphaned TODO pruned, evidence numbers corrected (suite is 20 tests, not 21; numstat
+rows were --stat totals). Question open: files__grep/files__edit + the standalone
+twins still hard-refuse unlabeled files — same label-gate class, follow-up scope
+decision owed.
 
 **Gotchas (new):** vite.setup.ts GLOBALLY mocks @app/types/shared/text_extraction
 with isTextExtractionSupportedContentType ALWAYS-TRUE — every DB-backed test bypasses

@@ -3,19 +3,21 @@
 **Task:** "PO Reader never got to see the pages of your PO… Files saved from the sandbox arrived labelled 'unknown file type'… where the fault is: in UDAY itself." — diagnose and fix the files-tools content-type wall that stopped the PO/MA tender pipeline.
 **Date:** 2026-12-06 · **Branch:** `ws-4/files-contenttype-sniff` · **Fixed point:** `981b2b54` (origin/main, = #534 tip) → `ad476ed4` (1 commit)
 **PR:** #536 · **Issue:** #535
-**Files (9, +924 / −35):**
+**Files (11, +1,337 / −40):**
 
 | File | Δ | Kind |
 |---|---|---|
-| `front/lib/api/actions/servers/files/tools/content_sniff.ts` | +254 new | sniff helpers + pure resolvers |
-| `front/lib/api/actions/servers/files/tools/content_sniff.test.ts` | +286 new | DB-free suite (21 tests) |
-| `front/lib/api/actions/servers/files/tools/cat.test.ts` | +193 new | DB-backed integration suite (6 tests) |
-| `front/lib/api/actions/servers/files/tools/cat.ts` | +38/−14 | wire sniff into the vision/text gates |
-| `front/lib/api/actions/servers/files/tools/extract_text.ts` | +45/−16 | wire sniff into the eligibility gate |
+| `front/lib/api/actions/servers/files/tools/content_sniff.ts` | +270 new | sniff helpers + pure resolvers |
+| `front/lib/api/actions/servers/files/tools/content_sniff.test.ts` | +293 new | DB-free suite (20 tests) |
+| `front/lib/api/actions/servers/files/tools/cat.test.ts` | +204 new | DB-backed integration suite (6 tests) |
+| `front/lib/api/actions/servers/files/tools/cat.ts` | +47/−5 | wire sniff into the vision/text gates |
+| `front/lib/api/actions/servers/files/tools/extract_text.ts` | +33/−13 | wire sniff into the eligibility gate |
 | `front/lib/api/actions/servers/files/tools/extract_text.test.ts` | +97 | 3 new tests + real-predicate mock |
-| `front/lib/api/actions/servers/files/tools/utils.ts` | +3/−22 | `isReadableAsText` moved out, re-exported |
+| `front/lib/api/actions/servers/files/tools/utils.ts` | +4/−22 | `isReadableAsText` moved out, re-exported |
 | `front/types/files.ts` | +20 | `isReadableAsText` new home (leaf module) |
 | `front/vitest.storage.config.mjs` | +1 | sniff suite added to DB-free config |
+| `AGENTS.md` | +51 | work-history entry |
+| `change-reports/2026-12-06-files-contenttype-sniff.md` | +317 new | this report |
 
 ## What was asked / what was done
 
@@ -32,10 +34,12 @@
 ```ts
 const GENERIC_CONTENT_TYPES = new Set(["application/octet-stream", ""]);
 export function hasGenericContentTypeLabel(contentType: string): boolean {
-  return GENERIC_CONTENT_TYPES.has(contentType);
+  // MIME parameters carry no format information either — the gate layer
+  // elsewhere (isReadableAsText) strips them the same way.
+  return GENERIC_CONTENT_TYPES.has(stripMimeParameters(contentType));
 }
 ```
-- **Code:** a set membership test over the two labels that carry no format information.
+- **Code:** a set membership test over the two labels that carry no format information, after stripping MIME parameters (a parameterized `application/octet-stream; charset=…` is equally uninformative; unreachable today, belt-and-braces like the empty-string arm).
 - **Logic:** the sniff must fire ONLY when the label is uninformative. A file labeled `image/svg+xml` or `application/pdf` keeps its label's consequences even if its bytes say otherwise — label trust is preserved whenever a real label exists.
 - **Technical:** the backend (`gcs_file_system_backend.ts:333-338`) maps a missing S3 ContentType header to exactly `application/octet-stream`; the facade (`file_storage/s3.ts:355-369`) maps HeadObject's absent `ContentType` to `undefined`, so the empty-string arm is belt-and-braces for future backends.
 
@@ -60,7 +64,7 @@ const MAGIC_SIGNATURES: MagicSignature[] = [
 
 **Hunk 3 — `EXTENSION_CONTENT_TYPES` + `guessContentTypeFromFileName`**
 
-- **Code:** a flat ext→type map (28 entries: the vision rasters, PDF, gzip, the text/cat set, the six office types), consulted via lowercased `path.extname`.
+- **Code:** a flat ext→type map (26 entries: the vision rasters, PDF, the text/cat set, the six office types), consulted via lowercased `path.extname`. Entries carry only types a resolver can act on (text-readable for cat, extraction-eligible for extract_text) — no speculative entries.
 - **Logic:** magic is decisive but incomplete — text has no magic, and a bare zip could be a docx. The extension is only ever consulted when the label is generic AND the magic sniff found nothing, so it can never override hard evidence.
 - **Technical:** `.hidden` files yield `""` from `extname` → null (tested); case-insensitivity via `.toLowerCase()` (tested with `.DOCX`/`.PDF`). The map intentionally carries only types some consumer recognizes (`isReadableAsText` / extraction gates / vision set) — no speculative entries.
 
@@ -106,8 +110,8 @@ export type CatReadAction =
   | { kind: "text" }
   | { kind: "binary"; contentType: string };
 ```
-- **Code:** the entire gate decision as pure data-in/data-out, importing only from `@app/types/*` (+ `UdayFileSystem` as a type-only import). `resolveCatReadAction`: magic → vision-or-honest-binary; else ext→text; else NUL→text; else refuse. `resolveExtractionContentType`: magic or ext, each checked against `isTextExtractionSupportedContentType || isOcrEligibleImageContentType`; null when nothing extraction-eligible.
-- **Logic:** purity is what makes the 21-test DB-free suite possible and keeps the decision drift-visible in one place. The extraction resolver deliberately does NOT return text types — extraction eligibility is the Tika office set + raster OCR (#534), and pretending otherwise would send csv bytes to Tika.
+- **Code:** the entire gate decision as pure data-in/data-out, importing only from `@app/types/*` (+ `UdayFileSystem` as a type-only import). `resolveCatReadAction`: magic → vision-or-honest-binary; else ext→text; else NUL→text; else refuse. `resolveExtractionContentType`: magic or ext, each checked against the shared `isExtractionEligibleContentType` type guard (exported so the extract_text gate and this resolver share one eligibility definition — and so gate-passed variables keep narrowing for `TextExtraction.fromStream`); null when nothing extraction-eligible.
+- **Logic:** purity is what makes the 19-test DB-free suite possible and keeps the decision drift-visible in one place. The extraction resolver deliberately does NOT return text types — extraction eligibility is the Tika office set + raster OCR (#534), and pretending otherwise would send csv bytes to Tika.
 - **Technical:** for cat, magic wins over extension ("binary (application/zip)" for a zip named .docx — tested); for extraction, extension refines zip (zip+.docx → docx type — tested, because the extraction gate accepts docx but not zip).
 
 ### `cat.ts` — hunks 1-3
@@ -128,25 +132,37 @@ export type CatReadAction =
 -  }
 +  let mimeType = contentType;
 +  let readableAsText = isReadableAsText(mimeType);
++  let sniffedBinaryType: string | null = null;
 +  if (!readableAsText && hasGenericContentTypeLabel(mimeType)) {
 +    const head = await readHeadBytes(udayFs, path);
 +    const action = resolveCatReadAction({ head, fileName: path });
-+    if (action.kind === "vision-image") {
-+      return catImage(path, { path, mimeType: action.contentType, sizeBytes });
++    switch (action.kind) {
++      case "vision-image":
++        return catImage(path, {
++          path,
++          mimeType: action.contentType,
++          sizeBytes,
++        });
++      case "text":
++        readableAsText = true;
++        break;
++      case "binary":
++        sniffedBinaryType = action.contentType;
++        break;
++      default:
++        assertNever(action);
 +    }
-+    if (action.kind === "text") readableAsText = true;
-+    else mimeType = action.contentType;
 +  }
 +  if (!readableAsText) {
-+    const hint = mimeType === "application/pdf"
++    const hint = sniffedBinaryType === "application/pdf"
 +      ? " Use `files__extract_text` to pull its text." : "";
 +    return new Ok([{ type: "text",
-+      text: `\`${path}\` is a binary file (${mimeType}) and cannot be read as text.${hint}` }]);
++      text: `\`${path}\` is a binary file (${sniffedBinaryType ?? mimeType}) and cannot be read as text.${hint}` }]);
 +  }
 ```
-- **Code:** the labeled-image fast path is untouched. The refusal branch gains a sniff arm that can (a) return the vision block with the sniffed type, (b) set `readableAsText` to fall through to the EXISTING read+`catText` path below (zero changes to pagination/truncation), or (c) replace the reported type with the sniffed one.
+- **Code:** the labeled-image fast path is untouched. The refusal branch gains a sniff arm that can (a) return the vision block with the sniffed type, (b) set `readableAsText` to fall through to the EXISTING read+`catText` path below (zero changes to pagination/truncation), or (c) remember the sniffed binary type for the refusal message. The union branch is an exhaustive `switch` with `assertNever` (GEN6).
 - **Logic:** the reported bug is exactly hunk line 3: the vision block only ever fired for labeled images. After the fix, a Mountpoint-written PNG reaches `catImage` via the sniff with `image/png`, and the downstream `run_model` resource→vision-block conversion (keyed on `imageContentType`) treats it identically to an uploaded image — no consumer-side change anywhere.
-- **Technical:** `readHeadBytes` runs only when BOTH gates already failed AND the label is generic — the labeled-pdf refusal (test-pinned) skips it, so no extra request on the labeled paths. The PDF hint is the one UX addition; it points the model at the OCR tool for scans (the PO itself is a scan).
+- **Technical:** `readHeadBytes` runs only when BOTH gates already failed AND the label is generic — the labeled-pdf refusal (test-pinned) skips it, so no extra request on the labeled paths. The PDF hint keys on `sniffedBinaryType`, i.e. it fires ONLY on the sniffed path — labeled refusals stay byte-identical to main (test-pinned both ways: the unlabeled pdf test asserts the hint, the labeled pdf test asserts its absence).
 
 ### `extract_text.ts` — hunks 1-3
 
@@ -159,18 +175,16 @@ export type CatReadAction =
 +  const { contentType } = statResult.value;
 +  let extractionContentType = contentType;
    if (
-     !isTextExtractionSupportedContentType(contentType) &&
-     !isOcrEligibleImageContentType(contentType)
+-    !isTextExtractionSupportedContentType(contentType) &&
+-    !isOcrEligibleImageContentType(contentType)
++    !isExtractionEligibleContentType(extractionContentType)
    ) {
-+    if (hasGenericContentTypeLabel(contentType)) {
++    if (hasGenericContentTypeLabel(extractionContentType)) {
 +      const head = await readHeadBytes(udayFs, path);
 +      const resolved = resolveExtractionContentType({ head, fileName: path });
 +      if (resolved) extractionContentType = resolved;
 +    }
-+    if (
-+      !isTextExtractionSupportedContentType(extractionContentType) &&
-+      !isOcrEligibleImageContentType(extractionContentType)
-+    ) {
++    if (!isExtractionEligibleContentType(extractionContentType)) {
 +      const unlabeledSuffix = hasGenericContentTypeLabel(contentType)
 +        ? " The file carries no content-type label (likely saved from the sandbox), and its contents could not be identified." : "";
        return new Err(new MCPError(
@@ -181,7 +195,7 @@ export type CatReadAction =
 +    }
    }
 ```
-- **Code:** nested structure keeps the original fast path (both gates pass → zero new work) and only sniffs when the FIRST gate already failed on a generic label; a second evaluation of the same two predicates decides refusal with the sniffed type substituted.
+- **Code:** nested structure keeps the original fast path (the eligibility gate passes → zero new work) and only sniffs when the FIRST gate already failed on a generic label; a second evaluation of the shared guard decides refusal with the sniffed type substituted. `isExtractionEligibleContentType` is a type guard (`contentType is ExtractionEligibleContentType`) — the composite of the two raw guards — so the original narrowing behavior at the `fromStream` call site is preserved exactly.
 - **Logic:** on a sandbox-written PNG, the gates now see `image/png` → #534's OCR path (`enableOcr: true`) proceeds exactly as for an uploaded screenshot. On a sandbox-written PDF, magic `%PDF-` unlocks the Tika document path.
 - **Technical:** the refusal message now reports `extractionContentType` (possibly the sniffed type) rather than the raw label, and the suffix explains the no-label situation — an agent reading the error can act on it instead of retrying formats.
 
@@ -201,9 +215,8 @@ export type CatReadAction =
  # utils.ts
 -// TODO(20260429 FILE SYSTEM): Find a more exhaustive approach to cover more files.
 -export function isReadableAsText(contentType: string): boolean { … }
-+// TODO(20260429 FILE SYSTEM): …
-+// The gate itself lives in @app/types/files so DB-free modules can share it;
-+// re-exported here for the tools that import it from this module.
++// The text gate lives in @app/types/files (with its TODO) so DB-free modules
++// can share it; re-exported here for the tools that import it from this module.
 +export { isReadableAsText } from "@app/types/files";
 ```
 - **Code:** the function body moved verbatim (comment included) to `types/files.ts` next to `stripMimeParameters`, which it already used; utils re-exports.
@@ -212,9 +225,9 @@ export type CatReadAction =
 
 ### Tests
 
-**`content_sniff.test.ts` (new, DB-free):** 21 assertions across 7 describes — every magic signature (incl. RIFF-not-WebP negative, short-buffer negative), extension map (case, directories, dotfiles, unknown), NUL heuristic (null/empty/NUL), `readHeadBytes` (64-cap + destroy assertion, small file, stream error, Err, Ok(null)), and both resolvers' decision tables (magic-over-extension precedence on both sides, extension-refined zip→docx, null cases). Added to `vitest.storage.config.mjs` include (the #534 precedent). Carries a `vi.mock(importOriginal)` passthrough because the MAIN config's global setup mocks `text_extraction` always-true (see Gotchas).
+**`content_sniff.test.ts` (new, DB-free):** 20 tests across 7 describes — every magic signature (incl. RIFF-not-WebP negative, short-buffer negative), extension map (case, directories, dotfiles, unknown), generic-label recognition incl. the parameterized-label case, NUL heuristic (null/empty/NUL), `readHeadBytes` (64-cap + destroy assertion, small file, stream error, Err, Ok(null)), and both resolvers' decision tables (magic-over-extension precedence on both sides, extension-refined zip→docx, null cases). Added to `vitest.storage.config.mjs` include (the #534 precedent). Carries a `vi.mock(importOriginal)` passthrough because the MAIN config's global setup mocks `text_extraction` always-true (see Gotchas).
 
-**`cat.test.ts` (new, DB-backed):** 6 tests pinning both sides of the gate — labeled PNG → vision block (regression, green on main), unlabeled PNG → vision block (the reported bug, red on main), unlabeled csv → numbered text (red on main), unlabeled pdf → honest refusal + extract hint (red on main), NUL garbage → refusal (green both), labeled pdf → refusal without sniffing (green both). Mock seam: `fileStorageMock.setFileMetadata` + `setFileContent` with real magic bytes.
+**`cat.test.ts` (new, DB-backed):** 6 tests pinning both sides of the gate — labeled PNG → vision block (regression, green on main), unlabeled PNG → vision block (the reported bug, red on main), unlabeled csv → numbered text (red on main), unlabeled pdf → honest refusal + extract hint (red on main), NUL garbage → refusal (green both), labeled pdf → refusal without sniffing, pinned hint-FREE (green both; red under the PR's first hint implementation, which leaked the hint onto the labeled path). Mock seam: `fileStorageMock.setFileMetadata` + `setFileContent` with real magic bytes.
 
 **`extract_text.test.ts`:** 3 new tests (unlabeled image OCR, unlabeled pdf extraction, unidentifiable-blob refusal with the new suffix) + a file-local `vi.mock` restoring the REAL eligibility predicates while keeping the globally-mocked `TextExtraction` client.
 
@@ -269,18 +282,34 @@ flowchart LR
 
 ## Verification
 
-Commands run (worktree `/home/dust/dust-filesniff`, front/):
+Commands run (author: worktree `/home/dust/dust-filesniff`, front/; reviewer round: same suite set):
 
 | Gate | Command | Result |
 |---|---|---|
-| DB-free sniff suite | `npx vitest --config vitest.storage.config.mjs --run` | **45 passed \| 13 skipped** (incl. 21 sniff tests) |
+| DB-free sniff suite | `npx vitest --config vitest.storage.config.mjs --run` | **46 passed \| 13 skipped** (incl. 20 sniff tests) |
 | Red-first (handlers reverted to main) | same DB-backed command, implementation stashed | **6 failed \| 7 passed** — exactly the 6 new-behavior tests red |
-| Green after fix | `npx vitest --run lib/api/actions/servers/files/tools/` | **10 files, 85/85 passed** |
-| Typecheck | `npx tsgo --noEmit` | exit **0**, 0 errors (after sparkle dist built; first run raced the build → 100s of `@uday-tt/sparkle` not-found) |
-| Lint/format | `npx biome check <9 changed files>` | clean after `--write` fixed 4 formatting-only hunks |
+| Green after fix | `npx vitest --run lib/api/actions/servers/files/tools/` | **10 files, 86/86 passed** |
+| Typecheck | `npx tsgo --noEmit` | exit **0**, 0 errors (clean-install worktree; after sparkle dist built — first run raced the build → 100s of `@uday-tt/sparkle` not-found) |
+| Lint/format | `npx biome check <changed files>` | clean after `--write` fixed formatting-only hunks |
 | Predicate ground truth | `npx tsx -e 'isTextExtractionSupportedContentType("application/octet-stream")'` | `false` (real module) vs `true` under the global test mock — the mock-hazard proof |
 
 Red-first sequence detail: implementation moved aside + handlers `git checkout --` → only tests present → red run; then `git apply` of the saved patch + files restored → green run. The red run initially appeared to show extract tests passing on main — investigation proved the global always-true mock was hollowing the gate (the debug instrumentation printed `supported=true` under test vs `false` under tsx); the tests were corrected to restore real predicates and the red run re-taken honestly.
+
+Reviewer-round red-firsts: the labeled-pdf hint-absence pin failed against the PR's first implementation (hint leaked onto the labeled path — gap 1), and the parameterized-generic-label test failed against the raw set-membership gate (gap 3); both green after their fixes.
+
+## pr-review round (2026-12-06, same day)
+
+Nine-gap ledger posted on the PR (8 fix, 1 question); 8 fixed on the branch:
+
+1. **(Spec)** "Labeled files byte-identical" was false — the PDF extract hint leaked onto the LABELED pdf refusal path. Fixed: hint keys on `sniffedBinaryType` (the sniff arm's outcome); labeled pdf refusal pinned hint-free, unlabeled pinned hint-present.
+2. **(Spec)** Evidence numbers wrong: sniff suite was 19 tests (claimed 21) and three numstat rows had copied `--stat` totals. Fixed in-repo (AGENTS.md + this report); the review's added test makes the final count 20.
+3. **(Spec/robustness)** `hasGenericContentTypeLabel` tested the raw label — a parameterized `application/octet-stream; charset=…` (unreachable today) would bypass the sniff. Fixed: `stripMimeParameters` + test.
+4. **(Standards GEN6)** `cat.ts` branched on the `CatReadAction` union with if/else. Fixed: exhaustive `switch` + `assertNever`.
+5. **(Standards GEN4)** `as { imageContentType?: unknown }` downcast in `cat.test.ts`. Fixed: `in`-narrowing guard.
+6. **(Standards, Duplicated Code)** the extraction-eligibility composite existed 3×. Fixed: shared `isExtractionEligibleContentType` — kept as a TYPE GUARD so the `fromStream` narrowing survives (a bare boolean refactor breaks tsgo; found live).
+7. **(Standards, orphaned comment)** the moved TODO was duplicated in `utils.ts` above the re-export. Fixed: pruned; TODO lives once with the function.
+8. **(Standards, Speculative Generality)** `.gz`/`.svg` extension entries could never influence a decision (no consumer accepts those types). Fixed: dropped; "no speculative entries" now true.
+9. **(Spec, scope — QUESTION, open)** `files__grep`, `files__edit`, and the standalone twins still hard-refuse unlabeled sandbox files (same label-gate class); heal in this PR or ticket a follow-up — awaiting the operator/product call.
 
 ## Gotchas discovered (for AGENTS.md)
 
