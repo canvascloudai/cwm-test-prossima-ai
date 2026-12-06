@@ -11,6 +11,7 @@ import {
 } from "@app/lib/api/actions/servers/files/tools/agent_loop_fs";
 import {
   hasGenericContentTypeLabel,
+  isExtractionEligibleContentType,
   readHeadBytes,
   resolveExtractionContentType,
 } from "@app/lib/api/actions/servers/files/tools/content_sniff";
@@ -21,8 +22,6 @@ import { Err, Ok } from "@app/types/shared/result";
 import {
   collectExtractionOutput,
   isEmptyTextExtraction,
-  isOcrEligibleImageContentType,
-  isTextExtractionSupportedContentType,
   TextExtraction,
 } from "@app/types/shared/text_extraction";
 import { normalizeError } from "@app/types/shared/utils/error_utils";
@@ -76,10 +75,7 @@ export async function extractTextHandler(
   // application/octet-stream and both eligibility gates refuse. Recover the
   // type from the contents (magic bytes) or the file name first.
   let extractionContentType = contentType;
-  if (
-    !isTextExtractionSupportedContentType(extractionContentType) &&
-    !isOcrEligibleImageContentType(extractionContentType)
-  ) {
+  if (!isExtractionEligibleContentType(extractionContentType)) {
     if (hasGenericContentTypeLabel(extractionContentType)) {
       const head = await readHeadBytes(udayFs, path);
       const resolved = resolveExtractionContentType({ head, fileName: path });
@@ -88,10 +84,7 @@ export async function extractTextHandler(
       }
     }
 
-    if (
-      !isTextExtractionSupportedContentType(extractionContentType) &&
-      !isOcrEligibleImageContentType(extractionContentType)
-    ) {
+    if (!isExtractionEligibleContentType(extractionContentType)) {
       const unlabeledSuffix = hasGenericContentTypeLabel(contentType)
         ? " The file carries no content-type label (likely saved from the sandbox), and its contents could not be identified."
         : "";

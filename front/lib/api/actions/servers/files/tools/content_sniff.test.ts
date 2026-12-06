@@ -35,6 +35,13 @@ describe("hasGenericContentTypeLabel", () => {
     expect(hasGenericContentTypeLabel("image/png")).toBe(false);
     expect(hasGenericContentTypeLabel("text/csv")).toBe(false);
   });
+
+  it("treats a parameterized generic label as generic (MIME parameters carry no format)", () => {
+    expect(
+      hasGenericContentTypeLabel("application/octet-stream; charset=binary")
+    ).toBe(true);
+    expect(hasGenericContentTypeLabel("text/csv; charset=utf-8")).toBe(false);
+  });
 });
 
 describe("sniffContentTypeFromHead", () => {

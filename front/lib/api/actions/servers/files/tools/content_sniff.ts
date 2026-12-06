@@ -2,9 +2,11 @@ import type { UdayFileSystem } from "@app/lib/api/file_system/uday_file_system";
 import {
   isLLMVisionSupportedImageContentType,
   isReadableAsText,
+  stripMimeParameters,
 } from "@app/types/files";
 import type { Result } from "@app/types/shared/result";
 import {
+  type ExtractionEligibleContentType,
   isOcrEligibleImageContentType,
   isTextExtractionSupportedContentType,
 } from "@app/types/shared/text_extraction";
@@ -26,7 +28,9 @@ const HEAD_SNIFF_BYTES = 64;
 const GENERIC_CONTENT_TYPES = new Set(["application/octet-stream", ""]);
 
 export function hasGenericContentTypeLabel(contentType: string): boolean {
-  return GENERIC_CONTENT_TYPES.has(contentType);
+  // MIME parameters carry no format information either — the gate layer
+  // elsewhere (isReadableAsText) strips them the same way.
+  return GENERIC_CONTENT_TYPES.has(stripMimeParameters(contentType));
 }
 
 interface MagicSignature {
@@ -91,6 +95,8 @@ export function sniffContentTypeFromHead(head: Buffer | null): string | null {
 // Extension fallback: magic bytes are decisive for images and PDF, but a
 // bare zip could be a docx/xlsx/pptx and text has no magic at all. Only
 // consulted when the label is generic and the magic sniff came up empty.
+// Entries carry only types a resolver can act on (text-readable for cat,
+// extraction-eligible for extract_text) — no speculative entries.
 const EXTENSION_CONTENT_TYPES: Record<string, string> = {
   ".bmp": "image/bmp",
   ".css": "text/css",
@@ -99,7 +105,6 @@ const EXTENSION_CONTENT_TYPES: Record<string, string> = {
   ".docx":
     "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
   ".gif": "image/gif",
-  ".gz": "application/gzip",
   ".htm": "text/html",
   ".html": "text/html",
   ".jpeg": "image/jpeg",
@@ -114,7 +119,6 @@ const EXTENSION_CONTENT_TYPES: Record<string, string> = {
   ".pptx":
     "application/vnd.openxmlformats-officedocument.presentationml.presentation",
   ".sh": "text/x-sh",
-  ".svg": "image/svg+xml",
   ".ts": "text/typescript",
   ".tsv": "text/tsv",
   ".txt": "text/plain",
@@ -224,6 +228,22 @@ export function resolveCatReadAction({
 }
 
 /**
+ * The formats files__extract_text can process: the Tika office set plus
+ * raster images via OCR (#534). Shared by the extract_text gate and the
+ * sniff resolver so the eligibility definition exists exactly once. A type
+ * guard (not a bare boolean) so gate-passed variables narrow for the
+ * `TextExtraction.fromStream` contentType parameter downstream.
+ */
+export function isExtractionEligibleContentType(
+  contentType: string
+): contentType is ExtractionEligibleContentType {
+  return (
+    isTextExtractionSupportedContentType(contentType) ||
+    isOcrEligibleImageContentType(contentType)
+  );
+}
+
+/**
  * Returns the content type files__extract_text should run with for a
  * generically-labeled file, or null when neither contents nor name
  * identify an extraction-eligible format (Tika office set, or raster
@@ -236,17 +256,13 @@ export function resolveExtractionContentType({
   head: Buffer | null;
   fileName: string;
 }): string | null {
-  const isExtractionEligible = (contentType: string) =>
-    isTextExtractionSupportedContentType(contentType) ||
-    isOcrEligibleImageContentType(contentType);
-
   const sniffed = sniffContentTypeFromHead(head);
-  if (sniffed && isExtractionEligible(sniffed)) {
+  if (sniffed && isExtractionEligibleContentType(sniffed)) {
     return sniffed;
   }
 
   const extGuess = guessContentTypeFromFileName(fileName);
-  if (extGuess && isExtractionEligible(extGuess)) {
+  if (extGuess && isExtractionEligibleContentType(extGuess)) {
     return extGuess;
   }
 

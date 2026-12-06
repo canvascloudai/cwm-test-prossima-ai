@@ -174,7 +174,6 @@ export function frameSourceUpdatedNotice(): string {
   );
 }
 
-// TODO(20260429 FILE SYSTEM): Find a more exhaustive approach to cover more files.
-// The gate itself lives in @app/types/files so DB-free modules can share it;
-// re-exported here for the tools that import it from this module.
+// The text gate lives in @app/types/files (with its TODO) so DB-free modules
+// can share it; re-exported here for the tools that import it from this module.
 export { isReadableAsText } from "@app/types/files";
