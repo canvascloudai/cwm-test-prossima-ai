@@ -10,6 +10,11 @@ import {
   requireAgentLoopConversation,
   scopedPathsFromArgs,
 } from "@app/lib/api/actions/servers/files/tools/agent_loop_fs";
+import {
+  hasGenericContentTypeLabel,
+  readHeadBytes,
+  resolveCatReadAction,
+} from "@app/lib/api/actions/servers/files/tools/content_sniff";
 import { isReadableAsText } from "@app/lib/api/actions/servers/files/tools/utils";
 import { isLLMVisionSupportedImageContentType } from "@app/types/files";
 import { Err, Ok } from "@app/types/shared/result";
@@ -171,17 +176,40 @@ export async function catHandler(
     );
   }
 
-  const { contentType: mimeType, sizeBytes } = statResult.value;
+  const { contentType, sizeBytes } = statResult.value;
 
-  if (isLLMVisionSupportedImageContentType(mimeType)) {
-    return catImage(path, { path, mimeType, sizeBytes });
+  if (isLLMVisionSupportedImageContentType(contentType)) {
+    return catImage(path, { path, mimeType: contentType, sizeBytes });
   }
 
-  if (!isReadableAsText(mimeType)) {
+  let mimeType = contentType;
+  let readableAsText = isReadableAsText(mimeType);
+  if (!readableAsText && hasGenericContentTypeLabel(mimeType)) {
+    // Files written into the sandbox mount carry no content-type label
+    // (Mountpoint uploads objects bare), so stat defaults them to
+    // application/octet-stream. Inspect the contents before refusing —
+    // this gate is the read path for every cross-agent page image.
+    const head = await readHeadBytes(udayFs, path);
+    const action = resolveCatReadAction({ head, fileName: path });
+    if (action.kind === "vision-image") {
+      return catImage(path, { path, mimeType: action.contentType, sizeBytes });
+    }
+    if (action.kind === "text") {
+      readableAsText = true;
+    } else {
+      mimeType = action.contentType;
+    }
+  }
+
+  if (!readableAsText) {
+    const hint =
+      mimeType === "application/pdf"
+        ? " Use `files__extract_text` to pull its text."
+        : "";
     return new Ok([
       {
         type: "text",
-        text: `\`${path}\` is a binary file (${mimeType}) and cannot be read as text.`,
+        text: `\`${path}\` is a binary file (${mimeType}) and cannot be read as text.${hint}`,
       },
     ]);
   }

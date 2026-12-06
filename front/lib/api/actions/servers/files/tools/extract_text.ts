@@ -9,6 +9,11 @@ import {
   requireAgentLoopConversation,
   scopedPathsFromArgs,
 } from "@app/lib/api/actions/servers/files/tools/agent_loop_fs";
+import {
+  hasGenericContentTypeLabel,
+  readHeadBytes,
+  resolveExtractionContentType,
+} from "@app/lib/api/actions/servers/files/tools/content_sniff";
 import config from "@app/lib/api/config";
 import { getFilePreviewDirectiveInstruction } from "@app/lib/markdown/file_preview";
 import logger from "@app/logger/logger";
@@ -65,16 +70,38 @@ export async function extractTextHandler(
   // runs with enableOcr: true and surfaces an honest "returned no text" error
   // for text-less images, where the enableOcr:false ingestion paths would
   // silently emit empty text.
+  //
+  // Files written into the sandbox mount carry no content-type label
+  // (Mountpoint uploads objects bare), so stat defaults them to
+  // application/octet-stream and both eligibility gates refuse. Recover the
+  // type from the contents (magic bytes) or the file name first.
+  let extractionContentType = contentType;
   if (
-    !isTextExtractionSupportedContentType(contentType) &&
-    !isOcrEligibleImageContentType(contentType)
+    !isTextExtractionSupportedContentType(extractionContentType) &&
+    !isOcrEligibleImageContentType(extractionContentType)
   ) {
-    return new Err(
-      new MCPError(
-        `\`${contentType}\` is not supported for text extraction. Supported formats: PDF, DOCX, DOC, PPTX, PPT, XLSX, XLS, and images (PNG, JPEG, GIF, WebP, BMP) via OCR.`,
-        { tracked: false }
-      )
-    );
+    if (hasGenericContentTypeLabel(extractionContentType)) {
+      const head = await readHeadBytes(udayFs, path);
+      const resolved = resolveExtractionContentType({ head, fileName: path });
+      if (resolved) {
+        extractionContentType = resolved;
+      }
+    }
+
+    if (
+      !isTextExtractionSupportedContentType(extractionContentType) &&
+      !isOcrEligibleImageContentType(extractionContentType)
+    ) {
+      const unlabeledSuffix = hasGenericContentTypeLabel(contentType)
+        ? " The file carries no content-type label (likely saved from the sandbox), and its contents could not be identified."
+        : "";
+      return new Err(
+        new MCPError(
+          `\`${extractionContentType}\` is not supported for text extraction. Supported formats: PDF, DOCX, DOC, PPTX, PPT, XLSX, XLS, and images (PNG, JPEG, GIF, WebP, BMP) via OCR.${unlabeledSuffix}`,
+          { tracked: false }
+        )
+      );
+    }
   }
 
   const readResult = await udayFs.read(path);
@@ -93,7 +120,7 @@ export async function extractTextHandler(
     extractedStream = await new TextExtraction(config.getTextExtractionUrl(), {
       enableOcr: true,
       logger,
-    }).fromStream(readResult.value, contentType);
+    }).fromStream(readResult.value, extractionContentType);
   } catch (err) {
     return new Err(
       new MCPError(`Text extraction failed: ${normalizeError(err).message}`, {
