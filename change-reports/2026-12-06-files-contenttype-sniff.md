@@ -3,7 +3,7 @@
 **Task:** "PO Reader never got to see the pages of your PO… Files saved from the sandbox arrived labelled 'unknown file type'… where the fault is: in UDAY itself." — diagnose and fix the files-tools content-type wall that stopped the PO/MA tender pipeline.
 **Date:** 2026-12-06 · **Branch:** `ws-4/files-contenttype-sniff` · **Fixed point:** `981b2b54` (origin/main, = #534 tip) → `ad476ed4` (1 commit)
 **PR:** #536 · **Issue:** #535
-**Files (11, +1,337 / −40):**
+**Files (11, +1,339 / −40):**
 
 | File | Δ | Kind |
 |---|---|---|
@@ -12,12 +12,12 @@
 | `front/lib/api/actions/servers/files/tools/cat.test.ts` | +204 new | DB-backed integration suite (6 tests) |
 | `front/lib/api/actions/servers/files/tools/cat.ts` | +47/−5 | wire sniff into the vision/text gates |
 | `front/lib/api/actions/servers/files/tools/extract_text.ts` | +33/−13 | wire sniff into the eligibility gate |
-| `front/lib/api/actions/servers/files/tools/extract_text.test.ts` | +97 | 3 new tests + real-predicate mock |
+| `front/lib/api/actions/servers/files/tools/extract_text.test.ts` | +97 new (7 tests) | 3 new-behavior + 4 regression pins, real-predicate mock |
 | `front/lib/api/actions/servers/files/tools/utils.ts` | +4/−22 | `isReadableAsText` moved out, re-exported |
 | `front/types/files.ts` | +20 | `isReadableAsText` new home (leaf module) |
 | `front/vitest.storage.config.mjs` | +1 | sniff suite added to DB-free config |
 | `AGENTS.md` | +51 | work-history entry |
-| `change-reports/2026-12-06-files-contenttype-sniff.md` | +317 new | this report |
+| `change-reports/2026-12-06-files-contenttype-sniff.md` | +319 new | this report |
 
 ## What was asked / what was done
 
@@ -221,7 +221,7 @@ export type CatReadAction =
 ```
 - **Code:** the function body moved verbatim (comment included) to `types/files.ts` next to `stripMimeParameters`, which it already used; utils re-exports.
 - **Logic:** `content_sniff.ts` must stay importable DB-free (the sniff suite runs under `vitest.storage.config.mjs`, which has no DB env); importing utils.ts transitively pulls `SpaceResource` → `membership_resource` → `storage/config` which throws at import time without `FRONT_DATABASE_URI` (observed live, twice).
-- **Technical:** all six `isReadableAsText` importers (both cat twins, both greps, create, edit, edit_frame_text consumers via utils) keep compiling through the re-export — verified by tsgo 0 and the 85/85 tools-dir suite. The move is behavior-neutral; the TODO travels with it.
+- **Technical:** all six `isReadableAsText` importers (both cat twins, both greps, create, edit, edit_frame_text consumers via utils) keep compiling through the re-export — verified by tsgo 0 and the tools-dir suite (85/85 at move time; 86/86 final). The move is behavior-neutral; the TODO travels with it.
 
 ### Tests
 
