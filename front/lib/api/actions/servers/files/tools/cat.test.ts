@@ -19,9 +19,17 @@ const PNG_BYTES = Buffer.concat([
 ]);
 
 // imageContentType rides the vision-image resource shape but the generic
-// ToolHandlerResult resource union does not surface it; narrow locally.
+// ToolHandlerResult resource union does not surface it; narrow with an
+// `in` guard (GEN4: no non-type-safe `as`).
 function visionImageContentType(resource: unknown): unknown {
-  return (resource as { imageContentType?: unknown }).imageContentType;
+  if (
+    typeof resource === "object" &&
+    resource !== null &&
+    "imageContentType" in resource
+  ) {
+    return resource.imageContentType;
+  }
+  return undefined;
 }
 
 describe("catHandler content-type gating", () => {
@@ -187,6 +195,9 @@ describe("catHandler content-type gating", () => {
         expect(result.value[0].text).toMatch(
           /binary file \(application\/pdf\)/
         );
+        // The extract hint belongs to the sniffed (generic-label) path only —
+        // labeled files keep byte-identical prior behavior.
+        expect(result.value[0].text).not.toContain("files__extract_text");
       }
     }
   });

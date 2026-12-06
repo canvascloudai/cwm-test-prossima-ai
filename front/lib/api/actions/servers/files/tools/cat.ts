@@ -18,6 +18,7 @@ import {
 import { isReadableAsText } from "@app/lib/api/actions/servers/files/tools/utils";
 import { isLLMVisionSupportedImageContentType } from "@app/types/files";
 import { Err, Ok } from "@app/types/shared/result";
+import { assertNever } from "@app/types/shared/utils/assert_never";
 import { normalizeError } from "@app/types/shared/utils/error_utils";
 import { INTERNAL_MIME_TYPES } from "@uday-tt/client";
 import * as readline from "readline";
@@ -184,6 +185,7 @@ export async function catHandler(
 
   let mimeType = contentType;
   let readableAsText = isReadableAsText(mimeType);
+  let sniffedBinaryType: string | null = null;
   if (!readableAsText && hasGenericContentTypeLabel(mimeType)) {
     // Files written into the sandbox mount carry no content-type label
     // (Mountpoint uploads objects bare), so stat defaults them to
@@ -191,25 +193,37 @@ export async function catHandler(
     // this gate is the read path for every cross-agent page image.
     const head = await readHeadBytes(udayFs, path);
     const action = resolveCatReadAction({ head, fileName: path });
-    if (action.kind === "vision-image") {
-      return catImage(path, { path, mimeType: action.contentType, sizeBytes });
-    }
-    if (action.kind === "text") {
-      readableAsText = true;
-    } else {
-      mimeType = action.contentType;
+    switch (action.kind) {
+      case "vision-image":
+        return catImage(path, {
+          path,
+          mimeType: action.contentType,
+          sizeBytes,
+        });
+      case "text":
+        readableAsText = true;
+        break;
+      case "binary":
+        sniffedBinaryType = action.contentType;
+        break;
+      default:
+        assertNever(action);
     }
   }
 
   if (!readableAsText) {
+    // The extract hint belongs to the sniffed path only — labeled files keep
+    // byte-identical prior behavior.
     const hint =
-      mimeType === "application/pdf"
+      sniffedBinaryType === "application/pdf"
         ? " Use `files__extract_text` to pull its text."
         : "";
     return new Ok([
       {
         type: "text",
-        text: `\`${path}\` is a binary file (${mimeType}) and cannot be read as text.${hint}`,
+        text: `\`${path}\` is a binary file (${
+          sniffedBinaryType ?? mimeType
+        }) and cannot be read as text.${hint}`,
       },
     ]);
   }
