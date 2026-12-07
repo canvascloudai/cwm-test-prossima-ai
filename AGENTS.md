@@ -175,7 +175,7 @@ member account (~$359) and Phase 3 (~$100) still need operator decisions;
 PLAN L10 + the section 9 guardrails are owed; branch pushed as PR #538.
 Evidence: .scratch/aws-cost-400/{PLAN,RUNBOOK,IMPLEMENTATION,evidence}.md.
 
-**pr-review run (2026-12-07, PR #538): 9 gaps — 7 fixed, 2 open.** Fixed:
+**pr-review run (2026-12-07, PR #538): 10 gaps — 7 fixed, 3 open.** Fixed:
 the PR was CONFLICTING, so NO CI had ever run on it (merged origin/main,
 e6ea01d908 -> MERGEABLE/CLEAN); record corrections (b67c64fbd8); stale
 comments in the touched TF (a539dd4ee1); a `check`-block parity tripwire
@@ -192,7 +192,10 @@ copy per shard while the config says 2); importing the attachment
 is a state mutation; a node replacement is now an outage (the standing
 qdrant_primary AMI drift is one). (2) OpenSearch — set number_of_replicas
 0 for ap-southeast-2 + the live indices, or accept yellow; explain the
-SearchRate step. Gotchas: a conflicting PR has no refs/pull/N/merge, so
+SearchRate step. (3) Plan artifacts (gap 10) — where saved plans may live,
+the half-tracked `.scratch/`, and two older saved plans that still hold
+live secrets (details in the show -json gotcha below). Gotchas: a
+conflicting PR has no refs/pull/N/merge, so
 pull_request workflows never start — merge main first; `check` blocks are
 NOT evaluated on -target plans; GitHub GraphQL has no thread reply for PR
 conversation comments (top-level addComment only — link the gap); an SG-LEVEL
@@ -211,7 +214,22 @@ user_data and replaces the node, so its stale two-node comment stays. The
 plan-of-record check for an
 "applied live" infra PR: full plan of the MERGED tree, every PR-touched
 resource must be a no-op (here 113 changing = main's own pending rebrand
-debt, 0 from the PR).
+debt, 0 from the PR). `terraform show -json` is NOT redacted: it prints
+the three secret variables, the Qdrant user_data, the master password and
+the whole prior_state in plaintext even though the variables are
+`sensitive = true` (the flag only reaches the CLI views), and a saved
+`-out` plan also embeds the plan-time creds. This run's evidence scripts
+wrote 7 such JSONs and synced 5 into the untracked, NOT-ignored
+`.scratch/` for ~4 h (never staged or committed; all 12 raw files
+shredded, value-free plan-summary.json kept; the scripts now pipe through
+bin/sanitize_plan.py and shred the plan + log). Never keep either inside
+the repo tree; this run's evidence lives in /home/dust/pr-review-538/.
+Found on the way: `.scratch/` is half-tracked (70 files, incl. 2 provider
+binaries + 3 terraform.tfstate from the PR #66 review — clean for the
+three secrets), and two older saved plans, .scratch/sendgrid-setup/
+sendgrid.tfplan and .scratch/whatsapp/deploy/conn-defs.tfplan, each hold
+a full state snapshot with the Qdrant key + Redis token (untracked, left
+for the operator — a plain grep misses them: a .tfplan is a zip).
 
 ## LAST DUST ARTWORK REPLACED + GUARD PINNED — the "check the icon, it is still there" screenshot root-caused to THREE surviving Dust-artwork legs (self-hosted droid/spirit mascots; dev-mode local_favicon on the tab; AppIcon_180 = the ORIGINAL Dust icon, corr 1.000 vs initial commit despite the Oct-1 "Uday renders" swap) — PR #497, tarball UPLOAD-ME-uday-dde1dfd514-FLAT (added 2026-11-26)
 

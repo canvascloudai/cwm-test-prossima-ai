@@ -3,7 +3,7 @@
 **Date:** 2026-12-07 · **Branch:** `ws-4/cost-400-phase0-1` (worktree `/home/dust/dust-cost400`) ·
 **PR:** [#538](https://github.com/prossima-ai/Beta-App-ProssimaAI/pull/538) — *infra: cost-400 phases 0+1 (applied live)* ·
 **PR head at review start:** `ef4bacf039` · **Fixed point for the fixes:** `ef4bacf039` (the 7 original commits precede it) ·
-**Fix commits:** `e6ea01d908` (merge of `origin/main`), `b67c64fbd8`, `a539dd4ee1`, `157e51cc80`, `ee666c921f`, `1681f6d266` (the self-review round, gaps 8 + 9), plus the close-out commit that carries this report ·
+**Fix commits:** `e6ea01d908` (merge of `origin/main`), `b67c64fbd8`, `a539dd4ee1`, `157e51cc80`, `ee666c921f`, `1681f6d266` (the self-review round, gaps 8 + 9), plus the close-out commits that carry this report (`323c184d85`, then the gap-10 record) ·
 **Files touched by the fixes:** 15 (+ this report) · **`+628 / −225`, 116 hunks** for `e6ea01d908..1681f6d266` (40 of the hunks are `1681f6d266`'s; the merge commit itself brings `main` in: 292 files vs its first parent, 10 vs its second — the 10 are the PR's own) · **PR diff against `main` at the end:** 15 files, `+877 / −342`
 
 ## What this is
@@ -25,8 +25,9 @@ The PR is unusual: every infra change in it was **already applied to production*
 | 7 | Standards (judgement) | `d7_ecs_service_keys` called "single source of truth", nothing enforces parity | **fixed** `157e51cc80` |
 | 8 | Standards — self-review | Nine inaccuracies in this loop's **own fixes** (two factual bugs) + two test-quality notes | **fixed** `1681f6d266` |
 | 9 | Spec — self-review | Seven claims in the fix replies that the tree did not back: eight stale passages the gap-5 sweep missed, four pointers to a heading gap 6 renamed, "measured" for modelled figures, an undated record | **fixed** `1681f6d266` |
+| 10 | Evidence handling | `terraform show -json` is not redacted; this loop wrote 12 raw plan JSONs (plus their plan logs) to disk, 5 of the JSONs inside the repo tree | **open — question** (cleaned by this loop; recorded in `AGENTS.md`) |
 
-**Totals: 9 gaps — 7 fixed, 2 open (operator decisions).** Gaps 8 and 9 came from running the review on the fixes themselves (see "Self-review of the fixes").
+**Totals: 10 gaps — 7 fixed, 3 open (operator decisions).** Gaps 8 and 9 came from running the review on the fixes themselves (see "Self-review of the fixes"); gap 10 from the close-out and is about this loop's own evidence files (see "Evidence handling").
 
 Dropped with a reason (not gaps): the primary `moved {}` block deletion (harmless — nothing sat at the old address in state; restoring it would only add a warning); `toset(["primary"])` ×4 as "speculative generality" (kept deliberately: it is the re-hydration hook); "no TF tests" (the repo has no TF test harness — fmt/validate/plan are the gates, all run here); `.scratch/...` paths in comments (repo convention); the merged tree's other pending changes (main's own rebrand debt, accurately enumerated in the session's `evidence.md`, not this PR's).
 
@@ -43,6 +44,7 @@ Dropped with a reason (not gaps): the primary `moved {}` block deletion (harmles
 5. **Corrected the record** in the AGENTS.md entry (counts, "not pushed", owed levers, the OpenSearch facts) and added the review outcome plus the session's reusable gotchas.
 6. **Ran the review on the fixes themselves** (`e6ea01d908..ee666c921f`). It found nine inaccuracies (gap 8) and seven unmet claims (gap 9) in commits that say "make the comments true again" — each re-verified against a primary source, each corrected at its source in `1681f6d266`.
 7. **Re-ran the plan of record at the final head.** Same 113 changing resources, zero differences, 26/26 checks — the PR is still a no-op against live after 116 hunks of review fixes.
+8. **Found and cleaned up a leak of this loop's own making.** The raw plan files the evidence runs wrote held production secrets in plaintext, and five copies sat inside the repo's untracked `.scratch/`. All shredded, replaced by value-free summaries; posted as gap 10 with the two older saved plans found on the way (see "Evidence handling").
 
 ## Walkthrough
 
@@ -421,6 +423,7 @@ flowchart LR
 6. **CI does not run Terraform.** No workflow runs `terraform fmt`/`validate` for `infra/aws/**`; both were run by hand here. The new shell test is not wired into CI either (nor are the existing `test_*.sh`).
 7. **Stale text left on purpose, outside this loop's writes.** `scripts/qdrant-user-data.sh.tftpl:113` still tells an operator to restart "both nodes": the file is outside the PR's diff, and any edit changes `user_data`, which replaces the node — so it belongs to the next deliberate node replacement. `elasticache.tf:1` ("ElastiCache Redis (Multi-AZ)") is the same class, also outside the PR's ten files. The untracked working notes carry three known errors that were not edited: `IMPLEMENTATION.md:74` (the invalid "0.5 / 2 GB → 0.5 / 1.5 GB" step), `IMPLEMENTATION.md:83-88` (the rollback table's "Revert the commit, apply" rows — once this PR sits on `main`, an *untargeted* apply also carries `main`'s pending set, which is the reason the run itself used live-revision clones), `evidence.md:31` ("NINE services"; eight were right-sized).
 8. **No secret scanning on this host.** The pre-commit hook reports `ggshield-scan ✔` when ggshield is absent. Every commit made here is comments, docs and shell, but the next commit that does carry a credential-shaped string gets no scan.
+9. **Open — gap 10 (plan artifacts).** Everything in "Evidence handling" below that is marked as an operator decision: where saved plans and `show -json` output may live, the half-tracked `.scratch/`, and two older saved plans that still hold live secrets.
 
 ## Verification
 
@@ -455,10 +458,63 @@ Read-only against production throughout — plans and describe/list calls only, 
 | Residual scan (final head) | `git grep` for two-node phrases and the old heading over the PR's ten files at `1681f6d266` | no hit in the nine infra files; the `AGENTS.md` hits are dated history entries |
 | **Full plan, final head `1681f6d266`** | same recipe, read-only | exit 0; `Plan: 18 to add, 95 to change, 17 to destroy`; **113 / 113, 0 differences** against the pre-fix plan in address, action and changed attributes (the two intermediate plans: also 0); **26 checks `pass`**, including `check.d7_ecs_service_keys_in_step` |
 | Final `fmt` / `validate` (HEAD `1681f6d266`) | `terraform fmt -check -recursive`; `terraform validate` | exit 0; `Success!` |
-| PR state, after | `gh pr view 538` | `MERGEABLE` / `CLEAN`, head `1681f6d266`, 13 commits |
-| CI, after | `gh pr checks 538` | pass: `format-check`, `danger-front`, `danger-connectors`, `react-doctor`, `audit`; skipping by design: `Proof`, `package-*`, `comment-*`, `deploy-app`, `React Doctor`. No failures. |
+| PR state, after | `gh pr view 538` | `MERGEABLE` / `CLEAN`, head `323c184d85` (after the report commit), 14 commits |
+| CI, after | `gh pr checks 538` | pass: `format-check`, `danger-front`, `danger-connectors`, `react-doctor`, `audit`; skipping by design: `Proof`, `package-*`, `comment-*`, `deploy-app`, `React Doctor`. No failures — on `1681f6d266` and again on `323c184d85`. |
+| Secret scan of evidence | compare each file against the three secret values themselves (counts only) | 12 raw `plan.json` (7 in `/home/dust/pr-review-538/`, 5 copies in the repo's `.scratch/`): Qdrant key, OpenSearch master password and Redis token present in every one; after replacement — **0 hits** in all 7 `plan-summary.json` + 7 `plan-summary.txt` |
+| Result survives the redaction | compare `(address, actions, changed attribute names, replace paths)` across the summaries | 113 changing resources; pre-fix vs after-round-one / final / final-head: **0 differences each way** |
+| Tracked scratch | scan all 70 tracked files under `.scratch/` | 0 hits for the three secrets |
+| Older saved plans | `unzip -p` of the two `.tfplan` files under `.scratch/`, counts only | `sendgrid-setup/sendgrid.tfplan` and `whatsapp/deploy/conn-defs.tfplan`: Qdrant key ×5, Redis token ×5 each; both untracked; left in place |
 
 **Not run:** the application test suites and typechecks locally (no `node_modules` in the worktree; CI covers the merged tree); the smoke against the real cluster (needs in-VPC access); any `apply`, `import` or other mutation. **No secret scan on any commit made here** — ggshield is not installed on this host and the hook skips with a ✔ (see risks, 8).
+
+## Evidence handling (gap 10)
+
+**What the plan files contained.** The evidence runs saved each plan with `-out`, converted it with `terraform show -json`, and shredded the binary — on the assumption, written into the scripts' comments, that the JSON nulls sensitive values. It does not. Checked against the three secret values themselves (counts only, values never printed), every one of the twelve `plan.json` files held, in plaintext:
+
+- `variables.qdrant_api_key`, `variables.opensearch_master_password`, `variables.redis_auth_token` — all three are declared `sensitive = true` in `variables.tf`; the JSON carries the values anyway and marks them only through sibling `*_sensitive` flags;
+- `aws_instance.qdrant_primary.user_data` (the rendered template embeds the Qdrant key) and `aws_opensearch_domain.app…master_user_password`;
+- the whole `prior_state`, and the literal env values inside `container_definitions` (e.g. `GOOGLE_DRIVE_PICKER_API_KEY`).
+
+A saved plan binary is the same class of object: it embeds the state snapshot and the plan-time credentials.
+
+**Where they were.** Seven JSONs under `/home/dust/pr-review-538/evidence*/`, plus five copies in the repo's untracked `.scratch/pr-review-538/` — a directory that is not in `.gitignore`, so a `git add -A` from the main checkout would have staged them. The copies sat there from 22:22 to about 02:00 local.
+
+```mermaid
+flowchart LR
+  subgraph before["evidence run, as first written"]
+    p1["terraform plan -out"] --> b1["plan.tfplan<br/>binary: state + creds"]
+    b1 -->|"shred"| x1["✕"]
+    b1 -->|"show -json"| j1["plan.json<br/>plaintext secrets"]
+    j1 -->|"cp for durability"| s1[".scratch/pr-review-538/<br/>untracked, not ignored"]
+  end
+  subgraph after["evidence run, as rewritten"]
+    p2["terraform plan -out"] --> b2["plan.tfplan"]
+    b2 -->|"show -json piped into sanitize_plan.py"| j2["plan-summary.json<br/>addresses, actions, attribute names, checks"]
+    b2 -->|"shred"| x2["✕"]
+    l2["plan.log"] -->|"summary lines kept, rest shredded"| j2
+  end
+```
+
+*What the diagram shows that the text did not:* the first pipeline was careful about the binary and careless about everything derived from it — the JSON was treated as "the safe form" and was the least safe file on disk.
+
+**What was done.**
+- **Nothing was staged, committed or pushed.** `git ls-files`, the index and the PR branch contain no path under either scratch directory.
+- **All 24 raw files shredded** (12 `plan.json` + 12 `plan.log`, both locations). Each evidence directory keeps a value-free `plan-summary.json` — addresses, actions, the *names* of changed attributes, replace paths, check results — and the plan's summary lines. All re-scan at 0 hits.
+- **The result survives the redaction.** Comparing `(address, actions, changed attribute names, replace paths)` across the summaries gives the same answer as before: 113 changing resources, 0 differences between the pre-fix plan and each later one.
+- **The redundant repo copy is removed.** The evidence lives only in `/home/dust/pr-review-538/`.
+- **The three scratch scripts are rewritten:** `show -json` is piped straight into `sanitize_plan.py`; the plan and the log are shredded; no raw document is written to disk.
+- **Scanned on the way:** all 70 tracked files under `.scratch/` (earlier sessions' work) — 0 hits for the three secrets. No plan artifact was uploaded or pasted anywhere; this report and the PR comments carry no values.
+
+**Left to the operator (not done by this loop).**
+1. **Where saved plans and `show -json` output may live.** Suggested rule, outside the repo tree and shredded after use. The cost-400 session's `plancheck.py` reads `show -json` of saved plans; no `*.tfplan` or plan JSON was left under `.scratch/aws-cost-400/`.
+2. **`.scratch/` is half-tracked and not ignored.** 70 files under it are committed — two provider binaries and three `terraform.tfstate` files from the PR #66 review among them; the rest is untracked and reachable by `git add -A`. Ignore it, move it out of the repo, or keep the "add files by name" convention: a repo-policy call.
+3. **Two older saved plans still on disk, untracked:** `.scratch/sendgrid-setup/sendgrid.tfplan` (2026-09-15) and `.scratch/whatsapp/deploy/conn-defs.tfplan` (2026-11-28). Each is a zip holding a full `tfstate` snapshot; both contain the Qdrant key and the Redis token (5 occurrences each, counted after decompression — a plain `grep` over the file finds nothing, because the entries are compressed). They may still be waiting for an apply, so they were not touched.
+
+**Pros and cons of the cleanup.**
+- Pro: the repo tree no longer contains a state-equivalent file; the finding is on the PR and in `AGENTS.md`, so the next session starts from the rule instead of rediscovering it.
+- Pro: the evidence is still re-checkable — the summaries carry exactly the comparison the report cites.
+- Con: the raw plans cannot be re-examined (e.g. for an attribute this report did not think to summarise) without a new plan run. Accepted: a new plan is three minutes, and it is the only way to get a current answer anyway.
+- Con: this was found at close-out, by looking at what a cleanup was about to leave behind — not by a check in the loop. The loop's own verification lines were about the PR; nothing was checking the loop's artifacts.
 
 ## Self-review of the fixes
 
