@@ -72,8 +72,9 @@ resource "aws_sns_topic_subscription" "alerts_email" {
 locals {
   alerts_actions = [aws_sns_topic.alerts.arn]
 
-  # The ECS service short names as a plain LIST: the single source of truth
-  # for the key set of d7_ecs_services below (keep the two in step). Alarms
+  # The ECS service short names as a plain LIST, kept in step BY HAND with
+  # the key set of d7_ecs_services below - the check block further down
+  # prints a warning on any untargeted plan where the two disagree. Alarms
   # that must stay appliable on their own - the right-sizing watch set in 2f
   # - iterate THIS list and build the service name from the prefix, because
   # iterating the resource map drags the services' own pending changes into
@@ -111,6 +112,20 @@ locals {
     front-api          = aws_ecs_service.front_api
     front-workers      = aws_ecs_service.front_workers
     temporal           = aws_ecs_service.temporal
+  }
+}
+
+# Parity tripwire for the two lists above. A check block creates no resource
+# and writes nothing to state: on an untargeted plan where the assertion is
+# false it prints "Check block assertion failed" - a WARNING, check blocks
+# never fail a plan - and a targeted (-target) plan does not evaluate it at
+# all (both verified 2026-12-07). It is deliberately not a precondition on
+# any alarm: that would make the 2f alarms depend on the service resources
+# and re-introduce the drag described above.
+check "d7_ecs_service_keys_in_step" {
+  assert {
+    condition     = toset(keys(local.d7_ecs_services)) == local.d7_ecs_service_keys
+    error_message = "local.d7_ecs_service_keys is out of step with local.d7_ecs_services: the 2f right-sizing alarms iterate the plain list and would mis-name or miss a service. Add or remove the key so both lists match."
   }
 }
 
