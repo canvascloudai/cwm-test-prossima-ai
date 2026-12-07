@@ -101,9 +101,10 @@ opensearch_engine_version = "OpenSearch_2.19"
 # SINGLE NODE since 2026-12-01 (cost-400): 3,000 docs / ~5 GB at ~7 searches
 # per minute (30-day measured), and with one task per app service the second
 # node never failed over end-to-end. Node loss = domain outage until AWS
-# replaces the node + restores the hourly snapshot. RE-HYDRATE BOTH LINES
-# (count 2 + zone awareness true) at: sustained node CPU > 40%, JVM heap
-# > 75%, or the first paying client.
+# replaces the node + restores the hourly snapshot. RE-HYDRATE by changing
+# BOTH lines below together (count 2 + zone awareness true); the steps and
+# their triggers are written once, in the cluster_config NOTE in
+# opensearch.tf.
 opensearch_instance_type  = "t3.small.search"
 opensearch_instance_count = 1
 opensearch_zone_awareness = false
@@ -115,7 +116,8 @@ opensearch_ebs_size_gb    = 20
 opensearch_master_username = "prossima_master"
 
 # ---------------------------------------------------------------------------
-# Redis main node down one size (cost-400, 2026-12-01): the group held
+# Phase C2 — ElastiCache Redis. Main node down one size (cost-400,
+# 2026-12-01): the group held
 # ~10 MB at 0.4% CPU on the measured 30 days. cache.t4g.small -> micro
 # (node REPLACEMENT via apply_immediately - one brief cutover, sessions
 # reset once). Re-hydrate at sustained EngineCPUUtilization > 40% or

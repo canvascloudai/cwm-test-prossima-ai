@@ -43,7 +43,7 @@ output "cloudtrail_bucket" {
 }
 
 output "vpc_endpoints_security_group_id" {
-  description = "SG ID attached to interface VPC endpoints (reusable by app SGs that must reach endpoints)."
+  description = "SG for interface VPC endpoints. Attached to NOTHING while local.interface_endpoints is empty (since 2026-12-01, cost-400); kept so a restore is a one-line list edit in vpc.tf."
   value       = aws_security_group.vpc_endpoints.id
 }
 
@@ -205,7 +205,7 @@ output "qdrant_rest_endpoints" {
 }
 
 # PUBLIC material (a CA certificate is not a secret — it is handed to every
-# client): the PEM of the internal CA that signed both node certificates.
+# client): the PEM of the internal CA that signed every node certificate.
 # Clients that verify TLS (core via the OS trust store, the smoke, SSM
 # curl) need this present as a trusted root.
 output "qdrant_ca_cert" {
@@ -221,12 +221,12 @@ output "qdrant_private_ips" {
 }
 
 output "qdrant_security_group_id" {
-  description = "SG in front of the Qdrant nodes. D2 tightens client access by adding ingress rules TO this SG with the ECS task SG as the SOURCE for 6333/6334, while RETAINING the self-referencing peer rules (6333/6334/6335 between the nodes themselves)."
+  description = "SG in front of the Qdrant node(s). D2 tightens client access by adding ingress rules TO this SG with the ECS task SG as the SOURCE for 6333/6334, while RETAINING the self-referencing peer rules (6333/6334/6335 — between the nodes themselves once a second node exists; single node since 2026-12-01)."
   value       = aws_security_group.qdrant.id
 }
 
 output "qdrant_storage_volume_arns" {
-  description = "ARNs of the two /qdrant/storage gp3 volumes (AWS Backup selection + F4 failover runbook restore path)."
+  description = "ARNs of the /qdrant/storage gp3 volumes (primary only since 2026-12-01, cost-400; AWS Backup selection + F4 failover runbook restore path)."
   value       = { for k, v in aws_ebs_volume.qdrant_storage : k => v.arn }
 }
 

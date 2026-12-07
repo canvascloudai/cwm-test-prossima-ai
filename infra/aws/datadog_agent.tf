@@ -13,7 +13,10 @@
 # Network: the task's SG is granted 5432 ingress on BOTH database SGs
 # (rds.tf's app-DB SG + temporal.tf's temporal-DB SG) — exactly one rule
 # each, no other widening. Egress: all (the agent talks to the DBs, the DD
-# intake over NAT, and pulls its image via the ECR endpoints).
+# intake over NAT, and pulls its image from ECR through the NAT gateway too
+# since the ECR endpoints were removed 2026-12-01 - the egress-rule
+# description below still says "via endpoints": SG descriptions force a new
+# SG, so it stays as committed).
 #
 # IAM: the TASK role is least-privilege — read the one datadog-db secret,
 # rds:Describe* for instance discovery, cloudwatch metric reads for the

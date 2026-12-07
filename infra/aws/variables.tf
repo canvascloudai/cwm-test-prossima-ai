@@ -327,13 +327,13 @@ EOF
 
 variable "opensearch_instance_type" {
   type        = string
-  description = "Instance type for the OpenSearch data nodes. t3.small.search x2 — the sizing/capacity/availability decision (incl. the accepted AWS 'avoid t3.small in production' trade-off and upgrade triggers) is recorded on issue #9 (2026-08-16). Changing the type: re-check the ebs_size ceiling (opensearch_ebs_size_gb) against describe-instance-type-limits for the new type."
+  description = "Instance type for the OpenSearch data nodes. t3.small.search — x2 across 2 AZs until 2026-12-01, x1 since (cost-400; see opensearch.tf cluster_config) — the sizing/capacity/availability decision (incl. the accepted AWS 'avoid t3.small in production' trade-off and upgrade triggers) is recorded on issue #9 (2026-08-16; node count amended 2026-12-01). Changing the type: re-check the ebs_size ceiling (opensearch_ebs_size_gb) against describe-instance-type-limits for the new type."
   default     = "t3.small.search"
 }
 
 variable "opensearch_instance_count" {
   type        = number
-  description = "Number of OpenSearch data nodes. 1 since 2026-12-01 (cost-400: 3,000 docs / ~5 GB at 7 searches per minute on the measured 30 days; the second node's ~$41/mo bought node-level failover the single-task services in front of it could not use). Must be >= 2 while opensearch_zone_awareness is true - a zone-aware domain with one node fails at the AWS API."
+  description = "Number of OpenSearch data nodes. DEFAULT 2 (the two-node shape); production pins 1 in terraform.tfvars since 2026-12-01 (cost-400: 3,000 docs / ~5 GB at 7 searches per minute on the measured 30 days; the second node's ~$41/mo bought node-level failover the single-task services in front of it could not use). Must be >= 2 while opensearch_zone_awareness is true - a zone-aware domain with one node fails at the AWS API."
   default     = 2
 
   validation {
@@ -344,7 +344,7 @@ variable "opensearch_instance_count" {
 
 variable "opensearch_zone_awareness" {
   type        = bool
-  description = "Spread the OpenSearch data nodes across availability zones. false since 2026-12-01 (cost-400) together with instance_count = 1. Re-hydrate BOTH together (zone awareness on + count 2) when a second node is justified: sustained node CPU > 40%, JVM heap > 75%, or the first paying customer."
+  description = "Spread the OpenSearch data nodes across availability zones. DEFAULT true; production pins false in terraform.tfvars since 2026-12-01 (cost-400), together with instance_count = 1. The two knobs must move together, and re-hydration needs a third edit - the steps are written once, in the cluster_config NOTE in opensearch.tf."
   default     = true
 }
 
@@ -397,7 +397,7 @@ EOF
 
 
 # ---------------------------------------------------------------------------
-# Phase C4 — Qdrant on EC2 (primary + secondary, authenticated).
+# Phase C4 — Qdrant on EC2 (single node since 2026-12-01, cost-400; authenticated).
 # ---------------------------------------------------------------------------
 
 variable "qdrant_api_key" {

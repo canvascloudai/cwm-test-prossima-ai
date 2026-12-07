@@ -23,7 +23,8 @@
 # opensearch_master_password and lands in Terraform state. Rotation path +
 # the D7 (Secrets Manager) move: README C3.
 #
-# Sizing: t3.small.search x2 across 2 AZs — the workload/capacity/availability
+# Sizing: t3.small.search — x2 across 2 AZs until 2026-12-01, x1 since
+# (cost-400; see cluster_config) — the workload/capacity/availability
 # decision (incl. the accepted AWS "avoid t3.small in production" trade-off
 # and the upgrade triggers) is RECORDED on issue #9 (comment 2026-08-16).
 # Engine OpenSearch_2.19 — the newest 2.x
@@ -78,7 +79,9 @@ resource "aws_opensearch_domain" "app" {
   domain_name    = "${local.name_prefix}-opensearch"
   engine_version = var.opensearch_engine_version
 
-  # AVAILABILITY TRUTH (review finding 2026-08-17, AWS Multi-AZ docs): 2 data
+  # AVAILABILITY TRUTH for the TWO-NODE layout this domain ran until
+  # 2026-12-01 - kept because it is what a re-hydration restores (review
+  # finding 2026-08-17, AWS Multi-AZ docs): 2 data
   # nodes across 2 AZs with NO dedicated masters is NOT AZ-failure available.
   # An OpenSearch cluster needs a majority of master-eligible nodes; losing one
   # of two nodes (an AZ outage) loses quorum — the domain is DOWN until AWS
@@ -95,6 +98,20 @@ resource "aws_opensearch_domain" "app" {
   # ~5 GB, 7 searches/minute). A node loss is now a domain outage until AWS
   # replaces the node and restores the hourly automated snapshot. Both knobs
   # (count + zone awareness) come from tfvars so they re-hydrate together.
+  #
+  # KNOWN SIDE EFFECT (AWS/ES metrics from the cutover on): the domain reports
+  # ClusterStatus YELLOW permanently. One node can never allocate the
+  # replicas the prod-region index settings still ask for
+  # (number_of_replicas: 1 in the *ap-southeast-2.json files); reads and
+  # writes are unaffected and RED stays the signal that matters. To return to
+  # green, set number_of_replicas to 0 in those settings and on the live
+  # indices - or accept yellow as the single-node baseline.
+  #
+  # RE-HYDRATION (the one place the steps are written; triggers: sustained
+  # node CPU > 40%, JVM heap > 75%, or the first paying customer):
+  #   terraform.tfvars: opensearch_instance_count = 2
+  #                    opensearch_zone_awareness = true
+  #   here:            re-add the zone_awareness_config block below.
   cluster_config {
     instance_type          = var.opensearch_instance_type
     instance_count         = var.opensearch_instance_count
@@ -102,8 +119,8 @@ resource "aws_opensearch_domain" "app" {
 
     # NOTE: no static zone_awareness_config block. With zone awareness off
     # the API DROPS the block and a declared-but-inert one shows as perpetual
-    # drift (verified 2026-12-01). When re-hydrating (zone awareness true +
-    # count >= 2) re-add:
+    # drift (verified 2026-12-01). Re-add it only together with the tfvars
+    # pair above:
     #   zone_awareness_config { availability_zone_count = 2 }
   }
 
@@ -141,8 +158,9 @@ resource "aws_opensearch_domain" "app" {
     }
   }
 
-  # Private subnets. Zone-aware (2+ nodes): first two AZs, matching
-  # zone_awareness_config. Single-node (zone awareness off): EXACTLY ONE
+  # Private subnets. Zone-aware (2+ nodes): first two AZs, matching the
+  # zone_awareness_config block that a re-hydration re-adds (NOTE above).
+  # Single-node (zone awareness off): EXACTLY ONE
   # subnet - the AWS API rejects UpdateDomainConfig with "You must specify
   # exactly one subnet" otherwise (hit live 2026-12-01).
   vpc_options {

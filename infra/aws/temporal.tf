@@ -401,7 +401,8 @@ resource "aws_iam_role_policy" "temporal_task_execution" {
 
 # (6) Task definition - temporalio/auto-setup (exact-tag pinned, multi-arch;
 # arm64 verified against Docker Hub 2026-08-18). All-in-one (frontend,
-# history, matching, worker) - 1 vCPU / 2 GB to start. ONE task (desired=1):
+# history, matching, worker) - 1 vCPU / 2 GB until 2026-12-01, 0.25 vCPU /
+# 1 GB since (cost-400). ONE task (desired=1):
 # a Temporal task outage PAUSES workflows (workers retry) - accepted v1
 # posture, same family as the D3 accepted-outage decision; scale to 2 when
 # traffic warrants (auto-setup instances are horizontally scale-safe).
@@ -409,9 +410,12 @@ resource "aws_ecs_task_definition" "temporal" {
   family                   = "${local.name_prefix}-temporal"
   requires_compatibilities = ["FARGATE"]
   network_mode             = "awsvpc"
-  cpu                      = 256
-  memory                   = 1024
-  execution_role_arn       = aws_iam_role.temporal_task_execution.arn
+  # Right-sized 2026-12-01 (cost-400) via a plain targeted apply: 30-day
+  # peaks 4.6% of 1 vCPU, 0.57 GB of 2 GB. Watch alarms: rightsize_cpu_high /
+  # rightsize_memory_high.
+  cpu                = 256
+  memory             = 1024
+  execution_role_arn = aws_iam_role.temporal_task_execution.arn
   # No task role: the server needs no AWS API access beyond its execution role.
   task_role_arn = null
 
