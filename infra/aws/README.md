@@ -18,10 +18,10 @@ infra/aws/
 ├── rds.tf            # Phase C1: prod RDS fresh-create (primary + replica + force_ssl)
 ├── elasticache.tf    # Phase C2: two single-node Redis replication groups since #273 (REDIS_URI + REDIS_CACHE_URI)
 ├── s3.tf             # Phase C6: 9 app S3 buckets (versioned, SSE-KMS+bucket keys, TLS-only) + front task policy
-├── opensearch.tf     # Phase C3: OpenSearch domain (FGAC master user, CMK, VPC-only, Multi-AZ)
-├── qdrant.tf         # Phase C4: Qdrant 2-node cluster on EC2 (authenticated, pinned IPs, EBS + AWS Backup)
+├── opensearch.tf     # Phase C3: OpenSearch domain (FGAC master user, CMK, VPC-only; single node since 2026-12-01)
+├── qdrant.tf         # Phase C4: Qdrant on EC2 (authenticated, pinned IP, EBS + AWS Backup; single node since 2026-12-01)
 ├── temporal.tf       # Phase C5: self-hosted Temporal on ECS (own RDS; SQL visibility in temporal_visibility since #274)
-├── alarms.tf         # Phase D7: SNS alerts topic, 17 metric alarms, essential-exit EventBridge page, temporal readiness canary
+├── alarms.tf         # Phase D7: SNS alerts topic, the metric alarms incl. the 2f right-sizing watch set (2026-12-01), essential-exit EventBridge page, temporal readiness canary
 ├── budget.tf         # Oct 2026 cost program (#313): gross-spend budget, $1,200 actual+forecast → alerts SNS (credits excluded)
 ├── route53.tf        # D1: app.prossimatech.com zone (DORMANT) + ACM certs — app-family (ISSUED, SAN set FROZEN) + dedicated connectors.prossimatech.com (08-29)
 ├── alb.tf            # D1: public ALB — TLS 443 (default app cert + connectors cert via SNI listener_certificate), 80→443 redirect, front-api target group, access logs
@@ -168,7 +168,7 @@ where this PR goes beyond issue #2's original scope.
 
 | Item | Estimate | Note |
 |---|---|---|
-| S3 VPC interface endpoints (2) | ~$7.3/mo per ENI × 3 AZ × 2 ≈ **$44/mo** | `ecr.api`, `ecr.dkr` only since the Oct 2026 prune (#270) — was 6 × 3 ENIs ≈ $132/mo — ~$88/mo saved (#270). ECR stays on endpoints: ~$0.01/GB processing vs the NAT's $0.045/GB, and image layers are the only GB-scale traffic. Restore an entry in `vpc.tf`'s `interface_endpoints` to re-provision. |
+| VPC interface endpoints | **$0/mo** since 2026-12-01 (cost-400; the ECR pair was ≈ $59.75/mo) | `local.interface_endpoints` in `vpc.tf` is EMPTY. The ECR pair (`ecr.api`, `ecr.dkr` — 6 ENIs across 3 AZs) moved only 9.14 GB in 30 days while six ENIs cost ~$59.75/mo; the same bytes cost ~$0.60/mo through the NAT. API chatter and ECR pulls ride the NAT; the S3 layer-download leg of an image pull rides the free S3 GATEWAY endpoint. Restore an entry in the list to re-provision (the `vpc-endpoints` SG is kept for that). |
 | AWS Config | **~$2/region + $0.003/configuration-item** | Recorder + managed rules **(added beyond issue #2)** |
 | CloudTrail Insights | metered on anomalous API volume | **(added)**; base management-event trail is free |
 | CloudTrail S3 storage | trivial for v1 | lifecycle expires at `cloudtrail_s3_retention_days` (365d default) |
@@ -176,8 +176,9 @@ where this PR goes beyond issue #2's original scope.
 | NAT Gateway (1) | **~$33/mo hours + ~$3.6 EIP + $0.045/GB** since Oct 2026 (#271; was 3 ≈ $110/mo — ~$73/mo saved) | `nat_gateway_count = 1`: all private subnets route to nat[0]; cross-AZ transfer to reach it bills ~$0.01/GB (negligible for API chatter — the accepted trade; arithmetic in the variable). Two-step staging when changing the count — see the variable description. `enable_nat_gateway = false` skips in scratch accounts. |
 
 **Added scope beyond issue #2:** AWS Config, CloudTrail Insights (the
-`monitoring` VPC endpoint was added then pruned Oct 2026, #270). Post-Oct-2026
-fixed network cost is 2 interface endpoints (~$44) + 1 NAT (~$37 incl. EIP); Config and
+`monitoring` VPC endpoint was added then pruned Oct 2026, #270). Since
+2026-12-01 fixed network cost is 1 NAT (~$37 incl. EIP) and **no interface
+endpoints** (cost-400); Config and
 Insights are small unless the account is noisy. The full estimate is also
 summarized in the PR description.
 
@@ -338,16 +339,18 @@ and is removed by setting `db_create_read_replica = false`.
 (~$55–65/mo). Set `db_create_read_replica = false` for a cheaper first apply
 (the replica env vars then alias the primary until it is toggled back on).
 
-## Phase C2 — ElastiCache Redis (two Multi-AZ replication groups)
+## Phase C2 — ElastiCache Redis (two single-node replication groups)
 
 `elasticache.tf` provisions two Redis replication groups in the foundation
 VPC's private subnets, one per app URI:
 
 - **`prossima-prod-redis`** — backs `REDIS_URI` (sessions / rate limits /
-  queue coordination): `cache.t4g.small` ×2, Multi-AZ + automatic failover,
+  queue coordination): `cache.t4g.micro` since 2026-12-01 (cost-400; was
+  `cache.t4g.small`), single node (`automatic_failover_enabled` and
+  `multi_az_enabled` are false — one node per group since #273),
   **1-day snapshots** (coordination state worth a rollback window).
 - **`prossima-prod-redis-cache`** — backs `REDIS_CACHE_URI` (rebuildable
-  cache): `cache.t4g.micro` ×2, Multi-AZ, no snapshots.
+  cache): `cache.t4g.micro`, single node, no snapshots.
 
 Both: engine **7.1** (region max — `describe-cache-engine-versions`, checked
 2026-08-15; validated to the `default.redis7` parameter-group family), **TLS
@@ -397,8 +400,9 @@ change is tracked in issue #57 and must land before the URIs flip.
 
 ### Cost (ap-southeast-2, ballpark)
 
-~2× $16 (main, `cache.t4g.small`) + 2× $8 (cache, `cache.t4g.micro`) ≈
-**$48/mo**.
+Both groups run ONE `cache.t4g.micro` node since 2026-12-01 (the main
+group dropped from `cache.t4g.small`; cost-400 measured that step at
+−$17.5/mo).
 
 ## Phase C6 — the 9 application S3 buckets
 
@@ -565,24 +569,38 @@ dominate.
 
 `opensearch.tf` provisions the app's search/analytics cluster as a VPC-only
 OpenSearch Service domain: **engine OpenSearch_2.19** (newest 2.x in-region,
-`list-versions` checked live 2026-08-16), **t3.small.search ×2 across 2 AZs**
-(zone-aware; the workload/capacity/availability decision — including the
+`list-versions` checked live 2026-08-16), **t3.small.search ×1** (single node,
+zone awareness off since 2026-12-01 — cost-400; it was ×2 across 2 AZs until
+then, and the re-hydration steps and triggers live in the `cluster_config`
+NOTE in `opensearch.tf`). The workload/capacity/availability decision —
+including the
 accepted AWS "avoid t3.small in production" trade-off and the upgrade
 triggers — is recorded on
 [issue #9](https://github.com/prossima-ai/Beta-App-ProssimaAI/issues/9),
-2026-08-16),
+2026-08-16 (node count amended 2026-12-01),
 20 GB gp3/node, **foundation CMK at rest**, node-to-node TLS, HTTPS enforced
 (TLS 1.2 minimum), private subnets, SG 443 from `vpc_cidr` (D2 tightens to
 the ECS task SG).
 
-**Availability — read this as an outage-on-AZ-loss design, not N−1.** With 2
-data nodes and no dedicated masters, the cluster needs a majority of
-master-eligible nodes to serve: **an AZ loss takes the domain DOWN until AWS
-replaces the node** (typically minutes, up to tens of minutes) — AWS's
-documented behavior for this topology. This is an explicitly accepted
-beta-scale trade-off (issue #9 sizing amendment, 2026-08-17), with recorded
+**Availability — a single node is an outage-on-node-loss design.** Since
+2026-12-01 one node serves the domain: a node loss — or the blue/green of a
+configuration change — takes the domain DOWN until AWS replaces the node
+(typically minutes, up to tens of minutes); the hourly automated snapshot is
+the recovery path. An explicitly accepted beta-scale trade-off (issue #9
+sizing amendment 2026-08-17, node-count amendment 2026-12-01), with recorded
 upgrade triggers (3× dedicated masters, or 3 data nodes across 3 AZs).
-Zone awareness protects against single-NODE failures only.
+Before 2026-12-01 the domain ran 2 data nodes across 2 AZs with no dedicated
+masters, which was itself **not** AZ-failure available (a majority of
+master-eligible nodes is needed) and protected against single-NODE failures
+only.
+
+**Expected state — cluster status YELLOW.** With one node the domain reports
+yellow permanently (the `AWS/ES` `ClusterStatus.yellow` metric has read 1
+since the cutover): the prod-region index settings ask for
+`number_of_replicas: 1`, which a single node can never allocate. Reads and
+writes are unaffected; **red** is the signal that matters. Setting the
+replica count to 0 in the `*ap-southeast-2` index settings (and on the live
+indices) is what would return it to green.
 
 **Auth**: fine-grained access control with the **internal user database** and
 a master user — the app's `ELASTICSEARCH_USERNAME`/`ELASTICSEARCH_PASSWORD`
@@ -777,17 +795,22 @@ password to Secrets Manager with the same in-place semantics.
 
 ### Cost (ap-southeast-2, ballpark)
 
-2 × `t3.small.search` ≈ **$53/mo** + 2 × 20 GB gp3 ≈ **$4/mo** + negligible
-CMK/data-transfer ≈ **~$57/mo**.
+1 × `t3.small.search` + 1 × 20 GB gp3 ≈ half of the previous two-node line
+(cost-400 measured the 2→1 drop at −$41.8/mo) + negligible
+CMK/data-transfer.
 
-## Phase C4 — Qdrant on EC2 (primary + secondary, authenticated)
+## Phase C4 — Qdrant on EC2 (single node since 2026-12-01; authenticated)
 
-`qdrant.tf` replicates the `docker-compose.yml` Qdrant topology onto two
-dedicated EC2 nodes in the B1 private subnets (one per AZ):
+`qdrant.tf` runs Qdrant on ONE dedicated EC2 node in the first B1 private
+subnet. It started as a copy of the `docker-compose.yml` two-node topology
+(primary + secondary, one per AZ); the secondary was retired on 2026-12-01
+(cost-400) — its Raft peer removed through the leader API FIRST, then its
+instance, attachment, volume and TLS resources deleted from `qdrant.tf`.
+"Replacing the node" below covers what that costs operationally.
 
 - **`qdrant/qdrant:v1.18.3`** (exact-tag pinned, tfvars; linux/arm64 verified)
-  run via Docker from a systemd unit — secondary joins the primary with
-  `--bootstrap`, both advertise their gossip address on **6335**; REST
+  run via Docker from a systemd unit; the node advertises its gossip address
+  on **6335**; REST
   **6333** / gRPC **6334**. Host networking on a one-container node: the
   advertised URI is the host IP with no docker-bridge DNAT in the Raft path;
   the **SG** gates every port (client rules 6333/6334 from `vpc_cidr` until
@@ -801,17 +824,19 @@ dedicated EC2 nodes in the B1 private subnets (one per AZ):
   `user_data` → `/etc/qdrant/tls/` (0600 key) → read-only container mount.
   See "TLS on the wire" below for the client-trust story.
 - **PINNED private IPs** (`cidrhost ... .100` of private subnets 0/1 — see
-  the `qdrant_private_ips` output): a Raft cluster stores peer URIs, so IPs
+  the `qdrant_private_ips` output; only the primary's is in use while the
+  cluster is single-node): a Raft cluster stores peer URIs, so IPs
   must survive instance replacement — which they do, by construction. Any
-  `user_data` change (key/cert rotation, image bump) replaces the nodes via
-  the **staged rollout** runbook: the data volumes are separate
+  `user_data` change (key/cert rotation, image bump) replaces the node via
+  the **"Replacing the node"** runbook: the data volumes are separate
   `aws_ebs_volume` resources that re-attach, and the cluster re-forms from
   disk at the same addresses.
 - **Storage**: gp3 (50 GB default) per node for `/qdrant/storage`, XFS,
   mounted by LABEL, encrypted to the foundation CMK, `prevent_destroy`.
-- **Backups**: `aws_backup_plan` — daily 16:00 UTC snapshots of both data
+- **Backups**: `aws_backup_plan` — daily 16:00 UTC snapshots of the data
   volumes into a dedicated CMK-encrypted vault, 30-day retention. Restores
-  are the F4 Qdrant-failover path.
+  are the F4 Qdrant-failover path — and, while the cluster is single-node,
+  the only node-loss path (no replica exists).
 - **Node access**: `AmazonSSMManagedInstanceCore`-only instance role (no SSH
   keys/ports; `aws ssm start-session` — needs the NAT, which this PR turns
   on: the private subnets must reach docker.io + AL2023 dnf + SSM, and
@@ -848,9 +873,10 @@ Qdrant runs with `QDRANT__SERVICE__ENABLE_TLS=true`,
 - **Disclosure**: the CA + node private keys are Terraform-generated and land
   in `user_data`/tfstate — the SAME class as the API key (header of
   `qdrant.tf`), same mitigations (private+encrypted state; D7 moves the key;
-  cert re-issue is a staged rollout).
+  cert re-issue is a node replacement).
 - **Rotation**: LEAF-cert changes (same CA) flow through `user_data` → the
-  "Staged rollout" runbook (one node at a time; peers verify the new leaf
+  "Replacing the node" runbook (one node at a time while two exist; peers
+  verify the new leaf
   against the unchanged `ca.pem`). API-KEY and CA rotations are
   full-cluster restarts — see "API-key + CA rotation" above (no dual-key /
   dual-trust window exists in v1.18.3). `tls.cert_ttl` hot-reload covers the
@@ -890,9 +916,16 @@ cd core && cargo run --bin qdrant_create_collection -- \
   --provider mistral --model mistral-embed --cluster cluster-0
 ```
 
-(`replication_factor=2` + custom sharding with 24 shard keys come from the
-bin itself; both nodes are peers — the "secondary" is a Qdrant-native
-replica, not an app read-replica.)
+**On the single-node cluster (since 2026-12-01) `replication_factor=2` no
+longer means what it says.** The bin still sends it (with custom sharding, 24
+shard keys), but `qdrant/qdrant:v1.18.3` places `min(replication_factor,
+known peers)` = **1 replica per shard** and reports success — a collection
+created now is not replicated while its config records `replication_factor:
+2`, and `qdrant_reshard`'s `check_replication` will warn on
+every shard as under-replicated. The one existing collection predates the
+change. Clamping the bin to the peer count (or to 1) is an open decision —
+PR #538 review, gap 2. With two nodes the original statement holds: both are
+peers and the "secondary" is a Qdrant-native replica, not an app read-replica.
 
 ### Pre-apply (operator)
 
@@ -917,16 +950,18 @@ key read access.
 
 ### After `terraform apply` — DoD verification (issue #10)
 
-Both nodes boot in ~5-10 min (image pull through the NAT, then the cluster
-forms). The DoD is proven by **`scripts/qdrant-smoke.sh`** — an executable
-check that exits non-zero on any failure. Per node it verifies:
+The node boots in ~5-10 min (image pull through the NAT). The DoD is proven
+by **`scripts/qdrant-smoke.sh`** — an executable
+check that exits non-zero on any failure (`scripts/test_qdrant_smoke.sh`
+runs it offline against fakes). Per node it verifies:
 
 1. `GET /readyz` (no auth — plain-text liveness ONLY; in v1.18.x this route
    **bypasses** api-key auth, so it proves shard readiness and nothing else),
 2. the auth matrix on the **protected** `GET /cluster` route: no key → 401,
    wrong key → 401, correct key → 200,
-3. `/cluster` structure: exactly **2 peers** (both pinned gossip URIs when
-   `QDRANT_EXPECTED_PEER_IPS` is set), raft role in
+3. `/cluster` structure: exactly **`QDRANT_EXPECTED_PEERS` peers** (default
+   1 — the single-node cluster; set 2 with a secondary), each pinned gossip
+   URI present when `QDRANT_EXPECTED_PEER_IPS` is set, raft role in
    {Leader, Follower, Candidate}, term > 0, `pending_operations == 0`,
 4. **TLS proof**: a plaintext `http://` request must NOT succeed while the
    `https://` endpoint does,
@@ -948,22 +983,21 @@ cd infra/aws && terraform output -raw qdrant_ca_cert > /tmp/qdrant-ca.pem
 sudo cp /tmp/qdrant-ca.pem /usr/local/share/ca-certificates/prossima-qdrant-ca.crt
 sudo update-ca-certificates
 
-# 2) three tunnels (each in its own terminal / tmux pane):
-#    primary REST 6333->16333, secondary REST 6333->16336, primary gRPC 6334->16344
+# 2) two tunnels (each in its own terminal / tmux pane):
+#    primary REST 6333->16333, primary gRPC 6334->16344
+#    (with a secondary again: a third tunnel, its REST 6333->16336, and
+#    QDRANT_SECONDARY_REST=https://127.0.0.1:16336 + QDRANT_EXPECTED_PEERS=2)
 aws ssm start-session --target "$PRIMARY_ID" --document-name AWS-StartPortForwardingSessionToRemoteHost \
   --parameters '{"host":["10.42.32.100"],"portNumber":["6333"],"localPortNumber":["16333"]}'
-aws ssm start-session --target "$SECONDARY_ID" --document-name AWS-StartPortForwardingSessionToRemoteHost \
-  --parameters '{"host":["10.42.96.100"],"portNumber":["6333"],"localPortNumber":["16336"]}'
 aws ssm start-session --target "$PRIMARY_ID" --document-name AWS-StartPortForwardingSessionToRemoteHost \
   --parameters '{"host":["10.42.32.100"],"portNumber":["6334"],"localPortNumber":["16344"]}'
 
-# 3) the smoke (expects: PASS, exit 0):
+# 3) the smoke (expects: PASS, exit 0; single node -> 1 peer):
 set -a; source .env.aws-prod-qdrant.local; set +a
 QDRANT_PRIMARY_REST=https://127.0.0.1:16333 \
-QDRANT_SECONDARY_REST=https://127.0.0.1:16336 \
 QDRANT_GRPC_URL=https://127.0.0.1:16344 \
 QDRANT_CA_CERT=/tmp/qdrant-ca.pem \
-QDRANT_EXPECTED_PEER_IPS=10.42.32.100,10.42.96.100 \
+QDRANT_EXPECTED_PEER_IPS=10.42.32.100 \
 infra/aws/scripts/qdrant-smoke.sh
 ```
 
@@ -973,8 +1007,9 @@ the tunneled URLs use 127.0.0.1 — in the node certs' SANs — so both curl
 
 Post-smoke DoD items: **fail-closed bootstrap proof** (SSM: stop the qdrant
 unit, `umount /qdrant/storage`, `systemctl start qdrant` → it must refuse to
-start until the mount returns), **staged-rollout marker proof** (write a
-marker to `/qdrant/storage/`, roll one node, verify the marker survived),
+start until the mount returns), **retained-volume marker proof** (write a
+marker to `/qdrant/storage/`, replace the node per "Replacing the node",
+verify the marker survived),
 then `./tf.sh plan` → **"No changes"**.
 
 Then D2 wires `QDRANT_CLUSTER_0_URL` from the `qdrant_grpc_url` output +
@@ -991,18 +1026,22 @@ a one-node-at-a-time operation. The rotation sequence:
 
 1. **Prepare** the new key (`openssl rand -hex 24`) — for a CA change,
    re-issue the whole chain (the `tls_*` resources regenerate; see below).
-2. **Both nodes, seconds apart** (either via SSM: edit
+2. **Every node, seconds apart** — one while the cluster is single-node
+   (since 2026-12-01), both once a secondary exists (either via SSM: edit
    `/etc/qdrant/qdrant.env` + `systemctl restart qdrant` on each; or via
    Terraform: change the inputs, flip `qdrant_deletion_protection=false`,
-   apply) — expect Raft **writes to stall for the seconds between the two
-   restarts** (a 2-node cluster's quorum is both nodes); reads continue.
-   The cluster re-forms as soon as both nodes run the new material.
-3. **Verify with the C4 smoke** (both nodes, auth matrix + `/cluster`
+   apply) — expect writes to stall for the restart (with two nodes: Raft
+   **writes stall for the seconds between the two restarts** — a 2-node
+   cluster's quorum is both nodes; reads continue).
+   The cluster re-forms as soon as every node runs the new material.
+3. **Verify with the C4 smoke** (every node, auth matrix + `/cluster`
    `pending_operations == 0`), update `.env.aws-prod-qdrant.local`, and
    restore `qdrant_deletion_protection=true` if it was flipped.
-4. **Leaf-cert rotation (same CA) is the exception**: it IS staged-safe —
-   peers verify each other's leaf against the UNCHANGED `ca.pem`, so the
-   "Staged rollout" below applies verbatim.
+4. **Leaf-cert rotation (same CA) is the exception**: it is replacement-safe
+   — the node comes back on the retained volume under the same `ca.pem`, so
+   "Replacing the node" below applies verbatim (with two nodes it is also
+   staged-safe: peers verify each other's leaf against the unchanged
+   `ca.pem`).
 5. **CA rotation** has no dual-trust path here (`QDRANT__TLS__CA_CERT` is a
    single file and nodes trust one CA): treat it as a full-cluster restart
    (step 2). With a 10-year CA this is a rare maintenance event.
@@ -1010,40 +1049,50 @@ a one-node-at-a-time operation. The rotation sequence:
 - **D7:** move the key into Secrets Manager, delivered as an ECS task
   secret, and stop injecting via `user_data` (state no longer carries it).
 
-### Staged rollout — image / AMI / leaf-cert changes (one node at a time)
+### Replacing the node — image / AMI / leaf-cert changes (an OUTAGE while single-node)
 
-`user_data_replace_on_change = true` marks BOTH instances for replacement on
-any user_data change. The instances deliberately carry **no Terraform
-`prevent_destroy`** (only the state-bearing EBS volumes do), and the EC2
-termination guard is var-driven — so the replacement path is executable,
-staged secondary-first (Qdrant replication keeps every shard served by the
-other node while one side replaces). **Scope: changes whose new state is
-peer-compatible with the old state — image bumps, AMI rolls, leaf certs
-(same CA). NOT api-key or CA changes** (see the rotation section above:
-those need both nodes to switch together).
+`user_data_replace_on_change = true` marks the instance for replacement on
+any user_data change, and an AMI roll (the SSM parameter is AWS-maintained
+and advances with security updates) shows up as a normal replacement plan.
+The instance deliberately carries **no Terraform `prevent_destroy`** (only
+the state-bearing EBS volume does) and the EC2 termination guard is
+var-driven — so the replacement path is executable. **The data survives
+every replacement**: the volume is a separate `aws_ebs_volume`, re-attached
+by ID and mounted by NVMe serial (never re-formatted), and the pinned IP
+comes back with the instance.
 
-1. **Preliminary apply (guards down):** in tfvars set
+**While the cluster is single-node (2026-12-01, cost-400) the replacement is
+an outage**: vector search is down from the stop until the node is back and
+`/readyz` reports all shards ready. Apply it in a quiet window, then run the
+smoke. **Scope: changes whose new state is compatible with the retained
+data — image bumps, AMI rolls, leaf certs (same CA). NOT api-key or CA
+changes** (see the rotation section above).
+
+1. **Preliminary apply (guard down):** in tfvars set
    `qdrant_deletion_protection = false`, then `./tf.sh apply` — an in-place
    `disable_api_termination` attribute update; nothing is replaced yet.
-2. **Replace the secondary only:**
-   `./tf.sh apply -target='aws_instance.qdrant_secondary' -target='aws_volume_attachment.qdrant_storage["secondary"]'`
-   — the old secondary stops (`stop_instance_before_detaching`), the volume
-   survives (its own `prevent_destroy`), the new secondary re-attaches the
-   SAME volume by ID, boots at the SAME pinned IP, and re-joins the primary.
-3. **Verify re-join:** run the C4 smoke (below) — `/cluster` must show BOTH
-   peer URIs and `raft_info.pending_operations == 0` again.
-4. **Replace the primary:** same targeted apply for
-   `qdrant_primary` + its attachment. The secondary is already on the new
-   image/cert, so the cluster keeps quorum through the swap.
-5. **Verify** (smoke) + **marker check:** a file written to
-   `/qdrant/storage/` before step 2 must still exist after step 4 — proof the
-   retained volumes carried the data through both replacements.
-6. **Guards back up:** restore `qdrant_deletion_protection = true` and apply.
+2. **Replace the node:**
+   `./tf.sh apply -target='aws_instance.qdrant_primary' -target='aws_volume_attachment.qdrant_storage_primary'`
+   — the old instance stops (`stop_instance_before_detaching`), the volume
+   survives (its own `prevent_destroy`), the replacement re-attaches the
+   SAME volume by ID and boots at the SAME pinned IP.
+3. **Verify:** run the C4 smoke — `/readyz` "all shards are ready", 1 peer,
+   `raft_info.pending_operations == 0` — and check that a file written to
+   `/qdrant/storage/` before step 2 still exists (proof the retained volume
+   carried the data).
+4. **Guards back up:** restore `qdrant_deletion_protection = true` and apply.
 
-An AMI roll (the SSM parameter is AWS-maintained and advances with security
-updates) shows up as a normal replacement plan — run the same flow. A
-plain `terraform apply` (both nodes at once) is *possible* after step 1 but
-briefly drops single-node redundancy; the staged flow is the reviewed path.
+**Zero-downtime replacement needs a second node.** To re-hydrate one:
+restore the secondary's instance and attachment blocks from git history
+(they were removed in commit `b7793d6d778` — `git show b7793d6d778^:infra/aws/qdrant.tf`),
+add `"secondary"` back to the four `toset(["primary"])` sets in `qdrant.tf`,
+and apply. It joins with `--bootstrap`; afterwards check each collection's
+shard placement and replicate shards to it explicitly
+(`POST /collections/<name>/cluster` `replicate_shard`) where a copy is
+missing. With two nodes the old staged flow applies again — replace the
+secondary first (targeted apply for `aws_instance.qdrant_secondary` + its
+attachment), verify the re-join with the smoke (`QDRANT_EXPECTED_PEERS=2`),
+then the primary; the other node keeps every shard served throughout.
 
 ### Teardown (break-glass)
 
@@ -1054,15 +1103,16 @@ briefly drops single-node redundancy; the staged flow is the reviewed path.
    `lifecycle.prevent_destroy` block to `false` (the explicit break-glass code
    change — Terraform forbids a variable here; mirrors `rds.tf` /
    `elasticache.tf` / `s3.tf`. The instances carry no `prevent_destroy` by
-   design — see "Staged rollout").
+   design — see "Replacing the node").
 3. `./tf.sh destroy` (or targeted destroy).
 4. Revert the `prevent_destroy` edit and re-raise
    `qdrant_deletion_protection` before re-applying.
 
 ### Cost (ap-southeast-2, ballpark)
 
-2 × `t4g.medium` ≈ **$53/mo** + 2 × 50 GB gp3 ≈ **$8/mo** + AWS Backup
-snapshots (~$0.05/GB-mo, ~$5/mo at 30d × 2 volumes) ≈ **~$66/mo** — plus
+1 × `t4g.medium` ≈ **$27/mo** + 1 × 50 GB gp3 ≈ **$4/mo** + AWS Backup
+snapshots (~$0.05/GB-mo, ~$2.5/mo at 30d × 1 volume) ≈ **~$33/mo** (half of
+the two-node ~$66/mo the cluster cost until 2026-12-01) — plus
 the NAT flip this PR carries (~$96/mo + $0.045/GB, see the foundation cost
 table; it is load-bearing for Phase D regardless).
 
@@ -1238,7 +1288,9 @@ NO prevent_destroy deliberately — derived data; it is now simply gone.)
 `db.t4g.small` single-AZ ≈ **$25/mo** (#272; was Multi-AZ $50) + 20 GB
 gp3 ≈ **$2/mo** + SQL visibility on the same instance (no extra cost;
 #274 removed the old `t3.small.search ×2` ≈ $53 + $4 EBS) + Fargate
-1 vCPU/2 GB arm64 (1 task, ~730 h) ≈ **$22/mo** ≈ **~$49/mo**.
+0.25 vCPU/1 GB arm64 (1 task, ~730 h; was 1 vCPU/2 GB ≈ $22/mo before the
+2026-12-01 right-sizing, cost-400, which cut this line by roughly two
+thirds) ≈ **~$34/mo**.
 
 ## Phase D1 — Public ALB (internet TLS entry point)
 
@@ -1879,10 +1931,15 @@ deleted. Remove the Hostinger `connectors.app` CNAME when removing the TG.
 
 ### Cost (ap-southeast-2, ballpark)
 
-7 app tasks (core 1/2, oauth 0.5/1, connectors 1/2, connectors-workers
-1/2, front-api 1/2, front-workers 1/4-GB since #101, tika 1/4) + temporal
-(1/2) ≈ 6×$49 + $25 + $25 + $66 + $49 ≈ **~$460/mo** at one task each
-(+ NAT data + the 4 GB workers). Scale-to-zero / spot capacity providers
+The long-running Fargate fleet is right-sized as of 2026-12-01 (cost-400):
+core 0.25/0.5, oauth 0.25/0.5, connectors 0.25/1, connectors-workers 0.5/2,
+front-api 0.5/2, front-workers 0.5/4-GB since #101, tika 0.5/4, temporal
+0.25/1, plus litellm 0.5/1, web-session 0.25/0.5 and egress-proxy 0.25/0.5 —
+**4.0 vCPU / 17 GB across the eleven services at one task each**, against
+measured 30-day peaks of 0.72 vCPU / 6.76 GB (was 8.5 vCPU / 21 GB; the
+old ballpark was ~$460/mo and the right-sizing measured −$151/mo). The
+`<svc>-cpu-high` / `<svc>-memory-high` alarms in the D7 table are the watch
+on those limits. Scale-to-zero / spot capacity providers
 are F2/F3 levers.
 
 ## Phase D5 — LiteLLM proxy service + Bedrock-default routing (#17)
@@ -2259,15 +2316,16 @@ pages flow (the apply-time verification asserts every subscription reaches
 
 | Alarm | Meaning / fires when | Recovery path |
 | --- | --- | --- |
-| `<svc>-no-running-task` (×10 services) | The service has zero running tasks (3 of 5 one-minute `LiveTaskCount` samples < 1; missing data breaches). | `describe-services` + the service's stopped-task reasons; if a deploy was mid-roll, `./scripts/deploy_gate.sh wait <svc>`. |
+| `<svc>-no-running-task` (×11 services) | The service has zero running tasks (3 of 5 one-minute `LiveTaskCount` samples < 1; missing data breaches). | `describe-services` + the service's stopped-task reasons; if a deploy was mid-roll, `./scripts/deploy_gate.sh wait <svc>`. |
 | `rotation-lambda-errors` | The temporal rotation Lambda errored (≥1 in an hour). This protection being dead is what turned a routine rotation into the outage. | Logs at `/aws/lambda/prossima-prod-temporal-rotation-redeploy`; manual force-roll per C5 "Password rotation & recovery". |
 | `front-api-tg-unhealthy` | front-api process down/draining (the TG probes the SHALLOW `/api/healthz/ready` by design). | `describe-target-health`, front-api logs, stopped-task reasons. |
 | `connectors-tg-unhealthy` | The DB-dependent `/ready` is failing — usually the app Postgres. | Probe a connectors task `:3002/ready` in-VPC (503 body names the dependency); then the app DB. |
 | `front-api-target-5xx` | ≥10 target 5xx / 5 min for 15 min (above the constant `/api/app-status` 500 noise). | front-api logs + ALB access logs; mentally exclude `/api/app-status`. |
 | `connectors-target-5xx` | ≥2 / 5 min twice (baseline zero). | connectors logs; webhook retries stack while it is down. |
 | `front-workers-memory-high` | ≥85% of the 4096 MB task for 15 min — the pre-OOM warning (the incident peaked at 99.49%). The NODE_OPTIONS heap cap is 3072 of the 4096 MB, so >85% means native/stack/buffers are eating the remainder (V8 alone OOMs nearer the cap) — the pre-OOM signature. | Check what the workers churn on — **check temporal first** (the incident playbook); an essential-exit page after this is the OOM landing. |
+| `<svc>-cpu-high` (×11) · `<svc>-memory-high` (×10) | **Right-sizing watch (2026-12-01, cost-400, alarm set 2f).** CPU ≥80% of the task's limit for 30 min (6 of 6 five-minute samples) · memory ≥85% for 15 min (3 of 3). front-workers has no memory row here because the row above already watches it. Missing data = not breaching (zero tasks is `no-running-task`'s job). | The task is saturated but alive. Confirm it is real work in the service's log group, then give **this one service** one size step in its task definition (`cpu`/`memory` in `ecs_app.tf` / `temporal.tf`) and apply — the limits are a reviewed starting point, not a ceiling. A burst never trips it: the 30-minute CPU window is deliberate. |
 | `canary-lambda-errors` | The canary itself cannot run (≥3 errors/hour) — monitoring-of-monitoring. | `/aws/lambda/prossima-prod-temporal-canary` logs. |
-| *EventBridge page* (not an alarm) | ANY essential-container exit in the 9 services — pages within seconds, i.e. within one ~4-min OOM loop. Deploys (`UserInitiated`) and migration gate tasks (`family:*` groups) are excluded by construction. | The email carries service, task ARN, stoppedReason, container exit code + reason. Workers OOM → check temporal first. |
+| *EventBridge page* (not an alarm) | ANY essential-container exit in the 11 long-running services — pages within seconds, i.e. within one ~4-min OOM loop. Deploys (`UserInitiated`) and migration gate tasks (`family:*` groups) are excluded by construction. | The email carries service, task ARN, stoppedReason, container exit code + reason. Workers OOM → check temporal first. |
 | *Budgets page* (not an alarm; #313) | GROSS monthly spend ACTUAL or FORECASTED > $1,200 (credits/refunds EXCLUDED from tracked spend — the org's promo credits mask ~100% of net, so gross is the only honest signal). | Run the measurement seam (`.scratch/aws-cost/ce_audit.py`), diff by service in Cost Explorer, kill whatever line grew. TF-managed in `budget.tf`. |
 
 ### The temporal canary (the incident-class detector)

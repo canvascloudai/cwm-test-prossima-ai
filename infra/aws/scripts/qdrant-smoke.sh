@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # ---------------------------------------------------------------------------
 # Phase C4 — Qdrant DoD smoke (issue #10). Executable proof that the cluster
-# is healthy, authenticated, clustered, TLS-only, and serving gRPC.
+# is healthy, authenticated, of the expected peer count, TLS-only, and
+# serving gRPC.
 #
 # Every check that runs must PASS for the script to exit 0; any failure
 # (missing peer, failed auth, plaintext unexpectedly working, failed gRPC
@@ -9,7 +10,10 @@
 #
 # Usage (env-driven):
 #   QDRANT_PRIMARY_REST=https://10.42.32.100:6333   (required)
-#   QDRANT_SECONDARY_REST=https://10.42.96.100:6333 (required)
+#   QDRANT_SECONDARY_REST=https://10.42.96.100:6333 (optional - only when a
+#     second node exists. The cluster is SINGLE NODE since 2026-12-01
+#     (cost-400); set it again once a secondary is re-hydrated, together
+#     with QDRANT_EXPECTED_PEERS=2)
 #   QDRANT_CLUSTER_0_API_KEY=<key>                  (required)
 #   QDRANT_CA_CERT=/path/ca.pem                      (https endpoints: the
 #     server cert is signed by the internal CA output qdrant_ca_cert)
@@ -19,7 +23,10 @@
 #     Only QDRANT_LOCAL_DEV=1 (keyless local docker-qdrant drills) demotes
 #     a missing URL to a skip.)
 #   QDRANT_CLUSTER=cluster-0                        (default cluster-0)
-#   QDRANT_EXPECTED_PEER_IPS=10.42.32.100,10.42.96.100  (optional strict
+#   QDRANT_EXPECTED_PEERS=1                         (peer count /cluster must
+#     report on every node checked: 1 on the single-node cluster,
+#     2 with a secondary)
+#   QDRANT_EXPECTED_PEER_IPS=10.42.32.100           (optional strict
 #     peer-URI check against /cluster)
 #   QDRANT_LOCAL_DEV=1                              (explicit local-dev drill
 #     mode: skips the 401 matrix against a keyless docker-qdrant and allows
@@ -38,9 +45,13 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/../../.." && pwd)"
 
 PRIMARY="${QDRANT_PRIMARY_REST:?QDRANT_PRIMARY_REST is required (e.g. https://10.42.32.100:6333)}"
-SECONDARY="${QDRANT_SECONDARY_REST:?QDRANT_SECONDARY_REST is required}"
+# Optional since 2026-12-01 (cost-400): empty on the single-node cluster.
+SECONDARY="${QDRANT_SECONDARY_REST:-}"
 KEY="${QDRANT_CLUSTER_0_API_KEY:?QDRANT_CLUSTER_0_API_KEY is required}"
 CLUSTER="${QDRANT_CLUSTER:-cluster-0}"
+# How many peers /cluster must report on every node checked (1 = the
+# single-node cluster; 2 once a secondary is re-hydrated).
+EXPECTED_PEERS="${QDRANT_EXPECTED_PEERS:-1}"
 # Local-dev drill mode (keyless local docker-qdrant): relaxes the 401 matrix
 # and allows a missing QDRANT_GRPC_URL. Default (production/DoD): strict.
 LOCAL_DEV="${QDRANT_LOCAL_DEV:-0}"
@@ -66,21 +77,21 @@ code_of() {
 # GET <url> [curl extra args...] — echoes the body.
 body_of() { curl -s --max-time 10 "${CURL_CA[@]}" "$@" 2>/dev/null; }
 
-# assert_cluster_json <node-label> <expected-ips-csv>  (cluster JSON on stdin).
+# assert_cluster_json <node-label> <expected-ips-csv> <expected-peer-count>  (cluster JSON on stdin).
 # The python program rides in -c (NOT a heredoc): a heredoc would replace the
 # piped stdin and json.load would read EOF.
 ASSERT_CLUSTER_PY='
 import json, sys
 
-node, expected_csv = sys.argv[1], sys.argv[2]
+node, expected_csv, expected_n = sys.argv[1], sys.argv[2], int(sys.argv[3])
 try:
     d = json.load(sys.stdin).get("result", {})
 except Exception as e:
     raise SystemExit("%s: /cluster body is not valid JSON (empty/unreachable?): %s" % (node, e))
 
 peers = d.get("peers") or {}
-assert len(peers) == 2, "%s: expected exactly 2 peers, got %s: %s" % (
-    node, len(peers), [p.get("uri") for p in peers.values()])
+assert len(peers) == expected_n, "%s: expected exactly %d peer(s), got %d: %s" % (
+    node, expected_n, len(peers), [p.get("uri") for p in peers.values()])
 
 raft = d.get("raft_info") or {}
 role = raft.get("role")
@@ -94,11 +105,15 @@ uris = [ (p.get("uri") or "") for p in peers.values() ]
 for needle in [e.strip() for e in expected_csv.split(",") if e.strip()]:
     assert any(needle in u for u in uris), "%s: no peer URI contains %s (got %s)" % (node, needle, uris)
 
-print("  ok: %s: /cluster (2 peers %s, raft %s term %s, pending 0)" % (node, sorted(uris), role, term))
+print("  ok: %s: /cluster (%d peer(s) %s, raft %s term %s, pending 0)" % (node, expected_n, sorted(uris), role, term))
 '
-assert_cluster_json() { python3 -c "$ASSERT_CLUSTER_PY" "$1" "$2"; }
+assert_cluster_json() { python3 -c "$ASSERT_CLUSTER_PY" "$1" "$2" "$EXPECTED_PEERS"; }
 
-for node_label in PRIMARY SECONDARY; do
+# The primary always; the secondary only when its URL is set (single-node
+# cluster since 2026-12-01, cost-400).
+NODE_LABELS="PRIMARY"
+[ -n "$SECONDARY" ] && NODE_LABELS="$NODE_LABELS SECONDARY"
+for node_label in $NODE_LABELS; do
   case "$node_label" in
     PRIMARY) URL="$PRIMARY" ;;
     *)       URL="$SECONDARY" ;;
@@ -128,7 +143,8 @@ for node_label in PRIMARY SECONDARY; do
     SKIPPED=$((SKIPPED + 1))
   fi
 
-  # 3. Authenticated /cluster + structural assertions (2 peers, sane raft).
+  # 3. Authenticated /cluster + structural assertions (EXPECTED_PEERS peers,
+  #    sane raft).
   read -r c_ok rc_ok <<<"$(code_of -H "api-key: $KEY" "$URL/cluster")"
   if [ "$c_ok" = "200" ] && [ "$rc_ok" = "0" ]; then
     pass "$node_label /cluster with correct key -> 200"
