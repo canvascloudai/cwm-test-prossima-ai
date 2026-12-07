@@ -113,7 +113,10 @@ export function AppContentLayout({ children }: AppContentLayoutProps) {
           className={cn(
             "relative flex w-full flex-1 flex-col text-foreground",
             isMobile
-              ? MOBILE_DOCUMENT_SCROLL_CLASSES.contentMain
+              ? cn(
+                  MOBILE_DOCUMENT_SCROLL_CLASSES.contentMain,
+                  !hideSidebar && "pb-16"
+                )
               : "h-full overflow-x-hidden bg-app-background"
           )}
         >
@@ -133,18 +136,20 @@ export function AppContentLayout({ children }: AppContentLayoutProps) {
                 {contentWidth ? (
                   <div
                     className={cn(
-                      "flex w-full flex-col items-center",
+                      "@container flex w-full flex-col items-center",
                       isMobile
                         ? MOBILE_DOCUMENT_SCROLL_CLASSES.contentArea
                         : "h-full overflow-y-auto [scrollbar-gutter:stable]",
-                      contentWidth === "centered" ? "pt-4" : "pt-8",
+                      contentWidth === "centered" ? "pt-4" : "pt-11",
                       contentClassName
                     )}
                   >
                     <div
                       className={cn(
-                        "flex w-full grow flex-col px-4 md:px-8",
-                        contentWidth === "centered" && "max-w-4xl"
+                        "flex w-full grow flex-col",
+                        contentWidth === "centered"
+                          ? "max-w-4xl px-4 md:px-8"
+                          : "max-w-page px-4 md:px-10 @[1120px]:px-16 pb-[72px]"
                       )}
                     >
                       {children}
@@ -169,7 +174,7 @@ export function AppContentLayout({ children }: AppContentLayoutProps) {
                     {title}
                     <div
                       className={cn(
-                        "flex w-full flex-col items-center",
+                        "@container flex w-full flex-col items-center",
                         isMobile
                           ? MOBILE_DOCUMENT_SCROLL_CLASSES.contentArea
                           : "overflow-y-auto [scrollbar-gutter:stable]",
@@ -178,14 +183,16 @@ export function AppContentLayout({ children }: AppContentLayoutProps) {
                               title ? "h-[calc(100vh-3.5rem)]" : "h-full",
                               "pt-4"
                             )
-                          : "h-full pt-8",
+                          : "h-full pt-11",
                         contentClassName
                       )}
                     >
                       <div
                         className={cn(
-                          "flex w-full grow flex-col px-4 md:px-8",
-                          contentWidth === "centered" && "max-w-4xl"
+                          "flex w-full grow flex-col",
+                          contentWidth === "centered"
+                            ? "max-w-4xl px-4 md:px-8"
+                            : "max-w-page px-4 md:px-10 @[1120px]:px-16 pb-[72px]"
                         )}
                       >
                         {children}

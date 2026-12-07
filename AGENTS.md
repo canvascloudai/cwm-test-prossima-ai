@@ -2,6 +2,96 @@
 
 # Work history
 
+## FILES CONTENT-TYPE WALL FIXED, MERGED, DEPLOYED + LIVE-VERIFIED ON THE REAL PO PAGES — #536 + #537 merged, front-api c4d201c6 / front-workers b0a8ead2 rolled, files__cat now emits the vision block for pg-1.png (binary/octet-stream, the REAL Mountpoint label) (added 2026-12-06)
+
+**The failure:** PO & MA Lead wrote the four scanned PO pages into the pod files mount
+(w/HUSJWOfOVI/pods/vlt_W10jrd6biO/files/runs/RUN-20261206-0811-PO/pages/); PO Reader's
+files__cat answered "binary file and cannot be read as text" on every page; the run
+burned its tool budget and stopped honestly. NOT the #534 regression — a latent
+class: Mountpoint writes objects with no Content-Type.
+
+**THE CRITICAL LIVE LESSON: S3 STORES its own default `binary/octet-stream` when the
+writer supplies no type — the header is PRESENT, not absent**, so the backend's
+application/octet-stream fallback never applies and #536's generic-label set missed
+the exact label the failure runs on. Caught by HeadObjecting the REAL objects before
+deploying (not by tests — the mocks had mirrored the assumed shape). #537 widened
+GENERIC_CONTENT_TYPES; integration tests now use the live label shape. Always verify
+a label-shape assumption against real prod bytes before shipping a gate fix.
+
+**Shipped:** #536 (read-time sniffing: magic bytes → vision block / honest typed
+refusal; extension fallback; no-NUL text heuristic; isReadableAsText moved to
+@app/types/files) + #537 (binary/octet-stream), both red-first (6 then 5 reds),
+pr-review ledger closed by a concurrent session (8 fixes: parameterized labels,
+shared isExtractionEligibleContentType type guard, exhaustive switch, no speculative
+ext entries; open Q9: grep/edit + twins still refuse unlabeled files). Deployed via
+deploy_gate (gate 3/3, roll, stable, post-deploy OK, healthz 200, 0 alarms), running
+digests == pushes.
+
+**Live proof (one-off front-api task, real tool path):** stat pg-1.png → binary/
+octet-stream; CAT_RESULT type=resource imageContentType=image/png (was the binary
+refusal); EXTRACT_RESULT ok → pg-1.extracted.txt 4 KB OCR'd. The four pages (+jpg
+retries) are readable NOW; the PO/MA run can restart without recreating anything.
+Harness: /home/dust/filesniff-live/{files_cat_live.ts,run_cat_harness.py}.
+
+**Gotchas (new):** this awscli rejects camelCase --launchType/--startedBy on
+ecs run-task (use --launch-type; without it you get EC2 fallback → "No Container
+Instances" on a Fargate-only cluster); pod-file scoped paths need the pod-<spaceSId>/
+prefix (mount root ≠ FS root); the live repos are uday/front-api / uday/front-workers
+(legacy dust/* still resolve but task defs pull uday/*:latest — verify roll by digest
+on the referenced repo); vite.setup.ts globally mocks text_extraction always-true —
+gate tests must restore real predicates per-file via importOriginal.
+
+## FILES CONTENT-TYPE WALL FIXED IN CODE — the "PO Reader never saw the pages" failure root-caused to Mountpoint storing sandbox-written objects WITHOUT Content-Type (stat → octet-stream → both label gates refuse) — SUPERSEDED by the entry above: #536+#537 MERGED+DEPLOYED+LIVE-VERIFIED same day (added 2026-12-06)
+
+**The chain (code-pinned on main = #534 tip 981b2b54):** PO & MA Lead wrote the four
+scanned PO pages as PNGs through the sandbox FUSE mount → `mount-s3` PUTs objects with
+NO ContentType (no MIME inference; the mount command passes only `--prefix`) → `stat()`
+defaults to `application/octet-stream` (gcs_file_system_backend.ts:333-338) →
+`files__cat` refuses at cat.ts:176-187 (not vision-labeled, not text-readable) and
+`files__extract_text` refuses OCR identically. NOT the user's #534 (last night): #534
+healed UPLOADED files (objects carry image/png, list-side only); sandbox-written
+objects store no type at all, so no listing-side fix can see them — latent since the
+E4/E5 read-write mounts, first cross-agent binary handoff is the PO/MA flow. Blast
+radius: MA Reader, both intake verifiers, Document Collector — restarting pre-fix
+fails at the same wall.
+
+**The fix:** `content_sniff.ts` — when the label is GENERIC (octet-stream/empty),
+readHeadBytes (64 bytes, stream destroyed) → resolveCatReadAction /
+resolveExtractionContentType: magic bytes first (PNG/JPEG/GIF/WebP/BMP → vision block;
+PDF/zip/gzip → honest refusal, pdf hints files__extract_text), filename extension
+second (zip→docx/xlsx/pptx refinement, text proof), no-NUL heuristic third (unknown
+names with textual bytes read as text). Wired into BOTH gated tools; labeled files
+keep byte-identical behavior. `isReadableAsText` moved to @app/types/files
+(re-exported from tools utils) so the sniffer stays DB-free-importable.
+
+**Red-first:** 6 tests red on main (unlabeled image/text/pdf via cat; unlabeled
+image/pdf extraction + refusal suffix), 13/13 green after; sniff suite 20/20 in
+vitest.storage.config.mjs; full tools dir 86/86; tsgo 0; biome clean. Deploy note:
+front-api + front-workers roll; existing unlabeled objects heal at read time — the
+stuck run can restart as-is, no backfill.
+
+**pr-review round (same day):** 9-gap ledger (8 fix, 1 question) — 8 landed on the
+branch: PDF extract hint scoped to the SNIFFED path (labeled refusals now truly
+byte-identical, pinned both ways), exhaustive switch + assertNever on CatReadAction
+(GEN6), stripMimeParameters in the generic-label gate, shared isExtractionEligible_
+ContentType type guard (a bare-boolean refactor breaks fromStream narrowing — found
+live via tsgo), GEN4 in-guard in cat.test.ts, dead .gz/.svg ext entries dropped,
+orphaned TODO pruned, evidence numbers corrected (suite is 20 tests, not 21; numstat
+rows were --stat totals). Question open: files__grep/files__edit + the standalone
+twins still hard-refuse unlabeled files — same label-gate class, follow-up scope
+decision owed.
+
+**Gotchas (new):** vite.setup.ts GLOBALLY mocks @app/types/shared/text_extraction
+with isTextExtractionSupportedContentType ALWAYS-TRUE — every DB-backed test bypasses
+the extraction eligibility gate unless the file restores real predicates via
+`vi.mock(..., importOriginal)` (first red run looked fake-green because of this; the
+debug instrumentation printing supported=true under test vs false under tsx was the
+proof). Fresh-worktree tsgo fails en masse on @uday-tt/sparkle until
+`npm run build -w sparkle` finishes — chain it, don't race it. `git stash push --
+<path>` skips untracked files — the stash-aside red-first pattern (saved patch +
+explicit moves) is the reliable shape. The write side stays unfixed by design:
+Mountpoint keeps emitting label-less objects, the sniff stays load-bearing.
+
 ## COST-400 PHASES 0+1 EXECUTED LIVE — $938 -> ~$560/mo prod run-rate: 2 leaked bastions + Datadog CF integration deleted, 9/10 ECS services right-sized, ECR endpoint pair removed (NAT pull test passed), OpenSearch + Qdrant to single node, Redis main to micro, temporal logs to warn — worktree dust-cost400, branch ws-4/cost-400-phase0-1, 6 commits, NOTHING PUSHED (added 2026-12-01)
 
 **The run**: the operator said "proceed with the plan yourself" (PLAN.md +
