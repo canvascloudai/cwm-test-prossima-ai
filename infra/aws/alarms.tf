@@ -367,7 +367,8 @@ resource "aws_cloudwatch_metric_alarm" "front_workers_memory_high" {
 
 # 2f. Right-sizing watch alarms (cost-400 programme, 2026-12). The services
 # were re-sized to their measured 30-day peaks plus margin (fleet CPU 8.5 ->
-# 3.75 vCPU, memory 21 -> 14 GB, against a 0.72 vCPU / 6.76 GB sum-of-peaks;
+# 4.0 vCPU, memory 21 -> 17 GB across the eleven long-running services,
+# against a 0.72 vCPU / 6.76 GB sum-of-peaks;
 # evidence in .scratch/aws-cost-400). These two alarms are the contract that
 # makes the smaller limits safe: they page when ONE service has outgrown its
 # new limit, and the documented response is a one-step size-up of that

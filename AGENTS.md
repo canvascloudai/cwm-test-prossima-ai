@@ -92,7 +92,7 @@ proof). Fresh-worktree tsgo fails en masse on @uday-tt/sparkle until
 explicit moves) is the reliable shape. The write side stays unfixed by design:
 Mountpoint keeps emitting label-less objects, the sniff stays load-bearing.
 
-## COST-400 PHASES 0+1 EXECUTED LIVE — $938 -> ~$560/mo prod run-rate: 2 leaked bastions + Datadog CF integration deleted, 9/10 ECS services right-sized, ECR endpoint pair removed (NAT pull test passed), OpenSearch + Qdrant to single node, Redis main to micro, temporal logs to warn — worktree dust-cost400, branch ws-4/cost-400-phase0-1, 6 commits, NOTHING PUSHED (added 2026-12-01)
+## COST-400 PHASES 0+1 EXECUTED LIVE — $938 -> ~$560/mo prod run-rate: 2 leaked bastions + Datadog CF integration deleted, 8 of 11 ECS services right-sized, ECR endpoint pair removed (NAT pull test passed), OpenSearch + Qdrant to single node, Redis main to micro, temporal logs to warn — worktree dust-cost400, branch ws-4/cost-400-phase0-1, 6 lever commits + docs entry, PR #538 (added 2026-12-01)
 
 **The run**: the operator said "proceed with the plan yourself" (PLAN.md +
 RUNBOOK.md from 2026-11-28/29). Every apply was a GATED targeted saved-plan
@@ -125,7 +125,12 @@ CloudTrail objects in the old eu-north-1 bucket — my Nov-28 "stray key" call
 was WRONG, caught by looking before deleting) · litellm not resized (Python
 proxy slow-start at 0.25 vCPU > $8.86) · tika/front-workers memory steps
 deferred (OCR heap warning in TF / NODE_OPTIONS cap + watch week) · the 3
-Datadog secrets left for spec #389 (TF-declared; deletion = drift).
+Datadog secrets left for spec #389 (TF-declared; deletion = drift) · PLAN
+L10 "pin every ECS service to one subnet / ALB 3->2 AZs" (~$17; an
+availability-posture decision, held in IMPLEMENTATION.md) · PLAN section 9
+guardrails 2-5 (anomaly detection, bastion lease, cost-allocation tags,
+resource-level CE) — none of these are in the PR and they are OWED, not
+done.
 
 **Own errors, on the record**: (1) a `plancheck | tail` chain masked a STOP
 exit and the plan below it applied — the plan had been fully enumerated one
@@ -146,7 +151,12 @@ alarms for_each over the SERVICE RESOURCE MAP carried 8 task-def
 replacements — iterate a plain key list instead (alarms.tf
 d7_ecs_service_keys). ElastiCache primary endpoint survives node-type
 replacement. A 2-node Qdrant Raft has NO fault tolerance anyway (2/2 quorum).
-`~/.cache` on this host flapped invisible once mid-session (cd ENOENT,
+Single-node OpenSearch is PERMANENTLY YELLOW: AWS/ES ClusterStatus.yellow=1
+from the cutover on, because the prod index settings still ask
+number_of_replicas 1 and no AWS/ES alarm exists (nothing paged for six
+days). AWS/ES SearchRate stepped 11.5 -> ~20.1/min inside the cutover hour
+and held (unattributed; four levers landed within it) — "unchanged" in the
+PR body was the post-cutover reading only. `~/.cache` on this host flapped invisible once mid-session (cd ENOENT,
 contents intact a minute later) — keep evidence in the repo scratch, not
 .cache. /tmp ate two background-task output files mid-session (known).
 
@@ -154,7 +164,7 @@ contents intact a minute later) — keep evidence in the repo scratch, not
 one size step) -> deferred memory steps; Phase 2 (temporal-DB merge ~$40,
 redis merge ~$17.5, egress-stack park ~$37 pending the pods decision); the
 member account (~$359) and Phase 3 (~$100) still need operator decisions;
-branch NOT pushed - PR when the operator says so. Evidence:
+branch pushed as PR #538. Evidence:
 .scratch/aws-cost-400/{PLAN,RUNBOOK,IMPLEMENTATION,evidence}.md + raw/.
 
 ## LAST DUST ARTWORK REPLACED + GUARD PINNED — the "check the icon, it is still there" screenshot root-caused to THREE surviving Dust-artwork legs (self-hosted droid/spirit mascots; dev-mode local_favicon on the tab; AppIcon_180 = the ORIGINAL Dust icon, corr 1.000 vs initial commit despite the Oct-1 "Uday renders" swap) — PR #497, tarball UPLOAD-ME-uday-dde1dfd514-FLAT (added 2026-11-26)
