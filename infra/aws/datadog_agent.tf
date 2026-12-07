@@ -14,9 +14,11 @@
 # (rds.tf's app-DB SG + temporal.tf's temporal-DB SG) — exactly one rule
 # each, no other widening. Egress: all (the agent talks to the DBs, the DD
 # intake over NAT, and pulls its image from ECR through the NAT gateway too
-# since the ECR endpoints were removed 2026-12-01 - the egress-rule
-# description below still says "via endpoints": SG descriptions force a new
-# SG, so it stays as committed).
+# since the ECR endpoints were removed 2026-12-01. The egress rule's
+# `description` string below still says "via endpoints": it is a resource
+# attribute, not a comment, so changing it is a real (in-place) change to
+# this security group - left for the Datadog-removal spec (#389), which
+# deletes the resource).
 #
 # IAM: the TASK role is least-privilege — read the one datadog-db secret,
 # rds:Describe* for instance discovery, cloudwatch metric reads for the

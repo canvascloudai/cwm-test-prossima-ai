@@ -1542,8 +1542,9 @@ resource "aws_ecs_task_definition" "connectors_workers" {
   requires_compatibilities = ["FARGATE"]
   network_mode             = "awsvpc"
   # CPU halved 2026-12-01 (cost-400; 30-day peak 10.0% of 1 vCPU) via a plain
-  # targeted apply. Memory kept at 2 GB (0.99 GB peak): the 1.5 GB step is
-  # optional and waits for the watch week.
+  # targeted apply. Memory kept at 2 GB (0.99 GB peak): 1.5 GB is not a
+  # valid Fargate size at 0.5 vCPU (1/2/3/4 GB only), and the only smaller
+  # valid size, 1 GB, would sit at the measured peak.
   cpu                = 512
   memory             = 2048
   execution_role_arn = aws_iam_role.d2_execution["connectors"].arn
@@ -2337,8 +2338,8 @@ resource "aws_ecs_task_definition" "front_workers" {
   cpu = 512
   # 4096 (was 2048): ~30 Temporal workers in ONE Node process OOM-looped at
   # 2048 (live exit-137 cycles 2026-08-22, audit L2). 4096 is the ceiling of
-  # Fargate's 0.5- and 1-vCPU brackets alike (the task ran 1 vCPU until
-  # cost-400); NODE_OPTIONS below caps the V8 heap at 3072 so
+  # Fargate's 0.5-vCPU bracket (the task ran 1 vCPU - a bracket that reaches
+  # 8 GB - until cost-400); NODE_OPTIONS below caps the V8 heap at 3072 so
   # ~1GB stays for native/stack/buffers.
   memory             = 4096
   execution_role_arn = aws_iam_role.d2_execution["front"].arn

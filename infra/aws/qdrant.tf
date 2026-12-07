@@ -10,8 +10,9 @@
 # (REST) / 6334 (gRPC) / 6335 (gossip), storage on a dedicated gp3 EBS
 # volume, and daily AWS Backup snapshots. The `for_each = toset(["primary"])`
 # sets, the `secondary` IP and their `else` branches are kept on purpose so
-# a re-hydration is a key added back to each set plus the secondary instance
-# and attachment blocks restored from git history (README C4).
+# a re-hydration is a key added back to each set, the secondary instance and
+# attachment blocks restored from git history, and its volume ARN added back
+# to aws_backup_selection.qdrant_storage.resources (README C4).
 #
 # AUTH IS MANDATORY (not an option): core reads QDRANT_CLUSTER_0_URL AND
 # QDRANT_CLUSTER_0_API_KEY (core/src/data_sources/qdrant.rs:82-101) and
@@ -41,8 +42,9 @@
 #     aws_ebs_volume resources) re-attach with their filesystems: the
 #     cluster re-forms from disk at the same addresses. While the cluster is
 #     single-node (cost-400) such a replacement is an OUTAGE - vector search
-#     is down until the instance is back; the two-node "Staged rollout"
-#     (README C4, one node at a time) is only available again once a
+#     is down until the instance is back; the two-node staged flow
+#     (README C4 "Replacing the node", one node at a time) is only available
+#     again once a
 #     secondary is re-hydrated. Instances carry NO
 #     Terraform prevent_destroy (only disable_api_termination via the var),
 #     so that replacement path is actually executable; the volumes keep
@@ -224,9 +226,9 @@ resource "tls_locally_signed_cert" "qdrant_node" {
 #     They must never be tightened away, or the cluster partitions.
 #   - Client rules (6333 REST / 6334 gRPC): source became the D2 app-task SG
 #     in Phase D2 (ecs_app.tf; the RULE descriptions say so) - the SG-level
-#     description above stays as-committed because SG descriptions are
-#     FORCE-NEW and a replacement would recreate the SG against the live
-#     node. The peers
+#     description above stays as-committed because that attribute forces a
+#     new SG (AWS has no Update API for GroupDescription) and a replacement
+#     would recreate it against the live node. The peers
 #     keep serving each other via the self rules regardless. 6335 has NO
 #     client rule at all: gossip is peers-only.
 resource "aws_security_group" "qdrant" {
@@ -430,7 +432,7 @@ resource "aws_instance" "qdrant_primary" {
   # DATA survives — pinned IP + retained volume re-attach — but while the
   # cluster is single-node (cost-400) the replacement is an outage: vector
   # search is down until the node is back. Apply it in a quiet window; the
-  # two-node "Staged rollout" in README C4 is only a zero-downtime path
+  # two-node staged flow in README C4 is only a zero-downtime path
   # again once a secondary is re-hydrated.
   user_data_replace_on_change = true
 

@@ -254,13 +254,13 @@ variable "redis_auth_token" {
 
 variable "redis_main_node_type" {
   type        = string
-  description = "Node type for the REDIS_URI group (sessions/rate limits/queue coordination). 2 nodes (Multi-AZ) ≈ 2× ~$16/mo."
+  description = "Node type for the REDIS_URI group (sessions/rate limits/queue coordination). One node, Multi-AZ off, since cost wave 3 (#273); prod runs cache.t4g.micro since cost-400 (2026-12-01) - this default is the earlier size."
   default     = "cache.t4g.small"
 }
 
 variable "redis_cache_node_type" {
   type        = string
-  description = "Node type for the REDIS_CACHE_URI group (rebuildable cache). 2 nodes (Multi-AZ) ≈ 2× ~$8/mo."
+  description = "Node type for the REDIS_CACHE_URI group (rebuildable cache). One node, Multi-AZ off, since cost wave 3 (#273)."
   default     = "cache.t4g.micro"
 }
 
@@ -327,7 +327,7 @@ EOF
 
 variable "opensearch_instance_type" {
   type        = string
-  description = "Instance type for the OpenSearch data nodes. t3.small.search — x2 across 2 AZs until 2026-12-01, x1 since (cost-400; see opensearch.tf cluster_config) — the sizing/capacity/availability decision (incl. the accepted AWS 'avoid t3.small in production' trade-off and upgrade triggers) is recorded on issue #9 (2026-08-16; node count amended 2026-12-01). Changing the type: re-check the ebs_size ceiling (opensearch_ebs_size_gb) against describe-instance-type-limits for the new type."
+  description = "Instance type for the OpenSearch data nodes. t3.small.search — x2 across 2 AZs until 2026-12-01, x1 since (cost-400; see opensearch.tf cluster_config) — the sizing/capacity/availability decision (incl. the accepted AWS 'avoid t3.small in production' trade-off and upgrade triggers) is recorded on issue #9 (2026-08-16; the issue is closed - production has run ONE node since 2026-12-01, cost-400, recorded in the README and AGENTS.md rather than there). Changing the type: re-check the ebs_size ceiling (opensearch_ebs_size_gb) against describe-instance-type-limits for the new type."
   default     = "t3.small.search"
 }
 
@@ -403,7 +403,7 @@ EOF
 variable "qdrant_api_key" {
   type        = string
   description = <<EOF
-API key for both Qdrant nodes (QDRANT__SERVICE__API_KEY at boot). REQUIRED and
+API key for the Qdrant node(s) (QDRANT__SERVICE__API_KEY at boot). REQUIRED and
 sensitive — supply via TF_VAR_qdrant_api_key, never in committed tfvars.
 AUTH IS MANDATORY: core reads QDRANT_CLUSTER_0_API_KEY alongside
 QDRANT_CLUSTER_0_URL (core/src/data_sources/qdrant.rs:82-101) and REFUSES TO
@@ -435,21 +435,25 @@ variable "qdrant_image" {
 
 variable "qdrant_instance_type" {
   type        = string
-  description = "Instance class for both Qdrant nodes. t4g.medium (Graviton, 4GB) per operator decision 2026-08-16: collections run scalar-int8 quantization with always_ram=true + memmap, which is RAM-hungry. linux/arm64 image verified for v1.18.3."
+  description = "Instance class for the Qdrant node(s) - two until 2026-12-01, one since (cost-400). t4g.medium (Graviton, 4GB) per operator decision 2026-08-16: collections run scalar-int8 quantization with always_ram=true + memmap, which is RAM-hungry. linux/arm64 image verified for v1.18.3."
   default     = "t4g.medium"
 }
 
 variable "qdrant_deletion_protection" {
   type        = bool
   description = <<EOF
-EC2 termination protection (disable_api_termination) on both nodes — the EC2
-analog of db_deletion_protection (C1). Defaults to TRUE: the prod nodes must
-survive a stray Terminate call once they hold collections. Flipping this to
+EC2 termination protection (disable_api_termination) on every Qdrant node (one
+since 2026-12-01, cost-400) — the EC2
+analog of db_deletion_protection (C1). Defaults to TRUE: the prod node must
+survive a stray Terminate call once it holds collections. Flipping this to
 false and APPLYING is also the preliminary step of every guarded flow that
-replaces an instance (key/cert/image/AMI roll, README "Staged rollout") and
-of teardown: set false in tfvars, run ./tf.sh apply (in-place attribute
-update only), do the replacement/destroy, then restore true and apply again.
-The instances deliberately carry NO Terraform prevent_destroy — only the
+replaces the instance (key/cert/image/AMI roll, README C4 "Replacing the
+node") and of teardown: set false in tfvars, run ./tf.sh apply TARGETED at
+the instance (an in-place attribute update only when nothing else is pending
+for it - read the plan first), do the replacement/destroy, then restore true
+and apply again. While the cluster is single-node the replacement itself is
+an outage.
+The instance deliberately carries NO Terraform prevent_destroy — only the
 state-bearing aws_ebs_volume does.
 EOF
   default     = true

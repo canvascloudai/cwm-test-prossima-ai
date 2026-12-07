@@ -77,7 +77,9 @@ code_of() {
 # GET <url> [curl extra args...] — echoes the body.
 body_of() { curl -s --max-time 10 "${CURL_CA[@]}" "$@" 2>/dev/null; }
 
-# assert_cluster_json <node-label> <expected-ips-csv> <expected-peer-count>  (cluster JSON on stdin).
+# assert_cluster_json <node-label> <expected-ips-csv>  (cluster JSON on stdin).
+# The python program takes the expected peer count as its third argument;
+# the wrapper appends $EXPECTED_PEERS.
 # The python program rides in -c (NOT a heredoc): a heredoc would replace the
 # piped stdin and json.load would read EOF.
 ASSERT_CLUSTER_PY='

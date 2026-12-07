@@ -63,7 +63,7 @@ resource "aws_security_group" "opensearch" {
   })
 }
 
-# (2) The domain. Creation takes ~15-45 min (FGAC + VPC + Multi-AZ), and a
+# (2) The domain. Creation takes ~15-45 min (FGAC + VPC), and a
 # blue/green update can run longer. The provider defaults (create 90m /
 # update 180m / delete 90m; aws provider ~> 6.0, locked 6.58.0) are already
 # sized for that — no timeouts override (an override that lowers update

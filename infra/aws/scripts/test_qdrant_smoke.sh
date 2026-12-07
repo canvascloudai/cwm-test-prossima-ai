@@ -12,7 +12,7 @@
 #
 # Run: bash infra/aws/scripts/test_qdrant_smoke.sh
 # ---------------------------------------------------------------------------
-set -uo pipefail
+set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SMOKE="$SCRIPT_DIR/qdrant-smoke.sh"
@@ -70,14 +70,32 @@ export PATH="$FAKE_BIN:$PATH"
 
 failures=0
 # run_case <name> <expected-exit> <must-match> [smoke env...]
+# The match is a FIXED string (needles contain "[SECONDARY]" and brackets).
 run_case() {
   local name="$1" want="$2" needle="$3"; shift 3
   local out rc
-  out="$(env "$@" bash "$SMOKE" 2>&1)"; rc=$?
+  rc=0
+  out="$(env "$@" bash "$SMOKE" 2>&1)" || rc=$?
   if [ "$rc" = "$want" ] && grep -qF -- "$needle" <<<"$out"; then
     echo "  ok: $name (exit $rc)"
   else
     echo "  FAIL: $name - expected exit $want matching '$needle', got exit $rc" >&2
+    sed 's/^/       | /' <<<"$out" >&2
+    failures=$((failures + 1))
+  fi
+}
+
+# run_case_absent <name> <must-NOT-match> [smoke env...] - the smoke must
+# exit 0 and never print the given fixed string.
+run_case_absent() {
+  local name="$1" needle="$2"; shift 2
+  local out rc
+  rc=0
+  out="$(env "$@" bash "$SMOKE" 2>&1)" || rc=$?
+  if [ "$rc" = "0" ] && ! grep -qF -- "$needle" <<<"$out"; then
+    echo "  ok: $name (exit 0, '$needle' absent)"
+  else
+    echo "  FAIL: $name - expected exit 0 without '$needle', got exit $rc" >&2
     sed 's/^/       | /' <<<"$out" >&2
     failures=$((failures + 1))
   fi
@@ -89,6 +107,13 @@ SMOKE_PEER_COUNT=1 run_case "passes with no QDRANT_SECONDARY_REST" 0 "QDRANT SMO
   QDRANT_CLUSTER_0_API_KEY="$SMOKE_KEY" \
   QDRANT_GRPC_URL=https://10.42.32.100:6334 \
   QDRANT_EXPECTED_PEER_IPS=10.42.32.100
+
+# Guards the node loop itself: a smoke that still probed the (empty) secondary
+# URL would pass every other single-node case.
+SMOKE_PEER_COUNT=1 run_case_absent "single node: the secondary is never probed" "[SECONDARY]" \
+  QDRANT_PRIMARY_REST=https://10.42.32.100:6333 \
+  QDRANT_CLUSTER_0_API_KEY="$SMOKE_KEY" \
+  QDRANT_GRPC_URL=https://10.42.32.100:6334
 
 SMOKE_PEER_COUNT=1 run_case "reports 1 peer in the ok line" 0 "/cluster (1 peer(s)" \
   QDRANT_PRIMARY_REST=https://10.42.32.100:6333 \

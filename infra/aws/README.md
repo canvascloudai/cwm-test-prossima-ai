@@ -401,7 +401,7 @@ change is tracked in issue #57 and must land before the URIs flip.
 ### Cost (ap-southeast-2, ballpark)
 
 Both groups run ONE `cache.t4g.micro` node since 2026-12-01 (the main
-group dropped from `cache.t4g.small`; cost-400 measured that step at
+group dropped from `cache.t4g.small`; cost-400 modelled that step at
 −$17.5/mo).
 
 ## Phase C6 — the 9 application S3 buckets
@@ -577,7 +577,8 @@ including the
 accepted AWS "avoid t3.small in production" trade-off and the upgrade
 triggers — is recorded on
 [issue #9](https://github.com/prossima-ai/Beta-App-ProssimaAI/issues/9),
-2026-08-16 (node count amended 2026-12-01),
+2026-08-16 (the issue is closed; the move to one node on 2026-12-01 is
+recorded here and in `AGENTS.md`'s cost-400 entry, not on the issue),
 20 GB gp3/node, **foundation CMK at rest**, node-to-node TLS, HTTPS enforced
 (TLS 1.2 minimum), private subnets, SG 443 from `vpc_cidr` (D2 tightens to
 the ECS task SG).
@@ -587,7 +588,8 @@ the ECS task SG).
 configuration change — takes the domain DOWN until AWS replaces the node
 (typically minutes, up to tens of minutes); the hourly automated snapshot is
 the recovery path. An explicitly accepted beta-scale trade-off (issue #9
-sizing amendment 2026-08-17, node-count amendment 2026-12-01), with recorded
+sizing amendment 2026-08-17; the single-node step of 2026-12-01 came with
+the cost-400 plan), with recorded
 upgrade triggers (3× dedicated masters, or 3 data nodes across 3 AZs).
 Before 2026-12-01 the domain ran 2 data nodes across 2 AZs with no dedicated
 masters, which was itself **not** AZ-failure available (a majority of
@@ -796,7 +798,7 @@ password to Secrets Manager with the same in-place semantics.
 ### Cost (ap-southeast-2, ballpark)
 
 1 × `t3.small.search` + 1 × 20 GB gp3 ≈ half of the previous two-node line
-(cost-400 measured the 2→1 drop at −$41.8/mo) + negligible
+(cost-400 modelled the 2→1 drop at −$41.8/mo) + negligible
 CMK/data-transfer.
 
 ## Phase C4 — Qdrant on EC2 (single node since 2026-12-01; authenticated)
@@ -919,11 +921,13 @@ cd core && cargo run --bin qdrant_create_collection -- \
 **On the single-node cluster (since 2026-12-01) `replication_factor=2` no
 longer means what it says.** The bin still sends it (with custom sharding, 24
 shard keys), but `qdrant/qdrant:v1.18.3` places `min(replication_factor,
-known peers)` = **1 replica per shard** and reports success — a collection
+known peers)` copies of each shard = **one copy** (the leader — no second
+replica) and reports success — a collection
 created now is not replicated while its config records `replication_factor:
 2`, and `qdrant_reshard`'s `check_replication` will warn on
-every shard as under-replicated. The one existing collection predates the
-change. Clamping the bin to the peer count (or to 1) is an open decision —
+every shard as under-replicated. The existing collection is in the same
+position: created with `replication_factor 2` while two nodes existed, it
+lost its second copy when the secondary was removed. Clamping the bin to the peer count (or to 1) is an open decision —
 PR #538 review, gap 2. With two nodes the original statement holds: both are
 peers and the "secondary" is a Qdrant-native replica, not an app read-replica.
 
@@ -1068,9 +1072,15 @@ smoke. **Scope: changes whose new state is compatible with the retained
 data — image bumps, AMI rolls, leaf certs (same CA). NOT api-key or CA
 changes** (see the rotation section above).
 
-1. **Preliminary apply (guard down):** in tfvars set
-   `qdrant_deletion_protection = false`, then `./tf.sh apply` — an in-place
-   `disable_api_termination` attribute update; nothing is replaced yet.
+1. **Guard down:** in tfvars set `qdrant_deletion_protection = false`. With
+   nothing else pending for the instance,
+   `./tf.sh apply -target='aws_instance.qdrant_primary'` is an in-place
+   `disable_api_termination` update that replaces nothing. **Read the plan
+   first** (`./tf.sh plan -target='aws_instance.qdrant_primary'`): the SSM
+   AMI parameter is AWS-maintained and has moved since the node launched, so
+   that targeted plan currently *replaces* the instance — then steps 1 and 2
+   are the same apply, to be made in the quiet window. Do not use an
+   untargeted apply here: it carries everything else `main` has pending.
 2. **Replace the node:**
    `./tf.sh apply -target='aws_instance.qdrant_primary' -target='aws_volume_attachment.qdrant_storage_primary'`
    — the old instance stops (`stop_instance_before_detaching`), the volume
@@ -1080,12 +1090,16 @@ changes** (see the rotation section above).
    `raft_info.pending_operations == 0` — and check that a file written to
    `/qdrant/storage/` before step 2 still exists (proof the retained volume
    carried the data).
-4. **Guards back up:** restore `qdrant_deletion_protection = true` and apply.
+4. **Guards back up:** restore `qdrant_deletion_protection = true` and apply
+   (targeted, as above).
 
 **Zero-downtime replacement needs a second node.** To re-hydrate one:
 restore the secondary's instance and attachment blocks from git history
 (they were removed in commit `b7793d6d778` — `git show b7793d6d778^:infra/aws/qdrant.tf`),
 add `"secondary"` back to the four `toset(["primary"])` sets in `qdrant.tf`,
+add the secondary volume's ARN back to
+`aws_backup_selection.qdrant_storage.resources` (it lists the primary only —
+a restored secondary would otherwise have no snapshots),
 and apply. It joins with `--bootstrap`; afterwards check each collection's
 shard placement and replicate shards to it explicitly
 (`POST /collections/<name>/cluster` `replicate_shard`) where a copy is
@@ -1288,9 +1302,9 @@ NO prevent_destroy deliberately — derived data; it is now simply gone.)
 `db.t4g.small` single-AZ ≈ **$25/mo** (#272; was Multi-AZ $50) + 20 GB
 gp3 ≈ **$2/mo** + SQL visibility on the same instance (no extra cost;
 #274 removed the old `t3.small.search ×2` ≈ $53 + $4 EBS) + Fargate
-0.25 vCPU/1 GB arm64 (1 task, ~730 h; was 1 vCPU/2 GB ≈ $22/mo before the
-2026-12-01 right-sizing, cost-400, which cut this line by roughly two
-thirds) ≈ **~$34/mo**.
+0.25 vCPU/1 GB arm64 (1 task, ~730 h; modelled at ≈ $10/mo since the
+2026-12-01 right-sizing, cost-400 — was ≈ $35/mo at 1 vCPU/2 GB) ≈
+**~$37/mo**.
 
 ## Phase D1 — Public ALB (internet TLS entry point)
 
@@ -1352,7 +1366,8 @@ pending Qdrant instance replacement (the XFS label fix `qdrant-storage` →
 14-char label; the volumes were manually repaired with the correct label
 the same day, but no apply re-converged Terraform state — so every full
 plan wants to replace both instances until #78's **Staged rollout** (Phase
-C4 section) runs: flip `qdrant_deletion_protection=false`, apply,
+C4 section — since rewritten as "Replacing the node"; the cluster has been
+single-node since 2026-12-01) runs: flip `qdrant_deletion_protection=false`, apply,
 node-by-node targeted applies, restore). A plain full apply would also FAIL
 at the terminate step while termination protection is on.
 
@@ -1937,7 +1952,7 @@ front-api 0.5/2, front-workers 0.5/4-GB since #101, tika 0.5/4, temporal
 0.25/1, plus litellm 0.5/1, web-session 0.25/0.5 and egress-proxy 0.25/0.5 —
 **4.0 vCPU / 17 GB across the eleven services at one task each**, against
 measured 30-day peaks of 0.72 vCPU / 6.76 GB (was 8.5 vCPU / 21 GB; the
-old ballpark was ~$460/mo and the right-sizing measured −$151/mo). The
+old ballpark was ~$460/mo and the right-sizing was modelled at −$151/mo). The
 `<svc>-cpu-high` / `<svc>-memory-high` alarms in the D7 table are the watch
 on those limits. Scale-to-zero / spot capacity providers
 are F2/F3 levers.

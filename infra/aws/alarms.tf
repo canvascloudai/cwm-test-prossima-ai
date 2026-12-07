@@ -72,7 +72,7 @@ resource "aws_sns_topic_subscription" "alerts_email" {
 locals {
   alerts_actions = [aws_sns_topic.alerts.arn]
 
-  # The ECS service short names as a plain LIST, kept in step BY HAND with
+  # The ECS service short names as a plain SET literal, kept in step BY HAND with
   # the key set of d7_ecs_services below - the check block further down
   # prints a warning on any untargeted plan where the two disagree. Alarms
   # that must stay appliable on their own - the right-sizing watch set in 2f

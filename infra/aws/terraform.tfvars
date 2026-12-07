@@ -130,12 +130,14 @@ redis_main_node_type = "cache.t4g.micro"
 # ---------------------------------------------------------------------------
 # Image pinned by exact tag (docker-compose parity; validated against the
 # ^vX.Y.Z$ regex in variables.tf — no floating tags). Version bumps are a
-# reviewed tfvars change + apply; the nodes are replaced with pinned IPs and
-# the retained data volumes, so the cluster re-forms from disk.
+# reviewed tfvars change + apply; the node is replaced with its pinned IP and
+# retained data volume, so it re-forms from disk — an OUTAGE while the
+# cluster is single-node (cost-400; README C4 "Replacing the node").
 qdrant_image = "qdrant/qdrant:v1.18.3"
 
-# t4g.medium (Graviton, 4GB) x 2 per operator decision 2026-08-16; 50GB gp3
-# per node; 30d daily snapshot retention (mirrors the C1 backup posture).
+# t4g.medium (Graviton, 4GB) per operator decision 2026-08-16 — x 2 until
+# 2026-12-01, x 1 since (cost-400); 50GB gp3 per node; 30d daily snapshot
+# retention (mirrors the C1 backup posture).
 # Termination protection stays ON (break-glass = flip here + the tf edits,
 # README "Teardown").
 qdrant_instance_type         = "t4g.medium"

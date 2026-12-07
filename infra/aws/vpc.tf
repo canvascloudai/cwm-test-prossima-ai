@@ -192,13 +192,12 @@ locals {
   # History (#270, Oct 2026 cost program): interface endpoints bill per
   # ENI-hour. That note priced an ENI at ~$7.3/mo - the us-east-1 rate; at
   # ap-southeast-2's $0.013/h an ENI is ~$9.5/mo, i.e. ~$56.94 for six plus
-  # $2.81 processing = the $59.75 measured above. Its figures, in its prices:
-  # the dropped four x 3 AZ = 12 ENIs was ~$88/mo
-  # of the old ~$168 endpoint line). sts/secretsmanager/logs/monitoring is
-  # small API chatter - since #271 it rides the single NAT (cross-AZ
-  # ~$0.01/GB, negligible at these volumes). Private DNS for a dropped
-  # service stops resolving in-VPC -> SDKs fall back to public endpoints over
-  # NAT automatically. Restore entries to re-provision.
+  # $2.81 processing = the $59.75 above. In the note's own prices its dropped
+  # four (sts/secretsmanager/logs/monitoring) x 3 AZ = 12 ENIs were ~$88/mo.
+  # Those four carry small API chatter - since #271 it rides the single NAT
+  # (cross-AZ ~$0.01/GB, negligible at these volumes). Private DNS for a
+  # dropped service stops resolving in-VPC -> SDKs fall back to public
+  # endpoints over NAT automatically. Restore entries to re-provision.
   interface_endpoints = []
 }
 

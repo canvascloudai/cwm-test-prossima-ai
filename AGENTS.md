@@ -100,7 +100,8 @@ RUNBOOK.md from 2026-11-28/29). Every apply was a GATED targeted saved-plan
 gate's own exit code is 0); each lever verified then committed. Zero downtime
 on every roll (all 1->2->1 transitions), healthz 200 throughout, zero alarms.
 
-**Landed (~$360-380/mo)**: bastions i-0668dbf0/i-0d6b9fa8 (inspected first:
+**Landed (modelled at ~$360-380/mo — rates × measured usage, per
+`evidence.md`)**: bastions i-0668dbf0/i-0d6b9fa8 (inspected first:
 0 users, load 0.00, no docker — pure leaks) · DatadogIntegration CF stacks x3
 (only IAM+helper lambdas inside) · connectors-workers 0.5/2, connectors
 0.25/1, temporal 0.25/1 via TF; core 0.25/0.5, oauth 0.25/0.5, tika 0.5/4,
@@ -151,12 +152,19 @@ alarms for_each over the SERVICE RESOURCE MAP carried 8 task-def
 replacements — iterate a plain key list instead (alarms.tf
 d7_ecs_service_keys). ElastiCache primary endpoint survives node-type
 replacement. A 2-node Qdrant Raft has NO fault tolerance anyway (2/2 quorum).
-Single-node OpenSearch is PERMANENTLY YELLOW: AWS/ES ClusterStatus.yellow=1
-from the cutover on, because the prod index settings still ask
-number_of_replicas 1 and no AWS/ES alarm exists (nothing paged for six
-days). AWS/ES SearchRate stepped 11.5 -> ~20.1/min inside the cutover hour
-and held (unattributed; four levers landed within it) — "unchanged" in the
-PR body was the post-cutover reading only. `~/.cache` on this host flapped invisible once mid-session (cd ENOENT,
+Found in the 2026-12-07 PR review, not on the 12-01 run: single-node
+OpenSearch is PERMANENTLY YELLOW — AWS/ES ClusterStatus.yellow=1 from the
+cutover on, because the prod index settings still ask number_of_replicas 1
+and no AWS/ES alarm exists (nothing paged for six days). AWS/ES SearchRate
+stepped 11.5 -> ~20.1/min across the 12:00-14:00Z window in which four
+levers landed (OpenSearch ~12:40Z, Qdrant ~13:10Z, the Redis node
+replacement ~13:30Z, temporal ~13:55Z) and held (unattributed) —
+"unchanged" in the PR body was the post-cutover reading only. The live
+data-volume attachment (vol-09cf7526 at /dev/sdf) is ABSENT from TF state —
+pre-existing (the Dec-1 baseline plan already showed it), so every plan
+carries `CREATE aws_volume_attachment.qdrant_storage_primary` and an apply
+that reaches it without an instance replacement fails VolumeInUse.
+`~/.cache` on this host flapped invisible once mid-session (cd ENOENT,
 contents intact a minute later) — keep evidence in the repo scratch, not
 .cache. /tmp ate two background-task output files mid-session (known).
 
@@ -164,8 +172,46 @@ contents intact a minute later) — keep evidence in the repo scratch, not
 one size step) -> deferred memory steps; Phase 2 (temporal-DB merge ~$40,
 redis merge ~$17.5, egress-stack park ~$37 pending the pods decision); the
 member account (~$359) and Phase 3 (~$100) still need operator decisions;
-branch pushed as PR #538. Evidence:
-.scratch/aws-cost-400/{PLAN,RUNBOOK,IMPLEMENTATION,evidence}.md + raw/.
+PLAN L10 + the section 9 guardrails are owed; branch pushed as PR #538.
+Evidence: .scratch/aws-cost-400/{PLAN,RUNBOOK,IMPLEMENTATION,evidence}.md.
+
+**pr-review run (2026-12-07, PR #538): 9 gaps — 7 fixed, 2 open.** Fixed:
+the PR was CONFLICTING, so NO CI had ever run on it (merged origin/main,
+e6ea01d908 -> MERGEABLE/CLEAN); record corrections (b67c64fbd8); stale
+comments in the touched TF (a539dd4ee1); a `check`-block parity tripwire
+for d7_ecs_service_keys (157e51cc80); qdrant-smoke.sh + offline test +
+README runbook moved to single-node truth (ee666c921f); then the SELF-review
+of those fixes found nine inaccuracies (gap 8) and seven claims its own fix
+replies did not deliver (gap 9) — full list in
+change-reports/2026-12-07-pr538-review-fixes.md. Re-run the review on the
+reviewer's own fixes: the first pass missed eight stale passages in the
+PR's own files and four pointers to a heading it had renamed. OPEN (operator
+decisions): (1) Qdrant — `qdrant_create_collection` still sends
+replication_factor 2, which v1.18.3 SILENTLY clamps to the peer count (one
+copy per shard while the config says 2); importing the attachment
+is a state mutation; a node replacement is now an outage (the standing
+qdrant_primary AMI drift is one). (2) OpenSearch — set number_of_replicas
+0 for ap-southeast-2 + the live indices, or accept yellow; explain the
+SearchRate step. Gotchas: a conflicting PR has no refs/pull/N/merge, so
+pull_request workflows never start — merge main first; `check` blocks are
+NOT evaluated on -target plans; GitHub GraphQL has no thread reply for PR
+conversation comments (top-level addComment only — link the gap); an SG-LEVEL
+`description` forces a new SG (no Update API for GroupDescription — such
+strings stay as committed) while an inline RULE `description` is only an
+in-place rule change; `ecs
+describe-services` takes at most 10 names; a worktree without node_modules
+cannot run lefthook's typecheck on a merge commit — LEFTHOOK=0 for the
+merge only, hooks on for everything else. Fargate at 0.5 vCPU allows
+1/2/3/4 GB only (the notes' deferred connectors-workers "1.5 GB" step is
+invalid) and 1 vCPU reaches 8 GB (4096 is only the 0.5-vCPU ceiling). The
+per-lever savings in evidence.md are MODELLED (rates x measured usage; its
+run total is labelled "expected" too) — never call them "measured". Any text
+edit inside qdrant-user-data.sh.tftpl changes
+user_data and replaces the node, so its stale two-node comment stays. The
+plan-of-record check for an
+"applied live" infra PR: full plan of the MERGED tree, every PR-touched
+resource must be a no-op (here 113 changing = main's own pending rebrand
+debt, 0 from the PR).
 
 ## LAST DUST ARTWORK REPLACED + GUARD PINNED — the "check the icon, it is still there" screenshot root-caused to THREE surviving Dust-artwork legs (self-hosted droid/spirit mascots; dev-mode local_favicon on the tab; AppIcon_180 = the ORIGINAL Dust icon, corr 1.000 vs initial commit despite the Oct-1 "Uday renders" swap) — PR #497, tarball UPLOAD-ME-uday-dde1dfd514-FLAT (added 2026-11-26)
 
