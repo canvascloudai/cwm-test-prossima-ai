@@ -348,15 +348,17 @@ resource "aws_cloudwatch_metric_alarm" "tg_5xx_connectors" {
 
 # 2e. front-workers memory pressure - the pre-OOM early warning (the approved
 # stretch item). The 2026-09-01 OOM loop walked MemoryUtilization to 99.49%
-# of the 4096 MB task before each exit-137; normal avg-max is ~55%. 85% for
-# 15 minutes catches the climb while there is still ~600 MB of headroom to
-# diagnose in. NOTE: the metric exists WITHOUT Container Insights in this
+# of the then-4096 MB task before each exit-137. The task is 3072 MB since
+# 2026-12-13 (cost-400 deferred tranche): normal daily max reads ~60%
+# (1.83-1.97 GB; live post-step readings 59-64%). 85% for 15 minutes catches
+# the climb while there is still ~460 MB of headroom to diagnose in. NOTE:
+# the metric exists WITHOUT Container Insights in this
 # account (header fact 1); if it ever disappears, this alarm goes
 # INSUFFICIENT_DATA (notBreaching) - the no-running-task and essential-exit
 # alarms still cover the actual kill.
 resource "aws_cloudwatch_metric_alarm" "front_workers_memory_high" {
   alarm_name        = "${local.name_prefix}-front-workers-memory-high"
-  alarm_description = "front-workers memory utilization >= 85% of its 4096 MB task limit for 15 minutes (normal avg-max ~55%; the 2026-09-01 OOM loop peaked at 99.49%). The NODE_OPTIONS heap cap is 3072 - pressure above 85% means native/stack/buffers are eating the remainder, the pre-OOM signature. WHAT TO DO: this is the EARLY warning - the task has not died yet. Check what the workers are churning on (front-workers log group; retry storms against a down dependency are the known cause - check temporal FIRST per the incident playbook). An essential-exit page following this alarm is the OOM landing."
+  alarm_description = "front-workers memory utilization >= 85% of its 3072 MB task limit for 15 minutes (normal daily max ~60%; the 2026-09-01 OOM loop peaked at 99.49% of the then-4096 MB task). The NODE_OPTIONS heap cap is 2304 (75% of the task, cut with the 2026-12-13 memory step) - pressure above 85% means native/stack/buffers are eating the remainder, the pre-OOM signature. WHAT TO DO: this is the EARLY warning - the task has not died yet. Check what the workers are churning on (front-workers log group; retry storms against a down dependency are the known cause - check temporal FIRST per the incident playbook). An essential-exit page following this alarm is the OOM landing."
   namespace         = "AWS/ECS"
   metric_name       = "MemoryUtilization"
   dimensions = {
@@ -382,7 +384,8 @@ resource "aws_cloudwatch_metric_alarm" "front_workers_memory_high" {
 
 # 2f. Right-sizing watch alarms (cost-400 programme, 2026-12). The services
 # were re-sized to their measured 30-day peaks plus margin (fleet CPU 8.5 ->
-# 4.0 vCPU, memory 21 -> 17 GB across the eleven long-running services,
+# 4.0 vCPU, memory 21 -> 16 GB across the eleven long-running services -
+# front-workers stepped 4096 -> 3072 MB on 2026-12-13,
 # against a 0.72 vCPU / 6.76 GB sum-of-peaks;
 # evidence in .scratch/aws-cost-400). These two alarms are the contract that
 # makes the smaller limits safe: they page when ONE service has outgrown its

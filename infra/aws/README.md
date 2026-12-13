@@ -1946,11 +1946,14 @@ deleted. Remove the Hostinger `connectors.app` CNAME when removing the TG.
 
 ### Cost (ap-southeast-2, ballpark)
 
-The long-running Fargate fleet is right-sized as of 2026-12-01 (cost-400):
+The long-running Fargate fleet is right-sized as of 2026-12-01 (cost-400;
+front-workers stepped down one further GB on 2026-12-13 after a clean watch
+week):
 core 0.25/0.5, oauth 0.25/0.5, connectors 0.25/1, connectors-workers 0.5/2,
-front-api 0.5/2, front-workers 0.5/4-GB since #101, tika 0.5/4, temporal
+front-api 0.5/2, front-workers 0.5/3-GB (4-GB until the 2026-12-13
+step-down; 1/4-GB since #101), tika 0.5/4, temporal
 0.25/1, plus litellm 0.5/1, web-session 0.25/0.5 and egress-proxy 0.25/0.5 —
-**4.0 vCPU / 17 GB across the eleven services at one task each**, against
+**4.0 vCPU / 16 GB across the eleven services at one task each**, against
 measured 30-day peaks of 0.72 vCPU / 6.76 GB (was 8.5 vCPU / 21 GB; the
 old ballpark was ~$460/mo and the right-sizing was modelled at −$151/mo). The
 `<svc>-cpu-high` / `<svc>-memory-high` alarms in the D7 table are the watch
@@ -2337,7 +2340,7 @@ pages flow (the apply-time verification asserts every subscription reaches
 | `connectors-tg-unhealthy` | The DB-dependent `/ready` is failing — usually the app Postgres. | Probe a connectors task `:3002/ready` in-VPC (503 body names the dependency); then the app DB. |
 | `front-api-target-5xx` | ≥10 target 5xx / 5 min for 15 min (above the constant `/api/app-status` 500 noise). | front-api logs + ALB access logs; mentally exclude `/api/app-status`. |
 | `connectors-target-5xx` | ≥2 / 5 min twice (baseline zero). | connectors logs; webhook retries stack while it is down. |
-| `front-workers-memory-high` | ≥85% of the 4096 MB task for 15 min — the pre-OOM warning (the incident peaked at 99.49%). The NODE_OPTIONS heap cap is 3072 of the 4096 MB, so >85% means native/stack/buffers are eating the remainder (V8 alone OOMs nearer the cap) — the pre-OOM signature. | Check what the workers churn on — **check temporal first** (the incident playbook); an essential-exit page after this is the OOM landing. |
+| `front-workers-memory-high` | ≥85% of the 3072 MB task for 15 min — the pre-OOM warning (the 2026-09-01 incident peaked at 99.49% of the then-4096 MB task; normal daily max ~60% since the 2026-12-13 step-down). The NODE_OPTIONS heap cap is 2304 of the 3072 MB, so >85% means native/stack/buffers are eating the remainder (V8 alone OOMs nearer the cap) — the pre-OOM signature. | Check what the workers churn on — **check temporal first** (the incident playbook); an essential-exit page after this is the OOM landing. |
 | `<svc>-cpu-high` (×11) · `<svc>-memory-high` (×10) | **Right-sizing watch (2026-12-01, cost-400, alarm set 2f).** CPU ≥80% of the task's limit for 30 min (6 of 6 five-minute samples) · memory ≥85% for 15 min (3 of 3). front-workers has no memory row here because the row above already watches it. Missing data = not breaching (zero tasks is `no-running-task`'s job). | The task is saturated but alive. Confirm it is real work in the service's log group, then give **this one service** one size step in its task definition (`cpu`/`memory` in `ecs_app.tf` / `temporal.tf`) and apply — the limits are a reviewed starting point, not a ceiling. A burst never trips it: the 30-minute CPU window is deliberate. |
 | `canary-lambda-errors` | The canary itself cannot run (≥3 errors/hour) — monitoring-of-monitoring. | `/aws/lambda/prossima-prod-temporal-canary` logs. |
 | *EventBridge page* (not an alarm) | ANY essential-container exit in the 11 long-running services — pages within seconds, i.e. within one ~4-min OOM loop. Deploys (`UserInitiated`) and migration gate tasks (`family:*` groups) are excluded by construction. | The email carries service, task ARN, stoppedReason, container exit code + reason. Workers OOM → check temporal first. |
