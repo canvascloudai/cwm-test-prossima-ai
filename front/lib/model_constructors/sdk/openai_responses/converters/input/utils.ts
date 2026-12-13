@@ -20,6 +20,11 @@ import type {
   CacheOption,
   SystemTextMessage,
 } from "@app/lib/model_constructors/types/input/messages";
+import {
+  toolResultImagesCaption,
+  toolResultImageUrls,
+  toolResultText,
+} from "@app/lib/model_constructors/types/input/tool_result_parts";
 import { assertNever } from "@app/types/shared/utils/assert_never";
 import type {
   FunctionTool,
@@ -176,14 +181,10 @@ export function toolCallResultMessageToInputItem(
   // only. Image parts are replayed by `toolResultImagesToUserInputItem` as a
   // follow-up user item: the previous behavior (returning `[image: <url>]` as
   // the string) handed the model a URL in characters instead of the image.
-  const output = message.content.parts
-    .map((part) => (part.type === "text" ? part.text : null))
-    .filter((text): text is string => text !== null)
-    .join("\n");
   return {
     type: "function_call_output",
     call_id: message.content.callId,
-    output,
+    output: toolResultText(message),
   };
 }
 
@@ -191,14 +192,13 @@ export function toolResultImagesToUserInputItem(
   toolName: string,
   imageUrls: string[]
 ): ResponseInputItem {
-  const caption =
-    imageUrls.length === 1
-      ? `[Tool ${toolName} returned 1 image:]`
-      : `[Tool ${toolName} returned ${imageUrls.length} images:]`;
   return {
     role: "user",
     content: [
-      { type: "input_text", text: caption },
+      {
+        type: "input_text",
+        text: toolResultImagesCaption(toolName, imageUrls.length),
+      },
       ...imageUrls.map((url) => ({
         type: "input_image" as const,
         image_url: url,
@@ -280,9 +280,7 @@ export function userMessageToInputItems(
       const items: ResponseInputItem[] = [
         converters.toolCallResultMessageToInputItem(message),
       ];
-      const imageUrls = message.content.parts.flatMap((part) =>
-        part.type === "image_url" ? [part.url] : []
-      );
+      const imageUrls = toolResultImageUrls(message);
       if (imageUrls.length > 0) {
         items.push(
           converters.toolResultImagesToUserInputItem(

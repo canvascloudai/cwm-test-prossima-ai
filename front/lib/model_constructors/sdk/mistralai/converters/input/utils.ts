@@ -15,6 +15,11 @@ import type {
   BaseUserTextMessage,
   SystemTextMessage,
 } from "@app/lib/model_constructors/types/input/messages";
+import {
+  toolResultImagesCaption,
+  toolResultImageUrls,
+  toolResultText,
+} from "@app/lib/model_constructors/types/input/tool_result_parts";
 import { assertNever } from "@app/types/shared/utils/assert_never";
 import type {
   ChatCompletionStreamRequest,
@@ -129,14 +134,9 @@ export function toolCallResultMessageToMessage(
   // as a follow-up user message: the `tool` role carries string content only,
   // and the previous behavior (returning the image URL as the string) handed
   // the model a URL in characters instead of the image itself.
-  const content = message.content.parts
-    .map((part) => (part.type === "text" ? part.text : null))
-    .filter((text): text is string => text !== null)
-    .join("\n");
-
   return {
     role: "tool",
-    content,
+    content: toolResultText(message),
     toolCallId: sanitizeToolCallId(message.content.callId),
   };
 }
@@ -145,14 +145,13 @@ export function toolResultImagesToUserMessage(
   toolName: string,
   imageUrls: string[]
 ): MistralMessage {
-  const caption =
-    imageUrls.length === 1
-      ? `[Tool ${toolName} returned 1 image:]`
-      : `[Tool ${toolName} returned ${imageUrls.length} images:]`;
   return {
     role: "user",
     content: [
-      { type: "text", text: caption },
+      {
+        type: "text",
+        text: toolResultImagesCaption(toolName, imageUrls.length),
+      },
       ...imageUrls.map((url) => ({
         type: "image_url" as const,
         imageUrl: url,
@@ -216,9 +215,7 @@ function userMessageToMessages(
       const messages: MistralMessage[] = [
         converters.toolCallResultMessageToMessage(message),
       ];
-      const imageUrls = message.content.parts.flatMap((part) =>
-        part.type === "image_url" ? [part.url] : []
-      );
+      const imageUrls = toolResultImageUrls(message);
       if (imageUrls.length > 0) {
         messages.push(
           converters.toolResultImagesToUserMessage(

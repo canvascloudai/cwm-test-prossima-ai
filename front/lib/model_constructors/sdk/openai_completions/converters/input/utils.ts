@@ -15,6 +15,11 @@ import type {
   BaseUserTextMessage,
   SystemTextMessage,
 } from "@app/lib/model_constructors/types/input/messages";
+import {
+  toolResultImagesCaption,
+  toolResultImageUrls,
+  toolResultText,
+} from "@app/lib/model_constructors/types/input/tool_result_parts";
 import type { ReasoningEffort } from "@app/lib/model_constructors/types/reasoning_efforts";
 import { assertNever } from "@app/types/shared/utils/assert_never";
 import { isRecord } from "@app/types/shared/utils/general";
@@ -134,15 +139,10 @@ export function toolCallResultMessageToMessage(
   // as a follow-up user message: the `tool` role carries string content only,
   // and the previous behavior (returning the image URL as the string) handed
   // the model a URL in characters instead of the image itself.
-  const content = message.content.parts
-    .map((part) => (part.type === "text" ? part.text : null))
-    .filter((text): text is string => text !== null)
-    .join("\n");
-
   return {
     role: "tool",
     tool_call_id: message.content.callId,
-    content,
+    content: toolResultText(message),
   };
 }
 
@@ -150,14 +150,13 @@ export function toolResultImagesToUserMessage(
   toolName: string,
   imageUrls: string[]
 ): ChatCompletionMessageParam {
-  const caption =
-    imageUrls.length === 1
-      ? `[Tool ${toolName} returned 1 image:]`
-      : `[Tool ${toolName} returned ${imageUrls.length} images:]`;
   return {
     role: "user",
     content: [
-      { type: "text", text: caption },
+      {
+        type: "text",
+        text: toolResultImagesCaption(toolName, imageUrls.length),
+      },
       ...imageUrls.map((url) => ({
         type: "image_url" as const,
         image_url: { url, detail: "auto" as const },
@@ -213,9 +212,7 @@ function userMessageToMessages(
       const messages: ChatCompletionMessageParam[] = [
         converters.toolCallResultMessageToMessage(message),
       ];
-      const imageUrls = message.content.parts.flatMap((part) =>
-        part.type === "image_url" ? [part.url] : []
-      );
+      const imageUrls = toolResultImageUrls(message);
       if (imageUrls.length > 0) {
         messages.push(
           converters.toolResultImagesToUserMessage(
