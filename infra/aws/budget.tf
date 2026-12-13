@@ -9,8 +9,13 @@
 #
 # Numbers: pre-program prod-account run-rate was $1,583/mo gross
 # (RECORD_TYPE=Usage, credits excluded); the program targets ~$855/mo.
-# $1,200 sits ~40% above target — high enough never to cry wolf at normal
-# month-to-month noise, low enough to catch drift LONG before it compounds.
+# $1,200 was the original limit. STEPPED DOWN to $650 on 2026-12-14 after
+# phases 0-1 landed and were measured (prod ~$565/mo actual, 2026-12-04..06):
+# a tripwire has to sit near the real run-rate to catch drift, and $1,200
+# would have been more than 2x it. $650 is ~15% above the measured number.
+# Lower it again once the Phase 2/3 levers land and Cost Explorer confirms
+# them (CE lags 24-48h). The step was first applied out-of-band (aws budgets
+# update-budget) and is recorded here so the next apply does not revert it.
 # The cost_types block below is what makes this a GROSS tripwire: credits
 # and refunds are excluded from the tracked spend, matching the CE
 # RECORD_TYPE=Usage measurement seam.
@@ -22,7 +27,7 @@ resource "aws_budgets_budget" "gross_monthly" {
   name = "${local.name_prefix}-gross-monthly-cost"
 
   budget_type  = "COST"
-  limit_amount = "1200"
+  limit_amount = "650"
   limit_unit   = "USD"
   time_unit    = "MONTHLY"
 

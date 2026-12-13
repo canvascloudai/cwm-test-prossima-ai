@@ -193,7 +193,14 @@ m = re.search(r"[0-9a-f]{48}", redis_txt)
 if not m:
     sys.exit("FATAL: no 48-hex token found in .env.aws-prod-redis.local")
 REDIS_URI = f"rediss://default:{m.group(0)}@{out('redis_main_endpoint')}"
-REDIS_CACHE_URI = f"rediss://default:{m.group(0)}@{out('redis_cache_endpoint')}"
+# Cost-400 Phase 2 (2026-12-14): the cache keys live on the MAIN node too, in
+# logical database 1 (REDIS_URI stays database 0) - same node, same AUTH
+# token, same TLS; only the host and the /1 differ from the pre-merge value.
+# node-redis parses the URL path as the database number, and front keys its
+# client map by the full URI, so the two clients stay distinct and the key
+# spaces cannot collide. The separate cache group is retired (its resource is
+# removed in a follow-up once the merge has soaked).
+REDIS_CACHE_URI = f"rediss://default:{m.group(0)}@{out('redis_main_endpoint')}/1"
 
 def check(key, v):
     if v is None or v == "":

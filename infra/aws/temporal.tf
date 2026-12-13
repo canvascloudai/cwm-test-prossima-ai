@@ -4,6 +4,8 @@
 # via db_name; there is NO SQL visibility DB, OpenSearch carries visibility)
 # and its OWN OpenSearch domain (advanced-visibility store). Pattern-deps on
 # C1 (rds.tf) and C3 (opensearch.tf); NOT shared resources with either.
+# BOTH "OWN" STATEMENTS ARE HISTORICAL: visibility is SQL since #274 and the
+# databases live on the APP instance since cost-400 Phase 2 - see THE MERGE.
 #
 # DECISIONS (operator-approved 2026-08-18, D1-D4):
 #   D1 - This file creates the ECS CLUSTER (`${local.name_prefix}-ecs`); D2
@@ -24,10 +26,10 @@
 #     Isolation = VPC-only subnets + SG (443 from the temporal task SG only)
 #     + the broad es:ESHttp* resource policy below. Same accepted family as
 #     the plaintext-7233 decision; harden post-cutover alongside server mTLS.
-#   - The Temporal RDS parameter group pins rds.force_ssl=0: auto-setup's
-#     postgres client does not negotiate TLS by default. Isolation = SG
-#     (5432 from the temporal task SG only) + VPC-private subnets + CMK at
-#     rest. Post-cutover hardening item (with server mTLS): enable PG TLS.
+#   - PG TLS: SUPERSEDED 2026-12-14 (cost-400 Phase 2, see THE MERGE below) -
+#     the server now connects with SQL_TLS_ENABLED=true. The old plaintext
+#     posture (force_ssl=0 on the temporal RDS parameter group) applied to
+#     the retired per-Temporal instance only.
 #
 # SECRET POSTURE (simpler than C2/C3/C4): the RDS master password is
 # RDS-MANAGED (manage_master_user_password) - never in TF state, no TF_VAR.
@@ -42,6 +44,23 @@
 # secret's native "Secret Label Updated" (AWSCURRENT) event -> Lambda ->
 # ECS UpdateService force_new_deployment. See README "Password rotation &
 # recovery".
+#
+# THE MERGE (cost-400 Phase 2, 2026-12-14): the two Temporal databases
+# (temporal + temporal_visibility, 155 MB) were pg_dump/pg_restore'd from the
+# dedicated `prossima-prod-temporal-db` instance onto the APP instance
+# (aws_db_instance.primary in rds.tf) - same engine 16.14, same class, same
+# parameter settings (verified live before the move). What changed for the
+# server, and only this:
+#   POSTGRES_SEEDS  temporal instance -> app instance
+#   POSTGRES_USER   temporal          -> postgres (the app instance's master;
+#                   the password comes from ITS RDS-managed secret, so the
+#                   30-day rotation + the (7) redeploy rule still work)
+#   SQL_TLS_ENABLED unset             -> true (the app instance refuses
+#                   plaintext; variable name verified in the pinned image's
+#                   /etc/temporal/config/config_template.yaml)
+# The dedicated instance + its parameter group / subnet group / SG below are
+# KEPT (stopped) for a soak as the rollback copy; their removal is a separate
+# reviewed change (break-glass on prevent_destroy + final snapshot).
 # ---------------------------------------------------------------------------
 
 # (1) Security groups. The task SG is the hub: 7233 ingress from the VPC (D2
@@ -128,6 +147,14 @@ resource "aws_security_group" "temporal_db" {
 # needed: ENABLE_ES=true makes OpenSearch the visibility store (auto-setup
 # skips SQL visibility setup entirely when ES is enabled). The RDS master user
 # retains CREATEDB, but nothing in C5 depends on it.
+#
+# ROLLBACK COPY ONLY (cost-400 Phase 2, 2026-12-14 - THE MERGE in the file
+# header): NOTHING connects to this instance any more. It is kept, STOPPED,
+# as the rollback copy of the data that moved to the app instance, and is
+# removed by a separate reviewed change (prevent_destroy break-glass below +
+# final snapshot). Do not point anything back at it after the merge without
+# reading the rollback notes in README C5: it does not have any workflow that
+# ran after the cutover.
 resource "aws_db_subnet_group" "temporal" {
   name        = "${local.name_prefix}-temporal-db-subnet-group"
   description = "Private subnets for the ${local.name_prefix} Temporal RDS instance (Phase C5)."
@@ -616,15 +643,21 @@ resource "aws_ecs_service" "temporal" {
 }
 
 # (7) Rotation-triggered redeploy (PR #75 review, P1): keep the running task
-# in step with the 7-day RDS-managed password rotation. EventBridge matches
-# the secret's NATIVE "Secret Label Updated" event (source aws.secretsmanager
+# in step with the RDS-managed password rotation. EventBridge matches the
+# secret's NATIVE "Secret Label Updated" event (source aws.secretsmanager
 # - enabled by default for every secret, default bus). The pattern is scoped
 # THREE ways: detail-type, labelUpdated=AWSCURRENT (the label Secrets Manager
 # moves when the active value changes - covers rotation AND manual updates),
-# and resources=[the temporal secret ARN] - the C1 app-DB RDS-managed secret
-# rotates on the same cadence and must NOT redeploy Temporal. The Lambda
-# re-checks the ARN (belt-and-braces) and forces a new deployment, which
-# starts a replacement container that re-resolves POSTGRES_PWD at boot.
+# and resources=[the watched secret ARN]. The Lambda re-checks the ARN
+# (belt-and-braces) and forces a new deployment, which starts a replacement
+# container that re-resolves POSTGRES_PWD at boot.
+#
+# WHICH SECRET (cost-400 Phase 2, 2026-12-14): the APP instance's master
+# secret - it is what POSTGRES_PWD reads since the merge. Nothing else runs
+# on that secret (the app's own services log in as prossima_app with their own
+# password in the front secret), so a rotation of it redeploys Temporal and
+# nothing else. The retired temporal instance's own secret stays out of the
+# rule: its rotations must not redeploy anything.
 resource "aws_cloudwatch_log_group" "temporal_rotation_redeploy" {
   name              = "/aws/lambda/${local.name_prefix}-temporal-rotation-redeploy"
   retention_in_days = 30
@@ -718,7 +751,7 @@ resource "aws_lambda_function" "temporal_rotation_redeploy" {
     variables = {
       TEMPORAL_ECS_CLUSTER   = aws_ecs_cluster.main.name
       TEMPORAL_ECS_SERVICE   = aws_ecs_service.temporal.name
-      TEMPORAL_DB_SECRET_ARN = aws_db_instance.temporal.master_user_secret[0].secret_arn
+      TEMPORAL_DB_SECRET_ARN = aws_db_instance.primary.master_user_secret[0].secret_arn
     }
   }
 
@@ -730,12 +763,12 @@ resource "aws_lambda_function" "temporal_rotation_redeploy" {
 
 resource "aws_cloudwatch_event_rule" "temporal_db_rotation" {
   name        = "${local.name_prefix}-temporal-db-rotation"
-  description = "Temporal RDS master-secret rotation (AWSCURRENT label move) triggers an ECS redeploy so the task re-resolves the password."
+  description = "The secret behind Temporal's POSTGRES_PWD (the app RDS instance's master secret since cost-400 Phase 2): an AWSCURRENT label move (rotation) triggers an ECS redeploy so the task re-resolves the password."
 
   event_pattern = jsonencode({
     source      = ["aws.secretsmanager"]
     detail-type = ["Secret Label Updated"]
-    resources   = [aws_db_instance.temporal.master_user_secret[0].secret_arn]
+    resources   = [aws_db_instance.primary.master_user_secret[0].secret_arn]
     detail = {
       labelUpdated = ["AWSCURRENT"]
     }

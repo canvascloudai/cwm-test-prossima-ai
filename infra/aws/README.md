@@ -16,11 +16,11 @@ infra/aws/
 ├── account.tf        # root MFA detection (Config) + account password policy
 ├── ecr.tf            # ECR repos (one per image component, see local.ecr_repositories) + lifecycle + registry scanning + GitHub OIDC build role
 ├── rds.tf            # Phase C1: prod RDS fresh-create (primary + replica + force_ssl)
-├── elasticache.tf    # Phase C2: two single-node Redis replication groups since #273 (REDIS_URI + REDIS_CACHE_URI)
+├── elasticache.tf    # Phase C2: two single-node Redis replication groups since #273 (REDIS_CACHE_URI moved onto the main node in cost-400 Phase 2; the cache group awaits removal)
 ├── s3.tf             # Phase C6: 9 app S3 buckets (versioned, SSE-KMS+bucket keys, TLS-only) + front task policy
 ├── opensearch.tf     # Phase C3: OpenSearch domain (FGAC master user, CMK, VPC-only; single node since 2026-12-01)
 ├── qdrant.tf         # Phase C4: Qdrant on EC2 (authenticated, pinned IP, EBS + AWS Backup; single node since 2026-12-01)
-├── temporal.tf       # Phase C5: self-hosted Temporal on ECS (own RDS; SQL visibility in temporal_visibility since #274)
+├── temporal.tf       # Phase C5: self-hosted Temporal on ECS (databases on the APP RDS since cost-400 Phase 2; SQL visibility since #274)
 ├── alarms.tf         # Phase D7: SNS alerts topic, the metric alarms incl. the 2f right-sizing watch set (2026-12-01), essential-exit EventBridge page, temporal readiness canary
 ├── budget.tf         # Oct 2026 cost program (#313): gross-spend budget, $1,200 actual+forecast → alerts SNS (credits excluded)
 ├── route53.tf        # D1: app.prossimatech.com zone (DORMANT) + ACM certs — app-family (ISSUED, SAN set FROZEN) + dedicated connectors.prossimatech.com (08-29)
@@ -349,8 +349,16 @@ VPC's private subnets, one per app URI:
   `cache.t4g.small`), single node (`automatic_failover_enabled` and
   `multi_az_enabled` are false — one node per group since #273),
   **1-day snapshots** (coordination state worth a rollback window).
-- **`prossima-prod-redis-cache`** — backs `REDIS_CACHE_URI` (rebuildable
-  cache): `cache.t4g.micro`, single node, no snapshots.
+- **`prossima-prod-redis-cache`** — RETIRED as a serving node
+  (**cost-400 Phase 2, 2026-12-14**): `REDIS_CACHE_URI` now points at the
+  **main** group's endpoint, database `/1` (`rediss://…@<redis_main_endpoint>/1`
+  — same node, token and TLS as `REDIS_URI`; the key spaces cannot collide
+  and front keys its client map by full URI). The group measured ~7 MB /
+  ~11 connections against a ~1.2 GB node, and main had 0 evictions in 14
+  days. Its `aws_elasticache_replication_group.cache` resource stays
+  declared (untouched, idle) until the removal change lands; until then the
+  rollback is: put the old value back in the front + connectors secrets and
+  force a redeploy.
 
 Both: engine **7.1** (region max — `describe-cache-engine-versions`, checked
 2026-08-15; validated to the `default.redis7` parameter-group family), **TLS
@@ -384,7 +392,9 @@ redis-cli --tls -a "$TF_VAR_redis_auth_token" -h <redis_main_endpoint-host> ping
 ```
 
 Then D2 wires `REDIS_URI` / `REDIS_CACHE_URI` to
-`rediss://default:<token>@<host>:6379`. **D2 dependency:** node-redis
+`rediss://default:<token>@<host>:6379` (since cost-400 Phase 2 both use the
+main host; `REDIS_CACHE_URI` carries the `/1` database suffix — see the
+retired cache group above). **D2 dependency:** node-redis
 defaults to `rejectUnauthorized=true` and ElastiCache certs chain to the
 Amazon ElastiCache CA (not in Node's trust store) — the CA-trust config
 change is tracked in issue #57 and must land before the URIs flip.
@@ -1133,12 +1143,25 @@ table; it is load-bearing for Phase D regardless).
 ## Phase C5 — Self-hosted Temporal on ECS
 
 `temporal.tf` provisions the platform's workflow engine as self-hosted
-`temporalio/server` (exact-tag pinned, arm64/Graviton) — with **its own
-RDS** carrying BOTH databases: `temporal` (RDS creates it at provision via
-`db_name`) and `temporal_visibility` (**SQL standard visibility since
-#274, Oct 2026** — schema applied by the bootstrap task with
-ENABLE_ES=false; the dedicated OpenSearch visibility domain is RETIRED and
-destroyed). No shared resources with C1/C3 — pattern reuse only.
+`temporalio/server` (exact-tag pinned, arm64/Graviton). Its two databases —
+`temporal` and `temporal_visibility` (**SQL standard visibility since #274,
+Oct 2026**; the dedicated OpenSearch visibility domain is RETIRED and
+destroyed) — live on the **APP RDS instance** (`aws_db_instance.primary`,
+rds.tf) since **cost-400 Phase 2 (2026-12-14)**: they were dumped/restored
+off the dedicated `prossima-prod-temporal-db` instance (155 MB, same engine,
+same parameter settings), which is kept STOPPED as the rollback copy until
+its removal change. Before that date the file carried **its own RDS**. No
+other shared resources with C1/C3 — pattern reuse only.
+
+**What the merge changed for the server (and nothing else):** `POSTGRES_SEEDS`
+→ the app instance, `POSTGRES_USER` → its master user, `POSTGRES_PWD` → its
+RDS-managed secret, and `SQL_TLS_ENABLED=true` (the app instance refuses
+plaintext). App services are untouched — they speak gRPC to
+`temporal.prossima.internal`, never to the database. The firewall rule that
+admits the temporal task SG to the app instance is in rds.tf. **Rollback
+while the old instance is kept:** revert the four values, apply, start the
+instance — valid only for workflows that have not run since the cutover
+(the old instance never sees anything that ran after it).
 
 **Decisions (operator, 2026-08-18; updated Oct 2026 cost program):** D1 —
 this file creates the **ECS cluster** (`prossima-prod-ecs`); **D2 reuses
@@ -1152,18 +1175,23 @@ boot). "TLS everywhere" in the GO gate is scoped to internet-facing
 endpoints; this is the documented exception.
 
 **D4-adjacent posture (do not "fix" drive-by):** the (retired #274)
-visibility domain carried no FGAC, and the Temporal RDS pins
-**`rds.force_ssl=0`** — auto-setup's Postgres client doesn't negotiate TLS.
-Isolation
+visibility domain carried no FGAC. The Temporal RDS used to pin
+**`rds.force_ssl=0`** (auto-setup's Postgres client didn't negotiate TLS) —
+**PG TLS is ON since cost-400 Phase 2 (2026-12-14)**: the server connects
+with `SQL_TLS_ENABLED=true` (host verification off — the same
+encryption-without-identity posture as the app's DSNs; see temporal.tf for
+the switch-on procedure). Isolation
 = VPC-private subnets + task-SG-scoped security groups + CMK at rest. Server
-mTLS + PG TLS are the recorded post-cutover hardening items.
+mTLS is the remaining recorded post-cutover hardening item.
 
-**Secrets — simpler than C2/C3/C4:** the RDS master password is
-**RDS-managed** (`manage_master_user_password`) — never in TF state, no
+**Secrets — simpler than C2/C3/C4:** the password behind `POSTGRES_PWD` is
+the **RDS-managed master password of the APP instance**
+(`manage_master_user_password`) — never in TF state, no
 `TF_VAR_*`, no `.env.aws-prod-temporal.local`. ECS injects it from the
 RDS-managed secret (`:password::` field extract) via the execution-role grant.
-The secret **rotates every 30 days** (Oct 2026 #308; was the 7-day RDS-managed
-default — the interval lives on the SECRET's Secrets Manager RotationRules,
+The secret **rotates every 30 days** (Oct 2026 #308 for the temporal secret;
+the app-instance secret was set to the same cadence with the merge — the
+interval lives on the SECRET's Secrets Manager RotationRules,
 not in Terraform or the RDS API; see the runbook note in temporal.tf) — a rule →
 Lambda → redeploy path keeps the task in step
 (**"Password rotation & recovery"** below).
@@ -1236,19 +1264,22 @@ test "$ATTR_COUNT" -eq 3 \
 
 ### Password rotation & recovery
 
-The RDS-managed master secret **rotates every 30 days** (Oct 2026 #308; was
-the AWS 7-day default — the interval is NOT settable through Terraform or the
-RDS API; the knob is the secret's Secrets Manager RotationRules:
+The RDS-managed master secret behind `POSTGRES_PWD` **rotates every 30 days**
+(Oct 2026 #308; was the AWS 7-day default — the interval is NOT settable
+through Terraform or the RDS API; the knob is the secret's Secrets Manager
+RotationRules:
 `aws secretsmanager rotate-secret --secret-id <rds-managed-arn>
 --rotation-rules AutomaticallyAfterDays=30`, re-apply if the instance is ever
-recreated). ECS resolves a task's `secrets` **only at container start**, so
+recreated; it was applied to the app-instance secret with the cost-400
+Phase 2 merge). ECS resolves a task's `secrets` **only at container start**, so
 the rotation needs a redeploy path:
 
 - **Automatic (the fix):** the rotation moves the secret's `AWSCURRENT`
   staging label → EventBridge rule `prossima-prod-temporal-db-rotation`
   (native `Secret Label Updated` event, **resource-scoped to this secret's
-  ARN only** — the C1 app-DB secret rotates on the same cadence and must not
-  trigger this) → Lambda `prossima-prod-temporal-rotation-redeploy` →
+  ARN only** — since cost-400 Phase 2 that is the APP instance's master
+  secret, the one `POSTGRES_PWD` reads; no other workload logs in with it) →
+  Lambda `prossima-prod-temporal-rotation-redeploy` →
   `ecs:UpdateService --force-new-deployment` (the one permission it holds,
   on this one service). The replacement container re-resolves `POSTGRES_PWD`
   at boot. Expect a brief single-task restart (seconds; workflow starts
@@ -1291,10 +1322,15 @@ codepath). The app task SGs are granted 7233 ingress against the
 
 ### Teardown (break-glass)
 
-The Temporal RDS carries `prevent_destroy` (workflow history is not
-reproducible from any other store). Teardown = flip it to false IN CODE and
-set `temporal_db_deletion_protection=false` + `temporal_db_skip_final_snapshot=true`
-in tfvars, apply, then destroy. (The retired #274 visibility domain had
+The Temporal data lives on the app RDS instance since cost-400 Phase 2
+(2026-12-14) — `aws_db_instance.primary` carries `prevent_destroy` and
+`deletion_protection`; that is what guards the workflow history now. The
+retired dedicated instance `aws_db_instance.temporal` is a STOPPED rollback
+copy that also carries `prevent_destroy`. Removing it = flip that to false
+IN CODE and set `temporal_db_deletion_protection=false` +
+`temporal_db_skip_final_snapshot=false` in tfvars (keep the final snapshot),
+apply — and drop the old secret ARN from the temporal execution-role policy
+in the same change. (The retired #274 visibility domain had
 NO prevent_destroy deliberately — derived data; it is now simply gone.)
 
 ### Cost (ap-southeast-2, ballpark)
