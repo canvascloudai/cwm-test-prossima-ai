@@ -76,6 +76,14 @@ export interface MessageItemConverters {
   toolCallResultMessageToInputItem(
     message: BaseToolCallResultMessage
   ): ResponseInputItem;
+  // Replays image parts of a tool result as a follow-up user item. The
+  // Responses `function_call_output` takes a single string, so images cannot
+  // ride the output item itself — and flattening a URL into it does not give
+  // the model pixels (it sees characters).
+  toolResultImagesToUserInputItem(
+    toolName: string,
+    imageUrls: string[]
+  ): ResponseInputItem;
   assistantTextMessageToInputItem(
     message: BaseAssistantTextMessage
   ): ResponseInputItem;
@@ -164,23 +172,39 @@ export function userImageMessageToInputItem(
 export function toolCallResultMessageToInputItem(
   message: BaseToolCallResultMessage
 ): ResponseInputItem {
-  // The Responses function_call_output takes a single string; flatten parts.
+  // The Responses function_call_output takes a single string, so text parts
+  // only. Image parts are replayed by `toolResultImagesToUserInputItem` as a
+  // follow-up user item: the previous behavior (returning `[image: <url>]` as
+  // the string) handed the model a URL in characters instead of the image.
   const output = message.content.parts
-    .map((part) => {
-      switch (part.type) {
-        case "text":
-          return part.text;
-        case "image_url":
-          return `[image: ${part.url}]`;
-        default:
-          return assertNever(part);
-      }
-    })
+    .map((part) => (part.type === "text" ? part.text : null))
+    .filter((text): text is string => text !== null)
     .join("\n");
   return {
     type: "function_call_output",
     call_id: message.content.callId,
     output,
+  };
+}
+
+export function toolResultImagesToUserInputItem(
+  toolName: string,
+  imageUrls: string[]
+): ResponseInputItem {
+  const caption =
+    imageUrls.length === 1
+      ? `[Tool ${toolName} returned 1 image:]`
+      : `[Tool ${toolName} returned ${imageUrls.length} images:]`;
+  return {
+    role: "user",
+    content: [
+      { type: "input_text", text: caption },
+      ...imageUrls.map((url) => ({
+        type: "input_image" as const,
+        image_url: url,
+        detail: "auto" as const,
+      })),
+    ],
   };
 }
 
@@ -252,8 +276,23 @@ export function userMessageToInputItems(
       return [userTextMessageToInputItem(message, converters)];
     case "image_url":
       return [converters.userImageMessageToInputItem(message)];
-    case "tool_call_result":
-      return [converters.toolCallResultMessageToInputItem(message)];
+    case "tool_call_result": {
+      const items: ResponseInputItem[] = [
+        converters.toolCallResultMessageToInputItem(message),
+      ];
+      const imageUrls = message.content.parts.flatMap((part) =>
+        part.type === "image_url" ? [part.url] : []
+      );
+      if (imageUrls.length > 0) {
+        items.push(
+          converters.toolResultImagesToUserInputItem(
+            message.content.toolName,
+            imageUrls
+          )
+        );
+      }
+      return items;
+    }
     default:
       assertNever(message);
   }

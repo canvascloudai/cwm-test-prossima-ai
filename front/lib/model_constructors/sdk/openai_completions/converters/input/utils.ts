@@ -17,7 +17,7 @@ import type {
 } from "@app/lib/model_constructors/types/input/messages";
 import type { ReasoningEffort } from "@app/lib/model_constructors/types/reasoning_efforts";
 import { assertNever } from "@app/types/shared/utils/assert_never";
-import { isRecord, removeNulls } from "@app/types/shared/utils/general";
+import { isRecord } from "@app/types/shared/utils/general";
 import type {
   ChatCompletionMessageParam,
   ChatCompletionTool,
@@ -43,7 +43,7 @@ import type {
 //
 //   - "composite" converters (defined below): higher-level converters that
 //     assemble messages by delegating to leaves rather than doing the leaf work
-//     themselves. E.g. `userMessageToMessage` switches on message type and calls
+//     themselves. E.g. `userMessageToMessages` switches on message type and calls
 //     `userTextMessageToMessage` / `userImageMessageToMessage`.
 //
 // The link between them is that composites receive an object satisfying this
@@ -55,7 +55,7 @@ import type {
 //
 // This composes both ways: a composite is itself an override point. An endpoint
 // can override a composite method and still reach its children through
-// `this.<child>` (e.g. a custom `userMessageToMessage` that calls
+// `this.<child>` (e.g. a custom `userMessageToMessages` that calls
 // `this.userTextMessageToMessage`), so it picks up any leaf overrides too and
 // only the reassembly logic changes.
 //
@@ -73,6 +73,15 @@ export interface OpenAICompletionsMessageConverters {
   ): ChatCompletionMessageParam;
   toolCallResultMessageToMessage(
     message: BaseToolCallResultMessage
+  ): ChatCompletionMessageParam;
+  // Replays image parts of a tool result as a follow-up user message. The
+  // chat-completions `tool` role carries string content only, so images cannot
+  // ride the tool message itself — and flattening a URL into it does not give
+  // the model pixels (it sees characters). The follow-up reuses the
+  // user-image shape every openai-compatible provider reads.
+  toolResultImagesToUserMessage(
+    toolName: string,
+    imageUrls: string[]
   ): ChatCompletionMessageParam;
   assistantTextMessageToMessage(
     message: BaseAssistantTextMessage
@@ -121,23 +130,39 @@ export function userImageMessageToMessage(
 export function toolCallResultMessageToMessage(
   message: BaseToolCallResultMessage
 ): ChatCompletionToolMessageParam {
+  // Text parts only. Image parts are replayed by `toolResultImagesToUserMessage`
+  // as a follow-up user message: the `tool` role carries string content only,
+  // and the previous behavior (returning the image URL as the string) handed
+  // the model a URL in characters instead of the image itself.
   const content = message.content.parts
-    .map((part) => {
-      switch (part.type) {
-        case "text":
-          return part.text;
-        case "image_url":
-          return part.url;
-        default:
-          return assertNever(part);
-      }
-    })
+    .map((part) => (part.type === "text" ? part.text : null))
+    .filter((text): text is string => text !== null)
     .join("\n");
 
   return {
     role: "tool",
     tool_call_id: message.content.callId,
     content,
+  };
+}
+
+export function toolResultImagesToUserMessage(
+  toolName: string,
+  imageUrls: string[]
+): ChatCompletionMessageParam {
+  const caption =
+    imageUrls.length === 1
+      ? `[Tool ${toolName} returned 1 image:]`
+      : `[Tool ${toolName} returned ${imageUrls.length} images:]`;
+  return {
+    role: "user",
+    content: [
+      { type: "text", text: caption },
+      ...imageUrls.map((url) => ({
+        type: "image_url" as const,
+        image_url: { url, detail: "auto" as const },
+      })),
+    ],
   };
 }
 
@@ -175,17 +200,32 @@ export function assistantToolCallRequestToMessage(
 
 // -- Composite message converter --
 
-function userMessageToMessage(
+function userMessageToMessages(
   message: BaseUserMessage,
   converters: OpenAICompletionsMessageConverters
-): ChatCompletionMessageParam {
+): ChatCompletionMessageParam[] {
   switch (message.type) {
     case "text":
-      return converters.userTextMessageToMessage(message);
+      return [converters.userTextMessageToMessage(message)];
     case "image_url":
-      return converters.userImageMessageToMessage(message);
-    case "tool_call_result":
-      return converters.toolCallResultMessageToMessage(message);
+      return [converters.userImageMessageToMessage(message)];
+    case "tool_call_result": {
+      const messages: ChatCompletionMessageParam[] = [
+        converters.toolCallResultMessageToMessage(message),
+      ];
+      const imageUrls = message.content.parts.flatMap((part) =>
+        part.type === "image_url" ? [part.url] : []
+      );
+      if (imageUrls.length > 0) {
+        messages.push(
+          converters.toolResultImagesToUserMessage(
+            message.content.toolName,
+            imageUrls
+          )
+        );
+      }
+      return messages;
+    }
     default:
       assertNever(message);
   }
@@ -217,18 +257,18 @@ export function conversationToOpenAICompletionsMessages(
   const system = conversation.system.map((message) =>
     converters.systemMessageToMessage(message)
   );
-  const messages = removeNulls(
-    conversation.messages.map((message) => {
-      switch (message.role) {
-        case "user":
-          return userMessageToMessage(message, converters);
-        case "assistant":
-          return assistantMessageToMessage(message, converters);
-        default:
-          assertNever(message);
+  const messages = conversation.messages.flatMap((message) => {
+    switch (message.role) {
+      case "user":
+        return userMessageToMessages(message, converters);
+      case "assistant": {
+        const converted = assistantMessageToMessage(message, converters);
+        return converted ? [converted] : [];
       }
-    })
-  );
+      default:
+        assertNever(message);
+    }
+  });
   return [...system, ...messages];
 }
 
