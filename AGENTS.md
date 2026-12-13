@@ -2,6 +2,32 @@
 
 # Work history
 
+## COST-400 DEFERRED TRANCHE LANDED — front-workers memory 4096 -> 3072 with the NODE_OPTIONS heap cap cut WITH it (3072 -> 2304), watch week clean, live as revision :63 and preserved through :64 — PR #538's dd17342768 (added 2026-12-13)
+
+**The run**: the step the 2026-12-01 cost-400 entry deferred until "a week of
+clean front-workers-memory-high (alarm 2e) readings" — the week ran clean:
+midnight-UTC daily maxes Dec 1-12 read **47.8-52.8%** of the 4096 MB task
+(working set 1.96-2.16 GB; 7 of 12 days below 50%; no day near the alarm),
+21/21 rightsize alarms OK. The TF-documented precondition applied TOGETHER:
+memory 4096 -> 3072 AND `NODE_OPTIONS --max-old-space-size` 3072 -> 2304
+(75% of the task, ~768 MB left for native/stack/buffers); the exit-137 OOM
+history at 2048 (audit L2) keeps 3072 the floor. **Landed live 2026-12-13 as
+revision :63** — clone of the running :62 with only memory + cap changed
+(deep-diff verified: one env delta, 50/50 envs, 40/40 secrets, image
+unchanged), service steady by 16:34 IST. The unrelated uday-vision-roll
+session registered **:64 at 18:03 and preserved both values** — live and this
+branch's code of record agree at 512/3072 + cap 2304. **Post-step hourly
+maxes read 59-64% of the 3072 MB task (1.83-1.97 GB)** — alarm 2e (85% =
+2611 MB) keeps ~640 MB of diagnose headroom; the alarm description, its
+block comment, the 2f fleet totals (now 4.0 vCPU / **16 GB**), the README
+fleet paragraph and the D7 row were updated to the 3072/2304 shape in the
+same push. Rollback = revert commit + apply. Record correction: the commit
+message says the watch week read "50-53%" — the metric says **47.8-52.8%**
+(the band below, not above, 50); the decision is unaffected, the honest
+numbers live here. The front-workers line in the 12-01 entry's "Deliberately
+NOT done" and "Next" below is superseded by this entry (tika's memory step
+remains gated on the OCR load test).
+
 ## FIREWORKS VISION+WIRE FIXED END-TO-END — the "PO intake dead + vision models can't read images" pair root-caused to (1) Fireworks Kimi-family tool-message wire contract and (2) 10 wrongly-false catalog vision flags — PR #539 merged + DEPLOYED front-api:38/front-workers:62 + ACCEPTANCE-VERIFIED via probe (added 2026-12-09)
 
 **The diagnosis chain (all live, one-off front-api tasks running the REAL endpoint
@@ -201,7 +227,9 @@ from the group ID, so no secret/roll needed) · temporal LOG_LEVEL=warn
 CloudTrail objects in the old eu-north-1 bucket — my Nov-28 "stray key" call
 was WRONG, caught by looking before deleting) · litellm not resized (Python
 proxy slow-start at 0.25 vCPU > $8.86) · tika/front-workers memory steps
-deferred (OCR heap warning in TF / NODE_OPTIONS cap + watch week) · the 3
+deferred (OCR heap warning in TF / NODE_OPTIONS cap + watch week;
+front-workers' step LANDED 2026-12-13 — see the 12-13 entry; tika still
+gated on the OCR load test) · the 3
 Datadog secrets left for spec #389 (TF-declared; deletion = drift) · PLAN
 L10 "pin every ECS service to one subnet / ALB 3->2 AZs" (~$17; an
 availability-posture decision, held in IMPLEMENTATION.md) · PLAN section 9
@@ -245,7 +273,8 @@ contents intact a minute later) — keep evidence in the repo scratch, not
 .cache. /tmp ate two background-task output files mid-session (known).
 
 **Next**: watch week on the 21 rightsize alarms (any breach = one service,
-one size step) -> deferred memory steps; Phase 2 (temporal-DB merge ~$40,
+one size step) -> deferred memory steps (front-workers' landed 2026-12-13 —
+see the 12-13 entry; tika still gated); Phase 2 (temporal-DB merge ~$40,
 redis merge ~$17.5, egress-stack park ~$37 pending the pods decision); the
 member account (~$359) and Phase 3 (~$100) still need operator decisions;
 PLAN L10 + the section 9 guardrails are owed; branch pushed as PR #538.
