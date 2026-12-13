@@ -1,6 +1,8 @@
 # ---------------------------------------------------------------------------
 # ECR — one repo per service image. Phase B4's build-aws.yml pushes here;
-# Phase D's ECS tasks pull from here over the ecr.dkr VPC endpoint.
+# Phase D's ECS tasks pull from here through the NAT gateway (the ecr.dkr VPC
+# endpoint was removed 2026-12-01, cost-400; the S3 layer-download leg of a
+# pull rides the free S3 gateway endpoint).
 #
 # 10 components: front-api, front-workers (both built from front.Dockerfile,
 # different targets), core, connectors, oauth, egress-proxy, litellm, tika,

@@ -2,6 +2,32 @@
 
 # Work history
 
+## COST-400 DEFERRED TRANCHE LANDED — front-workers memory 4096 -> 3072 with the NODE_OPTIONS heap cap cut WITH it (3072 -> 2304), watch week clean, live as revision :63 and preserved through :64 — PR #538's dd17342768 (added 2026-12-13)
+
+**The run**: the step the 2026-12-01 cost-400 entry deferred until "a week of
+clean front-workers-memory-high (alarm 2e) readings" — the week ran clean:
+midnight-UTC daily maxes Dec 1-12 read **47.8-52.8%** of the 4096 MB task
+(working set 1.96-2.16 GB; 7 of 12 days below 50%; no day near the alarm),
+21/21 rightsize alarms OK. The TF-documented precondition applied TOGETHER:
+memory 4096 -> 3072 AND `NODE_OPTIONS --max-old-space-size` 3072 -> 2304
+(75% of the task, ~768 MB left for native/stack/buffers); the exit-137 OOM
+history at 2048 (audit L2) keeps 3072 the floor. **Landed live 2026-12-13 as
+revision :63** — clone of the running :62 with only memory + cap changed
+(deep-diff verified: one env delta, 50/50 envs, 40/40 secrets, image
+unchanged), service steady by 16:34 IST. The unrelated uday-vision-roll
+session registered **:64 at 18:03 and preserved both values** — live and this
+branch's code of record agree at 512/3072 + cap 2304. **Post-step hourly
+maxes read 59-64% of the 3072 MB task (1.83-1.97 GB)** — alarm 2e (85% =
+2611 MB) keeps ~640 MB of diagnose headroom; the alarm description, its
+block comment, the 2f fleet totals (now 4.0 vCPU / **16 GB**), the README
+fleet paragraph and the D7 row were updated to the 3072/2304 shape in the
+same push. Rollback = revert commit + apply. Record correction: the commit
+message says the watch week read "50-53%" — the metric says **47.8-52.8%**
+(the band below, not above, 50); the decision is unaffected, the honest
+numbers live here. The front-workers line in the 12-01 entry's "Deliberately
+NOT done" and "Next" below is superseded by this entry (tika's memory step
+remains gated on the OCR load test).
+
 ## FIREWORKS VISION+WIRE FIXED END-TO-END — the "PO intake dead + vision models can't read images" pair root-caused to (1) Fireworks Kimi-family tool-message wire contract and (2) 10 wrongly-false catalog vision flags — PR #539 merged + DEPLOYED front-api:38/front-workers:62 + ACCEPTANCE-VERIFIED via probe (added 2026-12-09)
 
 **The diagnosis chain (all live, one-off front-api tasks running the REAL endpoint
@@ -167,6 +193,148 @@ proof). Fresh-worktree tsgo fails en masse on @uday-tt/sparkle until
 <path>` skips untracked files — the stash-aside red-first pattern (saved patch +
 explicit moves) is the reliable shape. The write side stays unfixed by design:
 Mountpoint keeps emitting label-less objects, the sniff stays load-bearing.
+
+## COST-400 PHASES 0+1 EXECUTED LIVE — $938 -> ~$560/mo prod run-rate: 2 leaked bastions + Datadog CF integration deleted, 8 of 11 ECS services right-sized, ECR endpoint pair removed (NAT pull test passed), OpenSearch + Qdrant to single node, Redis main to micro, temporal logs to warn — worktree dust-cost400, branch ws-4/cost-400-phase0-1, 6 lever commits + docs entry, PR #538 (added 2026-12-01)
+
+**The run**: the operator said "proceed with the plan yourself" (PLAN.md +
+RUNBOOK.md from 2026-11-28/29). Every apply was a GATED targeted saved-plan
+(plancheck.py vs an intended-change allowlist; tfapply.sh refuses unless the
+gate's own exit code is 0); each lever verified then committed. Zero downtime
+on every roll (all 1->2->1 transitions), healthz 200 throughout, zero alarms.
+
+**Landed (modelled at ~$360-380/mo — rates × measured usage, per
+`evidence.md`)**: bastions i-0668dbf0/i-0d6b9fa8 (inspected first:
+0 users, load 0.00, no docker — pure leaks) · DatadogIntegration CF stacks x3
+(only IAM+helper lambdas inside) · connectors-workers 0.5/2, connectors
+0.25/1, temporal 0.25/1 via TF; core 0.25/0.5, oauth 0.25/0.5, tika 0.5/4,
+front-api 0.5/2, front-workers 0.5/4 via LIVE-REVISION CLONES (resize_live.py
+registers a copy of the RUNNING revision with cpu/memory changed only and
+proves semantic identity) — because main carries UNDEPLOYED changes for those
+defs (uday/* image renames, WORKOS_ZOHO_CONNECTION_ID secret) a plain TF
+apply would have smuggled in · ECR vpce pair destroyed (9.14 GB/30d measured
+vs $59.75 ENI cost) + forced-redeploy pull test through NAT · OpenSearch 2->1
+(first apply 400s: single-node needs EXACTLY ONE subnet — vpc_options now
+conditional; zone_awareness var added; static zone_awareness_config block
+dropped: perpetual drift with awareness off) · Qdrant 2->1 (Raft peer removed
+FIRST via leader API DELETE /cluster/peer/<id>?force=true — never terminate a
+voter; then gated TF destroy incl. the documented volume prevent_destroy
+break-glass, restored in the same commit; core readiness_probe qdrant=ok
+throughout) · Redis main cache.t4g.small->micro (endpoint UNCHANGED — derives
+from the group ID, so no secret/roll needed) · temporal LOG_LEVEL=warn
+(:13->:14, was ~290 MB/day of info logs).
+
+**Deliberately NOT done**: eu-north-1 KMS key KEPT (encrypts 133,657 archived
+CloudTrail objects in the old eu-north-1 bucket — my Nov-28 "stray key" call
+was WRONG, caught by looking before deleting) · litellm not resized (Python
+proxy slow-start at 0.25 vCPU > $8.86) · tika/front-workers memory steps
+deferred (OCR heap warning in TF / NODE_OPTIONS cap + watch week;
+front-workers' step LANDED 2026-12-13 — see the 12-13 entry; tika still
+gated on the OCR load test) · the 3
+Datadog secrets left for spec #389 (TF-declared; deletion = drift) · PLAN
+L10 "pin every ECS service to one subnet / ALB 3->2 AZs" (~$17; an
+availability-posture decision, held in IMPLEMENTATION.md) · PLAN section 9
+guardrails 2-5 (anomaly detection, bastion lease, cost-allocation tags,
+resource-level CE) — none of these are in the PR and they are OWED, not
+done.
+
+**Own errors, on the record**: (1) a `plancheck | tail` chain masked a STOP
+exit and the plan below it applied — the plan had been fully enumerated one
+step earlier AND the STOP was a plancheck bug ('OK (tags-only)' mis-flagged),
+but the pattern was wrong; tfapply.sh now gates on the exit code itself.
+(2) assumed a rejected tool call had not run — it HAD (state check buried in
+the same call showed core already at :9); cost: one redundant identical
+revision :10 + a no-op re-roll. Rule: state check is its own step.
+(3) tfrun.sh parent-truncation race (waiter could read the previous run's
+EXIT marker) — fixed before any apply relied on it.
+
+**Gotchas (new)**: this CLI build hides `es describe-domain`/`ssm
+send-command` ("badly formed help string") — read domain state via a
+targeted TF plan refresh + the AWS/ES Nodes metric, and run SSM commands via
+start-session AWS-StartInteractiveCommand from a FILE (sshrun.py; print
+partial output on session-hang timeout). ECS targeted plans DRAG DEPENDENTS:
+alarms for_each over the SERVICE RESOURCE MAP carried 8 task-def
+replacements — iterate a plain key list instead (alarms.tf
+d7_ecs_service_keys). ElastiCache primary endpoint survives node-type
+replacement. A 2-node Qdrant Raft has NO fault tolerance anyway (2/2 quorum).
+Found in the 2026-12-07 PR review, not on the 12-01 run: single-node
+OpenSearch is PERMANENTLY YELLOW — AWS/ES ClusterStatus.yellow=1 from the
+cutover on, because the prod index settings still ask number_of_replicas 1
+and no AWS/ES alarm exists (nothing paged for six days). AWS/ES SearchRate
+stepped 11.5 -> ~20.1/min across the 12:00-14:00Z window in which four
+levers landed (OpenSearch ~12:40Z, Qdrant ~13:10Z, the Redis node
+replacement ~13:30Z, temporal ~13:55Z) and held (unattributed) —
+"unchanged" in the PR body was the post-cutover reading only. The live
+data-volume attachment (vol-09cf7526 at /dev/sdf) is ABSENT from TF state —
+pre-existing (the Dec-1 baseline plan already showed it), so every plan
+carries `CREATE aws_volume_attachment.qdrant_storage_primary` and an apply
+that reaches it without an instance replacement fails VolumeInUse.
+`~/.cache` on this host flapped invisible once mid-session (cd ENOENT,
+contents intact a minute later) — keep evidence in the repo scratch, not
+.cache. /tmp ate two background-task output files mid-session (known).
+
+**Next**: watch week on the 21 rightsize alarms (any breach = one service,
+one size step) -> deferred memory steps (front-workers' landed 2026-12-13 —
+see the 12-13 entry; tika still gated); Phase 2 (temporal-DB merge ~$40,
+redis merge ~$17.5, egress-stack park ~$37 pending the pods decision); the
+member account (~$359) and Phase 3 (~$100) still need operator decisions;
+PLAN L10 + the section 9 guardrails are owed; branch pushed as PR #538.
+Evidence: .scratch/aws-cost-400/{PLAN,RUNBOOK,IMPLEMENTATION,evidence}.md.
+
+**pr-review run (2026-12-07, PR #538): 10 gaps — 7 fixed, 3 open.** Fixed:
+the PR was CONFLICTING, so NO CI had ever run on it (merged origin/main,
+e6ea01d908 -> MERGEABLE/CLEAN); record corrections (b67c64fbd8); stale
+comments in the touched TF (a539dd4ee1); a `check`-block parity tripwire
+for d7_ecs_service_keys (157e51cc80); qdrant-smoke.sh + offline test +
+README runbook moved to single-node truth (ee666c921f); then the SELF-review
+of those fixes found nine inaccuracies (gap 8) and seven claims its own fix
+replies did not deliver (gap 9) — full list in
+change-reports/2026-12-07-pr538-review-fixes.md. Re-run the review on the
+reviewer's own fixes: the first pass missed eight stale passages in the
+PR's own files and four pointers to a heading it had renamed. OPEN (operator
+decisions): (1) Qdrant — `qdrant_create_collection` still sends
+replication_factor 2, which v1.18.3 SILENTLY clamps to the peer count (one
+copy per shard while the config says 2); importing the attachment
+is a state mutation; a node replacement is now an outage (the standing
+qdrant_primary AMI drift is one). (2) OpenSearch — set number_of_replicas
+0 for ap-southeast-2 + the live indices, or accept yellow; explain the
+SearchRate step. (3) Plan artifacts (gap 10) — where saved plans may live,
+the half-tracked `.scratch/`, and two older saved plans that still hold
+live secrets (details in the show -json gotcha below). Gotchas: a
+conflicting PR has no refs/pull/N/merge, so
+pull_request workflows never start — merge main first; `check` blocks are
+NOT evaluated on -target plans; GitHub GraphQL has no thread reply for PR
+conversation comments (top-level addComment only — link the gap); an SG-LEVEL
+`description` forces a new SG (no Update API for GroupDescription — such
+strings stay as committed) while an inline RULE `description` is only an
+in-place rule change; `ecs
+describe-services` takes at most 10 names; a worktree without node_modules
+cannot run lefthook's typecheck on a merge commit — LEFTHOOK=0 for the
+merge only, hooks on for everything else. Fargate at 0.5 vCPU allows
+1/2/3/4 GB only (the notes' deferred connectors-workers "1.5 GB" step is
+invalid) and 1 vCPU reaches 8 GB (4096 is only the 0.5-vCPU ceiling). The
+per-lever savings in evidence.md are MODELLED (rates x measured usage; its
+run total is labelled "expected" too) — never call them "measured". Any text
+edit inside qdrant-user-data.sh.tftpl changes
+user_data and replaces the node, so its stale two-node comment stays. The
+plan-of-record check for an
+"applied live" infra PR: full plan of the MERGED tree, every PR-touched
+resource must be a no-op (here 113 changing = main's own pending rebrand
+debt, 0 from the PR). `terraform show -json` is NOT redacted: it prints
+the three secret variables, the Qdrant user_data, the master password and
+the whole prior_state in plaintext even though the variables are
+`sensitive = true` (the flag only reaches the CLI views), and a saved
+`-out` plan also embeds the plan-time creds. This run's evidence scripts
+wrote 7 such JSONs and synced 5 into the untracked, NOT-ignored
+`.scratch/` for ~4 h (never staged or committed; all 12 raw files
+shredded, value-free plan-summary.json kept; the scripts now pipe through
+bin/sanitize_plan.py and shred the plan + log). Never keep either inside
+the repo tree; this run's evidence lives in /home/dust/pr-review-538/.
+Found on the way: `.scratch/` is half-tracked (70 files, incl. 2 provider
+binaries + 3 terraform.tfstate from the PR #66 review — clean for the
+three secrets), and two older saved plans, .scratch/sendgrid-setup/
+sendgrid.tfplan and .scratch/whatsapp/deploy/conn-defs.tfplan, each hold
+a full state snapshot with the Qdrant key + Redis token (untracked, left
+for the operator — a plain grep misses them: a .tfplan is a zip).
 
 ## LAST DUST ARTWORK REPLACED + GUARD PINNED — the "check the icon, it is still there" screenshot root-caused to THREE surviving Dust-artwork legs (self-hosted droid/spirit mascots; dev-mode local_favicon on the tab; AppIcon_180 = the ORIGINAL Dust icon, corr 1.000 vs initial commit despite the Oct-1 "Uday renders" swap) — PR #497, tarball UPLOAD-ME-uday-dde1dfd514-FLAT (added 2026-11-26)
 

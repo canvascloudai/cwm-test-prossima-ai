@@ -2,10 +2,11 @@
 # VPC: 3-AZ, public + private subnets, IGW, NAT, VPC endpoints.
 #
 # Private subnets are where every stateless service task (Phase D) and the
-# stateful EC2s (Qdrant, Phase C4) land; they reach AWS APIs and the internet
-# (for updates) via VPC endpoints + NAT respectively. The 9 app S3 buckets
-# (Phase C6) and ECR images (Phase B3) are all accessed over endpoints so
-# private-subnet tasks never need a public IP.
+# stateful EC2s (Qdrant, Phase C4) land; they reach the internet (for
+# updates), the AWS APIs and ECR through the NAT gateway, and the 9 app S3
+# buckets (Phase C6) over the free S3 GATEWAY endpoint - so private-subnet
+# tasks never need a public IP. No interface endpoint exists since
+# 2026-12-01 (cost-400; see the locals block below).
 # ---------------------------------------------------------------------------
 
 resource "aws_vpc" "main" {
@@ -140,10 +141,11 @@ resource "aws_route_table_association" "private" {
 # ---------------------------------------------------------------------------
 # VPC endpoints (interface + gateway).
 #
-# Gateway endpoints (S3, DynamoDB) are free and route via the route table;
-# interface endpoints cost ~$7/mo each but keep traffic off the public
-# internet. The set here is the minimum for a private-subnet ECS deployment
-# to pull ECR images, read secrets, assume roles, and push logs.
+# Gateway endpoints (S3, DynamoDB) are free and route via the route table -
+# the only endpoints in use. Interface endpoints bill per ENI-hour (~$9.5/mo
+# per ENI in ap-southeast-2, one ENI per AZ) but keep traffic off the public
+# internet; the interface set below is EMPTY since 2026-12-01 (cost-400), so
+# AWS API chatter and ECR pulls ride the NAT.
 # ---------------------------------------------------------------------------
 
 # Reusable SG for interface endpoints: allow HTTPS from inside the VPC only.
@@ -174,24 +176,29 @@ resource "aws_security_group" "vpc_endpoints" {
 }
 
 locals {
-  # Interface endpoints the private-subnet tasks need to reach privately.
-  # Each is DNS-enabled so the AWS SDK default endpoint hostnames resolve
-  # inside the VPC.
+  # Interface endpoints the private-subnet tasks reach privately. Each entry
+  # is DNS-enabled so the AWS SDK default endpoint hostnames resolve inside
+  # the VPC.
   #
-  # ECR PAIR ONLY (#270, Oct 2026 cost program): interface endpoints bill
-  # per ENI-hour (~$7.3/mo per ENI; the dropped four x 3 AZ = 12 ENIs was
-  # ~$88/mo of the old ~$168 endpoint line). The ECR pair EARNS its keep
-  # on bytes: endpoint data processing (~$0.01/GB) vs NAT processing
-  # ($0.045/GB) — ~4.5x cheaper per byte, and image layers are the only
-  # GB-scale traffic. sts/secretsmanager/logs/monitoring is small API
-  # chatter — since #271 it rides the single NAT (cross-AZ ~$0.01/GB,
-  # negligible at these volumes). Private DNS for the
-  # dropped services stops resolving in-VPC -> SDKs fall back to public
+  # EMPTY SINCE 2026-12-01 (cost-400). The #270 note below kept the ECR pair
+  # on the premise of GB-scale image traffic; the volume measured through the
+  # pair was 9.14 GB in 30 days. Six ENIs (2 endpoints x 3 AZs) cost
+  # ~$59.75/mo, the same bytes
+  # through the single NAT gateway ~$0.60/mo of processing - so the pair was
+  # removed and image pulls ride the NAT (the S3 layer-download leg of a pull
+  # stays on the free S3 gateway endpoint). The vpc-endpoints security group
+  # is kept so a restore is a one-line list edit + apply.
+  #
+  # History (#270, Oct 2026 cost program): interface endpoints bill per
+  # ENI-hour. That note priced an ENI at ~$7.3/mo - the us-east-1 rate; at
+  # ap-southeast-2's $0.013/h an ENI is ~$9.5/mo, i.e. ~$56.94 for six plus
+  # $2.81 processing = the $59.75 above. In the note's own prices its dropped
+  # four (sts/secretsmanager/logs/monitoring) x 3 AZ = 12 ENIs were ~$88/mo.
+  # Those four carry small API chatter - since #271 it rides the single NAT
+  # (cross-AZ ~$0.01/GB, negligible at these volumes). Private DNS for a
+  # dropped service stops resolving in-VPC -> SDKs fall back to public
   # endpoints over NAT automatically. Restore entries to re-provision.
-  interface_endpoints = [
-    "ecr.api",
-    "ecr.dkr",
-  ]
+  interface_endpoints = []
 }
 
 resource "aws_vpc_endpoint" "interface" {
