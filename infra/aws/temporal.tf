@@ -415,10 +415,14 @@ resource "aws_iam_role_policy" "temporal_task_execution" {
         Effect = "Allow"
         Action = ["secretsmanager:GetSecretValue"]
         Resource = [
-          # The RDS-managed master secret (created by aws_db_instance.temporal)
-          # only - the temporal-datadog key read is gone with the FireLens
-          # stack (#388) and #389 destroys that secret. Scoped to exactly
-          # this - not secretsmanager:* (D7 owns the rest).
+          # The RDS-managed master secret of the APP instance (cost-400
+          # Phase 2: the temporal databases live there) - what the server's
+          # POSTGRES_PWD reads. The retired temporal instance's secret stays
+          # listed while that instance exists as the rollback copy; it is
+          # dropped from this list when the instance is removed.
+          # Scoped to exactly these two - not secretsmanager:* (D7 owns the
+          # rest).
+          aws_db_instance.primary.master_user_secret[0].secret_arn,
           aws_db_instance.temporal.master_user_secret[0].secret_arn,
         ]
       },
@@ -468,9 +472,9 @@ resource "aws_ecs_task_definition" "temporal" {
       ]
 
       environment = [
-        # SQL persistence. RDS pre-creates the `temporal` database (db_name);
-        # auto-setup only applies the schema at boot (it skips createdb when
-        # DBNAME == POSTGRES_USER).
+        # SQL persistence. The `temporal` database was pre-created on RDS at
+        # provision (db_name); auto-setup only applies the schema at boot (it
+        # skips createdb when DBNAME == POSTGRES_USER).
         # VISIBILITY ON SQL (#274, Oct 2026): visibility lives in the
         # `temporal_visibility` database on the same Postgres (standard SQL
         # visibility, full schema applied 2026-10-10 via the bootstrap task
@@ -479,13 +483,30 @@ resource "aws_ecs_task_definition" "temporal" {
         # gone; existing ES visibility contents were derived data (history
         # lists rebuild as workflows are touched; Temporal's reindex tool
         # exists if a backfill is ever wanted).
+        #
+        # HOST / USER (cost-400 Phase 2, 2026-12-14 - THE MERGE in the file
+        # header): both databases live on the APP instance (rds.tf). The
+        # server logs in as that instance's master user; POSTGRES_PWD below
+        # reads that instance's RDS-managed secret.
+        #
+        # TLS: the app instance refuses plaintext connections (pg_hba "no
+        # encryption"), so SQL_TLS_ENABLED=true is REQUIRED. Variable names
+        # are the ones in the pinned image's config_template.yaml:
+        #   SQL_TLS_ENABLED            tls.enabled (default false)
+        #   SQL_HOST_VERIFICATION      tls.enableHostVerification (default false)
+        #   SQL_CA / SQL_HOST_NAME     tls.caFile / serverName
+        # Host verification is OFF - the same encryption-without-identity
+        # posture as the app's own DSNs (DB_SSL=require). To turn it on:
+        # mount the RDS CA bundle into the container, set SQL_CA to that
+        # path and SQL_HOST_VERIFICATION=true.
         { name = "DB", value = "postgres12" },
         { name = "DB_PORT", value = "5432" },
-        { name = "POSTGRES_SEEDS", value = aws_db_instance.temporal.address },
-        { name = "POSTGRES_USER", value = "temporal" },
+        { name = "POSTGRES_SEEDS", value = aws_db_instance.primary.address },
+        { name = "POSTGRES_USER", value = aws_db_instance.primary.username },
         { name = "DBNAME", value = "temporal" },
         { name = "VISIBILITY_DBNAME", value = "temporal_visibility" },
         { name = "ENABLE_ES", value = "false" },
+        { name = "SQL_TLS_ENABLED", value = "true" },
         # cost-400 (2026-12-01): warn - the server emitted ~8.6 GB/month of
         # info-level logs (~290 MB/day, the noisiest group in the fleet) for
         # a workload of ~6 agent runs/day. Re-raise to info when debugging a
@@ -502,10 +523,11 @@ resource "aws_ecs_task_definition" "temporal" {
 
       secrets = [
         {
-          # Field-extract from the RDS-MANAGED secret (never in TF state):
-          # the ARN's ":password::" suffix selects the JSON key.
+          # Field-extract from the APP instance's RDS-MANAGED secret (never in
+          # TF state): the ARN's ":password::" suffix selects the JSON key.
+          # Cost-400 Phase 2: this is the secret section (7)'s rule watches.
           name      = "POSTGRES_PWD"
-          valueFrom = "${aws_db_instance.temporal.master_user_secret[0].secret_arn}:password::"
+          valueFrom = "${aws_db_instance.primary.master_user_secret[0].secret_arn}:password::"
         },
       ]
 
@@ -566,21 +588,37 @@ resource "aws_ecs_task_definition" "temporal_bootstrap" {
       environment = [
         # SQL visibility since #274 (Oct 2026): ENABLE_ES=false makes this
         # bootstrap create/verify the temporal_visibility database + schema
-        # instead of ES indices. Re-run this task after any temporal RDS
-        # recreation (see README C5).
+        # instead of ES indices.
+        #
+        # Cost-400 Phase 2 (2026-12-14): the databases live on the APP
+        # instance (see THE MERGE in the file header), which refuses plaintext
+        # connections - so this task needs TLS too. The auto-setup image's
+        # script (its /etc/temporal/auto-setup.sh, verified in the pinned
+        # 1.25.2 image) reads POSTGRES_TLS_* - a DIFFERENT set of names from
+        # the server image's SQL_TLS_*:
+        #   POSTGRES_TLS_ENABLED                  --tls
+        #   POSTGRES_TLS_DISABLE_HOST_VERIFICATION
+        #   POSTGRES_TLS_CA_FILE / POSTGRES_TLS_SERVER_NAME (to verify the host)
+        # With POSTGRES_USER != DBNAME the script also runs `temporal-sql-tool
+        # ... create` for both databases - the app master user has CREATEDB.
+        # NOT RE-RUN as part of the merge (the move was a dump/restore; the
+        # schema arrived with the data): a future re-run is for FRESH databases
+        # only (see README C5).
         { name = "DB", value = "postgres12" },
         { name = "DB_PORT", value = "5432" },
-        { name = "POSTGRES_SEEDS", value = aws_db_instance.temporal.address },
-        { name = "POSTGRES_USER", value = "temporal" },
+        { name = "POSTGRES_SEEDS", value = aws_db_instance.primary.address },
+        { name = "POSTGRES_USER", value = aws_db_instance.primary.username },
         { name = "DBNAME", value = "temporal" },
         { name = "VISIBILITY_DBNAME", value = "temporal_visibility" },
         { name = "ENABLE_ES", value = "false" },
+        { name = "POSTGRES_TLS_ENABLED", value = "true" },
+        { name = "POSTGRES_TLS_DISABLE_HOST_VERIFICATION", value = "true" },
       ]
 
       secrets = [
         {
           name      = "POSTGRES_PWD"
-          valueFrom = "${aws_db_instance.temporal.master_user_secret[0].secret_arn}:password::"
+          valueFrom = "${aws_db_instance.primary.master_user_secret[0].secret_arn}:password::"
         },
       ]
 

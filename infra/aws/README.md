@@ -354,8 +354,9 @@ VPC's private subnets, one per app URI:
   **main** group's endpoint, database `/1` (`rediss://…@<redis_main_endpoint>/1`
   — same node, token and TLS as `REDIS_URI`; the key spaces cannot collide
   and front keys its client map by full URI). The group measured ~7 MB /
-  ~11 connections against a ~1.2 GB node, and main had 0 evictions in 14
-  days. Its `aws_elasticache_replication_group.cache` resource stays
+  ~11 connections, main had 0 evictions in 14 days, and with both workloads
+  on it the main node holds ~7 MB of its 384 MB `maxmemory` (measured in
+  the merge's in-image probe). Its `aws_elasticache_replication_group.cache` resource stays
   declared (untouched, idle) until the removal change lands; until then the
   rollback is: put the old value back in the front + connectors secrets and
   force a redeploy.
