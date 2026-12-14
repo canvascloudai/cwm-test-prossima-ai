@@ -1331,7 +1331,12 @@ copy that also carries `prevent_destroy`. Removing it = flip that to false
 IN CODE and set `temporal_db_deletion_protection=false` +
 `temporal_db_skip_final_snapshot=false` in tfvars (keep the final snapshot),
 apply — and drop the old secret ARN from the temporal execution-role policy
-in the same change. (The retired #274 visibility domain had
+in the same change. **Name trap:** a manual snapshot called
+`prossima-prod-temporal-db-final` already exists (2026-08-19) and RDS refuses
+a final snapshot whose identifier is taken — delete or rename that old one
+first (the merge's snapshot of record is
+`prossima-prod-temporal-db-pre-merge-cost400-20261214`). (The retired #274
+visibility domain had
 NO prevent_destroy deliberately — derived data; it is now simply gone.)
 
 ### Cost (ap-southeast-2, ballpark)
