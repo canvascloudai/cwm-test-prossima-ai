@@ -2,6 +2,93 @@
 
 # Work history
 
+## COST-400 PHASE 2 EXECUTED LIVE — Temporal's two databases merged onto the app RDS + the cache Redis merged onto the main node (database 1); background jobs paused 4.5 min, 3.5 h soak 52/52 runs, 0 stuck messages — PR #542 (open, NOT merged) (added 2026-12-14)
+
+**The run (01:20-03:10 IST, soak-checked to 05:50)**: the two "merge the
+duplicates" levers from the cost-400 plan, applied as two gated plans on
+branch `ws-4/cost-400-phase2` (worktree /home/dust/dust-cost400). (1)
+`temporal` + `temporal_visibility` (84,194 + 1,306 rows, **155 MB — the
+plan's 1.9 GB was allocated disk**) moved off `prossima-prod-temporal-db`
+onto `aws_db_instance.primary` by pg_dump/pg_restore **with the server
+stopped**; temporal task def :14 -> :15 (`POSTGRES_SEEDS` -> app instance,
+`POSTGRES_USER` -> its master user, `POSTGRES_PWD` -> its RDS-managed secret,
+`SQL_TLS_ENABLED=true`). (2) `REDIS_CACHE_URI` -> the main endpoint + `/1`
+in the front (54 keys) + connectors (9 keys) secrets, read-modify-write so
+only that key changed; the four consumers (`connectors`, `front-api`,
+`front-workers`, **`connectors-workers`**) force-redeployed on their EXISTING
+revisions. App code untouched: nothing in front/connectors/core talks to the
+Temporal DB (gRPC only) and the env var names are unchanged. **Evidence**:
+table-by-table counts/sequences/schema versions identical before the flip;
+47 TLS sessions on the app instance, zero on the old one; 10 long-lived
+workflows + 9 schedules + both custom search attributes carried over; an
+in-image probe with the app's real Redis module shows cache clients in db 1
+and stream clients in db 0 of one node; 40/40 alarms OK, healthz 200; the
+103 `created` agent_messages are all pre-existing (0 new). Old instance
+STOPPED as the rollback copy (snapshot
+`prossima-prod-temporal-db-pre-merge-cost400-20261214`).
+
+**Runbook corrections found by checking instead of trusting**: the runbook's
+TLS names were wrong — the server image reads `SQL_TLS_ENABLED` /
+`SQL_HOST_VERIFICATION` / `SQL_CA` (from its config_template.yaml), the
+auto-setup image `POSTGRES_TLS_*`; the app instance ALREADY refuses
+plaintext (no user-set force_ssl in its parameter group, pg_hba says "no
+encryption"); the SG gap (temporal task SG was not admitted to the app DB)
+was not in the runbook at all.
+
+**Terraform targeting trap (the important one)**: `-target` also pulls in
+DEPENDENTS — anything touching the temporal task SG, the execution role or a
+task definition drags `aws_ecs_service.temporal` in, i.e. the plan flips the
+service to a definition pointing at a database without the data. The gate
+STOPPED it (p2-apply1). Fix: two commits = two applies — non-disruptive
+pieces first, a one-off rehearsal server (live def + the four changes) run
+against a dry-run copy, then the service-coupled pieces with the service at
+0. And: the apply left **desiredCount at 0** (the provider does not resend an
+unchanged desired count) — ~2 of the 4.5 min of pause were that; after a
+scale-to-0 + apply, re-check running count and `update-service
+--desired-count 1` if needed.
+
+**Gotchas**: `aws secretsmanager rotate-secret --rotation-rules` on an
+RDS-managed secret **rotates immediately** (new AWSCURRENT at 21:03:55Z;
+corrects the Oct-9 note) — the re-pointed rule -> Lambda -> redeploy fired in
+2 s, the first live proof of the rotation path on its new secret. Rejected /
+interrupted tool calls CAN have run (again): the stop-db-instance had
+executed while the call reported rejection — state check is its own step.
+CloudWatch `--filter-pattern '"level":"error"'` is INVALID through this CLI
+and a `2>/dev/null | grep -c` hid it (a false "0 errors"); use
+`{ $.level = "error" }`. `CurrConnections` counts ~5 node-internal
+connections on every ElastiCache node — `CLIENT LIST` (node-redis returns
+parsed objects) is the truth for app clients. `grep REDIS_CACHE_URI
+ecs_app.tf` under-counts consumers: connectors-workers shares the connectors
+task def — list the live task defs' secrets. cache.t4g.micro maxmemory is
+**384 MB** (not ~1.2 GB). Vendored botocore: ECS returns lowerCamel top-level
+keys (`services`/`tasks`), GetMetricData Ids must match `^[a-z][a-zA-Z0-9_]*$`.
+postgres:16-alpine's sh is busybox ash (no PIPESTATUS). A tsx script in /tmp
+cannot resolve bare imports — write it under /app/front. Temporal's
+"Not enough hosts to serve the request" error flood is the normal restart
+transient (1,934 lines on the routine Dec-8 redeploy). A WSL2 network flap
+mid-roll made rollwatch print NOT STABLE with None values — check
+describe-services before believing it.
+
+**Pre-existing, unrelated, reported not fixed**: (a) **103 agent_messages
+stuck in `created` since Sep (27 this month, newest Sat Dec 12 17:30 IST =
+the Warden PM trigger) with 105 conversations flagged `isRunningAgentLoop`**
+— the "message queued behind a stale running flag" class; worth a ticket.
+(b) connectors-workers `githubProcessIndexFileActivity` has retried forever
+for days (~430 error lines/h). (c) Two leftover `diagNoopWorkflow` runs of
+mine from Oct 12 generated ~20 front-workers errors per 90 min — TERMINATED
+in this session.
+
+**Owed**: removal PR **before 2026-12-20** (RDS auto-restarts a stopped
+instance after 7 days): `aws_db_instance.temporal` + its parameter group /
+subnet group / SG + the old secret in the role policy, and the retired cache
+group (`prevent_destroy` break-glass + final snapshot) — until then the
+~$57/mo is not on the bill. First real agent runs on the merged stack = the
+09:00 IST triggers today (zero agent conversations ran during the session —
+the user should send one message and watch it complete). Budget steps down
+again once Cost Explorer confirms (~24-48 h). Optional hardening: mount the
+RDS CA bundle and set `SQL_CA` + `SQL_HOST_VERIFICATION=true`. Scratch
+tooling + raw logs: .scratch/aws-cost-400/p2_*.
+
 ## COST-400 DEFERRED TRANCHE LANDED — front-workers memory 4096 -> 3072 with the NODE_OPTIONS heap cap cut WITH it (3072 -> 2304), watch week clean, live as revision :63 and preserved through :64 — PR #538's dd17342768 (added 2026-12-13)
 
 **The run**: the step the 2026-12-01 cost-400 entry deferred until "a week of
