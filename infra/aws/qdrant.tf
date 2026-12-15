@@ -1,11 +1,18 @@
 # ---------------------------------------------------------------------------
-# Phase C4 — Qdrant on EC2 (primary + secondary, authenticated).
+# Phase C4 — Qdrant on EC2 (single node since 2026-12-01; authenticated).
 #
-# Replicates the docker-compose.yml Qdrant topology onto dedicated EC2 nodes
-# in the B1 private subnets: image qdrant/qdrant:v1.18.3 (pin in tfvars),
-# ports 6333 (REST) / 6334 (gRPC) / 6335 (gossip), the secondary joining the
-# primary via --bootstrap, storage on dedicated gp3 EBS volumes, and daily
-# AWS Backup snapshots.
+# Started as a copy of the docker-compose.yml two-node Qdrant topology
+# (primary + secondary). SINGLE NODE since 2026-12-01 (cost-400): the
+# secondary's Raft peer was removed through the leader API FIRST (never just
+# terminate a voter), then its instance / attachment / volume / TLS resources
+# were deleted from this file. What remains: one EC2 node in the first B1
+# private subnet, image qdrant/qdrant:v1.18.3 (pin in tfvars), ports 6333
+# (REST) / 6334 (gRPC) / 6335 (gossip), storage on a dedicated gp3 EBS
+# volume, and daily AWS Backup snapshots. The `for_each = toset(["primary"])`
+# sets, the `secondary` IP and their `else` branches are kept on purpose so
+# a re-hydration is a key added back to each set, the secondary instance and
+# attachment blocks restored from git history, and its volume ARN added back
+# to aws_backup_selection.qdrant_storage.resources (README C4).
 #
 # AUTH IS MANDATORY (not an option): core reads QDRANT_CLUSTER_0_URL AND
 # QDRANT_CLUSTER_0_API_KEY (core/src/data_sources/qdrant.rs:82-101) and
@@ -16,7 +23,7 @@
 # user_data -> /etc/qdrant/qdrant.env (0600 root-only) -> docker --env-file.
 #
 # ⚠ SECRET-IN-STATE DISCLOSURE (same class as the C2 redis auth token): the
-# API key AND the TLS private keys (CA + both nodes) are Terraform-generated
+# API key AND the TLS private keys (CA + every node) are Terraform-generated
 # or -injected and land in user_data / tfstate. The state bucket is private
 # + encrypted, but treat state read access as key read access. Rotation
 # path + D7 (Secrets Manager) move: README C4.
@@ -30,13 +37,18 @@
 #   - PINNED PRIVATE IPs (cidrhost ... .100 in private subnets 0/1): a Qdrant
 #     Raft cluster stores peer URIs, so an instance replacement that changed
 #     the IP could leave the peers stale. user_data_replace_on_change=true
-#     (any user_data/key/cert/image change replaces BOTH instances) is safe
+#     (any user_data/key/cert/image change replaces the instance) is safe
 #     BECAUSE the IPs are pinned and the data volumes (separate
 #     aws_ebs_volume resources) re-attach with their filesystems: the
-#     cluster re-forms from disk at the same addresses. Instances carry NO
+#     cluster re-forms from disk at the same addresses. While the cluster is
+#     single-node (cost-400) such a replacement is an OUTAGE - vector search
+#     is down until the instance is back; the two-node staged flow
+#     (README C4 "Replacing the node", one node at a time) is only available
+#     again once a
+#     secondary is re-hydrated. Instances carry NO
 #     Terraform prevent_destroy (only disable_api_termination via the var),
-#     so that replacement path is actually executable — README "Staged
-#     rollout" applies one node at a time; the volumes keep prevent_destroy.
+#     so that replacement path is actually executable; the volumes keep
+#     prevent_destroy.
 #   - STANDARD AL2023 AMI (not *minimal* — minimal has no amazon-ssm-agent,
 #     AGENTS.md C1 gotcha 2), arm64 variant to match the t4g house pattern
 #     (qdrant/qdrant:v1.18.3 ships linux/arm64 — manifest verified live
@@ -73,13 +85,15 @@ data "aws_ssm_parameter" "al2023_arm64" {
 }
 
 locals {
-  # Stable private IPs for the two nodes (see header: Raft peer URIs must
-  # survive instance replacement). Host offset 100 of each node's private
-  # subnet — HIGH on purpose: AWS assigns the interface-VPC-endpoint ENIs
-  # (vpc.tf, 6 of them across these subnets) from the LOW end of the subnet,
-  # so a low offset risks an apply-time collision. Derived from the subnet
-  # CIDRs, not hardcoded, so a vpc_cidr change flows through. Terraform
-  # fails loudly at apply time if the address were somehow taken.
+  # Stable private IPs for the nodes (see header: Raft peer URIs must survive
+  # instance replacement). Host offset 100 of each node's private subnet —
+  # HIGH on purpose: AWS assigns service ENIs (the interface VPC endpoints
+  # while they existed - vpc.tf - and any that come back) from the LOW end of
+  # the subnet, so a low offset risks an apply-time collision. Derived from
+  # the subnet CIDRs, not hardcoded, so a vpc_cidr change flows through.
+  # Terraform fails loudly at apply time if the address were somehow taken.
+  # `secondary` is unused while the cluster is single-node (cost-400); it
+  # stays so a re-hydration has nothing to re-derive.
   qdrant_private_ips = {
     primary   = cidrhost(local.private_subnet_cidrs[0], 100)
     secondary = cidrhost(local.private_subnet_cidrs[1], 100)
@@ -108,10 +122,11 @@ locals {
 # Certificates: ECDSA P-256. The CA (10y) signs each node's server cert
 # (2y, SAN = the node's PINNED private IP — clients connect by that IP, so
 # hostname verification needs it in the SAN). Rotation = change the validity
-# inputs (or force regeneration) and run the README "Staged rollout".
+# inputs (or force regeneration) and run the README C4 replacement (an
+# outage while the cluster is single-node).
 #
 # DISCLOSURE (extends the header's secret-in-state note): the CA private
-# key and both node private keys are Terraform-generated and live in the
+# key and every node private key are Terraform-generated and live in the
 # tfstate alongside the API key — same exposure class, same mitigation
 # (private+encrypted state bucket; D7 Secrets-Manager migration).
 # ---------------------------------------------------------------------------
@@ -148,14 +163,14 @@ resource "tls_self_signed_cert" "qdrant_ca" {
 }
 
 resource "tls_private_key" "qdrant_node" {
-  for_each = toset(["primary", "secondary"])
+  for_each = toset(["primary"])
 
   algorithm   = "ECDSA"
   ecdsa_curve = "P256"
 }
 
 resource "tls_cert_request" "qdrant_node" {
-  for_each = toset(["primary", "secondary"])
+  for_each = toset(["primary"])
 
   private_key_pem = tls_private_key.qdrant_node[each.key].private_key_pem
 
@@ -176,7 +191,7 @@ resource "tls_cert_request" "qdrant_node" {
 }
 
 resource "tls_locally_signed_cert" "qdrant_node" {
-  for_each = toset(["primary", "secondary"])
+  for_each = toset(["primary"])
 
   cert_request_pem   = tls_cert_request.qdrant_node[each.key].cert_request_pem
   ca_cert_pem        = tls_self_signed_cert.qdrant_ca.cert_pem
@@ -211,8 +226,9 @@ resource "tls_locally_signed_cert" "qdrant_node" {
 #     They must never be tightened away, or the cluster partitions.
 #   - Client rules (6333 REST / 6334 gRPC): source became the D2 app-task SG
 #     in Phase D2 (ecs_app.tf; the RULE descriptions say so) - the SG-level
-#     description above stays as-committed because SG descriptions are
-#     FORCE-NEW and a replacement would churn both prod nodes. The peers
+#     description above stays as-committed because that attribute forces a
+#     new SG (AWS has no Update API for GroupDescription) and a replacement
+#     would recreate it against the live node. The peers
 #     keep serving each other via the self rules regardless. 6335 has NO
 #     client rule at all: gossip is peers-only.
 resource "aws_security_group" "qdrant" {
@@ -320,8 +336,14 @@ resource "aws_iam_instance_profile" "qdrant_ssm" {
 # tags, its own ARN for the AWS Backup selection, and OUTLIVES instance
 # replacement (user_data_replace_on_change / instance-type bumps) — the
 # collections survive with their filesystems intact.
+# Single data node since 2026-12-01 (cost-400): the secondary peer was
+# removed from the Raft cluster via the leader API FIRST (DELETE
+# /cluster/peer/<id>?force=true - never just terminate a voter; the survivor
+# loses quorum), then this for_each dropped its key. BREAK-GLASS in effect
+# for the removal apply; prevent_destroy was restored by the same commit
+# after the verified apply (2026-12-01).
 resource "aws_ebs_volume" "qdrant_storage" {
-  for_each = toset(["primary", "secondary"])
+  for_each = toset(["primary"])
 
   availability_zone = each.key == "primary" ? local.az_names[0] : local.az_names[1]
   type              = "gp3"
@@ -338,8 +360,10 @@ resource "aws_ebs_volume" "qdrant_storage" {
 
   # prevent_destroy must be a literal bool (Terraform forbids a variable
   # here; applies to every for_each instance). These volumes hold the vector
-  # collections — the ONLY copy (Qdrant replication protects against node
-  # loss, not against volume deletion) — so prevent_destroy lives HERE, on
+  # collections — the ONLY copy: prevent_destroy guards against volume
+  # DELETION, and while the cluster is single-node (cost-400) a node loss is
+  # covered only by the daily AWS Backup snapshot (Qdrant replication needs a
+  # second node) — so prevent_destroy lives HERE, on
   # the state-bearing resource, and NOT on the replaceable instances. To
   # destroy for a greenfield teardown, flip this to false IN CODE (the
   # break-glass) — see README "Teardown". Mirrors rds.tf / elasticache.tf /
@@ -403,17 +427,20 @@ resource "aws_instance" "qdrant_primary" {
     tls_key_pem  = tls_private_key.qdrant_node["primary"].private_key_pem
   })
 
-  # Any user_data change (API-key/cert rotation, image bump) replaces BOTH
-  # nodes' instances in a full plan; the README "Staged rollout" runbook does
-  # it one node at a time via targeted applies. Safe by design — pinned IPs +
-  # retained volumes re-form the cluster.
+  # Any user_data change (API-key/cert rotation, image bump) or an AMI roll
+  # (the SSM parameter above tracks AWS's latest) replaces this instance. The
+  # DATA survives — pinned IP + retained volume re-attach — but while the
+  # cluster is single-node (cost-400) the replacement is an outage: vector
+  # search is down until the node is back. Apply it in a quiet window; the
+  # two-node staged flow in README C4 is only a zero-downtime path
+  # again once a secondary is re-hydrated.
   user_data_replace_on_change = true
 
   # EC2's own termination guard, mirroring db_deletion_protection (C1): the
   # console/API Terminate action fails until the var is explicitly flipped.
   # This is the ONLY instance-level deletion guard ON PURPOSE: instances are
   # replaceable compute, so no Terraform prevent_destroy here — otherwise the
-  # documented replacement path (key/image/AMI roll, README "Staged rollout")
+  # documented replacement path (key/image/AMI roll, README C4)
   # would be unplannable. The DATA lives on aws_ebs_volume, which keeps its
   # own prevent_destroy and re-attaches to replacements.
   disable_api_termination = var.qdrant_deletion_protection
@@ -427,89 +454,20 @@ resource "aws_instance" "qdrant_primary" {
   depends_on = [aws_iam_role_policy_attachment.qdrant_ssm]
 }
 
-# (5) Secondary node — private subnet 1 (other AZ), pinned IP. Joins the
-# primary via --bootstrap (compose parity: --bootstrap
-# http://qdrant_primary:6335 --uri http://qdrant_secondary:6335). With
-# replication_factor=2 in create_collection every shard has a copy per node.
-resource "aws_instance" "qdrant_secondary" {
-  ami                         = data.aws_ssm_parameter.al2023_arm64.value
-  instance_type               = var.qdrant_instance_type
-  availability_zone           = local.az_names[1]
-  subnet_id                   = aws_subnet.private[1].id
-  private_ip                  = local.qdrant_private_ips.secondary
-  associate_public_ip_address = false
-  vpc_security_group_ids      = [aws_security_group.qdrant.id]
-  iam_instance_profile        = aws_iam_instance_profile.qdrant_ssm.name
-
-  metadata_options {
-    http_endpoint               = "enabled"
-    http_tokens                 = "required"
-    http_put_response_hop_limit = 1
-  }
-
-  root_block_device {
-    volume_type           = "gp3"
-    volume_size           = 8
-    encrypted             = true
-    kms_key_id            = aws_kms_key.foundation.arn
-    delete_on_termination = true
-
-    tags = merge(local.common_tags, {
-      Name    = "${local.name_prefix}-qdrant-secondary-root"
-      Phase   = "C"
-      Service = "qdrant"
-    })
-  }
-
-  user_data = templatefile("${path.module}/scripts/qdrant-user-data.sh.tftpl", {
-    role         = "secondary"
-    api_key      = var.qdrant_api_key
-    qdrant_image = var.qdrant_image
-    qdrant_uri   = "https://${local.qdrant_private_ips.secondary}:6335"
-    # The bootstrap peer is the PRIMARY over p2p TLS (must be up first —
-    # hence the depends_on below; cloud-init retries the pull but
-    # --bootstrap needs the primary answering on 6335, which systemd
-    # Restart=always covers).
-    qdrant_bootstrap = "--bootstrap https://${local.qdrant_private_ips.primary}:6335"
-    # Fail-closed volume identity for this node (see the primary's comment).
-    volume_id = aws_ebs_volume.qdrant_storage["secondary"].id
-    # TLS material (service + peer TLS + internal auth; see section (0)).
-    tls_ca_pem   = tls_self_signed_cert.qdrant_ca.cert_pem
-    tls_cert_pem = tls_locally_signed_cert.qdrant_node["secondary"].cert_pem
-    tls_key_pem  = tls_private_key.qdrant_node["secondary"].private_key_pem
-  })
-
-  user_data_replace_on_change = true
-
-  # EC2's own termination guard, mirroring db_deletion_protection (C1) —
-  # same var as the primary, and likewise the ONLY instance-level guard:
-  # replaceable compute gets no prevent_destroy (see the primary's comment).
-  disable_api_termination = var.qdrant_deletion_protection
-
-  tags = merge(local.common_tags, {
-    Name    = "${local.name_prefix}-qdrant-secondary"
-    Phase   = "C"
-    Service = "qdrant"
-  })
-
-  # Deliberately NO depends_on the primary: the nodes are independent
-  # resources, and the cross-instance edge (removed 2026-09-01) silently
-  # pulled BOTH into any targeted plan - breaking the staged-rollout
-  # runbook's one-node-at-a-time replacement (#128).
-  depends_on = [aws_iam_role_policy_attachment.qdrant_ssm]
-}
-
-# (6) Attach the data volumes. /dev/sdf lands as an NVMe device on AL2023
+# (5) was the secondary node — retired 2026-12-01 (cost-400); restore its
+# instance block from git history (commit b7793d6d778^) to re-hydrate.
+#
+# (6) Attach the data volume. /dev/sdf lands as an NVMe device on AL2023
 # (name not guaranteed — Nitro enumeration is unstable); user_data identifies
 # the EXACT volume by its NVMe serial (volume ID, hyphen dropped — the
 # AWS-documented mapping) and refuses to start Qdrant until it is mounted,
 # so the device name is advisory. stop_instance_before_detaching keeps the
 # sequence clean on instance replacement.
-# TWO single-reference attachments (not one for_each): a shared expression
-# referencing BOTH instances (the old ternary) made either attachment
-# untargetable without dragging the OTHER node into the plan - breaking the
-# staged-rollout runbook's exact replacement command (#128). The moved
-# blocks below migrate the addresses with zero detach/reattach.
+# A single-reference attachment (not for_each) by history: the two-node
+# layout needed each attachment targetable on its own (#128). The `moved`
+# blocks that used to follow it (aws_volume_attachment.qdrant_storage["<key>"]
+# -> ..._storage_primary / _secondary) were removed with the secondary; they
+# were inert — nothing sat at the old addresses in state.
 resource "aws_volume_attachment" "qdrant_storage_primary" {
   device_name = "/dev/sdf"
   volume_id   = aws_ebs_volume.qdrant_storage["primary"].id
@@ -518,25 +476,7 @@ resource "aws_volume_attachment" "qdrant_storage_primary" {
   stop_instance_before_detaching = true
 }
 
-resource "aws_volume_attachment" "qdrant_storage_secondary" {
-  device_name = "/dev/sdf"
-  volume_id   = aws_ebs_volume.qdrant_storage["secondary"].id
-  instance_id = aws_instance.qdrant_secondary.id
-
-  stop_instance_before_detaching = true
-}
-
-moved {
-  from = aws_volume_attachment.qdrant_storage["primary"]
-  to   = aws_volume_attachment.qdrant_storage_primary
-}
-
-moved {
-  from = aws_volume_attachment.qdrant_storage["secondary"]
-  to   = aws_volume_attachment.qdrant_storage_secondary
-}
-
-# (7) AWS Backup — daily snapshots of the two data volumes into a dedicated
+# (7) AWS Backup — daily snapshots of the data volume into a dedicated
 # vault (foundation CMK), 30-day retention (validated var). Restores are the
 # F4 Qdrant-failover runbook's path (snapshot -> new volume -> attach ->
 # remount by LABEL -> node re-joins). The selection needs an explicit
@@ -606,7 +546,7 @@ resource "aws_backup_selection" "qdrant_storage" {
   iam_role_arn = aws_iam_role.qdrant_backup.arn
   # Explicit ARNs (not tag-based): the reviewed diff IS the selection — no
   # other resource can drift into the plan by acquiring a tag.
-  resources = [aws_ebs_volume.qdrant_storage["primary"].arn, aws_ebs_volume.qdrant_storage["secondary"].arn]
+  resources = [aws_ebs_volume.qdrant_storage["primary"].arn]
 
   depends_on = [aws_iam_role_policy_attachment.qdrant_backup]
 }
