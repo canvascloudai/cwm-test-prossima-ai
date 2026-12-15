@@ -83,12 +83,76 @@ WHERE usename = 'datadog' AND pid <> pg_backend_pid();
 DROP SCHEMA IF EXISTS datadog CASCADE;
 
 -- 3. Every privilege granted TO the monitoring role in this database (USAGE on
---    the datadog and public schemas) and anything it owns here.
+--    the datadog and public schemas). Explicit REVOKEs, not DROP OWNED: since
+--    PostgreSQL 16 only a role holding the privileges OF `datadog` (or a true
+--    superuser) may run DROP OWNED BY it, and the RDS master user is neither.
+--    These need only what the master already has: ownership of the objects (or
+--    of the database, for the public schema) and being the grantor.
 DO $$
+DECLARE
+  r record;
+  owned integer;
 BEGIN
-  IF EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = 'datadog') THEN
-    DROP OWNED BY datadog;
+  IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = 'datadog') THEN
+    RETURN;
   END IF;
+
+  -- Objects the role OWNS cannot be revoked away, and reassigning them needs
+  -- the role's own privileges (same rule as DROP OWNED) - stop here instead.
+  -- (A table's implicit row type is not counted: it follows the table.)
+  SELECT (SELECT count(*) FROM pg_catalog.pg_class c JOIN pg_catalog.pg_roles o ON o.oid = c.relowner
+            WHERE o.rolname = 'datadog')
+       + (SELECT count(*) FROM pg_catalog.pg_proc p JOIN pg_catalog.pg_roles o ON o.oid = p.proowner
+            WHERE o.rolname = 'datadog')
+       + (SELECT count(*) FROM pg_catalog.pg_namespace n JOIN pg_catalog.pg_roles o ON o.oid = n.nspowner
+            WHERE o.rolname = 'datadog' AND n.nspname <> 'datadog')
+       + (SELECT count(*) FROM pg_catalog.pg_type t JOIN pg_catalog.pg_roles o ON o.oid = t.typowner
+            WHERE o.rolname = 'datadog' AND t.typname NOT LIKE '\_%'
+              AND (t.typrelid = 0 OR EXISTS (SELECT 1 FROM pg_catalog.pg_class c
+                                             WHERE c.oid = t.typrelid AND c.relkind = 'c')))
+    INTO owned;
+  IF owned > 0 THEN
+    RAISE EXCEPTION 'database %: the datadog role owns % object(s) here - reassign or drop them first',
+      current_database(), owned;
+  END IF;
+
+  -- Schema level first: the bootstrap granted USAGE on datadog and public.
+  FOR r IN
+    SELECT n.nspname FROM pg_catalog.pg_namespace n
+    WHERE n.nspacl::text LIKE '%datadog%' AND n.nspname <> 'datadog'
+  LOOP
+    EXECUTE format('REVOKE ALL ON SCHEMA %I FROM datadog', r.nspname);
+  END LOOP;
+
+  FOR r IN
+    SELECT p.oid::regprocedure::text AS sig FROM pg_catalog.pg_proc p
+    WHERE p.proacl::text LIKE '%datadog%'
+  LOOP
+    EXECUTE format('REVOKE ALL ON FUNCTION %s FROM datadog', r.sig);
+  END LOOP;
+
+  FOR r IN
+    SELECT c.oid::regclass::text AS obj,
+           CASE c.relkind WHEN 'S' THEN 'SEQUENCE' WHEN 'F' THEN 'FOREIGN TABLE' ELSE 'TABLE' END AS kind
+    FROM pg_catalog.pg_class c
+    WHERE c.relacl::text LIKE '%datadog%'
+  LOOP
+    EXECUTE format('REVOKE ALL ON %s %s FROM datadog', r.kind, r.obj);
+  END LOOP;
+
+  FOR r IN
+    SELECT t.oid::regtype::text AS obj FROM pg_catalog.pg_type t
+    WHERE t.typacl::text LIKE '%datadog%'
+  LOOP
+    EXECUTE format('REVOKE ALL ON TYPE %s FROM datadog', r.obj);
+  END LOOP;
+
+  FOR r IN
+    SELECT current_database() AS name FROM pg_catalog.pg_database
+    WHERE datname = current_database() AND datacl::text LIKE '%datadog%'
+  LOOP
+    EXECUTE format('REVOKE ALL ON DATABASE %I FROM datadog', r.name);
+  END LOOP;
 END
 $$;
 
