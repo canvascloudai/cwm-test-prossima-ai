@@ -27,7 +27,8 @@ REGION="ap-southeast-2"
 # --- Temporal park-list (fail-loud mutation guard) --------------------------
 # THE single source of truth for the standing "targeted applies only" rule.
 # These resources are PARKED until PR #84 merges: the live temporal task def
-# (operator-registered with Datadog/FireLens) differs from the committed TF
+# (operator-registered with the since-removed logging sidecars) differs from
+# the committed TF
 # shape, and an UNTARGETED apply PUTs the 2-statement execution-role policy
 # back - re-breaking the service exactly as on 2026-08-20 (the drift plan's
 # only 2 changes are these two addresses; audit O2/L3).

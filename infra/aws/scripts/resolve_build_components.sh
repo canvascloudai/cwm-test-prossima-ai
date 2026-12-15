@@ -27,8 +27,6 @@
 #   egress-proxy               <- egress-proxy/ dockerfiles/egress-proxy.Dockerfile
 #   litellm                    <- litellm/ dockerfiles/litellm.Dockerfile
 #   tika                       <- dockerfiles/tika.Dockerfile (digest-pinned, no tree)
-#   datadog-agent              <- dockerfiles/datadog-agent.Dockerfile
-#                                 dockerfiles/datadog-agent/ (DBM thin build, #283)
 #   ALL                        <- .github/workflows/build-aws.yml (self)
 #                                 .github/configs/ (build args feed every image)
 #
@@ -53,7 +51,7 @@
 set -euo pipefail
 
 # The workflow's own matrix order - keep both in lockstep.
-CANONICAL="front-api front-workers core connectors oauth egress-proxy litellm tika web-session datadog-agent"
+CANONICAL="front-api front-workers core connectors oauth egress-proxy litellm tika web-session"
 
 usage() {
   cat >&2 <<'EOF'
@@ -74,7 +72,7 @@ die_usage() {
 # called per line in the main shell, no subshell churn.
 classify() {
   case "$1" in
-    # All-ten rules first: the workflow and the shared build-args config
+    # All-nine rules first: the workflow and the shared build-args config
     # affect every image regardless of tree.
     .github/workflows/build-aws.yml)
       SELECTED="$CANONICAL"; RULE="build-aws.yml self-change" ;;
@@ -104,8 +102,6 @@ classify() {
       SELECTED="litellm"; RULE="litellm config" ;;
     dockerfiles/tika.Dockerfile)
       SELECTED="tika"; RULE="tika.Dockerfile (digest-pinned thin build)" ;;
-    dockerfiles/datadog-agent.Dockerfile|dockerfiles/datadog-agent/*)
-      SELECTED="datadog-agent"; RULE="datadog-agent DBM thin build (Dockerfile + baked conf.d)" ;;
     *) # docs, infra, tracker files, other workflows: not image inputs.
       SELECTED=""; RULE="" ;;
   esac

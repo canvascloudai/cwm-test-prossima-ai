@@ -184,11 +184,11 @@ resource "aws_cloudwatch_log_group" "temporal" {
 }
 
 # The FireLens log_router's OWN awslogs group. Created OUT-OF-BAND on
-# 2026-08-20 (the AWS FireLens example's default name) during the Datadog
-# incident; adopted into Terraform via the import below (review round 1:
-# GEN1 - every other group is a managed aws_cloudwatch_log_group with
-# retention; this one had NONE = unbounded growth, audit O4). 30d matches
-# the C5 posture.
+# 2026-08-20 (the AWS FireLens example's default name) during the first
+# FireLens logging wave; adopted into Terraform via the import below (review
+# round 1: GEN1 - every other group is a managed aws_cloudwatch_log_group
+# with retention; this one had NONE = unbounded growth, audit O4). 30d
+# matches the C5 posture.
 #
 # INERT since #388: the router that wrote here is gone from the temporal
 # task def. The resource is deliberately KEPT (imported groups must never
@@ -205,21 +205,6 @@ resource "aws_cloudwatch_log_group" "temporal_firelens" {
 
   tags = merge(local.common_tags, {
     Name  = "${local.name_prefix}-temporal-firelens-logs"
-    Phase = "C"
-  })
-}
-
-# INERT REMNANT of the temporal FireLens/Datadog stack (wave 1): nothing
-# reads this secret since #388 reverted the task def; #389 destroys it.
-# ZERO versions in Terraform - the operator populated it via
-# scripts/populate_d2_secrets.sh (the temporal-datadog family; that populate
-# family is removed with the revert).
-resource "aws_secretsmanager_secret" "temporal_datadog" {
-  name        = "${local.name_prefix}-secret-temporal-datadog"
-  description = "Temporal Datadog API key (JSON, operator-populated via scripts/populate_d2_secrets.sh). Never versioned in Terraform."
-
-  tags = merge(local.common_tags, {
-    Name  = "${local.name_prefix}-secret-temporal-datadog"
     Phase = "C"
   })
 }

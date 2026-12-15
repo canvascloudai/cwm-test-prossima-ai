@@ -4,9 +4,10 @@
 # endpoint was removed 2026-12-01, cost-400; the S3 layer-download leg of a
 # pull rides the free S3 gateway endpoint).
 #
-# 10 components: front-api, front-workers (both built from front.Dockerfile,
+# 9 components: front-api, front-workers (both built from front.Dockerfile,
 # different targets), core, connectors, oauth, egress-proxy, litellm, tika,
-# web-session, datadog-agent (the DBM thin build, spec #283).
+# web-session. (The datadog-agent DBM image left with the Datadog removal,
+# #389.)
 # ---------------------------------------------------------------------------
 
 locals {
@@ -23,7 +24,6 @@ locals {
     "uday/litellm",
     "uday/tika",
     "uday/web-session",
-    "uday/datadog-agent",
     # LEGACY COMPAT (rebrand cutover — remove in UDAY_REBRAND_CUTOVER.md
     # step 9): live pre-rebrand task defs pull dust/* repos; keep them in TF
     # so the in-place rename cannot destroy repos running services still
@@ -37,7 +37,6 @@ locals {
     "dust/litellm",
     "dust/tika",
     "dust/web-session",
-    "dust/datadog-agent",
   ]
 }
 
