@@ -5079,8 +5079,21 @@ itself.
 **Post-verify (all green):** only prossima-prod-db-primary in RDS; only
 prossima-prod-redis in ElastiCache; both snapshots present; Temporal 1/1
 COMPLETED on :15; 0 alarms; healthz 200 redis ok/database ok; exec policy
-scoped to exactly the app secret ARN; destroyed SG NotFound. Convergence plan
-(full, non-targeted) launched post-apply — expect 0 changes.
+scoped to exactly the app secret ARN; destroyed SG NotFound.
+
+**FINDING (full convergence plan, NOT applied):** the remote state lags live
+across the WHOLE fleet — every apply since well before December has been
+-targeted, and targeted applies persist state only for their targets. The
+plan's refresh notice shows state holding core:8/front-api:33/front-workers
+:57/egress-proxy:3 vs live :10/:39/:64/:5, cpu 1024-era values vs the live
+256 (config==live on sizing; the #538 right-sizing reached live but never
+the state), and Repo=dust tags live that config never declared. A FULL plan
+therefore shows 85 tag updates + 16 replaces (every task definition -> new
+revision => fleet-wide redeploy; ECR repos; qdrant instance replace) + 1
+create — applying it would churn the whole serving path for zero behaviour
+change. DO NOT run a full apply from main. The standing rule hardens to:
+targeted applies only, until a deliberate reconciliation session (terraform
+apply -refresh-only to sync state, then review the real diff piecewise).
 
 **State:** ~$57/mo realized (~$1.9/day) — the full Phase 2 saving now on the
 bill. PR #543 for the owner to merge. Still owed: rotate the other leaked
