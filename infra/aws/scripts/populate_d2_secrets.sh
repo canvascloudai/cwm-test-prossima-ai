@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ---------------------------------------------------------------------------
-# Phase D2 - populate the 7 runtime Secrets Manager secrets (ecs_app.tf).
+# Phase D2 - populate the runtime Secrets Manager secrets (ecs_app.tf).
 #
 # Reads ONLY gitignored operator files + terraform outputs; NEVER prints a
 # value (dry-run prints key NAMES + sources only); writes each payload to a
@@ -54,7 +54,7 @@
 #
 # Usage:
 #   ./scripts/populate_d2_secrets.sh --dry-run   # inventory + source check
-#   ./scripts/populate_d2_secrets.sh             # put-secret-value x9
+#   ./scripts/populate_d2_secrets.sh             # put-secret-value per family
 #
 # Re-running is safe: put-secret-value creates a NEW version (AWSCURRENT
 # moves); ECS tasks pick it up at next container start (force-new-deployment

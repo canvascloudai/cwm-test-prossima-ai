@@ -3,7 +3,7 @@
 # CI cost (#230, parent #229) - changed-files -> ECR component resolution.
 #
 # build-aws.yml's push path uses this to build ONLY the images whose inputs
-# changed in the push, instead of the full 10-image matrix on every main
+# changed in the push, instead of the full image matrix on every main
 # merge. Measured motivation: the ECR workflow was 60% of ~500 billed
 # Actions min/day, and 11 of 29 pushes over the baseline window changed no
 # image inputs at all.
@@ -72,7 +72,7 @@ die_usage() {
 # called per line in the main shell, no subshell churn.
 classify() {
   case "$1" in
-    # All-nine rules first: the workflow and the shared build-args config
+    # Catch-all rules first: the workflow and the shared build-args config
     # affect every image regardless of tree.
     .github/workflows/build-aws.yml)
       SELECTED="$CANONICAL"; RULE="build-aws.yml self-change" ;;

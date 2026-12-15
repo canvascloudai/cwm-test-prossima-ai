@@ -184,11 +184,11 @@ resource "aws_cloudwatch_log_group" "temporal" {
 }
 
 # The FireLens log_router's OWN awslogs group. Created OUT-OF-BAND on
-# 2026-08-20 (the AWS FireLens example's default name) during the first
-# FireLens logging wave; adopted into Terraform via the import below (review
-# round 1: GEN1 - every other group is a managed aws_cloudwatch_log_group
-# with retention; this one had NONE = unbounded growth, audit O4). 30d
-# matches the C5 posture.
+# 2026-08-20 (the AWS FireLens example's default name) during the Datadog
+# incident; adopted into Terraform via the import below (review round 1:
+# GEN1 - every other group is a managed aws_cloudwatch_log_group with
+# retention; this one had NONE = unbounded growth, audit O4). 30d matches
+# the C5 posture.
 #
 # INERT since #388: the router that wrote here is gone from the temporal
 # task def. The resource is deliberately KEPT (imported groups must never
