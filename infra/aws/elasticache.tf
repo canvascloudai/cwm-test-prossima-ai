@@ -1,6 +1,8 @@
-# Phase C2 — ElastiCache Redis (Multi-AZ). Two replication groups, one per app
-# URI: `prossima-prod-redis` backs REDIS_URI (sessions / rate limits / queue
-# coordination), `prossima-prod-redis-cache` backs REDIS_CACHE_URI (cache).
+# Phase C2 — ElastiCache Redis (Multi-AZ). ONE replication group since the
+# cost-400 Phase 2 removal (2026-12-15): `prossima-prod-redis` backs REDIS_URI
+# (sessions / rate limits / queue coordination). The REDIS_CACHE_URI group was
+# removed (tombstone at the bottom); REDIS_CACHE_URI rides the main group's
+# database /1 since the Phase 2 merge (2026-12-14).
 #
 # Security posture (decided 2026-08-15; auth token added 2026-08-15 per #56):
 # - transit_encryption_enabled = true  → endpoints REQUIRE TLS. The app's

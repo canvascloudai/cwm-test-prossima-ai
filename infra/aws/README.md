@@ -16,7 +16,7 @@ infra/aws/
 ├── account.tf        # root MFA detection (Config) + account password policy
 ├── ecr.tf            # ECR repos (one per image component, see local.ecr_repositories) + lifecycle + registry scanning + GitHub OIDC build role
 ├── rds.tf            # Phase C1: prod RDS fresh-create (primary + replica + force_ssl)
-├── elasticache.tf    # Phase C2: two single-node Redis replication groups since #273 (REDIS_CACHE_URI moved onto the main node in cost-400 Phase 2; the cache group awaits removal)
+├── elasticache.tf    # Phase C2: one single-node Redis replication group since cost-400 Phase 2 (REDIS_CACHE_URI rides the main node's database /1; the dedicated cache group was removed 2026-12-15)
 ├── s3.tf             # Phase C6: 9 app S3 buckets (versioned, SSE-KMS+bucket keys, TLS-only) + front task policy
 ├── opensearch.tf     # Phase C3: OpenSearch domain (FGAC master user, CMK, VPC-only; single node since 2026-12-01)
 ├── qdrant.tf         # Phase C4: Qdrant on EC2 (authenticated, pinned IP, EBS + AWS Backup; single node since 2026-12-01)
@@ -339,10 +339,11 @@ and is removed by setting `db_create_read_replica = false`.
 (~$55–65/mo). Set `db_create_read_replica = false` for a cheaper first apply
 (the replica env vars then alias the primary until it is toggled back on).
 
-## Phase C2 — ElastiCache Redis (two single-node replication groups)
+## Phase C2 — ElastiCache Redis (one single-node replication group)
 
-`elasticache.tf` provisions two Redis replication groups in the foundation
-VPC's private subnets, one per app URI:
+`elasticache.tf` provisions one Redis replication group in the foundation
+VPC's private subnets (since cost-400 Phase 2, 2026-12-15 — the
+REDIS_CACHE_URI group was removed; its bullet below is the record):
 
 - **`prossima-prod-redis`** — backs `REDIS_URI` (sessions / rate limits /
   queue coordination): `cache.t4g.micro` since 2026-12-01 (cost-400; was
@@ -362,7 +363,8 @@ VPC's private subnets, one per app URI:
   from git history and re-point the secrets (rebuildable cache; no snapshots
   existed by design).
 
-Both: engine **7.1** (region max — `describe-cache-engine-versions`, checked
+The main group (the removed cache group shared the posture): engine **7.1**
+(region max — `describe-cache-engine-versions`, checked
 2026-08-15; validated to the `default.redis7` parameter-group family), **TLS
 in transit required**, CMK at rest, **AUTH token set at creation**, and
 `lifecycle.prevent_destroy = true` (ElastiCache has no
@@ -379,7 +381,7 @@ committed, so the token never goes there):
 # hex, NOT base64: `openssl rand -base64 32` can emit `/` (and `+`), which
 # ElastiCache auth tokens reject — the variable description says the same.
 export TF_VAR_redis_auth_token="$(openssl rand -hex 24)"        # 48 hex chars; keep it — D2 needs the same value
-./tf.sh plan    # expect: 4 to add (subnet group + SG + 2 replication groups), 0 to change/destroy
+./tf.sh plan    # expect: 3 to add (subnet group + SG + 1 replication group), 0 to change/destroy
 ```
 
 ### After `terraform apply` (~10–15 min)
@@ -404,9 +406,10 @@ mirror in `connectors/src/types/shared/redis_client.ts`.
 
 ### Teardown (break-glass)
 
-1. Edit `elasticache.tf` and flip both `lifecycle.prevent_destroy` blocks to
+1. Edit `elasticache.tf` and flip the `lifecycle.prevent_destroy` block to
    `false` (the explicit break-glass code change — Terraform forbids a
-   variable here; mirrors `rds.tf`).
+   variable here; mirrors `rds.tf`; one block since the cache group was
+   removed 2026-12-15).
 2. `./tf.sh destroy` — ElastiCache takes **no final snapshot** on delete;
    the main group's last nightly snapshot (retention 1) is all you get.
 3. Revert the `prevent_destroy` edits before re-applying.
@@ -416,10 +419,10 @@ mirror in `connectors/src/types/shared/redis_client.ts`.
 One SERVING `cache.t4g.micro` node since 2026-12-01 (the main group dropped
 from `cache.t4g.small`; cost-400 modelled that step at −$17.5/mo). Since
 cost-400 Phase 2 (2026-12-14) it carries BOTH workloads — `REDIS_URI` (db 0)
-and `REDIS_CACHE_URI` (db `/1`) — and the second, cache, group is RETIRED:
-still declared and billed ~$17.5/mo while it sits idle, removed by the
-follow-up change (see the retired-group bullet above). Until that lands the
-node line reads ~$35/mo for one serving node plus one idle one.
+and `REDIS_CACHE_URI` (db `/1`). The idle cache group left with the Phase 2
+removal (2026-12-15 — see the removed-group bullet above): it had been
+billed ~$17.5/mo while idle; the node line now reads ~$17.5/mo, the one
+serving node.
 
 ## Phase C6 — the 9 application S3 buckets
 
