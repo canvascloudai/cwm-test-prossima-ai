@@ -1,0 +1,166 @@
+use crate::jwt::JwtValidator;
+use crate::s3::S3PolicyProvider;
+use anyhow::Result;
+use axum::extract::State;
+use axum::http::{HeaderMap, StatusCode};
+use axum::routing::{get, post};
+use axum::{Json, Router};
+use serde::Serialize;
+use std::time::Duration;
+use tokio::net::TcpListener;
+use tokio::sync::watch;
+use tracing::{info, warn};
+
+const BEARER_PREFIX: &str = "Bearer ";
+
+#[derive(Clone)]
+struct HealthState {
+    policy_provider: S3PolicyProvider,
+    jwt_validator: JwtValidator,
+}
+
+#[derive(Serialize)]
+struct InvalidateResponse {
+    invalidated: String,
+}
+
+pub async fn serve(
+    listener: TcpListener,
+    mut shutdown: watch::Receiver<bool>,
+    policy_provider: S3PolicyProvider,
+    jwt_validator: JwtValidator,
+) -> Result<()> {
+    let local_addr = listener.local_addr()?;
+    let state = HealthState {
+        policy_provider,
+        jwt_validator,
+    };
+    let app = Router::new()
+        .route("/healthz", get(healthz))
+        .route("/ready", get(ready))
+        .route("/invalidate-policy", post(invalidate_policy))
+        .with_state(state);
+
+    info!(addr = %local_addr, "health server started");
+
+    axum::serve(listener, app)
+        .with_graceful_shutdown(async move {
+            while shutdown.changed().await.is_ok() {
+                if *shutdown.borrow() {
+                    break;
+                }
+            }
+        })
+        .await?;
+
+    Ok(())
+}
+
+async fn healthz() -> &'static str {
+    "ok"
+}
+
+/// Body of the `/ready` probe (D3 #15).
+#[derive(Serialize)]
+struct ReadyStatus {
+    status: &'static str,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    failed: Vec<&'static str>,
+}
+
+/// Substantive readiness (D3 #15): probes the proxy's only external
+/// dependency - S3 credential-chain resolution for the policy provider - under
+/// a 2s timeout. The task role (or explicit test credentials) must resolve
+/// before the proxy can answer any policy lookup.
+async fn ready(State(state): State<HealthState>) -> (StatusCode, Json<ReadyStatus>) {
+    let mut failed: Vec<&'static str> = Vec::new();
+    match tokio::time::timeout(
+        Duration::from_secs(2),
+        state.policy_provider.resolve_credentials(),
+    )
+    .await
+    {
+        Ok(Ok(())) => {}
+        // A fast auth failure is just as not-ready as a timeout - both fail
+        // the probe (the inner Err must not read as ready).
+        Ok(Err(error)) => {
+            warn!(error = %error, "ready: S3 credential resolution failed");
+            failed.push("s3-creds");
+        }
+        Err(_) => {
+            warn!("ready: S3 credential resolution timed out");
+            failed.push("s3-creds");
+        }
+    }
+    if failed.is_empty() {
+        (
+            StatusCode::OK,
+            Json(ReadyStatus {
+                status: "ready",
+                failed,
+            }),
+        )
+    } else {
+        (
+            StatusCode::SERVICE_UNAVAILABLE,
+            Json(ReadyStatus {
+                status: "unavailable",
+                failed,
+            }),
+        )
+    }
+}
+
+async fn invalidate_policy(
+    State(state): State<HealthState>,
+    headers: HeaderMap,
+) -> Result<Json<InvalidateResponse>, StatusCode> {
+    let token = extract_bearer_token(&headers).ok_or_else(|| {
+        warn!("invalidate-policy: missing or malformed authorization header");
+        StatusCode::UNAUTHORIZED
+    })?;
+
+    let validated = state.jwt_validator.validate(token).map_err(|error| {
+        warn!(error = %error, "invalidate-policy: jwt validation failed");
+        StatusCode::UNAUTHORIZED
+    })?;
+
+    if validated.action.as_deref() != Some("invalidate-policy") {
+        warn!("invalidate-policy: token missing required action claim");
+        return Err(StatusCode::FORBIDDEN);
+    }
+
+    // Derive the cache keys from claims:
+    // - wId alone evicts the workspace policy (both layouts during the
+    //   migration window);
+    // - wId + ownerId evicts the owner policy (the cache key needs both);
+    // - sbId alone evicts the legacy per-sandbox policy.
+    let cache_keys = match (
+        validated.w_id.as_deref(),
+        validated.owner_id.as_deref(),
+        validated.sb_id.as_deref(),
+    ) {
+        (Some(w_id), None, None) => vec![format!("w2:{w_id}"), format!("w:{w_id}")],
+        (Some(w_id), Some(owner_id), None) => vec![format!("o:{w_id}:{owner_id}")],
+        (None, None, Some(sb_id)) => vec![format!("s:{sb_id}")],
+        _ => {
+            warn!("invalidate-policy: token must have wId, wId + ownerId, or sbId");
+            return Err(StatusCode::BAD_REQUEST);
+        }
+    };
+
+    for cache_key in &cache_keys {
+        state.policy_provider.invalidate(cache_key).await;
+    }
+
+    let invalidated = cache_keys.join(",");
+
+    info!(cache_keys = %invalidated, "invalidated policy cache entries");
+
+    Ok(Json(InvalidateResponse { invalidated }))
+}
+
+fn extract_bearer_token(headers: &HeaderMap) -> Option<&str> {
+    let value = headers.get("authorization")?.to_str().ok()?;
+    value.strip_prefix(BEARER_PREFIX)
+}

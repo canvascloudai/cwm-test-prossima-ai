@@ -1,0 +1,119 @@
+name: Lint & Build & Test (connectors)
+
+on:
+  # connectors publishes to ECR from main (build-aws.yml), and this private
+  # Free repo cannot have branch protection — so nothing forces a PR to be
+  # re-tested after main advances under it. The push trigger below is the
+  # merged-tree backstop (see build-and-test-front.yml for the full rationale
+  # and the cancel-in-progress burst-collapse cost control).
+  pull_request:
+    paths:
+      - package-lock.json
+      - sdks/js/**
+      - connectors/**
+      - .github/workflows/build-and-test-connectors.yml
+      - .github/actions/setup-node-deps/**
+      - .github/actions/cleanup-ci-containers/**
+      - .github/actions/postgresql/**
+  push:
+    branches: [main]
+    paths:
+      - package-lock.json
+      - sdks/js/**
+      - connectors/**
+      - .github/workflows/build-and-test-connectors.yml
+      - .github/actions/setup-node-deps/**
+      - .github/actions/cleanup-ci-containers/**
+      - .github/actions/postgresql/**
+  # Manual dispatch bypasses the ci:full label gate (full suite, no paths
+  # filter) — the "run it now" lever for near-merge PRs.
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pull-requests: write
+
+# A new push to the same branch/PR supersedes the in-flight run — billing
+# stops at cancellation instead of running both to completion.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}-${{ github.event_name }}
+  cancel-in-progress: true
+
+jobs:
+  tsgo:
+    # Hosted again (operator call 2026-11-04): the wsl2 runner is stood
+    # down for now — billed minutes, but nothing queues behind one box.
+    runs-on: ubuntu-latest
+    # Circuit breaker: GHA's default job timeout is 360 min — an infra hang
+    # (apt mirror, npm registry) runs for hours before failing. 25 hosts a
+    # cold first run (npm cache seeding); healthy wall-clock is ~4 min.
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - name: Setup Node Dependencies
+        uses: ./.github/actions/setup-node-deps
+        with:
+          build-sdks: "true"
+      - name: Typecheck
+        run: npm -w connectors run tsgo -- --version && npm -w connectors run tsgo
+      - name: Test SDK
+        run: npm -w sdks/js run test
+      - name: Build Temporal Bundles
+        working-directory: connectors
+        env:
+          CONNECTORS_DATABASE_URI: "postgres://fake:fake@localhost:5432/fake"
+        run: npm run build:temporal-bundles
+  tests:
+    # Full-suite gate (cost control, 2026-08-20): PR pushes run the tsgo job
+    # only, unless the PR carries the `ci:full` label. Merges to main and
+    # manual dispatch ALWAYS run the full suite — the merged-tree backstop
+    # is never gated. Measured: ≈ 4 billed min/run gated vs 12 full.
+    if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'ci:full')
+    # Hosted again (operator call 2026-11-04): the wsl2 runner is stood
+    # down for now — billed minutes, but nothing queues behind one box.
+    runs-on: ubuntu-latest
+    # Circuit breaker: GHA's default job timeout is 360 min — an infra hang
+    # (apt mirror, npm registry) runs for hours before failing. Healthy
+    # wall-clock was 7-13 min hosted (2026-08-18/19); a COLD first run on
+    # the box adds the one-time npm-cache seeding (~15 min, measured
+    # 2026-10-25) for ~28 min worst — 45 covers it with margin.
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - name: Setup Node Dependencies
+        uses: ./.github/actions/setup-node-deps
+        with:
+          build-sdks: "true"
+      - name: Install Postgres
+        uses: ./.github/actions/postgresql
+        with:
+          postgresql docker image: mirror.gcr.io/postgres
+          postgresql version: "14.13"
+          postgresql db: connectors_test
+          postgresql user: test
+          postgresql password: test
+          postgresql port: 5433
+      - name: Run Tests
+        working-directory: connectors
+        env:
+          CONNECTORS_DATABASE_URI: "postgres://test:test@localhost:5433/connectors_test"
+          # The CI postgres has `ssl = off`; the connectors Sequelize pool defaults
+          # to ssl=require (for Amazon RDS), so `pg` fails hard ("The server does
+          # not support SSL connections") unless we opt out here. Mirrors the
+          # `DB_SSL=disable` local-dev flag documented in AGENTS.md.
+          DB_SSL: "disable"
+          NODE_ENV: test
+        run: npx tsx src/admin/db.ts && npm run test:ci
+      - name: Build Tests Report
+        if: always()
+        uses: mikepenz/action-junit-report@bccf2e31636835cf0874589931c4116687171386 # v6.4.0
+        with:
+          report_paths: "**/connectors/junit*.xml"
+          detailed_summary: true
+          flaky_summary: true
+          group_suite: true
+          check_name: Tests Report
+      # Rationale + fail-closed contract live in the action (single source).
+      - name: Cleanup CI service containers
+        if: always()
+        uses: ./.github/actions/cleanup-ci-containers

@@ -1,0 +1,154 @@
+name: Lint & Build & Test (front)
+
+on:
+  # front code publishes to ECR from main (build-aws.yml), and this private
+  # Free repo cannot have branch protection — so nothing forces a PR to be
+  # re-tested after main advances under it. The push trigger below is the
+  # merged-tree backstop: whatever lands on main gets this full suite once,
+  # even when the merge combined trees no PR run ever saw. Cost control: the
+  # paths filters skip irrelevant merges, and cancel-in-progress collapses
+  # merge bursts — a superseded main run is cancelled (partial billing) and
+  # only the LAST run tests main's final tip, which is the tree that ships.
+  # (marketing/uday-sandbox/format-check stay PR-only: nothing they cover is
+  # published from main; format-check keeps its weekly full-repo schedule.)
+  pull_request:
+    paths:
+      - package-lock.json
+      - sdks/js/**
+      - front/**
+      - sparkle/**
+      - .github/workflows/build-and-test-front.yml
+      - .github/actions/setup-node-deps/**
+      - .github/actions/cleanup-ci-containers/**
+      - .github/actions/postgresql/**
+      - .github/actions/sandbox-tools/**
+  push:
+    branches: [main]
+    paths:
+      - package-lock.json
+      - sdks/js/**
+      - front/**
+      - sparkle/**
+      - .github/workflows/build-and-test-front.yml
+      - .github/actions/setup-node-deps/**
+      - .github/actions/cleanup-ci-containers/**
+      - .github/actions/postgresql/**
+      - .github/actions/sandbox-tools/**
+  # Manual dispatch bypasses the ci:full label gate (full suite, no paths
+  # filter) — the "run it now" lever for near-merge PRs.
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+  checks: write
+
+# A new push to the same PR (or a newer merge to main, for push runs)
+# supersedes the in-flight run in that group — billing stops at cancellation
+# instead of running both to completion.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}-${{ github.event_name }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    # Full-suite gate (cost control, 2026-08-20): PR pushes run the cheap
+    # tsgo/lint checks only, unless the PR carries the `ci:full` label
+    # (add it when a PR is near merge; the next push then runs everything).
+    # Merges to main and manual dispatch ALWAYS run the full suite — the
+    # merged-tree backstop is never gated (it protects what ships to ECR).
+    # Measured: full matrix ≈ 26 billed min/run; tsgo-only push ≈ 5.
+    if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'ci:full')
+    name: Test Shard ${{ matrix.shardIndex }} of ${{ matrix.shardTotal }}
+    strategy:
+      matrix:
+        shardIndex: [ 1, 2, 3 ]
+        shardTotal: [ 3 ]
+    # Hosted again (operator call 2026-11-04): the wsl2 runner is stood
+    # down for now — billed minutes, but nothing queues behind one box.
+    runs-on: ubuntu-latest
+    # Circuit breaker: GHA's default job timeout is 360 min — an infra hang
+    # (apt mirror, npm registry) runs for hours before failing. front-api
+    # shards measured 15-21 min warm on the box (2026-10-25, one runner
+    # serializes); front shards are the same scale, and a cold first run
+    # adds the one-time node_modules seeding (~15 min). 45 covers it.
+    timeout-minutes: 45
+    services:
+      redis:
+        image: redis:7.2.5
+        ports:
+          - 5434:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - name: Setup Node Dependencies
+        uses: ./.github/actions/setup-node-deps
+        with:
+          build-sdks: "true"
+          build-sparkle: "true"
+      - name: Install Postgres
+        uses: ./.github/actions/postgresql
+        with:
+          postgresql docker image: mirror.gcr.io/postgres
+          postgresql version: "14.13"
+          postgresql db: front_test_shard_${{ matrix.shardIndex }}
+          postgresql user: test
+          postgresql password: test
+          postgresql port: 5433
+      - name: Install sandbox tools
+        # Static rg/fd/sd from the actions cache. NOT apt: the Ubuntu mirrors
+        # on hosted runners intermittently blackhole (one apt-get hung 36 min
+        # across 4 jobs on 2026-08-19). Only `rg` is exec'd by tests
+        # (sandbox profile grep_files); fd/sd ship for sandbox-image parity.
+        uses: ./.github/actions/sandbox-tools
+      - name: Run Tests
+        working-directory: front
+        env:
+          FRONT_DATABASE_URI: "postgres://test:test@localhost:5433/front_test_shard_${{ matrix.shardIndex }}"
+          # The CI postgres has `ssl = off`; the front Sequelize pool defaults
+          # to ssl=require (for Amazon RDS), so `pg` fails hard ("The server does
+          # not support SSL connections") unless we opt out here. Mirrors the
+          # `DB_SSL=disable` local-dev flag documented in AGENTS.md.
+          DB_SSL: "disable"
+          REDIS_CACHE_URI: "redis://localhost:5434"
+          REDIS_URI: "redis://localhost:5434"
+          NODE_ENV: test
+        run: npx tsx admin/db.ts && npm run test:ci -- --shard=${{ matrix.shardIndex }}/${{ matrix.shardTotal }} --outputFile=junit-shard-${{ matrix.shardIndex }}.xml
+      - name: Build Tests Report
+        if: always()
+        uses: mikepenz/action-junit-report@bccf2e31636835cf0874589931c4116687171386 # v6.4.0
+        with:
+          report_paths: "front/junit-shard-${{ matrix.shardIndex }}.xml"
+          detailed_summary: true
+          flaky_summary: true
+          group_suite: true
+          check_name: Tests Report (Shard ${{ matrix.shardIndex }}/${{ matrix.shardTotal }})
+      # Rationale + fail-closed contract live in the action (single source).
+      - name: Cleanup CI service containers
+        if: always()
+        uses: ./.github/actions/cleanup-ci-containers
+  tsgo:
+    # Hosted again (operator call 2026-11-04): the wsl2 runner is stood
+    # down for now — billed minutes, but nothing queues behind one box.
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - name: Setup Node Dependencies
+        uses: ./.github/actions/setup-node-deps
+        with:
+          build-sdks: "true"
+          build-sparkle: "true"
+      - name: Lint audit log schemas
+        run: npm -w front run lint:audit-log-schemas
+      - name: Typecheck
+        run: npm -w front run tsgo -- --version && npm -w front run tsgo
+      - name: Build Temporal Bundles
+        working-directory: front
+        env:
+          FRONT_DATABASE_URI: "postgres://fake:fake@localhost:5432/fake"
+        run: npm run build:temporal-bundles

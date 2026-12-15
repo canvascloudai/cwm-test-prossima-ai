@@ -1,0 +1,84 @@
+// Marketing slim version: the full UI configuration lives in front and is
+// tied to the authenticated data-source flow. Marketing's integration registry
+// only needs each connector's marketing description + documentation link, so
+// this exports a minimal map. Add entries as the integrations grid grows.
+import type { ConnectorProvider } from "@marketing/types/data_source";
+
+export interface MarketingConnectorUIConfig {
+  description: string;
+  guideLink: string | null;
+}
+
+export const CONNECTOR_UI_CONFIGURATIONS: Record<
+  ConnectorProvider,
+  MarketingConnectorUIConfig
+> = {
+  bigquery: {
+    description: "Sync BigQuery tables to query them with AI agents.",
+    guideLink: null,
+  },
+  confluence: {
+    description: "Connect Confluence spaces to Uday.",
+    guideLink: null,
+  },
+  discord_bot: {
+    description: "Bring Uday into Discord channels.",
+    guideLink: null,
+  },
+  uday_project: {
+    description: "Internal Uday project connector.",
+    guideLink: null,
+  },
+  github: {
+    description: "Connect GitHub repositories to Uday.",
+    guideLink: null,
+  },
+  gong: {
+    description: "Connect Gong call recordings and transcripts.",
+    guideLink: null,
+  },
+  google_drive: {
+    description: "Connect Google Drive files and folders.",
+    guideLink: null,
+  },
+  intercom: {
+    description: "Connect Intercom conversations and articles.",
+    guideLink: null,
+  },
+  microsoft: {
+    description: "Connect Microsoft 365 (SharePoint, OneDrive) to Uday.",
+    guideLink: null,
+  },
+  microsoft_bot: {
+    description: "Bring Uday into Microsoft Teams channels.",
+    guideLink: null,
+  },
+  notion: {
+    description: "Connect Notion workspaces, databases, and pages.",
+    guideLink: null,
+  },
+  salesforce: {
+    description: "Connect Salesforce records and reports.",
+    guideLink: null,
+  },
+  slack: {
+    description: "Connect Slack channels and messages.",
+    guideLink: null,
+  },
+  slack_bot: {
+    description: "Bring Uday into Slack channels.",
+    guideLink: null,
+  },
+  snowflake: {
+    description: "Sync Snowflake tables to query them with AI agents.",
+    guideLink: null,
+  },
+  webcrawler: {
+    description: "Crawl public web pages into Uday.",
+    guideLink: null,
+  },
+  zendesk: {
+    description: "Connect Zendesk tickets and help center articles.",
+    guideLink: null,
+  },
+};

@@ -1,0 +1,123 @@
+import { readFileSync } from "node:fs";
+
+import logger from "@connectors/logger/logger";
+import type { RedisClientType } from "redis";
+import { createClient } from "redis";
+
+// We have two distinct Redis URIs: REDIS_URI and REDIS_CACHE_URI.
+// These are singletons for each URI.
+let client: RedisClientType | null = null;
+let cacheClient: RedisClientType | null = null;
+
+type RedisUsageTagsType =
+  | "notion_gc"
+  | "google_drive_incremental_sync"
+  | "throttle"
+  | "lock"
+  | "rate_limiter"
+  | "slack_auth"
+  | "whatsapp_webhook";
+
+const REDIS_CACHE_USAGE_TAG = "cache_with_redis";
+
+type RedisCacheUsageTagsType = typeof REDIS_CACHE_USAGE_TAG;
+
+// TLS trust options for rediss:// endpoints (ElastiCache). node-redis v4
+// enables TLS from the URI scheme but defaults to rejectUnauthorized=true,
+// and ElastiCache certs chain to the Amazon ElastiCache CA (not in Node's
+// trust store) — without one of these, every command fails at handshake.
+// Mirrors front/lib/api/redis_tls.ts (the two runtimes cannot share code;
+// this one resolves redis 4.7.x, whose socket type REQUIRES the explicit
+// `tls: true` flag alongside the trust options — front's 4.6.x takes them
+// directly). REDIS_TLS_CA: path-or-inline-PEM CA bundle;
+// REDIS_REJECT_UNAUTHORIZED: "false" disables verification (escape hatch).
+// Both optional and unset for local dev (bare redis://) → undefined, socket
+// options untouched. NOTE: when set, TLS is forced on — only use these with
+// rediss:// (TLS) endpoints.
+function redisTlsSocketOptions():
+  | { tls: true; ca?: string; rejectUnauthorized?: false }
+  | undefined {
+  if (
+    !process.env.REDIS_TLS_CA &&
+    process.env.REDIS_REJECT_UNAUTHORIZED !== "false"
+  ) {
+    return undefined;
+  }
+  const options: { tls: true; ca?: string; rejectUnauthorized?: false } = {
+    tls: true,
+  };
+  const ca = process.env.REDIS_TLS_CA;
+  if (ca) {
+    options.ca = ca.includes("-----BEGIN") ? ca : readFileSync(ca, "utf8");
+  }
+  if (process.env.REDIS_REJECT_UNAUTHORIZED === "false") {
+    options.rejectUnauthorized = false;
+  }
+  return options;
+}
+
+async function createRedisClient({
+  origin,
+  redisUri,
+}: {
+  origin: RedisUsageTagsType | RedisCacheUsageTagsType;
+  redisUri?: string;
+}): Promise<RedisClientType> {
+  const client: RedisClientType = createClient({
+    url: redisUri,
+    socket: redisTlsSocketOptions(),
+    isolationPoolOptions: {
+      acquireTimeoutMillis: 10000, // Max time to wait for a connection: 10 seconds.
+      max: 500, // Maximum number of concurrent connections for streaming.
+      evictionRunIntervalMillis: 15000, // Check for idle connections every 15 seconds.
+      idleTimeoutMillis: 30000, // Connections idle for more than 30 seconds will be eligible for eviction.
+    },
+  });
+  client.on("error", (err) =>
+    logger.error({ err, origin }, "Redis Client Error")
+  );
+  client.on("connect", () => {});
+  client.on("end", () => {});
+
+  await client.connect();
+
+  return client;
+}
+
+export async function redisClient({
+  origin,
+}: {
+  origin: RedisUsageTagsType | RedisCacheUsageTagsType;
+}) {
+  const isCache = origin === REDIS_CACHE_USAGE_TAG;
+
+  const targetClient = isCache ? cacheClient : client;
+  if (targetClient) {
+    return targetClient;
+  }
+
+  const { REDIS_URI, REDIS_CACHE_URI } = process.env;
+  const redisUri = isCache ? REDIS_CACHE_URI : REDIS_URI;
+  if (!redisUri) {
+    throw new Error(
+      `${isCache ? "REDIS_CACHE_URI" : "REDIS_URI"} is not defined`
+    );
+  }
+
+  const createdClient = await createRedisClient({ origin, redisUri });
+
+  if (isCache) {
+    cacheClient = createdClient;
+  } else {
+    client = createdClient;
+  }
+
+  return createdClient;
+}
+
+export async function closeRedisClients() {
+  await client?.quit();
+  client = null;
+  await cacheClient?.quit();
+  cacheClient = null;
+}
