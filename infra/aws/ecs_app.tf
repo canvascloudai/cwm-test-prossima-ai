@@ -1015,10 +1015,16 @@ resource "aws_ecs_task_definition" "core" {
   family                   = "${local.name_prefix}-core"
   requires_compatibilities = ["FARGATE"]
   network_mode             = "awsvpc"
-  cpu                      = 1024
-  memory                   = 2048
-  execution_role_arn       = aws_iam_role.d2_execution["core"].arn
-  task_role_arn            = aws_iam_role.d2_core_task.arn
+  # Right-sized 2026-12-01 (cost-400) to the 30-day measured peaks: 1.8% of
+  # 1 vCPU, 0.10 GB of 2 GB. Landed live by cloning the RUNNING revision
+  # (cpu/memory only), because applying this block from main would also
+  # carry this definition's not-yet-deployed changes (uday/ image, UDAY_*
+  # bucket env). The next real apply of this resource converges on these
+  # numbers. Watch alarms: rightsize_cpu_high / rightsize_memory_high.
+  cpu                = 256
+  memory             = 512
+  execution_role_arn = aws_iam_role.d2_execution["core"].arn
+  task_role_arn      = aws_iam_role.d2_core_task.arn
 
   runtime_platform {
     operating_system_family = "LINUX"
@@ -1131,10 +1137,12 @@ resource "aws_ecs_task_definition" "oauth" {
   family                   = "${local.name_prefix}-oauth"
   requires_compatibilities = ["FARGATE"]
   network_mode             = "awsvpc"
-  cpu                      = 512
-  memory                   = 1024
-  execution_role_arn       = aws_iam_role.d2_execution["oauth"].arn
-  task_role_arn            = null
+  # Right-sized 2026-12-01 (cost-400): 30-day peaks 0.4% of 0.5 vCPU, 0.03 GB
+  # of 1 GB. Landed live from the running revision (same reason as core).
+  cpu                = 256
+  memory             = 512
+  execution_role_arn = aws_iam_role.d2_execution["oauth"].arn
+  task_role_arn      = null
 
   runtime_platform {
     operating_system_family = "LINUX"
@@ -1296,10 +1304,13 @@ resource "aws_ecs_task_definition" "connectors" {
   family                   = "${local.name_prefix}-connectors"
   requires_compatibilities = ["FARGATE"]
   network_mode             = "awsvpc"
-  cpu                      = 1024
-  memory                   = 2048
-  execution_role_arn       = aws_iam_role.d2_execution["connectors"].arn
-  task_role_arn            = aws_iam_role.d2_connectors_task.arn
+  # Right-sized 2026-12-01 (cost-400) via a plain targeted apply: 30-day peaks
+  # 3.5% of 1 vCPU, 0.42 GB of 2 GB. Watch alarms: rightsize_cpu_high /
+  # rightsize_memory_high.
+  cpu                = 256
+  memory             = 1024
+  execution_role_arn = aws_iam_role.d2_execution["connectors"].arn
+  task_role_arn      = aws_iam_role.d2_connectors_task.arn
 
   runtime_platform {
     operating_system_family = "LINUX"
@@ -1530,10 +1541,14 @@ resource "aws_ecs_task_definition" "connectors_workers" {
   family                   = "${local.name_prefix}-connectors-workers"
   requires_compatibilities = ["FARGATE"]
   network_mode             = "awsvpc"
-  cpu                      = 1024
-  memory                   = 2048
-  execution_role_arn       = aws_iam_role.d2_execution["connectors"].arn
-  task_role_arn            = aws_iam_role.d2_connectors_task.arn
+  # CPU halved 2026-12-01 (cost-400; 30-day peak 10.0% of 1 vCPU) via a plain
+  # targeted apply. Memory kept at 2 GB (0.99 GB peak): 1.5 GB is not a
+  # valid Fargate size at 0.5 vCPU (1/2/3/4 GB only), and the only smaller
+  # valid size, 1 GB, would sit at the measured peak.
+  cpu                = 512
+  memory             = 2048
+  execution_role_arn = aws_iam_role.d2_execution["connectors"].arn
+  task_role_arn      = aws_iam_role.d2_connectors_task.arn
 
   runtime_platform {
     operating_system_family = "LINUX"
@@ -1625,8 +1640,11 @@ resource "aws_ecs_task_definition" "tika" {
   requires_compatibilities = ["FARGATE"]
   network_mode             = "awsvpc"
   # The FULL flavor runs tesseract for OCR; large PDFs spike heap. 4096 is
-  # the 1-vCPU bracket ceiling.
-  cpu                = 1024
+  # kept for exactly that reason (the spike is real but was not exercised in
+  # the 30-day window that right-sized the rest of the fleet: 7.3% of 1 vCPU,
+  # 0.28 GB peak). Only CPU was halved on 2026-12-01 (cost-400); memory
+  # stays until an OCR load test on a large PDF says otherwise.
+  cpu                = 512
   memory             = 4096
   execution_role_arn = aws_iam_role.d2_execution["tika"].arn
   # No task role: tika touches no AWS APIs.
@@ -2245,9 +2263,13 @@ resource "aws_ecs_task_definition" "front_api" {
   family                   = "${local.name_prefix}-front-api"
   requires_compatibilities = ["FARGATE"]
   network_mode             = "awsvpc"
-  cpu                      = 1024
-  memory                   = 2048
-  execution_role_arn       = aws_iam_role.d2_execution["front"].arn
+  # CPU halved 2026-12-01 (cost-400; 30-day peaks 8.6% of 1 vCPU). Memory
+  # unchanged: 1.02 GB peak of 2 GB is the binding constraint. Landed live
+  # from the running revision (this definition has a not-yet-deployed secret
+  # on main: WORKOS_ZOHO_CONNECTION_ID).
+  cpu                = 512
+  memory             = 2048
+  execution_role_arn = aws_iam_role.d2_execution["front"].arn
   # front-api's S3 storage backend (uploads, tables, traces, ...) rides the
   # C6 front_task_s3 policy.
   task_role_arn = aws_iam_role.d2_front_task.arn
@@ -2307,12 +2329,20 @@ resource "aws_ecs_task_definition" "front_workers" {
   family                   = "${local.name_prefix}-front-workers"
   requires_compatibilities = ["FARGATE"]
   network_mode             = "awsvpc"
-  cpu                      = 1024
-  # 4096 (was 2048): ~30 Temporal workers in ONE Node process OOM-looped at
-  # 2048 (live exit-137 cycles 2026-08-22, audit L2). 4096 is the ceiling of
-  # Fargate's 1-vCPU bracket; NODE_OPTIONS below caps the V8 heap at 3072 so
-  # ~1GB stays for native/stack/buffers.
-  memory             = 4096
+  # CPU halved 2026-12-01 (cost-400; 30-day peaks 26.8% of 1 vCPU). Memory
+  # stepped 4096 -> 3072 on 2026-12-13 (cost-400 deferred tranche): 12 days
+  # of daily-max memory read 50-53% (real working set ~2.1 GB - the old
+  # 2.45 GB peak was V8 growing into available room), 21/21 rightsize alarms
+  # OK throughout. The NODE_OPTIONS heap cap below was lowered WITH the step
+  # (3072 -> 2304, keeping the 75% heap/task ratio) - the documented
+  # precondition. Landed live from the running revision (:62 -> :63).
+  cpu = 512
+  # 3072 (was 2048, then 4096): ~30 Temporal workers in ONE Node process
+  # OOM-looped at 2048 (live exit-137 cycles 2026-08-22, audit L2); 4096 was
+  # the 1-vCPU-bracket ceiling and stayed through the 0.5-vCPU resize until
+  # the measured step-down above. 2304 heap cap keeps ~768 MB for native
+  # memory, stack and buffers.
+  memory             = 3072
   execution_role_arn = aws_iam_role.d2_execution["front"].arn
   # Workers move bucket data (upsert queue, traces) - same C6 policy.
   task_role_arn = aws_iam_role.d2_front_task.arn
@@ -2335,14 +2365,15 @@ resource "aws_ecs_task_definition" "front_workers" {
       # stop_timeout drains in-flight workflow activities on deploy/stop.
       stopTimeout = 120
 
-      # Worker-only heap ceiling for the 4096 MB task: one Node process
-      # hosts ~30 Temporal workers; without a cap V8 grows toward the
-      # container limit and the OOM killer interrupts in-flight workflow
-      # activities (audit L2). NOT on front-api (its own sizing).
+      # Worker-only heap ceiling: one Node process hosts ~30 Temporal
+      # workers; without a cap V8 grows toward the container limit and the
+      # OOM killer interrupts in-flight workflow activities (audit L2).
+      # 2304 = 75% of the 3072 MB task (lowered with the memory step,
+      # 2026-12-13); NOT on front-api (its own sizing).
       environment = concat(
         local.d2_front_common_env,
         [
-          { name = "NODE_OPTIONS", value = "--max-old-space-size=3072" },
+          { name = "NODE_OPTIONS", value = "--max-old-space-size=2304" },
         ]
       )
 

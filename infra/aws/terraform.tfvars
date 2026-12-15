@@ -93,12 +93,21 @@ app_s3_multipart_abort_days              = 7
 # in-region; moving later = a reviewed engine+client pair bump.
 opensearch_engine_version = "OpenSearch_2.19"
 
-# t3.small.search x2 zone-aware — sizing/capacity/availability decision
-# (incl. upgrade triggers) recorded on issue #9 (2026-08-16); 20GB gp3
-# per node (resize up in place). opensearch_master_password is REQUIRED and
-# sensitive — TF_VAR only, see .env.aws-prod-opensearch.local (README C3).
+# t3.small.search — sizing/capacity/availability decision (incl. upgrade
+# triggers) recorded on issue #9 (2026-08-16); 20GB gp3 per node (resize up
+# in place). opensearch_master_password is REQUIRED and sensitive — TF_VAR
+# only, see .env.aws-prod-opensearch.local (README C3).
+#
+# SINGLE NODE since 2026-12-01 (cost-400): 3,000 docs / ~5 GB at ~7 searches
+# per minute (30-day measured), and with one task per app service the second
+# node never failed over end-to-end. Node loss = domain outage until AWS
+# replaces the node + restores the hourly snapshot. RE-HYDRATE by changing
+# BOTH lines below together (count 2 + zone awareness true); the steps and
+# their triggers are written once, in the cluster_config NOTE in
+# opensearch.tf.
 opensearch_instance_type  = "t3.small.search"
-opensearch_instance_count = 2
+opensearch_instance_count = 1
+opensearch_zone_awareness = false
 opensearch_ebs_size_gb    = 20
 
 # Pinned (not left on the variables.tf default) so the README C3 pre-apply
@@ -107,16 +116,28 @@ opensearch_ebs_size_gb    = 20
 opensearch_master_username = "prossima_master"
 
 # ---------------------------------------------------------------------------
+# Phase C2 — ElastiCache Redis. Main node down one size (cost-400,
+# 2026-12-01): the group held
+# ~10 MB at 0.4% CPU on the measured 30 days. cache.t4g.small -> micro
+# (node REPLACEMENT via apply_immediately - one brief cutover, sessions
+# reset once). Re-hydrate at sustained EngineCPUUtilization > 40% or
+# BytesUsedForCache > ~400 MB.
+# ---------------------------------------------------------------------------
+redis_main_node_type = "cache.t4g.micro"
+
+# ---------------------------------------------------------------------------
 # Phase C4 — Qdrant on EC2
 # ---------------------------------------------------------------------------
 # Image pinned by exact tag (docker-compose parity; validated against the
 # ^vX.Y.Z$ regex in variables.tf — no floating tags). Version bumps are a
-# reviewed tfvars change + apply; the nodes are replaced with pinned IPs and
-# the retained data volumes, so the cluster re-forms from disk.
+# reviewed tfvars change + apply; the node is replaced with its pinned IP and
+# retained data volume, so it re-forms from disk — an OUTAGE while the
+# cluster is single-node (cost-400; README C4 "Replacing the node").
 qdrant_image = "qdrant/qdrant:v1.18.3"
 
-# t4g.medium (Graviton, 4GB) x 2 per operator decision 2026-08-16; 50GB gp3
-# per node; 30d daily snapshot retention (mirrors the C1 backup posture).
+# t4g.medium (Graviton, 4GB) per operator decision 2026-08-16 — x 2 until
+# 2026-12-01, x 1 since (cost-400); 50GB gp3 per node; 30d daily snapshot
+# retention (mirrors the C1 backup posture).
 # Termination protection stays ON (break-glass = flip here + the tf edits,
 # README "Teardown").
 qdrant_instance_type         = "t4g.medium"

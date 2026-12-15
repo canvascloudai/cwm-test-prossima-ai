@@ -401,7 +401,8 @@ resource "aws_iam_role_policy" "temporal_task_execution" {
 
 # (6) Task definition - temporalio/auto-setup (exact-tag pinned, multi-arch;
 # arm64 verified against Docker Hub 2026-08-18). All-in-one (frontend,
-# history, matching, worker) - 1 vCPU / 2 GB to start. ONE task (desired=1):
+# history, matching, worker) - 1 vCPU / 2 GB until 2026-12-01, 0.25 vCPU /
+# 1 GB since (cost-400). ONE task (desired=1):
 # a Temporal task outage PAUSES workflows (workers retry) - accepted v1
 # posture, same family as the D3 accepted-outage decision; scale to 2 when
 # traffic warrants (auto-setup instances are horizontally scale-safe).
@@ -409,9 +410,12 @@ resource "aws_ecs_task_definition" "temporal" {
   family                   = "${local.name_prefix}-temporal"
   requires_compatibilities = ["FARGATE"]
   network_mode             = "awsvpc"
-  cpu                      = 1024
-  memory                   = 2048
-  execution_role_arn       = aws_iam_role.temporal_task_execution.arn
+  # Right-sized 2026-12-01 (cost-400) via a plain targeted apply: 30-day
+  # peaks 4.6% of 1 vCPU, 0.57 GB of 2 GB. Watch alarms: rightsize_cpu_high /
+  # rightsize_memory_high.
+  cpu                = 256
+  memory             = 1024
+  execution_role_arn = aws_iam_role.temporal_task_execution.arn
   # No task role: the server needs no AWS API access beyond its execution role.
   task_role_arn = null
 
@@ -455,6 +459,11 @@ resource "aws_ecs_task_definition" "temporal" {
         { name = "DBNAME", value = "temporal" },
         { name = "VISIBILITY_DBNAME", value = "temporal_visibility" },
         { name = "ENABLE_ES", value = "false" },
+        # cost-400 (2026-12-01): warn - the server emitted ~8.6 GB/month of
+        # info-level logs (~290 MB/day, the noisiest group in the fleet) for
+        # a workload of ~6 agent runs/day. Re-raise to info when debugging a
+        # live incident.
+        { name = "LOG_LEVEL", value = "warn" },
       ]
 
       # Explicit empty arrays: the ECS API RETURNS these normalized fields
