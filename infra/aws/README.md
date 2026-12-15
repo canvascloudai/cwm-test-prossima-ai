@@ -1184,11 +1184,11 @@ real runs since: Dec 14 (first trigger day) and Dec 15 logs show 234 +
 128 `agentLoopWorkflow` executions on the merged DB including
 `finalizeSuccessfulAgentLoopActivity` (loops completing model + tool
 steps), the temporal canary logged 0 errors since the cutover, and the
-error classes present (LLM provider "Unknown error from OpenAI",
-`workflow_not_found` notification signals at a comparable per-trigger-day
-rate to the pre-merge window — ~4.5/day over Dec 11-12 vs ~7/day in the
-post-merge sample, small numbers, same class — data-source notices) all
-predate the merge.
+error classes present — LLM provider "Unknown error from OpenAI";
+`workflow_not_found` side-channel notification signals (comparable
+per-trigger-day rate to the pre-merge window: ~4.5/day over Dec 11-12
+vs ~7/day in the post-merge sample, small numbers, same class); and
+"No data source available" configuration notices — all predate the merge.
 
 **Decisions (operator, 2026-08-18; updated Oct 2026 cost program):** D1 —
 this file creates the **ECS cluster** (`prossima-prod-ecs`); **D2 reuses
