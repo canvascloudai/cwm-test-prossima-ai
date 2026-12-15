@@ -482,10 +482,10 @@ variable "qdrant_backup_retention_days" {
 # Phase C5 - Self-hosted Temporal on ECS (temporal.tf).
 # ---------------------------------------------------------------------------
 
-# The temporal_db_* instance variables (engine pin, engine major, class,
+# (the temporal_db_* instance variables - engine pin, engine major, class,
 # storage, Multi-AZ, backup retention, deletion protection, final-snapshot
-# skip) left with the dedicated instance - Phase 2 removal, 2026-12-15. The
-# bootstrap image variable below still configures the auto-setup task.
+# skip - left with the dedicated instance - Phase 2 removal, 2026-12-15)
+# The bootstrap image variable below still configures the auto-setup task.
 
 variable "temporal_bootstrap_image" {
   type        = string
