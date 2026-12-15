@@ -129,201 +129,27 @@ resource "aws_security_group" "temporal_task" {
   })
 }
 
-resource "aws_security_group" "temporal_db" {
-  name        = "${local.name_prefix}-temporal-db"
-  description = "Inbound Postgres (5432) from the ${local.name_prefix} Temporal task SG only."
-  vpc_id      = aws_vpc.main.id
-
-  ingress {
-    description     = "Postgres from the Temporal task"
-    from_port       = 5432
-    to_port         = 5432
-    protocol        = "tcp"
-    security_groups = [aws_security_group.temporal_task.id]
-  }
-
-  egress {
-    description = "All egress (DB does not initiate)"
-    from_port   = 0
-    to_port     = 0
-    protocol    = "-1"
-    cidr_blocks = ["0.0.0.0/0"]
-  }
-
-  tags = merge(local.common_tags, {
-    Name  = "${local.name_prefix}-temporal-db"
-    Phase = "C"
-  })
-}
+# The temporal_db security group (sg-068195ef3160e923a) was destroyed together
+# with the dedicated instance - see the removal tombstone below.
 
 
-# (2) The stateful substrate - RDS. Mirrors rds.tf (C1) minus the app-specific
-# parts: no replica (Temporal's DB is modest and Multi-AZ covers availability),
-# force_ssl pinned 0 (see the D4-ADJACENT note up top). RDS itself creates the
-# `temporal` database at provision (db_name below): auto-setup's script SKIPS
-# createdb when DBNAME == POSTGRES_USER (temporal == temporal), so the
-# database must already exist before the task boots - schema setup is all
-# auto-setup does on the SQL side. The SQL visibility DB is never created nor
-# needed: ENABLE_ES=true makes OpenSearch the visibility store (auto-setup
-# skips SQL visibility setup entirely when ES is enabled). The RDS master user
-# retains CREATEDB, but nothing in C5 depends on it.
-#
-# ROLLBACK COPY ONLY (cost-400 Phase 2, 2026-12-14 - THE MERGE in the file
-# header): NOTHING connects to this instance any more. It is kept, STOPPED,
-# as the rollback copy of the data that moved to the app instance, and is
-# removed by a separate reviewed change (prevent_destroy break-glass below +
-# final snapshot). Do not point anything back at it after the merge without
-# reading the rollback notes in README C5: it does not have any workflow that
-# ran after the cutover.
-resource "aws_db_subnet_group" "temporal" {
-  name        = "${local.name_prefix}-temporal-db-subnet-group"
-  description = "Private subnets for the ${local.name_prefix} Temporal RDS instance (Phase C5)."
-  subnet_ids  = aws_subnet.private[*].id
-
-  tags = merge(local.common_tags, {
-    Name  = "${local.name_prefix}-temporal-db-subnet-group"
-    Phase = "C"
-  })
-}
-
-resource "aws_db_parameter_group" "temporal" {
-  name_prefix = "${local.name_prefix}-temporal-pg-"
-  family      = "postgres${var.temporal_db_engine_major}"
-
-  # PLAINTEXT BY DESIGN (see file header): auto-setup's postgres client does
-  # not negotiate TLS; encryption at rest (CMK) + SG isolation carry the
-  # posture. Flipping this to 1 belongs with the post-cutover Temporal server
-  # mTLS hardening item - NOT a one-line drive-by.
-  parameter {
-    name         = "rds.force_ssl"
-    value        = "0"
-    apply_method = "pending-reboot"
-  }
-
-  # DBM (spec #283): same six parameters as the app parameter group. The
-  # force_ssl posture above is UNCHANGED — RDS still serves TLS optionally
-  # (force_ssl=0 only means "not mandated"), so the monitoring agent connects
-  # with ssl: require without touching that decision. The three postmaster-
-  # level GUCs are pending-reboot and land at the T2 maintenance-window
-  # reboot; the dynamic three apply on association.
-  parameter {
-    name         = "shared_preload_libraries"
-    value        = "pg_stat_statements"
-    apply_method = "pending-reboot"
-  }
-  parameter {
-    name         = "track_activity_query_size"
-    value        = "4096"
-    apply_method = "pending-reboot"
-  }
-  parameter {
-    name         = "pg_stat_statements.max"
-    value        = "10000"
-    apply_method = "pending-reboot"
-  }
-  parameter {
-    name  = "pg_stat_statements.track"
-    value = "ALL"
-  }
-  parameter {
-    name  = "pg_stat_statements.track_utility"
-    value = "off"
-  }
-  parameter {
-    name  = "track_io_timing"
-    value = "on"
-  }
-
-  lifecycle {
-    create_before_destroy = true
-  }
-
-  tags = merge(local.common_tags, {
-    Name  = "${local.name_prefix}-temporal-pg"
-    Phase = "C"
-  })
-}
-
-resource "aws_db_instance" "temporal" {
-  identifier = "${local.name_prefix}-temporal-db"
-
-  # Same rationale as the primary instance (Oct 2026 cost program).
-  apply_immediately = true
-
-  engine         = "postgres"
-  engine_version = var.temporal_db_engine_version
-  instance_class = var.temporal_db_instance_class
-
-  storage_type      = "gp3"
-  allocated_storage = var.temporal_db_allocated_storage_gb
-
-  multi_az = var.temporal_db_multi_az
-  # NULL in both modes — same #272 near-miss as the primary instance
-  # (pinning forces replace on the MultiAZ->single flip).
-  availability_zone = null
-
-  # RDS-managed master secret (never in TF state; ECS reads it via the
-  # execution role + ":password::" field extract - see the task definition).
-  username                    = "temporal"
-  manage_master_user_password = true
-
-  # RETIRED POSTURE (cost-400 Phase 2, 2026-12-14 - see THE MERGE in the file
-  # header): this instance is a STOPPED rollback copy and NOTHING points at
-  # it. Its secret still exists and rotates, but its rotations trigger
-  # NOTHING - the EventBridge rule + Lambda + POSTGRES_PWD all moved to the
-  # APP instance's master secret.
-  # ROTATION CADENCE NOTE (#308, Oct 2026, corrected 2026-12-14): the
-  # 7-day default was re-set to 30 days on the SECRET (Secrets Manager
-  # RotationRules - neither provider v6.58's aws_db_instance nor the RDS API
-  # exposes the interval):
-  #   aws secretsmanager rotate-secret --secret-id <rds-managed-arn> \
-  #     --rotation-rules AutomaticallyAfterDays=30
-  # CORRECTION (live 2026-12-14, on the app secret): a
-  # `rotate-secret --rotation-rules` call on an RDS-managed secret ROTATES
-  # IMMEDIATELY - the earlier "2026-10-09: no immediate rotation fired"
-  # reading was wrong. While this instance was serving (pre-merge) each
-  # rotation force-redeployed temporal through the EventBridge -> Lambda
-  # machinery (~12/yr at 30 days); since the merge its rotations fire
-  # nothing. Re-apply the command only if this instance is ever re-commissioned.
-
-  # BOOTSTRAP-CRITICAL (PR #75 review): auto-setup skips createdb when
-  # DBNAME == POSTGRES_USER (temporal == temporal), and a fresh RDS instance
-  # ships only the `postgres` database - without this, schema setup hits a
-  # nonexistent `temporal` database and the task crash-loops. RDS creates it
-  # here at provision instead.
-  db_name = "temporal"
-
-  storage_encrypted = true
-  kms_key_id        = aws_kms_key.foundation.arn
-
-  db_subnet_group_name = aws_db_subnet_group.temporal.name
-  parameter_group_name = aws_db_parameter_group.temporal.name
-
-  # Subnet-group + SG: VPC-only.
-  vpc_security_group_ids = [aws_security_group.temporal_db.id]
-  publicly_accessible    = false
-
-  backup_retention_period = var.temporal_db_backup_retention_days
-  deletion_protection     = var.temporal_db_deletion_protection
-
-  skip_final_snapshot       = var.temporal_db_skip_final_snapshot
-  final_snapshot_identifier = var.temporal_db_skip_final_snapshot ? null : "${local.name_prefix}-temporal-db-final"
-
-  # prevent_destroy must be a literal bool (Terraform forbids a variable
-  # here). The Temporal DB holds workflow/event history - NOT reproducible
-  # from any other store (unlike OpenSearch visibility, below). To destroy
-  # for a greenfield teardown: flip this to false IN CODE (the break-glass)
-  # AND set temporal_db_deletion_protection=false + temporal_db_skip_final_snapshot=true
-  # in tfvars - see README "Teardown".
-  lifecycle {
-    prevent_destroy = true
-  }
-
-  tags = merge(local.common_tags, {
-    Name  = "${local.name_prefix}-temporal-db"
-    Phase = "C"
-  })
-}
+# (2) TEMPORAL DB - REMOVED (cost-400 Phase 2 removal, 2026-12-15). THE MERGE
+# (2026-12-14) moved `temporal` + `temporal_visibility` onto the app instance
+# (aws_db_instance.primary in rds.tf); the dedicated instance
+# `prossima-prod-temporal-db` (db.t4g.small, STOPPED since the cutover, zero
+# connections, zero workflow runs after it) served nothing and RDS
+# auto-restarts stopped instances after 7 days. This change destroyed the
+# instance, its subnet group, its parameter group and its security group
+# (prevent_destroy + deletion_protection broken deliberately, reviewed):
+# deletion_protection was flipped off out-of-band immediately before the
+# apply; the final snapshot `prossima-prod-temporal-db-final` was taken by the
+# destroy itself (the 2026-08-19 manual snapshot squatting on that name was
+# deleted first). Snapshots of record - KEEP until the operator says otherwise:
+#   - prossima-prod-temporal-db-pre-merge-cost400-20261214 (cutover copy)
+#   - prossima-prod-temporal-db-final (at-destroy copy, identical data)
+# Rollback = restore a snapshot into a NEW instance and re-point the server
+# task definition: the old copy has NO workflow that ran after the cutover
+# (README C5 has the caveats).
 
 # (3) VISIBILITY SUBSTRATE RETIRED (#274, Oct 2026): advanced visibility ran
 # on a dedicated 2-node OpenSearch domain until 2026-10-10; standard SQL
@@ -444,13 +270,11 @@ resource "aws_iam_role_policy" "temporal_task_execution" {
         Resource = [
           # The RDS-managed master secret of the APP instance (cost-400
           # Phase 2: the temporal databases live there) - what the server's
-          # POSTGRES_PWD reads. The retired temporal instance's secret stays
-          # listed while that instance exists as the rollback copy; it is
-          # dropped from this list when the instance is removed.
-          # Scoped to exactly these two - not secretsmanager:* (D7 owns the
-          # rest).
+          # POSTGRES_PWD reads. The retired instance's secret left this list
+          # with the instance itself (Phase 2 removal, 2026-12-15; the
+          # RDS-managed secret is deleted by RDS with the instance).
+          # Scoped to exactly one - not secretsmanager:* (D7 owns the rest).
           aws_db_instance.primary.master_user_secret[0].secret_arn,
-          aws_db_instance.temporal.master_user_secret[0].secret_arn,
         ]
       },
     ]

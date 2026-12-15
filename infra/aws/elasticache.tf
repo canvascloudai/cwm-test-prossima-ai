@@ -123,49 +123,12 @@ resource "aws_elasticache_replication_group" "main" {
   }
 }
 
-# REDIS_CACHE_URI — pure cache, rebuildable, no snapshots, smaller nodes.
-resource "aws_elasticache_replication_group" "cache" {
-  replication_group_id = "${local.name_prefix}-redis-cache"
-  description          = "prossima-prod cache Redis (REDIS_CACHE_URI) - rebuildable cache."
-
-  engine               = "redis"
-  engine_version       = var.redis_engine_version
-  node_type            = var.redis_cache_node_type
-  parameter_group_name = "default.redis7"
-
-  # Single node (#273, Oct 2026): same trade as the main group — the
-  # micro-node replica pair isn't worth failover at pre-scale. This group
-  # IS load-bearing (Stripe checkout status, WorkOS user caching,
-  # utils/cache run on it — grep-verified 2026-10-10, closing the Sep-era
-  # "eliminate if unused" arm); a node failure = cache cold-start on
-  # replacement. No snapshots by design (rebuildable).
-  num_cache_clusters         = 1
-  automatic_failover_enabled = false
-  multi_az_enabled           = false
-  # Same rationale as the main group above.
-  apply_immediately = true
-
-  transit_encryption_enabled = true
-  at_rest_encryption_enabled = true
-  kms_key_id                 = aws_kms_key.foundation.arn
-
-  # AUTH at creation (#56) — same token var as the main group.
-  auth_token = var.redis_auth_token
-
-  subnet_group_name  = aws_elasticache_subnet_group.app.name
-  security_group_ids = [aws_security_group.redis.id]
-  port               = 6379
-
-  tags = merge(local.common_tags, {
-    Name  = "${local.name_prefix}-redis-cache"
-    Phase = "C"
-  })
-
-  # Same break-glass as the main group: even though the cache is
-  # rebuildable, an accidental destroy takes the whole serving path down
-  # until it is re-created (~10-15 min) — and Terraform would silently
-  # treat any resource rename here as delete+create.
-  lifecycle {
-    prevent_destroy = true
-  }
-}
+# REDIS_CACHE_URI group - REMOVED (cost-400 Phase 2 removal, 2026-12-15). THE
+# MERGE (2026-12-14) pointed REDIS_CACHE_URI at the MAIN group's endpoint,
+# database /1 (same node, token and TLS; node-redis keys its client map by
+# full URI so db 0 and db 1 coexist), and CLIENT LIST on this group showed
+# zero application clients from that hour on. Rebuildable cache by design -
+# no snapshots were taken and none needed. Restore = re-create the resource
+# (same block as this one in git history) and re-point REDIS_CACHE_URI in the
+# d2 secrets; the shared SG (aws_security_group.redis) and subnet group stay
+# with the main group.

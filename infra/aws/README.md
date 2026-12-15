@@ -349,17 +349,18 @@ VPC's private subnets, one per app URI:
   `cache.t4g.small`), single node (`automatic_failover_enabled` and
   `multi_az_enabled` are false — one node per group since #273),
   **1-day snapshots** (coordination state worth a rollback window).
-- **`prossima-prod-redis-cache`** — RETIRED as a serving node
-  (**cost-400 Phase 2, 2026-12-14**): `REDIS_CACHE_URI` now points at the
-  **main** group's endpoint, database `/1` (`rediss://…@<redis_main_endpoint>/1`
-  — same node, token and TLS as `REDIS_URI`; the key spaces cannot collide
-  and front keys its client map by full URI). The group measured ~7 MB /
-  ~11 connections, main had 0 evictions in 14 days, and with both workloads
-  on it the main node holds ~7 MB of its 384 MB `maxmemory` (measured in
-  the merge's in-image probe). Its `aws_elasticache_replication_group.cache` resource stays
-  declared (untouched, idle) until the removal change lands; until then the
-  rollback is: put the old value back in the front + connectors secrets and
-  force a redeploy.
+- **`prossima-prod-redis-cache`** — **REMOVED** (cost-400 Phase 2 removal,
+  2026-12-15). It had been RETIRED as a serving node since the Phase 2 merge
+  (**2026-12-14**): `REDIS_CACHE_URI` points at the **main** group's endpoint,
+  database `/1` (`rediss://…@<redis_main_endpoint>/1` — same node, token and
+  TLS as `REDIS_URI`; the key spaces cannot collide and front keys its client
+  map by full URI). At the merge the group measured ~7 MB / ~11 connections,
+  main had 0 evictions in 14 days, and with both workloads on it the main
+  node holds ~7 MB of its 384 MB `maxmemory` (measured in the merge's
+  in-image probe); the idle group carried `prevent_destroy` and its removal
+  is that guard's documented break-glass. Rollback = re-create the resource
+  from git history and re-point the secrets (rebuildable cache; no snapshots
+  existed by design).
 
 Both: engine **7.1** (region max — `describe-cache-engine-versions`, checked
 2026-08-15; validated to the `default.redis7` parameter-group family), **TLS
@@ -1155,9 +1156,12 @@ Oct 2026**; the dedicated OpenSearch visibility domain is RETIRED and
 destroyed) — live on the **APP RDS instance** (`aws_db_instance.primary`,
 rds.tf) since **cost-400 Phase 2 (2026-12-14)**: they were dumped/restored
 off the dedicated `prossima-prod-temporal-db` instance (155 MB, same engine,
-same parameter settings), which is kept STOPPED as the rollback copy until
-its removal change. Before that date the file carried **its own RDS**. No
-other shared resources with C1/C3 — pattern reuse only.
+same parameter settings), which the **Phase 2 removal destroyed on
+2026-12-15** (it had served nothing since the stop; RDS auto-restarts stopped
+instances after 7 days). Snapshots of record: `…-pre-merge-cost400-20261214`
+(the cutover copy) and the destroy's own `…-temporal-db-final`. Before that
+date the file carried **its own RDS**. No other shared resources with C1/C3
+— pattern reuse only.
 
 **What the merge changed for the server (and its boot path):** `POSTGRES_SEEDS`
 → the app instance, `POSTGRES_USER` → its master user, `POSTGRES_PWD` → its
@@ -1351,33 +1355,30 @@ codepath). The app task SGs are granted 7233 ingress against the
 
 The Temporal data lives on the app RDS instance since cost-400 Phase 2
 (2026-12-14) — `aws_db_instance.primary` carries `prevent_destroy` and
-`deletion_protection`; that is what guards the workflow history now. The
-retired dedicated instance `aws_db_instance.temporal` is a STOPPED rollback
-copy that also carries `prevent_destroy`. Removing it = flip that to false
-IN CODE and set `temporal_db_deletion_protection=false` +
-`temporal_db_skip_final_snapshot=false` in tfvars (keep the final snapshot),
-apply — and drop the old secret ARN from the temporal execution-role policy
-in the same change. **Name trap:** a manual snapshot called
-`prossima-prod-temporal-db-final` already exists (2026-08-19) and RDS refuses
-a final snapshot whose identifier is taken — delete or rename that old one
-first (the merge's snapshot of record is
-`prossima-prod-temporal-db-pre-merge-cost400-20261214`). (The retired #274
-visibility domain had
-NO prevent_destroy deliberately — derived data; it is now simply gone.)
+`deletion_protection`; that is what guards the workflow history now, and it
+is the ONLY guard left: the dedicated instance `aws_db_instance.temporal`
+was **removed on 2026-12-15** (Phase 2 removal) — its `prevent_destroy` and
+RDS deletion protection were broken deliberately in that reviewed change,
+after the old August snapshot squatting on the `-final` name was cleared, so
+the destroy could take its own final snapshot. Rollback to the pre-merge
+setup now means restoring `…-pre-merge-cost400-20261214` (or `…-final`)
+into a NEW instance and re-pointing the server task definition — the old
+copy has no workflow that ran after the cutover. (The retired #274
+visibility domain had NO prevent_destroy deliberately — derived data; it is
+now simply gone.)
 
 ### Cost (ap-southeast-2, ballpark)
 
 Since cost-400 Phase 2 (2026-12-14) the databases live on the APP instance
 (`aws_db_instance.primary`, rds.tf) — **$0 marginal** to C5 (SQL visibility
-had already moved there free with #274). The remaining C5 lines: the
-retired dedicated `db.t4g.small` instance, now STOPPED — billed storage +
-backup only (~$2–3/mo) until its removal change (RDS would auto-restart it
-7 days after the stop, so the removal has a date) — plus Fargate 0.25
-vCPU/1 GB arm64 (1 task, ~730 h; ≈ $10/mo since the 2026-12-01
-right-sizing, cost-400 — was ≈ $35/mo at 1 vCPU/2 GB) ≈ **~$13/mo** while
-the rollback copy is kept, **~$10/mo** after it is removed. (Pre-merge this
-section read ~$37/mo with the instance's own db.t4g.small single-AZ at
-$25/mo.)
+had already moved there free with #274), and since the Phase 2 removal
+(2026-12-15) destroyed the stopped dedicated instance there is **no other C5
+line**: Fargate 0.25 vCPU/1 GB arm64 (1 task, ~730 h; ≈ $10/mo since the
+2026-12-01 right-sizing, cost-400 — was ≈ $35/mo at 1 vCPU/2 GB) ≈
+**~$10/mo**. (Pre-merge this section read ~$37/mo with the instance's own
+db.t4g.small single-AZ at $25/mo; while the stopped rollback copy existed it
+read ~$13/mo.) The idle `cache.t4g.micro` cache node (~$17.5/mo) left with
+the same removal.
 
 ## Phase D1 — Public ALB (internet TLS entry point)
 

@@ -258,11 +258,8 @@ variable "redis_main_node_type" {
   default     = "cache.t4g.small"
 }
 
-variable "redis_cache_node_type" {
-  type        = string
-  description = "Node type for the REDIS_CACHE_URI group (rebuildable cache). One node, Multi-AZ off, since cost wave 3 (#273)."
-  default     = "cache.t4g.micro"
-}
+# (the redis_cache_node_type variable left with the dedicated cache group -
+# Phase 2 removal, 2026-12-15)
 
 # ---------------------------------------------------------------------------
 # Phase C6 — app S3 buckets.
@@ -485,61 +482,10 @@ variable "qdrant_backup_retention_days" {
 # Phase C5 - Self-hosted Temporal on ECS (temporal.tf).
 # ---------------------------------------------------------------------------
 
-variable "temporal_db_engine_version" {
-  type        = string
-  description = "PostgreSQL engine version for the Temporal RDS instance. Pinned in tfvars (same line as the app RDS pin; bump both deliberately, reviewed)."
-}
-
-variable "temporal_db_engine_major" {
-  type        = string
-  description = "Major version for the parameter-group family (e.g. \"16\" -> postgres16). Derived from the same pin in tfvars."
-}
-
-variable "temporal_db_instance_class" {
-  type        = string
-  description = "Instance class for the Temporal RDS. t4g.small Multi-AZ per operator decision 2026-08-18 (D2): matches the C1 app posture."
-  default     = "db.t4g.small"
-}
-
-variable "temporal_db_allocated_storage_gb" {
-  type        = number
-  description = "gp3 allocation for the Temporal RDS. 20 to start (workflow/event history grows slowly at beta scale); resize in place as needed."
-  default     = 20
-
-  validation {
-    condition     = var.temporal_db_allocated_storage_gb >= 20 && var.temporal_db_allocated_storage_gb <= 16384
-    error_message = "temporal_db_allocated_storage_gb must be 20-16384 GB (gp3 limits)."
-  }
-}
-
-variable "temporal_db_multi_az" {
-  type        = bool
-  description = "Multi-AZ for the Temporal RDS (operator decision D2, 2026-08-18: TRUE - matches the C1 posture; a Temporal DB outage stalls all workflows)."
-  default     = true
-}
-
-variable "temporal_db_backup_retention_days" {
-  type        = number
-  description = "Automated-backup retention (enables PITR) for the Temporal RDS. 7 mirrors the app posture."
-  default     = 7
-
-  validation {
-    condition     = var.temporal_db_backup_retention_days >= 1 && var.temporal_db_backup_retention_days <= 35
-    error_message = "temporal_db_backup_retention_days must be 1-35 days."
-  }
-}
-
-variable "temporal_db_deletion_protection" {
-  type        = bool
-  description = "RDS deletion protection on the Temporal instance (same break-glass flow as C1: flip to false here AND prevent_destroy in temporal.tf, then apply)."
-  default     = true
-}
-
-variable "temporal_db_skip_final_snapshot" {
-  type        = bool
-  description = "Skip the final snapshot on destroy (teardown convenience; default false = keep a final snapshot)."
-  default     = false
-}
+# The temporal_db_* instance variables (engine pin, engine major, class,
+# storage, Multi-AZ, backup retention, deletion protection, final-snapshot
+# skip) left with the dedicated instance - Phase 2 removal, 2026-12-15. The
+# bootstrap image variable below still configures the auto-setup task.
 
 variable "temporal_bootstrap_image" {
   type        = string

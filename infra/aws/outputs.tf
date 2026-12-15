@@ -96,13 +96,8 @@ output "rds_master_password_secret_arn" {
 # (transit_encryption_enabled=true) and the AUTH token is set at creation (#56).
 # node-redis CA trust for these URIs is tracked in #57.
 output "redis_main_endpoint" {
-  description = "REDIS_URI host:port (primary endpoint of the main replication group; use rediss:// scheme)."
+  description = "REDIS_URI host:port (primary endpoint of the main replication group; use rediss:// scheme). REDIS_CACHE_URI rides the same endpoint's database /1 since cost-400 Phase 2 (2026-12-14); the dedicated cache group left with the Phase 2 removal (2026-12-15)."
   value       = try("${aws_elasticache_replication_group.main.primary_endpoint_address}:${aws_elasticache_replication_group.main.port}", null)
-}
-
-output "redis_cache_endpoint" {
-  description = "Host:port of the RETIRED cache replication group (cost-400 Phase 2, 2026-12-14: REDIS_CACHE_URI now points at the main endpoint's database 1). Present only until the group's removal change lands."
-  value       = try("${aws_elasticache_replication_group.cache.primary_endpoint_address}:${aws_elasticache_replication_group.cache.port}", null)
 }
 
 # Phase C6 — app bucket names (D2 wires the env values) + the task policy.
