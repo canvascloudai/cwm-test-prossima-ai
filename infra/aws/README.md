@@ -22,7 +22,7 @@ infra/aws/
 ├── qdrant.tf         # Phase C4: Qdrant on EC2 (authenticated, pinned IP, EBS + AWS Backup; single node since 2026-12-01)
 ├── temporal.tf       # Phase C5: self-hosted Temporal on ECS (databases on the APP RDS since cost-400 Phase 2; SQL visibility since #274)
 ├── alarms.tf         # Phase D7: SNS alerts topic, the metric alarms incl. the 2f right-sizing watch set (2026-12-01), essential-exit EventBridge page, temporal readiness canary
-├── budget.tf         # Oct 2026 cost program (#313): gross-spend budget, $1,200 actual+forecast → alerts SNS (credits excluded)
+├── budget.tf         # Oct 2026 cost program (#313): gross-spend budget, $650 actual+forecast (stepped down from $1,200 on 2026-12-14, cost-400) → alerts SNS (credits excluded)
 ├── route53.tf        # D1: app.prossimatech.com zone (DORMANT) + ACM certs — app-family (ISSUED, SAN set FROZEN) + dedicated connectors.prossimatech.com (08-29)
 ├── alb.tf            # D1: public ALB — TLS 443 (default app cert + connectors cert via SNI listener_certificate), 80→443 redirect, front-api target group, access logs
 ├── outputs.tf        # exported ids (vpc, subnets, kms, rds endpoints, etc.)
@@ -395,10 +395,11 @@ redis-cli --tls -a "$TF_VAR_redis_auth_token" -h <redis_main_endpoint-host> ping
 Then D2 wires `REDIS_URI` / `REDIS_CACHE_URI` to
 `rediss://default:<token>@<host>:6379` (since cost-400 Phase 2 both use the
 main host; `REDIS_CACHE_URI` carries the `/1` database suffix — see the
-retired cache group above). **D2 dependency:** node-redis
+retired cache group above). **D2 dependency, LANDED:** node-redis
 defaults to `rejectUnauthorized=true` and ElastiCache certs chain to the
 Amazon ElastiCache CA (not in Node's trust store) — the CA-trust config
-change is tracked in issue #57 and must land before the URIs flip.
+shipped at D2 (#57, closed): `front/lib/api/redis_tls.ts` + the connectors
+mirror in `connectors/src/types/shared/redis_client.ts`.
 
 ### Teardown (break-glass)
 
@@ -411,9 +412,13 @@ change is tracked in issue #57 and must land before the URIs flip.
 
 ### Cost (ap-southeast-2, ballpark)
 
-Both groups run ONE `cache.t4g.micro` node since 2026-12-01 (the main
-group dropped from `cache.t4g.small`; cost-400 modelled that step at
-−$17.5/mo).
+One SERVING `cache.t4g.micro` node since 2026-12-01 (the main group dropped
+from `cache.t4g.small`; cost-400 modelled that step at −$17.5/mo). Since
+cost-400 Phase 2 (2026-12-14) it carries BOTH workloads — `REDIS_URI` (db 0)
+and `REDIS_CACHE_URI` (db `/1`) — and the second, cache, group is RETIRED:
+still declared and billed ~$17.5/mo while it sits idle, removed by the
+follow-up change (see the retired-group bullet above). Until that lands the
+node line reads ~$35/mo for one serving node plus one idle one.
 
 ## Phase C6 — the 9 application S3 buckets
 
@@ -1154,15 +1159,34 @@ same parameter settings), which is kept STOPPED as the rollback copy until
 its removal change. Before that date the file carried **its own RDS**. No
 other shared resources with C1/C3 — pattern reuse only.
 
-**What the merge changed for the server (and nothing else):** `POSTGRES_SEEDS`
+**What the merge changed for the server (and its boot path):** `POSTGRES_SEEDS`
 → the app instance, `POSTGRES_USER` → its master user, `POSTGRES_PWD` → its
 RDS-managed secret, and `SQL_TLS_ENABLED=true` (the app instance refuses
 plaintext). App services are untouched — they speak gRPC to
 `temporal.prossima.internal`, never to the database. The firewall rule that
-admits the temporal task SG to the app instance is in rds.tf. **Rollback
-while the old instance is kept:** revert the four values, apply, start the
-instance — valid only for workflows that have not run since the cutover
-(the old instance never sees anything that ran after it).
+admits the temporal task SG to the app instance is in rds.tf.
+**Boot path changed too:** with `POSTGRES_USER != DBNAME` (postgres vs
+temporal) auto-setup no longer skips DB creation — every server boot
+(incl. rotation redeploys) runs `temporal-sql-tool create` + schema-ensure
+for both databases as the app instance's **master** user (harmless no-ops
+on the existing DBs; ran live at the cutover and rotation boots).
+**Security posture (accepted):** the temporal task now holds the app
+instance's MASTER credentials — blast radius named in the MERGE comment in
+temporal.tf, least-privilege `temporal` role recorded as the hardening
+follow-up. **Rollback while the old instance is kept:** revert the four
+values, apply, start the instance — valid only for workflows that have not
+run since the cutover (the old instance never sees anything that ran after
+it).
+**Post-cutover user-path verification (recorded 2026-12-15):** the
+user-facing leg the soak could not cover (zero agent conversations ran
+during the merge window; first trigger 09:00 IST) is confirmed by the
+real runs since: Dec 14 (first trigger day) and Dec 15 logs show 234 +
+128 `agentLoopWorkflow` executions on the merged DB including
+`finalizeSuccessfulAgentLoopActivity` (loops completing model + tool
+steps), the temporal canary logged 0 errors since the cutover, and the
+error classes present (LLM provider "Unknown error from OpenAI",
+`workflow_not_found` notification signals at the same per-trigger-day
+rate as the pre-merge window, data-source notices) all predate the merge.
 
 **Decisions (operator, 2026-08-18; updated Oct 2026 cost program):** D1 —
 this file creates the **ECS cluster** (`prossima-prod-ecs`); **D2 reuses
@@ -1341,12 +1365,17 @@ NO prevent_destroy deliberately — derived data; it is now simply gone.)
 
 ### Cost (ap-southeast-2, ballpark)
 
-`db.t4g.small` single-AZ ≈ **$25/mo** (#272; was Multi-AZ $50) + 20 GB
-gp3 ≈ **$2/mo** + SQL visibility on the same instance (no extra cost;
-#274 removed the old `t3.small.search ×2` ≈ $53 + $4 EBS) + Fargate
-0.25 vCPU/1 GB arm64 (1 task, ~730 h; modelled at ≈ $10/mo since the
-2026-12-01 right-sizing, cost-400 — was ≈ $35/mo at 1 vCPU/2 GB) ≈
-**~$37/mo**.
+Since cost-400 Phase 2 (2026-12-14) the databases live on the APP instance
+(`aws_db_instance.primary`, rds.tf) — **$0 marginal** to C5 (SQL visibility
+had already moved there free with #274). The remaining C5 lines: the
+retired dedicated `db.t4g.small` instance, now STOPPED — billed storage +
+backup only (~$2–3/mo) until its removal change (RDS would auto-restart it
+7 days after the stop, so the removal has a date) — plus Fargate 0.25
+vCPU/1 GB arm64 (1 task, ~730 h; ≈ $10/mo since the 2026-12-01
+right-sizing, cost-400 — was ≈ $35/mo at 1 vCPU/2 GB) ≈ **~$13/mo** while
+the rollback copy is kept, **~$10/mo** after it is removed. (Pre-merge this
+section read ~$37/mo with the instance's own db.t4g.small single-AZ at
+$25/mo.)
 
 ## Phase D1 — Public ALB (internet TLS entry point)
 
@@ -2386,7 +2415,7 @@ pages flow (the apply-time verification asserts every subscription reaches
 | `<svc>-cpu-high` (×11) · `<svc>-memory-high` (×10) | **Right-sizing watch (2026-12-01, cost-400, alarm set 2f).** CPU ≥80% of the task's limit for 30 min (6 of 6 five-minute samples) · memory ≥85% for 15 min (3 of 3). front-workers has no memory row here because the row above already watches it. Missing data = not breaching (zero tasks is `no-running-task`'s job). | The task is saturated but alive. Confirm it is real work in the service's log group, then give **this one service** one size step in its task definition (`cpu`/`memory` in `ecs_app.tf` / `temporal.tf`) and apply — the limits are a reviewed starting point, not a ceiling. A burst never trips it: the 30-minute CPU window is deliberate. |
 | `canary-lambda-errors` | The canary itself cannot run (≥3 errors/hour) — monitoring-of-monitoring. | `/aws/lambda/prossima-prod-temporal-canary` logs. |
 | *EventBridge page* (not an alarm) | ANY essential-container exit in the 11 long-running services — pages within seconds, i.e. within one ~4-min OOM loop. Deploys (`UserInitiated`) and migration gate tasks (`family:*` groups) are excluded by construction. | The email carries service, task ARN, stoppedReason, container exit code + reason. Workers OOM → check temporal first. |
-| *Budgets page* (not an alarm; #313) | GROSS monthly spend ACTUAL or FORECASTED > $1,200 (credits/refunds EXCLUDED from tracked spend — the org's promo credits mask ~100% of net, so gross is the only honest signal). | Run the measurement seam (`.scratch/aws-cost/ce_audit.py`), diff by service in Cost Explorer, kill whatever line grew. TF-managed in `budget.tf`. |
+| *Budgets page* (not an alarm; #313) | GROSS monthly spend ACTUAL or FORECASTED > $650 (stepped down from $1,200 on 2026-12-14 after phases 0-1 measured ~$565/mo — `budget.tf` carries the rationale; credits/refunds EXCLUDED from tracked spend — the org's promo credits mask ~100% of net, so gross is the only honest signal). | Run the measurement seam (`.scratch/aws-cost/ce_audit.py`), diff by service in Cost Explorer, kill whatever line grew. TF-managed in `budget.tf`. |
 
 ### The temporal canary (the incident-class detector)
 

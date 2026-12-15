@@ -8,8 +8,9 @@
 #   build from a bare URL, so TLS is enabled purely by the URI scheme:
 #   `rediss://host:6379` (D2 sets the env values). NOTE: node-redis defaults
 #   to rejectUnauthorized=true and ElastiCache certs chain to the Amazon
-#   ElastiCache CA (not in Node's trust store) — a small CA-trust config
-#   change is expected at D2 (tracked in #57).
+#   ElastiCache CA (not in Node's trust store) — the CA-trust config LANDED
+#   at D2 (#57, closed): front/lib/api/redis_tls.ts + the connectors mirror
+#   in connectors/src/types/shared/redis_client.ts.
 # - at_rest_encryption + foundation CMK, private subnets only.
 # - SG: 6379 from var.vpc_cidr only → tightened to the ECS task SG in D2.
 # - AUTH token set AT CREATION (#56): cheapest now (adding one to a live

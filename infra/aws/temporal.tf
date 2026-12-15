@@ -38,12 +38,17 @@
 # secret is already a Secrets Manager object created in C5, per the round-2
 # self-contained decision.
 #
-# ROTATION (PR #75 review): RDS rotates the managed secret every 7 days
-# (default; not changeable via Terraform), but ECS resolves `secrets` only
-# at container start. Section (7) closes the gap: EventBridge rule on the
-# secret's native "Secret Label Updated" (AWSCURRENT) event -> Lambda ->
-# ECS UpdateService force_new_deployment. See README "Password rotation &
-# recovery".
+# ROTATION (PR #75 review; UPDATED 2026-12-14 cost-400 Phase 2): the secret
+# watched is now the APP instance's master secret (THE MERGE below) and
+# rotates every 30 days (Oct 2026 #308; was the AWS 7-day default - the
+# interval is NOT changeable via Terraform, the knob is the secret's
+# SecretsManager RotationRules). NOTE (corrects the 2026-10-09 note): a
+# `rotate-secret --rotation-rules` call on an RDS-managed secret ROTATES
+# IMMEDIATELY (observed live 2026-12-14: new AWSCURRENT at 21:03:55Z, the
+# redeploy rule fired in 2 s). ECS resolves `secrets` only at container
+# start. Section (7) closes the gap: EventBridge rule on the secret's native
+# "Secret Label Updated" (AWSCURRENT) event -> Lambda -> ECS UpdateService
+# force_new_deployment. See README "Password rotation & recovery".
 #
 # THE MERGE (cost-400 Phase 2, 2026-12-14): the two Temporal databases
 # (temporal + temporal_visibility, 155 MB) were pg_dump/pg_restore'd from the
@@ -58,6 +63,21 @@
 #   SQL_TLS_ENABLED unset             -> true (the app instance refuses
 #                   plaintext; variable name verified in the pinned image's
 #                   /etc/temporal/config/config_template.yaml)
+# BOOT PATH NOTE (cost-400 Phase 2): with POSTGRES_USER != DBNAME the
+# auto-setup image no longer hits the "skips createdb when DBNAME ==
+# POSTGRES_USER" path - EVERY server boot (incl. the ~12/yr rotation
+# redeploys) runs temporal-sql-tool create + schema-ensure for BOTH
+# databases, logged in as the APP instance's MASTER user next to app data.
+# Verified benign live: it ran at the cutover boot AND at the 2026-12-14
+# rotation-redeploy boot (soak stayed green).
+# SECURITY POSTURE (accepted 2026-12-14): the temporal task now holds the
+# APP instance's MASTER credentials - a compromised temporal container
+# reaches every database on the instance, app data included (pre-merge its
+# creds only touched its own instance). Accepted for the rotation-mechanics
+# simplicity (RDS-managed secret + the (7) redeploy rule keep working with
+# zero custom rotation code). Hardening follow-up: a dedicated least-
+# privilege `temporal` role on the app instance with grants on the two
+# databases only (then POSTGRES_PWD needs its own rotation story).
 # The dedicated instance + its parameter group / subnet group / SG below are
 # KEPT (stopped) for a soak as the rollback copy; their removal is a separate
 # reviewed change (break-glass on prevent_destroy + final snapshot).
@@ -247,17 +267,24 @@ resource "aws_db_instance" "temporal" {
   username                    = "temporal"
   manage_master_user_password = true
 
-  # ROTATION CADENCE NOTE (#308, Oct 2026): the 7-day default rotation
-  # force-redeploys temporal through the EventBridge -> Lambda machinery
-  # below (52 unforced deploy-churn cycles/year). Neither provider v6.58's
-  # aws_db_instance nor the RDS API exposes the interval — the knob is on
-  # the SECRET (Secrets Manager RotationRules), set out-of-band:
+  # RETIRED POSTURE (cost-400 Phase 2, 2026-12-14 - see THE MERGE in the file
+  # header): this instance is a STOPPED rollback copy and NOTHING points at
+  # it. Its secret still exists and rotates, but its rotations trigger
+  # NOTHING - the EventBridge rule + Lambda + POSTGRES_PWD all moved to the
+  # APP instance's master secret.
+  # ROTATION CADENCE NOTE (#308, Oct 2026, corrected 2026-12-14): the
+  # 7-day default was re-set to 30 days on the SECRET (Secrets Manager
+  # RotationRules - neither provider v6.58's aws_db_instance nor the RDS API
+  # exposes the interval):
   #   aws secretsmanager rotate-secret --secret-id <rds-managed-arn> \
   #     --rotation-rules AutomaticallyAfterDays=30
-  # (verified live 2026-10-09: rules now 30d, no immediate rotation fired,
-  # temporal stayed 1/1 RUNNING). The EventBridge -> Lambda redeploy
-  # machinery needs no change — it fires per rotation event, now ~12/yr.
-  # Re-apply the command if the instance is ever recreated (new secret).
+  # CORRECTION (live 2026-12-14, on the app secret): a
+  # `rotate-secret --rotation-rules` call on an RDS-managed secret ROTATES
+  # IMMEDIATELY - the earlier "2026-10-09: no immediate rotation fired"
+  # reading was wrong. While this instance was serving (pre-merge) each
+  # rotation force-redeployed temporal through the EventBridge -> Lambda
+  # machinery (~12/yr at 30 days); since the merge its rotations fire
+  # nothing. Re-apply the command only if this instance is ever re-commissioned.
 
   # BOOTSTRAP-CRITICAL (PR #75 review): auto-setup skips createdb when
   # DBNAME == POSTGRES_USER (temporal == temporal), and a fresh RDS instance
@@ -472,9 +499,14 @@ resource "aws_ecs_task_definition" "temporal" {
       ]
 
       environment = [
-        # SQL persistence. The `temporal` database was pre-created on RDS at
-        # provision (db_name); auto-setup only applies the schema at boot (it
-        # skips createdb when DBNAME == POSTGRES_USER).
+        # SQL persistence. Both databases arrived via pg_dump/pg_restore at
+        # the cost-400 Phase 2 merge (THE MERGE in the file header). BOOT
+        # PATH: with POSTGRES_USER != DBNAME (postgres vs temporal) the
+        # auto-setup image does NOT hit the old "skip createdb" path - every
+        # boot runs temporal-sql-tool create + schema-ensure for both
+        # databases as the app instance's master user (harmless no-ops on
+        # the existing DBs; verified live at the cutover + rotation boots).
+        # See the (6b) bootstrap task for the fresh-database variant.
         # VISIBILITY ON SQL (#274, Oct 2026): visibility lives in the
         # `temporal_visibility` database on the same Postgres (standard SQL
         # visibility, full schema applied 2026-10-10 via the bootstrap task
