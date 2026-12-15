@@ -140,7 +140,9 @@ resource "aws_security_group" "temporal_task" {
 # connections, zero workflow runs after it) served nothing and RDS
 # auto-restarts stopped instances after 7 days. This change destroyed the
 # instance, its subnet group, its parameter group and its security group
-# (prevent_destroy + deletion_protection broken deliberately, reviewed):
+# (both guards broken deliberately, reviewed). HOW: the prevent_destroy
+# BLOCK was deleted (the guard exists only while the block remains in
+# config - there is no false-flip to find in any diff), and
 # deletion_protection was flipped off out-of-band immediately before the
 # apply; the final snapshot `prossima-prod-temporal-db-final` was taken by the
 # destroy itself (the 2026-08-19 manual snapshot squatting on that name was
