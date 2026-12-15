@@ -140,6 +140,20 @@ resource "aws_security_group" "rds" {
     security_groups = [aws_security_group.datadog_agent.id]
   }
 
+  # cost-400 Phase 2 (2026-12-14): the Temporal server's two databases
+  # (temporal + temporal_visibility) moved onto this instance - see
+  # temporal.tf. The server connects with TLS (this instance requires it:
+  # a plaintext connection is refused by pg_hba). 5432 only, from the
+  # temporal task SG only. In-place rule add - no instance change, no reboot
+  # (the #111 pattern).
+  ingress {
+    description     = "Postgres from the Temporal task (cost-400 Phase 2: temporal + temporal_visibility live on this instance)"
+    from_port       = 5432
+    to_port         = 5432
+    protocol        = "tcp"
+    security_groups = [aws_security_group.temporal_task.id]
+  }
+
   egress {
     description = "All egress (DB does not initiate; retained for monitoring/log export)"
     from_port   = 0

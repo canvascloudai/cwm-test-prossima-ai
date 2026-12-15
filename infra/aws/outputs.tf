@@ -101,7 +101,7 @@ output "redis_main_endpoint" {
 }
 
 output "redis_cache_endpoint" {
-  description = "REDIS_CACHE_URI host:port (primary endpoint of the cache replication group; use rediss:// scheme)."
+  description = "Host:port of the RETIRED cache replication group (cost-400 Phase 2, 2026-12-14: REDIS_CACHE_URI now points at the main endpoint's database 1). Present only until the group's removal change lands."
   value       = try("${aws_elasticache_replication_group.cache.primary_endpoint_address}:${aws_elasticache_replication_group.cache.port}", null)
 }
 
@@ -258,13 +258,13 @@ output "qdrant_secret_env_vars" {
 # ---------------------------------------------------------------------------
 
 output "temporal_rds_endpoint" {
-  description = "Host of the Temporal RDS instance (no port suffix). NOT wired into app env - Temporal's own persistence."
-  value       = aws_db_instance.temporal.address
+  description = "Host the Temporal server persists to (no port suffix). Since cost-400 Phase 2 (2026-12-14) this is the APP RDS instance - temporal + temporal_visibility live there. NOT wired into app env - Temporal's own persistence."
+  value       = aws_db_instance.primary.address
 }
 
 output "temporal_rds_master_secret_arn" {
-  description = "RDS-managed master-secret ARN. Read only by the temporal task execution role; D7 adopts it into the secrets inventory."
-  value       = aws_db_instance.temporal.master_user_secret[0].secret_arn
+  description = "The RDS-managed master-secret ARN behind Temporal's POSTGRES_PWD - the APP instance's since cost-400 Phase 2 (2026-12-14). Read by the temporal task execution role; D7 adopts it into the secrets inventory."
+  value       = aws_db_instance.primary.master_user_secret[0].secret_arn
 }
 
 
