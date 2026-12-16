@@ -5047,3 +5047,57 @@ Each ticket states why it matters, what to verify, the expected outcome, and the
 exact files/commands. The env layer throws on first access rather than at boot,
 so missing/placeholder vars pass startup and fail mid-request — that is the core
 hidden-issue class the document targets.
+
+## COST-400 PHASE 2 REMOVAL APPLIED LIVE — stopped temporal DB + retired cache node destroyed (~$57/mo realized); PR #543 open (added 2026-12-15)
+
+**The run:** branch ws-4/cost-400-phase2-removal off merged main (PR #542 had made
+main == live). Owner cleared the Aug-19 manual snapshot squatting on the
+`-final` name (console). Removal commit `6f2d596375`: aws_db_instance.temporal
+(+ subnet group, parameter group, SG), aws_elasticache_replication_group.cache,
+the retired secret ARN in aws_iam_role_policy.temporal_task_execution,
+redis_cache_endpoint output, redis_cache_node_type + eight temporal_db_*
+variables/tfvars pins; tombstone comments + README passages now past tense.
+Plan gated three runs: v1 exposed a WRONG TARGET NAME (the exec policy is
+`aws_iam_role_policy.temporal_task_execution`, not `aws_iam_role.temporal`
+which does not exist — TF accepted the -target and silently planned nothing
+for it: ALWAYS verify the gate counts the update you intended); v2 caught the
+documented app-PG spelling stowaway (0->off, 1->on — pulled in because the
+policy depends on the app instance); v3 green: 5 destroys + 2 updates.
+
+**Sequence that worked:** RDS deletion_protection flipped off OUT-OF-BAND
+seconds before the apply (a removed resource can't be updated first; this
+awscli build's `rds modify-db-instance` is parser-broken "badly formed help
+string" for every flag spelling — executed via /usr/lib/google-cloud-sdk
+/lib/third_party/botocore with profile prossima-tf, older spelling
+`DeletionProtection=False`). tfapply.sh gotcha RE-DISCOVERED: it re-runs the
+gate with the args YOU pass it — bare `tfapply.sh <name>` gates the saved plan
+against an empty allow-list, prints UNEXPECTED everything, and applies
+nothing (safe, but a wasted cycle). Apply: `0 added, 2 changed, 5 destroyed`
+in 320 s; the destroy took the final snapshot `prossima-prod-temporal-db-final`
+itself.
+
+**Post-verify (all green):** only prossima-prod-db-primary in RDS; only
+prossima-prod-redis in ElastiCache; both snapshots present; Temporal 1/1
+COMPLETED on :15; 0 alarms; healthz 200 redis ok/database ok; exec policy
+scoped to exactly the app secret ARN; destroyed SG NotFound.
+
+**FINDING (full convergence plan, NOT applied):** the remote state lags live
+across the WHOLE fleet — every apply since well before December has been
+-targeted, and targeted applies persist state only for their targets. The
+plan's refresh notice shows state holding core:8/front-api:33/front-workers
+:57/egress-proxy:3 vs live :10/:39/:64/:5, cpu 1024-era values vs the live
+256 (config==live on sizing; the #538 right-sizing reached live but never
+the state), and Repo=dust tags live that config never declared. A FULL plan
+therefore shows 85 tag updates + 16 replaces (every task definition -> new
+revision => fleet-wide redeploy; ECR repos; qdrant instance replace) + 1
+create — applying it would churn the whole serving path for zero behaviour
+change. DO NOT run a full apply from main. The standing rule hardens to:
+targeted applies only, until a deliberate reconciliation session (terraform
+apply -refresh-only to sync state, then review the real diff piecewise).
+
+**State:** ~$57/mo realized (~$1.9/day) — the full Phase 2 saving now on the
+bill. PR #543 for the owner to merge. Still owed: rotate the other leaked
+env-backup values (write-secret -> restart -> verify), connector retry-loop
+tickets (googleDrive-IncrementalSync-3 at attempt 10k+, githubProcessIndexFile
+Activity), workflow_not_found project notifications, 103 stuck agent messages,
+GuardDuty on, GitHub secret scanning + push protection.
