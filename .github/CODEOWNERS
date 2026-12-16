@@ -1,0 +1,12 @@
+# GitHub CODEOWNERS — see https://docs.github.com/articles/about-code-owners
+#
+# Rules are evaluated last-match-wins. To enforce that listed reviewers are
+# required, enable "Require review from Code Owners" in branch protection
+# for the default branch.
+#
+# Intentionally left without rules: every change is reviewed by the
+# repository owner. (The rules this file once inherited named review teams
+# that do not exist in this organization, so they never took effect.)
+# To have a path request a review automatically, add a rule naming one of
+# this organization's own teams, e.g.
+#   /front/migrations/   @prossima-ai/<team>

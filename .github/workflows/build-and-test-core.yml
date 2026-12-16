@@ -1,0 +1,164 @@
+name: Lint & Build & Test (core)
+
+on:
+  # core publishes to ECR from main (build-aws.yml), and this private Free
+  # repo cannot have branch protection — so nothing forces a PR to be
+  # re-tested after main advances under it. The push trigger below is the
+  # merged-tree backstop (see build-and-test-front.yml for the full rationale
+  # and the cancel-in-progress burst-collapse cost control).
+  pull_request:
+    paths:
+      - "core/**"
+      - ".github/workflows/build-and-test-core.yml"
+      - ".github/actions/cleanup-ci-containers/**"
+      - ".github/actions/postgresql/**"
+  push:
+    branches: [main]
+    paths:
+      - "core/**"
+      - ".github/workflows/build-and-test-core.yml"
+      - ".github/actions/cleanup-ci-containers/**"
+      - ".github/actions/postgresql/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pull-requests: write
+
+# A new push to the same branch/PR supersedes the in-flight run — billing
+# stops at cancellation instead of running both to completion.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}-${{ github.event_name }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    # Full-suite gate (cost control, 2026-08-20): core publishes to ECR, so
+    # merges to main and manual dispatch ALWAYS run this full suite (the
+    # merged-tree backstop is never gated). PR pushes skip it unless the PR
+    # carries the `ci:full` label — core is a single-job workflow (fmt +
+    # init_db + cargo test), so an unlabeled PR push runs nothing here.
+    # Measured: ≈ 26 billed min/run.
+    if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'ci:full')
+    # Hosted again (operator call 2026-11-04): the wsl2 runner is stood
+    # down for now — billed minutes, but nothing queues behind one box.
+    runs-on: ubuntu-latest
+    # Circuit breaker: GHA default is 360 min. 120 hosts the cold local
+    # first build (v8/sentencepiece/aws-lc from scratch, no hosted-runner
+    # preinstalled toolchains); steady-state hosted was ~26 min.
+    timeout-minutes: 120
+    # JOB-level build profile: every step shares ONE fingerprint. The
+    # SIGBUS/no-space class (2026-08-25, 3 rounds) was aggravated by the
+    # env living on the Test step only: `cargo run --bin init_db` (Setup
+    # Tables) built the whole dep tree with DEFAULT dev debug (~GBs of v8/
+    # sentencepiece/jemalloc/aws-lc debug info), then Test's slim profile
+    # changed every fingerprint and built a SECOND tree beside it. Slim for
+    # all steps: no debug info anywhere in CI (assertions don't need it),
+    # no incremental cache. Local/dev/prod builds are untouched.
+    env:
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+      CARGO_INCREMENTAL: "0"
+      # sentencepiece-sys 0.11.3's bundled C++ uses uint32_t without
+      # including <cstdint>; GCC >= 13 (the WSL2 runner ships 15.2) dropped
+      # the transitive include the hosted runners' older GCC still carried —
+      # 'uint32_t does not name a type'. Force-include cstdint for every C++
+      # translation unit; additive-only, a no-op on older GCC.
+      CXXFLAGS: "-include cstdint"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+
+      - name: Free runner disk
+        # ubuntu-latest ships ~20GB of preinstalled toolchains this job never
+        # uses (dotnet, android, ghc, hhvm). The core target dir (v8 +
+        # sentencepiece + jemalloc + the aws smithy family) needs the room -
+        # the third no-space failure left <1GB free with tests still passing.
+        # HOSTED ONLY: the self-hosted WSL2 box has none of these preinstalls
+        # (nothing to free), and `sudo rm -rf` against system dirs on the
+        # operator's persistent machine is never acceptable CI hygiene.
+        if: runner.environment == 'github-hosted'
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+          df -h / | tail -1
+
+      - name: Install minimal stable
+        uses: dtolnay/rust-toolchain@aad518f59d88bae90133242f9ddac7f8bbc5dddf # 1.94.1
+        with:
+          components: rustfmt
+
+      - name: Install Redis
+        uses: chenjuneking/redis-setup-action@36d2a503dcaa6984bb9331708770438c4d323f88 # v1
+        with:
+          version: "7.2.5"
+          hostPort: 5434
+          containerPort: 6379
+
+      - name: Install Postgres
+        uses: ./.github/actions/postgresql
+        with:
+          postgresql docker image: mirror.gcr.io/postgres
+          postgresql version: "14.13"
+          postgresql db: oauth
+          postgresql user: test
+          postgresql password: test
+          postgresql port: 5433
+
+      - name: Install Protoc
+        uses: arduino/setup-protoc@c65c819552d16ad3c9b72d9dfd5ba5237b9c906b # v3.0.0
+        with:
+          repo-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Setup Rust Cache
+        uses: Swatinem/rust-cache@c19371144df3bb44fab255c43d04cbc2ab54d1c4 # v2.9.1
+        with:
+          workspaces: core
+
+      - name: Lint
+        working-directory: core
+        run: cargo fmt --all -- --check
+
+      - name: Setup Tables
+        working-directory: core
+        run: cargo run --bin init_db
+        env:
+          # init_db fails loudly on a missing/empty DSN (D4). The CI postgres
+          # action provisions a single throwaway `oauth` db; core's tables are
+          # initialized into that same db (nothing reads them — core tests use
+          # sqlite / the oauth connection only).
+          CORE_DATABASE_URI: "postgres://test:test@localhost:5433/oauth"
+          OAUTH_DATABASE_URI: "postgres://test:test@localhost:5433/oauth"
+          # The CI postgres has `ssl = off`; core's pool defaults to rustls
+          # (CORE_DB_TLS=require, for Amazon RDS), so the handshake fails unless
+          # we opt out here. Mirrors the `CORE_DB_TLS=disable` local-dev flag in
+          # tools/process-compose.yaml (see AGENTS.md).
+          CORE_DB_TLS: "disable"
+
+      - name: Test
+        working-directory: core
+        run: cargo test --all
+        env:
+          # The core debug target dir (v8/deno_core + sentencepiece + jemalloc,
+          # all test-bin variants) exceeds the ubuntu-latest runner's free disk
+          # and the final links die with `collect2: ld terminated with signal 7
+          # [Bus error]` (SIGBUS on mmap write = out of space; observed on 3
+          # consecutive runs, each killing a different link target). Debug info
+          # is useless for CI assertions, so build tests without it.
+          # Local/dev/prod builds are unaffected (profile.dev untouched).
+          # Build-profile env lives at JOB level (single fingerprint).
+          DISABLE_API_KEY_CHECK: "true"
+          OAUTH_DATABASE_URI: "postgres://test:test@localhost:5433/oauth"
+          REDIS_URI: "redis://localhost:5434"
+          # The CI postgres has `ssl = off`; core's pool defaults to rustls
+          # (CORE_DB_TLS=require, for Amazon RDS), so the handshake fails unless
+          # we opt out here. Mirrors the `CORE_DB_TLS=disable` local-dev flag in
+          # tools/process-compose.yaml (see AGENTS.md).
+          CORE_DB_TLS: "disable"
+          OAUTH_ENCRYPTION_KEY: ${{ secrets.TEST_OAUTH_ENCRYPTION_KEY }}
+          OAUTH_SLACK_CLIENT_ID: "test_slack_client_id"
+          OAUTH_SLACK_CLIENT_SECRET: "test_slack_client_secret"
+
+      # Rationale + fail-closed contract live in the action (single source).
+      - name: Cleanup CI service containers
+        if: always()
+        uses: ./.github/actions/cleanup-ci-containers

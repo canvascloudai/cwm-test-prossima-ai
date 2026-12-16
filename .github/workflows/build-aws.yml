@@ -1,0 +1,492 @@
+# Build Docker images and push to Amazon ECR (AWS cutover — Phase B4).
+#
+# This is the AWS counterpart of the GCP build path (.github/actions/build-image,
+# which pushes to Artifact Registry via WIF/gcloud). Same Depot-powered build
+# engine, but auth is GitHub OIDC → IAM role (B3's gha_build role, no
+# long-lived keys) and the registry is ECR.
+#
+# Trigger: workflow_dispatch (one component at a time) or push to main.
+# A push builds ONLY the components whose inputs changed (#229/#231): the
+# resolve-components job diffs before..after and maps changed files to
+# components via infra/aws/scripts/resolve_build_components.sh (mapping
+# derived from each Dockerfile's COPY surface, locked by its harness).
+# Docs/infra-only pushes resolve [] and skip every build job; degenerate
+# diffs (all-zeros before-SHA, unreachable history) fall back to the FULL
+# matrix — the failure mode is today's full build, never a skipped image.
+# Front is special-cased to build TWO targets (workers + front-api) from a
+# single Dockerfile, mirroring action.yml:187-240 — same image, two ECR tags.
+# litellm is a THIN build: pinned upstream digest + baked litellm/config.yaml
+# (dockerfiles/litellm.Dockerfile) — the 7th component, pushes to uday/litellm.
+
+name: Build & Push to ECR (AWS)
+
+on:
+  workflow_dispatch:
+    inputs:
+      component:
+        description: "Component to build (maps to an ECR repo under uday/)"
+        required: true
+        type: choice
+        options:
+          - front-api
+          - front-workers
+          - core
+          - connectors
+          - oauth
+          - egress-proxy
+          - litellm
+          - tika
+          - web-session
+          - datadog-agent
+  push:
+    branches: [main]
+
+# OIDC is required so configure-aws-credentials can assume the build role
+# (B3's aws_iam_role.gha_build["build-aws.yml"]) with no static keys.
+permissions:
+  contents: read
+  id-token: write
+
+env:
+  AWS_REGION: ap-southeast-2
+  # ECR registry is the 12-digit account id; resolved at runtime from STS so we
+  # never hardcode it (the account id is an output of B3, not a secret here).
+  ECR_NAMESPACE: uday
+
+jobs:
+  # Resolve WHICH components this event needs to build (#229/#231). A
+  # docs/infra-only push resolves [] and every build job skips (12 of 29
+  # baseline pushes). Degenerate push diffs fall back to the FULL matrix:
+  # the failure mode is today's full build, never a silently skipped image.
+  # `latest` for untouched components stays at the last commit that built
+  # them — correct, because their image inputs did not change.
+  resolve-components:
+    # Stays GitHub-hosted, deliberately: (1) OIDC (`getIDToken`) is NOT
+    # issued to self-hosted runners — proven live 2026-10-25, the
+    # configure-aws-credentials step failed with "Failed to get ID Token"
+    # after a 64s timeout — and the no-static-keys auth model (B3's
+    # gha_build role) must not be traded for long-lived credentials;
+    # (2) this is the deploy-critical workflow: main pushes build the
+    # images deploy.yml rolls, so it must never queue behind a sleeping
+    # laptop. The $0-CI move (#229 follow-up) covers the test suites,
+    # not this.
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.set.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          # Enough history for the before..after push diff; a before older
+          # than this fails the diff and falls back to the full matrix.
+          fetch-depth: 50
+      - id: set
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+          AFTER: ${{ github.event.after }}
+          COMPONENT: ${{ inputs.component }}
+        run: |
+          RESOLVER="infra/aws/scripts/resolve_build_components.sh"
+          ZERO_SHA="0000000000000000000000000000000000000000"
+          FALLBACK=0
+
+          if [ "$EVENT_NAME" != "push" ]; then
+            # Dispatch: the one chosen component, validated by the resolver
+            # (an unknown name fails THIS job — a typo can't build nothing).
+            if ! MATRIX="$("$RESOLVER" --component "$COMPONENT")"; then
+              echo "::error::unknown component '$COMPONENT'"
+              exit 1
+            fi
+            REASON="dispatched build of '$COMPONENT'"
+          elif [ -z "$BEFORE" ] || [ "$BEFORE" = "$ZERO_SHA" ]; then
+            FALLBACK=1
+            REASON="degenerate before-SHA (new tip / force-push)"
+          elif ! FILES="$(git diff --name-only "$BEFORE" "$AFTER")"; then
+            FALLBACK=1
+            REASON="push diff unavailable (before-SHA outside the shallow fetch)"
+          elif MATRIX="$(printf '%s\n' "$FILES" | "$RESOLVER" --push)"; then
+            REASON="push diff resolved by the mapping (per-component provenance in the log above)"
+          else
+            FALLBACK=1
+            REASON="resolver error on the changed-file list"
+          fi
+
+          if [ "$FALLBACK" -eq 1 ]; then
+            MATRIX="$("$RESOLVER" --all)"
+            REASON="$REASON — building the FULL matrix (fail-safe)"
+          fi
+
+          echo "Resolved build matrix: $MATRIX"
+          echo "Reason: $REASON"
+          {
+            echo "### build-aws component resolution"
+            echo
+            echo '```'
+            echo "matrix: $MATRIX"
+            echo "reason: $REASON"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "matrix=${MATRIX}" >> "$GITHUB_OUTPUT"
+
+  build-and-push:
+    needs: resolve-components
+    # Empty matrix ([] on a docs/infra-only push) must SKIP this job and let
+    # the run go green — but GitHub evaluates a zero-element matrix as a run
+    # FAILURE, not a skip. Guard here so the matrix is never expanded empty
+    # (hit live on the first docs-only push post-#234: run failed at 15s
+    # with zero jobs). The resolver's [] is always exactly this string.
+    if: needs.resolve-components.outputs.matrix != '[]'
+    # One build per component at a time — pushing the same tag concurrently to
+    # ECR corrupts the image manifest. Isolation is per matrix job (not
+    # workflow-level) so a dispatched core build can't race a main-push core
+    # matrix job; each component key is independent. cancel-in-progress=false
+    # so a running build finishes rather than leaving a half-pushed layer.
+    concurrency:
+      group: build-aws-${{ matrix.component }}
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        component: ${{ fromJson(needs.resolve-components.outputs.matrix) }}
+      fail-fast: false # one image failing must not abort the others
+    # Job-level secrets shared across both build steps (and any future step).
+    # Hoisted so the depot creds don't need repeating per step and the
+    # observability/license keys (parity with the GCP path's action.yml inputs)
+    # are visible to the build-arg assembly below. The DD_*_API_KEY /
+    # VIRTUOSO_LICENSE_KEY values come from repo secrets (same names used by
+    # deploy.yml, build-canary-image.yml, deploy-spa.yaml).
+    env:
+      DEPOT_TOKEN: ${{ secrets.DEPOT_PROJECT_TOKEN }}
+      DEPOT_PROJECT_ID: ${{ secrets.DEPOT_PROJECT_ID }}
+      # Build engine (2026-08-25: the Depot org trial ENDED - all 8 build jobs
+      # failed with permission_denied at the depot step). 'depot' (default)
+      # or 'docker' = buildx on the GHA runner; also auto-falls-back to
+      # buildx when DEPOT_TOKEN is absent. Flip back via the repo variable
+      # once Depot billing is configured:
+      #   gh variable set BUILD_ENGINE --body depot
+      BUILD_ENGINE: ${{ vars.BUILD_ENGINE || 'depot' }}
+      DATADOG_CLIENT_TOKEN: ${{ secrets.DD_CLIENT_TOKEN }}
+      VIRTUOSO_LICENSE_KEY: ${{ secrets.VIRTUOSO_LICENSE_KEY }}
+
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          fetch-depth: 50 # commit-diff functionality (parity with GCP path)
+
+      # ---- AWS auth via OIDC (B3 role) -------------------------------------
+      - name: Configure AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@b47578312673ae6fa5b5096b330d9fbac3d116df # v4.2.1
+        with:
+          # Role ARN comes solely from secrets.AWS_GHA_BUILD_ROLE_ARN (no B3
+          # Terraform output feeds this). Stored as a secret because the account
+          # id varies per environment; the role name is stable.
+          role-to-assume: ${{ secrets.AWS_GHA_BUILD_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+          # ECR push needs these two session tags for the role's condition keys.
+          mask-aws-account-id: false
+
+      - name: Login to ECR
+        id: ecr-login
+        uses: aws-actions/amazon-ecr-login@261fc3d4806db1fa66a15cc11113c456db8870a7 # v2.1.0
+        with:
+          mask-password: 'true'
+
+      - name: Resolve registry + tags
+        id: meta
+        env:
+          REGISTRY: ${{ steps.ecr-login.outputs.registry }}
+          COMPONENT: ${{ matrix.component }}
+        run: |
+          # Short + long SHAs for image tagging (parity with GCP path).
+          SHORT_SHA="${GITHUB_SHA::7}"
+          {
+            echo "short_sha=${SHORT_SHA}"
+            echo "long_sha=${GITHUB_SHA}"
+            echo "image=${REGISTRY}/${ECR_NAMESPACE}/${COMPONENT}"
+          } >> "$GITHUB_OUTPUT"
+
+      # ---- Build args from the per-env config (parity with build-image) ----
+      # The GCP path reads .github/configs/<region>/.env.<env> for build args.
+      # AWS v1 is single-region ap-southeast-2; reuse the prod config so build
+      # args (Datadog service name, etc.) stay identical. The file is
+      # region-agnostic for the args that matter at build time.
+      - name: Read build args
+        id: args
+        run: |
+          CONFIG_FILE=".github/configs/us-central1/.env.prod"
+          if [[ ! -f "$CONFIG_FILE" ]]; then
+            echo "::error::Required build-args config $CONFIG_FILE not found"
+            exit 1
+          fi
+          # Emit each KEY=value as a GHA output delimited line; consumed below
+          # to build the --build-arg list.
+          {
+            echo "args<<EOF"
+            while IFS='=' read -r key value; do
+              [[ -n "$key" ]] && echo "${key}=${value}"
+            done < "$CONFIG_FILE"
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
+
+      # ---- Fetch custom model config (front images consume it at build time;
+      # front.Dockerfile L37/L40 run scripts/fetch-custom-models.ts which reads
+      # front/custom-models.json). AWS-owned source of truth: an S3 object under
+      # vars.MODEL_CONFIG_BUCKET. Fail closed — a missing/unreadable config must
+      # turn the build red rather than silently shipping zero custom models.
+      - name: Fetch custom model configuration
+        if: matrix.component == 'front-api' || matrix.component == 'front-workers'
+        env:
+          MODEL_CONFIG_BUCKET: ${{ vars.MODEL_CONFIG_BUCKET }}
+        run: |
+          aws s3 cp \
+            "s3://${MODEL_CONFIG_BUCKET}/model-configs/custom.json" \
+            front/custom-models.json
+          test -s front/custom-models.json
+
+      # ---- Bridge the runner's Actions cache env into step env (#232) -------
+      # The gha layer cache needs the runner's cache-service env INSIDE the
+      # buildkit container; shell steps do NOT receive it (live-proven
+      # 2026-09-16 via a dispatched probe: all four vars unset in run: steps;
+      # builds green but zero cache exported). This action exposes them the
+      # way the docker docs prescribe for manually invoked buildx. ~2s;
+      # harmless under Depot.
+      - name: Expose Actions cache runtime env
+        uses: crazy-max/ghaction-github-runtime@04d248b84655b509d8c44dc1d6f990c879747487 # v4.0.0
+
+      # ---- Depot setup (same engine as the GCP path) ----------------------
+      - name: Setup Depot
+        uses: depot/setup-action@15c09a5f77a0840ad4bce955686522a257853461 # v1.7.1
+
+      # ---- Build + push ----------------------------------------------------
+      # front-api and front-workers are TWO targets from front.Dockerfile
+      # (replicates action.yml:187-240). Every other component is single-target.
+      - name: Build & push (front dual-target)
+        if: matrix.component == 'front-api' || matrix.component == 'front-workers'
+        run: |
+          # Map the ECR component name to the Dockerfile target.
+          #   front-api     → target front-api
+          #   front-workers → target workers
+          if [ "${{ matrix.component }}" = "front-api" ]; then
+            TARGET="front-api"
+          else
+            TARGET="workers"
+          fi
+
+          # Build the --build-arg list from the resolved args.
+          BUILD_ARGS=()
+          while IFS='=' read -r key value; do
+            [[ -n "$key" ]] && BUILD_ARGS+=(--build-arg "${key}=${value}")
+          done <<< "${{ steps.args.outputs.args }}"
+
+          # Production telemetry + license build-args (parity with the GCP
+          # action.yml). Gated so an unset secret adds no flag rather
+          # than passing an empty build-arg.
+          #
+          # NEXT_PUBLIC_DATADOG_SERVICE is set to the literal "front" for BOTH
+          # front targets, exactly as the GCP path does (action.yml uses
+          # $BASE_COMPONENT="front").
+          [[ -n "$DATADOG_CLIENT_TOKEN" ]] && BUILD_ARGS+=(--build-arg "NEXT_PUBLIC_DATADOG_CLIENT_TOKEN=${DATADOG_CLIENT_TOKEN}")
+          BUILD_ARGS+=(--build-arg "NEXT_PUBLIC_DATADOG_SERVICE=front")
+          BUILD_ARGS+=(--build-arg "NEXT_PUBLIC_BUILD_DATE=$(date +%s)")
+          [[ -n "$VIRTUOSO_LICENSE_KEY" ]] && BUILD_ARGS+=(--build-arg "NEXT_PUBLIC_VIRTUOSO_LICENSE_KEY=${VIRTUOSO_LICENSE_KEY}")
+
+          ENGINE_ARGS=()
+          if [ "${BUILD_ENGINE}" = "docker" ] || [ -z "${DEPOT_TOKEN:-}" ]; then
+            echo "::notice::BUILD_ENGINE=docker (or no Depot token): building with buildx on the runner"
+            ENGINE_ARGS=(docker buildx build)
+          else
+            ENGINE_ARGS=(depot build --project "$DEPOT_PROJECT_ID")
+          fi
+
+          # GHA layer cache (#232): warm builds across runs. One scope per
+          # component; the two front targets SHARE a scope (same Dockerfile,
+          # same base stages — the second job inherits the first's deps
+          # layers). mode=max exports intermediate (dependency/vendor) stages,
+          # not just the final image — that is where the reusable minutes
+          # live. Storage is free (the Actions cache bills no minutes; 10GB
+          # repo-wide LRU — cold streaks may evict, partial hits still win).
+          CACHE_SCOPE="build-aws-${{ matrix.component }}"
+          if [ "${{ matrix.component }}" = "front-api" ] || [ "${{ matrix.component }}" = "front-workers" ]; then
+            CACHE_SCOPE="build-aws-front"
+          fi
+          CACHE_ARGS=(
+            --cache-from "type=gha,scope=${CACHE_SCOPE}"
+            --cache-to "type=gha,mode=max,scope=${CACHE_SCOPE}"
+          )
+          # The runner's default buildx builder uses the `docker` driver,
+          # which cannot export type=gha cache — switch to a per-job
+          # docker-container driver builder first (Depot's builders handle
+          # gha cache natively, no bootstrap needed there). The Actions
+          # cache token/results vars are NOT auto-forwarded into a manually
+          # created builder (docker docs: "the variables must be manually
+          # exposed"; hit live 2026-09-16 — builds green but ZERO cache
+          # entries, no export step) — pass them via driver-opt.
+          if [ "${ENGINE_ARGS[0]}" = "docker" ]; then
+            docker buildx create --use --driver docker-container --name buildx-gha \
+              --driver-opt "env.ACTIONS_CACHE_SERVICE_TOKEN=${ACTIONS_CACHE_SERVICE_TOKEN:-}" \
+              --driver-opt "env.ACTIONS_RESULTS_URL=${ACTIONS_RESULTS_URL:-}" \
+              --driver-opt "env.ACTIONS_CACHE_URL=${ACTIONS_CACHE_URL:-}" \
+              --driver-opt "env.ACTIONS_RUNTIME_TOKEN=${ACTIONS_RUNTIME_TOKEN:-}" \
+              >/dev/null 2>&1 || docker buildx use buildx-gha
+            if [ -z "${ACTIONS_RUNTIME_TOKEN:-}" ] && [ -z "${ACTIONS_CACHE_SERVICE_TOKEN:-}" ]; then
+              echo "::notice::no Actions cache token exposed - gha cache will no-op (cost only, never correctness)"
+            fi
+          fi
+
+          "${ENGINE_ARGS[@]}" \
+            --platform linux/amd64 \
+            --provenance=false \
+            "${CACHE_ARGS[@]}" \
+            --target "$TARGET" \
+            -f ./dockerfiles/front.Dockerfile \
+            -t ${{ steps.meta.outputs.image }}:${{ steps.meta.outputs.short_sha }} \
+            -t ${{ steps.meta.outputs.image }}:${{ steps.meta.outputs.long_sha }} \
+            --build-arg COMMIT_HASH=${{ steps.meta.outputs.short_sha }} \
+            --build-arg COMMIT_HASH_LONG=${{ steps.meta.outputs.long_sha }} \
+            --build-arg DD_GIT_REPOSITORY_URL=https://github.com/${{ github.repository }} \
+            --build-arg DD_GIT_COMMIT_SHA=${{ steps.meta.outputs.long_sha }} \
+            "${BUILD_ARGS[@]}" \
+            --push \
+            .
+
+      - name: Build & push (single-target)
+        if: matrix.component != 'front-api' && matrix.component != 'front-workers'
+        run: |
+          # Map ECR component → Dockerfile name.
+          case "${{ matrix.component }}" in
+            core)          DOCKERFILE="core.Dockerfile" ;;
+            connectors)    DOCKERFILE="connectors.Dockerfile" ;;
+            oauth)         DOCKERFILE="oauth.Dockerfile" ;;
+            egress-proxy)  DOCKERFILE="egress-proxy.Dockerfile" ;;
+            # Thin build: pinned upstream digest + baked config — declares no
+            # ARGs, so the generic BUILD_ARGS/COMMIT_HASH flags below are
+            # harmlessly ignored (Docker warns, does not fail).
+            litellm)       DOCKERFILE="litellm.Dockerfile" ;;
+            tika)          DOCKERFILE="tika.Dockerfile" ;;
+            # DBM thin build (spec #283): pinned upstream agent tag + baked
+            # conf.d — same no-ARGs class as litellm/tika.
+            datadog-agent) DOCKERFILE="datadog-agent.Dockerfile" ;;
+            # Web-session sidecar (#203): our own Node workspace image (not a
+            # thin pinned-digest build) - workspace install + tsc, connectors-style.
+            web-session)   DOCKERFILE="web-session.Dockerfile" ;;
+            *) echo "::error::Unknown component ${{ matrix.component }}"; exit 1 ;;
+          esac
+
+          BUILD_ARGS=()
+          while IFS='=' read -r key value; do
+            [[ -n "$key" ]] && BUILD_ARGS+=(--build-arg "${key}=${value}")
+          done <<< "${{ steps.args.outputs.args }}"
+
+          ENGINE_ARGS=()
+          if [ "${BUILD_ENGINE}" = "docker" ] || [ -z "${DEPOT_TOKEN:-}" ]; then
+            echo "::notice::BUILD_ENGINE=docker (or no Depot token): building with buildx on the runner"
+            ENGINE_ARGS=(docker buildx build)
+          else
+            ENGINE_ARGS=(depot build --project "$DEPOT_PROJECT_ID")
+          fi
+
+          # GHA layer cache (#232) — same contract as the front dual-target
+          # step above (same CACHE_SCOPE shape): per-component scope, mode=max,
+          # gha storage (free, 10GB repo-wide LRU). For the single-target
+          # components the high-value stages are core/oauth's cargo deps and
+          # the Node workspaces' node_modules stages.
+          CACHE_SCOPE="build-aws-${{ matrix.component }}"
+          CACHE_ARGS=(
+            --cache-from "type=gha,scope=${CACHE_SCOPE}"
+            --cache-to "type=gha,mode=max,scope=${CACHE_SCOPE}"
+          )
+          # The default `docker`-driver builder cannot export type=gha cache;
+          # switch to a per-job docker-container driver builder first (Depot
+          # builders handle gha cache natively). Token forwarding via
+          # driver-opt as above — see the front step's comment for the
+          # live-caught reason.
+          if [ "${ENGINE_ARGS[0]}" = "docker" ]; then
+            docker buildx create --use --driver docker-container --name buildx-gha \
+              --driver-opt "env.ACTIONS_CACHE_SERVICE_TOKEN=${ACTIONS_CACHE_SERVICE_TOKEN:-}" \
+              --driver-opt "env.ACTIONS_RESULTS_URL=${ACTIONS_RESULTS_URL:-}" \
+              --driver-opt "env.ACTIONS_CACHE_URL=${ACTIONS_CACHE_URL:-}" \
+              --driver-opt "env.ACTIONS_RUNTIME_TOKEN=${ACTIONS_RUNTIME_TOKEN:-}" \
+              >/dev/null 2>&1 || docker buildx use buildx-gha
+            if [ -z "${ACTIONS_RUNTIME_TOKEN:-}" ] && [ -z "${ACTIONS_CACHE_SERVICE_TOKEN:-}" ]; then
+              echo "::notice::no Actions cache token exposed - gha cache will no-op (cost only, never correctness)"
+            fi
+          fi
+
+          "${ENGINE_ARGS[@]}" \
+            --platform linux/amd64 \
+            --provenance=false \
+            "${CACHE_ARGS[@]}" \
+            -f "./dockerfiles/${DOCKERFILE}" \
+            -t ${{ steps.meta.outputs.image }}:${{ steps.meta.outputs.short_sha }} \
+            -t ${{ steps.meta.outputs.image }}:${{ steps.meta.outputs.long_sha }} \
+            --build-arg COMMIT_HASH=${{ steps.meta.outputs.short_sha }} \
+            --build-arg COMMIT_HASH_LONG=${{ steps.meta.outputs.long_sha }} \
+            --build-arg DD_GIT_REPOSITORY_URL=https://github.com/${{ github.repository }} \
+            --build-arg DD_GIT_COMMIT_SHA=${{ steps.meta.outputs.long_sha }} \
+            "${BUILD_ARGS[@]}" \
+            --push \
+            .
+
+      - name: Tag latest (main only)
+        if: github.ref == 'refs/heads/main'
+        env:
+          IMAGE: ${{ steps.meta.outputs.image }}
+          SHORT_SHA: ${{ steps.meta.outputs.short_sha }}
+        run: |
+          # Roll `latest` forward to the just-pushed commit-sha tag. B3's ECR
+          # repos use IMMUTABLE_WITH_EXCLUSION with `latest` excluded, so
+          # put-image moves `latest` directly — no batch-delete-image needed
+          # (and the gha_build role grants no BatchDeleteImage by design).
+          IMAGE_MANIFEST="$(aws ecr batch-get-image \
+            --repository-name "${ECR_NAMESPACE}/${{ matrix.component }}" \
+            --image-ids imageTag="${SHORT_SHA}" \
+            --query 'images[0].imageManifest' \
+            --output text)"
+
+          if [[ -z "$IMAGE_MANIFEST" || "$IMAGE_MANIFEST" == "None" ]]; then
+            echo "::error::No image manifest found for ${SHORT_SHA}"
+            exit 1
+          fi
+
+          # Idempotent roll: when the built image is bit-identical to the
+          # current `latest` (same digest), ECR PutImage rejects the re-tag
+          # with ImageAlreadyExistsException. That is the desired end state —
+          # `latest` already points at this digest — so tolerate exactly that
+          # error and fail on anything else. Hit live on litellm (thin build,
+          # ignores COMMIT_HASH by design) whenever a main push changes none
+          # of its inputs (2026-08-20, twice).
+          if ! aws ecr put-image \
+              --repository-name "${ECR_NAMESPACE}/${{ matrix.component }}" \
+              --image-tag latest \
+              --image-manifest "$IMAGE_MANIFEST" 2> /tmp/put-image.err; then
+            if grep -q "ImageAlreadyExistsException" /tmp/put-image.err; then
+              echo "${IMAGE}:latest already points at ${SHORT_SHA}'s digest (identical image) — nothing to roll"
+            else
+              cat /tmp/put-image.err >&2
+              exit 1
+            fi
+          fi
+          echo "Tagged ${IMAGE}:latest → ${SHORT_SHA}"
+
+      # ---- Deploy verification (litellm; TICKET-B4) ------------------------
+      # The first component to get an in-workflow post-push verification: the
+      # image must be DESCRIBABLE in ECR under the just-pushed sha tag (proves
+      # the manifest landed and is addressable for D5's task def). Extend to
+      # the other components when they gain the same need — kept litellm-only
+      # for now to match the ticket's scope and avoid asserting untested steps
+      # for builds that have never run (GHA billing gate).
+      - name: Verify image in ECR (litellm)
+        if: matrix.component == 'litellm'
+        env:
+          SHORT_SHA: ${{ steps.meta.outputs.short_sha }}
+        run: |
+          DIGEST="$(aws ecr describe-images \
+            --repository-name "${ECR_NAMESPACE}/litellm" \
+            --image-ids imageTag="${SHORT_SHA}" \
+            --query 'imageDetails[0].imageDigest' \
+            --output text)"
+          if [[ -z "$DIGEST" || "$DIGEST" == "None" ]]; then
+            echo "::error::litellm image ${SHORT_SHA} not describable in ECR — push verification failed"
+            exit 1
+          fi
+          echo "Verified uday/litellm:${SHORT_SHA} → ${DIGEST}"
