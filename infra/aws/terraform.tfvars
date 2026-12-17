@@ -39,7 +39,6 @@ github_repo_id  = "1318210564"
 # paying client onboards / sustained DB CPU >40% (see spec #312).
 # ---------------------------------------------------------------------------
 db_multi_az              = false
-temporal_db_multi_az     = false
 db_backup_retention_days = 7
 
 enable_nat_gateway = true
@@ -148,13 +147,9 @@ qdrant_deletion_protection   = true
 # ---------------------------------------------------------------------------
 # Phase C5 - Self-hosted Temporal on ECS
 # ---------------------------------------------------------------------------
-# PG pin mirrors the app RDS (db_engine_version above); bump both together,
-# reviewed. RDS creates the single `temporal` database at provision (db_name
-# in temporal.tf); auto-setup only applies the schema at boot - no manual SQL
-# step. Visibility: SQL on temporal_visibility since #274 (the bootstrap
-# task creates that DB + schema; the OpenSearch domain is retired).
-temporal_db_engine_version = "16.14"
-temporal_db_engine_major   = "16"
+# (the temporal_db_* pins left with the dedicated instance - Phase 2 removal,
+# 2026-12-15; the temporal + temporal_visibility databases now live on the
+# app RDS, whose engine pin is db_engine_version above.)
 
 # Exact-tag pinned (multi-arch verified 2026-08-18); bumps are a reviewed
 # tfvars change + apply (the service redeploys the task definition).
